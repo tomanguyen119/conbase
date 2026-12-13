@@ -1,10 +1,10 @@
-import { Building2, CheckSquare, FileText, FolderKanban, LayoutDashboard, ScrollText, Shield, Users, Bell, type LucideIcon } from 'lucide-react';
+import { Bell, Boxes, Building2, CheckSquare, FileSearch, FileText, FolderKanban, Gavel, LayoutDashboard, ScrollText, Shield, Target, Truck, Users, type LucideIcon } from 'lucide-react';
 import { P } from '../types/permissions';
 
 export interface NavItem { to: string; label: string; icon: LucideIcon; perms?: string[]; end?: boolean }
 export interface NavGroup { label: string; items: NavItem[] }
 
-// Only modules that are implemented end-to-end are listed. Upcoming modules (tender, procurement, warehouse, finance…)
+// Only modules that are implemented end-to-end are listed. Upcoming modules (contracts, purchase orders, warehouse, finance…)
 // are added here when their API + UI ship (see docs/08-roadmap.md) — no placeholder screens.
 export const navGroups: NavGroup[] = [
   { label: 'Tổng quan', items: [
@@ -16,8 +16,17 @@ export const navGroups: NavGroup[] = [
     { to: '/projects', label: 'Dự án', icon: FolderKanban, perms: [P.prj.view] },
     { to: '/documents', label: 'Tài liệu', icon: FileText, perms: [P.doc.view] },
   ] },
+  { label: 'Kinh doanh', items: [
+    { to: '/crm', label: 'Cơ hội kinh doanh', icon: Target, perms: [P.crm.view] },
+    { to: '/tenders', label: 'Gói thầu', icon: Gavel, perms: [P.tnd.view] },
+  ] },
+  { label: 'Cung ứng', items: [
+    { to: '/rfqs', label: 'Yêu cầu báo giá', icon: FileSearch, perms: [P.rfq.view] },
+    { to: '/vendors', label: 'Nhà cung cấp', icon: Truck, perms: [P.sup.view] },
+  ] },
   { label: 'Danh mục', items: [
     { to: '/partners', label: 'Đối tác', icon: Building2, perms: [P.core.partnerView] },
+    { to: '/materials', label: 'Vật tư', icon: Boxes, perms: [P.mat.view] },
   ] },
   { label: 'Quản trị', items: [
     { to: '/admin/users', label: 'Người dùng', icon: Users, perms: [P.core.userView] },
@@ -28,5 +37,6 @@ export const navGroups: NavGroup[] = [
 
 export const routeTitles: Record<string, string> = {
   '': 'Bảng điều khiển', projects: 'Dự án', partners: 'Đối tác', approvals: 'Phê duyệt', documents: 'Tài liệu', notifications: 'Thông báo',
+  materials: 'Vật tư', vendors: 'Nhà cung cấp', rfqs: 'Yêu cầu báo giá', crm: 'Cơ hội kinh doanh', tenders: 'Gói thầu', boqs: 'BOQ',
   admin: 'Quản trị', users: 'Người dùng', roles: 'Vai trò & quyền', audit: 'Nhật ký hệ thống', me: 'Cá nhân', new: 'Tạo mới', edit: 'Chỉnh sửa',
 };

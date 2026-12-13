@@ -8,4 +8,10 @@ export const P = {
   wf: { definitionManage: 'wf.definition.manage', instanceView: 'wf.instance.view' },
   doc: { view: 'doc.document.view', upload: 'doc.document.upload', manage: 'doc.document.manage' },
   prj: { view: 'prj.project.view', create: 'prj.project.create', update: 'prj.project.update', approve: 'prj.project.approve', memberManage: 'prj.member.manage' },
+  mat: { view: 'mat.material.view', manage: 'mat.material.manage', verifyCode: 'mat.code.verify' },
+  sup: { view: 'sup.vendor.view', manage: 'sup.vendor.manage', approve: 'sup.vendor.approve' },
+  rfq: { view: 'pur.rfq.view', manage: 'pur.rfq.manage', open: 'pur.rfq.open' },
+  crm: { view: 'crm.opportunity.view', manage: 'crm.opportunity.manage', activity: 'crm.activity.manage' },
+  tnd: { view: 'tnd.package.view', manage: 'tnd.package.manage' },
+  est: { boqView: 'est.boq.view', boqManage: 'est.boq.manage', estimateManage: 'est.estimate.manage', estimateApprove: 'est.estimate.approve' },
 } as const;

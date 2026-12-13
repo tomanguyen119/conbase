@@ -19,7 +19,7 @@ export function Breadcrumb() {
           return (
             <li key={href} className="flex min-w-0 items-center gap-1">
               <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
-              {last || p === 'admin'
+              {last || p === 'admin' || p === 'boqs'
                 ? <span aria-current={last ? 'page' : undefined} className={last ? 'truncate font-medium text-ink' : 'text-ink-muted'}>{label}</span>
                 : <Link to={href} className="truncate text-ink-muted hover:text-ink">{label}</Link>}
             </li>

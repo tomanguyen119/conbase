@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, LockKeyhole } from 'lucide-react';
 import { Alert, Button, Field, Input } from '../../design-system';
 import { useAuth } from '../../stores/authStore';
@@ -87,6 +87,7 @@ export default function LoginPage() {
               <Button type="submit" size="lg" block loading={busy} icon={<LockKeyhole className="h-4 w-4" />}>Đăng nhập</Button>
             </form>
             <p className="mt-6 text-xs text-ink-muted">Tài khoản bị khóa tạm thời sau 5 lần nhập sai mật khẩu. Liên hệ quản trị viên nếu quên mật khẩu.</p>
+            <p className="mt-3 border-t border-line pt-3 text-sm text-ink-muted">Nhà cung cấp / thầu phụ chưa có tài khoản? <Link to="/vendor-registration" className="font-medium text-primary hover:underline">Đăng ký hồ sơ</Link></p>
           </div>
         </div>
       </section>

@@ -8,7 +8,7 @@ CONBASE quản lý toàn bộ vòng đời dự án xây dựng (cơ hội → �
 | CSDL | SQL Server 2019+ (162 bảng, 20 schema – sinh từ một mô hình duy nhất) |
 | Bảo mật | JWT + refresh token xoay vòng, RBAC + quyền chi tiết + phạm vi dữ liệu, đa tenant/công ty/chi nhánh, audit log |
 | Web | React 18 + TypeScript + Tailwind (Vite), responsive + điều hướng riêng cho di động |
-| Kiểm thử | xUnit (69 test, chạy trên SQL Server thật), Vitest (12), Playwright E2E |
+| Kiểm thử | xUnit (79 test, chạy trên SQL Server thật), Vitest (16), Playwright E2E (2 kịch bản) |
 
 ## Trạng thái hiện tại
 
@@ -16,7 +16,8 @@ CONBASE quản lý toàn bộ vòng đời dự án xây dựng (cơ hội → �
 |---|---|---|
 | 0 | Kiến trúc, mô hình dữ liệu **đủ 18 phân hệ + AI** (bảng, khóa, chỉ mục, ràng buộc chống trùng) | ✅ Xong |
 | 1 | Core Platform: xác thực, RBAC/phạm vi dữ liệu, quản trị, đối tác, dự án, workflow phê duyệt, tài liệu, thông báo, dashboard – **API + giao diện + test** | ✅ Xong |
-| 2–6 | Đấu thầu, NCC/thầu phụ, vật tư, mua hàng, kho, thi công, nghiệm thu, tài chính, kế hoạch thanh toán, thiết bị, báo cáo động, AI | ⏳ Đã có lược đồ CSDL; API/UI chưa triển khai – xem [docs/08](docs/08-roadmap-risks-deployment.md) |
+| 2 | Thương mại đầu vào: danh mục vật tư + mã phân loại quốc tế, cổng nhà cung cấp, RFQ niêm phong, CRM, đấu thầu, BOQ/dự toán – **API + giao diện + test** | ✅ Xong |
+| 3–6 | Mua hàng (PR/PO), hợp đồng, thầu phụ, kho, thi công, nghiệm thu, tài chính, kế hoạch thanh toán, thiết bị, báo cáo động, AI | ⏳ Đã có lược đồ CSDL; API/UI chưa triển khai – xem [docs/08](docs/08-roadmap-risks-deployment.md) |
 
 Màn hình chỉ xuất hiện khi chức năng đã chạy thật end-to-end (không có màn hình giả / dữ liệu mock).
 
@@ -31,7 +32,9 @@ cd src/Conbase.Api && dotnet run            # http://localhost:5080, Swagger: /s
 cd web && npm install && npm run dev        # http://localhost:5173 (proxy /api → 5080)
 ```
 
-Kiểm thử: `dotnet test` · `cd web && npm test` · E2E (khi API + web đang chạy): `cd web && node e2e/smoke.e2e.cjs`.
+Kiểm thử: `dotnet test` · `cd web && npm test` · E2E (khi API + web đang chạy): `cd web && node e2e/smoke.e2e.cjs && node e2e/commercial.e2e.cjs`.
+
+Cổng nhà cung cấp: NCC tự đăng ký hồ sơ tại `/vendor-registration` (công khai); sau khi bộ phận cung ứng duyệt, tài khoản cổng được tạo với mật khẩu tạm (hiển thị một lần), NCC đăng nhập ở `/login` và được đưa vào `/portal`.
 
 ## Tài liệu
 

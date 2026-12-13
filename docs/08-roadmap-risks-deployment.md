@@ -6,8 +6,8 @@
 |---|---|---|---|
 | 0 – Kiến trúc | Mô hình dữ liệu 18 phân hệ + AI, migration, ERD, tài liệu | Lược đồ áp dụng sạch trên SQL Server; test ràng buộc CSDL | ✅ |
 | 1 – Core Platform | Auth, RBAC + phạm vi, quản trị, đối tác, dự án, workflow, tài liệu, thông báo, dashboard, web UI | 70 test backend + 12 test web + E2E trình→duyệt→kích hoạt | ✅ |
-| 2 – Thương mại đầu vào | Danh mục vật tư & mã phân loại, cổng NCC (đăng ký, hồ sơ pháp lý), CRM, đấu thầu, BOQ/dự toán | RFQ niêm phong có test “NCC không thấy giá đối thủ” | ⏳ tiếp theo |
-| 3 – Mua hàng & hợp đồng | PR → RFQ → chọn thầu → PO; hợp đồng chính/thầu phụ/NCC, phụ lục, phát sinh, bảo lãnh; thầu phụ | Sổ chi phí COMMITTED khớp PO | ⏳ |
+| 2 – Thương mại đầu vào | Danh mục vật tư & mã phân loại, cổng NCC (đăng ký, hồ sơ pháp lý), CRM, đấu thầu, BOQ/dự toán | RFQ niêm phong có test “NCC không thấy giá đối thủ” | ✅ (79 test backend, 16 test web, E2E `commercial.e2e.cjs`) |
+| 3 – Mua hàng & hợp đồng | PR → RFQ → chọn thầu → PO; RFQ thầu phụ + gói công việc; hợp đồng chính/thầu phụ/NCC, phụ lục, phát sinh, bảo lãnh; tệp đính kèm từ cổng NCC | Sổ chi phí COMMITTED khớp PO | ⏳ tiếp theo |
 | 4 – Kho & thi công | Nhập/xuất/chuyển/kiểm kê, lô/serial; nhật ký công trường, tiến độ, QA/QC, an toàn, thiết bị | Tồn kho = tổng sổ kho; tiến độ dự án tính từ ProgressEntry | ⏳ |
 | 5 – Nghiệm thu & tài chính | Nghiệm thu KL, hồ sơ thanh toán, công nợ, ngân sách, dự báo chi phí, **kế hoạch thanh toán tuần với số dư ngân hàng**, lệnh chi, quyết toán; import chi phí nhân công từ HrOnline | Không thể thanh toán trùng; chi tiền chỉ xác nhận qua ngân hàng/người dùng | ⏳ |
 | 6 – Phân tích & AI | Report builder trên `rpt.vw_*` whitelist, dashboard động, AI Gateway (đề xuất có xác nhận, ngân sách token, log) | Không có đường SQL tùy ý; AI không tự thực thi nghiệp vụ rủi ro | ⏳ |
@@ -62,7 +62,9 @@ ASPNETCORE_ENVIRONMENT=Production dotnet out/Conbase.Api.dll
 
 ### Kiểm thử trước khi phát hành
 ```bash
-dotnet test                                    # 70 test – cần SQL Server (tạo/xóa DB tạm)
+dotnet test                                    # 79 test – cần SQL Server (tạo/xóa DB tạm)
 cd web && npm run typecheck && npm run lint && npm test && npm run build
 node e2e/smoke.e2e.cjs                         # khi API + web đang chạy (BASE_URL, TENANT, ADMIN_USER, ADMIN_PASS)
+node e2e/commercial.e2e.cjs                    # giai đoạn 2: vật tư → NCC đăng ký → RFQ niêm phong → chọn thầu → CRM → đấu thầu → BOQ
+                                               # (đăng nhập nhiều lần: chạy lại liên tiếp có thể chạm giới hạn 60 lần/phút → chờ 1 phút)
 ```

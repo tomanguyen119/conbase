@@ -48,3 +48,66 @@ export const scopeLabels: Record<string, string> = {
 /** Route to the source document of a workflow, when its module has a screen. */
 export const sourceLink = (type: string, id: number) => (type === 'PROJECT_ACTIVATION' ? `/projects/${id}` : null);
 export const partnerStatus: Record<string, string> = { ACTIVE: 'Hoạt động', INACTIVE: 'Ngừng giao dịch', BLACKLISTED: 'Danh sách đen' };
+
+// ---- Phase 2: commercial ----------------------------------------------------------------------------------------
+type L = Record<string, { label: string; tone: Tone }>;
+export const materialStatus: L = {
+  DRAFT: { label: 'Nháp', tone: 'neutral' }, ACTIVE: { label: 'Đang dùng', tone: 'success' }, INACTIVE: { label: 'Ngừng dùng', tone: 'warning' },
+};
+export const materialCodeType: Record<string, string> = {
+  COMPANY: 'Mã công ty', MANUFACTURER: 'Mã nhà sản xuất', SUPPLIER: 'Mã nhà cung cấp', INTERNATIONAL: 'Mã phân loại quốc tế',
+};
+export const priceSource: Record<string, string> = { QUOTATION: 'Báo giá trúng chọn', PURCHASE_ORDER: 'Đơn mua', MANUAL: 'Nhập tay', MARKET: 'Giá thị trường' };
+export const approvalStatus: L = {
+  PENDING: { label: 'Chờ duyệt', tone: 'warning' }, APPROVED: { label: 'Đã duyệt', tone: 'success' }, REJECTED: { label: 'Từ chối', tone: 'danger' },
+  SUSPENDED: { label: 'Tạm ngưng', tone: 'danger' }, NONE: { label: 'Chưa có hồ sơ', tone: 'neutral' },
+};
+export const registrationStatus: L = {
+  SUBMITTED: { label: 'Chờ xét duyệt', tone: 'warning' }, APPROVED: { label: 'Đã duyệt', tone: 'success' }, REJECTED: { label: 'Từ chối', tone: 'danger' },
+};
+export const vendorType: Record<string, string> = { SUPPLIER: 'Nhà cung cấp', SUBCONTRACTOR: 'Thầu phụ', BOTH: 'NCC & thầu phụ' };
+export const legalDocType: Record<string, string> = {
+  BUSINESS_LICENSE: 'Giấy phép kinh doanh', TAX_REGISTRATION: 'Đăng ký thuế', ISO: 'Chứng chỉ ISO', PERMIT: 'Giấy phép chuyên ngành',
+  FINANCIAL_STATEMENT: 'Báo cáo tài chính', INSURANCE: 'Bảo hiểm', OTHER: 'Khác',
+};
+export const rfqStatus: L = {
+  DRAFT: { label: 'Nháp', tone: 'neutral' }, OPEN: { label: 'Đang nhận báo giá', tone: 'info' }, CLOSED: { label: 'Đã đóng – niêm phong', tone: 'warning' },
+  OPENED: { label: 'Đã mở thầu', tone: 'primary' }, AWARDED: { label: 'Đã chọn NCC', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'danger' },
+};
+export const rfqType: Record<string, string> = { MATERIAL: 'Vật tư', SERVICE: 'Dịch vụ' };
+export const invitationStatus: L = {
+  INVITED: { label: 'Đã mời', tone: 'neutral' }, VIEWED: { label: 'Đã xem', tone: 'info' }, SUBMITTED: { label: 'Đã báo giá', tone: 'success' }, DECLINED: { label: 'Từ chối', tone: 'danger' },
+};
+export const quotationStatus: L = {
+  SUBMITTED: { label: 'Hiệu lực', tone: 'success' }, SUPERSEDED: { label: 'Đã thay thế', tone: 'neutral' }, WITHDRAWN: { label: 'Đã rút', tone: 'neutral' },
+};
+export const awardStatus: L = {
+  PENDING_APPROVAL: { label: 'Chờ phê duyệt', tone: 'warning' }, APPROVED: { label: 'Đã phê duyệt', tone: 'success' }, REJECTED: { label: 'Bị từ chối', tone: 'danger' },
+  CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
+};
+export const portalResult: L = {
+  SELECTED: { label: 'Được chọn', tone: 'success' }, NOT_SELECTED: { label: 'Không được chọn', tone: 'neutral' }, CANCELLED: { label: 'Phiên đã hủy', tone: 'danger' },
+};
+export const opportunityStage: L = {
+  LEAD: { label: 'Tiềm năng', tone: 'neutral' }, QUALIFIED: { label: 'Đã xác minh', tone: 'info' }, PROPOSAL: { label: 'Đề xuất', tone: 'info' },
+  TENDERING: { label: 'Đang dự thầu', tone: 'primary' }, NEGOTIATION: { label: 'Đàm phán', tone: 'warning' }, WON: { label: 'Thắng', tone: 'success' },
+  LOST: { label: 'Thua', tone: 'danger' }, CANCELLED: { label: 'Hủy', tone: 'neutral' },
+};
+export const openStages = ['LEAD', 'QUALIFIED', 'PROPOSAL', 'TENDERING', 'NEGOTIATION'];
+export const activityType: Record<string, string> = { CALL: 'Gọi điện', MEETING: 'Họp', EMAIL: 'Email', VISIT: 'Thăm hiện trường', TASK: 'Công việc', NOTE: 'Ghi chú' };
+export const activityStatus: L = { PLANNED: { label: 'Kế hoạch', tone: 'info' }, DONE: { label: 'Hoàn thành', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' } };
+export const tenderStatus: L = {
+  PREPARING: { label: 'Đang chuẩn bị', tone: 'info' }, PRICE_APPROVAL: { label: 'Chờ duyệt giá', tone: 'warning' }, SUBMITTED: { label: 'Đã nộp thầu', tone: 'primary' },
+  OPENED: { label: 'Đã mở thầu', tone: 'primary' }, WON: { label: 'Trúng thầu', tone: 'success' }, LOST: { label: 'Trượt thầu', tone: 'danger' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
+};
+export const contractType: Record<string, string> = { LUMP_SUM: 'Trọn gói', UNIT_PRICE: 'Đơn giá cố định/điều chỉnh', COST_PLUS: 'Chi phí cộng phí', MIXED: 'Hỗn hợp' };
+export const taskStatus: L = { TODO: { label: 'Chưa làm', tone: 'neutral' }, IN_PROGRESS: { label: 'Đang làm', tone: 'info' }, DONE: { label: 'Xong', tone: 'success' } };
+export const boqStatus: L = {
+  DRAFT: { label: 'Nháp', tone: 'neutral' }, APPROVED: { label: 'Đã duyệt', tone: 'success' }, LOCKED: { label: 'Đã khóa', tone: 'primary' }, SUPERSEDED: { label: 'Đã thay thế', tone: 'neutral' },
+};
+export const boqType: Record<string, string> = { TENDER: 'Dự thầu', CONTRACT: 'Hợp đồng', BASELINE: 'Gốc (baseline)', VARIATION: 'Phát sinh' };
+export const boqItemType: Record<string, string> = {
+  SECTION: 'Hạng mục', WORK: 'Công tác', MATERIAL: 'Vật tư', LABOR: 'Nhân công', EQUIPMENT: 'Máy thi công', PROVISIONAL: 'Tạm tính',
+};
+export const estimateStatus: L = { DRAFT: { label: 'Chờ duyệt', tone: 'warning' }, APPROVED: { label: 'Đã duyệt', tone: 'success' }, REJECTED: { label: 'Từ chối', tone: 'danger' } };
+export const estimateType: Record<string, string> = { TENDER: 'Dự thầu', BUDGET: 'Ngân sách', REVISED: 'Điều chỉnh' };

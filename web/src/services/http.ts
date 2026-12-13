@@ -16,6 +16,9 @@ export type RefreshResult = 'ok' | 'invalid' | 'error';
 let refreshing: Promise<RefreshResult> | null = null;
 let onSessionExpired: () => void = () => {};
 export const setSessionExpiredHandler = (fn: () => void) => { onSessionExpired = fn; };
+let onPasswordChangeRequired: () => void = () => {};
+/** The server refuses every call except /auth/me|change-password|logout while the account must change its password. */
+export const setPasswordChangeRequiredHandler = (fn: () => void) => { onPasswordChangeRequired = fn; };
 
 /** Single-flight refresh: concurrent 401s wait for one rotation (the server revokes a reused refresh token family). */
 async function refreshTokens(): Promise<RefreshResult> {
@@ -62,6 +65,7 @@ async function parse<T>(res: Response): Promise<T> {
   try { env = (await res.json()) as ApiEnvelope<T>; } catch { /* non-JSON */ }
   if (!res.ok || !env || !env.success) {
     const err: ApiError = env?.error ?? { code: `HTTP_${res.status}`, message: res.status === 429 ? 'Quá nhiều yêu cầu, vui lòng thử lại sau.' : 'Không kết nối được máy chủ.' };
+    if (res.status === 403 && err.code === 'PASSWORD_CHANGE_REQUIRED') onPasswordChangeRequired();
     throw new HttpError(res.status, err, env?.traceId);
   }
   return env.data as T;

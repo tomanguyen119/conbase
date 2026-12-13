@@ -39,6 +39,19 @@ Phạm vi được dịch thành điều kiện SQL tham số hóa (`ScopeSql.Pr
 
 - **Quản trị tenant** (`IsTenantAdmin`) có toàn quyền trong tenant nhưng **vẫn không** được tự duyệt chứng từ mình trình.
 - **Người dùng NCC/thầu phụ** (`UserType`) bắt buộc gắn `PartnerId`; dữ liệu cổng NCC lọc theo đối tác.
+  - Vai trò/phạm vi nội bộ **không** áp cho người dùng cổng: họ chỉ gọi được `/api/portal/*` (và `/api/auth/*`); API nội bộ trả 403.
+  - Giao diện tách nhánh: người dùng cổng luôn bị chuyển về `/portal`, người dùng nội bộ không vào được `/portal`.
+
+## Quy tắc bảo mật thương mại (giai đoạn 2)
+| Quy tắc | Cơ chế | Test |
+|---|---|---|
+| NCC không thấy giá đối thủ | Truy vấn cổng lọc `PartnerId` ở SQL; DTO cổng không có trường của NCC khác | `SupplierPortalAndSealedRfqTests`, E2E `commercial.e2e.cjs` |
+| Giá niêm phong tới khi mở | Trước `OPENED`, API nội bộ trả giá `null`, so sánh trả 422; mở cần `pur.rfq.open` (tách khỏi `pur.rfq.manage`), ghi audit | như trên |
+| Không tự duyệt | Chọn thầu (`QUOTE_AWARD`), giá dự thầu (`TENDER_PRICE`), xác minh mã quốc tế, xác minh giấy tờ: người tạo/đề xuất không thể duyệt | `CommercialTests` |
+| Mã quốc tế không bịa | Phải chọn hệ phân loại + đúng cấu trúc; mã nội bộ không gắn hệ quốc tế (CHECK CSDL) | `MaterialTests`, `CommercialRuleTests` |
+| Đăng ký công khai | Giới hạn tần suất `auth`, chặn trùng MST, không tạo tài khoản trước khi duyệt | `SupplierPortalAndSealedRfqTests` |
+
+Quyền mới: `mat.material.view/manage`, `mat.code.verify`, `sup.vendor.view/manage/approve`, `pur.rfq.view/manage/open`, `crm.opportunity.view/manage`, `crm.activity.manage`, `tnd.package.view/manage`, `tnd.price.approve`, `est.boq.view/manage`, `est.estimate.manage/approve`.
 
 ## Các bảo vệ khác
 - SQL luôn tham số hóa; cột sắp xếp lấy từ whitelist; `LIKE` được escape.

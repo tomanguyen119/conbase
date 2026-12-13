@@ -4,8 +4,9 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from './services/queryClient';
 import { PageLoader, Toaster } from './design-system';
 import { AppLayout } from './layouts/AppLayout';
+import { PortalLayout } from './layouts/PortalLayout';
 import { useAuth } from './stores/authStore';
-import { setSessionExpiredHandler } from './services/http';
+import { setPasswordChangeRequiredHandler, setSessionExpiredHandler } from './services/http';
 import LoginPage from './pages/auth/LoginPage';
 import ForcePasswordChange from './pages/account/ForcePasswordChange';
 import { useCan } from './hooks/usePermission';
@@ -28,6 +29,24 @@ const UsersPage = lazy(() => import('./pages/admin/UsersPage'));
 const RolesPage = lazy(() => import('./pages/admin/RolesPage'));
 const AuditPage = lazy(() => import('./pages/admin/AuditPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
+const MaterialListPage = lazy(() => import('./pages/materials/MaterialListPage'));
+const MaterialDetailPage = lazy(() => import('./pages/materials/MaterialDetailPage'));
+const VendorListPage = lazy(() => import('./pages/vendors/VendorListPage'));
+const VendorDetailPage = lazy(() => import('./pages/vendors/VendorDetailPage'));
+const RfqListPage = lazy(() => import('./pages/rfqs/RfqListPage'));
+const RfqDetailPage = lazy(() => import('./pages/rfqs/RfqDetailPage'));
+const BoqDetailPage = lazy(() => import('./pages/boqs/BoqDetailPage'));
+const VendorRegisterPage = lazy(() => import('./pages/public/VendorRegisterPage'));
+const OpportunityListPage = lazy(() => import('./pages/crm/CrmPages').then(m => ({ default: m.OpportunityListPage })));
+const OpportunityDetailPage = lazy(() => import('./pages/crm/CrmPages').then(m => ({ default: m.OpportunityDetailPage })));
+const TenderListPage = lazy(() => import('./pages/tenders/TenderPages').then(m => ({ default: m.TenderListPage })));
+const TenderDetailPage = lazy(() => import('./pages/tenders/TenderPages').then(m => ({ default: m.TenderDetailPage })));
+const PortalRfqListPage = lazy(() => import('./pages/portal/PortalPages').then(m => ({ default: m.PortalRfqListPage })));
+const PortalRfqDetailPage = lazy(() => import('./pages/portal/PortalPages').then(m => ({ default: m.PortalRfqDetailPage })));
+const PortalProfilePage = lazy(() => import('./pages/portal/PortalPages').then(m => ({ default: m.PortalProfilePage })));
+const PortalAccountPage = lazy(() => import('./pages/portal/PortalPages').then(m => ({ default: m.PortalAccountPage })));
+
+const isPortalUser = (userType?: string) => userType === 'SUPPLIER' || userType === 'SUBCONTRACTOR';
 
 
 function RequireAuth() {
@@ -37,6 +56,16 @@ function RequireAuth() {
   if (status !== 'authenticated') return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />;
   if (me?.mustChangePassword) return <ForcePasswordChange />;
   return <Outlet />;
+}
+
+/** Supplier / subcontractor accounts only see the portal; internal accounts never see it. (UX only – the API enforces both.) */
+function InternalOnly() {
+  const me = useAuth(s => s.me);
+  return isPortalUser(me?.userType) ? <Navigate to="/portal" replace /> : <AppLayout />;
+}
+function PortalOnly() {
+  const me = useAuth(s => s.me);
+  return isPortalUser(me?.userType) ? <PortalLayout /> : <Navigate to="/" replace />;
 }
 
 /** Route-level permission gate (UX only — the API is the enforcement point). */
@@ -49,10 +78,21 @@ const S = (el: React.ReactNode) => <Suspense fallback={<PageLoader />}>{el}</Sus
 
 const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
+  { path: '/vendor-registration', element: S(<VendorRegisterPage />) },
   {
     element: <RequireAuth />,
     children: [{
-      element: <AppLayout />,
+      path: 'portal',
+      element: <PortalOnly />,
+      children: [
+        { index: true, element: S(<PortalRfqListPage />) },
+        { path: 'rfqs/:id', element: S(<PortalRfqDetailPage />) },
+        { path: 'profile', element: S(<PortalProfilePage />) },
+        { path: 'account', element: S(<PortalAccountPage />) },
+        { path: '*', element: S(<NotFoundPage />) },
+      ],
+    }, {
+      element: <InternalOnly />,
       children: [
         { index: true, element: S(<DashboardPage />) },
         { path: 'projects', element: S(<Gate perm={P.prj.view}><ProjectListPage /></Gate>) },
@@ -63,6 +103,17 @@ const router = createBrowserRouter([
         { path: 'partners/new', element: S(<Gate perm={P.core.partnerManage}><PartnerFormPage /></Gate>) },
         { path: 'partners/:id', element: S(<Gate perm={P.core.partnerView}><PartnerDetailPage /></Gate>) },
         { path: 'partners/:id/edit', element: S(<Gate perm={P.core.partnerManage}><PartnerFormPage /></Gate>) },
+        { path: 'materials', element: S(<Gate perm={P.mat.view}><MaterialListPage /></Gate>) },
+        { path: 'materials/:id', element: S(<Gate perm={P.mat.view}><MaterialDetailPage /></Gate>) },
+        { path: 'vendors', element: S(<Gate perm={P.sup.view}><VendorListPage /></Gate>) },
+        { path: 'vendors/:id', element: S(<Gate perm={P.sup.view}><VendorDetailPage /></Gate>) },
+        { path: 'rfqs', element: S(<Gate perm={P.rfq.view}><RfqListPage /></Gate>) },
+        { path: 'rfqs/:id', element: S(<Gate perm={P.rfq.view}><RfqDetailPage /></Gate>) },
+        { path: 'crm', element: S(<Gate perm={P.crm.view}><OpportunityListPage /></Gate>) },
+        { path: 'crm/:id', element: S(<Gate perm={P.crm.view}><OpportunityDetailPage /></Gate>) },
+        { path: 'tenders', element: S(<Gate perm={P.tnd.view}><TenderListPage /></Gate>) },
+        { path: 'tenders/:id', element: S(<Gate perm={P.tnd.view}><TenderDetailPage /></Gate>) },
+        { path: 'boqs/:id', element: S(<Gate perm={P.est.boqView}><BoqDetailPage /></Gate>) },
         { path: 'approvals', element: S(<ApprovalsPage />) },
         { path: 'documents', element: S(<Gate perm={P.doc.view}><DocumentsPage /></Gate>) },
         { path: 'notifications', element: S(<NotificationsPage />) },
@@ -80,6 +131,7 @@ export default function App() {
   const bootstrap = useAuth(s => s.bootstrap);
   useEffect(() => {
     setSessionExpiredHandler(() => { useAuth.getState().reset(); queryClient.clear(); });
+    setPasswordChangeRequiredHandler(() => { void useAuth.getState().reloadMe().catch(() => undefined); }); // me.mustChangePassword → forced change screen
     bootstrap();
   }, [bootstrap]);
   return (

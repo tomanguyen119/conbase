@@ -38,9 +38,18 @@ Khả năng truy cập (WCAG 2.2 AA): tương phản màu theo bảng trên, vù
 | `/admin/users` | Người dùng: tạo, khóa/mở, đặt lại mật khẩu, gán vai trò × phạm vi | `core.user.view` |
 | `/admin/roles` | Vai trò & ma trận quyền theo phân hệ | `core.role.view` |
 | `/admin/audit` | Nhật ký hệ thống, xem JSON trước/sau | `core.audit.view` |
+| `/materials`, `/materials/:id` | Danh mục vật tư: lọc nhóm/trạng thái, gợi ý trùng khi tạo, kích hoạt/ngừng, mã quốc tế (gợi ý cấu trúc, xác minh bởi người khác), mã NCC/NSX, lịch sử giá | `mat.material.view` |
+| `/vendors`, `/vendors/:id` | Nhà cung cấp: hồ sơ đăng ký chờ duyệt (mật khẩu tạm hiển thị 1 lần), danh sách NCC, giấy tờ sắp hết hạn; chi tiết hồ sơ, xác minh giấy tờ, xếp hạng/đình chỉ | `sup.vendor.view` |
+| `/rfqs`, `/rfqs/:id` | Yêu cầu báo giá: dòng vật tư, mời NCC, phát hành/đóng/mở niêm phong/hủy, báo giá (niêm phong), so sánh & chấm điểm, đề xuất chọn + tuyến phê duyệt | `pur.rfq.view` |
+| `/crm`, `/crm/:id` | Cơ hội: pipeline theo giai đoạn, chuyển giai đoạn, hoạt động, tạo gói thầu | `crm.opportunity.view` |
+| `/tenders`, `/tenders/:id` | Gói thầu: nhiệm vụ hồ sơ, đối thủ, giá dự thầu theo phiên bản (trình duyệt), nộp thầu, kết quả; BOQ của gói | `tnd.package.view` |
+| `/boqs/:id` | BOQ dạng cây, đơn giá dự toán, duyệt/khóa, tạo phiên bản | `est.boq.view` |
+| `/projects/:id` (tab BOQ, RFQ) | BOQ và RFQ của dự án | `est.boq.view` / `pur.rfq.view` |
+| `/vendor-registration` | Đăng ký hồ sơ nhà cung cấp (công khai) | – |
+| `/portal`, `/portal/rfqs/:id`, `/portal/profile`, `/portal/account` | **Cổng NCC** (bố cục riêng, điều hướng đáy trên di động): RFQ được mời, nộp/nộp lại/từ chối báo giá, kết quả của mình; hồ sơ năng lực & giấy tờ; đổi mật khẩu | người dùng NCC |
 
 ## Màn hình theo lộ trình
-Chưa đưa vào menu vì API chưa có (không làm màn hình giả): Cổng nhà cung cấp, Đấu thầu, Thầu phụ, Danh mục vật tư (mã UNSPSC/MasterFormat/OmniClass), Mua hàng/RFQ, Kho, Nhật ký thi công, Nghiệm thu, Tài chính, **Kế hoạch thanh toán tuần**, Thiết bị, Report builder, Trợ lý AI, cấu hình Workflow, Công ty/Chi nhánh/Kỳ kế toán. Mỗi màn hình sẽ dùng lại DataTable, Field, Modal, workflow timeline và upload tài liệu hiện có.
+Chưa đưa vào menu vì API chưa có (không làm màn hình giả): Thầu phụ, Mua hàng (PR/PO), Hợp đồng, Kho, Nhật ký thi công, Nghiệm thu, Tài chính, **Kế hoạch thanh toán tuần**, Thiết bị, Report builder, Trợ lý AI, cấu hình Workflow, Công ty/Chi nhánh/Kỳ kế toán. Mỗi màn hình sẽ dùng lại DataTable, Field, Modal, workflow timeline và upload tài liệu hiện có.
 
 ## Cấu trúc thư mục `web/src`
 `components/` · `layouts/` · `pages/` · `modules/` (workflow, documents) · `hooks/` · `services/` (http, api, queryClient, tokenStore) · `stores/` (auth, ui, breadcrumb) · `types/` · `utils/` · `design-system/`.

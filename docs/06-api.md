@@ -83,5 +83,57 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 
 Đường dẫn `/api/*` không tồn tại trả 404 JSON (không trả trang SPA).
 
-## API theo lộ trình (giai đoạn 2–6)
-Mỗi phân hệ sẽ theo cùng mẫu: `GET list/detail/export`, `POST/PUT` chứng từ nháp, `POST /{id}/submit` (workflow), các hành động nghiệp vụ (`/receive`, `/issue`, `/accept`, `/award`, `/confirm-payment`…). Danh sách dự kiến: `/api/opportunities`, `/api/tenders`, `/api/boqs`, `/api/estimates`, `/api/materials`, `/api/vendor-portal/*`, `/api/subcontracts`, `/api/contracts`, `/api/purchase-requests`, `/api/rfqs`, `/api/purchase-orders`, `/api/warehouses`, `/api/stock-documents`, `/api/site-diaries`, `/api/acceptances`, `/api/payment-claims`, `/api/budgets`, `/api/payables`, `/api/payment-plans`, `/api/bank-accounts`, `/api/equipment`, `/api/reports`, `/api/ai/*`.
+## Vật tư – `/api/materials`
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/catalog` (ĐVT, nhóm, danh mục, thương hiệu, NSX, hệ phân loại), `/`, `/{id}`, `/duplicates?name=&specification=&uomId=`, `/{id}/prices` | `mat.material.view` |
+| POST / PUT / DELETE | `/`, `/{id}` (xóa chỉ khi chưa dùng), `/{id}/status` | `mat.material.manage` |
+| POST / DELETE | `/{id}/codes`, `/{id}/codes/{codeId}` | `mat.material.manage` – mã quốc tế kiểm tra cấu trúc |
+| POST | `/{id}/codes/{codeId}/verify` | `mat.code.verify` – không phải người tạo mã |
+| POST | `/{id}/prices` | `mat.material.manage` |
+| POST / PUT | `/categories[/{id}]`, `/groups`, `/brands`, `/manufacturers`, `/uoms` | `mat.material.manage` |
+
+## Nhà cung cấp – `/api/public`, `/api/vendors`
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| POST | `/api/public/vendor-registrations` | *công khai* (giới hạn tần suất) – `{tenantCode, companyName, taxCode, email, …}` |
+| GET | `/api/vendors/registrations`, `/api/vendors`, `/{partnerId}`, `/expiring-documents?days=` | `sup.vendor.view` |
+| POST | `/registrations/{id}/approve` (→ mật khẩu tạm, trả về một lần), `/registrations/{id}/reject` | `sup.vendor.approve` |
+| PUT / POST / DELETE | `/{partnerId}/profile`, `/legal-documents[/{docId}]`, `/materials[/{id}]`, `/trades` | `sup.vendor.manage` |
+| POST | `/{partnerId}/approval` (xếp hạng / đình chỉ), `/legal-documents/{docId}/verify` | `sup.vendor.approve` |
+
+## RFQ – `/api/rfqs`
+| Method | Đường dẫn | Quyền (+ phạm vi dự án) |
+|---|---|---|
+| GET | `/`, `/{id}` (giá `null` khi còn niêm phong) | `pur.rfq.view` |
+| POST / PUT | `/`, `/{id}` (chỉ khi Nháp) | `pur.rfq.manage` |
+| POST / DELETE | `/{id}/invitations[/{invitationId}]` – chỉ NCC đã duyệt | `pur.rfq.manage` |
+| POST | `/{id}/issue`, `/{id}/close`, `/{id}/cancel` | `pur.rfq.manage` |
+| POST | `/{id}/open` – mở niêm phong sau khi đóng | `pur.rfq.open` |
+| GET / POST | `/{id}/comparison`, `/{id}/evaluations` (422 `RFQ_SEALED` khi chưa mở) | `pur.rfq.view` / `pur.rfq.manage` |
+| POST | `/{id}/award` `{quotationId, reason}` → workflow `QUOTE_AWARD` | `pur.rfq.manage` |
+
+## Cổng NCC – `/api/portal` (chỉ người dùng `UserType = SUPPLIER`)
+| Method | Đường dẫn | Ghi chú |
+|---|---|---|
+| GET / PUT | `/profile` | hồ sơ của chính đối tác |
+| POST | `/legal-documents` | khai báo giấy tờ (chờ nội bộ xác minh) |
+| GET | `/rfqs`, `/rfqs/{id}` | chỉ RFQ được mời; chỉ báo giá và kết quả **của mình** |
+| POST | `/rfqs/{id}/quotations`, `/rfqs/{id}/decline` | trước hạn; nộp lại tạo bản sửa đổi mới |
+
+## CRM, đấu thầu, BOQ
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/crm/opportunities`, `/opportunities/{id}`, `/pipeline`, `/activities` | `crm.opportunity.view` |
+| POST / PUT | `/api/crm/opportunities[/{id}]`, `/opportunities/{id}/stage` | `crm.opportunity.manage` |
+| POST | `/api/crm/activities`, `/activities/{id}/complete` | `crm.activity.manage` |
+| GET | `/api/tenders`, `/{id}` | `tnd.package.view` |
+| POST / PUT / DELETE | `/api/tenders[/{id}]`, `/tasks[/{taskId}][/status]`, `/competitors[/{id}]`, `/submit`, `/opened`, `/result`, `/cancel` | `tnd.package.manage` |
+| POST | `/api/tenders/{id}/price-revisions` → workflow `TENDER_PRICE` (duyệt cần `tnd.price.approve`) | `tnd.package.manage` |
+| GET | `/api/boqs?projectId=&tenderPackageId=`, `/{id}`, `/cost-codes` | `est.boq.view` (+ phạm vi) |
+| POST / PUT / DELETE | `/api/boqs`, `/{id}/items[/{itemId}]`, `/{id}/lock`, `/{id}/versions`, `/cost-codes` | `est.boq.manage` |
+| POST | `/api/boqs/{id}/approve` | `est.estimate.approve` |
+| POST | `/api/estimates`, `/{id}/approve`, `/{id}/reject` | `est.estimate.manage` / `est.estimate.approve` |
+
+## API theo lộ trình (giai đoạn 3–6)
+Mỗi phân hệ sẽ theo cùng mẫu: `GET list/detail/export`, `POST/PUT` chứng từ nháp, `POST /{id}/submit` (workflow), các hành động nghiệp vụ (`/receive`, `/issue`, `/accept`, `/award`, `/confirm-payment`…). Danh sách dự kiến: `/api/subcontracts`, `/api/contracts`, `/api/purchase-requests`, `/api/purchase-orders`, `/api/warehouses`, `/api/stock-documents`, `/api/site-diaries`, `/api/acceptances`, `/api/payment-claims`, `/api/budgets`, `/api/payables`, `/api/payment-plans`, `/api/bank-accounts`, `/api/equipment`, `/api/reports`, `/api/ai/*`.

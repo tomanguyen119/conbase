@@ -12,6 +12,8 @@ import { InstanceTimeline } from '../../modules/workflow/InstanceTimeline';
 import { DocumentTable } from '../../modules/documents/DocumentTable';
 import { DocumentDetailDialog } from '../../modules/documents/DocumentDrawer';
 import { UploadDialog } from '../../modules/documents/UploadDialog';
+import { BoqListCard } from '../../modules/estimates/BoqListCard';
+import { ProjectRfqCard } from '../../modules/rfqs/ProjectRfqCard';
 import { adminApi, projectApi, workflowApi } from '../../services/api';
 import { HttpError } from '../../services/http';
 import { useCrumb } from '../../stores/breadcrumbStore';
@@ -170,6 +172,8 @@ export default function ProjectDetailPage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const canUpdate = useCan(P.prj.update);
   const canApprove = useCan(P.prj.approve);
+  const canBoq = useCan(P.est.boqView);
+  const canRfq = useCan(P.rfq.view);
   useCrumb(`/projects/${id}`, q.data?.projectCode);
 
   if (q.isLoading) return <PageLoader />;
@@ -200,12 +204,15 @@ export default function ProjectDetailPage() {
 
       <div className="mb-4">
         <Tabs idPrefix="prj" value={tab} onChange={k => setSp(s => { s.set('tab', k); return s; }, { replace: true })}
-          items={[{ key: 'overview', label: 'Tổng quan' }, { key: 'members', label: 'Thành viên', count: p.members.filter(m => m.isActive).length }, { key: 'documents', label: 'Tài liệu', count: p.links.documents }, { key: 'approval', label: 'Phê duyệt' }]} />
+          items={[{ key: 'overview', label: 'Tổng quan' }, { key: 'members', label: 'Thành viên', count: p.members.filter(m => m.isActive).length }, { key: 'documents', label: 'Tài liệu', count: p.links.documents },
+            ...(canBoq ? [{ key: 'boq', label: 'BOQ & dự toán' }] : []), ...(canRfq ? [{ key: 'rfq', label: 'Báo giá' }] : []), { key: 'approval', label: 'Phê duyệt' }]} />
       </div>
       <div role="tabpanel" id={`prj-panel-${tab}`} aria-labelledby={`prj-${tab}`}>
         {tab === 'overview' && <Overview p={p} />}
         {tab === 'members' && <Members p={p} />}
         {tab === 'documents' && <Documents p={p} />}
+        {tab === 'boq' && canBoq && <BoqListCard projectId={p.id} editable={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}
+        {tab === 'rfq' && canRfq && <ProjectRfqCard projectId={p.id} canCreate={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}
         {tab === 'approval' && <Approval p={p} />}
       </div>
 
