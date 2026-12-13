@@ -21,7 +21,8 @@ public sealed record LedgerSourceTotal(string Category, string Stage, string Sou
 public sealed record ProjectCostSummary(long ProjectId, string CurrencyCode, decimal BudgetAmount, decimal ContractValue,
     decimal CommittedCost, decimal IncurredCost, decimal SettledCost, decimal CommittedRevenue, decimal BudgetRemaining,
     decimal PoCommittedLedger, decimal PoCommittedDocuments, decimal ContractCommittedLedger, decimal ContractCommittedDocuments,
-    bool PoReconciled, bool ContractReconciled, IReadOnlyList<LedgerSourceTotal> BySource);
+    bool PoReconciled, bool ContractReconciled, decimal StockIncurredLedger, decimal StockIncurredDocuments, decimal EquipmentIncurredLedger,
+    decimal EquipmentIncurredDocuments, bool StockReconciled, bool EquipmentReconciled, IReadOnlyList<LedgerSourceTotal> BySource);
 
 public sealed class LedgerQuery : ListQuery
 {
@@ -41,7 +42,7 @@ public interface ILedgerRepository
 /// <summary>Read side of the project cost ledger (write side is used by the document handlers).</summary>
 public sealed class LedgerService(ILedgerRepository repo, ICurrentUser me, IAuthorizationService authz)
 {
-    public static readonly string[] SourceTypes = [Ledger.SourcePo, Ledger.SourceContract, Ledger.SourceVariation];
+    public static readonly string[] SourceTypes = [Ledger.SourcePo, Ledger.SourceContract, Ledger.SourceVariation, Ledger.SourceStock, Ledger.SourceEquipment];
 
     public async Task<ProjectCostSummary> SummaryAsync(long projectId)
     {
@@ -69,6 +70,15 @@ public sealed class LedgerPoster(ILedgerRepository repo, IAdminRepository admin,
         if (postings.Count == 0) return;
         await EnsureOpenAsync(tenantId, companyId);
         await repo.PostAsync(tenantId, companyId, clock.Today, postings);
+    }
+
+    /// <summary>Posts with the source document's own date (e.g. a stock document); that date must be in an open period.</summary>
+    public async Task PostAtAsync(long tenantId, long companyId, DateOnly date, IReadOnlyList<LedgerPosting> postings)
+    {
+        if (postings.Count == 0) return;
+        if (await admin.IsDateInClosedPeriodAsync(tenantId, companyId, date))
+            throw new BusinessRuleException("PERIOD_CLOSED", $"Ngày {date:dd/MM/yyyy} thuộc kỳ kế toán đã khóa sổ – không thể ghi sổ chi phí.");
+        await repo.PostAsync(tenantId, companyId, date, postings);
     }
 
     public async Task<int> ReverseAsync(long companyId, string sourceType, long sourceId, string description)

@@ -30,7 +30,12 @@ public static class RoleTemplates
         ("PROJECT_MANAGER", "Giám đốc dự án", "Quản lý dự án được phân công", p => p.StartsWith("prj.") && p != Permissions.Project.Create
             || p.StartsWith("doc.document.") && p != Permissions.Document.Manage || p == Permissions.Core.PartnerView || p.StartsWith("ops.") || p.StartsWith("acp.acceptance")
             || p is "pur.request.create" or "est.boq.view" or "ctr.contract.view" or "inv.stock.view" or "fin.budget.view" or "ai.assistant.use" or Permissions.Rfq.View
-            || p is Permissions.Purchase.RequestView or Permissions.Purchase.OrderView or Permissions.Subcontract.PackageView or Permissions.Finance.LedgerView),
+            || p is Permissions.Purchase.RequestView or Permissions.Purchase.OrderView or Permissions.Subcontract.PackageView or Permissions.Finance.LedgerView
+                or Permissions.Equipment.View),
+        ("WAREHOUSE", "Kho – Thiết bị", "Thủ kho: nhập xuất, chuyển kho, kiểm kê; quản lý thiết bị, nhật ký máy, chi phí vận hành",
+            p => p.StartsWith("inv.") || p.StartsWith("eqp.")
+            || p is Permissions.Material.View or Permissions.Purchase.OrderView or Permissions.Project.View or Permissions.Core.PartnerView
+                or Permissions.Document.View or Permissions.Document.Upload),
         ("PROCUREMENT", "Phòng mua hàng", "Mua hàng, báo giá, nhà cung cấp", p => p.StartsWith("pur.") && !p.EndsWith(".approve") && p != Permissions.Rfq.Open || p.StartsWith("mat.material")
             || p is Permissions.Vendor.View or Permissions.Vendor.Manage or Permissions.Estimate.BoqView
             || p is Permissions.Subcontract.PackageView or Permissions.Subcontract.PackageManage or Permissions.Contract.View or Permissions.Contract.Manage
@@ -45,10 +50,12 @@ public static class RoleTemplates
                 or Permissions.Subcontract.PackageView or Permissions.Subcontract.PackageManage or Permissions.Contract.View),
         ("ACCOUNTANT", "Tài chính kế toán", "Công nợ, thanh toán, ngân sách", p => p.StartsWith("fin.") && !p.EndsWith(".approve") || p.StartsWith("pay.") && !p.EndsWith(".approve")
             || p is Permissions.Core.PartnerView or Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload or "ctr.contract.view" or "acp.claim.manage"
-                or Permissions.Purchase.OrderView),
+                or Permissions.Purchase.OrderView or Permissions.Inventory.StockView or Permissions.Equipment.View),
+        // four-eyes: the engineer reports; confirming diaries and verifying progress belongs to the project manager
         ("SITE_ENGINEER", "Kỹ sư công trường", "Nhật ký, khối lượng, sự cố, ảnh hiện trường", p => p.StartsWith("ops.")
+            && p is not (Permissions.Construction.DiaryConfirm or Permissions.Construction.ProgressVerify)
             || p is Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload or "pur.request.create" or "acp.acceptance.manage" or "inv.stock.view"
-                or Permissions.Purchase.RequestView),
+                or Permissions.Purchase.RequestView or Permissions.Equipment.View),
         ("VIEWER", "Chỉ xem", "Chỉ xem dữ liệu nghiệp vụ trong phạm vi (không gồm quản trị hệ thống)",
             p => p.EndsWith(".view") && (!p.StartsWith("core.") || p == Permissions.Core.PartnerView) && p != Permissions.Workflow.InstanceView),
     ];

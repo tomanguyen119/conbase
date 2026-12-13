@@ -1,0 +1,201 @@
+using Conbase.Application.Abstractions;
+using Conbase.Application.Equipment;
+using Conbase.Infrastructure.Data;
+using Conbase.Shared;
+
+namespace Conbase.Infrastructure.Repositories;
+
+public sealed class EquipmentRepository(IDbSession db) : RepositoryBase(db), IEquipmentRepository
+{
+    private static readonly Dictionary<string, string> Sorts = new()
+    {
+        ["equipmentCode"] = "e.EquipmentCode", ["equipmentName"] = "e.EquipmentName", ["equipmentType"] = "e.EquipmentType", ["condition"] = "e.Condition",
+    };
+
+    private const string Reversed = "CAST(CASE WHEN EXISTS (SELECT 1 FROM fin.ProjectLedger r WHERE r.SourceType = N'EQUIPMENT' AND r.SourceId = c.Id AND r.ReversalOfId IS NOT NULL) THEN 1 ELSE 0 END AS bit)";
+
+    public async Task<PagedResult<EquipmentListItem>> ListAsync(long tenantId, long companyId, EquipmentQuery q)
+    {
+        const string where = """
+            e.TenantId = @tenantId AND e.CompanyId = @companyId AND e.IsDeleted = 0
+            AND (@type IS NULL OR e.EquipmentType = @type) AND (@condition IS NULL OR e.Condition = @condition) AND (@status IS NULL OR e.Status = @status)
+            AND (@projectId IS NULL OR e.CurrentProjectId = @projectId)
+            AND (@search IS NULL OR e.EquipmentCode LIKE @search OR e.EquipmentName LIKE @search OR e.PlateNo LIKE @search OR e.SerialNo LIKE @search)
+            """;
+        const string from = "FROM eqp.Equipment e LEFT JOIN core.Partner pa ON pa.Id = e.OwnerPartnerId LEFT JOIN prj.Project p ON p.Id = e.CurrentProjectId";
+        var p = new { tenantId, companyId, type = q.EquipmentType, condition = q.Condition, status = q.Status, projectId = q.ProjectId, search = Like(q.Search), q.Offset, q.PageSize };
+        var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) {from} WHERE {where}", p);
+        var order = q.Sort is null || !Sorts.ContainsKey(q.Sort) ? "e.Status, e.EquipmentCode" : q.ResolveSort(Sorts, "e.Id");
+        var items = await QueryAsync<EquipmentListItem>($"""
+            SELECT e.Id, e.EquipmentCode, e.EquipmentName, e.EquipmentType, e.Model, e.PlateNo, e.OwnershipType, pa.PartnerName AS OwnerName, e.CurrentProjectId,
+                   p.ProjectCode AS CurrentProjectCode, p.ProjectName AS CurrentProjectName, e.Condition, e.Status
+            {from} WHERE {where} ORDER BY {order}, e.Id OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
+            """, p);
+        return new PagedResult<EquipmentListItem>(items.ToList(), q.Page, q.PageSize, total);
+    }
+
+    public Task<EquipmentRow?> RowAsync(long tenantId, long companyId, long id, bool forUpdate = false) =>
+        FirstAsync<EquipmentRow?>($"""
+            SELECT Id, EquipmentCode, Condition, Status, CurrentProjectId, OwnershipType FROM eqp.Equipment {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")}
+            WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @id AND IsDeleted = 0
+            """, new { tenantId, companyId, id });
+
+    private sealed record Head(long Id, string EquipmentCode, string EquipmentName, string EquipmentType, string? Model, string? SerialNo, string? PlateNo,
+        string OwnershipType, long? OwnerPartnerId, string? OwnerName, DateOnly? PurchaseDate, decimal PurchaseCost, int? UsefulLifeMonths, decimal ResidualValue,
+        long? CurrentProjectId, string? CurrentProjectCode, string? CurrentProjectName, string Condition, string Status, string RowVersion, decimal TotalHours,
+        decimal TotalOperatingCost);
+
+    public async Task<EquipmentDetail?> GetAsync(long tenantId, long id)
+    {
+        using var g = await MultiAsync($"""
+            SELECT e.Id, e.EquipmentCode, e.EquipmentName, e.EquipmentType, e.Model, e.SerialNo, e.PlateNo, e.OwnershipType, e.OwnerPartnerId,
+                   pa.PartnerName AS OwnerName, e.PurchaseDate, e.PurchaseCost, e.UsefulLifeMonths, e.ResidualValue, e.CurrentProjectId,
+                   p.ProjectCode AS CurrentProjectCode, p.ProjectName AS CurrentProjectName, e.Condition, e.Status, {RowVersionB64("e.RowVersion")} AS RowVersion,
+                   ISNULL((SELECT SUM(u.Hours) FROM eqp.UsageLog u WHERE u.EquipmentId = e.Id), 0) AS TotalHours,
+                   ISNULL((SELECT SUM(c.Amount) FROM eqp.OperatingCost c WHERE c.EquipmentId = e.Id AND {Reversed} = 0), 0) AS TotalOperatingCost
+            FROM eqp.Equipment e LEFT JOIN core.Partner pa ON pa.Id = e.OwnerPartnerId LEFT JOIN prj.Project p ON p.Id = e.CurrentProjectId
+            WHERE e.TenantId = @tenantId AND e.Id = @id AND e.IsDeleted = 0;
+
+            SELECT a.Id, a.ProjectId, p.ProjectCode, p.ProjectName, a.FromDate, a.ToDate, a.DailyRate, a.ResponsibleUserId, u.FullName AS ResponsibleName, a.Status
+            FROM eqp.Assignment a JOIN prj.Project p ON p.Id = a.ProjectId LEFT JOIN core.AppUser u ON u.Id = a.ResponsibleUserId
+            WHERE a.EquipmentId = @id ORDER BY a.FromDate DESC, a.Id DESC;
+
+            SELECT m.Id, m.MaintenanceType, m.PlannedDate, m.PerformedDate, m.VendorPartnerId, pa.PartnerName AS VendorName, m.ProjectId, p.ProjectCode, m.Cost,
+                   m.MeterReading, m.Description, m.Status
+            FROM eqp.Maintenance m LEFT JOIN core.Partner pa ON pa.Id = m.VendorPartnerId LEFT JOIN prj.Project p ON p.Id = m.ProjectId
+            WHERE m.EquipmentId = @id ORDER BY ISNULL(m.PerformedDate, m.PlannedDate) DESC, m.Id DESC;
+
+            SELECT TOP 60 u.Id, u.ProjectId, p.ProjectCode, u.UsageDate, u.Hours, u.FuelLiters, u.OperatorName, u.Note
+            FROM eqp.UsageLog u JOIN prj.Project p ON p.Id = u.ProjectId WHERE u.EquipmentId = @id ORDER BY u.UsageDate DESC, u.Id DESC;
+
+            SELECT c.Id, c.ProjectId, p.ProjectCode, c.CostDate, c.CostType, c.Amount, c.Description, {Reversed} AS Reversed, c.CreatedAt, cu.FullName AS CreatedByName
+            FROM eqp.OperatingCost c JOIN prj.Project p ON p.Id = c.ProjectId LEFT JOIN core.AppUser cu ON cu.Id = c.CreatedBy
+            WHERE c.EquipmentId = @id ORDER BY c.CostDate DESC, c.Id DESC;
+            """, new { tenantId, id });
+        var h = await g.ReadFirstOrDefaultAsync<Head>();
+        if (h is null) return null;
+        var assignments = (await g.ReadAsync<AssignmentDto>()).ToList();
+        var maintenance = (await g.ReadAsync<MaintenanceDto>()).ToList();
+        var usage = (await g.ReadAsync<UsageDto>()).ToList();
+        var costs = (await g.ReadAsync<OperatingCostDto>()).ToList();
+        return new EquipmentDetail(h.Id, h.EquipmentCode, h.EquipmentName, h.EquipmentType, h.Model, h.SerialNo, h.PlateNo, h.OwnershipType, h.OwnerPartnerId,
+            h.OwnerName, h.PurchaseDate, h.PurchaseCost, h.UsefulLifeMonths, h.ResidualValue, h.CurrentProjectId, h.CurrentProjectCode, h.CurrentProjectName,
+            h.Condition, h.Status, h.RowVersion, h.TotalHours, h.TotalOperatingCost, assignments, maintenance, usage, costs);
+    }
+
+    public async Task<bool> CodeExistsAsync(long companyId, string code, long? excludeId) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM eqp.Equipment WHERE CompanyId = @companyId AND EquipmentCode = @code AND (@excludeId IS NULL OR Id <> @excludeId)",
+            new { companyId, code, excludeId }) > 0;
+
+    public async Task<string> NextCodeAsync(long companyId)
+    {
+        var n = await ScalarAsync<int>("SELECT COUNT(*) FROM eqp.Equipment WITH (UPDLOCK, HOLDLOCK) WHERE CompanyId = @companyId", new { companyId });
+        for (var i = n + 1; ; i++)
+        {
+            var code = $"TB-{i:0000}";
+            if (!await CodeExistsAsync(companyId, code, null)) return code;
+        }
+    }
+
+    public Task<long> InsertAsync(long tenantId, long companyId, string code, EquipmentInput i, long userId) =>
+        ScalarAsync<long>("""
+            INSERT eqp.Equipment(TenantId, CompanyId, EquipmentCode, EquipmentName, EquipmentType, Model, SerialNo, PlateNo, OwnershipType, OwnerPartnerId,
+                PurchaseDate, PurchaseCost, UsefulLifeMonths, ResidualValue, Condition, Status, CreatedBy)
+            OUTPUT inserted.Id
+            VALUES (@tenantId, @companyId, @code, @EquipmentName, @EquipmentType, @Model, @SerialNo, @PlateNo, @OwnershipType, @OwnerPartnerId, @PurchaseDate,
+                ISNULL(@PurchaseCost, 0), @UsefulLifeMonths, ISNULL(@ResidualValue, 0), N'AVAILABLE', N'ACTIVE', @userId)
+            """, new { tenantId, companyId, code, i.EquipmentName, i.EquipmentType, i.Model, i.SerialNo, i.PlateNo, i.OwnershipType, i.OwnerPartnerId,
+            i.PurchaseDate, i.PurchaseCost, i.UsefulLifeMonths, i.ResidualValue, userId });
+
+    public async Task<bool> UpdateAsync(long id, EquipmentInput i, byte[] rowVersion, long userId) =>
+        await ExecAsync("""
+            UPDATE eqp.Equipment SET EquipmentCode = @EquipmentCode, EquipmentName = @EquipmentName, EquipmentType = @EquipmentType, Model = @Model,
+                   SerialNo = @SerialNo, PlateNo = @PlateNo, OwnershipType = @OwnershipType, OwnerPartnerId = @OwnerPartnerId, PurchaseDate = @PurchaseDate,
+                   PurchaseCost = ISNULL(@PurchaseCost, 0), UsefulLifeMonths = @UsefulLifeMonths, ResidualValue = ISNULL(@ResidualValue, 0),
+                   UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+            WHERE Id = @id AND RowVersion = @rowVersion
+            """, new { id, i.EquipmentCode, i.EquipmentName, i.EquipmentType, i.Model, i.SerialNo, i.PlateNo, i.OwnershipType, i.OwnerPartnerId,
+            i.PurchaseDate, i.PurchaseCost, i.UsefulLifeMonths, i.ResidualValue, rowVersion, userId }) == 1;
+
+    public Task SetStateAsync(long id, string condition, string status, long? currentProjectId, long userId) =>
+        ExecAsync("""
+            UPDATE eqp.Equipment SET Condition = @condition, Status = @status, CurrentProjectId = @currentProjectId, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+            WHERE Id = @id
+            """, new { id, condition, status, currentProjectId, userId });
+
+    public Task<string?> ProjectStatusAsync(long tenantId, long companyId, long projectId) =>
+        FirstAsync<string?>("SELECT Status FROM prj.Project WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @projectId AND IsDeleted = 0",
+            new { tenantId, companyId, projectId });
+
+    public async Task<bool> PartnerExistsAsync(long tenantId, long partnerId) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM core.Partner WHERE TenantId = @tenantId AND Id = @partnerId AND IsDeleted = 0", new { tenantId, partnerId }) > 0;
+
+    public async Task<bool> InternalUserAsync(long tenantId, long userId) =>
+        await ScalarAsync<int>("""
+            SELECT COUNT(*) FROM core.AppUser WHERE TenantId = @tenantId AND Id = @userId AND IsDeleted = 0 AND UserType = N'INTERNAL' AND Status = N'ACTIVE'
+            """, new { tenantId, userId }) > 0;
+
+    public Task<ActiveAssignment?> ActiveAssignmentAsync(long equipmentId) =>
+        FirstAsync<ActiveAssignment?>("SELECT TOP 1 Id, ProjectId, FromDate FROM eqp.Assignment WHERE EquipmentId = @equipmentId AND Status = N'ACTIVE' ORDER BY Id DESC",
+            new { equipmentId });
+
+    public Task<DateOnly?> LastReturnDateAsync(long equipmentId) =>
+        FirstAsync<DateOnly?>("SELECT TOP 1 ToDate FROM eqp.Assignment WHERE EquipmentId = @equipmentId AND Status = N'RETURNED' ORDER BY ToDate DESC", new { equipmentId });
+
+    public async Task<bool> AssignedOnAsync(long equipmentId, long projectId, DateOnly date) =>
+        await ScalarAsync<int>("""
+            SELECT COUNT(*) FROM eqp.Assignment WHERE EquipmentId = @equipmentId AND ProjectId = @projectId AND Status IN (N'ACTIVE', N'RETURNED')
+              AND FromDate <= @date AND (ToDate IS NULL OR ToDate >= @date)
+            """, new { equipmentId, projectId, date }) > 0;
+
+    public Task<long> InsertAssignmentAsync(long tenantId, long equipmentId, AssignInput i, DateOnly from, long userId) =>
+        ScalarAsync<long>("""
+            INSERT eqp.Assignment(TenantId, EquipmentId, ProjectId, FromDate, DailyRate, ResponsibleUserId, Status, CreatedBy)
+            OUTPUT inserted.Id VALUES (@tenantId, @equipmentId, @ProjectId, @from, ISNULL(@DailyRate, 0), @ResponsibleUserId, N'ACTIVE', @userId)
+            """, new { tenantId, equipmentId, i.ProjectId, from, i.DailyRate, i.ResponsibleUserId, userId });
+
+    public Task ReturnAssignmentAsync(long id, DateOnly to, long userId) =>
+        ExecAsync("UPDATE eqp.Assignment SET ToDate = @to, Status = N'RETURNED', UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId WHERE Id = @id AND Status = N'ACTIVE'",
+            new { id, to, userId });
+
+    public async Task<bool> UsageExistsAsync(long equipmentId, long projectId, DateOnly date) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM eqp.UsageLog WITH (UPDLOCK, HOLDLOCK) WHERE EquipmentId = @equipmentId AND ProjectId = @projectId AND UsageDate = @date",
+            new { equipmentId, projectId, date }) > 0;
+
+    public Task InsertUsageAsync(long tenantId, long equipmentId, long projectId, DateOnly date, UsageInput i, long userId) =>
+        ExecAsync("""
+            INSERT eqp.UsageLog(TenantId, EquipmentId, ProjectId, UsageDate, Hours, FuelLiters, OperatorName, Note, CreatedBy)
+            VALUES (@tenantId, @equipmentId, @projectId, @date, @Hours, ISNULL(@FuelLiters, 0), @OperatorName, @Note, @userId)
+            """, new { tenantId, equipmentId, projectId, date, i.Hours, i.FuelLiters, i.OperatorName, i.Note, userId });
+
+    public Task<long> InsertMaintenanceAsync(long tenantId, long equipmentId, long? projectId, MaintenanceInput i, long userId) =>
+        ScalarAsync<long>("""
+            INSERT eqp.Maintenance(TenantId, EquipmentId, MaintenanceType, PlannedDate, VendorPartnerId, ProjectId, Cost, Description, Status, CreatedBy)
+            OUTPUT inserted.Id VALUES (@tenantId, @equipmentId, @MaintenanceType, @PlannedDate, @VendorPartnerId, @projectId, ISNULL(@Cost, 0), @Description, N'PLANNED', @userId)
+            """, new { tenantId, equipmentId, projectId, i.MaintenanceType, i.PlannedDate, i.VendorPartnerId, i.Cost, i.Description, userId });
+
+    private sealed record MaintRow(long EquipmentId, string Status);
+
+    public async Task<(long EquipmentId, string Status)?> MaintenanceAsync(long tenantId, long id)
+    {
+        var r = await FirstAsync<MaintRow?>("SELECT EquipmentId, Status FROM eqp.Maintenance WHERE TenantId = @tenantId AND Id = @id", new { tenantId, id });
+        return r is null ? null : (r.EquipmentId, r.Status);
+    }
+
+    public async Task<bool> SetMaintenanceAsync(long id, string to, DateOnly? performed, decimal? cost, decimal? meter, string? description, long userId) =>
+        await ExecAsync("""
+            UPDATE eqp.Maintenance SET Status = @to, PerformedDate = ISNULL(@performed, PerformedDate), Cost = ISNULL(@cost, Cost),
+                   MeterReading = ISNULL(@meter, MeterReading), Description = ISNULL(@description, Description), UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+            WHERE Id = @id AND Status = N'PLANNED'
+            """, new { id, to, performed, cost, meter, description, userId }) == 1;
+
+    public Task<long> InsertCostAsync(long tenantId, long equipmentId, long projectId, DateOnly date, OperatingCostInput i, long userId) =>
+        ScalarAsync<long>("""
+            INSERT eqp.OperatingCost(TenantId, EquipmentId, ProjectId, CostDate, CostType, Amount, Description, CreatedBy)
+            OUTPUT inserted.Id VALUES (@tenantId, @equipmentId, @projectId, @date, @CostType, @Amount, @Description, @userId)
+            """, new { tenantId, equipmentId, projectId, date, i.CostType, i.Amount, i.Description, userId });
+
+    public Task<CostRow?> CostAsync(long tenantId, long id) =>
+        FirstAsync<CostRow?>($"SELECT c.Id, c.EquipmentId, c.ProjectId, c.Amount, {Reversed} AS Reversed FROM eqp.OperatingCost c WHERE c.TenantId = @tenantId AND c.Id = @id",
+            new { tenantId, id });
+}

@@ -175,8 +175,16 @@ public sealed class ContractService(
         var byBoq = lines.All(l => l.BoqItemId is not null) && lines.Select(l => l.BoqItemId).Distinct().Count() == lines.Count;
         var value = lines.Sum(l => Math.Round(l.Quantity * l.UnitPrice, 4));
         var vat = lines.Count == 0 ? 0 : lines.GroupBy(l => l.VatRate).OrderByDescending(g => g.Count()).First().Key;
+        long? boqId = null;
+        if (byBoq)
+        {
+            var boqs = new HashSet<long>();
+            foreach (var l in lines)
+                if (await repo.BoqItemAsync(me.TenantId, award.ProjectId, l.BoqItemId!.Value) is { } item) boqs.Add(item.BoqId);
+            if (boqs.Count == 1) boqId = boqs.Single(); // lines spread over several BOQs keep the header BOQ empty
+        }
         return await CreateAsync(new ContractInput(type, award.ProjectId, award.PartnerId, input.ContractName ?? $"Hợp đồng theo {award.RfqNo}", input.ContractNo,
-            input.SignedDate, input.EffectiveDate, input.ExpiryDate, award.CurrencyCode, value, vat, 0, 0, 0, byBoq ? "UNIT_PRICE" : "LUMP_SUM", null, award.Id,
+            input.SignedDate, input.EffectiveDate, input.ExpiryDate, award.CurrencyCode, value, vat, 0, 0, 0, byBoq ? "UNIT_PRICE" : "LUMP_SUM", boqId, award.Id,
             award.WorkPackageId, null, null, null,
             byBoq ? lines.Select(l => new ContractLineInput(l.BoqItemId!.Value, l.Quantity, l.UnitPrice)).ToList() : [],
             [new PaymentTermInput("Thanh toán theo khối lượng nghiệm thu", "PROGRESS", 100, null, 30, null)]));

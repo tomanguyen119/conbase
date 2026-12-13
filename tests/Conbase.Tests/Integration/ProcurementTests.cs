@@ -259,6 +259,7 @@ public class ContractTests(ConbaseFactory f)
         Assert.Equal(("SUBCONTRACT", "COST", "UNIT_PRICE", "DRAFT"), (contract.ContractType, contract.Direction, contract.PricingType, contract.Status));
         Assert.Equal(100m * 1_500_000m, contract.OriginalValue);
         Assert.Equal(wp.Id, contract.WorkPackageId);
+        Assert.Equal(boq.Id, contract.BoqId); // header BOQ carried over from the awarded lines
         Assert.Equal("AWARD_HAS_CONTRACT", (await admin.PostAsync<ContractDetail>($"/api/contracts/from-award/{award.Id}", new { })).Error!.Code);
         Assert.Equal("AWARD_IS_SUBCONTRACT", (await admin.PostAsync<PoDetail>($"/api/purchase-orders/from-award/{award.Id}", new { })).Error!.Code);
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync<ContractDetail>($"/api/contracts/{contract.Id}/submit", null)).Status); // no signed date yet

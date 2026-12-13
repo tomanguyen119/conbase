@@ -51,6 +51,9 @@ public static class DependencyInjection
         services.AddScoped<IWorkflowDocumentHandler, Contracts.ContractHandler>();
         services.AddScoped<IWorkflowDocumentHandler, Contracts.VariationHandler>();
         services.AddScoped<Subcontracts.WorkPackageService>();
+        services.AddScoped<Inventory.InventoryService>();
+        services.AddScoped<Construction.ConstructionService>();
+        services.AddScoped<Equipment.EquipmentService>();
         services.AddScoped<Documents.PortalFileService>();
         return services;
     }

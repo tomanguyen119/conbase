@@ -1,0 +1,349 @@
+using Conbase.Application.Abstractions;
+using Conbase.Application.Admin;
+using Conbase.Application.Purchasing;
+using Conbase.Application.Rfqs;
+using Conbase.Domain;
+using Conbase.Shared;
+
+namespace Conbase.Application.Equipment;
+
+public sealed class EquipmentQuery : ListQuery
+{
+    public string? EquipmentType { get; set; }
+    public string? Condition { get; set; }
+    public long? ProjectId { get; set; }
+}
+
+public sealed record EquipmentListItem(long Id, string EquipmentCode, string EquipmentName, string EquipmentType, string? Model, string? PlateNo,
+    string OwnershipType, string? OwnerName, long? CurrentProjectId, string? CurrentProjectCode, string? CurrentProjectName, string Condition, string Status);
+public sealed record AssignmentDto(long Id, long ProjectId, string ProjectCode, string ProjectName, DateOnly FromDate, DateOnly? ToDate, decimal DailyRate,
+    long? ResponsibleUserId, string? ResponsibleName, string Status);
+public sealed record MaintenanceDto(long Id, string MaintenanceType, DateOnly? PlannedDate, DateOnly? PerformedDate, long? VendorPartnerId, string? VendorName,
+    long? ProjectId, string? ProjectCode, decimal Cost, decimal? MeterReading, string? Description, string Status);
+public sealed record UsageDto(long Id, long ProjectId, string ProjectCode, DateOnly UsageDate, decimal Hours, decimal FuelLiters, string? OperatorName, string? Note);
+public sealed record OperatingCostDto(long Id, long ProjectId, string ProjectCode, DateOnly CostDate, string CostType, decimal Amount, string? Description,
+    bool Reversed, DateTime CreatedAt, string? CreatedByName);
+public sealed record EquipmentDetail(long Id, string EquipmentCode, string EquipmentName, string EquipmentType, string? Model, string? SerialNo, string? PlateNo,
+    string OwnershipType, long? OwnerPartnerId, string? OwnerName, DateOnly? PurchaseDate, decimal PurchaseCost, int? UsefulLifeMonths, decimal ResidualValue,
+    long? CurrentProjectId, string? CurrentProjectCode, string? CurrentProjectName, string Condition, string Status, string RowVersion, decimal TotalHours,
+    decimal TotalOperatingCost, IReadOnlyList<AssignmentDto> Assignments, IReadOnlyList<MaintenanceDto> Maintenance, IReadOnlyList<UsageDto> Usage,
+    IReadOnlyList<OperatingCostDto> Costs);
+public sealed record EquipmentInput(string? EquipmentCode, string EquipmentName, string EquipmentType, string? Model, string? SerialNo, string? PlateNo,
+    string OwnershipType, long? OwnerPartnerId, DateOnly? PurchaseDate, decimal? PurchaseCost, int? UsefulLifeMonths, decimal? ResidualValue,
+    string? RowVersion = null);
+public sealed record AssignInput(long ProjectId, DateOnly? FromDate, decimal? DailyRate, long? ResponsibleUserId);
+public sealed record ReturnInput(DateOnly? ToDate, string? Condition);
+public sealed record ConditionInput(string Condition);
+public sealed record UsageInput(DateOnly? UsageDate, decimal Hours, decimal? FuelLiters, string? OperatorName, string? Note);
+public sealed record MaintenanceInput(string MaintenanceType, DateOnly? PlannedDate, long? VendorPartnerId, decimal? Cost, string? Description);
+public sealed record CompleteMaintenanceInput(DateOnly? PerformedDate, decimal? Cost, decimal? MeterReading, string? Description);
+public sealed record OperatingCostInput(long? ProjectId, DateOnly? CostDate, string CostType, decimal Amount, string? Description);
+
+public sealed record EquipmentRow(long Id, string EquipmentCode, string Condition, string Status, long? CurrentProjectId, string OwnershipType);
+public sealed record ActiveAssignment(long Id, long ProjectId, DateOnly FromDate);
+public sealed record CostRow(long Id, long EquipmentId, long ProjectId, decimal Amount, bool Reversed);
+
+public static class EquipmentValues
+{
+    public static readonly string[] Types = ["MACHINE", "VEHICLE", "TOOL", "OTHER"];
+    public static readonly string[] Ownership = ["OWNED", "RENTED", "LEASED"];
+    /// <summary>Conditions a user sets directly; IN_USE follows an assignment and DISPOSED the disposal.</summary>
+    public static readonly string[] ManualConditions = ["AVAILABLE", "MAINTENANCE", "BROKEN"];
+    public static readonly string[] MaintenanceTypes = ["PREVENTIVE", "REPAIR", "INSPECTION"];
+    public static readonly string[] CostTypes = ["FUEL", "RENTAL", "REPAIR", "OPERATOR", "TRANSPORT", "OTHER"];
+}
+
+public interface IEquipmentRepository
+{
+    Task<PagedResult<EquipmentListItem>> ListAsync(long tenantId, long companyId, EquipmentQuery q);
+    Task<EquipmentRow?> RowAsync(long tenantId, long companyId, long id, bool forUpdate = false);
+    Task<EquipmentDetail?> GetAsync(long tenantId, long id);
+    Task<bool> CodeExistsAsync(long companyId, string code, long? excludeId);
+    Task<string> NextCodeAsync(long companyId);
+    Task<long> InsertAsync(long tenantId, long companyId, string code, EquipmentInput i, long userId);
+    Task<bool> UpdateAsync(long id, EquipmentInput i, byte[] rowVersion, long userId);
+    Task SetStateAsync(long id, string condition, string status, long? currentProjectId, long userId);
+    Task<string?> ProjectStatusAsync(long tenantId, long companyId, long projectId);
+    Task<bool> PartnerExistsAsync(long tenantId, long partnerId);
+    Task<bool> InternalUserAsync(long tenantId, long userId);
+    Task<ActiveAssignment?> ActiveAssignmentAsync(long equipmentId);
+    Task<DateOnly?> LastReturnDateAsync(long equipmentId);
+    Task<bool> AssignedOnAsync(long equipmentId, long projectId, DateOnly date);
+    Task<long> InsertAssignmentAsync(long tenantId, long equipmentId, AssignInput i, DateOnly from, long userId);
+    Task ReturnAssignmentAsync(long id, DateOnly to, long userId);
+    Task<bool> UsageExistsAsync(long equipmentId, long projectId, DateOnly date);
+    Task InsertUsageAsync(long tenantId, long equipmentId, long projectId, DateOnly date, UsageInput i, long userId);
+    Task<long> InsertMaintenanceAsync(long tenantId, long equipmentId, long? projectId, MaintenanceInput i, long userId);
+    Task<(long EquipmentId, string Status)?> MaintenanceAsync(long tenantId, long id);
+    Task<bool> SetMaintenanceAsync(long id, string to, DateOnly? performed, decimal? cost, decimal? meter, string? description, long userId);
+    Task<long> InsertCostAsync(long tenantId, long equipmentId, long projectId, DateOnly date, OperatingCostInput i, long userId);
+    Task<CostRow?> CostAsync(long tenantId, long id);
+}
+
+/// <summary>
+/// Equipment: register, assignment to projects, usage logs, maintenance and operating costs. Operating costs are the equipment's
+/// project cost (INCURRED, source EQUIPMENT) and are immutable – a wrong entry is reversed in the ledger, never edited or deleted.
+/// </summary>
+public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit,
+    LedgerPoster ledger, IClock clock)
+{
+    public async Task<PagedResult<EquipmentListItem>> ListAsync(EquipmentQuery q)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Equipment.View);
+        return await repo.ListAsync(me.TenantId, me.CompanyId, q);
+    }
+
+    public async Task<EquipmentDetail> GetAsync(long id)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Equipment.View);
+        _ = await repo.RowAsync(me.TenantId, me.CompanyId, id) ?? throw new NotFoundException("Thiết bị", id);
+        return (await repo.GetAsync(me.TenantId, id))!;
+    }
+
+    public async Task<EquipmentDetail> CreateAsync(EquipmentInput input)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Equipment.Manage);
+        var clean = await ValidateAsync(input);
+        var id = await db.InTransactionAsync(async () =>
+        {
+            var code = clean.EquipmentCode ?? await repo.NextCodeAsync(me.CompanyId);
+            if (await repo.CodeExistsAsync(me.CompanyId, code, null)) throw new ConflictException($"Mã thiết bị {code} đã tồn tại.", "DUPLICATE_CODE");
+            var newId = await repo.InsertAsync(me.TenantId, me.CompanyId, code, clean, me.UserId);
+            await audit.WriteAsync("CREATE", "eqp.Equipment", newId, null, clean with { EquipmentCode = code });
+            return newId;
+        });
+        return (await repo.GetAsync(me.TenantId, id))!;
+    }
+
+    public async Task<EquipmentDetail> UpdateAsync(long id, EquipmentInput input)
+    {
+        var row = await ManageAsync(id);
+        var clean = await ValidateAsync(input);
+        var rv = Partners.PartnerService.ParseRowVersion(input.RowVersion);
+        await db.InTransactionAsync(async () =>
+        {
+            var code = clean.EquipmentCode ?? row.EquipmentCode;
+            if (await repo.CodeExistsAsync(me.CompanyId, code, id)) throw new ConflictException($"Mã thiết bị {code} đã tồn tại.", "DUPLICATE_CODE");
+            if (!await repo.UpdateAsync(id, clean with { EquipmentCode = code }, rv, me.UserId))
+                throw new ConflictException("Thiết bị đã được người khác cập nhật. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
+            await audit.WriteAsync("UPDATE", "eqp.Equipment", id, row, clean);
+        });
+        return (await repo.GetAsync(me.TenantId, id))!;
+    }
+
+    public async Task<EquipmentDetail> SetConditionAsync(long id, ConditionInput input)
+    {
+        var row = await ManageAsync(id);
+        if (!EquipmentValues.ManualConditions.Contains(input.Condition)) throw ValidationException.For("condition", "Tình trạng không hợp lệ.");
+        if (row.Condition == "IN_USE") throw new BusinessRuleException("EQUIPMENT_IN_USE", "Thiết bị đang điều động – thu hồi trước khi đổi tình trạng.");
+        await db.InTransactionAsync(async () =>
+        {
+            await repo.SetStateAsync(id, input.Condition, row.Status, null, me.UserId);
+            await audit.WriteAsync("CONDITION", "eqp.Equipment", id, new { row.Condition }, new { input.Condition });
+        });
+        return (await repo.GetAsync(me.TenantId, id))!;
+    }
+
+    /// <summary>Disposal keeps the record and its history; only an unassigned item can be disposed.</summary>
+    public async Task<EquipmentDetail> DisposeAsync(long id, ReasonInput input)
+    {
+        var row = await ManageAsync(id);
+        var reason = AdminService.Required(input.Reason, "reason", 1000);
+        if (row.Condition == "IN_USE") throw new BusinessRuleException("EQUIPMENT_IN_USE", "Thiết bị đang điều động – thu hồi trước khi thanh lý.");
+        await db.InTransactionAsync(async () =>
+        {
+            await repo.SetStateAsync(id, "DISPOSED", "DISPOSED", null, me.UserId);
+            await audit.WriteAsync("DISPOSE", "eqp.Equipment", id, new { row.Status }, new { Status = "DISPOSED", reason });
+        });
+        return (await repo.GetAsync(me.TenantId, id))!;
+    }
+
+    public async Task<EquipmentDetail> AssignAsync(long id, AssignInput input)
+    {
+        var row = await ManageAsync(id);
+        await ProjectAsync(input.ProjectId, requireOpen: true);
+        if (input.DailyRate is < 0) throw ValidationException.For("dailyRate", "Đơn giá ngày không được âm.");
+        if (input.ResponsibleUserId is { } u && !await repo.InternalUserAsync(me.TenantId, u)) throw ValidationException.For("responsibleUserId", "Người phụ trách không hợp lệ.");
+        var from = input.FromDate ?? clock.Today;
+        if (from > clock.Today.AddDays(366)) throw ValidationException.For("fromDate", "Ngày điều động quá xa.");
+        await db.InTransactionAsync(async () =>
+        {
+            var locked = (await repo.RowAsync(me.TenantId, me.CompanyId, id, forUpdate: true))!;
+            if (locked.Condition != "AVAILABLE") throw new BusinessRuleException("EQUIPMENT_NOT_AVAILABLE", "Thiết bị không ở tình trạng sẵn sàng.");
+            if (await repo.LastReturnDateAsync(id) is { } last && from < last)
+                throw ValidationException.For("fromDate", $"Ngày điều động phải từ {last:dd/MM/yyyy} (lần thu hồi gần nhất).");
+            var aid = await repo.InsertAssignmentAsync(me.TenantId, id, input, from, me.UserId);
+            await repo.SetStateAsync(id, "IN_USE", locked.Status, input.ProjectId, me.UserId);
+            await audit.WriteAsync("ASSIGN", "eqp.Equipment", id, new { locked.Condition }, new { assignmentId = aid, input.ProjectId, from });
+        });
+        return (await repo.GetAsync(me.TenantId, id))!;
+    }
+
+    public async Task<EquipmentDetail> ReturnAsync(long id, ReturnInput input)
+    {
+        var row = await ManageAsync(id);
+        var a = await repo.ActiveAssignmentAsync(id) ?? throw new BusinessRuleException("EQUIPMENT_NOT_ASSIGNED", "Thiết bị không đang điều động.");
+        await authz.EnsureProjectAccessAsync(a.ProjectId, Permissions.Equipment.Manage);
+        var to = input.ToDate ?? clock.Today;
+        if (to < a.FromDate) throw ValidationException.For("toDate", "Ngày thu hồi phải sau ngày điều động.");
+        if (to > clock.Today) throw ValidationException.For("toDate", "Ngày thu hồi không được ở tương lai.");
+        var condition = input.Condition ?? "AVAILABLE";
+        if (!EquipmentValues.ManualConditions.Contains(condition)) throw ValidationException.For("condition", "Tình trạng không hợp lệ.");
+        await db.InTransactionAsync(async () =>
+        {
+            await repo.RowAsync(me.TenantId, me.CompanyId, id, forUpdate: true);
+            await repo.ReturnAssignmentAsync(a.Id, to, me.UserId);
+            await repo.SetStateAsync(id, condition, row.Status, null, me.UserId);
+            await audit.WriteAsync("RETURN", "eqp.Equipment", id, new { row.Condition, a.ProjectId }, new { condition, to });
+        });
+        return (await repo.GetAsync(me.TenantId, id))!;
+    }
+
+    public async Task<EquipmentDetail> LogUsageAsync(long id, UsageInput input)
+    {
+        await ManageAsync(id);
+        var a = await repo.ActiveAssignmentAsync(id) ?? throw new BusinessRuleException("EQUIPMENT_NOT_ASSIGNED", "Chỉ ghi nhật ký máy khi thiết bị đang điều động.");
+        await authz.EnsureProjectAccessAsync(a.ProjectId, Permissions.Equipment.Manage);
+        var date = input.UsageDate ?? clock.Today;
+        if (date > clock.Today || date < a.FromDate) throw ValidationException.For("usageDate", "Ngày phải trong thời gian điều động và không ở tương lai.");
+        if (input.Hours is < 0 or > 24) throw ValidationException.For("hours", "Số giờ máy phải từ 0 đến 24.");
+        if (input.FuelLiters is < 0 or > 100000) throw ValidationException.For("fuelLiters", "Nhiên liệu không hợp lệ.");
+        var clean = input with { OperatorName = AdminService.Optional(input.OperatorName, "operatorName", 150), Note = AdminService.Optional(input.Note, "note", 500) };
+        await db.InTransactionAsync(async () =>
+        {
+            if (await repo.UsageExistsAsync(id, a.ProjectId, date)) throw new ConflictException($"Đã có nhật ký máy ngày {date:dd/MM/yyyy}.", "DUPLICATE_USAGE");
+            await repo.InsertUsageAsync(me.TenantId, id, a.ProjectId, date, clean, me.UserId);
+            await audit.WriteAsync("USAGE", "eqp.Equipment", id, null, clean with { UsageDate = date });
+        });
+        return (await repo.GetAsync(me.TenantId, id))!;
+    }
+
+    public async Task<EquipmentDetail> PlanMaintenanceAsync(long id, MaintenanceInput input)
+    {
+        var row = await ManageAsync(id);
+        if (row.Status != "ACTIVE") throw new BusinessRuleException("EQUIPMENT_DISPOSED", "Thiết bị đã thanh lý.");
+        if (!EquipmentValues.MaintenanceTypes.Contains(input.MaintenanceType)) throw ValidationException.For("maintenanceType", "Loại bảo dưỡng không hợp lệ.");
+        if (input.Cost is < 0) throw ValidationException.For("cost", "Chi phí không được âm.");
+        if (input.VendorPartnerId is { } v && !await repo.PartnerExistsAsync(me.TenantId, v)) throw ValidationException.For("vendorPartnerId", "Đơn vị bảo dưỡng không tồn tại.");
+        var clean = input with { Description = AdminService.Optional(input.Description, "description", 2000) };
+        await db.InTransactionAsync(async () =>
+        {
+            var mid = await repo.InsertMaintenanceAsync(me.TenantId, id, row.CurrentProjectId, clean, me.UserId);
+            await audit.WriteAsync("PLAN_MAINTENANCE", "eqp.Maintenance", mid, null, clean);
+        });
+        return (await repo.GetAsync(me.TenantId, id))!;
+    }
+
+    public async Task<EquipmentDetail> CompleteMaintenanceAsync(long maintenanceId, CompleteMaintenanceInput input)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Equipment.Manage);
+        var m = await repo.MaintenanceAsync(me.TenantId, maintenanceId) ?? throw new NotFoundException("Bảo dưỡng", maintenanceId);
+        await ManageAsync(m.EquipmentId);
+        if (m.Status != "PLANNED") throw new BusinessRuleException("INVALID_STATUS", "Lịch bảo dưỡng đã kết thúc.");
+        var performed = input.PerformedDate ?? clock.Today;
+        if (performed > clock.Today) throw ValidationException.For("performedDate", "Ngày thực hiện không được ở tương lai.");
+        if (input.Cost is < 0) throw ValidationException.For("cost", "Chi phí không được âm.");
+        if (input.MeterReading is < 0) throw ValidationException.For("meterReading", "Chỉ số đồng hồ không được âm.");
+        await db.InTransactionAsync(async () =>
+        {
+            if (!await repo.SetMaintenanceAsync(maintenanceId, "DONE", performed, input.Cost, input.MeterReading, AdminService.Optional(input.Description, "description", 2000), me.UserId))
+                throw new ConflictException("Lịch bảo dưỡng vừa thay đổi.", "CONCURRENCY_CONFLICT");
+            await audit.WriteAsync("COMPLETE", "eqp.Maintenance", maintenanceId, new { m.Status }, input);
+        });
+        return (await repo.GetAsync(me.TenantId, m.EquipmentId))!;
+    }
+
+    public async Task<EquipmentDetail> CancelMaintenanceAsync(long maintenanceId)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Equipment.Manage);
+        var m = await repo.MaintenanceAsync(me.TenantId, maintenanceId) ?? throw new NotFoundException("Bảo dưỡng", maintenanceId);
+        await ManageAsync(m.EquipmentId);
+        if (m.Status != "PLANNED") throw new BusinessRuleException("INVALID_STATUS", "Lịch bảo dưỡng đã kết thúc.");
+        await db.InTransactionAsync(async () =>
+        {
+            if (!await repo.SetMaintenanceAsync(maintenanceId, "CANCELLED", null, null, null, null, me.UserId))
+                throw new ConflictException("Lịch bảo dưỡng vừa thay đổi.", "CONCURRENCY_CONFLICT");
+            await audit.WriteAsync("CANCEL", "eqp.Maintenance", maintenanceId, new { m.Status }, new { Status = "CANCELLED" });
+        });
+        return (await repo.GetAsync(me.TenantId, m.EquipmentId))!;
+    }
+
+    /// <summary>Operating cost of a project the equipment worked on (assigned on that date); posted to the project ledger as INCURRED.</summary>
+    public async Task<EquipmentDetail> AddCostAsync(long id, OperatingCostInput input)
+    {
+        var row = await ManageAsync(id);
+        var projectId = input.ProjectId ?? row.CurrentProjectId ?? throw ValidationException.For("projectId", "Chọn dự án chịu chi phí.");
+        await ProjectAsync(projectId, requireOpen: false);
+        if (!EquipmentValues.CostTypes.Contains(input.CostType)) throw ValidationException.For("costType", "Loại chi phí không hợp lệ.");
+        if (input.Amount <= 0) throw ValidationException.For("amount", "Số tiền phải > 0.");
+        var date = input.CostDate ?? clock.Today;
+        if (date > clock.Today) throw ValidationException.For("costDate", "Ngày chi phí không được ở tương lai.");
+        if (!await repo.AssignedOnAsync(id, projectId, date))
+            throw ValidationException.For("costDate", "Thiết bị không điều động cho dự án này vào ngày chi phí.");
+        var clean = input with { ProjectId = projectId, CostDate = date, Description = AdminService.Optional(input.Description, "description", 500) };
+        await db.InTransactionAsync(async () =>
+        {
+            var cid = await repo.InsertCostAsync(me.TenantId, id, projectId, date, clean, me.UserId);
+            await ledger.PostAtAsync(me.TenantId, me.CompanyId, date, [new LedgerPosting(projectId, Ledger.Cost, Ledger.Incurred, null, null, input.Amount,
+                Ledger.SourceEquipment, cid, cid, $"{row.EquipmentCode}: {input.CostType}{(clean.Description is null ? "" : " – " + clean.Description)}")]);
+            await audit.WriteAsync("ADD_COST", "eqp.OperatingCost", cid, null, clean);
+        });
+        return (await repo.GetAsync(me.TenantId, id))!;
+    }
+
+    public async Task<EquipmentDetail> ReverseCostAsync(long costId, ReasonInput input)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Equipment.Manage);
+        var reason = AdminService.Required(input.Reason, "reason", 500);
+        var c = await repo.CostAsync(me.TenantId, costId) ?? throw new NotFoundException("Chi phí thiết bị", costId);
+        await ManageAsync(c.EquipmentId);
+        await authz.EnsureProjectAccessAsync(c.ProjectId, Permissions.Equipment.Manage);
+        if (c.Reversed) throw new BusinessRuleException("ALREADY_REVERSED", "Chi phí đã được đảo.");
+        await db.InTransactionAsync(async () =>
+        {
+            if (await ledger.ReverseAsync(me.CompanyId, Ledger.SourceEquipment, costId, $"Đảo chi phí thiết bị: {reason}") == 0)
+                throw new ConflictException("Chi phí đã được đảo.", "ALREADY_REVERSED");
+            await audit.WriteAsync("REVERSE", "eqp.OperatingCost", costId, null, new { reason });
+        });
+        return (await repo.GetAsync(me.TenantId, c.EquipmentId))!;
+    }
+
+    private async Task<EquipmentRow> ManageAsync(long id)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Equipment.Manage);
+        var row = await repo.RowAsync(me.TenantId, me.CompanyId, id) ?? throw new NotFoundException("Thiết bị", id);
+        if (row.Status != "ACTIVE") throw new BusinessRuleException("EQUIPMENT_DISPOSED", "Thiết bị đã thanh lý.");
+        if (row.CurrentProjectId is { } p) await authz.EnsureProjectAccessAsync(p, Permissions.Equipment.Manage);
+        return row;
+    }
+
+    private async Task ProjectAsync(long projectId, bool requireOpen)
+    {
+        var st = await repo.ProjectStatusAsync(me.TenantId, me.CompanyId, projectId) ?? throw new NotFoundException("Dự án", projectId);
+        await authz.EnsureProjectAccessAsync(projectId, Permissions.Equipment.Manage);
+        if (requireOpen && st is not (ProjectStatus.Planning or ProjectStatus.Active))
+            throw new BusinessRuleException("PROJECT_NOT_OPEN", "Dự án không ở trạng thái nhận thiết bị.");
+    }
+
+    private async Task<EquipmentInput> ValidateAsync(EquipmentInput i)
+    {
+        if (!EquipmentValues.Types.Contains(i.EquipmentType)) throw ValidationException.For("equipmentType", "Loại thiết bị không hợp lệ.");
+        if (!EquipmentValues.Ownership.Contains(i.OwnershipType)) throw ValidationException.For("ownershipType", "Hình thức sở hữu không hợp lệ.");
+        if (i.OwnershipType != "OWNED" && i.OwnerPartnerId is null) throw ValidationException.For("ownerPartnerId", "Thiết bị thuê phải có đơn vị cho thuê.");
+        if (i.OwnerPartnerId is { } p && !await repo.PartnerExistsAsync(me.TenantId, p)) throw ValidationException.For("ownerPartnerId", "Đối tác không tồn tại.");
+        if (i.PurchaseCost is < 0) throw ValidationException.For("purchaseCost", "Nguyên giá không được âm.");
+        if (i.ResidualValue is < 0) throw ValidationException.For("residualValue", "Giá trị còn lại không được âm.");
+        if (i.ResidualValue > (i.PurchaseCost ?? 0) && i.PurchaseCost is not null) throw ValidationException.For("residualValue", "Giá trị thu hồi không vượt nguyên giá.");
+        if (i.UsefulLifeMonths is <= 0 or > 1200) throw ValidationException.For("usefulLifeMonths", "Thời gian sử dụng không hợp lệ.");
+        if (i.PurchaseDate is { } d && d > clock.Today) throw ValidationException.For("purchaseDate", "Ngày mua không được ở tương lai.");
+        var code = AdminService.Optional(i.EquipmentCode, "equipmentCode", 50)?.ToUpperInvariant();
+        if (code is not null && !System.Text.RegularExpressions.Regex.IsMatch(code, "^[A-Z0-9][A-Z0-9._-]*$"))
+            throw ValidationException.For("equipmentCode", "Mã thiết bị chỉ gồm chữ, số, dấu chấm, gạch.");
+        return i with
+        {
+            EquipmentCode = code, EquipmentName = AdminService.Required(i.EquipmentName, "equipmentName"), Model = AdminService.Optional(i.Model, "model", 100),
+            SerialNo = AdminService.Optional(i.SerialNo, "serialNo", 100), PlateNo = AdminService.Optional(i.PlateNo, "plateNo", 30),
+            OwnerPartnerId = i.OwnershipType == "OWNED" ? null : i.OwnerPartnerId,
+        };
+    }
+}

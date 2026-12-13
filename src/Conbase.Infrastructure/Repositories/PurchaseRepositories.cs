@@ -436,6 +436,8 @@ public sealed class LedgerRepository(IDbSession db) : RepositoryBase(db), ILedge
         CASE e.SourceType WHEN N'PO' THEN (SELECT PoNo FROM pur.PurchaseOrder WHERE Id = e.SourceId)
                           WHEN N'CONTRACT' THEN (SELECT ContractNo FROM ctr.Contract WHERE Id = e.SourceId)
                           WHEN N'VARIATION' THEN (SELECT c.ContractNo + N' / ' + v.VariationNo FROM ctr.Variation v JOIN ctr.Contract c ON c.Id = v.ContractId WHERE v.Id = e.SourceId)
+                          WHEN N'STOCK' THEN (SELECT DocNo FROM inv.StockDocument WHERE Id = e.SourceId)
+                          WHEN N'EQUIPMENT' THEN (SELECT q.EquipmentCode FROM eqp.OperatingCost oc JOIN eqp.Equipment q ON q.Id = oc.EquipmentId WHERE oc.Id = e.SourceId)
         END
         """;
 
@@ -456,7 +458,8 @@ public sealed class LedgerRepository(IDbSession db) : RepositoryBase(db), ILedge
         return new PagedResult<LedgerEntryDto>(items.ToList(), q.Page, q.PageSize, total);
     }
 
-    private sealed record Head(string CurrencyCode, decimal BudgetAmount, decimal ContractValue, decimal PoDocuments, decimal ContractDocuments);
+    private sealed record Head(string CurrencyCode, decimal BudgetAmount, decimal ContractValue, decimal PoDocuments, decimal ContractDocuments,
+        decimal StockDocuments, decimal EquipmentDocuments);
 
     public async Task<ProjectCostSummary> SummaryAsync(long tenantId, long projectId)
     {
@@ -465,7 +468,13 @@ public sealed class LedgerRepository(IDbSession db) : RepositoryBase(db), ILedge
                    ISNULL((SELECT SUM(po.SubtotalAmount) FROM pur.PurchaseOrder po WHERE po.ProjectId = p.Id AND po.IsDeleted = 0
                            AND po.Status IN (N'APPROVED', N'SENT', N'PARTIALLY_RECEIVED', N'RECEIVED', N'CLOSED')), 0) AS PoDocuments,
                    ISNULL((SELECT SUM(c.CurrentValue) FROM ctr.Contract c WHERE c.ProjectId = p.Id AND c.IsDeleted = 0 AND c.Direction = N'COST'
-                           AND c.Status IN (N'ACTIVE', N'SUSPENDED', N'COMPLETED', N'LIQUIDATED')), 0) AS ContractDocuments
+                           AND c.Status IN (N'ACTIVE', N'SUSPENDED', N'COMPLETED', N'LIQUIDATED')), 0) AS ContractDocuments,
+                   ISNULL((SELECT SUM(sl.ValueOut - sl.ValueIn) FROM inv.StockLedger sl
+                           JOIN inv.StockDocumentLine dl ON dl.Id = sl.DocumentLineId JOIN inv.StockDocument d ON d.Id = dl.DocumentId
+                           WHERE d.ProjectId = p.Id AND d.Status = N'POSTED'
+                             AND d.DocType IN (N'ISSUE', N'RETURN_FROM_SITE', N'DAMAGE', N'ADJUSTMENT')), 0) AS StockDocuments,
+                   ISNULL((SELECT SUM(oc.Amount) FROM eqp.OperatingCost oc WHERE oc.ProjectId = p.Id AND NOT EXISTS (SELECT 1 FROM fin.ProjectLedger r
+                           WHERE r.SourceType = N'EQUIPMENT' AND r.SourceId = oc.Id AND r.ReversalOfId IS NOT NULL)), 0) AS EquipmentDocuments
             FROM prj.Project p JOIN core.Currency cu ON cu.Id = p.CurrencyId WHERE p.TenantId = @tenantId AND p.Id = @projectId;
 
             SELECT e.Category, e.Stage, e.SourceType, SUM(e.Amount) AS Amount, COUNT(*) AS Entries
@@ -479,8 +488,11 @@ public sealed class LedgerRepository(IDbSession db) : RepositoryBase(db), ILedge
         var committed = Sum("COST", "COMMITTED");
         var poLedger = Sum("COST", "COMMITTED", "PO");
         var contractLedger = Sum("COST", "COMMITTED", "CONTRACT", "VARIATION");
+        var stockLedger = Sum("COST", "INCURRED", "STOCK");
+        var equipmentLedger = Sum("COST", "INCURRED", "EQUIPMENT");
         return new ProjectCostSummary(projectId, h.CurrencyCode, h.BudgetAmount, h.ContractValue, committed, Sum("COST", "INCURRED"), Sum("COST", "SETTLED"),
             Sum("REVENUE", "COMMITTED"), h.BudgetAmount - committed, poLedger, h.PoDocuments, contractLedger, h.ContractDocuments,
-            poLedger == h.PoDocuments, contractLedger == h.ContractDocuments, by);
+            poLedger == h.PoDocuments, contractLedger == h.ContractDocuments, stockLedger, h.StockDocuments, equipmentLedger, h.EquipmentDocuments,
+            stockLedger == h.StockDocuments, equipmentLedger == h.EquipmentDocuments, by);
     }
 }

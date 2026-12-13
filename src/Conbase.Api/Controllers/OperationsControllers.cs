@@ -1,0 +1,80 @@
+using Conbase.Application.Construction;
+using Conbase.Application.Equipment;
+using Conbase.Application.Rfqs;
+using Conbase.Shared;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Conbase.Api.Controllers;
+
+/// <summary>Construction execution scoped to one project: WBS & progress, diaries, quality, safety, incidents.</summary>
+[Route("api/projects/{projectId:long}")]
+public sealed class ProjectOperationsController(ConstructionService svc) : ApiControllerBase
+{
+    [HttpGet("wbs")] public async Task<ActionResult<ApiResponse<ProjectProgress>>> Wbs(long projectId) => Ok(await svc.GetProgressAsync(projectId));
+    [HttpPost("wbs")] public async Task<ActionResult<ApiResponse<ProjectProgress>>> CreateWbs(long projectId, WbsInput input) => Created(await svc.CreateWbsAsync(projectId, input));
+    [HttpPut("wbs/{id:long}")] public async Task<ActionResult<ApiResponse<ProjectProgress>>> UpdateWbs(long projectId, long id, WbsInput input) => Ok(await svc.UpdateWbsAsync(projectId, id, input));
+    [HttpDelete("wbs/{id:long}")] public async Task<ActionResult<ApiResponse<ProjectProgress>>> DeleteWbs(long projectId, long id) => Ok(await svc.DeleteWbsAsync(projectId, id));
+
+    [HttpGet("progress")] public async Task<ActionResult<ApiResponse<PagedResult<ProgressEntryDto>>>> Progress(long projectId, [FromQuery] ProgressQuery q) => Ok(await svc.ListProgressAsync(projectId, q));
+    [HttpPost("progress")] public async Task<ActionResult<ApiResponse<ProgressEntryDto>>> CreateProgress(long projectId, ProgressInput input) => Created(await svc.CreateProgressAsync(projectId, input));
+
+    [HttpGet("diaries")] public async Task<ActionResult<ApiResponse<PagedResult<DiaryListItem>>>> Diaries(long projectId, [FromQuery] ListQuery q) => Ok(await svc.ListDiariesAsync(projectId, q));
+    [HttpPost("diaries")] public async Task<ActionResult<ApiResponse<DiaryDetail>>> CreateDiary(long projectId, DiaryInput input) => Created(await svc.CreateDiaryAsync(projectId, input));
+
+    [HttpGet("inspections")] public async Task<ActionResult<ApiResponse<PagedResult<InspectionDto>>>> Inspections(long projectId, [FromQuery] OpsQuery q) => Ok(await svc.ListInspectionsAsync(projectId, q));
+    [HttpPost("inspections")] public async Task<ActionResult<ApiResponse<InspectionDto>>> CreateInspection(long projectId, InspectionInput input) => Created(await svc.CreateInspectionAsync(projectId, input));
+    [HttpGet("ncrs")] public async Task<ActionResult<ApiResponse<PagedResult<NcrDto>>>> Ncrs(long projectId, [FromQuery] OpsQuery q) => Ok(await svc.ListNcrsAsync(projectId, q));
+    [HttpPost("ncrs")] public async Task<ActionResult<ApiResponse<NcrDto>>> CreateNcr(long projectId, NcrInput input) => Created(await svc.CreateNcrAsync(projectId, input));
+    [HttpGet("safety")] public async Task<ActionResult<ApiResponse<PagedResult<SafetyDto>>>> Safety(long projectId, [FromQuery] OpsQuery q) => Ok(await svc.ListSafetyAsync(projectId, q));
+    [HttpPost("safety")] public async Task<ActionResult<ApiResponse<SafetyDto>>> CreateSafety(long projectId, SafetyInput input) => Created(await svc.CreateSafetyAsync(projectId, input));
+    [HttpGet("incidents")] public async Task<ActionResult<ApiResponse<PagedResult<IncidentDto>>>> Incidents(long projectId, [FromQuery] OpsQuery q) => Ok(await svc.ListIncidentsAsync(projectId, q));
+    [HttpPost("incidents")] public async Task<ActionResult<ApiResponse<IncidentDto>>> ReportIncident(long projectId, IncidentInput input) => Created(await svc.ReportIncidentAsync(projectId, input));
+}
+
+[Route("api/progress-entries")]
+public sealed class ProgressEntriesController(ConstructionService svc) : ApiControllerBase
+{
+    [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<ProgressEntryDto>>> Update(long id, ProgressInput input) => Ok(await svc.UpdateProgressAsync(id, input));
+    [HttpPost("{id:long}/submit")] public async Task<ActionResult<ApiResponse<ProgressEntryDto>>> Submit(long id) => Ok(await svc.SubmitProgressAsync(id));
+    [HttpPost("{id:long}/verify")] public async Task<ActionResult<ApiResponse<ProgressEntryDto>>> Verify(long id) => Ok(await svc.VerifyProgressAsync(id));
+    [HttpPost("{id:long}/reject")] public async Task<ActionResult<ApiResponse<ProgressEntryDto>>> Reject(long id, ReasonInput input) => Ok(await svc.RejectProgressAsync(id, input));
+    [HttpDelete("{id:long}")] public async Task<ActionResult<ApiResponse<object?>>> Delete(long id) { await svc.DeleteProgressAsync(id); return Ok<object?>(null); }
+}
+
+[Route("api/site-diaries")]
+public sealed class SiteDiariesController(ConstructionService svc) : ApiControllerBase
+{
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<DiaryDetail>>> Get(long id) => Ok(await svc.GetDiaryAsync(id));
+    [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<DiaryDetail>>> Update(long id, DiaryInput input) => Ok(await svc.UpdateDiaryAsync(id, input));
+    [HttpPost("{id:long}/submit")] public async Task<ActionResult<ApiResponse<DiaryDetail>>> Submit(long id) => Ok(await svc.SubmitDiaryAsync(id));
+    [HttpPost("{id:long}/confirm")] public async Task<ActionResult<ApiResponse<DiaryDetail>>> Confirm(long id) => Ok(await svc.ConfirmDiaryAsync(id));
+    [HttpPost("{id:long}/return")] public async Task<ActionResult<ApiResponse<DiaryDetail>>> Return(long id, ReasonInput input) => Ok(await svc.ReturnDiaryAsync(id, input));
+}
+
+[Route("api")]
+public sealed class QualitySafetyController(ConstructionService svc) : ApiControllerBase
+{
+    [HttpPost("inspections/{id:long}/complete")] public async Task<ActionResult<ApiResponse<InspectionDto>>> Complete(long id, InspectionResultInput input) => Ok(await svc.CompleteInspectionAsync(id, input));
+    [HttpPost("ncrs/{id:long}/status")] public async Task<ActionResult<ApiResponse<NcrDto>>> NcrStatus(long id, StatusInput input) => Ok(await svc.SetNcrStatusAsync(id, input));
+    [HttpPost("safety-records/{id:long}/close")] public async Task<ActionResult<ApiResponse<SafetyDto>>> CloseSafety(long id, CloseSafetyInput input) => Ok(await svc.CloseSafetyAsync(id, input));
+    [HttpPost("incidents/{id:long}/status")] public async Task<ActionResult<ApiResponse<IncidentDto>>> IncidentStatus(long id, IncidentStatusInput input) => Ok(await svc.SetIncidentStatusAsync(id, input));
+}
+
+[Route("api/equipment")]
+public sealed class EquipmentController(EquipmentService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<EquipmentListItem>>>> List([FromQuery] EquipmentQuery q) => Ok(await svc.ListAsync(q));
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPost] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> Create(EquipmentInput input) => Created(await svc.CreateAsync(input));
+    [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> Update(long id, EquipmentInput input) => Ok(await svc.UpdateAsync(id, input));
+    [HttpPost("{id:long}/condition")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> Condition(long id, ConditionInput input) => Ok(await svc.SetConditionAsync(id, input));
+    [HttpPost("{id:long}/dispose")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> Dispose(long id, ReasonInput input) => Ok(await svc.DisposeAsync(id, input));
+    [HttpPost("{id:long}/assign")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> Assign(long id, AssignInput input) => Ok(await svc.AssignAsync(id, input));
+    [HttpPost("{id:long}/return")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> Return(long id, ReturnInput input) => Ok(await svc.ReturnAsync(id, input));
+    [HttpPost("{id:long}/usage")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> Usage(long id, UsageInput input) => Created(await svc.LogUsageAsync(id, input));
+    [HttpPost("{id:long}/maintenance")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> Maintenance(long id, MaintenanceInput input) => Created(await svc.PlanMaintenanceAsync(id, input));
+    [HttpPost("maintenance/{maintenanceId:long}/complete")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> CompleteMaintenance(long maintenanceId, CompleteMaintenanceInput input) => Ok(await svc.CompleteMaintenanceAsync(maintenanceId, input));
+    [HttpPost("maintenance/{maintenanceId:long}/cancel")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> CancelMaintenance(long maintenanceId) => Ok(await svc.CancelMaintenanceAsync(maintenanceId));
+    [HttpPost("{id:long}/costs")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> AddCost(long id, OperatingCostInput input) => Created(await svc.AddCostAsync(id, input));
+    [HttpPost("costs/{costId:long}/reverse")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> ReverseCost(long costId, ReasonInput input) => Ok(await svc.ReverseCostAsync(costId, input));
+}

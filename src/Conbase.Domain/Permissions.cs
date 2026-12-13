@@ -117,16 +117,41 @@ public static class Permissions
         public const string LedgerView = "fin.ledger.view";
     }
 
+    public static class Inventory
+    {
+        public const string WarehouseManage = "inv.warehouse.manage";
+        public const string StockView = "inv.stock.view";
+        /// <summary>Create and post stock documents (receipt, issue, transfer, return, damage).</summary>
+        public const string StockPost = "inv.stock.post";
+        public const string CountManage = "inv.count.manage";
+    }
+
+    public static class Construction
+    {
+        public const string DiaryManage = "ops.diary.manage";
+        /// <summary>Confirm a submitted site diary (site manager / PM) – never one's own.</summary>
+        public const string DiaryConfirm = "ops.diary.confirm";
+        public const string ProgressVerify = "ops.progress.verify";
+        public const string QualityManage = "ops.quality.manage";
+        public const string SafetyManage = "ops.safety.manage";
+        public const string IncidentReport = "ops.incident.report";
+        /// <summary>Work breakdown structure of a project (weights drive project progress).</summary>
+        public const string WbsManage = "prj.wbs.manage";
+    }
+
+    public static class Equipment
+    {
+        public const string View = "eqp.equipment.view";
+        public const string Manage = "eqp.equipment.manage";
+    }
+
     /// <summary>Catalogue entries for later phases — registered now so roles can be designed up-front.</summary>
     public static readonly string[] Planned =
     [
         "tnd.price.approve",
         "sub.violation.manage",
         "pur.award.approve",
-        "inv.warehouse.manage", "inv.stock.view", "inv.stock.post", "inv.count.manage",
-        "ops.diary.manage", "ops.quality.manage", "ops.safety.manage", "ops.incident.report",
         "acp.acceptance.manage", "acp.acceptance.approve", "acp.claim.manage", "acp.claim.certify",
-        "eqp.equipment.view", "eqp.equipment.manage",
         "fin.budget.view", "fin.budget.manage", "fin.budget.approve", "fin.payable.view", "fin.payable.manage", "fin.receivable.manage", "fin.report.view",
         "pay.plan.view", "pay.plan.manage", "pay.plan.approve", "pay.order.confirm", "pay.bank.manage",
         "rpt.dashboard.manage", "rpt.report.manage", "rpt.datasource.manage",

@@ -187,4 +187,8 @@ public static class Ledger
     public const string SourcePo = "PO";
     public const string SourceContract = "CONTRACT";
     public const string SourceVariation = "VARIATION";
+    /// <summary>Materials consumed by the project: issues, returns from site, losses in a site warehouse (moving average cost).</summary>
+    public const string SourceStock = "STOCK";
+    /// <summary>Equipment operating costs allocated to the project.</summary>
+    public const string SourceEquipment = "EQUIPMENT";
 }
