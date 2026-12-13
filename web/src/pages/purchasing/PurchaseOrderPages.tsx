@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, Edit3, Send, Truck } from 'lucide-react';
+import { Ban, Edit3, PackageCheck, PackageMinus, Send, Truck } from 'lucide-react';
 import { Alert, Button, Card, CardBody, ErrorState, Field, Input, Modal, PageLoader, Select, Tabs, toast } from '../../design-system';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
@@ -12,6 +12,8 @@ import { useCan } from '../../hooks/usePermission';
 import { useListState } from '../../hooks/useListState';
 import { ApprovalCard, Info, today } from '../../modules/purchasing/shared';
 import { poApi } from '../../services/procurementApi';
+import { ReceiveFromPoDialog, StockDocFormDialog } from '../inventory/InventoryPages';
+import { blank } from '../inventory/stockLines';
 import { HttpError } from '../../services/http';
 import { useCrumb } from '../../stores/breadcrumbStore';
 import type { PoDetail, PoListItem } from '../../types/procurement';
@@ -91,7 +93,7 @@ function PoEditDialog({ po, open, onClose, onSaved }: { po: PoDetail; open: bool
   const [lines, setLines] = useState<{ id: number; quantity: string; unitPrice: string; vatRate: string }[]>([]);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     setErrs({}); setF({ orderDate: po.orderDate, delivery: po.expectedDeliveryDate ?? '', terms: po.paymentTerms ?? '' });
     setLines(po.lines.map(l => ({ id: l.id, quantity: String(l.quantity), unitPrice: String(l.unitPrice), vatRate: String(l.vatRate) })));
@@ -138,7 +140,9 @@ export function PoDetailPage() {
   const tab = sp.get('tab') ?? 'lines';
   const q = useQuery({ queryKey: ['po', id], queryFn: () => poApi.get(id) });
   const canManage = useCan(P.pur.orderManage);
-  const [dlg, setDlg] = useState<null | 'edit' | 'submit' | 'send' | 'cancel'>(null);
+  const canStock = useCan(P.inv.stockPost);
+  const nav = useNavigate();
+  const [dlg, setDlg] = useState<null | 'edit' | 'submit' | 'send' | 'cancel' | 'receive' | 'return'>(null);
   useCrumb(`/purchase-orders/${id}`, q.data?.poNo);
   if (q.isLoading) return <PageLoader />;
   if (q.error || !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
@@ -153,10 +157,14 @@ export function PoDetailPage() {
     <>
       <PageHeader title={`Đơn mua hàng ${po.poNo}`} meta={<><LabelBadge map={poStatus} status={po.status} dot /><span className="text-sm text-ink-muted">Ngày đặt {fmtDate(po.orderDate)}</span></>}
         subtitle={<>Nhà cung cấp <Link to={`/vendors/${po.supplierPartnerId}`} className="font-medium text-primary hover:underline">{po.supplierName}</Link> · Dự án <Link to={`/projects/${po.projectId}`} className="font-medium text-primary hover:underline">{po.projectCode}</Link></>}
-        actions={canManage && <>
+        actions={<>
+          {canStock && ['APPROVED', 'SENT', 'PARTIALLY_RECEIVED'].includes(po.status) && <Button variant="secondary" icon={<PackageCheck className="h-4 w-4" />} onClick={() => setDlg('receive')}>Nhập kho</Button>}
+          {canStock && received && <Button variant="secondary" icon={<PackageMinus className="h-4 w-4" />} onClick={() => setDlg('return')}>Trả hàng NCC</Button>}
+          {canManage && <>
           {po.status === 'DRAFT' && <><Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setDlg('edit')}>Sửa</Button><Button icon={<Send className="h-4 w-4" />} onClick={() => setDlg('submit')}>Trình duyệt</Button></>}
           {po.status === 'APPROVED' && <Button icon={<Truck className="h-4 w-4" />} onClick={() => setDlg('send')}>Gửi nhà cung cấp</Button>}
           {cancellable && <Button variant="ghost" icon={<Ban className="h-4 w-4" />} onClick={() => setDlg('cancel')}>Hủy đơn</Button>}
+          </>}
         </>} />
       {committed.includes(po.status) && (
         <Alert tone={po.ledgerCommitted === po.subtotalAmount ? 'success' : 'danger'} className="mb-4">
@@ -196,6 +204,9 @@ export function PoDetailPage() {
         {tab === 'approval' && <ApprovalCard type="PURCHASE_ORDER" id={po.id} title="Phê duyệt đơn mua hàng" />}
       </div>
       <PoEditDialog po={po} open={dlg === 'edit'} onClose={() => setDlg(null)} onSaved={set} />
+      <ReceiveFromPoDialog poId={po.id} poNo={po.poNo} open={dlg === 'receive'} onClose={() => setDlg(null)} />
+      <StockDocFormDialog open={dlg === 'return'} onClose={() => setDlg(null)} onSaved={d => nav(`/stock-documents/${d.id}`)}
+        defaults={{ docType: 'RETURN_TO_SUPPLIER', poId: po.id, poNo: po.poNo, lines: po.lines.filter(l => l.receivedQuantity > 0).map(l => ({ ...blank(), materialId: l.materialId, label: `${l.materialCode} – ${l.materialName}`, uom: l.uomCode, poLineId: l.id, boqItemId: l.boqItemId, costCodeId: l.costCodeId })) }} />
       <ConfirmDialog open={dlg === 'submit'} onClose={() => setDlg(null)} title="Trình duyệt đơn mua hàng" confirmLabel="Trình duyệt"
         message={`Đơn ${fmtMoney(po.totalAmount, po.currencyCode)} được gửi theo quy trình PURCHASE_ORDER. Khi được duyệt, ${fmtMoney(po.subtotalAmount, po.currencyCode)} (chưa VAT) được ghi vào sổ chi phí cam kết của dự án.`}
         onConfirm={async () => { set(await poApi.submit(id)); toast.success('Đã trình duyệt.'); setSp(s => { s.set('tab', 'approval'); return s; }, { replace: true }); }} />

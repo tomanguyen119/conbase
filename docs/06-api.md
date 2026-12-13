@@ -175,5 +175,41 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 | POST / PUT | `/`, `/{id}` (Nháp) | `sub.package.manage` |
 | POST | `/{id}/cancel` `{reason}`, `/{id}/rfq` – RFQ thầu phụ | `sub.package.manage` (+ `pur.rfq.manage` cho RFQ) |
 
-## API theo lộ trình (giai đoạn 4–6)
-Mỗi phân hệ sẽ theo cùng mẫu: `GET list/detail/export`, `POST/PUT` chứng từ nháp, `POST /{id}/submit` (workflow), các hành động nghiệp vụ (`/receive`, `/issue`, `/accept`, `/award`, `/confirm-payment`…). Danh sách dự kiến: `/api/warehouses`, `/api/stock-documents`, `/api/site-diaries`, `/api/acceptances`, `/api/payment-claims`, `/api/budgets`, `/api/payables`, `/api/payment-plans`, `/api/bank-accounts`, `/api/equipment`, `/api/reports`, `/api/ai/*`.
+## Kho – `/api/warehouses`, `/api/stock-documents`, `/api/stock-counts`, `/api/inventory`
+| Method | Đường dẫn | Quyền (+ phạm vi dự án với kho công trình) |
+|---|---|---|
+| GET | `/api/warehouses[?projectId=&warehouseType=&status=]`, `/{id}` | `inv.stock.view` |
+| POST / PUT | `/api/warehouses`, `/{id}`; `/{id}/close`; `PUT/DELETE /{id}/min-levels[/{materialId}]` | `inv.warehouse.manage` |
+| GET | `/api/stock-documents[?warehouseId=&projectId=&docType=&status=&poId=]`, `/{id}` | `inv.stock.view` |
+| POST / PUT | `/api/stock-documents`, `/{id}` (Nháp); `/from-po/{poId}` `{warehouseId, docDate}` | `inv.stock.post` |
+| POST | `/{id}/post` (ghi sổ; chuyển kho tự ghi sổ phiếu nhận), `/{id}/cancel` `{reason}` (Nháp) | `inv.stock.post` |
+| GET / POST | `/api/stock-counts[?warehouseId=]`, `/{id}`; `POST /api/stock-counts` (mở phiên) | `inv.stock.view` / `inv.count.manage` |
+| PUT / POST | `/api/stock-counts/{id}/lines`, `/{id}/complete` (lập + ghi sổ điều chỉnh) | `inv.count.manage` |
+| GET | `/api/inventory/balances`, `/stock-card?warehouseId=&materialId=&from=&to=`, `/movement-summary`, `/reconciliation` | `inv.stock.view` |
+
+## Thi công – `/api/projects/{projectId}/…` và tài nguyên con
+| Method | Đường dẫn | Quyền (+ phạm vi dự án; ghi cần dự án Lập kế hoạch/Đang thực hiện) |
+|---|---|---|
+| GET | `/wbs` (cây + tiến độ tính toán, `reconciled`), `/progress`, `/diaries`, `/inspections`, `/ncrs`, `/safety`, `/incidents` | `prj.project.view` |
+| POST / PUT / DELETE | `/wbs`, `/wbs/{id}` | `prj.wbs.manage` |
+| POST | `/progress`; `PUT/DELETE /api/progress-entries/{id}`; `POST /api/progress-entries/{id}/submit` | `ops.diary.manage` |
+| POST | `/api/progress-entries/{id}/verify`, `/reject` `{reason}` (không phải người báo cáo) | `ops.progress.verify` |
+| POST / GET / PUT | `/diaries`; `/api/site-diaries/{id}`; `/api/site-diaries/{id}/submit` | `ops.diary.manage` |
+| POST | `/api/site-diaries/{id}/confirm`, `/return` `{reason}` (không phải người lập) | `ops.diary.confirm` |
+| POST | `/inspections`, `/api/inspections/{id}/complete`, `/ncrs`, `/api/ncrs/{id}/status` | `ops.quality.manage` |
+| POST | `/safety`, `/api/safety-records/{id}/close`, `/api/incidents/{id}/status` | `ops.safety.manage` |
+| POST | `/incidents` (báo cáo sự cố) | `ops.incident.report` |
+
+## Thiết bị – `/api/equipment`
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/[?search=&condition=&equipmentType=]`, `/{id}` (điều động, nhật ký máy, bảo dưỡng, chi phí) | `eqp.equipment.view` |
+| POST / PUT | `/`, `/{id}`; `/{id}/condition`, `/{id}/dispose` `{reason}` | `eqp.equipment.manage` |
+| POST | `/{id}/assign` (+ phạm vi dự án), `/{id}/return`, `/{id}/usage` | `eqp.equipment.manage` |
+| POST | `/{id}/maintenance`, `/maintenance/{mid}/complete`, `/maintenance/{mid}/cancel` | `eqp.equipment.manage` |
+| POST | `/{id}/costs` (ghi INCURRED), `/costs/{costId}/reverse` `{reason}` (bút toán đảo) | `eqp.equipment.manage` |
+
+`GET /api/projects/{id}/cost-summary` bổ sung `incurredCost`, `stockIncurredLedger/Documents`, `equipmentIncurredLedger/Documents`, `stockReconciled`, `equipmentReconciled`.
+
+## API theo lộ trình (giai đoạn 5–6)
+Cùng mẫu: `GET list/detail/export`, `POST/PUT` chứng từ nháp, `POST /{id}/submit` (workflow), hành động nghiệp vụ. Dự kiến: `/api/acceptances`, `/api/payment-claims`, `/api/budgets`, `/api/payables`, `/api/payment-plans`, `/api/bank-accounts`, `/api/reports`, `/api/ai/*`.

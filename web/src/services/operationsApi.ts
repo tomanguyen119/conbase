@@ -1,0 +1,99 @@
+import { http } from './http';
+import type { ListParams, PagedResult } from '../types/api';
+import type {
+  BalanceItem, DiaryDetail, DiaryInput, DiaryListItem, EquipmentDetail, EquipmentInput, EquipmentListItem, IncidentDto, InspectionDto, MovementSummaryRow, NcrDto,
+  ProgressEntryDto, ProgressInput, ProjectProgress, SafetyDto, StockCard, StockCountDetail, StockCountListItem, StockDocDetail, StockDocInput, StockDocListItem,
+  StockReconciliation, WarehouseDetail, WarehouseInput, WarehouseListItem, WbsInput,
+} from '../types/operations';
+
+export const warehouseApi = {
+  list: (p: ListParams) => http.get<PagedResult<WarehouseListItem>>('/api/warehouses', p),
+  get: (id: number) => http.get<WarehouseDetail>(`/api/warehouses/${id}`),
+  create: (i: WarehouseInput) => http.post<WarehouseDetail>('/api/warehouses', i),
+  update: (id: number, i: WarehouseInput) => http.put<WarehouseDetail>(`/api/warehouses/${id}`, i),
+  close: (id: number) => http.post<WarehouseDetail>(`/api/warehouses/${id}/close`),
+  setMin: (id: number, i: { materialId: number; minQuantity: number; reorderQuantity: number }) => http.put<WarehouseDetail>(`/api/warehouses/${id}/min-levels`, i),
+  removeMin: (id: number, materialId: number) => http.del<WarehouseDetail>(`/api/warehouses/${id}/min-levels/${materialId}`),
+};
+
+export const stockDocApi = {
+  list: (p: ListParams) => http.get<PagedResult<StockDocListItem>>('/api/stock-documents', p),
+  get: (id: number) => http.get<StockDocDetail>(`/api/stock-documents/${id}`),
+  create: (i: StockDocInput) => http.post<StockDocDetail>('/api/stock-documents', i),
+  fromPo: (poId: number, i: { warehouseId: number; docDate: string | null }) => http.post<StockDocDetail>(`/api/stock-documents/from-po/${poId}`, i),
+  update: (id: number, i: StockDocInput) => http.put<StockDocDetail>(`/api/stock-documents/${id}`, i),
+  post: (id: number) => http.post<StockDocDetail>(`/api/stock-documents/${id}/post`),
+  cancel: (id: number, reason: string) => http.post<StockDocDetail>(`/api/stock-documents/${id}/cancel`, { reason }),
+};
+
+export const stockCountApi = {
+  list: (p: ListParams) => http.get<PagedResult<StockCountListItem>>('/api/stock-counts', p),
+  get: (id: number) => http.get<StockCountDetail>(`/api/stock-counts/${id}`),
+  start: (i: { warehouseId: number; countDate: string | null; note: string | null }) => http.post<StockCountDetail>('/api/stock-counts', i),
+  save: (id: number, lines: { lineId: number | null; materialId: number | null; lotId: number | null; countedQuantity: number | null }[]) =>
+    http.put<StockCountDetail>(`/api/stock-counts/${id}/lines`, { lines }),
+  complete: (id: number) => http.post<StockCountDetail>(`/api/stock-counts/${id}/complete`),
+};
+
+export const inventoryApi = {
+  balances: (p: ListParams) => http.get<PagedResult<BalanceItem>>('/api/inventory/balances', p),
+  stockCard: (p: { warehouseId: number; materialId: number; from?: string; to?: string }) => http.get<StockCard>('/api/inventory/stock-card', p),
+  movementSummary: (p: { warehouseId: number; from?: string; to?: string }) => http.get<MovementSummaryRow[]>('/api/inventory/movement-summary', p),
+  reconciliation: () => http.get<StockReconciliation>('/api/inventory/reconciliation'),
+};
+
+export const constructionApi = {
+  progress: (projectId: number) => http.get<ProjectProgress>(`/api/projects/${projectId}/wbs`),
+  createWbs: (projectId: number, i: WbsInput) => http.post<ProjectProgress>(`/api/projects/${projectId}/wbs`, i),
+  updateWbs: (projectId: number, id: number, i: WbsInput) => http.put<ProjectProgress>(`/api/projects/${projectId}/wbs/${id}`, i),
+  deleteWbs: (projectId: number, id: number) => http.del<ProjectProgress>(`/api/projects/${projectId}/wbs/${id}`),
+  entries: (projectId: number, p: ListParams) => http.get<PagedResult<ProgressEntryDto>>(`/api/projects/${projectId}/progress`, p),
+  createEntry: (projectId: number, i: ProgressInput) => http.post<ProgressEntryDto>(`/api/projects/${projectId}/progress`, i),
+  updateEntry: (id: number, i: ProgressInput) => http.put<ProgressEntryDto>(`/api/progress-entries/${id}`, i),
+  submitEntry: (id: number) => http.post<ProgressEntryDto>(`/api/progress-entries/${id}/submit`),
+  verifyEntry: (id: number) => http.post<ProgressEntryDto>(`/api/progress-entries/${id}/verify`),
+  rejectEntry: (id: number, reason: string) => http.post<ProgressEntryDto>(`/api/progress-entries/${id}/reject`, { reason }),
+  deleteEntry: (id: number) => http.del<null>(`/api/progress-entries/${id}`),
+  diaries: (projectId: number, p: ListParams) => http.get<PagedResult<DiaryListItem>>(`/api/projects/${projectId}/diaries`, p),
+  diary: (id: number) => http.get<DiaryDetail>(`/api/site-diaries/${id}`),
+  createDiary: (projectId: number, i: DiaryInput) => http.post<DiaryDetail>(`/api/projects/${projectId}/diaries`, i),
+  updateDiary: (id: number, i: DiaryInput) => http.put<DiaryDetail>(`/api/site-diaries/${id}`, i),
+  submitDiary: (id: number) => http.post<DiaryDetail>(`/api/site-diaries/${id}/submit`),
+  confirmDiary: (id: number) => http.post<DiaryDetail>(`/api/site-diaries/${id}/confirm`),
+  returnDiary: (id: number, reason: string) => http.post<DiaryDetail>(`/api/site-diaries/${id}/return`, { reason }),
+  inspections: (projectId: number, p: ListParams) => http.get<PagedResult<InspectionDto>>(`/api/projects/${projectId}/inspections`, p),
+  createInspection: (projectId: number, i: { inspectionType: string; wbsItemId: number | null; stockDocumentId: number | null; inspectionDate: string | null; inspectorUserId: number | null; findings: string | null }) =>
+    http.post<InspectionDto>(`/api/projects/${projectId}/inspections`, i),
+  completeInspection: (id: number, i: { result: string; findings: string | null }) => http.post<InspectionDto>(`/api/inspections/${id}/complete`, i),
+  ncrs: (projectId: number, p: ListParams) => http.get<PagedResult<NcrDto>>(`/api/projects/${projectId}/ncrs`, p),
+  createNcr: (projectId: number, i: { inspectionId: number | null; description: string; severity: string; responsiblePartnerId: number | null; dueDate: string | null }) =>
+    http.post<NcrDto>(`/api/projects/${projectId}/ncrs`, i),
+  ncrStatus: (id: number, status: string) => http.post<NcrDto>(`/api/ncrs/${id}/status`, { status, note: null }),
+  safety: (projectId: number, p: ListParams) => http.get<PagedResult<SafetyDto>>(`/api/projects/${projectId}/safety`, p),
+  createSafety: (projectId: number, i: { recordType: string; recordDate: string | null; description: string; severity: string | null; responsiblePartnerId: number | null; correctiveAction: string | null }) =>
+    http.post<SafetyDto>(`/api/projects/${projectId}/safety`, i),
+  closeSafety: (id: number, correctiveAction: string) => http.post<SafetyDto>(`/api/safety-records/${id}/close`, { correctiveAction }),
+  incidents: (projectId: number, p: ListParams) => http.get<PagedResult<IncidentDto>>(`/api/projects/${projectId}/incidents`, p),
+  reportIncident: (projectId: number, i: { incidentAt: string; incidentType: string; severity: string; location: string | null; description: string; injuredCount: number }) =>
+    http.post<IncidentDto>(`/api/projects/${projectId}/incidents`, i),
+  incidentStatus: (id: number, i: { status: string; rootCause: string | null; correctiveAction: string | null }) => http.post<IncidentDto>(`/api/incidents/${id}/status`, i),
+};
+
+export const equipmentApi = {
+  list: (p: ListParams) => http.get<PagedResult<EquipmentListItem>>('/api/equipment', p),
+  get: (id: number) => http.get<EquipmentDetail>(`/api/equipment/${id}`),
+  create: (i: EquipmentInput) => http.post<EquipmentDetail>('/api/equipment', i),
+  update: (id: number, i: EquipmentInput) => http.put<EquipmentDetail>(`/api/equipment/${id}`, i),
+  condition: (id: number, condition: string) => http.post<EquipmentDetail>(`/api/equipment/${id}/condition`, { condition }),
+  dispose: (id: number, reason: string) => http.post<EquipmentDetail>(`/api/equipment/${id}/dispose`, { reason }),
+  assign: (id: number, i: { projectId: number; fromDate: string | null; dailyRate: number | null; responsibleUserId: number | null }) => http.post<EquipmentDetail>(`/api/equipment/${id}/assign`, i),
+  return: (id: number, i: { toDate: string | null; condition: string | null }) => http.post<EquipmentDetail>(`/api/equipment/${id}/return`, i),
+  usage: (id: number, i: { usageDate: string | null; hours: number; fuelLiters: number | null; operatorName: string | null; note: string | null }) => http.post<EquipmentDetail>(`/api/equipment/${id}/usage`, i),
+  planMaintenance: (id: number, i: { maintenanceType: string; plannedDate: string | null; vendorPartnerId: number | null; cost: number | null; description: string | null }) =>
+    http.post<EquipmentDetail>(`/api/equipment/${id}/maintenance`, i),
+  completeMaintenance: (mid: number, i: { performedDate: string | null; cost: number | null; meterReading: number | null; description: string | null }) =>
+    http.post<EquipmentDetail>(`/api/equipment/maintenance/${mid}/complete`, i),
+  cancelMaintenance: (mid: number) => http.post<EquipmentDetail>(`/api/equipment/maintenance/${mid}/cancel`),
+  addCost: (id: number, i: { projectId: number | null; costDate: string | null; costType: string; amount: number; description: string | null }) => http.post<EquipmentDetail>(`/api/equipment/${id}/costs`, i),
+  reverseCost: (costId: number, reason: string) => http.post<EquipmentDetail>(`/api/equipment/costs/${costId}/reverse`, { reason }),
+};

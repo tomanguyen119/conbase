@@ -43,7 +43,8 @@ export interface LedgerSourceTotal { category: string; stage: string; sourceType
 export interface ProjectCostSummary {
   projectId: number; currencyCode: string; budgetAmount: number; contractValue: number; committedCost: number; incurredCost: number; settledCost: number;
   committedRevenue: number; budgetRemaining: number; poCommittedLedger: number; poCommittedDocuments: number; contractCommittedLedger: number;
-  contractCommittedDocuments: number; poReconciled: boolean; contractReconciled: boolean; bySource: LedgerSourceTotal[];
+  contractCommittedDocuments: number; poReconciled: boolean; contractReconciled: boolean; stockIncurredLedger: number; stockIncurredDocuments: number;
+  equipmentIncurredLedger: number; equipmentIncurredDocuments: number; stockReconciled: boolean; equipmentReconciled: boolean; bySource: LedgerSourceTotal[];
 }
 export interface LedgerEntryDto {
   id: number; entryDate: string; category: string; stage: string; sourceType: string; sourceId: number; sourceNo: string | null; costCodeId: number | null;

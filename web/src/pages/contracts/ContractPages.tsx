@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ban, Edit3, FilePlus2, Plus, Send, ShieldCheck, Trash2 } from 'lucide-react';
@@ -94,7 +94,7 @@ export function ContractFormDialog({ open, onClose, contract, projectId, onSaved
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const boq = useApprovedBoqItems(open ? f.projectId : null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     setErrs({});
     if (contract) {
@@ -253,7 +253,7 @@ function VariationFormDialog({ contract, variation, open, onClose, onSaved }: { 
   const [lines, setLines] = useState<VLine[]>([]);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     setErrs({});
     if (variation) {

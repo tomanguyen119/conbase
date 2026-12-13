@@ -319,7 +319,7 @@ public class SupplierPortalAndSealedRfqTests(ConbaseFactory f)
 
         var admin = await f.LoginAsync();
         var (a, portal) = await Commercial.SupplierAsync(f, admin, "NCC Pháp Lý");
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = new Conbase.Infrastructure.Services.SystemClock().Today; // business date (Asia/Ho_Chi_Minh), as the API computes DaysLeft
         await portal.OkAsync(portal.PostAsync<VendorDetail>("/api/portal/legal-documents", new
         {
             docType = "BUSINESS_LICENSE", docNo = "GP-01", issueDate = today.AddYears(-1).ToString("yyyy-MM-dd"), expiryDate = today.AddDays(10).ToString("yyyy-MM-dd"),

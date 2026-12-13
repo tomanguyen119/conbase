@@ -36,7 +36,8 @@ describe('ProjectCostCard', () => {
   const summary = (over: Partial<ProjectCostSummary>): ProjectCostSummary => ({
     projectId: 1, currencyCode: 'VND', budgetAmount: 224_000_000, contractValue: 0, committedCost: 150_000_000, incurredCost: 0, settledCost: 0, committedRevenue: 0,
     budgetRemaining: 74_000_000, poCommittedLedger: 100_000_000, poCommittedDocuments: 100_000_000, contractCommittedLedger: 50_000_000, contractCommittedDocuments: 50_000_000,
-    poReconciled: true, contractReconciled: true, bySource: [], ...over,
+    poReconciled: true, contractReconciled: true, stockIncurredLedger: 0, stockIncurredDocuments: 0, equipmentIncurredLedger: 0, equipmentIncurredDocuments: 0,
+    stockReconciled: true, equipmentReconciled: true, bySource: [], ...over,
   });
   const mount = (s: ProjectCostSummary) => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {

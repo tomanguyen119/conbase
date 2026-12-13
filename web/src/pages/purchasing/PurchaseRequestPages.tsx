@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ban, Edit3, FileSearch, Lock, Plus, Send, ShoppingCart, Trash2 } from 'lucide-react';
@@ -39,7 +39,7 @@ export function PrFormDialog({ open, onClose, pr, projectId, onSaved }: { open: 
   const [busy, setBusy] = useState(false);
   const boq = useApprovedBoqItems(open ? f.projectId : null);
   const costCodes = useQuery({ queryKey: ['cost-codes'], queryFn: boqApi.costCodes, staleTime: 300_000, enabled: open });
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     setErrs({});
     if (pr) {
@@ -170,7 +170,7 @@ function RfqFromPrDialog({ pr, open, onClose }: { pr: PrDetail; open: boolean; o
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [err, setErr] = useState<string>();
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     const d = new Date(Date.now() + 3 * 86_400_000); d.setHours(17, 0, 0, 0);
     setF({ title: `Báo giá theo ${pr.prNo}`, deadline: new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16), location: '' });

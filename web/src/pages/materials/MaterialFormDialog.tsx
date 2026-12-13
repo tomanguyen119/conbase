@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle } from 'lucide-react';
 import { Alert, Button, Checkbox, Field, Input, Modal, Select, Textarea, toast } from '../../design-system';
@@ -26,7 +26,7 @@ export function MaterialFormDialog({ open, onClose, material, onSaved }: { open:
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [err, setErr] = useState<string>();
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) { setF(material ? fromDetail(material) : empty()); setErrs({}); setErr(undefined); } }, [open, material]);
+  useLayoutEffect(() => { if (open) { setF(material ? fromDetail(material) : empty()); setErrs({}); setErr(undefined); } }, [open, material]);
   const locked = !!material && material.status !== 'DRAFT'; // code and base unit are fixed once the material is in use
 
   const name = useDebounce(f.materialName.trim(), 400);

@@ -66,6 +66,18 @@ Quyền mới: `mat.material.view/manage`, `mat.code.verify`, `sup.vendor.view/m
 
 Quyền mới: `pur.request.view/create/approve`, `pur.order.view/manage/approve`, `ctr.contract.view/manage/approve`, `ctr.variation.approve`, `sub.package.view/manage`, `fin.ledger.view`.
 
+## Quy tắc kho & thi công (giai đoạn 4)
+| Quy tắc | Cơ chế | Test |
+|---|---|---|
+| Tồn kho không sửa tay | Chỉ ghi sổ chứng từ mới đổi `inv.StockBalance`; `inv.StockLedger` chỉ INSERT; chứng từ đã ghi sổ không sửa/xóa; đối chiếu tồn ↔ sổ có API | `InventoryTests`, E2E `operations.e2e.cjs` |
+| Không xuất âm, không ghi sổ khi kiểm kê | `INSUFFICIENT_STOCK` (khóa dòng số dư khi ghi sổ); `WAREHOUSE_COUNTING` | `InventoryTests` |
+| Phạm vi kho công trình | Kho có `ProjectId` lọc theo `ScopeSql.ProjectPredicate`; ngoài phạm vi → 404; kho tổng dùng chung | `InventoryTests` |
+| Bốn mắt cho tiến độ & nhật ký | Người báo cáo không xác nhận (`FOUR_EYES`); vai trò Kỹ sư công trường **không có** `ops.progress.verify`/`ops.diary.confirm` | `ConstructionTests`, E2E |
+| Chi phí thiết bị bất biến | Không có API sửa; đảo bút toán bằng `fin.ProjectLedger` âm; chỉ ghi khi thiết bị được điều động tới dự án vào ngày chi | `EquipmentTests`, E2E |
+| Vượt quyền qua API | Mọi hành động kiểm tra quyền + phạm vi dự án ở server dù giao diện đã ẩn nút | các test trên |
+
+Quyền mới: `inv.warehouse.manage`, `inv.stock.view/post`, `inv.count.manage`; `ops.diary.manage/confirm`, `ops.progress.verify`, `ops.quality.manage`, `ops.safety.manage`, `ops.incident.report`, `prj.wbs.manage`; `eqp.equipment.view/manage`. Vai trò mẫu mới **WAREHOUSE** (“Kho – Thiết bị”). Quyền bổ sung cho vai trò mẫu có sẵn (PM, Kế toán, Kỹ sư công trường) được cấp một lần qua migration `V005__phase4_role_grants.sql`.
+
 ## Các bảo vệ khác
 - SQL luôn tham số hóa; cột sắp xếp lấy từ whitelist; `LIKE` được escape.
 - Header `X-Company-Id` kiểm tra với `core.UserCompany`.

@@ -111,9 +111,37 @@ Tải lên (whitelist phần mở rộng + kiểm tra magic bytes, ≤ 50 MB, t�
 - Kế hoạch mua hàng (`pur.PurchasePlan`) và giao hàng (`pur.Delivery`) chưa có giao diện (giao hàng làm cùng kho ở giai đoạn 4).
 - Quyền mới được cấp tự động cho các vai trò mẫu (DIRECTOR, PROCUREMENT…) khi API khởi động; vai trò tự tạo cần quản trị gán trong **Vai trò**.
 
-## Luồng đích (giai đoạn 4–6) – quy tắc then chốt đã khóa ở CSDL
+## Luồng đã chạy thật (giai đoạn 4)
+
+### Kho – điều kiện “xong”: tồn kho = tổng sổ kho
+- **Kho**: kho tổng (dùng chung công ty) và kho công trình (thuộc một dự án, theo phạm vi dữ liệu của dự án). Mã tự cấp `KHO-###`. Chỉ đóng được kho đã hết tồn và không còn chứng từ nháp.
+- **Chứng từ kho** (lưu nháp → **ghi sổ**; đã ghi sổ thì không sửa/xóa, sai thì lập chứng từ ngược chiều): nhập mua theo PO (`from-po` lập sẵn số còn lại của từng dòng), trả hàng NCC, xuất cho công trình, nhập trả từ công trình, chuyển kho (ghi sổ phiếu xuất tự tạo + ghi sổ phiếu nhận đối ứng), hao hụt/hư hỏng, điều chỉnh (chỉ sinh từ kiểm kê).
+- **Ghi sổ**: mỗi dòng tạo một bút toán bất biến trong `inv.StockLedger` và cập nhật `inv.StockBalance` (kho × vật tư × lô) trong cùng giao dịch; giá vốn **bình quân gia quyền di động**; lần xuất lấy hết số lượng lấy toàn bộ giá trị còn lại (không để sót tiền lẻ). Xuất vượt tồn → `INSUFFICIENT_STOCK`.
+- **Ràng buộc nhập theo PO**: PO đã duyệt/đã gửi/nhận một phần; đơn vị dòng PO = đơn vị cơ sở của vật tư; lũy kế nhận ≤ số đặt (`QTY_EXCEEDS_PO`), trả ≤ đã nhận (`QTY_EXCEEDS_RECEIVED`); trạng thái PO tự chuyển `PARTIALLY_RECEIVED` / `RECEIVED`.
+- **Kho công trình** chỉ xuất cho / nhận trả từ chính dự án của nó.
+- **Kiểm kê**: mở phiên chụp số tồn, **kho tạm dừng ghi sổ** (`WAREHOUSE_COUNTING`); hoàn tất → phiếu điều chỉnh theo giá bình quân được lập và ghi sổ tự động.
+- **Báo cáo**: tồn kho (lọc dưới định mức), thẻ kho (số dư chạy), Nhập – Xuất – Tồn theo kỳ, **đối chiếu tồn ↔ sổ kho** (`/api/inventory/reconciliation`, banner trên màn hình Kho).
+- **Chi phí phát sinh**: xuất cho công trình, nhập trả, hao hụt, điều chỉnh gắn dự án ghi bút toán `INCURRED` nguồn `STOCK` = giá trị xuất − giá trị nhập; tab **Chi phí** của dự án đối chiếu sổ ↔ chứng từ kho.
+
+### Thi công – điều kiện “xong”: tiến độ dự án tính từ ProgressEntry
+- **WBS** dạng cây (tối đa 10 cấp, chống vòng lặp), trọng số, mốc; chỉ xóa hạng mục lá chưa có báo cáo.
+- **Báo cáo tiến độ** chỉ cho hạng mục lá: % lũy kế (không thấp hơn % đã xác nhận, ngày không trước lần xác nhận gần nhất), tùy chọn gắn công tác BOQ + khối lượng (lũy kế ≤ khối lượng BOQ). Một hạng mục chỉ có một báo cáo đang chờ (`PROGRESS_PENDING`). **Bốn mắt**: người báo cáo không xác nhận báo cáo của mình (`FOUR_EYES`).
+- **Tính tiến độ**: lá = báo cáo đã xác nhận mới nhất; cha/dự án = Σ(trọng số × con)/Σ trọng số (trọng số đều nếu tất cả bằng 0), làm tròn 2 số; `prj.Project.ProgressPercent` được cập nhật khi xác nhận; API trả kèm `computedPercent` và cờ `reconciled`.
+- **Nhật ký công trường**: mỗi ngày một nhật ký (thời tiết, nhân lực theo tổ/thầu phụ, máy móc, vướng mắc, chỉ đạo), gửi → xác nhận/trả lại bởi người khác người lập.
+- **QA/QC**: phiếu kiểm tra (vật liệu đầu vào gắn phiếu nhập – kết quả cập nhật trạng thái QC của lô; công việc; điểm dừng; nghiệm thu hoàn thành), **NCR** (mở → đang khắc phục → đóng, quá hạn được đánh dấu).
+- **An toàn**: hồ sơ (kiểm tra, họp đầu ca, vi phạm, huấn luyện, giấy phép); vi phạm/kiểm tra mở đến khi đóng với biện pháp khắc phục. **Sự cố**: mức Cao/Nghiêm trọng hoặc có người bị thương → thông báo ngay cho quản lý dự án; chuyển *Đã xử lý* bắt buộc nguyên nhân gốc + biện pháp.
+
+### Thiết bị
+- Hồ sơ thiết bị (tự có / thuê / thuê tài chính – thuê phải có bên cho thuê), tình trạng, thanh lý (giữ lịch sử).
+- Điều động về dự án (chỉ khi *Sẵn sàng*), thu hồi; nhật ký máy (chỉ khi đang điều động, mỗi ngày một dòng); lịch bảo dưỡng → hoàn thành/hủy.
+- **Chi phí vận hành** (nhiên liệu, thuê máy, sửa chữa, vận hành, vận chuyển…) chỉ ghi cho dự án mà thiết bị được điều động tới vào ngày chi; ghi ngay `INCURRED` nguồn `EQUIPMENT` (kiểm tra kỳ kế toán của ngày chi); **không sửa – chỉ đảo bút toán**.
+
+### Giới hạn đã biết giai đoạn 4
+Xem [docs/08 mục 1a](08-roadmap-risks-deployment.md): chưa có serial, chưa quy đổi ĐVT, chưa khấu hao, đơn giá ngày thiết bị không tự ghi chi phí, chi phí bảo dưỡng không tự vào dự án.
+
+## Luồng đích (giai đoạn 5–6) – quy tắc then chốt đã khóa ở CSDL
 - **Nghiệm thu → thanh toán:** KL nghiệm thu lũy kế ≤ KL hợp đồng + phát sinh (CHECK); một biên bản nghiệm thu chỉ vào một hồ sơ thanh toán (unique).
 - **Kế hoạch thanh toán tuần:** chọn công nợ đến hạn, đối chiếu số dư tài khoản ngân hàng; `ScheduledAmount + PaidAmount ≤ Amount`; chi tiền thực tế chỉ được xác nhận qua tích hợp ngân hàng có thẩm quyền hoặc thao tác xác nhận của người dùng – hệ thống **không tự giả định** giao dịch thành công.
-- **Sổ chi phí dự án:** PO/HĐ → COMMITTED (✅ giai đoạn 3), nhập kho/nghiệm thu → INCURRED, chi tiền → SETTLED; điều chỉnh bằng bút toán đảo, không sửa/xóa.
+- **Sổ chi phí dự án:** PO/HĐ → COMMITTED (✅ giai đoạn 3), xuất kho/thiết bị → INCURRED (✅ giai đoạn 4), nghiệm thu → INCURRED, chi tiền → SETTLED; điều chỉnh bằng bút toán đảo, không sửa/xóa.
 - **AI:** chỉ đề xuất (`ai.ActionProposal`); CHECK bắt buộc `ConfirmedBy` trước khi `CONFIRMED/EXECUTED`; nghiệp vụ tài chính/pháp lý luôn qua workflow phê duyệt.
 - **Báo cáo động:** chỉ truy vấn qua `rpt.DataSource` trỏ tới view `rpt.vw_*` đã khai báo (CHECK tên view) – không có SQL tùy ý.

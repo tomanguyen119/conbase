@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ban, Check, Edit3, Flag, Gavel, Plus, Send, Trophy, X } from 'lucide-react';
@@ -37,7 +37,7 @@ function TenderForm({ open, onClose, t, opportunityId, onSaved }: { open: boolea
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (open) { setF(init()); setErrs({}); } }, [open]);
+  useLayoutEffect(() => { if (open) { setF(init()); setErrs({}); } }, [open]);
   useEffect(() => { // prefill from the opportunity the tender is created from
     const o = opp.data;
     if (o && !t) setF(s => ({ ...s, packageName: s.packageName || o.opportunityName, investorPartnerId: s.investorPartnerId ?? o.investorPartnerId ?? o.customerPartnerId,

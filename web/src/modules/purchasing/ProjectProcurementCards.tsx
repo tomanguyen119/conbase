@@ -15,7 +15,8 @@ import { PrFormDialog } from '../../pages/purchasing/PurchaseRequestPages';
 import { ContractFormDialog } from '../../pages/contracts/ContractPages';
 import { WorkPackageFormDialog } from '../../pages/subcontracts/WorkPackagePages';
 
-const ledgerRoutes: Record<string, string> = { PO: '/purchase-orders', CONTRACT: '/contracts', VARIATION: '/variations' };
+// EQUIPMENT entries point at an operating-cost line (no page of its own); the equipment code is shown instead.
+const ledgerRoutes: Record<string, string> = { PO: '/purchase-orders', CONTRACT: '/contracts', VARIATION: '/variations', STOCK: '/stock-documents' };
 
 interface Row { id: number; to: string; title: ReactNode; sub: ReactNode; amount: number; badge: ReactNode }
 
@@ -113,18 +114,21 @@ export function ProjectCostCard({ projectId }: { projectId: number }) {
         <CardBody>
           {s.error ? <ErrorState error={s.error} onRetry={() => s.refetch()} /> : !s.data ? <Skeleton className="h-24 w-full" /> : (
             <>
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
                 <Kpi label="Ngân sách (BOQ đã duyệt)" value={s.data.budgetAmount} />
                 <Kpi label="Chi phí cam kết" value={s.data.committedCost} hint="PO + HĐ chi phí đã duyệt" />
+                <Kpi label="Chi phí phát sinh" value={s.data.incurredCost} hint="Vật tư xuất dùng + chi phí thiết bị" />
                 <Kpi label="Ngân sách còn lại" value={s.data.budgetRemaining} />
                 <Kpi label="Doanh thu cam kết" value={s.data.committedRevenue} hint="HĐ chính đã duyệt" />
               </div>
               <div className="mt-4 grid gap-3 lg:grid-cols-2">
                 <Reconcile ok={s.data.poReconciled} label="Đơn mua hàng" ledger={s.data.poCommittedLedger} docs={s.data.poCommittedDocuments} />
                 <Reconcile ok={s.data.contractReconciled} label="Hợp đồng & phát sinh" ledger={s.data.contractCommittedLedger} docs={s.data.contractCommittedDocuments} />
+                <Reconcile ok={s.data.stockReconciled} label="Vật tư xuất dùng" ledger={s.data.stockIncurredLedger} docs={s.data.stockIncurredDocuments} />
+                <Reconcile ok={s.data.equipmentReconciled} label="Chi phí thiết bị" ledger={s.data.equipmentIncurredLedger} docs={s.data.equipmentIncurredDocuments} />
               </div>
               {s.data.budgetRemaining < 0 && <Alert tone="warning" className="mt-4">Chi phí cam kết vượt ngân sách {fmtMoney(-s.data.budgetRemaining)}.</Alert>}
-              <p className="mt-3 text-xs text-ink-muted">Giai đoạn “Phát sinh” và “Đã thanh toán” sẽ được ghi khi có phiếu nhập kho, nghiệm thu và thanh toán (các giai đoạn triển khai sau).</p>
+              <p className="mt-3 text-xs text-ink-muted">Chi phí phát sinh gồm vật tư xuất dùng (theo giá bình quân kho) và chi phí vận hành thiết bị. Giai đoạn “Đã thanh toán” được ghi khi có thanh toán (giai đoạn triển khai sau).</p>
             </>)}
         </CardBody>
       </Card>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarPlus, Check, Edit3, Plus } from 'lucide-react';
@@ -37,7 +37,7 @@ function OpportunityForm({ open, onClose, o, onSaved }: { open: boolean; onClose
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (open) { setF(init()); setErrs({}); } }, [open]);
+  useLayoutEffect(() => { if (open) { setF(init()); setErrs({}); } }, [open]);
   const save = async () => {
     const fe: Record<string, string> = {};
     if (!f.opportunityName.trim()) fe.opportunityName = 'Nhập tên cơ hội.';

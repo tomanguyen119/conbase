@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ban, Edit3, FileSearch, Plus, Trash2 } from 'lucide-react';
@@ -31,7 +31,7 @@ export function WorkPackageFormDialog({ open, onClose, wp, projectId, onSaved }:
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const boq = useApprovedBoqItems(open ? f.projectId : null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     setErrs({});
     if (wp) {
@@ -140,7 +140,7 @@ function RfqDialog({ wp, open, onClose }: { wp: WorkPackageDetail; open: boolean
   const [f, setF] = useState({ title: '', deadline: '', location: '' });
   const [err, setErr] = useState<string>();
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     const d = new Date(Date.now() + 5 * 86_400_000); d.setHours(17, 0, 0, 0);
     setF({ title: '', deadline: new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16), location: '' }); setErr(undefined);

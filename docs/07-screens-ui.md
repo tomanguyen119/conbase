@@ -51,12 +51,18 @@ Khả năng truy cập (WCAG 2.2 AA): tương phản màu theo bảng trên, vù
 | `/contracts`, `/contracts/:id`, `/variations/:id` | Hợp đồng: dòng BOQ, đợt thanh toán, bảo lãnh, phát sinh, phụ lục, chuyển trạng thái, khớp sổ cam kết | `ctr.contract.view` |
 | `/work-packages`, `/work-packages/:id` | Gói thầu phụ: hạng mục BOQ, mời báo giá thầu phụ, hủy gói | `sub.package.view` |
 | `/projects/:id` (tab Mua hàng, Hợp đồng, Chi phí) | PR/PO, hợp đồng/gói thầu phụ của dự án; sổ chi phí: ngân sách – cam kết – còn lại, đối chiếu sổ ↔ PO/HĐ, bút toán | `pur.*.view` / `ctr.contract.view` / `fin.ledger.view` |
+| `/warehouses`, `/warehouses/:id` | Kho: banner đối chiếu tồn ↔ sổ kho; chi tiết: tồn kho (thẻ kho theo dòng), Nhập – Xuất – Tồn theo kỳ, chứng từ, kiểm kê, định mức tối thiểu; lập chứng từ, mở kiểm kê, đóng kho | `inv.stock.view` |
+| `/stock-documents`, `/stock-documents/:id` | Chứng từ kho: lập nháp (chọn lô khi xuất, số lô/HSD khi nhập), ghi sổ, hủy nháp; liên kết PO, dự án, phiếu đối ứng, kiểm kê | `inv.stock.view` (`inv.stock.post` để lập/ghi sổ) |
+| `/stock-counts`, `/stock-counts/:id` | Kiểm kê: nhập số thực tế, chênh lệch (ước tính giá trị), hoàn tất → phiếu điều chỉnh | `inv.stock.view` (`inv.count.manage`) |
+| `/purchase-orders/:id` | Nút **Nhập kho** (phiếu nhập nháp theo số còn lại) và **Trả hàng NCC** | `inv.stock.post` |
+| `/equipment`, `/equipment/:id` | Thiết bị: điều động/thu hồi, nhật ký máy, bảo dưỡng, chi phí vận hành (đảo bút toán), đổi tình trạng, thanh lý | `eqp.equipment.view` |
+| `/projects/:id` (tab Tiến độ, Nhật ký, Chất lượng, An toàn, Kho) | Cây WBS + tiến độ từ báo cáo đã xác nhận (cờ khớp tính toán), báo cáo/gửi/xác nhận/từ chối; nhật ký ngày (nhân lực theo tổ); phiếu kiểm tra + NCR; hồ sơ an toàn + sự cố; kho công trình + chứng từ kho của dự án | `prj.project.view` (+ quyền `ops.*`, `inv.stock.view`) |
 | `/portal/orders[/:id]`, `/portal/files` | Cổng: đơn đặt hàng của mình; tải tệp lên/tải về, đính kèm vào giấy tờ pháp lý | người dùng NCC/thầu phụ |
 | `/vendor-registration` | Đăng ký hồ sơ nhà cung cấp (công khai) | – |
 | `/portal`, `/portal/rfqs/:id`, `/portal/profile`, `/portal/account` | **Cổng NCC** (bố cục riêng, điều hướng đáy trên di động): RFQ được mời, nộp/nộp lại/từ chối báo giá, kết quả của mình; hồ sơ năng lực & giấy tờ; đổi mật khẩu | người dùng NCC |
 
 ## Màn hình theo lộ trình
-Chưa đưa vào menu vì API chưa có (không làm màn hình giả): Kho, Nhật ký thi công, Nghiệm thu, Tài chính, **Kế hoạch thanh toán tuần**, Thiết bị, Report builder, Trợ lý AI, cấu hình Workflow, Công ty/Chi nhánh/Kỳ kế toán. Mỗi màn hình sẽ dùng lại DataTable, Field, Modal, workflow timeline và upload tài liệu hiện có.
+Chưa đưa vào menu vì API chưa có (không làm màn hình giả): Nghiệm thu, Tài chính, **Kế hoạch thanh toán tuần**, Report builder, Trợ lý AI, cấu hình Workflow, Công ty/Chi nhánh/Kỳ kế toán. Mỗi màn hình sẽ dùng lại DataTable, Field, Modal, workflow timeline và upload tài liệu hiện có.
 
 ## Cấu trúc thư mục `web/src`
-`components/` · `layouts/` · `pages/` · `modules/` (workflow, documents, estimates, rfqs, vendors, purchasing) · `hooks/` · `services/` (http, api, queryClient, tokenStore) · `stores/` (auth, ui, breadcrumb) · `types/` · `utils/` · `design-system/`.
+`components/` · `layouts/` · `pages/` · `modules/` (workflow, documents, estimates, rfqs, vendors, purchasing, construction) · `hooks/` · `services/` (http, api, queryClient, tokenStore) · `stores/` (auth, ui, breadcrumb) · `types/` · `utils/` · `design-system/`.

@@ -1,0 +1,120 @@
+// Mirrors of the phase-4 API records (Conbase.Application.Inventory / Construction / Equipment).
+
+// ---- inventory -----------------------------------------------------------------------------------------------------------
+export interface WarehouseListItem {
+  id: number; warehouseCode: string; warehouseName: string; warehouseType: string; projectId: number | null; projectCode: string | null; projectName: string | null;
+  address: string | null; keeperUserId: number | null; keeperName: string | null; materials: number; stockValue: number; isCounting: boolean; status: string;
+}
+export interface MinLevelDto { id: number; materialId: number; materialCode: string; materialName: string; uomCode: string; minQuantity: number; reorderQuantity: number; onHand: number }
+export interface WarehouseDetail extends WarehouseListItem { rowVersion: string; minLevels: MinLevelDto[] }
+export interface WarehouseInput { warehouseCode: string | null; warehouseName: string; warehouseType: string; projectId: number | null; address: string | null; keeperUserId: number | null; rowVersion?: string | null }
+
+export interface StockDocListItem {
+  id: number; docNo: string; docType: string; docDate: string; warehouseId: number; warehouseName: string; counterWarehouseName: string | null; projectId: number | null;
+  projectCode: string | null; poNo: string | null; partnerName: string | null; lines: number; totalAmount: number; status: string;
+}
+export interface StockLineDto {
+  id: number; lineNo: number; materialId: number; materialCode: string; materialName: string; uomCode: string; quantity: number; unitCost: number; amount: number;
+  lotId: number | null; lotNo: string | null; lotExpiryDate: string | null; poLineId: number | null; boqItemId: number | null; boqItemNo: string | null;
+  costCodeId: number | null; costCode: string | null; qcStatus: string; note: string | null;
+}
+export interface StockDocDetail {
+  id: number; docNo: string; docType: string; docDate: string; warehouseId: number; warehouseCode: string; warehouseName: string; warehouseProjectId: number | null;
+  counterWarehouseId: number | null; counterWarehouseName: string | null; transferPairId: number | null; transferPairNo: string | null; projectId: number | null;
+  projectCode: string | null; projectName: string | null; poId: number | null; poNo: string | null; partnerId: number | null; partnerName: string | null;
+  wbsItemId: number | null; wbsCode: string | null; stockCountId: number | null; countNo: string | null; reason: string | null; postedAt: string | null;
+  postedByName: string | null; status: string; rowVersion: string; createdAt: string; createdByName: string | null; totalAmount: number; lines: StockLineDto[];
+}
+export interface StockLineInput {
+  materialId: number; quantity: number; unitCost: number | null; lotId: number | null; lotNo: string | null; lotExpiryDate: string | null; poLineId: number | null;
+  boqItemId: number | null; costCodeId: number | null; note: string | null;
+}
+export interface StockDocInput {
+  docType: string; warehouseId: number; counterWarehouseId: number | null; projectId: number | null; poId: number | null; wbsItemId: number | null; docDate: string | null;
+  reason: string | null; lines: StockLineInput[]; rowVersion?: string | null;
+}
+export interface StockCountListItem { id: number; countNo: string; warehouseId: number; warehouseName: string; countDate: string; lines: number; diffLines: number; adjustmentId: number | null; adjustmentNo: string | null; status: string }
+export interface StockCountLineDto {
+  id: number; materialId: number; materialCode: string; materialName: string; uomCode: string; lotId: number | null; lotNo: string | null; systemQuantity: number;
+  countedQuantity: number | null; diffQuantity: number; avgUnitCost: number;
+}
+export interface StockCountDetail {
+  id: number; countNo: string; warehouseId: number; warehouseCode: string; warehouseName: string; warehouseProjectId: number | null; countDate: string; note: string | null;
+  adjustmentId: number | null; adjustmentNo: string | null; status: string; createdAt: string; lines: StockCountLineDto[];
+}
+export interface BalanceItem {
+  warehouseId: number; warehouseCode: string; warehouseName: string; materialId: number; materialCode: string; materialName: string; uomCode: string; lotId: number | null;
+  lotNo: string | null; lotExpiryDate: string | null; quantity: number; avgUnitCost: number; totalValue: number; minQuantity: number | null; belowMin: boolean; lastMovementAt: string | null;
+}
+export interface StockCardRow { movementDate: string; documentId: number; docNo: string; docType: string; lotNo: string | null; qtyIn: number; qtyOut: number; unitCost: number; valueIn: number; valueOut: number; balanceQty: number; balanceValue: number }
+export interface StockCard {
+  warehouseId: number; warehouseName: string; materialId: number; materialCode: string; materialName: string; uomCode: string; from: string; to: string; openingQty: number;
+  openingValue: number; inQty: number; outQty: number; closingQty: number; closingValue: number; rows: StockCardRow[];
+}
+export interface MovementSummaryRow {
+  materialId: number; materialCode: string; materialName: string; uomCode: string; openingQty: number; openingValue: number; inQty: number; inValue: number; outQty: number;
+  outValue: number; closingQty: number; closingValue: number;
+}
+export interface ReconciliationMismatch { warehouseId: number; warehouseCode: string; materialId: number; materialCode: string; lotId: number | null; balanceQty: number; ledgerQty: number; balanceValue: number; ledgerValue: number }
+export interface StockReconciliation { checked: number; reconciled: boolean; mismatches: ReconciliationMismatch[] }
+
+// ---- construction --------------------------------------------------------------------------------------------------------
+export interface WbsItemDto {
+  id: number; parentId: number | null; wbsCode: string; wbsName: string; level: number; sortOrder: number; plannedStart: string | null; plannedEnd: string | null;
+  actualStart: string | null; actualEnd: string | null; weight: number; progressPercent: number; responsibleUserId: number | null; responsibleName: string | null;
+  isMilestone: boolean; isLeaf: boolean; pendingEntries: number; verifiedEntries: number;
+}
+export interface ProjectProgress { projectId: number; progressPercent: number; computedPercent: number; reconciled: boolean; leafCount: number; verifiedEntries: number; items: WbsItemDto[] }
+export interface WbsInput { parentId: number | null; wbsCode: string; wbsName: string; sortOrder: number | null; plannedStart: string | null; plannedEnd: string | null; weight: number; responsibleUserId: number | null; isMilestone: boolean }
+export interface ProgressEntryDto {
+  id: number; entryDate: string; wbsItemId: number; wbsCode: string; wbsName: string; boqItemId: number | null; boqItemNo: string | null; uomCode: string | null;
+  quantity: number; progressPercent: number; siteDiaryId: number | null; reportedBy: number; reportedByName: string; verifiedBy: number | null;
+  verifiedByName: string | null; note: string | null; status: string; createdAt: string;
+}
+export interface ProgressInput { wbsItemId: number; boqItemId: number | null; entryDate: string | null; quantity: number | null; progressPercent: number; siteDiaryId: number | null; note: string | null }
+export interface DiaryListItem { id: number; diaryDate: string; weatherMorning: string | null; weatherAfternoon: string | null; manpowerCount: number; workSummary: string | null; status: string; createdByName: string | null; confirmedByName: string | null }
+export interface ManpowerDto { id: number; partnerId: number | null; partnerName: string | null; tradeName: string; headCount: number }
+export interface DiaryDetail {
+  id: number; projectId: number; projectCode: string; projectName: string; diaryDate: string; weatherMorning: string | null; weatherAfternoon: string | null;
+  temperatureC: number | null; manpowerCount: number; equipmentSummary: string | null; workSummary: string | null; issues: string | null; instructions: string | null;
+  createdBy: number | null; createdByName: string | null; confirmedBy: number | null; confirmedByName: string | null; confirmedAt: string | null; status: string;
+  rowVersion: string; manpower: ManpowerDto[]; progress: ProgressEntryDto[];
+}
+export interface DiaryInput {
+  diaryDate: string; weatherMorning: string | null; weatherAfternoon: string | null; temperatureC: number | null; equipmentSummary: string | null; workSummary: string | null;
+  issues: string | null; instructions: string | null; manpower: { partnerId: number | null; tradeName: string; headCount: number }[]; rowVersion?: string | null;
+}
+export interface InspectionDto {
+  id: number; inspectionNo: string; inspectionType: string; wbsItemId: number | null; wbsCode: string | null; stockDocumentId: number | null; stockDocNo: string | null;
+  inspectionDate: string; inspectorUserId: number; inspectorName: string; findings: string | null; result: string; status: string; openNcrs: number;
+}
+export interface NcrDto {
+  id: number; ncrNo: string; inspectionId: number | null; inspectionNo: string | null; description: string; severity: string; responsiblePartnerId: number | null;
+  responsiblePartnerName: string | null; dueDate: string | null; closedAt: string | null; status: string; createdAt: string; overdue: boolean;
+}
+export interface SafetyDto {
+  id: number; recordType: string; recordDate: string; description: string; severity: string | null; responsiblePartnerId: number | null; responsiblePartnerName: string | null;
+  correctiveAction: string | null; status: string; createdByName: string | null; createdAt: string;
+}
+export interface IncidentDto {
+  id: number; incidentNo: string; incidentAt: string; incidentType: string; severity: string; location: string | null; description: string; injuredCount: number;
+  rootCause: string | null; correctiveAction: string | null; reportedBy: number; reportedByName: string; status: string; createdAt: string;
+}
+
+// ---- equipment -----------------------------------------------------------------------------------------------------------
+export interface EquipmentListItem {
+  id: number; equipmentCode: string; equipmentName: string; equipmentType: string; model: string | null; plateNo: string | null; ownershipType: string; ownerName: string | null;
+  currentProjectId: number | null; currentProjectCode: string | null; currentProjectName: string | null; condition: string; status: string;
+}
+export interface AssignmentDto { id: number; projectId: number; projectCode: string; projectName: string; fromDate: string; toDate: string | null; dailyRate: number; responsibleUserId: number | null; responsibleName: string | null; status: string }
+export interface MaintenanceDto { id: number; maintenanceType: string; plannedDate: string | null; performedDate: string | null; vendorPartnerId: number | null; vendorName: string | null; projectId: number | null; projectCode: string | null; cost: number; meterReading: number | null; description: string | null; status: string }
+export interface UsageDto { id: number; projectId: number; projectCode: string; usageDate: string; hours: number; fuelLiters: number; operatorName: string | null; note: string | null }
+export interface OperatingCostDto { id: number; projectId: number; projectCode: string; costDate: string; costType: string; amount: number; description: string | null; reversed: boolean; createdAt: string; createdByName: string | null }
+export interface EquipmentDetail extends EquipmentListItem {
+  serialNo: string | null; ownerPartnerId: number | null; purchaseDate: string | null; purchaseCost: number; usefulLifeMonths: number | null; residualValue: number;
+  rowVersion: string; totalHours: number; totalOperatingCost: number; assignments: AssignmentDto[]; maintenance: MaintenanceDto[]; usage: UsageDto[]; costs: OperatingCostDto[];
+}
+export interface EquipmentInput {
+  equipmentCode: string | null; equipmentName: string; equipmentType: string; model: string | null; serialNo: string | null; plateNo: string | null; ownershipType: string;
+  ownerPartnerId: number | null; purchaseDate: string | null; purchaseCost: number | null; usefulLifeMonths: number | null; residualValue: number | null; rowVersion?: string | null;
+}

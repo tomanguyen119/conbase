@@ -155,4 +155,50 @@ export const workPackageStatus: L = {
 };
 export const ledgerStage: Record<string, string> = { COMMITTED: 'Cam kết', INCURRED: 'Phát sinh', SETTLED: 'Đã thanh toán' };
 export const ledgerCategory: Record<string, string> = { COST: 'Chi phí', REVENUE: 'Doanh thu' };
-export const ledgerSource: Record<string, string> = { PO: 'Đơn mua hàng', CONTRACT: 'Hợp đồng', VARIATION: 'Phát sinh' };
+export const ledgerSource: Record<string, string> = { PO: 'Đơn mua hàng', CONTRACT: 'Hợp đồng', VARIATION: 'Phát sinh', STOCK: 'Chứng từ kho', EQUIPMENT: 'Thiết bị' };
+
+// ---- phase 4: warehouse, construction, equipment ----
+export const warehouseType: Record<string, string> = { CENTRAL: 'Kho tổng', SITE: 'Kho công trình', BRANCH: 'Kho chi nhánh' };
+export const warehouseStatus: L = { ACTIVE: { label: 'Đang dùng', tone: 'success' }, CLOSED: { label: 'Đã đóng', tone: 'neutral' } };
+export const stockDocType: Record<string, string> = {
+  RECEIPT: 'Nhập kho', ISSUE: 'Xuất cho công trình', TRANSFER_OUT: 'Chuyển kho (xuất)', TRANSFER_IN: 'Chuyển kho (nhận)', ADJUSTMENT: 'Điều chỉnh kiểm kê',
+  RETURN_TO_SUPPLIER: 'Trả nhà cung cấp', RETURN_FROM_SITE: 'Công trình trả lại', DAMAGE: 'Hao hụt / hỏng',
+};
+export const stockDocCreatable = ['RECEIPT', 'ISSUE', 'TRANSFER_OUT', 'RETURN_TO_SUPPLIER', 'RETURN_FROM_SITE', 'DAMAGE'] as const;
+export const stockDocStatus: L = { DRAFT: { label: 'Nháp', tone: 'neutral' }, POSTED: { label: 'Đã ghi sổ', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' } };
+export const qcStatus: L = { NA: { label: '—', tone: 'neutral' }, PENDING: { label: 'Chờ kiểm tra', tone: 'warning' }, PASSED: { label: 'Đạt', tone: 'success' }, FAILED: { label: 'Không đạt', tone: 'danger' } };
+export const stockCountStatus: L = {
+  COUNTING: { label: 'Đang kiểm kê', tone: 'warning' }, COMPLETED: { label: 'Khớp sổ', tone: 'success' }, ADJUSTED: { label: 'Đã điều chỉnh', tone: 'info' },
+};
+export const diaryStatus: L = { DRAFT: { label: 'Nháp', tone: 'neutral' }, SUBMITTED: { label: 'Chờ xác nhận', tone: 'warning' }, CONFIRMED: { label: 'Đã xác nhận', tone: 'success' } };
+export const progressStatus: L = {
+  DRAFT: { label: 'Nháp', tone: 'neutral' }, SUBMITTED: { label: 'Chờ xác nhận', tone: 'warning' }, VERIFIED: { label: 'Đã xác nhận', tone: 'success' }, REJECTED: { label: 'Từ chối', tone: 'danger' },
+};
+export const inspectionType: Record<string, string> = { MATERIAL_INCOMING: 'Vật liệu đầu vào', WORK: 'Công việc', HOLD_POINT: 'Điểm dừng kiểm tra', FINAL: 'Nghiệm thu hoàn thành' };
+export const inspectionResult: L = {
+  PENDING: { label: 'Chưa có kết quả', tone: 'neutral' }, PASS: { label: 'Đạt', tone: 'success' }, FAIL: { label: 'Không đạt', tone: 'danger' }, CONDITIONAL: { label: 'Đạt có điều kiện', tone: 'warning' },
+};
+export const ncrSeverity: L = { MINOR: { label: 'Nhẹ', tone: 'neutral' }, MAJOR: { label: 'Nghiêm trọng', tone: 'warning' }, CRITICAL: { label: 'Đặc biệt nghiêm trọng', tone: 'danger' } };
+export const ncrStatus: L = { OPEN: { label: 'Mở', tone: 'warning' }, IN_PROGRESS: { label: 'Đang khắc phục', tone: 'info' }, CLOSED: { label: 'Đã đóng', tone: 'success' } };
+export const ncrTransitions: Record<string, string[]> = { OPEN: ['IN_PROGRESS', 'CLOSED'], IN_PROGRESS: ['CLOSED'] };
+export const safetyType: Record<string, string> = { INSPECTION: 'Kiểm tra an toàn', TOOLBOX_TALK: 'Họp an toàn đầu ca', VIOLATION: 'Vi phạm', TRAINING: 'Huấn luyện', PERMIT: 'Giấy phép làm việc' };
+export const safetySeverity: L = { LOW: { label: 'Thấp', tone: 'neutral' }, MEDIUM: { label: 'Trung bình', tone: 'warning' }, HIGH: { label: 'Cao', tone: 'danger' } };
+export const openClosed: L = { OPEN: { label: 'Đang mở', tone: 'warning' }, CLOSED: { label: 'Đã đóng', tone: 'success' } };
+export const incidentType: Record<string, string> = { ACCIDENT: 'Tai nạn', NEAR_MISS: 'Suýt xảy ra', DAMAGE: 'Hư hỏng tài sản', ENVIRONMENT: 'Môi trường', QUALITY: 'Chất lượng', OTHER: 'Khác' };
+export const incidentSeverity: L = {
+  LOW: { label: 'Thấp', tone: 'neutral' }, MEDIUM: { label: 'Trung bình', tone: 'warning' }, HIGH: { label: 'Cao', tone: 'danger' }, CRITICAL: { label: 'Nghiêm trọng', tone: 'danger' },
+};
+export const incidentStatus: L = {
+  REPORTED: { label: 'Đã báo cáo', tone: 'warning' }, INVESTIGATING: { label: 'Đang điều tra', tone: 'info' }, RESOLVED: { label: 'Đã xử lý', tone: 'success' }, CLOSED: { label: 'Đã đóng', tone: 'neutral' },
+};
+/** Mirrors OpsValues.IncidentCanMove (server re-validates). */
+export const incidentTransitions: Record<string, string[]> = { REPORTED: ['INVESTIGATING', 'RESOLVED'], INVESTIGATING: ['RESOLVED'], RESOLVED: ['CLOSED', 'INVESTIGATING'] };
+export const equipmentType: Record<string, string> = { MACHINE: 'Máy thi công', VEHICLE: 'Phương tiện', TOOL: 'Dụng cụ', OTHER: 'Khác' };
+export const ownershipType: Record<string, string> = { OWNED: 'Sở hữu', RENTED: 'Thuê', LEASED: 'Thuê tài chính' };
+export const equipmentCondition: L = {
+  AVAILABLE: { label: 'Sẵn sàng', tone: 'success' }, IN_USE: { label: 'Đang điều động', tone: 'info' }, MAINTENANCE: { label: 'Bảo dưỡng', tone: 'warning' },
+  BROKEN: { label: 'Hỏng', tone: 'danger' }, DISPOSED: { label: 'Đã thanh lý', tone: 'neutral' },
+};
+export const maintenanceType: Record<string, string> = { PREVENTIVE: 'Bảo dưỡng định kỳ', REPAIR: 'Sửa chữa', INSPECTION: 'Kiểm định' };
+export const maintenanceStatus: L = { PLANNED: { label: 'Kế hoạch', tone: 'warning' }, DONE: { label: 'Đã thực hiện', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' } };
+export const costType: Record<string, string> = { FUEL: 'Nhiên liệu', RENTAL: 'Thuê máy', REPAIR: 'Sửa chữa', OPERATOR: 'Nhân công vận hành', TRANSPORT: 'Vận chuyển', OTHER: 'Khác' };

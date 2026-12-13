@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { BadgeCheck, Edit3, Plus, X } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, Field, IconButton, Input, Modal, Select, Textarea, toast } from '../../design-system';
 import { HttpError } from '../../services/http';
@@ -26,7 +26,7 @@ function ProfileDialog({ v, open, onClose, onSave }: { v: VendorDetail; open: bo
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (open) { setF(init()); setErrs({}); } }, [open]);
+  useLayoutEffect(() => { if (open) { setF(init()); setErrs({}); } }, [open]);
   const save = async () => {
     setBusy(true); setErrs({});
     try {

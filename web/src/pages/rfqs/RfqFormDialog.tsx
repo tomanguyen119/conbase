@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
 import { Alert, Button, Field, IconButton, Input, Modal, Select, Textarea, toast } from '../../design-system';
@@ -22,7 +22,7 @@ export function RfqFormDialog({ open, onClose, rfq, projectId, onSaved }: { open
   const [lines, setLines] = useState<Line[]>([blank()]);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     setErrs({});
     if (rfq) {

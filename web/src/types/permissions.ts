@@ -20,5 +20,11 @@ export const P = {
   ctr: { view: 'ctr.contract.view', manage: 'ctr.contract.manage', approve: 'ctr.contract.approve', variationApprove: 'ctr.variation.approve' },
   sub: { packageView: 'sub.package.view', packageManage: 'sub.package.manage' },
   fin: { ledgerView: 'fin.ledger.view' },
+  inv: { warehouseManage: 'inv.warehouse.manage', stockView: 'inv.stock.view', stockPost: 'inv.stock.post', countManage: 'inv.count.manage' },
+  ops: {
+    diaryManage: 'ops.diary.manage', diaryConfirm: 'ops.diary.confirm', progressVerify: 'ops.progress.verify', qualityManage: 'ops.quality.manage',
+    safetyManage: 'ops.safety.manage', incidentReport: 'ops.incident.report', wbsManage: 'prj.wbs.manage',
+  },
+  eqp: { view: 'eqp.equipment.view', manage: 'eqp.equipment.manage' },
   est: { boqView: 'est.boq.view', boqManage: 'est.boq.manage', estimateManage: 'est.estimate.manage', estimateApprove: 'est.estimate.approve' },
 } as const;

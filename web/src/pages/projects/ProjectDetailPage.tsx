@@ -15,6 +15,7 @@ import { UploadDialog } from '../../modules/documents/UploadDialog';
 import { BoqListCard } from '../../modules/estimates/BoqListCard';
 import { ProjectRfqCard } from '../../modules/rfqs/ProjectRfqCard';
 import { ProjectContractCard, ProjectCostCard, ProjectPurchasingCard } from '../../modules/purchasing/ProjectProcurementCards';
+import { ProjectDiaryCard, ProjectProgressCard, ProjectQualityCard, ProjectSafetyCard, ProjectWarehouseCard } from '../../modules/construction/ProjectConstructionCards';
 import { adminApi, projectApi, workflowApi } from '../../services/api';
 import { HttpError } from '../../services/http';
 import { useCrumb } from '../../stores/breadcrumbStore';
@@ -65,7 +66,7 @@ function Overview({ p }: { p: ProjectDetail }) {
             <div>
               <div className="mb-1.5 flex justify-between text-sm"><span className="text-ink-muted">Tiến độ tổng thể</span><span className="font-medium tabular-nums">{fmtPercent(p.progressPercent)}</span></div>
               <ProgressBar value={p.progressPercent} tone={delayed ? 'danger' : undefined} />
-              <p className="mt-1.5 text-xs text-ink-muted">Tiến độ được tổng hợp từ nhật ký thi công & nghiệm thu, không nhập tay.</p>
+              <p className="mt-1.5 text-xs text-ink-muted">Tiến độ được tính từ các báo cáo tiến độ WBS đã được xác nhận (tab Tiến độ), không nhập tay.</p>
             </div>
             {delayed && <Alert tone="danger">Dự án đã quá ngày hoàn thành kế hoạch.</Alert>}
           </CardBody>
@@ -178,6 +179,7 @@ export default function ProjectDetailPage() {
   const canPrView = useCan(P.pur.requestView), canPoView = useCan(P.pur.orderView), canCtrView = useCan(P.ctr.view), canWpView = useCan(P.sub.packageView);
   const canPur = canPrView || canPoView, canCtr = canCtrView || canWpView;
   const canLedger = useCan(P.fin.ledgerView);
+  const canStock = useCan(P.inv.stockView);
   useCrumb(`/projects/${id}`, q.data?.projectCode);
 
   if (q.isLoading) return <PageLoader />;
@@ -210,7 +212,9 @@ export default function ProjectDetailPage() {
         <Tabs idPrefix="prj" value={tab} onChange={k => setSp(s => { s.set('tab', k); return s; }, { replace: true })}
           items={[{ key: 'overview', label: 'Tổng quan' }, { key: 'members', label: 'Thành viên', count: p.members.filter(m => m.isActive).length }, { key: 'documents', label: 'Tài liệu', count: p.links.documents },
             ...(canBoq ? [{ key: 'boq', label: 'BOQ & dự toán' }] : []), ...(canRfq ? [{ key: 'rfq', label: 'Báo giá' }] : []),
-            ...(canPur ? [{ key: 'purchasing', label: 'Mua hàng' }] : []), ...(canCtr ? [{ key: 'contracts', label: 'Hợp đồng' }] : []), ...(canLedger ? [{ key: 'cost', label: 'Chi phí' }] : []), { key: 'approval', label: 'Phê duyệt' }]} />
+            ...(canPur ? [{ key: 'purchasing', label: 'Mua hàng' }] : []), ...(canCtr ? [{ key: 'contracts', label: 'Hợp đồng' }] : []), ...(canLedger ? [{ key: 'cost', label: 'Chi phí' }] : []),
+            { key: 'progress', label: 'Tiến độ' }, { key: 'diary', label: 'Nhật ký' }, { key: 'quality', label: 'Chất lượng' }, { key: 'safety', label: 'An toàn' },
+            ...(canStock ? [{ key: 'warehouse', label: 'Kho' }] : []), { key: 'approval', label: 'Phê duyệt' }]} />
       </div>
       <div role="tabpanel" id={`prj-panel-${tab}`} aria-labelledby={`prj-${tab}`}>
         {tab === 'overview' && <Overview p={p} />}
@@ -221,6 +225,11 @@ export default function ProjectDetailPage() {
         {tab === 'purchasing' && canPur && <ProjectPurchasingCard projectId={p.id} canCreate={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}
         {tab === 'contracts' && canCtr && <ProjectContractCard projectId={p.id} canCreate={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}
         {tab === 'cost' && canLedger && <ProjectCostCard projectId={p.id} />}
+        {tab === 'progress' && <ProjectProgressCard projectId={p.id} editable={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}
+        {tab === 'diary' && <ProjectDiaryCard projectId={p.id} editable={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}
+        {tab === 'quality' && <ProjectQualityCard projectId={p.id} editable={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}
+        {tab === 'safety' && <ProjectSafetyCard projectId={p.id} editable={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}
+        {tab === 'warehouse' && canStock && <ProjectWarehouseCard projectId={p.id} editable={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}
         {tab === 'approval' && <Approval p={p} />}
       </div>
 

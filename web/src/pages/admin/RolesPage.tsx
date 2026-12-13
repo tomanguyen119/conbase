@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Search } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, ErrorState, Field, Input, Modal, PageLoader, Textarea, cx, toast } from '../../design-system';
@@ -22,7 +22,7 @@ function RoleEditor({ id, open, onClose, perms }: { id: number | null; open: boo
   const [f, setF] = useState({ roleCode: '', roleName: '', description: '', permissions: new Set<string>() });
   const [filter, setFilter] = useState('');
   const [err, setErr] = useState<string>(); const [errors, setErrors] = useState<Record<string, string>>({}); const [busy, setBusy] = useState(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     if (!id) setF({ roleCode: '', roleName: '', description: '', permissions: new Set() });
     else if (detail.data) setF({ roleCode: detail.data.roleCode, roleName: detail.data.roleName, description: detail.data.description ?? '', permissions: new Set(detail.data.permissions) });

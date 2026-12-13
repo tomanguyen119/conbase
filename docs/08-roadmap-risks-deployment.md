@@ -8,9 +8,16 @@
 | 1 – Core Platform | Auth, RBAC + phạm vi, quản trị, đối tác, dự án, workflow, tài liệu, thông báo, dashboard, web UI | 70 test backend + 12 test web + E2E trình→duyệt→kích hoạt | ✅ |
 | 2 – Thương mại đầu vào | Danh mục vật tư & mã phân loại, cổng NCC (đăng ký, hồ sơ pháp lý), CRM, đấu thầu, BOQ/dự toán | RFQ niêm phong có test “NCC không thấy giá đối thủ” | ✅ (79 test backend, 16 test web, E2E `commercial.e2e.cjs`) |
 | 3 – Mua hàng & hợp đồng | PR → RFQ → chọn thầu → PO; RFQ thầu phụ + gói công việc; hợp đồng chính/thầu phụ/NCC, phụ lục, phát sinh, bảo lãnh; tệp đính kèm từ cổng NCC | Sổ chi phí COMMITTED khớp PO | ✅ (100 test backend, 21 test web, E2E `procurement.e2e.cjs`; thanh lý HĐ chuyển giai đoạn 5) |
-| 4 – Kho & thi công | Nhập/xuất/chuyển/kiểm kê, lô/serial; nhật ký công trường, tiến độ, QA/QC, an toàn, thiết bị | Tồn kho = tổng sổ kho; tiến độ dự án tính từ ProgressEntry | ⏳ tiếp theo |
+| 4 – Kho & thi công | Nhập/xuất/chuyển/kiểm kê, lô; nhật ký công trường, tiến độ, QA/QC, an toàn, thiết bị | Tồn kho = tổng sổ kho; tiến độ dự án tính từ ProgressEntry | ✅ (105 test backend, 29 test web, E2E `operations.e2e.cjs`; giới hạn xem mục 1a) |
 | 5 – Nghiệm thu & tài chính | Nghiệm thu KL, hồ sơ thanh toán, công nợ, ngân sách, dự báo chi phí, **kế hoạch thanh toán tuần với số dư ngân hàng**, lệnh chi, quyết toán; import chi phí nhân công từ HrOnline | Không thể thanh toán trùng; chi tiền chỉ xác nhận qua ngân hàng/người dùng | ⏳ |
 | 6 – Phân tích & AI | Report builder trên `rpt.vw_*` whitelist, dashboard động, AI Gateway (đề xuất có xác nhận, ngân sách token, log) | Không có đường SQL tùy ý; AI không tự thực thi nghiệp vụ rủi ro | ⏳ |
+
+### 1a. Giới hạn đã biết của giai đoạn 4 (có chủ đích, ghi rõ để không bị hiểu nhầm)
+- **Serial**: theo dõi theo **lô** (số lô, hạn dùng); chưa quản lý từng số serial.
+- **Đơn vị tính**: chứng từ kho dùng **đơn vị cơ sở** của vật tư; dòng PO khác đơn vị cơ sở bị từ chối khi nhập (chưa có quy đổi ĐVT).
+- **Giá vốn**: bình quân gia quyền di động theo (kho, vật tư, lô). Kiểm kê thừa được ghi theo giá bình quân hiện tại (0 nếu kho đã hết hàng đó).
+- **Thiết bị**: chưa tính khấu hao; đơn giá ngày khi điều động chỉ để tham chiếu, **không tự ghi chi phí**; chi phí bảo dưỡng lưu ở hồ sơ thiết bị, muốn tính vào dự án phải ghi một khoản chi phí vận hành. Chi phí vận hành không sửa – chỉ đảo bút toán.
+- **Nâng cấp quyền**: quyền mới đưa vào mẫu vai trò hệ thống có sẵn qua migration `V005__phase4_role_grants.sql` (chạy một lần; quyền quản trị viên đã gỡ không bị cấp lại).
 
 Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + phân quyền/phạm vi + workflow + test + tài liệu + liên kết với dự án đều chạy.
 
@@ -62,9 +69,11 @@ ASPNETCORE_ENVIRONMENT=Production dotnet out/Conbase.Api.dll
 
 ### Kiểm thử trước khi phát hành
 ```bash
-dotnet test                                    # 79 test – cần SQL Server (tạo/xóa DB tạm)
+dotnet test                                    # 105 test – cần SQL Server (tạo/xóa DB tạm)
 cd web && npm run typecheck && npm run lint && npm test && npm run build
 node e2e/smoke.e2e.cjs                         # khi API + web đang chạy (BASE_URL, TENANT, ADMIN_USER, ADMIN_PASS)
 node e2e/commercial.e2e.cjs                    # giai đoạn 2: vật tư → NCC đăng ký → RFQ niêm phong → chọn thầu → CRM → đấu thầu → BOQ
+node e2e/procurement.e2e.cjs                   # giai đoạn 3: PR → RFQ → PO → sổ COMMITTED; gói thầu phụ → hợp đồng; cổng NCC
+node e2e/operations.e2e.cjs                    # giai đoạn 4: kho → nhập theo PO → chuyển/xuất → INCURRED; WBS → tiến độ 4 mắt; nhật ký; sự cố; thiết bị
                                                # (đăng nhập nhiều lần: chạy lại liên tiếp có thể chạm giới hạn 60 lần/phút → chờ 1 phút)
 ```

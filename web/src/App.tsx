@@ -57,6 +57,14 @@ const ContractDetailPage = lazy(() => import('./pages/contracts/ContractPages').
 const VariationPage = lazy(() => import('./pages/contracts/ContractPages').then(m => ({ default: m.VariationPage })));
 const WorkPackageListPage = lazy(() => import('./pages/subcontracts/WorkPackagePages'));
 const WorkPackageDetailPage = lazy(() => import('./pages/subcontracts/WorkPackagePages').then(m => ({ default: m.WorkPackageDetailPage })));
+const WarehouseListPage = lazy(() => import('./pages/inventory/InventoryPages').then(m => ({ default: m.WarehouseListPage })));
+const WarehouseDetailPage = lazy(() => import('./pages/inventory/InventoryPages').then(m => ({ default: m.WarehouseDetailPage })));
+const StockDocListPage = lazy(() => import('./pages/inventory/InventoryPages').then(m => ({ default: m.StockDocListPage })));
+const StockDocDetailPage = lazy(() => import('./pages/inventory/InventoryPages').then(m => ({ default: m.StockDocDetailPage })));
+const StockCountListPage = lazy(() => import('./pages/inventory/InventoryPages').then(m => ({ default: m.StockCountListPage })));
+const StockCountDetailPage = lazy(() => import('./pages/inventory/InventoryPages').then(m => ({ default: m.StockCountDetailPage })));
+const EquipmentListPage = lazy(() => import('./pages/equipment/EquipmentPages').then(m => ({ default: m.EquipmentListPage })));
+const EquipmentDetailPage = lazy(() => import('./pages/equipment/EquipmentPages').then(m => ({ default: m.EquipmentDetailPage })));
 
 const isPortalUser = (userType?: string) => userType === 'SUPPLIER' || userType === 'SUBCONTRACTOR';
 
@@ -132,6 +140,14 @@ const router = createBrowserRouter([
         { path: 'purchase-requests/:id', element: S(<Gate perm={P.pur.requestView}><PrDetailPage /></Gate>) },
         { path: 'purchase-orders', element: S(<Gate perm={P.pur.orderView}><PoListPage /></Gate>) },
         { path: 'purchase-orders/:id', element: S(<Gate perm={P.pur.orderView}><PoDetailPage /></Gate>) },
+        { path: 'warehouses', element: S(<Gate perm={P.inv.stockView}><WarehouseListPage /></Gate>) },
+        { path: 'warehouses/:id', element: S(<Gate perm={P.inv.stockView}><WarehouseDetailPage /></Gate>) },
+        { path: 'stock-documents', element: S(<Gate perm={P.inv.stockView}><StockDocListPage /></Gate>) },
+        { path: 'stock-documents/:id', element: S(<Gate perm={P.inv.stockView}><StockDocDetailPage /></Gate>) },
+        { path: 'stock-counts', element: S(<Gate perm={P.inv.stockView}><StockCountListPage /></Gate>) },
+        { path: 'stock-counts/:id', element: S(<Gate perm={P.inv.stockView}><StockCountDetailPage /></Gate>) },
+        { path: 'equipment', element: S(<Gate perm={P.eqp.view}><EquipmentListPage /></Gate>) },
+        { path: 'equipment/:id', element: S(<Gate perm={P.eqp.view}><EquipmentDetailPage /></Gate>) },
         { path: 'contracts', element: S(<Gate perm={P.ctr.view}><ContractListPage /></Gate>) },
         { path: 'contracts/:id', element: S(<Gate perm={P.ctr.view}><ContractDetailPage /></Gate>) },
         { path: 'variations/:id', element: S(<Gate perm={P.ctr.view}><VariationPage /></Gate>) },
