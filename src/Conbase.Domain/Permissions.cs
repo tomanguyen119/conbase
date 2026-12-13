@@ -44,17 +44,56 @@ public static class Permissions
         public const string MemberManage = "prj.member.manage";
     }
 
+    public static class Material
+    {
+        public const string View = "mat.material.view";
+        public const string Manage = "mat.material.manage";
+        public const string VerifyCode = "mat.code.verify";
+    }
+
+    public static class Vendor
+    {
+        public const string View = "sup.vendor.view";
+        public const string Manage = "sup.vendor.manage";
+        public const string Approve = "sup.vendor.approve";
+    }
+
+    public static class Rfq
+    {
+        public const string View = "pur.rfq.view";
+        public const string Manage = "pur.rfq.manage";
+        /// <summary>Unseal (open) quotations after the deadline – separated from Manage (four-eyes on price disclosure).</summary>
+        public const string Open = "pur.rfq.open";
+    }
+
+    public static class Crm
+    {
+        public const string View = "crm.opportunity.view";
+        public const string Manage = "crm.opportunity.manage";
+        public const string ActivityManage = "crm.activity.manage";
+    }
+
+    public static class Tender
+    {
+        public const string View = "tnd.package.view";
+        public const string Manage = "tnd.package.manage";
+    }
+
+    public static class Estimate
+    {
+        public const string BoqView = "est.boq.view";
+        public const string BoqManage = "est.boq.manage";
+        public const string Manage = "est.estimate.manage";
+        public const string Approve = "est.estimate.approve";
+    }
+
     /// <summary>Catalogue entries for later phases — registered now so roles can be designed up-front.</summary>
     public static readonly string[] Planned =
     [
-        "crm.opportunity.view", "crm.opportunity.manage", "crm.activity.manage",
-        "tnd.package.view", "tnd.package.manage", "tnd.price.approve",
-        "est.boq.view", "est.boq.manage", "est.estimate.manage", "est.estimate.approve",
+        "tnd.price.approve",
         "ctr.contract.view", "ctr.contract.manage", "ctr.contract.approve", "ctr.variation.approve",
-        "mat.material.view", "mat.material.manage", "mat.code.verify",
-        "sup.vendor.view", "sup.vendor.approve",
         "sub.package.manage", "sub.violation.manage",
-        "pur.request.create", "pur.request.approve", "pur.rfq.manage", "pur.rfq.open", "pur.award.approve", "pur.order.manage", "pur.order.approve",
+        "pur.request.create", "pur.request.approve", "pur.award.approve", "pur.order.manage", "pur.order.approve",
         "inv.warehouse.manage", "inv.stock.view", "inv.stock.post", "inv.count.manage",
         "ops.diary.manage", "ops.quality.manage", "ops.safety.manage", "ops.incident.report",
         "acp.acceptance.manage", "acp.acceptance.approve", "acp.claim.manage", "acp.claim.certify",

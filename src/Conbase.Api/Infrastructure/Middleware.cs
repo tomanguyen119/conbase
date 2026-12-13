@@ -92,3 +92,23 @@ public sealed class CompanyContextMiddleware(RequestDelegate next, IMemoryCache 
         await next(ctx);
     }
 }
+
+/// <summary>
+/// An account flagged MustChangePassword (new account, reset by an administrator, portal account with a temporary password)
+/// can only read its profile, change its password or log out – enforced server-side, not only by the web UI.
+/// </summary>
+public sealed class PasswordChangeGate(RequestDelegate next)
+{
+    public const string ItemKey = "conbase.mustChangePassword";
+    private static readonly string[] Allowed = ["/api/auth/me", "/api/auth/change-password", "/api/auth/logout", "/api/auth/refresh"];
+
+    public async Task InvokeAsync(HttpContext ctx)
+    {
+        if (ctx.Items.ContainsKey(ItemKey) && !Allowed.Any(a => ctx.Request.Path.Equals(a, StringComparison.OrdinalIgnoreCase)))
+        {
+            await ErrorHandlingMiddleware.WriteAsync(ctx, 403, new ApiError("PASSWORD_CHANGE_REQUIRED", "Bạn cần đổi mật khẩu trước khi tiếp tục."));
+            return;
+        }
+        await next(ctx);
+    }
+}

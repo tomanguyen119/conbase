@@ -1,0 +1,337 @@
+using Conbase.Application.Abstractions;
+using Conbase.Application.Admin;
+using Conbase.Domain;
+using Conbase.Shared;
+
+namespace Conbase.Application.Estimates;
+
+public sealed class BoqQuery : ListQuery
+{
+    public long? ProjectId { get; set; }
+    public long? TenderPackageId { get; set; }
+}
+
+public sealed record BoqListItem(long Id, string BoqNo, string BoqName, string BoqType, long? ProjectId, string? ProjectCode, long? TenderPackageId,
+    string? PackageCode, int VersionNo, decimal TotalAmount, string CurrencyCode, bool IsLocked, string Status, int Items);
+
+public sealed record BoqItemDto(long Id, long? ParentItemId, string ItemNo, string ItemType, string Description, string? Specification, long? UomId,
+    string? UomCode, decimal Quantity, decimal UnitPrice, decimal Amount, long? MaterialId, string? MaterialCode, long? CostCodeId, string? CostCode, int SortOrder);
+
+public sealed record EstimateDto(long Id, string EstimateNo, string EstimateType, long? ProjectId, long? TenderPackageId, long BoqId, string BoqNo, int VersionNo,
+    decimal DirectCost, decimal OverheadPct, decimal ProfitPct, decimal VatPct, decimal OverheadAmount, decimal ProfitAmount, decimal VatAmount,
+    decimal TotalAmount, DateTime? ApprovedAt, string Status, long? CreatedBy, string? CreatedByName, DateTime CreatedAt);
+
+public sealed record BoqDetail(long Id, string BoqNo, string BoqName, string BoqType, long? ProjectId, string? ProjectCode, string? ProjectName,
+    long? TenderPackageId, string? PackageCode, string? PackageName, long? SourceBoqId, int VersionNo, string CurrencyCode, decimal TotalAmount, bool IsLocked,
+    string Status, string RowVersion, long? CreatedBy, DateTime CreatedAt, IReadOnlyList<BoqItemDto> Items, IReadOnlyList<EstimateDto> Estimates);
+
+public sealed record BoqInput(string BoqName, string BoqType, long? ProjectId, long? TenderPackageId, string CurrencyCode);
+public sealed record BoqItemInput(long? ParentItemId, string ItemNo, string ItemType, string Description, string? Specification, long? UomId, decimal Quantity,
+    decimal UnitPrice, long? MaterialId, long? CostCodeId, int SortOrder);
+public sealed record CostCodeDto(long Id, string CostCode, string CostName, long? ParentId, string CostElement, bool IsActive);
+public sealed record CostCodeInput(string CostCode, string CostName, long? ParentId, string CostElement);
+public sealed record EstimateInput(long BoqId, string EstimateType, decimal OverheadPct, decimal ProfitPct, decimal VatPct);
+
+public sealed record BoqHead(long Id, string BoqNo, string BoqType, long? ProjectId, long? TenderPackageId, int VersionNo, long CurrencyId, bool IsLocked,
+    string Status, long? CreatedBy, decimal TotalAmount);
+public sealed record BoqItemRow(long Id, long BoqId, long? ParentItemId, string ItemType);
+public sealed record MaterialUom(long BaseUomId, string Status);
+public sealed record EstimateRow(long Id, long BoqId, string Status, long? CreatedBy);
+
+public interface IEstimateRepository
+{
+    Task<PagedResult<BoqListItem>> ListAsync(long tenantId, long companyId, BoqQuery q, ProjectScope scope, bool includeTender, long userId);
+    Task<BoqHead?> GetHeadAsync(long tenantId, long companyId, long id);
+    Task<BoqDetail?> GetAsync(long tenantId, long companyId, long id);
+    Task<bool> TenderInCompanyAsync(long tenantId, long companyId, long tenderId);
+    Task<long?> FindCurrencyIdAsync(string code);
+    Task<long> InsertAsync(long tenantId, long companyId, string boqNo, int version, long? sourceBoqId, BoqInput input, long currencyId, long userId);
+    Task SetStatusAsync(long id, string status, bool? locked, long userId);
+    Task<long> CopyItemsAsync(long tenantId, long fromBoqId, long toBoqId, long userId);
+    Task RecalculateAsync(long boqId);
+
+    Task<BoqItemRow?> GetItemAsync(long boqId, long itemId);
+    Task<bool> ItemNoExistsAsync(long boqId, string itemNo, long? excludeId);
+    Task<long> InsertItemAsync(long tenantId, long boqId, BoqItemInput input, long userId);
+    Task UpdateItemAsync(long itemId, BoqItemInput input, long userId);
+    Task<bool> ItemHasChildrenOrUsageAsync(long itemId);
+    Task DeleteItemAsync(long itemId);
+    Task<MaterialUom?> MaterialAsync(long tenantId, long materialId);
+    Task<bool> UomUsableAsync(long tenantId, long uomId);
+
+    Task<IReadOnlyList<CostCodeDto>> CostCodesAsync(long tenantId);
+    Task<bool> CostCodeExistsAsync(long tenantId, long id);
+    Task<bool> CostCodeTakenAsync(long tenantId, string code);
+    Task<long> InsertCostCodeAsync(long tenantId, CostCodeInput input, long userId);
+
+    Task<long> InsertEstimateAsync(long tenantId, long companyId, string estimateNo, BoqHead boq, EstimateInput input, decimal total, long userId);
+    Task<EstimateRow?> GetEstimateAsync(long tenantId, long companyId, long id);
+    Task<EstimateDto?> GetEstimateDtoAsync(long tenantId, long id);
+    Task SetEstimateStatusAsync(long id, string status, long userId);
+}
+
+/// <summary>
+/// BOQ (bill of quantities, versioned: TENDER → CONTRACT → BASELINE) and estimates built on it.
+/// Project BOQs follow the project data scope; tender BOQs require tender access as well.
+/// </summary>
+public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit,
+    INumberingService numbering, IClock clock)
+{
+    private static readonly string[] BoqTypes = ["TENDER", "CONTRACT", "BASELINE", "VARIATION"];
+    private static readonly string[] ItemTypes = ["SECTION", "WORK", "MATERIAL", "LABOR", "EQUIPMENT", "PROVISIONAL"];
+    private static readonly string[] CostElements = ["MATERIAL", "LABOR", "EQUIPMENT", "SUBCONTRACT", "OVERHEAD", "OTHER"];
+
+    public async Task<PagedResult<BoqListItem>> ListAsync(BoqQuery q)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Estimate.BoqView);
+        var scope = await authz.GetProjectScopeAsync(Permissions.Estimate.BoqView);
+        var includeTender = await authz.HasPermissionAsync(Permissions.Tender.View);
+        return await repo.ListAsync(me.TenantId, me.CompanyId, q, scope, includeTender, me.UserId);
+    }
+
+    public async Task<BoqDetail> GetAsync(long id)
+    {
+        var head = await AccessAsync(id, Permissions.Estimate.BoqView);
+        return (await repo.GetAsync(me.TenantId, me.CompanyId, head.Id))!;
+    }
+
+    public async Task<BoqDetail> CreateAsync(BoqInput input)
+    {
+        if (!BoqTypes.Contains(input.BoqType)) throw ValidationException.For("boqType", "Loại BOQ không hợp lệ.");
+        if (input.ProjectId is null == input.TenderPackageId is null) throw ValidationException.For("projectId", "BOQ thuộc đúng một dự án hoặc một gói thầu.");
+        await EnsureOwnerAccessAsync(input.ProjectId, input.TenderPackageId, Permissions.Estimate.BoqManage);
+        if (input.BoqType == "TENDER" && input.TenderPackageId is null) throw ValidationException.For("boqType", "BOQ dự thầu phải gắn với gói thầu.");
+        var name = AdminService.Required(input.BoqName, "boqName");
+        var currencyId = await repo.FindCurrencyIdAsync((input.CurrencyCode ?? "").ToUpperInvariant()) ?? throw ValidationException.For("currencyCode", "Tiền tệ không hợp lệ.");
+        var id = await db.InTransactionAsync(async () =>
+        {
+            var no = await numbering.NextAsync("BOQ", "BOQ");
+            var newId = await repo.InsertAsync(me.TenantId, me.CompanyId, no, 1, null, input with { BoqName = name }, currencyId, me.UserId);
+            await audit.WriteAsync("CREATE", "est.Boq", newId, null, input);
+            return newId;
+        });
+        return (await repo.GetAsync(me.TenantId, me.CompanyId, id))!;
+    }
+
+    public async Task<BoqDetail> AddItemAsync(long boqId, BoqItemInput input)
+    {
+        var head = await EditableAsync(boqId);
+        var clean = await ValidateItemAsync(head, input, null);
+        await db.InTransactionAsync(async () =>
+        {
+            var id = await repo.InsertItemAsync(me.TenantId, boqId, clean, me.UserId);
+            await repo.RecalculateAsync(boqId);
+            await audit.WriteAsync("ADD_ITEM", "est.Boq", boqId, null, new { itemId = id, clean });
+        });
+        return (await repo.GetAsync(me.TenantId, me.CompanyId, boqId))!;
+    }
+
+    public async Task<BoqDetail> UpdateItemAsync(long boqId, long itemId, BoqItemInput input)
+    {
+        var head = await EditableAsync(boqId);
+        var item = await repo.GetItemAsync(boqId, itemId) ?? throw new NotFoundException("Dòng BOQ", itemId);
+        var clean = await ValidateItemAsync(head, input, itemId);
+        if (item.ItemType == "SECTION" && clean.ItemType != "SECTION" && await repo.ItemHasChildrenOrUsageAsync(itemId))
+            throw new BusinessRuleException("SECTION_HAS_CHILDREN", "Hạng mục đang chứa dòng con – không đổi loại được.");
+        await db.InTransactionAsync(async () =>
+        {
+            await repo.UpdateItemAsync(itemId, clean, me.UserId);
+            await repo.RecalculateAsync(boqId);
+            await audit.WriteAsync("UPDATE_ITEM", "est.Boq", boqId, item, clean);
+        });
+        return (await repo.GetAsync(me.TenantId, me.CompanyId, boqId))!;
+    }
+
+    public async Task<BoqDetail> RemoveItemAsync(long boqId, long itemId)
+    {
+        _ = await EditableAsync(boqId);
+        var item = await repo.GetItemAsync(boqId, itemId) ?? throw new NotFoundException("Dòng BOQ", itemId);
+        if (await repo.ItemHasChildrenOrUsageAsync(itemId))
+            throw new BusinessRuleException("ITEM_IN_USE", "Dòng có dòng con hoặc đã được dùng ở dự toán/gói thầu phụ/mua hàng – không xóa được.");
+        await db.InTransactionAsync(async () =>
+        {
+            await repo.DeleteItemAsync(itemId);
+            await repo.RecalculateAsync(boqId);
+            await audit.WriteAsync("REMOVE_ITEM", "est.Boq", boqId, item, null);
+        });
+        return (await repo.GetAsync(me.TenantId, me.CompanyId, boqId))!;
+    }
+
+    /// <summary>Approval needs est.estimate.approve and a different person from the BOQ author.</summary>
+    public async Task<BoqDetail> ApproveAsync(long boqId)
+    {
+        var head = await AccessAsync(boqId, Permissions.Estimate.Approve);
+        if (head.Status != BoqStatus.Draft) throw new BusinessRuleException("INVALID_STATUS", "Chỉ duyệt BOQ ở trạng thái Nháp.");
+        if (head.CreatedBy == me.UserId) throw new ForbiddenException("Người lập BOQ không được tự phê duyệt.");
+        var detail = (await repo.GetAsync(me.TenantId, me.CompanyId, boqId))!;
+        if (detail.Items.All(i => i.ItemType == "SECTION")) throw new BusinessRuleException("BOQ_EMPTY", "BOQ chưa có dòng khối lượng.");
+        await db.InTransactionAsync(async () =>
+        {
+            await repo.SetStatusAsync(boqId, BoqStatus.Approved, null, me.UserId);
+            await audit.WriteAsync("APPROVE", "est.Boq", boqId, new { head.Status }, new { Status = BoqStatus.Approved, head.TotalAmount });
+        });
+        return (await repo.GetAsync(me.TenantId, me.CompanyId, boqId))!;
+    }
+
+    public async Task<BoqDetail> LockAsync(long boqId)
+    {
+        var head = await AccessAsync(boqId, Permissions.Estimate.BoqManage);
+        if (head.Status != BoqStatus.Approved) throw new BusinessRuleException("INVALID_STATUS", "Chỉ khóa BOQ đã duyệt.");
+        await db.InTransactionAsync(async () =>
+        {
+            await repo.SetStatusAsync(boqId, BoqStatus.Locked, true, me.UserId);
+            await audit.WriteAsync("LOCK", "est.Boq", boqId, new { head.Status }, new { Status = BoqStatus.Locked });
+        });
+        return (await repo.GetAsync(me.TenantId, me.CompanyId, boqId))!;
+    }
+
+    /// <summary>A new version copies every line (keeping the tree) and supersedes the previous one, which stays readable.</summary>
+    public async Task<BoqDetail> NewVersionAsync(long boqId, string? boqType)
+    {
+        var head = await AccessAsync(boqId, Permissions.Estimate.BoqManage);
+        if (head.Status is not (BoqStatus.Approved or BoqStatus.Locked)) throw new BusinessRuleException("INVALID_STATUS", "Chỉ tạo phiên bản mới từ BOQ đã duyệt/khóa.");
+        var type = boqType ?? head.BoqType;
+        if (!BoqTypes.Contains(type)) throw ValidationException.For("boqType", "Loại BOQ không hợp lệ.");
+        var detail = (await repo.GetAsync(me.TenantId, me.CompanyId, boqId))!;
+        var id = await db.InTransactionAsync(async () =>
+        {
+            var newId = await repo.InsertAsync(me.TenantId, me.CompanyId, head.BoqNo, head.VersionNo + 1, head.Id,
+                new BoqInput(detail.BoqName, type, head.ProjectId, head.TenderPackageId, detail.CurrencyCode), head.CurrencyId, me.UserId);
+            var copied = await repo.CopyItemsAsync(me.TenantId, head.Id, newId, me.UserId);
+            await repo.RecalculateAsync(newId);
+            await repo.SetStatusAsync(head.Id, BoqStatus.Superseded, null, me.UserId);
+            await audit.WriteAsync("NEW_VERSION", "est.Boq", newId, new { from = head.Id, head.VersionNo }, new { version = head.VersionNo + 1, copied, type });
+            return newId;
+        });
+        return (await repo.GetAsync(me.TenantId, me.CompanyId, id))!;
+    }
+
+    // ------------------------------------------------------------ cost codes
+    public async Task<IReadOnlyList<CostCodeDto>> CostCodesAsync()
+    {
+        await authz.EnsurePermissionAsync(Permissions.Estimate.BoqView);
+        return await repo.CostCodesAsync(me.TenantId);
+    }
+
+    public async Task<CostCodeDto> CreateCostCodeAsync(CostCodeInput input)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Estimate.BoqManage);
+        var clean = input with { CostCode = AdminService.NormalizeCode(input.CostCode, "costCode"), CostName = AdminService.Required(input.CostName, "costName") };
+        if (!CostElements.Contains(clean.CostElement)) throw ValidationException.For("costElement", "Yếu tố chi phí không hợp lệ.");
+        if (clean.ParentId is { } p && !await repo.CostCodeExistsAsync(me.TenantId, p)) throw ValidationException.For("parentId", "Mã cha không hợp lệ.");
+        if (await repo.CostCodeTakenAsync(me.TenantId, clean.CostCode)) throw ValidationException.For("costCode", "Mã chi phí đã tồn tại.");
+        var id = await db.InTransactionAsync(async () =>
+        {
+            var newId = await repo.InsertCostCodeAsync(me.TenantId, clean, me.UserId);
+            await audit.WriteAsync("CREATE", "est.CostCode", newId, null, clean);
+            return newId;
+        });
+        return (await repo.CostCodesAsync(me.TenantId)).Single(c => c.Id == id);
+    }
+
+    // ------------------------------------------------------------ estimates
+    /// <summary>
+    /// Total = (Direct + Overhead + Profit) × (1 + VAT), where Overhead = Direct × OH% and Profit = (Direct + Overhead) × Profit%.
+    /// </summary>
+    public static decimal EstimateTotal(decimal direct, decimal overheadPct, decimal profitPct, decimal vatPct)
+    {
+        var overhead = direct * overheadPct / 100m;
+        var profit = (direct + overhead) * profitPct / 100m;
+        var preTax = direct + overhead + profit;
+        return Math.Round(preTax * (1 + vatPct / 100m), 4);
+    }
+
+    public async Task<EstimateDto> CreateEstimateAsync(EstimateInput input)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Estimate.Manage);
+        var head = await AccessAsync(input.BoqId, Permissions.Estimate.BoqView);
+        if (head.Status == BoqStatus.Superseded) throw new BusinessRuleException("BOQ_SUPERSEDED", "BOQ đã có phiên bản mới hơn.");
+        if (input.EstimateType is not ("TENDER" or "BUDGET" or "REVISED")) throw ValidationException.For("estimateType", "Loại dự toán không hợp lệ.");
+        foreach (var (f, v) in new[] { ("overheadPct", input.OverheadPct), ("profitPct", input.ProfitPct), ("vatPct", input.VatPct) })
+            if (v is < 0 or > 100) throw ValidationException.For(f, "Tỷ lệ từ 0 đến 100%.");
+        var total = EstimateTotal(head.TotalAmount, input.OverheadPct, input.ProfitPct, input.VatPct);
+        var id = await db.InTransactionAsync(async () =>
+        {
+            var no = await numbering.NextAsync("ESTIMATE", "DUTOAN");
+            var newId = await repo.InsertEstimateAsync(me.TenantId, me.CompanyId, no, head, input, total, me.UserId);
+            await audit.WriteAsync("CREATE", "est.Estimate", newId, null, new { input, head.TotalAmount, total });
+            return newId;
+        });
+        return (await repo.GetEstimateDtoAsync(me.TenantId, id))!;
+    }
+
+    public async Task<EstimateDto> DecideEstimateAsync(long id, bool approve)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Estimate.Approve);
+        var e = await repo.GetEstimateAsync(me.TenantId, me.CompanyId, id) ?? throw new NotFoundException("Dự toán", id);
+        _ = await AccessAsync(e.BoqId, Permissions.Estimate.BoqView);
+        if (e.Status != "DRAFT") throw new BusinessRuleException("INVALID_STATUS", "Dự toán đã được xử lý.");
+        if (e.CreatedBy == me.UserId) throw new ForbiddenException("Người lập dự toán không được tự phê duyệt.");
+        var status = approve ? "APPROVED" : "REJECTED";
+        await db.InTransactionAsync(async () =>
+        {
+            await repo.SetEstimateStatusAsync(id, status, me.UserId);
+            await audit.WriteAsync(approve ? "APPROVE" : "REJECT", "est.Estimate", id, new { e.Status }, new { Status = status, at = clock.UtcNow });
+        });
+        return (await repo.GetEstimateDtoAsync(me.TenantId, id))!;
+    }
+
+    // ------------------------------------------------------------ helpers
+    private async Task EnsureOwnerAccessAsync(long? projectId, long? tenderId, string permission)
+    {
+        if (projectId is { } p) await authz.EnsureProjectAccessAsync(p, permission);
+        else
+        {
+            await authz.EnsurePermissionAsync(permission);
+            await authz.EnsurePermissionAsync(Permissions.Tender.View);
+            if (tenderId is not { } t || !await repo.TenderInCompanyAsync(me.TenantId, me.CompanyId, t)) throw new NotFoundException("Gói thầu", tenderId ?? 0);
+        }
+    }
+
+    private async Task<BoqHead> AccessAsync(long boqId, string permission)
+    {
+        await authz.EnsurePermissionAsync(permission);
+        var head = await repo.GetHeadAsync(me.TenantId, me.CompanyId, boqId) ?? throw new NotFoundException("BOQ", boqId);
+        try { await EnsureOwnerAccessAsync(head.ProjectId, head.TenderPackageId, permission); }
+        catch (NotFoundException) { throw new NotFoundException("BOQ", boqId); }
+        return head;
+    }
+
+    private async Task<BoqHead> EditableAsync(long boqId)
+    {
+        var head = await AccessAsync(boqId, Permissions.Estimate.BoqManage);
+        if (head.Status != BoqStatus.Draft || head.IsLocked) throw new BusinessRuleException("BOQ_LOCKED", "BOQ đã duyệt/khóa – hãy tạo phiên bản mới để điều chỉnh.");
+        return head;
+    }
+
+    private async Task<BoqItemInput> ValidateItemAsync(BoqHead head, BoqItemInput i, long? itemId)
+    {
+        if (!ItemTypes.Contains(i.ItemType)) throw ValidationException.For("itemType", "Loại dòng không hợp lệ.");
+        var itemNo = AdminService.Required(i.ItemNo, "itemNo", 50);
+        var clean = i with
+        {
+            ItemNo = itemNo, Description = AdminService.Required(i.Description, "description", 1000),
+            Specification = AdminService.Optional(i.Specification, "specification", 2000),
+        };
+        if (await repo.ItemNoExistsAsync(head.Id, itemNo, itemId)) throw ValidationException.For("itemNo", "Số hiệu dòng đã tồn tại trong BOQ.");
+        if (clean.ParentItemId is { } parentId)
+        {
+            if (parentId == itemId) throw ValidationException.For("parentItemId", "Dòng không thể là cha của chính nó.");
+            var parent = await repo.GetItemAsync(head.Id, parentId) ?? throw ValidationException.For("parentItemId", "Hạng mục cha không thuộc BOQ.");
+            if (parent.ItemType != "SECTION") throw ValidationException.For("parentItemId", "Dòng cha phải là hạng mục (SECTION).");
+        }
+        if (clean.ItemType == "SECTION")
+            return clean with { UomId = null, Quantity = 0, UnitPrice = 0, MaterialId = null };
+        if (clean.Quantity < 0) throw ValidationException.For("quantity", "Khối lượng không được âm.");
+        if (clean.UnitPrice < 0) throw ValidationException.For("unitPrice", "Đơn giá không được âm.");
+        if (clean.MaterialId is { } mid)
+        {
+            var m = await repo.MaterialAsync(me.TenantId, mid) ?? throw ValidationException.For("materialId", "Vật tư không tồn tại.");
+            if (m.Status != MaterialStatus.Active) throw ValidationException.For("materialId", "Vật tư chưa được kích hoạt.");
+            clean = clean with { UomId = clean.UomId ?? m.BaseUomId };
+        }
+        if (clean.UomId is not { } u || !await repo.UomUsableAsync(me.TenantId, u)) throw ValidationException.For("uomId", "Đơn vị tính không hợp lệ.");
+        if (clean.CostCodeId is { } cc && !await repo.CostCodeExistsAsync(me.TenantId, cc)) throw ValidationException.For("costCodeId", "Mã chi phí không hợp lệ.");
+        return clean;
+    }
+}

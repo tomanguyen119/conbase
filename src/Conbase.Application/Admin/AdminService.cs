@@ -277,7 +277,9 @@ public sealed partial class AdminService(
     public async Task<RoleAssignmentDto> AssignRoleAsync(long userId, RoleAssignmentInput input)
     {
         await authz.EnsurePermissionAsync(Permissions.Core.RoleManage);
-        _ = await repo.GetUserAsync(me.TenantId, userId) ?? throw new NotFoundException("Người dùng", userId);
+        var target = await repo.GetUserAsync(me.TenantId, userId) ?? throw new NotFoundException("Người dùng", userId);
+        if (target.UserType != "INTERNAL")
+            throw new BusinessRuleException("EXTERNAL_USER_ROLE", "Tài khoản nhà cung cấp/thầu phụ chỉ dùng cổng đối tác, không được gán vai trò nội bộ.");
         _ = await repo.GetRoleAsync(me.TenantId, input.RoleId) ?? throw ValidationException.For("roleId", "Vai trò không tồn tại.");
         if (!DataScopeTypes.All.Contains(input.ScopeType)) throw ValidationException.For("scopeType", "Phạm vi dữ liệu không hợp lệ.");
         if (input.ValidFrom is { } f && input.ValidTo is { } t && t < f) throw ValidationException.For("validTo", "Ngày kết thúc phải sau ngày bắt đầu.");

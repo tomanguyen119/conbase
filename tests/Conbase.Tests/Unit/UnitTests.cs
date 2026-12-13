@@ -117,3 +117,45 @@ public class TokenServiceTests
     public void Short_signing_key_is_refused() =>
         Assert.Throws<InvalidOperationException>(() => new JwtOptions { SigningKey = "short" }.GetKey());
 }
+
+public class CommercialRuleTests
+{
+    [Theory]
+    [InlineData("Thép cuộn Ø10 – CB300-V", "thep cuon 10 cb300 v")]
+    [InlineData("  ĐÁ 1x2  ", "da 1x2")]
+    [InlineData("Xi măng PCB40 (Hà Tiên)", "xi mang pcb40 ha tien")]
+    [InlineData(null, "")]
+    public void Material_key_ignores_case_accents_and_punctuation(string? input, string expected) =>
+        Assert.Equal(expected, MaterialKey.Normalize(input));
+
+    [Fact]
+    public void Material_identity_includes_spec_brand_and_unit()
+    {
+        Assert.Equal(MaterialKey.Build("Thép D10", "CB300-V", null, 5), MaterialKey.Build("THEP d10", "cb300 v", null, 5));
+        Assert.NotEqual(MaterialKey.Build("Thép D10", "CB300-V", null, 5), MaterialKey.Build("Thép D10", "CB300-V", null, 6));
+        Assert.NotEqual(MaterialKey.Build("Thép D10", "CB300-V", 1, 5), MaterialKey.Build("Thép D10", "CB300-V", 2, 5));
+        Assert.True(MaterialKey.Build(new string('a', 600), null, null, 1).Length <= 450);
+    }
+
+    [Theory]
+    [InlineData("UNSPSC", "30111601", true)]
+    [InlineData("UNSPSC", "3011160", false)]
+    [InlineData("UNSPSC", "THEP-00001", false)]
+    [InlineData("MASTERFORMAT", "03 21 00", true)]
+    [InlineData("MASTERFORMAT", "03 21 00.13", true)]
+    [InlineData("MASTERFORMAT", "032100", false)]
+    [InlineData("OMNICLASS", "23-13 35 11", true)]
+    [InlineData("OMNICLASS", "23.13.35", false)]
+    [InlineData("UNICLASS", "Pr_20_85_08_82", true)]
+    [InlineData("UNICLASS", "PR-20-85", false)]
+    public void International_codes_must_match_the_published_structure(string system, string code, bool ok) =>
+        Assert.Equal(ok, ClassificationFormats.Check(system, code).Ok);
+
+    [Fact]
+    public void Estimate_total_applies_overhead_then_profit_then_vat()
+    {
+        // 1 000 000 direct, 10% OH → 1 100 000, 5% profit → 1 155 000, 8% VAT → 1 247 400
+        Assert.Equal(1_247_400m, Conbase.Application.Estimates.EstimateService.EstimateTotal(1_000_000m, 10m, 5m, 8m));
+        Assert.Equal(0m, Conbase.Application.Estimates.EstimateService.EstimateTotal(0m, 10m, 5m, 8m));
+    }
+}

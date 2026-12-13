@@ -58,22 +58,24 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
             var stamp = ctx.Principal?.FindFirstValue(ConbaseClaims.SecurityStamp);
             var cache = ctx.HttpContext.RequestServices.GetRequiredService<IMemoryCache>();
             var key = $"stamp:{uid}";
-            async Task<string?> LoadAsync()
+            async Task<SessionState?> LoadAsync()
             {
                 var db = ctx.HttpContext.RequestServices.GetRequiredService<IDbSession>();
-                var value = await db.Connection.QueryFirstOrDefaultAsync<string?>("""
-                    SELECT LOWER(REPLACE(CONVERT(nvarchar(36), u.SecurityStamp), '-', '')) FROM core.AppUser u JOIN core.Tenant t ON t.Id = u.TenantId
+                var value = await db.Connection.QueryFirstOrDefaultAsync<SessionState?>("""
+                    SELECT LOWER(REPLACE(CONVERT(nvarchar(36), u.SecurityStamp), '-', '')) AS Stamp, u.MustChangePassword
+                    FROM core.AppUser u JOIN core.Tenant t ON t.Id = u.TenantId
                     WHERE u.Id = @uid AND u.IsDeleted = 0 AND u.Status = N'ACTIVE' AND u.IsLocked = 0 AND t.Status = N'ACTIVE'
                     """, new { uid = long.TryParse(uid, out var id) ? id : 0 });
                 cache.Set(key, value, TimeSpan.FromSeconds(15));
                 return value;
             }
-            var fromCache = cache.TryGetValue(key, out string? current);
+            var fromCache = cache.TryGetValue(key, out SessionState? current);
             if (!fromCache) current = await LoadAsync();
             // A token issued after a password change carries the new stamp while the cache may still hold the old one:
             // re-check the database before rejecting, so fresh sessions work immediately and revoked ones still fail.
-            else if (!string.Equals(current, stamp, StringComparison.OrdinalIgnoreCase)) current = await LoadAsync();
-            if (current is null || !string.Equals(current, stamp, StringComparison.OrdinalIgnoreCase)) ctx.Fail("Session revoked.");
+            else if (!string.Equals(current?.Stamp, stamp, StringComparison.OrdinalIgnoreCase)) current = await LoadAsync();
+            if (current is null || !string.Equals(current.Stamp, stamp, StringComparison.OrdinalIgnoreCase)) ctx.Fail("Session revoked.");
+            else if (current.MustChangePassword) ctx.HttpContext.Items[PasswordChangeGate.ItemKey] = true;
         },
         OnChallenge = async ctx =>
         {
@@ -151,6 +153,7 @@ if (app.Configuration.GetValue("Swagger:Enabled", app.Environment.IsDevelopment(
 }
 app.UseCors();
 app.UseAuthentication();
+app.UseMiddleware<PasswordChangeGate>();
 app.UseMiddleware<CompanyContextMiddleware>();
 app.UseRateLimiter();
 app.UseAuthorization();
@@ -175,3 +178,5 @@ if (File.Exists(Path.Combine(app.Environment.WebRootPath ?? Path.Combine(app.Env
 await app.RunAsync();
 
 public partial class Program;
+
+internal sealed record SessionState(string Stamp, bool MustChangePassword);

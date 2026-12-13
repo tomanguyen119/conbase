@@ -2,6 +2,11 @@ using Conbase.Application.Abstractions;
 using Conbase.Application.Admin;
 using Conbase.Application.Auth;
 using Conbase.Application.Dashboard;
+using Conbase.Application.Estimates;
+using Conbase.Application.Sales;
+using Conbase.Application.Materials;
+using Conbase.Application.Rfqs;
+using Conbase.Application.Vendors;
 using Conbase.Application.Documents;
 using Conbase.Application.Notifications;
 using Conbase.Application.Partners;
@@ -63,6 +68,12 @@ public static class DependencyInjection
         services.AddScoped<IProjectRepository, ProjectRepository>();
         services.AddScoped<IDashboardRepository, DashboardRepository>();
         services.AddScoped<INotificationRepository, NotificationRepository>();
+        services.AddScoped<IMaterialRepository, MaterialRepository>();
+        services.AddScoped<IVendorRepository, VendorRepository>();
+        services.AddScoped<IRfqRepository, RfqRepository>();
+        services.AddScoped<ICrmRepository, CrmRepository>();
+        services.AddScoped<ITenderRepository, TenderRepository>();
+        services.AddScoped<IEstimateRepository, EstimateRepository>();
 
         services.AddHostedService<OutboxDispatcher>();
         services.AddHostedService<WorkflowSlaMonitor>();

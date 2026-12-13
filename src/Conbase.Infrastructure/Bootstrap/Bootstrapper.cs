@@ -25,12 +25,20 @@ public static class RoleTemplates
 {
     public static readonly (string Code, string Name, string Description, Func<string, bool> Includes)[] All =
     [
-        ("DIRECTOR", "Ban lãnh đạo", "Xem toàn bộ, phê duyệt cấp cao", p => p.EndsWith(".view") || p.EndsWith(".approve") || p.StartsWith("rpt.") || p == "ai.assistant.use" || p == "wf.instance.view"),
+        ("DIRECTOR", "Ban lãnh đạo", "Xem toàn bộ, phê duyệt cấp cao", p => p.EndsWith(".view") || p.EndsWith(".approve") || p.StartsWith("rpt.") || p == "ai.assistant.use" || p == "wf.instance.view"
+            || p is Permissions.Rfq.Open or Permissions.Material.VerifyCode),
         ("PROJECT_MANAGER", "Giám đốc dự án", "Quản lý dự án được phân công", p => p.StartsWith("prj.") && p != Permissions.Project.Create
             || p.StartsWith("doc.document.") && p != Permissions.Document.Manage || p == Permissions.Core.PartnerView || p.StartsWith("ops.") || p.StartsWith("acp.acceptance")
-            || p is "pur.request.create" or "est.boq.view" or "ctr.contract.view" or "inv.stock.view" or "fin.budget.view" or "ai.assistant.use"),
-        ("PROCUREMENT", "Phòng mua hàng", "Mua hàng, báo giá, nhà cung cấp", p => p.StartsWith("pur.") && !p.EndsWith(".approve") || p.StartsWith("mat.material") || p.StartsWith("sup.vendor.view")
+            || p is "pur.request.create" or "est.boq.view" or "ctr.contract.view" or "inv.stock.view" or "fin.budget.view" or "ai.assistant.use" or Permissions.Rfq.View),
+        ("PROCUREMENT", "Phòng mua hàng", "Mua hàng, báo giá, nhà cung cấp", p => p.StartsWith("pur.") && !p.EndsWith(".approve") && p != Permissions.Rfq.Open || p.StartsWith("mat.material")
+            || p is Permissions.Vendor.View or Permissions.Vendor.Manage or Permissions.Estimate.BoqView
             || p is Permissions.Core.PartnerView or Permissions.Core.PartnerManage or Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload),
+        ("SALES", "Kinh doanh – Đấu thầu", "Cơ hội, khách hàng, gói thầu, hồ sơ dự thầu", p => p.StartsWith("crm.") || p.StartsWith("tnd.package.")
+            || p is Permissions.Core.PartnerView or Permissions.Core.PartnerManage or Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload
+                or Permissions.Estimate.BoqView or Permissions.Material.View),
+        ("QS", "Dự toán – QS", "BOQ, dự toán, mã chi phí, giá dự thầu", p => p.StartsWith("est.") && !p.EndsWith(".approve")
+            || p is Permissions.Material.View or Permissions.Tender.View or Permissions.Project.View or Permissions.Core.PartnerView
+                or Permissions.Document.View or Permissions.Document.Upload or Permissions.Rfq.View),
         ("ACCOUNTANT", "Tài chính kế toán", "Công nợ, thanh toán, ngân sách", p => p.StartsWith("fin.") && !p.EndsWith(".approve") || p.StartsWith("pay.") && !p.EndsWith(".approve")
             || p is Permissions.Core.PartnerView or Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload or "ctr.contract.view" or "acp.claim.manage"),
         ("SITE_ENGINEER", "Kỹ sư công trường", "Nhật ký, khối lượng, sự cố, ảnh hiện trường", p => p.StartsWith("ops.")
@@ -42,19 +50,92 @@ public static class RoleTemplates
 
 public sealed class Bootstrapper(DatabaseOptions db, SeedOptions seed, IPasswordHasher hasher, ILogger<Bootstrapper> logger)
 {
-    /// <summary>Upserts the permission catalogue from code (single source of truth).</summary>
+    /// <summary>
+    /// Upserts the permission catalogue from code (single source of truth). Permissions introduced by an upgrade are granted
+    /// to the matching system roles of every existing tenant (never re-granting what an administrator removed earlier),
+    /// missing system roles are created and default approval workflows for new document types are added.
+    /// </summary>
     public async Task SyncPermissionsAsync()
     {
         await using var conn = new SqlConnection(db.ConnectionString);
         await conn.OpenAsync();
+        var added = new List<string>();
         foreach (var code in Permissions.All().Distinct())
         {
             var parts = code.Split('.');
-            await conn.ExecuteAsync("""
+            var n = await conn.ExecuteAsync("""
                 IF NOT EXISTS (SELECT 1 FROM core.Permission WHERE PermissionCode = @code)
                 INSERT core.Permission(PermissionCode, ModuleCode, FeatureCode, ActionCode) VALUES (@code, @m, @f, @a)
                 """, new { code, m = parts[0], f = parts[1], a = parts[2] });
+            if (n > 0) added.Add(code);
         }
+
+        var tenants = (await conn.QueryAsync<(long Id, long AdminId)>("""
+            SELECT t.Id, COALESCE((SELECT TOP 1 u.Id FROM core.AppUser u WHERE u.TenantId = t.Id AND u.IsTenantAdmin = 1 ORDER BY u.Id), 0) FROM core.Tenant t
+            """)).ToList();
+        foreach (var (tenantId, adminId) in tenants)
+        {
+            if (adminId == 0) continue;
+            await using var tx = (SqlTransaction)await conn.BeginTransactionAsync();
+            await UpgradeTenantAsync(conn, tx, tenantId, adminId, added);
+            await tx.CommitAsync();
+        }
+        if (added.Count > 0) logger.LogInformation("Registered {Count} new permissions: {Codes}", added.Count, string.Join(", ", added));
+    }
+
+    private static async Task UpgradeTenantAsync(SqlConnection conn, SqlTransaction tx, long tenantId, long adminId, IReadOnlyCollection<string> newPermissions)
+    {
+        var perms = (await conn.QueryAsync<(long Id, string Code)>("SELECT Id, PermissionCode FROM core.Permission", transaction: tx)).ToList();
+        foreach (var (code, name, desc, includes) in RoleTemplates.All)
+        {
+            var roleId = await conn.ExecuteScalarAsync<long?>(
+                "SELECT Id FROM core.Role WHERE TenantId = @tenantId AND RoleCode = @code AND IsDeleted = 0", new { tenantId, code }, tx);
+            if (roleId is null)
+            {
+                await CreateRoleAsync(conn, tx, tenantId, adminId, code, name, desc, perms.Where(p => includes(p.Code)));
+                continue;
+            }
+            foreach (var p in perms.Where(p => newPermissions.Contains(p.Code) && includes(p.Code)))
+                await conn.ExecuteAsync("""
+                    IF NOT EXISTS (SELECT 1 FROM core.RolePermission WHERE RoleId = @roleId AND PermissionId = @pid)
+                    INSERT core.RolePermission(TenantId, RoleId, PermissionId, CreatedBy) VALUES (@tenantId, @roleId, @pid, @adminId)
+                    """, new { tenantId, roleId, pid = p.Id, adminId }, tx);
+        }
+        var directorRoleId = await conn.ExecuteScalarAsync<long>(
+            "SELECT Id FROM core.Role WHERE TenantId = @tenantId AND RoleCode = N'DIRECTOR' AND IsDeleted = 0", new { tenantId }, tx);
+        foreach (var (wfCode, wfName, docType, stepName) in DefaultWorkflows)
+        {
+            if (await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM wf.WorkflowDefinition WHERE TenantId = @tenantId AND DocumentType = @docType",
+                    new { tenantId, docType }, tx) > 0) continue;
+            var defId = await conn.ExecuteScalarAsync<long>("""
+                INSERT wf.WorkflowDefinition(TenantId, WorkflowCode, WorkflowName, DocumentType, Priority, VersionNo, IsActive, CreatedBy)
+                OUTPUT inserted.Id VALUES (@tenantId, @wfCode, @wfName, @docType, 0, 1, 1, @adminId)
+                """, new { tenantId, wfCode, wfName, docType, adminId }, tx);
+            await conn.ExecuteAsync("""
+                INSERT wf.WorkflowStep(TenantId, DefinitionId, StepNo, StepName, ApprovalMode, ApproverType, ApproverRoleId, SlaHours, AllowDelegate, CreatedBy)
+                VALUES (@tenantId, @defId, 1, @stepName, N'ANY', N'ROLE', @directorRoleId, 48, 1, @adminId)
+                """, new { tenantId, defId, stepName, directorRoleId, adminId }, tx);
+        }
+    }
+
+    /// <summary>Default single-step approval (Ban lãnh đạo) per document type; tenants re-design them in Quy trình phê duyệt.</summary>
+    private static readonly (string Code, string Name, string DocumentType, string StepName)[] DefaultWorkflows =
+    [
+        ("PROJECT_ACTIVATION", "Phê duyệt kích hoạt dự án", DocumentTypes.ProjectActivation, "Ban lãnh đạo phê duyệt"),
+        ("QUOTE_AWARD", "Phê duyệt chọn nhà cung cấp", DocumentTypes.QuoteAward, "Ban lãnh đạo phê duyệt kết quả chọn thầu"),
+        ("TENDER_PRICE", "Phê duyệt giá dự thầu", DocumentTypes.TenderPrice, "Ban lãnh đạo phê duyệt giá dự thầu"),
+    ];
+
+    private static async Task<long> CreateRoleAsync(SqlConnection conn, SqlTransaction tx, long tenantId, long adminId, string code, string name, string desc,
+        IEnumerable<(long Id, string Code)> perms)
+    {
+        var roleId = await conn.ExecuteScalarAsync<long>(
+            "INSERT core.Role(TenantId, RoleCode, RoleName, Description, IsSystem, CreatedBy) OUTPUT inserted.Id VALUES (@tenantId, @code, @name, @desc, 1, @adminId)",
+            new { tenantId, code, name, desc, adminId }, tx);
+        foreach (var p in perms)
+            await conn.ExecuteAsync("INSERT core.RolePermission(TenantId, RoleId, PermissionId, CreatedBy) VALUES (@tenantId, @roleId, @pid, @adminId)",
+                new { tenantId, roleId, pid = p.Id, adminId }, tx);
+        return roleId;
     }
 
     public async Task SeedFirstTenantAsync()
@@ -82,28 +163,7 @@ public sealed class Bootstrapper(DatabaseOptions db, SeedOptions seed, IPassword
         logger.LogWarning("Bootstrapped tenant {Tenant} with admin user {User}. Change the admin password and disable Seed:Enabled.", seed.TenantCode, seed.AdminUserName);
     }
 
-    /// <summary>System roles + default approval workflow for a new tenant.</summary>
-    public static async Task CreateTenantDefaultsAsync(SqlConnection conn, SqlTransaction tx, long tenantId, long adminId)
-    {
-        var perms = (await conn.QueryAsync<(long Id, string Code)>("SELECT Id, PermissionCode FROM core.Permission", transaction: tx)).ToList();
-        long directorRoleId = 0;
-        foreach (var (code, name, desc, includes) in RoleTemplates.All)
-        {
-            var roleId = await conn.ExecuteScalarAsync<long>(
-                "INSERT core.Role(TenantId, RoleCode, RoleName, Description, IsSystem, CreatedBy) OUTPUT inserted.Id VALUES (@tenantId, @code, @name, @desc, 1, @adminId)",
-                new { tenantId, code, name, desc, adminId }, tx);
-            if (code == "DIRECTOR") directorRoleId = roleId;
-            foreach (var p in perms.Where(p => includes(p.Code)))
-                await conn.ExecuteAsync("INSERT core.RolePermission(TenantId, RoleId, PermissionId, CreatedBy) VALUES (@tenantId, @roleId, @pid, @adminId)",
-                    new { tenantId, roleId, pid = p.Id, adminId }, tx);
-        }
-        var defId = await conn.ExecuteScalarAsync<long>("""
-            INSERT wf.WorkflowDefinition(TenantId, WorkflowCode, WorkflowName, DocumentType, Priority, VersionNo, IsActive, CreatedBy)
-            OUTPUT inserted.Id VALUES (@tenantId, N'PROJECT_ACTIVATION', N'Phê duyệt kích hoạt dự án', N'PROJECT_ACTIVATION', 0, 1, 1, @adminId)
-            """, new { tenantId, adminId }, tx);
-        await conn.ExecuteAsync("""
-            INSERT wf.WorkflowStep(TenantId, DefinitionId, StepNo, StepName, ApprovalMode, ApproverType, ApproverRoleId, SlaHours, AllowDelegate, CreatedBy)
-            VALUES (@tenantId, @defId, 1, N'Ban lãnh đạo phê duyệt', N'ANY', N'ROLE', @directorRoleId, 48, 1, @adminId)
-            """, new { tenantId, defId, directorRoleId, adminId }, tx);
-    }
+    /// <summary>System roles + default approval workflows for a new tenant.</summary>
+    public static Task CreateTenantDefaultsAsync(SqlConnection conn, SqlTransaction tx, long tenantId, long adminId) =>
+        UpgradeTenantAsync(conn, tx, tenantId, adminId, []);
 }

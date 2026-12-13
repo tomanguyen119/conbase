@@ -1,0 +1,201 @@
+using Conbase.Application.Abstractions;
+using Conbase.Application.Estimates;
+using Conbase.Infrastructure.Data;
+using Conbase.Infrastructure.Services;
+using Conbase.Shared;
+
+namespace Conbase.Infrastructure.Repositories;
+
+public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEstimateRepository
+{
+    private static readonly Dictionary<string, string> Sorts = new()
+    {
+        ["boqNo"] = "b.BoqNo", ["boqName"] = "b.BoqName", ["totalAmount"] = "b.TotalAmount", ["status"] = "b.Status",
+    };
+
+    public async Task<PagedResult<BoqListItem>> ListAsync(long tenantId, long companyId, BoqQuery q, ProjectScope scope, bool includeTender, long userId)
+    {
+        var where = $"""
+            b.TenantId = @tenantId AND b.CompanyId = @companyId AND b.IsDeleted = 0
+            AND (@projectId IS NULL OR b.ProjectId = @projectId) AND (@tenderId IS NULL OR b.TenderPackageId = @tenderId)
+            AND (@status IS NULL OR b.Status = @status)
+            AND (@search IS NULL OR b.BoqNo LIKE @search OR b.BoqName LIKE @search OR p.ProjectName LIKE @search OR t.PackageName LIKE @search)
+            AND ((b.ProjectId IS NOT NULL AND {ScopeSql.ProjectPredicate}) OR (b.TenderPackageId IS NOT NULL AND @includeTender = 1))
+            """;
+        const string from = """
+            FROM est.Boq b JOIN core.Currency cu ON cu.Id = b.CurrencyId
+            LEFT JOIN prj.Project p ON p.Id = b.ProjectId LEFT JOIN tnd.TenderPackage t ON t.Id = b.TenderPackageId
+            """;
+        var p = ScopeSql.Params(scope, userId, new
+        {
+            tenantId, companyId, projectId = q.ProjectId, tenderId = q.TenderPackageId, status = q.Status, search = Like(q.Search), includeTender, q.Offset, q.PageSize,
+        });
+        var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) {from} WHERE {where}", p);
+        var order = q.Sort is null || !Sorts.ContainsKey(q.Sort) ? "b.CreatedAt DESC" : q.ResolveSort(Sorts, "b.Id");
+        var items = await QueryAsync<BoqListItem>($"""
+            SELECT b.Id, b.BoqNo, b.BoqName, b.BoqType, b.ProjectId, p.ProjectCode, b.TenderPackageId, t.PackageCode, b.VersionNo, b.TotalAmount, cu.CurrencyCode,
+                   b.IsLocked, b.Status, (SELECT COUNT(*) FROM est.BoqItem i WHERE i.BoqId = b.Id AND i.ItemType <> N'SECTION') AS Items
+            {from} WHERE {where} ORDER BY {order}, b.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
+            """, p);
+        return new PagedResult<BoqListItem>(items.ToList(), q.Page, q.PageSize, total);
+    }
+
+    public Task<BoqHead?> GetHeadAsync(long tenantId, long companyId, long id) =>
+        FirstAsync<BoqHead?>("""
+            SELECT Id, BoqNo, BoqType, ProjectId, TenderPackageId, VersionNo, CurrencyId, IsLocked, Status, CreatedBy, TotalAmount
+            FROM est.Boq WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @id AND IsDeleted = 0
+            """, new { tenantId, companyId, id });
+
+    private sealed record Row(long Id, string BoqNo, string BoqName, string BoqType, long? ProjectId, string? ProjectCode, string? ProjectName,
+        long? TenderPackageId, string? PackageCode, string? PackageName, long? SourceBoqId, int VersionNo, string CurrencyCode, decimal TotalAmount, bool IsLocked,
+        string Status, string RowVersion, long? CreatedBy, DateTime CreatedAt);
+
+    private const string EstimateSelect = """
+        SELECT e.Id, e.EstimateNo, e.EstimateType, e.ProjectId, e.TenderPackageId, e.BoqId, b.BoqNo, e.VersionNo, e.DirectCost, e.OverheadPct, e.ProfitPct, e.VatPct,
+               CAST(e.DirectCost * e.OverheadPct / 100 AS decimal(19,4)) AS OverheadAmount,
+               CAST((e.DirectCost + e.DirectCost * e.OverheadPct / 100) * e.ProfitPct / 100 AS decimal(19,4)) AS ProfitAmount,
+               CAST(e.TotalAmount - (e.DirectCost + e.DirectCost * e.OverheadPct / 100) * (1 + e.ProfitPct / 100) AS decimal(19,4)) AS VatAmount,
+               e.TotalAmount, e.ApprovedAt, e.Status, e.CreatedBy, u.FullName AS CreatedByName, e.CreatedAt
+        FROM est.Estimate e JOIN est.Boq b ON b.Id = e.BoqId LEFT JOIN core.AppUser u ON u.Id = e.CreatedBy
+        """;
+
+    public async Task<BoqDetail?> GetAsync(long tenantId, long companyId, long id)
+    {
+        using var g = await MultiAsync($"""
+            SELECT b.Id, b.BoqNo, b.BoqName, b.BoqType, b.ProjectId, p.ProjectCode, p.ProjectName, b.TenderPackageId, t.PackageCode, t.PackageName, b.SourceBoqId,
+                   b.VersionNo, cu.CurrencyCode, b.TotalAmount, b.IsLocked, b.Status, {RowVersionB64("b.RowVersion")} AS RowVersion, b.CreatedBy, b.CreatedAt
+            FROM est.Boq b JOIN core.Currency cu ON cu.Id = b.CurrencyId
+            LEFT JOIN prj.Project p ON p.Id = b.ProjectId LEFT JOIN tnd.TenderPackage t ON t.Id = b.TenderPackageId
+            WHERE b.TenantId = @tenantId AND b.CompanyId = @companyId AND b.Id = @id AND b.IsDeleted = 0;
+
+            SELECT i.Id, i.ParentItemId, i.ItemNo, i.ItemType, i.Description, i.Specification, i.UomId, u.UomCode, i.Quantity, i.UnitPrice, i.Amount, i.MaterialId,
+                   m.MaterialCode, i.CostCodeId, cc.CostCode, i.SortOrder
+            FROM est.BoqItem i LEFT JOIN mat.Uom u ON u.Id = i.UomId LEFT JOIN mat.Material m ON m.Id = i.MaterialId LEFT JOIN est.CostCode cc ON cc.Id = i.CostCodeId
+            WHERE i.BoqId = @id ORDER BY i.SortOrder, i.ItemNo, i.Id;
+
+            {EstimateSelect} WHERE e.BoqId = @id AND e.IsDeleted = 0 ORDER BY e.Id DESC;
+            """, new { tenantId, companyId, id });
+        var r = await g.ReadFirstOrDefaultAsync<Row>();
+        if (r is null) return null;
+        var items = (await g.ReadAsync<BoqItemDto>()).ToList();
+        var estimates = (await g.ReadAsync<EstimateDto>()).ToList();
+        return new BoqDetail(r.Id, r.BoqNo, r.BoqName, r.BoqType, r.ProjectId, r.ProjectCode, r.ProjectName, r.TenderPackageId, r.PackageCode, r.PackageName,
+            r.SourceBoqId, r.VersionNo, r.CurrencyCode, r.TotalAmount, r.IsLocked, r.Status, r.RowVersion, r.CreatedBy, r.CreatedAt, items, estimates);
+    }
+
+    public async Task<bool> TenderInCompanyAsync(long tenantId, long companyId, long tenderId) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM tnd.TenderPackage WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @tenderId AND IsDeleted = 0",
+            new { tenantId, companyId, tenderId }) > 0;
+
+    public Task<long?> FindCurrencyIdAsync(string code) => FirstAsync<long?>("SELECT Id FROM core.Currency WHERE CurrencyCode = @code", new { code });
+
+    public Task<long> InsertAsync(long tenantId, long companyId, string boqNo, int version, long? sourceBoqId, BoqInput i, long currencyId, long userId) =>
+        ScalarAsync<long>("""
+            INSERT est.Boq(TenantId, CompanyId, BoqNo, BoqName, BoqType, ProjectId, TenderPackageId, SourceBoqId, VersionNo, CurrencyId, CreatedBy)
+            OUTPUT inserted.Id VALUES (@tenantId, @companyId, @boqNo, @BoqName, @BoqType, @ProjectId, @TenderPackageId, @sourceBoqId, @version, @currencyId, @userId)
+            """, new { tenantId, companyId, boqNo, i.BoqName, i.BoqType, i.ProjectId, i.TenderPackageId, sourceBoqId, version, currencyId, userId });
+
+    public Task SetStatusAsync(long id, string status, bool? locked, long userId) =>
+        ExecAsync("UPDATE est.Boq SET Status = @status, IsLocked = COALESCE(@locked, IsLocked), UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id",
+            new { id, status, locked, userId });
+
+    public async Task<long> CopyItemsAsync(long tenantId, long fromBoqId, long toBoqId, long userId)
+    {
+        var n = await ExecAsync("""
+            INSERT est.BoqItem(TenantId, BoqId, ParentItemId, ItemNo, ItemType, Description, Specification, UomId, Quantity, UnitPrice, MaterialId, WbsItemId,
+                CostCodeId, SourceItemId, SortOrder, CreatedBy)
+            SELECT @tenantId, @toBoqId, NULL, ItemNo, ItemType, Description, Specification, UomId, Quantity, UnitPrice, MaterialId, WbsItemId, CostCodeId, Id, SortOrder, @userId
+            FROM est.BoqItem WHERE BoqId = @fromBoqId
+            """, new { tenantId, fromBoqId, toBoqId, userId });
+        await ExecAsync("""
+            UPDATE n SET ParentItemId = np.Id
+            FROM est.BoqItem n
+            JOIN est.BoqItem o ON o.Id = n.SourceItemId
+            JOIN est.BoqItem np ON np.BoqId = @toBoqId AND np.SourceItemId = o.ParentItemId
+            WHERE n.BoqId = @toBoqId AND o.ParentItemId IS NOT NULL
+            """, new { toBoqId });
+        return n;
+    }
+
+    public Task RecalculateAsync(long boqId) =>
+        ExecAsync("""
+            UPDATE est.Boq SET TotalAmount = (SELECT ISNULL(SUM(Amount), 0) FROM est.BoqItem WHERE BoqId = @boqId AND ItemType <> N'SECTION'), UpdatedAt = sysutcdatetime()
+            WHERE Id = @boqId
+            """, new { boqId });
+
+    public Task<BoqItemRow?> GetItemAsync(long boqId, long itemId) =>
+        FirstAsync<BoqItemRow?>("SELECT Id, BoqId, ParentItemId, ItemType FROM est.BoqItem WHERE BoqId = @boqId AND Id = @itemId", new { boqId, itemId });
+
+    public async Task<bool> ItemNoExistsAsync(long boqId, string itemNo, long? excludeId) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM est.BoqItem WHERE BoqId = @boqId AND ItemNo = @itemNo AND (@excludeId IS NULL OR Id <> @excludeId)",
+            new { boqId, itemNo, excludeId }) > 0;
+
+    public Task<long> InsertItemAsync(long tenantId, long boqId, BoqItemInput i, long userId) =>
+        ScalarAsync<long>("""
+            INSERT est.BoqItem(TenantId, BoqId, ParentItemId, ItemNo, ItemType, Description, Specification, UomId, Quantity, UnitPrice, MaterialId, CostCodeId, SortOrder, CreatedBy)
+            OUTPUT inserted.Id
+            VALUES (@tenantId, @boqId, @ParentItemId, @ItemNo, @ItemType, @Description, @Specification, @UomId, @Quantity, @UnitPrice, @MaterialId, @CostCodeId, @SortOrder, @userId)
+            """, new { tenantId, boqId, i.ParentItemId, i.ItemNo, i.ItemType, i.Description, i.Specification, i.UomId, i.Quantity, i.UnitPrice, i.MaterialId, i.CostCodeId,
+                i.SortOrder, userId });
+
+    public Task UpdateItemAsync(long itemId, BoqItemInput i, long userId) =>
+        ExecAsync("""
+            UPDATE est.BoqItem SET ParentItemId = @ParentItemId, ItemNo = @ItemNo, ItemType = @ItemType, Description = @Description, Specification = @Specification,
+                UomId = @UomId, Quantity = @Quantity, UnitPrice = @UnitPrice, MaterialId = @MaterialId, CostCodeId = @CostCodeId, SortOrder = @SortOrder,
+                UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            WHERE Id = @itemId
+            """, new { itemId, i.ParentItemId, i.ItemNo, i.ItemType, i.Description, i.Specification, i.UomId, i.Quantity, i.UnitPrice, i.MaterialId, i.CostCodeId, i.SortOrder, userId });
+
+    public async Task<bool> ItemHasChildrenOrUsageAsync(long itemId) =>
+        await ScalarAsync<int>("""
+            SELECT CASE WHEN EXISTS (SELECT 1 FROM est.BoqItem WHERE ParentItemId = @itemId) OR EXISTS (SELECT 1 FROM est.BoqItem WHERE SourceItemId = @itemId)
+                OR EXISTS (SELECT 1 FROM est.EstimateLine WHERE BoqItemId = @itemId) OR EXISTS (SELECT 1 FROM sub.WorkPackageItem WHERE BoqItemId = @itemId)
+                OR EXISTS (SELECT 1 FROM pur.PurchasePlanLine WHERE BoqItemId = @itemId) OR EXISTS (SELECT 1 FROM pur.PurchaseRequestLine WHERE BoqItemId = @itemId)
+                OR EXISTS (SELECT 1 FROM pur.RfqLine WHERE BoqItemId = @itemId) OR EXISTS (SELECT 1 FROM pur.PurchaseOrderLine WHERE BoqItemId = @itemId)
+            THEN 1 ELSE 0 END
+            """, new { itemId }) == 1;
+
+    public Task DeleteItemAsync(long itemId) => ExecAsync("DELETE FROM est.BoqItem WHERE Id = @itemId", new { itemId });
+
+    public Task<MaterialUom?> MaterialAsync(long tenantId, long materialId) =>
+        FirstAsync<MaterialUom?>("SELECT BaseUomId, Status FROM mat.Material WHERE TenantId = @tenantId AND Id = @materialId AND IsDeleted = 0", new { tenantId, materialId });
+
+    public async Task<bool> UomUsableAsync(long tenantId, long uomId) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM mat.Uom WHERE Id = @uomId AND (TenantId IS NULL OR TenantId = @tenantId)", new { tenantId, uomId }) > 0;
+
+    public async Task<IReadOnlyList<CostCodeDto>> CostCodesAsync(long tenantId) =>
+        (await QueryAsync<CostCodeDto>("SELECT Id, CostCode, CostName, ParentId, CostElement, IsActive FROM est.CostCode WHERE TenantId = @tenantId AND IsDeleted = 0 ORDER BY CostCode",
+            new { tenantId })).ToList();
+
+    public async Task<bool> CostCodeExistsAsync(long tenantId, long id) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM est.CostCode WHERE TenantId = @tenantId AND Id = @id AND IsDeleted = 0 AND IsActive = 1", new { tenantId, id }) > 0;
+
+    public async Task<bool> CostCodeTakenAsync(long tenantId, string code) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM est.CostCode WHERE TenantId = @tenantId AND CostCode = @code AND IsDeleted = 0", new { tenantId, code }) > 0;
+
+    public Task<long> InsertCostCodeAsync(long tenantId, CostCodeInput i, long userId) =>
+        ScalarAsync<long>("INSERT est.CostCode(TenantId, CostCode, CostName, ParentId, CostElement, CreatedBy) OUTPUT inserted.Id VALUES (@tenantId, @CostCode, @CostName, @ParentId, @CostElement, @userId)",
+            new { tenantId, i.CostCode, i.CostName, i.ParentId, i.CostElement, userId });
+
+    public Task<long> InsertEstimateAsync(long tenantId, long companyId, string estimateNo, BoqHead boq, EstimateInput i, decimal total, long userId) =>
+        ScalarAsync<long>("""
+            INSERT est.Estimate(TenantId, CompanyId, EstimateNo, EstimateType, ProjectId, TenderPackageId, BoqId, VersionNo, DirectCost, OverheadPct, ProfitPct, VatPct,
+                TotalAmount, CreatedBy)
+            OUTPUT inserted.Id
+            VALUES (@tenantId, @companyId, @estimateNo, @EstimateType, @ProjectId, @TenderPackageId, @BoqId, 1, @direct, @OverheadPct, @ProfitPct, @VatPct, @total, @userId)
+            """, new { tenantId, companyId, estimateNo, i.EstimateType, boq.ProjectId, boq.TenderPackageId, i.BoqId, direct = boq.TotalAmount, i.OverheadPct, i.ProfitPct,
+                i.VatPct, total, userId });
+
+    public Task<EstimateRow?> GetEstimateAsync(long tenantId, long companyId, long id) =>
+        FirstAsync<EstimateRow?>("SELECT Id, BoqId, Status, CreatedBy FROM est.Estimate WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @id AND IsDeleted = 0",
+            new { tenantId, companyId, id });
+
+    public Task<EstimateDto?> GetEstimateDtoAsync(long tenantId, long id) =>
+        FirstAsync<EstimateDto?>($"{EstimateSelect} WHERE e.TenantId = @tenantId AND e.Id = @id AND e.IsDeleted = 0", new { tenantId, id });
+
+    public Task SetEstimateStatusAsync(long id, string status, long userId) =>
+        ExecAsync("""
+            UPDATE est.Estimate SET Status = @status, ApprovedAt = CASE WHEN @status = N'APPROVED' THEN sysutcdatetime() END, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            WHERE Id = @id
+            """, new { id, status, userId });
+}

@@ -1,6 +1,11 @@
 using Conbase.Application.Admin;
 using Conbase.Application.Auth;
 using Conbase.Application.Dashboard;
+using Conbase.Application.Estimates;
+using Conbase.Application.Sales;
+using Conbase.Application.Materials;
+using Conbase.Application.Rfqs;
+using Conbase.Application.Vendors;
 using Conbase.Application.Documents;
 using Conbase.Application.Notifications;
 using Conbase.Application.Partners;
@@ -22,7 +27,18 @@ public static class DependencyInjection
         services.AddScoped<ProjectService>();
         services.AddScoped<DashboardService>();
         services.AddScoped<NotificationQueryService>();
+        services.AddScoped<MaterialService>();
+        services.AddScoped<VendorService>();
+        services.AddScoped<PortalContext>();
+        services.AddScoped<VendorPortalService>();
+        services.AddScoped<RfqService>();
+        services.AddScoped<PortalRfqService>();
         services.AddScoped<IWorkflowDocumentHandler, ProjectActivationHandler>();
+        services.AddScoped<IWorkflowDocumentHandler, QuoteAwardHandler>();
+        services.AddScoped<CrmService>();
+        services.AddScoped<TenderService>();
+        services.AddScoped<EstimateService>();
+        services.AddScoped<IWorkflowDocumentHandler, TenderPriceHandler>();
         return services;
     }
 }

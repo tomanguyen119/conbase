@@ -45,6 +45,7 @@ public sealed class AuthorizationService(IDbSession db, ICurrentUser me, IMemory
 
     private sealed record Grant(string PermissionCode, string ScopeType, long? CompanyId, long? BranchId, long? ProjectId);
 
+    /// <remarks>Only INTERNAL users receive role grants: supplier/subcontractor portal accounts never gain internal permissions.</remarks>
     private async Task<IReadOnlyList<Grant>> GrantsAsync()
     {
         if (!me.IsAuthenticated) throw new UnauthorizedException();
@@ -56,7 +57,7 @@ public sealed class AuthorizationService(IDbSession db, ICurrentUser me, IMemory
             FROM core.RoleAssignment a
             JOIN core.RolePermission rp ON rp.RoleId = a.RoleId
             JOIN core.Permission p ON p.Id = rp.PermissionId
-            JOIN core.AppUser u ON u.Id = @UserId AND u.TenantId = @TenantId AND u.IsDeleted = 0 AND u.Status = N'ACTIVE'
+            JOIN core.AppUser u ON u.Id = @UserId AND u.TenantId = @TenantId AND u.IsDeleted = 0 AND u.Status = N'ACTIVE' AND u.UserType = N'INTERNAL'
             WHERE a.TenantId = @TenantId AND a.IsDeleted = 0
               AND (a.ValidFrom IS NULL OR a.ValidFrom <= @Today) AND (a.ValidTo IS NULL OR a.ValidTo >= @Today)
               AND (a.UserId = @UserId OR a.GroupId IN (SELECT gm.GroupId FROM core.UserGroupMember gm WHERE gm.UserId = @UserId))

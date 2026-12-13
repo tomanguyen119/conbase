@@ -25,6 +25,9 @@ public static class TestData
         {
             userName = name, fullName = "User " + name, email = name + "@t1.test", password = Password, userType = "INTERNAL", companyIds = new[] { companyId },
         }));
+        // Admin-created accounts must change their password at first login (enforced by the API); tests skip that step.
+        using (var db = f.OpenDb())
+            await Dapper.SqlMapper.ExecuteAsync(db, "UPDATE core.AppUser SET MustChangePassword = 0 WHERE Id = @Id", new { user.Id });
         foreach (var (role, scope, projectId) in roles)
         {
             await admin.OkAsync(admin.PostAsync<RoleAssignmentDto>($"/api/admin/users/{user.Id}/roles", new
