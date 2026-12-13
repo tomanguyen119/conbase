@@ -9,6 +9,7 @@ import { SearchBox } from '../../components/SearchBox';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { useListState } from '../../hooks/useListState';
 import { portalApi } from '../../services/commercialApi';
+import { portalProcurementApi } from '../../services/procurementApi';
 import { HttpError } from '../../services/http';
 import { useAuth } from '../../stores/authStore';
 import type { PortalRfqDetail, PortalRfqListItem } from '../../types/commercial';
@@ -203,6 +204,7 @@ export function PortalRfqDetailPage() {
 export function PortalProfilePage() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['portal-profile'], queryFn: portalApi.profile });
+  const files = useQuery({ queryKey: ['portal-files', { pageSize: 200 }], queryFn: () => portalProcurementApi.files({ pageSize: 200 }) });
   if (q.isLoading) return <PageLoader />;
   if (q.error || !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const v = q.data;
@@ -212,7 +214,8 @@ export function PortalProfilePage() {
       <PageHeader title={v.partnerName} subtitle={`${v.partnerCode}${v.taxCode ? ` · MST ${v.taxCode}` : ''} · Cập nhật hồ sơ năng lực và giấy tờ pháp lý; bên mua xác minh và phê duyệt.`} />
       <div className="grid gap-4 lg:grid-cols-2">
         <ProfileCard v={v} onSave={async i => set(await portalApi.saveProfile(i))} />
-        <LegalDocsCard docs={v.legalDocuments} onAdd={async i => set(await portalApi.addLegal(i))} />
+        <LegalDocsCard docs={v.legalDocuments} onAdd={async i => set(await portalApi.addLegal(i))}
+          attachments={files.data?.items.map(f => ({ id: f.id, label: `${f.title} (${f.fileName})` })) ?? []} />
         <Card className="lg:col-span-2">
           <CardHeader title="Mặt hàng đã đăng ký" subtitle="Bên mua cập nhật danh mục mặt hàng của bạn." />
           {v.materials.length === 0 ? <EmptyState title="Chưa có mặt hàng" /> : (

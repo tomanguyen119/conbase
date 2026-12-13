@@ -113,13 +113,16 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 | GET / POST | `/{id}/comparison`, `/{id}/evaluations` (422 `RFQ_SEALED` khi chưa mở) | `pur.rfq.view` / `pur.rfq.manage` |
 | POST | `/{id}/award` `{quotationId, reason}` → workflow `QUOTE_AWARD` | `pur.rfq.manage` |
 
-## Cổng NCC – `/api/portal` (chỉ người dùng `UserType = SUPPLIER`)
+## Cổng NCC – `/api/portal` (chỉ người dùng `UserType = SUPPLIER/SUBCONTRACTOR`)
 | Method | Đường dẫn | Ghi chú |
 |---|---|---|
 | GET / PUT | `/profile` | hồ sơ của chính đối tác |
 | POST | `/legal-documents` | khai báo giấy tờ (chờ nội bộ xác minh) |
 | GET | `/rfqs`, `/rfqs/{id}` | chỉ RFQ được mời; chỉ báo giá và kết quả **của mình** |
 | POST | `/rfqs/{id}/quotations`, `/rfqs/{id}/decline` | trước hạn; nộp lại tạo bản sửa đổi mới |
+| GET | `/purchase-orders`, `/purchase-orders/{id}` | đơn của chính đối tác, trạng thái ≥ `SENT` |
+| GET / POST | `/files` (multipart `file`, `title`) | tệp của chính đối tác (tài liệu `CONFIDENTIAL`) |
+| GET | `/files/{id}/download` | tệp của đối tác khác → 404 |
 
 ## CRM, đấu thầu, BOQ
 | Method | Đường dẫn | Quyền |
@@ -135,5 +138,42 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 | POST | `/api/boqs/{id}/approve` | `est.estimate.approve` |
 | POST | `/api/estimates`, `/{id}/approve`, `/{id}/reject` | `est.estimate.manage` / `est.estimate.approve` |
 
-## API theo lộ trình (giai đoạn 3–6)
-Mỗi phân hệ sẽ theo cùng mẫu: `GET list/detail/export`, `POST/PUT` chứng từ nháp, `POST /{id}/submit` (workflow), các hành động nghiệp vụ (`/receive`, `/issue`, `/accept`, `/award`, `/confirm-payment`…). Danh sách dự kiến: `/api/subcontracts`, `/api/contracts`, `/api/purchase-requests`, `/api/purchase-orders`, `/api/warehouses`, `/api/stock-documents`, `/api/site-diaries`, `/api/acceptances`, `/api/payment-claims`, `/api/budgets`, `/api/payables`, `/api/payment-plans`, `/api/bank-accounts`, `/api/equipment`, `/api/reports`, `/api/ai/*`.
+## Mua hàng – `/api/purchase-requests`, `/api/purchase-orders`
+| Method | Đường dẫn | Quyền (+ phạm vi dự án) |
+|---|---|---|
+| GET | `/api/purchase-requests[?projectId=]`, `/{id}` | `pur.request.view` |
+| POST / PUT | `/api/purchase-requests`, `/{id}` (Nháp/Từ chối) | `pur.request.create` |
+| POST | `/{id}/submit` → workflow `PURCHASE_REQUEST` (duyệt: `pur.request.approve`), `/{id}/cancel` `{reason}`, `/{id}/close` | `pur.request.create` |
+| POST | `/api/purchase-requests/{id}/rfq` – RFQ từ PR đã duyệt | `pur.rfq.manage` |
+| GET | `/api/purchase-orders[?projectId=&supplierPartnerId=]`, `/{id}` (kèm `ledgerCommitted`) | `pur.order.view` |
+| POST | `/api/purchase-orders`, `/from-award/{awardId}`, `/from-request/{prId}` | `pur.order.manage` |
+| PUT | `/api/purchase-orders/{id}` (Nháp) | `pur.order.manage` |
+| POST | `/{id}/submit` → workflow `PURCHASE_ORDER` (duyệt: `pur.order.approve`, ghi COMMITTED), `/{id}/send`, `/{id}/cancel` `{reason}` (đã duyệt → bút toán đảo) | `pur.order.manage` |
+
+## Sổ chi phí dự án – `/api/projects/{projectId}`
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/cost-summary` – ngân sách, cam kết, còn lại, doanh thu cam kết, đối chiếu sổ ↔ PO / HĐ (`poReconciled`, `contractReconciled`) | `fin.ledger.view` (+ phạm vi) |
+| GET | `/ledger?stage=&sourceType=` – bút toán (chỉ đọc) | `fin.ledger.view` |
+
+## Hợp đồng – `/api/contracts`, `/api/variations`
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/contracts[?projectId=&direction=&contractType=&status=]`, `/{id}` | `ctr.contract.view` |
+| POST / PUT | `/api/contracts`, `/from-award/{awardId}`, `/{id}` (Nháp) | `ctr.contract.manage` |
+| POST | `/{id}/submit` → workflow `CONTRACT` (duyệt: `ctr.contract.approve`) | `ctr.contract.manage` |
+| POST | `/{id}/status` `{status, reason}` – TERMINATED cần `ctr.contract.approve` | `ctr.contract.manage` |
+| POST | `/{id}/guarantees`, `/{id}/guarantees/{gid}/release` | `ctr.contract.manage` |
+| POST | `/{id}/variations` (HĐ đang hiệu lực) | `ctr.contract.manage` |
+| GET / PUT | `/api/variations/{id}` | `ctr.contract.view` / `manage` |
+| POST | `/api/variations/{id}/submit` → workflow `VARIATION` (duyệt: `ctr.variation.approve`), `/{id}/cancel` | `ctr.contract.manage` |
+
+## Gói thầu phụ – `/api/work-packages`
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/[?projectId=]`, `/{id}` | `sub.package.view` |
+| POST / PUT | `/`, `/{id}` (Nháp) | `sub.package.manage` |
+| POST | `/{id}/cancel` `{reason}`, `/{id}/rfq` – RFQ thầu phụ | `sub.package.manage` (+ `pur.rfq.manage` cho RFQ) |
+
+## API theo lộ trình (giai đoạn 4–6)
+Mỗi phân hệ sẽ theo cùng mẫu: `GET list/detail/export`, `POST/PUT` chứng từ nháp, `POST /{id}/submit` (workflow), các hành động nghiệp vụ (`/receive`, `/issue`, `/accept`, `/award`, `/confirm-payment`…). Danh sách dự kiến: `/api/warehouses`, `/api/stock-documents`, `/api/site-diaries`, `/api/acceptances`, `/api/payment-claims`, `/api/budgets`, `/api/payables`, `/api/payment-plans`, `/api/bank-accounts`, `/api/equipment`, `/api/reports`, `/api/ai/*`.

@@ -53,6 +53,19 @@ Phạm vi được dịch thành điều kiện SQL tham số hóa (`ScopeSql.Pr
 
 Quyền mới: `mat.material.view/manage`, `mat.code.verify`, `sup.vendor.view/manage/approve`, `pur.rfq.view/manage/open`, `crm.opportunity.view/manage`, `crm.activity.manage`, `tnd.package.view/manage`, `tnd.price.approve`, `est.boq.view/manage`, `est.estimate.manage/approve`.
 
+## Quy tắc mua hàng, hợp đồng, sổ chi phí (giai đoạn 3)
+| Quy tắc | Cơ chế | Test |
+|---|---|---|
+| Không tự duyệt PR/PO/HĐ/phát sinh | Workflow `PURCHASE_REQUEST`, `PURCHASE_ORDER`, `CONTRACT`, `VARIATION` loại trừ người trình | `PurchasingTests`, `ContractTests` |
+| Giá PO = giá đã chọn thầu | PO từ kết quả chọn khóa đơn giá; khối lượng ≤ còn lại (`QTY_EXCEEDS_AWARD`); một kết quả chọn chỉ thành PO **hoặc** HĐ | `PurchasingTests`, `ContractTests` |
+| Sổ chi phí không sửa/xóa | `fin.ProjectLedger` chỉ INSERT; hủy/chấm dứt ghi bút toán đảo; unique chống ghi trùng; chặn ghi vào kỳ đã khóa | `PurchasingTests`, `ContractTests` |
+| Chỉ ghi sổ khi đã duyệt | Bút toán được ghi trong handler của workflow (bước duyệt cuối), không ghi khi trình | như trên + E2E `procurement.e2e.cjs` |
+| Vượt quyền qua API | Chấm dứt HĐ cần `ctr.contract.approve`; ngoài phạm vi dự án → 404; người dùng cổng gọi API nội bộ → 403 | `ContractTests`, E2E |
+| Tệp của NCC không lộ chéo | Truy vấn cổng lọc `PartnerId` + `UserType <> INTERNAL`; tài liệu `CONFIDENTIAL`; đính kèm giấy tờ chỉ được dùng tệp của chính mình | `PortalFileTests`, E2E |
+| NCC chỉ thấy đơn của mình | `/api/portal/purchase-orders` lọc theo đối tác và trạng thái ≥ `SENT` | `PurchasingTests`, E2E |
+
+Quyền mới: `pur.request.view/create/approve`, `pur.order.view/manage/approve`, `ctr.contract.view/manage/approve`, `ctr.variation.approve`, `sub.package.view/manage`, `fin.ledger.view`.
+
 ## Các bảo vệ khác
 - SQL luôn tham số hóa; cột sắp xếp lấy từ whitelist; `LIKE` được escape.
 - Header `X-Company-Id` kiểm tra với `core.UserCompany`.

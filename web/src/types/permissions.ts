@@ -13,5 +13,12 @@ export const P = {
   rfq: { view: 'pur.rfq.view', manage: 'pur.rfq.manage', open: 'pur.rfq.open' },
   crm: { view: 'crm.opportunity.view', manage: 'crm.opportunity.manage', activity: 'crm.activity.manage' },
   tnd: { view: 'tnd.package.view', manage: 'tnd.package.manage' },
+  pur: {
+    requestView: 'pur.request.view', requestCreate: 'pur.request.create', requestApprove: 'pur.request.approve',
+    orderView: 'pur.order.view', orderManage: 'pur.order.manage', orderApprove: 'pur.order.approve',
+  },
+  ctr: { view: 'ctr.contract.view', manage: 'ctr.contract.manage', approve: 'ctr.contract.approve', variationApprove: 'ctr.variation.approve' },
+  sub: { packageView: 'sub.package.view', packageManage: 'sub.package.manage' },
+  fin: { ledgerView: 'fin.ledger.view' },
   est: { boqView: 'est.boq.view', boqManage: 'est.boq.manage', estimateManage: 'est.estimate.manage', estimateApprove: 'est.estimate.approve' },
 } as const;

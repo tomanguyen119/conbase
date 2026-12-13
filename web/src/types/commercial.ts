@@ -85,7 +85,7 @@ export interface RfqListItem {
   id: number; rfqNo: string; title: string; rfqType: string; projectId: number; projectCode: string; projectName: string; deadlineAt: string; status: string;
   invited: number; submitted: number; currencyCode: string;
 }
-export interface RfqLineDto { id: number; lineNo: number; materialId: number | null; materialCode: string | null; description: string; specification: string | null; uomId: number; uomCode: string; quantity: number }
+export interface RfqLineDto { id: number; lineNo: number; materialId: number | null; materialCode: string | null; description: string; specification: string | null; uomId: number; uomCode: string; quantity: number; prLineId?: number | null; boqItemId?: number | null }
 export interface InvitationDto { id: number; partnerId: number; partnerName: string; contactEmail: string; invitedAt: string; firstViewedAt: string | null; status: string; lastSubmittedAt: string | null; revisions: number }
 export interface QuotationSummaryDto {
   id: number; partnerId: number; partnerName: string; revisionNo: number; submittedAt: string; submittedByName: string;
@@ -96,6 +96,7 @@ export interface RfqDetail {
   id: number; rfqNo: string; title: string; rfqType: string; projectId: number; projectCode: string; projectName: string; roundNo: number; issueDate: string | null;
   deadlineAt: string; isSealed: boolean; closedAt: string | null; openedAt: string | null; openedByName: string | null; currencyCode: string;
   deliveryLocation: string | null; terms: string | null; status: string; rowVersion: string; createdAt: string; createdBy: number | null; pricesVisible: boolean;
+  purchaseRequestId: number | null; prNo: string | null; workPackageId: number | null; workPackageCode: string | null;
   lines: RfqLineDto[]; invitations: InvitationDto[]; quotations: QuotationSummaryDto[]; awards: AwardDto[];
 }
 export interface RfqLineInput { materialId: number | null; description: string | null; specification: string | null; uomId: number | null; quantity: number }

@@ -22,7 +22,7 @@ export const workflowAction: Record<string, string> = {
   SUBMIT: 'Trình duyệt', APPROVE: 'Phê duyệt', REJECT: 'Từ chối', RETURN: 'Trả lại', DELEGATE: 'Ủy quyền', CANCEL: 'Hủy', COMMENT: 'Bình luận', REMIND: 'Nhắc hạn', ESCALATE: 'Chuyển cấp',
 };
 export const documentType: Record<string, string> = {
-  PROJECT_ACTIVATION: 'Kích hoạt dự án', PURCHASE_REQUEST: 'Đề nghị mua hàng', PAYMENT_PLAN: 'Kế hoạch thanh toán', QUOTE_AWARD: 'Chọn nhà cung cấp',
+  PROJECT_ACTIVATION: 'Kích hoạt dự án', PURCHASE_REQUEST: 'Đề nghị mua hàng', PURCHASE_ORDER: 'Đơn mua hàng', PAYMENT_PLAN: 'Kế hoạch thanh toán', QUOTE_AWARD: 'Chọn nhà cung cấp',
   CONTRACT: 'Hợp đồng', BUDGET: 'Ngân sách', ACCEPTANCE: 'Nghiệm thu', VARIATION: 'Phát sinh', ESTIMATE_ADJUSTMENT: 'Điều chỉnh dự toán', TENDER_PRICE: 'Giá dự thầu',
 };
 export const projectRoles: Record<string, string> = {
@@ -46,7 +46,11 @@ export const scopeLabels: Record<string, string> = {
   TENANT: 'Toàn doanh nghiệp', COMPANY: 'Công ty', BRANCH: 'Chi nhánh', DEPARTMENT: 'Phòng ban', PROJECT: 'Một dự án', ASSIGNED_PROJECTS: 'Dự án được phân công', OWN: 'Chỉ dữ liệu của mình',
 };
 /** Route to the source document of a workflow, when its module has a screen. */
-export const sourceLink = (type: string, id: number) => (type === 'PROJECT_ACTIVATION' ? `/projects/${id}` : null);
+const sourceRoutes: Record<string, string> = {
+  PROJECT_ACTIVATION: '/projects', PURCHASE_REQUEST: '/purchase-requests', PURCHASE_ORDER: '/purchase-orders', CONTRACT: '/contracts', VARIATION: '/variations',
+  TENDER_PRICE: '/tenders',
+};
+export const sourceLink = (type: string, id: number) => (sourceRoutes[type] ? `${sourceRoutes[type]}/${id}` : null);
 export const partnerStatus: Record<string, string> = { ACTIVE: 'Hoạt động', INACTIVE: 'Ngừng giao dịch', BLACKLISTED: 'Danh sách đen' };
 
 // ---- Phase 2: commercial ----------------------------------------------------------------------------------------
@@ -74,7 +78,7 @@ export const rfqStatus: L = {
   DRAFT: { label: 'Nháp', tone: 'neutral' }, OPEN: { label: 'Đang nhận báo giá', tone: 'info' }, CLOSED: { label: 'Đã đóng – niêm phong', tone: 'warning' },
   OPENED: { label: 'Đã mở thầu', tone: 'primary' }, AWARDED: { label: 'Đã chọn NCC', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'danger' },
 };
-export const rfqType: Record<string, string> = { MATERIAL: 'Vật tư', SERVICE: 'Dịch vụ' };
+export const rfqType: Record<string, string> = { MATERIAL: 'Vật tư', SERVICE: 'Dịch vụ', SUBCONTRACT: 'Thầu phụ' };
 export const invitationStatus: L = {
   INVITED: { label: 'Đã mời', tone: 'neutral' }, VIEWED: { label: 'Đã xem', tone: 'info' }, SUBMITTED: { label: 'Đã báo giá', tone: 'success' }, DECLINED: { label: 'Từ chối', tone: 'danger' },
 };
@@ -111,3 +115,44 @@ export const boqItemType: Record<string, string> = {
 };
 export const estimateStatus: L = { DRAFT: { label: 'Chờ duyệt', tone: 'warning' }, APPROVED: { label: 'Đã duyệt', tone: 'success' }, REJECTED: { label: 'Từ chối', tone: 'danger' } };
 export const estimateType: Record<string, string> = { TENDER: 'Dự thầu', BUDGET: 'Ngân sách', REVISED: 'Điều chỉnh' };
+
+// ---------------------------------------------------------------- phase 3: purchasing, ledger, contracts, subcontract packages
+export const prStatus: L = {
+  DRAFT: { label: 'Nháp', tone: 'neutral' }, PENDING_APPROVAL: { label: 'Chờ duyệt', tone: 'warning' }, APPROVED: { label: 'Đã duyệt', tone: 'info' },
+  PARTIALLY_ORDERED: { label: 'Đặt hàng một phần', tone: 'primary' }, ORDERED: { label: 'Đã đặt đủ', tone: 'success' }, REJECTED: { label: 'Từ chối', tone: 'danger' },
+  CLOSED: { label: 'Đã đóng', tone: 'neutral' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
+};
+export const poStatus: L = {
+  DRAFT: { label: 'Nháp', tone: 'neutral' }, PENDING_APPROVAL: { label: 'Chờ duyệt', tone: 'warning' }, APPROVED: { label: 'Đã duyệt', tone: 'info' },
+  SENT: { label: 'Đã gửi NCC', tone: 'primary' }, PARTIALLY_RECEIVED: { label: 'Nhận một phần', tone: 'primary' }, RECEIVED: { label: 'Đã nhận đủ', tone: 'success' },
+  CLOSED: { label: 'Đã đóng', tone: 'neutral' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
+};
+export const contractStatus: L = {
+  DRAFT: { label: 'Nháp', tone: 'neutral' }, PENDING_APPROVAL: { label: 'Chờ duyệt', tone: 'warning' }, ACTIVE: { label: 'Đang hiệu lực', tone: 'success' },
+  SUSPENDED: { label: 'Tạm dừng', tone: 'warning' }, COMPLETED: { label: 'Hoàn thành', tone: 'info' }, LIQUIDATED: { label: 'Đã thanh lý', tone: 'neutral' },
+  TERMINATED: { label: 'Chấm dứt', tone: 'danger' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
+};
+/** Mirrors ContractStatus.CanTransition (server re-validates; termination needs ctr.contract.approve). */
+export const contractTransitions: Record<string, string[]> = {
+  DRAFT: ['CANCELLED'], ACTIVE: ['SUSPENDED', 'COMPLETED', 'TERMINATED'], SUSPENDED: ['ACTIVE', 'TERMINATED'],
+};
+export const contractKind: Record<string, string> = {
+  INVESTOR: 'Với chủ đầu tư', MAIN_CONTRACTOR: 'Với tổng thầu', SUBCONTRACT: 'Thầu phụ', SUPPLY: 'Cung cấp vật tư', SERVICE: 'Dịch vụ', EQUIPMENT_RENTAL: 'Thuê thiết bị',
+};
+export const contractDirection: Record<string, string> = { REVENUE: 'Doanh thu', COST: 'Chi phí' };
+export const pricingType = contractType;
+export const termType: Record<string, string> = { ADVANCE: 'Tạm ứng', PROGRESS: 'Theo khối lượng', MILESTONE: 'Theo mốc', FINAL: 'Quyết toán', RETENTION_RELEASE: 'Hoàn giữ lại' };
+export const guaranteeType: Record<string, string> = { BID: 'Dự thầu', PERFORMANCE: 'Thực hiện HĐ', ADVANCE: 'Tạm ứng', WARRANTY: 'Bảo hành' };
+export const guaranteeStatus: L = { ACTIVE: { label: 'Hiệu lực', tone: 'success' }, RELEASED: { label: 'Đã giải tỏa', tone: 'neutral' }, EXPIRED: { label: 'Hết hạn', tone: 'danger' }, CLAIMED: { label: 'Đã thực hiện', tone: 'danger' } };
+export const variationStatus: L = {
+  DRAFT: { label: 'Nháp', tone: 'neutral' }, PENDING_APPROVAL: { label: 'Chờ duyệt', tone: 'warning' }, APPROVED: { label: 'Đã duyệt', tone: 'success' },
+  REJECTED: { label: 'Từ chối', tone: 'danger' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
+};
+export const variationType: Record<string, string> = { ADDITION: 'Tăng', OMISSION: 'Giảm', SUBSTITUTION: 'Thay thế' };
+export const workPackageStatus: L = {
+  DRAFT: { label: 'Nháp', tone: 'neutral' }, BIDDING: { label: 'Đang mời thầu', tone: 'warning' }, AWARDED: { label: 'Đã chọn thầu phụ', tone: 'info' },
+  CONTRACTED: { label: 'Đã ký hợp đồng', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
+};
+export const ledgerStage: Record<string, string> = { COMMITTED: 'Cam kết', INCURRED: 'Phát sinh', SETTLED: 'Đã thanh toán' };
+export const ledgerCategory: Record<string, string> = { COST: 'Chi phí', REVENUE: 'Doanh thu' };
+export const ledgerSource: Record<string, string> = { PO: 'Đơn mua hàng', CONTRACT: 'Hợp đồng', VARIATION: 'Phát sinh' };

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Award, Ban, Edit3, Lock, LockOpen, Send, Square, Trophy, UserPlus, X } from 'lucide-react';
+import { Award, Ban, Edit3, FileSignature, ShoppingCart, Lock, LockOpen, Send, Square, Trophy, UserPlus, X } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, IconButton, Input, Modal, PageLoader, Tabs, Textarea, cx, toast } from '../../design-system';
 import { PageHeader } from '../../components/PageHeader';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -18,12 +18,15 @@ import { fmtDate, fmtDateTime, fmtMoney, fmtNumber } from '../../utils/format';
 import { awardStatus, invitationStatus, quotationStatus, rfqType } from '../../utils/labels';
 import { RfqFormDialog } from './RfqFormDialog';
 import { RfqStatusBadge } from './RfqListPage';
+import { PoFromAwardDialog } from '../purchasing/PurchaseOrderPages';
+import { ContractFromAwardDialog } from '../contracts/ContractPages';
 
 function InviteDialog({ rfq, open, onClose, onSaved }: { rfq: RfqDetail; open: boolean; onClose: () => void; onSaved: (r: RfqDetail) => void }) {
   const [picked, setPicked] = useState<{ id: number; name: string }[]>([]);
   const [err, setErr] = useState<string>();
   const [busy, setBusy] = useState(false);
   const invited = new Set(rfq.invitations.map(i => i.partnerId));
+  const sub = rfq.rfqType === 'SUBCONTRACT';
   const save = async () => {
     if (!picked.length) { setErr('Chọn ít nhất một nhà cung cấp.'); return; }
     setBusy(true); setErr(undefined);
@@ -31,10 +34,10 @@ function InviteDialog({ rfq, open, onClose, onSaved }: { rfq: RfqDetail; open: b
     catch (e) { setErr(e instanceof HttpError ? e.message : String(e)); } finally { setBusy(false); }
   };
   return (
-    <Modal open={open} onClose={onClose} title="Mời nhà cung cấp" size="md" description="Chỉ mời được nhà cung cấp đang hoạt động, hồ sơ đã phê duyệt và có email nhận lời mời."
+    <Modal open={open} onClose={onClose} title={sub ? 'Mời thầu phụ' : 'Mời nhà cung cấp'} size="md" description={`Chỉ mời được ${sub ? 'thầu phụ' : 'nhà cung cấp'} đang hoạt động, hồ sơ đã phê duyệt và có email nhận lời mời.`}
       footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={busy} onClick={save}>Mời</Button></>}>
       {err && <Alert tone="danger" className="mb-3">{err}</Alert>}
-      <Field label="Tìm nhà cung cấp"><PartnerPicker role="SUPPLIER" value={null} onChange={(id, name) => {
+      <Field label={sub ? 'Tìm thầu phụ' : 'Tìm nhà cung cấp'}><PartnerPicker role={sub ? 'SUBCONTRACTOR' : 'SUPPLIER'} value={null} onChange={(id, name) => {
         if (id && name && !invited.has(id) && !picked.some(p => p.id === id)) setPicked(ps => [...ps, { id, name }]);
       }} /></Field>
       <ul className="mt-3 space-y-2">{picked.map(p => (
@@ -149,6 +152,9 @@ export default function RfqDetailPage() {
   const q = useQuery({ queryKey: ['rfq', id], queryFn: () => rfqApi.get(id) });
   const [edit, setEdit] = useState(false);
   const [invite, setInvite] = useState(false);
+  const [fromAward, setFromAward] = useState<null | { kind: 'po' | 'ctr'; id: number }>(null);
+  const canPo = useCan(P.pur.orderManage);
+  const canCtr = useCan(P.ctr.manage);
   const [confirm, setConfirm] = useState<null | 'issue' | 'close' | 'open' | 'cancel'>(null);
   useCrumb(`/rfqs/${id}`, q.data?.rfqNo);
   if (q.isLoading) return <PageLoader />;
@@ -173,7 +179,9 @@ export default function RfqDetailPage() {
   return (
     <>
       <PageHeader title={r.title} meta={<><Badge>{r.rfqNo}</Badge><RfqStatusBadge status={r.status} /><Badge tone="neutral">{rfqType[r.rfqType] ?? r.rfqType}</Badge></>}
-        subtitle={<>Dự án <Link to={`/projects/${r.projectId}`} className="font-medium text-primary hover:underline">{r.projectCode} – {r.projectName}</Link> · Hạn nộp {fmtDateTime(r.deadlineAt)}</>}
+        subtitle={<>Dự án <Link to={`/projects/${r.projectId}`} className="font-medium text-primary hover:underline">{r.projectCode} – {r.projectName}</Link> · Hạn nộp {fmtDateTime(r.deadlineAt)}
+          {r.purchaseRequestId && <> · Từ đề nghị <Link to={`/purchase-requests/${r.purchaseRequestId}`} className="font-medium text-primary hover:underline">{r.prNo}</Link></>}
+          {r.workPackageId && <> · Gói thầu phụ <Link to={`/work-packages/${r.workPackageId}`} className="font-medium text-primary hover:underline">{r.workPackageCode}</Link></>}</>}
         actions={<>
           {canManage && r.status === 'DRAFT' && <><Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setEdit(true)}>Sửa</Button>
             <Button icon={<Send className="h-4 w-4" />} disabled={!r.invitations.length} onClick={() => setConfirm('issue')}>Gửi mời</Button></>}
@@ -234,12 +242,20 @@ export default function RfqDetailPage() {
               <CardHeader title={<span className="inline-flex items-center gap-2"><Award className="h-5 w-5 text-primary" aria-hidden />{a.partnerName}</span>}
                 subtitle={`${fmtMoney(a.awardedAmount, r.currencyCode)} · đề xuất ${fmtDateTime(a.createdAt)}${a.reason ? ` · ${a.reason}` : ''}`}
                 actions={<Badge tone={awardStatus[a.status]?.tone}>{awardStatus[a.status]?.label ?? a.status}</Badge>} />
+              {a.status === 'APPROVED' && (canPo || canCtr) && (
+                <CardBody className="flex flex-wrap items-center gap-2 border-b border-line bg-success-soft">
+                  <span className="mr-auto text-sm">Kết quả đã được duyệt. Lập {r.rfqType === 'SUBCONTRACT' ? 'hợp đồng thầu phụ' : 'đơn mua hàng hoặc hợp đồng cung cấp'} theo đúng giá đã chọn.</span>
+                  {canPo && r.rfqType !== 'SUBCONTRACT' && <Button size="sm" icon={<ShoppingCart className="h-4 w-4" />} onClick={() => setFromAward({ kind: 'po', id: a.id })}>Tạo đơn mua hàng</Button>}
+                  {canCtr && <Button size="sm" variant={r.rfqType === 'SUBCONTRACT' ? 'primary' : 'secondary'} icon={<FileSignature className="h-4 w-4" />} onClick={() => setFromAward({ kind: 'ctr', id: a.id })}>Tạo hợp đồng</Button>}
+                </CardBody>)}
               <CardBody>{a.workflowInstanceId ? <AwardTimeline instanceId={a.workflowInstanceId} /> : <EmptyState title="Chưa trình duyệt" />}</CardBody>
             </Card>))}</div>
         )}
       </div>
       <RfqFormDialog open={edit} onClose={() => setEdit(false)} rfq={r} onSaved={set} />
       <InviteDialog rfq={r} open={invite} onClose={() => setInvite(false)} onSaved={set} />
+      {fromAward && <PoFromAwardDialog awardId={fromAward.id} open={fromAward.kind === 'po'} onClose={() => setFromAward(null)} />}
+      {fromAward && <ContractFromAwardDialog awardId={fromAward.id} open={fromAward.kind === 'ctr'} onClose={() => setFromAward(null)} />}
       {confirm && confirm !== 'cancel' && <ConfirmDialog open onClose={() => setConfirm(null)} title={confirmCfg[confirm].title} message={confirmCfg[confirm].msg} confirmLabel={confirmCfg[confirm].label}
         onConfirm={async () => { const was = confirm; set(await confirmCfg[confirm].run()); toast.success('Đã cập nhật.'); if (was === 'open') setSp(s => { s.set('tab', 'compare'); return s; }, { replace: true }); }} />}
       <ConfirmDialog open={confirm === 'cancel'} onClose={() => setConfirm(null)} title="Hủy phiên báo giá" message={confirmCfg.cancel.msg} confirmLabel="Hủy phiên" tone="danger" requireReason

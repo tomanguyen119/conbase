@@ -1,10 +1,10 @@
-import { Bell, Boxes, Building2, CheckSquare, FileSearch, FileText, FolderKanban, Gavel, LayoutDashboard, ScrollText, Shield, Target, Truck, Users, type LucideIcon } from 'lucide-react';
+import { Bell, Boxes, Building2, CheckSquare, FileSearch, FileSignature, FileText, ClipboardList, ShoppingCart, Network, FolderKanban, Gavel, LayoutDashboard, ScrollText, Shield, Target, Truck, Users, type LucideIcon } from 'lucide-react';
 import { P } from '../types/permissions';
 
 export interface NavItem { to: string; label: string; icon: LucideIcon; perms?: string[]; end?: boolean }
 export interface NavGroup { label: string; items: NavItem[] }
 
-// Only modules that are implemented end-to-end are listed. Upcoming modules (contracts, purchase orders, warehouse, finance…)
+// Only modules that are implemented end-to-end are listed. Upcoming modules (warehouse, construction, finance…)
 // are added here when their API + UI ship (see docs/08-roadmap.md) — no placeholder screens.
 export const navGroups: NavGroup[] = [
   { label: 'Tổng quan', items: [
@@ -21,8 +21,14 @@ export const navGroups: NavGroup[] = [
     { to: '/tenders', label: 'Gói thầu', icon: Gavel, perms: [P.tnd.view] },
   ] },
   { label: 'Cung ứng', items: [
+    { to: '/purchase-requests', label: 'Đề nghị mua hàng', icon: ClipboardList, perms: [P.pur.requestView] },
     { to: '/rfqs', label: 'Yêu cầu báo giá', icon: FileSearch, perms: [P.rfq.view] },
+    { to: '/purchase-orders', label: 'Đơn mua hàng', icon: ShoppingCart, perms: [P.pur.orderView] },
     { to: '/vendors', label: 'Nhà cung cấp', icon: Truck, perms: [P.sup.view] },
+  ] },
+  { label: 'Hợp đồng', items: [
+    { to: '/contracts', label: 'Hợp đồng', icon: FileSignature, perms: [P.ctr.view] },
+    { to: '/work-packages', label: 'Gói thầu phụ', icon: Network, perms: [P.sub.packageView] },
   ] },
   { label: 'Danh mục', items: [
     { to: '/partners', label: 'Đối tác', icon: Building2, perms: [P.core.partnerView] },
@@ -38,5 +44,7 @@ export const navGroups: NavGroup[] = [
 export const routeTitles: Record<string, string> = {
   '': 'Bảng điều khiển', projects: 'Dự án', partners: 'Đối tác', approvals: 'Phê duyệt', documents: 'Tài liệu', notifications: 'Thông báo',
   materials: 'Vật tư', vendors: 'Nhà cung cấp', rfqs: 'Yêu cầu báo giá', crm: 'Cơ hội kinh doanh', tenders: 'Gói thầu', boqs: 'BOQ',
+  'purchase-requests': 'Đề nghị mua hàng', 'purchase-orders': 'Đơn mua hàng', contracts: 'Hợp đồng', variations: 'Phát sinh hợp đồng', 'work-packages': 'Gói thầu phụ',
+  portal: 'Cổng NCC', orders: 'Đơn đặt hàng', files: 'Tài liệu', profile: 'Hồ sơ năng lực', account: 'Tài khoản',
   admin: 'Quản trị', users: 'Người dùng', roles: 'Vai trò & quyền', audit: 'Nhật ký hệ thống', me: 'Cá nhân', new: 'Tạo mới', edit: 'Chỉnh sửa',
 };

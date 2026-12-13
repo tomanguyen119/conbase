@@ -71,15 +71,18 @@ export function ProfileCard({ v, onSave }: { v: VendorDetail; onSave?: (i: Vendo
   );
 }
 
-function LegalDialog({ open, onClose, onAdd }: { open: boolean; onClose: () => void; onAdd: (i: LegalDocumentInput) => Promise<unknown> }) {
-  const [f, setF] = useState({ docType: 'BUSINESS_LICENSE', docNo: '', issueDate: '', expiryDate: '' });
+/** A file the user may attach to a legal document (for portal users: files they uploaded themselves). */
+export interface AttachmentOption { id: number; label: string }
+
+function LegalDialog({ open, onClose, onAdd, attachments }: { open: boolean; onClose: () => void; onAdd: (i: LegalDocumentInput) => Promise<unknown>; attachments?: AttachmentOption[] }) {
+  const [f, setF] = useState({ docType: 'BUSINESS_LICENSE', docNo: '', issueDate: '', expiryDate: '', documentId: '' });
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true); setErrs({});
     try {
-      await onAdd({ docType: f.docType, docNo: f.docNo.trim() || null, issueDate: f.issueDate || null, expiryDate: f.expiryDate || null, documentId: null });
-      toast.success('Đã thêm giấy tờ – chờ bên mua xác minh.'); setF({ docType: 'BUSINESS_LICENSE', docNo: '', issueDate: '', expiryDate: '' }); onClose();
+      await onAdd({ docType: f.docType, docNo: f.docNo.trim() || null, issueDate: f.issueDate || null, expiryDate: f.expiryDate || null, documentId: f.documentId ? Number(f.documentId) : null });
+      toast.success('Đã thêm giấy tờ – chờ bên mua xác minh.'); setF({ docType: 'BUSINESS_LICENSE', docNo: '', issueDate: '', expiryDate: '', documentId: '' }); onClose();
     } catch (e) { if (e instanceof HttpError) setErrs({ ...e.fieldErrors, _: e.message }); else toast.error(e); } finally { setBusy(false); }
   };
   return (
@@ -90,13 +93,19 @@ function LegalDialog({ open, onClose, onAdd }: { open: boolean; onClose: () => v
         <Field label="Số hiệu" error={errs.docNo}><Input value={f.docNo} onChange={e => setF({ ...f, docNo: e.target.value })} /></Field>
         <Field label="Ngày cấp" error={errs.issueDate}><Input type="date" value={f.issueDate} onChange={e => setF({ ...f, issueDate: e.target.value })} /></Field>
         <Field label="Ngày hết hạn" error={errs.expiryDate}><Input type="date" value={f.expiryDate} onChange={e => setF({ ...f, expiryDate: e.target.value })} /></Field>
+        {attachments && (
+          <Field label="Bản scan đính kèm" error={errs.documentId} hint={attachments.length ? undefined : 'Tải tệp lên ở mục “Tài liệu” trước, rồi chọn tại đây.'}>
+            <Select value={f.documentId} onChange={e => setF({ ...f, documentId: e.target.value })}>
+              <option value="">— Không đính kèm —</option>{attachments.map(a => <option key={a.id} value={a.id}>{a.label}</option>)}
+            </Select>
+          </Field>)}
       </div>
     </Modal>
   );
 }
 
-export function LegalDocsCard({ docs, onAdd, onVerify, onRemove }: {
-  docs: LegalDocumentDto[]; onAdd?: (i: LegalDocumentInput) => Promise<unknown>; onVerify?: (id: number) => Promise<unknown>; onRemove?: (id: number) => Promise<unknown>;
+export function LegalDocsCard({ docs, onAdd, onVerify, onRemove, attachments }: {
+  docs: LegalDocumentDto[]; onAdd?: (i: LegalDocumentInput) => Promise<unknown>; onVerify?: (id: number) => Promise<unknown>; onRemove?: (id: number) => Promise<unknown>; attachments?: AttachmentOption[];
 }) {
   const [open, setOpen] = useState(false);
   const act = (fn: () => Promise<unknown>, ok: string) => fn().then(() => toast.success(ok), toast.error);
@@ -117,7 +126,7 @@ export function LegalDocsCard({ docs, onAdd, onVerify, onRemove }: {
             {!d.verifiedAt && onRemove && <IconButton label="Xóa giấy tờ" onClick={() => act(() => onRemove(d.id), 'Đã xóa.')}><X className="h-4 w-4" /></IconButton>}
           </li>))}</ul>
       )}
-      {onAdd && <LegalDialog open={open} onClose={() => setOpen(false)} onAdd={onAdd} />}
+      {onAdd && <LegalDialog open={open} onClose={() => setOpen(false)} onAdd={onAdd} attachments={attachments} />}
     </Card>
   );
 }

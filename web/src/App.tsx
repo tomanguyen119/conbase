@@ -45,6 +45,18 @@ const PortalRfqListPage = lazy(() => import('./pages/portal/PortalPages').then(m
 const PortalRfqDetailPage = lazy(() => import('./pages/portal/PortalPages').then(m => ({ default: m.PortalRfqDetailPage })));
 const PortalProfilePage = lazy(() => import('./pages/portal/PortalPages').then(m => ({ default: m.PortalProfilePage })));
 const PortalAccountPage = lazy(() => import('./pages/portal/PortalPages').then(m => ({ default: m.PortalAccountPage })));
+const PortalOrdersPage = lazy(() => import('./pages/portal/PortalProcurementPages').then(m => ({ default: m.PortalOrdersPage })));
+const PortalOrderDetailPage = lazy(() => import('./pages/portal/PortalProcurementPages').then(m => ({ default: m.PortalOrderDetailPage })));
+const PortalFilesPage = lazy(() => import('./pages/portal/PortalProcurementPages').then(m => ({ default: m.PortalFilesPage })));
+const PrListPage = lazy(() => import('./pages/purchasing/PurchaseRequestPages'));
+const PrDetailPage = lazy(() => import('./pages/purchasing/PurchaseRequestPages').then(m => ({ default: m.PrDetailPage })));
+const PoListPage = lazy(() => import('./pages/purchasing/PurchaseOrderPages'));
+const PoDetailPage = lazy(() => import('./pages/purchasing/PurchaseOrderPages').then(m => ({ default: m.PoDetailPage })));
+const ContractListPage = lazy(() => import('./pages/contracts/ContractPages'));
+const ContractDetailPage = lazy(() => import('./pages/contracts/ContractPages').then(m => ({ default: m.ContractDetailPage })));
+const VariationPage = lazy(() => import('./pages/contracts/ContractPages').then(m => ({ default: m.VariationPage })));
+const WorkPackageListPage = lazy(() => import('./pages/subcontracts/WorkPackagePages'));
+const WorkPackageDetailPage = lazy(() => import('./pages/subcontracts/WorkPackagePages').then(m => ({ default: m.WorkPackageDetailPage })));
 
 const isPortalUser = (userType?: string) => userType === 'SUPPLIER' || userType === 'SUBCONTRACTOR';
 
@@ -89,6 +101,9 @@ const router = createBrowserRouter([
         { path: 'rfqs/:id', element: S(<PortalRfqDetailPage />) },
         { path: 'profile', element: S(<PortalProfilePage />) },
         { path: 'account', element: S(<PortalAccountPage />) },
+        { path: 'orders', element: S(<PortalOrdersPage />) },
+        { path: 'orders/:id', element: S(<PortalOrderDetailPage />) },
+        { path: 'files', element: S(<PortalFilesPage />) },
         { path: '*', element: S(<NotFoundPage />) },
       ],
     }, {
@@ -113,6 +128,15 @@ const router = createBrowserRouter([
         { path: 'crm/:id', element: S(<Gate perm={P.crm.view}><OpportunityDetailPage /></Gate>) },
         { path: 'tenders', element: S(<Gate perm={P.tnd.view}><TenderListPage /></Gate>) },
         { path: 'tenders/:id', element: S(<Gate perm={P.tnd.view}><TenderDetailPage /></Gate>) },
+        { path: 'purchase-requests', element: S(<Gate perm={P.pur.requestView}><PrListPage /></Gate>) },
+        { path: 'purchase-requests/:id', element: S(<Gate perm={P.pur.requestView}><PrDetailPage /></Gate>) },
+        { path: 'purchase-orders', element: S(<Gate perm={P.pur.orderView}><PoListPage /></Gate>) },
+        { path: 'purchase-orders/:id', element: S(<Gate perm={P.pur.orderView}><PoDetailPage /></Gate>) },
+        { path: 'contracts', element: S(<Gate perm={P.ctr.view}><ContractListPage /></Gate>) },
+        { path: 'contracts/:id', element: S(<Gate perm={P.ctr.view}><ContractDetailPage /></Gate>) },
+        { path: 'variations/:id', element: S(<Gate perm={P.ctr.view}><VariationPage /></Gate>) },
+        { path: 'work-packages', element: S(<Gate perm={P.sub.packageView}><WorkPackageListPage /></Gate>) },
+        { path: 'work-packages/:id', element: S(<Gate perm={P.sub.packageView}><WorkPackageDetailPage /></Gate>) },
         { path: 'boqs/:id', element: S(<Gate perm={P.est.boqView}><BoqDetailPage /></Gate>) },
         { path: 'approvals', element: S(<ApprovalsPage />) },
         { path: 'documents', element: S(<Gate perm={P.doc.view}><DocumentsPage /></Gate>) },

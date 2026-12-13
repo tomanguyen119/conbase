@@ -9,16 +9,16 @@ Trạng thái: ✅ chạy thật (API + UI + test) · 🗄️ đã có lược �
 | M02 | CRM & cơ hội | `crm`: Opportunity, Activity, CapabilityProfile | ✅ cơ hội, pipeline, hoạt động (hồ sơ năng lực 🗄️) |
 | M03 | Đấu thầu | `tnd`: TenderPackage, TenderTask, PriceRevision, Competitor | ✅ |
 | M03b | BOQ / Dự toán | `est`: CostCode, Boq, BoqItem, Estimate, EstimateLine | ✅ BOQ phân cấp, phiên bản, đơn giá dự toán (định mức chi tiết EstimateLine 🗄️) |
-| M04 | Cổng nhà cung cấp | `sup`: VendorRegistration, VendorProfile, VendorLegalDocument, VendorMaterial, VendorTrade (+ `core.AppUser.UserType = SUPPLIER`) | ✅ (tải tệp đính kèm từ cổng 🗄️) |
-| M05 | Thầu phụ | `sub`: WorkPackage, WorkPackageItem, Violation, WarrantyClaim | 🗄️ |
+| M04 | Cổng nhà cung cấp | `sup`: VendorRegistration, VendorProfile, VendorLegalDocument, VendorMaterial, VendorTrade (+ `core.AppUser.UserType = SUPPLIER`) | ✅ (gồm tải tệp đính kèm, đơn đặt hàng trên cổng) |
+| M05 | Thầu phụ | `sub`: WorkPackage, WorkPackageItem, Violation, WarrantyClaim | ✅ gói thầu phụ + RFQ thầu phụ (vi phạm, bảo hành 🗄️) |
 | M06 | Dự án (trung tâm dữ liệu) | `prj`: Project, ProjectMember, Phase, WbsItem, WbsDependency, Milestone, ProjectTask, Risk | ✅ Project + Member; WBS/rủi ro 🗄️ |
-| M07 | Hợp đồng | `ctr`: Contract, Appendix, PaymentTerm, Guarantee, ContractLine, Variation, VariationLine, Liquidation | 🗄️ |
+| M07 | Hợp đồng | `ctr`: Contract, Appendix, PaymentTerm, Guarantee, ContractLine, Variation, VariationLine, Liquidation | ✅ (thanh lý 🗄️ – giai đoạn 5) |
 | M08 | Danh mục vật tư | `mat`: Uom, UomConversion, Category, MaterialGroup, Brand, Manufacturer, Material, ClassificationSystem, MaterialCode, Certificate, PriceHistory | ✅ (chứng chỉ vật tư, quy đổi ĐVT 🗄️) |
-| M09 | Mua hàng | `pur`: PurchasePlan, PurchaseRequest, Rfq, RfqInvitation, Quotation, BidEvaluation, RfqAward, PurchaseOrder, Delivery (+ lines) | ✅ RFQ vật tư → báo giá → so sánh → chọn thầu; PR/PO/giao hàng 🗄️ (giai đoạn 3) |
+| M09 | Mua hàng | `pur`: PurchasePlan, PurchaseRequest, Rfq, RfqInvitation, Quotation, BidEvaluation, RfqAward, PurchaseOrder, Delivery (+ lines) | ✅ PR → RFQ → chọn thầu → PO (kế hoạch mua, giao hàng 🗄️ – giao hàng ở giai đoạn 4 cùng kho) |
 | M10 | Kho | `inv`: Warehouse, Lot, Serial, StockDocument, StockBalance, StockLedger, StockCount, MinStockLevel | 🗄️ |
 | M11 | Thi công | `ops`: SiteDiary, SiteDiaryManpower, ProgressEntry, QualityInspection, NonConformance, SafetyRecord, Incident, SitePhoto | 🗄️ |
 | M12 | Nghiệm thu & khối lượng | `acp`: Acceptance, AcceptanceLine, PaymentClaim, PaymentClaimAcceptance, FinalSettlement | 🗄️ |
-| M13 | Tài chính & chi phí | `fin`: Budget, BudgetLine, ApInvoice, ArInvoice, Payable, Receivable, ProjectLedger, CostForecast, LaborCostImport | 🗄️ |
+| M13 | Tài chính & chi phí | `fin`: Budget, BudgetLine, ApInvoice, ArInvoice, Payable, Receivable, ProjectLedger, CostForecast, LaborCostImport | ✅ sổ chi phí dự án giai đoạn COMMITTED (còn lại 🗄️) |
 | M14 | Kế hoạch thanh toán tuần | `pay`: BankAccount, BankTransaction, PaymentPlan, PaymentPlanLine, PaymentOrder, PaymentVoucher | 🗄️ |
 | M15 | Thiết bị | `eqp`: Equipment, Assignment, Maintenance, UsageLog, Depreciation, OperatingCost | 🗄️ |
 | M16 | Tài liệu | `doc`: Folder, Document, DocumentVersion, DocumentLink, DocumentAccess | ✅ (thư mục/ACL chi tiết 🗄️) |
@@ -72,17 +72,48 @@ Tải lên (whitelist phần mở rộng + kiểm tra magic bytes, ≤ 50 MB, t�
 3. `est.estimate.approve` duyệt → `LOCKED` không sửa được; muốn sửa phải tạo phiên bản mới (sao chép toàn bộ cây).
 
 ### Giới hạn đã biết (chuyển sang giai đoạn sau)
-- RFQ thầu phụ (`SUBCONTRACT`) và gói công việc thầu phụ: giai đoạn 3; RFQ hiện chỉ cho vật tư.
-- Chưa có tải tệp đính kèm từ cổng NCC (giấy tờ chỉ khai báo số hiệu/ngày hết hạn; `DocumentId` luôn rỗng).
 - Chưa có truy cập RFQ qua đường link cho NCC chưa có tài khoản.
 - Định mức chi tiết (`est.EstimateLine`) chưa có giao diện; đơn giá nhập theo 3 thành phần.
 - Giao việc hồ sơ thầu nhập tên người phụ trách tự do, chưa có bộ chọn người dùng.
 - Tenant tạo trước giai đoạn 2: vai trò DIRECTOR không tự nhận thêm quyền mới (`mat.code.verify`, `pur.rfq.open`…) – quản trị cần gán trong **Vai trò**.
 
-## Luồng đích (giai đoạn 3–6) – quy tắc then chốt đã khóa ở CSDL
-- **Chọn thầu → PO:** kết quả `QUOTE_AWARD` đã duyệt là đầu vào duy nhất của đơn mua hàng.
+## Luồng đã chạy thật (giai đoạn 3)
+
+### Đề nghị mua → RFQ → chọn thầu → đơn mua hàng
+1. `pur.request.create` lập đề nghị mua (PR) cho dự án trong phạm vi: vật tư ACTIVE, số lượng, đơn giá dự kiến, có thể gắn hạng mục BOQ đã duyệt và mã chi phí → trình workflow `PURCHASE_REQUEST` (người trình không tự duyệt).
+2. PR đã duyệt → lập RFQ từ PR (dòng RFQ giữ liên kết `PrLineId`, khối lượng còn lại) **hoặc** lập PO trực tiếp từ PR. Khối lượng đã giữ chỗ không vượt khối lượng đề nghị.
+3. Chọn thầu (`QUOTE_AWARD`) đã duyệt → PO từ kết quả chọn: **đúng đơn giá đã chọn**, khối lượng còn lại; sửa nháp không được vượt khối lượng chọn thầu (`QTY_EXCEEDS_AWARD`) hay đổi giá. Một kết quả chọn chỉ thành PO **hoặc** hợp đồng, không cả hai (`AWARD_HAS_CONTRACT` / `AWARD_HAS_PO`). Kết quả chọn thầu phụ không lập được PO (`AWARD_IS_SUBCONTRACT`).
+4. Trình PO → workflow `PURCHASE_ORDER`. **Khi duyệt**, mỗi dòng PO ghi một bút toán `COST/COMMITTED` (giá trị chưa VAT) vào `fin.ProjectLedger`; unique index chặn ghi trùng. Gửi NCC (`SENT`) → NCC thấy đơn trên cổng.
+5. Hủy PO đã duyệt (chưa nhận hàng, bắt buộc lý do) → **bút toán đảo** số âm, không xóa/sửa bút toán cũ; khối lượng trả lại PR/kết quả chọn. Kỳ kế toán đã khóa → không ghi sổ.
+
+### Gói thầu phụ → RFQ thầu phụ → hợp đồng thầu phụ
+1. `sub.package.manage` tạo gói (`GT-001`…) từ hạng mục BOQ đã duyệt (không chọn được dòng nhóm); khối lượng một hạng mục chỉ giao một lần trên các gói còn hiệu lực (`QTY_EXCEEDS_BOQ`). Ngân sách mặc định = Σ KL × đơn giá BOQ.
+2. Lập RFQ `SUBCONTRACT` từ gói (gói → `BIDDING`); chỉ mời được đối tác **thầu phụ** đã duyệt; niêm phong như RFQ vật tư.
+3. Chọn thầu được duyệt → gói `AWARDED` → hợp đồng thầu phụ từ kết quả chọn: hình thức **đơn giá** (dòng theo hạng mục BOQ, giá đã chọn) hoặc trọn gói nếu dòng không gắn BOQ.
+
+### Hợp đồng, phát sinh, bảo lãnh
+1. Loại: `MAIN` (doanh thu, đối tác chủ đầu tư/khách hàng, có thể gắn gói thầu đã **trúng**), `SUBCONTRACT`, `SUPPLY`, `SERVICE` (chi phí); vai trò đối tác phải khớp loại. Đơn giá: giá trị = Σ dòng; trọn gói: nhập giá trị. Đợt thanh toán: tổng % ≤ 100, tổng tiền ≤ giá trị.
+2. Trình (cần ngày ký, giá trị > 0) → workflow `CONTRACT`; duyệt → `ACTIVE`, ghi `COMMITTED` (doanh thu hoặc chi phí), gói thầu phụ → `CONTRACTED`.
+3. Phát sinh (`ADDITION` > 0, `OMISSION` < 0, `ADJUSTMENT`), có thể thay đổi khối lượng dòng và gia hạn; không giảm dưới khối lượng đã nghiệm thu; workflow `VARIATION` → duyệt: cập nhật khối lượng/giá trị hiện hành, sinh **phụ lục** `PL-xx`, ghi chênh lệch vào sổ (`VARIATION`).
+4. Trạng thái: ACTIVE ↔ SUSPENDED, → COMPLETED, → TERMINATED (cần `ctr.contract.approve` + lý do, không có phát sinh chờ duyệt, chưa nghiệm thu; ghi bút toán đảo). Hợp đồng không xóa qua API.
+5. Bảo lãnh (tạm ứng, thực hiện HĐ, bảo hành…): ngân hàng, số, giá trị, hạn; cảnh báo sắp hết hạn; giải tỏa có ghi nhận.
+
+### Sổ chi phí dự án – điều kiện “xong” của giai đoạn
+`GET /api/projects/{id}/cost-summary` so khớp sổ `COMMITTED` với chứng từ: Σ bút toán nguồn PO = Σ giá trị chưa VAT của PO đã duyệt trở đi; Σ bút toán HĐ + phát sinh = Σ giá trị hiện hành HĐ đang hiệu lực. Test tích hợp và E2E kiểm tra khớp sau duyệt, hủy, phát sinh, chấm dứt; tab **Chi phí** của dự án hiển thị trạng thái khớp.
+
+### Cổng NCC/thầu phụ (bổ sung)
+- **Đơn đặt hàng:** chỉ đơn của chính đối tác, từ trạng thái `SENT` trở đi (nháp/chờ duyệt không hiển thị).
+- **Tài liệu:** tải tệp lên (cùng kiểm tra định dạng, ≤ 50 MB), lưu là tài liệu `CONFIDENTIAL` không gắn dự án; chỉ đối tác đó và nội bộ có quyền xem; đối tác khác tải → 404. Có thể đính kèm tệp của mình vào giấy tờ pháp lý (tệp của đối tác khác bị từ chối).
+
+### Giới hạn đã biết giai đoạn 3
+- Thanh lý hợp đồng (`ctr.Liquidation`) chuyển sang giai đoạn 5 cùng quyết toán.
+- Sổ chi phí mới ghi giai đoạn `COMMITTED`; `INCURRED` (nhập kho, nghiệm thu) và `SETTLED` (chi tiền) ghi ở giai đoạn 4–5.
+- Kế hoạch mua hàng (`pur.PurchasePlan`) và giao hàng (`pur.Delivery`) chưa có giao diện (giao hàng làm cùng kho ở giai đoạn 4).
+- Quyền mới được cấp tự động cho các vai trò mẫu (DIRECTOR, PROCUREMENT…) khi API khởi động; vai trò tự tạo cần quản trị gán trong **Vai trò**.
+
+## Luồng đích (giai đoạn 4–6) – quy tắc then chốt đã khóa ở CSDL
 - **Nghiệm thu → thanh toán:** KL nghiệm thu lũy kế ≤ KL hợp đồng + phát sinh (CHECK); một biên bản nghiệm thu chỉ vào một hồ sơ thanh toán (unique).
 - **Kế hoạch thanh toán tuần:** chọn công nợ đến hạn, đối chiếu số dư tài khoản ngân hàng; `ScheduledAmount + PaidAmount ≤ Amount`; chi tiền thực tế chỉ được xác nhận qua tích hợp ngân hàng có thẩm quyền hoặc thao tác xác nhận của người dùng – hệ thống **không tự giả định** giao dịch thành công.
-- **Sổ chi phí dự án:** PO → COMMITTED, nhập kho/nghiệm thu → INCURRED, chi tiền → SETTLED; điều chỉnh bằng bút toán đảo, không sửa/xóa.
+- **Sổ chi phí dự án:** PO/HĐ → COMMITTED (✅ giai đoạn 3), nhập kho/nghiệm thu → INCURRED, chi tiền → SETTLED; điều chỉnh bằng bút toán đảo, không sửa/xóa.
 - **AI:** chỉ đề xuất (`ai.ActionProposal`); CHECK bắt buộc `ConfirmedBy` trước khi `CONFIRMED/EXECUTED`; nghiệp vụ tài chính/pháp lý luôn qua workflow phê duyệt.
 - **Báo cáo động:** chỉ truy vấn qua `rpt.DataSource` trỏ tới view `rpt.vw_*` đã khai báo (CHECK tên view) – không có SQL tùy ý.

@@ -1,0 +1,74 @@
+import { http } from './http';
+import type { ListParams, PagedResult } from '../types/api';
+import type { RfqDetail } from '../types/commercial';
+import type {
+  ContractDetail, ContractInput, ContractListItem, GuaranteeInput, LedgerEntryDto, PoDetail, PoInput, PoListItem, PortalFileDto, PortalPoDetail, PortalPoListItem,
+  PrDetail, PrInput, PrListItem, ProjectCostSummary, VariationDetail, VariationInput, WorkPackageDetail, WorkPackageInput, WorkPackageListItem,
+} from '../types/procurement';
+
+export const prApi = {
+  list: (p: ListParams) => http.get<PagedResult<PrListItem>>('/api/purchase-requests', p),
+  get: (id: number) => http.get<PrDetail>(`/api/purchase-requests/${id}`),
+  create: (i: PrInput) => http.post<PrDetail>('/api/purchase-requests', i),
+  update: (id: number, i: PrInput) => http.put<PrDetail>(`/api/purchase-requests/${id}`, i),
+  submit: (id: number) => http.post<PrDetail>(`/api/purchase-requests/${id}/submit`),
+  cancel: (id: number, reason: string) => http.post<PrDetail>(`/api/purchase-requests/${id}/cancel`, { reason }),
+  close: (id: number) => http.post<PrDetail>(`/api/purchase-requests/${id}/close`),
+  createRfq: (id: number, i: { title: string; deadlineAt: string; currencyCode: string; deliveryLocation: string | null; terms: string | null; lineIds: number[] | null }) =>
+    http.post<RfqDetail>(`/api/purchase-requests/${id}/rfq`, i),
+};
+
+export const poApi = {
+  list: (p: ListParams) => http.get<PagedResult<PoListItem>>('/api/purchase-orders', p),
+  get: (id: number) => http.get<PoDetail>(`/api/purchase-orders/${id}`),
+  create: (i: PoInput) => http.post<PoDetail>('/api/purchase-orders', i),
+  fromAward: (awardId: number, i: { orderDate: string | null; expectedDeliveryDate: string | null; paymentTerms: string | null }) =>
+    http.post<PoDetail>(`/api/purchase-orders/from-award/${awardId}`, i),
+  fromRequest: (prId: number, i: { supplierPartnerId: number; orderDate: string | null; expectedDeliveryDate: string | null; currencyCode: string; paymentTerms: string | null; vatRate: number }) =>
+    http.post<PoDetail>(`/api/purchase-orders/from-request/${prId}`, i),
+  update: (id: number, i: PoInput) => http.put<PoDetail>(`/api/purchase-orders/${id}`, i),
+  submit: (id: number) => http.post<PoDetail>(`/api/purchase-orders/${id}/submit`),
+  send: (id: number) => http.post<PoDetail>(`/api/purchase-orders/${id}/send`),
+  cancel: (id: number, reason: string) => http.post<PoDetail>(`/api/purchase-orders/${id}/cancel`, { reason }),
+};
+
+export const ledgerApi = {
+  summary: (projectId: number) => http.get<ProjectCostSummary>(`/api/projects/${projectId}/cost-summary`),
+  entries: (projectId: number, p: ListParams) => http.get<PagedResult<LedgerEntryDto>>(`/api/projects/${projectId}/ledger`, p),
+};
+
+export const contractApi = {
+  list: (p: ListParams) => http.get<PagedResult<ContractListItem>>('/api/contracts', p),
+  get: (id: number) => http.get<ContractDetail>(`/api/contracts/${id}`),
+  create: (i: ContractInput) => http.post<ContractDetail>('/api/contracts', i),
+  fromAward: (awardId: number, i: { contractName: string | null; contractNo: string | null; signedDate: string | null; effectiveDate: string | null; expiryDate: string | null }) =>
+    http.post<ContractDetail>(`/api/contracts/from-award/${awardId}`, i),
+  update: (id: number, i: ContractInput) => http.put<ContractDetail>(`/api/contracts/${id}`, i),
+  submit: (id: number) => http.post<ContractDetail>(`/api/contracts/${id}/submit`),
+  setStatus: (id: number, status: string, reason: string | null) => http.post<ContractDetail>(`/api/contracts/${id}/status`, { status, reason }),
+  addGuarantee: (id: number, i: GuaranteeInput) => http.post<ContractDetail>(`/api/contracts/${id}/guarantees`, i),
+  releaseGuarantee: (id: number, gid: number) => http.post<ContractDetail>(`/api/contracts/${id}/guarantees/${gid}/release`),
+  createVariation: (id: number, i: VariationInput) => http.post<VariationDetail>(`/api/contracts/${id}/variations`, i),
+  variation: (vid: number) => http.get<VariationDetail>(`/api/variations/${vid}`),
+  updateVariation: (vid: number, i: VariationInput) => http.put<VariationDetail>(`/api/variations/${vid}`, i),
+  submitVariation: (vid: number) => http.post<VariationDetail>(`/api/variations/${vid}/submit`),
+  cancelVariation: (vid: number) => http.post<VariationDetail>(`/api/variations/${vid}/cancel`),
+};
+
+export const workPackageApi = {
+  list: (p: ListParams) => http.get<PagedResult<WorkPackageListItem>>('/api/work-packages', p),
+  get: (id: number) => http.get<WorkPackageDetail>(`/api/work-packages/${id}`),
+  create: (i: WorkPackageInput) => http.post<WorkPackageDetail>('/api/work-packages', i),
+  update: (id: number, i: WorkPackageInput) => http.put<WorkPackageDetail>(`/api/work-packages/${id}`, i),
+  cancel: (id: number, reason: string) => http.post<WorkPackageDetail>(`/api/work-packages/${id}/cancel`, { reason }),
+  createRfq: (id: number, i: { title: string | null; deadlineAt: string; currencyCode: string; deliveryLocation: string | null; terms: string | null }) =>
+    http.post<RfqDetail>(`/api/work-packages/${id}/rfq`, i),
+};
+
+export const portalProcurementApi = {
+  orders: (p: ListParams) => http.get<PagedResult<PortalPoListItem>>('/api/portal/purchase-orders', p),
+  order: (id: number) => http.get<PortalPoDetail>(`/api/portal/purchase-orders/${id}`),
+  files: (p: ListParams) => http.get<PagedResult<PortalFileDto>>('/api/portal/files', p),
+  upload: (form: FormData) => http.post<PortalFileDto>('/api/portal/files', form),
+  download: (id: number, name: string) => http.download(`/api/portal/files/${id}/download`, undefined, name),
+};

@@ -1,0 +1,112 @@
+// Phase 3 contracts (purchasing, ledger, contracts, subcontract packages). Mirror of the C# DTOs (camelCase JSON).
+export interface LinkedDocument { id: number; no: string; title: string; status: string; amount: number | null }
+
+export interface PrListItem {
+  id: number; prNo: string; projectId: number; projectCode: string; projectName: string; requestDate: string; requiredDate: string | null;
+  requestedByName: string; estimatedAmount: number; lines: number; status: string;
+}
+export interface PrLineDto {
+  id: number; lineNo: number; materialId: number; materialCode: string; materialName: string; description: string | null; uomId: number; uomCode: string;
+  quantity: number; estimatedUnitPrice: number; estimatedAmount: number; boqItemId: number | null; boqItemNo: string | null; costCodeId: number | null;
+  costCode: string | null; requiredDate: string | null; orderedQuantity: number; reservedQuantity: number; remainingQuantity: number;
+}
+export interface PrDetail {
+  id: number; prNo: string; projectId: number; projectCode: string; projectName: string; requestDate: string; requiredDate: string | null; requestedBy: number;
+  requestedByName: string; purpose: string | null; estimatedAmount: number; workflowInstanceId: number | null; status: string; rowVersion: string; createdAt: string;
+  lines: PrLineDto[]; rfqs: LinkedDocument[]; purchaseOrders: LinkedDocument[];
+}
+export interface PrLineInput { materialId: number; description: string | null; quantity: number; estimatedUnitPrice: number | null; boqItemId: number | null; costCodeId: number | null; requiredDate: string | null }
+export interface PrInput { projectId: number; requestDate: string | null; requiredDate: string | null; purpose: string | null; lines: PrLineInput[]; rowVersion?: string | null }
+
+export interface PoListItem {
+  id: number; poNo: string; projectId: number; projectCode: string; projectName: string; supplierPartnerId: number; supplierName: string; orderDate: string;
+  expectedDeliveryDate: string | null; subtotalAmount: number; totalAmount: number; currencyCode: string; status: string; rfqNo: string | null;
+}
+export interface PoLineDto {
+  id: number; lineNo: number; materialId: number; materialCode: string; materialName: string; description: string | null; uomId: number; uomCode: string;
+  quantity: number; unitPrice: number; vatRate: number; amount: number; prLineId: number | null; prNo: string | null; awardLineId: number | null;
+  boqItemId: number | null; boqItemNo: string | null; costCodeId: number | null; costCode: string | null; receivedQuantity: number;
+}
+export interface PoDetail {
+  id: number; poNo: string; projectId: number; projectCode: string; projectName: string; supplierPartnerId: number; supplierName: string; supplierTaxCode: string | null;
+  rfqAwardId: number | null; rfqId: number | null; rfqNo: string | null; orderDate: string; expectedDeliveryDate: string | null; currencyCode: string;
+  paymentTerms: string | null; subtotalAmount: number; vatAmount: number; totalAmount: number; workflowInstanceId: number | null; status: string; rowVersion: string;
+  createdAt: string; createdBy: number | null; createdByName: string | null; ledgerCommitted: number; lines: PoLineDto[];
+}
+export interface PoLineInput { materialId: number; description: string | null; quantity: number; unitPrice: number; vatRate: number; prLineId: number | null; awardLineId: number | null; boqItemId: number | null; costCodeId: number | null }
+export interface PoInput {
+  projectId: number; supplierPartnerId: number; rfqAwardId: number | null; orderDate: string | null; expectedDeliveryDate: string | null; currencyCode: string;
+  paymentTerms: string | null; lines: PoLineInput[]; rowVersion?: string | null;
+}
+
+export interface LedgerSourceTotal { category: string; stage: string; sourceType: string; amount: number; entries: number }
+export interface ProjectCostSummary {
+  projectId: number; currencyCode: string; budgetAmount: number; contractValue: number; committedCost: number; incurredCost: number; settledCost: number;
+  committedRevenue: number; budgetRemaining: number; poCommittedLedger: number; poCommittedDocuments: number; contractCommittedLedger: number;
+  contractCommittedDocuments: number; poReconciled: boolean; contractReconciled: boolean; bySource: LedgerSourceTotal[];
+}
+export interface LedgerEntryDto {
+  id: number; entryDate: string; category: string; stage: string; sourceType: string; sourceId: number; sourceNo: string | null; costCodeId: number | null;
+  costCode: string | null; partnerId: number | null; partnerName: string | null; amount: number; reversalOfId: number | null; description: string | null; createdAt: string;
+}
+
+export interface ContractListItem {
+  id: number; contractNo: string; contractName: string; contractType: string; direction: string; projectId: number; projectCode: string; projectName: string;
+  partnerId: number; partnerName: string; signedDate: string | null; expiryDate: string | null; originalValue: number; approvedVariationValue: number;
+  currentValue: number; currencyCode: string; status: string;
+}
+export interface ContractLineDto { id: number; boqItemId: number; itemNo: string; description: string; uomCode: string | null; contractQuantity: number; variationQuantity: number; unitPrice: number; amount: number; acceptedQuantity: number }
+export interface PaymentTermDto { id: number; termNo: number; description: string; termType: string; percent: number | null; amount: number | null; dueDays: number | null; plannedDate: string | null }
+export interface GuaranteeDto { id: number; guaranteeType: string; issuingBank: string; guaranteeNo: string; amount: number; issueDate: string; expiryDate: string; status: string; isExpired: boolean; daysToExpiry: number }
+export interface VariationSummaryDto { id: number; variationNo: string; title: string; variationType: string; proposedAmount: number; approvedAmount: number | null; timeImpactDays: number; status: string; workflowInstanceId: number | null; createdAt: string }
+export interface AppendixDto { id: number; appendixNo: string; appendixType: string; signedDate: string | null; valueChange: number; newExpiryDate: string | null; description: string | null; status: string }
+export interface ContractDetail {
+  id: number; contractNo: string; contractName: string; contractType: string; direction: string; projectId: number; projectCode: string; projectName: string;
+  partnerId: number; partnerName: string; partnerTaxCode: string | null; signedDate: string | null; effectiveDate: string | null; expiryDate: string | null;
+  currencyCode: string; originalValue: number; approvedVariationValue: number; currentValue: number; vatRate: number; advancePercent: number; retentionPercent: number;
+  warrantyMonths: number; pricingType: string; boqId: number | null; boqNo: string | null; workPackageId: number | null; workPackageCode: string | null;
+  rfqAwardId: number | null; rfqNo: string | null; tenderPackageId: number | null; tenderPackageCode: string | null; ownerUserId: number | null; ownerName: string | null;
+  workflowInstanceId: number | null; note: string | null; status: string; rowVersion: string; createdAt: string; createdBy: number | null; ledgerCommitted: number;
+  lines: ContractLineDto[]; paymentTerms: PaymentTermDto[]; guarantees: GuaranteeDto[]; variations: VariationSummaryDto[]; appendices: AppendixDto[];
+}
+export interface ContractLineInput { boqItemId: number; quantity: number; unitPrice: number }
+export interface PaymentTermInput { description: string; termType: string; percent: number | null; amount: number | null; dueDays: number | null; plannedDate: string | null }
+export interface ContractInput {
+  contractType: string; projectId: number; partnerId: number; contractName: string; contractNo: string | null; signedDate: string | null; effectiveDate: string | null;
+  expiryDate: string | null; currencyCode: string; originalValue: number; vatRate: number; advancePercent: number; retentionPercent: number; warrantyMonths: number;
+  pricingType: string; boqId: number | null; rfqAwardId: number | null; workPackageId: number | null; tenderPackageId: number | null; ownerUserId: number | null;
+  note: string | null; lines: ContractLineInput[] | null; paymentTerms: PaymentTermInput[] | null; rowVersion?: string | null;
+}
+export interface GuaranteeInput { guaranteeType: string; issuingBank: string; guaranteeNo: string; amount: number; issueDate: string; expiryDate: string }
+
+export interface VariationLineDto { id: number; boqItemId: number | null; itemNo: string | null; description: string; uomId: number | null; uomCode: string | null; quantity: number; unitPrice: number; amount: number }
+export interface VariationDetail {
+  id: number; contractId: number; contractNo: string; contractName: string; direction: string; projectId: number; variationNo: string; title: string; reason: string | null;
+  variationType: string; proposedAmount: number; approvedAmount: number | null; timeImpactDays: number; appendixId: number | null; workflowInstanceId: number | null;
+  status: string; rowVersion: string; createdAt: string; createdBy: number | null; lines: VariationLineDto[];
+}
+export interface VariationLineInput { boqItemId: number | null; description: string | null; uomId: number | null; quantity: number; unitPrice: number }
+export interface VariationInput { title: string; variationType: string; reason: string | null; timeImpactDays: number; lines: VariationLineInput[]; rowVersion?: string | null }
+
+export interface WorkPackageListItem {
+  id: number; packageCode: string; packageName: string; projectId: number; projectCode: string; projectName: string; budgetAmount: number;
+  plannedStart: string | null; plannedEnd: string | null; items: number; contractId: number | null; contractNo: string | null; status: string;
+}
+export interface WorkPackageItemDto { id: number; boqItemId: number; itemNo: string; description: string; uomId: number | null; uomCode: string | null; quantity: number; boqQuantity: number; unitPrice: number; amount: number; note: string | null }
+export interface WorkPackageDetail {
+  id: number; packageCode: string; packageName: string; projectId: number; projectCode: string; projectName: string; scopeOfWork: string | null; budgetAmount: number;
+  plannedStart: string | null; plannedEnd: string | null; contractId: number | null; contractNo: string | null; contractStatus: string | null; contractValue: number | null;
+  status: string; rowVersion: string; createdAt: string; items: WorkPackageItemDto[]; rfqs: LinkedDocument[];
+}
+export interface WorkPackageInput {
+  projectId: number; packageName: string; scopeOfWork: string | null; budgetAmount: number | null; plannedStart: string | null; plannedEnd: string | null;
+  items: { boqItemId: number; quantity: number; note: string | null }[]; rowVersion?: string | null;
+}
+
+export interface PortalPoListItem { id: number; poNo: string; companyName: string; projectName: string; orderDate: string; expectedDeliveryDate: string | null; totalAmount: number; currencyCode: string; status: string }
+export interface PortalPoLine { lineNo: number; materialName: string; description: string | null; uomCode: string; quantity: number; unitPrice: number; vatRate: number; amount: number }
+export interface PortalPoDetail {
+  id: number; poNo: string; companyName: string; projectName: string; projectAddress: string | null; orderDate: string; expectedDeliveryDate: string | null;
+  currencyCode: string; paymentTerms: string | null; subtotalAmount: number; vatAmount: number; totalAmount: number; status: string; lines: PortalPoLine[];
+}
+export interface PortalFileDto { id: number; documentNo: string; title: string; category: string; fileName: string; contentType: string; fileSize: number; createdAt: string; createdByName: string | null }
