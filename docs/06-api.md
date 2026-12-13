@@ -254,5 +254,32 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 
 Lỗi nghiệp vụ tiêu biểu (422/409): `ACCEPTANCE_EXCEEDS_CONTRACT`, `ACCEPTANCE_ALREADY_CLAIMED`, `ADVANCE_EXISTS`, `PAYABLE_OVER_SCHEDULED`, `PLAN_WEEK_EXISTS`, `INSUFFICIENT_FUNDS`, `INSUFFICIENT_BALANCE`, `ORDER_EXISTS`, `ALREADY_CONFIRMED`, `DUPLICATE_BANK_REFERENCE`, `RECEIPT_EXCEEDS_OPEN`, `DUPLICATE_INVOICE`, `INVOICE_EXCEEDS_PO`, `LABOR_BATCH_EXISTS`, `CLAIM_UNPAID`.
 
-## API theo lộ trình (giai đoạn 6)
-Dự kiến: `/api/reports` (chỉ trên `rpt.vw_*` whitelist), `/api/ai/*` (đề xuất cần xác nhận).
+## Báo cáo động – `/api/analytics`, `/api/reports`, `/api/dashboards`
+| Phương thức | Đường dẫn | Quyền | Ghi chú |
+|---|---|---|---|
+| GET | `/api/analytics/sources` | `rpt.report.view` hoặc `.manage` | Danh mục nguồn + trường; `accessible=false` nếu thiếu quyền nguồn |
+| POST | `/api/analytics/query` | `rpt.report.manage` / `rpt.dashboard.manage` | `{sourceCode, query}` – xem trước; trường/toán tử lạ → 400 |
+| GET | `/api/analytics/share-targets?search=` | như trên | Người dùng/vai trò để chia sẻ |
+| GET/POST | `/api/reports` | view / manage | Danh sách (của tôi + được chia sẻ) / tạo |
+| GET/PUT/DELETE | `/api/reports/{id}` | view / chủ sở hữu hoặc quyền sửa | PUT cần `rowVersion` |
+| POST | `/api/reports/{id}/run` | view + quyền nguồn | Kết quả trong phạm vi người xem |
+| GET | `/api/reports/{id}/export?format=xlsx\|csv` | như trên | Tệp tải về |
+| PUT | `/api/reports/{id}/shares` | chủ sở hữu | `[{userId\|roleId, canEdit}]` |
+| GET/POST | `/api/dashboards` | view / `rpt.dashboard.manage` | |
+| GET/PUT/DELETE | `/api/dashboards/{id}` | | |
+| POST, PUT, DELETE | `/api/dashboards/{id}/widgets[/{widgetId}]` | sửa bảng | |
+| GET | `/api/dashboards/{id}/widgets/{widgetId}/data` | xem bảng + quyền nguồn | |
+| PUT | `/api/dashboards/{id}/layout`, `/shares` | sửa bảng / chủ sở hữu | |
+
+## AI – `/api/ai`, `/api/ai/admin`
+| Phương thức | Đường dẫn | Quyền | Ghi chú |
+|---|---|---|---|
+| GET | `/api/ai/status` | đăng nhập | Đã cấu hình chưa, ngân sách còn không, số đề xuất chờ |
+| POST | `/api/ai/chat` | `ai.assistant.use` | `{conversationId?, agentType, message}`; 503 `AI_PROVIDER_ERROR` khi nhà cung cấp lỗi (không lộ khóa/nội dung lỗi); 422 `AI_NOT_CONFIGURED` / `AI_BUDGET_NOT_SET` / `AI_BUDGET_EXCEEDED` |
+| GET/DELETE | `/api/ai/conversations[/{id}]` | `ai.assistant.use` | Chỉ hội thoại của mình |
+| GET | `/api/ai/proposals[/{id}]` | `ai.assistant.use` hoặc `ai.action.confirm` | Người tạo hoặc người có quyền xác nhận |
+| POST | `/api/ai/proposals/{id}/confirm` | quyền đích của đề xuất (vd. `pur.request.create`) + phạm vi dự án | Tạo chứng từ **nháp**; lần hai 409; hết hạn 422 |
+| POST | `/api/ai/proposals/{id}/reject` | người tạo hoặc `ai.action.confirm` | `{reason?}`; đã xử lý → 409 `PROPOSAL_NOT_PENDING` |
+| GET/POST/PUT/DELETE | `/api/ai/admin/providers[/{id}]`, `POST …/{id}/test` | `ai.provider.manage` | Khóa chỉ ghi, không đọc lại |
+| GET, PUT | `/api/ai/admin/budgets`, `/api/ai/admin/budgets/{yyyy-MM}` | `ai.provider.manage` | Chỉ tháng hiện tại/tương lai |
+| GET | `/api/ai/admin/usage?from&to` | `ai.provider.manage` | ≤ 366 ngày |

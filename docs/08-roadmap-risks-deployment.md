@@ -10,7 +10,7 @@
 | 3 – Mua hàng & hợp đồng | PR → RFQ → chọn thầu → PO; RFQ thầu phụ + gói công việc; hợp đồng chính/thầu phụ/NCC, phụ lục, phát sinh, bảo lãnh; tệp đính kèm từ cổng NCC | Sổ chi phí COMMITTED khớp PO | ✅ (100 test backend, 21 test web, E2E `procurement.e2e.cjs`; thanh lý HĐ chuyển giai đoạn 5) |
 | 4 – Kho & thi công | Nhập/xuất/chuyển/kiểm kê, lô; nhật ký công trường, tiến độ, QA/QC, an toàn, thiết bị | Tồn kho = tổng sổ kho; tiến độ dự án tính từ ProgressEntry | ✅ (105 test backend, 29 test web, E2E `operations.e2e.cjs`; giới hạn xem mục 1a) |
 | 5 – Nghiệm thu & tài chính | Nghiệm thu KL, hồ sơ thanh toán, công nợ, ngân sách, dự báo chi phí, **kế hoạch thanh toán tuần với số dư ngân hàng**, lệnh chi, quyết toán; import chi phí nhân công từ HrOnline | Không thể thanh toán trùng; chi tiền chỉ xác nhận qua ngân hàng/người dùng | ✅ (111 test backend gồm test song song, 36 test web, E2E `finance.e2e.cjs`; giới hạn xem mục 1b) |
-| 6 – Phân tích & AI | Report builder trên `rpt.vw_*` whitelist, dashboard động, AI Gateway (đề xuất có xác nhận, ngân sách token, log) | Không có đường SQL tùy ý; AI không tự thực thi nghiệp vụ rủi ro | ⏳ |
+| 6 – Phân tích & AI | Report builder trên `rpt.vw_*` whitelist, dashboard động, AI Gateway (đề xuất có xác nhận, ngân sách token, log) | Không có đường SQL tùy ý; AI không tự thực thi nghiệp vụ rủi ro | ✅ |
 
 ### 1a. Giới hạn đã biết của giai đoạn 4 (có chủ đích, ghi rõ để không bị hiểu nhầm)
 - **Serial**: theo dõi theo **lô** (số lô, hạn dùng); chưa quản lý từng số serial.
@@ -26,6 +26,12 @@
 - **SETTLED** trong sổ chi phí dự án ghi theo **tiền thực chi (gồm VAT)**; COMMITTED/INCURRED ghi giá trị chưa VAT – báo cáo hiển thị riêng từng giai đoạn.
 - **Lương**: vẫn ở HrOnline; Conbase chỉ nhập **tổng chi phí nhân công theo dự án/kỳ** (mỗi kỳ một lô, kỳ đã khóa bị từ chối).
 - **Nâng cấp quyền**: migration `V006__phase5_finance.sql` cấp các quyền đã tồn tại trước cho vai trò mẫu (ví dụ `acp.claim.certify` cho Ban lãnh đạo/Kế toán); quyền mới do bootstrapper cấp theo quy tắc vai trò mẫu.
+
+### 1c. Giới hạn đã biết của giai đoạn 6
+- Biểu đồ một trục (cố ý). Ngân sách AI kiểm tra trước mỗi lần gọi → lần gọi cuối có thể vượt nhẹ giới hạn.
+- Không có `Security__SecretKey` → khóa mã hóa API key dẫn xuất từ `Jwt__SigningKey`; đổi khóa JWT phải nhập lại API key.
+- Trợ lý chỉ có 2 loại đề xuất (phiếu đề nghị mua nháp, kế hoạch thanh toán tuần nháp); không đọc tệp đính kèm.
+- Thêm nguồn báo cáo mới = migration tạo view `rpt.vw_*` + khai báo trong `rpt.DataSource`/`rpt.DataSourceField` + `GRANT SELECT` cho `conbase_report_reader` (người dùng cuối không tự thêm được).
 
 Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + phân quyền/phạm vi + workflow + test + tài liệu + liên kết với dự án đều chạy.
 
@@ -63,6 +69,7 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 | `RateLimit__AuthPerMinute`, `RefreshPerMinute`, `PerMinute` | Giới hạn tần suất |
 | `Seed__Enabled` + `Seed__*` | Chỉ bật cho lần khởi tạo tenant đầu tiên, sau đó tắt |
 | `Swagger__Enabled` | Tắt ở production nếu không cần |
+| `Security__SecretKey` | Khóa (≥ 32 byte, base64) mã hóa API key của nhà cung cấp AI; nên đặt riêng, không dùng chung khóa JWT |
 
 ### Build & phát hành (một host)
 ```bash
@@ -77,11 +84,13 @@ ASPNETCORE_ENVIRONMENT=Production dotnet out/Conbase.Api.dll
 
 ### Kiểm thử trước khi phát hành
 ```bash
-dotnet test                                    # 105 test – cần SQL Server (tạo/xóa DB tạm)
+dotnet test                                    # 138 test – cần SQL Server (tạo/xóa DB tạm)
 cd web && npm run typecheck && npm run lint && npm test && npm run build
 node e2e/smoke.e2e.cjs                         # khi API + web đang chạy (BASE_URL, TENANT, ADMIN_USER, ADMIN_PASS)
 node e2e/commercial.e2e.cjs                    # giai đoạn 2: vật tư → NCC đăng ký → RFQ niêm phong → chọn thầu → CRM → đấu thầu → BOQ
 node e2e/procurement.e2e.cjs                   # giai đoạn 3: PR → RFQ → PO → sổ COMMITTED; gói thầu phụ → hợp đồng; cổng NCC
 node e2e/operations.e2e.cjs                    # giai đoạn 4: kho → nhập theo PO → chuyển/xuất → INCURRED; WBS → tiến độ 4 mắt; nhật ký; sự cố; thiết bị
+node e2e/finance.e2e.cjs                       # giai đoạn 5: nghiệm thu → hồ sơ thanh toán → công nợ → kế hoạch tuần → lệnh chi → xác nhận chi
+node e2e/analytics.e2e.cjs                     # giai đoạn 6: cấu hình AI + ngân sách → báo cáo → bảng điều khiển → trợ lý đề xuất → xác nhận → PR nháp; người xem bị chặn
                                                # (đăng nhập nhiều lần: chạy lại liên tiếp có thể chạm giới hạn 60 lần/phút → chờ 1 phút)
 ```

@@ -1,11 +1,10 @@
-import { Banknote, CalendarRange, ClipboardSignature, HandCoins, Landmark, Receipt, Wallet, Bell, Boxes, ClipboardCheck, ArrowLeftRight, Warehouse, Tractor, Building2, CheckSquare, FileSearch, FileSignature, FileText, ClipboardList, ShoppingCart, Network, FolderKanban, Gavel, LayoutDashboard, ScrollText, Shield, Target, Truck, Users, type LucideIcon } from 'lucide-react';
+import { BarChart3, Bot, BotMessageSquare, LayoutGrid, Sparkles, Banknote, CalendarRange, ClipboardSignature, HandCoins, Landmark, Receipt, Wallet, Bell, Boxes, ClipboardCheck, ArrowLeftRight, Warehouse, Tractor, Building2, CheckSquare, FileSearch, FileSignature, FileText, ClipboardList, ShoppingCart, Network, FolderKanban, Gavel, LayoutDashboard, ScrollText, Shield, Target, Truck, Users, type LucideIcon } from 'lucide-react';
 import { P } from '../types/permissions';
 
 export interface NavItem { to: string; label: string; icon: LucideIcon; perms?: string[]; end?: boolean }
 export interface NavGroup { label: string; items: NavItem[] }
 
-// Only modules that are implemented end-to-end are listed. Upcoming modules (documents workflow, AI…)
-// are added here when their API + UI ship (see docs/08-roadmap.md) — no placeholder screens.
+// Only modules that are implemented end-to-end are listed – no placeholder screens (see docs/08-roadmap.md).
 export const navGroups: NavGroup[] = [
   { label: 'Tổng quan', items: [
     { to: '/', label: 'Bảng điều khiển', icon: LayoutDashboard, end: true },
@@ -46,6 +45,12 @@ export const navGroups: NavGroup[] = [
     { to: '/payment-orders', label: 'Lệnh chi', icon: Banknote, perms: [P.pay.planView] },
     { to: '/bank-accounts', label: 'Tài khoản ngân hàng', icon: Landmark, perms: [P.pay.bankView] },
   ] },
+  { label: 'Phân tích & AI', items: [
+    { to: '/dashboards', label: 'Bảng điều khiển động', icon: LayoutGrid, perms: [P.rpt.view, P.rpt.dashboardManage] },
+    { to: '/reports', label: 'Báo cáo', icon: BarChart3, perms: [P.rpt.view, P.rpt.manage] },
+    { to: '/ai', label: 'Trợ lý AI', icon: Sparkles, perms: [P.ai.use] },
+    { to: '/ai/proposals', label: 'Đề xuất của AI', icon: BotMessageSquare, perms: [P.ai.use, P.ai.actionConfirm] },
+  ] },
   { label: 'Danh mục', items: [
     { to: '/partners', label: 'Đối tác', icon: Building2, perms: [P.core.partnerView] },
     { to: '/materials', label: 'Vật tư', icon: Boxes, perms: [P.mat.view] },
@@ -54,6 +59,7 @@ export const navGroups: NavGroup[] = [
     { to: '/admin/users', label: 'Người dùng', icon: Users, perms: [P.core.userView] },
     { to: '/admin/roles', label: 'Vai trò & quyền', icon: Shield, perms: [P.core.roleView] },
     { to: '/admin/audit', label: 'Nhật ký hệ thống', icon: ScrollText, perms: [P.core.auditView] },
+    { to: '/admin/ai', label: 'Cấu hình AI', icon: Bot, perms: [P.ai.providerManage] },
   ] },
 ];
 
@@ -65,5 +71,6 @@ export const routeTitles: Record<string, string> = {
   acceptances: 'Nghiệm thu', 'payment-claims': 'Hồ sơ thanh toán', payables: 'Công nợ phải trả', receivables: 'Công nợ phải thu', 'ap-invoices': 'Hóa đơn mua vào',
   'payment-plans': 'Kế hoạch chi tuần', 'payment-orders': 'Lệnh chi', 'bank-accounts': 'Tài khoản ngân hàng',
   portal: 'Cổng NCC', orders: 'Đơn đặt hàng', files: 'Tài liệu', profile: 'Hồ sơ năng lực', account: 'Tài khoản',
+  reports: 'Báo cáo', dashboards: 'Bảng điều khiển động', ai: 'Trợ lý AI', proposals: 'Đề xuất của AI',
   admin: 'Quản trị', users: 'Người dùng', roles: 'Vai trò & quyền', audit: 'Nhật ký hệ thống', me: 'Cá nhân', new: 'Tạo mới', edit: 'Chỉnh sửa',
 };

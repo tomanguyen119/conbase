@@ -8,7 +8,7 @@ CONBASE quản lý toàn bộ vòng đời dự án xây dựng (cơ hội → �
 | CSDL | SQL Server 2019+ (162 bảng, 20 schema – sinh từ một mô hình duy nhất) |
 | Bảo mật | JWT + refresh token xoay vòng, RBAC + quyền chi tiết + phạm vi dữ liệu, đa tenant/công ty/chi nhánh, audit log |
 | Web | React 18 + TypeScript + Tailwind (Vite), responsive + điều hướng riêng cho di động |
-| Kiểm thử | xUnit (111 test, chạy trên SQL Server thật), Vitest (36), Playwright E2E (5 kịch bản) |
+| Kiểm thử | xUnit (138 test, chạy trên SQL Server thật), Vitest (48), Playwright E2E (6 kịch bản) |
 
 ## Trạng thái hiện tại
 
@@ -20,7 +20,7 @@ CONBASE quản lý toàn bộ vòng đời dự án xây dựng (cơ hội → �
 | 3 | Mua hàng & hợp đồng: đề nghị mua → RFQ → chọn thầu → đơn mua hàng; gói thầu phụ + RFQ thầu phụ; hợp đồng chính/thầu phụ/cung cấp, phát sinh → phụ lục, bảo lãnh; sổ chi phí dự án (COMMITTED); tệp đính kèm & đơn hàng trên cổng NCC – **API + giao diện + test** | ✅ Xong |
 | 4 | Kho & thi công: kho tổng/kho công trình, nhập theo PO, xuất/chuyển/trả/hao hụt, kiểm kê, thẻ kho, Nhập–Xuất–Tồn, giá bình quân di động; WBS + báo cáo tiến độ có xác nhận (4 mắt), nhật ký công trường, QA/QC + NCR, an toàn, sự cố; thiết bị (điều động, nhật ký máy, bảo dưỡng, chi phí vận hành); chi phí phát sinh (INCURRED) vào sổ chi phí dự án – **API + giao diện + test** | ✅ Xong |
 | 5 | Nghiệm thu & tài chính: biên bản nghiệm thu theo đơn giá HĐ (INCURRED), hồ sơ thanh toán (tạm ứng, giữ lại bảo hành, VAT) → công nợ phải trả/phải thu, hóa đơn mua vào, tài khoản ngân hàng & sổ quỹ, **kế hoạch thanh toán tuần theo số dư khả dụng** → lệnh chi → **xác nhận chi bởi người khác người lập theo số tham chiếu ngân hàng** (SETTLED), ngân sách có phiên bản, dự báo chi phí, nhập chi phí nhân công từ HrOnline, quyết toán & thanh lý HĐ – **API + giao diện + test** | ✅ Xong |
-| 6 | Báo cáo động, AI | ⏳ Đã có lược đồ CSDL; API/UI chưa triển khai – xem [docs/08](docs/08-roadmap-risks-deployment.md) |
+| 6 | Phân tích & AI: **báo cáo động** chỉ trên danh mục nguồn `rpt.vw_*` đã kiểm duyệt (không có SQL tự do; truy vấn chạy dưới user CSDL chỉ-SELECT), xuất Excel/CSV, chia sẻ; **bảng điều khiển động** (KPI, cột, đường, vùng, tròn, tiến độ – luôn có chế độ xem bảng); **AI Gateway** đa nhà cung cấp (Anthropic/OpenAI/Azure/tương thích), khóa API mã hóa, ngân sách token/chi phí theo tháng, nhật ký sử dụng; trợ lý dùng công cụ với đúng quyền người hỏi và **chỉ tạo đề xuất** – chứng từ nháp chỉ được tạo khi người có quyền xác nhận – **API + giao diện + test** | ✅ Xong |
 
 Màn hình chỉ xuất hiện khi chức năng đã chạy thật end-to-end (không có màn hình giả / dữ liệu mock).
 
@@ -35,7 +35,7 @@ cd src/Conbase.Api && dotnet run            # http://localhost:5080, Swagger: /s
 cd web && npm install && npm run dev        # http://localhost:5173 (proxy /api → 5080)
 ```
 
-Kiểm thử: `dotnet test` · `cd web && npm test` · E2E (khi API + web đang chạy): `cd web && node e2e/smoke.e2e.cjs && node e2e/commercial.e2e.cjs && node e2e/procurement.e2e.cjs && node e2e/operations.e2e.cjs && node e2e/finance.e2e.cjs` (API giới hạn 60 lần đăng nhập/phút – chạy cách nhau ~1 phút).
+Kiểm thử: `dotnet test` · `cd web && npm test` · E2E (khi API + web đang chạy): `cd web && node e2e/smoke.e2e.cjs && node e2e/commercial.e2e.cjs && node e2e/procurement.e2e.cjs && node e2e/operations.e2e.cjs && node e2e/finance.e2e.cjs && node e2e/analytics.e2e.cjs` (`analytics` tự dựng một máy chủ mô hình giả lập kiểu OpenAI trên 127.0.0.1:5099 – chỉ thay mô hình, mọi thứ khác chạy thật; API giới hạn 60 lần đăng nhập/phút – chạy cách nhau ~1 phút).
 
 Cổng nhà cung cấp: NCC tự đăng ký hồ sơ tại `/vendor-registration` (công khai); sau khi bộ phận cung ứng duyệt, tài khoản cổng được tạo với mật khẩu tạm (hiển thị một lần), NCC/thầu phụ đăng nhập ở `/login` và được đưa vào `/portal` (báo giá, đơn đặt hàng, tài liệu, hồ sơ năng lực).
 

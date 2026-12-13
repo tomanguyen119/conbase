@@ -70,8 +70,16 @@ Khả năng truy cập (WCAG 2.2 AA): tương phản màu theo bảng trên, vù
 | `/projects/:id` (tab Ngân sách & báo cáo) | Ngân sách theo mã chi phí (phiên bản), báo cáo ngân sách – cam kết – thực hiện – đã chi, dự báo, nhập chi phí nhân công | `fin.budget.view` / `fin.report.view` |
 | `/contracts/:id` (tab Thanh toán & quyết toán) | Tạm ứng, hồ sơ, công nợ của HĐ, lập/trình quyết toán | `ctr.contract.view` + quyền tài chính |
 
+| `/reports`, `/reports/new`, `/reports/:id`, `/reports/:id/edit` | **Báo cáo động**: chọn nguồn đã kiểm duyệt → cột (giá trị/gộp/gom thời gian), lọc theo toán tử hợp lệ của kiểu, sắp xếp, giới hạn; xem trước ≤ 200 dòng; kiểu hiển thị; xuất Excel/CSV; chia sẻ | `rpt.report.view` / `.manage` |
+| `/dashboards`, `/dashboards/:id` | **Bảng điều khiển động**: lưới 12 cột (2 cột trên tablet, 1 cột trên điện thoại), thêm/sửa/xóa widget có xem trước, sắp xếp lên/xuống, chia sẻ | `rpt.report.view` / `rpt.dashboard.manage` |
+| `/ai`, `/ai/:id` | **Trợ lý AI**: danh sách hội thoại, câu trả lời kèm “Đã tra cứu: …”, thẻ đề xuất (nội dung, “Chưa có gì được thực hiện”, Xác nhận/Từ chối qua hộp thoại), cảnh báo khi chưa cấu hình/hết ngân sách | `ai.assistant.use` |
+| `/ai/proposals` | Hàng đợi đề xuất theo trạng thái | `ai.assistant.use` / `ai.action.confirm` |
+| `/admin/ai` | Cấu hình AI: nhà cung cấp (khóa chỉ ghi), kiểm tra kết nối, ngân sách tháng, nhật ký sử dụng | `ai.provider.manage` |
+
+Quy tắc biểu đồ: một trục y, bảng màu 8 màu cố định theo thứ tự (đã kiểm tra phân biệt cho người mù màu), đầu cột bo 4px, đường 2px, chú giải khi ≥ 2 chuỗi, mỗi biểu đồ có `aria-label` tóm tắt và nút “Xem dạng bảng”. Biểu đồ “Dự án theo trạng thái” ở trang chủ đã bỏ trục y thứ hai (giá trị HĐ xem ở bảng).
+
 ## Màn hình theo lộ trình
-Chưa đưa vào menu vì API chưa có (không làm màn hình giả): Report builder, Trợ lý AI, cấu hình Workflow, Công ty/Chi nhánh/Kỳ kế toán. Mỗi màn hình sẽ dùng lại DataTable, Field, Modal, workflow timeline và upload tài liệu hiện có.
+Chưa đưa vào menu vì API chưa có (không làm màn hình giả): cấu hình Workflow, Công ty/Chi nhánh/Kỳ kế toán. Mỗi màn hình sẽ dùng lại DataTable, Field, Modal, workflow timeline và upload tài liệu hiện có.
 
 ## Cấu trúc thư mục `web/src`
-`components/` · `layouts/` · `pages/` · `modules/` (workflow, documents, estimates, rfqs, vendors, purchasing, construction, finance) · `hooks/` · `services/` (http, api, queryClient, tokenStore) · `stores/` (auth, ui, breadcrumb) · `types/` · `utils/` · `design-system/`.
+`components/` · `layouts/` · `pages/` · `modules/` (workflow, documents, estimates, rfqs, vendors, purchasing, construction, finance, analytics) · `hooks/` · `services/` (http, api, queryClient, tokenStore) · `stores/` (auth, ui, breadcrumb) · `types/` · `utils/` · `design-system/`.

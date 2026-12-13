@@ -38,5 +38,7 @@ export const P = {
     safetyManage: 'ops.safety.manage', incidentReport: 'ops.incident.report', wbsManage: 'prj.wbs.manage',
   },
   eqp: { view: 'eqp.equipment.view', manage: 'eqp.equipment.manage' },
+  rpt: { view: 'rpt.report.view', manage: 'rpt.report.manage', dashboardManage: 'rpt.dashboard.manage', dataSourceManage: 'rpt.datasource.manage' },
+  ai: { use: 'ai.assistant.use', providerManage: 'ai.provider.manage', actionConfirm: 'ai.action.confirm' },
   est: { boqView: 'est.boq.view', boqManage: 'est.boq.manage', estimateManage: 'est.estimate.manage', estimateApprove: 'est.estimate.approve' },
 } as const;

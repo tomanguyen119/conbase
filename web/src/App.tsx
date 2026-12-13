@@ -29,6 +29,14 @@ const UsersPage = lazy(() => import('./pages/admin/UsersPage'));
 const RolesPage = lazy(() => import('./pages/admin/RolesPage'));
 const AuditPage = lazy(() => import('./pages/admin/AuditPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
+const ReportListPage = lazy(() => import('./pages/analytics/ReportPages').then(m => ({ default: m.ReportListPage })));
+const ReportEditorPage = lazy(() => import('./pages/analytics/ReportPages').then(m => ({ default: m.ReportEditorPage })));
+const ReportViewPage = lazy(() => import('./pages/analytics/ReportPages').then(m => ({ default: m.ReportViewPage })));
+const DashboardListPage = lazy(() => import('./pages/analytics/DashboardPages').then(m => ({ default: m.DashboardListPage })));
+const DashboardViewPage = lazy(() => import('./pages/analytics/DashboardPages').then(m => ({ default: m.DashboardViewPage })));
+const AssistantPage = lazy(() => import('./pages/ai/AssistantPage'));
+const ProposalsPage = lazy(() => import('./pages/ai/AssistantPage').then(m => ({ default: m.ProposalsPage })));
+const AiAdminPage = lazy(() => import('./pages/ai/AiAdminPage'));
 const MaterialListPage = lazy(() => import('./pages/materials/MaterialListPage'));
 const MaterialDetailPage = lazy(() => import('./pages/materials/MaterialDetailPage'));
 const VendorListPage = lazy(() => import('./pages/vendors/VendorListPage'));
@@ -104,8 +112,8 @@ function PortalOnly() {
 }
 
 /** Route-level permission gate (UX only — the API is the enforcement point). */
-function Gate({ perm, children }: { perm: string; children: React.ReactNode }) {
-  const ok = useCan(perm);
+function Gate({ perm, children }: { perm: string | string[]; children: React.ReactNode }) {
+  const ok = useCan(...(Array.isArray(perm) ? perm : [perm]));
   return ok ? <>{children}</> : <EmptyState icon={<Lock className="h-6 w-6" />} title="Bạn không có quyền truy cập chức năng này" description="Liên hệ quản trị viên để được cấp quyền." />;
 }
 
@@ -184,6 +192,16 @@ const router = createBrowserRouter([
         { path: 'work-packages', element: S(<Gate perm={P.sub.packageView}><WorkPackageListPage /></Gate>) },
         { path: 'work-packages/:id', element: S(<Gate perm={P.sub.packageView}><WorkPackageDetailPage /></Gate>) },
         { path: 'boqs/:id', element: S(<Gate perm={P.est.boqView}><BoqDetailPage /></Gate>) },
+        { path: 'reports', element: S(<Gate perm={[P.rpt.view, P.rpt.manage]}><ReportListPage /></Gate>) },
+        { path: 'reports/new', element: S(<Gate perm={P.rpt.manage}><ReportEditorPage /></Gate>) },
+        { path: 'reports/:id', element: S(<Gate perm={[P.rpt.view, P.rpt.manage]}><ReportViewPage /></Gate>) },
+        { path: 'reports/:id/edit', element: S(<Gate perm={P.rpt.manage}><ReportEditorPage /></Gate>) },
+        { path: 'dashboards', element: S(<Gate perm={[P.rpt.view, P.rpt.dashboardManage]}><DashboardListPage /></Gate>) },
+        { path: 'dashboards/:id', element: S(<Gate perm={[P.rpt.view, P.rpt.dashboardManage]}><DashboardViewPage /></Gate>) },
+        { path: 'ai', element: S(<Gate perm={P.ai.use}><AssistantPage /></Gate>) },
+        { path: 'ai/proposals', element: S(<Gate perm={[P.ai.use, P.ai.actionConfirm]}><ProposalsPage /></Gate>) },
+        { path: 'ai/:id', element: S(<Gate perm={P.ai.use}><AssistantPage /></Gate>) },
+        { path: 'admin/ai', element: S(<Gate perm={P.ai.providerManage}><AiAdminPage /></Gate>) },
         { path: 'approvals', element: S(<ApprovalsPage />) },
         { path: 'documents', element: S(<Gate perm={P.doc.view}><DocumentsPage /></Gate>) },
         { path: 'notifications', element: S(<NotificationsPage />) },

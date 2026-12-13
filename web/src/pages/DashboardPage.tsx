@@ -18,7 +18,7 @@ export default function DashboardPage() {
   const greet = hour < 11 ? 'Chào buổi sáng' : hour < 14 ? 'Chào buổi trưa' : hour < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
 
   if (q.error) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
-  const chart = (d?.projectsByStatus ?? []).map(s => ({ name: projectStatus[s.status]?.label ?? s.status, 'Số dự án': s.count, 'Giá trị HĐ (tỷ)': +(s.contractValue / 1e9).toFixed(2) }));
+  const chart = (d?.projectsByStatus ?? []).map(s => ({ name: projectStatus[s.status]?.label ?? s.status, 'Số dự án': s.count}));
 
   return (
     <>
@@ -39,7 +39,7 @@ export default function DashboardPage() {
       {d?.canViewProjects && (
         <div className="mt-4 grid gap-4 sm:mt-6 xl:grid-cols-5">
           <Card className="xl:col-span-3">
-            <CardHeader title="Dự án theo trạng thái" subtitle="Số lượng và giá trị hợp đồng (tỷ đồng)" />
+            <CardHeader title="Dự án theo trạng thái" subtitle="Số dự án – giá trị hợp đồng xem ở bảng bên dưới" />
             <CardBody>
               {chart.length === 0 ? <EmptyState title="Chưa có dự án" description="Dự án được tạo sẽ hiển thị tại đây." /> : (
                 <div className="h-72" role="img" aria-label={`Biểu đồ: ${chart.map(c => `${c.name} ${c['Số dự án']} dự án`).join(', ')}`}>
@@ -47,11 +47,9 @@ export default function DashboardPage() {
                     <BarChart data={chart} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                       <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#64748B' }} axisLine={false} tickLine={false} />
-                      <YAxis yAxisId="l" allowDecimals={false} tick={{ fontSize: 12, fill: '#64748B' }} axisLine={false} tickLine={false} />
-                      <YAxis yAxisId="r" orientation="right" tick={{ fontSize: 12, fill: '#64748B' }} axisLine={false} tickLine={false} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#64748B' }} axisLine={false} tickLine={false} />
                       <Tooltip cursor={{ fill: '#F1F5F9' }} contentStyle={{ borderRadius: 8, borderColor: '#E2E8F0', fontSize: 13 }} />
-                      <Bar yAxisId="l" dataKey="Số dự án" fill="#2563EB" radius={[4, 4, 0, 0]} maxBarSize={36} />
-                      <Bar yAxisId="r" dataKey="Giá trị HĐ (tỷ)" fill="#93C5FD" radius={[4, 4, 0, 0]} maxBarSize={36} />
+                      <Bar dataKey="Số dự án" fill="#2563EB" radius={[4, 4, 0, 0]} maxBarSize={36} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>

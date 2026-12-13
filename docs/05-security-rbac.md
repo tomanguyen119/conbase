@@ -91,6 +91,18 @@ Quyền mới: `inv.warehouse.manage`, `inv.stock.view/post`, `inv.count.manage`
 
 Quyền mới: `acp.acceptance.view/manage/approve`, `acp.claim.view/manage/certify`; `fin.budget.view/manage/approve`, `fin.payable.view/manage`, `fin.receivable.view/manage`, `fin.report.view`, `fin.cost.import`; `pay.plan.view/manage/approve`, `pay.order.confirm`, `pay.bank.view/manage`. Vai trò mẫu Kế toán có `fin.*`/`pay.*` trừ `.approve`; Ban lãnh đạo có `.view`/`.approve`. Migration `V006__phase5_finance.sql`.
 
+## Quy tắc phân tích & AI (giai đoạn 6)
+| Quy tắc | Cơ chế | Test |
+|---|---|---|
+| Không có SQL tùy ý | Không API nào nhận SQL; nguồn/trường/toán tử/phép gộp phải có trong danh mục (`rpt.DataSource*`), định danh kiểm tra regex + `QUOTENAME`, giá trị luôn là tham số; truy vấn chạy với `EXECUTE AS USER conbase_report_reader` (chỉ `SELECT` trên `rpt.vw_*`) trong giao dịch chỉ đọc | `ReportSqlTests`, `AnalyticsTests`, E2E (chuỗi `; DROP …` → 400) |
+| Không vượt phạm vi qua báo cáo | Luôn thêm điều kiện tenant + công ty + dự án trong phạm vi người **xem** (không phải người tạo); thiếu quyền nguồn → không chạy | `AnalyticsTests` |
+| AI không tự thực thi | Mô hình chỉ có công cụ đọc + `propose_action`; đề xuất lưu `PROPOSED`, chỉ người có quyền đích xác nhận mới thực thi, qua service nghiệp vụ thường, tạo chứng từ **nháp** (CHECK CSDL bắt buộc `ConfirmedBy`) | `AiTests`, E2E |
+| AI dùng đúng quyền người hỏi | Công cụ gọi service với ngữ cảnh người dùng hiện tại → phạm vi dự án/quyền nguồn áp dụng như trên UI | `AiTests` |
+| Bí mật nhà cung cấp | API key mã hóa AES-GCM, chỉ trả gợi ý `••••1234`; lỗi nhà cung cấp → 503 không kèm nội dung phản hồi | `SecretProtectorTests`, `AiTests`, E2E |
+| Chi phí có giới hạn | Ngân sách token/chi phí theo tháng kiểm tra trước mỗi lần gọi; không có ngân sách → không gọi | `AiTests` |
+
+Quyền mới: `rpt.report.view/manage`, `rpt.dashboard.manage`, `rpt.datasource.manage`; `ai.assistant.use`, `ai.provider.manage`, `ai.action.confirm`. Migration `V007__phase6_analytics_ai.sql` cấp cho vai trò mẫu (Ban lãnh đạo có `ai.action.confirm`; Kế toán/PM/Cung ứng có quyền dựng báo cáo; Người xem chỉ xem báo cáo).
+
 ## Các bảo vệ khác
 - SQL luôn tham số hóa; cột sắp xếp lấy từ whitelist; `LIKE` được escape.
 - Header `X-Company-Id` kiểm tra với `core.UserCompany`.

@@ -165,7 +165,29 @@ flowchart LR
 - **Quyết toán** (`/api/contracts/{id}/settlement`): lập nháp bất kỳ lúc nào; trình duyệt khi mọi hồ sơ đã thanh toán (`CLAIM_UNPAID`); duyệt → HĐ `LIQUIDATED`, phần giữ lại bảo hành thành công nợ (hạn = hết bảo hành), cam kết = giá trị quyết toán.
 - **Đối chiếu**: `GET /api/projects/{id}/cost-summary` bổ sung `settledCost`, `paymentReconciled` (Σ SETTLED = Σ phiếu chi đã xác nhận), `contractReconciled` (HĐ đã thanh lý theo giá trị quyết toán).
 
-## Luồng đích (giai đoạn 6) – quy tắc then chốt đã khóa ở CSDL
+## Luồng đã chạy thật (giai đoạn 6) – điều kiện “xong”: không có đường SQL tùy ý; AI không tự thực thi nghiệp vụ rủi ro
+
+### Báo cáo động
+- **Danh mục nguồn** (`rpt.DataSource` + `rpt.DataSourceField`): 10 nguồn trỏ tới view `rpt.vw_*` (dự án, sổ chi phí, công nợ phải trả/thu, đơn mua, hợp đồng, tồn kho, lệnh chi, nghiệm thu, sự cố); mỗi nguồn có quyền yêu cầu, cột tenant/công ty/dự án để áp phạm vi, giới hạn dòng; mỗi trường khai báo kiểu, lọc được, nhóm được, phép gộp cho phép.
+- **Truy vấn** là một đặc tả có kiểu (cột: trường + phép gộp `SUM/AVG/MIN/MAX/COUNT/COUNT_DISTINCT` hoặc gom theo `DAY/MONTH/QUARTER/YEAR`; bộ lọc theo toán tử cho phép của kiểu dữ liệu; sắp xếp theo chỉ số cột; giới hạn dòng). `QueryValidator` đối chiếu với danh mục, `ReportSql.Compile` sinh SQL **chỉ từ tên đã kiểm duyệt** + tham số; luôn thêm điều kiện tenant, công ty và dự án trong phạm vi người xem.
+- **Chạy** trong giao dịch chỉ đọc với `EXECUTE AS USER = 'conbase_report_reader'` (user không login, chỉ có `SELECT` trên `rpt.vw_*`).
+- **Báo cáo** lưu đặc tả + kiểu hiển thị, chia sẻ cho cả công ty hoặc người/vai trò cụ thể (quyền xem/sửa); xuất Excel/CSV. Người xem luôn chỉ thấy số liệu trong phạm vi của chính mình, kể cả với báo cáo được chia sẻ.
+- **Bảng điều khiển động**: lưới 12 cột, widget = nguồn + đặc tả + kiểu (KPI, tiến độ so mục tiêu, cột, đường, vùng, tròn, vành khuyên, bảng); sắp xếp lại, chia sẻ như báo cáo. Biểu đồ một trục, bảng màu cố định 8 màu (hơn 8 lát gộp thành “Khác”), luôn có nút “Xem dạng bảng”.
+
+### AI Gateway & trợ lý
+- **Nhà cung cấp**: Anthropic (Messages API), OpenAI, Azure OpenAI, máy chủ tương thích OpenAI. Một nhà cung cấp hoạt động mỗi tenant; khóa API mã hóa AES-GCM, không bao giờ trả về trình duyệt (chỉ `••••` + 4 ký tự cuối); địa chỉ máy chủ phải `https` (chỉ cho `http` với loopback).
+- **Ngân sách theo tháng** (giờ Việt Nam): giới hạn token và/hoặc chi phí USD; kiểm tra **trước mỗi lần gọi**; tháng mới tự kế thừa giới hạn tháng gần nhất; chưa có ngân sách → trợ lý không chạy. Mỗi lần gọi ghi `ai.UsageLog` (người dùng, mô hình, chức năng, token, chi phí).
+- **Hội thoại**: tối đa 6 vòng gọi công cụ mỗi câu hỏi; lịch sử 40 tin gần nhất. Công cụ: tìm/xem dự án, liệt kê nguồn dữ liệu, chạy truy vấn báo cáo (cùng bộ kiểm duyệt ở trên, ≤ 200 dòng), việc chờ duyệt của tôi, `propose_action`. **Mọi công cụ chạy với quyền và phạm vi của người hỏi.**
+- **Đề xuất** (`ai.ActionProposal`): chỉ hai loại – tạo **phiếu đề nghị mua nháp**, tạo **kế hoạch thanh toán tuần nháp**. Khi lưu đề xuất, payload được chuẩn hóa và kiểm tra người hỏi có quyền + phạm vi dự án. Người có quyền đích bấm **Xác nhận** → trong một giao dịch: `PROPOSED → CONFIRMED → EXECUTED`, gọi đúng service nghiệp vụ như khi nhập tay (chứng từ ở trạng thái **nháp**, vẫn phải trình duyệt theo workflow). Lỗi → rollback, đề xuất vẫn chờ. Xác nhận lần hai → 409; quá 7 ngày → 422 hết hạn. Từ chối kèm lý do tùy chọn.
+
+### Giới hạn đã biết giai đoạn 6
+- Biểu đồ chỉ một trục (cố ý); hai đại lượng khác thang đo → hai widget.
+- Ngân sách được kiểm tra trước mỗi lần gọi, nên một lần gọi cuối có thể vượt nhẹ giới hạn (không chặn giữa chừng câu trả lời).
+- Nếu không cấu hình `Security__SecretKey`, khóa mã hóa API key được dẫn xuất (HKDF) từ `Jwt__SigningKey` – đổi khóa JWT thì phải nhập lại API key.
+- Dữ liệu gửi tới nhà cung cấp AI chỉ gồm phần người hỏi được phép xem, nhưng **có rời khỏi hệ thống** – chọn nhà cung cấp/vùng dữ liệu theo chính sách của doanh nghiệp.
+- Trợ lý không truy cập tài liệu đính kèm và không gửi e-mail/tin nhắn.
+
+## Quy tắc then chốt đã khóa ở CSDL (giai đoạn 5–6)
 - **Nghiệm thu → thanh toán:** KL nghiệm thu lũy kế ≤ KL hợp đồng + phát sinh (CHECK); một biên bản nghiệm thu chỉ vào một hồ sơ thanh toán (unique).
 - **Kế hoạch thanh toán tuần:** chọn công nợ đến hạn, đối chiếu số dư tài khoản ngân hàng; `ScheduledAmount + PaidAmount ≤ Amount`; chi tiền thực tế chỉ được xác nhận qua tích hợp ngân hàng có thẩm quyền hoặc thao tác xác nhận của người dùng – hệ thống **không tự giả định** giao dịch thành công.
 - **Sổ chi phí dự án:** PO/HĐ → COMMITTED (✅ giai đoạn 3), xuất kho/thiết bị → INCURRED (✅ giai đoạn 4), nghiệm thu → INCURRED, chi tiền → SETTLED; điều chỉnh bằng bút toán đảo, không sửa/xóa.

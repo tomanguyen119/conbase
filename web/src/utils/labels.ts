@@ -241,3 +241,20 @@ export const orderStatus: L = {
 export const budgetStatus: L = { ...draftFlow, SUPERSEDED: { label: 'Đã thay thế', tone: 'neutral' } };
 export const budgetType: Record<string, string> = { ORIGINAL: 'Ngân sách gốc', REVISED: 'Điều chỉnh' };
 export const settlementStatus: L = draftFlow;
+
+// ------------------------------------------------------------------ AI
+export const proposalStatus: L = {
+  PROPOSED: { label: 'Chờ xác nhận', tone: 'warning' }, CONFIRMED: { label: 'Đã xác nhận', tone: 'info' }, EXECUTED: { label: 'Đã thực hiện', tone: 'success' },
+  REJECTED: { label: 'Đã từ chối', tone: 'neutral' }, EXPIRED: { label: 'Hết hạn', tone: 'neutral' },
+};
+export const proposalAction: Record<string, string> = {
+  CREATE_PURCHASE_REQUEST_DRAFT: 'Đề nghị mua hàng (nháp)', CREATE_PAYMENT_PLAN_DRAFT: 'Kế hoạch chi tuần (nháp)',
+};
+export const aiAgentType: Record<string, string> = {
+  ASSISTANT: 'Trợ lý chung', PROJECT: 'Dự án', PROCUREMENT: 'Mua sắm', FINANCE: 'Tài chính', DOCUMENT: 'Hồ sơ – hợp đồng',
+};
+export const aiTool: Record<string, string> = {
+  search_projects: 'danh sách dự án', get_project: 'chi tiết dự án', list_data_sources: 'danh mục dữ liệu', run_report_query: 'truy vấn báo cáo',
+  list_my_approvals: 'việc chờ duyệt', propose_action: 'lập đề xuất',
+};
+export const aiProvider: Record<string, string> = { OPENAI: 'OpenAI', ANTHROPIC: 'Anthropic (Claude)', AZURE_OPENAI: 'Azure OpenAI', COMPATIBLE: 'Máy chủ tương thích OpenAI' };
