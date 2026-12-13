@@ -61,8 +61,17 @@ Khả năng truy cập (WCAG 2.2 AA): tương phản màu theo bảng trên, vù
 | `/vendor-registration` | Đăng ký hồ sơ nhà cung cấp (công khai) | – |
 | `/portal`, `/portal/rfqs/:id`, `/portal/profile`, `/portal/account` | **Cổng NCC** (bố cục riêng, điều hướng đáy trên di động): RFQ được mời, nộp/nộp lại/từ chối báo giá, kết quả của mình; hồ sơ năng lực & giấy tờ; đổi mật khẩu | người dùng NCC |
 
+| `/acceptances`, `/acceptances/:id` | Biên bản nghiệm thu: chọn HĐ → bảng khối lượng (HĐ, đã nghiệm thu, đợt này, thành tiền), trình duyệt, hủy, thu hồi | `acp.acceptance.view` |
+| `/payment-claims`, `/payment-claims/:id` | Hồ sơ thanh toán: chọn biên bản chưa thanh toán, **số liệu do server tính** (preview), trình duyệt, CĐT xác nhận/từ chối | `acp.claim.view` |
+| `/payables`, `/receivables`, `/ap-invoices` (+ chi tiết) | Công nợ phải trả/thu (hạn, quá hạn, đã lên kế hoạch, đã trả), thu tiền, hóa đơn mua vào | `fin.payable.view` / `fin.receivable.view` |
+| `/bank-accounts`, `/bank-accounts/:id` | Tài khoản: số dư – lệnh đang xử lý – khả dụng; sổ giao dịch, ghi/hủy giao dịch thủ công, đóng/mở lại | `pay.bank.view` |
+| `/payment-plans`, `/payment-plans/:id` | **Kế hoạch thanh toán tuần**: tiền khả dụng, thêm khoản chi từ công nợ, trình duyệt, số duyệt (người duyệt), lập lệnh chi | `pay.plan.view` |
+| `/payment-orders` | Lệnh chi: *Đã gửi NH*, **Xác nhận chi** (ẩn với người lập lệnh; bắt buộc số tham chiếu + tick đối chiếu sao kê), thất bại, hủy | `pay.plan.view` (`pay.order.confirm`) |
+| `/projects/:id` (tab Ngân sách & báo cáo) | Ngân sách theo mã chi phí (phiên bản), báo cáo ngân sách – cam kết – thực hiện – đã chi, dự báo, nhập chi phí nhân công | `fin.budget.view` / `fin.report.view` |
+| `/contracts/:id` (tab Thanh toán & quyết toán) | Tạm ứng, hồ sơ, công nợ của HĐ, lập/trình quyết toán | `ctr.contract.view` + quyền tài chính |
+
 ## Màn hình theo lộ trình
-Chưa đưa vào menu vì API chưa có (không làm màn hình giả): Nghiệm thu, Tài chính, **Kế hoạch thanh toán tuần**, Report builder, Trợ lý AI, cấu hình Workflow, Công ty/Chi nhánh/Kỳ kế toán. Mỗi màn hình sẽ dùng lại DataTable, Field, Modal, workflow timeline và upload tài liệu hiện có.
+Chưa đưa vào menu vì API chưa có (không làm màn hình giả): Report builder, Trợ lý AI, cấu hình Workflow, Công ty/Chi nhánh/Kỳ kế toán. Mỗi màn hình sẽ dùng lại DataTable, Field, Modal, workflow timeline và upload tài liệu hiện có.
 
 ## Cấu trúc thư mục `web/src`
-`components/` · `layouts/` · `pages/` · `modules/` (workflow, documents, estimates, rfqs, vendors, purchasing, construction) · `hooks/` · `services/` (http, api, queryClient, tokenStore) · `stores/` (auth, ui, breadcrumb) · `types/` · `utils/` · `design-system/`.
+`components/` · `layouts/` · `pages/` · `modules/` (workflow, documents, estimates, rfqs, vendors, purchasing, construction, finance) · `hooks/` · `services/` (http, api, queryClient, tokenStore) · `stores/` (auth, ui, breadcrumb) · `types/` · `utils/` · `design-system/`.

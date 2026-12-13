@@ -128,6 +128,8 @@ public sealed class PaymentOrdersController(PaymentOrderService svc) : ApiContro
 [Route("api")]
 public sealed class BudgetsController(BudgetService svc) : ApiControllerBase
 {
+    [HttpGet("finance/fiscal-periods")] public async Task<ActionResult<ApiResponse<IReadOnlyList<Conbase.Application.Admin.FiscalPeriodDto>>>> Periods() => Ok(await svc.PeriodsAsync());
+    [HttpGet("finance/cost-codes")] public async Task<ActionResult<ApiResponse<IReadOnlyList<Conbase.Application.Estimates.CostCodeDto>>>> CostCodes() => Ok(await svc.CostCodesAsync());
     [HttpGet("projects/{projectId:long}/budgets")] public async Task<ActionResult<ApiResponse<IReadOnlyList<BudgetListItem>>>> List(long projectId) => Ok(await svc.ListAsync(projectId));
     [HttpPost("projects/{projectId:long}/budgets")] public async Task<ActionResult<ApiResponse<BudgetDetail>>> Create(long projectId) => Created(await svc.CreateAsync(projectId));
     [HttpGet("budgets/{id:long}")] public async Task<ActionResult<ApiResponse<BudgetDetail>>> Get(long id) => Ok(await svc.GetAsync(id));

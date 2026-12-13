@@ -9,7 +9,7 @@
 | 2 – Thương mại đầu vào | Danh mục vật tư & mã phân loại, cổng NCC (đăng ký, hồ sơ pháp lý), CRM, đấu thầu, BOQ/dự toán | RFQ niêm phong có test “NCC không thấy giá đối thủ” | ✅ (79 test backend, 16 test web, E2E `commercial.e2e.cjs`) |
 | 3 – Mua hàng & hợp đồng | PR → RFQ → chọn thầu → PO; RFQ thầu phụ + gói công việc; hợp đồng chính/thầu phụ/NCC, phụ lục, phát sinh, bảo lãnh; tệp đính kèm từ cổng NCC | Sổ chi phí COMMITTED khớp PO | ✅ (100 test backend, 21 test web, E2E `procurement.e2e.cjs`; thanh lý HĐ chuyển giai đoạn 5) |
 | 4 – Kho & thi công | Nhập/xuất/chuyển/kiểm kê, lô; nhật ký công trường, tiến độ, QA/QC, an toàn, thiết bị | Tồn kho = tổng sổ kho; tiến độ dự án tính từ ProgressEntry | ✅ (105 test backend, 29 test web, E2E `operations.e2e.cjs`; giới hạn xem mục 1a) |
-| 5 – Nghiệm thu & tài chính | Nghiệm thu KL, hồ sơ thanh toán, công nợ, ngân sách, dự báo chi phí, **kế hoạch thanh toán tuần với số dư ngân hàng**, lệnh chi, quyết toán; import chi phí nhân công từ HrOnline | Không thể thanh toán trùng; chi tiền chỉ xác nhận qua ngân hàng/người dùng | ⏳ |
+| 5 – Nghiệm thu & tài chính | Nghiệm thu KL, hồ sơ thanh toán, công nợ, ngân sách, dự báo chi phí, **kế hoạch thanh toán tuần với số dư ngân hàng**, lệnh chi, quyết toán; import chi phí nhân công từ HrOnline | Không thể thanh toán trùng; chi tiền chỉ xác nhận qua ngân hàng/người dùng | ✅ (111 test backend gồm test song song, 36 test web, E2E `finance.e2e.cjs`; giới hạn xem mục 1b) |
 | 6 – Phân tích & AI | Report builder trên `rpt.vw_*` whitelist, dashboard động, AI Gateway (đề xuất có xác nhận, ngân sách token, log) | Không có đường SQL tùy ý; AI không tự thực thi nghiệp vụ rủi ro | ⏳ |
 
 ### 1a. Giới hạn đã biết của giai đoạn 4 (có chủ đích, ghi rõ để không bị hiểu nhầm)
@@ -18,6 +18,14 @@
 - **Giá vốn**: bình quân gia quyền di động theo (kho, vật tư, lô). Kiểm kê thừa được ghi theo giá bình quân hiện tại (0 nếu kho đã hết hàng đó).
 - **Thiết bị**: chưa tính khấu hao; đơn giá ngày khi điều động chỉ để tham chiếu, **không tự ghi chi phí**; chi phí bảo dưỡng lưu ở hồ sơ thiết bị, muốn tính vào dự án phải ghi một khoản chi phí vận hành. Chi phí vận hành không sửa – chỉ đảo bút toán.
 - **Nâng cấp quyền**: quyền mới đưa vào mẫu vai trò hệ thống có sẵn qua migration `V005__phase4_role_grants.sql` (chạy một lần; quyền quản trị viên đã gỡ không bị cấp lại).
+
+### 1b. Giới hạn đã biết của giai đoạn 5
+- **Ngân hàng**: chưa có kết nối API ngân hàng/nhập sao kê. Lệnh chi chỉ thành “đã chi” khi người có quyền `pay.order.confirm` (khác người lập lệnh) nhập **số tham chiếu giao dịch** và tick xác nhận đã đối chiếu sao kê. Tích hợp sau này sẽ gọi cùng nghiệp vụ xác nhận với nguồn `BANK_API` – không có đường nào khác để ghi nhận tiền ra.
+- **Hóa đơn bán ra**: chưa phát hành hóa đơn đầu ra (`fin.ArInvoice`); công nợ phải thu sinh từ hồ sơ thanh toán được CĐT xác nhận và từ giữ lại bảo hành khi quyết toán.
+- **Hợp đồng trọn gói không có dòng BOQ** chưa nghiệm thu được (nghiệm thu tính theo dòng hợp đồng × đơn giá).
+- **SETTLED** trong sổ chi phí dự án ghi theo **tiền thực chi (gồm VAT)**; COMMITTED/INCURRED ghi giá trị chưa VAT – báo cáo hiển thị riêng từng giai đoạn.
+- **Lương**: vẫn ở HrOnline; Conbase chỉ nhập **tổng chi phí nhân công theo dự án/kỳ** (mỗi kỳ một lô, kỳ đã khóa bị từ chối).
+- **Nâng cấp quyền**: migration `V006__phase5_finance.sql` cấp các quyền đã tồn tại trước cho vai trò mẫu (ví dụ `acp.claim.certify` cho Ban lãnh đạo/Kế toán); quyền mới do bootstrapper cấp theo quy tắc vai trò mẫu.
 
 Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + phân quyền/phạm vi + workflow + test + tài liệu + liên kết với dự án đều chạy.
 

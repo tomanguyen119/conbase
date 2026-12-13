@@ -23,7 +23,7 @@ export const workflowAction: Record<string, string> = {
 };
 export const documentType: Record<string, string> = {
   PROJECT_ACTIVATION: 'Kích hoạt dự án', PURCHASE_REQUEST: 'Đề nghị mua hàng', PURCHASE_ORDER: 'Đơn mua hàng', PAYMENT_PLAN: 'Kế hoạch thanh toán', QUOTE_AWARD: 'Chọn nhà cung cấp',
-  CONTRACT: 'Hợp đồng', BUDGET: 'Ngân sách', ACCEPTANCE: 'Nghiệm thu', VARIATION: 'Phát sinh', ESTIMATE_ADJUSTMENT: 'Điều chỉnh dự toán', TENDER_PRICE: 'Giá dự thầu',
+  CONTRACT: 'Hợp đồng', BUDGET: 'Ngân sách', ACCEPTANCE: 'Nghiệm thu', PAYMENT_CLAIM: 'Hồ sơ thanh toán', FINAL_SETTLEMENT: 'Quyết toán hợp đồng', VARIATION: 'Phát sinh', ESTIMATE_ADJUSTMENT: 'Điều chỉnh dự toán', TENDER_PRICE: 'Giá dự thầu',
 };
 export const projectRoles: Record<string, string> = {
   DIRECTOR: 'Giám đốc dự án', PROJECT_MANAGER: 'Quản lý dự án', SITE_COMMANDER: 'Chỉ huy trưởng', QS: 'QS / Khối lượng', ENGINEER: 'Kỹ sư',
@@ -202,3 +202,42 @@ export const equipmentCondition: L = {
 export const maintenanceType: Record<string, string> = { PREVENTIVE: 'Bảo dưỡng định kỳ', REPAIR: 'Sửa chữa', INSPECTION: 'Kiểm định' };
 export const maintenanceStatus: L = { PLANNED: { label: 'Kế hoạch', tone: 'warning' }, DONE: { label: 'Đã thực hiện', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' } };
 export const costType: Record<string, string> = { FUEL: 'Nhiên liệu', RENTAL: 'Thuê máy', REPAIR: 'Sửa chữa', OPERATOR: 'Nhân công vận hành', TRANSPORT: 'Vận chuyển', OTHER: 'Khác' };
+
+// ---- phase 5: acceptance & finance ---------------------------------------------------------------------------------------
+const draftFlow: L = {
+  DRAFT: { label: 'Nháp', tone: 'neutral' }, PENDING_APPROVAL: { label: 'Chờ duyệt', tone: 'warning' }, APPROVED: { label: 'Đã duyệt', tone: 'success' },
+  REJECTED: { label: 'Từ chối', tone: 'danger' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
+};
+export const acceptanceType: Record<string, string> = { WORK: 'Nghiệm thu công việc (nội bộ)', STAGE: 'Nghiệm thu giai đoạn', SUBCONTRACTOR: 'Nghiệm thu thầu phụ', INVESTOR: 'Nghiệm thu với chủ đầu tư' };
+export const acceptanceStatus: L = draftFlow;
+export const claimStatus: L = {
+  ...draftFlow, SUBMITTED: { label: 'Đã gửi CĐT', tone: 'info' }, CERTIFIED: { label: 'Đã xác nhận', tone: 'success' },
+};
+export const payableStatus: L = {
+  OPEN: { label: 'Chưa trả', tone: 'warning' }, PARTIALLY_PAID: { label: 'Trả một phần', tone: 'info' }, PAID: { label: 'Đã trả đủ', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
+};
+export const receivableStatus: L = {
+  OPEN: { label: 'Chưa thu', tone: 'warning' }, PARTIALLY_RECEIVED: { label: 'Thu một phần', tone: 'info' }, RECEIVED: { label: 'Đã thu đủ', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
+};
+export const debtSource: Record<string, string> = {
+  ADVANCE: 'Tạm ứng', PAYMENT_CLAIM: 'Hồ sơ thanh toán', AP_INVOICE: 'Hóa đơn mua vào', RETENTION_RELEASE: 'Hoàn trả giữ lại', EXPENSE: 'Chi phí', OTHER: 'Khác',
+};
+export const invoiceStatus: L = { DRAFT: { label: 'Nháp', tone: 'neutral' }, POSTED: { label: 'Đã ghi sổ', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' } };
+export const bankStatus: L = { ACTIVE: { label: 'Đang dùng', tone: 'success' }, CLOSED: { label: 'Đã đóng', tone: 'neutral' } };
+export const txnDirection: L = { IN: { label: 'Thu', tone: 'success' }, OUT: { label: 'Chi', tone: 'danger' } };
+export const txnSource: Record<string, string> = { MANUAL: 'Ghi nhận thủ công', STATEMENT_IMPORT: 'Sao kê', BANK_API: 'Ngân hàng' };
+export const planStatus: L = {
+  ...draftFlow, EXECUTING: { label: 'Đang chi', tone: 'info' }, CLOSED: { label: 'Đã đóng', tone: 'neutral' },
+};
+export const planLineStatus: L = {
+  PROPOSED: { label: 'Đề xuất', tone: 'neutral' }, APPROVED: { label: 'Được duyệt', tone: 'info' }, DEFERRED: { label: 'Hoãn', tone: 'warning' }, REJECTED: { label: 'Không duyệt', tone: 'danger' },
+  PAID: { label: 'Đã chi', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
+};
+export const priority: Record<string, string> = { CRITICAL: 'Khẩn cấp', HIGH: 'Cao', NORMAL: 'Bình thường', LOW: 'Thấp' };
+export const orderStatus: L = {
+  CREATED: { label: 'Mới lập', tone: 'neutral' }, SENT_TO_BANK: { label: 'Đã gửi ngân hàng', tone: 'info' }, CONFIRMED: { label: 'Đã chi (xác nhận)', tone: 'success' },
+  FAILED: { label: 'Thất bại', tone: 'danger' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
+};
+export const budgetStatus: L = { ...draftFlow, SUPERSEDED: { label: 'Đã thay thế', tone: 'neutral' } };
+export const budgetType: Record<string, string> = { ORIGINAL: 'Ngân sách gốc', REVISED: 'Điều chỉnh' };
+export const settlementStatus: L = draftFlow;

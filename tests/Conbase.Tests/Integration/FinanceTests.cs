@@ -556,6 +556,12 @@ public class FinancePermissionTests(ConbaseFactory f)
         Assert.Equal(HttpStatusCode.Forbidden, (await eng.PostAsync<PlanDetail>("/api/payment-plans", new { weekDate = Fin.NextWeek() })).Status);
         Assert.Equal(HttpStatusCode.Forbidden, (await eng.PostAsync<ClaimDetail>("/api/payment-claims", new { contractId = 1, acceptanceIds = new[] { acc.Id } })).Status);
         Assert.Equal(HttpStatusCode.Forbidden, (await eng.PostAsync<AcceptanceDetail>($"/api/acceptances/{acc.Id}/revoke", new { reason = "x" })).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await eng.GetAsync<object>("/api/finance/fiscal-periods")).Status);
+        // finance lookups are open to the accountant, who has no admin / estimating rights
+        var accountant = await Fin.AccountantAsync(f, admin);
+        Assert.Equal(HttpStatusCode.Forbidden, (await accountant.GetAsync<object>("/api/admin/fiscal-periods")).Status);
+        await accountant.OkAsync(accountant.GetAsync<List<Conbase.Application.Admin.FiscalPeriodDto>>("/api/finance/fiscal-periods"));
+        await accountant.OkAsync(accountant.GetAsync<List<CostCodeDto>>("/api/finance/cost-codes"));
 
         // a PM of other projects cannot see this project's acceptance
         Assert.Equal(HttpStatusCode.NotFound, (await pm.GetAsync<AcceptanceDetail>($"/api/acceptances/{acc.Id}")).Status);

@@ -63,8 +63,26 @@ public interface IBudgetRepository
 /// so the budget figure has a single source. Also: cost forecast (estimate to complete), budget-vs-actual report and labour cost imported from HrOnline.
 /// </summary>
 public sealed class BudgetService(IBudgetRepository repo, IAcceptanceRepository projects, ICurrentUser me, IAuthorizationService authz, IDbSession db,
-    IAuditService audit, INumberingService numbering, WorkflowService workflow, LedgerPoster ledger, IClock clock)
+    IAuditService audit, INumberingService numbering, WorkflowService workflow, LedgerPoster ledger, IClock clock, Conbase.Application.Admin.IAdminRepository admin,
+    Conbase.Application.Estimates.IEstimateRepository estimates)
 {
+    /// <summary>Read-only lookups for finance users (who do not hold core.period.manage / est.boq.view): fiscal periods and cost codes.</summary>
+    public async Task<IReadOnlyList<Conbase.Application.Admin.FiscalPeriodDto>> PeriodsAsync()
+    {
+        var mine = await authz.GetPermissionsAsync();
+        if (!new[] { Permissions.Finance.CostImport, Permissions.Finance.BudgetView, Permissions.Core.PeriodManage }.Any(mine.Contains))
+            throw new ForbiddenException("Bạn không có quyền xem kỳ kế toán.");
+        return await admin.ListPeriodsAsync(me.TenantId, me.CompanyId);
+    }
+
+    public async Task<IReadOnlyList<Conbase.Application.Estimates.CostCodeDto>> CostCodesAsync()
+    {
+        var mine = await authz.GetPermissionsAsync();
+        if (!new[] { Permissions.Finance.BudgetView, Permissions.Finance.ReportView, Permissions.Estimate.BoqView }.Any(mine.Contains))
+            throw new ForbiddenException("Bạn không có quyền xem mã chi phí.");
+        return await estimates.CostCodesAsync(me.TenantId);
+    }
+
     public async Task<IReadOnlyList<BudgetListItem>> ListAsync(long projectId)
     {
         await ProjectAsync(projectId, Permissions.Finance.BudgetView);

@@ -1,10 +1,10 @@
-import { Bell, Boxes, ClipboardCheck, ArrowLeftRight, Warehouse, Tractor, Building2, CheckSquare, FileSearch, FileSignature, FileText, ClipboardList, ShoppingCart, Network, FolderKanban, Gavel, LayoutDashboard, ScrollText, Shield, Target, Truck, Users, type LucideIcon } from 'lucide-react';
+import { Banknote, CalendarRange, ClipboardSignature, HandCoins, Landmark, Receipt, Wallet, Bell, Boxes, ClipboardCheck, ArrowLeftRight, Warehouse, Tractor, Building2, CheckSquare, FileSearch, FileSignature, FileText, ClipboardList, ShoppingCart, Network, FolderKanban, Gavel, LayoutDashboard, ScrollText, Shield, Target, Truck, Users, type LucideIcon } from 'lucide-react';
 import { P } from '../types/permissions';
 
 export interface NavItem { to: string; label: string; icon: LucideIcon; perms?: string[]; end?: boolean }
 export interface NavGroup { label: string; items: NavItem[] }
 
-// Only modules that are implemented end-to-end are listed. Upcoming modules (finance, payment plan…)
+// Only modules that are implemented end-to-end are listed. Upcoming modules (documents workflow, AI…)
 // are added here when their API + UI ship (see docs/08-roadmap.md) — no placeholder screens.
 export const navGroups: NavGroup[] = [
   { label: 'Tổng quan', items: [
@@ -36,6 +36,16 @@ export const navGroups: NavGroup[] = [
     { to: '/contracts', label: 'Hợp đồng', icon: FileSignature, perms: [P.ctr.view] },
     { to: '/work-packages', label: 'Gói thầu phụ', icon: Network, perms: [P.sub.packageView] },
   ] },
+  { label: 'Nghiệm thu & tài chính', items: [
+    { to: '/acceptances', label: 'Nghiệm thu', icon: ClipboardSignature, perms: [P.acp.view] },
+    { to: '/payment-claims', label: 'Hồ sơ thanh toán', icon: Receipt, perms: [P.acp.claimView] },
+    { to: '/payables', label: 'Công nợ phải trả', icon: Wallet, perms: [P.fin.payableView] },
+    { to: '/receivables', label: 'Công nợ phải thu', icon: HandCoins, perms: [P.fin.receivableView] },
+    { to: '/ap-invoices', label: 'Hóa đơn mua vào', icon: Receipt, perms: [P.fin.payableView] },
+    { to: '/payment-plans', label: 'Kế hoạch chi tuần', icon: CalendarRange, perms: [P.pay.planView] },
+    { to: '/payment-orders', label: 'Lệnh chi', icon: Banknote, perms: [P.pay.planView] },
+    { to: '/bank-accounts', label: 'Tài khoản ngân hàng', icon: Landmark, perms: [P.pay.bankView] },
+  ] },
   { label: 'Danh mục', items: [
     { to: '/partners', label: 'Đối tác', icon: Building2, perms: [P.core.partnerView] },
     { to: '/materials', label: 'Vật tư', icon: Boxes, perms: [P.mat.view] },
@@ -52,6 +62,8 @@ export const routeTitles: Record<string, string> = {
   materials: 'Vật tư', vendors: 'Nhà cung cấp', rfqs: 'Yêu cầu báo giá', crm: 'Cơ hội kinh doanh', tenders: 'Gói thầu', boqs: 'BOQ',
   'purchase-requests': 'Đề nghị mua hàng', 'purchase-orders': 'Đơn mua hàng', contracts: 'Hợp đồng', variations: 'Phát sinh hợp đồng', 'work-packages': 'Gói thầu phụ',
   warehouses: 'Kho', 'stock-documents': 'Chứng từ kho', 'stock-counts': 'Kiểm kê', equipment: 'Thiết bị',
+  acceptances: 'Nghiệm thu', 'payment-claims': 'Hồ sơ thanh toán', payables: 'Công nợ phải trả', receivables: 'Công nợ phải thu', 'ap-invoices': 'Hóa đơn mua vào',
+  'payment-plans': 'Kế hoạch chi tuần', 'payment-orders': 'Lệnh chi', 'bank-accounts': 'Tài khoản ngân hàng',
   portal: 'Cổng NCC', orders: 'Đơn đặt hàng', files: 'Tài liệu', profile: 'Hồ sơ năng lực', account: 'Tài khoản',
   admin: 'Quản trị', users: 'Người dùng', roles: 'Vai trò & quyền', audit: 'Nhật ký hệ thống', me: 'Cá nhân', new: 'Tạo mới', edit: 'Chỉnh sửa',
 };

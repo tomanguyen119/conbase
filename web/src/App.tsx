@@ -65,6 +65,21 @@ const StockCountListPage = lazy(() => import('./pages/inventory/InventoryPages')
 const StockCountDetailPage = lazy(() => import('./pages/inventory/InventoryPages').then(m => ({ default: m.StockCountDetailPage })));
 const EquipmentListPage = lazy(() => import('./pages/equipment/EquipmentPages').then(m => ({ default: m.EquipmentListPage })));
 const EquipmentDetailPage = lazy(() => import('./pages/equipment/EquipmentPages').then(m => ({ default: m.EquipmentDetailPage })));
+const AcceptanceListPage = lazy(() => import('./pages/finance/AcceptancePages').then(m => ({ default: m.AcceptanceListPage })));
+const AcceptanceDetailPage = lazy(() => import('./pages/finance/AcceptancePages').then(m => ({ default: m.AcceptanceDetailPage })));
+const ClaimListPage = lazy(() => import('./pages/finance/ClaimPages').then(m => ({ default: m.ClaimListPage })));
+const ClaimDetailPage = lazy(() => import('./pages/finance/ClaimPages').then(m => ({ default: m.ClaimDetailPage })));
+const PayableListPage = lazy(() => import('./pages/finance/DebtPages').then(m => ({ default: m.PayableListPage })));
+const PayableDetailPage = lazy(() => import('./pages/finance/DebtPages').then(m => ({ default: m.PayableDetailPage })));
+const ReceivableListPage = lazy(() => import('./pages/finance/DebtPages').then(m => ({ default: m.ReceivableListPage })));
+const ReceivableDetailPage = lazy(() => import('./pages/finance/DebtPages').then(m => ({ default: m.ReceivableDetailPage })));
+const ApInvoiceListPage = lazy(() => import('./pages/finance/DebtPages').then(m => ({ default: m.ApInvoiceListPage })));
+const ApInvoiceDetailPage = lazy(() => import('./pages/finance/DebtPages').then(m => ({ default: m.ApInvoiceDetailPage })));
+const BankAccountListPage = lazy(() => import('./pages/finance/BankPages').then(m => ({ default: m.BankAccountListPage })));
+const BankAccountDetailPage = lazy(() => import('./pages/finance/BankPages').then(m => ({ default: m.BankAccountDetailPage })));
+const PaymentPlanListPage = lazy(() => import('./pages/finance/PaymentPages').then(m => ({ default: m.PaymentPlanListPage })));
+const PaymentPlanDetailPage = lazy(() => import('./pages/finance/PaymentPages').then(m => ({ default: m.PaymentPlanDetailPage })));
+const PaymentOrderListPage = lazy(() => import('./pages/finance/PaymentPages').then(m => ({ default: m.PaymentOrderListPage })));
 
 const isPortalUser = (userType?: string) => userType === 'SUPPLIER' || userType === 'SUBCONTRACTOR';
 
@@ -148,6 +163,21 @@ const router = createBrowserRouter([
         { path: 'stock-counts/:id', element: S(<Gate perm={P.inv.stockView}><StockCountDetailPage /></Gate>) },
         { path: 'equipment', element: S(<Gate perm={P.eqp.view}><EquipmentListPage /></Gate>) },
         { path: 'equipment/:id', element: S(<Gate perm={P.eqp.view}><EquipmentDetailPage /></Gate>) },
+        { path: 'acceptances', element: S(<Gate perm={P.acp.view}><AcceptanceListPage /></Gate>) },
+        { path: 'acceptances/:id', element: S(<Gate perm={P.acp.view}><AcceptanceDetailPage /></Gate>) },
+        { path: 'payment-claims', element: S(<Gate perm={P.acp.claimView}><ClaimListPage /></Gate>) },
+        { path: 'payment-claims/:id', element: S(<Gate perm={P.acp.claimView}><ClaimDetailPage /></Gate>) },
+        { path: 'payables', element: S(<Gate perm={P.fin.payableView}><PayableListPage /></Gate>) },
+        { path: 'payables/:id', element: S(<Gate perm={P.fin.payableView}><PayableDetailPage /></Gate>) },
+        { path: 'receivables', element: S(<Gate perm={P.fin.receivableView}><ReceivableListPage /></Gate>) },
+        { path: 'receivables/:id', element: S(<Gate perm={P.fin.receivableView}><ReceivableDetailPage /></Gate>) },
+        { path: 'ap-invoices', element: S(<Gate perm={P.fin.payableView}><ApInvoiceListPage /></Gate>) },
+        { path: 'ap-invoices/:id', element: S(<Gate perm={P.fin.payableView}><ApInvoiceDetailPage /></Gate>) },
+        { path: 'bank-accounts', element: S(<Gate perm={P.pay.bankView}><BankAccountListPage /></Gate>) },
+        { path: 'bank-accounts/:id', element: S(<Gate perm={P.pay.bankView}><BankAccountDetailPage /></Gate>) },
+        { path: 'payment-plans', element: S(<Gate perm={P.pay.planView}><PaymentPlanListPage /></Gate>) },
+        { path: 'payment-plans/:id', element: S(<Gate perm={P.pay.planView}><PaymentPlanDetailPage /></Gate>) },
+        { path: 'payment-orders', element: S(<Gate perm={P.pay.planView}><PaymentOrderListPage /></Gate>) },
         { path: 'contracts', element: S(<Gate perm={P.ctr.view}><ContractListPage /></Gate>) },
         { path: 'contracts/:id', element: S(<Gate perm={P.ctr.view}><ContractDetailPage /></Gate>) },
         { path: 'variations/:id', element: S(<Gate perm={P.ctr.view}><VariationPage /></Gate>) },

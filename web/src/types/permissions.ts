@@ -19,7 +19,19 @@ export const P = {
   },
   ctr: { view: 'ctr.contract.view', manage: 'ctr.contract.manage', approve: 'ctr.contract.approve', variationApprove: 'ctr.variation.approve' },
   sub: { packageView: 'sub.package.view', packageManage: 'sub.package.manage' },
-  fin: { ledgerView: 'fin.ledger.view' },
+  fin: {
+    ledgerView: 'fin.ledger.view', budgetView: 'fin.budget.view', budgetManage: 'fin.budget.manage', budgetApprove: 'fin.budget.approve',
+    payableView: 'fin.payable.view', payableManage: 'fin.payable.manage', receivableView: 'fin.receivable.view', receivableManage: 'fin.receivable.manage',
+    reportView: 'fin.report.view', costImport: 'fin.cost.import',
+  },
+  acp: {
+    view: 'acp.acceptance.view', manage: 'acp.acceptance.manage', approve: 'acp.acceptance.approve',
+    claimView: 'acp.claim.view', claimManage: 'acp.claim.manage', claimCertify: 'acp.claim.certify',
+  },
+  pay: {
+    planView: 'pay.plan.view', planManage: 'pay.plan.manage', planApprove: 'pay.plan.approve', orderConfirm: 'pay.order.confirm',
+    bankView: 'pay.bank.view', bankManage: 'pay.bank.manage',
+  },
   inv: { warehouseManage: 'inv.warehouse.manage', stockView: 'inv.stock.view', stockPost: 'inv.stock.post', countManage: 'inv.count.manage' },
   ops: {
     diaryManage: 'ops.diary.manage', diaryConfirm: 'ops.diary.confirm', progressVerify: 'ops.progress.verify', qualityManage: 'ops.quality.manage',

@@ -12,15 +12,15 @@ Trạng thái: ✅ chạy thật (API + UI + test) · 🗄️ đã có lược �
 | M04 | Cổng nhà cung cấp | `sup`: VendorRegistration, VendorProfile, VendorLegalDocument, VendorMaterial, VendorTrade (+ `core.AppUser.UserType = SUPPLIER`) | ✅ (gồm tải tệp đính kèm, đơn đặt hàng trên cổng) |
 | M05 | Thầu phụ | `sub`: WorkPackage, WorkPackageItem, Violation, WarrantyClaim | ✅ gói thầu phụ + RFQ thầu phụ (vi phạm, bảo hành 🗄️) |
 | M06 | Dự án (trung tâm dữ liệu) | `prj`: Project, ProjectMember, Phase, WbsItem, WbsDependency, Milestone, ProjectTask, Risk | ✅ Project + Member; WBS/rủi ro 🗄️ |
-| M07 | Hợp đồng | `ctr`: Contract, Appendix, PaymentTerm, Guarantee, ContractLine, Variation, VariationLine, Liquidation | ✅ (thanh lý 🗄️ – giai đoạn 5) |
+| M07 | Hợp đồng | `ctr`: Contract, Appendix, PaymentTerm, Guarantee, ContractLine, Variation, VariationLine, Liquidation | ✅ (gồm quyết toán → thanh lý) |
 | M08 | Danh mục vật tư | `mat`: Uom, UomConversion, Category, MaterialGroup, Brand, Manufacturer, Material, ClassificationSystem, MaterialCode, Certificate, PriceHistory | ✅ (chứng chỉ vật tư, quy đổi ĐVT 🗄️) |
 | M09 | Mua hàng | `pur`: PurchasePlan, PurchaseRequest, Rfq, RfqInvitation, Quotation, BidEvaluation, RfqAward, PurchaseOrder, Delivery (+ lines) | ✅ PR → RFQ → chọn thầu → PO (kế hoạch mua, giao hàng 🗄️ – giao hàng ở giai đoạn 4 cùng kho) |
-| M10 | Kho | `inv`: Warehouse, Lot, Serial, StockDocument, StockBalance, StockLedger, StockCount, MinStockLevel | 🗄️ |
-| M11 | Thi công | `ops`: SiteDiary, SiteDiaryManpower, ProgressEntry, QualityInspection, NonConformance, SafetyRecord, Incident, SitePhoto | 🗄️ |
-| M12 | Nghiệm thu & khối lượng | `acp`: Acceptance, AcceptanceLine, PaymentClaim, PaymentClaimAcceptance, FinalSettlement | 🗄️ |
-| M13 | Tài chính & chi phí | `fin`: Budget, BudgetLine, ApInvoice, ArInvoice, Payable, Receivable, ProjectLedger, CostForecast, LaborCostImport | ✅ sổ chi phí dự án giai đoạn COMMITTED (còn lại 🗄️) |
-| M14 | Kế hoạch thanh toán tuần | `pay`: BankAccount, BankTransaction, PaymentPlan, PaymentPlanLine, PaymentOrder, PaymentVoucher | 🗄️ |
-| M15 | Thiết bị | `eqp`: Equipment, Assignment, Maintenance, UsageLog, Depreciation, OperatingCost | 🗄️ |
+| M10 | Kho | `inv`: Warehouse, Lot, Serial, StockDocument, StockBalance, StockLedger, StockCount, MinStockLevel | ✅ (serial 🗄️) |
+| M11 | Thi công | `ops`: SiteDiary, SiteDiaryManpower, ProgressEntry, QualityInspection, NonConformance, SafetyRecord, Incident, SitePhoto | ✅ |
+| M12 | Nghiệm thu & khối lượng | `acp`: Acceptance, AcceptanceLine, PaymentClaim, PaymentClaimAcceptance, FinalSettlement | ✅ |
+| M13 | Tài chính & chi phí | `fin`: Budget, BudgetLine, ApInvoice, ArInvoice, Payable, Receivable, ProjectLedger, CostForecast, LaborCostImport | ✅ sổ chi phí COMMITTED/INCURRED/SETTLED, ngân sách phiên bản, công nợ, hóa đơn mua vào, dự báo, chi phí nhân công (hóa đơn bán ra 🗄️) |
+| M14 | Kế hoạch thanh toán tuần | `pay`: BankAccount, BankTransaction, PaymentPlan, PaymentPlanLine, PaymentOrder, PaymentVoucher | ✅ (API ngân hàng/sao kê 🗄️) |
+| M15 | Thiết bị | `eqp`: Equipment, Assignment, Maintenance, UsageLog, Depreciation, OperatingCost | ✅ (khấu hao 🗄️) |
 | M16 | Tài liệu | `doc`: Folder, Document, DocumentVersion, DocumentLink, DocumentAccess | ✅ (thư mục/ACL chi tiết 🗄️) |
 | M17 | Workflow phê duyệt | `wf`: WorkflowDefinition, WorkflowStep, WorkflowInstance, WorkflowTask, WorkflowHistory, ApprovalDelegation | ✅ engine + hộp duyệt (màn hình cấu hình quy trình: API có, UI 🗄️) |
 | M18 | Dashboard & báo cáo động | `rpt`: DataSource, DataSourceField, DataSourceJoin, Dashboard, Widget, Report, Share | Dashboard tổng quan ✅; Report builder 🗄️ |
@@ -139,7 +139,33 @@ Tải lên (whitelist phần mở rộng + kiểm tra magic bytes, ≤ 50 MB, t�
 ### Giới hạn đã biết giai đoạn 4
 Xem [docs/08 mục 1a](08-roadmap-risks-deployment.md): chưa có serial, chưa quy đổi ĐVT, chưa khấu hao, đơn giá ngày thiết bị không tự ghi chi phí, chi phí bảo dưỡng không tự vào dự án.
 
-## Luồng đích (giai đoạn 5–6) – quy tắc then chốt đã khóa ở CSDL
+## Luồng đã chạy thật (giai đoạn 5) – điều kiện “xong”: không thể thanh toán trùng; chi tiền chỉ xác nhận qua ngân hàng/người dùng
+
+```mermaid
+flowchart LR
+  AC[Biên bản nghiệm thu<br/>KL × đơn giá HĐ] -->|duyệt: INCURRED| CL[Hồ sơ thanh toán<br/>tạm ứng · giữ lại · VAT]
+  CL -->|duyệt / CĐT xác nhận| DB[Công nợ phải trả / phải thu]
+  INV[Hóa đơn mua vào ≤ PO] --> DB
+  DB --> PL[Kế hoạch chi tuần<br/>≤ tiền khả dụng]
+  PL -->|duyệt| OR[Lệnh chi<br/>giữ chỗ số dư]
+  OR -->|người khác người lập + số tham chiếu NH| PV[Phiếu chi + giao dịch NH<br/>SETTLED]
+  DB --> ST[Quyết toán → thanh lý HĐ<br/>giữ lại bảo hành → công nợ]
+```
+
+- **Nghiệm thu** (`/api/acceptances`): nội bộ (theo BOQ, không giá trị), thầu phụ, với CĐT. Khối lượng lũy kế – **kể cả biên bản đang chờ duyệt** – không vượt khối lượng HĐ + phát sinh đã duyệt (`ACCEPTANCE_EXCEEDS_CONTRACT`). Duyệt → bút toán `INCURRED` nguồn `ACCEPTANCE` (thầu phụ) hoặc doanh thu thực hiện (CĐT). Thu hồi biên bản đã duyệt = đảo bút toán; không thu hồi được biên bản đã vào hồ sơ thanh toán.
+- **Tạm ứng** (`POST /api/contracts/{id}/advance`): tối đa % tạm ứng của HĐ, **một lần mỗi HĐ** (`ADVANCE_EXISTS`, unique ở CSDL).
+- **Hồ sơ thanh toán** (`/api/payment-claims`): chọn các biên bản đã duyệt chưa thanh toán (**mỗi biên bản một hồ sơ** – `ACCEPTANCE_ALREADY_CLAIMED`); server tính (preview là cùng một hàm): giá trị nghiệm thu − thu hồi tạm ứng (không vượt tạm ứng đã chi còn lại) − giữ lại bảo hành − khấu trừ + VAT. Chiều chi: duyệt → công nợ phải trả. Chiều thu: duyệt nội bộ → *Đã gửi CĐT* → CĐT xác nhận số tiền (`acp.claim.certify`) → công nợ phải thu; CĐT từ chối trả biên bản lại.
+- **Công nợ** (`/api/payables`, `/api/receivables`): `ScheduledAmount + PaidAmount ≤ Amount` (CHECK + cập nhật có điều kiện); hủy chỉ khi chưa lên kế hoạch/chưa trả. **Thu tiền** ghi giao dịch ngân hàng có số tham chiếu (không trùng trên cùng tài khoản), không vượt số còn phải thu.
+- **Hóa đơn mua vào** (`/api/ap-invoices`): trùng (NCC, ký hiệu, số) bị từ chối; tổng hóa đơn theo PO ≤ giá trị PO; hóa đơn không theo PO ghi `INCURRED`.
+- **Tài khoản ngân hàng** (`/api/bank-accounts`): số dư = đầu kỳ + giao dịch đã ghi; khả dụng = số dư − tối thiểu phải giữ − lệnh chi đang xử lý. Giao dịch tay không làm âm khả dụng (`INSUFFICIENT_BALANCE`); hủy giao dịch thủ công bằng bút toán, giao dịch gắn chứng từ không hủy được; không sửa số dư đầu kỳ khi đã có giao dịch.
+- **Kế hoạch thanh toán tuần** (`/api/payment-plans`): một kế hoạch mỗi công ty × tuần ISO (`PLAN_WEEK_EXISTS`), không lập cho tuần đã qua. Thêm khoản chi = **giữ chỗ** trên công nợ (`PAYABLE_OVER_SCHEDULED`, một công nợ một dòng mỗi kế hoạch). Người duyệt (khác người lập) chỉnh số duyệt ≤ đề xuất; khi duyệt, tổng duyệt + đã duyệt ở kế hoạch khác ≤ tiền khả dụng (`INSUFFICIENT_FUNDS`). Từ chối/hủy trả lại phần giữ chỗ.
+- **Lệnh chi** (`/api/payment-orders`): mỗi dòng chỉ một lệnh đang sống (`ORDER_EXISTS`, khóa dòng – test 5 lệnh song song chỉ 1 thành công); lập lệnh **không** ghi tiền. *Đã gửi NH* vẫn chưa là đã chi. **Xác nhận chi** chỉ bởi người có `pay.order.confirm` **khác người lập lệnh**, bắt buộc số tham chiếu ngân hàng (unique theo tài khoản – `DUPLICATE_BANK_REFERENCE`) → trong một giao dịch: phiếu chi, giao dịch ngân hàng, `PaidAmount` công nợ, `SETTLED` sổ dự án. Xác nhận lần hai → `ALREADY_CONFIRMED` (2 xác nhận song song: một 200, một 409). *Thất bại* (có lý do) mở lại dòng để lập lệnh mới.
+- **Ngân sách** (`/api/projects/{id}/budgets`): phiên bản ORIGINAL → REVISED, duyệt qua workflow; phiên bản cũ thành SUPERSEDED, `Project.BudgetAmount` theo phiên bản đã duyệt. **Báo cáo chi phí** (`/cost-report`): ngân sách – cam kết – thực hiện – đã chi theo mã chi phí, dự báo EAC (`/cost-forecasts`).
+- **Chi phí nhân công từ HrOnline** (`/api/projects/{id}/labor-costs`): mỗi dự án × kỳ kế toán một lô (`LABOR_BATCH_EXISTS`), kỳ khóa bị từ chối, ghi `INCURRED` nguồn `LABOR`.
+- **Quyết toán** (`/api/contracts/{id}/settlement`): lập nháp bất kỳ lúc nào; trình duyệt khi mọi hồ sơ đã thanh toán (`CLAIM_UNPAID`); duyệt → HĐ `LIQUIDATED`, phần giữ lại bảo hành thành công nợ (hạn = hết bảo hành), cam kết = giá trị quyết toán.
+- **Đối chiếu**: `GET /api/projects/{id}/cost-summary` bổ sung `settledCost`, `paymentReconciled` (Σ SETTLED = Σ phiếu chi đã xác nhận), `contractReconciled` (HĐ đã thanh lý theo giá trị quyết toán).
+
+## Luồng đích (giai đoạn 6) – quy tắc then chốt đã khóa ở CSDL
 - **Nghiệm thu → thanh toán:** KL nghiệm thu lũy kế ≤ KL hợp đồng + phát sinh (CHECK); một biên bản nghiệm thu chỉ vào một hồ sơ thanh toán (unique).
 - **Kế hoạch thanh toán tuần:** chọn công nợ đến hạn, đối chiếu số dư tài khoản ngân hàng; `ScheduledAmount + PaidAmount ≤ Amount`; chi tiền thực tế chỉ được xác nhận qua tích hợp ngân hàng có thẩm quyền hoặc thao tác xác nhận của người dùng – hệ thống **không tự giả định** giao dịch thành công.
 - **Sổ chi phí dự án:** PO/HĐ → COMMITTED (✅ giai đoạn 3), xuất kho/thiết bị → INCURRED (✅ giai đoạn 4), nghiệm thu → INCURRED, chi tiền → SETTLED; điều chỉnh bằng bút toán đảo, không sửa/xóa.

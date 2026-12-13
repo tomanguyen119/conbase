@@ -211,5 +211,48 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 
 `GET /api/projects/{id}/cost-summary` bổ sung `incurredCost`, `stockIncurredLedger/Documents`, `equipmentIncurredLedger/Documents`, `stockReconciled`, `equipmentReconciled`.
 
-## API theo lộ trình (giai đoạn 5–6)
-Cùng mẫu: `GET list/detail/export`, `POST/PUT` chứng từ nháp, `POST /{id}/submit` (workflow), hành động nghiệp vụ. Dự kiến: `/api/acceptances`, `/api/payment-claims`, `/api/budgets`, `/api/payables`, `/api/payment-plans`, `/api/bank-accounts`, `/api/reports`, `/api/ai/*`.
+## Nghiệm thu & hồ sơ thanh toán – `/api/acceptances`, `/api/payment-claims`, `/api/settlements`
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/acceptances[?projectId=&contractId=&acceptanceType=&status=&unclaimed=]`, `/{id}` | `acp.acceptance.view` (+ phạm vi dự án) |
+| POST / PUT | `/api/acceptances`, `/{id}`; `/{id}/submit`, `/{id}/cancel` | `acp.acceptance.manage` |
+| POST | `/api/acceptances/{id}/revoke` `{reason}` (đảo bút toán) | `acp.acceptance.approve` |
+| GET | `/api/payment-claims[?projectId=&contractId=&direction=&status=]`, `/{id}` | `acp.claim.view` |
+| POST | `/api/payment-claims/preview` (cùng công thức với lúc lưu), `/`, `PUT /{id}`, `/{id}/submit`, `/{id}/cancel` | `acp.claim.manage` |
+| POST | `/api/payment-claims/{id}/certify` `{certifiedAmount, certifiedDate}`, `/{id}/investor-reject` `{reason}` | `acp.claim.certify` |
+| POST | `/api/contracts/{id}/advance` `{amount?}` (một lần mỗi HĐ) | `fin.payable.manage` / `fin.receivable.manage` |
+| GET / POST | `/api/contracts/{id}/settlement` (lấy / lập nháp); `/api/settlements/{id}`, `/{id}/submit` | `ctr.contract.view` / `ctr.contract.manage` |
+
+## Công nợ, hóa đơn, ngân hàng
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/payables[?projectId=&partnerId=&contractId=&sourceType=&openOnly=&schedulable=&dueTo=]`, `/{id}`; `/api/receivables…` | `fin.payable.view` / `fin.receivable.view` |
+| POST | `/api/payables/{id}/cancel`, `/api/receivables/{id}/cancel` `{reason}` | `.manage` |
+| POST | `/api/receivables/{id}/receipts` `{bankAccountId, amount, txnDate?, reference, description?}` | `fin.receivable.manage` |
+| GET / POST / PUT | `/api/ap-invoices`, `/{id}`; `/{id}/post`, `/{id}/cancel` | `fin.payable.view` / `fin.payable.manage` |
+| GET | `/api/bank-accounts[?activeOnly=]`, `/{id}`, `/{id}/transactions` | `pay.bank.view` |
+| POST / PUT | `/api/bank-accounts`, `/{id}`, `/{id}/status`, `/{id}/transactions`, `/{id}/transactions/{txnId}/void` | `pay.bank.manage` |
+
+## Kế hoạch thanh toán tuần & lệnh chi – `/api/payment-plans`, `/api/payment-orders`
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/payment-plans`, `/{id}` (kèm tiền khả dụng, đã duyệt ở kế hoạch khác) | `pay.plan.view` |
+| POST / PUT / DELETE | `/` `{weekDate, note}`, `/{id}/lines`, `/{id}/lines/{lineId}`, `/{id}/submit`, `/{id}/cancel`, `/{id}/close` | `pay.plan.manage` |
+| POST | `/{id}/lines/{lineId}/approved-amount` (người duyệt khác người lập) | `pay.plan.approve` |
+| POST | `/{id}/lines/{lineId}/order` `{bankAccountId?}` (mặc định tài khoản dự kiến của dòng) | `pay.plan.manage` |
+| GET | `/api/payment-orders[?planId=&bankAccountId=&status=]`, `/{id}` | `pay.plan.view` |
+| POST | `/api/payment-orders/{id}/sent`, `/{id}/cancel` `{reason}` | `pay.plan.manage` |
+| POST | `/api/payment-orders/{id}/confirm` `{bankReference, paidDate?}`, `/{id}/fail` `{reason}` – khác người lập lệnh | `pay.order.confirm` |
+
+## Ngân sách, báo cáo chi phí, nhân công
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| GET / POST | `/api/projects/{id}/budgets`; `/api/budgets/{id}`, `PUT`, `/submit`, `/cancel` | `fin.budget.view` / `fin.budget.manage` |
+| GET | `/api/projects/{id}/cost-report`, `/cost-forecasts`, `/labor-costs` | `fin.report.view` |
+| POST | `/api/projects/{id}/cost-forecasts`, `/labor-costs` (lô từ HrOnline) | `fin.cost.import` |
+| GET | `/api/finance/fiscal-periods`, `/api/finance/cost-codes` (tra cứu cho người dùng tài chính) | `fin.*` tương ứng |
+
+Lỗi nghiệp vụ tiêu biểu (422/409): `ACCEPTANCE_EXCEEDS_CONTRACT`, `ACCEPTANCE_ALREADY_CLAIMED`, `ADVANCE_EXISTS`, `PAYABLE_OVER_SCHEDULED`, `PLAN_WEEK_EXISTS`, `INSUFFICIENT_FUNDS`, `INSUFFICIENT_BALANCE`, `ORDER_EXISTS`, `ALREADY_CONFIRMED`, `DUPLICATE_BANK_REFERENCE`, `RECEIPT_EXCEEDS_OPEN`, `DUPLICATE_INVOICE`, `INVOICE_EXCEEDS_PO`, `LABOR_BATCH_EXISTS`, `CLAIM_UNPAID`.
+
+## API theo lộ trình (giai đoạn 6)
+Dự kiến: `/api/reports` (chỉ trên `rpt.vw_*` whitelist), `/api/ai/*` (đề xuất cần xác nhận).

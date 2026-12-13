@@ -1,0 +1,108 @@
+// Mirrors of the phase-5 API records (Conbase.Application.Finance). Generated from the C# records – keep in sync.
+
+export interface AcceptanceListItem {
+  id: number; acceptanceNo: string; acceptanceType: string; projectId: number; projectCode: string; projectName: string; contractId: number | null; contractNo: string | null; direction: string | null; partnerName: string | null; acceptanceDate: string; periodFrom: string | null; periodTo: string | null; isInternal: boolean; totalAmount: number; status: string; claimId: number | null; claimNo: string | null;
+}
+export interface AcceptanceLineDto {
+  id: number; boqItemId: number; itemNo: string; description: string; uomCode: string | null; contractLineId: number | null; contractQuantity: number; previousQuantity: number; currentQuantity: number; cumulativeQuantity: number; unitPrice: number; amount: number; note: string | null;
+}
+export interface AcceptanceDetail {
+  id: number; acceptanceNo: string; acceptanceType: string; projectId: number; projectCode: string; projectName: string; contractId: number | null; contractNo: string | null; contractName: string | null; direction: string | null; partnerId: number | null; partnerName: string | null; wbsItemId: number | null; wbsName: string | null; periodFrom: string | null; periodTo: string | null; acceptanceDate: string; isInternal: boolean; totalAmount: number; workflowInstanceId: number | null; approvedAt: string | null; status: string; rowVersion: string; createdAt: string; createdBy: number | null; createdByName: string | null; claimId: number | null; claimNo: string | null; ledgerIncurred: number; lines: AcceptanceLineDto[];
+}
+export interface ClaimListItem {
+  id: number; claimNo: string; contractId: number; contractNo: string; projectId: number; projectCode: string; partnerName: string; direction: string; periodNo: number; claimDate: string; grossAmount: number; advanceRecovery: number; retentionAmount: number; deductions: number; vatAmount: number; netAmount: number; certifiedAmount: number | null; certifiedDate: string | null; status: string;
+}
+export interface ClaimAcceptanceDto {
+  acceptanceId: number; acceptanceNo: string; acceptanceDate: string; amount: number;
+}
+export interface ClaimDetail {
+  id: number; claimNo: string; contractId: number; contractNo: string; contractName: string; projectId: number; projectCode: string; projectName: string; partnerId: number; partnerName: string; direction: string; periodNo: number; claimDate: string; grossAmount: number; advanceRecovery: number; retentionAmount: number; deductions: number; vatAmount: number; netAmount: number; certifiedAmount: number | null; certifiedDate: string | null; workflowInstanceId: number | null; status: string; rowVersion: string; createdAt: string; createdBy: number | null; createdByName: string | null; contractValue: number; advancePercent: number; retentionPercent: number; vatRate: number; payableId: number | null; payableNo: string | null; receivableId: number | null; receivableNo: string | null; debtAmount: number | null; debtSettled: number | null; debtStatus: string | null; acceptances: ClaimAcceptanceDto[];
+}
+export interface ClaimPreview {
+  grossAmount: number; advanceRecovery: number; advanceOutstanding: number; retentionAmount: number; deductions: number; vatAmount: number; netAmount: number;
+}
+export interface SettlementDetail {
+  id: number; contractId: number; contractNo: string; contractName: string; direction: string; projectId: number; projectCode: string; partnerName: string; settlementDate: string; contractValue: number; variationValue: number; acceptedValue: number; paidValue: number; retentionValue: number; finalValue: number; workflowInstanceId: number | null; status: string; createdAt: string; note: string | null; retentionDebtId: number | null; retentionDebtNo: string | null;
+}
+export interface PayableListItem {
+  id: number; payableNo: string; partnerId: number; partnerName: string; projectId: number | null; projectCode: string | null; contractId: number | null; contractNo: string | null; sourceType: string; sourceNo: string | null; description: string; amount: number; scheduledAmount: number; paidAmount: number; openAmount: number; unscheduled: number; dueDate: string; overdueDays: number; status: string;
+}
+export interface PayablePaymentDto {
+  orderId: number; orderNo: string; voucherNo: string | null; paidDate: string | null; amount: number; bankReference: string | null; bankAccountCode: string; status: string; planNo: string | null;
+}
+export interface PayableDetail {
+  id: number; payableNo: string; partnerId: number; partnerName: string; projectId: number | null; projectCode: string | null; projectName: string | null; contractId: number | null; contractNo: string | null; sourceType: string; apInvoiceId: number | null; invoiceNo: string | null; paymentClaimId: number | null; claimNo: string | null; description: string; amount: number; scheduledAmount: number; paidAmount: number; openAmount: number; dueDate: string; status: string; createdAt: string; payments: PayablePaymentDto[];
+}
+export interface ReceivableListItem {
+  id: number; receivableNo: string; partnerId: number; partnerName: string; projectId: number; projectCode: string; contractId: number | null; contractNo: string | null; sourceType: string; sourceNo: string | null; description: string; amount: number; receivedAmount: number; openAmount: number; dueDate: string; overdueDays: number; status: string;
+}
+export interface ReceiptDto {
+  id: number; txnDate: string; amount: number; bankAccountCode: string; reference: string | null; description: string | null; status: string;
+}
+export interface ReceivableDetail {
+  id: number; receivableNo: string; partnerId: number; partnerName: string; projectId: number; projectCode: string; projectName: string; contractId: number | null; contractNo: string | null; sourceType: string; paymentClaimId: number | null; claimNo: string | null; description: string; amount: number; receivedAmount: number; openAmount: number; dueDate: string; status: string; createdAt: string; receipts: ReceiptDto[];
+}
+export interface ApInvoiceListItem {
+  id: number; invoiceSeries: string | null; invoiceNo: string; invoiceDate: string; partnerId: number; partnerName: string; projectId: number; projectCode: string; poId: number | null; poNo: string | null; subtotalAmount: number; vatAmount: number; totalAmount: number; dueDate: string | null; status: string; payableId: number | null; payableNo: string | null;
+}
+export interface ApInvoiceDetail {
+  id: number; invoiceSeries: string | null; invoiceNo: string; invoiceDate: string; partnerId: number; partnerName: string; projectId: number; projectCode: string; projectName: string; poId: number | null; poNo: string | null; poSubtotal: number | null; subtotalAmount: number; vatAmount: number; totalAmount: number; dueDate: string | null; description: string | null; status: string; rowVersion: string; createdAt: string; payableId: number | null; payableNo: string | null; payablePaid: number | null; payableStatus: string | null;
+}
+export interface BankAccountDto {
+  id: number; accountCode: string; bankName: string; bankBranch: string | null; accountNo: string; accountName: string; currencyCode: string; openingBalance: number; openingDate: string; minimumBalance: number; balance: number; pendingOut: number; available: number; status: string; rowVersion: string; transactions: number;
+}
+export interface BankTxnDto {
+  id: number; txnDate: string; direction: string; amount: number; description: string | null; counterpartyName: string | null; reference: string | null; source: string; paymentVoucherId: number | null; voucherNo: string | null; receivableId: number | null; receivableNo: string | null; status: string; createdAt: string; createdByName: string | null;
+}
+export interface PlanListItem {
+  id: number; planNo: string; weekYear: number; weekNo: number; weekStart: string; weekEnd: string; totalProposed: number; totalApproved: number; paidAmount: number; lineCount: number; status: string; createdAt: string; createdByName: string | null;
+}
+export interface PlanLineDto {
+  id: number; lineNo: number; payableId: number; payableNo: string; partnerId: number; partnerName: string; projectId: number | null; projectCode: string | null; contractNo: string | null; description: string; openAmountSnapshot: number; proposedAmount: number; approvedAmount: number | null; dueDate: string; priority: string; sourceBankAccountId: number | null; sourceBankCode: string | null; status: string; orderId: number | null; orderNo: string | null; orderStatus: string | null; paidAmount: number;
+}
+export interface PlanDetail {
+  id: number; planNo: string; weekYear: number; weekNo: number; weekStart: string; weekEnd: string; totalProposed: number; totalApproved: number; note: string | null; workflowInstanceId: number | null; approvedAt: string | null; status: string; rowVersion: string; createdAt: string; createdBy: number | null; createdByName: string | null; currencyCode: string; availableCash: number; committedElsewhere: number; lines: PlanLineDto[];
+}
+export interface PaymentOrderDto {
+  id: number; orderNo: string; planId: number; planNo: string; planLineId: number; payableId: number; payableNo: string; partnerId: number; partnerName: string; partnerBankAccount: string | null; bankAccountId: number; bankAccountCode: string; bankName: string; amount: number; bankReference: string | null; sentAt: string | null; confirmedAt: string | null; confirmedByName: string | null; failureReason: string | null; voucherNo: string | null; voucherDate: string | null; projectCode: string | null; description: string; status: string; createdAt: string; createdBy: number | null; createdByName: string | null;
+}
+export interface BudgetListItem {
+  id: number; budgetNo: string; versionNo: number; budgetType: string; totalAmount: number; isCurrent: boolean; status: string; approvedAt: string | null; createdAt: string; createdByName: string | null;
+}
+export interface BudgetLineDto {
+  id: number; costCodeId: number; costCode: string; costName: string; wbsItemId: number | null; wbsName: string | null; description: string | null; amount: number;
+}
+export interface BudgetDetail {
+  id: number; projectId: number; projectCode: string; projectName: string; budgetNo: string; versionNo: number; budgetType: string; totalAmount: number; isCurrent: boolean; workflowInstanceId: number | null; approvedAt: string | null; status: string; rowVersion: string; createdAt: string; createdBy: number | null; lines: BudgetLineDto[];
+}
+export interface CostReportLine {
+  costCodeId: number | null; costCode: string; costName: string; budget: number; committed: number; incurred: number; settled: number; estimateToComplete: number | null; forecastDate: string | null; estimateAtCompletion: number; variance: number;
+}
+export interface CostReport {
+  projectId: number; currencyCode: string; budgetId: number | null; budgetNo: string | null; budget: number; committed: number; incurred: number; settled: number; estimateAtCompletion: number; variance: number; revenueCommitted: number; revenueIncurred: number; revenueSettled: number; lines: CostReportLine[];
+}
+export interface ForecastDto {
+  id: number; costCodeId: number; costCode: string; costName: string; forecastDate: string; estimateToComplete: number; note: string | null; createdAt: string; createdByName: string | null;
+}
+export interface LaborImportDto {
+  id: number; fiscalPeriodId: number; periodCode: string; hrOnlineBatchRef: string; employeeCount: number; amount: number; importedAt: string; importedByName: string | null;
+}
+
+// ---- inputs ----------------------------------------------------------------------------------------------------------------
+export interface AcceptanceLineInput { boqItemId: number; quantity: number; note: string | null }
+export interface AcceptanceInput {
+  acceptanceType: string; projectId: number; contractId: number | null; wbsItemId: number | null; periodFrom: string | null; periodTo: string | null;
+  acceptanceDate: string | null; lines: AcceptanceLineInput[]; rowVersion?: string | null;
+}
+export interface ClaimInput { contractId: number; claimDate: string | null; acceptanceIds: number[]; advanceRecovery: number | null; deductions: number | null; rowVersion?: string | null }
+export interface ApInvoiceInput {
+  partnerId: number; projectId: number; poId: number | null; invoiceSeries: string | null; invoiceNo: string; invoiceDate: string; subtotalAmount: number; vatAmount: number;
+  dueDate: string | null; description: string | null; rowVersion?: string | null;
+}
+export interface BankAccountInput {
+  accountCode: string; bankName: string; bankBranch: string | null; accountNo: string; accountName: string; currencyCode: string; openingBalance: number;
+  openingDate: string; minimumBalance: number; rowVersion?: string | null;
+}
+export interface BankTxnInput { txnDate: string | null; direction: string; amount: number; description: string | null; counterpartyName: string | null; reference: string | null }
+export interface PlanLineInput { payableId: number; amount: number; priority: string | null; sourceBankAccountId: number | null; description: string | null }
+export interface BudgetLineInput { costCodeId: number; wbsItemId: number | null; description: string | null; amount: number }

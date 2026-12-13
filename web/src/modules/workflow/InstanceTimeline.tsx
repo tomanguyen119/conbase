@@ -29,13 +29,16 @@ export function InstanceTimeline({ instance }: { instance: InstanceDetail }) {
         <h3 className="mb-2 text-sm font-semibold text-ink">Tuyến phê duyệt</h3>
         <ol className="space-y-2">
           {steps.map(no => {
-            const tasks = instance.tasks.filter(t => t.stepNo === no);
+            const all = instance.tasks.filter(t => t.stepNo === no);
+            // Any-one-of steps fan out to every holder of the role: once someone acted, list the others as one summary line.
+            const skipped = all.filter(t => t.status === 'SKIPPED');
+            const tasks = all.filter(t => t.status !== 'SKIPPED');
             const current = instance.status === 'PENDING' && no === instance.currentStepNo;
             return (
               <li key={no} className={cx('rounded-lg border p-3', current ? 'border-primary bg-primary-soft/50' : 'border-line')}>
                 <p className="mb-2 flex items-center gap-2 text-sm font-medium">
                   {current ? <CircleDot className="h-4 w-4 text-primary" aria-hidden /> : <Clock className="h-4 w-4 text-ink-muted" aria-hidden />}
-                  Bước {no}: {tasks[0]?.stepName}{current && <span className="sr-only"> (bước hiện tại)</span>}
+                  Bước {no}: {all[0]?.stepName}{current && <span className="sr-only"> (bước hiện tại)</span>}
                 </p>
                 <ul className="space-y-1.5">
                   {tasks.map(t => (
@@ -47,6 +50,10 @@ export function InstanceTimeline({ instance }: { instance: InstanceDetail }) {
                       </span>
                     </li>
                   ))}
+                  {skipped.length > 0 && (
+                    <li className="text-xs text-ink-muted" title={skipped.map(t => t.assigneeName).join(', ')}>
+                      {tasks.length > 0 ? `${skipped.length} người duyệt khác không cần xử lý (bước đã hoàn tất)` : `${skipped.length} người duyệt – không cần xử lý`}
+                    </li>)}
                 </ul>
               </li>
             );

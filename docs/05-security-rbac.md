@@ -78,6 +78,19 @@ Quyền mới: `pur.request.view/create/approve`, `pur.order.view/manage/approve
 
 Quyền mới: `inv.warehouse.manage`, `inv.stock.view/post`, `inv.count.manage`; `ops.diary.manage/confirm`, `ops.progress.verify`, `ops.quality.manage`, `ops.safety.manage`, `ops.incident.report`, `prj.wbs.manage`; `eqp.equipment.view/manage`. Vai trò mẫu mới **WAREHOUSE** (“Kho – Thiết bị”). Quyền bổ sung cho vai trò mẫu có sẵn (PM, Kế toán, Kỹ sư công trường) được cấp một lần qua migration `V005__phase4_role_grants.sql`.
 
+## Quy tắc tài chính & thanh toán (giai đoạn 5)
+| Quy tắc | Cơ chế | Test |
+|---|---|---|
+| Không thanh toán trùng | Cập nhật công nợ có điều kiện (`Scheduled + Paid ≤ Amount`); unique: dòng kế hoạch theo công nợ, một lệnh sống mỗi dòng, biên bản ↔ hồ sơ, tạm ứng/giữ lại một lần mỗi HĐ, số tham chiếu ngân hàng theo tài khoản, hóa đơn (NCC, ký hiệu, số); khóa dòng (`UPDLOCK`) khi lập/xác nhận lệnh | `PaymentFlowTests` (gồm test song song), E2E `finance.e2e.cjs` |
+| Chi tiền chỉ khi ngân hàng/người dùng xác nhận | Lập lệnh và *Đã gửi NH* không ghi tiền; chỉ `POST /payment-orders/{id}/confirm` với số tham chiếu mới ghi phiếu chi + giao dịch + SETTLED; hệ thống không bao giờ tự giả định thành công | `PaymentFlowTests`, E2E |
+| Bốn mắt | Người lập lệnh không xác nhận lệnh của mình (403, nút ẩn trên UI); người lập kế hoạch không chỉnh số duyệt; workflow không cho tự duyệt | `PaymentFlowTests`, E2E |
+| Không chi vượt tiền | Duyệt kế hoạch ≤ tiền khả dụng (`INSUFFICIENT_FUNDS`); lệnh chi giữ chỗ trên số dư khả dụng; giao dịch tay không làm âm khả dụng | `PaymentFlowTests` |
+| Không xóa dữ liệu đã phát sinh | Không có API xóa chứng từ tài chính; hủy = trạng thái `CANCELLED`/bút toán đảo; giao dịch gắn chứng từ không hủy được; số dư đầu kỳ khóa khi đã có giao dịch | `PaymentFlowTests` |
+| Kỳ kế toán | Bút toán vào kỳ đã khóa bị từ chối (nghiệm thu, chi phí nhân công, xác nhận chi) | `BudgetAndInvoiceTests` |
+| Vượt quyền qua API | Kỹ sư công trường 403 với mọi API tiền; PM ngoài phạm vi 404; kế toán chỉ đọc kỳ kế toán/mã chi phí qua `/api/finance/*` (không qua API quản trị) | `FinancePermissionTests` |
+
+Quyền mới: `acp.acceptance.view/manage/approve`, `acp.claim.view/manage/certify`; `fin.budget.view/manage/approve`, `fin.payable.view/manage`, `fin.receivable.view/manage`, `fin.report.view`, `fin.cost.import`; `pay.plan.view/manage/approve`, `pay.order.confirm`, `pay.bank.view/manage`. Vai trò mẫu Kế toán có `fin.*`/`pay.*` trừ `.approve`; Ban lãnh đạo có `.view`/`.approve`. Migration `V006__phase5_finance.sql`.
+
 ## Các bảo vệ khác
 - SQL luôn tham số hóa; cột sắp xếp lấy từ whitelist; `LIKE` được escape.
 - Header `X-Company-Id` kiểm tra với `core.UserCompany`.
