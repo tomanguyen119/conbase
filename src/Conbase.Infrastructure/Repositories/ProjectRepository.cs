@@ -1,0 +1,169 @@
+using Conbase.Application.Abstractions;
+using Conbase.Application.Projects;
+using Conbase.Infrastructure.Data;
+using Conbase.Infrastructure.Services;
+using Conbase.Shared;
+
+namespace Conbase.Infrastructure.Repositories;
+
+public sealed class ProjectRepository(IDbSession db) : RepositoryBase(db), IProjectRepository
+{
+    private static readonly Dictionary<string, string> Sorts = new()
+    {
+        ["projectCode"] = "p.ProjectCode", ["projectName"] = "p.ProjectName", ["contractValue"] = "p.ContractValue", ["progressPercent"] = "p.ProgressPercent",
+        ["plannedEndDate"] = "p.PlannedEndDate", ["startDate"] = "p.StartDate", ["status"] = "p.Status", ["investorName"] = "i.PartnerName",
+    };
+
+    public async Task<PagedResult<ProjectListItem>> ListAsync(long tenantId, long companyId, ProjectQuery q, ProjectScope scope, long userId, DateOnly today)
+    {
+        var where = $"""
+            p.TenantId = @tenantId AND p.CompanyId = @companyId AND p.IsDeleted = 0
+            AND (@search IS NULL OR p.ProjectCode LIKE @search OR p.ProjectName LIKE @search OR i.PartnerName LIKE @search OR p.Location LIKE @search)
+            AND (@status IS NULL OR p.Status = @status)
+            AND (@pm IS NULL OR p.ProjectManagerUserId = @pm)
+            AND (@investor IS NULL OR p.InvestorPartnerId = @investor)
+            AND {ScopeSql.ProjectPredicate}
+            """;
+        var p = ScopeSql.Params(scope, userId, new
+        {
+            tenantId, companyId, search = Like(q.Search), status = q.Status, pm = q.ProjectManagerUserId, investor = q.InvestorPartnerId, today, q.Offset, q.PageSize,
+        });
+        const string from = "FROM prj.Project p JOIN core.Partner i ON i.Id = p.InvestorPartnerId LEFT JOIN core.AppUser u ON u.Id = p.ProjectManagerUserId";
+        var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) {from} WHERE {where}", p);
+        var order = q.Sort is null || !Sorts.ContainsKey(q.Sort) ? "p.CreatedAt DESC" : q.ResolveSort(Sorts, "p.Id");
+        var items = await QueryAsync<ProjectListItem>($"""
+            SELECT p.Id, p.ProjectCode, p.ProjectName, p.InvestorPartnerId, i.PartnerName AS InvestorName, p.ContractValue, p.BudgetAmount, p.ProgressPercent,
+                   p.StartDate, p.PlannedEndDate, p.ProjectManagerUserId, u.FullName AS ProjectManagerName, p.Status,
+                   CAST(CASE WHEN p.Status = N'ACTIVE' AND p.PlannedEndDate < @today THEN 1 ELSE 0 END AS bit) AS IsDelayed
+            {from} WHERE {where} ORDER BY {order}, p.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
+            """, p);
+        return new PagedResult<ProjectListItem>(items.ToList(), q.Page, q.PageSize, total);
+    }
+
+    private sealed record Row(long Id, string ProjectCode, string ProjectName, long InvestorPartnerId, string InvestorName, long? MainContractorPartnerId,
+        string? MainContractorName, long? ProjectTypeId, string? ProjectTypeName, long? BranchId, string? BranchName, long? OpportunityId, string? Location,
+        decimal ContractValue, decimal BudgetAmount, long CurrencyId, string CurrencyCode, DateOnly? StartDate, DateOnly? PlannedEndDate, DateOnly? ActualEndDate,
+        long? ProjectManagerUserId, string? ProjectManagerName, decimal ProgressPercent, string? Description, string Status, string RowVersion, DateTime CreatedAt);
+
+    public async Task<ProjectDetail?> GetAsync(long tenantId, long companyId, long id)
+    {
+        using var grid = await MultiAsync($"""
+            SELECT p.Id, p.ProjectCode, p.ProjectName, p.InvestorPartnerId, i.PartnerName AS InvestorName, p.MainContractorPartnerId, mc.PartnerName AS MainContractorName,
+                   p.ProjectTypeId, lt.ValueName AS ProjectTypeName, p.BranchId, b.BranchName, p.OpportunityId, p.Location, p.ContractValue, p.BudgetAmount,
+                   p.CurrencyId, c.CurrencyCode, p.StartDate, p.PlannedEndDate, p.ActualEndDate, p.ProjectManagerUserId, u.FullName AS ProjectManagerName,
+                   p.ProgressPercent, p.Description, p.Status, {RowVersionB64("p.RowVersion")} AS RowVersion, p.CreatedAt
+            FROM prj.Project p
+            JOIN core.Partner i ON i.Id = p.InvestorPartnerId
+            JOIN core.Currency c ON c.Id = p.CurrencyId
+            LEFT JOIN core.Partner mc ON mc.Id = p.MainContractorPartnerId
+            LEFT JOIN core.LookupValue lt ON lt.Id = p.ProjectTypeId
+            LEFT JOIN core.Branch b ON b.Id = p.BranchId
+            LEFT JOIN core.AppUser u ON u.Id = p.ProjectManagerUserId
+            WHERE p.TenantId = @tenantId AND p.CompanyId = @companyId AND p.Id = @id AND p.IsDeleted = 0;
+
+            SELECT m.Id, m.UserId, u.FullName, u.Email, m.ProjectRole, m.FromDate, m.ToDate, m.IsActive
+            FROM prj.ProjectMember m JOIN core.AppUser u ON u.Id = m.UserId WHERE m.ProjectId = @id AND m.IsActive = 1 ORDER BY m.ProjectRole, u.FullName;
+
+            SELECT
+              (SELECT COUNT(*) FROM ctr.Contract x WHERE x.ProjectId = @id AND x.IsDeleted = 0) AS Contracts,
+              (SELECT COUNT(*) FROM est.Boq x WHERE x.ProjectId = @id AND x.IsDeleted = 0) AS Boqs,
+              (SELECT COUNT(*) FROM pur.PurchaseRequest x WHERE x.ProjectId = @id AND x.IsDeleted = 0) AS PurchaseRequests,
+              (SELECT COUNT(*) FROM pur.PurchaseOrder x WHERE x.ProjectId = @id AND x.IsDeleted = 0) AS PurchaseOrders,
+              (SELECT COUNT(*) FROM sub.WorkPackage x WHERE x.ProjectId = @id AND x.IsDeleted = 0) AS WorkPackages,
+              (SELECT COUNT(*) FROM acp.Acceptance x WHERE x.ProjectId = @id AND x.IsDeleted = 0) AS Acceptances,
+              (SELECT COUNT(*) FROM doc.Document x WHERE x.ProjectId = @id AND x.IsDeleted = 0) AS Documents,
+              (SELECT COUNT(*) FROM fin.Payable x WHERE x.ProjectId = @id AND x.IsDeleted = 0 AND x.Status IN (N'OPEN', N'PARTIALLY_PAID')) AS OpenPayables,
+              (SELECT COUNT(*) FROM prj.Risk x WHERE x.ProjectId = @id AND x.IsDeleted = 0 AND x.Status <> N'CLOSED') AS Risks,
+              (SELECT COUNT(*) FROM prj.ProjectTask x WHERE x.ProjectId = @id AND x.IsDeleted = 0 AND x.Status IN (N'TODO', N'IN_PROGRESS')) AS Tasks;
+            """, new { tenantId, companyId, id });
+        var r = await grid.ReadFirstOrDefaultAsync<Row>();
+        if (r is null) return null;
+        var members = (await grid.ReadAsync<ProjectMemberDto>()).ToList();
+        var links = await grid.ReadFirstAsync<ProjectLinks>();
+        return new ProjectDetail(r.Id, r.ProjectCode, r.ProjectName, r.InvestorPartnerId, r.InvestorName, r.MainContractorPartnerId, r.MainContractorName,
+            r.ProjectTypeId, r.ProjectTypeName, r.BranchId, r.BranchName, r.OpportunityId, r.Location, r.ContractValue, r.BudgetAmount, r.CurrencyId,
+            r.CurrencyCode, r.StartDate, r.PlannedEndDate, r.ActualEndDate, r.ProjectManagerUserId, r.ProjectManagerName, r.ProgressPercent, r.Description,
+            r.Status, r.RowVersion, r.CreatedAt, members, links);
+    }
+
+    public async Task<bool> CodeExistsAsync(long companyId, string code, long? excludeId) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM prj.Project WHERE CompanyId = @companyId AND ProjectCode = @code AND IsDeleted = 0 AND (@excludeId IS NULL OR Id <> @excludeId)",
+            new { companyId, code, excludeId }) > 0;
+
+    public Task<long> InsertAsync(long tenantId, long companyId, ProjectInput i, long currencyId, long userId) =>
+        ScalarAsync<long>("""
+            INSERT prj.Project(TenantId, CompanyId, ProjectCode, ProjectName, InvestorPartnerId, MainContractorPartnerId, ProjectTypeId, BranchId, OpportunityId,
+                Location, ContractValue, BudgetAmount, CurrencyId, StartDate, PlannedEndDate, ProjectManagerUserId, Description, CreatedBy)
+            OUTPUT inserted.Id
+            VALUES (@tenantId, @companyId, @ProjectCode, @ProjectName, @InvestorPartnerId, @MainContractorPartnerId, @ProjectTypeId, @BranchId, @OpportunityId,
+                @Location, @ContractValue, @BudgetAmount, @currencyId, @StartDate, @PlannedEndDate, @ProjectManagerUserId, @Description, @userId)
+            """, new { tenantId, companyId, i.ProjectCode, i.ProjectName, i.InvestorPartnerId, i.MainContractorPartnerId, i.ProjectTypeId, i.BranchId, i.OpportunityId,
+                i.Location, i.ContractValue, i.BudgetAmount, currencyId, i.StartDate, i.PlannedEndDate, i.ProjectManagerUserId, i.Description, userId });
+
+    public async Task<bool> UpdateAsync(long tenantId, long companyId, long id, ProjectInput i, long currencyId, byte[] rowVersion, long userId) =>
+        await ExecAsync("""
+            UPDATE prj.Project SET ProjectCode = @ProjectCode, ProjectName = @ProjectName, InvestorPartnerId = @InvestorPartnerId, MainContractorPartnerId = @MainContractorPartnerId,
+                ProjectTypeId = @ProjectTypeId, BranchId = @BranchId, OpportunityId = @OpportunityId, Location = @Location, ContractValue = @ContractValue,
+                BudgetAmount = @BudgetAmount, CurrencyId = @currencyId, StartDate = @StartDate, PlannedEndDate = @PlannedEndDate,
+                ProjectManagerUserId = @ProjectManagerUserId, Description = @Description, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @id AND RowVersion = @rowVersion AND IsDeleted = 0
+            """, new { tenantId, companyId, id, rowVersion, i.ProjectCode, i.ProjectName, i.InvestorPartnerId, i.MainContractorPartnerId, i.ProjectTypeId, i.BranchId,
+                i.OpportunityId, i.Location, i.ContractValue, i.BudgetAmount, currencyId, i.StartDate, i.PlannedEndDate, i.ProjectManagerUserId, i.Description, userId }) == 1;
+
+    public Task SetStatusAsync(long id, string status, DateOnly? actualEndDate, long userId) =>
+        ExecAsync("UPDATE prj.Project SET Status = @status, ActualEndDate = COALESCE(@actualEndDate, ActualEndDate), UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id",
+            new { id, status, actualEndDate, userId });
+
+    public async Task<bool> IsInScopeAsync(long tenantId, long companyId, long id, ProjectScope scope, long userId) =>
+        await ScalarAsync<int>($"SELECT COUNT(*) FROM prj.Project p WHERE p.TenantId = @tenantId AND p.CompanyId = @companyId AND p.Id = @id AND p.IsDeleted = 0 AND {ScopeSql.ProjectPredicate}",
+            ScopeSql.Params(scope, userId, new { tenantId, companyId, id })) > 0;
+
+    public Task<long?> FindCurrencyIdAsync(string code) => FirstAsync<long?>("SELECT Id FROM core.Currency WHERE CurrencyCode = @code", new { code });
+
+    public async Task<bool> LookupValueValidAsync(long tenantId, long id, string typeCode) =>
+        await ScalarAsync<int>("""
+            SELECT COUNT(*) FROM core.LookupValue v JOIN core.LookupType t ON t.Id = v.LookupTypeId
+            WHERE v.Id = @id AND t.TypeCode = @typeCode AND v.IsActive = 1 AND (v.TenantId IS NULL OR v.TenantId = @tenantId)
+            """, new { tenantId, id, typeCode }) > 0;
+
+    public async Task<bool> BranchValidAsync(long tenantId, long companyId, long id) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM core.Branch WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @id AND IsDeleted = 0 AND Status = N'ACTIVE'",
+            new { tenantId, companyId, id }) > 0;
+
+    public async Task<bool> UserValidAsync(long tenantId, long id) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM core.AppUser WHERE TenantId = @tenantId AND Id = @id AND IsDeleted = 0 AND Status = N'ACTIVE' AND UserType = N'INTERNAL'",
+            new { tenantId, id }) > 0;
+
+    public async Task<bool> OpportunityValidAsync(long tenantId, long companyId, long id) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM crm.Opportunity WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @id AND IsDeleted = 0",
+            new { tenantId, companyId, id }) > 0;
+
+    public Task<long> AddMemberAsync(long tenantId, long projectId, MemberInput i, long userId) =>
+        ScalarAsync<long>("""
+            INSERT prj.ProjectMember(TenantId, ProjectId, UserId, ProjectRole, FromDate, ToDate, CreatedBy)
+            OUTPUT inserted.Id VALUES (@tenantId, @projectId, @MemberUserId, @ProjectRole, @FromDate, @ToDate, @createdBy)
+            """, new { tenantId, projectId, MemberUserId = i.UserId, i.ProjectRole, i.FromDate, i.ToDate, createdBy = userId });
+
+    public async Task<bool> MemberExistsAsync(long projectId, long userId, string role) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM prj.ProjectMember WHERE ProjectId = @projectId AND UserId = @userId AND ProjectRole = @role", new { projectId, userId, role }) > 0;
+
+    public async Task<bool> RemoveMemberAsync(long projectId, long memberId) =>
+        await ExecAsync("DELETE FROM prj.ProjectMember WHERE ProjectId = @projectId AND Id = @memberId", new { projectId, memberId }) == 1;
+
+    public async Task<bool> HasTransactionsAsync(long projectId) =>
+        await ScalarAsync<int>("""
+            SELECT CASE WHEN
+                EXISTS (SELECT 1 FROM ctr.Contract WHERE ProjectId = @projectId) OR EXISTS (SELECT 1 FROM est.Boq WHERE ProjectId = @projectId)
+             OR EXISTS (SELECT 1 FROM pur.PurchaseRequest WHERE ProjectId = @projectId) OR EXISTS (SELECT 1 FROM pur.PurchaseOrder WHERE ProjectId = @projectId)
+             OR EXISTS (SELECT 1 FROM pur.Rfq WHERE ProjectId = @projectId) OR EXISTS (SELECT 1 FROM sub.WorkPackage WHERE ProjectId = @projectId)
+             OR EXISTS (SELECT 1 FROM inv.StockDocument WHERE ProjectId = @projectId) OR EXISTS (SELECT 1 FROM acp.Acceptance WHERE ProjectId = @projectId)
+             OR EXISTS (SELECT 1 FROM fin.Payable WHERE ProjectId = @projectId) OR EXISTS (SELECT 1 FROM fin.Receivable WHERE ProjectId = @projectId)
+             OR EXISTS (SELECT 1 FROM fin.ProjectLedger WHERE ProjectId = @projectId) OR EXISTS (SELECT 1 FROM ops.SiteDiary WHERE ProjectId = @projectId)
+             OR EXISTS (SELECT 1 FROM doc.Document WHERE ProjectId = @projectId AND IsDeleted = 0)
+             OR EXISTS (SELECT 1 FROM wf.WorkflowInstance WHERE ProjectId = @projectId AND Status IN (N'PENDING', N'APPROVED'))
+            THEN 1 ELSE 0 END
+            """, new { projectId }) == 1;
+
+    public Task SoftDeleteAsync(long id, long userId) =>
+        ExecAsync("UPDATE prj.Project SET IsDeleted = 1, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id", new { id, userId });
+}

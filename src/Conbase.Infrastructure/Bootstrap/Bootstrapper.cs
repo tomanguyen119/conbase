@@ -1,0 +1,109 @@
+using Conbase.Application.Abstractions;
+using Conbase.Domain;
+using Conbase.Infrastructure.Data;
+using Dapper;
+using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Logging;
+
+namespace Conbase.Infrastructure.Bootstrap;
+
+public sealed class SeedOptions
+{
+    /// <summary>Creates the first tenant/company/admin when the database has no tenant. Disable after go-live.</summary>
+    public bool Enabled { get; set; }
+    public string TenantCode { get; set; } = "DEMO";
+    public string TenantName { get; set; } = "Doanh nghiệp mẫu";
+    public string CompanyCode { get; set; } = "HQ";
+    public string CompanyName { get; set; } = "Công ty mẹ";
+    public string AdminUserName { get; set; } = "admin";
+    public string AdminEmail { get; set; } = "admin@example.com";
+    public string AdminPassword { get; set; } = "";
+}
+
+/// <summary>Standard role templates created for every new tenant (editable afterwards, flagged IsSystem).</summary>
+public static class RoleTemplates
+{
+    public static readonly (string Code, string Name, string Description, Func<string, bool> Includes)[] All =
+    [
+        ("DIRECTOR", "Ban lãnh đạo", "Xem toàn bộ, phê duyệt cấp cao", p => p.EndsWith(".view") || p.EndsWith(".approve") || p.StartsWith("rpt.") || p == "ai.assistant.use" || p == "wf.instance.view"),
+        ("PROJECT_MANAGER", "Giám đốc dự án", "Quản lý dự án được phân công", p => p.StartsWith("prj.") && p != Permissions.Project.Create
+            || p.StartsWith("doc.document.") && p != Permissions.Document.Manage || p == Permissions.Core.PartnerView || p.StartsWith("ops.") || p.StartsWith("acp.acceptance")
+            || p is "pur.request.create" or "est.boq.view" or "ctr.contract.view" or "inv.stock.view" or "fin.budget.view" or "ai.assistant.use"),
+        ("PROCUREMENT", "Phòng mua hàng", "Mua hàng, báo giá, nhà cung cấp", p => p.StartsWith("pur.") && !p.EndsWith(".approve") || p.StartsWith("mat.material") || p.StartsWith("sup.vendor.view")
+            || p is Permissions.Core.PartnerView or Permissions.Core.PartnerManage or Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload),
+        ("ACCOUNTANT", "Tài chính kế toán", "Công nợ, thanh toán, ngân sách", p => p.StartsWith("fin.") && !p.EndsWith(".approve") || p.StartsWith("pay.") && !p.EndsWith(".approve")
+            || p is Permissions.Core.PartnerView or Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload or "ctr.contract.view" or "acp.claim.manage"),
+        ("SITE_ENGINEER", "Kỹ sư công trường", "Nhật ký, khối lượng, sự cố, ảnh hiện trường", p => p.StartsWith("ops.")
+            || p is Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload or "pur.request.create" or "acp.acceptance.manage" or "inv.stock.view"),
+        ("VIEWER", "Chỉ xem", "Chỉ xem dữ liệu nghiệp vụ trong phạm vi (không gồm quản trị hệ thống)",
+            p => p.EndsWith(".view") && (!p.StartsWith("core.") || p == Permissions.Core.PartnerView) && p != Permissions.Workflow.InstanceView),
+    ];
+}
+
+public sealed class Bootstrapper(DatabaseOptions db, SeedOptions seed, IPasswordHasher hasher, ILogger<Bootstrapper> logger)
+{
+    /// <summary>Upserts the permission catalogue from code (single source of truth).</summary>
+    public async Task SyncPermissionsAsync()
+    {
+        await using var conn = new SqlConnection(db.ConnectionString);
+        await conn.OpenAsync();
+        foreach (var code in Permissions.All().Distinct())
+        {
+            var parts = code.Split('.');
+            await conn.ExecuteAsync("""
+                IF NOT EXISTS (SELECT 1 FROM core.Permission WHERE PermissionCode = @code)
+                INSERT core.Permission(PermissionCode, ModuleCode, FeatureCode, ActionCode) VALUES (@code, @m, @f, @a)
+                """, new { code, m = parts[0], f = parts[1], a = parts[2] });
+        }
+    }
+
+    public async Task SeedFirstTenantAsync()
+    {
+        if (!seed.Enabled) return;
+        await using var conn = new SqlConnection(db.ConnectionString);
+        await conn.OpenAsync();
+        if (await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM core.Tenant") > 0) return;
+        if (string.IsNullOrWhiteSpace(seed.AdminPassword) || seed.AdminPassword.Length < 10)
+            throw new InvalidOperationException("Seed:AdminPassword must be configured (≥ 10 chars) to bootstrap the first tenant.");
+
+        await using var tx = (SqlTransaction)await conn.BeginTransactionAsync();
+        var tenantId = await conn.ExecuteScalarAsync<long>("INSERT core.Tenant(TenantCode, TenantName) OUTPUT inserted.Id VALUES (@TenantCode, @TenantName)", seed, tx);
+        var vnd = await conn.ExecuteScalarAsync<long>("SELECT Id FROM core.Currency WHERE CurrencyCode = 'VND'", transaction: tx);
+        var companyId = await conn.ExecuteScalarAsync<long>(
+            "INSERT core.Company(TenantId, CompanyCode, CompanyName, BaseCurrencyId) OUTPUT inserted.Id VALUES (@tenantId, @CompanyCode, @CompanyName, @vnd)",
+            new { tenantId, seed.CompanyCode, seed.CompanyName, vnd }, tx);
+        var adminId = await conn.ExecuteScalarAsync<long>("""
+            INSERT core.AppUser(TenantId, UserName, Email, NormalizedEmail, PasswordHash, FullName, UserType, DefaultCompanyId, IsTenantAdmin, MustChangePassword)
+            OUTPUT inserted.Id VALUES (@tenantId, @user, @email, UPPER(@email), @hash, N'Quản trị hệ thống', N'INTERNAL', @companyId, 1, 0)
+            """, new { tenantId, user = seed.AdminUserName, email = seed.AdminEmail, hash = hasher.Hash(seed.AdminPassword), companyId }, tx);
+        await conn.ExecuteAsync("INSERT core.UserCompany(TenantId, UserId, CompanyId, IsDefault) VALUES (@tenantId, @adminId, @companyId, 1)", new { tenantId, adminId, companyId }, tx);
+        await CreateTenantDefaultsAsync(conn, tx, tenantId, adminId);
+        await tx.CommitAsync();
+        logger.LogWarning("Bootstrapped tenant {Tenant} with admin user {User}. Change the admin password and disable Seed:Enabled.", seed.TenantCode, seed.AdminUserName);
+    }
+
+    /// <summary>System roles + default approval workflow for a new tenant.</summary>
+    public static async Task CreateTenantDefaultsAsync(SqlConnection conn, SqlTransaction tx, long tenantId, long adminId)
+    {
+        var perms = (await conn.QueryAsync<(long Id, string Code)>("SELECT Id, PermissionCode FROM core.Permission", transaction: tx)).ToList();
+        long directorRoleId = 0;
+        foreach (var (code, name, desc, includes) in RoleTemplates.All)
+        {
+            var roleId = await conn.ExecuteScalarAsync<long>(
+                "INSERT core.Role(TenantId, RoleCode, RoleName, Description, IsSystem, CreatedBy) OUTPUT inserted.Id VALUES (@tenantId, @code, @name, @desc, 1, @adminId)",
+                new { tenantId, code, name, desc, adminId }, tx);
+            if (code == "DIRECTOR") directorRoleId = roleId;
+            foreach (var p in perms.Where(p => includes(p.Code)))
+                await conn.ExecuteAsync("INSERT core.RolePermission(TenantId, RoleId, PermissionId, CreatedBy) VALUES (@tenantId, @roleId, @pid, @adminId)",
+                    new { tenantId, roleId, pid = p.Id, adminId }, tx);
+        }
+        var defId = await conn.ExecuteScalarAsync<long>("""
+            INSERT wf.WorkflowDefinition(TenantId, WorkflowCode, WorkflowName, DocumentType, Priority, VersionNo, IsActive, CreatedBy)
+            OUTPUT inserted.Id VALUES (@tenantId, N'PROJECT_ACTIVATION', N'Phê duyệt kích hoạt dự án', N'PROJECT_ACTIVATION', 0, 1, 1, @adminId)
+            """, new { tenantId, adminId }, tx);
+        await conn.ExecuteAsync("""
+            INSERT wf.WorkflowStep(TenantId, DefinitionId, StepNo, StepName, ApprovalMode, ApproverType, ApproverRoleId, SlaHours, AllowDelegate, CreatedBy)
+            VALUES (@tenantId, @defId, 1, N'Ban lãnh đạo phê duyệt', N'ANY', N'ROLE', @directorRoleId, 48, 1, @adminId)
+            """, new { tenantId, defId, directorRoleId, adminId }, tx);
+    }
+}

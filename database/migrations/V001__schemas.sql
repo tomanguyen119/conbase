@@ -1,0 +1,49 @@
+-- =============================================================================
+-- CONBASE – V001 schemas
+-- GENERATED from database/model/conbase.model.mjs – DO NOT EDIT BY HAND
+-- =============================================================================
+SET ANSI_NULLS ON;
+SET QUOTED_IDENTIFIER ON;
+GO
+IF SCHEMA_ID(N'core') IS NULL EXEC(N'CREATE SCHEMA [core]');
+GO
+IF SCHEMA_ID(N'wf') IS NULL EXEC(N'CREATE SCHEMA [wf]');
+GO
+IF SCHEMA_ID(N'doc') IS NULL EXEC(N'CREATE SCHEMA [doc]');
+GO
+IF SCHEMA_ID(N'crm') IS NULL EXEC(N'CREATE SCHEMA [crm]');
+GO
+IF SCHEMA_ID(N'prj') IS NULL EXEC(N'CREATE SCHEMA [prj]');
+GO
+IF SCHEMA_ID(N'est') IS NULL EXEC(N'CREATE SCHEMA [est]');
+GO
+IF SCHEMA_ID(N'tnd') IS NULL EXEC(N'CREATE SCHEMA [tnd]');
+GO
+IF SCHEMA_ID(N'mat') IS NULL EXEC(N'CREATE SCHEMA [mat]');
+GO
+IF SCHEMA_ID(N'sup') IS NULL EXEC(N'CREATE SCHEMA [sup]');
+GO
+IF SCHEMA_ID(N'sub') IS NULL EXEC(N'CREATE SCHEMA [sub]');
+GO
+IF SCHEMA_ID(N'pur') IS NULL EXEC(N'CREATE SCHEMA [pur]');
+GO
+IF SCHEMA_ID(N'ctr') IS NULL EXEC(N'CREATE SCHEMA [ctr]');
+GO
+IF SCHEMA_ID(N'inv') IS NULL EXEC(N'CREATE SCHEMA [inv]');
+GO
+IF SCHEMA_ID(N'ops') IS NULL EXEC(N'CREATE SCHEMA [ops]');
+GO
+IF SCHEMA_ID(N'acp') IS NULL EXEC(N'CREATE SCHEMA [acp]');
+GO
+IF SCHEMA_ID(N'eqp') IS NULL EXEC(N'CREATE SCHEMA [eqp]');
+GO
+IF SCHEMA_ID(N'fin') IS NULL EXEC(N'CREATE SCHEMA [fin]');
+GO
+IF SCHEMA_ID(N'pay') IS NULL EXEC(N'CREATE SCHEMA [pay]');
+GO
+IF SCHEMA_ID(N'rpt') IS NULL EXEC(N'CREATE SCHEMA [rpt]');
+GO
+IF SCHEMA_ID(N'ai') IS NULL EXEC(N'CREATE SCHEMA [ai]');
+GO
+IF SCHEMA_ID(N'rpt') IS NULL EXEC(N'CREATE SCHEMA [rpt]');
+GO

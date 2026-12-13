@@ -1,0 +1,20 @@
+using System.Security.Claims;
+using Conbase.Application.Abstractions;
+using Conbase.Infrastructure.Security;
+
+namespace Conbase.Api.Infrastructure;
+
+public sealed class HttpCurrentUser(IHttpContextAccessor accessor) : ICurrentUser
+{
+    private ClaimsPrincipal? User => accessor.HttpContext?.User;
+
+    public bool IsAuthenticated => User?.Identity?.IsAuthenticated == true;
+    public long UserId => Claim(ConbaseClaims.UserId);
+    public long TenantId => Claim(ConbaseClaims.TenantId);
+    public bool IsTenantAdmin => User?.FindFirstValue(ConbaseClaims.TenantAdmin) == "1";
+    public long CompanyId => accessor.HttpContext?.Items[CompanyContextMiddleware.ItemKey] is long c ? c : 0;
+    public string? IpAddress => accessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
+    public string? CorrelationId => accessor.HttpContext?.TraceIdentifier;
+
+    private long Claim(string type) => long.TryParse(User?.FindFirstValue(type), out var v) ? v : 0;
+}

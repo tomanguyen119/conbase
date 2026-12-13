@@ -1,0 +1,89 @@
+using System.Data;
+
+namespace Conbase.Application.Abstractions;
+
+/// <summary>Identity of the caller, resolved from the JWT + X-Company-Id header.</summary>
+public interface ICurrentUser
+{
+    bool IsAuthenticated { get; }
+    long UserId { get; }
+    long TenantId { get; }
+    /// <summary>Company context of the request (validated against core.UserCompany).</summary>
+    long CompanyId { get; }
+    bool IsTenantAdmin { get; }
+    string? IpAddress { get; }
+    string? CorrelationId { get; }
+}
+
+/// <summary>Scoped database session: one connection per request, optional ambient transaction.</summary>
+public interface IDbSession
+{
+    IDbConnection Connection { get; }
+    IDbTransaction? Transaction { get; }
+    Task<T> InTransactionAsync<T>(Func<Task<T>> work, IsolationLevel isolation = IsolationLevel.ReadCommitted, CancellationToken ct = default);
+    Task InTransactionAsync(Func<Task> work, IsolationLevel isolation = IsolationLevel.ReadCommitted, CancellationToken ct = default);
+}
+
+public interface IClock
+{
+    DateTime UtcNow { get; }
+    DateOnly Today { get; }
+}
+
+public interface IPasswordHasher
+{
+    string Hash(string password);
+    bool Verify(string password, string hash);
+}
+
+public sealed record AccessToken(string Token, DateTime ExpiresAt);
+
+public interface ITokenService
+{
+    AccessToken CreateAccessToken(long userId, long tenantId, string userName, bool isTenantAdmin, Guid securityStamp);
+    /// <summary>Returns (plain token for the client, SHA-256 hash for storage).</summary>
+    (string Plain, string Hash) CreateRefreshToken();
+    string HashRefreshToken(string plain);
+}
+
+public sealed record StoredFile(string StorageKey, long Size, string Sha256);
+
+public interface IFileStorage
+{
+    Task<StoredFile> SaveAsync(long tenantId, Stream content, string extension, CancellationToken ct);
+    Task<Stream> OpenReadAsync(string storageKey, CancellationToken ct);
+}
+
+/// <summary>Effective project data scope for one permission.</summary>
+public sealed record ProjectScope(bool All, IReadOnlyList<long> CompanyIds, IReadOnlyList<long> BranchIds, IReadOnlyList<long> ProjectIds, bool AssignedProjects, bool Own)
+{
+    public static readonly ProjectScope Everything = new(true, [], [], [], false, false);
+    public bool IsEmpty => !All && CompanyIds.Count == 0 && BranchIds.Count == 0 && ProjectIds.Count == 0 && !AssignedProjects && !Own;
+}
+
+public interface IAuthorizationService
+{
+    Task<IReadOnlySet<string>> GetPermissionsAsync(CancellationToken ct = default);
+    Task<bool> HasPermissionAsync(string permission, CancellationToken ct = default);
+    Task EnsurePermissionAsync(string permission, CancellationToken ct = default);
+    Task<ProjectScope> GetProjectScopeAsync(string permission, CancellationToken ct = default);
+    /// <summary>Throws NotFound when the project is outside the caller's scope for this permission (no existence leak).</summary>
+    Task EnsureProjectAccessAsync(long projectId, string permission, CancellationToken ct = default);
+    void InvalidateTenantCache(long tenantId);
+}
+
+public interface IAuditService
+{
+    Task WriteAsync(string action, string entityName, long? entityId, object? before, object? after, CancellationToken ct = default);
+}
+
+public interface INumberingService
+{
+    /// <summary>Allocates the next document number for the current company, e.g. PRJ-2026-00001. Must run inside a transaction.</summary>
+    Task<string> NextAsync(string sequenceCode, string prefix, CancellationToken ct = default);
+}
+
+public interface INotificationService
+{
+    Task NotifyAsync(long tenantId, IEnumerable<long> userIds, string category, string title, string? body, string? entityName, long? entityId, CancellationToken ct = default);
+}

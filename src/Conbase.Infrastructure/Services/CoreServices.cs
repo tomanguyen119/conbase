@@ -1,0 +1,129 @@
+using System.Security.Cryptography;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Conbase.Application.Abstractions;
+using Conbase.Infrastructure.Data;
+
+namespace Conbase.Infrastructure.Services;
+
+public sealed class SystemClock : IClock
+{
+    private static readonly TimeZoneInfo Vn = FindZone();
+    public DateTime UtcNow => DateTime.UtcNow;
+    /// <summary>Business date in the company's local time zone (Asia/Ho_Chi_Minh).</summary>
+    public DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, Vn));
+
+    private static TimeZoneInfo FindZone()
+    {
+        foreach (var id in new[] { "Asia/Ho_Chi_Minh", "SE Asia Standard Time" })
+            if (TimeZoneInfo.TryFindSystemTimeZoneById(id, out var tz)) return tz;
+        return TimeZoneInfo.CreateCustomTimeZone("ICT", TimeSpan.FromHours(7), "ICT", "ICT");
+    }
+}
+
+public sealed class AuditService(IDbSession db, ICurrentUser me) : RepositoryBase(db), IAuditService
+{
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        ReferenceHandler = ReferenceHandler.IgnoreCycles,
+        MaxDepth = 16,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, // stored in DB (never rendered as HTML) – keep Vietnamese readable
+    };
+
+    public Task WriteAsync(string action, string entityName, long? entityId, object? before, object? after, CancellationToken ct = default) =>
+        ExecAsync("""
+            INSERT core.AuditLog(TenantId, CompanyId, UserId, Action, EntityName, EntityId, BeforeJson, AfterJson, IpAddress, CorrelationId)
+            VALUES (@TenantId, @CompanyId, @UserId, @Action, @EntityName, @EntityId, @Before, @After, @Ip, @Corr)
+            """,
+            new
+            {
+                me.TenantId,
+                CompanyId = me.CompanyId == 0 ? (long?)null : me.CompanyId,
+                UserId = me.UserId == 0 ? (long?)null : me.UserId,
+                Action = action,
+                EntityName = entityName,
+                EntityId = entityId,
+                Before = before is null ? null : JsonSerializer.Serialize(before, Json),
+                After = after is null ? null : JsonSerializer.Serialize(after, Json),
+                Ip = me.IpAddress,
+                Corr = me.CorrelationId,
+            });
+}
+
+/// <summary>Gap-free per company/year counters; UPDLOCK+HOLDLOCK serialises concurrent allocations within the caller's transaction.</summary>
+public sealed class NumberingService(IDbSession db, ICurrentUser me, IClock clock) : RepositoryBase(db), INumberingService
+{
+    public async Task<string> NextAsync(string sequenceCode, string prefix, CancellationToken ct = default)
+    {
+        if (Db.Transaction is null) throw new InvalidOperationException("Numbering must run inside a transaction.");
+        var period = clock.Today.Year.ToString();
+        var row = await FirstAsync<(long Value, short Padding, string Prefix)>("""
+            MERGE core.NumberSequence WITH (UPDLOCK, HOLDLOCK) AS t
+            USING (SELECT @CompanyId AS CompanyId, @Code AS SequenceCode, @Period AS PeriodKey) AS s
+               ON t.CompanyId = s.CompanyId AND t.SequenceCode = s.SequenceCode AND t.PeriodKey = s.PeriodKey
+            WHEN MATCHED THEN UPDATE SET CurrentValue = t.CurrentValue + 1, UpdatedAt = sysutcdatetime()
+            WHEN NOT MATCHED THEN INSERT (TenantId, CompanyId, SequenceCode, PeriodKey, Prefix, Padding, CurrentValue)
+                 VALUES (@TenantId, @CompanyId, @Code, @Period, @Prefix, 5, 1)
+            OUTPUT inserted.CurrentValue, inserted.Padding, inserted.Prefix;
+            """, new { me.TenantId, me.CompanyId, Code = sequenceCode, Period = period, Prefix = prefix });
+        return $"{row.Prefix}-{period}-{row.Value.ToString().PadLeft(row.Padding, '0')}";
+    }
+}
+
+public sealed class NotificationService(IDbSession db) : RepositoryBase(db), INotificationService
+{
+    public async Task NotifyAsync(long tenantId, IEnumerable<long> userIds, string category, string title, string? body, string? entityName, long? entityId, CancellationToken ct = default)
+    {
+        foreach (var uid in userIds.Distinct())
+            await ExecAsync("""
+                INSERT core.Notification(TenantId, UserId, Category, Title, Body, EntityName, EntityId)
+                VALUES (@tenantId, @uid, @category, @title, @body, @entityName, @entityId)
+                """, new { tenantId, uid, category, title = Trunc(title, 255), body = Trunc(body, 2000), entityName, entityId });
+    }
+
+    private static string? Trunc(string? s, int n) => s is null || s.Length <= n ? s : s[..n];
+}
+
+public sealed class FileStorageOptions
+{
+    public string RootPath { get; set; } = "storage";
+}
+
+/// <summary>Local/NAS file store (On-Premise). Keys are server-generated – user file names never reach the file system.</summary>
+public sealed class LocalFileStorage(FileStorageOptions options) : IFileStorage
+{
+    public async Task<StoredFile> SaveAsync(long tenantId, Stream content, string extension, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        var key = $"{tenantId}/{now:yyyy}/{now:MM}/{Guid.NewGuid():N}{extension}";
+        var full = Resolve(key);
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        long size = 0;
+        await using (var fs = new FileStream(full, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+        {
+            var buffer = new byte[81920];
+            int read;
+            while ((read = await content.ReadAsync(buffer, ct)) > 0)
+            {
+                sha.AppendData(buffer, 0, read);
+                await fs.WriteAsync(buffer.AsMemory(0, read), ct);
+                size += read;
+            }
+        }
+        return new StoredFile(key, size, Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant());
+    }
+
+    public Task<Stream> OpenReadAsync(string storageKey, CancellationToken ct) =>
+        Task.FromResult<Stream>(new FileStream(Resolve(storageKey), FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true));
+
+    private string Resolve(string key)
+    {
+        var root = Path.GetFullPath(options.RootPath);
+        var full = Path.GetFullPath(Path.Combine(root, key));
+        if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal)) throw new InvalidOperationException("Invalid storage key.");
+        return full;
+    }
+}

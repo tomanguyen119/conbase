@@ -1,0 +1,71 @@
+using Conbase.Application.Abstractions;
+using Conbase.Application.Admin;
+using Conbase.Application.Auth;
+using Conbase.Application.Dashboard;
+using Conbase.Application.Documents;
+using Conbase.Application.Notifications;
+using Conbase.Application.Partners;
+using Conbase.Application.Projects;
+using Conbase.Application.Workflow;
+using Conbase.Infrastructure.Bootstrap;
+using Conbase.Infrastructure.Data;
+using Conbase.Infrastructure.Jobs;
+using Conbase.Infrastructure.Repositories;
+using Conbase.Infrastructure.Security;
+using Conbase.Infrastructure.Services;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Conbase.Infrastructure;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddConbaseInfrastructure(this IServiceCollection services, IConfiguration config)
+    {
+        DapperSetup.Configure();
+        T Bind<T>(string section) where T : new()
+        {
+            var o = new T();
+            config.GetSection(section).Bind(o);
+            services.AddSingleton(typeof(T), o!);
+            return o;
+        }
+
+        var dbOptions = Bind<DatabaseOptions>("Database");
+        if (string.IsNullOrWhiteSpace(dbOptions.ConnectionString)) throw new InvalidOperationException("Database:ConnectionString is required.");
+        Bind<JwtOptions>("Jwt");
+        Bind<AuthOptions>("Auth");
+        Bind<FileStorageOptions>("Storage");
+        Bind<SeedOptions>("Seed");
+        Bind<SmtpOptions>("Smtp");
+        Bind<JobOptions>("Jobs");
+
+        services.AddMemoryCache();
+        services.AddSingleton<IClock, SystemClock>();
+        services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
+        services.AddSingleton<ITokenService, TokenService>();
+        services.AddSingleton<IFileStorage, LocalFileStorage>();
+        services.AddSingleton<MigrationRunner>();
+        services.AddSingleton<Bootstrapper>();
+
+        services.AddScoped<DbSession>();
+        services.AddScoped<IDbSession>(sp => sp.GetRequiredService<DbSession>());
+        services.AddScoped<IAuditService, AuditService>();
+        services.AddScoped<INumberingService, NumberingService>();
+        services.AddScoped<INotificationService, NotificationService>();
+        services.AddScoped<IAuthorizationService, AuthorizationService>();
+
+        services.AddScoped<IAuthRepository, AuthRepository>();
+        services.AddScoped<IAdminRepository, AdminRepository>();
+        services.AddScoped<IPartnerRepository, PartnerRepository>();
+        services.AddScoped<IWorkflowRepository, WorkflowRepository>();
+        services.AddScoped<IDocumentRepository, DocumentRepository>();
+        services.AddScoped<IProjectRepository, ProjectRepository>();
+        services.AddScoped<IDashboardRepository, DashboardRepository>();
+        services.AddScoped<INotificationRepository, NotificationRepository>();
+
+        services.AddHostedService<OutboxDispatcher>();
+        services.AddHostedService<WorkflowSlaMonitor>();
+        return services;
+    }
+}

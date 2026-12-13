@@ -1,0 +1,88 @@
+namespace Conbase.Domain;
+
+public static class DataScopeTypes
+{
+    public const string Tenant = "TENANT";
+    public const string Company = "COMPANY";
+    public const string Branch = "BRANCH";
+    public const string Department = "DEPARTMENT";
+    public const string Project = "PROJECT";
+    public const string AssignedProjects = "ASSIGNED_PROJECTS";
+    public const string Own = "OWN";
+
+    public static readonly string[] All = [Tenant, Company, Branch, Department, Project, AssignedProjects, Own];
+}
+
+public static class ProjectStatus
+{
+    public const string Planning = "PLANNING";
+    public const string Active = "ACTIVE";
+    public const string OnHold = "ON_HOLD";
+    public const string Completed = "COMPLETED";
+    public const string Closed = "CLOSED";
+    public const string Cancelled = "CANCELLED";
+
+    public static readonly string[] All = [Planning, Active, OnHold, Completed, Closed, Cancelled];
+
+    /// <summary>Allowed manual transitions. PLANNING → ACTIVE goes through the approval workflow.</summary>
+    public static bool CanTransition(string from, string to) => (from, to) switch
+    {
+        (Active, OnHold) or (OnHold, Active) => true,
+        (Active, Completed) or (Completed, Closed) => true,
+        (Planning, Cancelled) or (OnHold, Cancelled) => true,
+        _ => false,
+    };
+}
+
+public static class ProjectRoles
+{
+    public static readonly string[] All =
+        ["DIRECTOR", "PROJECT_MANAGER", "SITE_COMMANDER", "QS", "ENGINEER", "QA_QC", "SAFETY", "ACCOUNTANT", "PROCUREMENT", "VIEWER"];
+}
+
+public static class WorkflowStatus
+{
+    public const string Pending = "PENDING";
+    public const string Approved = "APPROVED";
+    public const string Rejected = "REJECTED";
+    public const string Returned = "RETURNED";
+    public const string Cancelled = "CANCELLED";
+    public const string Skipped = "SKIPPED";
+}
+
+public static class WorkflowActions
+{
+    public const string Submit = "SUBMIT";
+    public const string Approve = "APPROVE";
+    public const string Reject = "REJECT";
+    public const string Return = "RETURN";
+    public const string Delegate = "DELEGATE";
+    public const string Cancel = "CANCEL";
+    public const string Comment = "COMMENT";
+    public const string Remind = "REMIND";
+    public const string Escalate = "ESCALATE";
+}
+
+public static class DocumentTypes
+{
+    /// <summary>Workflow document types (wf.WorkflowDefinition.DocumentType).</summary>
+    public const string ProjectActivation = "PROJECT_ACTIVATION";
+    public const string PurchaseRequest = "PURCHASE_REQUEST";
+    public const string PaymentPlan = "PAYMENT_PLAN";
+    public const string QuoteAward = "QUOTE_AWARD";
+    public const string Contract = "CONTRACT";
+    public const string Budget = "BUDGET";
+    public const string Acceptance = "ACCEPTANCE";
+    public const string Variation = "VARIATION";
+    public const string EstimateAdjustment = "ESTIMATE_ADJUSTMENT";
+    public const string TenderPrice = "TENDER_PRICE";
+
+    public static readonly string[] All =
+        [ProjectActivation, PurchaseRequest, PaymentPlan, QuoteAward, Contract, Budget, Acceptance, Variation, EstimateAdjustment, TenderPrice];
+}
+
+public static class DocumentCategories
+{
+    public static readonly string[] All =
+        ["PROJECT", "CONTRACT", "LEGAL", "DESIGN", "TECHNICAL", "ACCEPTANCE", "PAYMENT", "ASBUILT", "SUPPLIER", "SUBCONTRACTOR", "TENDER", "PHOTO", "OTHER"];
+}

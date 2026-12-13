@@ -1,0 +1,3180 @@
+# CONBASE – Danh mục bảng cơ sở dữ liệu
+
+> Tự sinh từ `database/model/conbase.model.mjs`. Không sửa tay.
+
+**Tổng quan:** 20 schema · 162 bảng · 931 khóa ngoại · 677 unique/index · 239 ràng buộc CHECK
+
+Quy ước cột chuẩn theo loại bảng:
+
+| Loại | Cột chuẩn tự thêm |
+|---|---|
+| biz | Id, TenantId, CompanyId, CreatedAt, CreatedBy, UpdatedAt, UpdatedBy, IsDeleted, RowVersion |
+| ten | Id, TenantId, CreatedAt, CreatedBy, UpdatedAt, UpdatedBy, IsDeleted, RowVersion |
+| line | Id, TenantId, CreatedAt, CreatedBy, UpdatedAt, UpdatedBy, RowVersion (dòng chi tiết – theo vòng đời chứng từ cha) |
+| log | Id, TenantId, CreatedAt (chỉ thêm, không sửa) |
+| sys | Id (danh mục toàn hệ thống) |
+
+## Mục lục
+
+| Module | Schema | Giai đoạn | Số bảng |
+|---|---|---|---|
+| M01 – Quản trị hệ thống & Master Data dùng chung | `core` | 1 | 31 |
+| M17 – Workflow & Phê duyệt | `wf` | 1 | 6 |
+| M16 – Quản lý tài liệu | `doc` | 1 | 5 |
+| M02 – CRM & Cơ hội kinh doanh | `crm` | 2 | 3 |
+| M06 – Quản lý dự án (trung tâm liên kết dữ liệu) | `prj` | 2 | 8 |
+| M03b – BOQ, Dự toán & Mã chi phí (dùng chung) | `est` | 2 | 5 |
+| M03 – Quản lý đấu thầu (dự thầu với chủ đầu tư) | `tnd` | 2 | 4 |
+| M08 – Danh mục vật tư chuẩn hóa | `mat` | 3 | 11 |
+| M04 – Cổng nhà cung cấp & hồ sơ nhà cung ứng | `sup` | 3 | 5 |
+| M05 – Quản lý thầu phụ | `sub` | 3 | 4 |
+| M09 – Mua hàng & Phiên báo giá (dùng chung NCC và thầu phụ) | `pur` | 3 | 15 |
+| M07 – Quản lý hợp đồng (thu & chi) | `ctr` | 2 | 8 |
+| M10 – Quản lý kho | `inv` | 3 | 10 |
+| M11 – Quản lý thi công | `ops` | 4 | 8 |
+| M12 – Nghiệm thu, khối lượng & hồ sơ thanh toán | `acp` | 4 | 5 |
+| M15 – Thiết bị & tài sản | `eqp` | 4 | 6 |
+| M13 – Tài chính & chi phí dự án | `fin` | 5 | 9 |
+| M14 – Kế hoạch thanh toán tuần & ngân hàng | `pay` | 5 | 6 |
+| M18 – Dynamic Dashboard & Report Builder | `rpt` | 6 | 7 |
+| AI – AI Gateway & Agents | `ai` | 6 | 6 |
+
+## M01 – Quản trị hệ thống & Master Data dùng chung (`core`, giai đoạn 1)
+
+### `core.Tenant` <sub>sys</sub>
+Doanh nghiệp thuê bao (tenant) – gốc cô lập dữ liệu
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantCode | nvarchar(50) |  |  |  |
+| TenantName | nvarchar(255) |  |  |  |
+| TaxCode | nvarchar(20) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'ACTIVE' | ACTIVE · SUSPENDED · CLOSED |
+| CreatedAt | datetime2(3) |  | sysutcdatetime() |  |
+
+**Unique:** (TenantCode)
+
+### `core.Currency` <sub>sys</sub>
+Tiền tệ (ISO 4217)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| CurrencyCode | nvarchar(3) |  |  |  |
+| CurrencyName | nvarchar(100) |  |  |  |
+| DecimalPlaces | smallint |  | 0 |  |
+
+**Unique:** (CurrencyCode)
+
+### `core.Country` <sub>sys</sub>
+Quốc gia (ISO 3166-1 alpha-2)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| CountryCode | nvarchar(2) |  |  |  |
+| CountryName | nvarchar(100) |  |  |  |
+
+**Unique:** (CountryCode)
+
+### `core.Company` <sub>ten</sub>
+Công ty / công ty thành viên (pháp nhân)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyCode | nvarchar(50) |  |  |  |
+| CompanyName | nvarchar(255) |  |  |  |
+| ShortName | nvarchar(100) | ✓ |  |  |
+| TaxCode | nvarchar(20) | ✓ |  |  |
+| Address | nvarchar(500) | ✓ |  |  |
+| Phone | nvarchar(30) | ✓ |  |  |
+| Email | nvarchar(255) | ✓ |  |  |
+| ParentCompanyId | bigint | ✓ |  | → `core.Company` |
+| BaseCurrencyId | bigint |  |  | → `core.Currency` |
+| Status | nvarchar(30) |  | 'ACTIVE' | ACTIVE · INACTIVE |
+
+**Unique:** (TenantId, CompanyCode)
+
+### `core.Branch` <sub>biz</sub>
+Chi nhánh
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| BranchCode | nvarchar(50) |  |  |  |
+| BranchName | nvarchar(255) |  |  |  |
+| Address | nvarchar(500) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'ACTIVE' | ACTIVE · INACTIVE |
+
+**Unique:** (CompanyId, BranchCode)
+
+### `core.Department` <sub>biz</sub>
+Phòng ban (đồng bộ mã với HrOnline nếu có)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| DepartmentCode | nvarchar(50) |  |  |  |
+| DepartmentName | nvarchar(255) |  |  |  |
+| ParentDepartmentId | bigint | ✓ |  | → `core.Department` |
+| BranchId | bigint | ✓ |  | → `core.Branch` |
+| HeadUserId | bigint | ✓ |  | → `core.AppUser` |
+| HrOnlineRef | nvarchar(100) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'ACTIVE' | ACTIVE · INACTIVE |
+
+**Unique:** (CompanyId, DepartmentCode)
+
+### `core.Partner` <sub>ten</sub>
+Đối tác hợp nhất: khách hàng, chủ đầu tư, NCC, thầu phụ, đối tác (một bản ghi – nhiều vai trò)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| PartnerCode | nvarchar(50) |  |  |  |
+| PartnerName | nvarchar(255) |  |  |  |
+| ShortName | nvarchar(100) | ✓ |  |  |
+| PartnerType | nvarchar(30) |  | 'ORGANIZATION' | ORGANIZATION · INDIVIDUAL |
+| TaxCode | nvarchar(20) | ✓ |  |  |
+| Address | nvarchar(500) | ✓ |  |  |
+| CountryId | bigint | ✓ |  | → `core.Country` |
+| Phone | nvarchar(30) | ✓ |  |  |
+| Email | nvarchar(255) | ✓ |  |  |
+| Website | nvarchar(255) | ✓ |  |  |
+| LegalRepresentative | nvarchar(150) | ✓ |  |  |
+| IsCustomer | bit |  | 0 |  |
+| IsInvestor | bit |  | 0 |  |
+| IsSupplier | bit |  | 0 |  |
+| IsSubcontractor | bit |  | 0 |  |
+| IsCompetitor | bit |  | 0 |  |
+| SourceId | bigint | ✓ |  | → `core.LookupValue` |
+| Note | nvarchar(max) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'ACTIVE' | ACTIVE · INACTIVE · BLACKLISTED |
+
+**Unique:** (TenantId, PartnerCode); (TenantId, TaxCode) WHERE IsDeleted = 0 AND TaxCode IS NOT NULL
+
+### `core.PartnerContact` <sub>line</sub>
+Người liên hệ của đối tác
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| PartnerId | bigint |  |  | → `core.Partner` |
+| FullName | nvarchar(150) |  |  |  |
+| Position | nvarchar(100) | ✓ |  |  |
+| Phone | nvarchar(30) | ✓ |  |  |
+| Email | nvarchar(255) | ✓ |  |  |
+| IsPrimary | bit |  | 0 |  |
+| IsActive | bit |  | 1 |  |
+
+### `core.PartnerBankAccount` <sub>line</sub>
+Tài khoản ngân hàng thụ hưởng của đối tác
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| PartnerId | bigint |  |  | → `core.Partner` |
+| BankName | nvarchar(150) |  |  |  |
+| BankBranch | nvarchar(150) | ✓ |  |  |
+| AccountNo | nvarchar(50) |  |  |  |
+| AccountName | nvarchar(150) |  |  |  |
+| IsDefault | bit |  | 0 |  |
+| IsActive | bit |  | 1 |  |
+
+**Unique:** (PartnerId, BankName, AccountNo)
+
+### `core.PartnerEvaluation` <sub>biz</sub>
+Đánh giá NCC / thầu phụ theo dự án, hợp đồng
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| PartnerId | bigint |  |  | → `core.Partner` |
+| ProjectId | bigint | ✓ |  | → `prj.Project` |
+| ContractId | bigint | ✓ |  | → `ctr.Contract` |
+| EvaluationDate | date |  |  |  |
+| QualityScore | decimal(18,4) | ✓ |  |  |
+| ScheduleScore | decimal(18,4) | ✓ |  |  |
+| FinancialScore | decimal(18,4) | ✓ |  |  |
+| SafetyScore | decimal(18,4) | ✓ |  |  |
+| ServiceScore | decimal(18,4) | ✓ |  |  |
+| OverallScore | decimal(18,4) | ✓ |  |  |
+| Comment | nvarchar(max) | ✓ |  |  |
+| EvaluatorUserId | bigint |  |  | → `core.AppUser` |
+
+**Check:** `OverallScore IS NULL OR OverallScore BETWEEN 0 AND 100`
+
+### `core.AppUser` <sub>ten</sub>
+Người dùng (nội bộ, NCC, thầu phụ)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| UserName | nvarchar(100) |  |  |  |
+| Email | nvarchar(255) |  |  |  |
+| NormalizedEmail | nvarchar(255) |  |  |  |
+| PasswordHash | nvarchar(500) |  |  |  |
+| FullName | nvarchar(150) |  |  |  |
+| Phone | nvarchar(30) | ✓ |  |  |
+| UserType | nvarchar(30) |  | 'INTERNAL' | INTERNAL · SUPPLIER · SUBCONTRACTOR · SYSTEM |
+| PartnerId | bigint | ✓ |  | → `core.Partner` |
+| DefaultCompanyId | bigint | ✓ |  | → `core.Company` |
+| DepartmentId | bigint | ✓ |  | → `core.Department` |
+| HrOnlineEmployeeRef | nvarchar(100) | ✓ |  |  |
+| IsTenantAdmin | bit |  | 0 |  |
+| IsLocked | bit |  | 0 |  |
+| FailedLoginCount | int |  | 0 |  |
+| LockoutEndAt | datetime2(3) | ✓ |  |  |
+| LastLoginAt | datetime2(3) | ✓ |  |  |
+| MustChangePassword | bit |  | 0 |  |
+| SecurityStamp | uniqueidentifier |  | newid() |  |
+| Status | nvarchar(30) |  | 'ACTIVE' | ACTIVE · INACTIVE |
+
+**Unique:** (TenantId, UserName); (TenantId, NormalizedEmail)
+
+**Check:** `UserType = 'INTERNAL' OR UserType = 'SYSTEM' OR PartnerId IS NOT NULL`
+
+### `core.UserCompany` <sub>line</sub>
+Công ty mà người dùng được truy cập
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| UserId | bigint |  |  | → `core.AppUser` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| IsDefault | bit |  | 0 |  |
+
+**Unique:** (UserId, CompanyId)
+
+### `core.Role` <sub>ten</sub>
+Vai trò
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| RoleCode | nvarchar(50) |  |  |  |
+| RoleName | nvarchar(255) |  |  |  |
+| Description | nvarchar(500) | ✓ |  |  |
+| IsSystem | bit |  | 0 |  |
+
+**Unique:** (TenantId, RoleCode)
+
+### `core.Permission` <sub>sys</sub>
+Danh mục quyền (Module.Feature.Action) – toàn hệ thống
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| PermissionCode | nvarchar(150) |  |  |  |
+| ModuleCode | nvarchar(50) |  |  |  |
+| FeatureCode | nvarchar(50) |  |  |  |
+| ActionCode | nvarchar(50) |  |  |  |
+| Description | nvarchar(500) | ✓ |  |  |
+
+**Unique:** (PermissionCode)
+
+### `core.RolePermission` <sub>line</sub>
+Quyền gán cho vai trò
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| RoleId | bigint |  |  | → `core.Role` |
+| PermissionId | bigint |  |  | → `core.Permission` |
+
+**Unique:** (RoleId, PermissionId)
+
+### `core.UserGroup` <sub>ten</sub>
+Nhóm người dùng
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| GroupCode | nvarchar(50) |  |  |  |
+| GroupName | nvarchar(255) |  |  |  |
+| Description | nvarchar(500) | ✓ |  |  |
+
+**Unique:** (TenantId, GroupCode)
+
+### `core.UserGroupMember` <sub>line</sub>
+Thành viên nhóm
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| GroupId | bigint |  |  | → `core.UserGroup` |
+| UserId | bigint |  |  | → `core.AppUser` |
+
+**Unique:** (GroupId, UserId)
+
+### `core.RoleAssignment` <sub>ten</sub>
+Gán vai trò cho người dùng/nhóm kèm PHẠM VI DỮ LIỆU
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| UserId | bigint | ✓ |  | → `core.AppUser` |
+| GroupId | bigint | ✓ |  | → `core.UserGroup` |
+| RoleId | bigint |  |  | → `core.Role` |
+| ScopeType | nvarchar(30) |  |  | TENANT · COMPANY · BRANCH · DEPARTMENT · PROJECT · ASSIGNED_PROJECTS · OWN |
+| CompanyId | bigint | ✓ |  | → `core.Company` |
+| BranchId | bigint | ✓ |  | → `core.Branch` |
+| DepartmentId | bigint | ✓ |  | → `core.Department` |
+| ProjectId | bigint | ✓ |  | → `prj.Project` |
+| ValidFrom | date | ✓ |  |  |
+| ValidTo | date | ✓ |  |  |
+
+**Check:** `(UserId IS NOT NULL AND GroupId IS NULL) OR (UserId IS NULL AND GroupId IS NOT NULL)`; `ScopeType <> 'COMPANY' OR CompanyId IS NOT NULL`; `ScopeType <> 'BRANCH' OR BranchId IS NOT NULL`; `ScopeType <> 'DEPARTMENT' OR DepartmentId IS NOT NULL`; `ScopeType <> 'PROJECT' OR ProjectId IS NOT NULL`
+
+### `core.RefreshToken` <sub>log</sub>
+Refresh token (lưu hash, xoay vòng theo FamilyId, phát hiện tái sử dụng)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| UserId | bigint |  |  | → `core.AppUser` |
+| TokenHash | nvarchar(128) |  |  |  |
+| FamilyId | uniqueidentifier |  |  |  |
+| ExpiresAt | datetime2(3) |  |  |  |
+| CreatedByIp | nvarchar(64) | ✓ |  |  |
+| RevokedAt | datetime2(3) | ✓ |  |  |
+| RevokedReason | nvarchar(100) | ✓ |  |  |
+| ReplacedByTokenId | bigint | ✓ |  | → `core.RefreshToken` |
+
+**Unique:** (TokenHash)
+
+### `core.LoginLog` <sub>log</sub>
+Nhật ký đăng nhập
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| UserId | bigint | ✓ |  | → `core.AppUser` |
+| UserName | nvarchar(255) |  |  |  |
+| IsSuccess | bit |  |  |  |
+| FailureReason | nvarchar(100) | ✓ |  |  |
+| IpAddress | nvarchar(64) | ✓ |  |  |
+| UserAgent | nvarchar(500) | ✓ |  |  |
+
+### `core.AuditLog` <sub>log</sub>
+Nhật ký thao tác + dữ liệu trước/sau thay đổi
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint | ✓ |  |  |
+| UserId | bigint | ✓ |  | → `core.AppUser` |
+| Action | nvarchar(50) |  |  |  |
+| EntityName | nvarchar(100) |  |  |  |
+| EntityId | bigint | ✓ |  |  |
+| BeforeJson | nvarchar(max) | ✓ |  |  |
+| AfterJson | nvarchar(max) | ✓ |  |  |
+| IpAddress | nvarchar(64) | ✓ |  |  |
+| CorrelationId | nvarchar(64) | ✓ |  |  |
+
+### `core.LookupType` <sub>sys</sub>
+Loại danh mục hệ thống
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TypeCode | nvarchar(50) |  |  |  |
+| TypeName | nvarchar(255) |  |  |  |
+| IsSystem | bit |  | 1 |  |
+
+**Unique:** (TypeCode)
+
+### `core.LookupValue` <sub>sys</sub>
+Giá trị danh mục (TenantId NULL = dùng chung)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint | ✓ |  | → `core.Tenant` |
+| LookupTypeId | bigint |  |  | → `core.LookupType` |
+| ValueCode | nvarchar(50) |  |  |  |
+| ValueName | nvarchar(255) |  |  |  |
+| SortOrder | int |  | 0 |  |
+| IsActive | bit |  | 1 |  |
+
+**Unique:** (TenantId, LookupTypeId, ValueCode)
+
+### `core.Setting` <sub>ten</sub>
+Cấu hình nghiệp vụ theo tenant/công ty
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint | ✓ |  | → `core.Company` |
+| SettingKey | nvarchar(150) |  |  |  |
+| SettingValue | nvarchar(max) | ✓ |  |  |
+
+**Unique:** (TenantId, CompanyId, SettingKey)
+
+### `core.NumberSequence` <sub>line</sub>
+Bộ đánh số chứng từ (khóa UPDLOCK khi cấp số)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| SequenceCode | nvarchar(50) |  |  |  |
+| PeriodKey | nvarchar(10) |  | '' |  |
+| Prefix | nvarchar(20) |  |  |  |
+| Padding | smallint |  | 5 |  |
+| CurrentValue | bigint |  | 0 |  |
+
+**Unique:** (CompanyId, SequenceCode, PeriodKey)
+
+### `core.FiscalPeriod` <sub>biz</sub>
+Kỳ kế toán – khóa sổ/đóng kỳ dữ liệu đã chốt
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| PeriodCode | nvarchar(10) |  |  |  |
+| StartDate | date |  |  |  |
+| EndDate | date |  |  |  |
+| IsClosed | bit |  | 0 |  |
+| ClosedAt | datetime2(3) | ✓ |  |  |
+| ClosedBy | bigint | ✓ |  | → `core.AppUser` |
+
+**Unique:** (CompanyId, PeriodCode)
+
+**Check:** `EndDate >= StartDate`
+
+### `core.Notification` <sub>log</sub>
+Thông báo trong ứng dụng
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| UserId | bigint |  |  | → `core.AppUser` |
+| Category | nvarchar(50) |  |  |  |
+| Title | nvarchar(255) |  |  |  |
+| Body | nvarchar(2000) | ✓ |  |  |
+| EntityName | nvarchar(100) | ✓ |  |  |
+| EntityId | bigint | ✓ |  |  |
+| IsRead | bit |  | 0 |  |
+| ReadAt | datetime2(3) | ✓ |  |  |
+
+### `core.NotificationTemplate` <sub>ten</sub>
+Mẫu thông báo Email/SMS/In-app
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| TemplateCode | nvarchar(50) |  |  |  |
+| Channel | nvarchar(30) |  |  | EMAIL · SMS · INAPP |
+| Subject | nvarchar(255) | ✓ |  |  |
+| Body | nvarchar(max) |  |  |  |
+
+**Unique:** (TenantId, TemplateCode, Channel)
+
+### `core.OutboxMessage` <sub>log</sub>
+Hàng đợi gửi Email/SMS (background job, retry)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| Channel | nvarchar(30) |  |  | EMAIL · SMS |
+| Recipient | nvarchar(255) |  |  |  |
+| Subject | nvarchar(255) | ✓ |  |  |
+| Body | nvarchar(max) |  |  |  |
+| Status | nvarchar(30) |  | 'PENDING' | PENDING · SENT · FAILED |
+| Attempts | int |  | 0 |  |
+| NextAttemptAt | datetime2(3) | ✓ |  |  |
+| SentAt | datetime2(3) | ✓ |  |  |
+| LastError | nvarchar(2000) | ✓ |  |  |
+
+### `core.IntegrationEndpoint` <sub>ten</sub>
+Cấu hình tích hợp (HrOnline, kế toán, ngân hàng, email, SMS, AI)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| EndpointCode | nvarchar(50) |  |  |  |
+| EndpointName | nvarchar(255) |  |  |  |
+| SystemType | nvarchar(30) |  |  | HRONLINE · ACCOUNTING · BANK · EMAIL · SMS · AI · OTHER |
+| BaseUrl | nvarchar(500) | ✓ |  |  |
+| AuthType | nvarchar(30) |  | 'NONE' | NONE · API_KEY · OAUTH2 · BASIC |
+| SecretEncrypted | nvarchar(2000) | ✓ |  |  |
+| IsActive | bit |  | 1 |  |
+
+**Unique:** (TenantId, EndpointCode)
+
+### `core.ApiClient` <sub>ten</sub>
+Ứng dụng ngoài gọi API CONBASE (client credentials)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| ClientId | nvarchar(100) |  |  |  |
+| ClientName | nvarchar(255) |  |  |  |
+| ClientSecretHash | nvarchar(500) |  |  |  |
+| Scopes | nvarchar(2000) | ✓ |  |  |
+| IsActive | bit |  | 1 |  |
+
+**Unique:** (ClientId)
+
+## M17 – Workflow & Phê duyệt (`wf`, giai đoạn 1)
+
+### `wf.WorkflowDefinition` <sub>ten</sub>
+Định nghĩa quy trình theo loại chứng từ, công ty, chi nhánh, dự án, khoảng giá trị
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| WorkflowCode | nvarchar(50) |  |  |  |
+| WorkflowName | nvarchar(255) |  |  |  |
+| DocumentType | nvarchar(50) |  |  |  |
+| CompanyId | bigint | ✓ |  | → `core.Company` |
+| BranchId | bigint | ✓ |  | → `core.Branch` |
+| ProjectId | bigint | ✓ |  | → `prj.Project` |
+| MinAmount | decimal(19,4) | ✓ |  |  |
+| MaxAmount | decimal(19,4) | ✓ |  |  |
+| Priority | int |  | 0 |  |
+| VersionNo | int |  | 1 |  |
+| IsActive | bit |  | 1 |  |
+
+**Unique:** (TenantId, WorkflowCode, VersionNo)
+
+### `wf.WorkflowStep` <sub>line</sub>
+Bước phê duyệt (tuần tự theo StepNo; song song trong một bước với mode ALL/ANY)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| DefinitionId | bigint |  |  | → `wf.WorkflowDefinition` |
+| StepNo | int |  |  |  |
+| StepName | nvarchar(255) |  |  |  |
+| ApprovalMode | nvarchar(30) |  | 'ANY' | ANY · ALL |
+| ApproverType | nvarchar(30) |  |  | ROLE · USER · PROJECT_MANAGER · DEPARTMENT_HEAD · REQUESTER_MANAGER |
+| ApproverRoleId | bigint | ✓ |  | → `core.Role` |
+| ApproverUserId | bigint | ✓ |  | → `core.AppUser` |
+| MinAmount | decimal(19,4) | ✓ |  |  |
+| SlaHours | int | ✓ |  |  |
+| AllowDelegate | bit |  | 1 |  |
+| EscalateToRoleId | bigint | ✓ |  | → `core.Role` |
+
+**Unique:** (DefinitionId, StepNo)
+
+**Check:** `ApproverType <> 'ROLE' OR ApproverRoleId IS NOT NULL`; `ApproverType <> 'USER' OR ApproverUserId IS NOT NULL`
+
+### `wf.WorkflowInstance` <sub>biz</sub>
+Một lần trình duyệt của một chứng từ
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| DefinitionId | bigint |  |  | → `wf.WorkflowDefinition` |
+| DocumentType | nvarchar(50) |  |  |  |
+| DocumentId | bigint |  |  |  |
+| DocumentNo | nvarchar(50) | ✓ |  |  |
+| Title | nvarchar(255) | ✓ |  |  |
+| Amount | decimal(19,4) | ✓ |  |  |
+| ProjectId | bigint | ✓ |  | → `prj.Project` |
+| CurrentStepNo | int |  |  |  |
+| SubmittedBy | bigint |  |  | → `core.AppUser` |
+| SubmittedAt | datetime2(3) |  |  |  |
+| CompletedAt | datetime2(3) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'PENDING' | PENDING · APPROVED · REJECTED · RETURNED · CANCELLED |
+
+**Unique:** (TenantId, DocumentType, DocumentId) WHERE IsDeleted = 0 AND Status = 'PENDING'
+
+### `wf.WorkflowTask` <sub>line</sub>
+Nhiệm vụ phê duyệt của từng người
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| InstanceId | bigint |  |  | → `wf.WorkflowInstance` |
+| StepId | bigint |  |  | → `wf.WorkflowStep` |
+| StepNo | int |  |  |  |
+| AssigneeUserId | bigint |  |  | → `core.AppUser` |
+| DelegatedFromUserId | bigint | ✓ |  | → `core.AppUser` |
+| DueAt | datetime2(3) | ✓ |  |  |
+| ActedAt | datetime2(3) | ✓ |  |  |
+| Comment | nvarchar(2000) | ✓ |  |  |
+| ReminderCount | int |  | 0 |  |
+| Status | nvarchar(30) |  | 'PENDING' | PENDING · APPROVED · REJECTED · RETURNED · SKIPPED · CANCELLED |
+
+### `wf.WorkflowHistory` <sub>log</sub>
+Lịch sử phê duyệt bất biến
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| InstanceId | bigint |  |  | → `wf.WorkflowInstance` |
+| TaskId | bigint | ✓ |  | → `wf.WorkflowTask` |
+| Action | nvarchar(30) |  |  | SUBMIT · APPROVE · REJECT · RETURN · DELEGATE · ESCALATE · CANCEL · COMMENT · REMIND |
+| ActorUserId | bigint | ✓ |  | → `core.AppUser` |
+| Comment | nvarchar(2000) | ✓ |  |  |
+
+### `wf.ApprovalDelegation` <sub>ten</sub>
+Ủy quyền phê duyệt theo thời gian
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| FromUserId | bigint |  |  | → `core.AppUser` |
+| ToUserId | bigint |  |  | → `core.AppUser` |
+| DocumentType | nvarchar(50) | ✓ |  |  |
+| StartDate | date |  |  |  |
+| EndDate | date |  |  |  |
+| IsActive | bit |  | 1 |  |
+
+**Check:** `EndDate >= StartDate`; `FromUserId <> ToUserId`
+
+## M16 – Quản lý tài liệu (`doc`, giai đoạn 1)
+
+### `doc.Folder` <sub>biz</sub>
+Thư mục tài liệu
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| ParentFolderId | bigint | ✓ |  | → `doc.Folder` |
+| FolderName | nvarchar(255) |  |  |  |
+| ProjectId | bigint | ✓ |  | → `prj.Project` |
+
+### `doc.Document` <sub>biz</sub>
+Tài liệu (có phiên bản)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| DocumentNo | nvarchar(50) |  |  |  |
+| Title | nvarchar(255) |  |  |  |
+| Category | nvarchar(30) |  |  | PROJECT · CONTRACT · LEGAL · DESIGN · TECHNICAL · ACCEPTANCE · PAYMENT · ASBUILT · SUPPLIER · SUBCONTRACTOR · TENDER · PHOTO · OTHER |
+| FolderId | bigint | ✓ |  | → `doc.Folder` |
+| ProjectId | bigint | ✓ |  | → `prj.Project` |
+| PartnerId | bigint | ✓ |  | → `core.Partner` |
+| CurrentVersionNo | int |  | 1 |  |
+| Confidentiality | nvarchar(30) |  | 'INTERNAL' | PUBLIC · INTERNAL · CONFIDENTIAL · RESTRICTED |
+| Tags | nvarchar(500) | ✓ |  |  |
+| Description | nvarchar(2000) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'ACTIVE' | ACTIVE · ARCHIVED |
+
+**Unique:** (CompanyId, DocumentNo)
+
+### `doc.DocumentVersion` <sub>log</sub>
+Phiên bản tệp (bất biến; lưu trữ theo StorageKey)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| DocumentId | bigint |  |  | → `doc.Document` |
+| VersionNo | int |  |  |  |
+| FileName | nvarchar(255) |  |  |  |
+| ContentType | nvarchar(100) |  |  |  |
+| FileSize | bigint |  |  |  |
+| StorageKey | nvarchar(500) |  |  |  |
+| Sha256 | nvarchar(64) |  |  |  |
+| ChangeNote | nvarchar(500) | ✓ |  |  |
+| CreatedBy | bigint | ✓ |  | → `core.AppUser` |
+
+**Unique:** (DocumentId, VersionNo)
+
+**Check:** `FileSize >= 0`
+
+### `doc.DocumentLink` <sub>log</sub>
+Liên kết tài liệu với chứng từ nghiệp vụ (EntityName thuộc whitelist)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| DocumentId | bigint |  |  | → `doc.Document` |
+| EntityName | nvarchar(100) |  |  |  |
+| EntityId | bigint |  |  |  |
+| Purpose | nvarchar(50) | ✓ |  |  |
+| CreatedBy | bigint | ✓ |  | → `core.AppUser` |
+
+**Unique:** (DocumentId, EntityName, EntityId)
+
+### `doc.DocumentAccess` <sub>line</sub>
+Phân quyền truy cập tài liệu (bổ sung cho quyền theo dự án)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| DocumentId | bigint |  |  | → `doc.Document` |
+| UserId | bigint | ✓ |  | → `core.AppUser` |
+| RoleId | bigint | ✓ |  | → `core.Role` |
+| AccessLevel | nvarchar(30) |  |  | VIEW · EDIT · MANAGE |
+
+**Check:** `UserId IS NOT NULL OR RoleId IS NOT NULL`
+
+## M02 – CRM & Cơ hội kinh doanh (`crm`, giai đoạn 2)
+
+### `crm.Opportunity` <sub>biz</sub>
+Cơ hội dự án / cơ hội đấu thầu
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| OpportunityCode | nvarchar(50) |  |  |  |
+| OpportunityName | nvarchar(255) |  |  |  |
+| CustomerPartnerId | bigint |  |  | → `core.Partner` |
+| InvestorPartnerId | bigint | ✓ |  | → `core.Partner` |
+| ContactId | bigint | ✓ |  | → `core.PartnerContact` |
+| SourceId | bigint | ✓ |  | → `core.LookupValue` |
+| ProjectTypeId | bigint | ✓ |  | → `core.LookupValue` |
+| Location | nvarchar(255) | ✓ |  |  |
+| EstimatedValue | decimal(19,4) |  | 0 |  |
+| WinProbability | decimal(9,4) |  | 0 |  |
+| ExpectedAwardDate | date | ✓ |  |  |
+| OwnerUserId | bigint |  |  | → `core.AppUser` |
+| Stage | nvarchar(30) |  | 'LEAD' | LEAD · QUALIFIED · PROPOSAL · TENDERING · NEGOTIATION · WON · LOST · CANCELLED |
+| LostReason | nvarchar(1000) | ✓ |  |  |
+| ConvertedProjectId | bigint | ✓ |  | → `prj.Project` |
+| Description | nvarchar(max) | ✓ |  |  |
+| ExpectedRevenue | computed | | | `CAST(EstimatedValue * WinProbability / 100 AS decimal(19,4)) PERSISTED` |
+
+**Unique:** (CompanyId, OpportunityCode)
+
+**Check:** `WinProbability BETWEEN 0 AND 100`; `EstimatedValue >= 0`
+
+### `crm.Activity` <sub>biz</sub>
+Hoạt động bán hàng, lịch hẹn, lịch sử giao dịch
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| ActivityType | nvarchar(30) |  |  | CALL · MEETING · EMAIL · VISIT · TASK · NOTE |
+| Subject | nvarchar(255) |  |  |  |
+| Description | nvarchar(max) | ✓ |  |  |
+| PartnerId | bigint | ✓ |  | → `core.Partner` |
+| ContactId | bigint | ✓ |  | → `core.PartnerContact` |
+| OpportunityId | bigint | ✓ |  | → `crm.Opportunity` |
+| ScheduledAt | datetime2(3) | ✓ |  |  |
+| CompletedAt | datetime2(3) | ✓ |  |  |
+| OwnerUserId | bigint |  |  | → `core.AppUser` |
+| Outcome | nvarchar(1000) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'PLANNED' | PLANNED · DONE · CANCELLED |
+
+### `crm.CapabilityProfile` <sub>biz</sub>
+Hồ sơ năng lực công ty (dùng cho CRM & đấu thầu)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| ProfileName | nvarchar(255) |  |  |  |
+| Description | nvarchar(max) | ✓ |  |  |
+| ValidUntil | date | ✓ |  |  |
+| DocumentId | bigint | ✓ |  | → `doc.Document` |
+| Status | nvarchar(30) |  | 'ACTIVE' | ACTIVE · EXPIRED |
+
+## M06 – Quản lý dự án (trung tâm liên kết dữ liệu) (`prj`, giai đoạn 2)
+
+### `prj.Project` <sub>biz</sub>
+Dự án – trục liên kết của mọi module
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| ProjectCode | nvarchar(50) |  |  |  |
+| ProjectName | nvarchar(255) |  |  |  |
+| InvestorPartnerId | bigint |  |  | → `core.Partner` |
+| MainContractorPartnerId | bigint | ✓ |  | → `core.Partner` |
+| ProjectTypeId | bigint | ✓ |  | → `core.LookupValue` |
+| BranchId | bigint | ✓ |  | → `core.Branch` |
+| OpportunityId | bigint | ✓ |  | → `crm.Opportunity` |
+| Location | nvarchar(500) | ✓ |  |  |
+| ContractValue | decimal(19,4) |  | 0 |  |
+| BudgetAmount | decimal(19,4) |  | 0 |  |
+| CurrencyId | bigint |  |  | → `core.Currency` |
+| StartDate | date | ✓ |  |  |
+| PlannedEndDate | date | ✓ |  |  |
+| ActualEndDate | date | ✓ |  |  |
+| ProjectManagerUserId | bigint | ✓ |  | → `core.AppUser` |
+| ProgressPercent | decimal(9,4) |  | 0 |  |
+| Description | nvarchar(max) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'PLANNING' | PLANNING · ACTIVE · ON_HOLD · COMPLETED · CLOSED · CANCELLED |
+
+**Unique:** (CompanyId, ProjectCode)
+
+**Check:** `ProgressPercent BETWEEN 0 AND 100`; `PlannedEndDate IS NULL OR StartDate IS NULL OR PlannedEndDate >= StartDate`
+
+### `prj.ProjectMember` <sub>line</sub>
+Nhân sự dự án / Ban chỉ huy (nguồn phạm vi dữ liệu ASSIGNED_PROJECTS)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| UserId | bigint |  |  | → `core.AppUser` |
+| ProjectRole | nvarchar(30) |  |  | DIRECTOR · PROJECT_MANAGER · SITE_COMMANDER · QS · ENGINEER · QA_QC · SAFETY · ACCOUNTANT · PROCUREMENT · VIEWER |
+| HrOnlineEmployeeRef | nvarchar(100) | ✓ |  |  |
+| FromDate | date | ✓ |  |  |
+| ToDate | date | ✓ |  |  |
+| IsActive | bit |  | 1 |  |
+
+**Unique:** (ProjectId, UserId, ProjectRole)
+
+### `prj.Phase` <sub>line</sub>
+Giai đoạn dự án
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| PhaseCode | nvarchar(50) |  |  |  |
+| PhaseName | nvarchar(255) |  |  |  |
+| SortOrder | int |  | 0 |  |
+| PlannedStart | date | ✓ |  |  |
+| PlannedEnd | date | ✓ |  |  |
+| ActualStart | date | ✓ |  |  |
+| ActualEnd | date | ✓ |  |  |
+| Status | nvarchar(30) |  | 'NOT_STARTED' | NOT_STARTED · IN_PROGRESS · DONE |
+
+**Unique:** (ProjectId, PhaseCode)
+
+### `prj.WbsItem` <sub>line</sub>
+Cấu trúc phân chia công việc (WBS) – nền Gantt & tiến độ
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| ParentId | bigint | ✓ |  | → `prj.WbsItem` |
+| PhaseId | bigint | ✓ |  | → `prj.Phase` |
+| WbsCode | nvarchar(50) |  |  |  |
+| WbsName | nvarchar(255) |  |  |  |
+| Level | smallint |  | 1 |  |
+| SortOrder | int |  | 0 |  |
+| PlannedStart | date | ✓ |  |  |
+| PlannedEnd | date | ✓ |  |  |
+| ActualStart | date | ✓ |  |  |
+| ActualEnd | date | ✓ |  |  |
+| Weight | decimal(9,4) |  | 0 |  |
+| ProgressPercent | decimal(9,4) |  | 0 |  |
+| ResponsibleUserId | bigint | ✓ |  | → `core.AppUser` |
+| IsMilestone | bit |  | 0 |  |
+
+**Unique:** (ProjectId, WbsCode)
+
+**Check:** `ProgressPercent BETWEEN 0 AND 100`
+
+### `prj.WbsDependency` <sub>line</sub>
+Quan hệ phụ thuộc công việc (Gantt)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| PredecessorId | bigint |  |  | → `prj.WbsItem` |
+| SuccessorId | bigint |  |  | → `prj.WbsItem` |
+| DependencyType | nvarchar(30) |  | 'FS' | FS · SS · FF · SF |
+| LagDays | int |  | 0 |  |
+
+**Unique:** (PredecessorId, SuccessorId)
+
+**Check:** `PredecessorId <> SuccessorId`
+
+### `prj.Milestone` <sub>line</sub>
+Mốc dự án (nghiệm thu, thanh toán, bàn giao)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| WbsItemId | bigint | ✓ |  | → `prj.WbsItem` |
+| MilestoneName | nvarchar(255) |  |  |  |
+| MilestoneType | nvarchar(30) |  |  | ACCEPTANCE · PAYMENT · HANDOVER · OTHER |
+| PlannedDate | date |  |  |  |
+| ActualDate | date | ✓ |  |  |
+| Status | nvarchar(30) |  | 'PLANNED' | PLANNED · ACHIEVED · DELAYED · CANCELLED |
+
+### `prj.ProjectTask` <sub>biz</sub>
+Công việc giao cho cá nhân
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| WbsItemId | bigint | ✓ |  | → `prj.WbsItem` |
+| Title | nvarchar(255) |  |  |  |
+| Description | nvarchar(max) | ✓ |  |  |
+| AssigneeUserId | bigint | ✓ |  | → `core.AppUser` |
+| DueDate | date | ✓ |  |  |
+| Priority | nvarchar(30) |  | 'MEDIUM' | LOW · MEDIUM · HIGH · URGENT |
+| CompletedAt | datetime2(3) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'TODO' | TODO · IN_PROGRESS · DONE · CANCELLED |
+
+### `prj.Risk` <sub>biz</sub>
+Sổ đăng ký rủi ro
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| RiskCode | nvarchar(50) |  |  |  |
+| Title | nvarchar(255) |  |  |  |
+| Category | nvarchar(30) |  |  | SCHEDULE · COST · QUALITY · SAFETY · LEGAL · FINANCIAL · OTHER |
+| Probability | smallint |  |  |  |
+| Impact | smallint |  |  |  |
+| MitigationPlan | nvarchar(max) | ✓ |  |  |
+| OwnerUserId | bigint | ✓ |  | → `core.AppUser` |
+| Status | nvarchar(30) |  | 'OPEN' | OPEN · MITIGATING · CLOSED |
+| Score | computed | | | `CAST(Probability * Impact AS int) PERSISTED` |
+
+**Unique:** (ProjectId, RiskCode)
+
+**Check:** `Probability BETWEEN 1 AND 5`; `Impact BETWEEN 1 AND 5`
+
+## M03b – BOQ, Dự toán & Mã chi phí (dùng chung) (`est`, giai đoạn 2)
+
+### `est.CostCode` <sub>ten</sub>
+Mã khoản mục chi phí (Cost Breakdown Structure)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CostCode | nvarchar(50) |  |  |  |
+| CostName | nvarchar(255) |  |  |  |
+| ParentId | bigint | ✓ |  | → `est.CostCode` |
+| CostElement | nvarchar(30) |  |  | MATERIAL · LABOR · EQUIPMENT · SUBCONTRACT · OVERHEAD · OTHER |
+| IsActive | bit |  | 1 |  |
+
+**Unique:** (TenantId, CostCode)
+
+### `est.Boq` <sub>biz</sub>
+Bảng khối lượng (BOQ) có phiên bản: TENDER → CONTRACT → BASELINE
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| BoqNo | nvarchar(50) |  |  |  |
+| BoqName | nvarchar(255) |  |  |  |
+| BoqType | nvarchar(30) |  |  | TENDER · CONTRACT · BASELINE · VARIATION |
+| ProjectId | bigint | ✓ |  | → `prj.Project` |
+| TenderPackageId | bigint | ✓ |  | → `tnd.TenderPackage` |
+| SourceBoqId | bigint | ✓ |  | → `est.Boq` |
+| VersionNo | int |  | 1 |  |
+| CurrencyId | bigint |  |  | → `core.Currency` |
+| TotalAmount | decimal(19,4) |  | 0 |  |
+| IsLocked | bit |  | 0 |  |
+| Status | nvarchar(30) |  | 'DRAFT' | DRAFT · APPROVED · LOCKED · SUPERSEDED |
+
+**Unique:** (CompanyId, BoqNo, VersionNo)
+
+**Check:** `ProjectId IS NOT NULL OR TenderPackageId IS NOT NULL`
+
+### `est.BoqItem` <sub>line</sub>
+Dòng BOQ (cây hạng mục)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| BoqId | bigint |  |  | → `est.Boq` |
+| ParentItemId | bigint | ✓ |  | → `est.BoqItem` |
+| ItemNo | nvarchar(50) |  |  |  |
+| ItemType | nvarchar(30) |  |  | SECTION · WORK · MATERIAL · LABOR · EQUIPMENT · PROVISIONAL |
+| Description | nvarchar(1000) |  |  |  |
+| Specification | nvarchar(2000) | ✓ |  |  |
+| UomId | bigint | ✓ |  | → `mat.Uom` |
+| Quantity | decimal(19,6) |  | 0 |  |
+| UnitPrice | decimal(19,4) |  | 0 |  |
+| MaterialId | bigint | ✓ |  | → `mat.Material` |
+| WbsItemId | bigint | ✓ |  | → `prj.WbsItem` |
+| CostCodeId | bigint | ✓ |  | → `est.CostCode` |
+| SourceItemId | bigint | ✓ |  | → `est.BoqItem` |
+| SortOrder | int |  | 0 |  |
+| Amount | computed | | | `CAST(Quantity * UnitPrice AS decimal(19,4)) PERSISTED` |
+
+**Unique:** (BoqId, ItemNo)
+
+**Check:** `Quantity >= 0`; `UnitPrice >= 0`
+
+### `est.Estimate` <sub>biz</sub>
+Dự toán (dự thầu / ngân sách / điều chỉnh)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| EstimateNo | nvarchar(50) |  |  |  |
+| EstimateType | nvarchar(30) |  |  | TENDER · BUDGET · REVISED |
+| ProjectId | bigint | ✓ |  | → `prj.Project` |
+| TenderPackageId | bigint | ✓ |  | → `tnd.TenderPackage` |
+| BoqId | bigint |  |  | → `est.Boq` |
+| VersionNo | int |  | 1 |  |
+| DirectCost | decimal(19,4) |  | 0 |  |
+| OverheadPct | decimal(9,4) |  | 0 |  |
+| ProfitPct | decimal(9,4) |  | 0 |  |
+| VatPct | decimal(9,4) |  | 0 |  |
+| TotalAmount | decimal(19,4) |  | 0 |  |
+| WorkflowInstanceId | bigint | ✓ |  | → `wf.WorkflowInstance` |
+| ApprovedAt | datetime2(3) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'DRAFT' | DRAFT · PENDING_APPROVAL · APPROVED · REJECTED · SUPERSEDED |
+
+**Unique:** (CompanyId, EstimateNo, VersionNo)
+
+### `est.EstimateLine` <sub>line</sub>
+Phân tích đơn giá theo định mức (vật liệu, nhân công, máy, thầu phụ)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| EstimateId | bigint |  |  | → `est.Estimate` |
+| BoqItemId | bigint |  |  | → `est.BoqItem` |
+| CostElement | nvarchar(30) |  |  | MATERIAL · LABOR · EQUIPMENT · SUBCONTRACT · OTHER |
+| MaterialId | bigint | ✓ |  | → `mat.Material` |
+| CostCodeId | bigint | ✓ |  | → `est.CostCode` |
+| Description | nvarchar(1000) |  |  |  |
+| UomId | bigint | ✓ |  | → `mat.Uom` |
+| NormQuantity | decimal(19,6) |  | 0 |  |
+| Quantity | decimal(19,6) |  | 0 |  |
+| UnitCost | decimal(19,4) |  | 0 |  |
+| Amount | computed | | | `CAST(Quantity * UnitCost AS decimal(19,4)) PERSISTED` |
+
+**Check:** `Quantity >= 0`; `UnitCost >= 0`
+
+## M03 – Quản lý đấu thầu (dự thầu với chủ đầu tư) (`tnd`, giai đoạn 2)
+
+### `tnd.TenderPackage` <sub>biz</sub>
+Gói thầu
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| PackageCode | nvarchar(50) |  |  |  |
+| PackageName | nvarchar(255) |  |  |  |
+| ProjectId | bigint | ✓ |  | → `prj.Project` |
+| OpportunityId | bigint | ✓ |  | → `crm.Opportunity` |
+| InvestorPartnerId | bigint |  |  | → `core.Partner` |
+| EstimatedValue | decimal(19,4) |  | 0 |  |
+| PlannedBudget | decimal(19,4) |  | 0 |  |
+| BidSecurityAmount | decimal(19,4) |  | 0 |  |
+| IssueDate | date | ✓ |  |  |
+| SubmissionDeadline | datetime2(3) | ✓ |  |  |
+| OpeningDate | datetime2(3) | ✓ |  |  |
+| OwnerUserId | bigint |  |  | → `core.AppUser` |
+| ContractType | nvarchar(30) | ✓ |  | LUMP_SUM · UNIT_PRICE · COST_PLUS · MIXED |
+| BidPrice | decimal(19,4) | ✓ |  |  |
+| BidPriceApprovedAt | datetime2(3) | ✓ |  |  |
+| ResultDate | date | ✓ |  |  |
+| ResultNote | nvarchar(2000) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'PREPARING' | PREPARING · PRICE_APPROVAL · SUBMITTED · OPENED · WON · LOST · CANCELLED |
+
+**Unique:** (CompanyId, PackageCode)
+
+### `tnd.TenderTask` <sub>line</sub>
+Tiến độ chuẩn bị hồ sơ dự thầu
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| TenderPackageId | bigint |  |  | → `tnd.TenderPackage` |
+| Title | nvarchar(255) |  |  |  |
+| AssigneeUserId | bigint | ✓ |  | → `core.AppUser` |
+| DueDate | date | ✓ |  |  |
+| DoneAt | datetime2(3) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'TODO' | TODO · IN_PROGRESS · DONE |
+
+### `tnd.PriceRevision` <sub>line</sub>
+Lịch sử thay đổi & phê duyệt giá dự thầu
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| TenderPackageId | bigint |  |  | → `tnd.TenderPackage` |
+| RevisionNo | int |  |  |  |
+| EstimateId | bigint | ✓ |  | → `est.Estimate` |
+| BidPrice | decimal(19,4) |  |  |  |
+| DiscountPct | decimal(9,4) |  | 0 |  |
+| Reason | nvarchar(2000) | ✓ |  |  |
+| WorkflowInstanceId | bigint | ✓ |  | → `wf.WorkflowInstance` |
+| Status | nvarchar(30) |  | 'DRAFT' | DRAFT · PENDING_APPROVAL · APPROVED · REJECTED |
+
+**Unique:** (TenderPackageId, RevisionNo)
+
+**Check:** `BidPrice >= 0`
+
+### `tnd.Competitor` <sub>line</sub>
+Nhà thầu tham gia & kết quả mở thầu
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| TenderPackageId | bigint |  |  | → `tnd.TenderPackage` |
+| PartnerId | bigint | ✓ |  | → `core.Partner` |
+| CompetitorName | nvarchar(255) |  |  |  |
+| BidPrice | decimal(19,4) | ✓ |  |  |
+| TechnicalScore | decimal(18,4) | ✓ |  |  |
+| Rank | int | ✓ |  |  |
+| IsWinner | bit |  | 0 |  |
+| Note | nvarchar(1000) | ✓ |  |  |
+
+## M08 – Danh mục vật tư chuẩn hóa (`mat`, giai đoạn 3)
+
+### `mat.Uom` <sub>sys</sub>
+Đơn vị tính (TenantId NULL = chuẩn hệ thống)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint | ✓ |  | → `core.Tenant` |
+| UomCode | nvarchar(20) |  |  |  |
+| UomName | nvarchar(100) |  |  |  |
+| UomType | nvarchar(30) |  |  | LENGTH · AREA · VOLUME · WEIGHT · COUNT · TIME · SET · OTHER |
+
+**Unique:** (TenantId, UomCode)
+
+### `mat.UomConversion` <sub>line</sub>
+Quy đổi đơn vị (chung hoặc theo vật tư)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| MaterialId | bigint | ✓ |  | → `mat.Material` |
+| FromUomId | bigint |  |  | → `mat.Uom` |
+| ToUomId | bigint |  |  | → `mat.Uom` |
+| Factor | decimal(19,6) |  |  |  |
+
+**Unique:** (MaterialId, FromUomId, ToUomId)
+
+**Check:** `Factor > 0`; `FromUomId <> ToUomId`
+
+### `mat.Category` <sub>ten</sub>
+Loại vật tư (cấp 1)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CategoryCode | nvarchar(50) |  |  |  |
+| CategoryName | nvarchar(255) |  |  |  |
+| EnglishName | nvarchar(255) | ✓ |  |  |
+| SortOrder | int |  | 0 |  |
+
+**Unique:** (TenantId, CategoryCode)
+
+### `mat.MaterialGroup` <sub>ten</sub>
+Nhóm vật tư (cấp 2)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CategoryId | bigint |  |  | → `mat.Category` |
+| GroupCode | nvarchar(50) |  |  |  |
+| GroupName | nvarchar(255) |  |  |  |
+| EnglishName | nvarchar(255) | ✓ |  |  |
+
+**Unique:** (TenantId, GroupCode)
+
+### `mat.Brand` <sub>ten</sub>
+Thương hiệu
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| BrandName | nvarchar(150) |  |  |  |
+| ManufacturerId | bigint | ✓ |  | → `mat.Manufacturer` |
+
+**Unique:** (TenantId, BrandName)
+
+### `mat.Manufacturer` <sub>ten</sub>
+Nhà sản xuất
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| ManufacturerName | nvarchar(150) |  |  |  |
+| CountryId | bigint | ✓ |  | → `core.Country` |
+| PartnerId | bigint | ✓ |  | → `core.Partner` |
+| Website | nvarchar(255) | ✓ |  |  |
+
+**Unique:** (TenantId, ManufacturerName)
+
+### `mat.Material` <sub>ten</sub>
+Vật tư chuẩn (mã nội bộ CONBASE, dùng chung toàn tenant)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| MaterialCode | nvarchar(50) |  |  |  |
+| MaterialName | nvarchar(255) |  |  |  |
+| EnglishName | nvarchar(255) | ✓ |  |  |
+| CategoryId | bigint |  |  | → `mat.Category` |
+| GroupId | bigint | ✓ |  | → `mat.MaterialGroup` |
+| Specification | nvarchar(1000) | ✓ |  |  |
+| BrandId | bigint | ✓ |  | → `mat.Brand` |
+| ManufacturerId | bigint | ✓ |  | → `mat.Manufacturer` |
+| OriginCountryId | bigint | ✓ |  | → `core.Country` |
+| BaseUomId | bigint |  |  | → `mat.Uom` |
+| StandardDescription | nvarchar(2000) | ✓ |  |  |
+| TechnicalSpecification | nvarchar(max) | ✓ |  |  |
+| IsStockItem | bit |  | 1 |  |
+| TrackLot | bit |  | 0 |  |
+| TrackSerial | bit |  | 0 |  |
+| NormalizedKey | nvarchar(450) |  |  |  |
+| Status | nvarchar(30) |  | 'DRAFT' | DRAFT · ACTIVE · INACTIVE |
+
+**Unique:** (TenantId, MaterialCode); (TenantId, NormalizedKey)
+
+### `mat.ClassificationSystem` <sub>sys</sub>
+Hệ phân loại quốc tế (UNSPSC, MasterFormat, OmniClass, …)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| SystemCode | nvarchar(50) |  |  |  |
+| SystemName | nvarchar(255) |  |  |  |
+| Edition | nvarchar(50) | ✓ |  |  |
+| Publisher | nvarchar(255) | ✓ |  |  |
+
+**Unique:** (SystemCode, Edition)
+
+### `mat.MaterialCode` <sub>line</sub>
+Ánh xạ mã: công ty / nhà sản xuất / NCC / quốc tế (IsVerified phân biệt đã xác minh)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| MaterialId | bigint |  |  | → `mat.Material` |
+| CodeType | nvarchar(30) |  |  | COMPANY · MANUFACTURER · SUPPLIER · INTERNATIONAL |
+| Code | nvarchar(100) |  |  |  |
+| CompanyId | bigint | ✓ |  | → `core.Company` |
+| PartnerId | bigint | ✓ |  | → `core.Partner` |
+| ManufacturerId | bigint | ✓ |  | → `mat.Manufacturer` |
+| ClassificationSystemId | bigint | ✓ |  | → `mat.ClassificationSystem` |
+| IsVerified | bit |  | 0 |  |
+| VerifiedBy | bigint | ✓ |  | → `core.AppUser` |
+| VerifiedAt | datetime2(3) | ✓ |  |  |
+| Note | nvarchar(500) | ✓ |  |  |
+
+**Unique:** (MaterialId, CodeType, Code, CompanyId, PartnerId, ClassificationSystemId)
+
+**Check:** `CodeType <> 'COMPANY' OR CompanyId IS NOT NULL`; `CodeType <> 'SUPPLIER' OR PartnerId IS NOT NULL`; `CodeType <> 'MANUFACTURER' OR ManufacturerId IS NOT NULL`; `CodeType <> 'INTERNATIONAL' OR ClassificationSystemId IS NOT NULL`; `IsVerified = 0 OR VerifiedBy IS NOT NULL`
+
+### `mat.Certificate` <sub>line</sub>
+Chứng nhận chất lượng, CO/CQ, tài liệu kỹ thuật
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| MaterialId | bigint |  |  | → `mat.Material` |
+| CertType | nvarchar(30) |  |  | CO · CQ · TEST_REPORT · DATASHEET · ISO · OTHER |
+| CertNo | nvarchar(100) | ✓ |  |  |
+| IssuedBy | nvarchar(255) | ✓ |  |  |
+| IssueDate | date | ✓ |  |  |
+| ExpiryDate | date | ✓ |  |  |
+| DocumentId | bigint | ✓ |  | → `doc.Document` |
+
+### `mat.PriceHistory` <sub>log</sub>
+Lịch sử giá (tự ghi từ báo giá, PO; hoặc nhập tay)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| MaterialId | bigint |  |  | → `mat.Material` |
+| PartnerId | bigint | ✓ |  | → `core.Partner` |
+| UomId | bigint |  |  | → `mat.Uom` |
+| UnitPrice | decimal(19,4) |  |  |  |
+| CurrencyId | bigint |  |  | → `core.Currency` |
+| PriceDate | date |  |  |  |
+| SourceType | nvarchar(30) |  |  | QUOTATION · PURCHASE_ORDER · MANUAL · MARKET |
+| QuotationLineId | bigint | ✓ |  | → `pur.QuotationLine` |
+| PoLineId | bigint | ✓ |  | → `pur.PurchaseOrderLine` |
+| ProjectId | bigint | ✓ |  | → `prj.Project` |
+
+**Check:** `UnitPrice >= 0`
+
+## M04 – Cổng nhà cung cấp & hồ sơ nhà cung ứng (`sup`, giai đoạn 3)
+
+### `sup.VendorRegistration` <sub>ten</sub>
+Đăng ký tự phục vụ của NCC/thầu phụ (chờ duyệt → tạo Partner)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| RegistrationNo | nvarchar(50) |  |  |  |
+| CompanyName | nvarchar(255) |  |  |  |
+| TaxCode | nvarchar(20) |  |  |  |
+| Email | nvarchar(255) |  |  |  |
+| Phone | nvarchar(30) | ✓ |  |  |
+| Address | nvarchar(500) | ✓ |  |  |
+| VendorType | nvarchar(30) |  |  | SUPPLIER · SUBCONTRACTOR · BOTH |
+| Description | nvarchar(max) | ✓ |  |  |
+| ReviewedBy | bigint | ✓ |  | → `core.AppUser` |
+| ReviewedAt | datetime2(3) | ✓ |  |  |
+| PartnerId | bigint | ✓ |  | → `core.Partner` |
+| Status | nvarchar(30) |  | 'SUBMITTED' | SUBMITTED · APPROVED · REJECTED |
+
+**Unique:** (TenantId, RegistrationNo)
+
+### `sup.VendorProfile` <sub>ten</sub>
+Hồ sơ năng lực cung ứng / thầu phụ
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| PartnerId | bigint |  |  | → `core.Partner` |
+| EstablishedYear | smallint | ✓ |  |  |
+| CharterCapital | decimal(19,4) | ✓ |  |  |
+| EmployeeCount | int | ✓ |  |  |
+| SupplyCapacity | nvarchar(max) | ✓ |  |  |
+| ServiceAreas | nvarchar(1000) | ✓ |  |  |
+| Certifications | nvarchar(2000) | ✓ |  |  |
+| ApprovalStatus | nvarchar(30) |  | 'PENDING' | PENDING · APPROVED · REJECTED · SUSPENDED |
+| ApprovedBy | bigint | ✓ |  | → `core.AppUser` |
+| ApprovedAt | datetime2(3) | ✓ |  |  |
+
+**Unique:** (PartnerId)
+
+### `sup.VendorLegalDocument` <sub>line</sub>
+Hồ sơ pháp lý của NCC/thầu phụ (có hạn – cảnh báo hết hạn)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| PartnerId | bigint |  |  | → `core.Partner` |
+| DocType | nvarchar(30) |  |  | BUSINESS_LICENSE · TAX_REGISTRATION · ISO · PERMIT · FINANCIAL_STATEMENT · INSURANCE · OTHER |
+| DocNo | nvarchar(100) | ✓ |  |  |
+| IssueDate | date | ✓ |  |  |
+| ExpiryDate | date | ✓ |  |  |
+| DocumentId | bigint | ✓ |  | → `doc.Document` |
+| VerifiedBy | bigint | ✓ |  | → `core.AppUser` |
+| VerifiedAt | datetime2(3) | ✓ |  |  |
+
+### `sup.VendorMaterial` <sub>line</sub>
+Danh mục vật tư NCC cung ứng
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| PartnerId | bigint |  |  | → `core.Partner` |
+| MaterialId | bigint |  |  | → `mat.Material` |
+| VendorMaterialCode | nvarchar(100) | ✓ |  |  |
+| LeadTimeDays | int | ✓ |  |  |
+| MinOrderQty | decimal(19,6) | ✓ |  |  |
+| IsActive | bit |  | 1 |  |
+
+**Unique:** (PartnerId, MaterialId)
+
+### `sup.VendorTrade` <sub>line</sub>
+Chuyên ngành thi công của thầu phụ (phần thô, kết cấu, điện, nước, …)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| PartnerId | bigint |  |  | → `core.Partner` |
+| TradeId | bigint |  |  | → `core.LookupValue` |
+| ExperienceYears | int | ✓ |  |  |
+| MaxContractValue | decimal(19,4) | ✓ |  |  |
+
+**Unique:** (PartnerId, TradeId)
+
+## M05 – Quản lý thầu phụ (`sub`, giai đoạn 3)
+
+### `sub.WorkPackage` <sub>biz</sub>
+Gói công việc thầu phụ tách từ BOQ dự án
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| PackageCode | nvarchar(50) |  |  |  |
+| PackageName | nvarchar(255) |  |  |  |
+| TradeId | bigint | ✓ |  | → `core.LookupValue` |
+| ScopeOfWork | nvarchar(max) | ✓ |  |  |
+| BudgetAmount | decimal(19,4) |  | 0 |  |
+| PlannedStart | date | ✓ |  |  |
+| PlannedEnd | date | ✓ |  |  |
+| ContractId | bigint | ✓ |  | → `ctr.Contract` |
+| Status | nvarchar(30) |  | 'DRAFT' | DRAFT · BIDDING · AWARDED · CONTRACTED · CANCELLED |
+
+**Unique:** (ProjectId, PackageCode)
+
+### `sub.WorkPackageItem` <sub>line</sub>
+Dòng BOQ phân bổ vào gói (tổng phân bổ ≤ khối lượng BOQ)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| WorkPackageId | bigint |  |  | → `sub.WorkPackage` |
+| BoqItemId | bigint |  |  | → `est.BoqItem` |
+| Quantity | decimal(19,6) |  |  |  |
+| Note | nvarchar(500) | ✓ |  |  |
+
+**Unique:** (WorkPackageId, BoqItemId)
+
+**Check:** `Quantity > 0`
+
+### `sub.Violation` <sub>biz</sub>
+Vi phạm hợp đồng / chế tài
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| ContractId | bigint |  |  | → `ctr.Contract` |
+| PartnerId | bigint |  |  | → `core.Partner` |
+| ViolationDate | date |  |  |  |
+| ViolationType | nvarchar(30) |  |  | SCHEDULE · QUALITY · SAFETY · CONTRACT · OTHER |
+| Description | nvarchar(max) |  |  |  |
+| PenaltyAmount | decimal(19,4) |  | 0 |  |
+| Status | nvarchar(30) |  | 'OPEN' | OPEN · RESOLVED · WAIVED |
+
+### `sub.WarrantyClaim` <sub>biz</sub>
+Yêu cầu bảo hành
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| ContractId | bigint |  |  | → `ctr.Contract` |
+| ClaimDate | date |  |  |  |
+| Description | nvarchar(max) |  |  |  |
+| DueDate | date | ✓ |  |  |
+| ResolvedAt | datetime2(3) | ✓ |  |  |
+| CostAmount | decimal(19,4) |  | 0 |  |
+| Status | nvarchar(30) |  | 'OPEN' | OPEN · IN_PROGRESS · RESOLVED · REJECTED |
+
+## M09 – Mua hàng & Phiên báo giá (dùng chung NCC và thầu phụ) (`pur`, giai đoạn 3)
+
+### `pur.PurchasePlan` <sub>biz</sub>
+Kế hoạch mua hàng
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| PlanNo | nvarchar(50) |  |  |  |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| PeriodFrom | date |  |  |  |
+| PeriodTo | date |  |  |  |
+| Status | nvarchar(30) |  | 'DRAFT' | DRAFT · APPROVED · CLOSED |
+
+**Unique:** (CompanyId, PlanNo)
+
+### `pur.PurchasePlanLine` <sub>line</sub>
+Dòng kế hoạch mua
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| PlanId | bigint |  |  | → `pur.PurchasePlan` |
+| MaterialId | bigint |  |  | → `mat.Material` |
+| UomId | bigint |  |  | → `mat.Uom` |
+| Quantity | decimal(19,6) |  |  |  |
+| PlannedDate | date | ✓ |  |  |
+| BoqItemId | bigint | ✓ |  | → `est.BoqItem` |
+
+**Check:** `Quantity > 0`
+
+### `pur.PurchaseRequest` <sub>biz</sub>
+Đề nghị mua hàng
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| PrNo | nvarchar(50) |  |  |  |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| RequestDate | date |  |  |  |
+| RequiredDate | date | ✓ |  |  |
+| RequestedBy | bigint |  |  | → `core.AppUser` |
+| DepartmentId | bigint | ✓ |  | → `core.Department` |
+| Purpose | nvarchar(1000) | ✓ |  |  |
+| EstimatedAmount | decimal(19,4) |  | 0 |  |
+| WorkflowInstanceId | bigint | ✓ |  | → `wf.WorkflowInstance` |
+| Status | nvarchar(30) |  | 'DRAFT' | DRAFT · PENDING_APPROVAL · APPROVED · REJECTED · PARTIALLY_ORDERED · ORDERED · CANCELLED · CLOSED |
+
+**Unique:** (CompanyId, PrNo)
+
+### `pur.PurchaseRequestLine` <sub>line</sub>
+Dòng đề nghị mua (gắn BOQ, mã chi phí)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| PrId | bigint |  |  | → `pur.PurchaseRequest` |
+| LineNo | int |  |  |  |
+| MaterialId | bigint |  |  | → `mat.Material` |
+| Description | nvarchar(1000) | ✓ |  |  |
+| UomId | bigint |  |  | → `mat.Uom` |
+| Quantity | decimal(19,6) |  |  |  |
+| EstimatedUnitPrice | decimal(19,4) |  | 0 |  |
+| BoqItemId | bigint | ✓ |  | → `est.BoqItem` |
+| CostCodeId | bigint | ✓ |  | → `est.CostCode` |
+| RequiredDate | date | ✓ |  |  |
+| OrderedQuantity | decimal(19,6) |  | 0 |  |
+
+**Unique:** (PrId, LineNo)
+
+**Check:** `Quantity > 0`; `OrderedQuantity >= 0`
+
+### `pur.Rfq` <sub>biz</sub>
+Phiên yêu cầu báo giá (niêm phong, nhiều vòng) – vật tư hoặc gói thầu phụ
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| RfqNo | nvarchar(50) |  |  |  |
+| Title | nvarchar(255) |  |  |  |
+| RfqType | nvarchar(30) |  |  | MATERIAL · SUBCONTRACT · SERVICE |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| PurchaseRequestId | bigint | ✓ |  | → `pur.PurchaseRequest` |
+| WorkPackageId | bigint | ✓ |  | → `sub.WorkPackage` |
+| RoundNo | int |  | 1 |  |
+| PreviousRoundId | bigint | ✓ |  | → `pur.Rfq` |
+| IssueDate | datetime2(3) | ✓ |  |  |
+| DeadlineAt | datetime2(3) |  |  |  |
+| IsSealed | bit |  | 1 |  |
+| ClosedAt | datetime2(3) | ✓ |  |  |
+| ClosedBy | bigint | ✓ |  | → `core.AppUser` |
+| OpenedAt | datetime2(3) | ✓ |  |  |
+| OpenedBy | bigint | ✓ |  | → `core.AppUser` |
+| CurrencyId | bigint |  |  | → `core.Currency` |
+| DeliveryLocation | nvarchar(500) | ✓ |  |  |
+| Terms | nvarchar(max) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'DRAFT' | DRAFT · OPEN · CLOSED · OPENED · AWARDED · CANCELLED |
+
+**Unique:** (CompanyId, RfqNo)
+
+**Check:** `RfqType <> 'SUBCONTRACT' OR WorkPackageId IS NOT NULL`; `OpenedAt IS NULL OR ClosedAt IS NOT NULL`
+
+### `pur.RfqLine` <sub>line</sub>
+Dòng yêu cầu báo giá
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| RfqId | bigint |  |  | → `pur.Rfq` |
+| LineNo | int |  |  |  |
+| MaterialId | bigint | ✓ |  | → `mat.Material` |
+| BoqItemId | bigint | ✓ |  | → `est.BoqItem` |
+| PrLineId | bigint | ✓ |  | → `pur.PurchaseRequestLine` |
+| Description | nvarchar(1000) |  |  |  |
+| Specification | nvarchar(2000) | ✓ |  |  |
+| UomId | bigint |  |  | → `mat.Uom` |
+| Quantity | decimal(19,6) |  |  |  |
+
+**Unique:** (RfqId, LineNo)
+
+**Check:** `Quantity > 0`
+
+### `pur.RfqInvitation` <sub>line</sub>
+Lời mời từng NCC – đường link riêng (lưu hash token)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| RfqId | bigint |  |  | → `pur.Rfq` |
+| PartnerId | bigint |  |  | → `core.Partner` |
+| ContactEmail | nvarchar(255) |  |  |  |
+| AccessTokenHash | nvarchar(128) |  |  |  |
+| TokenExpiresAt | datetime2(3) |  |  |  |
+| InvitedAt | datetime2(3) |  |  |  |
+| EmailSentAt | datetime2(3) | ✓ |  |  |
+| FirstViewedAt | datetime2(3) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'INVITED' | INVITED · VIEWED · SUBMITTED · DECLINED · EXPIRED |
+
+**Unique:** (RfqId, PartnerId); (AccessTokenHash)
+
+### `pur.Quotation` <sub>line</sub>
+Báo giá (mỗi lần sửa = một Revision mới, bản cũ SUPERSEDED)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| RfqId | bigint |  |  | → `pur.Rfq` |
+| InvitationId | bigint |  |  | → `pur.RfqInvitation` |
+| PartnerId | bigint |  |  | → `core.Partner` |
+| RevisionNo | int |  |  |  |
+| IsLatest | bit |  | 1 |  |
+| SubmittedAt | datetime2(3) |  |  |  |
+| SubmittedByUserId | bigint | ✓ |  | → `core.AppUser` |
+| SubmittedByName | nvarchar(150) |  |  |  |
+| SubmittedIp | nvarchar(64) | ✓ |  |  |
+| ValidUntil | date | ✓ |  |  |
+| DeliveryDays | int | ✓ |  |  |
+| PaymentTerms | nvarchar(1000) | ✓ |  |  |
+| WarrantyMonths | int | ✓ |  |  |
+| ShippingCost | decimal(19,4) |  | 0 |  |
+| OtherCost | decimal(19,4) |  | 0 |  |
+| DiscountAmount | decimal(19,4) |  | 0 |  |
+| SubtotalAmount | decimal(19,4) |  | 0 |  |
+| VatAmount | decimal(19,4) |  | 0 |  |
+| TotalAmount | decimal(19,4) |  | 0 |  |
+| ProposedStartDate | date | ✓ |  |  |
+| ProposedDurationDays | int | ✓ |  |  |
+| Note | nvarchar(max) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'SUBMITTED' | SUBMITTED · SUPERSEDED · WITHDRAWN |
+
+**Unique:** (RfqId, PartnerId, RevisionNo); (RfqId, PartnerId) WHERE IsLatest = 1
+
+### `pur.QuotationLine` <sub>line</sub>
+Đơn giá theo từng dòng
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| QuotationId | bigint |  |  | → `pur.Quotation` |
+| RfqLineId | bigint |  |  | → `pur.RfqLine` |
+| Quantity | decimal(19,6) |  |  |  |
+| UnitPrice | decimal(19,4) |  |  |  |
+| VatRate | decimal(9,4) |  | 0 |  |
+| BrandOffered | nvarchar(150) | ✓ |  |  |
+| Origin | nvarchar(100) | ✓ |  |  |
+| DeliveryDays | int | ✓ |  |  |
+| Note | nvarchar(1000) | ✓ |  |  |
+| Amount | computed | | | `CAST(Quantity * UnitPrice AS decimal(19,4)) PERSISTED` |
+
+**Unique:** (QuotationId, RfqLineId)
+
+**Check:** `UnitPrice >= 0`; `Quantity >= 0`
+
+### `pur.BidEvaluation` <sub>line</sub>
+Chấm điểm đa tiêu chí (giá, năng lực, kinh nghiệm, tiến độ, chất lượng, lịch sử)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| RfqId | bigint |  |  | → `pur.Rfq` |
+| QuotationId | bigint |  |  | → `pur.Quotation` |
+| PartnerId | bigint |  |  | → `core.Partner` |
+| PriceScore | decimal(18,4) |  | 0 |  |
+| CapabilityScore | decimal(18,4) |  | 0 |  |
+| ExperienceScore | decimal(18,4) |  | 0 |  |
+| ScheduleScore | decimal(18,4) |  | 0 |  |
+| QualityScore | decimal(18,4) |  | 0 |  |
+| HistoryScore | decimal(18,4) |  | 0 |  |
+| TotalScore | decimal(18,4) |  | 0 |  |
+| Rank | int | ✓ |  |  |
+| EvaluatorUserId | bigint |  |  | → `core.AppUser` |
+| Note | nvarchar(2000) | ✓ |  |  |
+
+**Unique:** (QuotationId, EvaluatorUserId)
+
+### `pur.RfqAward` <sub>biz</sub>
+Đề xuất & quyết định trúng thầu (người có thẩm quyền phê duyệt)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| RfqId | bigint |  |  | → `pur.Rfq` |
+| QuotationId | bigint |  |  | → `pur.Quotation` |
+| PartnerId | bigint |  |  | → `core.Partner` |
+| AwardedAmount | decimal(19,4) |  |  |  |
+| Reason | nvarchar(2000) | ✓ |  |  |
+| IsAiSuggested | bit |  | 0 |  |
+| WorkflowInstanceId | bigint | ✓ |  | → `wf.WorkflowInstance` |
+| ApprovedAt | datetime2(3) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'PROPOSED' | PROPOSED · PENDING_APPROVAL · APPROVED · REJECTED · CANCELLED |
+
+### `pur.RfqAwardLine` <sub>line</sub>
+Trao thầu theo dòng (cho phép chia nhiều NCC)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| AwardId | bigint |  |  | → `pur.RfqAward` |
+| RfqLineId | bigint |  |  | → `pur.RfqLine` |
+| QuotationLineId | bigint |  |  | → `pur.QuotationLine` |
+| Quantity | decimal(19,6) |  |  |  |
+| UnitPrice | decimal(19,4) |  |  |  |
+
+**Unique:** (AwardId, RfqLineId)
+
+**Check:** `Quantity > 0`
+
+### `pur.PurchaseOrder` <sub>biz</sub>
+Đơn đặt hàng
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| PoNo | nvarchar(50) |  |  |  |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| SupplierPartnerId | bigint |  |  | → `core.Partner` |
+| RfqAwardId | bigint | ✓ |  | → `pur.RfqAward` |
+| ContractId | bigint | ✓ |  | → `ctr.Contract` |
+| OrderDate | date |  |  |  |
+| ExpectedDeliveryDate | date | ✓ |  |  |
+| DeliveryWarehouseId | bigint | ✓ |  | → `inv.Warehouse` |
+| CurrencyId | bigint |  |  | → `core.Currency` |
+| PaymentTerms | nvarchar(1000) | ✓ |  |  |
+| SubtotalAmount | decimal(19,4) |  | 0 |  |
+| VatAmount | decimal(19,4) |  | 0 |  |
+| TotalAmount | decimal(19,4) |  | 0 |  |
+| WorkflowInstanceId | bigint | ✓ |  | → `wf.WorkflowInstance` |
+| Status | nvarchar(30) |  | 'DRAFT' | DRAFT · PENDING_APPROVAL · APPROVED · SENT · PARTIALLY_RECEIVED · RECEIVED · CLOSED · CANCELLED |
+
+**Unique:** (CompanyId, PoNo)
+
+### `pur.PurchaseOrderLine` <sub>line</sub>
+Dòng đơn hàng (theo dõi nhận/trả/hóa đơn)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| PoId | bigint |  |  | → `pur.PurchaseOrder` |
+| LineNo | int |  |  |  |
+| MaterialId | bigint |  |  | → `mat.Material` |
+| Description | nvarchar(1000) | ✓ |  |  |
+| UomId | bigint |  |  | → `mat.Uom` |
+| Quantity | decimal(19,6) |  |  |  |
+| UnitPrice | decimal(19,4) |  |  |  |
+| VatRate | decimal(9,4) |  | 0 |  |
+| PrLineId | bigint | ✓ |  | → `pur.PurchaseRequestLine` |
+| AwardLineId | bigint | ✓ |  | → `pur.RfqAwardLine` |
+| BoqItemId | bigint | ✓ |  | → `est.BoqItem` |
+| CostCodeId | bigint | ✓ |  | → `est.CostCode` |
+| ReceivedQuantity | decimal(19,6) |  | 0 |  |
+| ReturnedQuantity | decimal(19,6) |  | 0 |  |
+| InvoicedQuantity | decimal(19,6) |  | 0 |  |
+| Amount | computed | | | `CAST(Quantity * UnitPrice AS decimal(19,4)) PERSISTED` |
+
+**Unique:** (PoId, LineNo)
+
+**Check:** `Quantity > 0`; `UnitPrice >= 0`; `ReceivedQuantity >= 0`; `ReturnedQuantity <= ReceivedQuantity`; `InvoicedQuantity <= ReceivedQuantity - ReturnedQuantity`
+
+### `pur.Delivery` <sub>line</sub>
+Theo dõi giao hàng của PO
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| PoId | bigint |  |  | → `pur.PurchaseOrder` |
+| DeliveryNo | nvarchar(50) |  |  |  |
+| ExpectedDate | date | ✓ |  |  |
+| ActualDate | date | ✓ |  |  |
+| Carrier | nvarchar(150) | ✓ |  |  |
+| VehicleNo | nvarchar(30) | ✓ |  |  |
+| Note | nvarchar(1000) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'SCHEDULED' | SCHEDULED · IN_TRANSIT · DELIVERED · DELAYED · CANCELLED |
+
+**Unique:** (PoId, DeliveryNo)
+
+## M07 – Quản lý hợp đồng (thu & chi) (`ctr`, giai đoạn 2)
+
+### `ctr.Contract` <sub>biz</sub>
+Hợp đồng chủ đầu tư / tổng thầu / thầu phụ / NCC / dịch vụ
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| ContractNo | nvarchar(50) |  |  |  |
+| ContractName | nvarchar(255) |  |  |  |
+| ContractType | nvarchar(30) |  |  | INVESTOR · MAIN_CONTRACTOR · SUBCONTRACT · SUPPLY · SERVICE · EQUIPMENT_RENTAL |
+| Direction | nvarchar(30) |  |  | REVENUE · COST |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| PartnerId | bigint |  |  | → `core.Partner` |
+| ParentContractId | bigint | ✓ |  | → `ctr.Contract` |
+| SignedDate | date | ✓ |  |  |
+| EffectiveDate | date | ✓ |  |  |
+| ExpiryDate | date | ✓ |  |  |
+| CurrencyId | bigint |  |  | → `core.Currency` |
+| OriginalValue | decimal(19,4) |  | 0 |  |
+| ApprovedVariationValue | decimal(19,4) |  | 0 |  |
+| VatRate | decimal(9,4) |  | 0 |  |
+| AdvancePercent | decimal(9,4) |  | 0 |  |
+| RetentionPercent | decimal(9,4) |  | 0 |  |
+| WarrantyMonths | int |  | 0 |  |
+| PricingType | nvarchar(30) |  | 'UNIT_PRICE' | LUMP_SUM · UNIT_PRICE · COST_PLUS · MIXED |
+| BoqId | bigint | ✓ |  | → `est.Boq` |
+| WorkPackageId | bigint | ✓ |  | → `sub.WorkPackage` |
+| RfqAwardId | bigint | ✓ |  | → `pur.RfqAward` |
+| TenderPackageId | bigint | ✓ |  | → `tnd.TenderPackage` |
+| OwnerUserId | bigint | ✓ |  | → `core.AppUser` |
+| WorkflowInstanceId | bigint | ✓ |  | → `wf.WorkflowInstance` |
+| Note | nvarchar(max) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'DRAFT' | DRAFT · PENDING_APPROVAL · ACTIVE · SUSPENDED · COMPLETED · LIQUIDATED · TERMINATED · CANCELLED |
+| CurrentValue | computed | | | `CAST(OriginalValue + ApprovedVariationValue AS decimal(19,4)) PERSISTED` |
+
+**Unique:** (CompanyId, ContractNo)
+
+**Check:** `OriginalValue >= 0`; `AdvancePercent BETWEEN 0 AND 100`; `RetentionPercent BETWEEN 0 AND 100`; `(Direction = 'REVENUE' AND ContractType IN ('INVESTOR','MAIN_CONTRACTOR')) OR (Direction = 'COST' AND ContractType NOT IN ('INVESTOR'))`
+
+### `ctr.Appendix` <sub>line</sub>
+Phụ lục hợp đồng (phát sinh, gia hạn, điều chỉnh giá)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| ContractId | bigint |  |  | → `ctr.Contract` |
+| AppendixNo | nvarchar(50) |  |  |  |
+| AppendixType | nvarchar(30) |  |  | VARIATION · EXTENSION · PRICE_ADJUSTMENT · OTHER |
+| SignedDate | date | ✓ |  |  |
+| ValueChange | decimal(19,4) |  | 0 |  |
+| NewExpiryDate | date | ✓ |  |  |
+| Description | nvarchar(max) | ✓ |  |  |
+| WorkflowInstanceId | bigint | ✓ |  | → `wf.WorkflowInstance` |
+| Status | nvarchar(30) |  | 'DRAFT' | DRAFT · PENDING_APPROVAL · APPROVED · REJECTED |
+
+**Unique:** (ContractId, AppendixNo)
+
+### `ctr.PaymentTerm` <sub>line</sub>
+Điều khoản / đợt thanh toán
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| ContractId | bigint |  |  | → `ctr.Contract` |
+| TermNo | int |  |  |  |
+| Description | nvarchar(500) |  |  |  |
+| TermType | nvarchar(30) |  |  | ADVANCE · PROGRESS · MILESTONE · FINAL · RETENTION_RELEASE |
+| Percent | decimal(9,4) | ✓ |  |  |
+| Amount | decimal(19,4) | ✓ |  |  |
+| MilestoneId | bigint | ✓ |  | → `prj.Milestone` |
+| DueDays | int | ✓ |  |  |
+| PlannedDate | date | ✓ |  |  |
+
+**Unique:** (ContractId, TermNo)
+
+### `ctr.Guarantee` <sub>line</sub>
+Bảo lãnh (dự thầu, thực hiện HĐ, tạm ứng, bảo hành)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| ContractId | bigint | ✓ |  | → `ctr.Contract` |
+| TenderPackageId | bigint | ✓ |  | → `tnd.TenderPackage` |
+| GuaranteeType | nvarchar(30) |  |  | BID · PERFORMANCE · ADVANCE · WARRANTY |
+| IssuingBank | nvarchar(150) |  |  |  |
+| GuaranteeNo | nvarchar(100) |  |  |  |
+| Amount | decimal(19,4) |  |  |  |
+| IssueDate | date |  |  |  |
+| ExpiryDate | date |  |  |  |
+| DocumentId | bigint | ✓ |  | → `doc.Document` |
+| Status | nvarchar(30) |  | 'ACTIVE' | ACTIVE · RELEASED · EXPIRED · CLAIMED |
+
+**Check:** `ContractId IS NOT NULL OR TenderPackageId IS NOT NULL`; `ExpiryDate >= IssueDate`
+
+### `ctr.ContractLine` <sub>line</sub>
+Khối lượng hợp đồng theo dòng BOQ + kiểm soát nghiệm thu lũy kế (chặn ghi trùng ở mức DB)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| ContractId | bigint |  |  | → `ctr.Contract` |
+| BoqItemId | bigint |  |  | → `est.BoqItem` |
+| ContractQuantity | decimal(19,6) |  |  |  |
+| VariationQuantity | decimal(19,6) |  | 0 |  |
+| UnitPrice | decimal(19,4) |  |  |  |
+| AcceptedQuantity | decimal(19,6) |  | 0 |  |
+
+**Unique:** (ContractId, BoqItemId)
+
+**Check:** `ContractQuantity >= 0`; `AcceptedQuantity >= 0`; `AcceptedQuantity <= ContractQuantity + VariationQuantity`
+
+### `ctr.Variation` <sub>biz</sub>
+Phát sinh (Variation Order)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| ContractId | bigint |  |  | → `ctr.Contract` |
+| VariationNo | nvarchar(50) |  |  |  |
+| Title | nvarchar(255) |  |  |  |
+| Reason | nvarchar(max) | ✓ |  |  |
+| VariationType | nvarchar(30) |  |  | ADDITION · OMISSION · SUBSTITUTION |
+| ProposedAmount | decimal(19,4) |  | 0 |  |
+| ApprovedAmount | decimal(19,4) | ✓ |  |  |
+| TimeImpactDays | int |  | 0 |  |
+| AppendixId | bigint | ✓ |  | → `ctr.Appendix` |
+| WorkflowInstanceId | bigint | ✓ |  | → `wf.WorkflowInstance` |
+| Status | nvarchar(30) |  | 'DRAFT' | DRAFT · PENDING_APPROVAL · APPROVED · REJECTED · CANCELLED |
+
+**Unique:** (ContractId, VariationNo)
+
+### `ctr.VariationLine` <sub>line</sub>
+Dòng phát sinh
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| VariationId | bigint |  |  | → `ctr.Variation` |
+| BoqItemId | bigint | ✓ |  | → `est.BoqItem` |
+| Description | nvarchar(1000) |  |  |  |
+| UomId | bigint | ✓ |  | → `mat.Uom` |
+| Quantity | decimal(19,6) |  |  |  |
+| UnitPrice | decimal(19,4) |  |  |  |
+| Amount | computed | | | `CAST(Quantity * UnitPrice AS decimal(19,4)) PERSISTED` |
+
+### `ctr.Liquidation` <sub>line</sub>
+Thanh lý hợp đồng
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| ContractId | bigint |  |  | → `ctr.Contract` |
+| LiquidationDate | date |  |  |  |
+| FinalValue | decimal(19,4) |  |  |  |
+| PaidAmount | decimal(19,4) |  |  |  |
+| RetentionAmount | decimal(19,4) |  | 0 |  |
+| Note | nvarchar(max) | ✓ |  |  |
+| DocumentId | bigint | ✓ |  | → `doc.Document` |
+| WorkflowInstanceId | bigint | ✓ |  | → `wf.WorkflowInstance` |
+| Status | nvarchar(30) |  | 'DRAFT' | DRAFT · PENDING_APPROVAL · APPROVED |
+
+**Unique:** (ContractId)
+
+## M10 – Quản lý kho (`inv`, giai đoạn 3)
+
+### `inv.Warehouse` <sub>biz</sub>
+Kho tổng / kho công trình / kho chi nhánh
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| WarehouseCode | nvarchar(50) |  |  |  |
+| WarehouseName | nvarchar(255) |  |  |  |
+| WarehouseType | nvarchar(30) |  |  | CENTRAL · SITE · BRANCH |
+| ProjectId | bigint | ✓ |  | → `prj.Project` |
+| BranchId | bigint | ✓ |  | → `core.Branch` |
+| Address | nvarchar(500) | ✓ |  |  |
+| KeeperUserId | bigint | ✓ |  | → `core.AppUser` |
+| Status | nvarchar(30) |  | 'ACTIVE' | ACTIVE · CLOSED |
+
+**Unique:** (CompanyId, WarehouseCode)
+
+**Check:** `WarehouseType <> 'SITE' OR ProjectId IS NOT NULL`
+
+### `inv.Lot` <sub>line</sub>
+Lô hàng
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| MaterialId | bigint |  |  | → `mat.Material` |
+| LotNo | nvarchar(100) |  |  |  |
+| ManufactureDate | date | ✓ |  |  |
+| ExpiryDate | date | ✓ |  |  |
+
+**Unique:** (TenantId, MaterialId, LotNo)
+
+### `inv.Serial` <sub>line</sub>
+Số serial (khi cần)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| MaterialId | bigint |  |  | → `mat.Material` |
+| SerialNo | nvarchar(100) |  |  |  |
+| LotId | bigint | ✓ |  | → `inv.Lot` |
+| WarehouseId | bigint | ✓ |  | → `inv.Warehouse` |
+| Status | nvarchar(30) |  | 'IN_STOCK' | IN_STOCK · ISSUED · RETURNED · DAMAGED |
+
+**Unique:** (TenantId, MaterialId, SerialNo)
+
+### `inv.StockDocument` <sub>biz</sub>
+Chứng từ kho: nhập, xuất, chuyển, điều chỉnh, trả NCC, nhập trả, hỏng
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| DocNo | nvarchar(50) |  |  |  |
+| DocType | nvarchar(30) |  |  | RECEIPT · ISSUE · TRANSFER_OUT · TRANSFER_IN · ADJUSTMENT · RETURN_TO_SUPPLIER · RETURN_FROM_SITE · DAMAGE |
+| WarehouseId | bigint |  |  | → `inv.Warehouse` |
+| CounterWarehouseId | bigint | ✓ |  | → `inv.Warehouse` |
+| TransferPairId | bigint | ✓ |  | → `inv.StockDocument` |
+| ProjectId | bigint | ✓ |  | → `prj.Project` |
+| PoId | bigint | ✓ |  | → `pur.PurchaseOrder` |
+| DeliveryId | bigint | ✓ |  | → `pur.Delivery` |
+| PartnerId | bigint | ✓ |  | → `core.Partner` |
+| IssuedToUserId | bigint | ✓ |  | → `core.AppUser` |
+| WbsItemId | bigint | ✓ |  | → `prj.WbsItem` |
+| StockCountId | bigint | ✓ |  | → `inv.StockCount` |
+| DocDate | date |  |  |  |
+| FiscalPeriodId | bigint | ✓ |  | → `core.FiscalPeriod` |
+| Reason | nvarchar(1000) | ✓ |  |  |
+| PostedAt | datetime2(3) | ✓ |  |  |
+| PostedBy | bigint | ✓ |  | → `core.AppUser` |
+| Status | nvarchar(30) |  | 'DRAFT' | DRAFT · POSTED · CANCELLED |
+
+**Unique:** (CompanyId, DocNo)
+
+**Check:** `DocType NOT IN ('TRANSFER_OUT','TRANSFER_IN') OR CounterWarehouseId IS NOT NULL`; `DocType <> 'RETURN_TO_SUPPLIER' OR PartnerId IS NOT NULL`
+
+### `inv.StockDocumentLine` <sub>line</sub>
+Dòng chứng từ kho
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| DocumentId | bigint |  |  | → `inv.StockDocument` |
+| LineNo | int |  |  |  |
+| MaterialId | bigint |  |  | → `mat.Material` |
+| LotId | bigint | ✓ |  | → `inv.Lot` |
+| SerialId | bigint | ✓ |  | → `inv.Serial` |
+| UomId | bigint |  |  | → `mat.Uom` |
+| Quantity | decimal(19,6) |  |  |  |
+| BaseQuantity | decimal(19,6) |  |  |  |
+| UnitCost | decimal(19,4) |  | 0 |  |
+| PoLineId | bigint | ✓ |  | → `pur.PurchaseOrderLine` |
+| BoqItemId | bigint | ✓ |  | → `est.BoqItem` |
+| CostCodeId | bigint | ✓ |  | → `est.CostCode` |
+| QcStatus | nvarchar(30) |  | 'NA' | NA · PENDING · PASSED · FAILED |
+| Note | nvarchar(500) | ✓ |  |  |
+| Amount | computed | | | `CAST(BaseQuantity * UnitCost AS decimal(19,4)) PERSISTED` |
+
+**Unique:** (DocumentId, LineNo)
+
+**Check:** `Quantity <> 0`; `UnitCost >= 0`
+
+### `inv.StockBalance` <sub>line</sub>
+Tồn kho hiện thời (cập nhật trong transaction khi ghi sổ)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| WarehouseId | bigint |  |  | → `inv.Warehouse` |
+| MaterialId | bigint |  |  | → `mat.Material` |
+| LotId | bigint | ✓ |  | → `inv.Lot` |
+| Quantity | decimal(19,6) |  | 0 |  |
+| ReservedQuantity | decimal(19,6) |  | 0 |  |
+| AvgUnitCost | decimal(19,4) |  | 0 |  |
+| TotalValue | decimal(19,4) |  | 0 |  |
+| LastMovementAt | datetime2(3) | ✓ |  |  |
+
+**Unique:** (WarehouseId, MaterialId, LotId)
+
+**Check:** `Quantity >= 0`; `ReservedQuantity >= 0`
+
+### `inv.StockLedger` <sub>log</sub>
+Sổ kho bất biến (nguồn báo cáo Nhập – Xuất – Tồn)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| WarehouseId | bigint |  |  | → `inv.Warehouse` |
+| MaterialId | bigint |  |  | → `mat.Material` |
+| LotId | bigint | ✓ |  | → `inv.Lot` |
+| DocumentLineId | bigint |  |  | → `inv.StockDocumentLine` |
+| ProjectId | bigint | ✓ |  | → `prj.Project` |
+| MovementDate | date |  |  |  |
+| QtyIn | decimal(19,6) |  | 0 |  |
+| QtyOut | decimal(19,6) |  | 0 |  |
+| UnitCost | decimal(19,4) |  | 0 |  |
+| ValueIn | decimal(19,4) |  | 0 |  |
+| ValueOut | decimal(19,4) |  | 0 |  |
+| BalanceQty | decimal(19,6) |  |  |  |
+
+**Unique:** (DocumentLineId)
+
+**Check:** `QtyIn >= 0`; `QtyOut >= 0`
+
+### `inv.StockCount` <sub>biz</sub>
+Phiếu kiểm kê
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| CountNo | nvarchar(50) |  |  |  |
+| WarehouseId | bigint |  |  | → `inv.Warehouse` |
+| CountDate | date |  |  |  |
+| Note | nvarchar(1000) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'DRAFT' | DRAFT · COUNTING · COMPLETED · ADJUSTED |
+
+**Unique:** (CompanyId, CountNo)
+
+### `inv.StockCountLine` <sub>line</sub>
+Dòng kiểm kê
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CountId | bigint |  |  | → `inv.StockCount` |
+| MaterialId | bigint |  |  | → `mat.Material` |
+| LotId | bigint | ✓ |  | → `inv.Lot` |
+| SystemQuantity | decimal(19,6) |  |  |  |
+| CountedQuantity | decimal(19,6) | ✓ |  |  |
+| DiffQuantity | computed | | | `CAST(ISNULL(CountedQuantity, SystemQuantity) - SystemQuantity AS decimal(19,6)) PERSISTED` |
+
+**Unique:** (CountId, MaterialId, LotId)
+
+### `inv.MinStockLevel` <sub>line</sub>
+Tồn tối thiểu & điểm đặt hàng
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| WarehouseId | bigint |  |  | → `inv.Warehouse` |
+| MaterialId | bigint |  |  | → `mat.Material` |
+| MinQuantity | decimal(19,6) |  |  |  |
+| ReorderQuantity | decimal(19,6) |  | 0 |  |
+
+**Unique:** (WarehouseId, MaterialId)
+
+**Check:** `MinQuantity >= 0`
+
+## M11 – Quản lý thi công (`ops`, giai đoạn 4)
+
+### `ops.SiteDiary` <sub>biz</sub>
+Nhật ký công trình (một ngày / một dự án)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| DiaryDate | date |  |  |  |
+| WeatherMorning | nvarchar(50) | ✓ |  |  |
+| WeatherAfternoon | nvarchar(50) | ✓ |  |  |
+| TemperatureC | decimal(18,4) | ✓ |  |  |
+| ManpowerCount | int |  | 0 |  |
+| EquipmentSummary | nvarchar(2000) | ✓ |  |  |
+| WorkSummary | nvarchar(max) | ✓ |  |  |
+| Issues | nvarchar(max) | ✓ |  |  |
+| Instructions | nvarchar(max) | ✓ |  |  |
+| ConfirmedBy | bigint | ✓ |  | → `core.AppUser` |
+| ConfirmedAt | datetime2(3) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'DRAFT' | DRAFT · SUBMITTED · CONFIRMED |
+
+**Unique:** (ProjectId, DiaryDate)
+
+### `ops.SiteDiaryManpower` <sub>line</sub>
+Nhân lực theo đội/thầu phụ trong ngày
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| DiaryId | bigint |  |  | → `ops.SiteDiary` |
+| PartnerId | bigint | ✓ |  | → `core.Partner` |
+| TradeName | nvarchar(100) |  |  |  |
+| HeadCount | int |  |  |  |
+
+**Check:** `HeadCount >= 0`
+
+### `ops.ProgressEntry` <sub>biz</sub>
+Khối lượng thi công thực hiện (từ hiện trường/mobile)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| WbsItemId | bigint | ✓ |  | → `prj.WbsItem` |
+| BoqItemId | bigint | ✓ |  | → `est.BoqItem` |
+| ContractId | bigint | ✓ |  | → `ctr.Contract` |
+| EntryDate | date |  |  |  |
+| Quantity | decimal(19,6) |  | 0 |  |
+| ProgressPercent | decimal(9,4) | ✓ |  |  |
+| SiteDiaryId | bigint | ✓ |  | → `ops.SiteDiary` |
+| ReportedBy | bigint |  |  | → `core.AppUser` |
+| VerifiedBy | bigint | ✓ |  | → `core.AppUser` |
+| Note | nvarchar(2000) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'DRAFT' | DRAFT · SUBMITTED · VERIFIED · REJECTED |
+
+**Check:** `WbsItemId IS NOT NULL OR BoqItemId IS NOT NULL`; `Quantity >= 0`
+
+### `ops.QualityInspection` <sub>biz</sub>
+Kiểm tra chất lượng (vật tư đầu vào, công việc, điểm dừng)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| InspectionNo | nvarchar(50) |  |  |  |
+| InspectionType | nvarchar(30) |  |  | MATERIAL_INCOMING · WORK · HOLD_POINT · FINAL |
+| WbsItemId | bigint | ✓ |  | → `prj.WbsItem` |
+| StockDocumentId | bigint | ✓ |  | → `inv.StockDocument` |
+| InspectionDate | date |  |  |  |
+| InspectorUserId | bigint |  |  | → `core.AppUser` |
+| Findings | nvarchar(max) | ✓ |  |  |
+| Result | nvarchar(30) |  | 'PENDING' | PENDING · PASS · FAIL · CONDITIONAL |
+| Status | nvarchar(30) |  | 'DRAFT' | DRAFT · DONE |
+
+**Unique:** (ProjectId, InspectionNo)
+
+### `ops.NonConformance` <sub>biz</sub>
+Phiếu không phù hợp (NCR)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| InspectionId | bigint | ✓ |  | → `ops.QualityInspection` |
+| NcrNo | nvarchar(50) |  |  |  |
+| Description | nvarchar(max) |  |  |  |
+| Severity | nvarchar(30) |  |  | MINOR · MAJOR · CRITICAL |
+| ResponsiblePartnerId | bigint | ✓ |  | → `core.Partner` |
+| DueDate | date | ✓ |  |  |
+| ClosedAt | datetime2(3) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'OPEN' | OPEN · IN_PROGRESS · CLOSED |
+
+**Unique:** (ProjectId, NcrNo)
+
+### `ops.SafetyRecord` <sub>biz</sub>
+An toàn lao động (kiểm tra, huấn luyện, vi phạm)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| RecordType | nvarchar(30) |  |  | INSPECTION · TOOLBOX_TALK · VIOLATION · TRAINING · PERMIT |
+| RecordDate | date |  |  |  |
+| Description | nvarchar(max) |  |  |  |
+| Severity | nvarchar(30) | ✓ |  | LOW · MEDIUM · HIGH |
+| ResponsiblePartnerId | bigint | ✓ |  | → `core.Partner` |
+| CorrectiveAction | nvarchar(max) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'OPEN' | OPEN · CLOSED |
+
+### `ops.Incident` <sub>biz</sub>
+Sự cố công trường
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| IncidentNo | nvarchar(50) |  |  |  |
+| IncidentAt | datetime2(3) |  |  |  |
+| IncidentType | nvarchar(30) |  |  | ACCIDENT · NEAR_MISS · DAMAGE · ENVIRONMENT · QUALITY · OTHER |
+| Severity | nvarchar(30) |  |  | LOW · MEDIUM · HIGH · CRITICAL |
+| Location | nvarchar(255) | ✓ |  |  |
+| Description | nvarchar(max) |  |  |  |
+| InjuredCount | int |  | 0 |  |
+| RootCause | nvarchar(max) | ✓ |  |  |
+| CorrectiveAction | nvarchar(max) | ✓ |  |  |
+| ReportedBy | bigint |  |  | → `core.AppUser` |
+| Status | nvarchar(30) |  | 'REPORTED' | REPORTED · INVESTIGATING · RESOLVED · CLOSED |
+
+**Unique:** (ProjectId, IncidentNo)
+
+### `ops.SitePhoto` <sub>log</sub>
+Ảnh hiện trường (tệp lưu ở doc.Document, có GPS)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| DocumentId | bigint |  |  | → `doc.Document` |
+| TakenAt | datetime2(3) | ✓ |  |  |
+| Latitude | decimal(9,6) | ✓ |  |  |
+| Longitude | decimal(9,6) | ✓ |  |  |
+| Caption | nvarchar(500) | ✓ |  |  |
+| WbsItemId | bigint | ✓ |  | → `prj.WbsItem` |
+| SiteDiaryId | bigint | ✓ |  | → `ops.SiteDiary` |
+| IncidentId | bigint | ✓ |  | → `ops.Incident` |
+| CreatedBy | bigint | ✓ |  | → `core.AppUser` |
+
+## M12 – Nghiệm thu, khối lượng & hồ sơ thanh toán (`acp`, giai đoạn 4)
+
+### `acp.Acceptance` <sub>biz</sub>
+Biên bản nghiệm thu (nội bộ, thầu phụ, chủ đầu tư, giai đoạn, vật tư)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| AcceptanceNo | nvarchar(50) |  |  |  |
+| AcceptanceType | nvarchar(30) |  |  | WORK · STAGE · MATERIAL_INCOMING · SUBCONTRACTOR · INVESTOR |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| ContractId | bigint | ✓ |  | → `ctr.Contract` |
+| PartnerId | bigint | ✓ |  | → `core.Partner` |
+| MilestoneId | bigint | ✓ |  | → `prj.Milestone` |
+| WbsItemId | bigint | ✓ |  | → `prj.WbsItem` |
+| InspectionId | bigint | ✓ |  | → `ops.QualityInspection` |
+| PeriodFrom | date | ✓ |  |  |
+| PeriodTo | date | ✓ |  |  |
+| AcceptanceDate | date |  |  |  |
+| IsInternal | bit |  | 0 |  |
+| TotalAmount | decimal(19,4) |  | 0 |  |
+| WorkflowInstanceId | bigint | ✓ |  | → `wf.WorkflowInstance` |
+| ApprovedAt | datetime2(3) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'DRAFT' | DRAFT · PENDING_APPROVAL · APPROVED · REJECTED · CANCELLED |
+
+**Unique:** (CompanyId, AcceptanceNo)
+
+**Check:** `AcceptanceType NOT IN ('SUBCONTRACTOR','INVESTOR') OR ContractId IS NOT NULL`
+
+### `acp.AcceptanceLine` <sub>line</sub>
+Khối lượng nghiệm thu kỳ này (đối chiếu HĐ & lũy kế kỳ trước)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| AcceptanceId | bigint |  |  | → `acp.Acceptance` |
+| BoqItemId | bigint |  |  | → `est.BoqItem` |
+| ContractLineId | bigint | ✓ |  | → `ctr.ContractLine` |
+| ContractQuantity | decimal(19,6) |  | 0 |  |
+| PreviousQuantity | decimal(19,6) |  | 0 |  |
+| CurrentQuantity | decimal(19,6) |  |  |  |
+| UnitPrice | decimal(19,4) |  | 0 |  |
+| VariationLineId | bigint | ✓ |  | → `ctr.VariationLine` |
+| Note | nvarchar(500) | ✓ |  |  |
+| CumulativeQuantity | computed | | | `CAST(PreviousQuantity + CurrentQuantity AS decimal(19,6)) PERSISTED` |
+| Amount | computed | | | `CAST(CurrentQuantity * UnitPrice AS decimal(19,4)) PERSISTED` |
+
+**Unique:** (AcceptanceId, BoqItemId)
+
+**Check:** `CurrentQuantity > 0`
+
+### `acp.PaymentClaim` <sub>biz</sub>
+Hồ sơ đề nghị thanh toán theo kỳ (IPC) – thu CĐT hoặc trả thầu phụ
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| ClaimNo | nvarchar(50) |  |  |  |
+| ContractId | bigint |  |  | → `ctr.Contract` |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| Direction | nvarchar(30) |  |  | RECEIVABLE · PAYABLE |
+| PeriodNo | int |  |  |  |
+| ClaimDate | date |  |  |  |
+| GrossAmount | decimal(19,4) |  | 0 |  |
+| AdvanceRecovery | decimal(19,4) |  | 0 |  |
+| RetentionAmount | decimal(19,4) |  | 0 |  |
+| Deductions | decimal(19,4) |  | 0 |  |
+| VatAmount | decimal(19,4) |  | 0 |  |
+| CertifiedAmount | decimal(19,4) | ✓ |  |  |
+| CertifiedDate | date | ✓ |  |  |
+| WorkflowInstanceId | bigint | ✓ |  | → `wf.WorkflowInstance` |
+| Status | nvarchar(30) |  | 'DRAFT' | DRAFT · PENDING_APPROVAL · SUBMITTED · CERTIFIED · REJECTED · CANCELLED |
+| NetAmount | computed | | | `CAST(GrossAmount - AdvanceRecovery - RetentionAmount - Deductions + VatAmount AS decimal(19,4)) PERSISTED` |
+
+**Unique:** (CompanyId, ClaimNo); (ContractId, PeriodNo)
+
+### `acp.PaymentClaimAcceptance` <sub>line</sub>
+Biên bản nghiệm thu đưa vào hồ sơ thanh toán (mỗi biên bản chỉ được thanh toán 1 lần)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| ClaimId | bigint |  |  | → `acp.PaymentClaim` |
+| AcceptanceId | bigint |  |  | → `acp.Acceptance` |
+| Amount | decimal(19,4) |  |  |  |
+
+**Unique:** (AcceptanceId)
+
+### `acp.FinalSettlement` <sub>biz</sub>
+Hồ sơ quyết toán hợp đồng
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| ContractId | bigint |  |  | → `ctr.Contract` |
+| SettlementDate | date |  |  |  |
+| ContractValue | decimal(19,4) |  |  |  |
+| VariationValue | decimal(19,4) |  |  |  |
+| AcceptedValue | decimal(19,4) |  |  |  |
+| PaidValue | decimal(19,4) |  |  |  |
+| RetentionValue | decimal(19,4) |  |  |  |
+| FinalValue | decimal(19,4) |  |  |  |
+| WorkflowInstanceId | bigint | ✓ |  | → `wf.WorkflowInstance` |
+| Status | nvarchar(30) |  | 'DRAFT' | DRAFT · PENDING_APPROVAL · APPROVED |
+
+**Unique:** (ContractId)
+
+## M15 – Thiết bị & tài sản (`eqp`, giai đoạn 4)
+
+### `eqp.Equipment` <sub>biz</sub>
+Máy móc, phương tiện, công cụ dụng cụ
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| EquipmentCode | nvarchar(50) |  |  |  |
+| EquipmentName | nvarchar(255) |  |  |  |
+| EquipmentType | nvarchar(30) |  |  | MACHINE · VEHICLE · TOOL · OTHER |
+| CategoryId | bigint | ✓ |  | → `core.LookupValue` |
+| Model | nvarchar(100) | ✓ |  |  |
+| SerialNo | nvarchar(100) | ✓ |  |  |
+| PlateNo | nvarchar(30) | ✓ |  |  |
+| OwnershipType | nvarchar(30) |  |  | OWNED · RENTED · LEASED |
+| OwnerPartnerId | bigint | ✓ |  | → `core.Partner` |
+| PurchaseDate | date | ✓ |  |  |
+| PurchaseCost | decimal(19,4) |  | 0 |  |
+| UsefulLifeMonths | int | ✓ |  |  |
+| ResidualValue | decimal(19,4) |  | 0 |  |
+| CurrentProjectId | bigint | ✓ |  | → `prj.Project` |
+| Condition | nvarchar(30) |  | 'AVAILABLE' | AVAILABLE · IN_USE · MAINTENANCE · BROKEN · DISPOSED |
+| Status | nvarchar(30) |  | 'ACTIVE' | ACTIVE · DISPOSED |
+
+**Unique:** (CompanyId, EquipmentCode)
+
+**Check:** `OwnershipType = 'OWNED' OR OwnerPartnerId IS NOT NULL`
+
+### `eqp.Assignment` <sub>line</sub>
+Cấp phát / điều chuyển thiết bị về dự án
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| EquipmentId | bigint |  |  | → `eqp.Equipment` |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| FromDate | date |  |  |  |
+| ToDate | date | ✓ |  |  |
+| DailyRate | decimal(19,4) |  | 0 |  |
+| ResponsibleUserId | bigint | ✓ |  | → `core.AppUser` |
+| Status | nvarchar(30) |  | 'PLANNED' | PLANNED · ACTIVE · RETURNED |
+
+**Check:** `ToDate IS NULL OR ToDate >= FromDate`
+
+### `eqp.Maintenance` <sub>line</sub>
+Bảo trì / sửa chữa
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| EquipmentId | bigint |  |  | → `eqp.Equipment` |
+| MaintenanceType | nvarchar(30) |  |  | PREVENTIVE · REPAIR · INSPECTION |
+| PlannedDate | date | ✓ |  |  |
+| PerformedDate | date | ✓ |  |  |
+| VendorPartnerId | bigint | ✓ |  | → `core.Partner` |
+| ProjectId | bigint | ✓ |  | → `prj.Project` |
+| Cost | decimal(19,4) |  | 0 |  |
+| MeterReading | decimal(18,4) | ✓ |  |  |
+| Description | nvarchar(2000) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'PLANNED' | PLANNED · DONE · CANCELLED |
+
+### `eqp.UsageLog` <sub>line</sub>
+Nhật ký sử dụng (giờ máy, nhiên liệu)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| EquipmentId | bigint |  |  | → `eqp.Equipment` |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| UsageDate | date |  |  |  |
+| Hours | decimal(18,4) |  | 0 |  |
+| FuelLiters | decimal(18,4) |  | 0 |  |
+| OperatorName | nvarchar(150) | ✓ |  |  |
+| Note | nvarchar(500) | ✓ |  |  |
+
+**Unique:** (EquipmentId, ProjectId, UsageDate)
+
+### `eqp.Depreciation` <sub>line</sub>
+Khấu hao theo kỳ
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| EquipmentId | bigint |  |  | → `eqp.Equipment` |
+| FiscalPeriodId | bigint |  |  | → `core.FiscalPeriod` |
+| Amount | decimal(19,4) |  |  |  |
+| AccumulatedAmount | decimal(19,4) |  |  |  |
+
+**Unique:** (EquipmentId, FiscalPeriodId)
+
+### `eqp.OperatingCost` <sub>line</sub>
+Chi phí vận hành phân bổ dự án
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| EquipmentId | bigint |  |  | → `eqp.Equipment` |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| CostDate | date |  |  |  |
+| CostType | nvarchar(30) |  |  | FUEL · RENTAL · REPAIR · OPERATOR · TRANSPORT · OTHER |
+| Amount | decimal(19,4) |  |  |  |
+| Description | nvarchar(500) | ✓ |  |  |
+
+**Check:** `Amount >= 0`
+
+## M13 – Tài chính & chi phí dự án (`fin`, giai đoạn 5)
+
+### `fin.Budget` <sub>biz</sub>
+Ngân sách dự án có phiên bản
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| BudgetNo | nvarchar(50) |  |  |  |
+| VersionNo | int |  | 1 |  |
+| BudgetType | nvarchar(30) |  |  | ORIGINAL · REVISED |
+| EstimateId | bigint | ✓ |  | → `est.Estimate` |
+| TotalAmount | decimal(19,4) |  | 0 |  |
+| IsCurrent | bit |  | 0 |  |
+| WorkflowInstanceId | bigint | ✓ |  | → `wf.WorkflowInstance` |
+| ApprovedAt | datetime2(3) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'DRAFT' | DRAFT · PENDING_APPROVAL · APPROVED · REJECTED · SUPERSEDED |
+
+**Unique:** (ProjectId, VersionNo); (ProjectId) WHERE IsDeleted = 0 AND IsCurrent = 1
+
+### `fin.BudgetLine` <sub>line</sub>
+Ngân sách theo mã chi phí / WBS
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| BudgetId | bigint |  |  | → `fin.Budget` |
+| CostCodeId | bigint |  |  | → `est.CostCode` |
+| WbsItemId | bigint | ✓ |  | → `prj.WbsItem` |
+| Description | nvarchar(500) | ✓ |  |  |
+| Amount | decimal(19,4) |  |  |  |
+
+**Unique:** (BudgetId, CostCodeId, WbsItemId)
+
+**Check:** `Amount >= 0`
+
+### `fin.ApInvoice` <sub>biz</sub>
+Hóa đơn đầu vào (NCC, thầu phụ, dịch vụ)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| InvoiceNo | nvarchar(50) |  |  |  |
+| InvoiceSeries | nvarchar(20) | ✓ |  |  |
+| InvoiceDate | date |  |  |  |
+| PartnerId | bigint |  |  | → `core.Partner` |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| ContractId | bigint | ✓ |  | → `ctr.Contract` |
+| PoId | bigint | ✓ |  | → `pur.PurchaseOrder` |
+| PaymentClaimId | bigint | ✓ |  | → `acp.PaymentClaim` |
+| SubtotalAmount | decimal(19,4) |  |  |  |
+| VatAmount | decimal(19,4) |  | 0 |  |
+| DueDate | date | ✓ |  |  |
+| FiscalPeriodId | bigint | ✓ |  | → `core.FiscalPeriod` |
+| Status | nvarchar(30) |  | 'DRAFT' | DRAFT · POSTED · CANCELLED |
+| TotalAmount | computed | | | `CAST(SubtotalAmount + VatAmount AS decimal(19,4)) PERSISTED` |
+
+**Unique:** (PartnerId, InvoiceSeries, InvoiceNo)
+
+### `fin.ArInvoice` <sub>biz</sub>
+Hóa đơn đầu ra (chủ đầu tư)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| InvoiceNo | nvarchar(50) |  |  |  |
+| InvoiceSeries | nvarchar(20) | ✓ |  |  |
+| InvoiceDate | date |  |  |  |
+| PartnerId | bigint |  |  | → `core.Partner` |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| ContractId | bigint | ✓ |  | → `ctr.Contract` |
+| PaymentClaimId | bigint | ✓ |  | → `acp.PaymentClaim` |
+| SubtotalAmount | decimal(19,4) |  |  |  |
+| VatAmount | decimal(19,4) |  | 0 |  |
+| DueDate | date | ✓ |  |  |
+| FiscalPeriodId | bigint | ✓ |  | → `core.FiscalPeriod` |
+| Status | nvarchar(30) |  | 'DRAFT' | DRAFT · POSTED · CANCELLED |
+| TotalAmount | computed | | | `CAST(SubtotalAmount + VatAmount AS decimal(19,4)) PERSISTED` |
+
+**Unique:** (CompanyId, InvoiceSeries, InvoiceNo)
+
+### `fin.Payable` <sub>biz</sub>
+CÔNG NỢ PHẢI TRẢ – sổ duy nhất; mỗi nguồn sinh tối đa 1 khoản (chặn trùng bằng unique)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| PayableNo | nvarchar(50) |  |  |  |
+| PartnerId | bigint |  |  | → `core.Partner` |
+| ProjectId | bigint | ✓ |  | → `prj.Project` |
+| ContractId | bigint | ✓ |  | → `ctr.Contract` |
+| SourceType | nvarchar(30) |  |  | AP_INVOICE · PAYMENT_CLAIM · ADVANCE · RETENTION_RELEASE · EXPENSE · OTHER |
+| ApInvoiceId | bigint | ✓ |  | → `fin.ApInvoice` |
+| PaymentClaimId | bigint | ✓ |  | → `acp.PaymentClaim` |
+| PaymentTermId | bigint | ✓ |  | → `ctr.PaymentTerm` |
+| Description | nvarchar(1000) |  |  |  |
+| Amount | decimal(19,4) |  |  |  |
+| ScheduledAmount | decimal(19,4) |  | 0 |  |
+| PaidAmount | decimal(19,4) |  | 0 |  |
+| DueDate | date |  |  |  |
+| Status | nvarchar(30) |  | 'OPEN' | OPEN · PARTIALLY_PAID · PAID · CANCELLED |
+| OpenAmount | computed | | | `CAST(Amount - PaidAmount AS decimal(19,4)) PERSISTED` |
+
+**Unique:** (CompanyId, PayableNo); (ApInvoiceId) WHERE ApInvoiceId IS NOT NULL AND IsDeleted = 0; (PaymentClaimId) WHERE PaymentClaimId IS NOT NULL AND IsDeleted = 0; (PaymentTermId, SourceType) WHERE PaymentTermId IS NOT NULL AND IsDeleted = 0
+
+**Check:** `Amount > 0`; `PaidAmount >= 0`; `ScheduledAmount >= 0`; `PaidAmount + ScheduledAmount <= Amount`; `SourceType <> 'AP_INVOICE' OR ApInvoiceId IS NOT NULL`; `SourceType <> 'PAYMENT_CLAIM' OR PaymentClaimId IS NOT NULL`
+
+### `fin.Receivable` <sub>biz</sub>
+CÔNG NỢ PHẢI THU
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| ReceivableNo | nvarchar(50) |  |  |  |
+| PartnerId | bigint |  |  | → `core.Partner` |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| ContractId | bigint | ✓ |  | → `ctr.Contract` |
+| SourceType | nvarchar(30) |  |  | AR_INVOICE · PAYMENT_CLAIM · ADVANCE · OTHER |
+| ArInvoiceId | bigint | ✓ |  | → `fin.ArInvoice` |
+| PaymentClaimId | bigint | ✓ |  | → `acp.PaymentClaim` |
+| Description | nvarchar(1000) |  |  |  |
+| Amount | decimal(19,4) |  |  |  |
+| ReceivedAmount | decimal(19,4) |  | 0 |  |
+| DueDate | date |  |  |  |
+| Status | nvarchar(30) |  | 'OPEN' | OPEN · PARTIALLY_RECEIVED · RECEIVED · CANCELLED |
+| OpenAmount | computed | | | `CAST(Amount - ReceivedAmount AS decimal(19,4)) PERSISTED` |
+
+**Unique:** (CompanyId, ReceivableNo); (ArInvoiceId) WHERE ArInvoiceId IS NOT NULL AND IsDeleted = 0; (PaymentClaimId) WHERE PaymentClaimId IS NOT NULL AND IsDeleted = 0
+
+**Check:** `Amount > 0`; `ReceivedAmount BETWEEN 0 AND Amount`
+
+### `fin.ProjectLedger` <sub>log</sub>
+Sổ chi phí/doanh thu dự án: COMMITTED / INCURRED / SETTLED – unique theo nguồn để không ghi trùng
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| Category | nvarchar(30) |  |  | COST · REVENUE |
+| Stage | nvarchar(30) |  |  | COMMITTED · INCURRED · SETTLED |
+| CostCodeId | bigint | ✓ |  | → `est.CostCode` |
+| WbsItemId | bigint | ✓ |  | → `prj.WbsItem` |
+| PartnerId | bigint | ✓ |  | → `core.Partner` |
+| EntryDate | date |  |  |  |
+| Amount | decimal(19,4) |  |  |  |
+| SourceType | nvarchar(50) |  |  |  |
+| SourceId | bigint |  |  |  |
+| SourceLineId | bigint |  | 0 |  |
+| FiscalPeriodId | bigint | ✓ |  | → `core.FiscalPeriod` |
+| ReversalOfId | bigint | ✓ |  | → `fin.ProjectLedger` |
+| Description | nvarchar(500) | ✓ |  |  |
+
+**Unique:** (TenantId, Category, Stage, SourceType, SourceId, SourceLineId, ReversalOfId)
+
+### `fin.CostForecast` <sub>line</sub>
+Dự báo chi phí còn lại (ETC) theo mã chi phí
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| CostCodeId | bigint |  |  | → `est.CostCode` |
+| ForecastDate | date |  |  |  |
+| EstimateToComplete | decimal(19,4) |  |  |  |
+| Note | nvarchar(1000) | ✓ |  |  |
+
+**Unique:** (ProjectId, CostCodeId, ForecastDate)
+
+### `fin.LaborCostImport` <sub>line</sub>
+Chi phí nhân công nhận từ HrOnline (không tính lương tại CONBASE)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| ProjectId | bigint |  |  | → `prj.Project` |
+| FiscalPeriodId | bigint |  |  | → `core.FiscalPeriod` |
+| HrOnlineBatchRef | nvarchar(100) |  |  |  |
+| EmployeeCount | int |  |  |  |
+| Amount | decimal(19,4) |  |  |  |
+| ImportedAt | datetime2(3) |  |  |  |
+
+**Unique:** (ProjectId, FiscalPeriodId, HrOnlineBatchRef)
+
+## M14 – Kế hoạch thanh toán tuần & ngân hàng (`pay`, giai đoạn 5)
+
+### `pay.BankAccount` <sub>biz</sub>
+Tài khoản ngân hàng doanh nghiệp
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| AccountCode | nvarchar(50) |  |  |  |
+| BankName | nvarchar(150) |  |  |  |
+| BankBranch | nvarchar(150) | ✓ |  |  |
+| AccountNo | nvarchar(50) |  |  |  |
+| AccountName | nvarchar(150) |  |  |  |
+| CurrencyId | bigint |  |  | → `core.Currency` |
+| OpeningBalance | decimal(19,4) |  | 0 |  |
+| OpeningDate | date |  |  |  |
+| MinimumBalance | decimal(19,4) |  | 0 |  |
+| Status | nvarchar(30) |  | 'ACTIVE' | ACTIVE · CLOSED |
+
+**Unique:** (CompanyId, AccountCode); (CompanyId, BankName, AccountNo)
+
+### `pay.BankTransaction` <sub>biz</sub>
+Giao dịch tiền vào/ra (nhập tay, import sao kê, API ngân hàng)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| BankAccountId | bigint |  |  | → `pay.BankAccount` |
+| TxnDate | date |  |  |  |
+| Direction | nvarchar(30) |  |  | IN · OUT |
+| Amount | decimal(19,4) |  |  |  |
+| Description | nvarchar(1000) | ✓ |  |  |
+| CounterpartyName | nvarchar(255) | ✓ |  |  |
+| Reference | nvarchar(100) | ✓ |  |  |
+| ExternalRef | nvarchar(100) | ✓ |  |  |
+| Source | nvarchar(30) |  | 'MANUAL' | MANUAL · STATEMENT_IMPORT · BANK_API |
+| PaymentVoucherId | bigint | ✓ |  | → `pay.PaymentVoucher` |
+| ReceivableId | bigint | ✓ |  | → `fin.Receivable` |
+| IsReconciled | bit |  | 0 |  |
+| Status | nvarchar(30) |  | 'POSTED' | POSTED · VOID |
+
+**Unique:** (BankAccountId, ExternalRef) WHERE ExternalRef IS NOT NULL AND IsDeleted = 0
+
+**Check:** `Amount > 0`
+
+### `pay.PaymentPlan` <sub>biz</sub>
+Kế hoạch thanh toán tuần
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| PlanNo | nvarchar(50) |  |  |  |
+| WeekYear | smallint |  |  |  |
+| WeekNo | smallint |  |  |  |
+| WeekStart | date |  |  |  |
+| WeekEnd | date |  |  |  |
+| TotalProposed | decimal(19,4) |  | 0 |  |
+| TotalApproved | decimal(19,4) |  | 0 |  |
+| Note | nvarchar(2000) | ✓ |  |  |
+| WorkflowInstanceId | bigint | ✓ |  | → `wf.WorkflowInstance` |
+| ApprovedAt | datetime2(3) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'DRAFT' | DRAFT · PENDING_APPROVAL · APPROVED · REJECTED · EXECUTING · CLOSED · CANCELLED |
+
+**Unique:** (CompanyId, PlanNo); (CompanyId, WeekYear, WeekNo) WHERE IsDeleted = 0 AND Status <> 'CANCELLED'
+
+**Check:** `WeekNo BETWEEN 1 AND 53`; `WeekEnd >= WeekStart`
+
+### `pay.PaymentPlanLine` <sub>line</sub>
+Khoản đề xuất thanh toán (giữ chỗ ScheduledAmount trên Payable)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| PlanId | bigint |  |  | → `pay.PaymentPlan` |
+| LineNo | int |  |  |  |
+| PayableId | bigint |  |  | → `fin.Payable` |
+| PartnerId | bigint |  |  | → `core.Partner` |
+| ProjectId | bigint | ✓ |  | → `prj.Project` |
+| ContractId | bigint | ✓ |  | → `ctr.Contract` |
+| Description | nvarchar(1000) |  |  |  |
+| OpenAmountSnapshot | decimal(19,4) |  |  |  |
+| ProposedAmount | decimal(19,4) |  |  |  |
+| ApprovedAmount | decimal(19,4) | ✓ |  |  |
+| DueDate | date |  |  |  |
+| Priority | nvarchar(30) |  | 'NORMAL' | CRITICAL · HIGH · NORMAL · LOW |
+| SourceBankAccountId | bigint | ✓ |  | → `pay.BankAccount` |
+| ProposedBy | bigint |  |  | → `core.AppUser` |
+| Status | nvarchar(30) |  | 'PROPOSED' | PROPOSED · APPROVED · REJECTED · DEFERRED · PAID · CANCELLED |
+
+**Unique:** (PlanId, LineNo); (PlanId, PayableId)
+
+**Check:** `ProposedAmount > 0`; `ApprovedAmount IS NULL OR (ApprovedAmount >= 0 AND ApprovedAmount <= ProposedAmount)`
+
+### `pay.PaymentOrder` <sub>biz</sub>
+Lệnh chi / UNC sinh khi kế hoạch được duyệt (chưa phải đã chi)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| OrderNo | nvarchar(50) |  |  |  |
+| PlanLineId | bigint |  |  | → `pay.PaymentPlanLine` |
+| PayableId | bigint |  |  | → `fin.Payable` |
+| PartnerId | bigint |  |  | → `core.Partner` |
+| PartnerBankAccountId | bigint | ✓ |  | → `core.PartnerBankAccount` |
+| BankAccountId | bigint |  |  | → `pay.BankAccount` |
+| Amount | decimal(19,4) |  |  |  |
+| BankReference | nvarchar(100) | ✓ |  |  |
+| SentAt | datetime2(3) | ✓ |  |  |
+| ConfirmedAt | datetime2(3) | ✓ |  |  |
+| ConfirmedBy | bigint | ✓ |  | → `core.AppUser` |
+| FailureReason | nvarchar(1000) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'CREATED' | CREATED · SENT_TO_BANK · CONFIRMED · FAILED · CANCELLED |
+
+**Unique:** (CompanyId, OrderNo); (PlanLineId) WHERE IsDeleted = 0 AND Status <> 'CANCELLED' AND Status <> 'FAILED'
+
+**Check:** `Amount > 0`
+
+### `pay.PaymentVoucher` <sub>biz</sub>
+Chứng từ chi (ghi sổ khi lệnh chi được xác nhận thành công)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint |  |  | → `core.Company` |
+| VoucherNo | nvarchar(50) |  |  |  |
+| PaymentOrderId | bigint |  |  | → `pay.PaymentOrder` |
+| VoucherDate | date |  |  |  |
+| Amount | decimal(19,4) |  |  |  |
+| FiscalPeriodId | bigint | ✓ |  | → `core.FiscalPeriod` |
+| Description | nvarchar(1000) | ✓ |  |  |
+| PostedAt | datetime2(3) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'DRAFT' | DRAFT · POSTED · CANCELLED |
+
+**Unique:** (CompanyId, VoucherNo); (PaymentOrderId) WHERE IsDeleted = 0 AND Status <> 'CANCELLED'
+
+**Check:** `Amount > 0`
+
+## M18 – Dynamic Dashboard & Report Builder (`rpt`, giai đoạn 6)
+
+### `rpt.DataSource` <sub>sys</sub>
+Whitelist nguồn dữ liệu (chỉ VIEW rpt.vw_*), cột Tenant/Company/Project dùng để ép phạm vi
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| SourceCode | nvarchar(50) |  |  |  |
+| DisplayName | nvarchar(255) |  |  |  |
+| ViewName | nvarchar(128) |  |  |  |
+| ModuleCode | nvarchar(50) |  |  |  |
+| RequiredPermission | nvarchar(150) |  |  |  |
+| TenantColumn | nvarchar(128) |  | 'TenantId' |  |
+| CompanyColumn | nvarchar(128) | ✓ |  |  |
+| ProjectColumn | nvarchar(128) | ✓ |  |  |
+| MaxRows | int |  | 10000 |  |
+| IsActive | bit |  | 1 |  |
+
+**Unique:** (SourceCode)
+
+**Check:** `ViewName LIKE 'rpt.vw[_]%'`
+
+### `rpt.DataSourceField` <sub>sys</sub>
+Whitelist trường & phép tổng hợp được phép
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| DataSourceId | bigint |  |  | → `rpt.DataSource` |
+| FieldCode | nvarchar(50) |  |  |  |
+| ColumnName | nvarchar(128) |  |  |  |
+| DisplayName | nvarchar(255) |  |  |  |
+| DataType | nvarchar(30) |  |  | STRING · NUMBER · MONEY · DATE · DATETIME · BOOL |
+| IsFilterable | bit |  | 1 |  |
+| IsGroupable | bit |  | 1 |  |
+| AllowedAggregates | nvarchar(100) |  | '' |  |
+| SortOrder | int |  | 0 |  |
+
+**Unique:** (DataSourceId, FieldCode)
+
+### `rpt.DataSourceJoin` <sub>sys</sub>
+Các phép JOIN được phép giữa nguồn
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| LeftSourceId | bigint |  |  | → `rpt.DataSource` |
+| RightSourceId | bigint |  |  | → `rpt.DataSource` |
+| LeftFieldId | bigint |  |  | → `rpt.DataSourceField` |
+| RightFieldId | bigint |  |  | → `rpt.DataSourceField` |
+| JoinType | nvarchar(30) |  | 'LEFT' | INNER · LEFT |
+
+**Unique:** (LeftSourceId, RightSourceId)
+
+### `rpt.Dashboard` <sub>ten</sub>
+Dashboard do người dùng tạo
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| DashboardName | nvarchar(255) |  |  |  |
+| Description | nvarchar(1000) | ✓ |  |  |
+| OwnerUserId | bigint |  |  | → `core.AppUser` |
+| IsShared | bit |  | 0 |  |
+| IsDefault | bit |  | 0 |  |
+| LayoutJson | nvarchar(max) | ✓ |  |  |
+
+### `rpt.Widget` <sub>line</sub>
+Widget (KPI, Bar, Line, Pie, Donut, Area, Table, Pivot, Gauge, Progress, Funnel, Timeline)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| DashboardId | bigint |  |  | → `rpt.Dashboard` |
+| Title | nvarchar(255) |  |  |  |
+| WidgetType | nvarchar(30) |  |  | KPI · BAR · LINE · PIE · DONUT · AREA · TABLE · PIVOT · GAUGE · PROGRESS · FUNNEL · TIMELINE |
+| DataSourceId | bigint |  |  | → `rpt.DataSource` |
+| QueryJson | nvarchar(max) |  |  |  |
+| VisualJson | nvarchar(max) | ✓ |  |  |
+| PosX | int |  | 0 |  |
+| PosY | int |  | 0 |  |
+| Width | int |  | 4 |  |
+| Height | int |  | 3 |  |
+
+### `rpt.Report` <sub>ten</sub>
+Báo cáo tự thiết kế
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| ReportName | nvarchar(255) |  |  |  |
+| Description | nvarchar(1000) | ✓ |  |  |
+| DataSourceId | bigint |  |  | → `rpt.DataSource` |
+| QueryJson | nvarchar(max) |  |  |  |
+| OwnerUserId | bigint |  |  | → `core.AppUser` |
+| IsShared | bit |  | 0 |  |
+
+### `rpt.Share` <sub>line</sub>
+Chia sẻ dashboard/báo cáo (người xem vẫn bị giới hạn bởi quyền dữ liệu của chính mình)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| DashboardId | bigint | ✓ |  | → `rpt.Dashboard` |
+| ReportId | bigint | ✓ |  | → `rpt.Report` |
+| UserId | bigint | ✓ |  | → `core.AppUser` |
+| RoleId | bigint | ✓ |  | → `core.Role` |
+| CanEdit | bit |  | 0 |  |
+
+**Check:** `(DashboardId IS NULL AND ReportId IS NOT NULL) OR (DashboardId IS NOT NULL AND ReportId IS NULL)`; `UserId IS NOT NULL OR RoleId IS NOT NULL`
+
+## AI – AI Gateway & Agents (`ai`, giai đoạn 6)
+
+### `ai.Provider` <sub>ten</sub>
+Nhà cung cấp LLM do doanh nghiệp tự cấu hình (API key mã hóa)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| ProviderCode | nvarchar(30) |  |  | OPENAI · ANTHROPIC · AZURE_OPENAI · COMPATIBLE |
+| DisplayName | nvarchar(255) |  |  |  |
+| BaseUrl | nvarchar(500) | ✓ |  |  |
+| ApiKeyEncrypted | nvarchar(2000) |  |  |  |
+| DefaultModel | nvarchar(100) |  |  |  |
+| IsActive | bit |  | 1 |  |
+
+### `ai.UsageBudget` <sub>line</sub>
+Ngân sách sử dụng AI theo tháng
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| CompanyId | bigint | ✓ |  | → `core.Company` |
+| PeriodMonth | nvarchar(7) |  |  |  |
+| TokenLimit | bigint | ✓ |  |  |
+| CostLimit | decimal(19,4) | ✓ |  |  |
+| UsedTokens | bigint |  | 0 |  |
+| UsedCost | decimal(19,4) |  | 0 |  |
+
+**Unique:** (TenantId, CompanyId, PeriodMonth)
+
+### `ai.Conversation` <sub>ten</sub>
+Hội thoại AI
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| UserId | bigint |  |  | → `core.AppUser` |
+| AgentType | nvarchar(30) |  |  | ASSISTANT · PROJECT · PROCUREMENT · FINANCE · DOCUMENT |
+| Title | nvarchar(255) | ✓ |  |  |
+
+### `ai.Message` <sub>log</sub>
+Tin nhắn & lời gọi công cụ (tool calls chỉ đọc dữ liệu theo quyền người dùng)
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| ConversationId | bigint |  |  | → `ai.Conversation` |
+| Role | nvarchar(30) |  |  | USER · ASSISTANT · TOOL · SYSTEM |
+| Content | nvarchar(max) |  |  |  |
+| ToolCallsJson | nvarchar(max) | ✓ |  |  |
+| TokensIn | int |  | 0 |  |
+| TokensOut | int |  | 0 |  |
+
+### `ai.UsageLog` <sub>log</sub>
+Nhật ký sử dụng AI
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| ProviderId | bigint |  |  | → `ai.Provider` |
+| UserId | bigint | ✓ |  | → `core.AppUser` |
+| Model | nvarchar(100) |  |  |  |
+| Feature | nvarchar(50) |  |  |  |
+| TokensIn | int |  |  |  |
+| TokensOut | int |  |  |  |
+| Cost | decimal(19,4) |  | 0 |  |
+
+### `ai.ActionProposal` <sub>ten</sub>
+Đề xuất hành động của AI – BẮT BUỘC người có quyền xác nhận, không tự thực thi
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| ConversationId | bigint | ✓ |  | → `ai.Conversation` |
+| ActionType | nvarchar(100) |  |  |  |
+| TargetEntity | nvarchar(100) |  |  |  |
+| TargetId | bigint | ✓ |  |  |
+| PayloadJson | nvarchar(max) |  |  |  |
+| Rationale | nvarchar(max) | ✓ |  |  |
+| RequiredPermission | nvarchar(150) |  |  |  |
+| ConfirmedBy | bigint | ✓ |  | → `core.AppUser` |
+| ConfirmedAt | datetime2(3) | ✓ |  |  |
+| Status | nvarchar(30) |  | 'PROPOSED' | PROPOSED · CONFIRMED · REJECTED · EXECUTED · EXPIRED |
+
+**Check:** `Status NOT IN ('CONFIRMED','EXECUTED') OR ConfirmedBy IS NOT NULL`

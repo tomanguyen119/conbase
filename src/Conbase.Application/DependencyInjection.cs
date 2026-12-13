@@ -1,0 +1,28 @@
+using Conbase.Application.Admin;
+using Conbase.Application.Auth;
+using Conbase.Application.Dashboard;
+using Conbase.Application.Documents;
+using Conbase.Application.Notifications;
+using Conbase.Application.Partners;
+using Conbase.Application.Projects;
+using Conbase.Application.Workflow;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Conbase.Application;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddConbaseApplication(this IServiceCollection services)
+    {
+        services.AddScoped<AuthService>();
+        services.AddScoped<AdminService>();
+        services.AddScoped<PartnerService>();
+        services.AddScoped<WorkflowService>();
+        services.AddScoped<DocumentService>();
+        services.AddScoped<ProjectService>();
+        services.AddScoped<DashboardService>();
+        services.AddScoped<NotificationQueryService>();
+        services.AddScoped<IWorkflowDocumentHandler, ProjectActivationHandler>();
+        return services;
+    }
+}

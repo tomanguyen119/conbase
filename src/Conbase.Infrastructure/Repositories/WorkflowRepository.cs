@@ -1,0 +1,211 @@
+using Conbase.Application.Abstractions;
+using Conbase.Application.Workflow;
+using Conbase.Infrastructure.Data;
+using Conbase.Shared;
+
+namespace Conbase.Infrastructure.Repositories;
+
+public sealed class WorkflowRepository(IDbSession db) : RepositoryBase(db), IWorkflowRepository
+{
+    private sealed record DefRow(long Id, string WorkflowCode, string WorkflowName, string DocumentType, long? CompanyId, long? BranchId, long? ProjectId,
+        decimal? MinAmount, decimal? MaxAmount, int Priority, int VersionNo, bool IsActive);
+
+    private const string DefSelect = "SELECT Id, WorkflowCode, WorkflowName, DocumentType, CompanyId, BranchId, ProjectId, MinAmount, MaxAmount, Priority, VersionNo, IsActive FROM wf.WorkflowDefinition";
+
+    public async Task<IReadOnlyList<DefinitionDto>> ListDefinitionsAsync(long tenantId)
+    {
+        var defs = (await QueryAsync<DefRow>($"{DefSelect} WHERE TenantId = @tenantId AND IsDeleted = 0 ORDER BY DocumentType, WorkflowCode, VersionNo DESC", new { tenantId })).ToList();
+        var result = new List<DefinitionDto>();
+        foreach (var d in defs) result.Add(ToDto(d, await GetStepsAsync(d.Id)));
+        return result;
+    }
+
+    public async Task<DefinitionDto?> GetDefinitionAsync(long tenantId, long id)
+    {
+        var d = await FirstAsync<DefRow>($"{DefSelect} WHERE TenantId = @tenantId AND Id = @id AND IsDeleted = 0", new { tenantId, id });
+        return d is null ? null : ToDto(d, await GetStepsAsync(d.Id));
+    }
+
+    private static DefinitionDto ToDto(DefRow d, IReadOnlyList<StepDto> steps) =>
+        new(d.Id, d.WorkflowCode, d.WorkflowName, d.DocumentType, d.CompanyId, d.BranchId, d.ProjectId, d.MinAmount, d.MaxAmount, d.Priority, d.VersionNo, d.IsActive, steps);
+
+    public Task<int> NextVersionAsync(long tenantId, string workflowCode) =>
+        ScalarAsync<int>("SELECT ISNULL(MAX(VersionNo), 0) + 1 FROM wf.WorkflowDefinition WITH (UPDLOCK, HOLDLOCK) WHERE TenantId = @tenantId AND WorkflowCode = @workflowCode", new { tenantId, workflowCode });
+
+    public Task<long> InsertDefinitionAsync(long tenantId, DefinitionInput i, int version, long userId) =>
+        ScalarAsync<long>("""
+            INSERT wf.WorkflowDefinition(TenantId, WorkflowCode, WorkflowName, DocumentType, CompanyId, BranchId, ProjectId, MinAmount, MaxAmount, Priority, VersionNo, IsActive, CreatedBy)
+            OUTPUT inserted.Id VALUES (@tenantId, @WorkflowCode, @WorkflowName, @DocumentType, @CompanyId, @BranchId, @ProjectId, @MinAmount, @MaxAmount, @Priority, @version, @IsActive, @userId)
+            """, new { tenantId, i.WorkflowCode, i.WorkflowName, i.DocumentType, i.CompanyId, i.BranchId, i.ProjectId, i.MinAmount, i.MaxAmount, i.Priority, version, i.IsActive, userId });
+
+    public Task DeactivateDefinitionAsync(long tenantId, long id, long userId) =>
+        ExecAsync("UPDATE wf.WorkflowDefinition SET IsActive = 0, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE TenantId = @tenantId AND Id = @id", new { tenantId, id, userId });
+
+    public Task InsertStepAsync(long tenantId, long definitionId, StepInput s, long userId) =>
+        ExecAsync("""
+            INSERT wf.WorkflowStep(TenantId, DefinitionId, StepNo, StepName, ApprovalMode, ApproverType, ApproverRoleId, ApproverUserId, MinAmount, SlaHours, AllowDelegate, EscalateToRoleId, CreatedBy)
+            VALUES (@tenantId, @definitionId, @StepNo, @StepName, @ApprovalMode, @ApproverType, @ApproverRoleId, @ApproverUserId, @MinAmount, @SlaHours, @AllowDelegate, @EscalateToRoleId, @userId)
+            """, new { tenantId, definitionId, s.StepNo, s.StepName, s.ApprovalMode, s.ApproverType, s.ApproverRoleId, s.ApproverUserId, s.MinAmount, s.SlaHours, s.AllowDelegate, s.EscalateToRoleId, userId });
+
+    public async Task<IReadOnlyList<DefinitionCandidate>> FindCandidatesAsync(long tenantId, string documentType, decimal? amount) =>
+        (await QueryAsync<DefinitionCandidate>("""
+            SELECT Id, CompanyId, BranchId, ProjectId, Priority FROM wf.WorkflowDefinition
+            WHERE TenantId = @tenantId AND DocumentType = @documentType AND IsActive = 1 AND IsDeleted = 0
+              AND (MinAmount IS NULL OR ISNULL(@amount, 0) >= MinAmount) AND (MaxAmount IS NULL OR ISNULL(@amount, 0) <= MaxAmount)
+            """, new { tenantId, documentType, amount })).ToList();
+
+    public async Task<IReadOnlyList<StepDto>> GetStepsAsync(long definitionId) =>
+        (await QueryAsync<StepDto>("""
+            SELECT s.Id, s.StepNo, s.StepName, s.ApprovalMode, s.ApproverType, s.ApproverRoleId, r.RoleName AS ApproverRoleName, s.ApproverUserId,
+                   u.FullName AS ApproverUserName, s.MinAmount, s.SlaHours, s.AllowDelegate, s.EscalateToRoleId
+            FROM wf.WorkflowStep s LEFT JOIN core.Role r ON r.Id = s.ApproverRoleId LEFT JOIN core.AppUser u ON u.Id = s.ApproverUserId
+            WHERE s.DefinitionId = @definitionId ORDER BY s.StepNo
+            """, new { definitionId })).ToList();
+
+    public async Task<bool> HasPendingAsync(long tenantId, string documentType, long documentId) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM wf.WorkflowInstance WITH (UPDLOCK, HOLDLOCK) WHERE TenantId = @tenantId AND DocumentType = @documentType AND DocumentId = @documentId AND Status = N'PENDING' AND IsDeleted = 0",
+            new { tenantId, documentType, documentId }) > 0;
+
+    public Task<long> InsertInstanceAsync(long tenantId, long companyId, long definitionId, SubmitRequest r, int stepNo, long userId, DateTime now) =>
+        ScalarAsync<long>("""
+            INSERT wf.WorkflowInstance(TenantId, CompanyId, DefinitionId, DocumentType, DocumentId, DocumentNo, Title, Amount, ProjectId, CurrentStepNo, SubmittedBy, SubmittedAt, CreatedBy)
+            OUTPUT inserted.Id VALUES (@tenantId, @companyId, @definitionId, @DocumentType, @DocumentId, @DocumentNo, LEFT(@Title, 255), @Amount, @ProjectId, @stepNo, @userId, @now, @userId)
+            """, new { tenantId, companyId, definitionId, r.DocumentType, r.DocumentId, r.DocumentNo, r.Title, r.Amount, r.ProjectId, stepNo, userId, now });
+
+    private const string InstanceSelect = """
+        SELECT Id, CompanyId, DefinitionId, DocumentType, DocumentId, DocumentNo, Title, Amount, ProjectId, CurrentStepNo, SubmittedBy, SubmittedAt, CompletedAt, Status
+        FROM wf.WorkflowInstance
+        """;
+
+    public Task<InstanceRow?> GetInstanceForUpdateAsync(long tenantId, long instanceId) =>
+        FirstAsync<InstanceRow>(InstanceSelect.Replace("FROM wf.WorkflowInstance", "FROM wf.WorkflowInstance WITH (UPDLOCK, ROWLOCK)") + " WHERE TenantId = @tenantId AND Id = @instanceId",
+            new { tenantId, instanceId });
+
+    public Task<InstanceRow?> GetInstanceAsync(long tenantId, long instanceId) =>
+        FirstAsync<InstanceRow>($"{InstanceSelect} WHERE TenantId = @tenantId AND Id = @instanceId", new { tenantId, instanceId });
+
+    public Task<long?> FindLatestInstanceIdAsync(long tenantId, string documentType, long documentId) =>
+        FirstAsync<long?>("SELECT TOP 1 Id FROM wf.WorkflowInstance WHERE TenantId = @tenantId AND DocumentType = @documentType AND DocumentId = @documentId ORDER BY Id DESC",
+            new { tenantId, documentType, documentId });
+
+    public Task UpdateInstanceAsync(long instanceId, int stepNo, string status, DateTime? completedAt, long userId) =>
+        ExecAsync("UPDATE wf.WorkflowInstance SET CurrentStepNo = @stepNo, Status = @status, CompletedAt = @completedAt, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @instanceId",
+            new { instanceId, stepNo, status, completedAt, userId });
+
+    public Task<long> InsertTaskAsync(long tenantId, long instanceId, long stepId, int stepNo, long assignee, long? delegatedFrom, DateTime? dueAt, long userId) =>
+        ScalarAsync<long>("""
+            INSERT wf.WorkflowTask(TenantId, InstanceId, StepId, StepNo, AssigneeUserId, DelegatedFromUserId, DueAt, CreatedBy)
+            OUTPUT inserted.Id VALUES (@tenantId, @instanceId, @stepId, @stepNo, @assignee, @delegatedFrom, @dueAt, @userId)
+            """, new { tenantId, instanceId, stepId, stepNo, assignee, delegatedFrom, dueAt, userId });
+
+    private const string TaskSelect = "SELECT Id, InstanceId, StepId, StepNo, AssigneeUserId, DelegatedFromUserId, DueAt, ActedAt, Comment, Status FROM wf.WorkflowTask";
+
+    public Task<TaskRow?> GetTaskForUpdateAsync(long tenantId, long taskId) =>
+        FirstAsync<TaskRow>(TaskSelect.Replace("FROM wf.WorkflowTask", "FROM wf.WorkflowTask WITH (UPDLOCK, ROWLOCK)") + " WHERE TenantId = @tenantId AND Id = @taskId", new { tenantId, taskId });
+
+    public async Task<IReadOnlyList<TaskRow>> GetTasksAsync(long instanceId) =>
+        (await QueryAsync<TaskRow>($"{TaskSelect} WHERE InstanceId = @instanceId ORDER BY StepNo, Id", new { instanceId })).ToList();
+
+    public Task UpdateTaskAsync(long taskId, string status, string? comment, DateTime? actedAt, long userId) =>
+        ExecAsync("UPDATE wf.WorkflowTask SET Status = @status, Comment = @comment, ActedAt = @actedAt, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @taskId",
+            new { taskId, status, comment, actedAt, userId });
+
+    public Task CancelPendingTasksAsync(long instanceId, string newStatus, long userId) =>
+        ExecAsync("UPDATE wf.WorkflowTask SET Status = @newStatus, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE InstanceId = @instanceId AND Status = N'PENDING'",
+            new { instanceId, newStatus, userId });
+
+    public Task InsertHistoryAsync(long tenantId, long instanceId, long? taskId, string action, long? actorId, string? comment) =>
+        ExecAsync("INSERT wf.WorkflowHistory(TenantId, InstanceId, TaskId, Action, ActorUserId, Comment) VALUES (@tenantId, @instanceId, @taskId, @action, @actorId, @comment)",
+            new { tenantId, instanceId, taskId, action, actorId, comment });
+
+    public async Task<IReadOnlyList<long>> UsersInRoleForContextAsync(long tenantId, long roleId, long companyId, long? branchId, long? projectId, DateOnly today) =>
+        (await QueryAsync<long>("""
+            SELECT DISTINCT u.Id
+            FROM core.RoleAssignment a
+            LEFT JOIN core.UserGroupMember gm ON gm.GroupId = a.GroupId
+            JOIN core.AppUser u ON u.Id = COALESCE(a.UserId, gm.UserId)
+            WHERE a.TenantId = @tenantId AND a.RoleId = @roleId AND a.IsDeleted = 0
+              AND u.IsDeleted = 0 AND u.Status = N'ACTIVE' AND u.IsLocked = 0 AND u.UserType = N'INTERNAL'
+              AND (a.ValidFrom IS NULL OR a.ValidFrom <= @today) AND (a.ValidTo IS NULL OR a.ValidTo >= @today)
+              AND EXISTS (SELECT 1 FROM core.UserCompany uc WHERE uc.UserId = u.Id AND uc.CompanyId = @companyId)
+              AND (a.ScopeType = N'TENANT'
+                   OR (a.ScopeType = N'COMPANY' AND a.CompanyId = @companyId)
+                   OR (a.ScopeType = N'BRANCH' AND a.BranchId = @branchId)
+                   OR (a.ScopeType = N'PROJECT' AND a.ProjectId = @projectId)
+                   OR (a.ScopeType = N'ASSIGNED_PROJECTS' AND @projectId IS NOT NULL AND EXISTS (
+                        SELECT 1 FROM prj.ProjectMember m WHERE m.ProjectId = @projectId AND m.UserId = u.Id AND m.IsActive = 1)))
+            """, new { tenantId, roleId, companyId, branchId, projectId, today })).ToList();
+
+    public Task<long?> ProjectManagerAsync(long tenantId, long projectId) =>
+        FirstAsync<long?>("SELECT ProjectManagerUserId FROM prj.Project WHERE TenantId = @tenantId AND Id = @projectId", new { tenantId, projectId });
+
+    public Task<long?> DepartmentHeadOfUserAsync(long tenantId, long userId) =>
+        FirstAsync<long?>("SELECT d.HeadUserId FROM core.AppUser u JOIN core.Department d ON d.Id = u.DepartmentId WHERE u.TenantId = @tenantId AND u.Id = @userId", new { tenantId, userId });
+
+    public Task<long?> ActiveDelegateAsync(long tenantId, long fromUserId, string documentType, DateOnly today) =>
+        FirstAsync<long?>("""
+            SELECT TOP 1 d.ToUserId FROM wf.ApprovalDelegation d JOIN core.AppUser u ON u.Id = d.ToUserId AND u.Status = N'ACTIVE' AND u.IsDeleted = 0
+            WHERE d.TenantId = @tenantId AND d.FromUserId = @fromUserId AND d.IsActive = 1 AND d.IsDeleted = 0
+              AND @today BETWEEN d.StartDate AND d.EndDate AND (d.DocumentType IS NULL OR d.DocumentType = @documentType)
+            ORDER BY CASE WHEN d.DocumentType IS NULL THEN 1 ELSE 0 END, d.Id DESC
+            """, new { tenantId, fromUserId, documentType, today });
+
+    public async Task<bool> IsActiveInternalUserAsync(long tenantId, long userId) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM core.AppUser WHERE TenantId = @tenantId AND Id = @userId AND IsDeleted = 0 AND Status = N'ACTIVE' AND IsLocked = 0 AND UserType = N'INTERNAL'",
+            new { tenantId, userId }) > 0;
+
+    public async Task<PagedResult<TaskListItem>> ListTasksAsync(long tenantId, long userId, TaskQuery q, DateTime now)
+    {
+        var done = string.Equals(q.Box, "done", StringComparison.OrdinalIgnoreCase);
+        var where = $"""
+            t.TenantId = @tenantId AND t.AssigneeUserId = @userId AND {(done ? "t.Status IN (N'APPROVED', N'REJECTED', N'RETURNED')" : "t.Status = N'PENDING' AND i.Status = N'PENDING'")}
+            AND (@search IS NULL OR i.Title LIKE @search OR i.DocumentNo LIKE @search)
+            """;
+        var p = new { tenantId, userId, now, search = Like(q.Search), q.Offset, q.PageSize };
+        var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) FROM wf.WorkflowTask t JOIN wf.WorkflowInstance i ON i.Id = t.InstanceId WHERE {where}", p);
+        var items = await QueryAsync<TaskListItem>($"""
+            SELECT t.Id AS TaskId, i.Id AS InstanceId, i.DocumentType, i.DocumentId, i.DocumentNo, i.Title, i.Amount, i.ProjectId, pr.ProjectName,
+                   t.StepNo, s.StepName, su.FullName AS SubmittedByName, i.SubmittedAt, t.DueAt,
+                   CAST(CASE WHEN t.Status = N'PENDING' AND t.DueAt < @now THEN 1 ELSE 0 END AS bit) AS IsOverdue, t.Status, t.DelegatedFromUserId
+            FROM wf.WorkflowTask t
+            JOIN wf.WorkflowInstance i ON i.Id = t.InstanceId
+            JOIN wf.WorkflowStep s ON s.Id = t.StepId
+            JOIN core.AppUser su ON su.Id = i.SubmittedBy
+            LEFT JOIN prj.Project pr ON pr.Id = i.ProjectId
+            WHERE {where}
+            ORDER BY {(done ? "t.ActedAt DESC" : "CASE WHEN t.DueAt IS NULL THEN 1 ELSE 0 END, t.DueAt, i.SubmittedAt")}, t.Id
+            OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
+            """, p);
+        return new PagedResult<TaskListItem>(items.ToList(), q.Page, q.PageSize, total);
+    }
+
+    private sealed record DetailRow(long Id, string DocumentType, long DocumentId, string? DocumentNo, string? Title, decimal? Amount, long? ProjectId,
+        int CurrentStepNo, string Status, long SubmittedBy, string SubmittedByName, DateTime SubmittedAt, DateTime? CompletedAt);
+
+    public async Task<InstanceDetail?> GetInstanceDetailAsync(long tenantId, long instanceId)
+    {
+        using var grid = await MultiAsync("""
+            SELECT i.Id, i.DocumentType, i.DocumentId, i.DocumentNo, i.Title, i.Amount, i.ProjectId, i.CurrentStepNo, i.Status, i.SubmittedBy,
+                   u.FullName AS SubmittedByName, i.SubmittedAt, i.CompletedAt
+            FROM wf.WorkflowInstance i JOIN core.AppUser u ON u.Id = i.SubmittedBy WHERE i.TenantId = @tenantId AND i.Id = @instanceId;
+            SELECT t.Id, t.StepNo, s.StepName, t.AssigneeUserId, u.FullName AS AssigneeName, t.Status, t.DueAt, t.ActedAt, t.Comment
+            FROM wf.WorkflowTask t JOIN wf.WorkflowStep s ON s.Id = t.StepId JOIN core.AppUser u ON u.Id = t.AssigneeUserId
+            WHERE t.InstanceId = @instanceId ORDER BY t.StepNo, t.Id;
+            SELECT h.Id, h.CreatedAt, h.Action, h.ActorUserId, u.FullName AS ActorName, h.Comment, t.StepNo
+            FROM wf.WorkflowHistory h LEFT JOIN core.AppUser u ON u.Id = h.ActorUserId LEFT JOIN wf.WorkflowTask t ON t.Id = h.TaskId
+            WHERE h.InstanceId = @instanceId ORDER BY h.Id;
+            """, new { tenantId, instanceId });
+        var d = await grid.ReadFirstOrDefaultAsync<DetailRow>();
+        if (d is null) return null;
+        var tasks = (await grid.ReadAsync<TaskDetailItem>()).ToList();
+        var history = (await grid.ReadAsync<HistoryItem>()).ToList();
+        return new InstanceDetail(d.Id, d.DocumentType, d.DocumentId, d.DocumentNo, d.Title, d.Amount, d.ProjectId, d.CurrentStepNo, d.Status, d.SubmittedBy,
+            d.SubmittedByName, d.SubmittedAt, d.CompletedAt, tasks, history);
+    }
+
+    public async Task<bool> UserParticipatesAsync(long instanceId, long userId) =>
+        await ScalarAsync<int>("""
+            SELECT COUNT(*) FROM wf.WorkflowInstance i WHERE i.Id = @instanceId
+              AND (i.SubmittedBy = @userId OR EXISTS (SELECT 1 FROM wf.WorkflowTask t WHERE t.InstanceId = i.Id AND (t.AssigneeUserId = @userId OR t.DelegatedFromUserId = @userId)))
+            """, new { instanceId, userId }) > 0;
+}
