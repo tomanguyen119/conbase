@@ -1,0 +1,68 @@
+# 08 – Lộ trình, rủi ro & triển khai
+
+## 1. Lộ trình
+
+| Giai đoạn | Phạm vi | Điều kiện “xong” | Trạng thái |
+|---|---|---|---|
+| 0 – Kiến trúc | Mô hình dữ liệu 18 phân hệ + AI, migration, ERD, tài liệu | Lược đồ áp dụng sạch trên SQL Server; test ràng buộc CSDL | ✅ |
+| 1 – Core Platform | Auth, RBAC + phạm vi, quản trị, đối tác, dự án, workflow, tài liệu, thông báo, dashboard, web UI | 70 test backend + 12 test web + E2E trình→duyệt→kích hoạt | ✅ |
+| 2 – Thương mại đầu vào | Danh mục vật tư & mã phân loại, cổng NCC (đăng ký, hồ sơ pháp lý), CRM, đấu thầu, BOQ/dự toán | RFQ niêm phong có test “NCC không thấy giá đối thủ” | ⏳ tiếp theo |
+| 3 – Mua hàng & hợp đồng | PR → RFQ → chọn thầu → PO; hợp đồng chính/thầu phụ/NCC, phụ lục, phát sinh, bảo lãnh; thầu phụ | Sổ chi phí COMMITTED khớp PO | ⏳ |
+| 4 – Kho & thi công | Nhập/xuất/chuyển/kiểm kê, lô/serial; nhật ký công trường, tiến độ, QA/QC, an toàn, thiết bị | Tồn kho = tổng sổ kho; tiến độ dự án tính từ ProgressEntry | ⏳ |
+| 5 – Nghiệm thu & tài chính | Nghiệm thu KL, hồ sơ thanh toán, công nợ, ngân sách, dự báo chi phí, **kế hoạch thanh toán tuần với số dư ngân hàng**, lệnh chi, quyết toán; import chi phí nhân công từ HrOnline | Không thể thanh toán trùng; chi tiền chỉ xác nhận qua ngân hàng/người dùng | ⏳ |
+| 6 – Phân tích & AI | Report builder trên `rpt.vw_*` whitelist, dashboard động, AI Gateway (đề xuất có xác nhận, ngân sách token, log) | Không có đường SQL tùy ý; AI không tự thực thi nghiệp vụ rủi ro | ⏳ |
+
+Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + phân quyền/phạm vi + workflow + test + tài liệu + liên kết với dự án đều chạy.
+
+## 2. Rủi ro & biện pháp
+
+| Rủi ro | Mức | Biện pháp |
+|---|---|---|
+| Nhập trùng dữ liệu giữa phân hệ | Cao | Bảng sở hữu duy nhất + unique/CHECK ở CSDL (xem 01 §2) |
+| Lộ báo giá giữa các NCC | Cao | RFQ niêm phong, lọc theo `PartnerId` ở SQL, test tự động |
+| Vượt quyền qua API | Cao | Kiểm tra ở service, phạm vi dịch thành SQL, trả 404 khi ngoài phạm vi; test gọi API trực tiếp |
+| Thanh toán trùng / vượt công nợ | Cao | CHECK `Paid + Scheduled ≤ Amount`, unique nghiệm thu ↔ hồ sơ thanh toán, workflow `PAYMENT_PLAN` |
+| Ghi nhận chuyển tiền chưa thật | Cao | Trạng thái chi chỉ chuyển “đã chi” khi có xác nhận ngân hàng hoặc người dùng có quyền |
+| AI thực hiện thao tác rủi ro | Cao | `ai.ActionProposal` + CHECK `ConfirmedBy`; thực thi qua service thường (cùng quyền/workflow) |
+| Sửa số liệu kỳ đã khóa | TB | `core.FiscalPeriod` + `EnsurePeriodOpenAsync`; điều chỉnh bằng bút toán đảo |
+| Hiệu năng khi dữ liệu lớn | TB | Phân trang server, chỉ mục cho mọi FK + bộ lọc chính, Dapper; dashboard tổng hợp bằng SQL |
+| Mã phân loại quốc tế sai | TB | Mã nội bộ không được gắn hệ quốc tế (CHECK), cờ `IsVerified` |
+| Đồng bộ HrOnline | TB | Chỉ lưu mã tham chiếu; import chi phí nhân công có kiểm tra trùng kỳ |
+| Phạm vi dự án quá lớn cho một lần | TB | Giao theo giai đoạn, mỗi giai đoạn chạy được độc lập |
+
+## 3. Triển khai
+
+### Yêu cầu
+- SQL Server 2019+ (khuyến nghị bật TDE/backup tự động), .NET 8 runtime, reverse proxy HTTPS (Nginx/IIS/Azure App Service), lưu trữ tệp bền vững (ổ đĩa mạng hoặc blob).
+
+### Cấu hình (biến môi trường, không commit bí mật)
+| Khóa | Ý nghĩa |
+|---|---|
+| `Database__ConnectionString` | Chuỗi kết nối SQL Server (tài khoản riêng, quyền DDL chỉ khi chạy migration) |
+| `Jwt__SigningKey` | Bí mật ≥ 32 byte (Key Vault / secret store) – API không khởi động nếu thiếu |
+| `Jwt__Issuer`, `Jwt__Audience`, `Jwt__AccessTokenMinutes` | Tham số token |
+| `Auth__MaxFailedAttempts`, `Auth__LockoutMinutes`, `Auth__RefreshTokenDays` | Chính sách đăng nhập |
+| `Storage__RootPath` | Thư mục lưu tài liệu |
+| `Smtp__Host`, `Smtp__Port`, `Smtp__EnableSsl`, `Smtp__UserName`, `Smtp__Password`, `Smtp__From` | Gửi e-mail (không cấu hình → thư nằm trong hàng đợi, không báo là đã gửi) |
+| `Cors__Origins__0` | Origin web nếu tách domain |
+| `RateLimit__AuthPerMinute`, `RefreshPerMinute`, `PerMinute` | Giới hạn tần suất |
+| `Seed__Enabled` + `Seed__*` | Chỉ bật cho lần khởi tạo tenant đầu tiên, sau đó tắt |
+| `Swagger__Enabled` | Tắt ở production nếu không cần |
+
+### Build & phát hành (một host)
+```bash
+cd web && npm ci && npm run build                       # → web/dist
+dotnet publish src/Conbase.Api -c Release -o out
+cp -r web/dist/* out/wwwroot/                           # API phục vụ SPA, fallback index.html
+ASPNETCORE_ENVIRONMENT=Production dotnet out/Conbase.Api.dll
+```
+- Migration (`database/migrations/V*.sql`, nhúng trong API) chạy tự động khi khởi động, ghi `dbo.SchemaVersion` + checksum; file đã chạy mà bị sửa → dừng khởi động.
+- Kiểm tra sức khỏe: `GET /health`.
+- Job nền (Outbox e-mail, nhắc SLA) chạy trong tiến trình API; khi chạy nhiều instance, bật job ở một instance (`Jobs__Enabled=false` ở các instance còn lại).
+
+### Kiểm thử trước khi phát hành
+```bash
+dotnet test                                    # 70 test – cần SQL Server (tạo/xóa DB tạm)
+cd web && npm run typecheck && npm run lint && npm test && npm run build
+node e2e/smoke.e2e.cjs                         # khi API + web đang chạy (BASE_URL, TENANT, ADMIN_USER, ADMIN_PASS)
+```

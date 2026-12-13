@@ -1,0 +1,38 @@
+# CONBASE ERP – Nền tảng ERP cho doanh nghiệp xây dựng
+
+CONBASE quản lý toàn bộ vòng đời dự án xây dựng (cơ hội → đấu thầu → hợp đồng → mua hàng → kho → thi công → nghiệm thu → thanh toán → quyết toán) trên **một nguồn dữ liệu duy nhất**, lấy **Dự án** làm trung tâm. HRM/lương/bảo hiểm/thuế TNCN **không** xây lại mà tích hợp với **HrOnline**.
+
+| Thành phần | Công nghệ |
+|---|---|
+| API | ASP.NET Core 8 Web API, C#, **Dapper** (không EF), SQL tham số hóa |
+| CSDL | SQL Server 2019+ (162 bảng, 20 schema – sinh từ một mô hình duy nhất) |
+| Bảo mật | JWT + refresh token xoay vòng, RBAC + quyền chi tiết + phạm vi dữ liệu, đa tenant/công ty/chi nhánh, audit log |
+| Web | React 18 + TypeScript + Tailwind (Vite), responsive + điều hướng riêng cho di động |
+| Kiểm thử | xUnit (69 test, chạy trên SQL Server thật), Vitest (12), Playwright E2E |
+
+## Trạng thái hiện tại
+
+| Giai đoạn | Nội dung | Trạng thái |
+|---|---|---|
+| 0 | Kiến trúc, mô hình dữ liệu **đủ 18 phân hệ + AI** (bảng, khóa, chỉ mục, ràng buộc chống trùng) | ✅ Xong |
+| 1 | Core Platform: xác thực, RBAC/phạm vi dữ liệu, quản trị, đối tác, dự án, workflow phê duyệt, tài liệu, thông báo, dashboard – **API + giao diện + test** | ✅ Xong |
+| 2–6 | Đấu thầu, NCC/thầu phụ, vật tư, mua hàng, kho, thi công, nghiệm thu, tài chính, kế hoạch thanh toán, thiết bị, báo cáo động, AI | ⏳ Đã có lược đồ CSDL; API/UI chưa triển khai – xem [docs/08](docs/08-roadmap-risks-deployment.md) |
+
+Màn hình chỉ xuất hiện khi chức năng đã chạy thật end-to-end (không có màn hình giả / dữ liệu mock).
+
+## Chạy thử (dev)
+
+```bash
+# 1. SQL Server
+docker run -d --name conbase-sql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='Conbase@Dev2026' -p 1433:1433 mcr.microsoft.com/mssql/server:2022-latest
+# 2. API (tự migrate + seed tenant DEMO / admin / Admin@123456 theo appsettings.Development.json)
+cd src/Conbase.Api && dotnet run            # http://localhost:5080, Swagger: /swagger
+# 3. Web
+cd web && npm install && npm run dev        # http://localhost:5173 (proxy /api → 5080)
+```
+
+Kiểm thử: `dotnet test` · `cd web && npm test` · E2E (khi API + web đang chạy): `cd web && node e2e/smoke.e2e.cjs`.
+
+## Tài liệu
+
+1. [Kiến trúc tổng thể](docs/01-architecture.md) · 2. [Phân hệ & luồng nghiệp vụ](docs/02-modules-and-flows.md) · 3. [Danh mục bảng](docs/03-database-tables.md) (sinh tự động) · 4. [ERD](docs/04-erd.md) (sinh tự động) · 5. [Phân quyền & phạm vi dữ liệu](docs/05-security-rbac.md) · 6. [Danh sách API](docs/06-api.md) · 7. [Màn hình & UI](docs/07-screens-ui.md) · 8. [Lộ trình, rủi ro, triển khai](docs/08-roadmap-risks-deployment.md)

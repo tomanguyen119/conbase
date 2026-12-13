@@ -191,8 +191,14 @@ public sealed class WorkflowService(
 
     public async Task<InstanceDetail?> GetLatestForDocumentAsync(string documentType, long documentId)
     {
+        // Readable by participants, holders of wf.instance.view, or users who can view the source document.
+        // Anyone else gets null, exactly like a document that was never submitted (no existence leak).
         var id = await repo.FindLatestInstanceIdAsync(me.TenantId, documentType, documentId);
-        return id is null ? null : await repo.GetInstanceDetailAsync(me.TenantId, id.Value);
+        if (id is null) return null;
+        var allowed = await repo.UserParticipatesAsync(id.Value, me.UserId)
+            || await authz.HasPermissionAsync(Permissions.Workflow.InstanceView)
+            || (Handler(documentType) is { } h && await h.CanViewDocumentAsync(documentId));
+        return allowed ? await repo.GetInstanceDetailAsync(me.TenantId, id.Value) : null;
     }
 
     private IWorkflowDocumentHandler? Handler(string documentType) => handlers.FirstOrDefault(h => h.DocumentType == documentType);

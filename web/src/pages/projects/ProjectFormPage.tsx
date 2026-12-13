@@ -94,7 +94,7 @@ export default function ProjectFormPage() {
         <Card className="xl:col-span-2">
           <CardHeader title="Thông tin chung" />
           <CardBody className="grid gap-4 sm:grid-cols-2">
-            <Field label="Mã dự án" hint="Để trống để hệ thống tự sinh (PRJ-YYYY-00001)." error={errors.projectCode}>
+            <Field label="Mã dự án" hint="Để trống để hệ thống tự sinh (DA-YYYY-00001)." error={errors.projectCode}>
               <Input value={f.projectCode} onChange={e => set('projectCode', e.target.value.toUpperCase())} maxLength={50} disabled={!!editId} />
             </Field>
             <Field label="Loại dự án" error={errors.projectTypeId}>

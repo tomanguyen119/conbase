@@ -191,6 +191,27 @@ public class ProjectAndWorkflowTests(ConbaseFactory f)
     }
 
     [Fact]
+    public async Task Approval_history_of_a_document_is_hidden_from_users_outside_its_scope()
+    {
+        var admin = await f.LoginAsync();
+        await TestData.CreateUserAsync(f, admin, "dirh", [("DIRECTOR", "COMPANY", null)]);
+        var pm = await TestData.CreateUserAsync(f, admin, "pmh", [("PROJECT_MANAGER", "ASSIGNED_PROJECTS", null)]);
+        var outsider = await TestData.CreateUserAsync(f, admin, "outh", [("PROJECT_MANAGER", "ASSIGNED_PROJECTS", null)]);
+        var investor = await TestData.CreateInvestorAsync(admin);
+        var project = await TestData.CreateProjectAsync(admin, investor.Id, pm.Id);
+        var pmApi = await f.LoginAsync(pm.UserName, TestData.Password);
+        await pmApi.OkAsync(pmApi.PostAsync<long>($"/api/projects/{project.Id}/submit-activation", null));
+
+        var url = $"/api/workflow/documents/PROJECT_ACTIVATION/{project.Id}";
+        Assert.NotNull(await pmApi.OkAsync(pmApi.GetAsync<InstanceDetail?>(url)));          // submitter
+        Assert.NotNull(await admin.OkAsync(admin.GetAsync<InstanceDetail?>(url)));          // project in scope
+        var outApi = await f.LoginAsync(outsider.UserName, TestData.Password);
+        var hidden = await outApi.GetAsync<InstanceDetail?>(url);                             // not a member, no wf.instance.view
+        Assert.Equal(HttpStatusCode.OK, hidden.Status);
+        Assert.Null(hidden.Data);
+    }
+
+    [Fact]
     public async Task Admin_who_is_also_only_approver_cannot_approve_own_submission()
     {
         var admin = await f.LoginAsync();

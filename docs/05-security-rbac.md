@@ -1,0 +1,50 @@
+# 05 – Bảo mật, phân quyền & phạm vi dữ liệu
+
+## Nguyên tắc
+- **Mọi** kiểm tra quyền thực hiện ở service phía server. Giao diện chỉ ẩn nút cho gọn – *“Không cho phép người dùng vượt quyền thông qua API dù giao diện đã ẩn chức năng.”* (có test gọi API trực tiếp).
+- Quyền được đọc từ CSDL theo từng request (cache ngắn, vô hiệu hóa ngay khi đổi vai trò/phân quyền), **không** nằm trong token.
+- Ngoài phạm vi → trả **404** (không lộ sự tồn tại của bản ghi).
+
+## Xác thực
+| Cơ chế | Chi tiết |
+|---|---|
+| Mật khẩu | PBKDF2-SHA256, 210.000 vòng, salt riêng; chính sách ≥ 10 ký tự, có hoa/thường/số/ký tự đặc biệt |
+| Khóa tài khoản | 5 lần sai → khóa 15 phút; mọi lần đăng nhập ghi `core.LoginLog` |
+| Access token | JWT HS256 15 phút, claim `uid, tid, tad, sst` (security stamp); key ≥ 32 byte, API từ chối khởi động nếu thiếu |
+| Security stamp | Đổi mật khẩu / khóa / reset → stamp mới → mọi access token cũ bị từ chối (cache 15 giây, token mới luôn hợp lệ ngay) |
+| Refresh token | Ngẫu nhiên, lưu **hash SHA-256**, xoay vòng mỗi lần dùng theo `FamilyId`; dùng lại token cũ → thu hồi cả họ |
+| Web | Access token chỉ ở bộ nhớ; refresh token ở `sessionStorage`; làm mới đơn luồng (single-flight) |
+| Giới hạn tần suất | Đăng nhập 60/phút/IP, refresh 300/phút/IP, toàn cục 600/phút/người dùng (cấu hình `RateLimit:*`) |
+| Bắt buộc đổi mật khẩu | Người dùng mới / được reset phải đổi mật khẩu trước khi dùng hệ thống |
+
+## Mô hình phân quyền
+```
+Quyền hiệu lực = ⋃ (Vai trò × Phạm vi dữ liệu) của các RoleAssignment còn hiệu lực
+```
+- **Quyền**: `module.feature.action` (ví dụ `prj.project.approve`) – danh mục trong `Conbase.Domain.Permissions`, tự đồng bộ vào `core.Permission` khi khởi động.
+- **Vai trò**: tập quyền (tenant tự tạo; 6 vai trò mẫu: DIRECTOR – Ban lãnh đạo, PROJECT_MANAGER, PROCUREMENT, ACCOUNTANT, SITE_ENGINEER, VIEWER).
+- **Phạm vi** (gán kèm vai trò, có hiệu lực từ–đến):
+
+| Phạm vi | Dữ liệu dự án nhìn thấy |
+|---|---|
+| TENANT | Mọi công ty trong doanh nghiệp |
+| COMPANY | Dự án của công ty chỉ định |
+| BRANCH | Dự án của chi nhánh |
+| DEPARTMENT | Dự án được phân công (dữ liệu dự án không gắn phòng ban) |
+| PROJECT | Đúng một dự án |
+| ASSIGNED_PROJECTS | Dự án mà người dùng là thành viên (`prj.ProjectMember`) |
+| OWN | Bản ghi do chính mình tạo |
+
+Phạm vi được dịch thành điều kiện SQL tham số hóa (`ScopeSql.ProjectPredicate`) áp vào danh sách, chi tiết, xuất Excel, dashboard và tìm kiếm.
+
+- **Quản trị tenant** (`IsTenantAdmin`) có toàn quyền trong tenant nhưng **vẫn không** được tự duyệt chứng từ mình trình.
+- **Người dùng NCC/thầu phụ** (`UserType`) bắt buộc gắn `PartnerId`; dữ liệu cổng NCC lọc theo đối tác.
+
+## Các bảo vệ khác
+- SQL luôn tham số hóa; cột sắp xếp lấy từ whitelist; `LIKE` được escape.
+- Header `X-Company-Id` kiểm tra với `core.UserCompany`.
+- Audit log append-only (trước/sau dạng JSON, IP, người thực hiện) cho mọi thay đổi nghiệp vụ, phân quyền, đăng nhập.
+- Tệp: whitelist phần mở rộng + magic bytes, chặn path traversal, tên lưu trữ do server sinh.
+- Lỗi trả về theo phong bì thống nhất `{success, data, error{code,message,details}, traceId}`; lỗi hệ thống không lộ stack trace.
+- Header bảo mật (X-Content-Type-Options, X-Frame-Options DENY, Referrer-Policy, …), CORS theo cấu hình.
+- Lịch sử phê duyệt chỉ hiển thị cho người tham gia, người có `wf.instance.view`, hoặc người xem được chứng từ gốc.

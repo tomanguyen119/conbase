@@ -211,9 +211,15 @@ public sealed class ProjectService(
 }
 
 /// <summary>Workflow callback: approval of PROJECT_ACTIVATION moves the project to ACTIVE.</summary>
-public sealed class ProjectActivationHandler(IProjectRepository repo, IAuditService audit, ICurrentUser me) : IWorkflowDocumentHandler
+public sealed class ProjectActivationHandler(IProjectRepository repo, IAuditService audit, ICurrentUser me, IAuthorizationService authz) : IWorkflowDocumentHandler
 {
     public string DocumentType => DocumentTypes.ProjectActivation;
+
+    public async Task<bool> CanViewDocumentAsync(long documentId)
+    {
+        try { await authz.EnsureProjectAccessAsync(documentId, Permissions.Project.View); return true; }
+        catch (AppException) { return false; }
+    }
 
     public async Task OnApprovedAsync(InstanceRow instance)
     {

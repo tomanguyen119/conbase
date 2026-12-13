@@ -77,6 +77,8 @@ public interface IWorkflowRepository
 public interface IWorkflowDocumentHandler
 {
     string DocumentType { get; }
+    /// <summary>Whether the current user may read the source document (and therefore its approval history).</summary>
+    Task<bool> CanViewDocumentAsync(long documentId);
     Task OnApprovedAsync(InstanceRow instance);
     Task OnRejectedAsync(InstanceRow instance);
     Task OnReturnedAsync(InstanceRow instance);
