@@ -36,7 +36,8 @@ public sealed class RfqRepository(IDbSession db) : RepositoryBase(db), IRfqRepos
     }
 
     private const string HeadSelect = """
-        SELECT r.Id, r.TenantId, r.CompanyId, r.RfqNo, r.Title, r.RfqType, r.ProjectId, r.DeadlineAt, r.OpenedAt, r.CurrencyId, r.Status, r.CreatedBy
+        SELECT r.Id, r.TenantId, r.CompanyId, r.RfqNo, r.Title, r.RfqType, r.ProjectId, r.DeadlineAt, r.OpenedAt, r.CurrencyId, r.Status, r.CreatedBy,
+               r.PurchaseRequestId, r.WorkPackageId
         FROM pur.Rfq r
         """;
 
@@ -51,10 +52,11 @@ public sealed class RfqRepository(IDbSession db) : RepositoryBase(db), IRfqRepos
 
     private sealed record DetailRow(long Id, string RfqNo, string Title, string RfqType, long ProjectId, string ProjectCode, string ProjectName, int RoundNo,
         DateTime? IssueDate, DateTime DeadlineAt, bool IsSealed, DateTime? ClosedAt, DateTime? OpenedAt, string? OpenedByName, string CurrencyCode,
-        string? DeliveryLocation, string? Terms, string Status, string RowVersion, DateTime CreatedAt, long? CreatedBy);
+        string? DeliveryLocation, string? Terms, string Status, string RowVersion, DateTime CreatedAt, long? CreatedBy, long? PurchaseRequestId, string? PrNo,
+        long? WorkPackageId, string? WorkPackageCode);
 
     private const string LineSelect = """
-        SELECT l.Id, l.[LineNo], l.MaterialId, m.MaterialCode, l.Description, l.Specification, l.UomId, u.UomCode, l.Quantity
+        SELECT l.Id, l.[LineNo], l.MaterialId, m.MaterialCode, l.Description, l.Specification, l.UomId, u.UomCode, l.Quantity, l.PrLineId, l.BoqItemId
         FROM pur.RfqLine l JOIN mat.Uom u ON u.Id = l.UomId LEFT JOIN mat.Material m ON m.Id = l.MaterialId
         """;
 
@@ -63,8 +65,9 @@ public sealed class RfqRepository(IDbSession db) : RepositoryBase(db), IRfqRepos
         using var g = await MultiAsync($"""
             SELECT r.Id, r.RfqNo, r.Title, r.RfqType, r.ProjectId, p.ProjectCode, p.ProjectName, r.RoundNo, r.IssueDate, r.DeadlineAt, r.IsSealed, r.ClosedAt,
                    r.OpenedAt, ou.FullName AS OpenedByName, cu.CurrencyCode, r.DeliveryLocation, r.Terms, r.Status, {RowVersionB64("r.RowVersion")} AS RowVersion,
-                   r.CreatedAt, r.CreatedBy
+                   r.CreatedAt, r.CreatedBy, r.PurchaseRequestId, pr.PrNo, r.WorkPackageId, wp.PackageCode AS WorkPackageCode
             FROM pur.Rfq r JOIN prj.Project p ON p.Id = r.ProjectId JOIN core.Currency cu ON cu.Id = r.CurrencyId LEFT JOIN core.AppUser ou ON ou.Id = r.OpenedBy
+            LEFT JOIN pur.PurchaseRequest pr ON pr.Id = r.PurchaseRequestId LEFT JOIN sub.WorkPackage wp ON wp.Id = r.WorkPackageId
             WHERE r.TenantId = @tenantId AND r.Id = @id AND r.IsDeleted = 0;
 
             {LineSelect} WHERE l.RfqId = @id ORDER BY l.[LineNo];
@@ -92,7 +95,7 @@ public sealed class RfqRepository(IDbSession db) : RepositoryBase(db), IRfqRepos
         var awards = (await g.ReadAsync<AwardDto>()).ToList();
         return new RfqDetail(r.Id, r.RfqNo, r.Title, r.RfqType, r.ProjectId, r.ProjectCode, r.ProjectName, r.RoundNo, r.IssueDate, r.DeadlineAt, r.IsSealed,
             r.ClosedAt, r.OpenedAt, r.OpenedByName, r.CurrencyCode, r.DeliveryLocation, r.Terms, r.Status, r.RowVersion, r.CreatedAt, r.CreatedBy, pricesVisible,
-            lines, invitations, quotations, awards);
+            r.PurchaseRequestId, r.PrNo, r.WorkPackageId, r.WorkPackageCode, lines, invitations, quotations, awards);
     }
 
     public Task<string?> ProjectStatusAsync(long tenantId, long companyId, long projectId) =>
@@ -108,12 +111,14 @@ public sealed class RfqRepository(IDbSession db) : RepositoryBase(db), IRfqRepos
 
     public Task<long?> FindCurrencyIdAsync(string code) => FirstAsync<long?>("SELECT Id FROM core.Currency WHERE CurrencyCode = @code", new { code });
 
-    public Task<long> InsertAsync(long tenantId, long companyId, string rfqNo, RfqInput i, long currencyId, long userId) =>
+    public Task<long> InsertAsync(long tenantId, long companyId, string rfqNo, RfqInput i, long currencyId, long userId, long? workPackageId = null) =>
         ScalarAsync<long>("""
-            INSERT pur.Rfq(TenantId, CompanyId, RfqNo, Title, RfqType, ProjectId, RoundNo, DeadlineAt, IsSealed, CurrencyId, DeliveryLocation, Terms, CreatedBy)
+            INSERT pur.Rfq(TenantId, CompanyId, RfqNo, Title, RfqType, ProjectId, PurchaseRequestId, WorkPackageId, RoundNo, DeadlineAt, IsSealed, CurrencyId,
+                DeliveryLocation, Terms, CreatedBy)
             OUTPUT inserted.Id
-            VALUES (@tenantId, @companyId, @rfqNo, @Title, @RfqType, @ProjectId, 1, @DeadlineAt, 1, @currencyId, @DeliveryLocation, @Terms, @userId)
-            """, new { tenantId, companyId, rfqNo, i.Title, i.RfqType, i.ProjectId, i.DeadlineAt, currencyId, i.DeliveryLocation, i.Terms, userId });
+            VALUES (@tenantId, @companyId, @rfqNo, @Title, @RfqType, @ProjectId, @PurchaseRequestId, @workPackageId, 1, @DeadlineAt, 1, @currencyId,
+                @DeliveryLocation, @Terms, @userId)
+            """, new { tenantId, companyId, rfqNo, i.Title, i.RfqType, i.ProjectId, i.PurchaseRequestId, workPackageId, i.DeadlineAt, currencyId, i.DeliveryLocation, i.Terms, userId });
 
     public async Task<bool> UpdateAsync(long id, RfqInput i, long currencyId, byte[] rowVersion, long userId) =>
         await ExecAsync("""
@@ -129,9 +134,9 @@ public sealed class RfqRepository(IDbSession db) : RepositoryBase(db), IRfqRepos
         {
             var l = lines[n];
             await ExecAsync("""
-                INSERT pur.RfqLine(TenantId, RfqId, [LineNo], MaterialId, Description, Specification, UomId, Quantity, CreatedBy)
-                VALUES (@tenantId, @rfqId, @lineNo, @MaterialId, @Description, @Specification, @UomId, @Quantity, @userId)
-                """, new { tenantId, rfqId, lineNo = n + 1, l.MaterialId, l.Description, l.Specification, l.UomId, l.Quantity, userId });
+                INSERT pur.RfqLine(TenantId, RfqId, [LineNo], MaterialId, BoqItemId, PrLineId, Description, Specification, UomId, Quantity, CreatedBy)
+                VALUES (@tenantId, @rfqId, @lineNo, @MaterialId, @BoqItemId, @PrLineId, @Description, @Specification, @UomId, @Quantity, @userId)
+                """, new { tenantId, rfqId, lineNo = n + 1, l.MaterialId, l.BoqItemId, l.PrLineId, l.Description, l.Specification, l.UomId, l.Quantity, userId });
         }
     }
 
@@ -304,6 +309,10 @@ public sealed class RfqRepository(IDbSession db) : RepositoryBase(db), IRfqRepos
             JOIN pur.Rfq r ON r.Id = a.RfqId
             WHERE al.AwardId = @awardId AND rl.MaterialId IS NOT NULL
             """, new { tenantId, awardId, priceDate });
+
+    public Task SetWorkPackageStatusAsync(long workPackageId, string fromStatus, string toStatus, long userId) =>
+        ExecAsync("UPDATE sub.WorkPackage SET Status = @toStatus, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @workPackageId AND Status = @fromStatus",
+            new { workPackageId, fromStatus, toStatus, userId });
 
     // ------------------------------------------------------------ portal (always filtered by PartnerId)
     public async Task<PagedResult<PortalRfqListItem>> PortalListAsync(long tenantId, long partnerId, ListQuery q, DateTime now)

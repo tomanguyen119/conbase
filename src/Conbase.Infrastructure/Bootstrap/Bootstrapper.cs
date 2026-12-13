@@ -29,20 +29,26 @@ public static class RoleTemplates
             || p is Permissions.Rfq.Open or Permissions.Material.VerifyCode),
         ("PROJECT_MANAGER", "Giám đốc dự án", "Quản lý dự án được phân công", p => p.StartsWith("prj.") && p != Permissions.Project.Create
             || p.StartsWith("doc.document.") && p != Permissions.Document.Manage || p == Permissions.Core.PartnerView || p.StartsWith("ops.") || p.StartsWith("acp.acceptance")
-            || p is "pur.request.create" or "est.boq.view" or "ctr.contract.view" or "inv.stock.view" or "fin.budget.view" or "ai.assistant.use" or Permissions.Rfq.View),
+            || p is "pur.request.create" or "est.boq.view" or "ctr.contract.view" or "inv.stock.view" or "fin.budget.view" or "ai.assistant.use" or Permissions.Rfq.View
+            || p is Permissions.Purchase.RequestView or Permissions.Purchase.OrderView or Permissions.Subcontract.PackageView or Permissions.Finance.LedgerView),
         ("PROCUREMENT", "Phòng mua hàng", "Mua hàng, báo giá, nhà cung cấp", p => p.StartsWith("pur.") && !p.EndsWith(".approve") && p != Permissions.Rfq.Open || p.StartsWith("mat.material")
             || p is Permissions.Vendor.View or Permissions.Vendor.Manage or Permissions.Estimate.BoqView
+            || p is Permissions.Subcontract.PackageView or Permissions.Subcontract.PackageManage or Permissions.Contract.View or Permissions.Contract.Manage
+                or Permissions.Finance.LedgerView
             || p is Permissions.Core.PartnerView or Permissions.Core.PartnerManage or Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload),
         ("SALES", "Kinh doanh – Đấu thầu", "Cơ hội, khách hàng, gói thầu, hồ sơ dự thầu", p => p.StartsWith("crm.") || p.StartsWith("tnd.package.")
             || p is Permissions.Core.PartnerView or Permissions.Core.PartnerManage or Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload
-                or Permissions.Estimate.BoqView or Permissions.Material.View),
+                or Permissions.Estimate.BoqView or Permissions.Material.View or Permissions.Contract.View or Permissions.Contract.Manage),
         ("QS", "Dự toán – QS", "BOQ, dự toán, mã chi phí, giá dự thầu", p => p.StartsWith("est.") && !p.EndsWith(".approve")
             || p is Permissions.Material.View or Permissions.Tender.View or Permissions.Project.View or Permissions.Core.PartnerView
-                or Permissions.Document.View or Permissions.Document.Upload or Permissions.Rfq.View),
+                or Permissions.Document.View or Permissions.Document.Upload or Permissions.Rfq.View
+                or Permissions.Subcontract.PackageView or Permissions.Subcontract.PackageManage or Permissions.Contract.View),
         ("ACCOUNTANT", "Tài chính kế toán", "Công nợ, thanh toán, ngân sách", p => p.StartsWith("fin.") && !p.EndsWith(".approve") || p.StartsWith("pay.") && !p.EndsWith(".approve")
-            || p is Permissions.Core.PartnerView or Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload or "ctr.contract.view" or "acp.claim.manage"),
+            || p is Permissions.Core.PartnerView or Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload or "ctr.contract.view" or "acp.claim.manage"
+                or Permissions.Purchase.OrderView),
         ("SITE_ENGINEER", "Kỹ sư công trường", "Nhật ký, khối lượng, sự cố, ảnh hiện trường", p => p.StartsWith("ops.")
-            || p is Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload or "pur.request.create" or "acp.acceptance.manage" or "inv.stock.view"),
+            || p is Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload or "pur.request.create" or "acp.acceptance.manage" or "inv.stock.view"
+                or Permissions.Purchase.RequestView),
         ("VIEWER", "Chỉ xem", "Chỉ xem dữ liệu nghiệp vụ trong phạm vi (không gồm quản trị hệ thống)",
             p => p.EndsWith(".view") && (!p.StartsWith("core.") || p == Permissions.Core.PartnerView) && p != Permissions.Workflow.InstanceView),
     ];
@@ -124,6 +130,10 @@ public sealed class Bootstrapper(DatabaseOptions db, SeedOptions seed, IPassword
         ("PROJECT_ACTIVATION", "Phê duyệt kích hoạt dự án", DocumentTypes.ProjectActivation, "Ban lãnh đạo phê duyệt"),
         ("QUOTE_AWARD", "Phê duyệt chọn nhà cung cấp", DocumentTypes.QuoteAward, "Ban lãnh đạo phê duyệt kết quả chọn thầu"),
         ("TENDER_PRICE", "Phê duyệt giá dự thầu", DocumentTypes.TenderPrice, "Ban lãnh đạo phê duyệt giá dự thầu"),
+        ("PURCHASE_REQUEST", "Phê duyệt đề nghị mua hàng", DocumentTypes.PurchaseRequest, "Ban lãnh đạo phê duyệt đề nghị mua"),
+        ("PURCHASE_ORDER", "Phê duyệt đơn mua hàng", DocumentTypes.PurchaseOrder, "Ban lãnh đạo phê duyệt đơn mua hàng"),
+        ("CONTRACT", "Phê duyệt hợp đồng", DocumentTypes.Contract, "Ban lãnh đạo phê duyệt hợp đồng"),
+        ("VARIATION", "Phê duyệt phát sinh hợp đồng", DocumentTypes.Variation, "Ban lãnh đạo phê duyệt phát sinh"),
     ];
 
     private static async Task<long> CreateRoleAsync(SqlConnection conn, SqlTransaction tx, long tenantId, long adminId, string code, string name, string desc,

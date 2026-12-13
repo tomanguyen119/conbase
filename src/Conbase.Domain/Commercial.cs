@@ -106,3 +106,85 @@ public static class BoqStatus
     public const string Locked = "LOCKED";
     public const string Superseded = "SUPERSEDED";
 }
+
+public static class PrStatus
+{
+    public const string Draft = "DRAFT";
+    public const string PendingApproval = "PENDING_APPROVAL";
+    public const string Approved = "APPROVED";
+    public const string Rejected = "REJECTED";
+    public const string PartiallyOrdered = "PARTIALLY_ORDERED";
+    public const string Ordered = "ORDERED";
+    public const string Cancelled = "CANCELLED";
+    public const string Closed = "CLOSED";
+    public static readonly string[] All = [Draft, PendingApproval, Approved, Rejected, PartiallyOrdered, Ordered, Cancelled, Closed];
+    /// <summary>States in which lines can still be sourced (RFQ / PO).</summary>
+    public static readonly string[] Orderable = [Approved, PartiallyOrdered];
+}
+
+public static class PoStatus
+{
+    public const string Draft = "DRAFT";
+    public const string PendingApproval = "PENDING_APPROVAL";
+    public const string Approved = "APPROVED";
+    public const string Sent = "SENT";
+    public const string PartiallyReceived = "PARTIALLY_RECEIVED";
+    public const string Received = "RECEIVED";
+    public const string Closed = "CLOSED";
+    public const string Cancelled = "CANCELLED";
+    public static readonly string[] All = [Draft, PendingApproval, Approved, Sent, PartiallyReceived, Received, Closed, Cancelled];
+    /// <summary>States whose value is a commitment in the project cost ledger.</summary>
+    public static readonly string[] Committed = [Approved, Sent, PartiallyReceived, Received, Closed];
+}
+
+public static class ContractStatus
+{
+    public const string Draft = "DRAFT";
+    public const string PendingApproval = "PENDING_APPROVAL";
+    public const string Active = "ACTIVE";
+    public const string Suspended = "SUSPENDED";
+    public const string Completed = "COMPLETED";
+    public const string Liquidated = "LIQUIDATED";
+    public const string Terminated = "TERMINATED";
+    public const string Cancelled = "CANCELLED";
+    public static readonly string[] All = [Draft, PendingApproval, Active, Suspended, Completed, Liquidated, Terminated, Cancelled];
+
+    public static bool CanTransition(string from, string to) => (from, to) switch
+    {
+        (Active, Suspended) or (Suspended, Active) => true,
+        (Active, Completed) => true,
+        (Active, Terminated) or (Suspended, Terminated) => true,
+        _ => false,
+    };
+}
+
+public static class ContractTypes
+{
+    public static readonly string[] Revenue = ["INVESTOR", "MAIN_CONTRACTOR"];
+    public static readonly string[] Cost = ["SUBCONTRACT", "SUPPLY", "SERVICE", "EQUIPMENT_RENTAL"];
+    public static readonly string[] All = [.. Revenue, .. Cost];
+    public static string DirectionOf(string type) => Revenue.Contains(type) ? "REVENUE" : "COST";
+}
+
+public static class WorkPackageStatus
+{
+    public const string Draft = "DRAFT";
+    public const string Bidding = "BIDDING";
+    public const string Awarded = "AWARDED";
+    public const string Contracted = "CONTRACTED";
+    public const string Cancelled = "CANCELLED";
+    public static readonly string[] All = [Draft, Bidding, Awarded, Contracted, Cancelled];
+}
+
+/// <summary>Project cost ledger vocabulary. Postings are append-only; corrections are reversal entries.</summary>
+public static class Ledger
+{
+    public const string Committed = "COMMITTED";
+    public const string Incurred = "INCURRED";
+    public const string Settled = "SETTLED";
+    public const string Cost = "COST";
+    public const string Revenue = "REVENUE";
+    public const string SourcePo = "PO";
+    public const string SourceContract = "CONTRACT";
+    public const string SourceVariation = "VARIATION";
+}

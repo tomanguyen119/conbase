@@ -87,13 +87,42 @@ public static class Permissions
         public const string Approve = "est.estimate.approve";
     }
 
+    public static class Purchase
+    {
+        public const string RequestView = "pur.request.view";
+        public const string RequestCreate = "pur.request.create";
+        public const string RequestApprove = "pur.request.approve";
+        public const string OrderView = "pur.order.view";
+        public const string OrderManage = "pur.order.manage";
+        public const string OrderApprove = "pur.order.approve";
+    }
+
+    public static class Contract
+    {
+        public const string View = "ctr.contract.view";
+        public const string Manage = "ctr.contract.manage";
+        public const string Approve = "ctr.contract.approve";
+        public const string VariationApprove = "ctr.variation.approve";
+    }
+
+    public static class Subcontract
+    {
+        public const string PackageView = "sub.package.view";
+        public const string PackageManage = "sub.package.manage";
+    }
+
+    public static class Finance
+    {
+        /// <summary>Project cost ledger (committed / incurred / settled) and its reconciliation.</summary>
+        public const string LedgerView = "fin.ledger.view";
+    }
+
     /// <summary>Catalogue entries for later phases — registered now so roles can be designed up-front.</summary>
     public static readonly string[] Planned =
     [
         "tnd.price.approve",
-        "ctr.contract.view", "ctr.contract.manage", "ctr.contract.approve", "ctr.variation.approve",
-        "sub.package.manage", "sub.violation.manage",
-        "pur.request.create", "pur.request.approve", "pur.award.approve", "pur.order.manage", "pur.order.approve",
+        "sub.violation.manage",
+        "pur.award.approve",
         "inv.warehouse.manage", "inv.stock.view", "inv.stock.post", "inv.count.manage",
         "ops.diary.manage", "ops.quality.manage", "ops.safety.manage", "ops.incident.report",
         "acp.acceptance.manage", "acp.acceptance.approve", "acp.claim.manage", "acp.claim.certify",

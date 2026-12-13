@@ -95,8 +95,34 @@ public sealed class RfqsController(RfqService svc) : ApiControllerBase
 
 /// <summary>Supplier / subcontractor portal. Services refuse internal accounts and filter every query by the caller's partner.</summary>
 [Route("api/portal")]
-public sealed class PortalController(VendorPortalService vendor, PortalRfqService rfqs) : ApiControllerBase
+public sealed class PortalController(VendorPortalService vendor, PortalRfqService rfqs, Conbase.Application.Purchasing.PortalPoService orders,
+    Conbase.Application.Documents.PortalFileService files) : ApiControllerBase
 {
+    [HttpGet("files")] public async Task<ActionResult<ApiResponse<PagedResult<Conbase.Application.Documents.PortalFileDto>>>> Files([FromQuery] ListQuery q) => Ok(await files.ListAsync(q));
+
+    [HttpPost("files"), RequestSizeLimit(Conbase.Application.Documents.DocumentService.MaxFileSize + 1024 * 1024), Consumes("multipart/form-data")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Documents.PortalFileDto>>> Upload([FromForm] PortalFileForm form)
+    {
+        if (form.File is null) throw ValidationException.For("file", "Chưa chọn tệp.");
+        return Created(await files.UploadAsync(form.Title,
+            new Conbase.Application.Documents.IncomingFile(form.File.FileName, form.File.ContentType, form.File.Length, form.File.OpenReadStream)));
+    }
+
+    [HttpGet("files/{id:long}/download")]
+    public async Task<IActionResult> Download(long id)
+    {
+        var f = await files.DownloadAsync(id);
+        return File(f.Content, f.ContentType, f.FileName);
+    }
+
+    public sealed class PortalFileForm
+    {
+        public IFormFile? File { get; set; }
+        public string? Title { get; set; }
+    }
+
+    [HttpGet("purchase-orders")] public async Task<ActionResult<ApiResponse<PagedResult<Conbase.Application.Purchasing.PortalPoListItem>>>> Orders([FromQuery] ListQuery q) => Ok(await orders.ListAsync(q));
+    [HttpGet("purchase-orders/{id:long}")] public async Task<ActionResult<ApiResponse<Conbase.Application.Purchasing.PortalPoDetail>>> Order(long id) => Ok(await orders.GetAsync(id));
     [HttpGet("profile")] public async Task<ActionResult<ApiResponse<VendorDetail>>> Profile() => Ok(await vendor.GetAsync());
     [HttpPut("profile")] public async Task<ActionResult<ApiResponse<VendorDetail>>> SaveProfile(VendorProfileInput input) => Ok(await vendor.SaveProfileAsync(input));
     [HttpPost("legal-documents")] public async Task<ActionResult<ApiResponse<VendorDetail>>> AddLegal(LegalDocumentInput input) => Ok(await vendor.AddLegalDocumentAsync(input));

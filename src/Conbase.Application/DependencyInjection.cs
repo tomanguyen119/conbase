@@ -10,6 +10,7 @@ using Conbase.Application.Documents;
 using Conbase.Application.Notifications;
 using Conbase.Application.Partners;
 using Conbase.Application.Projects;
+using Conbase.Application.Purchasing;
 using Conbase.Application.Workflow;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -39,6 +40,18 @@ public static class DependencyInjection
         services.AddScoped<TenderService>();
         services.AddScoped<EstimateService>();
         services.AddScoped<IWorkflowDocumentHandler, TenderPriceHandler>();
+        services.AddScoped<LedgerService>();
+        services.AddScoped<LedgerPoster>();
+        services.AddScoped<PurchaseRequestService>();
+        services.AddScoped<PurchaseOrderService>();
+        services.AddScoped<PortalPoService>();
+        services.AddScoped<IWorkflowDocumentHandler, PurchaseRequestHandler>();
+        services.AddScoped<IWorkflowDocumentHandler, PurchaseOrderHandler>();
+        services.AddScoped<Contracts.ContractService>();
+        services.AddScoped<IWorkflowDocumentHandler, Contracts.ContractHandler>();
+        services.AddScoped<IWorkflowDocumentHandler, Contracts.VariationHandler>();
+        services.AddScoped<Subcontracts.WorkPackageService>();
+        services.AddScoped<Documents.PortalFileService>();
         return services;
     }
 }

@@ -1,0 +1,42 @@
+using Conbase.Application.Contracts;
+using Conbase.Application.Rfqs;
+using Conbase.Application.Subcontracts;
+using Conbase.Shared;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Conbase.Api.Controllers;
+
+[Route("api/contracts")]
+public sealed class ContractsController(ContractService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<ContractListItem>>>> List([FromQuery] ContractQuery q) => Ok(await svc.ListAsync(q));
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<ContractDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPost] public async Task<ActionResult<ApiResponse<ContractDetail>>> Create(ContractInput input) => Created(await svc.CreateAsync(input));
+    [HttpPost("from-award/{awardId:long}")] public async Task<ActionResult<ApiResponse<ContractDetail>>> FromAward(long awardId, ContractFromAwardInput input) => Created(await svc.CreateFromAwardAsync(awardId, input));
+    [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<ContractDetail>>> Update(long id, ContractInput input) => Ok(await svc.UpdateAsync(id, input));
+    [HttpPost("{id:long}/submit")] public async Task<ActionResult<ApiResponse<ContractDetail>>> Submit(long id) => Ok(await svc.SubmitAsync(id));
+    [HttpPost("{id:long}/status")] public async Task<ActionResult<ApiResponse<ContractDetail>>> Status(long id, ContractStatusInput input) => Ok(await svc.ChangeStatusAsync(id, input));
+    [HttpPost("{id:long}/guarantees")] public async Task<ActionResult<ApiResponse<ContractDetail>>> AddGuarantee(long id, GuaranteeInput input) => Created(await svc.AddGuaranteeAsync(id, input));
+    [HttpPost("{id:long}/guarantees/{guaranteeId:long}/release")] public async Task<ActionResult<ApiResponse<ContractDetail>>> ReleaseGuarantee(long id, long guaranteeId) => Ok(await svc.ReleaseGuaranteeAsync(id, guaranteeId));
+    [HttpPost("{id:long}/variations")] public async Task<ActionResult<ApiResponse<VariationDetail>>> CreateVariation(long id, VariationInput input) => Created(await svc.CreateVariationAsync(id, input));
+}
+
+[Route("api/variations")]
+public sealed class VariationsController(ContractService svc) : ApiControllerBase
+{
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<VariationDetail>>> Get(long id) => Ok(await svc.GetVariationAsync(id));
+    [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<VariationDetail>>> Update(long id, VariationInput input) => Ok(await svc.UpdateVariationAsync(id, input));
+    [HttpPost("{id:long}/submit")] public async Task<ActionResult<ApiResponse<VariationDetail>>> Submit(long id) => Ok(await svc.SubmitVariationAsync(id));
+    [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<VariationDetail>>> Cancel(long id) => Ok(await svc.CancelVariationAsync(id));
+}
+
+[Route("api/work-packages")]
+public sealed class WorkPackagesController(WorkPackageService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<WorkPackageListItem>>>> List([FromQuery] WorkPackageQuery q) => Ok(await svc.ListAsync(q));
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<WorkPackageDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPost] public async Task<ActionResult<ApiResponse<WorkPackageDetail>>> Create(WorkPackageInput input) => Created(await svc.CreateAsync(input));
+    [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<WorkPackageDetail>>> Update(long id, WorkPackageInput input) => Ok(await svc.UpdateAsync(id, input));
+    [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<WorkPackageDetail>>> Cancel(long id, ReasonInput input) => Ok(await svc.CancelAsync(id, input));
+    [HttpPost("{id:long}/rfq")] public async Task<ActionResult<ApiResponse<RfqDetail>>> Rfq(long id, WorkPackageRfqInput input) => Created(await svc.CreateRfqAsync(id, input));
+}

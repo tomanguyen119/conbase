@@ -1,0 +1,486 @@
+using Conbase.Application.Abstractions;
+using Conbase.Application.Purchasing;
+using Conbase.Application.Rfqs;
+using Conbase.Infrastructure.Data;
+using Conbase.Infrastructure.Services;
+using Conbase.Shared;
+
+namespace Conbase.Infrastructure.Repositories;
+
+/// <summary>Shared SQL fragments for the purchasing module.</summary>
+internal static class PurchaseSql
+{
+    /// <summary>Quantity of a request line held by purchase orders that are not cancelled (drafts included).</summary>
+    public const string PrLineReserved = """
+        ISNULL((SELECT SUM(pol.Quantity) FROM pur.PurchaseOrderLine pol JOIN pur.PurchaseOrder po ON po.Id = pol.PoId
+                WHERE pol.PrLineId = l.Id AND po.Status <> N'CANCELLED' AND po.IsDeleted = 0 AND (@excludePoId IS NULL OR po.Id <> @excludePoId)), 0)
+        """;
+}
+
+public sealed class PurchaseRequestRepository(IDbSession db) : RepositoryBase(db), IPurchaseRequestRepository
+{
+    private static readonly Dictionary<string, string> Sorts = new()
+    {
+        ["prNo"] = "r.PrNo", ["requestDate"] = "r.RequestDate", ["requiredDate"] = "r.RequiredDate", ["status"] = "r.Status",
+        ["estimatedAmount"] = "r.EstimatedAmount", ["projectName"] = "p.ProjectName",
+    };
+
+    public async Task<PagedResult<PrListItem>> ListAsync(long tenantId, long companyId, PrQuery q, ProjectScope scope, long userId)
+    {
+        var where = $"""
+            r.TenantId = @tenantId AND r.CompanyId = @companyId AND r.IsDeleted = 0 AND p.IsDeleted = 0
+            AND (@projectId IS NULL OR r.ProjectId = @projectId) AND (@status IS NULL OR r.Status = @status)
+            AND (@search IS NULL OR r.PrNo LIKE @search OR r.Purpose LIKE @search OR p.ProjectName LIKE @search OR p.ProjectCode LIKE @search)
+            AND {ScopeSql.ProjectPredicate}
+            """;
+        const string from = "FROM pur.PurchaseRequest r JOIN prj.Project p ON p.Id = r.ProjectId JOIN core.AppUser u ON u.Id = r.RequestedBy";
+        var p = ScopeSql.Params(scope, userId, new { tenantId, companyId, projectId = q.ProjectId, status = q.Status, search = Like(q.Search), q.Offset, q.PageSize });
+        var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) {from} WHERE {where}", p);
+        var order = q.Sort is null || !Sorts.ContainsKey(q.Sort) ? "r.CreatedAt DESC" : q.ResolveSort(Sorts, "r.Id");
+        var items = await QueryAsync<PrListItem>($"""
+            SELECT r.Id, r.PrNo, r.ProjectId, p.ProjectCode, p.ProjectName, r.RequestDate, r.RequiredDate, u.FullName AS RequestedByName, r.EstimatedAmount,
+                   (SELECT COUNT(*) FROM pur.PurchaseRequestLine l WHERE l.PrId = r.Id) AS Lines, r.Status
+            {from} WHERE {where} ORDER BY {order}, r.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
+            """, p);
+        return new PagedResult<PrListItem>(items.ToList(), q.Page, q.PageSize, total);
+    }
+
+    private const string HeadSelect = "SELECT r.Id, r.TenantId, r.CompanyId, r.PrNo, r.ProjectId, r.RequestedBy, r.EstimatedAmount, r.Status FROM pur.PurchaseRequest r";
+
+    public Task<PrHeadRow?> GetHeadAsync(long tenantId, long companyId, long id, bool forUpdate = false) =>
+        FirstAsync<PrHeadRow?>($"""
+            {(forUpdate ? HeadSelect + " WITH (UPDLOCK, ROWLOCK)" : HeadSelect)}
+            WHERE r.TenantId = @tenantId AND r.CompanyId = @companyId AND r.Id = @id AND r.IsDeleted = 0
+            """, new { tenantId, companyId, id });
+
+    public Task<PrHeadRow?> GetHeadByIdAsync(long tenantId, long id) =>
+        FirstAsync<PrHeadRow?>($"{HeadSelect} WHERE r.TenantId = @tenantId AND r.Id = @id AND r.IsDeleted = 0", new { tenantId, id });
+
+    private sealed record DetailRow(long Id, string PrNo, long ProjectId, string ProjectCode, string ProjectName, DateOnly RequestDate, DateOnly? RequiredDate,
+        long RequestedBy, string RequestedByName, string? Purpose, decimal EstimatedAmount, long? WorkflowInstanceId, string Status, string RowVersion, DateTime CreatedAt);
+
+    public async Task<PrDetail?> GetAsync(long tenantId, long id)
+    {
+        using var g = await MultiAsync($"""
+            SELECT r.Id, r.PrNo, r.ProjectId, p.ProjectCode, p.ProjectName, r.RequestDate, r.RequiredDate, r.RequestedBy, u.FullName AS RequestedByName,
+                   r.Purpose, r.EstimatedAmount, r.WorkflowInstanceId, r.Status, {RowVersionB64("r.RowVersion")} AS RowVersion, r.CreatedAt
+            FROM pur.PurchaseRequest r JOIN prj.Project p ON p.Id = r.ProjectId JOIN core.AppUser u ON u.Id = r.RequestedBy
+            WHERE r.TenantId = @tenantId AND r.Id = @id AND r.IsDeleted = 0;
+
+            SELECT l.Id, l.[LineNo], l.MaterialId, m.MaterialCode, m.MaterialName, l.Description, l.UomId, uo.UomCode, l.Quantity, l.EstimatedUnitPrice,
+                   CAST(l.Quantity * l.EstimatedUnitPrice AS decimal(19,4)) AS EstimatedAmount, l.BoqItemId, bi.ItemNo AS BoqItemNo, l.CostCodeId, cc.CostCode,
+                   l.RequiredDate, l.OrderedQuantity, {PurchaseSql.PrLineReserved} AS ReservedQuantity,
+                   l.Quantity - {PurchaseSql.PrLineReserved} AS RemainingQuantity
+            FROM pur.PurchaseRequestLine l JOIN mat.Material m ON m.Id = l.MaterialId JOIN mat.Uom uo ON uo.Id = l.UomId
+            LEFT JOIN est.BoqItem bi ON bi.Id = l.BoqItemId LEFT JOIN est.CostCode cc ON cc.Id = l.CostCodeId
+            WHERE l.PrId = @id ORDER BY l.[LineNo];
+
+            SELECT q.Id, q.RfqNo AS No, q.Title, q.Status, CAST(NULL AS decimal(19,4)) AS Amount
+            FROM pur.Rfq q WHERE q.PurchaseRequestId = @id AND q.IsDeleted = 0 ORDER BY q.Id;
+
+            SELECT po.Id, po.PoNo AS No, sp.PartnerName AS Title, po.Status, po.TotalAmount AS Amount
+            FROM pur.PurchaseOrder po JOIN core.Partner sp ON sp.Id = po.SupplierPartnerId
+            WHERE po.IsDeleted = 0 AND EXISTS (SELECT 1 FROM pur.PurchaseOrderLine pol JOIN pur.PurchaseRequestLine l ON l.Id = pol.PrLineId
+                                               WHERE pol.PoId = po.Id AND l.PrId = @id)
+            ORDER BY po.Id;
+            """, new { tenantId, id, excludePoId = (long?)null });
+        var r = await g.ReadFirstOrDefaultAsync<DetailRow>();
+        if (r is null) return null;
+        var lines = (await g.ReadAsync<PrLineDto>()).ToList();
+        var rfqs = (await g.ReadAsync<LinkedDocument>()).ToList();
+        var pos = (await g.ReadAsync<LinkedDocument>()).ToList();
+        return new PrDetail(r.Id, r.PrNo, r.ProjectId, r.ProjectCode, r.ProjectName, r.RequestDate, r.RequiredDate, r.RequestedBy, r.RequestedByName, r.Purpose,
+            r.EstimatedAmount, r.WorkflowInstanceId, r.Status, r.RowVersion, r.CreatedAt, lines, rfqs, pos);
+    }
+
+    public Task<MaterialRef?> MaterialAsync(long tenantId, long materialId) =>
+        FirstAsync<MaterialRef?>(
+            "SELECT Id, MaterialName AS Name, BaseUomId, Status FROM mat.Material WHERE TenantId = @tenantId AND Id = @materialId AND IsDeleted = 0", new { tenantId, materialId });
+
+    public Task<decimal?> LatestPriceAsync(long tenantId, long materialId) =>
+        FirstAsync<decimal?>("""
+            SELECT TOP 1 h.UnitPrice FROM mat.PriceHistory h JOIN mat.Material m ON m.Id = h.MaterialId
+            WHERE h.TenantId = @tenantId AND h.MaterialId = @materialId AND h.UomId = m.BaseUomId ORDER BY h.PriceDate DESC, h.Id DESC
+            """, new { tenantId, materialId });
+
+    public async Task<bool> BoqItemUsableAsync(long tenantId, long projectId, long boqItemId) =>
+        await ScalarAsync<int>("""
+            SELECT COUNT(*) FROM est.BoqItem bi JOIN est.Boq b ON b.Id = bi.BoqId
+            WHERE bi.TenantId = @tenantId AND bi.Id = @boqItemId AND b.ProjectId = @projectId AND b.IsDeleted = 0
+              AND b.Status IN (N'APPROVED', N'LOCKED') AND bi.ItemType <> N'SECTION'
+            """, new { tenantId, projectId, boqItemId }) > 0;
+
+    public async Task<bool> CostCodeUsableAsync(long tenantId, long costCodeId) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM est.CostCode WHERE TenantId = @tenantId AND Id = @costCodeId AND IsDeleted = 0 AND IsActive = 1",
+            new { tenantId, costCodeId }) > 0;
+
+    public Task<long> InsertAsync(long tenantId, long companyId, string prNo, long projectId, DateOnly requestDate, DateOnly? requiredDate, string? purpose,
+        decimal amount, long userId) =>
+        ScalarAsync<long>("""
+            INSERT pur.PurchaseRequest(TenantId, CompanyId, PrNo, ProjectId, RequestDate, RequiredDate, RequestedBy, Purpose, EstimatedAmount, Status, CreatedBy)
+            OUTPUT inserted.Id VALUES (@tenantId, @companyId, @prNo, @projectId, @requestDate, @requiredDate, @userId, @purpose, @amount, N'DRAFT', @userId)
+            """, new { tenantId, companyId, prNo, projectId, requestDate, requiredDate, purpose, amount, userId });
+
+    public async Task<bool> UpdateAsync(long id, DateOnly requestDate, DateOnly? requiredDate, string? purpose, decimal amount, byte[] rowVersion, long userId) =>
+        await ExecAsync("""
+            UPDATE pur.PurchaseRequest SET RequestDate = @requestDate, RequiredDate = @requiredDate, Purpose = @purpose, EstimatedAmount = @amount,
+                Status = N'DRAFT', UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            WHERE Id = @id AND RowVersion = @rowVersion AND Status IN (N'DRAFT', N'REJECTED') AND IsDeleted = 0
+            """, new { id, requestDate, requiredDate, purpose, amount, rowVersion, userId }) == 1;
+
+    public async Task ReplaceLinesAsync(long tenantId, long prId, IReadOnlyList<CleanPrLine> lines, long userId)
+    {
+        await ExecAsync("DELETE FROM pur.PurchaseRequestLine WHERE PrId = @prId", new { prId });
+        for (var n = 0; n < lines.Count; n++)
+        {
+            var l = lines[n];
+            await ExecAsync("""
+                INSERT pur.PurchaseRequestLine(TenantId, PrId, [LineNo], MaterialId, Description, UomId, Quantity, EstimatedUnitPrice, BoqItemId, CostCodeId,
+                    RequiredDate, CreatedBy)
+                VALUES (@tenantId, @prId, @lineNo, @MaterialId, @Description, @UomId, @Quantity, @EstimatedUnitPrice, @BoqItemId, @CostCodeId, @RequiredDate, @userId)
+                """, new { tenantId, prId, lineNo = n + 1, l.MaterialId, l.Description, l.UomId, l.Quantity, l.EstimatedUnitPrice, l.BoqItemId, l.CostCodeId,
+                l.RequiredDate, userId });
+        }
+    }
+
+    public Task SetStatusAsync(long id, string status, long userId) =>
+        ExecAsync("UPDATE pur.PurchaseRequest SET Status = @status, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id", new { id, status, userId });
+
+    public Task SetWorkflowAsync(long id, long instanceId, long userId) =>
+        ExecAsync("""
+            UPDATE pur.PurchaseRequest SET WorkflowInstanceId = @instanceId, Status = N'PENDING_APPROVAL', UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            WHERE Id = @id
+            """, new { id, instanceId, userId });
+
+    public async Task<IReadOnlyList<PrLineRemaining>> RemainingLinesAsync(long prId, long? excludePoId = null) =>
+        (await QueryAsync<PrLineRemaining>($"""
+            SELECT l.Id, l.PrId, l.MaterialId, l.UomId, l.Description, l.Quantity, {PurchaseSql.PrLineReserved} AS Reserved, l.BoqItemId, l.CostCodeId
+            FROM pur.PurchaseRequestLine l WHERE l.PrId = @prId ORDER BY l.[LineNo]
+            """, new { prId, excludePoId })).ToList();
+
+    public Task<int> ActivePoCountAsync(long prId) =>
+        ScalarAsync<int>("""
+            SELECT COUNT(DISTINCT po.Id) FROM pur.PurchaseOrder po JOIN pur.PurchaseOrderLine pol ON pol.PoId = po.Id
+            JOIN pur.PurchaseRequestLine l ON l.Id = pol.PrLineId
+            WHERE l.PrId = @prId AND po.Status <> N'CANCELLED' AND po.IsDeleted = 0
+            """, new { prId });
+
+    public Task<long?> PrIdOfLineAsync(long tenantId, long prLineId) =>
+        FirstAsync<long?>("SELECT PrId FROM pur.PurchaseRequestLine WHERE TenantId = @tenantId AND Id = @prLineId", new { tenantId, prLineId });
+
+    public async Task ApplyOrderedAsync(IReadOnlyList<(long PrLineId, decimal Delta)> deltas, long userId)
+    {
+        if (deltas.Count == 0) return;
+        foreach (var (lineId, delta) in deltas)
+            await ExecAsync("UPDATE pur.PurchaseRequestLine SET OrderedQuantity = OrderedQuantity + @delta, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @lineId",
+                new { lineId, delta, userId });
+        var lineIds = deltas.Select(d => d.PrLineId).Distinct().ToList();
+        await ExecAsync("""
+            UPDATE r SET Status = CASE
+                    WHEN NOT EXISTS (SELECT 1 FROM pur.PurchaseRequestLine x WHERE x.PrId = r.Id AND x.OrderedQuantity < x.Quantity) THEN N'ORDERED'
+                    WHEN EXISTS (SELECT 1 FROM pur.PurchaseRequestLine x WHERE x.PrId = r.Id AND x.OrderedQuantity > 0) THEN N'PARTIALLY_ORDERED'
+                    ELSE N'APPROVED' END,
+                UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            FROM pur.PurchaseRequest r
+            WHERE r.Id IN (SELECT PrId FROM pur.PurchaseRequestLine WHERE Id IN @lineIds) AND r.Status IN (N'APPROVED', N'PARTIALLY_ORDERED', N'ORDERED')
+            """, new { lineIds, userId });
+    }
+}
+
+public sealed class PurchaseOrderRepository(IDbSession db) : RepositoryBase(db), IPurchaseOrderRepository
+{
+    private static readonly Dictionary<string, string> Sorts = new()
+    {
+        ["poNo"] = "po.PoNo", ["orderDate"] = "po.OrderDate", ["expectedDeliveryDate"] = "po.ExpectedDeliveryDate", ["status"] = "po.Status",
+        ["totalAmount"] = "po.TotalAmount", ["supplierName"] = "sp.PartnerName", ["projectName"] = "p.ProjectName",
+    };
+
+    public async Task<PagedResult<PoListItem>> ListAsync(long tenantId, long companyId, PoQuery q, ProjectScope scope, long userId)
+    {
+        var where = $"""
+            po.TenantId = @tenantId AND po.CompanyId = @companyId AND po.IsDeleted = 0 AND p.IsDeleted = 0
+            AND (@projectId IS NULL OR po.ProjectId = @projectId) AND (@supplierId IS NULL OR po.SupplierPartnerId = @supplierId)
+            AND (@status IS NULL OR po.Status = @status)
+            AND (@search IS NULL OR po.PoNo LIKE @search OR sp.PartnerName LIKE @search OR p.ProjectName LIKE @search OR p.ProjectCode LIKE @search)
+            AND {ScopeSql.ProjectPredicate}
+            """;
+        const string from = """
+            FROM pur.PurchaseOrder po JOIN prj.Project p ON p.Id = po.ProjectId JOIN core.Partner sp ON sp.Id = po.SupplierPartnerId
+            JOIN core.Currency cu ON cu.Id = po.CurrencyId LEFT JOIN pur.RfqAward a ON a.Id = po.RfqAwardId LEFT JOIN pur.Rfq r ON r.Id = a.RfqId
+            """;
+        var p = ScopeSql.Params(scope, userId, new { tenantId, companyId, projectId = q.ProjectId, supplierId = q.SupplierPartnerId, status = q.Status,
+            search = Like(q.Search), q.Offset, q.PageSize });
+        var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) {from} WHERE {where}", p);
+        var order = q.Sort is null || !Sorts.ContainsKey(q.Sort) ? "po.CreatedAt DESC" : q.ResolveSort(Sorts, "po.Id");
+        var items = await QueryAsync<PoListItem>($"""
+            SELECT po.Id, po.PoNo, po.ProjectId, p.ProjectCode, p.ProjectName, po.SupplierPartnerId, sp.PartnerName AS SupplierName, po.OrderDate,
+                   po.ExpectedDeliveryDate, po.SubtotalAmount, po.TotalAmount, cu.CurrencyCode, po.Status, r.RfqNo
+            {from} WHERE {where} ORDER BY {order}, po.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
+            """, p);
+        return new PagedResult<PoListItem>(items.ToList(), q.Page, q.PageSize, total);
+    }
+
+    private const string HeadSelect = """
+        SELECT po.Id, po.TenantId, po.CompanyId, po.PoNo, po.ProjectId, po.SupplierPartnerId, po.RfqAwardId, po.TotalAmount, po.Status, po.CreatedBy
+        FROM pur.PurchaseOrder po
+        """;
+
+    public Task<PoHeadRow?> GetHeadAsync(long tenantId, long companyId, long id, bool forUpdate = false) =>
+        FirstAsync<PoHeadRow?>($"""
+            {(forUpdate ? HeadSelect + " WITH (UPDLOCK, ROWLOCK)" : HeadSelect)}
+            WHERE po.TenantId = @tenantId AND po.CompanyId = @companyId AND po.Id = @id AND po.IsDeleted = 0
+            """, new { tenantId, companyId, id });
+
+    public Task<PoHeadRow?> GetHeadByIdAsync(long tenantId, long id) =>
+        FirstAsync<PoHeadRow?>($"{HeadSelect} WHERE po.TenantId = @tenantId AND po.Id = @id AND po.IsDeleted = 0", new { tenantId, id });
+
+    private sealed record DetailRow(long Id, string PoNo, long ProjectId, string ProjectCode, string ProjectName, long SupplierPartnerId, string SupplierName,
+        string? SupplierTaxCode, long? RfqAwardId, long? RfqId, string? RfqNo, DateOnly OrderDate, DateOnly? ExpectedDeliveryDate, string CurrencyCode,
+        string? PaymentTerms, decimal SubtotalAmount, decimal VatAmount, decimal TotalAmount, long? WorkflowInstanceId, string Status, string RowVersion,
+        DateTime CreatedAt, long? CreatedBy, string? CreatedByName, decimal LedgerCommitted);
+
+    public async Task<PoDetail?> GetAsync(long tenantId, long id)
+    {
+        using var g = await MultiAsync($"""
+            SELECT po.Id, po.PoNo, po.ProjectId, p.ProjectCode, p.ProjectName, po.SupplierPartnerId, sp.PartnerName AS SupplierName, sp.TaxCode AS SupplierTaxCode,
+                   po.RfqAwardId, a.RfqId, r.RfqNo, po.OrderDate, po.ExpectedDeliveryDate, cu.CurrencyCode, po.PaymentTerms, po.SubtotalAmount, po.VatAmount,
+                   po.TotalAmount, po.WorkflowInstanceId, po.Status, {RowVersionB64("po.RowVersion")} AS RowVersion, po.CreatedAt, po.CreatedBy,
+                   cb.FullName AS CreatedByName,
+                   ISNULL((SELECT SUM(e.Amount) FROM fin.ProjectLedger e WHERE e.TenantId = po.TenantId AND e.SourceType = N'PO' AND e.SourceId = po.Id
+                           AND e.Stage = N'COMMITTED'), 0) AS LedgerCommitted
+            FROM pur.PurchaseOrder po JOIN prj.Project p ON p.Id = po.ProjectId JOIN core.Partner sp ON sp.Id = po.SupplierPartnerId
+            JOIN core.Currency cu ON cu.Id = po.CurrencyId LEFT JOIN pur.RfqAward a ON a.Id = po.RfqAwardId LEFT JOIN pur.Rfq r ON r.Id = a.RfqId
+            LEFT JOIN core.AppUser cb ON cb.Id = po.CreatedBy
+            WHERE po.TenantId = @tenantId AND po.Id = @id AND po.IsDeleted = 0;
+
+            SELECT l.Id, l.[LineNo], l.MaterialId, m.MaterialCode, m.MaterialName, l.Description, l.UomId, u.UomCode, l.Quantity, l.UnitPrice, l.VatRate, l.Amount,
+                   l.PrLineId, pr.PrNo, l.AwardLineId, l.BoqItemId, bi.ItemNo AS BoqItemNo, l.CostCodeId, cc.CostCode, l.ReceivedQuantity
+            FROM pur.PurchaseOrderLine l JOIN mat.Material m ON m.Id = l.MaterialId JOIN mat.Uom u ON u.Id = l.UomId
+            LEFT JOIN pur.PurchaseRequestLine prl ON prl.Id = l.PrLineId LEFT JOIN pur.PurchaseRequest pr ON pr.Id = prl.PrId
+            LEFT JOIN est.BoqItem bi ON bi.Id = l.BoqItemId LEFT JOIN est.CostCode cc ON cc.Id = l.CostCodeId
+            WHERE l.PoId = @id ORDER BY l.[LineNo];
+            """, new { tenantId, id });
+        var r = await g.ReadFirstOrDefaultAsync<DetailRow>();
+        if (r is null) return null;
+        var lines = (await g.ReadAsync<PoLineDto>()).ToList();
+        return new PoDetail(r.Id, r.PoNo, r.ProjectId, r.ProjectCode, r.ProjectName, r.SupplierPartnerId, r.SupplierName, r.SupplierTaxCode, r.RfqAwardId, r.RfqId,
+            r.RfqNo, r.OrderDate, r.ExpectedDeliveryDate, r.CurrencyCode, r.PaymentTerms, r.SubtotalAmount, r.VatAmount, r.TotalAmount, r.WorkflowInstanceId,
+            r.Status, r.RowVersion, r.CreatedAt, r.CreatedBy, r.CreatedByName, r.LedgerCommitted, lines);
+    }
+
+    public async Task<IReadOnlyList<PoLineRow>> LinesAsync(long poId) =>
+        (await QueryAsync<PoLineRow>("""
+            SELECT l.Id, l.MaterialId, l.Quantity, l.Amount, l.PrLineId, l.CostCodeId, l.ReceivedQuantity, COALESCE(l.Description, m.MaterialName) AS Description
+            FROM pur.PurchaseOrderLine l JOIN mat.Material m ON m.Id = l.MaterialId WHERE l.PoId = @poId ORDER BY l.[LineNo]
+            """, new { poId })).ToList();
+
+    public Task<SupplierRef?> SupplierAsync(long tenantId, long partnerId) =>
+        FirstAsync<SupplierRef?>("""
+            SELECT p.Id, p.PartnerName, p.IsSupplier, p.Status, vp.ApprovalStatus
+            FROM core.Partner p LEFT JOIN sup.VendorProfile vp ON vp.PartnerId = p.Id AND vp.IsDeleted = 0
+            WHERE p.TenantId = @tenantId AND p.Id = @partnerId AND p.IsDeleted = 0
+            """, new { tenantId, partnerId });
+
+    public Task<AwardSource?> AwardAsync(long tenantId, long companyId, long awardId, bool forUpdate = false) =>
+        FirstAsync<AwardSource?>($"""
+            SELECT a.Id, a.RfqId, r.RfqNo, r.RfqType, r.ProjectId, a.PartnerId, r.CurrencyId, cu.CurrencyCode, a.Status, q.PaymentTerms, r.WorkPackageId
+            FROM pur.RfqAward a {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} JOIN pur.Rfq r ON r.Id = a.RfqId JOIN core.Currency cu ON cu.Id = r.CurrencyId
+            JOIN pur.Quotation q ON q.Id = a.QuotationId
+            WHERE a.TenantId = @tenantId AND a.CompanyId = @companyId AND a.Id = @awardId AND a.IsDeleted = 0
+            """, new { tenantId, companyId, awardId });
+
+    public async Task<IReadOnlyList<AwardLineRemaining>> AwardRemainingAsync(long awardId, long? excludePoId) =>
+        (await QueryAsync<AwardLineRemaining>("""
+            SELECT al.Id, al.AwardId, al.RfqLineId, rl.MaterialId, rl.Description, rl.UomId, al.Quantity, al.UnitPrice, ql.VatRate,
+                   ISNULL((SELECT SUM(pol.Quantity) FROM pur.PurchaseOrderLine pol JOIN pur.PurchaseOrder po ON po.Id = pol.PoId
+                           WHERE pol.AwardLineId = al.Id AND po.Status <> N'CANCELLED' AND po.IsDeleted = 0 AND (@excludePoId IS NULL OR po.Id <> @excludePoId)), 0) AS Reserved,
+                   rl.PrLineId, rl.BoqItemId
+            FROM pur.RfqAwardLine al JOIN pur.RfqLine rl ON rl.Id = al.RfqLineId JOIN pur.QuotationLine ql ON ql.Id = al.QuotationLineId
+            WHERE al.AwardId = @awardId ORDER BY rl.[LineNo]
+            """, new { awardId, excludePoId })).ToList();
+
+    public Task<long?> FindCurrencyIdAsync(string code) => FirstAsync<long?>("SELECT Id FROM core.Currency WHERE CurrencyCode = @code", new { code });
+
+    public async Task<bool> AwardHasContractAsync(long awardId) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM ctr.Contract WHERE RfqAwardId = @awardId AND IsDeleted = 0 AND Status <> N'CANCELLED'", new { awardId }) > 0;
+
+    public Task<long> InsertAsync(long tenantId, long companyId, string poNo, PoInput i, DateOnly orderDate, long currencyId, long userId) =>
+        ScalarAsync<long>("""
+            INSERT pur.PurchaseOrder(TenantId, CompanyId, PoNo, ProjectId, SupplierPartnerId, RfqAwardId, OrderDate, ExpectedDeliveryDate, CurrencyId, PaymentTerms,
+                Status, CreatedBy)
+            OUTPUT inserted.Id
+            VALUES (@tenantId, @companyId, @poNo, @ProjectId, @SupplierPartnerId, @RfqAwardId, @orderDate, @ExpectedDeliveryDate, @currencyId, @PaymentTerms,
+                N'DRAFT', @userId)
+            """, new { tenantId, companyId, poNo, i.ProjectId, i.SupplierPartnerId, i.RfqAwardId, orderDate, i.ExpectedDeliveryDate, currencyId, i.PaymentTerms, userId });
+
+    public async Task<bool> UpdateAsync(long id, PoInput i, DateOnly orderDate, long currencyId, byte[] rowVersion, long userId) =>
+        await ExecAsync("""
+            UPDATE pur.PurchaseOrder SET OrderDate = @orderDate, ExpectedDeliveryDate = @ExpectedDeliveryDate, CurrencyId = @currencyId, PaymentTerms = @PaymentTerms,
+                UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            WHERE Id = @id AND RowVersion = @rowVersion AND Status = N'DRAFT' AND IsDeleted = 0
+            """, new { id, orderDate, i.ExpectedDeliveryDate, currencyId, i.PaymentTerms, rowVersion, userId }) == 1;
+
+    /// <summary>Lines are replaced and the header totals re-derived from the persisted line amounts (so the ledger always equals SubtotalAmount).</summary>
+    public async Task ReplaceLinesAsync(long tenantId, long poId, IReadOnlyList<CleanPoLine> lines, long userId)
+    {
+        await ExecAsync("DELETE FROM pur.PurchaseOrderLine WHERE PoId = @poId", new { poId });
+        for (var n = 0; n < lines.Count; n++)
+        {
+            var l = lines[n];
+            await ExecAsync("""
+                INSERT pur.PurchaseOrderLine(TenantId, PoId, [LineNo], MaterialId, Description, UomId, Quantity, UnitPrice, VatRate, PrLineId, AwardLineId, BoqItemId,
+                    CostCodeId, CreatedBy)
+                SELECT @tenantId, @poId, @lineNo, m.Id, @Description, m.BaseUomId, @Quantity, @UnitPrice, @VatRate, @PrLineId, @AwardLineId, @BoqItemId, @CostCodeId, @userId
+                FROM mat.Material m WHERE m.Id = @MaterialId
+                """, new { tenantId, poId, lineNo = n + 1, l.MaterialId, l.Description, l.Quantity, l.UnitPrice, l.VatRate, l.PrLineId, l.AwardLineId, l.BoqItemId,
+                l.CostCodeId, userId });
+        }
+        await ExecAsync("""
+            UPDATE po SET SubtotalAmount = t.Subtotal, VatAmount = t.Vat, TotalAmount = t.Subtotal + t.Vat, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            FROM pur.PurchaseOrder po
+            CROSS APPLY (SELECT ISNULL(SUM(l.Amount), 0) AS Subtotal, ISNULL(SUM(ROUND(l.Amount * l.VatRate / 100, 0)), 0) AS Vat
+                         FROM pur.PurchaseOrderLine l WHERE l.PoId = po.Id) t
+            WHERE po.Id = @poId
+            """, new { poId, userId });
+    }
+
+    public Task SetStatusAsync(long id, string status, long userId) =>
+        ExecAsync("UPDATE pur.PurchaseOrder SET Status = @status, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id", new { id, status, userId });
+
+    public Task SetWorkflowAsync(long id, long instanceId, long userId) =>
+        ExecAsync("""
+            UPDATE pur.PurchaseOrder SET WorkflowInstanceId = @instanceId, Status = N'PENDING_APPROVAL', UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id
+            """, new { id, instanceId, userId });
+
+    public async Task<IReadOnlyList<long>> PortalUserIdsAsync(long tenantId, long partnerId) =>
+        (await QueryAsync<long>("""
+            SELECT Id FROM core.AppUser WHERE TenantId = @tenantId AND PartnerId = @partnerId AND IsDeleted = 0 AND Status = N'ACTIVE'
+              AND UserType IN (N'SUPPLIER', N'SUBCONTRACTOR')
+            """, new { tenantId, partnerId })).ToList();
+
+    public Task<string?> SupplierEmailAsync(long tenantId, long partnerId) =>
+        FirstAsync<string?>("SELECT NULLIF(Email, N'') FROM core.Partner WHERE TenantId = @tenantId AND Id = @partnerId", new { tenantId, partnerId });
+
+    public Task QueueEmailAsync(long tenantId, string recipient, string subject, string body) =>
+        ExecAsync("INSERT core.OutboxMessage(TenantId, Channel, Recipient, Subject, Body) VALUES (@tenantId, N'EMAIL', @recipient, @subject, @body)",
+            new { tenantId, recipient, subject, body });
+
+    private const string PortalVisible = "po.Status IN (N'SENT', N'PARTIALLY_RECEIVED', N'RECEIVED', N'CLOSED')";
+
+    public async Task<PagedResult<PortalPoListItem>> PortalListAsync(long tenantId, long partnerId, ListQuery q)
+    {
+        var where = $"po.TenantId = @tenantId AND po.SupplierPartnerId = @partnerId AND po.IsDeleted = 0 AND {PortalVisible} AND (@search IS NULL OR po.PoNo LIKE @search)";
+        const string from = "FROM pur.PurchaseOrder po JOIN core.Company co ON co.Id = po.CompanyId JOIN prj.Project p ON p.Id = po.ProjectId JOIN core.Currency cu ON cu.Id = po.CurrencyId";
+        var p = new { tenantId, partnerId, search = Like(q.Search), q.Offset, q.PageSize };
+        var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) {from} WHERE {where}", p);
+        var items = await QueryAsync<PortalPoListItem>($"""
+            SELECT po.Id, po.PoNo, co.CompanyName, p.ProjectName, po.OrderDate, po.ExpectedDeliveryDate, po.TotalAmount, cu.CurrencyCode, po.Status
+            {from} WHERE {where} ORDER BY po.OrderDate DESC, po.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
+            """, p);
+        return new PagedResult<PortalPoListItem>(items.ToList(), q.Page, q.PageSize, total);
+    }
+
+    private sealed record PortalHead(long Id, string PoNo, string CompanyName, string ProjectName, string? ProjectAddress, DateOnly OrderDate,
+        DateOnly? ExpectedDeliveryDate, string CurrencyCode, string? PaymentTerms, decimal SubtotalAmount, decimal VatAmount, decimal TotalAmount, string Status);
+
+    public async Task<PortalPoDetail?> PortalGetAsync(long tenantId, long partnerId, long id)
+    {
+        using var g = await MultiAsync($"""
+            SELECT po.Id, po.PoNo, co.CompanyName, p.ProjectName, p.Location AS ProjectAddress, po.OrderDate, po.ExpectedDeliveryDate, cu.CurrencyCode,
+                   po.PaymentTerms, po.SubtotalAmount, po.VatAmount, po.TotalAmount, po.Status
+            FROM pur.PurchaseOrder po JOIN core.Company co ON co.Id = po.CompanyId JOIN prj.Project p ON p.Id = po.ProjectId JOIN core.Currency cu ON cu.Id = po.CurrencyId
+            WHERE po.TenantId = @tenantId AND po.SupplierPartnerId = @partnerId AND po.Id = @id AND po.IsDeleted = 0 AND {PortalVisible};
+
+            SELECT l.[LineNo], m.MaterialName, l.Description, u.UomCode, l.Quantity, l.UnitPrice, l.VatRate, l.Amount
+            FROM pur.PurchaseOrderLine l JOIN pur.PurchaseOrder po ON po.Id = l.PoId JOIN mat.Material m ON m.Id = l.MaterialId JOIN mat.Uom u ON u.Id = l.UomId
+            WHERE l.PoId = @id AND po.SupplierPartnerId = @partnerId ORDER BY l.[LineNo];
+            """, new { tenantId, partnerId, id });
+        var h = await g.ReadFirstOrDefaultAsync<PortalHead>();
+        if (h is null) return null;
+        var lines = (await g.ReadAsync<PortalPoLine>()).ToList();
+        return new PortalPoDetail(h.Id, h.PoNo, h.CompanyName, h.ProjectName, h.ProjectAddress, h.OrderDate, h.ExpectedDeliveryDate, h.CurrencyCode, h.PaymentTerms,
+            h.SubtotalAmount, h.VatAmount, h.TotalAmount, h.Status, lines);
+    }
+}
+
+public sealed class LedgerRepository(IDbSession db) : RepositoryBase(db), ILedgerRepository
+{
+    public async Task PostAsync(long tenantId, long companyId, DateOnly entryDate, IReadOnlyList<LedgerPosting> postings)
+    {
+        foreach (var e in postings)
+            await ExecAsync("""
+                INSERT fin.ProjectLedger(TenantId, CompanyId, ProjectId, Category, Stage, CostCodeId, PartnerId, EntryDate, Amount, SourceType, SourceId, SourceLineId,
+                    FiscalPeriodId, Description)
+                VALUES (@tenantId, @companyId, @ProjectId, @Category, @Stage, @CostCodeId, @PartnerId, @entryDate, @Amount, @SourceType, @SourceId, @SourceLineId,
+                    (SELECT TOP 1 fp.Id FROM core.FiscalPeriod fp WHERE fp.TenantId = @tenantId AND fp.CompanyId = @companyId AND fp.IsDeleted = 0
+                       AND @entryDate BETWEEN fp.StartDate AND fp.EndDate),
+                    LEFT(@Description, 500))
+                """, new { tenantId, companyId, entryDate, e.ProjectId, e.Category, e.Stage, e.CostCodeId, e.PartnerId, e.Amount, e.SourceType, e.SourceId,
+                e.SourceLineId, e.Description });
+    }
+
+    public Task<int> ReverseAsync(long tenantId, string sourceType, long sourceId, DateOnly entryDate, string description) =>
+        ExecAsync("""
+            INSERT fin.ProjectLedger(TenantId, CompanyId, ProjectId, Category, Stage, CostCodeId, PartnerId, EntryDate, Amount, SourceType, SourceId, SourceLineId,
+                FiscalPeriodId, ReversalOfId, Description)
+            SELECT e.TenantId, e.CompanyId, e.ProjectId, e.Category, e.Stage, e.CostCodeId, e.PartnerId, @entryDate, -e.Amount, e.SourceType, e.SourceId, e.SourceLineId,
+                   (SELECT TOP 1 fp.Id FROM core.FiscalPeriod fp WHERE fp.TenantId = e.TenantId AND fp.CompanyId = e.CompanyId AND fp.IsDeleted = 0
+                      AND @entryDate BETWEEN fp.StartDate AND fp.EndDate),
+                   e.Id, LEFT(@description, 500)
+            FROM fin.ProjectLedger e
+            WHERE e.TenantId = @tenantId AND e.SourceType = @sourceType AND e.SourceId = @sourceId AND e.ReversalOfId IS NULL
+              AND NOT EXISTS (SELECT 1 FROM fin.ProjectLedger x WHERE x.ReversalOfId = e.Id)
+            """, new { tenantId, sourceType, sourceId, entryDate, description });
+
+    private const string SourceNo = """
+        CASE e.SourceType WHEN N'PO' THEN (SELECT PoNo FROM pur.PurchaseOrder WHERE Id = e.SourceId)
+                          WHEN N'CONTRACT' THEN (SELECT ContractNo FROM ctr.Contract WHERE Id = e.SourceId)
+                          WHEN N'VARIATION' THEN (SELECT c.ContractNo + N' / ' + v.VariationNo FROM ctr.Variation v JOIN ctr.Contract c ON c.Id = v.ContractId WHERE v.Id = e.SourceId)
+        END
+        """;
+
+    public async Task<PagedResult<LedgerEntryDto>> ListAsync(long tenantId, long projectId, LedgerQuery q)
+    {
+        const string where = """
+            e.TenantId = @tenantId AND e.ProjectId = @projectId AND (@stage IS NULL OR e.Stage = @stage) AND (@sourceType IS NULL OR e.SourceType = @sourceType)
+            AND (@search IS NULL OR e.Description LIKE @search OR pa.PartnerName LIKE @search)
+            """;
+        const string from = "FROM fin.ProjectLedger e LEFT JOIN core.Partner pa ON pa.Id = e.PartnerId LEFT JOIN est.CostCode cc ON cc.Id = e.CostCodeId";
+        var p = new { tenantId, projectId, stage = q.Stage, sourceType = q.SourceType, search = Like(q.Search), q.Offset, q.PageSize };
+        var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) {from} WHERE {where}", p);
+        var items = await QueryAsync<LedgerEntryDto>($"""
+            SELECT e.Id, e.EntryDate, e.Category, e.Stage, e.SourceType, e.SourceId, {SourceNo} AS SourceNo, e.CostCodeId, cc.CostCode, e.PartnerId, pa.PartnerName,
+                   e.Amount, e.ReversalOfId, e.Description, e.CreatedAt
+            {from} WHERE {where} ORDER BY e.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
+            """, p);
+        return new PagedResult<LedgerEntryDto>(items.ToList(), q.Page, q.PageSize, total);
+    }
+
+    private sealed record Head(string CurrencyCode, decimal BudgetAmount, decimal ContractValue, decimal PoDocuments, decimal ContractDocuments);
+
+    public async Task<ProjectCostSummary> SummaryAsync(long tenantId, long projectId)
+    {
+        using var g = await MultiAsync("""
+            SELECT cu.CurrencyCode, p.BudgetAmount, p.ContractValue,
+                   ISNULL((SELECT SUM(po.SubtotalAmount) FROM pur.PurchaseOrder po WHERE po.ProjectId = p.Id AND po.IsDeleted = 0
+                           AND po.Status IN (N'APPROVED', N'SENT', N'PARTIALLY_RECEIVED', N'RECEIVED', N'CLOSED')), 0) AS PoDocuments,
+                   ISNULL((SELECT SUM(c.CurrentValue) FROM ctr.Contract c WHERE c.ProjectId = p.Id AND c.IsDeleted = 0 AND c.Direction = N'COST'
+                           AND c.Status IN (N'ACTIVE', N'SUSPENDED', N'COMPLETED', N'LIQUIDATED')), 0) AS ContractDocuments
+            FROM prj.Project p JOIN core.Currency cu ON cu.Id = p.CurrencyId WHERE p.TenantId = @tenantId AND p.Id = @projectId;
+
+            SELECT e.Category, e.Stage, e.SourceType, SUM(e.Amount) AS Amount, COUNT(*) AS Entries
+            FROM fin.ProjectLedger e WHERE e.TenantId = @tenantId AND e.ProjectId = @projectId
+            GROUP BY e.Category, e.Stage, e.SourceType ORDER BY e.Category, e.Stage, e.SourceType;
+            """, new { tenantId, projectId });
+        var h = await g.ReadFirstAsync<Head>();
+        var by = (await g.ReadAsync<LedgerSourceTotal>()).ToList();
+        decimal Sum(string cat, string? stage = null, params string[] sources) =>
+            by.Where(x => x.Category == cat && (stage is null || x.Stage == stage) && (sources.Length == 0 || sources.Contains(x.SourceType))).Sum(x => x.Amount);
+        var committed = Sum("COST", "COMMITTED");
+        var poLedger = Sum("COST", "COMMITTED", "PO");
+        var contractLedger = Sum("COST", "COMMITTED", "CONTRACT", "VARIATION");
+        return new ProjectCostSummary(projectId, h.CurrencyCode, h.BudgetAmount, h.ContractValue, committed, Sum("COST", "INCURRED"), Sum("COST", "SETTLED"),
+            Sum("REVENUE", "COMMITTED"), h.BudgetAmount - committed, poLedger, h.PoDocuments, contractLedger, h.ContractDocuments,
+            poLedger == h.PoDocuments, contractLedger == h.ContractDocuments, by);
+    }
+}

@@ -41,7 +41,14 @@ public interface IDocumentRepository
     Task<bool> HasExplicitAccessAsync(long documentId, long userId);
     Task<bool> EntityExistsAsync(long tenantId, string entityName, long entityId);
     Task<bool> PartnerExistsAsync(long tenantId, long partnerId);
+    // vendor portal: only files uploaded by the partner's own portal accounts
+    Task<long?> PortalCompanyIdAsync(long tenantId, long userId);
+    Task<PagedResult<PortalFileDto>> PortalListAsync(long tenantId, long partnerId, ListQuery q);
+    Task<PortalFileDto?> PortalGetAsync(long tenantId, long partnerId, long documentId);
 }
+
+public sealed record PortalFileDto(long Id, string DocumentNo, string Title, string Category, string FileName, string ContentType, long FileSize, DateTime CreatedAt,
+    string? CreatedByName);
 
 /// <summary>Document management (Module 16): versioned files, links to business records, project-scoped and confidentiality-based access.</summary>
 public sealed class DocumentService(IDocumentRepository repo, IFileStorage storage, ICurrentUser me, IAuthorizationService authz, IDbSession db,
@@ -150,6 +157,40 @@ public sealed class DocumentService(IDocumentRepository repo, IFileStorage stora
         return new FileDownload(await storage.OpenReadAsync(key, CancellationToken.None), version.FileName, version.ContentType);
     }
 
+    /// <summary>
+    /// File uploaded by a supplier/subcontractor portal account. Stored as a CONFIDENTIAL document of that partner (never tied to a project), so the
+    /// vendor can attach it to its legal records; internal users see it through the normal document permissions.
+    /// </summary>
+    internal async Task<PortalFileDto> UploadForPartnerAsync(long tenantId, long partnerId, long userId, string category, string? title, IncomingFile file)
+    {
+        var (ext, safeName) = await ValidateFileAsync(file);
+        var cleanTitle = AdminService.Optional(title, "title", 255) ?? Path.GetFileNameWithoutExtension(safeName);
+        if (cleanTitle.Length == 0) cleanTitle = safeName;
+        var companyId = await repo.PortalCompanyIdAsync(tenantId, userId) ?? throw new BusinessRuleException("NO_COMPANY", "Tenant chưa có công ty để lưu tài liệu.");
+        await using var content = file.Open();
+        var stored = await storage.SaveAsync(tenantId, content, ext, CancellationToken.None);
+        var id = await db.InTransactionAsync(async () =>
+        {
+            // Portal numbers use their own prefix: the gap-free company sequence belongs to internal users.
+            var docNo = $"TLNCC-{DateTime.UtcNow:yyyy}-{Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(5))}";
+            var meta = new UploadMeta(cleanTitle, category, null, partnerId, "CONFIDENTIAL", null, "Tải lên từ cổng nhà cung cấp", null, null);
+            var newId = await repo.InsertAsync(tenantId, companyId, docNo, meta, userId);
+            await repo.InsertVersionAsync(tenantId, newId, 1, safeName, NormalizeContentType(ext), stored, null, userId);
+            await audit.WriteAsync("PORTAL_UPLOAD", "doc.Document", newId, null, new { docNo, partnerId, cleanTitle, safeName, stored.Size, stored.Sha256 });
+            return newId;
+        });
+        return (await repo.PortalGetAsync(tenantId, partnerId, id))!;
+    }
+
+    internal async Task<FileDownload> PortalDownloadAsync(long tenantId, long partnerId, long documentId)
+    {
+        var f = await repo.PortalGetAsync(tenantId, partnerId, documentId) ?? throw new NotFoundException("Tệp", documentId);
+        var version = await repo.GetVersionAsync(tenantId, documentId, 1) ?? throw new NotFoundException("Tệp", documentId);
+        var key = await repo.GetStorageKeyAsync(version.Id) ?? throw new NotFoundException("Tệp", documentId);
+        await audit.WriteAsync("PORTAL_DOWNLOAD", "doc.Document", documentId, null, new { partnerId });
+        return new FileDownload(await storage.OpenReadAsync(key, CancellationToken.None), f.FileName, f.ContentType);
+    }
+
     private async Task EnsureCanReadAsync(DocumentDetail doc)
     {
         if (doc.ProjectId is { } pid) await authz.EnsureProjectAccessAsync(pid, Permissions.Document.View);
@@ -196,4 +237,33 @@ public sealed class DocumentService(IDocumentRepository repo, IFileStorage stora
         ".txt" => "text/plain",
         _ => "application/octet-stream",
     };
+}
+
+/// <summary>Vendor portal files: upload, list and download only the files the caller's own partner uploaded through the portal.</summary>
+public sealed class PortalFileService(Vendors.PortalContext portal, DocumentService documents, IDocumentRepository repo)
+{
+    public async Task<PortalFileDto> UploadAsync(string? title, IncomingFile file)
+    {
+        var who = await portal.RequireAsync();
+        return await documents.UploadForPartnerAsync(who.TenantId, who.PartnerId, who.UserId, who.UserType == "SUBCONTRACTOR" ? "SUBCONTRACTOR" : "SUPPLIER", title, file);
+    }
+
+    public async Task<PagedResult<PortalFileDto>> ListAsync(ListQuery q)
+    {
+        var who = await portal.RequireAsync();
+        return await repo.PortalListAsync(who.TenantId, who.PartnerId, q);
+    }
+
+    public async Task<FileDownload> DownloadAsync(long id)
+    {
+        var who = await portal.RequireAsync();
+        return await documents.PortalDownloadAsync(who.TenantId, who.PartnerId, id);
+    }
+
+    /// <summary>True when the document was uploaded through the portal by this partner (used before linking it to the partner's records).</summary>
+    public async Task<bool> OwnsAsync(long documentId)
+    {
+        var who = await portal.RequireAsync();
+        return await repo.PortalGetAsync(who.TenantId, who.PartnerId, documentId) is not null;
+    }
 }

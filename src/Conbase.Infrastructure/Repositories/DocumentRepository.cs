@@ -117,4 +117,28 @@ public sealed class DocumentRepository(IDbSession db) : RepositoryBase(db), IDoc
 
     public async Task<bool> PartnerExistsAsync(long tenantId, long partnerId) =>
         await ScalarAsync<int>("SELECT COUNT(*) FROM core.Partner WHERE TenantId = @tenantId AND Id = @partnerId AND IsDeleted = 0", new { tenantId, partnerId }) > 0;
+
+    public Task<long?> PortalCompanyIdAsync(long tenantId, long userId) =>
+        FirstAsync<long?>("""
+            SELECT COALESCE((SELECT u.DefaultCompanyId FROM core.AppUser u WHERE u.Id = @userId AND u.TenantId = @tenantId),
+                            (SELECT MIN(c.Id) FROM core.Company c WHERE c.TenantId = @tenantId))
+            """, new { tenantId, userId });
+
+    private const string PortalFileSelect = """
+        SELECT d.Id, d.DocumentNo, d.Title, d.Category, v.FileName, v.ContentType, v.FileSize, d.CreatedAt, u.FullName AS CreatedByName
+        FROM doc.Document d JOIN doc.DocumentVersion v ON v.DocumentId = d.Id AND v.VersionNo = 1 JOIN core.AppUser u ON u.Id = d.CreatedBy
+        WHERE d.TenantId = @tenantId AND d.PartnerId = @partnerId AND d.IsDeleted = 0 AND u.PartnerId = @partnerId AND u.UserType <> N'INTERNAL'
+        """;
+
+    public async Task<PagedResult<PortalFileDto>> PortalListAsync(long tenantId, long partnerId, ListQuery q)
+    {
+        var p = new { tenantId, partnerId, search = Like(q.Search), q.Offset, q.PageSize };
+        var filter = "AND (@search IS NULL OR d.Title LIKE @search OR v.FileName LIKE @search)";
+        var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) FROM ({PortalFileSelect} {filter}) x", p);
+        var items = await QueryAsync<PortalFileDto>($"{PortalFileSelect} {filter} ORDER BY d.CreatedAt DESC, d.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY", p);
+        return new PagedResult<PortalFileDto>(items.ToList(), q.Page, q.PageSize, total);
+    }
+
+    public Task<PortalFileDto?> PortalGetAsync(long tenantId, long partnerId, long documentId) =>
+        FirstAsync<PortalFileDto?>($"{PortalFileSelect} AND d.Id = @documentId", new { tenantId, partnerId, documentId });
 }

@@ -16,7 +16,7 @@ public sealed record RfqListItem(long Id, string RfqNo, string Title, string Rfq
     DateTime DeadlineAt, string Status, int Invited, int Submitted, string CurrencyCode);
 
 public sealed record RfqLineDto(long Id, int LineNo, long? MaterialId, string? MaterialCode, string Description, string? Specification, long UomId,
-    string UomCode, decimal Quantity);
+    string UomCode, decimal Quantity, long? PrLineId = null, long? BoqItemId = null);
 
 public sealed record InvitationDto(long Id, long PartnerId, string PartnerName, string ContactEmail, DateTime InvitedAt, DateTime? FirstViewedAt,
     string Status, DateTime? LastSubmittedAt, int Revisions);
@@ -31,11 +31,14 @@ public sealed record AwardDto(long Id, long QuotationId, long PartnerId, string 
 public sealed record RfqDetail(long Id, string RfqNo, string Title, string RfqType, long ProjectId, string ProjectCode, string ProjectName, int RoundNo,
     DateTime? IssueDate, DateTime DeadlineAt, bool IsSealed, DateTime? ClosedAt, DateTime? OpenedAt, string? OpenedByName, string CurrencyCode,
     string? DeliveryLocation, string? Terms, string Status, string RowVersion, DateTime CreatedAt, long? CreatedBy, bool PricesVisible,
+    long? PurchaseRequestId, string? PrNo, long? WorkPackageId, string? WorkPackageCode,
     IReadOnlyList<RfqLineDto> Lines, IReadOnlyList<InvitationDto> Invitations, IReadOnlyList<QuotationSummaryDto> Quotations, IReadOnlyList<AwardDto> Awards);
 
-public sealed record RfqLineInput(long? MaterialId, string? Description, string? Specification, long? UomId, decimal Quantity);
+public sealed record RfqLineInput(long? MaterialId, string? Description, string? Specification, long? UomId, decimal Quantity, long? PrLineId = null,
+    long? BoqItemId = null);
+/// <summary>PurchaseRequestId links the RFQ to an approved purchase request (set when the RFQ is created from it; never changed later).</summary>
 public sealed record RfqInput(long ProjectId, string Title, string RfqType, DateTime DeadlineAt, string CurrencyCode, string? DeliveryLocation,
-    string? Terms, IReadOnlyList<RfqLineInput> Lines, string? RowVersion = null);
+    string? Terms, IReadOnlyList<RfqLineInput> Lines, string? RowVersion = null, long? PurchaseRequestId = null);
 public sealed record InviteInput(IReadOnlyList<long> PartnerIds);
 public sealed record ReasonInput(string? Reason);
 public sealed record EvaluationInput(long QuotationId, decimal CapabilityScore, decimal ExperienceScore, decimal ScheduleScore, decimal QualityScore,
@@ -68,7 +71,7 @@ public sealed record QuotationInput(DateOnly? ValidUntil, int? DeliveryDays, str
 
 // ------------------------------------------------------------------ persistence rows
 public sealed record RfqHeadRow(long Id, long TenantId, long CompanyId, string RfqNo, string Title, string RfqType, long ProjectId, DateTime DeadlineAt,
-    DateTime? OpenedAt, long CurrencyId, string Status, long? CreatedBy);
+    DateTime? OpenedAt, long CurrencyId, string Status, long? CreatedBy, long? PurchaseRequestId, long? WorkPackageId);
 public sealed record InvitationRow(long Id, long RfqId, long PartnerId, string ContactEmail, string Status);
 public sealed record QuotationRow(long Id, long RfqId, long PartnerId, int RevisionNo, decimal TotalAmount, bool IsLatest, string Status);
 public sealed record AwardRow(long Id, long TenantId, long RfqId, long ProjectId, long QuotationId, long PartnerId, decimal AwardedAmount, string Status);
@@ -87,7 +90,7 @@ public interface IRfqRepository
     Task<MaterialRef?> MaterialAsync(long tenantId, long materialId);
     Task<bool> UomUsableAsync(long tenantId, long uomId);
     Task<long?> FindCurrencyIdAsync(string code);
-    Task<long> InsertAsync(long tenantId, long companyId, string rfqNo, RfqInput input, long currencyId, long userId);
+    Task<long> InsertAsync(long tenantId, long companyId, string rfqNo, RfqInput input, long currencyId, long userId, long? workPackageId = null);
     Task<bool> UpdateAsync(long id, RfqInput input, long currencyId, byte[] rowVersion, long userId);
     Task ReplaceLinesAsync(long tenantId, long rfqId, IReadOnlyList<RfqLineInput> lines, long userId);
     Task<IReadOnlyList<VendorCandidate>> VendorCandidatesAsync(long tenantId, IReadOnlyList<long> partnerIds);
@@ -112,6 +115,8 @@ public interface IRfqRepository
     Task<AwardRow?> GetAwardAsync(long tenantId, long awardId);
     Task SetAwardStatusAsync(long awardId, string status, DateTime? approvedAt, long userId);
     Task<int> RecordAwardPricesAsync(long tenantId, long awardId, DateOnly priceDate);
+    /// <summary>Moves the work package of a subcontract RFQ along (only from the given status).</summary>
+    Task SetWorkPackageStatusAsync(long workPackageId, string fromStatus, string toStatus, long userId);
 
     // portal – every query is filtered by the caller's PartnerId
     Task<PagedResult<PortalRfqListItem>> PortalListAsync(long tenantId, long partnerId, ListQuery q, DateTime now);
@@ -127,7 +132,7 @@ public interface IRfqRepository
 
 public sealed class RfqService(
     IRfqRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit, INumberingService numbering,
-    WorkflowService workflow, INotificationService notifications, IClock clock)
+    WorkflowService workflow, INotificationService notifications, IClock clock, Purchasing.IPurchaseRequestRepository prs)
 {
     public static readonly string[] Types = ["MATERIAL", "SERVICE"];
 
@@ -147,12 +152,27 @@ public sealed class RfqService(
 
     public async Task<RfqDetail> CreateAsync(RfqInput input)
     {
+        await authz.EnsurePermissionAsync(Permissions.Rfq.Manage);
         await authz.EnsureProjectAccessAsync(input.ProjectId, Permissions.Rfq.Manage);
-        var (clean, currencyId) = await ValidateAsync(input);
+        var (clean, currencyId) = await ValidateAsync(input, input.PurchaseRequestId, null);
+        return await InsertAsync(clean, currencyId, null);
+    }
+
+    /// <summary>Subcontract RFQ generated from a work package (lines = the package's BOQ items). Called by the subcontract module.</summary>
+    public async Task<RfqDetail> CreateForWorkPackageAsync(RfqInput input, long workPackageId)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Rfq.Manage);
+        await authz.EnsureProjectAccessAsync(input.ProjectId, Permissions.Rfq.Manage);
+        var (clean, currencyId) = await ValidateAsync(input with { PurchaseRequestId = null }, null, workPackageId);
+        return await InsertAsync(clean, currencyId, workPackageId);
+    }
+
+    private async Task<RfqDetail> InsertAsync(RfqInput clean, long currencyId, long? workPackageId)
+    {
         var id = await db.InTransactionAsync(async () =>
         {
             var no = await numbering.NextAsync("RFQ", "YCBG");
-            var newId = await repo.InsertAsync(me.TenantId, me.CompanyId, no, clean, currencyId, me.UserId);
+            var newId = await repo.InsertAsync(me.TenantId, me.CompanyId, no, clean, currencyId, me.UserId, workPackageId);
             await repo.ReplaceLinesAsync(me.TenantId, newId, clean.Lines, me.UserId);
             await audit.WriteAsync("CREATE", "pur.Rfq", newId, null, clean);
             return newId;
@@ -165,7 +185,8 @@ public sealed class RfqService(
         var head = await HeadAsync(id, Permissions.Rfq.Manage);
         if (head.Status != RfqStatus.Draft) throw new BusinessRuleException("RFQ_NOT_DRAFT", "Chỉ sửa được phiên báo giá ở trạng thái Nháp.");
         if (input.ProjectId != head.ProjectId) throw ValidationException.For("projectId", "Không được đổi dự án của phiên báo giá.");
-        var (clean, currencyId) = await ValidateAsync(input);
+        if (head.WorkPackageId is not null && input.RfqType != head.RfqType) throw ValidationException.For("rfqType", "Không đổi loại phiên của gói thầu phụ.");
+        var (clean, currencyId) = await ValidateAsync(input with { PurchaseRequestId = head.PurchaseRequestId }, head.PurchaseRequestId, head.WorkPackageId);
         var rv = Partners.PartnerService.ParseRowVersion(input.RowVersion);
         await db.InTransactionAsync(async () =>
         {
@@ -191,8 +212,9 @@ public sealed class RfqService(
         {
             var c = candidates.FirstOrDefault(x => x.Id == pid) ?? throw ValidationException.For("partnerIds", $"Đối tác {pid} không tồn tại.");
             if (already.Contains(pid)) throw new ConflictException($"'{c.PartnerName}' đã được mời.", "ALREADY_INVITED");
-            var roleOk = head.RfqType == "MATERIAL" ? c.IsSupplier : c.IsSupplier || c.IsSubcontractor;
-            if (!roleOk || c.Status != "ACTIVE") throw ValidationException.For("partnerIds", $"'{c.PartnerName}' không phải nhà cung cấp đang hoạt động.");
+            var roleOk = head.RfqType switch { "MATERIAL" => c.IsSupplier, "SUBCONTRACT" => c.IsSubcontractor, _ => c.IsSupplier || c.IsSubcontractor };
+            if (!roleOk || c.Status != "ACTIVE")
+                throw ValidationException.For("partnerIds", head.RfqType == "SUBCONTRACT" ? $"'{c.PartnerName}' không phải thầu phụ đang hoạt động." : $"'{c.PartnerName}' không phải nhà cung cấp đang hoạt động.");
             if (c.ApprovalStatus != "APPROVED") throw new BusinessRuleException("VENDOR_NOT_APPROVED", $"'{c.PartnerName}' chưa được duyệt hồ sơ nhà cung cấp.");
             if (string.IsNullOrWhiteSpace(c.Email)) throw ValidationException.For("partnerIds", $"'{c.PartnerName}' chưa có e-mail liên hệ.");
         }
@@ -282,6 +304,7 @@ public sealed class RfqService(
         await db.InTransactionAsync(async () =>
         {
             await repo.SetStatusAsync(id, RfqStatus.Cancelled, me.UserId);
+            if (head.WorkPackageId is { } wp) await repo.SetWorkPackageStatusAsync(wp, WorkPackageStatus.Bidding, WorkPackageStatus.Draft, me.UserId);
             await audit.WriteAsync("CANCEL", "pur.Rfq", id, new { head.Status }, new { Status = RfqStatus.Cancelled, reason });
             var invited = await repo.InvitedPartnerIdsAsync(id);
             await notifications.NotifyAsync(me.TenantId, await repo.PortalUserIdsAsync(me.TenantId, invited), "RFQ",
@@ -359,10 +382,18 @@ public sealed class RfqService(
                 $"Hạn nộp: {head.DeadlineAt:dd/MM/yyyy HH:mm} (UTC).\nVui lòng đăng nhập cổng nhà cung cấp để xem chi tiết và gửi báo giá.\n\nTrân trọng.");
     }
 
-    private async Task<(RfqInput, long)> ValidateAsync(RfqInput i)
+    private async Task<(RfqInput, long)> ValidateAsync(RfqInput i, long? prId, long? workPackageId)
     {
-        if (!Types.Contains(i.RfqType))
-            throw ValidationException.For("rfqType", "Loại phiên không hợp lệ (gói thầu phụ dùng phân hệ Thầu phụ).");
+        if (workPackageId is not null ? i.RfqType != "SUBCONTRACT" : !Types.Contains(i.RfqType))
+            throw ValidationException.For("rfqType", "Loại phiên không hợp lệ (gói thầu phụ lập từ phân hệ Thầu phụ).");
+        IReadOnlyList<Purchasing.PrLineRemaining> prLines = [];
+        if (prId is { } pid)
+        {
+            var pr = await prs.GetHeadAsync(me.TenantId, me.CompanyId, pid) ?? throw ValidationException.For("purchaseRequestId", "Đề nghị mua không tồn tại.");
+            if (pr.ProjectId != i.ProjectId) throw ValidationException.For("purchaseRequestId", "Đề nghị mua thuộc dự án khác.");
+            if (!PrStatus.Orderable.Contains(pr.Status)) throw new BusinessRuleException("PR_NOT_APPROVED", "Đề nghị mua chưa được duyệt hoặc đã đóng.");
+            prLines = await prs.RemainingLinesAsync(pid);
+        }
         var status = await repo.ProjectStatusAsync(me.TenantId, me.CompanyId, i.ProjectId) ?? throw new NotFoundException("Dự án", i.ProjectId);
         if (status is not (ProjectStatus.Planning or ProjectStatus.Active))
             throw new BusinessRuleException("PROJECT_NOT_OPEN", "Dự án không ở trạng thái cho phép mua hàng.");
@@ -386,6 +417,15 @@ public sealed class RfqService(
             }
             if (desc is null) throw ValidationException.For($"lines[{n}].description", "Nhập mô tả hoặc chọn vật tư.");
             if (uom is not { } u || !await repo.UomUsableAsync(me.TenantId, u)) throw ValidationException.For($"lines[{n}].uomId", "Đơn vị tính không hợp lệ.");
+            if (l.PrLineId is { } plid)
+            {
+                var pl = prLines.FirstOrDefault(x => x.Id == plid) ?? throw ValidationException.For($"lines[{n}].prLineId", "Dòng không thuộc đề nghị mua của phiên.");
+                if (l.MaterialId != pl.MaterialId) throw ValidationException.For($"lines[{n}].materialId", "Vật tư phải trùng với dòng đề nghị mua.");
+                if (l.Quantity > pl.Quantity - pl.Reserved) throw ValidationException.For($"lines[{n}].quantity", $"Vượt khối lượng còn phải mua của đề nghị ({pl.Quantity - pl.Reserved:0.###}).");
+            }
+            if (l.BoqItemId is { } bid && !await prs.BoqItemUsableAsync(me.TenantId, i.ProjectId, bid))
+                throw ValidationException.For($"lines[{n}].boqItemId", "Hạng mục BOQ phải thuộc BOQ đã duyệt của dự án.");
+            if (workPackageId is not null && l.BoqItemId is null) throw ValidationException.For($"lines[{n}].boqItemId", "Dòng gói thầu phụ phải gắn hạng mục BOQ.");
             lines.Add(l with { Description = desc, UomId = uom, Specification = AdminService.Optional(l.Specification, $"lines[{n}].specification", 2000) });
         }
         return (i with
@@ -504,6 +544,7 @@ public sealed class QuoteAwardHandler(IRfqRepository repo, IAuditService audit, 
         var prices = await repo.RecordAwardPricesAsync(award.TenantId, award.Id, clock.Today);
         await audit.WriteAsync("AWARD", "pur.Rfq", award.RfqId, null, new { awardId = award.Id, award.PartnerId, award.AwardedAmount, prices, WorkflowInstanceId = instance.Id });
         var head = await repo.GetHeadByIdAsync(award.TenantId, award.RfqId);
+        if (head?.WorkPackageId is { } wp) await repo.SetWorkPackageStatusAsync(wp, WorkPackageStatus.Bidding, WorkPackageStatus.Awarded, me.UserId);
         await notifications.NotifyAsync(award.TenantId, await repo.PortalUserIdsAsync(award.TenantId, [award.PartnerId]), "RFQ",
             $"Báo giá của Quý đối tác cho {head?.RfqNo} đã được chọn", "Bộ phận mua hàng sẽ liên hệ để ký hợp đồng/đơn hàng.", "pur.Rfq", award.RfqId);
     }

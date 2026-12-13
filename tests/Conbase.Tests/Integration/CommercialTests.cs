@@ -34,13 +34,13 @@ internal static class Commercial
     }
 
     /// <summary>Public self-registration → approval with a portal account → first login with the forced password change.</summary>
-    public static async Task<(ApproveRegistrationResult Approved, ApiClient Portal)> SupplierAsync(ConbaseFactory f, ApiClient admin, string name)
+    public static async Task<(ApproveRegistrationResult Approved, ApiClient Portal)> SupplierAsync(ConbaseFactory f, ApiClient admin, string name, string vendorType = "SUPPLIER")
     {
         var anon = new ApiClient(f.CreateClient());
         var tax = "0" + Random.Shared.NextInt64(100_000_000, 999_999_999);
         await anon.OkAsync(anon.PostAsync<VendorRegistrationReceipt>("/api/public/vendor-registrations", new
         {
-            tenantCode = "T1", companyName = name, taxCode = tax, email = $"{tax}@ncc.test", vendorType = "SUPPLIER", phone = "0900000000",
+            tenantCode = "T1", companyName = name, taxCode = tax, email = $"{tax}@ncc.test", vendorType, phone = "0900000000",
         }));
         var regs = await admin.OkAsync(admin.GetAsync<PagedResult<VendorRegistrationDto>>($"/api/vendors/registrations?search={tax}"));
         var reg = Assert.Single(regs.Items);

@@ -393,7 +393,7 @@ public sealed class PortalContext(IVendorRepository repo, ICurrentUser me)
 }
 
 /// <summary>A vendor maintains its own capability profile and legal records (verification stays with the buyer).</summary>
-public sealed class VendorPortalService(PortalContext portal, IVendorRepository repo, VendorService vendors)
+public sealed class VendorPortalService(PortalContext portal, IVendorRepository repo, VendorService vendors, Documents.PortalFileService files)
 {
     public async Task<VendorDetail> GetAsync()
     {
@@ -413,7 +413,10 @@ public sealed class VendorPortalService(PortalContext portal, IVendorRepository 
     public async Task<VendorDetail> AddLegalDocumentAsync(LegalDocumentInput input)
     {
         var who = await portal.RequireAsync();
-        await vendors.AddLegalDocumentCoreAsync(who.PartnerId, input with { DocumentId = null }, who.UserId);
+        // A vendor may only attach files it uploaded itself through the portal.
+        if (input.DocumentId is { } docId && !await files.OwnsAsync(docId))
+            throw ValidationException.For("documentId", "Tệp đính kèm phải do chính đơn vị bạn tải lên.");
+        await vendors.AddLegalDocumentCoreAsync(who.PartnerId, input, who.UserId);
         return await GetAsync();
     }
 }

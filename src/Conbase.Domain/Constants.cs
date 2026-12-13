@@ -76,9 +76,10 @@ public static class DocumentTypes
     public const string Variation = "VARIATION";
     public const string EstimateAdjustment = "ESTIMATE_ADJUSTMENT";
     public const string TenderPrice = "TENDER_PRICE";
+    public const string PurchaseOrder = "PURCHASE_ORDER";
 
     public static readonly string[] All =
-        [ProjectActivation, PurchaseRequest, PaymentPlan, QuoteAward, Contract, Budget, Acceptance, Variation, EstimateAdjustment, TenderPrice];
+        [ProjectActivation, PurchaseRequest, PurchaseOrder, PaymentPlan, QuoteAward, Contract, Budget, Acceptance, Variation, EstimateAdjustment, TenderPrice];
 }
 
 public static class DocumentCategories
