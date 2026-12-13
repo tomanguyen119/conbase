@@ -102,4 +102,19 @@ public class AuthTests(ConbaseFactory f)
         Assert.Equal(HttpStatusCode.Unauthorized, refresh.Status);
         await f.LoginAsync(user.UserName, "Brand#New12345");
     }
+
+    [Fact]
+    public async Task New_session_right_after_password_change_is_accepted_while_old_token_is_rejected()
+    {
+        var admin = await f.LoginAsync();
+        var user = await TestData.CreateUserAsync(f, admin, "pwfresh", []);
+        var old = await f.LoginAsync(user.UserName, TestData.Password);
+        await old.OkAsync(old.GetAsync<Conbase.Application.Auth.MeResponse>("/api/auth/me")); // warms the security-stamp cache
+        await old.OkAsync(old.PostAsync<bool>("/api/auth/change-password", new { currentPassword = TestData.Password, newPassword = "Fresh#Pass12345" }));
+
+        var fresh = await f.LoginAsync(user.UserName, "Fresh#Pass12345");
+        await fresh.OkAsync(fresh.GetAsync<Conbase.Application.Auth.MeResponse>("/api/auth/me"));
+        var stale = await old.GetAsync<Conbase.Application.Auth.MeResponse>("/api/auth/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, stale.Status);
+    }
 }

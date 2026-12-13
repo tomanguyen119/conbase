@@ -41,6 +41,7 @@ public sealed class ConbaseFactory : WebApplicationFactory<Program>, IAsyncLifet
             ["Storage:RootPath"] = _storage,
             ["Jobs:Enabled"] = "false",
             ["RateLimit:AuthPerMinute"] = "10000",
+            ["RateLimit:RefreshPerMinute"] = "10000",
             ["RateLimit:PerMinute"] = "100000",
         };
         foreach (var (key, value) in settings) builder.UseSetting(key, value);

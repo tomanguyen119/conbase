@@ -20,6 +20,13 @@ public sealed class SmtpOptions
 
 public sealed class JobOptions
 {
+    /// <summary>Waits between iterations; returns false when the host is stopping (graceful exit, no crash on shutdown).</summary>
+    internal static async Task<bool> DelayAsync(TimeSpan delay, CancellationToken ct)
+    {
+        try { await Task.Delay(delay, ct); return true; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return false; }
+    }
+
     public bool Enabled { get; set; } = true;
     public int IntervalSeconds { get; set; } = 60;
 }
@@ -38,8 +45,9 @@ public sealed class OutboxDispatcher(DatabaseOptions db, SmtpOptions smtp, JobOp
         while (!stoppingToken.IsCancellationRequested)
         {
             try { await DispatchBatchAsync(stoppingToken); }
-            catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogError(ex, "Outbox dispatch failed"); }
-            await Task.Delay(TimeSpan.FromSeconds(job.IntervalSeconds), stoppingToken);
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception ex) { logger.LogError(ex, "Outbox dispatch failed"); }
+            if (!await JobOptions.DelayAsync(TimeSpan.FromSeconds(job.IntervalSeconds), stoppingToken)) return;
         }
     }
 
@@ -84,8 +92,9 @@ public sealed class WorkflowSlaMonitor(DatabaseOptions db, JobOptions job, ILogg
         while (!stoppingToken.IsCancellationRequested)
         {
             try { await RunOnceAsync(stoppingToken); }
-            catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogError(ex, "Workflow SLA monitor failed"); }
-            await Task.Delay(TimeSpan.FromSeconds(Math.Max(job.IntervalSeconds, 60)), stoppingToken);
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception ex) { logger.LogError(ex, "Workflow SLA monitor failed"); }
+            if (!await JobOptions.DelayAsync(TimeSpan.FromSeconds(Math.Max(job.IntervalSeconds, 60)), stoppingToken)) return;
         }
     }
 

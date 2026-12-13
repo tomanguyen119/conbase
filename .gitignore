@@ -8,3 +8,4 @@ dist/
 storage/
 TestResults/
 *.log
+web/e2e/screenshots/

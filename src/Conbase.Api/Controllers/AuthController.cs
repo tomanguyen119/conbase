@@ -14,7 +14,7 @@ public sealed class AuthController(AuthService auth, ICurrentUser me, Conbase.Ap
     public async Task<ActionResult<ApiResponse<TokenResponse>>> Login(LoginRequest req) =>
         Ok(await auth.LoginAsync(req, HttpContext.Connection.RemoteIpAddress?.ToString(), Request.Headers.UserAgent.ToString()));
 
-    [HttpPost("refresh"), AllowAnonymous, EnableRateLimiting("auth")]
+    [HttpPost("refresh"), AllowAnonymous, EnableRateLimiting("refresh")]
     public async Task<ActionResult<ApiResponse<TokenResponse>>> Refresh(RefreshRequest req) =>
         Ok(await auth.RefreshAsync(req.RefreshToken, HttpContext.Connection.RemoteIpAddress?.ToString()));
 

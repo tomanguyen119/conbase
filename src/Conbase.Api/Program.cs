@@ -35,6 +35,7 @@ builder.Services.AddControllers()
 
 // ---------------------------------------------------------------- authentication (JWT) + security stamp check
 var jwt = builder.Configuration.GetSection("Jwt").Get<JwtOptions>() ?? new JwtOptions();
+var signingKey = jwt.GetKey(); // fail fast at startup on a missing/short key instead of failing every request
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
 {
     o.MapInboundClaims = false;
@@ -42,7 +43,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
     {
         ValidIssuer = jwt.Issuer,
         ValidAudience = jwt.Audience,
-        IssuerSigningKey = jwt.GetKey(),
+        IssuerSigningKey = signingKey,
         ValidateIssuerSigningKey = true,
         ValidateLifetime = true,
         ClockSkew = TimeSpan.FromSeconds(30),
@@ -57,15 +58,21 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
             var stamp = ctx.Principal?.FindFirstValue(ConbaseClaims.SecurityStamp);
             var cache = ctx.HttpContext.RequestServices.GetRequiredService<IMemoryCache>();
             var key = $"stamp:{uid}";
-            if (!cache.TryGetValue(key, out string? current))
+            async Task<string?> LoadAsync()
             {
                 var db = ctx.HttpContext.RequestServices.GetRequiredService<IDbSession>();
-                current = await db.Connection.QueryFirstOrDefaultAsync<string?>("""
+                var value = await db.Connection.QueryFirstOrDefaultAsync<string?>("""
                     SELECT LOWER(REPLACE(CONVERT(nvarchar(36), u.SecurityStamp), '-', '')) FROM core.AppUser u JOIN core.Tenant t ON t.Id = u.TenantId
                     WHERE u.Id = @uid AND u.IsDeleted = 0 AND u.Status = N'ACTIVE' AND u.IsLocked = 0 AND t.Status = N'ACTIVE'
                     """, new { uid = long.TryParse(uid, out var id) ? id : 0 });
-                cache.Set(key, current, TimeSpan.FromSeconds(15));
+                cache.Set(key, value, TimeSpan.FromSeconds(15));
+                return value;
             }
+            var fromCache = cache.TryGetValue(key, out string? current);
+            if (!fromCache) current = await LoadAsync();
+            // A token issued after a password change carries the new stamp while the cache may still hold the old one:
+            // re-check the database before rejecting, so fresh sessions work immediately and revoked ones still fail.
+            else if (!string.Equals(current, stamp, StringComparison.OrdinalIgnoreCase)) current = await LoadAsync();
             if (current is null || !string.Equals(current, stamp, StringComparison.OrdinalIgnoreCase)) ctx.Fail("Session revoked.");
         },
         OnChallenge = async ctx =>
@@ -84,9 +91,14 @@ builder.Services.AddRateLimiter(o =>
     o.RejectionStatusCode = 429;
     o.OnRejected = (ctx, _) => new ValueTask(ErrorHandlingMiddleware.WriteAsync(ctx.HttpContext, 429,
         new ApiError("RATE_LIMITED", "Quá nhiều yêu cầu, vui lòng thử lại sau.")));
+    // Login: per-IP cap against password spraying (per-account lockout handles brute force on one user).
+    // Sized for an office behind one NAT address. Refresh has its own, higher cap: every page load rotates the token.
     o.AddPolicy("auth", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = builder.Configuration.GetValue("RateLimit:AuthPerMinute", 20), Window = TimeSpan.FromMinutes(1) }));
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = builder.Configuration.GetValue("RateLimit:AuthPerMinute", 60), Window = TimeSpan.FromMinutes(1) }));
+    o.AddPolicy("refresh", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = builder.Configuration.GetValue("RateLimit:RefreshPerMinute", 300), Window = TimeSpan.FromMinutes(1) }));
     o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.User.FindFirstValue(ConbaseClaims.UserId) ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "anon",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = builder.Configuration.GetValue("RateLimit:PerMinute", 600), Window = TimeSpan.FromMinutes(1) }));
@@ -149,10 +161,16 @@ app.MapGet("/health", async (IDbSession db) =>
     return Results.Ok(new { status = ok == 1 ? "healthy" : "degraded", time = DateTime.UtcNow });
 }).AllowAnonymous();
 
-// Serve the built SPA (CONBASE.Web) from wwwroot when deployed on one host.
+// Unknown API routes get a JSON 404 – never the SPA shell.
+app.Map("/api/{**rest}", (HttpContext ctx) => Results.Json(
+    new ApiResponse<object>(false, null, new ApiError("NOT_FOUND", "Không tìm thấy API."), ctx.TraceIdentifier), statusCode: StatusCodes.Status404NotFound))
+   .AllowAnonymous();
+
+// Serve the built SPA (web/ → wwwroot) when deployed on one host; client-side routes fall back to index.html.
 app.UseDefaultFiles();
 app.UseStaticFiles();
-app.MapFallbackToFile("index.html");
+if (File.Exists(Path.Combine(app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot"), "index.html")))
+    app.MapFallbackToFile("index.html");
 
 await app.RunAsync();
 
