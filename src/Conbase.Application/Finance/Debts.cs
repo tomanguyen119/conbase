@@ -1,0 +1,624 @@
+using Conbase.Application.Abstractions;
+using Conbase.Application.Admin;
+using Conbase.Application.Contracts;
+using Conbase.Application.Purchasing;
+using Conbase.Domain;
+using Conbase.Shared;
+
+namespace Conbase.Application.Finance;
+
+// ------------------------------------------------------------------ payables / receivables
+public sealed class DebtQuery : ListQuery
+{
+    public long? ProjectId { get; set; }
+    public long? PartnerId { get; set; }
+    public long? ContractId { get; set; }
+    public string? SourceType { get; set; }
+    /// <summary>Only documents with an amount still to pay / receive.</summary>
+    public bool OpenOnly { get; set; }
+    /// <summary>Only payables with money not yet scheduled in a payment plan (candidates for a plan).</summary>
+    public bool Schedulable { get; set; }
+    public DateOnly? DueTo { get; set; }
+}
+
+public sealed record PayableListItem(long Id, string PayableNo, long PartnerId, string PartnerName, long? ProjectId, string? ProjectCode, long? ContractId,
+    string? ContractNo, string SourceType, string? SourceNo, string Description, decimal Amount, decimal ScheduledAmount, decimal PaidAmount, decimal OpenAmount,
+    decimal Unscheduled, DateOnly DueDate, int OverdueDays, string Status);
+public sealed record PayablePaymentDto(long OrderId, string OrderNo, string? VoucherNo, DateOnly? PaidDate, decimal Amount, string? BankReference,
+    string BankAccountCode, string Status, string? PlanNo);
+public sealed record PayableDetail(long Id, string PayableNo, long PartnerId, string PartnerName, long? ProjectId, string? ProjectCode, string? ProjectName,
+    long? ContractId, string? ContractNo, string SourceType, long? ApInvoiceId, string? InvoiceNo, long? PaymentClaimId, string? ClaimNo, string Description,
+    decimal Amount, decimal ScheduledAmount, decimal PaidAmount, decimal OpenAmount, DateOnly DueDate, string Status, DateTime CreatedAt,
+    IReadOnlyList<PayablePaymentDto> Payments);
+
+public sealed record ReceivableListItem(long Id, string ReceivableNo, long PartnerId, string PartnerName, long ProjectId, string ProjectCode, long? ContractId,
+    string? ContractNo, string SourceType, string? SourceNo, string Description, decimal Amount, decimal ReceivedAmount, decimal OpenAmount, DateOnly DueDate,
+    int OverdueDays, string Status);
+public sealed record ReceiptDto(long Id, DateOnly TxnDate, decimal Amount, string BankAccountCode, string? Reference, string? Description, string Status);
+public sealed record ReceivableDetail(long Id, string ReceivableNo, long PartnerId, string PartnerName, long ProjectId, string ProjectCode, string ProjectName,
+    long? ContractId, string? ContractNo, string SourceType, long? PaymentClaimId, string? ClaimNo, string Description, decimal Amount, decimal ReceivedAmount,
+    decimal OpenAmount, DateOnly DueDate, string Status, DateTime CreatedAt, IReadOnlyList<ReceiptDto> Receipts);
+
+public sealed record PayableNew(long PartnerId, long? ProjectId, long? ContractId, string SourceType, long? ApInvoiceId, long? PaymentClaimId, long? PaymentTermId,
+    string Description, decimal Amount, DateOnly DueDate);
+public sealed record ReceivableNew(long PartnerId, long ProjectId, long? ContractId, string SourceType, long? PaymentClaimId, string Description, decimal Amount,
+    DateOnly DueDate);
+public sealed record PayableRow(long Id, long CompanyId, string PayableNo, long PartnerId, long? ProjectId, long? ContractId, string SourceType, long? ApInvoiceId,
+    long? PaymentClaimId, decimal Amount, decimal ScheduledAmount, decimal PaidAmount, DateOnly DueDate, string Status, string Description)
+{
+    public decimal Unscheduled => Amount - PaidAmount - ScheduledAmount;
+}
+public sealed record ReceivableRow(long Id, long CompanyId, string ReceivableNo, long PartnerId, long ProjectId, long? ContractId, string SourceType,
+    decimal Amount, decimal ReceivedAmount, string Status);
+
+public sealed record AdvanceInput(decimal? Amount, DateOnly? DueDate, string? Description);
+public sealed record ReceiptInput(long BankAccountId, DateOnly? TxnDate, decimal Amount, string? Reference, string? Description);
+
+// ------------------------------------------------------------------ supplier invoices
+public sealed class ApInvoiceQuery : ListQuery
+{
+    public long? ProjectId { get; set; }
+    public long? PartnerId { get; set; }
+    public long? PoId { get; set; }
+}
+public sealed record ApInvoiceListItem(long Id, string? InvoiceSeries, string InvoiceNo, DateOnly InvoiceDate, long PartnerId, string PartnerName, long ProjectId,
+    string ProjectCode, long? PoId, string? PoNo, decimal SubtotalAmount, decimal VatAmount, decimal TotalAmount, DateOnly? DueDate, string Status,
+    long? PayableId, string? PayableNo);
+public sealed record ApInvoiceDetail(long Id, string? InvoiceSeries, string InvoiceNo, DateOnly InvoiceDate, long PartnerId, string PartnerName, long ProjectId,
+    string ProjectCode, string ProjectName, long? PoId, string? PoNo, decimal? PoSubtotal, decimal SubtotalAmount, decimal VatAmount, decimal TotalAmount,
+    DateOnly? DueDate, string? Description, string Status, string RowVersion, DateTime CreatedAt, long? PayableId, string? PayableNo, decimal? PayablePaid,
+    string? PayableStatus);
+public sealed record ApInvoiceInput(long PartnerId, long ProjectId, long? PoId, string? InvoiceSeries, string InvoiceNo, DateOnly InvoiceDate,
+    decimal SubtotalAmount, decimal VatAmount, DateOnly? DueDate, string? Description, string? RowVersion = null);
+public sealed record ApInvoiceRow(long Id, long CompanyId, string? InvoiceSeries, string InvoiceNo, DateOnly InvoiceDate, long PartnerId, long ProjectId,
+    long? PoId, decimal SubtotalAmount, decimal VatAmount, decimal TotalAmount, DateOnly? DueDate, string Status);
+public sealed record PoInvoiceRef(long Id, long CompanyId, string PoNo, long ProjectId, long PartnerId, string Status, decimal SubtotalAmount, decimal InvoicedSubtotal);
+
+// ------------------------------------------------------------------ bank
+public sealed record BankAccountDto(long Id, string AccountCode, string BankName, string? BankBranch, string AccountNo, string AccountName, string CurrencyCode,
+    decimal OpeningBalance, DateOnly OpeningDate, decimal MinimumBalance, decimal Balance, decimal PendingOut, decimal Available, string Status,
+    string RowVersion, int Transactions);
+public sealed record BankAccountInput(string AccountCode, string BankName, string? BankBranch, string AccountNo, string AccountName, string CurrencyCode,
+    decimal OpeningBalance, DateOnly OpeningDate, decimal MinimumBalance, string? RowVersion = null);
+public sealed record BankAccountRow(long Id, long CompanyId, string AccountCode, string CurrencyCode, DateOnly OpeningDate, decimal MinimumBalance, string Status,
+    decimal Balance, decimal PendingOut, int Transactions)
+{
+    public decimal Available => Balance - MinimumBalance - PendingOut;
+}
+public sealed class BankTxnQuery : ListQuery
+{
+    public DateOnly? From { get; set; }
+    public DateOnly? To { get; set; }
+    public string? Direction { get; set; }
+}
+public sealed record BankTxnDto(long Id, DateOnly TxnDate, string Direction, decimal Amount, string? Description, string? CounterpartyName, string? Reference,
+    string Source, long? PaymentVoucherId, string? VoucherNo, long? ReceivableId, string? ReceivableNo, string Status, DateTime CreatedAt, string? CreatedByName);
+public sealed record BankTxnInput(DateOnly? TxnDate, string Direction, decimal Amount, string? Description, string? CounterpartyName, string? Reference);
+public sealed record BankTxnNew(long BankAccountId, DateOnly TxnDate, string Direction, decimal Amount, string? Description, string? CounterpartyName,
+    string? Reference, string? ExternalRef, string Source, long? PaymentVoucherId, long? ReceivableId);
+public sealed record BankTxnRow(long Id, long CompanyId, long BankAccountId, DateOnly TxnDate, string Direction, decimal Amount, string Source,
+    long? PaymentVoucherId, long? ReceivableId, string Status);
+
+public interface IFinanceRepository
+{
+    Task<PagedResult<PayableListItem>> ListPayablesAsync(long tenantId, long companyId, DebtQuery q, ProjectScope scope, long userId, DateOnly today);
+    Task<PayableRow?> PayableAsync(long tenantId, long id, bool forUpdate = false);
+    Task<PayableDetail?> GetPayableAsync(long tenantId, long id);
+    Task<long> InsertPayableAsync(long tenantId, long companyId, string no, PayableNew p, long userId);
+    /// <summary>Moves scheduled / paid amounts atomically; returns false when the result would break Paid + Scheduled ≤ Amount or the payable is cancelled.</summary>
+    Task<bool> AdjustPayableAsync(long id, decimal scheduledDelta, decimal paidDelta, long userId);
+    Task<bool> CancelPayableAsync(long id, long userId);
+    Task<PayableRow?> ContractPayableAsync(long contractId, string sourceType);
+
+    Task<PagedResult<ReceivableListItem>> ListReceivablesAsync(long tenantId, long companyId, DebtQuery q, ProjectScope scope, long userId, DateOnly today);
+    Task<ReceivableRow?> ReceivableAsync(long tenantId, long id, bool forUpdate = false);
+    Task<ReceivableDetail?> GetReceivableAsync(long tenantId, long id);
+    Task<long> InsertReceivableAsync(long tenantId, long companyId, string no, ReceivableNew r, long userId);
+    Task<bool> AdjustReceivedAsync(long id, decimal delta, long userId);
+    Task<bool> CancelReceivableAsync(long id, long userId);
+    Task<ReceivableRow?> ContractReceivableAsync(long contractId, string sourceType);
+    Task<(long Id, int? DueDays)?> ContractTermAsync(long contractId, string termType);
+    /// <summary>Advance actually paid (cost) / received (revenue) on the contract, and the part already recovered by claims that are not cancelled/rejected.</summary>
+    Task<(decimal Paid, decimal Recovered)> AdvancePositionAsync(long contractId, string direction, long? excludeClaimId);
+
+    Task<PagedResult<ApInvoiceListItem>> ListApInvoicesAsync(long tenantId, long companyId, ApInvoiceQuery q, ProjectScope scope, long userId);
+    Task<ApInvoiceRow?> ApInvoiceAsync(long tenantId, long id, bool forUpdate = false);
+    Task<ApInvoiceDetail?> GetApInvoiceAsync(long tenantId, long id);
+    Task<bool> ApInvoiceNoExistsAsync(long partnerId, string? series, string no, long? excludeId);
+    Task<long> InsertApInvoiceAsync(long tenantId, long companyId, ApInvoiceInput i, long userId);
+    Task<bool> UpdateApInvoiceAsync(long id, ApInvoiceInput i, byte[] rowVersion, long userId);
+    Task SetApInvoiceStatusAsync(long id, string status, long userId);
+    Task<PoInvoiceRef?> PoForInvoiceAsync(long tenantId, long poId, long? excludeInvoiceId, bool forUpdate = false);
+    Task<long?> PayableIdOfInvoiceAsync(long invoiceId);
+
+    Task<IReadOnlyList<BankAccountDto>> ListBankAccountsAsync(long tenantId, long companyId, bool activeOnly);
+    Task<BankAccountRow?> BankAccountAsync(long tenantId, long id, bool forUpdate = false);
+    Task<BankAccountDto?> GetBankAccountAsync(long tenantId, long id);
+    Task<bool> BankAccountCodeExistsAsync(long companyId, string code, long? excludeId);
+    Task<bool> BankAccountNoExistsAsync(long companyId, string bankName, string accountNo, long? excludeId);
+    Task<long> InsertBankAccountAsync(long tenantId, long companyId, BankAccountInput i, long currencyId, long userId);
+    Task<bool> UpdateBankAccountAsync(long id, BankAccountInput i, long currencyId, bool balanceLocked, byte[] rowVersion, long userId);
+    Task SetBankAccountStatusAsync(long id, string status, long userId);
+    Task<PagedResult<BankTxnDto>> ListTransactionsAsync(long tenantId, long accountId, BankTxnQuery q);
+    Task<BankTxnRow?> TransactionAsync(long tenantId, long id, bool forUpdate = false);
+    Task<bool> ExternalRefExistsAsync(long accountId, string externalRef);
+    Task<long> InsertTransactionAsync(long tenantId, long companyId, BankTxnNew t, long userId);
+    Task VoidTransactionAsync(long id, long userId);
+    /// <summary>Sum of available balances (balance − minimum − pending orders) of active accounts in a currency.</summary>
+    Task<decimal> AvailableCashAsync(long tenantId, long companyId, string currencyCode);
+}
+
+/// <summary>Data-scope helper for finance records that may have no project (company-level payables): those need company-wide scope.</summary>
+public sealed class FinanceAccess(IAuthorizationService authz, ICurrentUser me)
+{
+    public async Task EnsureAsync(long? projectId, string permission, string entity, long id)
+    {
+        await authz.EnsurePermissionAsync(permission);
+        if (projectId is { } pid)
+        {
+            await authz.EnsureProjectAccessAsync(pid, permission);
+            return;
+        }
+        var scope = await authz.GetProjectScopeAsync(permission);
+        if (!scope.All && !scope.CompanyIds.Contains(me.CompanyId)) throw new NotFoundException(entity, id);
+    }
+}
+
+/// <summary>
+/// Payables (công nợ phải trả), receivables (phải thu), supplier invoices, contract advances and receipts. Amounts move only through documents:
+/// a certified claim, a posted invoice, an advance request, a confirmed payment order or a recorded receipt. Nothing is ever deleted.
+/// </summary>
+public sealed class DebtService(IFinanceRepository repo, IAcceptanceRepository contracts, IContractRepository contractRepo, ICurrentUser me,
+    IAuthorizationService authz, FinanceAccess access, IDbSession db, IAuditService audit, INumberingService numbering, LedgerPoster ledger,
+    IAdminRepository admin, IClock clock)
+{
+    public static readonly string[] PayableSources = ["AP_INVOICE", "PAYMENT_CLAIM", "ADVANCE", "RETENTION_RELEASE", "EXPENSE", "OTHER"];
+    public static readonly string[] ReceivableSources = ["AR_INVOICE", "PAYMENT_CLAIM", "ADVANCE", "RETENTION_RELEASE", "OTHER"];
+
+    public async Task<PagedResult<PayableListItem>> ListPayablesAsync(DebtQuery q)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Finance.PayableView);
+        if (q.Status is not null && !PayableStatus.All.Contains(q.Status)) throw ValidationException.For("status", "Trạng thái không hợp lệ.");
+        if (q.SourceType is not null && !PayableSources.Contains(q.SourceType)) throw ValidationException.For("sourceType", "Nguồn công nợ không hợp lệ.");
+        var scope = await authz.GetProjectScopeAsync(Permissions.Finance.PayableView);
+        return await repo.ListPayablesAsync(me.TenantId, me.CompanyId, q, scope, me.UserId, clock.Today);
+    }
+
+    public async Task<PayableDetail> GetPayableAsync(long id)
+    {
+        var p = await repo.PayableAsync(me.TenantId, id);
+        if (p is null || p.CompanyId != me.CompanyId) throw new NotFoundException("Công nợ phải trả", id);
+        await access.EnsureAsync(p.ProjectId, Permissions.Finance.PayableView, "Công nợ phải trả", id);
+        return (await repo.GetPayableAsync(me.TenantId, id))!;
+    }
+
+    public async Task<PagedResult<ReceivableListItem>> ListReceivablesAsync(DebtQuery q)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Finance.ReceivableView);
+        if (q.Status is not null && !ReceivableStatus.All.Contains(q.Status)) throw ValidationException.For("status", "Trạng thái không hợp lệ.");
+        if (q.SourceType is not null && !ReceivableSources.Contains(q.SourceType)) throw ValidationException.For("sourceType", "Nguồn công nợ không hợp lệ.");
+        var scope = await authz.GetProjectScopeAsync(Permissions.Finance.ReceivableView);
+        return await repo.ListReceivablesAsync(me.TenantId, me.CompanyId, q, scope, me.UserId, clock.Today);
+    }
+
+    public async Task<ReceivableDetail> GetReceivableAsync(long id)
+    {
+        var r = await repo.ReceivableAsync(me.TenantId, id);
+        if (r is null || r.CompanyId != me.CompanyId) throw new NotFoundException("Công nợ phải thu", id);
+        await access.EnsureAsync(r.ProjectId, Permissions.Finance.ReceivableView, "Công nợ phải thu", id);
+        return (await repo.GetReceivableAsync(me.TenantId, id))!;
+    }
+
+    /// <summary>
+    /// Advance request on a contract (tạm ứng): a payable to the subcontractor / supplier for cost contracts or a receivable from the investor for revenue
+    /// contracts, at most the contract's advance percentage of its current value. One advance per contract (database-enforced).
+    /// </summary>
+    public async Task<object> CreateAdvanceAsync(long contractId, AdvanceInput input)
+    {
+        var c = await contracts.ContractAsync(me.TenantId, contractId);
+        if (c is null || c.CompanyId != me.CompanyId) throw new NotFoundException("Hợp đồng", contractId);
+        var isCost = c.Direction == "COST";
+        var permission = isCost ? Permissions.Finance.PayableManage : Permissions.Finance.ReceivableManage;
+        await authz.EnsurePermissionAsync(permission);
+        await authz.EnsureProjectAccessAsync(c.ProjectId, permission);
+        if (c.Status != ContractStatus.Active) throw new BusinessRuleException("CONTRACT_NOT_ACTIVE", "Chỉ tạm ứng cho hợp đồng đang hiệu lực.");
+        if (c.AdvancePercent <= 0) throw new BusinessRuleException("NO_ADVANCE_TERM", "Hợp đồng không có điều khoản tạm ứng.");
+        var max = Math.Round(c.CurrentValue * c.AdvancePercent / 100m, 0);
+        var amount = input.Amount ?? max;
+        if (amount <= 0 || amount > max) throw ValidationException.For("amount", $"Số tiền tạm ứng phải > 0 và không vượt {max:N0} ({c.AdvancePercent:0.##}% giá trị hợp đồng).");
+        var due = input.DueDate ?? clock.Today;
+        var description = AdminService.Optional(input.Description, "description", 1000) ?? $"Tạm ứng hợp đồng {c.ContractNo}";
+        return await db.InTransactionAsync<object>(async () =>
+        {
+            await contracts.ContractAsync(me.TenantId, contractId, forUpdate: true);
+            var term = await repo.ContractTermAsync(contractId, "ADVANCE");
+            if (isCost)
+            {
+                if (await repo.ContractPayableAsync(contractId, "ADVANCE") is not null)
+                    throw new ConflictException("Hợp đồng đã có đề nghị tạm ứng.", "ADVANCE_EXISTS");
+                var no = await numbering.NextAsync("PAYABLE", "CNPT");
+                var id = await repo.InsertPayableAsync(me.TenantId, me.CompanyId, no,
+                    new PayableNew(c.PartnerId, c.ProjectId, c.Id, "ADVANCE", null, null, term?.Id, description, amount, due), me.UserId);
+                await audit.WriteAsync("CREATE_ADVANCE", "fin.Payable", id, null, new { contractId, amount, due });
+                return (await repo.GetPayableAsync(me.TenantId, id))!;
+            }
+            if (await repo.ContractReceivableAsync(contractId, "ADVANCE") is not null)
+                throw new ConflictException("Hợp đồng đã có đề nghị tạm ứng.", "ADVANCE_EXISTS");
+            var rno = await numbering.NextAsync("RECEIVABLE", "CNPTH");
+            var rid = await repo.InsertReceivableAsync(me.TenantId, me.CompanyId, rno,
+                new ReceivableNew(c.PartnerId, c.ProjectId, c.Id, "ADVANCE", null, description, amount, due), me.UserId);
+            await audit.WriteAsync("CREATE_ADVANCE", "fin.Receivable", rid, null, new { contractId, amount, due });
+            return (await repo.GetReceivableAsync(me.TenantId, rid))!;
+        });
+    }
+
+    /// <summary>Cancels a payable that has never been scheduled nor paid (e.g. an advance requested by mistake). Claim payables follow their claim.</summary>
+    public async Task<PayableDetail> CancelPayableAsync(long id, string? reason)
+    {
+        var p = await repo.PayableAsync(me.TenantId, id);
+        if (p is null || p.CompanyId != me.CompanyId) throw new NotFoundException("Công nợ phải trả", id);
+        await access.EnsureAsync(p.ProjectId, Permissions.Finance.PayableManage, "Công nợ phải trả", id);
+        var why = AdminService.Required(reason, "reason", 1000);
+        if (p.SourceType is "PAYMENT_CLAIM" or "AP_INVOICE")
+            throw new BusinessRuleException("PAYABLE_FROM_DOCUMENT", "Công nợ từ hồ sơ thanh toán / hóa đơn chỉ hủy theo chứng từ gốc.");
+        await db.InTransactionAsync(async () =>
+        {
+            if (!await repo.CancelPayableAsync(id, me.UserId))
+                throw new BusinessRuleException("PAYABLE_IN_USE", "Công nợ đã được lên kế hoạch chi hoặc đã thanh toán – không thể hủy.");
+            await audit.WriteAsync("CANCEL", "fin.Payable", id, new { p.Status }, new { Status = PayableStatus.Cancelled, reason = why });
+        });
+        return (await repo.GetPayableAsync(me.TenantId, id))!;
+    }
+
+    public async Task<ReceivableDetail> CancelReceivableAsync(long id, string? reason)
+    {
+        var r = await repo.ReceivableAsync(me.TenantId, id);
+        if (r is null || r.CompanyId != me.CompanyId) throw new NotFoundException("Công nợ phải thu", id);
+        await access.EnsureAsync(r.ProjectId, Permissions.Finance.ReceivableManage, "Công nợ phải thu", id);
+        var why = AdminService.Required(reason, "reason", 1000);
+        if (r.SourceType == "PAYMENT_CLAIM") throw new BusinessRuleException("RECEIVABLE_FROM_CLAIM", "Công nợ từ hồ sơ thanh toán không hủy trực tiếp.");
+        await db.InTransactionAsync(async () =>
+        {
+            if (!await repo.CancelReceivableAsync(id, me.UserId))
+                throw new BusinessRuleException("RECEIVABLE_IN_USE", "Công nợ đã có tiền thu – không thể hủy.");
+            await audit.WriteAsync("CANCEL", "fin.Receivable", id, new { r.Status }, new { Status = ReceivableStatus.Cancelled, reason = why });
+        });
+        return (await repo.GetReceivableAsync(me.TenantId, id))!;
+    }
+
+    /// <summary>
+    /// Records money actually received on one of our bank accounts (from the bank statement): a bank transaction IN, the receivable's received amount and
+    /// a SETTLED revenue posting. The same bank reference can never be recorded twice on an account.
+    /// </summary>
+    public async Task<ReceivableDetail> RecordReceiptAsync(long receivableId, ReceiptInput input)
+    {
+        var r = await repo.ReceivableAsync(me.TenantId, receivableId);
+        if (r is null || r.CompanyId != me.CompanyId) throw new NotFoundException("Công nợ phải thu", receivableId);
+        await access.EnsureAsync(r.ProjectId, Permissions.Finance.ReceivableManage, "Công nợ phải thu", receivableId);
+        if (input.Amount <= 0) throw ValidationException.For("amount", "Số tiền thu phải > 0.");
+        var date = input.TxnDate ?? clock.Today;
+        if (date > clock.Today) throw ValidationException.For("txnDate", "Ngày thu không được ở tương lai.");
+        var reference = AdminService.Required(input.Reference, "reference", 100);
+        var description = AdminService.Optional(input.Description, "description", 1000);
+        await db.InTransactionAsync(async () =>
+        {
+            var locked = (await repo.ReceivableAsync(me.TenantId, receivableId, forUpdate: true))!;
+            if (locked.Status is ReceivableStatus.Cancelled or ReceivableStatus.Received)
+                throw new BusinessRuleException("RECEIVABLE_CLOSED", "Công nợ đã thu đủ hoặc đã hủy.");
+            if (input.Amount > locked.Amount - locked.ReceivedAmount)
+                throw new BusinessRuleException("RECEIPT_EXCEEDS_OPEN", $"Số tiền thu vượt số còn phải thu ({locked.Amount - locked.ReceivedAmount:N0}).");
+            var account = await OpenAccountAsync(input.BankAccountId, date);
+            if (await repo.ExternalRefExistsAsync(account.Id, reference))
+                throw new ConflictException($"Số tham chiếu ngân hàng '{reference}' đã được ghi nhận trên tài khoản này.", "DUPLICATE_BANK_REFERENCE");
+            var partner = await contractRepo.PartnerAsync(me.TenantId, locked.PartnerId);
+            var txnId = await repo.InsertTransactionAsync(me.TenantId, me.CompanyId, new BankTxnNew(account.Id, date, "IN", input.Amount,
+                description ?? $"Thu tiền {locked.ReceivableNo}", partner?.PartnerName, reference, reference, "MANUAL", null, receivableId), me.UserId);
+            if (!await repo.AdjustReceivedAsync(receivableId, input.Amount, me.UserId))
+                throw new ConflictException("Công nợ vừa thay đổi. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
+            await ledger.PostAtAsync(me.TenantId, me.CompanyId, date, [new LedgerPosting(locked.ProjectId, Ledger.Revenue, Ledger.Settled, null, locked.PartnerId,
+                input.Amount, Ledger.SourceReceipt, txnId, 0, $"Thu tiền {locked.ReceivableNo} ({reference})")]);
+            await audit.WriteAsync("RECEIPT", "fin.Receivable", receivableId, new { locked.ReceivedAmount },
+                new { ReceivedAmount = locked.ReceivedAmount + input.Amount, txnId, account.AccountCode, reference, date });
+        });
+        return (await repo.GetReceivableAsync(me.TenantId, receivableId))!;
+    }
+
+    // ------------------------------------------------------------ supplier invoices
+    public async Task<PagedResult<ApInvoiceListItem>> ListApInvoicesAsync(ApInvoiceQuery q)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Finance.PayableView);
+        var scope = await authz.GetProjectScopeAsync(Permissions.Finance.PayableView);
+        return await repo.ListApInvoicesAsync(me.TenantId, me.CompanyId, q, scope, me.UserId);
+    }
+
+    public async Task<ApInvoiceDetail> GetApInvoiceAsync(long id)
+    {
+        await InvoiceAsync(id, Permissions.Finance.PayableView);
+        return (await repo.GetApInvoiceAsync(me.TenantId, id))!;
+    }
+
+    public async Task<ApInvoiceDetail> CreateApInvoiceAsync(ApInvoiceInput input)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Finance.PayableManage);
+        await authz.EnsureProjectAccessAsync(input.ProjectId, Permissions.Finance.PayableManage);
+        var id = await db.InTransactionAsync(async () =>
+        {
+            var clean = await ValidateInvoiceAsync(input, null);
+            var newId = await repo.InsertApInvoiceAsync(me.TenantId, me.CompanyId, clean, me.UserId);
+            await audit.WriteAsync("CREATE", "fin.ApInvoice", newId, null, clean);
+            return newId;
+        });
+        return (await repo.GetApInvoiceAsync(me.TenantId, id))!;
+    }
+
+    public async Task<ApInvoiceDetail> UpdateApInvoiceAsync(long id, ApInvoiceInput input)
+    {
+        var row = await InvoiceAsync(id, Permissions.Finance.PayableManage);
+        if (row.Status != "DRAFT") throw new BusinessRuleException("INVALID_STATUS", "Chỉ sửa hóa đơn ở trạng thái Nháp.");
+        if (input.ProjectId != row.ProjectId) throw ValidationException.For("projectId", "Không đổi dự án của hóa đơn.");
+        var rv = Partners.PartnerService.ParseRowVersion(input.RowVersion);
+        await db.InTransactionAsync(async () =>
+        {
+            var clean = await ValidateInvoiceAsync(input, id);
+            if (!await repo.UpdateApInvoiceAsync(id, clean, rv, me.UserId))
+                throw new ConflictException("Hóa đơn đã được người khác cập nhật. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
+            await audit.WriteAsync("UPDATE", "fin.ApInvoice", id, null, clean);
+        });
+        return (await repo.GetApInvoiceAsync(me.TenantId, id))!;
+    }
+
+    /// <summary>
+    /// Posts a supplier invoice: creates its payable (total incl. VAT). An invoice for a purchase order can never exceed what was ordered (sum of posted
+    /// invoices ≤ PO value); its cost already reaches the ledger through stock. An invoice without a PO is a direct project expense and is posted INCURRED.
+    /// </summary>
+    public async Task<ApInvoiceDetail> PostApInvoiceAsync(long id)
+    {
+        var row = await InvoiceAsync(id, Permissions.Finance.PayableManage);
+        if (row.Status != "DRAFT") throw new BusinessRuleException("INVALID_STATUS", "Chỉ ghi sổ hóa đơn ở trạng thái Nháp.");
+        await db.InTransactionAsync(async () =>
+        {
+            var inv = (await repo.ApInvoiceAsync(me.TenantId, id, forUpdate: true))!;
+            if (inv.Status != "DRAFT") throw new ConflictException("Hóa đơn vừa thay đổi trạng thái. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
+            if (await admin.IsDateInClosedPeriodAsync(me.TenantId, me.CompanyId, inv.InvoiceDate))
+                throw new BusinessRuleException("PERIOD_CLOSED", $"Ngày hóa đơn {inv.InvoiceDate:dd/MM/yyyy} thuộc kỳ đã khóa sổ.");
+            if (inv.PoId is { } poId)
+            {
+                var po = (await repo.PoForInvoiceAsync(me.TenantId, poId, id, forUpdate: true))!;
+                if (po.InvoicedSubtotal + inv.SubtotalAmount > po.SubtotalAmount)
+                    throw new BusinessRuleException("INVOICE_EXCEEDS_PO",
+                        $"Tổng hóa đơn ({po.InvoicedSubtotal + inv.SubtotalAmount:N0}) vượt giá trị đơn hàng {po.PoNo} ({po.SubtotalAmount:N0}) – không thể thanh toán trùng.");
+            }
+            var no = await numbering.NextAsync("PAYABLE", "CNPT");
+            var invoiceLabel = string.IsNullOrEmpty(inv.InvoiceSeries) ? inv.InvoiceNo : $"{inv.InvoiceSeries}/{inv.InvoiceNo}";
+            var payableId = await repo.InsertPayableAsync(me.TenantId, me.CompanyId, no, new PayableNew(inv.PartnerId, inv.ProjectId, null, "AP_INVOICE", inv.Id, null,
+                null, $"Hóa đơn {invoiceLabel}", inv.TotalAmount, inv.DueDate ?? inv.InvoiceDate.AddDays(30)), me.UserId);
+            if (inv.PoId is null)
+                await ledger.PostAtAsync(me.TenantId, me.CompanyId, inv.InvoiceDate, [new LedgerPosting(inv.ProjectId, Ledger.Cost, Ledger.Incurred, null, inv.PartnerId,
+                    inv.SubtotalAmount, Ledger.SourceInvoice, inv.Id, 0, $"Chi phí theo hóa đơn {invoiceLabel}")]);
+            await repo.SetApInvoiceStatusAsync(id, "POSTED", me.UserId);
+            await audit.WriteAsync("POST", "fin.ApInvoice", id, new { inv.Status }, new { Status = "POSTED", payableId, no });
+        });
+        return (await repo.GetApInvoiceAsync(me.TenantId, id))!;
+    }
+
+    /// <summary>Cancels a draft, or a posted invoice whose payable was never scheduled or paid (payable cancelled, expense posting reversed).</summary>
+    public async Task<ApInvoiceDetail> CancelApInvoiceAsync(long id, string? reason)
+    {
+        var row = await InvoiceAsync(id, Permissions.Finance.PayableManage);
+        var why = AdminService.Required(reason, "reason", 1000);
+        if (row.Status == "CANCELLED") throw new BusinessRuleException("INVALID_STATUS", "Hóa đơn đã hủy.");
+        await db.InTransactionAsync(async () =>
+        {
+            var inv = (await repo.ApInvoiceAsync(me.TenantId, id, forUpdate: true))!;
+            if (inv.Status == "POSTED")
+            {
+                var payableId = await repo.PayableIdOfInvoiceAsync(id);
+                if (payableId is { } pid && !await repo.CancelPayableAsync(pid, me.UserId))
+                    throw new BusinessRuleException("PAYABLE_IN_USE", "Công nợ của hóa đơn đã được lên kế hoạch chi hoặc thanh toán – không thể hủy hóa đơn.");
+                if (inv.PoId is null) await ledger.ReverseAsync(me.CompanyId, Ledger.SourceInvoice, id, $"Hủy hóa đơn {inv.InvoiceNo}: {why}");
+            }
+            await repo.SetApInvoiceStatusAsync(id, "CANCELLED", me.UserId);
+            await audit.WriteAsync("CANCEL", "fin.ApInvoice", id, new { inv.Status }, new { Status = "CANCELLED", reason = why });
+        });
+        return (await repo.GetApInvoiceAsync(me.TenantId, id))!;
+    }
+
+    private async Task<ApInvoiceRow> InvoiceAsync(long id, string permission)
+    {
+        await authz.EnsurePermissionAsync(permission);
+        var row = await repo.ApInvoiceAsync(me.TenantId, id);
+        if (row is null || row.CompanyId != me.CompanyId) throw new NotFoundException("Hóa đơn nhà cung cấp", id);
+        await authz.EnsureProjectAccessAsync(row.ProjectId, permission);
+        return row;
+    }
+
+    private async Task<ApInvoiceInput> ValidateInvoiceAsync(ApInvoiceInput i, long? id)
+    {
+        var projectStatus = await contracts.ProjectStatusAsync(me.TenantId, me.CompanyId, i.ProjectId) ?? throw new NotFoundException("Dự án", i.ProjectId);
+        if (projectStatus is not (ProjectStatus.Active or ProjectStatus.Planning or ProjectStatus.OnHold or ProjectStatus.Completed))
+            throw new BusinessRuleException("PROJECT_NOT_OPEN", "Dự án đã đóng – không ghi nhận hóa đơn mới.");
+        var partner = await contractRepo.PartnerAsync(me.TenantId, i.PartnerId) ?? throw ValidationException.For("partnerId", "Nhà cung cấp không tồn tại.");
+        if (!(partner.IsSupplier || partner.IsSubcontractor)) throw ValidationException.For("partnerId", "Đối tác không phải nhà cung cấp / thầu phụ.");
+        var no = AdminService.Required(i.InvoiceNo, "invoiceNo", 50);
+        var series = AdminService.Optional(i.InvoiceSeries, "invoiceSeries", 20);
+        if (i.SubtotalAmount <= 0) throw ValidationException.For("subtotalAmount", "Tiền hàng phải > 0.");
+        if (i.VatAmount < 0 || i.VatAmount > i.SubtotalAmount) throw ValidationException.For("vatAmount", "Tiền thuế không hợp lệ.");
+        if (i.InvoiceDate > clock.Today) throw ValidationException.For("invoiceDate", "Ngày hóa đơn không được ở tương lai.");
+        if (i.DueDate is { } due && due < i.InvoiceDate) throw ValidationException.For("dueDate", "Hạn thanh toán phải sau ngày hóa đơn.");
+        if (await repo.ApInvoiceNoExistsAsync(i.PartnerId, series, no, id))
+            throw new ConflictException($"Hóa đơn {series}/{no} của nhà cung cấp này đã được ghi nhận.", "DUPLICATE_INVOICE");
+        if (i.PoId is { } poId)
+        {
+            var po = await repo.PoForInvoiceAsync(me.TenantId, poId, id);
+            if (po is null || po.CompanyId != me.CompanyId) throw ValidationException.For("poId", "Đơn mua hàng không tồn tại.");
+            if (po.ProjectId != i.ProjectId || po.PartnerId != i.PartnerId) throw ValidationException.For("poId", "Hóa đơn phải cùng dự án và nhà cung cấp với đơn hàng.");
+            if (po.Status is not ("APPROVED" or "SENT" or "PARTIALLY_RECEIVED" or "RECEIVED" or "CLOSED"))
+                throw new BusinessRuleException("PO_NOT_APPROVED", "Đơn mua hàng chưa được duyệt hoặc đã hủy.");
+            if (po.InvoicedSubtotal + i.SubtotalAmount > po.SubtotalAmount)
+                throw new BusinessRuleException("INVOICE_EXCEEDS_PO", $"Tổng hóa đơn vượt giá trị đơn hàng {po.PoNo} ({po.SubtotalAmount:N0}).");
+        }
+        return i with { InvoiceNo = no, InvoiceSeries = series, Description = AdminService.Optional(i.Description, "description", 1000) };
+    }
+
+    private async Task<BankAccountRow> OpenAccountAsync(long accountId, DateOnly date)
+    {
+        var a = await repo.BankAccountAsync(me.TenantId, accountId, forUpdate: true);
+        if (a is null || a.CompanyId != me.CompanyId) throw ValidationException.For("bankAccountId", "Tài khoản ngân hàng không tồn tại.");
+        if (a.Status != "ACTIVE") throw new BusinessRuleException("BANK_ACCOUNT_CLOSED", "Tài khoản ngân hàng đã đóng.");
+        if (date < a.OpeningDate) throw ValidationException.For("txnDate", "Ngày giao dịch trước ngày mở số dư của tài khoản.");
+        if (await admin.IsDateInClosedPeriodAsync(me.TenantId, me.CompanyId, date))
+            throw new BusinessRuleException("PERIOD_CLOSED", $"Ngày {date:dd/MM/yyyy} thuộc kỳ kế toán đã khóa sổ.");
+        return a;
+    }
+}
+
+/// <summary>
+/// Company bank accounts and their transactions. Balance = opening balance + IN − OUT of posted transactions; "available" also deducts the minimum balance
+/// and payment orders not yet confirmed. Transactions linked to a payment voucher or a receipt are corrected only through their document.
+/// </summary>
+public sealed class BankService(IFinanceRepository repo, IContractRepository contractRepo, ICurrentUser me, IAuthorizationService authz, IDbSession db,
+    IAuditService audit, IAdminRepository admin, IClock clock)
+{
+    public async Task<IReadOnlyList<BankAccountDto>> ListAsync(bool activeOnly)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Payment.BankView);
+        return await repo.ListBankAccountsAsync(me.TenantId, me.CompanyId, activeOnly);
+    }
+
+    public async Task<BankAccountDto> GetAsync(long id)
+    {
+        await AccountAsync(id, Permissions.Payment.BankView);
+        return (await repo.GetBankAccountAsync(me.TenantId, id))!;
+    }
+
+    public async Task<BankAccountDto> CreateAsync(BankAccountInput input)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Payment.BankManage);
+        var id = await db.InTransactionAsync(async () =>
+        {
+            var (clean, currencyId) = await ValidateAsync(input, null);
+            var newId = await repo.InsertBankAccountAsync(me.TenantId, me.CompanyId, clean, currencyId, me.UserId);
+            await audit.WriteAsync("CREATE", "pay.BankAccount", newId, null, clean);
+            return newId;
+        });
+        return (await repo.GetBankAccountAsync(me.TenantId, id))!;
+    }
+
+    public async Task<BankAccountDto> UpdateAsync(long id, BankAccountInput input)
+    {
+        var row = await AccountAsync(id, Permissions.Payment.BankManage);
+        var rv = Partners.PartnerService.ParseRowVersion(input.RowVersion);
+        await db.InTransactionAsync(async () =>
+        {
+            var (clean, currencyId) = await ValidateAsync(input, id);
+            var locked = row.Transactions > 0 || row.PendingOut > 0;
+            var opening = locked ? (await repo.GetBankAccountAsync(me.TenantId, id))!.OpeningBalance : clean.OpeningBalance;
+            if (locked && (clean.CurrencyCode != row.CurrencyCode || clean.OpeningDate != row.OpeningDate || clean.OpeningBalance != opening))
+                throw new BusinessRuleException("BANK_ACCOUNT_IN_USE", "Tài khoản đã phát sinh giao dịch – không đổi tiền tệ, ngày và số dư đầu kỳ.");
+            if (!await repo.UpdateBankAccountAsync(id, clean, currencyId, locked, rv, me.UserId))
+                throw new ConflictException("Tài khoản đã được người khác cập nhật. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
+            await audit.WriteAsync("UPDATE", "pay.BankAccount", id, null, new { clean, openingBalanceLocked = locked });
+        });
+        return (await repo.GetBankAccountAsync(me.TenantId, id))!;
+    }
+
+    public async Task<BankAccountDto> SetStatusAsync(long id, string status)
+    {
+        var row = await AccountAsync(id, Permissions.Payment.BankManage);
+        if (status is not ("ACTIVE" or "CLOSED")) throw ValidationException.For("status", "Trạng thái không hợp lệ.");
+        if (status == "CLOSED" && row.PendingOut > 0) throw new BusinessRuleException("BANK_ACCOUNT_IN_USE", "Còn lệnh chi chưa xác nhận trên tài khoản.");
+        await db.InTransactionAsync(async () =>
+        {
+            await repo.SetBankAccountStatusAsync(id, status, me.UserId);
+            await audit.WriteAsync("STATUS", "pay.BankAccount", id, new { row.Status }, new { Status = status });
+        });
+        return (await repo.GetBankAccountAsync(me.TenantId, id))!;
+    }
+
+    public async Task<PagedResult<BankTxnDto>> TransactionsAsync(long id, BankTxnQuery q)
+    {
+        await AccountAsync(id, Permissions.Payment.BankView);
+        if (q.Direction is not null and not ("IN" or "OUT")) throw ValidationException.For("direction", "Chiều giao dịch không hợp lệ.");
+        return await repo.ListTransactionsAsync(me.TenantId, id, q);
+    }
+
+    /// <summary>Manual transaction from the bank statement that belongs to no payable / receivable (bank fees, interest, internal transfers).</summary>
+    public async Task<BankTxnDto> AddTransactionAsync(long id, BankTxnInput input)
+    {
+        await AccountAsync(id, Permissions.Payment.BankManage);
+        if (input.Direction is not ("IN" or "OUT")) throw ValidationException.For("direction", "Chiều giao dịch không hợp lệ.");
+        if (input.Amount <= 0) throw ValidationException.For("amount", "Số tiền phải > 0.");
+        var date = input.TxnDate ?? clock.Today;
+        if (date > clock.Today) throw ValidationException.For("txnDate", "Ngày giao dịch không được ở tương lai.");
+        var description = AdminService.Required(input.Description, "description", 1000);
+        var reference = AdminService.Optional(input.Reference, "reference", 100);
+        var txnId = await db.InTransactionAsync(async () =>
+        {
+            var a = (await repo.BankAccountAsync(me.TenantId, id, forUpdate: true))!;
+            if (a.Status != "ACTIVE") throw new BusinessRuleException("BANK_ACCOUNT_CLOSED", "Tài khoản ngân hàng đã đóng.");
+            if (date < a.OpeningDate) throw ValidationException.For("txnDate", "Ngày giao dịch trước ngày mở số dư của tài khoản.");
+            if (await admin.IsDateInClosedPeriodAsync(me.TenantId, me.CompanyId, date))
+                throw new BusinessRuleException("PERIOD_CLOSED", $"Ngày {date:dd/MM/yyyy} thuộc kỳ kế toán đã khóa sổ.");
+            if (input.Direction == "OUT" && a.Balance - input.Amount < 0)
+                throw new BusinessRuleException("INSUFFICIENT_BALANCE", $"Số dư tài khoản ({a.Balance:N0}) không đủ cho giao dịch chi.");
+            if (reference is not null && await repo.ExternalRefExistsAsync(id, reference))
+                throw new ConflictException($"Số tham chiếu '{reference}' đã được ghi nhận trên tài khoản này.", "DUPLICATE_BANK_REFERENCE");
+            var newId = await repo.InsertTransactionAsync(me.TenantId, me.CompanyId, new BankTxnNew(id, date, input.Direction, input.Amount, description,
+                AdminService.Optional(input.CounterpartyName, "counterpartyName", 255), reference, reference, "MANUAL", null, null), me.UserId);
+            await audit.WriteAsync("CREATE", "pay.BankTransaction", newId, null, new { id, date, input.Direction, input.Amount, reference });
+            return newId;
+        });
+        return (await repo.ListTransactionsAsync(me.TenantId, id, new BankTxnQuery { PageSize = 200 })).Items.First(t => t.Id == txnId);
+    }
+
+    public async Task VoidTransactionAsync(long id, long txnId, string? reason)
+    {
+        await AccountAsync(id, Permissions.Payment.BankManage);
+        var why = AdminService.Required(reason, "reason", 1000);
+        await db.InTransactionAsync(async () =>
+        {
+            var t = await repo.TransactionAsync(me.TenantId, txnId, forUpdate: true);
+            if (t is null || t.BankAccountId != id) throw new NotFoundException("Giao dịch ngân hàng", txnId);
+            if (t.Status != "POSTED") throw new BusinessRuleException("INVALID_STATUS", "Giao dịch đã hủy.");
+            if (t.PaymentVoucherId is not null || t.ReceivableId is not null)
+                throw new BusinessRuleException("TXN_LINKED", "Giao dịch gắn với phiếu chi / khoản thu – điều chỉnh qua chứng từ gốc.");
+            if (await admin.IsDateInClosedPeriodAsync(me.TenantId, me.CompanyId, t.TxnDate))
+                throw new BusinessRuleException("PERIOD_CLOSED", "Giao dịch thuộc kỳ kế toán đã khóa sổ.");
+            if (t.Direction == "IN")
+            {
+                var a = (await repo.BankAccountAsync(me.TenantId, id, forUpdate: true))!;
+                if (a.Balance - t.Amount < 0) throw new BusinessRuleException("INSUFFICIENT_BALANCE", "Hủy giao dịch thu sẽ làm số dư âm.");
+            }
+            await repo.VoidTransactionAsync(txnId, me.UserId);
+            await audit.WriteAsync("VOID", "pay.BankTransaction", txnId, new { t.Status }, new { Status = "VOID", reason = why });
+        });
+    }
+
+    private async Task<BankAccountRow> AccountAsync(long id, string permission)
+    {
+        await authz.EnsurePermissionAsync(permission);
+        var row = await repo.BankAccountAsync(me.TenantId, id);
+        if (row is null || row.CompanyId != me.CompanyId) throw new NotFoundException("Tài khoản ngân hàng", id);
+        return row;
+    }
+
+    private async Task<(BankAccountInput, long)> ValidateAsync(BankAccountInput i, long? id)
+    {
+        var code = AdminService.Required(i.AccountCode, "accountCode", 50).ToUpperInvariant();
+        var bank = AdminService.Required(i.BankName, "bankName", 150);
+        var accountNo = AdminService.Required(i.AccountNo, "accountNo", 50);
+        var currency = (i.CurrencyCode ?? "").Trim().ToUpperInvariant();
+        var currencyId = await contractRepo.FindCurrencyIdAsync(currency) ?? throw ValidationException.For("currencyCode", "Tiền tệ không hợp lệ.");
+        if (i.OpeningBalance < 0) throw ValidationException.For("openingBalance", "Số dư đầu kỳ không được âm.");
+        if (i.MinimumBalance < 0) throw ValidationException.For("minimumBalance", "Số dư tối thiểu không được âm.");
+        if (i.OpeningDate > clock.Today) throw ValidationException.For("openingDate", "Ngày số dư đầu kỳ không được ở tương lai.");
+        if (await repo.BankAccountCodeExistsAsync(me.CompanyId, code, id)) throw new ConflictException($"Mã tài khoản '{code}' đã tồn tại.", "DUPLICATE_CODE");
+        if (await repo.BankAccountNoExistsAsync(me.CompanyId, bank, accountNo, id))
+            throw new ConflictException("Số tài khoản tại ngân hàng này đã được khai báo.", "DUPLICATE_ACCOUNT_NO");
+        return (i with
+        {
+            AccountCode = code, BankName = bank, AccountNo = accountNo, CurrencyCode = currency,
+            AccountName = AdminService.Required(i.AccountName, "accountName", 150), BankBranch = AdminService.Optional(i.BankBranch, "bankBranch", 150),
+        }, currencyId);
+    }
+}

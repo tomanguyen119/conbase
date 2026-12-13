@@ -438,6 +438,12 @@ public sealed class LedgerRepository(IDbSession db) : RepositoryBase(db), ILedge
                           WHEN N'VARIATION' THEN (SELECT c.ContractNo + N' / ' + v.VariationNo FROM ctr.Variation v JOIN ctr.Contract c ON c.Id = v.ContractId WHERE v.Id = e.SourceId)
                           WHEN N'STOCK' THEN (SELECT DocNo FROM inv.StockDocument WHERE Id = e.SourceId)
                           WHEN N'EQUIPMENT' THEN (SELECT q.EquipmentCode FROM eqp.OperatingCost oc JOIN eqp.Equipment q ON q.Id = oc.EquipmentId WHERE oc.Id = e.SourceId)
+                          WHEN N'ACCEPTANCE' THEN (SELECT AcceptanceNo FROM acp.Acceptance WHERE Id = e.SourceId)
+                          WHEN N'PAYMENT' THEN (SELECT OrderNo FROM pay.PaymentOrder WHERE Id = e.SourceId)
+                          WHEN N'RECEIPT' THEN (SELECT r.ReceivableNo FROM pay.BankTransaction t JOIN fin.Receivable r ON r.Id = t.ReceivableId WHERE t.Id = e.SourceId)
+                          WHEN N'LABOR' THEN (SELECT HrOnlineBatchRef FROM fin.LaborCostImport WHERE Id = e.SourceId)
+                          WHEN N'SETTLEMENT' THEN (SELECT c.ContractNo FROM acp.FinalSettlement s JOIN ctr.Contract c ON c.Id = s.ContractId WHERE s.Id = e.SourceId)
+                          WHEN N'AP_INVOICE' THEN (SELECT ISNULL(InvoiceSeries + N'/', N'') + InvoiceNo FROM fin.ApInvoice WHERE Id = e.SourceId)
         END
         """;
 
@@ -459,7 +465,7 @@ public sealed class LedgerRepository(IDbSession db) : RepositoryBase(db), ILedge
     }
 
     private sealed record Head(string CurrencyCode, decimal BudgetAmount, decimal ContractValue, decimal PoDocuments, decimal ContractDocuments,
-        decimal StockDocuments, decimal EquipmentDocuments);
+        decimal AcceptanceDocuments, decimal PaymentDocuments, decimal StockDocuments, decimal EquipmentDocuments);
 
     public async Task<ProjectCostSummary> SummaryAsync(long tenantId, long projectId)
     {
@@ -467,8 +473,15 @@ public sealed class LedgerRepository(IDbSession db) : RepositoryBase(db), ILedge
             SELECT cu.CurrencyCode, p.BudgetAmount, p.ContractValue,
                    ISNULL((SELECT SUM(po.SubtotalAmount) FROM pur.PurchaseOrder po WHERE po.ProjectId = p.Id AND po.IsDeleted = 0
                            AND po.Status IN (N'APPROVED', N'SENT', N'PARTIALLY_RECEIVED', N'RECEIVED', N'CLOSED')), 0) AS PoDocuments,
-                   ISNULL((SELECT SUM(c.CurrentValue) FROM ctr.Contract c WHERE c.ProjectId = p.Id AND c.IsDeleted = 0 AND c.Direction = N'COST'
+                   ISNULL((SELECT SUM(ISNULL(fs.FinalValue, c.CurrentValue))
+                           FROM ctr.Contract c
+                           LEFT JOIN acp.FinalSettlement fs ON c.Status = N'LIQUIDATED' AND fs.ContractId = c.Id AND fs.Status = N'APPROVED' AND fs.IsDeleted = 0
+                           WHERE c.ProjectId = p.Id AND c.IsDeleted = 0 AND c.Direction = N'COST'
                            AND c.Status IN (N'ACTIVE', N'SUSPENDED', N'COMPLETED', N'LIQUIDATED')), 0) AS ContractDocuments,
+                   ISNULL((SELECT SUM(a.TotalAmount) FROM acp.Acceptance a WHERE a.ProjectId = p.Id AND a.IsDeleted = 0 AND a.Status = N'APPROVED'
+                           AND a.ContractId IS NOT NULL), 0) AS AcceptanceDocuments,
+                   ISNULL((SELECT SUM(o.Amount) FROM pay.PaymentOrder o JOIN fin.Payable py ON py.Id = o.PayableId
+                           WHERE py.ProjectId = p.Id AND o.Status = N'CONFIRMED' AND o.IsDeleted = 0), 0) AS PaymentDocuments,
                    ISNULL((SELECT SUM(sl.ValueOut - sl.ValueIn) FROM inv.StockLedger sl
                            JOIN inv.StockDocumentLine dl ON dl.Id = sl.DocumentLineId JOIN inv.StockDocument d ON d.Id = dl.DocumentId
                            WHERE d.ProjectId = p.Id AND d.Status = N'POSTED'
@@ -487,12 +500,16 @@ public sealed class LedgerRepository(IDbSession db) : RepositoryBase(db), ILedge
             by.Where(x => x.Category == cat && (stage is null || x.Stage == stage) && (sources.Length == 0 || sources.Contains(x.SourceType))).Sum(x => x.Amount);
         var committed = Sum("COST", "COMMITTED");
         var poLedger = Sum("COST", "COMMITTED", "PO");
-        var contractLedger = Sum("COST", "COMMITTED", "CONTRACT", "VARIATION");
+        var contractLedger = Sum("COST", "COMMITTED", "CONTRACT", "VARIATION", "SETTLEMENT");
+        var acceptanceLedger = Sum("COST", "INCURRED", "ACCEPTANCE") + Sum("REVENUE", "INCURRED", "ACCEPTANCE");
+        var paymentLedger = Sum("COST", "SETTLED", "PAYMENT");
         var stockLedger = Sum("COST", "INCURRED", "STOCK");
         var equipmentLedger = Sum("COST", "INCURRED", "EQUIPMENT");
         return new ProjectCostSummary(projectId, h.CurrencyCode, h.BudgetAmount, h.ContractValue, committed, Sum("COST", "INCURRED"), Sum("COST", "SETTLED"),
             Sum("REVENUE", "COMMITTED"), h.BudgetAmount - committed, poLedger, h.PoDocuments, contractLedger, h.ContractDocuments,
             poLedger == h.PoDocuments, contractLedger == h.ContractDocuments, stockLedger, h.StockDocuments, equipmentLedger, h.EquipmentDocuments,
-            stockLedger == h.StockDocuments, equipmentLedger == h.EquipmentDocuments, by);
+            stockLedger == h.StockDocuments, equipmentLedger == h.EquipmentDocuments, Sum("REVENUE", "INCURRED"), Sum("REVENUE", "SETTLED"),
+            acceptanceLedger, h.AcceptanceDocuments, acceptanceLedger == h.AcceptanceDocuments, paymentLedger, h.PaymentDocuments,
+            paymentLedger == h.PaymentDocuments, by);
     }
 }

@@ -1,0 +1,142 @@
+using Conbase.Application.Finance;
+using Conbase.Application.Rfqs;
+using Conbase.Shared;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Conbase.Api.Controllers;
+
+[Route("api/acceptances")]
+public sealed class AcceptancesController(AcceptanceService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<AcceptanceListItem>>>> List([FromQuery] AcceptanceQuery q) => Ok(await svc.ListAsync(q));
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<AcceptanceDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPost] public async Task<ActionResult<ApiResponse<AcceptanceDetail>>> Create(AcceptanceInput input) => Created(await svc.CreateAsync(input));
+    [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<AcceptanceDetail>>> Update(long id, AcceptanceInput input) => Ok(await svc.UpdateAsync(id, input));
+    [HttpPost("{id:long}/submit")] public async Task<ActionResult<ApiResponse<AcceptanceDetail>>> Submit(long id) => Ok(await svc.SubmitAsync(id));
+    [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<AcceptanceDetail>>> Cancel(long id) => Ok(await svc.CancelAsync(id));
+    [HttpPost("{id:long}/revoke")] public async Task<ActionResult<ApiResponse<AcceptanceDetail>>> Revoke(long id, ReasonInput input) => Ok(await svc.RevokeAsync(id, input.Reason));
+}
+
+[Route("api/payment-claims")]
+public sealed class PaymentClaimsController(ClaimService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<ClaimListItem>>>> List([FromQuery] ClaimQuery q) => Ok(await svc.ListAsync(q));
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<ClaimDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPost("preview")] public async Task<ActionResult<ApiResponse<ClaimPreview>>> Preview(ClaimInput input) => Ok(await svc.PreviewAsync(input));
+    [HttpPost] public async Task<ActionResult<ApiResponse<ClaimDetail>>> Create(ClaimInput input) => Created(await svc.CreateAsync(input));
+    [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<ClaimDetail>>> Update(long id, ClaimInput input) => Ok(await svc.UpdateAsync(id, input));
+    [HttpPost("{id:long}/submit")] public async Task<ActionResult<ApiResponse<ClaimDetail>>> Submit(long id) => Ok(await svc.SubmitAsync(id));
+    [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<ClaimDetail>>> Cancel(long id) => Ok(await svc.CancelAsync(id));
+    [HttpPost("{id:long}/certify")] public async Task<ActionResult<ApiResponse<ClaimDetail>>> Certify(long id, CertifyInput input) => Ok(await svc.CertifyAsync(id, input));
+    [HttpPost("{id:long}/investor-reject")] public async Task<ActionResult<ApiResponse<ClaimDetail>>> InvestorReject(long id, ReasonInput input) => Ok(await svc.InvestorRejectAsync(id, input.Reason));
+}
+
+[Route("api/contracts")]
+public sealed class ContractFinanceController(SettlementService settlements, DebtService debts) : ApiControllerBase
+{
+    [HttpGet("{id:long}/settlement")] public async Task<ActionResult<ApiResponse<SettlementDetail?>>> Settlement(long id) => Ok(await settlements.GetByContractAsync(id));
+    [HttpPost("{id:long}/settlement")] public async Task<ActionResult<ApiResponse<SettlementDetail>>> PrepareSettlement(long id, SettlementInput input) => Ok(await settlements.PrepareAsync(id, input));
+    [HttpPost("{id:long}/advance")] public async Task<ActionResult<ApiResponse<object>>> Advance(long id, AdvanceInput input) => Created(await debts.CreateAdvanceAsync(id, input));
+}
+
+[Route("api/settlements")]
+public sealed class SettlementsController(SettlementService svc) : ApiControllerBase
+{
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<SettlementDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPost("{id:long}/submit")] public async Task<ActionResult<ApiResponse<SettlementDetail>>> Submit(long id) => Ok(await svc.SubmitAsync(id));
+}
+
+[Route("api/payables")]
+public sealed class PayablesController(DebtService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<PayableListItem>>>> List([FromQuery] DebtQuery q) => Ok(await svc.ListPayablesAsync(q));
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<PayableDetail>>> Get(long id) => Ok(await svc.GetPayableAsync(id));
+    [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<PayableDetail>>> Cancel(long id, ReasonInput input) => Ok(await svc.CancelPayableAsync(id, input.Reason));
+}
+
+[Route("api/receivables")]
+public sealed class ReceivablesController(DebtService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<ReceivableListItem>>>> List([FromQuery] DebtQuery q) => Ok(await svc.ListReceivablesAsync(q));
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<ReceivableDetail>>> Get(long id) => Ok(await svc.GetReceivableAsync(id));
+    [HttpPost("{id:long}/receipts")] public async Task<ActionResult<ApiResponse<ReceivableDetail>>> Receipt(long id, ReceiptInput input) => Created(await svc.RecordReceiptAsync(id, input));
+    [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<ReceivableDetail>>> Cancel(long id, ReasonInput input) => Ok(await svc.CancelReceivableAsync(id, input.Reason));
+}
+
+[Route("api/ap-invoices")]
+public sealed class ApInvoicesController(DebtService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<ApInvoiceListItem>>>> List([FromQuery] ApInvoiceQuery q) => Ok(await svc.ListApInvoicesAsync(q));
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<ApInvoiceDetail>>> Get(long id) => Ok(await svc.GetApInvoiceAsync(id));
+    [HttpPost] public async Task<ActionResult<ApiResponse<ApInvoiceDetail>>> Create(ApInvoiceInput input) => Created(await svc.CreateApInvoiceAsync(input));
+    [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<ApInvoiceDetail>>> Update(long id, ApInvoiceInput input) => Ok(await svc.UpdateApInvoiceAsync(id, input));
+    [HttpPost("{id:long}/post")] public async Task<ActionResult<ApiResponse<ApInvoiceDetail>>> Post(long id) => Ok(await svc.PostApInvoiceAsync(id));
+    [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<ApInvoiceDetail>>> Cancel(long id, ReasonInput input) => Ok(await svc.CancelApInvoiceAsync(id, input.Reason));
+}
+
+[Route("api/bank-accounts")]
+public sealed class BankAccountsController(BankService svc) : ApiControllerBase
+{
+    public sealed record StatusInput(string Status);
+
+    [HttpGet] public async Task<ActionResult<ApiResponse<IReadOnlyList<BankAccountDto>>>> List([FromQuery] bool activeOnly = false) => Ok(await svc.ListAsync(activeOnly));
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<BankAccountDto>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPost] public async Task<ActionResult<ApiResponse<BankAccountDto>>> Create(BankAccountInput input) => Created(await svc.CreateAsync(input));
+    [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<BankAccountDto>>> Update(long id, BankAccountInput input) => Ok(await svc.UpdateAsync(id, input));
+    [HttpPost("{id:long}/status")] public async Task<ActionResult<ApiResponse<BankAccountDto>>> Status(long id, StatusInput input) => Ok(await svc.SetStatusAsync(id, input.Status));
+    [HttpGet("{id:long}/transactions")] public async Task<ActionResult<ApiResponse<PagedResult<BankTxnDto>>>> Transactions(long id, [FromQuery] BankTxnQuery q) => Ok(await svc.TransactionsAsync(id, q));
+    [HttpPost("{id:long}/transactions")] public async Task<ActionResult<ApiResponse<BankTxnDto>>> AddTransaction(long id, BankTxnInput input) => Created(await svc.AddTransactionAsync(id, input));
+
+    [HttpPost("{id:long}/transactions/{txnId:long}/void")]
+    public async Task<ActionResult<ApiResponse<bool>>> Void(long id, long txnId, ReasonInput input)
+    {
+        await svc.VoidTransactionAsync(id, txnId, input.Reason);
+        return Ok(true);
+    }
+}
+
+[Route("api/payment-plans")]
+public sealed class PaymentPlansController(PaymentPlanService svc, PaymentOrderService orders) : ApiControllerBase
+{
+    public sealed record NoteInput(string? Note);
+
+    [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<PlanListItem>>>> List([FromQuery] ListQuery q) => Ok(await svc.ListAsync(q));
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<PlanDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPost] public async Task<ActionResult<ApiResponse<PlanDetail>>> Create(PlanInput input) => Created(await svc.CreateAsync(input));
+    [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<PlanDetail>>> UpdateNote(long id, NoteInput input) => Ok(await svc.UpdateNoteAsync(id, input.Note));
+    [HttpPost("{id:long}/lines")] public async Task<ActionResult<ApiResponse<PlanDetail>>> AddLine(long id, PlanLineInput input) => Created(await svc.AddLineAsync(id, input));
+    [HttpPut("{id:long}/lines/{lineId:long}")] public async Task<ActionResult<ApiResponse<PlanDetail>>> UpdateLine(long id, long lineId, PlanLineUpdate input) => Ok(await svc.UpdateLineAsync(id, lineId, input));
+    [HttpDelete("{id:long}/lines/{lineId:long}")] public async Task<ActionResult<ApiResponse<PlanDetail>>> RemoveLine(long id, long lineId) => Ok(await svc.RemoveLineAsync(id, lineId));
+    [HttpPost("{id:long}/lines/{lineId:long}/approved-amount")] public async Task<ActionResult<ApiResponse<PlanDetail>>> Approve(long id, long lineId, LineApprovalInput input) => Ok(await svc.SetApprovedAmountAsync(id, lineId, input));
+    [HttpPost("{id:long}/lines/{lineId:long}/order")] public async Task<ActionResult<ApiResponse<PaymentOrderDto>>> Order(long id, long lineId, CreateOrderInput input) => Created(await orders.CreateAsync(id, lineId, input));
+    [HttpPost("{id:long}/submit")] public async Task<ActionResult<ApiResponse<PlanDetail>>> Submit(long id) => Ok(await svc.SubmitAsync(id));
+    [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<PlanDetail>>> Cancel(long id) => Ok(await svc.CancelAsync(id));
+    [HttpPost("{id:long}/close")] public async Task<ActionResult<ApiResponse<PlanDetail>>> Close(long id) => Ok(await svc.CloseAsync(id));
+}
+
+[Route("api/payment-orders")]
+public sealed class PaymentOrdersController(PaymentOrderService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<PaymentOrderDto>>>> List([FromQuery] PaymentOrderQuery q) => Ok(await svc.ListAsync(q));
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<PaymentOrderDto>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPost("{id:long}/sent")] public async Task<ActionResult<ApiResponse<PaymentOrderDto>>> Sent(long id) => Ok(await svc.MarkSentAsync(id));
+    [HttpPost("{id:long}/confirm")] public async Task<ActionResult<ApiResponse<PaymentOrderDto>>> Confirm(long id, ConfirmOrderInput input) => Ok(await svc.ConfirmAsync(id, input));
+    [HttpPost("{id:long}/fail")] public async Task<ActionResult<ApiResponse<PaymentOrderDto>>> Fail(long id, ReasonInput input) => Ok(await svc.FailAsync(id, input.Reason));
+    [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<PaymentOrderDto>>> Cancel(long id, ReasonInput input) => Ok(await svc.CancelAsync(id, input.Reason));
+}
+
+[Route("api")]
+public sealed class BudgetsController(BudgetService svc) : ApiControllerBase
+{
+    [HttpGet("projects/{projectId:long}/budgets")] public async Task<ActionResult<ApiResponse<IReadOnlyList<BudgetListItem>>>> List(long projectId) => Ok(await svc.ListAsync(projectId));
+    [HttpPost("projects/{projectId:long}/budgets")] public async Task<ActionResult<ApiResponse<BudgetDetail>>> Create(long projectId) => Created(await svc.CreateAsync(projectId));
+    [HttpGet("budgets/{id:long}")] public async Task<ActionResult<ApiResponse<BudgetDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPut("budgets/{id:long}")] public async Task<ActionResult<ApiResponse<BudgetDetail>>> Update(long id, BudgetInput input) => Ok(await svc.UpdateAsync(id, input));
+    [HttpPost("budgets/{id:long}/submit")] public async Task<ActionResult<ApiResponse<BudgetDetail>>> Submit(long id) => Ok(await svc.SubmitAsync(id));
+    [HttpPost("budgets/{id:long}/cancel")] public async Task<ActionResult<ApiResponse<BudgetDetail>>> Cancel(long id) => Ok(await svc.CancelAsync(id));
+    [HttpGet("projects/{projectId:long}/cost-report")] public async Task<ActionResult<ApiResponse<CostReport>>> Report(long projectId) => Ok(await svc.ReportAsync(projectId));
+    [HttpGet("projects/{projectId:long}/cost-forecasts")] public async Task<ActionResult<ApiResponse<IReadOnlyList<ForecastDto>>>> Forecasts(long projectId) => Ok(await svc.ForecastsAsync(projectId));
+    [HttpPost("projects/{projectId:long}/cost-forecasts")] public async Task<ActionResult<ApiResponse<IReadOnlyList<ForecastDto>>>> AddForecast(long projectId, ForecastInput input) => Created(await svc.AddForecastAsync(projectId, input));
+    [HttpGet("projects/{projectId:long}/labor-costs")] public async Task<ActionResult<ApiResponse<IReadOnlyList<LaborImportDto>>>> Labor(long projectId) => Ok(await svc.LaborImportsAsync(projectId));
+    [HttpPost("projects/{projectId:long}/labor-costs")] public async Task<ActionResult<ApiResponse<IReadOnlyList<LaborImportDto>>>> ImportLabor(long projectId, LaborImportInput input) => Created(await svc.ImportLaborAsync(projectId, input));
+}

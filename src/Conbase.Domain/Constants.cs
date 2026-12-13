@@ -77,9 +77,12 @@ public static class DocumentTypes
     public const string EstimateAdjustment = "ESTIMATE_ADJUSTMENT";
     public const string TenderPrice = "TENDER_PRICE";
     public const string PurchaseOrder = "PURCHASE_ORDER";
+    public const string PaymentClaim = "PAYMENT_CLAIM";
+    public const string FinalSettlement = "FINAL_SETTLEMENT";
 
     public static readonly string[] All =
-        [ProjectActivation, PurchaseRequest, PurchaseOrder, PaymentPlan, QuoteAward, Contract, Budget, Acceptance, Variation, EstimateAdjustment, TenderPrice];
+        [ProjectActivation, PurchaseRequest, PurchaseOrder, PaymentPlan, QuoteAward, Contract, Budget, Acceptance, Variation, EstimateAdjustment, TenderPrice,
+         PaymentClaim, FinalSettlement];
 }
 
 public static class DocumentCategories

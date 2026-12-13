@@ -5,7 +5,10 @@ using Conbase.Shared;
 
 namespace Conbase.Application.Purchasing;
 
-/// <summary>One posting into fin.ProjectLedger. Amounts are excluding VAT (VAT is recoverable and not a project cost).</summary>
+/// <summary>
+/// One posting into fin.ProjectLedger. COMMITTED and INCURRED amounts are excluding VAT (VAT is recoverable and not a project cost);
+/// SETTLED amounts are the cash actually paid / received (confirmed payment orders, recorded receipts), i.e. including VAT and net of retention.
+/// </summary>
 public sealed record LedgerPosting(long ProjectId, string Category, string Stage, long? CostCodeId, long? PartnerId, decimal Amount,
     string SourceType, long SourceId, long SourceLineId, string? Description);
 
@@ -22,7 +25,9 @@ public sealed record ProjectCostSummary(long ProjectId, string CurrencyCode, dec
     decimal CommittedCost, decimal IncurredCost, decimal SettledCost, decimal CommittedRevenue, decimal BudgetRemaining,
     decimal PoCommittedLedger, decimal PoCommittedDocuments, decimal ContractCommittedLedger, decimal ContractCommittedDocuments,
     bool PoReconciled, bool ContractReconciled, decimal StockIncurredLedger, decimal StockIncurredDocuments, decimal EquipmentIncurredLedger,
-    decimal EquipmentIncurredDocuments, bool StockReconciled, bool EquipmentReconciled, IReadOnlyList<LedgerSourceTotal> BySource);
+    decimal EquipmentIncurredDocuments, bool StockReconciled, bool EquipmentReconciled, decimal IncurredRevenue, decimal SettledRevenue,
+    decimal AcceptanceIncurredLedger, decimal AcceptanceIncurredDocuments, bool AcceptanceReconciled, decimal PaymentSettledLedger,
+    decimal PaymentSettledDocuments, bool PaymentReconciled, IReadOnlyList<LedgerSourceTotal> BySource);
 
 public sealed class LedgerQuery : ListQuery
 {
@@ -42,7 +47,8 @@ public interface ILedgerRepository
 /// <summary>Read side of the project cost ledger (write side is used by the document handlers).</summary>
 public sealed class LedgerService(ILedgerRepository repo, ICurrentUser me, IAuthorizationService authz)
 {
-    public static readonly string[] SourceTypes = [Ledger.SourcePo, Ledger.SourceContract, Ledger.SourceVariation, Ledger.SourceStock, Ledger.SourceEquipment];
+    public static readonly string[] SourceTypes = [Ledger.SourcePo, Ledger.SourceContract, Ledger.SourceVariation, Ledger.SourceStock, Ledger.SourceEquipment,
+        Ledger.SourceAcceptance, Ledger.SourcePayment, Ledger.SourceReceipt, Ledger.SourceLabor, Ledger.SourceSettlement, Ledger.SourceInvoice];
 
     public async Task<ProjectCostSummary> SummaryAsync(long projectId)
     {

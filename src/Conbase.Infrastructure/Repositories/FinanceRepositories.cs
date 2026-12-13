@@ -1,0 +1,893 @@
+using Conbase.Application.Abstractions;
+using Conbase.Application.Finance;
+using Conbase.Infrastructure.Data;
+using Conbase.Infrastructure.Services;
+using Conbase.Shared;
+
+namespace Conbase.Infrastructure.Repositories;
+
+public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFinanceRepository
+{
+    /// <summary>Records without a project (company-level payables) are visible only with company-wide scope.</summary>
+    private const string OptionalProjectScope = $"""
+        ((x.ProjectId IS NULL AND (@ScopeAll = 1 OR x.CompanyId IN @ScopeCompanyIds)) OR (x.ProjectId IS NOT NULL AND {ScopeSql.ProjectPredicate}))
+        """;
+
+    // ------------------------------------------------------------ payables
+    private static readonly Dictionary<string, string> PayableSorts = new()
+    {
+        ["payableNo"] = "x.PayableNo", ["dueDate"] = "x.DueDate", ["amount"] = "x.Amount", ["openAmount"] = "x.OpenAmount", ["partnerName"] = "pt.PartnerName",
+        ["status"] = "x.Status",
+    };
+
+    private const string PayableSourceNo = """
+        CASE x.SourceType WHEN N'PAYMENT_CLAIM' THEN (SELECT pc.ClaimNo FROM acp.PaymentClaim pc WHERE pc.Id = x.PaymentClaimId)
+                          WHEN N'AP_INVOICE' THEN (SELECT ISNULL(i.InvoiceSeries + N'/', N'') + i.InvoiceNo FROM fin.ApInvoice i WHERE i.Id = x.ApInvoiceId)
+                          ELSE NULL END
+        """;
+
+    public async Task<PagedResult<PayableListItem>> ListPayablesAsync(long tenantId, long companyId, DebtQuery q, ProjectScope scope, long userId, DateOnly today)
+    {
+        var where = $"""
+            x.TenantId = @tenantId AND x.CompanyId = @companyId AND x.IsDeleted = 0
+            AND (@projectId IS NULL OR x.ProjectId = @projectId) AND (@partnerId IS NULL OR x.PartnerId = @partnerId)
+            AND (@contractId IS NULL OR x.ContractId = @contractId) AND (@status IS NULL OR x.Status = @status)
+            AND (@sourceType IS NULL OR x.SourceType = @sourceType) AND (@dueTo IS NULL OR x.DueDate <= @dueTo)
+            AND (@openOnly = 0 OR x.Status IN (N'OPEN', N'PARTIALLY_PAID'))
+            AND (@schedulable = 0 OR (x.Status IN (N'OPEN', N'PARTIALLY_PAID') AND x.Amount - x.PaidAmount - x.ScheduledAmount > 0))
+            AND (@search IS NULL OR x.PayableNo LIKE @search OR x.Description LIKE @search OR pt.PartnerName LIKE @search OR c.ContractNo LIKE @search)
+            AND {OptionalProjectScope}
+            """;
+        const string from = """
+            FROM fin.Payable x JOIN core.Partner pt ON pt.Id = x.PartnerId LEFT JOIN prj.Project p ON p.Id = x.ProjectId LEFT JOIN ctr.Contract c ON c.Id = x.ContractId
+            """;
+        var p = ScopeSql.Params(scope, userId, new
+        {
+            tenantId, companyId, projectId = q.ProjectId, partnerId = q.PartnerId, contractId = q.ContractId, status = q.Status, sourceType = q.SourceType,
+            dueTo = q.DueTo, openOnly = q.OpenOnly, schedulable = q.Schedulable, search = Like(q.Search), today, q.Offset, q.PageSize,
+        });
+        var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) {from} WHERE {where}", p);
+        var order = q.Sort is null || !PayableSorts.ContainsKey(q.Sort) ? "x.DueDate ASC" : q.ResolveSort(PayableSorts, "x.Id");
+        var items = await QueryAsync<PayableListItem>($"""
+            SELECT x.Id, x.PayableNo, x.PartnerId, pt.PartnerName, x.ProjectId, p.ProjectCode, x.ContractId, c.ContractNo, x.SourceType, {PayableSourceNo} AS SourceNo,
+                   x.Description, x.Amount, x.ScheduledAmount, x.PaidAmount, x.OpenAmount, x.Amount - x.PaidAmount - x.ScheduledAmount AS Unscheduled, x.DueDate,
+                   CASE WHEN x.DueDate < @today AND x.Status IN (N'OPEN', N'PARTIALLY_PAID') THEN DATEDIFF(day, x.DueDate, @today) ELSE 0 END AS OverdueDays, x.Status
+            {from} WHERE {where} ORDER BY {order}, x.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
+            """, p);
+        return new PagedResult<PayableListItem>(items.ToList(), q.Page, q.PageSize, total);
+    }
+
+    private const string PayableRowSelect = """
+        SELECT x.Id, x.CompanyId, x.PayableNo, x.PartnerId, x.ProjectId, x.ContractId, x.SourceType, x.ApInvoiceId, x.PaymentClaimId, x.Amount, x.ScheduledAmount,
+               x.PaidAmount, x.DueDate, x.Status, x.Description
+        """;
+
+    public Task<PayableRow?> PayableAsync(long tenantId, long id, bool forUpdate = false) =>
+        FirstAsync<PayableRow?>($"""
+            {PayableRowSelect} FROM fin.Payable x {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} WHERE x.TenantId = @tenantId AND x.Id = @id AND x.IsDeleted = 0
+            """, new { tenantId, id });
+
+    public Task<PayableRow?> ContractPayableAsync(long contractId, string sourceType) =>
+        FirstAsync<PayableRow?>($"""
+            {PayableRowSelect} FROM fin.Payable x WHERE x.ContractId = @contractId AND x.SourceType = @sourceType AND x.IsDeleted = 0 AND x.Status <> N'CANCELLED'
+            """, new { contractId, sourceType });
+
+    private sealed record PayableHead(long Id, string PayableNo, long PartnerId, string PartnerName, long? ProjectId, string? ProjectCode, string? ProjectName,
+        long? ContractId, string? ContractNo, string SourceType, long? ApInvoiceId, string? InvoiceNo, long? PaymentClaimId, string? ClaimNo, string Description,
+        decimal Amount, decimal ScheduledAmount, decimal PaidAmount, decimal OpenAmount, DateOnly DueDate, string Status, DateTime CreatedAt);
+
+    public async Task<PayableDetail?> GetPayableAsync(long tenantId, long id)
+    {
+        using var g = await MultiAsync("""
+            SELECT x.Id, x.PayableNo, x.PartnerId, pt.PartnerName, x.ProjectId, p.ProjectCode, p.ProjectName, x.ContractId, c.ContractNo, x.SourceType,
+                   x.ApInvoiceId, ISNULL(i.InvoiceSeries + N'/', N'') + i.InvoiceNo AS InvoiceNo, x.PaymentClaimId, pc.ClaimNo, x.Description, x.Amount,
+                   x.ScheduledAmount, x.PaidAmount, x.OpenAmount, x.DueDate, x.Status, x.CreatedAt
+            FROM fin.Payable x JOIN core.Partner pt ON pt.Id = x.PartnerId LEFT JOIN prj.Project p ON p.Id = x.ProjectId LEFT JOIN ctr.Contract c ON c.Id = x.ContractId
+            LEFT JOIN fin.ApInvoice i ON i.Id = x.ApInvoiceId LEFT JOIN acp.PaymentClaim pc ON pc.Id = x.PaymentClaimId
+            WHERE x.TenantId = @tenantId AND x.Id = @id AND x.IsDeleted = 0;
+
+            SELECT o.Id AS OrderId, o.OrderNo, v.VoucherNo, v.VoucherDate AS PaidDate, o.Amount, o.BankReference, b.AccountCode AS BankAccountCode, o.Status, pl.PlanNo
+            FROM pay.PaymentOrder o JOIN pay.BankAccount b ON b.Id = o.BankAccountId
+            JOIN pay.PaymentPlanLine l ON l.Id = o.PlanLineId JOIN pay.PaymentPlan pl ON pl.Id = l.PlanId
+            LEFT JOIN pay.PaymentVoucher v ON v.PaymentOrderId = o.Id AND v.IsDeleted = 0 AND v.Status <> N'CANCELLED'
+            WHERE o.PayableId = @id AND o.IsDeleted = 0 ORDER BY o.CreatedAt DESC, o.Id DESC;
+            """, new { tenantId, id });
+        var h = await g.ReadFirstOrDefaultAsync<PayableHead>();
+        if (h is null) return null;
+        var pays = (await g.ReadAsync<PayablePaymentDto>()).ToList();
+        return new PayableDetail(h.Id, h.PayableNo, h.PartnerId, h.PartnerName, h.ProjectId, h.ProjectCode, h.ProjectName, h.ContractId, h.ContractNo, h.SourceType,
+            h.ApInvoiceId, h.InvoiceNo, h.PaymentClaimId, h.ClaimNo, h.Description, h.Amount, h.ScheduledAmount, h.PaidAmount, h.OpenAmount, h.DueDate, h.Status,
+            h.CreatedAt, pays);
+    }
+
+    public Task<long> InsertPayableAsync(long tenantId, long companyId, string no, PayableNew x, long userId) =>
+        ScalarAsync<long>("""
+            INSERT fin.Payable(TenantId, CompanyId, PayableNo, PartnerId, ProjectId, ContractId, SourceType, ApInvoiceId, PaymentClaimId, PaymentTermId,
+                               Description, Amount, DueDate, Status, CreatedBy)
+            OUTPUT inserted.Id
+            VALUES (@tenantId, @companyId, @no, @PartnerId, @ProjectId, @ContractId, @SourceType, @ApInvoiceId, @PaymentClaimId, @PaymentTermId, @Description,
+                    @Amount, @DueDate, N'OPEN', @userId)
+            """, new { tenantId, companyId, no, x.PartnerId, x.ProjectId, x.ContractId, x.SourceType, x.ApInvoiceId, x.PaymentClaimId, x.PaymentTermId,
+                x.Description, x.Amount, x.DueDate, userId });
+
+    public async Task<bool> AdjustPayableAsync(long id, decimal scheduledDelta, decimal paidDelta, long userId) =>
+        await ExecAsync("""
+            UPDATE fin.Payable SET ScheduledAmount = ScheduledAmount + @scheduledDelta, PaidAmount = PaidAmount + @paidDelta,
+                   Status = CASE WHEN PaidAmount + @paidDelta >= Amount THEN N'PAID' WHEN PaidAmount + @paidDelta > 0 THEN N'PARTIALLY_PAID' ELSE N'OPEN' END,
+                   UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            WHERE Id = @id AND IsDeleted = 0 AND Status <> N'CANCELLED' AND ScheduledAmount + @scheduledDelta >= 0 AND PaidAmount + @paidDelta >= 0
+              AND PaidAmount + @paidDelta + ScheduledAmount + @scheduledDelta <= Amount
+            """, new { id, scheduledDelta, paidDelta, userId }) == 1;
+
+    public async Task<bool> CancelPayableAsync(long id, long userId) =>
+        await ExecAsync("""
+            UPDATE fin.Payable SET Status = N'CANCELLED', UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            WHERE Id = @id AND Status = N'OPEN' AND PaidAmount = 0 AND ScheduledAmount = 0
+            """, new { id, userId }) == 1;
+
+    // ------------------------------------------------------------ receivables
+    private static readonly Dictionary<string, string> ReceivableSorts = new()
+    {
+        ["receivableNo"] = "x.ReceivableNo", ["dueDate"] = "x.DueDate", ["amount"] = "x.Amount", ["openAmount"] = "x.OpenAmount", ["partnerName"] = "pt.PartnerName",
+        ["status"] = "x.Status",
+    };
+
+    public async Task<PagedResult<ReceivableListItem>> ListReceivablesAsync(long tenantId, long companyId, DebtQuery q, ProjectScope scope, long userId, DateOnly today)
+    {
+        var where = $"""
+            x.TenantId = @tenantId AND x.CompanyId = @companyId AND x.IsDeleted = 0
+            AND (@projectId IS NULL OR x.ProjectId = @projectId) AND (@partnerId IS NULL OR x.PartnerId = @partnerId)
+            AND (@contractId IS NULL OR x.ContractId = @contractId) AND (@status IS NULL OR x.Status = @status)
+            AND (@sourceType IS NULL OR x.SourceType = @sourceType) AND (@dueTo IS NULL OR x.DueDate <= @dueTo)
+            AND (@openOnly = 0 OR x.Status IN (N'OPEN', N'PARTIALLY_RECEIVED'))
+            AND (@search IS NULL OR x.ReceivableNo LIKE @search OR x.Description LIKE @search OR pt.PartnerName LIKE @search OR c.ContractNo LIKE @search)
+            AND {ScopeSql.ProjectPredicate}
+            """;
+        const string from = """
+            FROM fin.Receivable x JOIN core.Partner pt ON pt.Id = x.PartnerId JOIN prj.Project p ON p.Id = x.ProjectId LEFT JOIN ctr.Contract c ON c.Id = x.ContractId
+            """;
+        var p = ScopeSql.Params(scope, userId, new
+        {
+            tenantId, companyId, projectId = q.ProjectId, partnerId = q.PartnerId, contractId = q.ContractId, status = q.Status, sourceType = q.SourceType,
+            dueTo = q.DueTo, openOnly = q.OpenOnly, search = Like(q.Search), today, q.Offset, q.PageSize,
+        });
+        var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) {from} WHERE {where}", p);
+        var order = q.Sort is null || !ReceivableSorts.ContainsKey(q.Sort) ? "x.DueDate ASC" : q.ResolveSort(ReceivableSorts, "x.Id");
+        var items = await QueryAsync<ReceivableListItem>($"""
+            SELECT x.Id, x.ReceivableNo, x.PartnerId, pt.PartnerName, x.ProjectId, p.ProjectCode, x.ContractId, c.ContractNo, x.SourceType,
+                   (SELECT pc.ClaimNo FROM acp.PaymentClaim pc WHERE pc.Id = x.PaymentClaimId) AS SourceNo, x.Description, x.Amount, x.ReceivedAmount,
+                   x.OpenAmount, x.DueDate,
+                   CASE WHEN x.DueDate < @today AND x.Status IN (N'OPEN', N'PARTIALLY_RECEIVED') THEN DATEDIFF(day, x.DueDate, @today) ELSE 0 END AS OverdueDays, x.Status
+            {from} WHERE {where} ORDER BY {order}, x.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
+            """, p);
+        return new PagedResult<ReceivableListItem>(items.ToList(), q.Page, q.PageSize, total);
+    }
+
+    private const string ReceivableRowSelect = """
+        SELECT x.Id, x.CompanyId, x.ReceivableNo, x.PartnerId, x.ProjectId, x.ContractId, x.SourceType, x.Amount, x.ReceivedAmount, x.Status
+        """;
+
+    public Task<ReceivableRow?> ReceivableAsync(long tenantId, long id, bool forUpdate = false) =>
+        FirstAsync<ReceivableRow?>($"""
+            {ReceivableRowSelect} FROM fin.Receivable x {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} WHERE x.TenantId = @tenantId AND x.Id = @id AND x.IsDeleted = 0
+            """, new { tenantId, id });
+
+    public Task<ReceivableRow?> ContractReceivableAsync(long contractId, string sourceType) =>
+        FirstAsync<ReceivableRow?>($"""
+            {ReceivableRowSelect} FROM fin.Receivable x WHERE x.ContractId = @contractId AND x.SourceType = @sourceType AND x.IsDeleted = 0 AND x.Status <> N'CANCELLED'
+            """, new { contractId, sourceType });
+
+    private sealed record ReceivableHead(long Id, string ReceivableNo, long PartnerId, string PartnerName, long ProjectId, string ProjectCode, string ProjectName,
+        long? ContractId, string? ContractNo, string SourceType, long? PaymentClaimId, string? ClaimNo, string Description, decimal Amount, decimal ReceivedAmount,
+        decimal OpenAmount, DateOnly DueDate, string Status, DateTime CreatedAt);
+
+    public async Task<ReceivableDetail?> GetReceivableAsync(long tenantId, long id)
+    {
+        using var g = await MultiAsync("""
+            SELECT x.Id, x.ReceivableNo, x.PartnerId, pt.PartnerName, x.ProjectId, p.ProjectCode, p.ProjectName, x.ContractId, c.ContractNo, x.SourceType,
+                   x.PaymentClaimId, pc.ClaimNo, x.Description, x.Amount, x.ReceivedAmount, x.OpenAmount, x.DueDate, x.Status, x.CreatedAt
+            FROM fin.Receivable x JOIN core.Partner pt ON pt.Id = x.PartnerId JOIN prj.Project p ON p.Id = x.ProjectId LEFT JOIN ctr.Contract c ON c.Id = x.ContractId
+            LEFT JOIN acp.PaymentClaim pc ON pc.Id = x.PaymentClaimId
+            WHERE x.TenantId = @tenantId AND x.Id = @id AND x.IsDeleted = 0;
+
+            SELECT t.Id, t.TxnDate, t.Amount, b.AccountCode AS BankAccountCode, t.Reference, t.Description, t.Status
+            FROM pay.BankTransaction t JOIN pay.BankAccount b ON b.Id = t.BankAccountId WHERE t.ReceivableId = @id AND t.IsDeleted = 0 ORDER BY t.TxnDate, t.Id;
+            """, new { tenantId, id });
+        var h = await g.ReadFirstOrDefaultAsync<ReceivableHead>();
+        if (h is null) return null;
+        var receipts = (await g.ReadAsync<ReceiptDto>()).ToList();
+        return new ReceivableDetail(h.Id, h.ReceivableNo, h.PartnerId, h.PartnerName, h.ProjectId, h.ProjectCode, h.ProjectName, h.ContractId, h.ContractNo,
+            h.SourceType, h.PaymentClaimId, h.ClaimNo, h.Description, h.Amount, h.ReceivedAmount, h.OpenAmount, h.DueDate, h.Status, h.CreatedAt, receipts);
+    }
+
+    public Task<long> InsertReceivableAsync(long tenantId, long companyId, string no, ReceivableNew x, long userId) =>
+        ScalarAsync<long>("""
+            INSERT fin.Receivable(TenantId, CompanyId, ReceivableNo, PartnerId, ProjectId, ContractId, SourceType, PaymentClaimId, Description, Amount, DueDate,
+                                  Status, CreatedBy)
+            OUTPUT inserted.Id
+            VALUES (@tenantId, @companyId, @no, @PartnerId, @ProjectId, @ContractId, @SourceType, @PaymentClaimId, @Description, @Amount, @DueDate, N'OPEN', @userId)
+            """, new { tenantId, companyId, no, x.PartnerId, x.ProjectId, x.ContractId, x.SourceType, x.PaymentClaimId, x.Description, x.Amount, x.DueDate, userId });
+
+    public async Task<bool> AdjustReceivedAsync(long id, decimal delta, long userId) =>
+        await ExecAsync("""
+            UPDATE fin.Receivable SET ReceivedAmount = ReceivedAmount + @delta,
+                   Status = CASE WHEN ReceivedAmount + @delta >= Amount THEN N'RECEIVED' WHEN ReceivedAmount + @delta > 0 THEN N'PARTIALLY_RECEIVED' ELSE N'OPEN' END,
+                   UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            WHERE Id = @id AND IsDeleted = 0 AND Status <> N'CANCELLED' AND ReceivedAmount + @delta BETWEEN 0 AND Amount
+            """, new { id, delta, userId }) == 1;
+
+    public async Task<bool> CancelReceivableAsync(long id, long userId) =>
+        await ExecAsync("""
+            UPDATE fin.Receivable SET Status = N'CANCELLED', UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id AND Status = N'OPEN' AND ReceivedAmount = 0
+            """, new { id, userId }) == 1;
+
+    public async Task<(long Id, int? DueDays)?> ContractTermAsync(long contractId, string termType)
+    {
+        var r = await FirstAsync<TermRow?>("""
+            SELECT TOP 1 Id, DueDays FROM ctr.PaymentTerm WHERE ContractId = @contractId AND TermType = @termType ORDER BY TermNo
+            """, new { contractId, termType });
+        return r is null ? null : (r.Id, r.DueDays);
+    }
+
+    private sealed record TermRow(long Id, int? DueDays);
+
+    public async Task<(decimal Paid, decimal Recovered)> AdvancePositionAsync(long contractId, string direction, long? excludeClaimId)
+    {
+        var paid = direction == "REVENUE"
+            ? "ISNULL((SELECT SUM(ReceivedAmount) FROM fin.Receivable WHERE ContractId = @contractId AND SourceType = N'ADVANCE' AND IsDeleted = 0 AND Status <> N'CANCELLED'), 0)"
+            : "ISNULL((SELECT SUM(PaidAmount) FROM fin.Payable WHERE ContractId = @contractId AND SourceType = N'ADVANCE' AND IsDeleted = 0 AND Status <> N'CANCELLED'), 0)";
+        var r = await FirstAsync<AdvanceRow>($"""
+            SELECT {paid} AS Paid,
+                   ISNULL((SELECT SUM(AdvanceRecovery) FROM acp.PaymentClaim WHERE ContractId = @contractId AND IsDeleted = 0
+                           AND Status NOT IN (N'CANCELLED', N'REJECTED') AND (@excludeClaimId IS NULL OR Id <> @excludeClaimId)), 0) AS Recovered
+            """, new { contractId, excludeClaimId });
+        return (r!.Paid, r.Recovered);
+    }
+
+    private sealed record AdvanceRow(decimal Paid, decimal Recovered);
+
+    // ------------------------------------------------------------ supplier invoices
+    private static readonly Dictionary<string, string> InvoiceSorts = new()
+    {
+        ["invoiceNo"] = "i.InvoiceNo", ["invoiceDate"] = "i.InvoiceDate", ["totalAmount"] = "i.TotalAmount", ["partnerName"] = "pt.PartnerName", ["status"] = "i.Status",
+    };
+
+    public async Task<PagedResult<ApInvoiceListItem>> ListApInvoicesAsync(long tenantId, long companyId, ApInvoiceQuery q, ProjectScope scope, long userId)
+    {
+        var where = $"""
+            i.TenantId = @tenantId AND i.CompanyId = @companyId AND i.IsDeleted = 0
+            AND (@projectId IS NULL OR i.ProjectId = @projectId) AND (@partnerId IS NULL OR i.PartnerId = @partnerId) AND (@poId IS NULL OR i.PoId = @poId)
+            AND (@status IS NULL OR i.Status = @status)
+            AND (@search IS NULL OR i.InvoiceNo LIKE @search OR pt.PartnerName LIKE @search OR po.PoNo LIKE @search)
+            AND {ScopeSql.ProjectPredicate}
+            """;
+        const string from = """
+            FROM fin.ApInvoice i JOIN core.Partner pt ON pt.Id = i.PartnerId JOIN prj.Project p ON p.Id = i.ProjectId LEFT JOIN pur.PurchaseOrder po ON po.Id = i.PoId
+            LEFT JOIN fin.Payable py ON py.ApInvoiceId = i.Id AND py.IsDeleted = 0
+            """;
+        var p = ScopeSql.Params(scope, userId, new
+        {
+            tenantId, companyId, projectId = q.ProjectId, partnerId = q.PartnerId, poId = q.PoId, status = q.Status, search = Like(q.Search), q.Offset, q.PageSize,
+        });
+        var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) {from} WHERE {where}", p);
+        var order = q.Sort is null || !InvoiceSorts.ContainsKey(q.Sort) ? "i.InvoiceDate DESC" : q.ResolveSort(InvoiceSorts, "i.Id");
+        var items = await QueryAsync<ApInvoiceListItem>($"""
+            SELECT i.Id, i.InvoiceSeries, i.InvoiceNo, i.InvoiceDate, i.PartnerId, pt.PartnerName, i.ProjectId, p.ProjectCode, i.PoId, po.PoNo, i.SubtotalAmount,
+                   i.VatAmount, i.TotalAmount, i.DueDate, i.Status, py.Id AS PayableId, py.PayableNo
+            {from} WHERE {where} ORDER BY {order}, i.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
+            """, p);
+        return new PagedResult<ApInvoiceListItem>(items.ToList(), q.Page, q.PageSize, total);
+    }
+
+    public Task<ApInvoiceRow?> ApInvoiceAsync(long tenantId, long id, bool forUpdate = false) =>
+        FirstAsync<ApInvoiceRow?>($"""
+            SELECT i.Id, i.CompanyId, i.InvoiceSeries, i.InvoiceNo, i.InvoiceDate, i.PartnerId, i.ProjectId, i.PoId, i.SubtotalAmount, i.VatAmount, i.TotalAmount,
+                   i.DueDate, i.Status
+            FROM fin.ApInvoice i {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} WHERE i.TenantId = @tenantId AND i.Id = @id AND i.IsDeleted = 0
+            """, new { tenantId, id });
+
+    public Task<ApInvoiceDetail?> GetApInvoiceAsync(long tenantId, long id) =>
+        FirstAsync<ApInvoiceDetail?>($"""
+            SELECT i.Id, i.InvoiceSeries, i.InvoiceNo, i.InvoiceDate, i.PartnerId, pt.PartnerName, i.ProjectId, p.ProjectCode, p.ProjectName, i.PoId, po.PoNo,
+                   po.SubtotalAmount AS PoSubtotal, i.SubtotalAmount, i.VatAmount, i.TotalAmount, i.DueDate, i.Description, i.Status,
+                   {RowVersionB64("i.RowVersion")} AS RowVersion, i.CreatedAt, py.Id AS PayableId, py.PayableNo, py.PaidAmount AS PayablePaid, py.Status AS PayableStatus
+            FROM fin.ApInvoice i JOIN core.Partner pt ON pt.Id = i.PartnerId JOIN prj.Project p ON p.Id = i.ProjectId LEFT JOIN pur.PurchaseOrder po ON po.Id = i.PoId
+            LEFT JOIN fin.Payable py ON py.ApInvoiceId = i.Id AND py.IsDeleted = 0
+            WHERE i.TenantId = @tenantId AND i.Id = @id AND i.IsDeleted = 0
+            """, new { tenantId, id });
+
+    public async Task<bool> ApInvoiceNoExistsAsync(long partnerId, string? series, string no, long? excludeId) =>
+        await ScalarAsync<int>("""
+            SELECT COUNT(*) FROM fin.ApInvoice WHERE PartnerId = @partnerId AND InvoiceNo = @no AND ISNULL(InvoiceSeries, N'') = ISNULL(@series, N'')
+              AND IsDeleted = 0 AND Status <> N'CANCELLED' AND (@excludeId IS NULL OR Id <> @excludeId)
+            """, new { partnerId, series, no, excludeId }) > 0;
+
+    public Task<long> InsertApInvoiceAsync(long tenantId, long companyId, ApInvoiceInput i, long userId) =>
+        ScalarAsync<long>("""
+            INSERT fin.ApInvoice(TenantId, CompanyId, InvoiceNo, InvoiceSeries, InvoiceDate, PartnerId, ProjectId, PoId, SubtotalAmount, VatAmount, DueDate,
+                                 Description, Status, CreatedBy)
+            OUTPUT inserted.Id
+            VALUES (@tenantId, @companyId, @InvoiceNo, @InvoiceSeries, @InvoiceDate, @PartnerId, @ProjectId, @PoId, @SubtotalAmount, @VatAmount, @DueDate,
+                    @Description, N'DRAFT', @userId)
+            """, new { tenantId, companyId, i.InvoiceNo, i.InvoiceSeries, i.InvoiceDate, i.PartnerId, i.ProjectId, i.PoId, i.SubtotalAmount, i.VatAmount, i.DueDate,
+                i.Description, userId });
+
+    public async Task<bool> UpdateApInvoiceAsync(long id, ApInvoiceInput i, byte[] rowVersion, long userId) =>
+        await ExecAsync("""
+            UPDATE fin.ApInvoice SET InvoiceNo = @InvoiceNo, InvoiceSeries = @InvoiceSeries, InvoiceDate = @InvoiceDate, PartnerId = @PartnerId, PoId = @PoId,
+                   SubtotalAmount = @SubtotalAmount, VatAmount = @VatAmount, DueDate = @DueDate, Description = @Description,
+                   UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            WHERE Id = @id AND RowVersion = @rowVersion AND Status = N'DRAFT'
+            """, new { id, i.InvoiceNo, i.InvoiceSeries, i.InvoiceDate, i.PartnerId, i.PoId, i.SubtotalAmount, i.VatAmount, i.DueDate, i.Description, rowVersion,
+                userId }) == 1;
+
+    public Task SetApInvoiceStatusAsync(long id, string status, long userId) =>
+        ExecAsync("UPDATE fin.ApInvoice SET Status = @status, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id", new { id, status, userId });
+
+    public Task<PoInvoiceRef?> PoForInvoiceAsync(long tenantId, long poId, long? excludeInvoiceId, bool forUpdate = false) =>
+        FirstAsync<PoInvoiceRef?>($"""
+            SELECT po.Id, po.CompanyId, po.PoNo, po.ProjectId, po.SupplierPartnerId AS PartnerId, po.Status, po.SubtotalAmount,
+                   ISNULL((SELECT SUM(i.SubtotalAmount) FROM fin.ApInvoice i WHERE i.PoId = po.Id AND i.IsDeleted = 0 AND i.Status = N'POSTED'
+                           AND (@excludeInvoiceId IS NULL OR i.Id <> @excludeInvoiceId)), 0) AS InvoicedSubtotal
+            FROM pur.PurchaseOrder po {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} WHERE po.TenantId = @tenantId AND po.Id = @poId AND po.IsDeleted = 0
+            """, new { tenantId, poId, excludeInvoiceId });
+
+    public Task<long?> PayableIdOfInvoiceAsync(long invoiceId) =>
+        FirstAsync<long?>("SELECT Id FROM fin.Payable WHERE ApInvoiceId = @invoiceId AND IsDeleted = 0", new { invoiceId });
+
+    // ------------------------------------------------------------ bank
+    private const string Balance = """
+        (b.OpeningBalance + ISNULL((SELECT SUM(CASE t.Direction WHEN N'IN' THEN t.Amount ELSE -t.Amount END) FROM pay.BankTransaction t
+                                    WHERE t.BankAccountId = b.Id AND t.Status = N'POSTED' AND t.IsDeleted = 0), 0))
+        """;
+    private const string PendingOut = """
+        ISNULL((SELECT SUM(o.Amount) FROM pay.PaymentOrder o WHERE o.BankAccountId = b.Id AND o.IsDeleted = 0 AND o.Status IN (N'CREATED', N'SENT_TO_BANK')), 0)
+        """;
+
+    private static string AccountSelect => $"""
+        SELECT b.Id, b.AccountCode, b.BankName, b.BankBranch, b.AccountNo, b.AccountName, cu.CurrencyCode, b.OpeningBalance, b.OpeningDate, b.MinimumBalance,
+               {Balance} AS Balance, {PendingOut} AS PendingOut, {Balance} - b.MinimumBalance - {PendingOut} AS Available, b.Status,
+               {RowVersionB64("b.RowVersion")} AS RowVersion,
+               (SELECT COUNT(*) FROM pay.BankTransaction t WHERE t.BankAccountId = b.Id AND t.IsDeleted = 0) AS Transactions
+        FROM pay.BankAccount b JOIN core.Currency cu ON cu.Id = b.CurrencyId
+        """;
+
+    public async Task<IReadOnlyList<BankAccountDto>> ListBankAccountsAsync(long tenantId, long companyId, bool activeOnly) =>
+        (await QueryAsync<BankAccountDto>($"""
+            {AccountSelect} WHERE b.TenantId = @tenantId AND b.CompanyId = @companyId AND b.IsDeleted = 0 AND (@activeOnly = 0 OR b.Status = N'ACTIVE')
+            ORDER BY b.Status, b.AccountCode
+            """, new { tenantId, companyId, activeOnly })).ToList();
+
+    public Task<BankAccountDto?> GetBankAccountAsync(long tenantId, long id) =>
+        FirstAsync<BankAccountDto?>($"{AccountSelect} WHERE b.TenantId = @tenantId AND b.Id = @id AND b.IsDeleted = 0", new { tenantId, id });
+
+    public Task<BankAccountRow?> BankAccountAsync(long tenantId, long id, bool forUpdate = false) =>
+        FirstAsync<BankAccountRow?>($"""
+            SELECT b.Id, b.CompanyId, b.AccountCode, cu.CurrencyCode, b.OpeningDate, b.MinimumBalance, b.Status, {Balance} AS Balance, {PendingOut} AS PendingOut,
+                   (SELECT COUNT(*) FROM pay.BankTransaction t WHERE t.BankAccountId = b.Id AND t.IsDeleted = 0) AS Transactions
+            FROM pay.BankAccount b {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} JOIN core.Currency cu ON cu.Id = b.CurrencyId
+            WHERE b.TenantId = @tenantId AND b.Id = @id AND b.IsDeleted = 0
+            """, new { tenantId, id });
+
+    public async Task<bool> BankAccountCodeExistsAsync(long companyId, string code, long? excludeId) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM pay.BankAccount WHERE CompanyId = @companyId AND AccountCode = @code AND IsDeleted = 0 AND (@excludeId IS NULL OR Id <> @excludeId)",
+            new { companyId, code, excludeId }) > 0;
+
+    public async Task<bool> BankAccountNoExistsAsync(long companyId, string bankName, string accountNo, long? excludeId) =>
+        await ScalarAsync<int>("""
+            SELECT COUNT(*) FROM pay.BankAccount WHERE CompanyId = @companyId AND BankName = @bankName AND AccountNo = @accountNo AND IsDeleted = 0
+              AND (@excludeId IS NULL OR Id <> @excludeId)
+            """, new { companyId, bankName, accountNo, excludeId }) > 0;
+
+    public Task<long> InsertBankAccountAsync(long tenantId, long companyId, BankAccountInput i, long currencyId, long userId) =>
+        ScalarAsync<long>("""
+            INSERT pay.BankAccount(TenantId, CompanyId, AccountCode, BankName, BankBranch, AccountNo, AccountName, CurrencyId, OpeningBalance, OpeningDate,
+                                   MinimumBalance, Status, CreatedBy)
+            OUTPUT inserted.Id
+            VALUES (@tenantId, @companyId, @AccountCode, @BankName, @BankBranch, @AccountNo, @AccountName, @currencyId, @OpeningBalance, @OpeningDate,
+                    @MinimumBalance, N'ACTIVE', @userId)
+            """, new { tenantId, companyId, i.AccountCode, i.BankName, i.BankBranch, i.AccountNo, i.AccountName, currencyId, i.OpeningBalance, i.OpeningDate,
+                i.MinimumBalance, userId });
+
+    public async Task<bool> UpdateBankAccountAsync(long id, BankAccountInput i, long currencyId, bool balanceLocked, byte[] rowVersion, long userId) =>
+        await ExecAsync("""
+            UPDATE pay.BankAccount SET AccountCode = @AccountCode, BankName = @BankName, BankBranch = @BankBranch, AccountNo = @AccountNo, AccountName = @AccountName,
+                   MinimumBalance = @MinimumBalance,
+                   CurrencyId = CASE WHEN @balanceLocked = 1 THEN CurrencyId ELSE @currencyId END,
+                   OpeningBalance = CASE WHEN @balanceLocked = 1 THEN OpeningBalance ELSE @OpeningBalance END,
+                   OpeningDate = CASE WHEN @balanceLocked = 1 THEN OpeningDate ELSE @OpeningDate END,
+                   UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            WHERE Id = @id AND RowVersion = @rowVersion AND IsDeleted = 0
+            """, new { id, i.AccountCode, i.BankName, i.BankBranch, i.AccountNo, i.AccountName, i.MinimumBalance, currencyId, balanceLocked, i.OpeningBalance,
+                i.OpeningDate, rowVersion, userId }) == 1;
+
+    public Task SetBankAccountStatusAsync(long id, string status, long userId) =>
+        ExecAsync("UPDATE pay.BankAccount SET Status = @status, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id", new { id, status, userId });
+
+    public async Task<PagedResult<BankTxnDto>> ListTransactionsAsync(long tenantId, long accountId, BankTxnQuery q)
+    {
+        const string where = """
+            t.TenantId = @tenantId AND t.BankAccountId = @accountId AND t.IsDeleted = 0
+            AND (@from IS NULL OR t.TxnDate >= @from) AND (@to IS NULL OR t.TxnDate <= @to) AND (@direction IS NULL OR t.Direction = @direction)
+            AND (@status IS NULL OR t.Status = @status)
+            AND (@search IS NULL OR t.Description LIKE @search OR t.Reference LIKE @search OR t.CounterpartyName LIKE @search)
+            """;
+        var p = new { tenantId, accountId, from = q.From, to = q.To, direction = q.Direction, status = q.Status, search = Like(q.Search), q.Offset, q.PageSize };
+        var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) FROM pay.BankTransaction t WHERE {where}", p);
+        var items = await QueryAsync<BankTxnDto>($"""
+            SELECT t.Id, t.TxnDate, t.Direction, t.Amount, t.Description, t.CounterpartyName, t.Reference, t.Source, t.PaymentVoucherId, v.VoucherNo,
+                   t.ReceivableId, r.ReceivableNo, t.Status, t.CreatedAt, u.FullName AS CreatedByName
+            FROM pay.BankTransaction t LEFT JOIN pay.PaymentVoucher v ON v.Id = t.PaymentVoucherId LEFT JOIN fin.Receivable r ON r.Id = t.ReceivableId
+            LEFT JOIN core.AppUser u ON u.Id = t.CreatedBy
+            WHERE {where} ORDER BY t.TxnDate DESC, t.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
+            """, p);
+        return new PagedResult<BankTxnDto>(items.ToList(), q.Page, q.PageSize, total);
+    }
+
+    public Task<BankTxnRow?> TransactionAsync(long tenantId, long id, bool forUpdate = false) =>
+        FirstAsync<BankTxnRow?>($"""
+            SELECT t.Id, t.CompanyId, t.BankAccountId, t.TxnDate, t.Direction, t.Amount, t.Source, t.PaymentVoucherId, t.ReceivableId, t.Status
+            FROM pay.BankTransaction t {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} WHERE t.TenantId = @tenantId AND t.Id = @id AND t.IsDeleted = 0
+            """, new { tenantId, id });
+
+    public async Task<bool> ExternalRefExistsAsync(long accountId, string externalRef) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM pay.BankTransaction WHERE BankAccountId = @accountId AND ExternalRef = @externalRef AND IsDeleted = 0",
+            new { accountId, externalRef }) > 0;
+
+    public Task<long> InsertTransactionAsync(long tenantId, long companyId, BankTxnNew t, long userId) =>
+        ScalarAsync<long>("""
+            INSERT pay.BankTransaction(TenantId, CompanyId, BankAccountId, TxnDate, Direction, Amount, Description, CounterpartyName, Reference, ExternalRef,
+                                       Source, PaymentVoucherId, ReceivableId, Status, CreatedBy)
+            OUTPUT inserted.Id
+            VALUES (@tenantId, @companyId, @BankAccountId, @TxnDate, @Direction, @Amount, @Description, @CounterpartyName, @Reference, @ExternalRef, @Source,
+                    @PaymentVoucherId, @ReceivableId, N'POSTED', @userId)
+            """, new { tenantId, companyId, t.BankAccountId, t.TxnDate, t.Direction, t.Amount, t.Description, t.CounterpartyName, t.Reference, t.ExternalRef,
+                t.Source, t.PaymentVoucherId, t.ReceivableId, userId });
+
+    public Task VoidTransactionAsync(long id, long userId) =>
+        ExecAsync("UPDATE pay.BankTransaction SET Status = N'VOID', UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id", new { id, userId });
+
+    public Task<decimal> AvailableCashAsync(long tenantId, long companyId, string currencyCode) =>
+        ScalarAsync<decimal>($"""
+            SELECT ISNULL(SUM(x.Available), 0)
+            FROM (SELECT {Balance} - b.MinimumBalance - {PendingOut} AS Available
+                  FROM pay.BankAccount b JOIN core.Currency cu ON cu.Id = b.CurrencyId
+                  WHERE b.TenantId = @tenantId AND b.CompanyId = @companyId AND b.IsDeleted = 0 AND b.Status = N'ACTIVE' AND cu.CurrencyCode = @currencyCode) x
+            """, new { tenantId, companyId, currencyCode });
+}
+
+public sealed class PaymentRepository(IDbSession db) : RepositoryBase(db), IPaymentRepository
+{
+    private const string PaidOfPlan = """
+        ISNULL((SELECT SUM(o.Amount) FROM pay.PaymentOrder o JOIN pay.PaymentPlanLine l ON l.Id = o.PlanLineId WHERE l.PlanId = pl.Id AND o.Status = N'CONFIRMED'
+                AND o.IsDeleted = 0), 0)
+        """;
+
+    public async Task<PagedResult<PlanListItem>> ListPlansAsync(long tenantId, long companyId, ListQuery q)
+    {
+        const string where = """
+            pl.TenantId = @tenantId AND pl.CompanyId = @companyId AND pl.IsDeleted = 0 AND (@status IS NULL OR pl.Status = @status)
+            AND (@search IS NULL OR pl.PlanNo LIKE @search OR pl.Note LIKE @search)
+            """;
+        var p = new { tenantId, companyId, status = q.Status, search = Like(q.Search), q.Offset, q.PageSize };
+        var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) FROM pay.PaymentPlan pl WHERE {where}", p);
+        var items = await QueryAsync<PlanListItem>($"""
+            SELECT pl.Id, pl.PlanNo, CAST(pl.WeekYear AS int) AS WeekYear, CAST(pl.WeekNo AS int) AS WeekNo, pl.WeekStart, pl.WeekEnd, pl.TotalProposed,
+                   pl.TotalApproved, {PaidOfPlan} AS PaidAmount,
+                   (SELECT COUNT(*) FROM pay.PaymentPlanLine l WHERE l.PlanId = pl.Id) AS LineCount, pl.Status, pl.CreatedAt, u.FullName AS CreatedByName
+            FROM pay.PaymentPlan pl LEFT JOIN core.AppUser u ON u.Id = pl.CreatedBy
+            WHERE {where} ORDER BY pl.WeekStart DESC, pl.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
+            """, p);
+        return new PagedResult<PlanListItem>(items.ToList(), q.Page, q.PageSize, total);
+    }
+
+    public Task<PlanRow?> PlanAsync(long tenantId, long id, bool forUpdate = false) =>
+        FirstAsync<PlanRow?>($"""
+            SELECT pl.Id, pl.CompanyId, pl.PlanNo, CAST(pl.WeekYear AS int) AS WeekYear, CAST(pl.WeekNo AS int) AS WeekNo, pl.WeekStart, pl.WeekEnd,
+                   pl.TotalProposed, pl.TotalApproved, pl.Status, pl.CreatedBy
+            FROM pay.PaymentPlan pl {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} WHERE pl.TenantId = @tenantId AND pl.Id = @id AND pl.IsDeleted = 0
+            """, new { tenantId, id });
+
+    private sealed record PlanHead(long Id, string PlanNo, int WeekYear, int WeekNo, DateOnly WeekStart, DateOnly WeekEnd, decimal TotalProposed,
+        decimal TotalApproved, string? Note, long? WorkflowInstanceId, DateTime? ApprovedAt, string Status, string RowVersion, DateTime CreatedAt, long? CreatedBy,
+        string? CreatedByName);
+
+    public async Task<PlanDetail?> GetPlanAsync(long tenantId, long id, decimal availableCash, decimal committedElsewhere, string currencyCode)
+    {
+        using var g = await MultiAsync($"""
+            SELECT pl.Id, pl.PlanNo, CAST(pl.WeekYear AS int) AS WeekYear, CAST(pl.WeekNo AS int) AS WeekNo, pl.WeekStart, pl.WeekEnd, pl.TotalProposed,
+                   pl.TotalApproved, pl.Note, pl.WorkflowInstanceId, pl.ApprovedAt, pl.Status, {RowVersionB64("pl.RowVersion")} AS RowVersion, pl.CreatedAt,
+                   pl.CreatedBy, u.FullName AS CreatedByName
+            FROM pay.PaymentPlan pl LEFT JOIN core.AppUser u ON u.Id = pl.CreatedBy WHERE pl.TenantId = @tenantId AND pl.Id = @id AND pl.IsDeleted = 0;
+
+            SELECT l.Id, l.[LineNo], l.PayableId, py.PayableNo, l.PartnerId, pt.PartnerName, l.ProjectId, p.ProjectCode, c.ContractNo, l.Description,
+                   l.OpenAmountSnapshot, l.ProposedAmount, l.ApprovedAmount, l.DueDate, l.Priority, l.SourceBankAccountId, b.AccountCode AS SourceBankCode, l.Status,
+                   o.Id AS OrderId, o.OrderNo, o.Status AS OrderStatus,
+                   ISNULL((SELECT SUM(x.Amount) FROM pay.PaymentOrder x WHERE x.PlanLineId = l.Id AND x.Status = N'CONFIRMED' AND x.IsDeleted = 0), 0) AS PaidAmount
+            FROM pay.PaymentPlanLine l JOIN fin.Payable py ON py.Id = l.PayableId JOIN core.Partner pt ON pt.Id = l.PartnerId
+            LEFT JOIN prj.Project p ON p.Id = l.ProjectId LEFT JOIN ctr.Contract c ON c.Id = l.ContractId LEFT JOIN pay.BankAccount b ON b.Id = l.SourceBankAccountId
+            OUTER APPLY (SELECT TOP 1 x.Id, x.OrderNo, x.Status FROM pay.PaymentOrder x WHERE x.PlanLineId = l.Id AND x.IsDeleted = 0 ORDER BY x.Id DESC) o
+            WHERE l.PlanId = @id
+            ORDER BY CASE l.Priority WHEN N'CRITICAL' THEN 0 WHEN N'HIGH' THEN 1 WHEN N'NORMAL' THEN 2 ELSE 3 END, l.DueDate, l.[LineNo];
+            """, new { tenantId, id });
+        var h = await g.ReadFirstOrDefaultAsync<PlanHead>();
+        if (h is null) return null;
+        var lines = (await g.ReadAsync<PlanLineDto>()).ToList();
+        return new PlanDetail(h.Id, h.PlanNo, h.WeekYear, h.WeekNo, h.WeekStart, h.WeekEnd, h.TotalProposed, h.TotalApproved, h.Note, h.WorkflowInstanceId,
+            h.ApprovedAt, h.Status, h.RowVersion, h.CreatedAt, h.CreatedBy, h.CreatedByName, currencyCode, availableCash, committedElsewhere, lines);
+    }
+
+    public async Task<bool> WeekTakenAsync(long companyId, int year, int week) =>
+        await ScalarAsync<int>("""
+            SELECT COUNT(*) FROM pay.PaymentPlan WITH (UPDLOCK, HOLDLOCK)
+            WHERE CompanyId = @companyId AND WeekYear = @year AND WeekNo = @week AND IsDeleted = 0 AND Status <> N'CANCELLED'
+            """, new { companyId, year, week }) > 0;
+
+    public Task<long> InsertPlanAsync(long tenantId, long companyId, string no, int year, int week, DateOnly start, DateOnly end, string? note, long userId) =>
+        ScalarAsync<long>("""
+            INSERT pay.PaymentPlan(TenantId, CompanyId, PlanNo, WeekYear, WeekNo, WeekStart, WeekEnd, Note, Status, CreatedBy)
+            OUTPUT inserted.Id VALUES (@tenantId, @companyId, @no, @year, @week, @start, @end, @note, N'DRAFT', @userId)
+            """, new { tenantId, companyId, no, year, week, start, end, note, userId });
+
+    public Task UpdatePlanNoteAsync(long id, string? note, long userId) =>
+        ExecAsync("UPDATE pay.PaymentPlan SET Note = @note, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id", new { id, note, userId });
+
+    private const string LineSelect = """
+        SELECT l.Id, l.PlanId, l.[LineNo], l.PayableId, l.PartnerId, l.ProjectId, l.ProposedAmount, l.ApprovedAmount, l.Priority, l.SourceBankAccountId, l.Status
+        """;
+
+    public async Task<IReadOnlyList<PlanLineRow>> PlanLinesAsync(long planId, bool forUpdate = false) =>
+        (await QueryAsync<PlanLineRow>($"""
+            {LineSelect} FROM pay.PaymentPlanLine l {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} WHERE l.PlanId = @planId ORDER BY l.[LineNo]
+            """, new { planId })).ToList();
+
+    public Task<PlanLineRow?> PlanLineAsync(long lineId, bool forUpdate = false) =>
+        FirstAsync<PlanLineRow?>($"{LineSelect} FROM pay.PaymentPlanLine l {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} WHERE l.Id = @lineId", new { lineId });
+
+    public Task<long> InsertPlanLineAsync(long tenantId, long planId, PayableRow p, decimal amount, string priority, long? bankAccountId, string description, long userId) =>
+        ScalarAsync<long>("""
+            INSERT pay.PaymentPlanLine(TenantId, PlanId, [LineNo], PayableId, PartnerId, ProjectId, ContractId, Description, OpenAmountSnapshot, ProposedAmount,
+                                       DueDate, Priority, SourceBankAccountId, ProposedBy, Status, CreatedBy)
+            OUTPUT inserted.Id
+            VALUES (@tenantId, @planId, (SELECT ISNULL(MAX([LineNo]), 0) + 1 FROM pay.PaymentPlanLine WHERE PlanId = @planId), @Id, @PartnerId, @ProjectId,
+                    @ContractId, @description, @open, @amount, @DueDate, @priority, @bankAccountId, @userId, N'PROPOSED', @userId)
+            """, new { tenantId, planId, p.Id, p.PartnerId, p.ProjectId, p.ContractId, description, open = p.Amount - p.PaidAmount, amount, p.DueDate, priority,
+                bankAccountId, userId });
+
+    public Task UpdatePlanLineAsync(long lineId, decimal amount, string priority, long? bankAccountId, long userId) =>
+        ExecAsync("""
+            UPDATE pay.PaymentPlanLine SET ProposedAmount = @amount, Priority = @priority, SourceBankAccountId = @bankAccountId, UpdatedAt = sysutcdatetime(),
+                   UpdatedBy = @userId WHERE Id = @lineId
+            """, new { lineId, amount, priority, bankAccountId, userId });
+
+    public Task DeletePlanLineAsync(long lineId) => ExecAsync("DELETE pay.PaymentPlanLine WHERE Id = @lineId AND Status = N'PROPOSED'", new { lineId });
+
+    public Task SetLineApprovedAmountAsync(long lineId, decimal? amount, long userId) =>
+        ExecAsync("UPDATE pay.PaymentPlanLine SET ApprovedAmount = @amount, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @lineId",
+            new { lineId, amount, userId });
+
+    public Task SetLineStatusAsync(long lineId, string status, long userId) =>
+        ExecAsync("UPDATE pay.PaymentPlanLine SET Status = @status, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @lineId",
+            new { lineId, status, userId });
+
+    public Task RecalcPlanAsync(long planId, long userId) =>
+        ExecAsync("""
+            UPDATE pay.PaymentPlan SET
+                TotalProposed = ISNULL((SELECT SUM(ProposedAmount) FROM pay.PaymentPlanLine WHERE PlanId = @planId AND Status NOT IN (N'CANCELLED')), 0),
+                TotalApproved = ISNULL((SELECT SUM(ISNULL(ApprovedAmount, 0)) FROM pay.PaymentPlanLine WHERE PlanId = @planId AND Status NOT IN (N'CANCELLED', N'REJECTED')), 0),
+                UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            WHERE Id = @planId
+            """, new { planId, userId });
+
+    public Task SetPlanStatusAsync(long id, string status, long userId) =>
+        ExecAsync("""
+            UPDATE pay.PaymentPlan SET Status = @status, ApprovedAt = CASE WHEN @status = N'APPROVED' THEN sysutcdatetime() ELSE ApprovedAt END,
+                   UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id
+            """, new { id, status, userId });
+
+    public Task SetPlanWorkflowAsync(long id, long instanceId, long userId) =>
+        ExecAsync("""
+            UPDATE pay.PaymentPlan SET WorkflowInstanceId = @instanceId, Status = N'PENDING_APPROVAL', UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id
+            """, new { id, instanceId, userId });
+
+    public Task<decimal> ApprovedUnorderedAsync(long companyId, long? excludePlanId) =>
+        ScalarAsync<decimal>("""
+            SELECT ISNULL(SUM(l.ApprovedAmount), 0) FROM pay.PaymentPlanLine l JOIN pay.PaymentPlan pl ON pl.Id = l.PlanId
+            WHERE pl.CompanyId = @companyId AND pl.IsDeleted = 0 AND pl.Status IN (N'APPROVED', N'EXECUTING') AND l.Status = N'APPROVED'
+              AND (@excludePlanId IS NULL OR pl.Id <> @excludePlanId)
+              AND NOT EXISTS (SELECT 1 FROM pay.PaymentOrder o WHERE o.PlanLineId = l.Id AND o.IsDeleted = 0 AND o.Status IN (N'CREATED', N'SENT_TO_BANK', N'CONFIRMED'))
+            """, new { companyId, excludePlanId });
+
+    public Task<string> BaseCurrencyAsync(long companyId) =>
+        ScalarAsync<string>("SELECT cu.CurrencyCode FROM core.Company c JOIN core.Currency cu ON cu.Id = c.BaseCurrencyId WHERE c.Id = @companyId", new { companyId });
+
+    // ------------------------------------------------------------ orders
+    private const string OrderFrom = """
+        FROM pay.PaymentOrder o JOIN pay.PaymentPlanLine l ON l.Id = o.PlanLineId JOIN pay.PaymentPlan pl ON pl.Id = l.PlanId
+        JOIN fin.Payable py ON py.Id = o.PayableId JOIN core.Partner pt ON pt.Id = o.PartnerId JOIN pay.BankAccount b ON b.Id = o.BankAccountId
+        LEFT JOIN core.PartnerBankAccount pb ON pb.Id = o.PartnerBankAccountId LEFT JOIN prj.Project p ON p.Id = py.ProjectId
+        LEFT JOIN core.AppUser cu ON cu.Id = o.ConfirmedBy LEFT JOIN core.AppUser cr ON cr.Id = o.CreatedBy
+        LEFT JOIN pay.PaymentVoucher v ON v.PaymentOrderId = o.Id AND v.IsDeleted = 0 AND v.Status <> N'CANCELLED'
+        """;
+
+    private const string OrderSelect = """
+        SELECT o.Id, o.OrderNo, pl.Id AS PlanId, pl.PlanNo, o.PlanLineId, o.PayableId, py.PayableNo, o.PartnerId, pt.PartnerName,
+               CASE WHEN pb.Id IS NULL THEN NULL ELSE pb.BankName + N' – ' + pb.AccountNo + N' – ' + pb.AccountName END AS PartnerBankAccount,
+               o.BankAccountId, b.AccountCode AS BankAccountCode, b.BankName, o.Amount, o.BankReference, o.SentAt, o.ConfirmedAt, cu.FullName AS ConfirmedByName,
+               o.FailureReason, v.VoucherNo, v.VoucherDate, p.ProjectCode, l.Description, o.Status, o.CreatedAt, o.CreatedBy, cr.FullName AS CreatedByName
+        """;
+
+    public async Task<PagedResult<PaymentOrderDto>> ListOrdersAsync(long tenantId, long companyId, PaymentOrderQuery q)
+    {
+        const string where = """
+            o.TenantId = @tenantId AND o.CompanyId = @companyId AND o.IsDeleted = 0 AND (@status IS NULL OR o.Status = @status)
+            AND (@planId IS NULL OR pl.Id = @planId) AND (@bankAccountId IS NULL OR o.BankAccountId = @bankAccountId)
+            AND (@search IS NULL OR o.OrderNo LIKE @search OR pt.PartnerName LIKE @search OR py.PayableNo LIKE @search OR o.BankReference LIKE @search)
+            """;
+        var p = new { tenantId, companyId, status = q.Status, planId = q.PlanId, bankAccountId = q.BankAccountId, search = Like(q.Search), q.Offset, q.PageSize };
+        var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) {OrderFrom} WHERE {where}", p);
+        var items = await QueryAsync<PaymentOrderDto>($"""
+            {OrderSelect} {OrderFrom} WHERE {where} ORDER BY o.CreatedAt DESC, o.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
+            """, p);
+        return new PagedResult<PaymentOrderDto>(items.ToList(), q.Page, q.PageSize, total);
+    }
+
+    public Task<PaymentOrderDto?> GetOrderAsync(long tenantId, long id) =>
+        FirstAsync<PaymentOrderDto?>($"{OrderSelect} {OrderFrom} WHERE o.TenantId = @tenantId AND o.Id = @id AND o.IsDeleted = 0", new { tenantId, id });
+
+    private const string OrderRowSelect = """
+        SELECT o.Id, o.CompanyId, o.OrderNo, o.PlanLineId, o.PayableId, o.PartnerId, o.BankAccountId, o.Amount, o.Status, o.CreatedBy
+        """;
+
+    public Task<OrderRow?> OrderAsync(long tenantId, long id, bool forUpdate = false) =>
+        FirstAsync<OrderRow?>($"""
+            {OrderRowSelect} FROM pay.PaymentOrder o {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} WHERE o.TenantId = @tenantId AND o.Id = @id AND o.IsDeleted = 0
+            """, new { tenantId, id });
+
+    public Task<OrderRow?> LiveOrderOfLineAsync(long lineId) =>
+        FirstAsync<OrderRow?>($"""
+            {OrderRowSelect} FROM pay.PaymentOrder o WITH (UPDLOCK, HOLDLOCK)
+            WHERE o.PlanLineId = @lineId AND o.IsDeleted = 0 AND o.Status IN (N'CREATED', N'SENT_TO_BANK', N'CONFIRMED')
+            """, new { lineId });
+
+    public Task<long?> PartnerDefaultBankAccountAsync(long partnerId) =>
+        FirstAsync<long?>("""
+            SELECT TOP 1 Id FROM core.PartnerBankAccount WHERE PartnerId = @partnerId AND IsActive = 1 ORDER BY IsDefault DESC, Id
+            """, new { partnerId });
+
+    public Task<long> InsertOrderAsync(long tenantId, long companyId, string no, PlanLineRow line, long? partnerBankAccountId, long bankAccountId, decimal amount,
+        long userId) =>
+        ScalarAsync<long>("""
+            INSERT pay.PaymentOrder(TenantId, CompanyId, OrderNo, PlanLineId, PayableId, PartnerId, PartnerBankAccountId, BankAccountId, Amount, Status, CreatedBy)
+            OUTPUT inserted.Id
+            VALUES (@tenantId, @companyId, @no, @Id, @PayableId, @PartnerId, @partnerBankAccountId, @bankAccountId, @amount, N'CREATED', @userId)
+            """, new { tenantId, companyId, no, line.Id, line.PayableId, line.PartnerId, partnerBankAccountId, bankAccountId, amount, userId });
+
+    public Task SetOrderSentAsync(long id, long userId) =>
+        ExecAsync("""
+            UPDATE pay.PaymentOrder SET Status = N'SENT_TO_BANK', SentAt = sysutcdatetime(), UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id
+            """, new { id, userId });
+
+    public Task SetOrderConfirmedAsync(long id, string bankReference, long userId) =>
+        ExecAsync("""
+            UPDATE pay.PaymentOrder SET Status = N'CONFIRMED', BankReference = @bankReference, ConfirmedAt = sysutcdatetime(), ConfirmedBy = @userId,
+                   UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            WHERE Id = @id
+            """, new { id, bankReference, userId });
+
+    public Task SetOrderEndedAsync(long id, string status, string? reason, long userId) =>
+        ExecAsync("""
+            UPDATE pay.PaymentOrder SET Status = @status, FailureReason = @reason, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id
+            """, new { id, status, reason, userId });
+
+    public Task<long> InsertVoucherAsync(long tenantId, long companyId, string no, long orderId, DateOnly date, decimal amount, string description, long userId) =>
+        ScalarAsync<long>("""
+            INSERT pay.PaymentVoucher(TenantId, CompanyId, VoucherNo, PaymentOrderId, VoucherDate, Amount, FiscalPeriodId, Description, PostedAt, Status, CreatedBy)
+            OUTPUT inserted.Id
+            VALUES (@tenantId, @companyId, @no, @orderId, @date, @amount,
+                    (SELECT TOP 1 fp.Id FROM core.FiscalPeriod fp WHERE fp.CompanyId = @companyId AND fp.IsDeleted = 0 AND @date BETWEEN fp.StartDate AND fp.EndDate),
+                    @description, sysutcdatetime(), N'POSTED', @userId)
+            """, new { tenantId, companyId, no, orderId, date, amount, description, userId });
+}
+
+public sealed class BudgetRepository(IDbSession db) : RepositoryBase(db), IBudgetRepository
+{
+    public async Task<IReadOnlyList<BudgetListItem>> ListAsync(long tenantId, long projectId) =>
+        (await QueryAsync<BudgetListItem>("""
+            SELECT b.Id, b.BudgetNo, b.VersionNo, b.BudgetType, b.TotalAmount, b.IsCurrent, b.Status, b.ApprovedAt, b.CreatedAt, u.FullName AS CreatedByName
+            FROM fin.Budget b LEFT JOIN core.AppUser u ON u.Id = b.CreatedBy
+            WHERE b.TenantId = @tenantId AND b.ProjectId = @projectId AND b.IsDeleted = 0 ORDER BY b.VersionNo DESC
+            """, new { tenantId, projectId })).ToList();
+
+    public Task<BudgetRow?> RowAsync(long tenantId, long id, bool forUpdate = false) =>
+        FirstAsync<BudgetRow?>($"""
+            SELECT b.Id, b.TenantId, b.CompanyId, b.ProjectId, b.BudgetNo, b.VersionNo, b.TotalAmount, b.IsCurrent, b.Status, b.CreatedBy
+            FROM fin.Budget b {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} WHERE b.TenantId = @tenantId AND b.Id = @id AND b.IsDeleted = 0
+            """, new { tenantId, id });
+
+    private sealed record Head(long Id, long ProjectId, string ProjectCode, string ProjectName, string BudgetNo, int VersionNo, string BudgetType,
+        decimal TotalAmount, bool IsCurrent, long? WorkflowInstanceId, DateTime? ApprovedAt, string Status, string RowVersion, DateTime CreatedAt, long? CreatedBy);
+
+    public async Task<BudgetDetail?> GetAsync(long tenantId, long id)
+    {
+        using var g = await MultiAsync($"""
+            SELECT b.Id, b.ProjectId, p.ProjectCode, p.ProjectName, b.BudgetNo, b.VersionNo, b.BudgetType, b.TotalAmount, b.IsCurrent, b.WorkflowInstanceId,
+                   b.ApprovedAt, b.Status, {RowVersionB64("b.RowVersion")} AS RowVersion, b.CreatedAt, b.CreatedBy
+            FROM fin.Budget b JOIN prj.Project p ON p.Id = b.ProjectId WHERE b.TenantId = @tenantId AND b.Id = @id AND b.IsDeleted = 0;
+
+            SELECT l.Id, l.CostCodeId, cc.CostCode, cc.CostName, l.WbsItemId, w.WbsName, l.Description, l.Amount
+            FROM fin.BudgetLine l JOIN est.CostCode cc ON cc.Id = l.CostCodeId LEFT JOIN prj.WbsItem w ON w.Id = l.WbsItemId
+            WHERE l.BudgetId = @id ORDER BY cc.CostCode, w.WbsCode;
+            """, new { tenantId, id });
+        var h = await g.ReadFirstOrDefaultAsync<Head>();
+        if (h is null) return null;
+        var lines = (await g.ReadAsync<BudgetLineDto>()).ToList();
+        return new BudgetDetail(h.Id, h.ProjectId, h.ProjectCode, h.ProjectName, h.BudgetNo, h.VersionNo, h.BudgetType, h.TotalAmount, h.IsCurrent,
+            h.WorkflowInstanceId, h.ApprovedAt, h.Status, h.RowVersion, h.CreatedAt, h.CreatedBy, lines);
+    }
+
+    public Task<BudgetRow?> CurrentAsync(long projectId) =>
+        FirstAsync<BudgetRow?>("""
+            SELECT b.Id, b.TenantId, b.CompanyId, b.ProjectId, b.BudgetNo, b.VersionNo, b.TotalAmount, b.IsCurrent, b.Status, b.CreatedBy
+            FROM fin.Budget b WHERE b.ProjectId = @projectId AND b.IsCurrent = 1 AND b.IsDeleted = 0
+            """, new { projectId });
+
+    public async Task<bool> HasOpenDraftAsync(long projectId) =>
+        await ScalarAsync<int>("""
+            SELECT COUNT(*) FROM fin.Budget WITH (UPDLOCK, HOLDLOCK) WHERE ProjectId = @projectId AND IsDeleted = 0 AND Status IN (N'DRAFT', N'PENDING_APPROVAL')
+            """, new { projectId }) > 0;
+
+    public Task<int> NextVersionAsync(long projectId) =>
+        ScalarAsync<int>("SELECT ISNULL(MAX(VersionNo), 0) + 1 FROM fin.Budget WHERE ProjectId = @projectId AND IsDeleted = 0", new { projectId });
+
+    public Task<long> InsertAsync(long tenantId, long companyId, long projectId, string no, int version, string type, long userId) =>
+        ScalarAsync<long>("""
+            INSERT fin.Budget(TenantId, CompanyId, ProjectId, BudgetNo, VersionNo, BudgetType, Status, CreatedBy)
+            OUTPUT inserted.Id VALUES (@tenantId, @companyId, @projectId, @no, @version, @type, N'DRAFT', @userId)
+            """, new { tenantId, companyId, projectId, no, version, type, userId });
+
+    public async Task<bool> TouchAsync(long id, byte[] rowVersion, long userId) =>
+        await ExecAsync("UPDATE fin.Budget SET UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id AND RowVersion = @rowVersion AND Status = N'DRAFT'",
+            new { id, rowVersion, userId }) == 1;
+
+    public async Task ReplaceLinesAsync(long tenantId, long budgetId, IReadOnlyList<BudgetLineInput> lines, long userId)
+    {
+        await ExecAsync("DELETE fin.BudgetLine WHERE BudgetId = @budgetId", new { budgetId });
+        foreach (var l in lines)
+            await ExecAsync("""
+                INSERT fin.BudgetLine(TenantId, BudgetId, CostCodeId, WbsItemId, Description, Amount, CreatedBy)
+                VALUES (@tenantId, @budgetId, @CostCodeId, @WbsItemId, @Description, @Amount, @userId)
+                """, new { tenantId, budgetId, l.CostCodeId, l.WbsItemId, l.Description, l.Amount, userId });
+        await ExecAsync("UPDATE fin.Budget SET TotalAmount = ISNULL((SELECT SUM(Amount) FROM fin.BudgetLine WHERE BudgetId = @budgetId), 0) WHERE Id = @budgetId",
+            new { budgetId });
+    }
+
+    public async Task<IReadOnlyList<BudgetLineInput>> LinesAsync(long budgetId) =>
+        (await QueryAsync<BudgetLineInput>("SELECT CostCodeId, WbsItemId, Description, Amount FROM fin.BudgetLine WHERE BudgetId = @budgetId", new { budgetId })).ToList();
+
+    public async Task<bool> CostCodeUsableAsync(long tenantId, long companyId, long costCodeId) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM est.CostCode WHERE TenantId = @tenantId AND Id = @costCodeId AND IsActive = 1 AND IsDeleted = 0",
+            new { tenantId, costCodeId }) > 0;
+
+    public async Task<bool> WbsItemExistsAsync(long projectId, long wbsItemId) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM prj.WbsItem WHERE Id = @wbsItemId AND ProjectId = @projectId", new { projectId, wbsItemId }) > 0;
+
+    public Task SetStatusAsync(long id, string status, long userId) =>
+        ExecAsync("UPDATE fin.Budget SET Status = @status, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id", new { id, status, userId });
+
+    public Task SetWorkflowAsync(long id, long instanceId, long userId) =>
+        ExecAsync("""
+            UPDATE fin.Budget SET WorkflowInstanceId = @instanceId, Status = N'PENDING_APPROVAL', UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id
+            """, new { id, instanceId, userId });
+
+    public async Task MakeCurrentAsync(long projectId, long budgetId, decimal total, long userId)
+    {
+        await ExecAsync("""
+            UPDATE fin.Budget SET IsCurrent = 0, Status = N'SUPERSEDED', UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            WHERE ProjectId = @projectId AND IsCurrent = 1 AND IsDeleted = 0 AND Id <> @budgetId
+            """, new { projectId, budgetId, userId });
+        await ExecAsync("""
+            UPDATE fin.Budget SET IsCurrent = 1, Status = N'APPROVED', ApprovedAt = sysutcdatetime(), UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @budgetId
+            """, new { budgetId, userId });
+        await ExecAsync("UPDATE prj.Project SET BudgetAmount = @total, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @projectId",
+            new { projectId, total, userId });
+    }
+
+    private sealed record ReportHead(string CurrencyCode, long? BudgetId, string? BudgetNo);
+    private sealed record ReportRow(long? CostCodeId, string? CostCode, string? CostName, decimal Budget, decimal Committed, decimal Incurred, decimal Settled,
+        decimal? EstimateToComplete, DateOnly? ForecastDate);
+    private sealed record RevenueRow(decimal Committed, decimal Incurred, decimal Settled);
+
+    public async Task<CostReport> ReportAsync(long tenantId, long projectId)
+    {
+        using var g = await MultiAsync("""
+            SELECT cu.CurrencyCode, b.Id AS BudgetId, b.BudgetNo
+            FROM prj.Project p JOIN core.Currency cu ON cu.Id = p.CurrencyId
+            LEFT JOIN fin.Budget b ON b.ProjectId = p.Id AND b.IsCurrent = 1 AND b.IsDeleted = 0
+            WHERE p.TenantId = @tenantId AND p.Id = @projectId;
+
+            WITH bud AS (
+                SELECT l.CostCodeId, SUM(l.Amount) AS Amount FROM fin.BudgetLine l JOIN fin.Budget b ON b.Id = l.BudgetId
+                WHERE b.ProjectId = @projectId AND b.IsCurrent = 1 AND b.IsDeleted = 0 GROUP BY l.CostCodeId),
+            led AS (
+                SELECT e.CostCodeId, SUM(CASE WHEN e.Stage = N'COMMITTED' THEN e.Amount ELSE 0 END) AS Committed,
+                       SUM(CASE WHEN e.Stage = N'INCURRED' THEN e.Amount ELSE 0 END) AS Incurred,
+                       SUM(CASE WHEN e.Stage = N'SETTLED' THEN e.Amount ELSE 0 END) AS Settled
+                FROM fin.ProjectLedger e WHERE e.TenantId = @tenantId AND e.ProjectId = @projectId AND e.Category = N'COST' GROUP BY e.CostCodeId),
+            fc AS (
+                SELECT f.CostCodeId, f.EstimateToComplete, f.ForecastDate,
+                       ROW_NUMBER() OVER (PARTITION BY f.CostCodeId ORDER BY f.ForecastDate DESC, f.Id DESC) AS rn
+                FROM fin.CostForecast f WHERE f.ProjectId = @projectId),
+            codes AS (SELECT CostCodeId FROM bud UNION SELECT CostCodeId FROM led UNION SELECT CostCodeId FROM fc WHERE rn = 1)
+            SELECT c.CostCodeId, cc.CostCode, cc.CostName, ISNULL(bud.Amount, 0) AS Budget, ISNULL(led.Committed, 0) AS Committed,
+                   ISNULL(led.Incurred, 0) AS Incurred, ISNULL(led.Settled, 0) AS Settled, fc.EstimateToComplete, fc.ForecastDate
+            FROM codes c LEFT JOIN est.CostCode cc ON cc.Id = c.CostCodeId LEFT JOIN bud ON bud.CostCodeId = c.CostCodeId
+            LEFT JOIN led ON (led.CostCodeId = c.CostCodeId OR (led.CostCodeId IS NULL AND c.CostCodeId IS NULL))
+            LEFT JOIN fc ON fc.CostCodeId = c.CostCodeId AND fc.rn = 1
+            ORDER BY CASE WHEN c.CostCodeId IS NULL THEN 1 ELSE 0 END, cc.CostCode;
+
+            SELECT ISNULL(SUM(CASE WHEN e.Stage = N'COMMITTED' THEN e.Amount ELSE 0 END), 0) AS Committed,
+                   ISNULL(SUM(CASE WHEN e.Stage = N'INCURRED' THEN e.Amount ELSE 0 END), 0) AS Incurred,
+                   ISNULL(SUM(CASE WHEN e.Stage = N'SETTLED' THEN e.Amount ELSE 0 END), 0) AS Settled
+            FROM fin.ProjectLedger e WHERE e.TenantId = @tenantId AND e.ProjectId = @projectId AND e.Category = N'REVENUE';
+            """, new { tenantId, projectId });
+        var h = await g.ReadFirstAsync<ReportHead>();
+        var rows = (await g.ReadAsync<ReportRow>()).ToList();
+        var rev = await g.ReadFirstAsync<RevenueRow>();
+        var lines = rows.Select(r =>
+        {
+            // EAC: what has been incurred plus the latest estimate to complete; without a forecast, the larger of commitment and incurred cost.
+            var eac = r.EstimateToComplete is { } etc ? r.Incurred + etc : Math.Max(r.Committed, r.Incurred);
+            return new CostReportLine(r.CostCodeId, r.CostCode ?? "—", r.CostName ?? "Chưa phân mã chi phí", r.Budget, r.Committed, r.Incurred, r.Settled,
+                r.EstimateToComplete, r.ForecastDate, eac, r.Budget - eac);
+        }).ToList();
+        return new CostReport(projectId, h.CurrencyCode, h.BudgetId, h.BudgetNo, lines.Sum(l => l.Budget), lines.Sum(l => l.Committed), lines.Sum(l => l.Incurred),
+            lines.Sum(l => l.Settled), lines.Sum(l => l.EstimateAtCompletion), lines.Sum(l => l.Variance), rev.Committed, rev.Incurred, rev.Settled, lines);
+    }
+
+    public async Task<IReadOnlyList<ForecastDto>> ForecastsAsync(long projectId) =>
+        (await QueryAsync<ForecastDto>("""
+            SELECT TOP 200 f.Id, f.CostCodeId, cc.CostCode, cc.CostName, f.ForecastDate, f.EstimateToComplete, f.Note, f.CreatedAt, u.FullName AS CreatedByName
+            FROM fin.CostForecast f JOIN est.CostCode cc ON cc.Id = f.CostCodeId LEFT JOIN core.AppUser u ON u.Id = f.CreatedBy
+            WHERE f.ProjectId = @projectId ORDER BY f.ForecastDate DESC, cc.CostCode
+            """, new { projectId })).ToList();
+
+    public Task UpsertForecastAsync(long tenantId, long projectId, DateOnly date, ForecastInput i, long userId) =>
+        ExecAsync("""
+            IF EXISTS (SELECT 1 FROM fin.CostForecast WITH (UPDLOCK, HOLDLOCK) WHERE ProjectId = @projectId AND CostCodeId = @CostCodeId AND ForecastDate = @date)
+                UPDATE fin.CostForecast SET EstimateToComplete = @EstimateToComplete, Note = @Note, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+                WHERE ProjectId = @projectId AND CostCodeId = @CostCodeId AND ForecastDate = @date
+            ELSE
+                INSERT fin.CostForecast(TenantId, ProjectId, CostCodeId, ForecastDate, EstimateToComplete, Note, CreatedBy)
+                VALUES (@tenantId, @projectId, @CostCodeId, @date, @EstimateToComplete, @Note, @userId)
+            """, new { tenantId, projectId, date, i.CostCodeId, i.EstimateToComplete, i.Note, userId });
+
+    public async Task<IReadOnlyList<LaborImportDto>> LaborImportsAsync(long projectId) =>
+        (await QueryAsync<LaborImportDto>("""
+            SELECT l.Id, l.FiscalPeriodId, fp.PeriodCode, l.HrOnlineBatchRef, l.EmployeeCount, l.Amount, l.ImportedAt, u.FullName AS ImportedByName
+            FROM fin.LaborCostImport l JOIN core.FiscalPeriod fp ON fp.Id = l.FiscalPeriodId LEFT JOIN core.AppUser u ON u.Id = l.CreatedBy
+            WHERE l.ProjectId = @projectId ORDER BY fp.StartDate DESC, l.Id DESC
+            """, new { projectId })).ToList();
+
+    private sealed record PeriodRow(long Id, string PeriodCode, DateOnly StartDate, DateOnly EndDate, bool IsClosed);
+
+    public async Task<(long Id, string PeriodCode, DateOnly StartDate, DateOnly EndDate, bool IsClosed)?> PeriodAsync(long tenantId, long companyId, long periodId)
+    {
+        var r = await FirstAsync<PeriodRow?>("""
+            SELECT Id, PeriodCode, StartDate, EndDate, IsClosed FROM core.FiscalPeriod
+            WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @periodId AND IsDeleted = 0
+            """, new { tenantId, companyId, periodId });
+        return r is null ? null : (r.Id, r.PeriodCode, r.StartDate, r.EndDate, r.IsClosed);
+    }
+
+    public async Task<bool> LaborBatchExistsAsync(long projectId, long periodId, string batchRef) =>
+        await ScalarAsync<int>("""
+            SELECT COUNT(*) FROM fin.LaborCostImport WITH (UPDLOCK, HOLDLOCK) WHERE ProjectId = @projectId AND FiscalPeriodId = @periodId AND HrOnlineBatchRef = @batchRef
+            """, new { projectId, periodId, batchRef }) > 0;
+
+    public Task<long> InsertLaborImportAsync(long tenantId, long projectId, LaborImportInput i, DateTime importedAt, long userId) =>
+        ScalarAsync<long>("""
+            INSERT fin.LaborCostImport(TenantId, ProjectId, FiscalPeriodId, HrOnlineBatchRef, EmployeeCount, Amount, ImportedAt, CreatedBy)
+            OUTPUT inserted.Id VALUES (@tenantId, @projectId, @FiscalPeriodId, @HrOnlineBatchRef, @EmployeeCount, @Amount, @importedAt, @userId)
+            """, new { tenantId, projectId, i.FiscalPeriodId, i.HrOnlineBatchRef, i.EmployeeCount, i.Amount, importedAt, userId });
+}

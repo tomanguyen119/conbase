@@ -55,6 +55,20 @@ public static class DependencyInjection
         services.AddScoped<Construction.ConstructionService>();
         services.AddScoped<Equipment.EquipmentService>();
         services.AddScoped<Documents.PortalFileService>();
+        services.AddScoped<Finance.FinanceAccess>();
+        services.AddScoped<Finance.AcceptanceService>();
+        services.AddScoped<Finance.ClaimService>();
+        services.AddScoped<Finance.SettlementService>();
+        services.AddScoped<Finance.DebtService>();
+        services.AddScoped<Finance.BankService>();
+        services.AddScoped<Finance.PaymentPlanService>();
+        services.AddScoped<Finance.PaymentOrderService>();
+        services.AddScoped<Finance.BudgetService>();
+        services.AddScoped<IWorkflowDocumentHandler, Finance.AcceptanceHandler>();
+        services.AddScoped<IWorkflowDocumentHandler, Finance.ClaimHandler>();
+        services.AddScoped<IWorkflowDocumentHandler, Finance.SettlementHandler>();
+        services.AddScoped<IWorkflowDocumentHandler, Finance.PaymentPlanHandler>();
+        services.AddScoped<IWorkflowDocumentHandler, Finance.BudgetHandler>();
         return services;
     }
 }

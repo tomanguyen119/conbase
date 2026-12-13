@@ -26,12 +26,12 @@ public static class RoleTemplates
     public static readonly (string Code, string Name, string Description, Func<string, bool> Includes)[] All =
     [
         ("DIRECTOR", "Ban lãnh đạo", "Xem toàn bộ, phê duyệt cấp cao", p => p.EndsWith(".view") || p.EndsWith(".approve") || p.StartsWith("rpt.") || p == "ai.assistant.use" || p == "wf.instance.view"
-            || p is Permissions.Rfq.Open or Permissions.Material.VerifyCode),
+            || p is Permissions.Rfq.Open or Permissions.Material.VerifyCode or Permissions.Acceptance.ClaimCertify),
         ("PROJECT_MANAGER", "Giám đốc dự án", "Quản lý dự án được phân công", p => p.StartsWith("prj.") && p != Permissions.Project.Create
             || p.StartsWith("doc.document.") && p != Permissions.Document.Manage || p == Permissions.Core.PartnerView || p.StartsWith("ops.") || p.StartsWith("acp.acceptance")
             || p is "pur.request.create" or "est.boq.view" or "ctr.contract.view" or "inv.stock.view" or "fin.budget.view" or "ai.assistant.use" or Permissions.Rfq.View
             || p is Permissions.Purchase.RequestView or Permissions.Purchase.OrderView or Permissions.Subcontract.PackageView or Permissions.Finance.LedgerView
-                or Permissions.Equipment.View),
+                or Permissions.Equipment.View or Permissions.Acceptance.ClaimView or Permissions.Finance.ReportView),
         ("WAREHOUSE", "Kho – Thiết bị", "Thủ kho: nhập xuất, chuyển kho, kiểm kê; quản lý thiết bị, nhật ký máy, chi phí vận hành",
             p => p.StartsWith("inv.") || p.StartsWith("eqp.")
             || p is Permissions.Material.View or Permissions.Purchase.OrderView or Permissions.Project.View or Permissions.Core.PartnerView
@@ -50,12 +50,13 @@ public static class RoleTemplates
                 or Permissions.Subcontract.PackageView or Permissions.Subcontract.PackageManage or Permissions.Contract.View),
         ("ACCOUNTANT", "Tài chính kế toán", "Công nợ, thanh toán, ngân sách", p => p.StartsWith("fin.") && !p.EndsWith(".approve") || p.StartsWith("pay.") && !p.EndsWith(".approve")
             || p is Permissions.Core.PartnerView or Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload or "ctr.contract.view" or "acp.claim.manage"
-                or Permissions.Purchase.OrderView or Permissions.Inventory.StockView or Permissions.Equipment.View),
+                or Permissions.Purchase.OrderView or Permissions.Inventory.StockView or Permissions.Equipment.View
+                or Permissions.Acceptance.View or Permissions.Acceptance.ClaimView or Permissions.Acceptance.ClaimCertify),
         // four-eyes: the engineer reports; confirming diaries and verifying progress belongs to the project manager
         ("SITE_ENGINEER", "Kỹ sư công trường", "Nhật ký, khối lượng, sự cố, ảnh hiện trường", p => p.StartsWith("ops.")
             && p is not (Permissions.Construction.DiaryConfirm or Permissions.Construction.ProgressVerify)
             || p is Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload or "pur.request.create" or "acp.acceptance.manage" or "inv.stock.view"
-                or Permissions.Purchase.RequestView or Permissions.Equipment.View),
+                or Permissions.Purchase.RequestView or Permissions.Equipment.View or Permissions.Acceptance.View),
         ("VIEWER", "Chỉ xem", "Chỉ xem dữ liệu nghiệp vụ trong phạm vi (không gồm quản trị hệ thống)",
             p => p.EndsWith(".view") && (!p.StartsWith("core.") || p == Permissions.Core.PartnerView) && p != Permissions.Workflow.InstanceView),
     ];
@@ -141,6 +142,11 @@ public sealed class Bootstrapper(DatabaseOptions db, SeedOptions seed, IPassword
         ("PURCHASE_ORDER", "Phê duyệt đơn mua hàng", DocumentTypes.PurchaseOrder, "Ban lãnh đạo phê duyệt đơn mua hàng"),
         ("CONTRACT", "Phê duyệt hợp đồng", DocumentTypes.Contract, "Ban lãnh đạo phê duyệt hợp đồng"),
         ("VARIATION", "Phê duyệt phát sinh hợp đồng", DocumentTypes.Variation, "Ban lãnh đạo phê duyệt phát sinh"),
+        ("ACCEPTANCE", "Phê duyệt biên bản nghiệm thu khối lượng", DocumentTypes.Acceptance, "Ban lãnh đạo phê duyệt nghiệm thu"),
+        ("PAYMENT_CLAIM", "Phê duyệt hồ sơ thanh toán", DocumentTypes.PaymentClaim, "Ban lãnh đạo phê duyệt hồ sơ thanh toán"),
+        ("PAYMENT_PLAN", "Phê duyệt kế hoạch thanh toán tuần", DocumentTypes.PaymentPlan, "Ban lãnh đạo phê duyệt kế hoạch chi"),
+        ("BUDGET", "Phê duyệt ngân sách dự án", DocumentTypes.Budget, "Ban lãnh đạo phê duyệt ngân sách"),
+        ("FINAL_SETTLEMENT", "Phê duyệt quyết toán – thanh lý hợp đồng", DocumentTypes.FinalSettlement, "Ban lãnh đạo phê duyệt quyết toán"),
     ];
 
     private static async Task<long> CreateRoleAsync(SqlConnection conn, SqlTransaction tx, long tenantId, long adminId, string code, string name, string desc,

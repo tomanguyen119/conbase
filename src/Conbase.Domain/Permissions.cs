@@ -115,6 +115,41 @@ public static class Permissions
     {
         /// <summary>Project cost ledger (committed / incurred / settled) and its reconciliation.</summary>
         public const string LedgerView = "fin.ledger.view";
+        public const string BudgetView = "fin.budget.view";
+        public const string BudgetManage = "fin.budget.manage";
+        public const string BudgetApprove = "fin.budget.approve";
+        public const string PayableView = "fin.payable.view";
+        /// <summary>Supplier invoices, payables from other sources, advances.</summary>
+        public const string PayableManage = "fin.payable.manage";
+        public const string ReceivableView = "fin.receivable.view";
+        /// <summary>Receivables and receipts from customers (recording money actually received on a bank account).</summary>
+        public const string ReceivableManage = "fin.receivable.manage";
+        /// <summary>Budget vs actual, cost forecast, debt ageing.</summary>
+        public const string ReportView = "fin.report.view";
+        /// <summary>Import labour cost batches exported from HrOnline and cost forecasts (estimate to complete).</summary>
+        public const string CostImport = "fin.cost.import";
+    }
+
+    public static class Acceptance
+    {
+        public const string View = "acp.acceptance.view";
+        public const string Manage = "acp.acceptance.manage";
+        public const string Approve = "acp.acceptance.approve";
+        public const string ClaimView = "acp.claim.view";
+        public const string ClaimManage = "acp.claim.manage";
+        /// <summary>Record the certification of a payment claim by the investor / employer (amount and date certified by the other party).</summary>
+        public const string ClaimCertify = "acp.claim.certify";
+    }
+
+    public static class Payment
+    {
+        public const string PlanView = "pay.plan.view";
+        public const string PlanManage = "pay.plan.manage";
+        public const string PlanApprove = "pay.plan.approve";
+        /// <summary>Confirm that a transfer was actually executed by the bank (bank reference) or mark it failed. Never assumed by the system.</summary>
+        public const string OrderConfirm = "pay.order.confirm";
+        public const string BankView = "pay.bank.view";
+        public const string BankManage = "pay.bank.manage";
     }
 
     public static class Inventory
@@ -151,9 +186,6 @@ public static class Permissions
         "tnd.price.approve",
         "sub.violation.manage",
         "pur.award.approve",
-        "acp.acceptance.manage", "acp.acceptance.approve", "acp.claim.manage", "acp.claim.certify",
-        "fin.budget.view", "fin.budget.manage", "fin.budget.approve", "fin.payable.view", "fin.payable.manage", "fin.receivable.manage", "fin.report.view",
-        "pay.plan.view", "pay.plan.manage", "pay.plan.approve", "pay.order.confirm", "pay.bank.manage",
         "rpt.dashboard.manage", "rpt.report.manage", "rpt.datasource.manage",
         "ai.assistant.use", "ai.provider.manage", "ai.action.confirm",
     ];

@@ -191,4 +191,16 @@ public static class Ledger
     public const string SourceStock = "STOCK";
     /// <summary>Equipment operating costs allocated to the project.</summary>
     public const string SourceEquipment = "EQUIPMENT";
+    /// <summary>Approved acceptance of contract quantities (INCURRED: cost for cost contracts, revenue for revenue contracts).</summary>
+    public const string SourceAcceptance = "ACCEPTANCE";
+    /// <summary>Money actually paid out, confirmed by the user / bank (SETTLED cost, cash amount).</summary>
+    public const string SourcePayment = "PAYMENT";
+    /// <summary>Money actually received on a bank account (SETTLED revenue, cash amount).</summary>
+    public const string SourceReceipt = "RECEIPT";
+    /// <summary>Labour cost imported from HrOnline (INCURRED cost).</summary>
+    public const string SourceLabor = "LABOR";
+    /// <summary>Final settlement: commitment brought down to the settled contract value.</summary>
+    public const string SourceSettlement = "SETTLEMENT";
+    /// <summary>Supplier invoice without a purchase order: a direct project expense (INCURRED cost).</summary>
+    public const string SourceInvoice = "AP_INVOICE";
 }

@@ -104,7 +104,7 @@ public sealed class ProjectRepository(IDbSession db) : RepositoryBase(db), IProj
         await ExecAsync("""
             UPDATE prj.Project SET ProjectCode = @ProjectCode, ProjectName = @ProjectName, InvestorPartnerId = @InvestorPartnerId, MainContractorPartnerId = @MainContractorPartnerId,
                 ProjectTypeId = @ProjectTypeId, BranchId = @BranchId, OpportunityId = @OpportunityId, Location = @Location, ContractValue = @ContractValue,
-                BudgetAmount = @BudgetAmount, CurrencyId = @currencyId, StartDate = @StartDate, PlannedEndDate = @PlannedEndDate,
+                BudgetAmount = CASE WHEN EXISTS (SELECT 1 FROM fin.Budget bg WHERE bg.ProjectId = prj.Project.Id AND bg.IsCurrent = 1 AND bg.IsDeleted = 0) THEN BudgetAmount ELSE @BudgetAmount END, CurrencyId = @currencyId, StartDate = @StartDate, PlannedEndDate = @PlannedEndDate,
                 ProjectManagerUserId = @ProjectManagerUserId, Description = @Description, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
             WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @id AND RowVersion = @rowVersion AND IsDeleted = 0
             """, new { tenantId, companyId, id, rowVersion, i.ProjectCode, i.ProjectName, i.InvestorPartnerId, i.MainContractorPartnerId, i.ProjectTypeId, i.BranchId,
