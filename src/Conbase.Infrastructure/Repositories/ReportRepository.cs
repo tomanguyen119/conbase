@@ -1,0 +1,189 @@
+using Conbase.Application.Analytics;
+using Conbase.Application.Abstractions;
+using Conbase.Infrastructure.Data;
+using Conbase.Shared;
+
+namespace Conbase.Infrastructure.Repositories;
+
+/// <summary>Reports and dashboards are visible to their owner, to everyone in the tenant when IsShared, or to the users / roles they are shared with.</summary>
+public sealed class ReportRepository(IDbSession db) : RepositoryBase(db), IReportRepository
+{
+    private const string MyRoles = """
+        (SELECT a.RoleId FROM core.RoleAssignment a WHERE a.TenantId = @tenantId AND a.IsDeleted = 0
+           AND (a.UserId = @userId OR a.GroupId IN (SELECT gm.GroupId FROM core.UserGroupMember gm WHERE gm.UserId = @userId))
+           AND (a.ValidFrom IS NULL OR a.ValidFrom <= CAST(SYSDATETIME() AS date)) AND (a.ValidTo IS NULL OR a.ValidTo >= CAST(SYSDATETIME() AS date)))
+        """;
+
+    private static string Visible(string alias, string column) => $"""
+        ({alias}.OwnerUserId = @userId OR {alias}.IsShared = 1 OR EXISTS (SELECT 1 FROM rpt.Share s WHERE s.{column} = {alias}.Id
+            AND (s.UserId = @userId OR s.RoleId IN {MyRoles})))
+        """;
+
+    private static string CanEdit(string alias, string column) => $"""
+        CAST(CASE WHEN {alias}.OwnerUserId = @userId OR EXISTS (SELECT 1 FROM rpt.Share s WHERE s.{column} = {alias}.Id AND s.CanEdit = 1
+            AND (s.UserId = @userId OR s.RoleId IN {MyRoles})) THEN 1 ELSE 0 END AS bit)
+        """;
+
+    private static byte[]? Rv(string? b64)
+    {
+        if (string.IsNullOrEmpty(b64)) return null;
+        try { return Convert.FromBase64String(b64); }
+        catch (FormatException) { throw ValidationException.For("rowVersion", "Phiên bản dữ liệu không hợp lệ."); }
+    }
+
+    // ------------------------------------------------------------ reports
+    public async Task<PagedResult<ReportListItem>> ListReportsAsync(long tenantId, long userId, ListQuery q)
+    {
+        var where = $"r.TenantId = @tenantId AND r.IsDeleted = 0 AND {Visible("r", "ReportId")} AND (@search IS NULL OR r.ReportName LIKE @search OR r.Description LIKE @search)";
+        var p = new { tenantId, userId, search = Like(q.Search), q.Offset, q.PageSize };
+        var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) FROM rpt.Report r WHERE {where}", p);
+        var items = await QueryAsync<ReportListItem>($"""
+            SELECT r.Id, r.ReportName, r.Description, d.SourceCode, d.DisplayName AS SourceName, r.OwnerUserId, u.FullName AS OwnerName, r.IsShared,
+                   CAST(CASE WHEN r.OwnerUserId = @userId THEN 1 ELSE 0 END AS bit) AS IsOwner, {CanEdit("r", "ReportId")} AS CanEdit,
+                   COALESCE(r.UpdatedAt, r.CreatedAt) AS UpdatedAt
+            FROM rpt.Report r JOIN rpt.DataSource d ON d.Id = r.DataSourceId JOIN core.AppUser u ON u.Id = r.OwnerUserId
+            WHERE {where} ORDER BY COALESCE(r.UpdatedAt, r.CreatedAt) DESC, r.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
+            """, p);
+        return new PagedResult<ReportListItem>(items.ToList(), q.Page, q.PageSize, total);
+    }
+
+    public Task<ReportRow?> GetReportAsync(long tenantId, long userId, long id) => FirstAsync<ReportRow>($"""
+        SELECT r.Id, r.ReportName, r.Description, r.DataSourceId, d.SourceCode, d.DisplayName AS SourceName, r.QueryJson, r.VisualJson, r.OwnerUserId,
+               u.FullName AS OwnerName, r.IsShared, {CanEdit("r", "ReportId")} AS CanEdit, {RowVersionB64("r.RowVersion")} AS RowVersion,
+               COALESCE(r.UpdatedAt, r.CreatedAt) AS UpdatedAt
+        FROM rpt.Report r JOIN rpt.DataSource d ON d.Id = r.DataSourceId JOIN core.AppUser u ON u.Id = r.OwnerUserId
+        WHERE r.Id = @id AND r.TenantId = @tenantId AND r.IsDeleted = 0 AND {Visible("r", "ReportId")}
+        """, new { tenantId, userId, id });
+
+    public Task<long> InsertReportAsync(long tenantId, long userId, ReportInput i, long sourceId, string queryJson, string? visualJson) => ScalarAsync<long>("""
+        INSERT rpt.Report(TenantId, ReportName, Description, DataSourceId, QueryJson, VisualJson, OwnerUserId, IsShared, CreatedBy)
+        OUTPUT inserted.Id VALUES (@tenantId, @ReportName, @Description, @sourceId, @queryJson, @visualJson, @userId, @IsShared, @userId)
+        """, new { tenantId, userId, i.ReportName, i.Description, sourceId, queryJson, visualJson, i.IsShared });
+
+    public async Task<bool> UpdateReportAsync(long id, long userId, ReportInput i, long sourceId, string queryJson, string? visualJson) =>
+        await ExecAsync("""
+            UPDATE rpt.Report SET ReportName = @ReportName, Description = @Description, DataSourceId = @sourceId, QueryJson = @queryJson, VisualJson = @visualJson,
+                   IsShared = @IsShared, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+            WHERE Id = @id AND IsDeleted = 0 AND (@rv IS NULL OR RowVersion = @rv)
+            """, new { id, userId, i.ReportName, i.Description, sourceId, queryJson, visualJson, i.IsShared, rv = Rv(i.RowVersion) }) == 1;
+
+    public Task DeleteReportAsync(long id, long userId) => ExecAsync("""
+        DELETE rpt.Share WHERE ReportId = @id;
+        UPDATE rpt.Report SET IsDeleted = 1, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId WHERE Id = @id;
+        """, new { id, userId });
+
+    // ------------------------------------------------------------ dashboards
+    public async Task<PagedResult<DashboardListItem>> ListBoardsAsync(long tenantId, long userId, ListQuery q)
+    {
+        var where = $"b.TenantId = @tenantId AND b.IsDeleted = 0 AND {Visible("b", "DashboardId")} AND (@search IS NULL OR b.DashboardName LIKE @search OR b.Description LIKE @search)";
+        var p = new { tenantId, userId, search = Like(q.Search), q.Offset, q.PageSize };
+        var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) FROM rpt.Dashboard b WHERE {where}", p);
+        var items = await QueryAsync<DashboardListItem>($"""
+            SELECT b.Id, b.DashboardName, b.Description, b.OwnerUserId, u.FullName AS OwnerName, b.IsShared,
+                   CAST(CASE WHEN b.OwnerUserId = @userId THEN 1 ELSE 0 END AS bit) AS IsOwner, {CanEdit("b", "DashboardId")} AS CanEdit,
+                   (SELECT COUNT(*) FROM rpt.Widget w WHERE w.DashboardId = b.Id) AS WidgetCount, COALESCE(b.UpdatedAt, b.CreatedAt) AS UpdatedAt
+            FROM rpt.Dashboard b JOIN core.AppUser u ON u.Id = b.OwnerUserId
+            WHERE {where} ORDER BY COALESCE(b.UpdatedAt, b.CreatedAt) DESC, b.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
+            """, p);
+        return new PagedResult<DashboardListItem>(items.ToList(), q.Page, q.PageSize, total);
+    }
+
+    public Task<BoardRow?> GetBoardAsync(long tenantId, long userId, long id) => FirstAsync<BoardRow>($"""
+        SELECT b.Id, b.DashboardName, b.Description, b.OwnerUserId, u.FullName AS OwnerName, b.IsShared, {CanEdit("b", "DashboardId")} AS CanEdit,
+               {RowVersionB64("b.RowVersion")} AS RowVersion
+        FROM rpt.Dashboard b JOIN core.AppUser u ON u.Id = b.OwnerUserId
+        WHERE b.Id = @id AND b.TenantId = @tenantId AND b.IsDeleted = 0 AND {Visible("b", "DashboardId")}
+        """, new { tenantId, userId, id });
+
+    public async Task<IReadOnlyList<WidgetRow>> WidgetsAsync(long dashboardId) => (await QueryAsync<WidgetRow>("""
+        SELECT w.Id, w.DashboardId, w.Title, w.WidgetType, w.DataSourceId, d.SourceCode, d.DisplayName AS SourceName, w.QueryJson, w.VisualJson,
+               w.PosX, w.PosY, w.Width, w.Height
+        FROM rpt.Widget w JOIN rpt.DataSource d ON d.Id = w.DataSourceId
+        WHERE w.DashboardId = @dashboardId ORDER BY w.PosY, w.PosX, w.Id
+        """, new { dashboardId })).ToList();
+
+    public Task<long> InsertBoardAsync(long tenantId, long userId, DashboardInput i) => ScalarAsync<long>("""
+        INSERT rpt.Dashboard(TenantId, DashboardName, Description, OwnerUserId, IsShared, CreatedBy)
+        OUTPUT inserted.Id VALUES (@tenantId, @DashboardName, @Description, @userId, @IsShared, @userId)
+        """, new { tenantId, userId, i.DashboardName, i.Description, i.IsShared });
+
+    public async Task<bool> UpdateBoardAsync(long id, long userId, DashboardInput i) => await ExecAsync("""
+        UPDATE rpt.Dashboard SET DashboardName = @DashboardName, Description = @Description, IsShared = @IsShared, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+        WHERE Id = @id AND IsDeleted = 0 AND (@rv IS NULL OR RowVersion = @rv)
+        """, new { id, userId, i.DashboardName, i.Description, i.IsShared, rv = Rv(i.RowVersion) }) == 1;
+
+    public Task DeleteBoardAsync(long id, long userId) => ExecAsync("""
+        DELETE rpt.Share WHERE DashboardId = @id;
+        DELETE rpt.Widget WHERE DashboardId = @id;
+        UPDATE rpt.Dashboard SET IsDeleted = 1, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId WHERE Id = @id;
+        """, new { id, userId });
+
+    public Task<long> InsertWidgetAsync(long tenantId, long dashboardId, long userId, WidgetInput i, long sourceId, string queryJson, string? visualJson, int posX, int posY) =>
+        ScalarAsync<long>("""
+            INSERT rpt.Widget(TenantId, DashboardId, Title, WidgetType, DataSourceId, QueryJson, VisualJson, PosX, PosY, Width, Height, CreatedBy)
+            OUTPUT inserted.Id VALUES (@tenantId, @dashboardId, @Title, @WidgetType, @sourceId, @queryJson, @visualJson, @posX, @posY, @Width, @Height, @userId)
+            """, new { tenantId, dashboardId, userId, i.Title, i.WidgetType, sourceId, queryJson, visualJson, posX, posY, i.Width, i.Height });
+
+    public Task UpdateWidgetAsync(long widgetId, long userId, WidgetInput i, long sourceId, string queryJson, string? visualJson) => ExecAsync("""
+        UPDATE rpt.Widget SET Title = @Title, WidgetType = @WidgetType, DataSourceId = @sourceId, QueryJson = @queryJson, VisualJson = @visualJson,
+               Width = @Width, Height = @Height, PosX = COALESCE(@PosX, PosX), PosY = COALESCE(@PosY, PosY), UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+        WHERE Id = @widgetId
+        """, new { widgetId, userId, i.Title, i.WidgetType, sourceId, queryJson, visualJson, i.Width, i.Height, i.PosX, i.PosY });
+
+    public Task DeleteWidgetAsync(long widgetId) => ExecAsync("DELETE rpt.Widget WHERE Id = @widgetId", new { widgetId });
+
+    public async Task SetLayoutAsync(long dashboardId, long userId, IReadOnlyList<WidgetPosition> positions)
+    {
+        foreach (var p in positions)
+            await ExecAsync("""
+                UPDATE rpt.Widget SET PosX = @PosX, PosY = @PosY, Width = @Width, Height = @Height, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+                WHERE Id = @WidgetId AND DashboardId = @dashboardId
+                """, new { p.PosX, p.PosY, p.Width, p.Height, p.WidgetId, dashboardId, userId });
+    }
+
+    public Task TouchBoardAsync(long dashboardId, long userId) =>
+        ExecAsync("UPDATE rpt.Dashboard SET UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId WHERE Id = @dashboardId", new { dashboardId, userId });
+
+    // ------------------------------------------------------------ sharing
+    public async Task<IReadOnlyList<ShareDto>> SharesAsync(long? reportId, long? dashboardId) => (await QueryAsync<ShareDto>("""
+        SELECT s.Id, s.UserId, u.FullName AS UserName, s.RoleId, r.RoleName, s.CanEdit
+        FROM rpt.Share s LEFT JOIN core.AppUser u ON u.Id = s.UserId LEFT JOIN core.Role r ON r.Id = s.RoleId
+        WHERE (@reportId IS NOT NULL AND s.ReportId = @reportId) OR (@dashboardId IS NOT NULL AND s.DashboardId = @dashboardId)
+        ORDER BY s.Id
+        """, new { reportId, dashboardId })).ToList();
+
+    public async Task ReplaceSharesAsync(long tenantId, long userId, long? reportId, long? dashboardId, IReadOnlyList<ShareInput> shares)
+    {
+        await ExecAsync("DELETE rpt.Share WHERE (@reportId IS NOT NULL AND ReportId = @reportId) OR (@dashboardId IS NOT NULL AND DashboardId = @dashboardId)",
+            new { reportId, dashboardId });
+        foreach (var s in shares)
+            await ExecAsync("""
+                INSERT rpt.Share(TenantId, DashboardId, ReportId, UserId, RoleId, CanEdit, CreatedBy)
+                VALUES (@tenantId, @dashboardId, @reportId, @shareUserId, @shareRoleId, @canEdit, @actorId)
+                """, new { tenantId, dashboardId, reportId, shareUserId = s.UserId, shareRoleId = s.RoleId, canEdit = s.CanEdit, actorId = userId });
+    }
+
+    public async Task<bool> UsersAndRolesExistAsync(long tenantId, IReadOnlyCollection<long> userIds, IReadOnlyCollection<long> roleIds)
+    {
+        var users = userIds.Count == 0 ? 0 : await ScalarAsync<int>(
+            "SELECT COUNT(*) FROM core.AppUser WHERE TenantId = @tenantId AND Id IN @userIds AND IsDeleted = 0 AND UserType = N'INTERNAL'", new { tenantId, userIds });
+        var roles = roleIds.Count == 0 ? 0 : await ScalarAsync<int>(
+            "SELECT COUNT(*) FROM core.Role WHERE TenantId = @tenantId AND Id IN @roleIds AND IsDeleted = 0", new { tenantId, roleIds });
+        return users == userIds.Count && roles == roleIds.Count;
+    }
+
+    public async Task<ShareTargets> ShareTargetsAsync(long tenantId, string? search)
+    {
+        var p = new { tenantId, search = Like(search) };
+        var users = await QueryAsync<ShareTarget>("""
+            SELECT TOP 30 Id, FullName AS Name, UserName AS Sub FROM core.AppUser
+            WHERE TenantId = @tenantId AND IsDeleted = 0 AND Status = N'ACTIVE' AND UserType = N'INTERNAL'
+              AND (@search IS NULL OR FullName LIKE @search OR UserName LIKE @search) ORDER BY FullName
+            """, p);
+        var roles = await QueryAsync<ShareTarget>("""
+            SELECT TOP 30 Id, RoleName AS Name, RoleCode AS Sub FROM core.Role
+            WHERE TenantId = @tenantId AND IsDeleted = 0 AND (@search IS NULL OR RoleName LIKE @search OR RoleCode LIKE @search) ORDER BY RoleName
+            """, p);
+        return new ShareTargets(users.ToList(), roles.ToList());
+    }
+}

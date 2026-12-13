@@ -180,14 +180,32 @@ public static class Permissions
         public const string Manage = "eqp.equipment.manage";
     }
 
+    public static class Report
+    {
+        /// <summary>Open and run reports / dashboards shared with the user (data still limited by the user's own scope).</summary>
+        public const string View = "rpt.report.view";
+        /// <summary>Design reports on the whitelisted data sources (no SQL: fields, filters and aggregates from the catalogue only).</summary>
+        public const string Manage = "rpt.report.manage";
+        public const string DashboardManage = "rpt.dashboard.manage";
+        /// <summary>See the technical catalogue (view names, required permissions). Data sources themselves are managed by migrations only.</summary>
+        public const string DataSourceManage = "rpt.datasource.manage";
+    }
+
+    public static class Ai
+    {
+        public const string Use = "ai.assistant.use";
+        /// <summary>Configure the tenant's LLM provider, monthly budget, and read usage logs.</summary>
+        public const string ProviderManage = "ai.provider.manage";
+        /// <summary>Confirm AI action proposals created in other users' conversations (the action's own permission is always required too).</summary>
+        public const string ActionConfirm = "ai.action.confirm";
+    }
+
     /// <summary>Catalogue entries for later phases — registered now so roles can be designed up-front.</summary>
     public static readonly string[] Planned =
     [
         "tnd.price.approve",
         "sub.violation.manage",
         "pur.award.approve",
-        "rpt.dashboard.manage", "rpt.report.manage", "rpt.datasource.manage",
-        "ai.assistant.use", "ai.provider.manage", "ai.action.confirm",
     ];
 
     public static IEnumerable<string> All()

@@ -69,6 +69,12 @@ public static class DependencyInjection
         services.AddScoped<IWorkflowDocumentHandler, Finance.SettlementHandler>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.PaymentPlanHandler>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.BudgetHandler>();
+        services.AddScoped<Analytics.AnalyticsService>();
+        services.AddScoped<Analytics.ReportService>();
+        services.AddScoped<Analytics.BoardService>();
+        services.AddScoped<Ai.AiAdminService>();
+        services.AddScoped<Ai.AiToolbox>();
+        services.AddScoped<Ai.AiAssistantService>();
         return services;
     }
 }

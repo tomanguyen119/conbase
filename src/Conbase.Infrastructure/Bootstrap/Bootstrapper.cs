@@ -25,13 +25,14 @@ public static class RoleTemplates
 {
     public static readonly (string Code, string Name, string Description, Func<string, bool> Includes)[] All =
     [
-        ("DIRECTOR", "Ban lãnh đạo", "Xem toàn bộ, phê duyệt cấp cao", p => p.EndsWith(".view") || p.EndsWith(".approve") || p.StartsWith("rpt.") || p == "ai.assistant.use" || p == "wf.instance.view"
+        ("DIRECTOR", "Ban lãnh đạo", "Xem toàn bộ, phê duyệt cấp cao", p => p.EndsWith(".view") || p.EndsWith(".approve") || p.StartsWith("rpt.") || p == "ai.assistant.use" || p == "wf.instance.view" || p == Permissions.Ai.ActionConfirm
             || p is Permissions.Rfq.Open or Permissions.Material.VerifyCode or Permissions.Acceptance.ClaimCertify),
         ("PROJECT_MANAGER", "Giám đốc dự án", "Quản lý dự án được phân công", p => p.StartsWith("prj.") && p != Permissions.Project.Create
             || p.StartsWith("doc.document.") && p != Permissions.Document.Manage || p == Permissions.Core.PartnerView || p.StartsWith("ops.") || p.StartsWith("acp.acceptance")
             || p is "pur.request.create" or "est.boq.view" or "ctr.contract.view" or "inv.stock.view" or "fin.budget.view" or "ai.assistant.use" or Permissions.Rfq.View
             || p is Permissions.Purchase.RequestView or Permissions.Purchase.OrderView or Permissions.Subcontract.PackageView or Permissions.Finance.LedgerView
-                or Permissions.Equipment.View or Permissions.Acceptance.ClaimView or Permissions.Finance.ReportView),
+                or Permissions.Equipment.View or Permissions.Acceptance.ClaimView or Permissions.Finance.ReportView
+                or Permissions.Report.View or Permissions.Report.Manage or Permissions.Report.DashboardManage),
         ("WAREHOUSE", "Kho – Thiết bị", "Thủ kho: nhập xuất, chuyển kho, kiểm kê; quản lý thiết bị, nhật ký máy, chi phí vận hành",
             p => p.StartsWith("inv.") || p.StartsWith("eqp.")
             || p is Permissions.Material.View or Permissions.Purchase.OrderView or Permissions.Project.View or Permissions.Core.PartnerView
@@ -39,7 +40,7 @@ public static class RoleTemplates
         ("PROCUREMENT", "Phòng mua hàng", "Mua hàng, báo giá, nhà cung cấp", p => p.StartsWith("pur.") && !p.EndsWith(".approve") && p != Permissions.Rfq.Open || p.StartsWith("mat.material")
             || p is Permissions.Vendor.View or Permissions.Vendor.Manage or Permissions.Estimate.BoqView
             || p is Permissions.Subcontract.PackageView or Permissions.Subcontract.PackageManage or Permissions.Contract.View or Permissions.Contract.Manage
-                or Permissions.Finance.LedgerView
+                or Permissions.Finance.LedgerView or Permissions.Report.View or Permissions.Report.Manage or Permissions.Ai.Use
             || p is Permissions.Core.PartnerView or Permissions.Core.PartnerManage or Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload),
         ("SALES", "Kinh doanh – Đấu thầu", "Cơ hội, khách hàng, gói thầu, hồ sơ dự thầu", p => p.StartsWith("crm.") || p.StartsWith("tnd.package.")
             || p is Permissions.Core.PartnerView or Permissions.Core.PartnerManage or Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload
@@ -51,7 +52,8 @@ public static class RoleTemplates
         ("ACCOUNTANT", "Tài chính kế toán", "Công nợ, thanh toán, ngân sách", p => p.StartsWith("fin.") && !p.EndsWith(".approve") || p.StartsWith("pay.") && !p.EndsWith(".approve")
             || p is Permissions.Core.PartnerView or Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload or "ctr.contract.view" or "acp.claim.manage"
                 or Permissions.Purchase.OrderView or Permissions.Inventory.StockView or Permissions.Equipment.View
-                or Permissions.Acceptance.View or Permissions.Acceptance.ClaimView or Permissions.Acceptance.ClaimCertify),
+                or Permissions.Acceptance.View or Permissions.Acceptance.ClaimView or Permissions.Acceptance.ClaimCertify
+                or Permissions.Report.View or Permissions.Report.Manage or Permissions.Report.DashboardManage or Permissions.Ai.Use),
         // four-eyes: the engineer reports; confirming diaries and verifying progress belongs to the project manager
         ("SITE_ENGINEER", "Kỹ sư công trường", "Nhật ký, khối lượng, sự cố, ảnh hiện trường", p => p.StartsWith("ops.")
             && p is not (Permissions.Construction.DiaryConfirm or Permissions.Construction.ProgressVerify)

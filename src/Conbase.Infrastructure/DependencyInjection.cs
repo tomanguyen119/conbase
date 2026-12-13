@@ -44,8 +44,13 @@ public static class DependencyInjection
         Bind<SeedOptions>("Seed");
         Bind<SmtpOptions>("Smtp");
         Bind<JobOptions>("Jobs");
+        Bind<Ai.SecretOptions>("Security");
 
         services.AddMemoryCache();
+        services.AddHttpClient(Ai.LlmClient.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(120));
+        services.AddSingleton<Conbase.Application.Ai.ISecretProtector, Ai.AesGcmSecretProtector>();
+        services.AddScoped<Conbase.Application.Ai.ILlmClient, Ai.LlmClient>();
+        services.AddScoped<Conbase.Application.Ai.IAiRepository, AiRepository>();
         services.AddSingleton<IClock, SystemClock>();
         services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
         services.AddSingleton<ITokenService, TokenService>();
@@ -87,6 +92,9 @@ public static class DependencyInjection
         services.AddScoped<Conbase.Application.Finance.IFinanceRepository, FinanceRepository>();
         services.AddScoped<Conbase.Application.Finance.IPaymentRepository, PaymentRepository>();
         services.AddScoped<Conbase.Application.Finance.IBudgetRepository, BudgetRepository>();
+
+        services.AddScoped<Conbase.Application.Analytics.IReportEngine, Reporting.ReportEngine>();
+        services.AddScoped<Conbase.Application.Analytics.IReportRepository, ReportRepository>();
 
         services.AddHostedService<OutboxDispatcher>();
         services.AddHostedService<WorkflowSlaMonitor>();

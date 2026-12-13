@@ -5,6 +5,8 @@ using System.Text.Json;
 using Dapper;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Data.SqlClient;
 using Xunit;
 
@@ -45,7 +47,11 @@ public sealed class ConbaseFactory : WebApplicationFactory<Program>, IAsyncLifet
             ["RateLimit:PerMinute"] = "100000",
         };
         foreach (var (key, value) in settings) builder.UseSetting(key, value);
+        // the AI provider is never called for real in tests
+        builder.ConfigureTestServices(s => s.AddHttpClient("llm").ConfigurePrimaryHttpMessageHandler(() => new ScriptedLlmHandler(Llm)));
     }
+
+    public ScriptedLlm Llm { get; } = new();
 
     public Task InitializeAsync()
     {

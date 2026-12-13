@@ -39,3 +39,7 @@ public sealed class ConflictException(string message, string code = "CONFLICT")
 
 public sealed class BusinessRuleException(string code, string message)
     : AppException(code, message, 422);
+
+/// <summary>An external dependency (e.g. the AI provider) failed; nothing was changed.</summary>
+public sealed class UpstreamException(string code, string message)
+    : AppException(code, message, 503);
