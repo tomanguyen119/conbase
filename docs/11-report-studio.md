@@ -59,6 +59,7 @@ Nguyên tắc chính xác số liệu:
 | BI_Dashboards, BI_DashboardWidgets, BI_DashboardFilters, BI_DashboardVersions | `rpt.Dashboard` với `DashboardKind = STUDIO` (định nghĩa JSON: widget, bộ lọc chung, điều kiện cố định, trường tính – chỉ mã), `rpt.DashboardVersion` (ảnh chụp bất biến) |
 | BI_DashboardTemplates, BI_RoleDashboards | Mẫu theo vai trò là định nghĩa trong mã (EXECUTIVE, PROJECT_CONTROL, FINANCE, PROCUREMENT); `rpt.DashboardRole` gán dashboard cho vai trò |
 | BI_AIRequests, BI_AIGeneratedConfigs | `rpt.AiGeneration` (yêu cầu, chế độ CREATE/REFINE, cấu hình kết quả đã kiểm tra, trạng thái, cảnh báo, mô hình, token); mức dùng AI ghi `ai.UsageLog` (feature `STUDIO_GENERATOR`) |
+| BI_ReportTemplates, BI_TemplateMappings | `rpt.ReportTemplate` (file mẫu Excel/ảnh của người tải lên: bố cục JSON, ánh xạ cột → mô hình có độ chắc chắn, file lưu trong kho tệp cho xuất theo mẫu ở Phase 6); mức dùng AI đọc ảnh ghi `ai.UsageLog` (feature `STUDIO_TEMPLATE`) |
 | BI_ReportSchedules | Các phase sau |
 
 ## 4. Lộ trình & trạng thái
@@ -70,7 +71,7 @@ Nguyên tắc chính xác số liệu:
 | 2 | Report Builder nhiều phần (bảng, ma trận, biểu đồ, KPI), Formula Builder trường tính, Filter Builder, version | ✅ (§6) |
 | 3 | Dashboard Builder: bộ lọc chung, cross-filter, drill-down/through, template theo vai trò | ✅ (§7) |
 | 4 | AI Report/Dashboard Generator (ngôn ngữ tự nhiên → cấu hình, sửa tăng dần, giải thích có nguồn) | ✅ (§8) |
-| 5 | Excel & Image Template Intelligence | |
+| 5 | Excel & Image Template Intelligence (đọc mẫu, ánh xạ cột có độ chắc chắn, chuyển công thức, bản nháp xem trước theo quyền) | ✅ (§9) |
 | 6 | Lập lịch, phân phối, Export Engine (Excel template, PDF, CSV) chạy nền | |
 | 7 | Phân tích nâng cao | |
 
@@ -156,3 +157,21 @@ Nguyên tắc chính xác số liệu:
 **Màn hình:** nút *Tạo bằng AI* trên danh sách và trong trình dựng báo cáo/dashboard → hộp thoại: yêu cầu, tùy chọn *Sửa trên … đang dựng*, kết quả (cảnh báo cần kiểm tra, nội dung/thay đổi, “AI hiểu yêu cầu như sau” kèm độ chắc chắn, phần không có dữ liệu, giả định, mô tả của AI, nguồn số liệu), *Áp dụng vào trình dựng* (đưa cấu hình + số liệu xem trước vào trình dựng; tên trống được điền bằng tiêu đề đề xuất). Yêu cầu gần đây hiển thị để dùng lại.
 
 **Kiểm thử Phase 4:** `StudioAiTests` (2 kịch bản với nhà cung cấp giả lập: ngữ cảnh chỉ có mã người dùng được xem, không SQL/số liệu; lượt sửa sau khi bị từ chối; cảnh báo mã lạ/độ chắc chắn/không có dữ liệu/câu có số bịa; nguồn số liệu; xem trước 66M/80M khớp chứng từ; không lưu báo cáo; nhật ký `AI`; REFINE kèm danh sách thay đổi; hai câu trả lời sai → INVALID; PM không thấy công nợ trong ngữ cảnh, đề xuất công nợ bị từ chối, xem trước chỉ dự án của PM, drill-through bị gỡ; kỹ sư 403; lịch sử theo người dùng; hết ngân sách → dừng trước khi gọi mô hình), Vitest `studioAi.test.tsx`, E2E `studio-ai.e2e.cjs` (mô hình giả lập cục bộ: admin tạo → áp dụng → sửa tăng dần → lưu; PM tạo dashboard, đề xuất công nợ bị từ chối và sửa lại; kỹ sư 403; điện thoại không tràn).
+
+## 9. Phase 5 – Excel & Image Template Intelligence (đã xong)
+
+**Nguyên tắc:** mẫu chỉ cung cấp **bố cục và nhãn**. Số trong mẫu (ô Excel, số trong ảnh) **không bao giờ được dùng**; mọi số liệu đến từ xem trước của máy chủ theo quyền người tải lên. Không có báo cáo nào được tạo cho đến khi người dùng lưu trong trình dựng.
+
+**Luồng (`POST /api/studio/templates`, multipart):**
+1. Quyền `rpt.report.manage`; ảnh cần thêm `ai.assistant.use`. Chỉ nhận `.xlsx` (≤ 10 MB) hoặc `.png/.jpg/.webp` (≤ 5 MB); `.xlsm/.xlsb/.xltm/.xls` bị từ chối; nội dung phải khớp phần mở rộng (chữ ký file).
+2. **Excel** (`ExcelTemplateReader`, Open XML SDK): trước khi mở gói, kiểm tra zip – có `vbaProject.bin`/ActiveX hoặc content type macro → từ chối; > 2000 thành phần hoặc > 100 MB giải nén → từ chối. Đọc ô (chữ, số hay không, **văn bản công thức – không tính lại, không chạy**), ô gộp, biểu đồ (loại, tiêu đề, tên chuỗi, cột danh mục); bỏ sheet ẩn, liên kết ngoài; giới hạn 10 sheet × 300 dòng × 60 cột.
+3. **Ảnh**: mô hình AI của doanh nghiệp mô tả bố cục qua công cụ `describe_layout` (chỉ nhãn bảng/cột/KPI/biểu đồ; lời nhắc yêu cầu không chép số liệu, tên người); kiểm tra ngân sách trước khi gọi, mức dùng `ai.UsageLog`. Chưa cấu hình AI/hết ngân sách/lỗi → mẫu `FAILED` kèm lý do (mẫu Excel vẫn dùng được không cần AI).
+4. **Bố cục** (`TemplateLayoutBuilder`): ô chữ đứng riêng = tiêu đề; ≥ 2 dòng “nhãn | giá trị” liền nhau = khối KPI; dòng ≥ 2 ô chữ = tiêu đề bảng (tiêu đề hai tầng ghép “Nhóm – Cột” theo ô gộp); dòng tổng (Tổng/Cộng/Total) được nhận diện; biểu đồ gắn với cột danh mục của bảng.
+5. **Ánh xạ** (`TemplateMapper`, tất định, không AI): so tên không dấu với tên/mã chỉ tiêu **người dùng được xem** và chiều phân tích (kèm từ đồng nghĩa ngành xây dựng; Tháng/Quý/Năm/Ngày → chiều thời gian). Độ chắc chắn HIGH (trùng tên) / MEDIUM (chứa cụm từ) / LOW (nhiều từ chung, hoặc nhiều khả năng ngang nhau); cột STT/Ghi chú/ĐVT… bỏ qua; không khớp → NONE (không đoán). Người dùng đổi ánh xạ từng cột (`POST /{id}/draft`); mã chỉ tiêu ngoài quyền hoặc không tồn tại → 400.
+6. **Công thức** (`TemplateFormula`): chỉ chuyển công thức **cùng dòng** gồm tham chiếu cột đã ánh xạ, số (có %), `+ − * /`, ngoặc, `SUM` trên vùng cùng dòng → trường tính `CT_<khối>_<cột>` (đơn vị % theo tiêu đề, tiền nếu chỉ cộng/trừ chỉ tiêu tiền). Tham chiếu dòng/sheet/file khác, hàm khác (IF, VLOOKUP…) → không chuyển, cảnh báo nêu lý do.
+7. **Bản nháp:** mỗi khối thành một phần (KPI / Bảng có dòng tổng / Biểu đồ một đơn vị trục), từng phần được kiểm tra bằng bộ kiểm tra của trình dựng với quyền người dùng – phần lỗi bị bỏ kèm lý do. Cảnh báo: cột chưa có dữ liệu, ánh xạ độ chắc chắn trung bình/thấp, công thức không chuyển được. Nguồn số liệu do máy chủ dựng. Xem trước chạy theo quyền người dùng (nhật ký `REPORT`).
+8. File mẫu lưu trong kho tệp (SHA-256, kích thước) để Phase 6 xuất theo mẫu; mẫu chỉ người tải lên thấy (người khác, kể cả quản trị → 404); tải lên/xóa được ghi nhật ký kiểm toán.
+
+**Màn hình `/studio/templates`:** tải mẫu (kiểm tra macro/định dạng/quyền ngay trên trình duyệt), *Mẫu của tôi*, từng khối kèm bảng ánh xạ (ô, tiêu đề trong mẫu, công thức, *Dữ liệu tương ứng* chọn lại được, độ chắc chắn, ghi chú/khả năng khác), *Tạo lại bản nháp*, cảnh báo, nguồn số liệu, xem trước, *Mở trong trình dựng* (đưa bản nháp qua trạng thái điều hướng – không lưu) → kiểm tra → *Lưu báo cáo*.
+
+**Kiểm thử Phase 5:** `StudioTemplateTests` (workbook thật dựng bằng Open XML SDK: KPI, tiêu đề hai tầng, công thức → trường tính, dòng tổng, biểu đồ; số trong mẫu không xuất hiện trong kết quả; xem trước PM 66M/80M khớp chứng từ, không có dự án ngoài phạm vi; đổi ánh xạ → công thức phụ thuộc báo lỗi; mã ngoài quyền/cột lạ/loại lạ → 400; mẫu riêng người tải; không tạo báo cáo cho đến khi lưu qua API trình dựng; macro trong gói .xlsx, .xlsm, .xls, file giả → 400; workbook không có khối → FAILED; kỹ sư 403; ảnh: phần ảnh gửi tới nhà cung cấp, công nợ không phải của PM → không ánh xạ, chiều thời gian theo tháng, không có nhà cung cấp AI → FAILED), `TemplateIntelligenceTests` (chuyển/từ chối công thức, bố cục, chuẩn hóa tiêu đề, kiểm tra gói), Vitest `studioTemplates.test.tsx`, E2E `studio-templates.e2e.cjs` (file .xlsx do script tạo với số sai cố ý; PM: ánh xạ, cảnh báo, xem trước 121 500 000 / 100 000 000, đổi ánh xạ, mở trình dựng, lưu; gói macro bị API từ chối; ảnh qua mô hình giả lập; kỹ sư 403; điện thoại không tràn).

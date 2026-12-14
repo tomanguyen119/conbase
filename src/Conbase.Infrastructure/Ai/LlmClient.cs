@@ -92,7 +92,11 @@ public sealed class LlmClient(IHttpClientFactory factory, ILogger<LlmClient> log
                     break;
                 default:
                     role = "user";
-                    content = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = m.Text ?? "" });
+                    var parts = new JsonArray();
+                    foreach (var img in m.Images ?? [])
+                        parts.Add(new JsonObject { ["type"] = "image", ["source"] = new JsonObject { ["type"] = "base64", ["media_type"] = img.MediaType, ["data"] = img.Base64 } });
+                    parts.Add(new JsonObject { ["type"] = "text", ["text"] = m.Text ?? "" });
+                    content = parts;
                     break;
             }
             // consecutive same-role turns are merged (all tool results of one step travel in a single user message)
@@ -180,7 +184,15 @@ public sealed class LlmClient(IHttpClientFactory factory, ILogger<LlmClient> log
                     messages.Add(new JsonObject { ["role"] = "tool", ["tool_call_id"] = m.ToolCallId, ["content"] = m.Text ?? "" });
                     break;
                 default:
-                    messages.Add(new JsonObject { ["role"] = "user", ["content"] = m.Text ?? "" });
+                    if (m.Images is { Count: > 0 })
+                    {
+                        var parts = new JsonArray();
+                        foreach (var img in m.Images)
+                            parts.Add(new JsonObject { ["type"] = "image_url", ["image_url"] = new JsonObject { ["url"] = $"data:{img.MediaType};base64,{img.Base64}" } });
+                        parts.Add(new JsonObject { ["type"] = "text", ["text"] = m.Text ?? "" });
+                        messages.Add(new JsonObject { ["role"] = "user", ["content"] = parts });
+                    }
+                    else messages.Add(new JsonObject { ["role"] = "user", ["content"] = m.Text ?? "" });
                     break;
             }
         }

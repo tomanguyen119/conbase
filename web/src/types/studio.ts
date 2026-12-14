@@ -145,3 +145,29 @@ export interface AiGenerationRow {
   id: number; targetKind: AiTargetKind; mode: 'CREATE' | 'REFINE'; prompt: string; status: AiGenerationStatus; message: string | null; model: string | null;
   attempts: number; tokensIn: number; tokensOut: number; durationMs: number; createdAt: string;
 }
+
+// ------------------------------------------------------------------ Phase 5: Excel & image templates
+export type TemplateTarget = 'MEASURE' | 'DIMENSION' | 'CALCULATION' | 'IGNORE' | 'NONE';
+export type TemplateConfidence = 'HIGH' | 'MEDIUM' | 'LOW' | 'NONE' | 'USER';
+export interface TemplateColumn { index: number; letter: string; header: string; kind: 'TEXT' | 'NUMBER' | 'FORMULA' | 'EMPTY'; formula: string | null; formulaRow: number | null }
+export interface TemplateBlock {
+  id: string; sheet: string; kind: 'TABLE' | 'KPI' | 'CHART'; title: string | null; headerRow: number | null; columns: TemplateColumn[]; rowLabels: string[];
+  hasTotalRow: boolean; chartType: string | null; categoryColumn: number | null;
+}
+export interface TemplateLayout { blocks: TemplateBlock[]; notes: string[] }
+export interface TemplateMapping {
+  blockId: string; column: number; header: string; target: TemplateTarget; code: string | null; bucket: string | null; name: string | null;
+  confidence: TemplateConfidence; alternatives: string[]; note: string | null;
+}
+export interface TemplateBlockNote { blockId: string; sectionId: string | null; status: 'OK' | 'DROPPED'; message: string }
+export interface TemplateDraft {
+  definition: StudioReportDefinition | null; warnings: string[]; blocks: TemplateBlockNote[]; lineage: AiLineage[]; preview: StudioReportRun | null; previewError: string | null;
+}
+export interface TemplateAnalysis {
+  id: number; fileName: string; sourceKind: 'EXCEL' | 'IMAGE'; status: 'ANALYZED' | 'FAILED'; message: string | null; layout: TemplateLayout;
+  mappings: TemplateMapping[]; draft: TemplateDraft | null; model: string | null; tokensIn: number; tokensOut: number; createdAt: string;
+}
+export interface TemplateListItem { id: number; fileName: string; sourceKind: 'EXCEL' | 'IMAGE'; status: 'ANALYZED' | 'FAILED'; blockCount: number; createdAt: string }
+export interface TemplateMappingOverride { blockId: string; column: number; target: TemplateTarget; code?: string | null; bucket?: string | null }
+/** Router state handed from the template page to the report builder (never stored). */
+export interface TemplateDraftState { templateDraft: { definition: StudioReportDefinition; name: string; preview: StudioReportRun | null } }

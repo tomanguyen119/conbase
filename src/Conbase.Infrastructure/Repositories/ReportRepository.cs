@@ -8,7 +8,7 @@ namespace Conbase.Infrastructure.Repositories;
 
 /// <summary>Reports and dashboards are visible to their owner, to everyone in the tenant when IsShared, or to the users / roles they are shared with.</summary>
 public sealed class ReportRepository(IDbSession db) : RepositoryBase(db), IReportRepository, IStudioReportRepository, IStudioDashboardRepository,
-    Conbase.Application.Analytics.Semantic.IStudioAiRepository
+    Conbase.Application.Analytics.Semantic.IStudioAiRepository, Conbase.Application.Analytics.Semantic.IStudioTemplateRepository
 {
     private const string MyRoles = """
         (SELECT a.RoleId FROM core.RoleAssignment a WHERE a.TenantId = @tenantId AND a.IsDeleted = 0
@@ -342,4 +342,32 @@ public sealed class ReportRepository(IDbSession db) : RepositoryBase(db), IRepor
         SELECT TOP (@take) Id, TargetKind, Mode, Prompt, Status, Message, Model, Attempts, TokensIn, TokensOut, DurationMs, CreatedAt
         FROM rpt.AiGeneration WHERE TenantId = @tenantId AND UserId = @userId ORDER BY CreatedAt DESC, Id DESC
         """, new { tenantId, userId, take })).ToList();
+
+    // ------------------------------------------------------------------ report templates (private to the uploader)
+    public Task<long> InsertTemplateAsync(ReportTemplateInsert t) => ScalarAsync<long>("""
+        INSERT rpt.ReportTemplate (TenantId, CreatedBy, SourceKind, FileName, ContentType, StorageKey, FileSize, Sha256, LayoutJson, MappingJson, Status,
+            Message, Model, TokensIn, TokensOut)
+        OUTPUT inserted.Id
+        VALUES (@TenantId, @UserId, @SourceKind, @FileName, @ContentType, @StorageKey, @FileSize, @Sha256, @LayoutJson, @MappingJson, @Status,
+            @Message, @Model, @TokensIn, @TokensOut)
+        """, t);
+
+    public Task<ReportTemplateRow?> GetTemplateAsync(long tenantId, long userId, long id) => FirstAsync<ReportTemplateRow>("""
+        SELECT Id, CreatedBy AS UserId, SourceKind, FileName, ContentType, StorageKey, FileSize, Sha256, LayoutJson, MappingJson, Status, Message, Model,
+               TokensIn, TokensOut, CreatedAt
+        FROM rpt.ReportTemplate WHERE Id = @id AND TenantId = @tenantId AND CreatedBy = @userId AND IsDeleted = 0
+        """, new { tenantId, userId, id });
+
+    public Task UpdateTemplateMappingAsync(long id, string mappingJson) => ExecAsync(
+        "UPDATE rpt.ReportTemplate SET MappingJson = @mappingJson, UpdatedAt = SYSUTCDATETIME() WHERE Id = @id AND IsDeleted = 0", new { id, mappingJson });
+
+    public async Task<IReadOnlyList<TemplateListItem>> ListTemplatesAsync(long tenantId, long userId, int take) =>
+        (await QueryAsync<TemplateListItem>("""
+        SELECT TOP (@take) Id, FileName, SourceKind, Status,
+               (SELECT COUNT(*) FROM OPENJSON(LayoutJson, '$.blocks')) AS BlockCount, CreatedAt
+        FROM rpt.ReportTemplate WHERE TenantId = @tenantId AND CreatedBy = @userId AND IsDeleted = 0 ORDER BY CreatedAt DESC, Id DESC
+        """, new { tenantId, userId, take })).ToList();
+
+    public Task DeleteTemplateAsync(long id, long userId) => ExecAsync(
+        "UPDATE rpt.ReportTemplate SET IsDeleted = 1, UpdatedAt = SYSUTCDATETIME() WHERE Id = @id AND CreatedBy = @userId", new { id, userId });
 }

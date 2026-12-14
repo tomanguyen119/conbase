@@ -86,8 +86,11 @@ public sealed class ProposalQuery : Conbase.Shared.ListQuery
 // ------------------------------------------------------------------ LLM abstraction (provider-neutral)
 public sealed record LlmToolCall(string Id, string Name, string ArgumentsJson);
 /// <summary>Role: user | assistant | tool. Raw = the provider's own assistant content (e.g. thinking blocks), replayed unchanged to the same provider.</summary>
+/// <param name="Images">User messages only: images sent with the text (report pictures for the template reader). Never stored.</param>
 public sealed record LlmMessage(string Role, string? Text, IReadOnlyList<LlmToolCall>? ToolCalls = null, string? ToolCallId = null, bool IsError = false,
-    string? Raw = null);
+    string? Raw = null, IReadOnlyList<LlmImage>? Images = null);
+/// <summary>An image attached to a user message: image/png, image/jpeg or image/webp, base64 encoded.</summary>
+public sealed record LlmImage(string MediaType, string Base64);
 public sealed record LlmTool(string Name, string Description, JsonElement InputSchema);
 public sealed record LlmRequest(string Model, string System, IReadOnlyList<LlmMessage> Messages, IReadOnlyList<LlmTool> Tools, int MaxTokens);
 public sealed record LlmResponse(string? Text, IReadOnlyList<LlmToolCall> ToolCalls, int TokensIn, int TokensOut, string StopReason, string? Raw);

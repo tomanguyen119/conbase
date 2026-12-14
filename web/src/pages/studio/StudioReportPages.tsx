@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Edit3, FileBarChart, History, Play, Plus, Share2, Sparkles, Trash2 } from 'lucide-react';
+import { Edit3, FileBarChart, FileSpreadsheet, History, Play, Plus, Share2, Sparkles, Trash2 } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Modal, PageLoader, Spinner, toast } from '../../design-system';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
@@ -34,6 +34,7 @@ export function StudioReportListPage() {
     <>
       <PageHeader title="Báo cáo Studio" subtitle="Báo cáo nhiều phần trên mô hình dữ liệu thống nhất. Mỗi lần mở, số liệu được tính lại theo quyền của chính người xem."
         actions={<Can perm={P.rpt.manage}>
+          <Button variant="secondary" icon={<FileSpreadsheet className="h-4 w-4" />} onClick={() => nav('/studio/templates')}>Từ mẫu Excel / ảnh</Button>
           <Can perm={P.ai.use}><Button variant="secondary" icon={<Sparkles className="h-4 w-4" />} onClick={() => nav('/studio/reports/new?ai=1')}>Tạo bằng AI</Button></Can>
           <Button icon={<Plus className="h-4 w-4" />} onClick={() => nav('/studio/reports/new')}>Tạo báo cáo</Button>
         </Can>} />

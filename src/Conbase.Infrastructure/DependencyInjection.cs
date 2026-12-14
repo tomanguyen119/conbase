@@ -113,12 +113,14 @@ public static class DependencyInjection
         services.AddSingleton<Conbase.Application.Bim.IBimBulkWriter, BimBulkWriter>();
         services.AddSingleton<Conbase.Application.Contracts.IContractTextExtractor, Contracts.ContractTextExtractor>();
         services.AddSingleton<Conbase.Application.Documents.ISpreadsheetReader, Contracts.SpreadsheetReader>();
+        services.AddSingleton<Conbase.Application.Analytics.Semantic.ITemplateWorkbookReader, Contracts.ExcelTemplateReader>();
 
         services.AddScoped<Conbase.Application.Analytics.IReportEngine, Reporting.ReportEngine>();
         services.AddScoped<Conbase.Application.Analytics.IReportRepository, ReportRepository>();
         services.AddScoped<Conbase.Application.Analytics.Semantic.IStudioReportRepository, ReportRepository>();
         services.AddScoped<Conbase.Application.Analytics.Semantic.IStudioDashboardRepository, ReportRepository>();
         services.AddScoped<Conbase.Application.Analytics.Semantic.IStudioAiRepository, ReportRepository>();
+        services.AddScoped<Conbase.Application.Analytics.Semantic.IStudioTemplateRepository, ReportRepository>();
         services.AddScoped<Conbase.Application.Analytics.Semantic.ISemanticModelRepository, SemanticModelRepository>();
 
         services.AddHostedService<OutboxDispatcher>();

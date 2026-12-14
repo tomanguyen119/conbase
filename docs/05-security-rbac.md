@@ -304,6 +304,16 @@ Quyền mới: `ops.issue.report`, `ops.issue.manage`, `ops.issue.verify`, `fin.
 | Mẫu theo vai trò | Mẫu là mã trong ứng dụng; widget người tạo không có quyền bị bỏ và liệt kê rõ | `StudioDashboardTests` |
 | Phiên bản & audit | Phiên bản bất biến, rowversion (409), khôi phục tạo phiên bản mới; audit trên `rpt.Dashboard` | `StudioDashboardTests` |
 
+## Quy tắc Report Studio – Mẫu Excel & ảnh (Phase 5)
+| Quy tắc | Cách thực thi | Kiểm chứng |
+|---|---|---|
+| Không chạy macro/VBA | Chỉ `.xlsx`; gói có `vbaProject.bin`, ActiveX hoặc content type macro bị từ chối trước khi mở; `.xlsm/.xlsb/.xls` bị từ chối | `StudioTemplateTests`, `TemplateIntelligenceTests`, E2E |
+| Không thực thi công thức | Công thức chỉ đọc dạng văn bản, không tính lại; chỉ phép tính cùng dòng được chuyển thành trường tính (đi qua bộ kiểm tra công thức của mô hình), còn lại cảnh báo | `TemplateIntelligenceTests` |
+| Chống file độc hại | Giới hạn kích thước, chữ ký file khớp phần mở rộng, zip ≤ 2000 thành phần / 100 MB giải nén, giới hạn sheet/dòng/cột | `StudioTemplateTests` |
+| Không lấy số trong mẫu | Bố cục chỉ giữ nhãn/kiểu ô/văn bản công thức; ảnh: AI chỉ mô tả nhãn; số liệu chỉ từ xem trước theo quyền | `StudioTemplateTests` (số mẫu không có trong kết quả), E2E |
+| Không ánh xạ sai lặng lẽ | Độ chắc chắn hiển thị từng cột; trung bình/thấp/không khớp/công thức không chuyển được → cảnh báo; người dùng sửa ánh xạ | `StudioTemplateTests`, Vitest |
+| Quyền người dùng | Chỉ chỉ tiêu được xem là ứng viên ánh xạ; mã ngoài quyền bị từ chối; xem trước theo phạm vi người dùng; mẫu chỉ người tải lên thấy | `StudioTemplateTests` (PM, admin 404) |
+
 ## Quy tắc Report Studio – AI Generator (Phase 4)
 | Quy tắc | Cách thực thi | Kiểm chứng |
 |---|---|---|

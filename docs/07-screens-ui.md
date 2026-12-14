@@ -137,7 +137,7 @@ Thẻ đề xuất ở `/ai/proposals` ghi rõ nguồn (“Đề xuất của ag
 | Thanh đầu trang | **Hỏi Conbase** (✨, Ctrl+J): câu hỏi tiếng Việt, gợi ý, trả lời có nhãn dữ liệu, chọn dự án, mở màn hình dữ liệu |
 | `/ai/os?tab=autonomy` | **Mức tự chủ**: ma trận giới hạn agent × lĩnh vực × công cụ (L1–L5), thêm/ngừng, hiện cả giới hạn đã ngừng |
 
-### Report Studio (Phase 1–4)
+### Report Studio (Phase 1–5)
 | Đường dẫn | Nội dung |
 |---|---|
 | `/studio` | **Report Studio** (menu *Phân tích & AI*): lối vào Khám phá số liệu, Mô hình dữ liệu, Báo cáo, Bảng điều khiển (chỉ khi có quyền), số liệu mô hình, lượt phân tích gần đây |
@@ -150,6 +150,7 @@ Thẻ đề xuất ở `/ai/proposals` ghi rõ nguồn (“Đề xuất của ag
 | `/studio/dashboards/new`, `/studio/dashboards/:id/edit` | **Trình dựng dashboard**: thiết lập & bộ lọc chung – dữ liệu – lưới widget 12 cột (KPI, Cột, Đường, Vùng, Tròn, Vành khuyên, Bảng) – thuộc tính widget (lọc chéo, mức đi sâu, báo cáo chi tiết); *Xem trước*, *Lưu phiên bản mới* |
 | `/studio/dashboards/:id` | **Xem dashboard**: bộ lọc chung, chọn giá trị → *Lọc các widget khác* / *Đi sâu* / *Mở báo cáo*, chip lọc chéo, *Lên một mức*; *Lịch sử*, *Chia sẻ*, *Vai trò*, *Sửa*, *Xóa* theo quyền; bấm trực tiếp vào cột/lát biểu đồ để chọn |
 | `/studio/reports/new?ai=1`, `/studio/dashboards/new?ai=1` (và nút *Tạo bằng AI* trong trình dựng) | **Tạo bằng AI** (Phase 4, cần quyền trợ lý AI): nhập yêu cầu tiếng Việt → xem cảnh báo, cách AI hiểu từng cụm từ, phần không có dữ liệu, nguồn số liệu, danh sách thay đổi → *Áp dụng vào trình dựng* → kiểm tra số xem trước → *Lưu* |
+| `/studio/templates` (nút *Từ mẫu Excel / ảnh* trên danh sách báo cáo, lối vào trên trang Studio) | **Báo cáo từ mẫu Excel / ảnh** (Phase 5): tải mẫu, *Mẫu của tôi*, bảng ánh xạ từng khối (độ chắc chắn, chọn lại dữ liệu tương ứng), *Tạo lại bản nháp*, cảnh báo, nguồn số liệu, xem trước → *Mở trong trình dựng* → *Lưu* |
 
 ## Màn hình theo lộ trình
 Tất cả màn hình trong phạm vi giai đoạn 0–8 và S1–S9 đã có. Màn hình mới tiếp tục dùng lại DataTable, Field, Modal, Tabs, workflow timeline và upload tài liệu hiện có.

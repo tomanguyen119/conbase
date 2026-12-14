@@ -194,3 +194,30 @@ public sealed class StudioAiController(Conbase.Application.Analytics.Semantic.St
     [HttpPost("generate")] public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.StudioAiResult>>> Generate(Conbase.Application.Analytics.Semantic.StudioAiInput input, CancellationToken ct) => Ok(await svc.GenerateAsync(input, ct));
     [HttpGet("history")] public async Task<ActionResult<ApiResponse<IReadOnlyList<Conbase.Application.Analytics.Semantic.AiGenerationRow>>>> History() => Ok(await svc.HistoryAsync());
 }
+
+/// <summary>Report Studio – Excel / image templates: upload → layout + column mapping (editable) → a validated report draft. Never saves a report.</summary>
+[Route("api/studio/templates")]
+public sealed class StudioTemplatesController(Conbase.Application.Analytics.Semantic.StudioTemplateService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<IReadOnlyList<Conbase.Application.Analytics.Semantic.TemplateListItem>>>> List() => Ok(await svc.ListAsync());
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.TemplateAnalysis>>> Get(long id) => Ok(await svc.GetAsync(id));
+
+    [HttpPost, RequestSizeLimit(Conbase.Application.Analytics.Semantic.StudioTemplateService.MaxExcelBytes + 1024 * 1024), Consumes("multipart/form-data")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.TemplateAnalysis>>> Upload([FromForm] TemplateForm form, CancellationToken ct)
+    {
+        if (form.File is null) throw ValidationException.For("file", "Chưa chọn tệp mẫu.");
+        return Created(await svc.AnalyzeAsync(new Conbase.Application.Documents.IncomingFile(form.File.FileName, form.File.ContentType, form.File.Length, form.File.OpenReadStream), ct));
+    }
+
+    /// <summary>Applies the user's mapping changes (kept on the template) and rebuilds the draft with the caller's rights.</summary>
+    [HttpPost("{id:long}/draft")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.TemplateAnalysis>>> Draft(long id, Conbase.Application.Analytics.Semantic.TemplateDraftInput? input, CancellationToken ct) =>
+        Ok(await svc.DraftAsync(id, input, ct));
+
+    [HttpDelete("{id:long}")] public async Task<ActionResult<ApiResponse<bool>>> Delete(long id) { await svc.DeleteAsync(id); return Ok(true); }
+
+    public sealed class TemplateForm
+    {
+        public IFormFile? File { get; set; }
+    }
+}

@@ -593,3 +593,12 @@ Quy tắc đồng bộ: phòng ban khớp theo `ref` (phòng ban cùng mã chưa
 |---|---|---|
 | POST | `/generate` | `{kind: REPORT/DASHBOARD, prompt (≤ 2000), currentReport?/currentDashboard?}` → `{generationId, status OK/INVALID/NO_PROVIDER/BUDGET/REFUSED/ERROR, message, mode CREATE/REFINE, title, report/dashboard (đã kiểm tra), mappings[{term, code, name, confidence, known}], unmapped, assumptions, warnings, explanation, lineage, changes, reportPreview/dashboardPreview, previewError, model, attempts, tokensIn, tokensOut}`. Không lưu gì; kind/prompt sai hoặc cấu hình hiện tại không hợp lệ → 400 |
 | GET | `/history` | 30 yêu cầu gần nhất của chính người dùng |
+
+### `/api/studio/templates` – Mẫu Excel / ảnh (Phase 5; cần `rpt.report.manage`, ảnh cần thêm `ai.assistant.use`; mẫu chỉ người tải lên thấy)
+| Phương thức | Đường dẫn | Ghi chú |
+|---|---|---|
+| POST | `/` | multipart `file`: `.xlsx` ≤ 10 MB (không macro) hoặc `.png/.jpg/.webp` ≤ 5 MB → 201 `{id, fileName, sourceKind EXCEL/IMAGE, status ANALYZED/FAILED, message, layout{blocks[{id, sheet, kind TABLE/KPI/CHART, title, columns[{index, letter, header, kind, formula, formulaRow}], rowLabels, hasTotalRow, chartType}], notes}, mappings[{blockId, column, header, target MEASURE/DIMENSION/CALCULATION/IGNORE/NONE, code, bucket, name, confidence HIGH/MEDIUM/LOW/NONE/USER, alternatives, note}], draft{definition, warnings, blocks, lineage, preview, previewError}, model, tokensIn, tokensOut}`. Macro, định dạng sai, nội dung không khớp phần mở rộng → 400 |
+| GET | `/` | 30 mẫu gần nhất của người dùng `{id, fileName, sourceKind, status, blockCount, createdAt}` |
+| GET | `/{id}` | Bố cục + ánh xạ đã lưu (không có bản nháp) |
+| POST | `/{id}/draft` | `{mappings[{blockId, column, target, code?, bucket?}]}` → lưu thay đổi ánh xạ (độ chắc chắn `USER`) và dựng lại bản nháp theo quyền hiện tại; mã ngoài quyền/không tồn tại, cột lạ → 400; mẫu FAILED → 400 |
+| DELETE | `/{id}` | Xóa mềm mẫu của mình |

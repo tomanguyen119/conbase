@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Calculator, Eye, Plus, Save, Search, Trash2, Sparkles } from 'lucide-react';
 import {
@@ -19,6 +19,7 @@ import { P } from '../../types/permissions';
 import type {
   ReportSection, SectionRun, SectionType, SemanticCalculation, SemanticModelDto, StudioReportDefinition,
 } from '../../types/studio';
+import type { TemplateDraftState } from '../../types/studio';
 
 const typeLabel: Record<SectionType, string> = { KPI: 'Thẻ KPI', TABLE: 'Bảng', MATRIX: 'Ma trận', CHART: 'Biểu đồ', TEXT: 'Văn bản' };
 const chartLabel: Record<string, string> = { BAR: 'Cột', LINE: 'Đường', AREA: 'Vùng', PIE: 'Tròn', DONUT: 'Vành khuyên' };
@@ -51,6 +52,19 @@ export default function StudioReportBuilderPage() {
   const [aiOpen, setAiOpen] = useState(() => params.get('ai') === '1');
   const [preview, setPreview] = useState<Record<string, SectionRun>>({});
   useCrumb(editId ? `/studio/reports/${editId}/edit` : '/studio/reports/new', editId ? 'Sửa báo cáo' : 'Báo cáo mới');
+
+  // a draft handed over by the template page (router state, never stored): applied once, then the state is cleared
+  const location = useLocation();
+  useEffect(() => {
+    const t = (location.state as Partial<TemplateDraftState> | null)?.templateDraft;
+    if (!t || editId) return;
+    const d = { ...t.definition, parameters: t.definition.parameters ?? [], filters: t.definition.filters ?? [], calculations: t.definition.calculations ?? [] };
+    setDef(d); setSel(d.sections[0]?.id ?? '');
+    setName(n => n || t.name);
+    setPreview(Object.fromEntries((t.preview?.sections ?? []).map(s => [s.id, s])));
+    nav(location.pathname + location.search, { replace: true, state: null });
+    toast.success('Đã mở bản nháp từ mẫu. Kiểm tra rồi bấm Lưu.');
+  }, [location.state]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const r = existing.data;

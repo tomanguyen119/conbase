@@ -9,6 +9,7 @@ import type {
   StudioDashboardListItem, StudioDashboardRun,
 } from '../types/studio';
 import type { AiGenerationRow, StudioAiInput, StudioAiResult } from '../types/studio';
+import type { TemplateAnalysis, TemplateListItem, TemplateMappingOverride } from '../types/studio';
 import type { FormulaCheck, MeasureInput, MeasureVersion, ModelField, ModelMeasure, QueryLogRow, SemanticModelDto, SemanticQuery, SemanticResult } from '../types/studio';
 
 export const studioApi = {
@@ -46,5 +47,16 @@ export const studioApi = {
   dashboardFromTemplate: (templateCode: string, dashboardName?: string) => http.post<DashboardFromTemplateResult>('/api/studio/dashboards/from-template', { templateCode, dashboardName }),
   aiGenerate: (input: StudioAiInput) => http.post<StudioAiResult>('/api/studio/ai/generate', input),
   aiHistory: () => http.get<AiGenerationRow[]>('/api/studio/ai/history'),
+
+  // Phase 5 – Excel / image templates (private to the uploader; the draft is validated and previewed with the caller's rights)
+  templates: () => http.get<TemplateListItem[]>('/api/studio/templates'),
+  template: (id: number) => http.get<TemplateAnalysis>(`/api/studio/templates/${id}`),
+  uploadTemplate: (file: File) => {
+    const f = new FormData();
+    f.append('file', file, file.name);
+    return http.post<TemplateAnalysis>('/api/studio/templates', f);
+  },
+  templateDraft: (id: number, mappings: TemplateMappingOverride[]) => http.post<TemplateAnalysis>(`/api/studio/templates/${id}/draft`, { mappings }),
+  deleteTemplate: (id: number) => http.del<boolean>(`/api/studio/templates/${id}`),
   previewReport: (definition: StudioReportDefinition, parameters: Record<string, ParamValue>) => http.post<StudioReportRun>('/api/studio/reports/preview', { definition, parameters }),
 };
