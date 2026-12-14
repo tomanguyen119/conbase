@@ -115,6 +115,22 @@ Quyền mới: `rpt.report.view/manage`, `rpt.dashboard.manage`, `rpt.datasource
 
 Quyền mới: `core.period.reopen`, `core.integration.manage`, `wf.delegation.manage` (quản trị viên tenant có sẵn; cấp cho vai trò khác ở “Vai trò & quyền”).
 
+## Quy tắc AI OS (giai đoạn 8)
+| Quy tắc | Cơ chế | Test |
+|---|---|---|
+| Agent chỉ làm trong phạm vi được cấp | Mỗi agent một danh tính `SYSTEM` riêng (không đăng nhập được) + vai trò/phạm vi dữ liệu như người dùng; công cụ chạy dưới danh tính đó → mọi kiểm tra quyền/phạm vi hiện có áp dụng nguyên vẹn; danh sách công cụ cho phép theo phiên bản | `AiOsTests` |
+| AI không chạy SQL | Không có công cụ SQL; công cụ là mã C# gọi nghiệp vụ có sẵn; tham số kiểm tra theo lược đồ JSON | `AiOsTests` |
+| Không tự thực hiện nghiệp vụ rủi ro | Mức OBSERVE/RECOMMEND từ chối công cụ ghi; PROPOSE → đề xuất chờ người xác nhận; công cụ rủi ro HIGH luôn cần duyệt ở mọi mức; không có công cụ duyệt chứng từ, ký hợp đồng, chuyển tiền hay quyết định an toàn công trình | `AiOsTests`, E2E |
+| Người xác nhận chịu trách nhiệm | Xác nhận đề xuất chạy công cụ với **quyền của người xác nhận** (thiếu quyền → 403), không phải quyền agent | `AiOsTests`, E2E |
+| Không bịa dữ liệu | Policy grounding: id trong tham số công cụ ghi và trong kết quả phải xuất hiện trong dữ liệu sự kiện hoặc kết quả công cụ; vi phạm → từ chối + tính hallucination | `AiOsTests` |
+| Không tự nâng quyền tự chủ | Đổi mức cần `ai.agent.manage` + lý do; EXECUTE chỉ khi phiên bản hiện tại đạt đánh giá (`AUTONOMY_GATE`); phiên bản mới tự hạ EXECUTE → PROPOSE | `AiOsTests`, vitest |
+| Dừng khẩn cấp | `ai.killswitch.manage` (tenant) hoặc `AiOs__KillSwitch` (toàn hệ thống); kiểm tra trước mỗi lệnh gọi mô hình/công cụ | `AiOsTests`, E2E |
+| Dữ liệu cá nhân | Kết quả công cụ che dữ liệu cá nhân/ngân hàng trừ khi danh tính agent có `ai.data.pii` | `ToolEngine` (mã) |
+| Quyền tối thiểu cho agent | Vai trò gán cho agent không được chứa quyền quản trị `core.*` (trừ xem đối tác), `*.approve`, `pay.*` (trừ xem), ghi sổ kho, quản trị `ai.*` → 422 `AGENT_ROLE_TOO_BROAD` | `AiOsTests` |
+| Chống prompt injection | Dữ liệu sự kiện/tài liệu đưa vào mô hình như **dữ liệu**, không phải chỉ dẫn; dù mô hình làm theo, công cụ ngoài danh sách vẫn bị policy từ chối | eval pilot |
+
+Quyền mới: `ai.agent.view`, `ai.agent.manage`, `ai.run.control`, `ai.automation.manage`, `ai.knowledge.manage`, `ai.eval.run`, `ai.killswitch.manage`, `ai.data.pii` (chỉ cấp cho danh tính agent). Người không có `ai.agent.view` không thấy menu và nhận 403 từ API.
+
 ## Các bảo vệ khác
 - SQL luôn tham số hóa; cột sắp xếp lấy từ whitelist; `LIKE` được escape.
 - Header `X-Company-Id` kiểm tra với `core.UserCompany`.

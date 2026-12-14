@@ -292,6 +292,29 @@ Lỗi nghiệp vụ tiêu biểu (422/409): `ACCEPTANCE_EXCEEDS_CONTRACT`, `ACCE
 | GET, PUT | `/api/ai/admin/budgets`, `/api/ai/admin/budgets/{yyyy-MM}` | `ai.provider.manage` | Chỉ tháng hiện tại/tương lai |
 | GET | `/api/ai/admin/usage?from&to` | `ai.provider.manage` | ≤ 366 ngày |
 
+## AI OS – `/api/ai/os`
+| Phương thức | Đường dẫn | Quyền | Ghi chú |
+|---|---|---|---|
+| GET | `/overview`, `/cost?from&to` | `ai.agent.view` | KPI Trung tâm điều hành, chi phí theo agent/mô hình/ngày |
+| PUT | `/kill-switch` | `ai.killswitch.manage` | `{on, reason}` – bật cần lý do; hủy lượt chạy đang mở |
+| GET/POST/PUT | `/agents[/{id}]` | xem: `ai.agent.view`; sửa: `ai.agent.manage` | Tạo agent = tạo danh tính SYSTEM; mã agent không đổi |
+| POST | `/agents/{id}/versions`, `…/versions/{vid}/activate` | `ai.agent.manage` | Phiên bản bất biến; phiên bản mới hạ EXECUTE → PROPOSE |
+| POST | `/agents/{id}/activate`, `/pause`, `/retire` | `ai.agent.manage` | Tạm dừng/ngừng cần lý do |
+| PUT | `/agents/{id}/level` | `ai.agent.manage` | `{level, reason}`; EXECUTE khi chưa đạt đánh giá → 422 `AUTONOMY_GATE` |
+| POST/DELETE | `/agents/{id}/roles[/{assignmentId}]` | `ai.agent.manage` + `core.role.manage` | Gán vai trò + phạm vi cho danh tính agent |
+| GET | `/agents/{id}/metrics`, `/memory`; DELETE `/memory/{mid}` | `ai.agent.view` / `ai.agent.manage` | |
+| GET/POST/PUT/DELETE | `/subscriptions`, `/agents/{id}/subscriptions` | `ai.automation.manage` | Agent đăng ký loại sự kiện |
+| GET/POST/PUT | `/workflows[/{id}]`, PUT `/workflows/{id}/status` | `ai.agent.view` / `ai.automation.manage` | Bước AGENT/CONDITION/APPROVAL/NOTIFY; timeout, thử lại, xử lý lỗi |
+| GET/POST | `/runs[/{id}]`, `/runs/{id}/cancel`, `/retry`, `/feedback` | xem: `ai.agent.view`; điều khiển: `ai.run.control` | Chi tiết gồm bước, nhật ký công cụ (quyết định policy), đề xuất |
+| GET/POST | `/event-types`, `/events`, `/events/simulate` | `ai.agent.view` / `ai.automation.manage` | Mô phỏng sự kiện đi qua cùng outbox (chống trùng theo khóa) |
+| GET/PUT | `/tools`, `/tools/{code}` | `ai.agent.view` / `ai.agent.manage` | Bật/tắt công cụ, buộc luôn duyệt, giới hạn lượt/giờ cho tenant |
+| GET/POST/PUT/DELETE | `/knowledge[/{id}]` | `ai.knowledge.manage` | Tài liệu tri thức |
+| POST | `/templates/procurement-pilot` | `ai.agent.manage` + `ai.automation.manage` + `core.role.manage` | Cài pilot; lần hai 409 `PILOT_INSTALLED`; thiếu vai trò 422 `PILOT_ROLE_MISSING` |
+| GET/POST/PUT/DELETE | `/eval/suites[/{id}]`, `/eval/suites/{id}/cases[/{cid}]` | `ai.eval.run` | Bộ đánh giá và ca |
+| POST, GET | `/eval/suites/{id}/run`, `/eval/runs/{id}` | `ai.eval.run` | Chạy giả lập; kết quả accuracy/tool success/hallucination/chi phí |
+
+Đề xuất của agent/quy trình dùng chung `/api/ai/proposals` (loại `AGENT_TOOL`, `WORKFLOW_GATE`); xác nhận chạy với quyền người xác nhận.
+
 ## HrOnline – `/api/integrations/hronline` (quyền `core.integration.manage`)
 | Method | Đường dẫn | Ghi chú |
 |---|---|---|

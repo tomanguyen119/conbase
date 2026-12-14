@@ -93,7 +93,7 @@ public interface IVendorRepository
 
 public sealed partial class VendorService(
     IVendorRepository repo, IPartnerRepository partners, IAdminRepository users, IPasswordHasher hasher, ICurrentUser me, IAuthorizationService authz,
-    IDbSession db, IAuditService audit, INumberingService numbering, IClock clock)
+    IDbSession db, IAuditService audit, INumberingService numbering, IClock clock, IBusinessEvents events)
 {
     private static readonly string[] VendorTypes = ["SUPPLIER", "SUBCONTRACTOR", "BOTH"];
     private static readonly string[] Approvals = ["PENDING", "APPROVED", "REJECTED", "SUSPENDED"];
@@ -179,6 +179,9 @@ public sealed partial class VendorService(
             }
             await repo.CompleteRegistrationAsync(id, "APPROVED", partnerId, me.UserId);
             await audit.WriteAsync("APPROVE_REGISTRATION", "sup.VendorRegistration", id, reg, new { partnerId, userId, userName });
+            await events.PublishAsync(AiOs.BusinessEventTypes.SupplierRegistered, "core.Partner", partnerId,
+                new { partnerId, partnerCode = partner.PartnerCode, companyName = reg.CompanyName, taxCode = reg.TaxCode, registrationId = id },
+                null, $"supplier:{partnerId}:registered");
             return new ApproveRegistrationResult(partnerId, partner.PartnerCode, userId, userName, password);
         });
     }

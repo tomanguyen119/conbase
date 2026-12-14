@@ -19,7 +19,7 @@ const targetLink = (p: Proposal) =>
 
 function PayloadSummary({ p }: { p: Proposal }) {
   const d = p.payload as Record<string, unknown>;
-  if (p.actionType === 'CREATE_PURCHASE_REQUEST_DRAFT') {
+  if (p.actionType === 'CREATE_PURCHASE_REQUEST_DRAFT' || (p.actionType === 'AGENT_TOOL' && p.toolCode === 'pur.create_request_draft')) {
     const lines = (d.lines as { materialId: number; quantity: number; description?: string | null; estimatedUnitPrice?: number | null }[] | undefined) ?? [];
     const total = lines.reduce((s, l) => s + l.quantity * (l.estimatedUnitPrice ?? 0), 0);
     return (
@@ -48,12 +48,16 @@ export function ProposalCard({ p, onChanged }: { p: Proposal; onChanged?: (p: Pr
     <Card className="border-l-4 border-l-primary p-4" aria-label={`Đề xuất: ${p.title}`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">Đề xuất của trợ lý · {proposalAction[p.actionType] ?? p.actionType}</p>
+          <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">
+            {p.agentCode ? `Đề xuất của agent ${p.agentCode}` : p.actionType === 'WORKFLOW_GATE' ? 'Quy trình tự động' : 'Đề xuất của trợ lý'} · {proposalAction[p.actionType] ?? p.actionType}{p.toolCode ? ` · ${p.toolCode}` : ''}
+          </p>
           <p className="font-semibold text-ink">{p.title}</p>
         </div>
         <LabelBadge map={proposalStatus} status={p.status} />
       </div>
       {p.rationale && <p className="mt-1 text-sm text-ink-muted">{p.rationale}</p>}
+      {p.policyReason && <p className="mt-1 text-xs text-warning">Lý do cần duyệt: {p.policyReason}</p>}
+      {p.runId != null && <p className="mt-1 text-xs"><Link className="text-primary hover:underline" to={`/ai/os/runs/${p.runId}`}>Xem lượt chạy #{p.runId}</Link></p>}
       <div className="mt-2"><PayloadSummary p={p} /></div>
       {p.status === 'PROPOSED' && (
         <p className="mt-2 flex items-center gap-1 text-xs text-ink-muted"><CircleAlert className="h-3.5 w-3.5" aria-hidden />Chưa có gì được thực hiện. Hết hạn {fmtDateTime(p.expiresAt)}.</p>

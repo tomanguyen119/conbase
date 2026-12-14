@@ -63,6 +63,8 @@ export interface Proposal {
   id: number; conversationId: number | null; actionType: string; title: string; rationale: string | null; payload: Record<string, unknown>;
   requiredPermission: string; status: string; createdAt: string; expiresAt: string; requestedByName: string | null; confirmedByName: string | null;
   confirmedAt: string | null; executedAt: string | null; targetEntity: string | null; targetId: number | null; result: Record<string, unknown> | null; canConfirm: boolean;
+  /** Set for proposals made by an AI OS agent (ActionType AGENT_TOOL) or a workflow approval gate (WORKFLOW_GATE). */
+  runId?: number | null; agentCode?: string | null; toolCode?: string | null; riskLevel?: string | null; policyReason?: string | null;
 }
 export interface ConversationDetail { id: number; title: string | null; agentType: string; messages: AiMessage[]; proposals: Proposal[] }
 export interface ProviderTestResult { ok: boolean; message: string; tokensIn: number; tokensOut: number }

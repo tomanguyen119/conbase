@@ -76,6 +76,27 @@ public static class DependencyInjection
         services.AddScoped<Ai.AiToolbox>();
         services.AddScoped<Ai.AiAssistantService>();
         services.AddScoped<Integrations.HrOnlineService>();
+
+        // AI OS: tools are registered as AiTool (the registry is the set of registered tools)
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.SubmitResultTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.KnowledgeSearchTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.MemoryRecallTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.MemorySaveTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.DelegateTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.ListShortagesTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.GetMaterialTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.ProjectCostTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.ListPurchaseRequestsTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.CreatePurchaseRequestDraftTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.NotifyRequesterTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.GetPurchaseRequestTool>();
+        services.AddScoped<AiOs.ToolExecutionEngine>();
+        services.AddScoped<AiOs.AgentRuntime>();
+        services.AddScoped<AiOs.AiOsService>();
+        services.AddScoped<AiOs.EvaluationService>();
+        services.AddScoped<AiOs.ProcurementPilotService>();
+        services.AddSingleton<AiOs.AiOrchestrator>();
+        services.AddSingleton<AiOs.AiEventDispatcher>();
         return services;
     }
 }

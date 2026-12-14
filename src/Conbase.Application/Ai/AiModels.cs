@@ -27,16 +27,29 @@ public static class AiActions
 {
     public const string CreatePurchaseRequestDraft = "CREATE_PURCHASE_REQUEST_DRAFT";
     public const string CreatePaymentPlanDraft = "CREATE_PAYMENT_PLAN_DRAFT";
+    /// <summary>AI OS: a registered tool call held by the policy engine for human approval (payload = tool input).</summary>
+    public const string AgentTool = "AGENT_TOOL";
+    /// <summary>AI OS: an explicit APPROVAL step of an automation workflow (confirming only lets the workflow continue).</summary>
+    public const string WorkflowGate = "WORKFLOW_GATE";
     public static readonly string[] All = [CreatePurchaseRequestDraft, CreatePaymentPlanDraft];
 }
 
 // ------------------------------------------------------------------ admin
+/// <remarks>SmallModel / LargeModel: optional model tiers used by AI OS agents (simple tasks → small, multi-step analysis → large); DefaultModel otherwise.</remarks>
 public sealed record ProviderDto(long Id, string ProviderCode, string DisplayName, string? BaseUrl, string DefaultModel, bool IsActive, string ApiKeyHint,
-    decimal? InputCostPerMTok, decimal? OutputCostPerMTok, string RowVersion);
+    decimal? InputCostPerMTok, decimal? OutputCostPerMTok, string RowVersion, string? SmallModel = null, string? LargeModel = null);
 public sealed record ProviderInput(string ProviderCode, string DisplayName, string? BaseUrl, string? ApiKey, string DefaultModel, bool IsActive,
-    decimal? InputCostPerMTok, decimal? OutputCostPerMTok, string? RowVersion = null);
+    decimal? InputCostPerMTok, decimal? OutputCostPerMTok, string? RowVersion = null, string? SmallModel = null, string? LargeModel = null);
 public sealed record ProviderRow(long Id, string ProviderCode, string DisplayName, string? BaseUrl, string ApiKeyEncrypted, string DefaultModel, bool IsActive,
-    decimal? InputCostPerMTok, decimal? OutputCostPerMTok, string RowVersion);
+    decimal? InputCostPerMTok, decimal? OutputCostPerMTok, string RowVersion, string? SmallModel, string? LargeModel)
+{
+    public string ModelFor(string tier) => tier switch
+    {
+        "SMALL" => SmallModel ?? DefaultModel,
+        "LARGE" => LargeModel ?? DefaultModel,
+        _ => DefaultModel,
+    };
+}
 public sealed record ProviderTestResult(bool Ok, string Message, int TokensIn, int TokensOut);
 
 public sealed record BudgetDto(long Id, string PeriodMonth, long? TokenLimit, decimal? CostLimit, long UsedTokens, decimal UsedCost);
@@ -53,17 +66,21 @@ public sealed record ConversationListItem(long Id, string? Title, string AgentTy
 public sealed record MessageDto(long Id, string Role, string Content, IReadOnlyList<string> Tools, DateTime CreatedAt);
 public sealed record ProposalDto(long Id, long? ConversationId, string ActionType, string Title, string? Rationale, JsonElement Payload, string RequiredPermission,
     string Status, DateTime CreatedAt, DateTime ExpiresAt, string? RequestedByName, string? ConfirmedByName, DateTime? ConfirmedAt, DateTime? ExecutedAt,
-    string? TargetEntity, long? TargetId, JsonElement? Result, bool CanConfirm);
+    string? TargetEntity, long? TargetId, JsonElement? Result, bool CanConfirm, long? RunId = null, string? AgentCode = null, string? ToolCode = null,
+    string? RiskLevel = null, string? PolicyReason = null);
 public sealed record ConversationDetail(long Id, string? Title, string AgentType, IReadOnlyList<MessageDto> Messages, IReadOnlyList<ProposalDto> Proposals);
 
 public sealed record ConversationRow(long Id, long UserId, string? Title, string AgentType, DateTime UpdatedAt);
 public sealed record MessageRow(long Id, string Role, string Content, string? ToolCallsJson, DateTime CreatedAt);
 public sealed record ProposalRow(long Id, long? ConversationId, long? UserId, string ActionType, string TargetEntity, long? TargetId, string PayloadJson,
     string? Rationale, string? Title, string RequiredPermission, string Status, DateTime CreatedAt, string? RequestedByName, long? ConfirmedBy,
-    string? ConfirmedByName, DateTime? ConfirmedAt, DateTime? ExecutedAt, string? ResultJson);
+    string? ConfirmedByName, DateTime? ConfirmedAt, DateTime? ExecutedAt, string? ResultJson, long? RunId = null, long? AgentId = null, string? AgentCode = null,
+    string? ToolCode = null, string? RiskLevel = null, string? PolicyReason = null);
 public sealed class ProposalQuery : Conbase.Shared.ListQuery
 {
     public long? ConversationId { get; set; }
+    /// <summary>AGENT (raised by AI OS agents) | CHAT (assistant conversations) | null (both).</summary>
+    public string? Origin { get; set; }
 }
 
 // ------------------------------------------------------------------ LLM abstraction (provider-neutral)

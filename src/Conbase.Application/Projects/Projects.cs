@@ -61,7 +61,7 @@ public interface IProjectRepository
 
 public sealed class ProjectService(
     IProjectRepository repo, IPartnerRepository partners, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit,
-    INumberingService numbering, WorkflowService workflow, IClock clock)
+    INumberingService numbering, WorkflowService workflow, IClock clock, IBusinessEvents events)
 {
     public async Task<PagedResult<ProjectListItem>> ListAsync(ProjectQuery q)
     {
@@ -90,6 +90,9 @@ public sealed class ProjectService(
             if (clean.ProjectManagerUserId is { } pm)
                 await repo.AddMemberAsync(me.TenantId, newId, new MemberInput(pm, "PROJECT_MANAGER", clean.StartDate, null), me.UserId);
             await audit.WriteAsync("CREATE", "prj.Project", newId, null, clean with { ProjectCode = code });
+            await events.PublishAsync(AiOs.BusinessEventTypes.ProjectCreated, "prj.Project", newId,
+                new { projectId = newId, projectCode = code, projectName = clean.ProjectName, budgetAmount = clean.BudgetAmount, startDate = clean.StartDate },
+                newId, $"project:{newId}:created");
             return newId;
         });
         return (await repo.GetAsync(me.TenantId, me.CompanyId, id))!;

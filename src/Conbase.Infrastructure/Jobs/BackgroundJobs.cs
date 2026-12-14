@@ -197,3 +197,51 @@ public sealed class HrOnlineSyncScheduler(IServiceScopeFactory scopes, JobOption
         return ran;
     }
 }
+
+/// <summary>
+/// AI OS worker: dispatches business events to subscribed agents/workflows, starts scheduled workflows, resumes runs whose approvals were decided
+/// and executes queued runs. The tool registry is synchronised from code at start-up.
+/// </summary>
+public sealed class AiOsWorker(JobOptions job, Conbase.Application.AiOs.AiOsOptions options,
+    Conbase.Application.AiOs.AiOrchestrator orchestrator, Conbase.Application.AiOs.AiEventDispatcher dispatcher, ILogger<AiOsWorker> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!job.Enabled) return;
+        if (!await JobOptions.DelayAsync(TimeSpan.FromSeconds(20), stoppingToken)) return; // let migrations/bootstrap finish first
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try { await RunOnceAsync(stoppingToken); }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception ex) { logger.LogError(ex, "AI OS worker failed"); }
+            if (!await JobOptions.DelayAsync(TimeSpan.FromSeconds(Math.Max(options.WorkerIntervalSeconds, 2)), stoppingToken)) return;
+        }
+    }
+
+    /// <summary>One full cycle; returns the number of runs executed.</summary>
+    public async Task<int> RunOnceAsync(CancellationToken ct)
+    {
+        await dispatcher.DispatchAsync(ct);
+        await dispatcher.ScheduleAsync(ct);
+        await orchestrator.ResumeWaitingAsync(ct);
+        return await orchestrator.RunQueuedAsync(50, ct);
+    }
+}
+
+/// <summary>Emits time-based business events (stock below minimum, contracts expiring, payables due, overdue approvals, budget overruns).</summary>
+public sealed class AiEventScanner(JobOptions job, Conbase.Application.AiOs.AiOsOptions options, Conbase.Application.AiOs.AiEventDispatcher dispatcher,
+    ILogger<AiEventScanner> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!job.Enabled) return;
+        if (!await JobOptions.DelayAsync(TimeSpan.FromSeconds(60), stoppingToken)) return;
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try { await dispatcher.ScanAsync(stoppingToken); }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception ex) { logger.LogError(ex, "AI event scanner failed"); }
+            if (!await JobOptions.DelayAsync(TimeSpan.FromMinutes(Math.Max(options.ScannerIntervalMinutes, 5)), stoppingToken)) return;
+        }
+    }
+}

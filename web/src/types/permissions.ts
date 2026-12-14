@@ -40,6 +40,10 @@ export const P = {
   },
   eqp: { view: 'eqp.equipment.view', manage: 'eqp.equipment.manage' },
   rpt: { view: 'rpt.report.view', manage: 'rpt.report.manage', dashboardManage: 'rpt.dashboard.manage', dataSourceManage: 'rpt.datasource.manage' },
-  ai: { use: 'ai.assistant.use', providerManage: 'ai.provider.manage', actionConfirm: 'ai.action.confirm' },
+  ai: {
+    use: 'ai.assistant.use', providerManage: 'ai.provider.manage', actionConfirm: 'ai.action.confirm',
+    agentView: 'ai.agent.view', agentManage: 'ai.agent.manage', runControl: 'ai.run.control', automationManage: 'ai.automation.manage',
+    knowledgeManage: 'ai.knowledge.manage', evalRun: 'ai.eval.run', killSwitch: 'ai.killswitch.manage',
+  },
   est: { boqView: 'est.boq.view', boqManage: 'est.boq.manage', estimateManage: 'est.estimate.manage', estimateApprove: 'est.estimate.approve' },
 } as const;

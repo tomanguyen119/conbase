@@ -12,6 +12,7 @@
 | 5 – Nghiệm thu & tài chính | Nghiệm thu KL, hồ sơ thanh toán, công nợ, ngân sách, dự báo chi phí, **kế hoạch thanh toán tuần với số dư ngân hàng**, lệnh chi, quyết toán; import chi phí nhân công từ HrOnline | Không thể thanh toán trùng; chi tiền chỉ xác nhận qua ngân hàng/người dùng | ✅ (111 test backend gồm test song song, 36 test web, E2E `finance.e2e.cjs`; giới hạn xem mục 1b) |
 | 6 – Phân tích & AI | Report builder trên `rpt.vw_*` whitelist, dashboard động, AI Gateway (đề xuất có xác nhận, ngân sách token, log) | Không có đường SQL tùy ý; AI không tự thực thi nghiệp vụ rủi ro | ✅ |
 | 7 – Quản trị nền tảng & tích hợp | Cơ cấu tổ chức; kỳ kế toán (mở/khóa/mở lại có lý do); cấu hình quy trình phê duyệt + ủy quyền + leo thang SLA; tích hợp HrOnline (phòng ban, nhân viên, khóa người nghỉ việc, chi phí nhân công) | Tổ chức/kỳ/quy trình cấu hình hoàn toàn trên giao diện (không sửa SQL); người nghỉ việc ở HrOnline bị khóa ở Conbase sau lần đồng bộ kế tiếp; dữ liệu nhân sự một nguồn | ✅ (148 test backend, 53 test web, E2E `platform.e2e.cjs`; giới hạn xem mục 1d) |
+| 8 – AI OS tự chủ có kiểm soát | Agent registry (danh tính riêng, phiên bản, mức thực thi), tool engine + policy engine, sự kiện/outbox, quy trình tự động, đề xuất chờ người, dừng khẩn cấp, chi phí, đánh giá; pilot mua hàng đầu–cuối; Trung tâm điều hành AI | Pilot: tồn dưới định mức → đề nghị mua nháp do người xác nhận; đo accuracy/hallucination/chi phí; không đường nào để AI tự duyệt/ký/chuyển tiền | ✅ (153 test backend, 61 test web, E2E `aios.e2e.cjs`; giới hạn xem mục 1e) |
 
 ### 1a. Giới hạn đã biết của giai đoạn 4 (có chủ đích, ghi rõ để không bị hiểu nhầm)
 - **Serial**: theo dõi theo **lô** (số lô, hạn dùng); chưa quản lý từng số serial.
@@ -39,6 +40,14 @@
 - **Ủy quyền áp dụng cho việc mới**: việc đã giao trước khi ủy quyền không tự chuyển – dùng thao tác “Ủy quyền” trên từng việc. Người nhận không bao giờ duyệt chứng từ do chính họ trình.
 - **HrOnline**: dùng *hợp đồng kết nối v1* (xem 06 §HrOnline); API thật của HrOnline khác định dạng thì cần một lớp chuyển đổi (adapter) phía HrOnline hoặc proxy. Nhân viên **biến mất khỏi danh sách** HrOnline không bị coi là nghỉ việc (chỉ `status = TERMINATED` hoặc có `terminationDate` ≤ hôm nay). Cơ cấu tổ chức đồng bộ vào **một** công ty đã chọn; chỉ một kết nối HrOnline mỗi tenant. Tài khoản tự liên kết theo e-mail khi khớp **đúng một** tài khoản nội bộ chưa liên kết; còn lại liên kết tay.
 - **Mẫu vai trò** chỉ được tạo khi tạo tenant – tenant đã có không tự nhận quyền mới (`core.period.reopen`, `wf.delegation.manage`, `core.integration.manage`): quản trị viên tenant có sẵn mọi quyền và cấp thêm cho vai trò khác ở “Vai trò & quyền”.
+
+### 1e. Giới hạn đã biết của giai đoạn 8
+- **Chỉ một pilot** (mua hàng bổ sung tồn kho). Mở rộng sang tài chính, hợp đồng, dự án chỉ sau khi đo trên tenant thật với mô hình thật (số đo hiện có là của môi trường dev với mô hình thay thế).
+- **Tri thức** tìm theo từ khóa/thẻ, chưa có tìm kiếm vector.
+- **Bộ đánh giá pilot** tạo tối đa 5 ca/agent từ dữ liệu sẵn có; tenant ít dữ liệu cần bổ sung ca trước khi xin mức EXECUTE.
+- **Worker** chạy trong tiến trình API (chu kỳ `AiOs__WorkerIntervalSeconds`, mặc định 10 s; scanner `AiOs__ScannerIntervalMinutes`, mặc định 60 phút). Nhiều bản API cùng chạy: lượt chạy được nhận bằng cập nhật có điều kiện nên không chạy trùng, nhưng nên dồn worker về một bản khi tải lớn.
+- **Chi phí** tính theo đơn giá cấu hình của nhà cung cấp; ngân sách kiểm tra trước mỗi lần gọi nên lần cuối có thể vượt nhẹ.
+- **Mẫu vai trò**: tenant đã có cần cấp quyền `ai.*` mới cho vai trò khác ở “Vai trò & quyền”; vai trò `AI_AGENT_PROCUREMENT` phải tồn tại trước khi cài pilot.
 
 Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + phân quyền/phạm vi + workflow + test + tài liệu + liên kết với dự án đều chạy.
 

@@ -334,7 +334,7 @@ public sealed class PurchaseOrderService(
 /// approved quantities are recorded on the purchase-request lines. Rejected/returned orders go back to draft.
 /// </summary>
 public sealed class PurchaseOrderHandler(IPurchaseOrderRepository repo, IPurchaseRequestRepository prs, LedgerPoster ledger, IAuditService audit, ICurrentUser me,
-    IAuthorizationService authz, INotificationService notifications) : IWorkflowDocumentHandler
+    IAuthorizationService authz, INotificationService notifications, IBusinessEvents events) : IWorkflowDocumentHandler
 {
     public string DocumentType => DocumentTypes.PurchaseOrder;
 
@@ -356,6 +356,9 @@ public sealed class PurchaseOrderHandler(IPurchaseOrderRepository repo, IPurchas
         await repo.SetStatusAsync(po.Id, PoStatus.Approved, me.UserId);
         await audit.WriteAsync("APPROVE", "pur.PurchaseOrder", po.Id, new { po.Status },
             new { Status = PoStatus.Approved, committed = lines.Sum(l => l.Amount), WorkflowInstanceId = instance.Id });
+        await events.PublishAsync(AiOs.BusinessEventTypes.PurchaseOrderApproved, "pur.PurchaseOrder", po.Id,
+            new { purchaseOrderId = po.Id, poNo = po.PoNo, projectId = po.ProjectId, supplierPartnerId = po.SupplierPartnerId, amount = lines.Sum(l => l.Amount) },
+            po.ProjectId, $"po:{po.Id}:approved:{instance.Id}");
         if (po.CreatedBy is { } creator)
             await notifications.NotifyAsync(me.TenantId, [creator], "PURCHASE", $"Đơn mua hàng {po.PoNo} đã được duyệt", "Có thể gửi đơn cho nhà cung cấp.",
                 "pur.PurchaseOrder", po.Id);

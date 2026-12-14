@@ -45,6 +45,7 @@ public static class DependencyInjection
         Bind<SmtpOptions>("Smtp");
         Bind<JobOptions>("Jobs");
         Bind<Ai.SecretOptions>("Security");
+        Bind<Conbase.Application.AiOs.AiOsOptions>("AiOs");
 
         services.AddMemoryCache();
         services.AddHttpClient(Ai.LlmClient.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(120));
@@ -103,6 +104,13 @@ public static class DependencyInjection
         services.AddHostedService<OutboxDispatcher>();
         services.AddHostedService<WorkflowSlaMonitor>();
         services.AddHostedService<HrOnlineSyncScheduler>();
+
+        // AI OS
+        services.AddScoped<Conbase.Application.AiOs.IAiOsRepository, AiOsRepository>();
+        services.AddScoped<IBusinessEvents, BusinessEventPublisher>();
+        services.AddSingleton<AiOsWorker>();
+        services.AddHostedService(sp => sp.GetRequiredService<AiOsWorker>());
+        services.AddHostedService<AiEventScanner>();
         return services;
     }
 }

@@ -202,6 +202,23 @@ public static class Permissions
         public const string ProviderManage = "ai.provider.manage";
         /// <summary>Confirm AI action proposals created in other users' conversations (the action's own permission is always required too).</summary>
         public const string ActionConfirm = "ai.action.confirm";
+
+        // ---- AI OS (phase 8)
+        /// <summary>See the Command Center: agents, runs, steps, tool executions, events, cost and evaluation results.</summary>
+        public const string AgentView = "ai.agent.view";
+        /// <summary>Create agents, publish versions, activate/pause, change the execution level (within the evaluation gate), manage agent identities.</summary>
+        public const string AgentManage = "ai.agent.manage";
+        /// <summary>Cancel/retry runs, start manual runs, record quality feedback.</summary>
+        public const string RunControl = "ai.run.control";
+        /// <summary>Automation workflows, event subscriptions and tenant tool settings.</summary>
+        public const string AutomationManage = "ai.automation.manage";
+        public const string KnowledgeManage = "ai.knowledge.manage";
+        /// <summary>Create evaluation suites/cases and run them (spends model tokens).</summary>
+        public const string EvalRun = "ai.eval.run";
+        /// <summary>Stop all AI activity of the tenant immediately.</summary>
+        public const string KillSwitch = "ai.killswitch.manage";
+        /// <summary>Granted to an agent identity: tool output is not masked for personal/bank data.</summary>
+        public const string DataPii = "ai.data.pii";
     }
 
     /// <summary>Catalogue entries for later phases — registered now so roles can be designed up-front.</summary>

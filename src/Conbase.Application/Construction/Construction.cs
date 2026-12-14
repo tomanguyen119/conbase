@@ -175,7 +175,7 @@ public interface IConstructionRepository
 /// by another person holding the corresponding permission.
 /// </summary>
 public sealed class ConstructionService(IConstructionRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit,
-    INumberingService numbering, INotificationService notifications, IClock clock)
+    INumberingService numbering, INotificationService notifications, IClock clock, IBusinessEvents events)
 {
     private static readonly string[] Open = [ProjectStatus.Planning, ProjectStatus.Active];
 
@@ -394,6 +394,9 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
             await repo.SetWbsActualsAsync(wbs.Id, wbs.ActualStart ?? row.EntryDate, row.ProgressPercent >= 100 ? row.EntryDate : null);
             await RecomputeAsync(row.ProjectId);
             await audit.WriteAsync("VERIFY", "ops.ProgressEntry", id, new { row.Status }, new { Status = ProgressStatus.Verified });
+            await events.PublishAsync(AiOs.BusinessEventTypes.ProjectProgressUpdated, "ops.ProgressEntry", id,
+                new { progressEntryId = id, projectId = row.ProjectId, wbsItemId = row.WbsItemId, progressPercent = row.ProgressPercent, entryDate = row.EntryDate },
+                row.ProjectId, $"progress:{id}:verified");
         });
         await notifications.NotifyAsync(me.TenantId, [row.ReportedBy], "PROGRESS", "Báo cáo tiến độ đã được xác nhận", null, "ops.ProgressEntry", id);
         return (await repo.ProgressAsync(id))!;

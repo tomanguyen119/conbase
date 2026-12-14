@@ -62,7 +62,7 @@ public interface IPurchaseRequestRepository
 
 public sealed class PurchaseRequestService(
     IPurchaseRequestRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit, INumberingService numbering,
-    WorkflowService workflow, RfqService rfqs, IClock clock)
+    WorkflowService workflow, RfqService rfqs, IClock clock, IBusinessEvents events)
 {
     public async Task<PagedResult<PrListItem>> ListAsync(PrQuery q)
     {
@@ -89,6 +89,9 @@ public sealed class PurchaseRequestService(
             var newId = await repo.InsertAsync(me.TenantId, me.CompanyId, no, input.ProjectId, requestDate, requiredDate, purpose, Total(lines), me.UserId);
             await repo.ReplaceLinesAsync(me.TenantId, newId, lines, me.UserId);
             await audit.WriteAsync("CREATE", "pur.PurchaseRequest", newId, null, new { input.ProjectId, requestDate, requiredDate, purpose, lines });
+            await events.PublishAsync(AiOs.BusinessEventTypes.PurchaseRequestCreated, "pur.PurchaseRequest", newId,
+                new { purchaseRequestId = newId, prNo = no, projectId = input.ProjectId, requiredDate, estimatedAmount = Total(lines), lineCount = lines.Count },
+                input.ProjectId, $"pr:{newId}:created");
             return newId;
         });
         return (await repo.GetAsync(me.TenantId, id))!;
@@ -121,6 +124,9 @@ public sealed class PurchaseRequestService(
                 $"Đề nghị mua {head.PrNo} – {detail.ProjectName}", head.EstimatedAmount, head.ProjectId, null));
             await repo.SetWorkflowAsync(id, instanceId, me.UserId);
             await audit.WriteAsync("SUBMIT", "pur.PurchaseRequest", id, new { head.Status }, new { Status = PrStatus.PendingApproval, instanceId });
+            await events.PublishAsync(AiOs.BusinessEventTypes.PurchaseRequestSubmitted, "pur.PurchaseRequest", id,
+                new { purchaseRequestId = id, prNo = head.PrNo, projectId = head.ProjectId, estimatedAmount = head.EstimatedAmount, workflowInstanceId = instanceId },
+                head.ProjectId, $"pr:{id}:submitted:{instanceId}");
         });
         return (await repo.GetAsync(me.TenantId, id))!;
     }

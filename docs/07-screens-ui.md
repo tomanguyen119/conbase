@@ -84,8 +84,14 @@ Quy tắc biểu đồ: một trục y, bảng màu 8 màu cố định theo th�
 | `/delegations` | **Ủy quyền phê duyệt**: của tôi / toàn công ty, tạo (chọn đồng nghiệp theo tên, loại chứng từ, thời gian), hủy | đăng nhập / `wf.delegation.manage` |
 | `/admin/hronline` | **Tích hợp HrOnline**: cấu hình (khóa chỉ ghi), kiểm tra, đồng bộ ngay, chu kỳ tự động, tự khóa người nghỉ việc; lấy chi phí nhân công theo kỳ; lịch sử đồng bộ (chi tiết lỗi); tab Nhân viên (lọc trạng thái/liên kết, liên kết tài khoản) | `core.integration.manage` |
 
+| `/ai/os` | **Trung tâm điều hành AI**: thẻ dừng khẩn cấp (bắt buộc lý do), KPI (agent đang chạy, đang xử lý, chờ duyệt, lỗi 24 giờ, tỷ lệ tự động hóa 30 ngày, chi phí/token tháng), cài pilot mua hàng; tab Agent, Lượt chạy (lọc trạng thái), Quy trình (kích hoạt/tạm dừng), Sự kiện (mô phỏng), Chi phí | `ai.agent.view` (+ quyền điều khiển tương ứng) |
+| `/ai/os/agents/:id` | **Chi tiết agent**: phiên bản (chỉ dẫn, mô hình, công cụ, giới hạn, ngưỡng tự chủ), đổi mức thực thi qua hộp thoại (lý do bắt buộc; EXECUTE khóa cho tới khi đạt đánh giá), vai trò/phạm vi danh tính, đăng ký sự kiện, chỉ số, bộ đánh giá + kết quả, bộ nhớ | `ai.agent.view` / `ai.agent.manage` / `ai.eval.run` |
+| `/ai/os/runs/:id` | **Chi tiết lượt chạy**: bước, token/chi phí, lần thử, nhật ký công cụ kèm quyết định chính sách, đề xuất liên quan, hủy/chạy lại, phản hồi Đúng/Sai/Bịa dữ liệu | `ai.agent.view` / `ai.run.control` |
+
+Thẻ đề xuất ở `/ai/proposals` ghi rõ nguồn (“Đề xuất của agent X” / “Quy trình tự động”), lý do chính sách và liên kết tới lượt chạy.
+
 ## Màn hình theo lộ trình
-Tất cả màn hình trong phạm vi giai đoạn 0–7 đã có. Màn hình mới tiếp tục dùng lại DataTable, Field, Modal, Tabs, workflow timeline và upload tài liệu hiện có.
+Tất cả màn hình trong phạm vi giai đoạn 0–8 đã có. Màn hình mới tiếp tục dùng lại DataTable, Field, Modal, Tabs, workflow timeline và upload tài liệu hiện có.
 
 ## Cấu trúc thư mục `web/src`
-`components/` · `layouts/` · `pages/` · `modules/` (workflow, documents, estimates, rfqs, vendors, purchasing, construction, finance, analytics) · `hooks/` · `services/` (http, api, queryClient, tokenStore) · `stores/` (auth, ui, breadcrumb) · `types/` · `utils/` · `design-system/`.
+`components/` · `layouts/` · `pages/` · `modules/` (workflow, documents, estimates, rfqs, vendors, purchasing, construction, finance, analytics, aios) · `hooks/` · `services/` (http, api, queryClient, tokenStore) · `stores/` (auth, ui, breadcrumb) · `types/` · `utils/` · `design-system/`.

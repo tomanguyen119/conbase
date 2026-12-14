@@ -59,8 +59,13 @@ public static class RoleTemplates
             && p is not (Permissions.Construction.DiaryConfirm or Permissions.Construction.ProgressVerify)
             || p is Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload or "pur.request.create" or "acp.acceptance.manage" or "inv.stock.view"
                 or Permissions.Purchase.RequestView or Permissions.Equipment.View or Permissions.Acceptance.View),
+        // least-privilege role for the procurement pilot agents (assigned to agent identities only; read + draft purchase requests)
+        ("AI_AGENT_PROCUREMENT", "AI – Agent mua hàng", "Quyền tối thiểu cho agent mua hàng: đọc vật tư, tồn kho, dự án, chi phí, nhà cung cấp; lập đề nghị mua NHÁP",
+            p => p is Permissions.Material.View or Permissions.Inventory.StockView or Permissions.Project.View or Permissions.Finance.LedgerView
+                or Permissions.Purchase.RequestView or Permissions.Purchase.RequestCreate or Permissions.Purchase.OrderView or Permissions.Vendor.View
+                or Permissions.Core.PartnerView),
         ("VIEWER", "Chỉ xem", "Chỉ xem dữ liệu nghiệp vụ trong phạm vi (không gồm quản trị hệ thống)",
-            p => p.EndsWith(".view") && (!p.StartsWith("core.") || p == Permissions.Core.PartnerView) && p != Permissions.Workflow.InstanceView),
+            p => p.EndsWith(".view") && (!p.StartsWith("core.") || p == Permissions.Core.PartnerView) && p != Permissions.Workflow.InstanceView && !p.StartsWith("ai.")),
     ];
 }
 

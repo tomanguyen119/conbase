@@ -121,7 +121,7 @@ public sealed class AdminRepository(IDbSession db) : RepositoryBase(db), IAdminR
     {
         using var grid = await MultiAsync($"""
             SELECT Id, UserName, FullName, Email, Phone, UserType, PartnerId, DepartmentId, HrOnlineEmployeeRef, IsTenantAdmin, IsLocked, MustChangePassword, Status
-            FROM core.AppUser WHERE TenantId = @tenantId AND Id = @id AND IsDeleted = 0;
+            FROM core.AppUser WHERE TenantId = @tenantId AND Id = @id AND IsDeleted = 0 AND UserType <> N'SYSTEM'; -- agent identities are managed by the AI OS only
             SELECT CompanyId FROM core.UserCompany WHERE UserId = @id ORDER BY CompanyId;
             {AssignmentSelect} WHERE a.TenantId = @tenantId AND a.UserId = @id AND a.IsDeleted = 0 ORDER BY r.RoleName;
             """, new { tenantId, id });

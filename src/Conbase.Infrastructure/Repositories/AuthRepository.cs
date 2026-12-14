@@ -13,11 +13,11 @@ public sealed class AuthRepository(IDbSession db) : RepositoryBase(db), IAuthRep
         """;
 
     public Task<LoginUser?> FindForLoginAsync(string tenantCode, string userNameOrEmail) =>
-        FirstAsync<LoginUser>($"{UserSelect} WHERE t.TenantCode = @tenantCode AND u.IsDeleted = 0 AND (u.UserName = @userNameOrEmail OR u.NormalizedEmail = UPPER(@userNameOrEmail))",
+        FirstAsync<LoginUser>($"{UserSelect} WHERE t.TenantCode = @tenantCode AND u.IsDeleted = 0 AND u.UserType <> N'SYSTEM' AND (u.UserName = @userNameOrEmail OR u.NormalizedEmail = UPPER(@userNameOrEmail))",
             new { tenantCode, userNameOrEmail });
 
     public Task<LoginUser?> FindByIdAsync(long userId) =>
-        FirstAsync<LoginUser>($"{UserSelect} WHERE u.Id = @userId AND u.IsDeleted = 0", new { userId });
+        FirstAsync<LoginUser>($"{UserSelect} WHERE u.Id = @userId AND u.IsDeleted = 0 AND u.UserType <> N'SYSTEM'", new { userId });
 
     public Task RecordFailedLoginAsync(long userId, int failedCount, DateTime? lockoutEndAt) =>
         ExecAsync("UPDATE core.AppUser SET FailedLoginCount = @failedCount, LockoutEndAt = @lockoutEndAt WHERE Id = @userId", new { userId, failedCount, lockoutEndAt });

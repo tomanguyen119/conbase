@@ -437,7 +437,8 @@ public sealed class RfqService(
 }
 
 /// <summary>Supplier-side RFQ operations. Every call resolves the caller's partner and filters by it in SQL.</summary>
-public sealed class PortalRfqService(IRfqRepository repo, Vendors.PortalContext portal, IDbSession db, IAuditService audit, IClock clock, ICurrentUser me)
+public sealed class PortalRfqService(IRfqRepository repo, Vendors.PortalContext portal, IDbSession db, IAuditService audit, IClock clock, ICurrentUser me,
+    IBusinessEvents events)
 {
     public async Task<PagedResult<PortalRfqListItem>> ListAsync(ListQuery q)
     {
@@ -480,6 +481,9 @@ public sealed class PortalRfqService(IRfqRepository repo, Vendors.PortalContext 
                 new NewQuotation(rfqId, inv.Id, who.PartnerId, revision, who.UserId, who.FullName, me.IpAddress, clean, subtotal, vat, total), quantities);
             await repo.SetInvitationStatusAsync(inv.Id, "SUBMITTED");
             await audit.WriteAsync("SUBMIT_QUOTATION", "pur.Quotation", id, null, new { rfqId, who.PartnerId, revision, total });
+            // internal event only: the payload never reaches other suppliers
+            await events.PublishAsync(AiOs.BusinessEventTypes.QuotationReceived, "pur.Quotation", id,
+                new { quotationId = id, rfqId, partnerId = who.PartnerId, revision, totalAmount = total }, null, $"quotation:{id}:received");
         });
         return (await repo.PortalGetAsync(who.TenantId, who.PartnerId, rfqId, clock.UtcNow))!;
     }

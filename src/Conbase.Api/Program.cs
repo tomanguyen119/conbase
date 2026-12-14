@@ -137,6 +137,12 @@ if (dbOptions.AutoMigrate)
 var bootstrapper = app.Services.GetRequiredService<Bootstrapper>();
 await bootstrapper.SyncPermissionsAsync();
 await bootstrapper.SeedFirstTenantAsync();
+using (var scope = app.Services.CreateScope())
+{
+    // Tool registry: code is the source of truth, ai.Tool is its catalogue (prohibited categories are rejected by a CHECK constraint too)
+    var tools = scope.ServiceProvider.GetServices<Conbase.Application.AiOs.AiTool>().Select(t => t.Definition).ToList();
+    await scope.ServiceProvider.GetRequiredService<Conbase.Application.AiOs.IAiOsRepository>().SyncToolsAsync(tools);
+}
 
 app.UseMiddleware<ErrorHandlingMiddleware>();
 app.Use(async (ctx, next) =>

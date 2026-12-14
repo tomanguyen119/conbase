@@ -249,6 +249,7 @@ export const proposalStatus: L = {
 };
 export const proposalAction: Record<string, string> = {
   CREATE_PURCHASE_REQUEST_DRAFT: 'Đề nghị mua hàng (nháp)', CREATE_PAYMENT_PLAN_DRAFT: 'Kế hoạch chi tuần (nháp)',
+  AGENT_TOOL: 'Thao tác của agent', WORKFLOW_GATE: 'Cổng phê duyệt quy trình',
 };
 export const aiAgentType: Record<string, string> = {
   ASSISTANT: 'Trợ lý chung', PROJECT: 'Dự án', PROCUREMENT: 'Mua sắm', FINANCE: 'Tài chính', DOCUMENT: 'Hồ sơ – hợp đồng',

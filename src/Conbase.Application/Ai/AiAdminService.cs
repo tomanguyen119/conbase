@@ -112,15 +112,15 @@ public sealed class AiAdminService(IAiRepository repo, ISecretProtector secrets,
     }
 
     // ------------------------------------------------------------------ shared helpers
-    internal static string Period(IClock clock) => clock.Today.ToString("yyyy-MM");
+    public static string Period(IClock clock) => clock.Today.ToString("yyyy-MM");
 
-    internal static bool Exhausted(BudgetDto b) =>
+    public static bool Exhausted(BudgetDto b) =>
         (b.TokenLimit is { } t && b.UsedTokens >= t) || (b.CostLimit is { } c && b.UsedCost >= c);
 
-    internal static decimal Cost(ProviderRow p, int tokensIn, int tokensOut) =>
+    public static decimal Cost(ProviderRow p, int tokensIn, int tokensOut) =>
         Math.Round((tokensIn * (p.InputCostPerMTok ?? 0m) + tokensOut * (p.OutputCostPerMTok ?? 0m)) / 1_000_000m, 4);
 
-    internal static LlmEndpoint Endpoint(ProviderRow p, ISecretProtector secrets)
+    public static LlmEndpoint Endpoint(ProviderRow p, ISecretProtector secrets)
     {
         string key;
         try { key = secrets.Unprotect(p.ApiKeyEncrypted); }
@@ -137,12 +137,12 @@ public sealed class AiAdminService(IAiRepository repo, ISecretProtector secrets,
             hint = k.Length <= 8 ? "••••" : "••••" + k[^4..];
         }
         catch (Exception) { hint = "(không đọc được – cần nhập lại)"; }
-        return new ProviderDto(p.Id, p.ProviderCode, p.DisplayName, p.BaseUrl, p.DefaultModel, p.IsActive, hint, p.InputCostPerMTok, p.OutputCostPerMTok, p.RowVersion);
+        return new ProviderDto(p.Id, p.ProviderCode, p.DisplayName, p.BaseUrl, p.DefaultModel, p.IsActive, hint, p.InputCostPerMTok, p.OutputCostPerMTok, p.RowVersion, p.SmallModel, p.LargeModel);
     }
 
-    private static object Safe(ProviderRow p) => new { p.ProviderCode, p.DisplayName, p.BaseUrl, p.DefaultModel, p.IsActive, p.InputCostPerMTok, p.OutputCostPerMTok };
+    private static object Safe(ProviderRow p) => new { p.ProviderCode, p.DisplayName, p.BaseUrl, p.DefaultModel, p.SmallModel, p.LargeModel, p.IsActive, p.InputCostPerMTok, p.OutputCostPerMTok };
     private static object Safe(ProviderInput p, bool keyChanged) =>
-        new { p.ProviderCode, p.DisplayName, p.BaseUrl, p.DefaultModel, p.IsActive, p.InputCostPerMTok, p.OutputCostPerMTok, ApiKeyChanged = keyChanged };
+        new { p.ProviderCode, p.DisplayName, p.BaseUrl, p.DefaultModel, p.SmallModel, p.LargeModel, p.IsActive, p.InputCostPerMTok, p.OutputCostPerMTok, ApiKeyChanged = keyChanged };
 
     private static ProviderInput Clean(ProviderInput i, bool requireKey)
     {
@@ -162,7 +162,9 @@ public sealed class AiAdminService(IAiRepository repo, ISecretProtector secrets,
                 throw ValidationException.For("baseUrl", "Địa chỉ phải là URL https (http chỉ cho máy cục bộ), không chứa tham số hay thông tin đăng nhập.");
         }
         if (i.InputCostPerMTok is < 0 || i.OutputCostPerMTok is < 0) throw ValidationException.For("inputCostPerMTok", "Đơn giá không được âm.");
-        return i with { ProviderCode = code, DisplayName = name, DefaultModel = model, ApiKey = key, BaseUrl = baseUrl };
+        var small = AdminService.Optional(i.SmallModel, "smallModel", 100);
+        var large = AdminService.Optional(i.LargeModel, "largeModel", 100);
+        return i with { ProviderCode = code, DisplayName = name, DefaultModel = model, ApiKey = key, BaseUrl = baseUrl, SmallModel = small, LargeModel = large };
     }
 
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);

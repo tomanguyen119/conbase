@@ -42,6 +42,9 @@ const DashboardViewPage = lazy(() => import('./pages/analytics/DashboardPages').
 const AssistantPage = lazy(() => import('./pages/ai/AssistantPage'));
 const ProposalsPage = lazy(() => import('./pages/ai/AssistantPage').then(m => ({ default: m.ProposalsPage })));
 const AiAdminPage = lazy(() => import('./pages/ai/AiAdminPage'));
+const CommandCenterPage = lazy(() => import('./pages/aios/CommandCenterPage'));
+const AgentDetailPage = lazy(() => import('./pages/aios/AiOsDetailPages').then(m => ({ default: m.AgentDetailPage })));
+const AiRunDetailPage = lazy(() => import('./pages/aios/AiOsDetailPages').then(m => ({ default: m.RunDetailPage })));
 const MaterialListPage = lazy(() => import('./pages/materials/MaterialListPage'));
 const MaterialDetailPage = lazy(() => import('./pages/materials/MaterialDetailPage'));
 const VendorListPage = lazy(() => import('./pages/vendors/VendorListPage'));
@@ -205,6 +208,9 @@ const router = createBrowserRouter([
         { path: 'dashboards/:id', element: S(<Gate perm={[P.rpt.view, P.rpt.dashboardManage]}><DashboardViewPage /></Gate>) },
         { path: 'ai', element: S(<Gate perm={P.ai.use}><AssistantPage /></Gate>) },
         { path: 'ai/proposals', element: S(<Gate perm={[P.ai.use, P.ai.actionConfirm]}><ProposalsPage /></Gate>) },
+        { path: 'ai/os', element: S(<Gate perm={P.ai.agentView}><CommandCenterPage /></Gate>) },
+        { path: 'ai/os/agents/:id', element: S(<Gate perm={P.ai.agentView}><AgentDetailPage /></Gate>) },
+        { path: 'ai/os/runs/:id', element: S(<Gate perm={P.ai.agentView}><AiRunDetailPage /></Gate>) },
         { path: 'ai/:id', element: S(<Gate perm={P.ai.use}><AssistantPage /></Gate>) },
         { path: 'admin/ai', element: S(<Gate perm={P.ai.providerManage}><AiAdminPage /></Gate>) },
         { path: 'approvals', element: S(<ApprovalsPage />) },

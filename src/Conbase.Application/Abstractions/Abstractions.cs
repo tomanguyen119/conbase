@@ -98,10 +98,34 @@ public sealed class SystemActor
     public bool Active { get; private set; }
     public long TenantId { get; private set; }
     public long CompanyId { get; private set; }
+    /// <summary>Set when an AI agent acts under its own identity (core.AppUser of type SYSTEM); 0 for the anonymous system actor.</summary>
+    public long UserId { get; private set; }
 
     public void ActFor(long tenantId, long companyId)
     {
         if (Active) throw new InvalidOperationException("SystemActor is already active in this scope.");
         (Active, TenantId, CompanyId) = (true, tenantId, companyId);
     }
+
+    /// <summary>
+    /// Runs the scope as an agent identity: <see cref="ICurrentUser"/> reports that user as authenticated (never tenant admin), so RBAC and
+    /// data scope apply exactly as for a person holding the same role assignments.
+    /// </summary>
+    public void ActAs(long tenantId, long companyId, long agentUserId)
+    {
+        if (agentUserId <= 0) throw new ArgumentOutOfRangeException(nameof(agentUserId));
+        ActFor(tenantId, companyId);
+        UserId = agentUserId;
+    }
+}
+
+/// <summary>
+/// Business event bus (transactional outbox, table ai.BusinessEvent). Modules publish facts ("PurchaseRequest.Submitted"); the AI OS decides
+/// which agents react. Publishing inside a service transaction means a rollback also discards the event. The idempotency key makes a repeated
+/// publish (retry, scanner re-run) a no-op.
+/// </summary>
+public interface IBusinessEvents
+{
+    Task PublishAsync(string eventType, string entityType, long? entityId, object payload, long? projectId = null, string? idempotencyKey = null,
+        CancellationToken ct = default);
 }

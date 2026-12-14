@@ -12,7 +12,8 @@ namespace Conbase.Application.Ai;
 /// every call logged, and business actions only as proposals that a person confirms (executed by the confirmer through the normal services).
 /// </summary>
 public sealed class AiAssistantService(IAiRepository repo, ILlmClient llm, ISecretProtector secrets, AiToolbox tools, ICurrentUser me,
-    IAuthorizationService authz, IDbSession db, IAuditService audit, IClock clock, PurchaseRequestService purchaseRequests, PaymentPlanService paymentPlans)
+    IAuthorizationService authz, IDbSession db, IAuditService audit, IClock clock, PurchaseRequestService purchaseRequests, PaymentPlanService paymentPlans,
+    AiOs.ToolExecutionEngine agentTools)
 {
     public const int MaxToolRounds = 6;
     public const int HistoryMessages = 40;
@@ -157,6 +158,9 @@ public sealed class AiAssistantService(IAiRepository repo, ILlmClient llm, ISecr
     public async Task<ProposalDto> ConfirmAsync(long id)
     {
         var (p, perms) = await VisibleProposalAsync(id);
+        // an agent never confirms its own proposals (four-eyes between the AI and a person)
+        if (p.RunId is not null && (p.UserId == me.UserId || !perms.Contains(Permissions.Ai.ActionConfirm)))
+            throw new ForbiddenException("Đề xuất của agent phải do người có quyền xác nhận đề xuất AI duyệt.");
         if (!perms.Contains(p.RequiredPermission))
             throw new ForbiddenException("Bạn không có quyền thực hiện đề xuất này.");
         if (p.Status != ProposalStatus.Proposed)
@@ -205,6 +209,13 @@ public sealed class AiAssistantService(IAiRepository repo, ILlmClient llm, ISecr
                 var plan = await paymentPlans.CreateAsync(input);
                 return (plan.Id, new { Entity = "pay.PaymentPlan", plan.Id, No = plan.PlanNo, plan.Status });
             }
+            case AiActions.AgentTool when p.ToolCode is not null:
+            {
+                var (targetId, result) = await agentTools.ExecuteApprovedAsync(p.Id, p.ToolCode, p.PayloadJson, p.RunId, p.AgentId);
+                return (targetId, result ?? new { });
+            }
+            case AiActions.WorkflowGate when p.RunId is not null:
+                return (null, new { Approved = true });
             default:
                 throw new BusinessRuleException("PROPOSAL_UNSUPPORTED", "Loại đề xuất không còn được hỗ trợ.");
         }
@@ -227,7 +238,8 @@ public sealed class AiAssistantService(IAiRepository repo, ILlmClient llm, ISecr
             && ((p.UserId == me.UserId && perms.Contains(Permissions.Ai.Use)) || perms.Contains(Permissions.Ai.ActionConfirm));
         return new ProposalDto(p.Id, p.ConversationId, p.ActionType, p.Title ?? p.ActionType, p.Rationale, Parse(p.PayloadJson)!.Value, p.RequiredPermission,
             p.Status, p.CreatedAt, expires, p.RequestedByName, p.ConfirmedByName, p.ConfirmedAt, p.ExecutedAt, p.TargetEntity, p.TargetId, Parse(p.ResultJson),
-            canConfirm);
+            canConfirm && (p.RunId is null || (p.UserId != me.UserId && perms.Contains(Permissions.Ai.ActionConfirm))), p.RunId, p.AgentCode, p.ToolCode,
+            p.RiskLevel, p.PolicyReason);
     }
 
     private static JsonElement? Parse(string? json) => string.IsNullOrEmpty(json) ? null : JsonDocument.Parse(json).RootElement.Clone();

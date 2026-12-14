@@ -67,7 +67,7 @@ public interface ITenderRepository
 }
 
 public sealed class TenderService(ITenderRepository repo, IPartnerRepository partners, ICrmRepository crmRepo, CrmService crm, ICurrentUser me,
-    IAuthorizationService authz, IDbSession db, IAuditService audit, INumberingService numbering, WorkflowService workflow, IClock clock)
+    IAuthorizationService authz, IDbSession db, IAuditService audit, INumberingService numbering, WorkflowService workflow, IClock clock, IBusinessEvents events)
 {
     private static readonly string[] ContractTypes = ["LUMP_SUM", "UNIT_PRICE", "COST_PLUS", "MIXED"];
 
@@ -93,6 +93,8 @@ public sealed class TenderService(ITenderRepository repo, IPartnerRepository par
             var code = clean.PackageCode ?? await numbering.NextAsync("TENDER", "GT");
             var newId = await repo.InsertAsync(me.TenantId, me.CompanyId, clean with { PackageCode = code }, owner, me.UserId);
             await audit.WriteAsync("CREATE", "tnd.TenderPackage", newId, null, clean with { PackageCode = code });
+            await events.PublishAsync(AiOs.BusinessEventTypes.TenderCreated, "tnd.TenderPackage", newId,
+                new { tenderPackageId = newId, packageCode = code, packageName = clean.PackageName }, null, $"tender:{newId}:created");
             return newId;
         });
         return (await repo.GetAsync(me.TenantId, me.CompanyId, id))!;

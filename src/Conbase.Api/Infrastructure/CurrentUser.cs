@@ -8,8 +8,8 @@ public sealed class HttpCurrentUser(IHttpContextAccessor accessor, SystemActor s
 {
     private ClaimsPrincipal? User => system.Active ? null : accessor.HttpContext?.User;
 
-    public bool IsAuthenticated => User?.Identity?.IsAuthenticated == true;
-    public long UserId => Claim(ConbaseClaims.UserId);
+    public bool IsAuthenticated => system.Active ? system.UserId > 0 : User?.Identity?.IsAuthenticated == true;
+    public long UserId => system.Active ? system.UserId : Claim(ConbaseClaims.UserId);
     public long TenantId => system.Active ? system.TenantId : Claim(ConbaseClaims.TenantId);
     public bool IsTenantAdmin => User?.FindFirstValue(ConbaseClaims.TenantAdmin) == "1";
     public long CompanyId => system.Active ? system.CompanyId : accessor.HttpContext?.Items[CompanyContextMiddleware.ItemKey] is long c ? c : 0;

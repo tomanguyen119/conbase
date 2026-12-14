@@ -8,7 +8,8 @@ namespace Conbase.Infrastructure.Repositories;
 public sealed class AiRepository(IDbSession db) : RepositoryBase(db), IAiRepository
 {
     private static readonly string ProviderCols = $"""
-        Id, ProviderCode, DisplayName, BaseUrl, ApiKeyEncrypted, DefaultModel, IsActive, InputCostPerMTok, OutputCostPerMTok, {RowVersionB64("RowVersion")} AS RowVersion
+        Id, ProviderCode, DisplayName, BaseUrl, ApiKeyEncrypted, DefaultModel, IsActive, InputCostPerMTok, OutputCostPerMTok, {RowVersionB64("RowVersion")} AS RowVersion,
+        SmallModel, LargeModel
         """;
 
     // ------------------------------------------------------------------ providers
@@ -22,18 +23,18 @@ public sealed class AiRepository(IDbSession db) : RepositoryBase(db), IAiReposit
         $"SELECT {ProviderCols} FROM ai.Provider WHERE TenantId = @tenantId AND IsActive = 1 AND IsDeleted = 0", new { tenantId });
 
     public Task<long> InsertProviderAsync(long tenantId, ProviderInput i, string encryptedKey, long userId) => ScalarAsync<long>("""
-        INSERT ai.Provider(TenantId, ProviderCode, DisplayName, BaseUrl, ApiKeyEncrypted, DefaultModel, IsActive, InputCostPerMTok, OutputCostPerMTok, CreatedBy)
+        INSERT ai.Provider(TenantId, ProviderCode, DisplayName, BaseUrl, ApiKeyEncrypted, DefaultModel, SmallModel, LargeModel, IsActive, InputCostPerMTok, OutputCostPerMTok, CreatedBy)
         OUTPUT INSERTED.Id
-        VALUES (@tenantId, @ProviderCode, @DisplayName, @BaseUrl, @encryptedKey, @DefaultModel, 0, @InputCostPerMTok, @OutputCostPerMTok, @userId)
-        """, new { tenantId, i.ProviderCode, i.DisplayName, i.BaseUrl, encryptedKey, i.DefaultModel, i.InputCostPerMTok, i.OutputCostPerMTok, userId });
+        VALUES (@tenantId, @ProviderCode, @DisplayName, @BaseUrl, @encryptedKey, @DefaultModel, @SmallModel, @LargeModel, 0, @InputCostPerMTok, @OutputCostPerMTok, @userId)
+        """, new { tenantId, i.ProviderCode, i.DisplayName, i.BaseUrl, encryptedKey, i.DefaultModel, i.SmallModel, i.LargeModel, i.InputCostPerMTok, i.OutputCostPerMTok, userId });
 
     // inserted inactive, then activated after the others are switched off (filtered unique index: one active provider per tenant)
     public async Task<bool> UpdateProviderAsync(long id, ProviderInput i, string? encryptedKey, byte[] rowVersion, long userId) => await ExecAsync("""
         UPDATE ai.Provider SET ProviderCode = @ProviderCode, DisplayName = @DisplayName, BaseUrl = @BaseUrl,
-            ApiKeyEncrypted = COALESCE(@encryptedKey, ApiKeyEncrypted), DefaultModel = @DefaultModel, IsActive = CASE WHEN @IsActive = 1 THEN IsActive ELSE 0 END,
+            ApiKeyEncrypted = COALESCE(@encryptedKey, ApiKeyEncrypted), DefaultModel = @DefaultModel, SmallModel = @SmallModel, LargeModel = @LargeModel, IsActive = CASE WHEN @IsActive = 1 THEN IsActive ELSE 0 END,
             InputCostPerMTok = @InputCostPerMTok, OutputCostPerMTok = @OutputCostPerMTok, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
         WHERE Id = @id AND IsDeleted = 0 AND RowVersion = @rowVersion
-        """, new { id, i.ProviderCode, i.DisplayName, i.BaseUrl, encryptedKey, i.DefaultModel, i.IsActive, i.InputCostPerMTok, i.OutputCostPerMTok, userId, rowVersion }) == 1;
+        """, new { id, i.ProviderCode, i.DisplayName, i.BaseUrl, encryptedKey, i.DefaultModel, i.SmallModel, i.LargeModel, i.IsActive, i.InputCostPerMTok, i.OutputCostPerMTok, userId, rowVersion }) == 1;
 
     public async Task DeactivateOthersAsync(long tenantId, long exceptId, long userId)
     {
@@ -139,10 +140,12 @@ public sealed class AiRepository(IDbSession db) : RepositoryBase(db), IAiReposit
     // ------------------------------------------------------------------ proposals
     private const string ProposalSelect = """
         SELECT p.Id, p.ConversationId, p.UserId, p.ActionType, p.TargetEntity, p.TargetId, p.PayloadJson, p.Rationale, p.Title, p.RequiredPermission, p.Status,
-               p.CreatedAt, ru.FullName AS RequestedByName, p.ConfirmedBy, cu.FullName AS ConfirmedByName, p.ConfirmedAt, p.ExecutedAt, p.ResultJson
+               p.CreatedAt, ru.FullName AS RequestedByName, p.ConfirmedBy, cu.FullName AS ConfirmedByName, p.ConfirmedAt, p.ExecutedAt, p.ResultJson,
+               p.RunId, p.AgentId, ag.AgentCode, p.ToolCode, p.RiskLevel, p.PolicyReason
         FROM ai.ActionProposal p
         LEFT JOIN core.AppUser ru ON ru.Id = p.UserId
         LEFT JOIN core.AppUser cu ON cu.Id = p.ConfirmedBy
+        LEFT JOIN ai.Agent ag ON ag.Id = p.AgentId
         """;
 
     public Task<long> InsertProposalAsync(long tenantId, long conversationId, long userId, string actionType, string targetEntity, string title, string? rationale,
@@ -164,8 +167,9 @@ public sealed class AiRepository(IDbSession db) : RepositoryBase(db), IAiReposit
             WHERE p.TenantId = @tenantId AND p.IsDeleted = 0 AND (@allTenant = 1 OR p.UserId = @userId)
               AND (@status IS NULL OR p.Status = @status) AND (@conversationId IS NULL OR p.ConversationId = @conversationId)
               AND (@search IS NULL OR p.Title LIKE @search ESCAPE '\' OR p.ActionType LIKE @search ESCAPE '\')
+              AND (@origin IS NULL OR (@origin = N'AGENT' AND p.RunId IS NOT NULL) OR (@origin = N'CHAT' AND p.RunId IS NULL))
             """;
-        var args = new { tenantId, userId, allTenant, status = q.Status, conversationId = q.ConversationId, search = Like(q.Search), q.Offset, q.PageSize };
+        var args = new { tenantId, userId, allTenant, status = q.Status, conversationId = q.ConversationId, search = Like(q.Search), origin = q.Origin, q.Offset, q.PageSize };
         var total = await ScalarAsync<long>("SELECT COUNT(*) FROM ai.ActionProposal p\n" + where, args);
         var items = await QueryAsync<ProposalRow>(ProposalSelect + "\n" + where + " ORDER BY p.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY", args);
         return new PagedResult<ProposalRow>(items.ToList(), q.Page, q.PageSize, total);

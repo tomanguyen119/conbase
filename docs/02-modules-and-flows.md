@@ -210,6 +210,26 @@ flowchart LR
 - `core.HrEmployee`: bản sao nhân viên HrOnline (unique `(TenantId, EmployeeRef)`, một tài khoản ↔ một nhân viên); `core.IntegrationSyncRun`: nhật ký mỗi lần đồng bộ (loại, khởi chạy, trạng thái, thống kê).
 - Unique `AppUser(TenantId, HrOnlineEmployeeRef)` và `Department(CompanyId, HrOnlineRef)`; `wf.WorkflowTask.EscalatedAt`.
 
+## Luồng đã chạy thật (giai đoạn 8 – AI OS) – điều kiện “xong”: pilot mua hàng chạy đầu–cuối, người xác nhận chứng từ, đo được độ chính xác và chi phí
+
+Chi tiết kiến trúc: [09 – Kiến trúc AI OS](09-ai-os-architecture.md).
+
+### Pilot bổ sung vật tư dưới định mức
+1. Quản trị cài pilot (nút “Cài pilot mua hàng”) → 4 agent ở DRAFT + quy trình `PROC_REPLENISH` nháp + bộ đánh giá dựng từ dữ liệu thật.
+2. Xem lại, kích hoạt agent và quy trình trên Trung tâm điều hành AI (mức thực thi không đổi khi kích hoạt).
+3. Scanner phát `Inventory.BelowMinimum` (một lần/kho×vật tư/tuần, chỉ khi có bên đăng ký) → outbox → worker tạo lượt chạy.
+4. MATERIAL_AGENT liệt kê thiếu hụt → điều kiện “có vật tư” → FINANCE_AGENT kiểm tra ngân sách dự án → PROCUREMENT_AGENT gọi `pur.create_request_draft`.
+5. Ở mức PROPOSE (và luôn khi vượt ngân sách) lệnh ghi thành **đề xuất** – lượt chạy `WAITING_APPROVAL`. Người có quyền xác nhận ở “Đề xuất AI”: chứng từ **nháp** được tạo với **quyền của người xác nhận**; lượt chạy chạy tiếp bước thông báo và `SUCCEEDED` (không gọi lại mô hình). Từ chối → lượt chạy `CANCELLED`.
+6. Gửi duyệt, phê duyệt, đặt hàng, thanh toán vẫn do con người qua quy trình phê duyệt sẵn có.
+
+### Vận hành & kiểm soát
+- **Dừng khẩn cấp** (tenant, có lý do) hủy mọi lượt chạy chờ/đang chạy, chặn mọi lệnh gọi mô hình/công cụ; sự kiện mới được ghi `SUPPRESSED`. `AiOs__KillSwitch=true` dừng toàn hệ thống.
+- **Đánh giá**: chạy bộ ca ở chế độ giả lập (công cụ đọc thật, công cụ ghi chỉ ghi nhận) → accuracy, tool success, hallucination, chi phí. Đạt ngưỡng chỉ **mở** khả năng chọn EXECUTE cho đúng phiên bản đó, không tự nâng mức.
+- **Phản hồi** trên lượt chạy (Đúng / Sai / Bịa dữ liệu, bắt buộc ghi chú khi không đúng) đi vào chỉ số agent.
+
+### Thay đổi CSDL (migration viết tay `V009__phase8_ai_os.sql`)
+19 bảng `ai.*` mới: Setting (dừng khẩn cấp theo tenant), Agent, AgentVersion, AutomationWorkflow, AgentSubscription, BusinessEvent (unique `(TenantId, IdempotencyKey)`), AgentRun, AgentRunStep, Tool, ToolSetting, ToolExecution, AgentMemory, KnowledgeDocument, KnowledgeChunk, EvalSuite, EvalCase, EvalRun, EvalResult, LlmCache. `ai.ActionProposal` thêm RunId/StepId/AgentId/ToolCode/RiskLevel/PolicyReason (loại `AGENT_TOOL`, `WORKFLOW_GATE`); `ai.UsageLog` thêm AgentId/RunId/ProjectId/DepartmentId/CacheHit để phân bổ chi phí; `ai.Provider` thêm SmallModel/LargeModel. Danh tính agent là `core.AppUser` loại `SYSTEM` (bị từ chối đăng nhập).
+
 ## Quy tắc then chốt đã khóa ở CSDL (giai đoạn 5–6)
 - **Nghiệm thu → thanh toán:** KL nghiệm thu lũy kế ≤ KL hợp đồng + phát sinh (CHECK); một biên bản nghiệm thu chỉ vào một hồ sơ thanh toán (unique).
 - **Kế hoạch thanh toán tuần:** chọn công nợ đến hạn, đối chiếu số dư tài khoản ngân hàng; `ScheduledAmount + PaidAmount ≤ Amount`; chi tiền thực tế chỉ được xác nhận qua tích hợp ngân hàng có thẩm quyền hoặc thao tác xác nhận của người dùng – hệ thống **không tự giả định** giao dịch thành công.
