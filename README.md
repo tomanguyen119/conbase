@@ -24,6 +24,8 @@ CONBASE quản lý toàn bộ vòng đời dự án xây dựng (cơ hội → �
 | 7 | Quản trị nền tảng & tích hợp: **cơ cấu tổ chức** (công ty/chi nhánh/phòng ban dạng cây, chặn vòng lặp), **kỳ kế toán** (tạo 12 kỳ/năm, khóa theo thứ tự, mở lại cần quyền riêng + lý do), **thiết kế quy trình phê duyệt** trên giao diện (bước theo vai trò/người/quản lý, ngưỡng giá trị, SLA, leo thang), **ủy quyền phê duyệt**, **tích hợp HrOnline** (đồng bộ phòng ban/nhân viên, liên kết tài khoản, tự khóa người nghỉ việc, kéo chi phí nhân công theo kỳ, đồng bộ theo lịch) – **API + giao diện + test** | ✅ Xong |
 | 8 | **AI OS tự chủ có kiểm soát**: đăng ký agent (danh tính SYSTEM riêng, quyền tối thiểu, phiên bản bất biến, mức thực thi OBSERVE→RECOMMEND→PROPOSE→EXECUTE – EXECUTE chỉ mở khi phiên bản hiện tại đạt đánh giá), bộ máy công cụ (danh sách cho phép, lược đồ, kiểm tra nguồn tham chiếu – AI không bao giờ chạy SQL), sự kiện nghiệp vụ (outbox, chống trùng), quy trình tự động (điều kiện, cổng duyệt, timeout, thử lại, leo thang), đề xuất chờ người xác nhận, **dừng khẩn cấp**, chi phí theo agent/mô hình, bộ đánh giá (accuracy, tool success, hallucination, cost); **pilot mua hàng đầu–cuối** (tồn dưới định mức → đề nghị mua nháp do người xác nhận); Trung tâm điều hành AI – **API + giao diện + test** | ✅ Xong |
 
+**Tiếp theo – 9 năng lực chiến lược (S0–S9):** S0 audit đã xong ([tài liệu 10](docs/10-strategic-audit.md)); S1 Field + Cost Intelligence là bước kế tiếp.
+
 Màn hình chỉ xuất hiện khi chức năng đã chạy thật end-to-end (không có màn hình giả / dữ liệu mock).
 
 ## Chạy thử (dev)
@@ -43,4 +45,4 @@ Cổng nhà cung cấp: NCC tự đăng ký hồ sơ tại `/vendor-registration
 
 ## Tài liệu
 
-1. [Kiến trúc tổng thể](docs/01-architecture.md) · 2. [Phân hệ & luồng nghiệp vụ](docs/02-modules-and-flows.md) · 3. [Danh mục bảng](docs/03-database-tables.md) (sinh tự động) · 4. [ERD](docs/04-erd.md) (sinh tự động) · 5. [Phân quyền & phạm vi dữ liệu](docs/05-security-rbac.md) · 6. [Danh sách API](docs/06-api.md) · 7. [Màn hình & UI](docs/07-screens-ui.md) · 8. [Lộ trình, rủi ro, triển khai](docs/08-roadmap-risks-deployment.md) · 9. [Kiến trúc AI OS](docs/09-ai-os-architecture.md)
+1. [Kiến trúc tổng thể](docs/01-architecture.md) · 2. [Phân hệ & luồng nghiệp vụ](docs/02-modules-and-flows.md) · 3. [Danh mục bảng](docs/03-database-tables.md) (sinh tự động) · 4. [ERD](docs/04-erd.md) (sinh tự động) · 5. [Phân quyền & phạm vi dữ liệu](docs/05-security-rbac.md) · 6. [Danh sách API](docs/06-api.md) · 7. [Màn hình & UI](docs/07-screens-ui.md) · 8. [Lộ trình, rủi ro, triển khai](docs/08-roadmap-risks-deployment.md) · 9. [Kiến trúc AI OS](docs/09-ai-os-architecture.md) · 10. [Audit 9 năng lực chiến lược (S0)](docs/10-strategic-audit.md)

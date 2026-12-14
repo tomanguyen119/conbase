@@ -14,6 +14,8 @@
 | 7 – Quản trị nền tảng & tích hợp | Cơ cấu tổ chức; kỳ kế toán (mở/khóa/mở lại có lý do); cấu hình quy trình phê duyệt + ủy quyền + leo thang SLA; tích hợp HrOnline (phòng ban, nhân viên, khóa người nghỉ việc, chi phí nhân công) | Tổ chức/kỳ/quy trình cấu hình hoàn toàn trên giao diện (không sửa SQL); người nghỉ việc ở HrOnline bị khóa ở Conbase sau lần đồng bộ kế tiếp; dữ liệu nhân sự một nguồn | ✅ (148 test backend, 53 test web, E2E `platform.e2e.cjs`; giới hạn xem mục 1d) |
 | 8 – AI OS tự chủ có kiểm soát | Agent registry (danh tính riêng, phiên bản, mức thực thi), tool engine + policy engine, sự kiện/outbox, quy trình tự động, đề xuất chờ người, dừng khẩn cấp, chi phí, đánh giá; pilot mua hàng đầu–cuối; Trung tâm điều hành AI | Pilot: tồn dưới định mức → đề nghị mua nháp do người xác nhận; đo accuracy/hallucination/chi phí; không đường nào để AI tự duyệt/ký/chuyển tiền | ✅ (153 test backend, 61 test web, E2E `aios.e2e.cjs`; giới hạn xem mục 1e) |
 
+**9 năng lực chiến lược (S0–S9)**: audit, gap CSDL/API, rủi ro và thứ tự triển khai ở [tài liệu 10](10-strategic-audit.md).
+
 ### 1a. Giới hạn đã biết của giai đoạn 4 (có chủ đích, ghi rõ để không bị hiểu nhầm)
 - **Serial**: theo dõi theo **lô** (số lô, hạn dùng); chưa quản lý từng số serial.
 - **Đơn vị tính**: chứng từ kho dùng **đơn vị cơ sở** của vật tư; dòng PO khác đơn vị cơ sở bị từ chối khi nhập (chưa có quy đổi ĐVT).
