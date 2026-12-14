@@ -16,6 +16,8 @@ Internet ──HTTPS──► Reverse proxy (TLS 1.2+, HSTS) ──HTTP nội b�
 * Khai báo IP reverse proxy trong `Security:ForwardedHeaders:KnownProxies`; nếu không, IP người dùng trong log và trong danh sách IP cho phép là IP của proxy.
 * Nhiều instance: chỉ bật job nền ở một instance (`Jobs__Enabled=false` ở các instance còn lại). Cache quyền và cache phiên là cục bộ theo tiến trình (`12-security.md` §7.6, §6.6).
 
+**Windows Server + IIS:** bộ script `deploy/windows-iis/` thực hiện kiến trúc này trên một máy chủ IIS (IIS in-process thay cho reverse proxy + Kestrel). Bộ này gồm build gói, cài IIS/HTTPS, đặt bí mật vào biến môi trường của application pool, và triển khai có sao lưu + `--migrate` + health check + rollback. Xem [`deploy/windows-iis/README.md`](../deploy/windows-iis/README.md).
+
 ## 2. Tài khoản CSDL (bắt buộc ở production)
 
 1. DBA chạy một lần (thay mật khẩu bằng giá trị từ kho bí mật):
