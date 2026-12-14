@@ -35,9 +35,12 @@ param(
     [Parameter(ParameterSetName = 'List')] [switch] $List,
     [Parameter(ParameterSetName = 'Migration', Mandatory)] [switch] $SaveMigrationConnection,
     [Parameter(ParameterSetName = 'Migration')] [string] $Path = (Join-Path $env:ProgramData 'Conbase\migration.secret'),
-    [string] $SettingsFile = (Join-Path $PSScriptRoot 'conbase.settings.psd1')
+    [string] $SettingsFile
 )
-Import-Module (Join-Path $PSScriptRoot 'Conbase.Iis.psm1') -Force
+# $PSScriptRoot is empty in param defaults (and sometimes at all) under `powershell -File` on Windows PowerShell 5.1
+$here = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Definition }
+if (-not $SettingsFile) { $SettingsFile = Join-Path $here 'conbase.settings.psd1' }
+Import-Module (Join-Path $here 'Conbase.Iis.psm1') -Force
 Assert-ConbaseHost
 $s = Read-ConbaseSettings $SettingsFile
 $pool = $s.Site.AppPoolName

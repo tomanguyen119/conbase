@@ -26,8 +26,10 @@ param(
     [switch] $AllowDirty
 )
 $ErrorActionPreference = 'Stop'
+# $PSScriptRoot is empty in param defaults (and sometimes at all) under `powershell -File` on Windows PowerShell 5.1
+$here = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Definition }
 Set-StrictMode -Version 3.0
-$repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$repo = (Resolve-Path (Join-Path $here '..\..')).Path
 if (-not $Output) { $Output = Join-Path $repo 'artifacts' }
 
 function Invoke-Native([string] $File, [string[]] $Arguments, [string] $Dir) {
@@ -83,7 +85,7 @@ Invoke-Native 'dotnet' @('publish', (Join-Path $repo 'src/Conbase.Api/Conbase.Ap
 # ---------------------------------------------------------------- pack
 Step 'Đóng gói'
 Copy-Item -Path (Join-Path $web 'dist') -Destination (Join-Path $app 'wwwroot') -Recurse
-Copy-Item -Path (Join-Path $PSScriptRoot 'web.config') -Destination (Join-Path $app 'web.config') -Force
+Copy-Item -Path (Join-Path $here 'web.config') -Destination (Join-Path $app 'web.config') -Force
 # development settings and source maps never ship
 Get-ChildItem $app -Recurse -File -Include 'appsettings.Development.json', '*.map' | Remove-Item -Force
 foreach ($d in 'storage', 'logs') { $p = Join-Path $app $d; if (Test-Path $p) { Remove-Item $p -Recurse -Force } }
@@ -118,7 +120,7 @@ foreach ($d in 'backup', 'rollback', 'security') {
 }
 $kit = Join-Path $stage 'deploy'
 New-Item -ItemType Directory -Path $kit | Out-Null
-Get-ChildItem $PSScriptRoot -File | Where-Object { $_.Name -ne 'conbase.settings.psd1' } | Copy-Item -Destination $kit
+Get-ChildItem $here -File | Where-Object { $_.Name -ne 'conbase.settings.psd1' } | Copy-Item -Destination $kit
 
 $zip = Join-Path $Output "conbase-$version.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }

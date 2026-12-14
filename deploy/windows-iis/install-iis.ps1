@@ -18,10 +18,13 @@
 #>
 [CmdletBinding()]
 param(
-    [string] $SettingsFile = (Join-Path $PSScriptRoot 'conbase.settings.psd1'),
+    [string] $SettingsFile,
     [switch] $SkipFeatures
 )
-Import-Module (Join-Path $PSScriptRoot 'Conbase.Iis.psm1') -Force
+# $PSScriptRoot is empty in param defaults (and sometimes at all) under `powershell -File` on Windows PowerShell 5.1
+$here = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Definition }
+if (-not $SettingsFile) { $SettingsFile = Join-Path $here 'conbase.settings.psd1' }
+Import-Module (Join-Path $here 'Conbase.Iis.psm1') -Force
 Assert-ConbaseHost
 $s = Read-ConbaseSettings $SettingsFile
 $site = $s.Site
