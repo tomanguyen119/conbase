@@ -185,7 +185,7 @@ if ($site.HttpRedirect) {
 # ---------------------------------------------------------------- 6. non-secret settings
 Write-Step 'Cấu hình (không bí mật) → biến môi trường của application pool'
 Set-PoolEnvironment $poolName $s.Environment
-$s.Environment.Keys | Sort-Object | ForEach-Object { Write-Ok $_ }
+$s.Environment.Keys | Sort-Object | ForEach-Object { if ([string]$s.Environment[$_]) { Write-Ok $_ } else { Write-Host "    --  $_ (trống = không đặt)" } }
 
 $current = Get-PoolEnvironment $poolName
 $missing = @('Database__ConnectionString', 'Jwt__SigningKey', 'Security__SecretKey') | Where-Object { -not $current.ContainsKey($_) }

@@ -68,6 +68,8 @@ function Set-PoolEnvironment([string] $Pool, [hashtable] $Values) {
     foreach ($name in $Values.Keys) {
         $existing = @($coll | Where-Object { [string]$_['name'] -eq $name })
         foreach ($x in $existing) { $coll.Remove($x) }
+        # IIS rejects an empty value ("String must not be empty"): an empty setting simply means "not set"
+        if ([string]::IsNullOrEmpty([string]$Values[$name])) { continue }
         $el = $coll.CreateElement('add')
         $el['name'] = $name
         $el['value'] = [string]$Values[$name]
