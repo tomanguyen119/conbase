@@ -47,6 +47,7 @@ public static class DependencyInjection
         Bind<Ai.SecretOptions>("Security");
         Bind<Conbase.Application.AiOs.AiOsOptions>("AiOs");
         Bind<Conbase.Application.Bim.BimOptions>("Bim");
+        Bind<Conbase.Application.Benchmark.BenchmarkOptions>("Benchmark");
 
         services.AddMemoryCache();
         services.AddHttpClient(Ai.LlmClient.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(120));
@@ -104,6 +105,7 @@ public static class DependencyInjection
         services.AddScoped<Conbase.Application.Contracts.IContractIntelRepository, ContractIntelRepository>();
         services.AddScoped<Conbase.Application.Tenders.ITenderIntelRepository, TenderIntelRepository>();
         services.AddScoped<Conbase.Application.Bim.IBimRepository, BimRepository>();
+        services.AddScoped<Conbase.Application.Benchmark.IBenchmarkRepository, BenchmarkRepository>();
         services.AddSingleton<Conbase.Application.Bim.IBimBulkWriter, BimBulkWriter>();
         services.AddSingleton<Conbase.Application.Contracts.IContractTextExtractor, Contracts.ContractTextExtractor>();
         services.AddSingleton<Conbase.Application.Documents.ISpreadsheetReader, Contracts.SpreadsheetReader>();
@@ -118,6 +120,8 @@ public static class DependencyInjection
         services.AddHostedService<ContractReminderScheduler>();
         services.AddHostedService<CashflowWatchScheduler>();
         services.AddHostedService<TenderDeadlineScheduler>();
+        services.AddSingleton<BenchmarkScheduler>();
+        services.AddHostedService(sp => sp.GetRequiredService<BenchmarkScheduler>());
         services.AddSingleton<BimProcessingWorker>();
         services.AddHostedService(sp => sp.GetRequiredService<BimProcessingWorker>());
 

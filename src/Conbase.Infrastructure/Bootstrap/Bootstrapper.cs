@@ -28,7 +28,7 @@ public static class RoleTemplates
         ("DIRECTOR", "Ban lãnh đạo", "Xem toàn bộ, phê duyệt cấp cao", p => p.EndsWith(".view") || p.EndsWith(".approve") || p.StartsWith("rpt.") || p == "ai.assistant.use" || p == "wf.instance.view" || p == Permissions.Ai.ActionConfirm
             || p is Permissions.Rfq.Open or Permissions.Material.VerifyCode or Permissions.Acceptance.ClaimCertify or Permissions.Tender.CriteriaManage),
         ("PROJECT_MANAGER", "Giám đốc dự án", "Quản lý dự án được phân công", p => p.StartsWith("prj.") && p != Permissions.Project.Create
-            || p.StartsWith("bim.")
+            || p.StartsWith("bim.") || p == Permissions.Benchmark.View
             || p.StartsWith("doc.document.") && p != Permissions.Document.Manage || p == Permissions.Core.PartnerView || p.StartsWith("ops.") || p.StartsWith("acp.acceptance")
             || p is "pur.request.create" or "est.boq.view" or "ctr.contract.view" or "inv.stock.view" or "fin.budget.view" or "ai.assistant.use" or Permissions.Rfq.View
             || p is Permissions.Purchase.RequestView or Permissions.Purchase.OrderView or Permissions.Subcontract.PackageView or Permissions.Finance.LedgerView
@@ -43,7 +43,7 @@ public static class RoleTemplates
         ("PROCUREMENT", "Phòng mua hàng", "Mua hàng, báo giá, nhà cung cấp", p => p.StartsWith("pur.") && !p.EndsWith(".approve") && p != Permissions.Rfq.Open || p.StartsWith("mat.material")
             || p is Permissions.Vendor.View or Permissions.Vendor.Manage or Permissions.Estimate.BoqView
             || p is Permissions.Subcontract.PackageView or Permissions.Subcontract.PackageManage or Permissions.Contract.View or Permissions.Contract.Manage
-                or Permissions.Finance.LedgerView or Permissions.Report.View or Permissions.Report.Manage or Permissions.Ai.Use
+                or Permissions.Finance.LedgerView or Permissions.Report.View or Permissions.Report.Manage or Permissions.Ai.Use or Permissions.Benchmark.View
             || p is Permissions.Core.PartnerView or Permissions.Core.PartnerManage or Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload
             || p is Permissions.Contract.ClauseAnalyze or Permissions.Contract.ClauseConfirm or Permissions.Contract.ObligationManage),
         ("SALES", "Kinh doanh – Đấu thầu", "Cơ hội, khách hàng, gói thầu, hồ sơ dự thầu", p => p.StartsWith("crm.") || p.StartsWith("tnd.package.")
@@ -56,12 +56,13 @@ public static class RoleTemplates
                 or Permissions.Project.View or Permissions.Core.PartnerView
                 or Permissions.Document.View or Permissions.Document.Upload or Permissions.Rfq.View
                 or Permissions.Subcontract.PackageView or Permissions.Subcontract.PackageManage or Permissions.Contract.View
-                or Permissions.Bim.View or Permissions.Bim.MappingManage),
+                or Permissions.Bim.View or Permissions.Bim.MappingManage or Permissions.Benchmark.View),
         ("ACCOUNTANT", "Tài chính kế toán", "Công nợ, thanh toán, ngân sách", p => p.StartsWith("fin.") && !p.EndsWith(".approve") || p.StartsWith("pay.") && !p.EndsWith(".approve")
             || p is Permissions.Core.PartnerView or Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload or "ctr.contract.view" or "acp.claim.manage"
                 or Permissions.Purchase.OrderView or Permissions.Inventory.StockView or Permissions.Equipment.View
                 or Permissions.Acceptance.View or Permissions.Acceptance.ClaimView or Permissions.Acceptance.ClaimCertify
-                or Permissions.Report.View or Permissions.Report.Manage or Permissions.Report.DashboardManage or Permissions.Ai.Use),
+                or Permissions.Report.View or Permissions.Report.Manage or Permissions.Report.DashboardManage or Permissions.Ai.Use
+                or Permissions.Benchmark.View),
         // four-eyes: the engineer reports; confirming diaries and verifying progress belongs to the project manager
         ("SITE_ENGINEER", "Kỹ sư công trường", "Nhật ký, khối lượng, sự cố, ảnh hiện trường", p => p.StartsWith("ops.")
             && p is not (Permissions.Construction.DiaryConfirm or Permissions.Construction.ProgressVerify or Permissions.Construction.IssueVerify
@@ -91,6 +92,10 @@ public static class RoleTemplates
         ("AI_AGENT_BIM", "AI – Agent Digital Twin", "Quyền tối thiểu cho agent Digital Twin: chỉ đọc mô hình BIM, WBS và tiến độ, BOQ, ngân sách, sổ chi phí dự án",
             p => p is Permissions.Bim.View or Permissions.Project.View or Permissions.Estimate.BoqView or Permissions.Finance.BudgetView
                 or Permissions.Finance.LedgerView),
+        // least-privilege role for the S6 benchmark agent: read benchmark results, projects, ledger and vendors – it cannot recompute, save, share or consent
+        ("AI_AGENT_BENCHMARK", "AI – Agent benchmark", "Quyền tối thiểu cho agent benchmark: chỉ đọc kết quả benchmark, dự án, sổ chi phí, nhà cung cấp",
+            p => p is Permissions.Benchmark.View or Permissions.Project.View or Permissions.Finance.LedgerView or Permissions.Vendor.View
+                or Permissions.Core.PartnerView),
         ("VIEWER", "Chỉ xem", "Chỉ xem dữ liệu nghiệp vụ trong phạm vi (không gồm quản trị hệ thống)",
             p => p.EndsWith(".view") && (!p.StartsWith("core.") || p == Permissions.Core.PartnerView) && p != Permissions.Workflow.InstanceView && !p.StartsWith("ai.")
                 && p != Permissions.Tender.PricingView),

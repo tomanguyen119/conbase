@@ -191,6 +191,21 @@ Quyền mới: `ops.issue.report`, `ops.issue.manage`, `ops.issue.verify`, `fin.
 | Không xóa | Mô hình lưu trữ; liên kết gỡ có lý do và giữ lịch sử; góc nhìn xóa mềm; tệp IFC lưu trong kho tài liệu | `BimTests` |
 | Chống trùng | Mã mô hình duy nhất trong dự án (409 `DUPLICATE_CODE`); liên kết cùng cặp không tạo lại; gán lại trùng liên kết đang có → 409 `DUPLICATE_MAPPING`; job nhận bằng khóa hàng | `BimTests` |
 
+## Quy tắc Project Benchmark (S6)
+| Quy tắc | Cách thực thi | Kiểm thử |
+|---|---|---|
+| Phân quyền S6 | `bmk.benchmark.view` (xem), `bmk.benchmark.manage` (tính lại bộ dữ liệu, lưu/lưu trữ báo cáo), `bmk.consent.manage` (đồng ý chia sẻ ngành). Sửa hồ sơ so sánh cần `prj.project.update`. PM/Mua hàng/QS/Kế toán: xem; Giám đốc, Người xem: xem | `BenchmarkTests` (403 qua API) |
+| Quyền theo nhóm chỉ số | Chi phí + Tài chính cần `fin.ledger.view`; Nhà cung cấp cần `sup.vendor.view`; thiếu → nhóm bị ẩn ở mọi API (so sánh, xếp hạng, báo cáo đã lưu, công cụ AI) | `BenchmarkTests` |
+| Phạm vi dự án | Dự án ngoài phạm vi chỉ góp vào số tổng hợp: ẩn tên/giá trị, ẩn min/max, mẫu tối thiểu ≥ 5; dự án được hỏi ngoài phạm vi → 404 | `BenchmarkTests` |
+| Không so sánh công trình không tương đồng | Bắt buộc cùng loại công trình + cùng nhóm diện tích/giá trị; vi phạm → 422 `BENCHMARK_NOT_COMPARABLE` | `BenchmarkTests`, E2E |
+| Không đủ mẫu | Thống kê chỉ trả khi số mẫu ≥ mẫu tối thiểu của chỉ số (≥ 3); nếu không trả thông báo + số mẫu | `BenchmarkTests`, `BenchmarkEngineTests`, Vitest, E2E |
+| Không dữ liệu giả | Chỉ số chỉ tính từ chứng từ đã ghi sổ/đã xác nhận; không tính được → `EXCLUDED` + lý do | `BenchmarkEngineTests` |
+| Không lẫn dữ liệu doanh nghiệp | `bmk.DataSet/Observation/Comparison/SharingConsent` có TenantId + CompanyId; kho ngành không có khóa doanh nghiệp/dự án, chỉ mã HMAC; trả về chỉ phân vị khi ≥ 5 doanh nghiệp và ≥ 10 dự án | `BenchmarkTests` (công ty thứ hai không thấy dự án/bộ dữ liệu của công ty đầu; bảng kho ngành không có cột khóa) |
+| Đồng ý có thể thu hồi | Lịch sử đồng ý chỉ thêm; phiên bản chính sách phải khớp (`BENCHMARK_POLICY_CHANGED`); thu hồi xóa dữ liệu đã đóng góp cùng giao dịch; có đi có lại | `BenchmarkTests`, E2E |
+| Nhà cung cấp không thấy benchmark | Dữ liệu NCC không vào kho ngành (không có loại đồng ý cho nhóm NCC); người dùng loại đối tác không được cấp quyền `bmk.*`; benchmark NCC cần `sup.vendor.view` | `BenchmarkTests` (không có quyền NCC → 403) |
+| AI chỉ đọc | Agent OBSERVE, vai trò chỉ đọc, 4 công cụ `Read`; không thay đổi hồ sơ, không tính lại, không đồng ý chia sẻ | `BenchmarkTests` (cài template) |
+| Nhật ký | `BENCHMARK_PROFILE_UPDATE`, `BENCHMARK_COMPUTE`, `BENCHMARK_COMPARISON_SAVE/ARCHIVE`, `BENCHMARK_CONSENT` | `BenchmarkTests` |
+
 ## Các bảo vệ khác
 - SQL luôn tham số hóa; cột sắp xếp lấy từ whitelist; `LIKE` được escape.
 - Header `X-Company-Id` kiểm tra với `core.UserCompany`.

@@ -1,4 +1,4 @@
-import { Activity, Building, CalendarCheck, GitBranch, UserCheck, UsersRound, BarChart3, Bot, BotMessageSquare, Cpu, LayoutGrid, Sparkles, Banknote, CalendarRange, ClipboardSignature, HandCoins, Landmark, Receipt, Wallet, Bell, Boxes, ClipboardCheck, ArrowLeftRight, Warehouse, Tractor, Building2, CheckSquare, FileSearch, FileSignature, FileText, ClipboardList, ShoppingCart, Network, FolderKanban, Gavel, LayoutDashboard, ScrollText, Shield, Target, Truck, Users, type LucideIcon } from 'lucide-react';
+import { Activity, Scale, Building, CalendarCheck, GitBranch, UserCheck, UsersRound, BarChart3, Bot, BotMessageSquare, Cpu, LayoutGrid, Sparkles, Banknote, CalendarRange, ClipboardSignature, HandCoins, Landmark, Receipt, Wallet, Bell, Boxes, ClipboardCheck, ArrowLeftRight, Warehouse, Tractor, Building2, CheckSquare, FileSearch, FileSignature, FileText, ClipboardList, ShoppingCart, Network, FolderKanban, Gavel, LayoutDashboard, ScrollText, Shield, Target, Truck, Users, type LucideIcon } from 'lucide-react';
 import { P } from '../types/permissions';
 
 export interface NavItem { to: string; label: string; icon: LucideIcon; perms?: string[]; end?: boolean }
@@ -50,6 +50,7 @@ export const navGroups: NavGroup[] = [
   { label: 'Phân tích & AI', items: [
     { to: '/dashboards', label: 'Bảng điều khiển động', icon: LayoutGrid, perms: [P.rpt.view, P.rpt.dashboardManage] },
     { to: '/reports', label: 'Báo cáo', icon: BarChart3, perms: [P.rpt.view, P.rpt.manage] },
+    { to: '/benchmark', label: 'Benchmark dự án', icon: Scale, perms: [P.bmk.view] },
     { to: '/ai', label: 'Trợ lý AI', icon: Sparkles, perms: [P.ai.use] },
     { to: '/ai/proposals', label: 'Đề xuất của AI', icon: BotMessageSquare, perms: [P.ai.use, P.ai.actionConfirm] },
     { to: '/ai/os', label: 'Điều hành AI', icon: Cpu, perms: [P.ai.agentView] },
@@ -71,7 +72,7 @@ export const navGroups: NavGroup[] = [
 ];
 
 export const routeTitles: Record<string, string> = {
-  '': 'Bảng điều khiển', projects: 'Dự án', bim: 'BIM', models: 'Mô hình', partners: 'Đối tác', approvals: 'Phê duyệt', documents: 'Tài liệu', notifications: 'Thông báo',
+  '': 'Bảng điều khiển', benchmark: 'Benchmark', projects: 'Dự án', bim: 'BIM', models: 'Mô hình', partners: 'Đối tác', approvals: 'Phê duyệt', documents: 'Tài liệu', notifications: 'Thông báo',
   materials: 'Vật tư', vendors: 'Nhà cung cấp', rfqs: 'Yêu cầu báo giá', crm: 'Cơ hội kinh doanh', tenders: 'Gói thầu', boqs: 'BOQ',
   'purchase-requests': 'Đề nghị mua hàng', 'purchase-orders': 'Đơn mua hàng', contracts: 'Hợp đồng', variations: 'Phát sinh hợp đồng', 'work-packages': 'Gói thầu phụ',
   warehouses: 'Kho', 'stock-documents': 'Chứng từ kho', 'stock-counts': 'Kiểm kê', equipment: 'Thiết bị',

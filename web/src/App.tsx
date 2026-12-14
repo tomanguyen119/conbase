@@ -17,6 +17,7 @@ import { Lock } from 'lucide-react';
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const ProjectListPage = lazy(() => import('./pages/projects/ProjectListPage'));
 const BimModelPage = lazy(() => import('./pages/bim/BimModelPage'));
+const BenchmarkPage = lazy(() => import('./pages/benchmark/BenchmarkPage'));
 const ProjectDetailPage = lazy(() => import('./pages/projects/ProjectDetailPage'));
 const ProjectFormPage = lazy(() => import('./pages/projects/ProjectFormPage'));
 const PartnerListPage = lazy(() => import('./pages/partners/PartnerListPage'));
@@ -187,6 +188,7 @@ const router = createBrowserRouter([
         { path: 'payment-claims', element: S(<Gate perm={P.acp.claimView}><ClaimListPage /></Gate>) },
         { path: 'payment-claims/:id', element: S(<Gate perm={P.acp.claimView}><ClaimDetailPage /></Gate>) },
         { path: 'cashflow', element: S(<Gate perm={P.fin.cashflowView}><CashflowPage /></Gate>) },
+        { path: 'benchmark', element: S(<Gate perm={P.bmk.view}><BenchmarkPage /></Gate>) },
         { path: 'payables', element: S(<Gate perm={P.fin.payableView}><PayableListPage /></Gate>) },
         { path: 'payables/:id', element: S(<Gate perm={P.fin.payableView}><PayableDetailPage /></Gate>) },
         { path: 'receivables', element: S(<Gate perm={P.fin.receivableView}><ReceivableListPage /></Gate>) },

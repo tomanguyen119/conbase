@@ -18,6 +18,7 @@
 | S3 – Cashflow & Financing Intelligence | Dự báo dòng tiền từ ngân hàng, công nợ, kế hoạch chi, hợp đồng (tạm ứng, mốc, khối lượng theo tiến độ, giữ lại), PO, ngân sách, khoản dự kiến; funding gap; 5 loại kịch bản; vốn lưu động; màn CEO/CFO; gợi ý thứ tự thanh toán; cảnh báo thiếu tiền; agent tài chính OBSERVE chỉ đọc | Thiếu dữ liệu thì nói rõ, không tự điền; không đếm trùng hợp đồng/công nợ; kịch bản không đổi kế hoạch gốc; không ghi sổ, không vay, không chuyển tiền | ✅ (185 test backend, 83 test web, E2E `cashflow.e2e.cjs`; giới hạn xem mục 1h) |
 | S4 – Tender Intelligence | Đọc HSMT PDF/Word/Excel có trích dẫn + trang; checklist + đáp ứng; Bid/No-Bid theo tiêu chí có trọng số cấu hình; nhập/kiểm tra BOQ (đơn vị, thiếu dữ liệu, giá lịch sử); kịch bản giá 4 loại + độ nhạy → trình giá; nhắc hạn nộp; agent đấu thầu OBSERVE chỉ đọc | Không bịa điều kiện (máy loại trích dẫn không khớp); mỗi kết luận có lý do; không tự áp đơn giá; không tự nộp thầu / xác nhận giá | ✅ (202 test backend, 90 test web, E2E `tenders.e2e.cjs`; giới hạn xem mục 1i) |
 | S5 – Project Digital Twin | Tải IFC2x3/IFC4, xử lý nền có thử lại; viewer 3D trong trình duyệt; liên kết cấu kiện ↔ 11 loại đối tượng ERP theo GlobalId, giữ qua phiên bản, liên kết mất chờ người xử lý; so sánh phiên bản; 4D từ tiến độ đã xác nhận + phụ thuộc + đường găng; 5D không ghi trùng; đối chiếu khối lượng; agent BIM OBSERVE | IFC lỗi / 30 000 cấu kiện / đổi phiên bản / liên kết mất đều có test; tổng 5D = tổng ERP; không có công cụ ghi cho AI | ✅ (227 test backend, 102 test web, E2E `bim.e2e.cjs`; giới hạn xem mục 1j) |
+| S6 – Project Benchmark | 31 chỉ số chuẩn hóa 6 nhóm có định nghĩa/công thức/nguồn; bộ dữ liệu theo ngày từ chứng từ thật; chỉ so sánh công trình tương đồng; số mẫu + “Không đủ mẫu”; quyền theo nhóm và phạm vi; xếp hạng, rủi ro chi phí, NCC; benchmark ngành theo đồng ý, ẩn danh, ngưỡng 5 DN/10 dự án; agent OBSERVE | ✅ Xong |
 
 **9 năng lực chiến lược (S0–S9)**: audit, gap CSDL/API, rủi ro và thứ tự triển khai ở [tài liệu 10](10-strategic-audit.md).
 
@@ -105,6 +106,15 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 - **Agent Digital Twin** cài DRAFT/OBSERVE, chỉ có 4 công cụ đọc.
 - Thư viện bên thứ ba: web-ifc 0.0.81 (MPL-2.0, dùng nguyên bản), three 0.187 (MIT) – xem `THIRD-PARTY-NOTICES.md`; **pháp chế xFlow AI cần xác nhận trước khi phát hành thương mại**.
 
+### 1k. Giới hạn đã biết của S6
+- **Chỉ số chưa tính** (không ước lượng thay): chi phí vận chuyển (chưa có mã chi phí riêng), chi phí sửa lỗi (NCR chưa ghi chi phí khắc phục), vòng quay vốn (chưa có vốn lưu động theo dự án), thời gian từng giai đoạn (dùng tiến độ WBS thay thế); mức hợp tác NCC chỉ lấy từ điểm đánh giá người dùng chấm. Danh sách hiển thị ở tab *Định nghĩa chỉ số*.
+- **Tiền không điều chỉnh trượt giá**; dùng bộ lọc năm khởi công để so sánh cùng thời kỳ.
+- **Chỉ số chi phí/m², thời gian, năng suất cuối kỳ chỉ dùng dự án đã hoàn thành**; doanh nghiệp mới thường thấy “Không đủ mẫu” cho tới khi có ≥ 3 dự án tương đồng hoàn thành – đây là hành vi đúng.
+- Dự án đang lập kế hoạch/đã hủy không vào bộ dữ liệu. Thay đổi hồ sơ chỉ có hiệu lực ở lần tính kế tiếp (6 giờ/lần hoặc *Tính lại*).
+- **Kho benchmark ngành** nằm trong cùng CSDL (bảng không có khóa doanh nghiệp); cần `Benchmark__PoolKey` (≥ 32 ký tự). Đổi khóa làm mã băm cũ không còn khớp (doanh nghiệp cần đồng ý lại). Một máy chủ chỉ phục vụ được các doanh nghiệp trên cùng hệ thống; chưa có dịch vụ tổng hợp liên hệ thống.
+- Ngưỡng ẩn danh cố định (5 doanh nghiệp, 10 dự án, phạm vi hạn chế ≥ 5 mẫu); chưa có nhiễu vi sai (differential privacy).
+- Agent Benchmark cài DRAFT/OBSERVE, chỉ có 4 công cụ đọc.
+
 ## 2. Rủi ro & biện pháp
 
 | Rủi ro | Mức | Biện pháp |
@@ -139,6 +149,7 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 | `RateLimit__AuthPerMinute`, `RefreshPerMinute`, `PerMinute` | Giới hạn tần suất |
 | `Seed__Enabled` + `Seed__*` | Chỉ bật cho lần khởi tạo tenant đầu tiên, sau đó tắt |
 | `Swagger__Enabled` | Tắt ở production nếu không cần |
+| `Benchmark__PoolKey` | Bí mật ≥ 32 ký tự cho mã băm một chiều của kho benchmark ngành (S6); không đặt → benchmark ngành tắt, benchmark nội bộ vẫn chạy. File `appsettings.Development.json` chỉ có khóa dev |
 | `Security__SecretKey` | Khóa (≥ 32 byte, base64) mã hóa API key của nhà cung cấp AI; nên đặt riêng, không dùng chung khóa JWT |
 
 ### Build & phát hành (một host)
@@ -176,4 +187,8 @@ node e2e/tenders.e2e.cjs                       # S4: PDF HSMT 2 trang → đọc
                                                # (đăng nhập nhiều lần: chạy lại liên tiếp có thể chạm giới hạn 60 lần/phút → chờ 1 phút)
 node e2e/bim.e2e.cjs                           # S5: dự án → mô hình → tải IFC (job nền) → viewer → tìm C1 → liên kết WBS + BOQ (UI) → 4D chỉ tính tiến độ đã xác nhận
                                                #     → góc nhìn → tải v2 (C4 bị xóa): liên kết C4 “mất”, gợi ý, không tự gán; so sánh → 5D = tổng ERP; .rvt 400; kỹ sư: 403, điện thoại
+node e2e/benchmark.e2e.cjs                     # S6: dự án FITOUT (kích hoạt qua giám đốc) → hồ sơ so sánh (loại khỏi benchmark thiếu lý do bị từ chối)
+                                               #     → tính lại bộ dữ liệu → mỗi chỉ số có n/cần, chi phí/m² “Không đủ mẫu” + định nghĩa/nguồn
+                                               #     → lưu + mở lại báo cáo → tiêu chí thiếu nhóm quy mô bị từ chối (UI + API 422) → đồng ý/thu hồi
+                                               #     → người xem bị API từ chối (403), xem trên điện thoại không tràn ngang
 ```

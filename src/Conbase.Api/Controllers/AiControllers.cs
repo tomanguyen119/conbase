@@ -47,7 +47,8 @@ public sealed record WorkflowStatusInput(string Status);
 public sealed class AiOsController(Conbase.Application.AiOs.AiOsService svc, Conbase.Application.AiOs.EvaluationService evals,
     Conbase.Application.AiOs.ProcurementPilotService pilot, Conbase.Application.AiOs.IntelligencePilotService intelligence,
     Conbase.Application.AiOs.ContractPilotService contractPilot, Conbase.Application.AiOs.FinancingPilotService financingPilot,
-    Conbase.Application.AiOs.TenderPilotService tenderPilot, Conbase.Application.AiOs.DigitalTwinPilotService twinPilot) : ApiControllerBase
+    Conbase.Application.AiOs.TenderPilotService tenderPilot, Conbase.Application.AiOs.DigitalTwinPilotService twinPilot,
+    Conbase.Application.AiOs.BenchmarkPilotService benchmarkPilot) : ApiControllerBase
 {
     // overview & kill switch
     [HttpGet("overview")] public async Task<ActionResult<ApiResponse<Conbase.Application.AiOs.CommandCenterOverview>>> Overview() => Ok(await svc.OverviewAsync());
@@ -190,6 +191,8 @@ public sealed class AiOsController(Conbase.Application.AiOs.AiOsService svc, Con
     public async Task<ActionResult<ApiResponse<Conbase.Application.AiOs.IntelligenceInstallResult>>> InstallTenderAgent() => Ok(await tenderPilot.InstallAsync());
     [HttpPost("templates/s5-digital-twin")]
     public async Task<ActionResult<ApiResponse<Conbase.Application.AiOs.IntelligenceInstallResult>>> InstallTwinAgent() => Ok(await twinPilot.InstallAsync());
+    [HttpPost("templates/s6-benchmark")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.AiOs.IntelligenceInstallResult>>> InstallBenchmarkAgent() => Ok(await benchmarkPilot.InstallAsync());
 
     [HttpGet("eval/suites")]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<Conbase.Application.AiOs.EvalSuiteDto>>>> Suites([FromQuery] long? agentId) => Ok(await evals.SuitesAsync(agentId));

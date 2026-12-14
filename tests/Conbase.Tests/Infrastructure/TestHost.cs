@@ -42,6 +42,7 @@ public sealed class ConbaseFactory : WebApplicationFactory<Program>, IAsyncLifet
             ["Seed:AdminPassword"] = AdminPassword,
             ["Storage:RootPath"] = _storage,
             ["Jobs:Enabled"] = "false",
+            ["Benchmark:PoolKey"] = "test-benchmark-pool-key-0123456789-abcdefghijkl",
             ["RateLimit:AuthPerMinute"] = "10000",
             ["RateLimit:RefreshPerMinute"] = "10000",
             ["RateLimit:PerMinute"] = "100000",

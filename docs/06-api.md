@@ -444,3 +444,20 @@ Quy tắc đồng bộ: phòng ban khớp theo `ref` (phòng ban cùng mã chưa
 | GET / POST | `/projects/{projectId}/wbs-dependencies` | `prj.project.view` / `prj.wbs.manage` | `{predecessorId, successorId, dependencyType FS/SS/FF/SF, lagDays}`; vòng lặp → 422 `WBS_DEPENDENCY_CYCLE` |
 | DELETE | `/wbs-dependencies/{id}` | `prj.wbs.manage` | |
 | POST | `/ai/os/templates/s5-digital-twin` | `ai.agent.manage` + `ai.automation.manage` | Cài DIGITAL_TWIN_AGENT (DRAFT, OBSERVE) |
+
+## Project Benchmark (S6) – `/api`
+| Phương thức | Đường dẫn | Quyền | Ghi chú |
+|---|---|---|---|
+| GET | `/benchmark/definitions` | `bmk.benchmark.view` | 31 chỉ số (định nghĩa, công thức, đơn vị, nguồn, kỳ, điều kiện, hướng, mẫu tối thiểu), nhóm bị ẩn theo quyền, danh mục vùng/phương thức/nhóm diện tích/nhóm giá trị/loại công trình, giới hạn hiện tại |
+| GET / PUT | `/projects/{projectId}/benchmark-profile` | view / `prj.project.update` | `{grossFloorArea, floorsAbove, floorsBelow, region, province, deliveryMethod, benchmarkExcluded, benchmarkExcludedReason}`; loại khỏi benchmark bắt buộc lý do |
+| GET | `/projects/{projectId}/benchmark` | `bmk.benchmark.view` + phạm vi dự án | Hồ sơ, bộ dữ liệu hiện hành, so sánh (hoặc lý do không so sánh được), chi phí theo mã gốc/m² |
+| POST | `/benchmark/compare` | `bmk.benchmark.view` | `{projectId}` hoặc `{projectTypeCode, areaBand/valueBand}` + `region, startYearFrom/To, pricingType, deliveryMethod, metrics[], includeIndustry, dataSetId}`; 422 `BENCHMARK_NOT_COMPARABLE` / `BENCHMARK_NO_DATASET` / `BENCHMARK_PROJECT_NOT_IN_DATASET` |
+| GET / POST | `/benchmark/datasets` | view / `bmk.benchmark.manage` | Danh sách / tính lại (201) |
+| GET | `/benchmark/ranking?metric=` | `bmk.benchmark.view` (+ quyền nhóm) | Xếp hạng trong nhóm tương đồng, lý do loại |
+| GET | `/benchmark/cost-risk` | view + `fin.ledger.view` | Dự án đang thi công vượt P75 chi phí/m² + bằng chứng |
+| GET | `/benchmark/suppliers` | view + `sup.vendor.view` | Chỉ số NCC/thầu phụ (≥ 3 chứng từ) + điểm đánh giá |
+| GET / POST | `/benchmark/comparisons` | view / manage | `projectId`, `includeArchived`; POST `{title, criteria}` → số `BM-…` |
+| GET | `/benchmark/comparisons/{id}` | view | Tính lại theo quyền người đọc trên bộ dữ liệu đã chốt |
+| POST | `/benchmark/comparisons/{id}/archive` | manage | |
+| GET / PUT | `/benchmark/consent` | view / `bmk.consent.manage` | Chính sách, trạng thái từng loại, lịch sử; PUT `{decisions:[{category, granted}], policyVersion, note}` |
+| POST | `/ai/os/templates/s6-benchmark` | `ai.agent.manage` + `ai.automation.manage` | Cài BENCHMARK_AGENT (DRAFT, OBSERVE) |

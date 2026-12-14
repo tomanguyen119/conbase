@@ -223,6 +223,17 @@ public static class Permissions
         public const string MappingManage = "bim.mapping.manage";
     }
 
+    /// <summary>S6 Project Benchmark. The values a user sees are always limited by project scope and by the finance / vendor permissions of each metric group.</summary>
+    public static class Benchmark
+    {
+        /// <summary>Metric catalogue, comparisons of similar projects, project benchmark tab, supplier ranking (with sup.vendor.view).</summary>
+        public const string View = "bmk.benchmark.view";
+        /// <summary>Recompute the company data set, save / archive comparison reports, edit nothing else.</summary>
+        public const string Manage = "bmk.benchmark.manage";
+        /// <summary>Grant or withdraw the company's consent to share anonymised data with the industry benchmark, per data category.</summary>
+        public const string ConsentManage = "bmk.consent.manage";
+    }
+
     public static class Equipment
     {
         public const string View = "eqp.equipment.view";

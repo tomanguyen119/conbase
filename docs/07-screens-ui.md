@@ -108,8 +108,14 @@ Thẻ đề xuất ở `/ai/proposals` ghi rõ nguồn (“Đề xuất của ag
 | `/projects/:id?tab=bim` | **BIM / Digital Twin** (S5): danh sách mô hình của dự án (mã, bộ môn, phiên bản hiện hành, số cấu kiện, trạng thái xử lý), thêm mô hình (`bim.model.manage`) |
 | `/bim/models/:id` | **Mô hình BIM** (S5): đầu trang (dự án, bộ môn, phiên bản hiện hành, số cấu kiện đã liên kết, nút *Tải IFC*), cảnh báo liên kết bị mất / đang xử lý (trang tự cập nhật 3 giây/lần khi có phiên bản đang chờ). Tab **Mô hình 3D**: cột trái (chọn phiên bản, tìm cấu kiện, cây theo tầng/loại – bấm để cô lập, góc nhìn lưu/mở/xóa), giữa (thanh công cụ có nhãn cho bàn phím/cảm ứng: xem toàn bộ, phóng, xoay, phóng tới chọn, ẩn, cô lập, hiện tất cả, đo, mặt cắt + thanh trượt cao độ, chụp ảnh, tô màu theo mô hình/tiến độ 4D có ngày + chú giải/tình trạng liên kết; vùng 3D `role=application`; thanh trạng thái `aria-live`), phải (thông tin cấu kiện: định danh, khối lượng, 4D, chi phí 5D, liên kết ERP – che đối tượng không có quyền xem, lịch sử, thuộc tính IFC; khung **Gán liên kết** chỉ cho `bim.mapping.manage` trên phiên bản hiện hành). Tab **Phiên bản** (trạng thái, lỗi, cảnh báo đọc tệp, xử lý lại, so sánh), **Liên kết ERP** (liên kết bị mất + gợi ý, gán lại/gỡ có lý do; bảng mọi liên kết), **Tiến độ 4D** (ngày + thanh thời gian, bảng WBS kế hoạch/thực tế đã xác nhận/đường găng, phụ thuộc), **Chi phí 5D**, **Khối lượng**. Trên điện thoại: vùng 3D lên đầu, ba cột xếp dọc, không tràn ngang |
 
+### Project Benchmark (S6)
+| Đường dẫn | Nội dung |
+|---|---|
+| `/projects/:id?tab=benchmark` | **Benchmark** (S6): hồ sơ so sánh (loại, diện tích + nhóm, tầng, giá trị + nhóm, vùng/tỉnh, phương thức, hình thức HĐ, ngày) và hộp thoại cập nhật; bảng so sánh theo 6 nhóm A–F: giá trị dự án, trung vị nhóm, P25–P75, đánh giá, **số mẫu n/cần** – thiếu mẫu hiện huy hiệu “Không đủ mẫu” và lý do; bấm tên chỉ số mở định nghĩa/công thức/đơn vị/nguồn/kỳ/điều kiện/mẫu tối thiểu, dự án cùng nhóm được xem, dự án bị loại và lý do, benchmark ngành; chi phí theo mã gốc trên m²; lưu báo cáo |
+| `/benchmark` | **Benchmark dự án** (menu Phân tích & AI): tab So sánh (theo dự án hoặc tiêu chí), Xếp hạng dự án, Rủi ro chi phí, Nhà cung cấp, Định nghĩa chỉ số (+ giới hạn hiện tại), Báo cáo đã lưu, Dữ liệu & chia sẻ (bộ dữ liệu, tính lại, chính sách + đồng ý theo loại dữ liệu, lịch sử) |
+
 ## Màn hình theo lộ trình
-Tất cả màn hình trong phạm vi giai đoạn 0–8 và S1–S5 đã có. Màn hình mới tiếp tục dùng lại DataTable, Field, Modal, Tabs, workflow timeline và upload tài liệu hiện có.
+Tất cả màn hình trong phạm vi giai đoạn 0–8 và S1–S6 đã có. Màn hình mới tiếp tục dùng lại DataTable, Field, Modal, Tabs, workflow timeline và upload tài liệu hiện có.
 
 ## Cấu trúc thư mục `web/src`
 `components/` · `layouts/` · `pages/` · `modules/` (workflow, documents, estimates, rfqs, vendors, purchasing, construction, finance, analytics, aios, intelligence, bim) · `hooks/` · `services/` (http, api, queryClient, tokenStore) · `stores/` (auth, ui, breadcrumb) · `types/` · `utils/` · `design-system/`.

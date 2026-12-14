@@ -41,7 +41,7 @@ export const levelInfo: Record<ExecutionLevel, { label: string; hint: string; to
 
 export const domains: Record<string, string> = {
   PROCUREMENT: 'Mua hàng', MATERIAL: 'Vật tư', FINANCE: 'Tài chính', SUPPLIER: 'Nhà cung cấp', DATA: 'Dữ liệu', WORKFLOW: 'Quy trình',
-  DOCUMENT: 'Tài liệu', PROJECT: 'Dự án', CONTRACT: 'Hợp đồng', TENDER: 'Đấu thầu', GENERAL: 'Chung',
+  DOCUMENT: 'Tài liệu', PROJECT: 'Dự án', CONTRACT: 'Hợp đồng', TENDER: 'Đấu thầu', BIM: 'BIM', BENCHMARK: 'Benchmark', GENERAL: 'Chung',
 };
 
 export const triggers: Record<string, string> = { EVENT: 'Sự kiện', SCHEDULE: 'Định kỳ', MANUAL: 'Thủ công', EVAL: 'Đánh giá', DELEGATION: 'Giao việc' };

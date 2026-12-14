@@ -222,6 +222,14 @@ public class IntelligenceTests(ConbaseFactory f)
     {
         var admin = await f.LoginAsync();
         var key = "test-dead-" + Guid.NewGuid().ToString("N");
+        var dispatcher = f.Services.GetRequiredService<AiEventDispatcher>();
+        // drain the backlog other tests left behind, so the batch below is guaranteed to reach this event
+        for (var i = 0; i < 50; i++)
+        {
+            await using var db0 = f.OpenDb();
+            if (await db0.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM ai.BusinessEvent WHERE Status = N'PENDING' AND (NextAttemptAt IS NULL OR NextAttemptAt <= SYSUTCDATETIME())") == 0) break;
+            await dispatcher.DispatchAsync(CancellationToken.None);
+        }
         long id;
         await using (var db = f.OpenDb())
             id = await db.ExecuteScalarAsync<long>("""
@@ -229,7 +237,6 @@ public class IntelligenceTests(ConbaseFactory f)
                 OUTPUT inserted.Id
                 SELECT TOP 1 Id, N'FieldIssue.Created', N'ops.FieldIssue', N'{not json', @key, N'MANUAL' FROM core.Tenant WHERE TenantCode = N'T1'
                 """, new { key });
-        var dispatcher = f.Services.GetRequiredService<AiEventDispatcher>();
 
         await dispatcher.DispatchAsync(CancellationToken.None);
         await using (var db = f.OpenDb())
