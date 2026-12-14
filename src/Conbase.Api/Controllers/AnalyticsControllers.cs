@@ -82,3 +82,56 @@ public sealed class DashboardsController(BoardService svc) : ApiControllerBase
     [HttpPut("{id:long}/layout")] public async Task<ActionResult<ApiResponse<BoardDetail>>> Layout(long id, IReadOnlyList<WidgetPosition> positions) => Ok(await svc.LayoutAsync(id, positions));
     [HttpPut("{id:long}/shares")] public async Task<ActionResult<ApiResponse<BoardDetail>>> Share(long id, IReadOnlyList<ShareInput> shares) => Ok(await svc.ShareAsync(id, shares));
 }
+
+public sealed record MeasureStatusInput(bool Active, string RowVersion);
+public sealed record DimensionActiveInput(bool Active);
+
+/// <summary>Report Studio semantic layer: data catalogue with business meaning, relationships, dimensions, KPI / formula registry.</summary>
+[Route("api/studio/model")]
+public sealed class StudioModelController(Conbase.Application.Analytics.Semantic.SemanticModelService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.SemanticModelDto>>> Get() => Ok(await svc.GetAsync());
+
+    [HttpPost("measures")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.ModelMeasureDto>>> CreateMeasure(Conbase.Application.Analytics.Semantic.MeasureInput input) =>
+        Created(await svc.CreateMeasureAsync(input));
+
+    [HttpPut("measures/{id:long}")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.ModelMeasureDto>>> UpdateMeasure(long id, Conbase.Application.Analytics.Semantic.MeasureInput input) =>
+        Ok(await svc.UpdateMeasureAsync(id, input));
+
+    [HttpPost("measures/{id:long}/status")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.ModelMeasureDto>>> MeasureStatus(long id, MeasureStatusInput input) =>
+        Ok(await svc.SetMeasureStatusAsync(id, input.Active, input.RowVersion));
+
+    [HttpGet("measures/{id:long}/versions")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<Conbase.Application.Analytics.Semantic.MeasureVersionDto>>>> Versions(long id) => Ok(await svc.VersionsAsync(id));
+
+    [HttpPost("formulas/check")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.FormulaCheckResult>>> CheckFormula(Conbase.Application.Analytics.Semantic.FormulaCheckInput input) =>
+        Ok(await svc.CheckFormulaAsync(input));
+
+    [HttpPut("fields/{id:long}/policy")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.ModelFieldDto>>> FieldPolicy(long id, Conbase.Application.Analytics.Semantic.FieldPolicyInput input) =>
+        Ok(await svc.SetFieldPolicyAsync(id, input));
+
+    [HttpPost("dimensions")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.ModelDimensionDto>>> CreateDimension(Conbase.Application.Analytics.Semantic.DimensionInput input) =>
+        Created(await svc.CreateDimensionAsync(input));
+
+    [HttpPost("dimensions/{id:long}/status")]
+    public async Task<ActionResult<ApiResponse<bool>>> DimensionStatus(long id, DimensionActiveInput input) { await svc.SetDimensionActiveAsync(id, input.Active); return Ok(true); }
+
+    [HttpGet("query-log")]
+    public async Task<ActionResult<ApiResponse<PagedResult<Conbase.Application.Analytics.Semantic.QueryLogRow>>>> QueryLog([FromQuery] ListQuery q) =>
+        Ok(await svc.QueryLogAsync(q));
+}
+
+[Route("api/studio/query")]
+public sealed class StudioQueryController(Conbase.Application.Analytics.Semantic.SemanticQueryService svc) : ApiControllerBase
+{
+    /// <summary>Semantic query: measures × dimensions × filters, permission-checked per source at execution time.</summary>
+    [HttpPost]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.SemanticResult>>> Run(Conbase.Application.Analytics.Semantic.SemanticQuery q, CancellationToken ct) =>
+        Ok(await svc.RunAsync(q, "EXPLORE", ct));
+}

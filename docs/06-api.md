@@ -543,3 +543,16 @@ Quy tắc đồng bộ: phòng ban khớp theo `ref` (phòng ban cùng mã chưa
 | POST / PUT | ``, `/{id}` | `{agentId?, domain?, toolCode?, maxLevel OBSERVE/RECOMMEND/PROPOSE/EXECUTE, note, rowVersion}`; trùng → 409 |
 | POST | `/{id}/deactivate` | `{rowVersion}` |
 | GET | `/effective?agentId&toolCode` | `{level, agentLevel, cappedBy[]}` |
+
+### `/api/studio` – Report Studio · Semantic layer (xem: bất kỳ quyền `rpt.*`)
+| Phương thức | Đường dẫn | Ghi chú |
+|---|---|---|
+| GET | `/model` | `{sources, relationships, dimensions, measures, capabilities, functions}`; thông tin kỹ thuật (view, quyền nguồn) chỉ khi có `rpt.datasource.manage`; mỗi chỉ tiêu có `accessible`, `sensitive`, `dimensions` phân tích được |
+| POST | `/query` | `{measures[≤12], dimensions[{dimension, bucket?}≤6], filters[{dimension, op, value/value2/values}], sort[{key, desc}], limit?, includeTotals}` → `{columns, rows, totals, truncated, lineage[], warnings[], subQueries, durationMs}`; nguồn/trường không có quyền → 403; cấu hình sai → 400 |
+| POST | `/model/formulas/check` | `{expression, measureCode?}` → `{valid, error, position, canonical, references, baseMeasures, sources}` |
+| POST / PUT | `/model/measures`, `/model/measures/{id}` | `rpt.model.manage`; BASE `{sourceCode, fieldCode, aggregate, filters}` hoặc FORMULA `{expression}`; PUT cần `rowVersion` (409), chỉ tiêu hệ thống → 403, tạo phiên bản mới |
+| POST | `/model/measures/{id}/status` | `{active, rowVersion}`; đang được công thức khác dùng → 400 |
+| GET | `/model/measures/{id}/versions` | Lịch sử phiên bản |
+| PUT | `/model/fields/{id}/policy` | `rpt.datasource.manage`; `{sensitive: true/false/null}` (null = mặc định) |
+| POST | `/model/dimensions`, `/model/dimensions/{id}/status` | `rpt.model.manage` |
+| GET | `/model/query-log?page&pageSize` | Quản trị nguồn thấy mọi người, người khác chỉ thấy của mình |

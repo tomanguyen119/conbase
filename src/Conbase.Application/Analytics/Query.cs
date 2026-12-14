@@ -16,7 +16,8 @@ public sealed record DataFieldRow(long Id, long DataSourceId, string FieldCode, 
 
 public sealed record DataSource(DataSourceRow Source, IReadOnlyList<DataFieldRow> Fields);
 
-public sealed record FieldDto(string FieldCode, string DisplayName, string DataType, bool Filterable, bool Groupable, IReadOnlyList<string> Aggregates);
+public sealed record FieldDto(string FieldCode, string DisplayName, string DataType, bool Filterable, bool Groupable, IReadOnlyList<string> Aggregates,
+    bool Sensitive = false);
 
 /// <param name="Accessible">The caller holds the source's required permission; otherwise the source is listed but cannot be run.</param>
 /// <param name="ViewName">Only for holders of rpt.datasource.manage.</param>

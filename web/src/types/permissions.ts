@@ -48,7 +48,7 @@ export const P = {
     issueReport: 'ops.issue.report', issueManage: 'ops.issue.manage', issueVerify: 'ops.issue.verify',
   },
   eqp: { view: 'eqp.equipment.view', manage: 'eqp.equipment.manage' },
-  rpt: { view: 'rpt.report.view', manage: 'rpt.report.manage', dashboardManage: 'rpt.dashboard.manage', dataSourceManage: 'rpt.datasource.manage' },
+  rpt: { view: 'rpt.report.view', manage: 'rpt.report.manage', dashboardManage: 'rpt.dashboard.manage', dataSourceManage: 'rpt.datasource.manage', modelManage: 'rpt.model.manage', sensitiveView: 'rpt.sensitive.view' },
   ai: {
     use: 'ai.assistant.use', providerManage: 'ai.provider.manage', actionConfirm: 'ai.action.confirm',
     agentView: 'ai.agent.view', agentManage: 'ai.agent.manage', runControl: 'ai.run.control', automationManage: 'ai.automation.manage',

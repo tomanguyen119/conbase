@@ -268,3 +268,16 @@ Quyền mới: `ops.issue.report`, `ops.issue.manage`, `ops.issue.verify`, `fin.
 | Agent quyền tối thiểu | Agent mẫu DRAFT/OBSERVE, vai trò `AI_AGENT_INTEL` chỉ `.view`, không có công cụ ghi | `UnifiedIntelligenceTests` |
 | Sự kiện tin cậy | Checkpoint, không bỏ qua sự kiện chưa ổn định, idempotent theo dự án, thử lại, dead-letter, mã truy vết, audit khi chạy lại | `UnifiedIntelligenceTests` |
 | Quyền | `intel.insight.view` (xem: ban lãnh đạo, PM, kế toán, kỹ sư công trường, admin), `intel.recommendation.manage` (quyết định khuyến nghị: PM, admin); vai trò `AI_AGENT_INTEL` chỉ đọc cho agent | Bootstrapper, E2E |
+
+## Quy tắc Report Studio – Semantic layer (Phase 1)
+| Quy tắc | Cách thực thi | Kiểm chứng |
+|---|---|---|
+| Không SQL tùy ý, kể cả từ AI | Người dùng/AI chỉ gửi cấu hình ngữ nghĩa (mã chỉ tiêu, chiều, điều kiện); planner sinh truy vấn có cấu trúc → `QueryValidator` → `ReportSql.Compile` (định danh từ danh mục, giá trị tham số hóa) → `conbase_report_reader` chỉ SELECT `rpt.vw_*` | `SemanticLayerTests` (chèn mã ở mã chỉ tiêu/chiều/giá trị lọc bị từ chối) |
+| Chỉ quan hệ đã duyệt | Không JOIN bảng sự kiện; chiều ngoài nguồn chỉ qua `rpt.DataSourceJoin` MANY_TO_ONE đang hiệu lực | `SemanticLayerTests` |
+| Quyền tại thời điểm chạy | Mỗi truy vấn con kiểm tra quyền nguồn, phạm vi dự án, trường nhạy cảm; tenant luôn bị ép | `SemanticLayerTests`, E2E (PM 403 công nợ) |
+| Dữ liệu nhạy cảm | `rpt.sensitive.view`; chính sách theo tenant (`rpt.FieldPolicy`, cần `rpt.datasource.manage`, audit); áp cho cột, lọc, chỉ tiêu, lưu báo cáo/widget | `SemanticLayerTests`, E2E |
+| Công thức không phải code | AST giới hạn kích thước/độ sâu, danh sách hàm cố định, không vòng lặp, tính bằng decimal | `FormulaTests` |
+| Không bịa số | Thiếu dữ liệu → “—” (NullRule NULL) hoặc 0 theo định nghĩa công khai; cảnh báo khi cắt dòng/không có dữ liệu | `SemanticLayerTests`, Vitest |
+| Cách ly tenant | Chỉ tiêu của tenant khác không thấy, không chạy được, không xem được phiên bản (404) | `SemanticLayerTests` |
+| Nhật ký | Mọi lần chạy (kể cả bị từ chối) ghi `rpt.QueryLog`; mọi thay đổi mô hình ghi audit | `SemanticLayerTests` |
+| Quyền | `rpt.model.manage`, `rpt.sensitive.view` (ban giám đốc, quản trị); xem Studio cần một quyền `rpt.*` | Bootstrapper, E2E (kỹ sư 403) |

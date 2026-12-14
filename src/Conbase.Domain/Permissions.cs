@@ -288,6 +288,10 @@ public static class Permissions
         public const string DashboardManage = "rpt.dashboard.manage";
         /// <summary>See the technical catalogue (view names, required permissions). Data sources themselves are managed by migrations only.</summary>
         public const string DataSourceManage = "rpt.datasource.manage";
+        /// <summary>Maintain the semantic model of the tenant: KPI / formula registry (measures, versions) and custom dimensions.</summary>
+        public const string ModelManage = "rpt.model.manage";
+        /// <summary>Use fields flagged sensitive (unit prices, bid prices…) in reports, dashboards and AI answers.</summary>
+        public const string SensitiveView = "rpt.sensitive.view";
     }
 
     public static class Ai

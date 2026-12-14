@@ -73,7 +73,8 @@ public sealed record ShareTarget(long Id, string Name, string? Sub);
 public sealed record ShareTargets(IReadOnlyList<ShareTarget> Users, IReadOnlyList<ShareTarget> Roles);
 
 /// <summary>Catalogue + ad-hoc queries for the report designer. Execution always goes through the whitelist validator and the scoped engine.</summary>
-public sealed class AnalyticsService(IReportEngine engine, IAuthorizationService authz, ICurrentUser me, IReportRepository repo)
+public sealed class AnalyticsService(IReportEngine engine, IAuthorizationService authz, ICurrentUser me, IReportRepository repo,
+    Semantic.ISemanticModelRepository model)
 {
     /// <summary>Internal users and roles a report / dashboard can be shared with (names only).</summary>
     public async Task<ShareTargets> ShareTargetsAsync(string? search)
@@ -92,9 +93,11 @@ public sealed class AnalyticsService(IReportEngine engine, IAuthorizationService
             && !perms.Contains(Permissions.Report.DataSourceManage))
             throw new ForbiddenException();
         var technical = perms.Contains(Permissions.Report.DataSourceManage);
+        var sensitive = await SensitiveAsync();
         return (await engine.SourcesAsync())
             .Select(s => new DataSourceDto(s.Source.SourceCode, s.Source.DisplayName, s.Source.ModuleCode, perms.Contains(s.Source.RequiredPermission),
-                s.Fields.OrderBy(f => f.SortOrder).Select(f => new FieldDto(f.FieldCode, f.DisplayName, f.DataType, f.IsFilterable, f.IsGroupable, f.Aggregates)).ToList(),
+                s.Fields.OrderBy(f => f.SortOrder).Select(f => new FieldDto(f.FieldCode, f.DisplayName, f.DataType, f.IsFilterable, f.IsGroupable, f.Aggregates,
+                    sensitive.Contains(f.Id))).ToList(),
                 technical ? s.Source.ViewName : null, technical ? s.Source.RequiredPermission : null, s.Source.MaxRows))
             .ToList();
     }
@@ -107,6 +110,20 @@ public sealed class AnalyticsService(IReportEngine engine, IAuthorizationService
         var source = await SourceAsync(sourceCode);
         return await RunAsync(source, spec, null);
     }
+
+    /// <summary>Sensitive fields (unit prices, bid prices…) need rpt.sensitive.view – as columns and as filters alike.</summary>
+    internal async Task EnsureFieldsAllowedAsync(ValidatedQuery query)
+    {
+        var used = query.Columns.Where(c => c.Field is not null).Select(c => c.Field!).Concat(query.Filters.Select(f => f.Field)).ToList();
+        if (used.Count == 0) return;
+        var sensitive = await SensitiveAsync();
+        var hit = used.FirstOrDefault(f => sensitive.Contains(f.Id));
+        if (hit is not null && !await authz.HasPermissionAsync(Permissions.Report.SensitiveView))
+            throw new ForbiddenException($"Trường “{hit.DisplayName}” là dữ liệu nhạy cảm – bạn chưa được cấp quyền xem.");
+    }
+
+    private IReadOnlySet<long>? _sensitive;
+    private async Task<IReadOnlySet<long>> SensitiveAsync() => _sensitive ??= await model.SensitiveFieldIdsAsync(me.TenantId);
 
     internal async Task<DataSource> SourceAsync(string code) =>
         (await engine.SourcesAsync()).FirstOrDefault(s => s.Source.SourceCode == code)
@@ -121,6 +138,8 @@ public sealed class AnalyticsService(IReportEngine engine, IAuthorizationService
         var query = QueryValidator.Validate(source, spec, limitCap);
         if (!await authz.HasPermissionAsync(source.Source.RequiredPermission))
             throw new ForbiddenException($"Bạn không có quyền xem dữ liệu “{source.Source.DisplayName}”.");
+        // field-level protection, checked on every execution (a saved report or widget does not keep the rights of its author)
+        await EnsureFieldsAllowedAsync(query);
         var scope = await authz.GetProjectScopeAsync(source.Source.RequiredPermission);
         return await engine.ExecuteAsync(query, new ReportScope(me.TenantId, me.CompanyId, me.UserId, scope));
     }
@@ -193,6 +212,7 @@ public sealed class ReportService(IReportRepository repo, AnalyticsService analy
         var validated = QueryValidator.Validate(source, i.Query);
         if (!await authz.HasPermissionAsync(source.Source.RequiredPermission))
             throw new ForbiddenException($"Bạn không có quyền xem dữ liệu “{source.Source.DisplayName}”.");
+        await analytics.EnsureFieldsAllowedAsync(validated);
         return (source, JsonSerializer.Serialize(i.Query, AnalyticsService.Json), AnalyticsService.VisualJson(i.Visual, validated.Columns.Count));
     }
 
@@ -377,6 +397,7 @@ public sealed class BoardService(IReportRepository repo, AnalyticsService analyt
             throw ValidationException.For("query", "Biểu đồ cần một cột nhóm và ít nhất một cột tổng hợp.");
         if (!await authz.HasPermissionAsync(source.Source.RequiredPermission))
             throw new ForbiddenException($"Bạn không có quyền xem dữ liệu “{source.Source.DisplayName}”.");
+        await analytics.EnsureFieldsAllowedAsync(q);
         var visual = AnalyticsService.VisualJson((i.Visual ?? new ReportVisual(type)) with { Type = type }, q.Columns.Count);
         return (source, JsonSerializer.Serialize(i.Query, AnalyticsService.Json), visual);
     }

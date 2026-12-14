@@ -1,0 +1,99 @@
+# 11. CONBASE AI Report & Dashboard Studio
+
+Tài liệu này là kết quả **Phase 0 (audit)** và là tài liệu kiến trúc sống của Report Studio. Mỗi phase khi xong cập nhật mục “Trạng thái”.
+
+## 1. Audit hiện trạng (trước Report Studio)
+
+Phân loại: **A** đã hoàn thiện · **B** có một phần · **C** chỉ có giao diện · **D** có backend thiếu frontend · **E** chưa có.
+
+| Thành phần | Hiện có (giai đoạn 6 và sau đó) | Loại |
+|---|---|---|
+| Danh mục nguồn dữ liệu | `rpt.DataSource` + `rpt.DataSourceField`: 10 view `rpt.vw_*` (dự án, sổ chi phí, phải trả, phải thu, PO, hợp đồng, tồn kho, lệnh chi, nghiệm thu, sự cố), mỗi trường có kiểu, phép gộp được phép, cờ lọc/nhóm; chỉ quản lý bằng migration | A (phạm vi hẹp) |
+| Secure Query Engine | `QueryValidator` (chỉ trường trong danh mục, giá trị lọc thành tham số có kiểu) → `ReportSql.Compile` (định danh lấy từ danh mục, kiểm tra regex, ngoặc vuông) → chạy dưới `EXECUTE AS USER conbase_report_reader` (chỉ SELECT được `rpt.vw_*`), timeout 30 s, giới hạn dòng, ép tenant/công ty/phạm vi dự án | A (một nguồn/truy vấn) |
+| Quan hệ giữa nguồn | Bảng `rpt.DataSourceJoin` có sẵn nhưng **chưa dùng**, chưa có dữ liệu | E |
+| Measures / Dimensions / Formula registry | Không có; mỗi báo cáo tự chọn SUM/COUNT trên trường | E |
+| Quyền theo trường (dữ liệu nhạy cảm) | Không có | E |
+| Nhật ký thực thi truy vấn | Không có (chỉ audit lưu/sửa báo cáo) | E |
+| Report Builder | `/reports`: chọn 1 nguồn → cột/gộp/nhóm theo ngày/lọc/sắp xếp → bảng hoặc 1 biểu đồ (KPI, BAR, LINE, AREA, PIE, DONUT, TABLE, PROGRESS); lưu, chia sẻ người/vai trò, xuất Excel 1 sheet | B |
+| Dashboard Builder | `/dashboards`: widget từ nguồn, lưới vị trí/kích thước, chia sẻ, widget không có quyền hiện “Không có quyền” | B (chưa cross-filter, drill, template, bộ lọc chung) |
+| Version báo cáo | Không (chỉ rowversion chống ghi đè) | E |
+| Biểu đồ | recharts (MIT) trên web; một trục | B |
+| Excel | ClosedXML (MIT) – xuất danh sách; `SpreadsheetReader` đọc giá trị ô (S2/S4) | B (chưa đọc định dạng/merge/công thức, chưa template) |
+| PDF | Chỉ đọc (PdfPig); chưa có thư viện xuất PDF | E |
+| Lập lịch & phân phối | Hạ tầng job nền (`BackgroundJobs`), e-mail (hàng đợi SMTP), thông báo, quản lý tài liệu – chưa có lịch báo cáo | E (hạ tầng có sẵn) |
+| AI | AI Gateway nhiều nhà cung cấp, ngân sách token, công cụ, đề xuất cần người xác nhận; AI OS (agent, mức tự chủ, sự kiện); “Hỏi Conbase” theo quy tắc (S9). Client LLM chỉ gửi văn bản, chưa gửi ảnh | B |
+| OCR ảnh | Không có | E |
+| Phân quyền báo cáo | `rpt.report.view`, `rpt.report.manage`, `rpt.dashboard.manage`, `rpt.datasource.manage`; quyền nguồn (`RequiredPermission`) + phạm vi dự án kiểm tra **mỗi lần chạy** | A |
+
+**Kết luận:** nền an toàn (danh mục cho phép + trình biên dịch tham số hóa + principal chỉ đọc) đã đúng hướng và được giữ nguyên. Report Studio **mở rộng schema `rpt`** thay vì tạo bộ bảng `BI_*` song song (yêu cầu “không tạo module trùng lặp”); các tên `BI_*` trong yêu cầu được ánh xạ như bảng ở §3.
+
+## 2. Kiến trúc tích hợp
+
+```
+Phân hệ ERP ─► rpt.vw_* (view chỉ đọc, có TenantId/CompanyId/ProjectId, đã loại bản ghi xóa)
+            ─► Semantic Layer: nguồn · trường (vai trò, nhạy cảm) · quan hệ · chiều · chỉ tiêu · công thức (có phiên bản)
+            ─► Semantic Query Planner: chỉ tiêu → truy vấn con theo nguồn (drill-across), không JOIN tùy ý
+            ─► Secure Query Engine (có sẵn): kiểm tra danh mục → SQL tham số → EXECUTE AS conbase_report_reader
+            ─► Merge + Formula Engine (C#, AST, không thực thi code) → kết quả + tổng + dòng dõi dữ liệu + cảnh báo
+            ─► Report / Dashboard definitions (phiên bản) ─► Render · Export · Schedule · AI agents
+```
+
+Nguyên tắc chính xác số liệu:
+- **Không JOIN trực tiếp giữa các bảng sự kiện** (tránh nhân bản dòng làm sai tổng). Chỉ tiêu từ nhiều nguồn được tính **riêng ở từng nguồn** theo cùng chiều phân tích, rồi ghép theo khóa chiều (drill-across).
+- Chiều không có trong nguồn chỉ được lấy qua **quan hệ đã khai báo** nhiều-một (ví dụ sổ chi phí → dự án để phân tích theo giám đốc dự án); chỉ cho phép với phép gộp cộng dồn được (SUM, COUNT, MIN, MAX).
+- Công thức KPI tính **sau khi gộp** ở độ chi tiết của báo cáo (tỷ lệ của tổng, không phải tổng của tỷ lệ); dòng tổng tính bằng truy vấn tổng riêng, không cộng các dòng.
+- Tài chính phân biệt rõ: giá trị hợp đồng doanh thu (REVENUE·COMMITTED), doanh thu ghi nhận (REVENUE·INCURRED), tiền đã thu (REVENUE·SETTLED), chi phí cam kết (COST·COMMITTED), chi phí thực tế (COST·INCURRED), đã thanh toán (COST·SETTLED), công nợ (phải trả/phải thu còn mở).
+- AI không bao giờ viết SQL: AI chỉ đề xuất **cấu hình truy vấn ngữ nghĩa** (chiều, chỉ tiêu, bộ lọc), cấu hình này đi qua đúng bộ kiểm tra và quyền của người dùng.
+
+## 3. Ánh xạ bảng yêu cầu → schema
+
+| Yêu cầu | Bảng Conbase |
+|---|---|
+| BI_DataSources, BI_Entities, BI_Fields | `rpt.DataSource` (+ Description, EntityName, Grain), `rpt.DataSourceField` (+ Description, Role, IsSensitive) |
+| BI_Relationships | `rpt.DataSourceJoin` (+ Cardinality, Description, IsActive) |
+| BI_Dimensions | `rpt.Dimension`, `rpt.DimensionBinding` |
+| BI_Measures, BI_Formulas, BI_SemanticModels | `rpt.Measure` (BASE = gộp một trường; FORMULA = công thức trên chỉ tiêu), `rpt.MeasureVersion` |
+| BI_DataPermissions | Quyền nguồn (`RequiredPermission`) + phạm vi dự án (có sẵn) + `rpt.FieldPolicy` (nhạy cảm theo tenant) + quyền `rpt.sensitive.view` |
+| BI_ReportExecutionLogs (một phần) | `rpt.QueryLog` |
+| BI_Report*, BI_Dashboard*, BI_*Templates, BI_ReportSchedules, BI_AI* | Các phase sau, mở rộng `rpt.Report`, `rpt.Dashboard`, `rpt.Widget`, `rpt.Share` |
+
+## 4. Lộ trình & trạng thái
+
+| Phase | Nội dung | Trạng thái |
+|---|---|---|
+| 0 | Audit, Feature Gap, kiến trúc | ✅ |
+| 1 | Semantic Data Layer: nguồn mở rộng, quan hệ, chiều, chỉ tiêu, công thức có phiên bản, quyền theo trường, Semantic Query Engine, nhật ký truy vấn, màn hình Studio + Mô hình dữ liệu + Khám phá | ✅ (§5) |
+| 2 | Report Builder nhiều phần (bảng, ma trận, biểu đồ, KPI), Formula Builder trường tính, Filter Builder, version | |
+| 3 | Dashboard Builder: bộ lọc chung, cross-filter, drill-down/through, template theo vai trò | |
+| 4 | AI Report/Dashboard Generator (ngôn ngữ tự nhiên → cấu hình, sửa tăng dần, giải thích có nguồn) | |
+| 5 | Excel & Image Template Intelligence | |
+| 6 | Lập lịch, phân phối, Export Engine (Excel template, PDF, CSV) chạy nền | |
+| 7 | Phân tích nâng cao | |
+
+## 5. Phase 1 – Semantic Data Layer (đã xong)
+
+**Cơ sở dữ liệu (V019, idempotent):**
+- Mở rộng `rpt.DataSource` (mô tả, thực thể, độ chi tiết “một dòng là gì”), `rpt.DataSourceField` (mô tả, vai trò Chiều/Số đo/Thuộc tính, nhạy cảm mặc định), `rpt.DataSourceJoin` (bản số, mô tả, hiệu lực).
+- 5 view mới chỉ đọc: `vw_ProjectBudget` (dòng ngân sách đã duyệt hiện hành), `vw_PurchaseOrderLine` (dòng PO + nhóm vật tư, ĐVT, mã chi phí), `vw_WbsItem`, `vw_FieldIssue`, `vw_TenderPackage` → **15 nguồn**; quyền SELECT cấp lại cho `conbase_report_reader`.
+- Bảng mới: `rpt.Dimension`, `rpt.DimensionBinding`, `rpt.Measure`, `rpt.MeasureVersion`, `rpt.FieldPolicy`, `rpt.QueryLog`.
+- Dữ liệu định nghĩa hệ thống (không phải dữ liệu nghiệp vụ): 14 quan hệ nhiều–một tới Dự án, **10 chiều** (Dự án, Thời gian Năm›Quý›Tháng›Ngày, Mã chi phí, Đối tác, Chi nhánh, Giám đốc dự án, Chủ đầu tư, Trạng thái dự án, Vật tư, Nhóm vật tư; 49 liên kết chiều–nguồn), **34 chỉ tiêu** (25 gốc + 9 công thức), mỗi chỉ tiêu có phiên bản 1.
+- Phân biệt tài chính: *Giá trị hợp đồng doanh thu*, *Doanh thu ghi nhận*, *Tiền đã thu*, *Chi phí cam kết*, *Chi phí thực tế*, *Chi phí đã thanh toán*, *Ngân sách được duyệt*, *Công nợ phải trả/phải thu còn lại / quá hạn* là các chỉ tiêu riêng, không thay thế cho nhau.
+
+**Semantic Query Engine** (`SemanticQueryService`):
+1. Kiểm tra cấu hình: ≤ 12 chỉ tiêu, ≤ 6 chiều, ≤ 20 điều kiện, ≤ 16 truy vấn con; mã chiều/chỉ tiêu phải có trong mô hình và đang hiệu lực.
+2. Lập kế hoạch: công thức được mở thành chỉ tiêu gốc; chỉ tiêu gốc gom theo (nguồn, bộ lọc cố định) → **mỗi nhóm là một truy vấn con trên một nguồn** (drill-across, không JOIN các bảng sự kiện).
+3. Chiều không có trong nguồn chỉ đi qua **quan hệ nhiều–một đã duyệt** (truy vấn tra cứu riêng trên nguồn gốc của chiều); chỉ SUM/COUNT/MIN/MAX được gộp lại như vậy, AVG/COUNT_DISTINCT → từ chối có giải thích. Bộ lọc không áp được cho một chỉ tiêu → từ chối (không âm thầm bỏ lọc).
+4. Mỗi truy vấn con chạy qua `AnalyticsService.RunAsync` có sẵn: quyền nguồn, phạm vi dự án, quyền trường nhạy cảm, SQL tham số hóa, `EXECUTE AS conbase_report_reader`, timeout 30 s, giới hạn dòng – **kiểm tra quyền ở thời điểm chạy**.
+5. Ghép theo khóa chiều; công thức tính sau khi gộp (AST, số thập phân, chia 0 → trống); **dòng tổng** chạy lại kế hoạch không có chiều → tỷ lệ của tổng. Quy tắc thiếu dữ liệu: ZERO hoặc NULL (NULL hiển thị “—”, không bao giờ là 0).
+6. Kết quả có **nguồn gốc số liệu** (lineage: chỉ tiêu, phiên bản, nguồn, trường, phép gộp, bộ lọc, công thức chuẩn hóa, trường thời gian) và **cảnh báo** (bị cắt dòng, không có dữ liệu, thời gian khác nghĩa giữa các nguồn, dòng tổng gồm dòng không tính được ở chi tiết).
+7. Mỗi lần chạy ghi `rpt.QueryLog` (người, nguồn, chỉ tiêu, chiều, số truy vấn con, số dòng, thời gian, kết quả OK/TRUNCATED/DENIED/INVALID/ERROR/TIMEOUT).
+
+**Ngôn ngữ công thức** (`Formula`): tham chiếu `[MA_CHI_TIEU]`, số, `+ - * /`, so sánh, AND/OR/NOT, hàm IF, ROUND, ABS, MIN, MAX, COALESCE, DIVIDE, PCT; bộ phân tích đệ quy → AST, giới hạn 1000 ký tự / độ sâu 30 / 200 nút; **không bao giờ thực thi như code**. Lưu công thức: tham chiếu phải tồn tại và đang hiệu lực, không tự tham chiếu, không vòng lặp, độ sâu lồng ≤ 10. Sửa chỉ tiêu → phiên bản mới (lý do thay đổi), mã bất biến, rowversion chống ghi đè; chỉ tiêu hệ thống không sửa được; ngừng dùng bị chặn nếu công thức khác đang dùng.
+
+**Dữ liệu nhạy cảm:** mặc định *Đơn giá* dòng PO và *Giá dự thầu*; quản trị chỉnh theo tenant (`rpt.FieldPolicy`). Không có `rpt.sensitive.view` → trường nhạy cảm bị từ chối (403) khi dùng làm cột, điều kiện lọc, chỉ tiêu, và khi lưu báo cáo/widget có sẵn.
+
+**Quyền mới:** `rpt.model.manage` (tạo/sửa chỉ tiêu, công thức, chiều), `rpt.sensitive.view`. Chính sách trường nhạy cảm cần `rpt.datasource.manage`.
+
+**Màn hình:** `/studio` (Report Studio), `/studio/explore` (Khám phá số liệu), `/studio/model` (Mô hình dữ liệu & chỉ số).
+
+**Kiểm thử Phase 1:** `FormulaTests` (30 ca), `SemanticLayerTests` (4 kịch bản tích hợp trên dữ liệu tạo qua API nghiệp vụ: tổng chéo nguồn và tỷ lệ của tổng khớp SQL trực tiếp, phân quyền & nhạy cảm & chính sách theo tenant, từ chối cấu hình sai/chèn mã, sổ công thức có phiên bản và cách ly tenant), Vitest `studio.test.ts`, E2E `studio.e2e.cjs` (quản trị khám phá 121.500.000 / 100.000.000 = 121,5 %, tạo công thức v1→v2, PM chỉ thấy dự án mình và bị từ chối công nợ/đơn giá, kỹ sư không vào được Studio, điện thoại không tràn ngang).
