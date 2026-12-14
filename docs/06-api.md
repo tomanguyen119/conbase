@@ -315,6 +315,27 @@ Lỗi nghiệp vụ tiêu biểu (422/409): `ACCEPTANCE_EXCEEDS_CONTRACT`, `ACCE
 
 Đề xuất của agent/quy trình dùng chung `/api/ai/proposals` (loại `AGENT_TOOL`, `WORKFLOW_GATE`); xác nhận chạy với quyền người xác nhận.
 
+## Field + Cost Intelligence (S1) – `/api`
+| Phương thức | Đường dẫn | Quyền | Ghi chú |
+|---|---|---|---|
+| GET | `/projects/{id}/field-issues?status&severity&search&page` | `prj.project.view` | Danh sách vấn đề (có cờ quá hạn, số ảnh) |
+| POST | `/projects/{id}/field-issues` | `ops.issue.report` | Dự án phải đang thi công; `clientRequestId` → gửi lại trả bản cũ; khác nội dung 409 `CLIENT_REQUEST_REUSED` |
+| GET | `/projects/{id}/field-intelligence` | `prj.project.view` | Tổng hợp + cảnh báo hiện trường |
+| GET, PUT | `/field-issues/{id}` | xem / `ops.issue.report` (người tạo, người phụ trách hoặc `ops.issue.manage`) | Sau `RESOLVED` → 422 `ISSUE_LOCKED` |
+| POST | `/field-issues/{id}/start`, `/resolve` | `ops.issue.report` | Resolve: thiếu ảnh SAU → 422 `ISSUE_AFTER_PHOTO_REQUIRED`; HIGH/CRITICAL thiếu nguyên nhân → 400 |
+| POST | `/field-issues/{id}/verify`, `/return` | `ops.issue.verify` | Người xử lý tự xác nhận → 422 `FOUR_EYES`; trả lại cần lý do |
+| POST | `/field-issues/{id}/cancel` | `ops.issue.manage` | Cần lý do |
+| POST | `/field-issues/{id}/photos` | `ops.issue.report` | multipart: `file`, `stage` (BEFORE/DURING/AFTER), `takenAt`, `latitude`, `longitude`, `caption`, `clientRequestId` |
+| GET, POST | `/projects/{id}/site-photos` | xem / `ops.issue.report` | Ảnh hiện trường không gắn vấn đề (nhật ký) |
+| GET | `/site-photos/{id}/file` | `prj.project.view` | Tải ảnh (có kiểm tra phạm vi dự án) |
+| GET | `/projects/{id}/cost-intelligence` | `fin.profit.view` | Thực tế / kế hoạch / dự báo, EV (hoặc lý do), theo mã chi phí, xu hướng |
+| GET, POST | `/projects/{id}/profit-snapshots` | xem: `fin.profit.view`; chụp: + `fin.anomaly.manage` | Một dòng/dự án/ngày |
+| GET | `/projects/{id}/cost-anomalies?status&rule&page` | `fin.profit.view` | Mặc định OPEN + ACKNOWLEDGED; `status=ALL` lấy tất cả |
+| POST | `/projects/{id}/cost-anomalies/scan` | `fin.anomaly.manage` | `{found, new, cleared}` – quét lại không tạo trùng |
+| POST | `/cost-anomalies/{id}/status` | `fin.anomaly.manage` | `{status, note, rowVersion}`; RESOLVED/DISMISSED cần ghi chú; chuyển sai → 422 `INVALID_TRANSITION` |
+| POST | `/ai/os/events/{id}/requeue` | `ai.automation.manage` | Chỉ sự kiện `DEAD_LETTER`/`FAILED`, khác → 422 `EVENT_NOT_DEAD_LETTER` |
+| POST | `/ai/os/templates/s1-intelligence` | `ai.agent.manage` + `ai.automation.manage` + `core.role.manage` | Cài 2 agent S1 ở DRAFT; lần hai 409 `PILOT_INSTALLED` |
+
 ## HrOnline – `/api/integrations/hronline` (quyền `core.integration.manage`)
 | Method | Đường dẫn | Ghi chú |
 |---|---|---|

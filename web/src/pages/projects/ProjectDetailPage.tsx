@@ -16,6 +16,8 @@ import { BoqListCard } from '../../modules/estimates/BoqListCard';
 import { ProjectRfqCard } from '../../modules/rfqs/ProjectRfqCard';
 import { ProjectContractCard, ProjectCostCard, ProjectPurchasingCard } from '../../modules/purchasing/ProjectProcurementCards';
 import { ProjectFinanceTab } from '../../modules/finance/ProjectFinanceCards';
+import { ProjectFieldTab } from '../../modules/intelligence/FieldTab';
+import { ProjectProfitTab } from '../../modules/intelligence/ProfitTab';
 import { ProjectDiaryCard, ProjectProgressCard, ProjectQualityCard, ProjectSafetyCard, ProjectWarehouseCard } from '../../modules/construction/ProjectConstructionCards';
 import { adminApi, projectApi, workflowApi } from '../../services/api';
 import { HttpError } from '../../services/http';
@@ -182,6 +184,7 @@ export default function ProjectDetailPage() {
   const canLedger = useCan(P.fin.ledgerView);
   const canStock = useCan(P.inv.stockView);
   const canFinance = useCan(P.fin.budgetView, P.fin.reportView);
+  const canProfit = useCan(P.fin.profitView);
   useCrumb(`/projects/${id}`, q.data?.projectCode);
 
   if (q.isLoading) return <PageLoader />;
@@ -214,8 +217,8 @@ export default function ProjectDetailPage() {
         <Tabs idPrefix="prj" value={tab} onChange={k => setSp(s => { s.set('tab', k); return s; }, { replace: true })}
           items={[{ key: 'overview', label: 'Tổng quan' }, { key: 'members', label: 'Thành viên', count: p.members.filter(m => m.isActive).length }, { key: 'documents', label: 'Tài liệu', count: p.links.documents },
             ...(canBoq ? [{ key: 'boq', label: 'BOQ & dự toán' }] : []), ...(canRfq ? [{ key: 'rfq', label: 'Báo giá' }] : []),
-            ...(canPur ? [{ key: 'purchasing', label: 'Mua hàng' }] : []), ...(canCtr ? [{ key: 'contracts', label: 'Hợp đồng' }] : []), ...(canLedger ? [{ key: 'cost', label: 'Chi phí' }] : []), ...(canFinance ? [{ key: 'finance', label: 'Ngân sách & báo cáo' }] : []),
-            { key: 'progress', label: 'Tiến độ' }, { key: 'diary', label: 'Nhật ký' }, { key: 'quality', label: 'Chất lượng' }, { key: 'safety', label: 'An toàn' },
+            ...(canPur ? [{ key: 'purchasing', label: 'Mua hàng' }] : []), ...(canCtr ? [{ key: 'contracts', label: 'Hợp đồng' }] : []), ...(canLedger ? [{ key: 'cost', label: 'Chi phí' }] : []), ...(canFinance ? [{ key: 'finance', label: 'Ngân sách & báo cáo' }] : []), ...(canProfit ? [{ key: 'profit', label: 'Lợi nhuận' }] : []),
+            { key: 'field', label: 'Hiện trường' }, { key: 'progress', label: 'Tiến độ' }, { key: 'diary', label: 'Nhật ký' }, { key: 'quality', label: 'Chất lượng' }, { key: 'safety', label: 'An toàn' },
             ...(canStock ? [{ key: 'warehouse', label: 'Kho' }] : []), { key: 'approval', label: 'Phê duyệt' }]} />
       </div>
       <div role="tabpanel" id={`prj-panel-${tab}`} aria-labelledby={`prj-${tab}`}>
@@ -228,6 +231,8 @@ export default function ProjectDetailPage() {
         {tab === 'contracts' && canCtr && <ProjectContractCard projectId={p.id} canCreate={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}
         {tab === 'cost' && canLedger && <ProjectCostCard projectId={p.id} />}
         {tab === 'finance' && canFinance && <ProjectFinanceTab projectId={p.id} />}
+        {tab === 'profit' && canProfit && <ProjectProfitTab projectId={p.id} />}
+        {tab === 'field' && <ProjectFieldTab projectId={p.id} editable={p.status === 'ACTIVE'} />}
         {tab === 'progress' && <ProjectProgressCard projectId={p.id} editable={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}
         {tab === 'diary' && <ProjectDiaryCard projectId={p.id} editable={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}
         {tab === 'quality' && <ProjectQualityCard projectId={p.id} editable={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}

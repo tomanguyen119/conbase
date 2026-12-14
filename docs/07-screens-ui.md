@@ -87,11 +87,15 @@ Quy tắc biểu đồ: một trục y, bảng màu 8 màu cố định theo th�
 | `/ai/os` | **Trung tâm điều hành AI**: thẻ dừng khẩn cấp (bắt buộc lý do), KPI (agent đang chạy, đang xử lý, chờ duyệt, lỗi 24 giờ, tỷ lệ tự động hóa 30 ngày, chi phí/token tháng), cài pilot mua hàng; tab Agent, Lượt chạy (lọc trạng thái), Quy trình (kích hoạt/tạm dừng), Sự kiện (mô phỏng), Chi phí | `ai.agent.view` (+ quyền điều khiển tương ứng) |
 | `/ai/os/agents/:id` | **Chi tiết agent**: phiên bản (chỉ dẫn, mô hình, công cụ, giới hạn, ngưỡng tự chủ), đổi mức thực thi qua hộp thoại (lý do bắt buộc; EXECUTE khóa cho tới khi đạt đánh giá), vai trò/phạm vi danh tính, đăng ký sự kiện, chỉ số, bộ đánh giá + kết quả, bộ nhớ | `ai.agent.view` / `ai.agent.manage` / `ai.eval.run` |
 | `/ai/os/runs/:id` | **Chi tiết lượt chạy**: bước, token/chi phí, lần thử, nhật ký công cụ kèm quyết định chính sách, đề xuất liên quan, hủy/chạy lại, phản hồi Đúng/Sai/Bịa dữ liệu | `ai.agent.view` / `ai.run.control` |
+| `/projects/:id?tab=field` | **Hiện trường** (S1): thẻ số liệu (đang mở, mức cao, quá hạn, chờ xác nhận), cảnh báo đếm từ dữ liệu; danh sách lọc trạng thái/mức độ; “Báo vấn đề” với camera trực tiếp (`capture="environment"`), GPS tùy chọn; hàng chờ trên máy khi mất mạng (tự gửi khi có mạng, nút “Gửi lại”, báo cáo bị từ chối hiển thị lý do); hộp thoại vấn đề: ảnh TRƯỚC/SAU, nhận xử lý, ghi xử lý (khóa khi chưa có ảnh SAU), xác nhận/trả lại (ẩn với chính người xử lý), hủy | `prj.project.view`; thao tác cần `ops.issue.*` |
+| `/projects/:id?tab=profit` | **Lợi nhuận** (S1): ba nhóm số liệu gắn nhãn **Thực tế / Kế hoạch / Dự báo**, cảnh báo nguồn doanh thu và chi phí chưa gắn mã; EV/CPI/SPI hoặc danh sách lý do chưa tính; bảng bất thường (mức, bằng chứng, giá trị rủi ro) + hộp thoại quyết định có ghi chú; xu hướng lợi nhuận theo ngày; bảng theo mã chi phí ghi rõ phương pháp EAC; nút “Chụp số liệu”, “Quét bất thường” | `fin.profit.view` (tab ẩn nếu thiếu); nút cần `fin.anomaly.manage` |
+
+Tab Sự kiện của `/ai/os` (S1): lọc trạng thái, số lần thử, lỗi cuối, thời điểm thử lại kế tiếp; nút “Đưa lại hàng đợi” cho sự kiện `DEAD_LETTER`/lỗi (chỉ người có `ai.automation.manage`).
 
 Thẻ đề xuất ở `/ai/proposals` ghi rõ nguồn (“Đề xuất của agent X” / “Quy trình tự động”), lý do chính sách và liên kết tới lượt chạy.
 
 ## Màn hình theo lộ trình
-Tất cả màn hình trong phạm vi giai đoạn 0–8 đã có. Màn hình mới tiếp tục dùng lại DataTable, Field, Modal, Tabs, workflow timeline và upload tài liệu hiện có.
+Tất cả màn hình trong phạm vi giai đoạn 0–8 và S1 đã có. Màn hình mới tiếp tục dùng lại DataTable, Field, Modal, Tabs, workflow timeline và upload tài liệu hiện có.
 
 ## Cấu trúc thư mục `web/src`
-`components/` · `layouts/` · `pages/` · `modules/` (workflow, documents, estimates, rfqs, vendors, purchasing, construction, finance, analytics, aios) · `hooks/` · `services/` (http, api, queryClient, tokenStore) · `stores/` (auth, ui, breadcrumb) · `types/` · `utils/` · `design-system/`.
+`components/` · `layouts/` · `pages/` · `modules/` (workflow, documents, estimates, rfqs, vendors, purchasing, construction, finance, analytics, aios, intelligence) · `hooks/` · `services/` (http, api, queryClient, tokenStore) · `stores/` (auth, ui, breadcrumb) · `types/` · `utils/` · `design-system/`.

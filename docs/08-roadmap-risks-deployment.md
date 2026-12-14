@@ -13,6 +13,7 @@
 | 6 – Phân tích & AI | Report builder trên `rpt.vw_*` whitelist, dashboard động, AI Gateway (đề xuất có xác nhận, ngân sách token, log) | Không có đường SQL tùy ý; AI không tự thực thi nghiệp vụ rủi ro | ✅ |
 | 7 – Quản trị nền tảng & tích hợp | Cơ cấu tổ chức; kỳ kế toán (mở/khóa/mở lại có lý do); cấu hình quy trình phê duyệt + ủy quyền + leo thang SLA; tích hợp HrOnline (phòng ban, nhân viên, khóa người nghỉ việc, chi phí nhân công) | Tổ chức/kỳ/quy trình cấu hình hoàn toàn trên giao diện (không sửa SQL); người nghỉ việc ở HrOnline bị khóa ở Conbase sau lần đồng bộ kế tiếp; dữ liệu nhân sự một nguồn | ✅ (148 test backend, 53 test web, E2E `platform.e2e.cjs`; giới hạn xem mục 1d) |
 | 8 – AI OS tự chủ có kiểm soát | Agent registry (danh tính riêng, phiên bản, mức thực thi), tool engine + policy engine, sự kiện/outbox, quy trình tự động, đề xuất chờ người, dừng khẩn cấp, chi phí, đánh giá; pilot mua hàng đầu–cuối; Trung tâm điều hành AI | Pilot: tồn dưới định mức → đề nghị mua nháp do người xác nhận; đo accuracy/hallucination/chi phí; không đường nào để AI tự duyệt/ký/chuyển tiền | ✅ (153 test backend, 61 test web, E2E `aios.e2e.cjs`; giới hạn xem mục 1e) |
+| S1 – Field + Cost Intelligence | Vấn đề hiện trường hợp nhất + ảnh TRƯỚC/SAU, hàng chờ offline không trùng, xác nhận bốn mắt; lợi nhuận dự án tách thực tế/kế hoạch/dự báo, EAC có phương pháp, EV/CPI/SPI có điều kiện, ảnh chụp lợi nhuận theo ngày; 7 quy tắc phát hiện bất thường có bằng chứng; sự kiện có version/correlation/dead-letter; 2 agent chỉ đọc | Báo cáo mất mạng gửi lại đúng một lần; không tính CPI/SPI khi dữ liệu chưa đủ; quét lại không trùng, quyết định của người không bị ghi đè; không đường nào để hệ thống tự sửa ngân sách/giá HĐ | ✅ (160 test backend, 67 test web, E2E `intelligence.e2e.cjs`; giới hạn xem mục 1f) |
 
 **9 năng lực chiến lược (S0–S9)**: audit, gap CSDL/API, rủi ro và thứ tự triển khai ở [tài liệu 10](10-strategic-audit.md).
 
@@ -50,6 +51,14 @@
 - **Worker** chạy trong tiến trình API (chu kỳ `AiOs__WorkerIntervalSeconds`, mặc định 10 s; scanner `AiOs__ScannerIntervalMinutes`, mặc định 60 phút). Nhiều bản API cùng chạy: lượt chạy được nhận bằng cập nhật có điều kiện nên không chạy trùng, nhưng nên dồn worker về một bản khi tải lớn.
 - **Chi phí** tính theo đơn giá cấu hình của nhà cung cấp; ngân sách kiểm tra trước mỗi lần gọi nên lần cuối có thể vượt nhẹ.
 - **Mẫu vai trò**: tenant đã có cần cấp quyền `ai.*` mới cho vai trò khác ở “Vai trò & quyền”; vai trò `AI_AGENT_PROCUREMENT` phải tồn tại trước khi cài pilot.
+
+### 1f. Giới hạn đã biết của S1
+- **Hàng chờ offline** chỉ dành cho báo cáo vấn đề + ảnh (IndexedDB trên trình duyệt); nhật ký công trường và tiến độ vẫn cần mạng. Xóa dữ liệu trình duyệt trước khi gửi sẽ mất báo cáo chưa gửi (giao diện luôn hiển thị số báo cáo đang chờ).
+- **Quy tắc bất thường** dùng ngưỡng cố định (giá +15% so với trung vị, trùng hóa đơn 7 ngày, định mức +10%, đi trước tiến độ 15 điểm); chưa cấu hình theo tenant.
+- **Định mức vật tư** chỉ so các dòng dự toán cùng ĐVT cơ sở của vật tư; dòng khác ĐVT bị bỏ qua thay vì quy đổi.
+- **EV** cần ≥ 90% ngân sách gắn WBS – dự án lập ngân sách chỉ theo mã chi phí sẽ luôn thấy lý do thay cho CPI/SPI (đúng theo yêu cầu, không phải lỗi).
+- **Quét định kỳ** mỗi 6 giờ trong tiến trình API (`Jobs__Enabled`); nhiều bản API nên bật job ở một bản.
+- **Agent S1** được cài ở DRAFT; cần người kích hoạt và gán phạm vi dự án cho danh tính agent.
 
 Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + phân quyền/phạm vi + workflow + test + tài liệu + liên kết với dự án đều chạy.
 
@@ -102,7 +111,7 @@ ASPNETCORE_ENVIRONMENT=Production dotnet out/Conbase.Api.dll
 
 ### Kiểm thử trước khi phát hành
 ```bash
-dotnet test                                    # 148 test – cần SQL Server (tạo/xóa DB tạm)
+dotnet test                                    # 160 test – cần SQL Server (tạo/xóa DB tạm)
 cd web && npm run typecheck && npm run lint && npm test && npm run build
 node e2e/smoke.e2e.cjs                         # khi API + web đang chạy (BASE_URL, TENANT, ADMIN_USER, ADMIN_PASS)
 node e2e/commercial.e2e.cjs                    # giai đoạn 2: vật tư → NCC đăng ký → RFQ niêm phong → chọn thầu → CRM → đấu thầu → BOQ
@@ -111,5 +120,8 @@ node e2e/operations.e2e.cjs                    # giai đoạn 4: kho → nhập 
 node e2e/finance.e2e.cjs                       # giai đoạn 5: nghiệm thu → hồ sơ thanh toán → công nợ → kế hoạch tuần → lệnh chi → xác nhận chi
 node e2e/analytics.e2e.cjs                     # giai đoạn 6: cấu hình AI + ngân sách → báo cáo → bảng điều khiển → trợ lý đề xuất → xác nhận → PR nháp; người xem bị chặn
 node e2e/platform.e2e.cjs                      # giai đoạn 7: phòng ban → kỳ kế toán (khóa/mở lại có lý do) → thiết kế quy trình → ủy quyền → HrOnline (stub loopback): đồng bộ, khóa người nghỉ việc, chi phí nhân công
+node e2e/aios.e2e.cjs                          # giai đoạn 8: cài pilot → kích hoạt → sự kiện → đề xuất → người xác nhận → PR nháp; dừng khẩn cấp
+node e2e/intelligence.e2e.cjs                  # S1: kỹ sư (điện thoại) báo vấn đề có ảnh, báo khi mất mạng → gửi lại đúng 1 lần; ảnh SAU → xử lý; PM xác nhận (4 mắt);
+                                               #     tab Lợi nhuận: thực tế/kế hoạch/dự báo, lý do chưa tính CPI/SPI, quét bất thường, bỏ qua có lý do, quét lại không trùng
                                                # (đăng nhập nhiều lần: chạy lại liên tiếp có thể chạm giới hạn 60 lần/phút → chờ 1 phút)
 ```

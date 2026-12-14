@@ -77,7 +77,9 @@ public sealed class DocumentService(IDocumentRepository repo, IFileStorage stora
 
     /// <summary>Business entities a document may be linked to (whitelist – prevents arbitrary polymorphic links).</summary>
     public static readonly string[] LinkableEntities =
-        ["prj.Project", "core.Partner", "ctr.Contract", "tnd.TenderPackage", "pur.PurchaseOrder", "pur.Rfq", "acp.Acceptance", "acp.PaymentClaim", "ops.SiteDiary", "ops.Incident"];
+        ["prj.Project", "core.Partner", "ctr.Contract", "tnd.TenderPackage", "pur.PurchaseOrder", "pur.Rfq", "acp.Acceptance", "acp.PaymentClaim", "ops.SiteDiary", "ops.Incident", "ops.FieldIssue"];
+
+    public static readonly string[] ImageExtensions = [".jpg", ".jpeg", ".png", ".webp"];
 
     public async Task<PagedResult<DocumentListItem>> ListAsync(DocumentQuery q)
     {
@@ -127,6 +129,38 @@ public sealed class DocumentService(IDocumentRepository repo, IFileStorage stora
             return newId;
         });
         return (await repo.GetAsync(me.TenantId, me.CompanyId, id))!;
+    }
+
+    /// <summary>
+    /// Stores a file that belongs to a business record the CALLER has already authorised (e.g. a photo of a field issue the user may work on):
+    /// same validation (extension whitelist, magic bytes, size) and numbering as an upload, but no document-module permission is required.
+    /// Returns the new document id. Runs inside the caller's transaction when there is one.
+    /// </summary>
+    public async Task<long> StoreAttachmentAsync(UploadMeta meta, IncomingFile file, IReadOnlyCollection<string> allowedExtensions)
+    {
+        var (ext, safeName) = await ValidateFileAsync(file);
+        if (!allowedExtensions.Contains(ext)) throw ValidationException.For("file", $"Chỉ nhận tệp {string.Join(", ", allowedExtensions)}.");
+        if (!DocumentCategories.All.Contains(meta.Category)) throw ValidationException.For("category", "Loại tài liệu không hợp lệ.");
+        await using var content = file.Open();
+        var stored = await storage.SaveAsync(me.TenantId, content, ext, CancellationToken.None);
+        return await db.InTransactionAsync(async () =>
+        {
+            var docNo = await numbering.NextAsync("DOCUMENT", "TL");
+            var newId = await repo.InsertAsync(me.TenantId, me.CompanyId, docNo, meta, me.UserId);
+            await repo.InsertVersionAsync(me.TenantId, newId, 1, safeName, NormalizeContentType(ext), stored, null, me.UserId);
+            if (meta.EntityName is not null && meta.EntityId is { } eid) await repo.InsertLinkAsync(me.TenantId, newId, meta.EntityName, eid, null, me.UserId);
+            await audit.WriteAsync("UPLOAD", "doc.Document", newId, null, new { docNo, meta.Title, safeName, stored.Size, stored.Sha256, meta.EntityName, meta.EntityId });
+            return newId;
+        });
+    }
+
+    /// <summary>Opens the current version of a document for a caller that has authorised access through the owning business record.</summary>
+    public async Task<FileDownload> OpenAttachmentAsync(long documentId)
+    {
+        var doc = await repo.GetAsync(me.TenantId, me.CompanyId, documentId) ?? throw new NotFoundException("Tài liệu", documentId);
+        var version = await repo.GetVersionAsync(me.TenantId, documentId, doc.CurrentVersionNo) ?? throw new NotFoundException("Phiên bản", doc.CurrentVersionNo);
+        var key = await repo.GetStorageKeyAsync(version.Id) ?? throw new NotFoundException("Tệp", version.Id);
+        return new FileDownload(await storage.OpenReadAsync(key, CancellationToken.None), version.FileName, version.ContentType);
     }
 
     public async Task<DocumentDetail> UploadVersionAsync(long documentId, IncomingFile file, string? changeNote)

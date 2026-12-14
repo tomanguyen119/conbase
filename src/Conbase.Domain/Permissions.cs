@@ -132,6 +132,10 @@ public static class Permissions
         public const string ReportView = "fin.report.view";
         /// <summary>Import labour cost batches exported from HrOnline and cost forecasts (estimate to complete).</summary>
         public const string CostImport = "fin.cost.import";
+        /// <summary>Cost intelligence: revenue at completion, EAC, projected profit and margin, earned value, cost anomalies (read).</summary>
+        public const string ProfitView = "fin.profit.view";
+        /// <summary>Run the anomaly scan, acknowledge / resolve / dismiss anomalies and take a profit snapshot.</summary>
+        public const string AnomalyManage = "fin.anomaly.manage";
     }
 
     public static class Acceptance
@@ -174,6 +178,12 @@ public static class Permissions
         public const string QualityManage = "ops.quality.manage";
         public const string SafetyManage = "ops.safety.manage";
         public const string IncidentReport = "ops.incident.report";
+        /// <summary>Report a field issue, add photos, work on and resolve the issues assigned to or reported by oneself.</summary>
+        public const string IssueReport = "ops.issue.report";
+        /// <summary>Assign, re-prioritise, cancel and resolve any field issue of the project.</summary>
+        public const string IssueManage = "ops.issue.manage";
+        /// <summary>Verify a resolved field issue (never one's own resolution – also enforced by the database).</summary>
+        public const string IssueVerify = "ops.issue.verify";
         /// <summary>Work breakdown structure of a project (weights drive project progress).</summary>
         public const string WbsManage = "prj.wbs.manage";
     }

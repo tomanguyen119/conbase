@@ -539,14 +539,16 @@ public sealed class AiOsRepository(IDbSession db) : RepositoryBase(db), IAiOsRep
             """, new { tenantId, eventType })).ToList();
 
     public async Task<bool> InsertEventAsync(long tenantId, long? companyId, string eventType, string entityType, long? entityId, long? projectId, string payloadJson,
-        string idempotencyKey, long? producedBy, string source) => await ExecAsync("""
-        INSERT ai.BusinessEvent(TenantId, CompanyId, EventType, EntityType, EntityId, ProjectId, PayloadJson, IdempotencyKey, ProducedBy, Source)
-        SELECT @tenantId, @companyId, @eventType, @entityType, @entityId, @projectId, @payloadJson, @idempotencyKey, @producedBy, @source
+        string idempotencyKey, long? producedBy, string source, string? correlationId = null) => await ExecAsync("""
+        INSERT ai.BusinessEvent(TenantId, CompanyId, EventType, EntityType, EntityId, ProjectId, PayloadJson, IdempotencyKey, ProducedBy, Source, SchemaVersion,
+            CorrelationId)
+        SELECT @tenantId, @companyId, @eventType, @entityType, @entityId, @projectId, @payloadJson, @idempotencyKey, @producedBy, @source, @schemaVersion,
+            @correlationId
         WHERE NOT EXISTS (SELECT 1 FROM ai.BusinessEvent WITH (UPDLOCK, HOLDLOCK) WHERE TenantId = @tenantId AND IdempotencyKey = @idempotencyKey)
         """, new
         {
             tenantId, companyId, eventType, entityType = Cut(entityType, 100), entityId, projectId, payloadJson, idempotencyKey = Cut(idempotencyKey, 200),
-            producedBy, source,
+            producedBy, source, schemaVersion = BusinessEventTypes.SchemaVersion, correlationId = correlationId is null ? null : Cut(correlationId, 64),
         }) == 1;
 
     private const string EventRowSelect = """
@@ -554,19 +556,36 @@ public sealed class AiOsRepository(IDbSession db) : RepositoryBase(db), IAiOsRep
         """;
 
     public async Task<IReadOnlyList<BusinessEventRow>> PendingEventsAsync(int take) =>
-        (await QueryAsync<BusinessEventRow>($"SELECT TOP (@take) * FROM ({EventRowSelect} WHERE Status = N'PENDING') e ORDER BY e.Id", new { take })).ToList();
+        (await QueryAsync<BusinessEventRow>($"SELECT TOP (@take) * FROM ({EventRowSelect} WHERE Status = N'PENDING' AND (NextAttemptAt IS NULL OR NextAttemptAt <= SYSUTCDATETIME())) e ORDER BY e.Id", new { take })).ToList();
 
     public Task MarkEventAsync(long id, string status, int runsCreated, string? error) => ExecAsync("""
         UPDATE ai.BusinessEvent SET Status = @status, RunsCreated = RunsCreated + @runsCreated, LastError = @error, DispatchedAt = SYSUTCDATETIME(), Attempts = Attempts + 1
         WHERE Id = @id
         """, new { id, status, runsCreated, error = Cut(error, 2000) });
 
+    /// <summary>
+    /// A failed dispatch goes back to PENDING with exponential back-off (30 s, 1, 2, 4 min…); after <paramref name="maxAttempts"/> it is parked as
+    /// DEAD_LETTER for a person to inspect and requeue. Runs already created stay (their keys make the retry idempotent).
+    /// </summary>
+    public async Task<string> FailEventAsync(long id, string error, int maxAttempts) => await ScalarAsync<string>("""
+        UPDATE ai.BusinessEvent SET Attempts = Attempts + 1, LastError = @error, DispatchedAt = SYSUTCDATETIME(),
+            Status = CASE WHEN Attempts + 1 >= @maxAttempts THEN N'DEAD_LETTER' ELSE N'PENDING' END,
+            NextAttemptAt = CASE WHEN Attempts + 1 >= @maxAttempts THEN NULL ELSE DATEADD(second, 30 * POWER(2, CASE WHEN Attempts > 8 THEN 8 ELSE Attempts END), SYSUTCDATETIME()) END
+        OUTPUT inserted.Status
+        WHERE Id = @id
+        """, new { id, error = Cut(error, 2000), maxAttempts });
+
+    public async Task<bool> RequeueEventAsync(long tenantId, long id) => await ExecAsync("""
+        UPDATE ai.BusinessEvent SET Status = N'PENDING', Attempts = 0, NextAttemptAt = NULL
+        WHERE TenantId = @tenantId AND Id = @id AND Status IN (N'DEAD_LETTER', N'FAILED')
+        """, new { tenantId, id }) == 1;
+
     public Task<int> PendingEventCountAsync(long tenantId) =>
         ScalarAsync<int>("SELECT COUNT(*) FROM ai.BusinessEvent WHERE TenantId = @tenantId AND Status = N'PENDING'", new { tenantId });
 
     private const string EventDtoSelect = """
         SELECT e.Id, e.EventType, e.EntityType, e.EntityId, e.ProjectId, e.PayloadJson, e.OccurredAt, e.Source, e.Status, e.RunsCreated,
-               u.FullName AS ProducedByName, e.LastError
+               u.FullName AS ProducedByName, e.LastError, e.Attempts, e.NextAttemptAt, e.CorrelationId, e.SchemaVersion
         FROM ai.BusinessEvent e LEFT JOIN core.AppUser u ON u.Id = e.ProducedBy
         """;
 
@@ -1092,7 +1111,8 @@ public sealed class AiOsRepository(IDbSession db) : RepositoryBase(db), IAiOsRep
     }
 
     private static BusinessEventDto ToDto(EventDtoRow r) => new(r.Id, r.EventType, r.EntityType, r.EntityId, r.ProjectId,
-        Json(r.PayloadJson) ?? JsonSerializer.SerializeToElement(new { }), r.OccurredAt, r.Source, r.Status, r.RunsCreated, r.ProducedByName, r.LastError);
+        Json(r.PayloadJson) ?? JsonSerializer.SerializeToElement(new { }), r.OccurredAt, r.Source, r.Status, r.RunsCreated, r.ProducedByName, r.LastError,
+        r.Attempts, r.NextAttemptAt, r.CorrelationId, r.SchemaVersion);
 
     private sealed record SumRow(long Tokens, decimal Cost);
     private sealed record KeyCount2(string Key, int A, int B);
@@ -1107,7 +1127,8 @@ public sealed class AiOsRepository(IDbSession db) : RepositoryBase(db), IAiOsRep
         string? Instruction, bool IsActive, DateTime CreatedAt);
 
     private sealed record EventDtoRow(long Id, string EventType, string EntityType, long? EntityId, long? ProjectId, string PayloadJson, DateTime OccurredAt,
-        string Source, string Status, int RunsCreated, string? ProducedByName, string? LastError);
+        string Source, string Status, int RunsCreated, string? ProducedByName, string? LastError, int Attempts, DateTime? NextAttemptAt, string? CorrelationId,
+        int SchemaVersion);
 
     private sealed record StepDtoRow(long Id, int StepNo, string StepKey, string StepType, string? AgentCode, int? AgentVersionNo, string Status, string? InputJson,
         string? OutputJson, string? Error, int Attempt, string? Model, int LlmCalls, int CacheHits, long TokensIn, long TokensOut, decimal Cost, DateTime StartedAt,

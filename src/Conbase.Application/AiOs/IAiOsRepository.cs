@@ -91,8 +91,11 @@ public interface IAiOsRepository
     Task DeleteSubscriptionAsync(long id, long userId);
     Task<IReadOnlyList<SubscriptionRow>> SubscriptionsForEventAsync(long tenantId, string eventType);
     Task<bool> InsertEventAsync(long tenantId, long? companyId, string eventType, string entityType, long? entityId, long? projectId, string payloadJson,
-        string idempotencyKey, long? producedBy, string source);
+        string idempotencyKey, long? producedBy, string source, string? correlationId = null);
     Task<IReadOnlyList<BusinessEventRow>> PendingEventsAsync(int take);
+    /// <summary>Records a failed dispatch: back to PENDING with back-off, or DEAD_LETTER after maxAttempts. Returns the new status.</summary>
+    Task<string> FailEventAsync(long id, string error, int maxAttempts);
+    Task<bool> RequeueEventAsync(long tenantId, long id);
     Task MarkEventAsync(long id, string status, int runsCreated, string? error);
     Task<int> PendingEventCountAsync(long tenantId);
     Task<PagedResult<BusinessEventDto>> ListEventsAsync(long tenantId, EventQuery q);

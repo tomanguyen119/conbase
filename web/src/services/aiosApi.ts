@@ -34,6 +34,8 @@ export const aiosApi = {
 
   eventTypes: () => http.get<EventTypeDto[]>(`${B}/event-types`),
   events: (p: ListParams & { eventType?: string }) => http.get<PagedResult<BusinessEvent>>(`${B}/events`, p),
+  requeueEvent: (id: number) => http.post<BusinessEvent>(`${B}/events/${id}/requeue`),
+  installS1: () => http.post<{ agents: string[]; subscriptions: string[]; roleCode: string; note: string }>(`${B}/templates/s1-intelligence`),
   tools: () => http.get<ToolDto[]>(`${B}/tools`),
 
   suites: (agentId?: number) => http.get<EvalSuite[]>(`${B}/eval/suites`, { agentId }),

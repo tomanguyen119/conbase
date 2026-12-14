@@ -230,6 +230,31 @@ Chi tiết kiến trúc: [09 – Kiến trúc AI OS](09-ai-os-architecture.md).
 ### Thay đổi CSDL (migration viết tay `V009__phase8_ai_os.sql`)
 19 bảng `ai.*` mới: Setting (dừng khẩn cấp theo tenant), Agent, AgentVersion, AutomationWorkflow, AgentSubscription, BusinessEvent (unique `(TenantId, IdempotencyKey)`), AgentRun, AgentRunStep, Tool, ToolSetting, ToolExecution, AgentMemory, KnowledgeDocument, KnowledgeChunk, EvalSuite, EvalCase, EvalRun, EvalResult, LlmCache. `ai.ActionProposal` thêm RunId/StepId/AgentId/ToolCode/RiskLevel/PolicyReason (loại `AGENT_TOOL`, `WORKFLOW_GATE`); `ai.UsageLog` thêm AgentId/RunId/ProjectId/DepartmentId/CacheHit để phân bổ chi phí; `ai.Provider` thêm SmallModel/LargeModel. Danh tính agent là `core.AppUser` loại `SYSTEM` (bị từ chối đăng nhập).
 
+## Luồng đã chạy thật (S1 – Field + Cost Intelligence) – điều kiện “xong”: báo cáo hiện trường không mất/không trùng khi mất mạng, lợi nhuận tách rõ thực tế/kế hoạch/dự báo, bất thường có bằng chứng và do người quyết định
+
+### Vấn đề hiện trường (`ops.FieldIssue`, tab “Hiện trường” của dự án)
+1. Kỹ sư báo vấn đề trên điện thoại (loại, mức độ, mô tả, vị trí, hạn, ảnh chụp trực tiếp từ camera, GPS tùy chọn). Báo cáo được **lưu trên máy trước khi gửi** (IndexedDB); mỗi báo cáo và mỗi ảnh mang `clientRequestId` → gửi lại bao nhiêu lần cũng chỉ một bản ghi (cùng khóa khác nội dung → 409 `CLIENT_REQUEST_REUSED`). Mất mạng: báo cáo nằm trong hàng chờ, tự gửi khi có mạng (hoặc nút “Gửi lại”).
+2. Ảnh kiểm tra magic bytes (JPG/PNG/WebP), lưu như tài liệu dự án, gắn `ops.SitePhoto` theo giai đoạn TRƯỚC/TRONG/SAU xử lý.
+3. Mức HIGH/CRITICAL: phát sự kiện `FieldIssue.Created` (schema v1, có correlation id) → giám đốc dự án được thông báo; agent FIELD_AGENT (nếu kích hoạt) chỉ quan sát.
+4. Nhận xử lý → ghi biện pháp + nguyên nhân (bắt buộc với HIGH/CRITICAL) + **ít nhất một ảnh SAU** → `RESOLVED`. Sau khi đã xử lý, nội dung bị khóa (`ISSUE_LOCKED`).
+5. Người **khác** người xử lý, có `ops.issue.verify`, xác nhận đạt (`VERIFIED`) hoặc trả lại có lý do (về `IN_PROGRESS`). Bốn mắt được chặn ở dịch vụ (`FOUR_EYES`) và ở CSDL (`CK_ops_FieldIssue_FourEyes`).
+6. Tổng hợp hiện trường đếm trực tiếp từ dữ liệu: đang mở, mức cao, quá hạn, chờ xác nhận, thời gian xử lý TB 90 ngày; cảnh báo: quá hạn, vấn đề cao không có ảnh, NCR mở, nhật ký chưa xác nhận.
+
+### Lợi nhuận dự án & bất thường chi phí (tab “Lợi nhuận”, quyền `fin.profit.view`)
+- **Nguồn duy nhất** là sổ chi phí `fin.ProjectLedger`. Doanh thu: HĐ chủ đầu tư hiệu lực → nếu chưa có thì giá trị HĐ khai báo trên dự án (kèm cảnh báo) → nếu không có thì không tính lợi nhuận.
+- Số liệu chia nhóm **Thực tế** (cam kết, phát sinh, đã chi, chi phí chưa gắn mã) · **Kế hoạch** (doanh thu HĐ, ngân sách gốc/hiện hành, biên kế hoạch) · **Dự báo** (EAC, ETC, lợi nhuận và biên dự kiến). EAC từng mã = phát sinh + ETC; chưa có dự báo thì `max(cam kết, phát sinh)` – phương pháp ghi rõ trên từng dòng.
+- **EV/CPI/SPI chỉ tính khi đáng tin**: có ngân sách duyệt, ≥ 90% ngân sách gắn WBS, hạng mục có ngày kế hoạch và có khối lượng đã xác nhận (`ops.ProgressEntry` VERIFIED). Thiếu điều kiện nào → không hiển thị chỉ số, liệt kê lý do.
+- **Ảnh chụp lợi nhuận** `fin.ProfitSnapshot`: một dòng/dự án/ngày (job mỗi 6 giờ ghi SCHEDULED, nút “Chụp số liệu” ghi MANUAL, cùng ngày thì cập nhật).
+- **Bộ phát hiện bất thường theo quy tắc** (không dùng mô hình, có bằng chứng JSON): giá mua cao hơn trung vị lịch sử > 15% (≥ 3 mẫu, cùng vật tư/ĐVT/tiền tệ, 365 ngày); nghi trùng hóa đơn (cùng NCC, cùng tổng tiền, trong 7 ngày); vượt ngân sách theo mã; chi phí chưa gắn mã; xuất kho vượt dự toán > 10%; chi phí đi trước tiến độ > 15 điểm; công nợ vượt giá trị HĐ (gồm VAT). Mỗi phát hiện có fingerprint → quét lại không tạo trùng; hết phát hiện → `CLEARED`; mới/mở lại → sự kiện `Cost.AnomalyDetected`.
+- Người có `fin.anomaly.manage` quyết định: Ghi nhận / Đã xử lý / Bỏ qua (hai trạng thái cuối bắt buộc ghi chú). Quyết định của người được giữ nguyên khi quét lại. **Hệ thống không tự sửa ngân sách, giá HĐ hay chứng từ.**
+- Pilot S1 (`POST /api/ai/os/templates/s1-intelligence`): PROFIT_PROTECTION_AGENT (RECOMMEND, nhận bất thường MEDIUM/HIGH) và FIELD_AGENT (OBSERVE) ở trạng thái DRAFT, vai trò chỉ đọc `AI_AGENT_ANALYST`, 4 công cụ chỉ đọc.
+
+### Sự kiện nghiệp vụ bền vững hơn
+`ai.BusinessEvent` có `SchemaVersion`, `CorrelationId` (trace id của yêu cầu gốc), thử lại có giãn cách (30s × 2^lần), sau 5 lần → `DEAD_LETTER`; quản trị đưa lại hàng đợi bằng tay (`ai.automation.manage`, có nhật ký).
+
+### Thay đổi CSDL (migration viết tay `V010__s1_field_cost_intelligence.sql`)
+3 bảng mới: `ops.FieldIssue`, `fin.CostAnomaly` (unique `(TenantId, ProjectId, Fingerprint)`), `fin.ProfitSnapshot` (unique theo dự án × ngày). `ops.SitePhoto` thêm FieldIssueId, Stage, ClientRequestId; `ai.BusinessEvent` thêm SchemaVersion, CorrelationId, NextAttemptAt, trạng thái `DEAD_LETTER`. Tổng 186 bảng.
+
 ## Quy tắc then chốt đã khóa ở CSDL (giai đoạn 5–6)
 - **Nghiệm thu → thanh toán:** KL nghiệm thu lũy kế ≤ KL hợp đồng + phát sinh (CHECK); một biên bản nghiệm thu chỉ vào một hồ sơ thanh toán (unique).
 - **Kế hoạch thanh toán tuần:** chọn công nợ đến hạn, đối chiếu số dư tài khoản ngân hàng; `ScheduledAmount + PaidAmount ≤ Amount`; chi tiền thực tế chỉ được xác nhận qua tích hợp ngân hàng có thẩm quyền hoặc thao tác xác nhận của người dùng – hệ thống **không tự giả định** giao dịch thành công.

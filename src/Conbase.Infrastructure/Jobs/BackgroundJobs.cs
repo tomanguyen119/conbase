@@ -199,6 +199,55 @@ public sealed class HrOnlineSyncScheduler(IServiceScopeFactory scopes, JobOption
 }
 
 /// <summary>
+/// Cost Intelligence: every 6 hours each ACTIVE project gets its daily profit snapshot (once per day) and an anomaly scan. Runs per project in its own
+/// scope as the anonymous system actor, so a failure in one tenant never stops the others and no user permission is borrowed.
+/// </summary>
+public sealed class CostIntelligenceScheduler(IServiceScopeFactory scopes, JobOptions job, ILogger<CostIntelligenceScheduler> logger) : BackgroundService
+{
+    public static readonly TimeSpan Interval = TimeSpan.FromHours(6);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!job.Enabled) return;
+        if (!await JobOptions.DelayAsync(TimeSpan.FromMinutes(2), stoppingToken)) return; // let migrations/bootstrap finish first
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try { await RunOnceAsync(stoppingToken); }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception ex) { logger.LogError(ex, "Cost intelligence scheduler failed"); }
+            if (!await JobOptions.DelayAsync(Interval, stoppingToken)) return;
+        }
+    }
+
+    public async Task<int> RunOnceAsync(CancellationToken ct)
+    {
+        IReadOnlyList<Conbase.Application.Finance.ProjectRef> projects;
+        using (var scope = scopes.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.SystemActor>().ActFor(0, 0);
+            projects = await scope.ServiceProvider.GetRequiredService<Conbase.Application.Finance.CostIntelligenceService>().ActiveProjectsAsync();
+        }
+        var ran = 0;
+        foreach (var p in projects)
+        {
+            ct.ThrowIfCancellationRequested();
+            using var scope = scopes.CreateScope();
+            scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.SystemActor>().ActFor(p.TenantId, p.CompanyId);
+            try
+            {
+                await scope.ServiceProvider.GetRequiredService<Conbase.Application.Finance.CostIntelligenceService>().RunScheduledAsync(p);
+                ran++;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex, "Cost intelligence run failed for project {ProjectId} (tenant {TenantId})", p.ProjectId, p.TenantId);
+            }
+        }
+        return ran;
+    }
+}
+
+/// <summary>
 /// AI OS worker: dispatches business events to subscribed agents/workflows, starts scheduled workflows, resumes runs whose approvals were decided
 /// and executes queued runs. The tool registry is synchronised from code at start-up.
 /// </summary>

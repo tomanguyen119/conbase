@@ -15,6 +15,6 @@ public sealed class BusinessEventPublisher(IAiOsRepository repo, ICurrentUser me
         if (!BusinessEventTypes.IsKnown(eventType)) throw new ArgumentException($"Unknown business event type {eventType}.", nameof(eventType));
         var key = idempotencyKey ?? $"{eventType}:{entityId}:{Guid.NewGuid():N}";
         await repo.InsertEventAsync(me.TenantId, me.CompanyId > 0 ? me.CompanyId : null, eventType, entityType, entityId, projectId, ToolJson.Serialize(payload), key,
-            me.UserId > 0 ? me.UserId : null, "SERVICE");
+            me.UserId > 0 ? me.UserId : null, "SERVICE", me.CorrelationId);
     }
 }

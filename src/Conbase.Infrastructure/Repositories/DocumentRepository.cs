@@ -18,7 +18,7 @@ public sealed class DocumentRepository(IDbSession db) : RepositoryBase(db), IDoc
     {
         ["prj.Project"] = "prj.Project", ["core.Partner"] = "core.Partner", ["ctr.Contract"] = "ctr.Contract", ["tnd.TenderPackage"] = "tnd.TenderPackage",
         ["pur.PurchaseOrder"] = "pur.PurchaseOrder", ["pur.Rfq"] = "pur.Rfq", ["acp.Acceptance"] = "acp.Acceptance", ["acp.PaymentClaim"] = "acp.PaymentClaim",
-        ["ops.SiteDiary"] = "ops.SiteDiary", ["ops.Incident"] = "ops.Incident",
+        ["ops.SiteDiary"] = "ops.SiteDiary", ["ops.Incident"] = "ops.Incident", ["ops.FieldIssue"] = "ops.FieldIssue",
     };
 
     public async Task<PagedResult<DocumentListItem>> ListAsync(long tenantId, long companyId, DocumentQuery q, ProjectScope scope, long userId, bool canSeeRestricted)

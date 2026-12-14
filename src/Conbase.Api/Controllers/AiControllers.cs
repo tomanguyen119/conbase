@@ -45,7 +45,7 @@ public sealed record WorkflowStatusInput(string Status);
 /// </summary>
 [Route("api/ai/os")]
 public sealed class AiOsController(Conbase.Application.AiOs.AiOsService svc, Conbase.Application.AiOs.EvaluationService evals,
-    Conbase.Application.AiOs.ProcurementPilotService pilot) : ApiControllerBase
+    Conbase.Application.AiOs.ProcurementPilotService pilot, Conbase.Application.AiOs.IntelligencePilotService intelligence) : ApiControllerBase
 {
     // overview & kill switch
     [HttpGet("overview")] public async Task<ActionResult<ApiResponse<Conbase.Application.AiOs.CommandCenterOverview>>> Overview() => Ok(await svc.OverviewAsync());
@@ -148,6 +148,8 @@ public sealed class AiOsController(Conbase.Application.AiOs.AiOsService svc, Con
     [HttpGet("events")]
     public async Task<ActionResult<ApiResponse<PagedResult<Conbase.Application.AiOs.BusinessEventDto>>>> Events([FromQuery] Conbase.Application.AiOs.EventQuery q) =>
         Ok(await svc.EventsAsync(q));
+    [HttpPost("events/{id:long}/requeue")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.AiOs.BusinessEventDto>>> Requeue(long id) => Ok(await svc.RequeueEventAsync(id));
     [HttpPost("events/simulate")]
     public async Task<ActionResult<ApiResponse<Conbase.Application.AiOs.BusinessEventDto>>> Simulate(Conbase.Application.AiOs.SimulateEventInput input) =>
         Created(await svc.SimulateEventAsync(input));
@@ -176,6 +178,8 @@ public sealed class AiOsController(Conbase.Application.AiOs.AiOsService svc, Con
     // templates
     [HttpPost("templates/procurement-pilot")]
     public async Task<ActionResult<ApiResponse<Conbase.Application.AiOs.PilotInstallResult>>> InstallProcurementPilot() => Ok(await pilot.InstallAsync());
+    [HttpPost("templates/s1-intelligence")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.AiOs.IntelligenceInstallResult>>> InstallIntelligence() => Ok(await intelligence.InstallAsync());
 
     [HttpGet("eval/suites")]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<Conbase.Application.AiOs.EvalSuiteDto>>>> Suites([FromQuery] long? agentId) => Ok(await evals.SuitesAsync(agentId));

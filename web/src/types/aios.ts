@@ -70,6 +70,8 @@ export interface RunProposal {
 export interface BusinessEvent {
   id: number; eventType: string; entityType: string; entityId: number | null; projectId: number | null; payload: unknown; occurredAt: string; source: string;
   status: string; runsCreated: number; producedByName: string | null; lastError: string | null;
+  /** Dispatch attempts; after 5 failures the event is parked as DEAD_LETTER until a person requeues it. */
+  attempts: number; nextAttemptAt: string | null; correlationId: string | null; schemaVersion: number;
 }
 export interface RunDetail {
   run: RunListItem; instruction: string | null; summary: string | null; error: string | null; attempt: number; maxAttempts: number; deadlineAt: string | null;

@@ -5,10 +5,10 @@ CONBASE quản lý toàn bộ vòng đời dự án xây dựng (cơ hội → �
 | Thành phần | Công nghệ |
 |---|---|
 | API | ASP.NET Core 8 Web API, C#, **Dapper** (không EF), SQL tham số hóa |
-| CSDL | SQL Server 2019+ (183 bảng, 20 schema – sinh từ một mô hình duy nhất) |
+| CSDL | SQL Server 2019+ (186 bảng, 20 schema – sinh từ một mô hình duy nhất) |
 | Bảo mật | JWT + refresh token xoay vòng, RBAC + quyền chi tiết + phạm vi dữ liệu, đa tenant/công ty/chi nhánh, audit log |
 | Web | React 18 + TypeScript + Tailwind (Vite), responsive + điều hướng riêng cho di động |
-| Kiểm thử | xUnit (153 test, chạy trên SQL Server thật), Vitest (61), Playwright E2E (8 kịch bản) |
+| Kiểm thử | xUnit (160 test, chạy trên SQL Server thật), Vitest (67), Playwright E2E (9 kịch bản) |
 
 ## Trạng thái hiện tại
 
@@ -23,8 +23,9 @@ CONBASE quản lý toàn bộ vòng đời dự án xây dựng (cơ hội → �
 | 6 | Phân tích & AI: **báo cáo động** chỉ trên danh mục nguồn `rpt.vw_*` đã kiểm duyệt (không có SQL tự do; truy vấn chạy dưới user CSDL chỉ-SELECT), xuất Excel/CSV, chia sẻ; **bảng điều khiển động** (KPI, cột, đường, vùng, tròn, tiến độ – luôn có chế độ xem bảng); **AI Gateway** đa nhà cung cấp (Anthropic/OpenAI/Azure/tương thích), khóa API mã hóa, ngân sách token/chi phí theo tháng, nhật ký sử dụng; trợ lý dùng công cụ với đúng quyền người hỏi và **chỉ tạo đề xuất** – chứng từ nháp chỉ được tạo khi người có quyền xác nhận – **API + giao diện + test** | ✅ Xong |
 | 7 | Quản trị nền tảng & tích hợp: **cơ cấu tổ chức** (công ty/chi nhánh/phòng ban dạng cây, chặn vòng lặp), **kỳ kế toán** (tạo 12 kỳ/năm, khóa theo thứ tự, mở lại cần quyền riêng + lý do), **thiết kế quy trình phê duyệt** trên giao diện (bước theo vai trò/người/quản lý, ngưỡng giá trị, SLA, leo thang), **ủy quyền phê duyệt**, **tích hợp HrOnline** (đồng bộ phòng ban/nhân viên, liên kết tài khoản, tự khóa người nghỉ việc, kéo chi phí nhân công theo kỳ, đồng bộ theo lịch) – **API + giao diện + test** | ✅ Xong |
 | 8 | **AI OS tự chủ có kiểm soát**: đăng ký agent (danh tính SYSTEM riêng, quyền tối thiểu, phiên bản bất biến, mức thực thi OBSERVE→RECOMMEND→PROPOSE→EXECUTE – EXECUTE chỉ mở khi phiên bản hiện tại đạt đánh giá), bộ máy công cụ (danh sách cho phép, lược đồ, kiểm tra nguồn tham chiếu – AI không bao giờ chạy SQL), sự kiện nghiệp vụ (outbox, chống trùng), quy trình tự động (điều kiện, cổng duyệt, timeout, thử lại, leo thang), đề xuất chờ người xác nhận, **dừng khẩn cấp**, chi phí theo agent/mô hình, bộ đánh giá (accuracy, tool success, hallucination, cost); **pilot mua hàng đầu–cuối** (tồn dưới định mức → đề nghị mua nháp do người xác nhận); Trung tâm điều hành AI – **API + giao diện + test** | ✅ Xong |
+| S1 | **Field + Cost Intelligence**: vấn đề hiện trường có ảnh TRƯỚC/SAU từ camera điện thoại, **báo khi mất mạng không mất, không trùng** (hàng chờ trên máy + `clientRequestId`), xác nhận bốn mắt; **lợi nhuận dự án** tách Thực tế / Kế hoạch / Dự báo, EAC có phương pháp, EV/CPI/SPI chỉ khi dữ liệu đáng tin (nếu không thì nêu lý do), chụp số liệu theo ngày; **7 quy tắc phát hiện bất thường chi phí** có bằng chứng, người quyết định, hệ thống không tự sửa ngân sách/giá HĐ; sự kiện có version/correlation/dead-letter; 2 agent chỉ đọc – **API + giao diện + test** | ✅ Xong |
 
-**Tiếp theo – 9 năng lực chiến lược (S0–S9):** S0 audit đã xong ([tài liệu 10](docs/10-strategic-audit.md)); S1 Field + Cost Intelligence là bước kế tiếp.
+**Tiếp theo – 9 năng lực chiến lược (S0–S9):** S0 audit và S1 đã xong ([tài liệu 10](docs/10-strategic-audit.md)); S2 Contract & Claim là bước kế tiếp.
 
 Màn hình chỉ xuất hiện khi chức năng đã chạy thật end-to-end (không có màn hình giả / dữ liệu mock).
 
@@ -39,7 +40,7 @@ cd src/Conbase.Api && dotnet run            # http://localhost:5080, Swagger: /s
 cd web && npm install && npm run dev        # http://localhost:5173 (proxy /api → 5080)
 ```
 
-Kiểm thử: `dotnet test` · `cd web && npm test` · E2E (khi API + web đang chạy): `cd web && node e2e/smoke.e2e.cjs && node e2e/commercial.e2e.cjs && node e2e/procurement.e2e.cjs && node e2e/operations.e2e.cjs && node e2e/finance.e2e.cjs && node e2e/analytics.e2e.cjs && node e2e/platform.e2e.cjs && node e2e/aios.e2e.cjs` (`analytics` và `aios` tự dựng một máy chủ mô hình giả lập kiểu OpenAI trên 127.0.0.1:5099 – chỉ thay mô hình, mọi thứ khác chạy thật; API giới hạn 60 lần đăng nhập/phút – chạy cách nhau ~1 phút).
+Kiểm thử: `dotnet test` · `cd web && npm test` · E2E (khi API + web đang chạy): `cd web && node e2e/smoke.e2e.cjs && node e2e/commercial.e2e.cjs && node e2e/procurement.e2e.cjs && node e2e/operations.e2e.cjs && node e2e/finance.e2e.cjs && node e2e/analytics.e2e.cjs && node e2e/platform.e2e.cjs && node e2e/aios.e2e.cjs && node e2e/intelligence.e2e.cjs` (`analytics` và `aios` tự dựng một máy chủ mô hình giả lập kiểu OpenAI trên 127.0.0.1:5099 – chỉ thay mô hình, mọi thứ khác chạy thật; API giới hạn 60 lần đăng nhập/phút – chạy cách nhau ~1 phút).
 
 Cổng nhà cung cấp: NCC tự đăng ký hồ sơ tại `/vendor-registration` (công khai); sau khi bộ phận cung ứng duyệt, tài khoản cổng được tạo với mật khẩu tạm (hiển thị một lần), NCC/thầu phụ đăng nhập ở `/login` và được đưa vào `/portal` (báo giá, đơn đặt hàng, tài liệu, hồ sơ năng lực).
 

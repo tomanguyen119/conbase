@@ -589,6 +589,20 @@ public sealed partial class AiOsService(IAiOsRepository repo, IAiRepository ai, 
         return await repo.ListEventsAsync(me.TenantId, q);
     }
 
+    /// <summary>Puts a dead-lettered (or legacy FAILED) event back in the queue after a person has looked at the cause.</summary>
+    public async Task<BusinessEventDto> RequeueEventAsync(long id)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Ai.AutomationManage);
+        var e = await repo.EventAsync(me.TenantId, id) ?? throw new NotFoundException("Sự kiện", id);
+        await db.InTransactionAsync(async () =>
+        {
+            if (!await repo.RequeueEventAsync(me.TenantId, id))
+                throw new BusinessRuleException("EVENT_NOT_DEAD_LETTER", "Chỉ đưa lại hàng đợi sự kiện đang ở trạng thái DEAD_LETTER hoặc FAILED.");
+            await audit.WriteAsync("REQUEUE", "ai.BusinessEvent", id, new { e.Status, e.Attempts, e.LastError }, new { Status = "PENDING" });
+        });
+        return (await repo.EventAsync(me.TenantId, id))!;
+    }
+
     /// <summary>Publishes a test event (source MANUAL) to try subscriptions and workflows. Agents still act only within their own permissions.</summary>
     public async Task<BusinessEventDto> SimulateEventAsync(SimulateEventInput input)
     {

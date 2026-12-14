@@ -13,6 +13,9 @@ public sealed record ScannedEvent(long TenantId, long? CompanyId, string EntityT
 /// </summary>
 public sealed class AiEventDispatcher(IServiceScopeFactory scopes, AiOsOptions options)
 {
+    /// <summary>Dispatch attempts before an event is parked as DEAD_LETTER.</summary>
+    public const int MaxDispatchAttempts = 5;
+
     public async Task<int> DispatchAsync(CancellationToken ct)
     {
         using var scope = scopes.CreateScope();
@@ -64,7 +67,7 @@ public sealed class AiEventDispatcher(IServiceScopeFactory scopes, AiOsOptions o
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                await repo.MarkEventAsync(e.Id, "FAILED", 0, ex.Message.Length > 2000 ? ex.Message[..2000] : ex.Message);
+                await repo.FailEventAsync(e.Id, ex.Message.Length > 2000 ? ex.Message[..2000] : ex.Message, MaxDispatchAttempts);
             }
         }
         return created;

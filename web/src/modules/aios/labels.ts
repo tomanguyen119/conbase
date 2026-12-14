@@ -28,6 +28,7 @@ export const toolStatus: L = {
 export const eventStatus: L = {
   PENDING: { label: 'Chờ xử lý', tone: 'info' }, DISPATCHED: { label: 'Đã kích hoạt', tone: 'success' }, NO_SUBSCRIBER: { label: 'Không ai đăng ký', tone: 'neutral' },
   SUPPRESSED: { label: 'Bị chặn (dừng khẩn cấp)', tone: 'warning' }, FAILED: { label: 'Lỗi', tone: 'danger' },
+  DEAD_LETTER: { label: 'Lỗi – cần xử lý tay', tone: 'danger' },
 };
 
 export const levels: ExecutionLevel[] = ['OBSERVE', 'RECOMMEND', 'PROPOSE', 'EXECUTE'];

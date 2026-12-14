@@ -303,8 +303,8 @@ Thứ tự trong prompt được giữ, chỉ điều chỉnh nội dung từng 
 
 | Giai đoạn | Nội dung | Vì sao ở vị trí này | Độ phức tạp |
 |---|---|---|---|
-| **S0** | Audit (tài liệu này) | – | – |
-| **S1** | **Field + Cost Intelligence**: Field Issue hợp nhất + ảnh (`ops.SitePhoto`), báo cáo ngày theo khu vực/thiết bị, nháp offline; Cost: lợi nhuận dự án (HĐ + phát sinh − EAC), EAC có phương pháp, EV/CPI/SPI có điều kiện, ảnh chụp lợi nhuận theo kỳ, bộ phát hiện bất thường theo quy tắc + Profit Protection Agent (OBSERVE/RECOMMEND); sự kiện có version/correlation/dead-letter | Dữ liệu nền đã có; nâng cấp mang lại giá trị ngay | Cao |
+| **S0** ✅ | Audit (tài liệu này) | – | – |
+| **S1** ✅ | **Field + Cost Intelligence**: Field Issue hợp nhất + ảnh (`ops.SitePhoto`), báo cáo ngày theo khu vực/thiết bị, nháp offline; Cost: lợi nhuận dự án (HĐ + phát sinh − EAC), EAC có phương pháp, EV/CPI/SPI có điều kiện, ảnh chụp lợi nhuận theo kỳ, bộ phát hiện bất thường theo quy tắc + Profit Protection Agent (OBSERVE/RECOMMEND); sự kiện có version/correlation/dead-letter | Dữ liệu nền đã có; nâng cấp mang lại giá trị ngay | Cao |
 | **S2** | Contract & Claim: đọc hợp đồng có trích dẫn, nghĩa vụ, mốc (`prj.Milestone`), sự kiện, claim nháp | Cần cho Cashflow (mốc thanh toán) | Cao |
 | **S3** | Cashflow: dự báo, kịch bản, vốn lưu động, CEO/CFO dashboard, Financing Agent | Dựa trên S1 + S2 | Cao |
 | **S4** | Tender: đọc HSMT, yêu cầu, Bid/No-Bid, kịch bản giá (dùng lại bộ đọc tài liệu S2 + lịch sử chi phí S1) | | Cao |
@@ -313,6 +313,8 @@ Thứ tự trong prompt được giữ, chỉ điều chỉnh nội dung từng 
 | **S7** | Carbon | Dữ liệu hoạt động từ kho, thiết bị, hiện trường | TB |
 | **S8** | Client Portal | Cần lớp công bố cho tiến độ, tài liệu, BIM | Cao |
 | **S9** | Unified Intelligence: orchestrator tổng hợp, CEO 360, rủi ro dự án, App Launcher, Global AI Command, dashboard vai trò | Cần các agent chuyên trách S1–S8 | Cao |
+
+**Trạng thái S1 (đã xong):** V010 (`ops.FieldIssue`, `fin.CostAnomaly`, `fin.ProfitSnapshot`, mở rộng `ops.SitePhoto` và `ai.BusinessEvent`), vấn đề hiện trường + ảnh + hàng chờ offline không trùng + bốn mắt, lợi nhuận/EAC/EV có điều kiện, 7 quy tắc bất thường có bằng chứng, quét định kỳ dưới danh tính hệ thống, sự kiện có version/correlation/dead-letter, 2 agent chỉ đọc (DRAFT). Chưa làm trong S1, chuyển sang bước sau: báo cáo ngày theo khu vực/thiết bị (vẫn dùng nhật ký công trường hiện có), ngưỡng quy tắc cấu hình theo tenant. Chi tiết: tài liệu 02 (luồng), 05 (quy tắc), 06 (API), 08 mục 1f (giới hạn).
 
 ## 8. Tiêu chí nghiệm thu chung cho mỗi giai đoạn S1–S9
 

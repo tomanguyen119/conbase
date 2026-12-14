@@ -131,6 +131,22 @@ Quyền mới: `core.period.reopen`, `core.integration.manage`, `wf.delegation.m
 
 Quyền mới: `ai.agent.view`, `ai.agent.manage`, `ai.run.control`, `ai.automation.manage`, `ai.knowledge.manage`, `ai.eval.run`, `ai.killswitch.manage`, `ai.data.pii` (chỉ cấp cho danh tính agent). Người không có `ai.agent.view` không thấy menu và nhận 403 từ API.
 
+## Quy tắc Field + Cost Intelligence (S1)
+| Quy tắc | Cơ chế | Test |
+|---|---|---|
+| Báo cáo hiện trường không mất, không trùng | Hàng chờ trên máy (IndexedDB) trước khi gửi; `clientRequestId` duy nhất theo tenant cho vấn đề và ảnh; cùng khóa khác nội dung → 409 `CLIENT_REQUEST_REUSED` | `IntelligenceTests`, vitest, E2E (mất mạng) |
+| Ảnh là ảnh thật | Whitelist JPG/PNG/WebP + magic bytes; tệp PDF đổi đuôi `.jpg` → 400 | `IntelligenceTests` |
+| Bốn mắt khi xác nhận xử lý | Người xác nhận/trả lại ≠ người xử lý (`FOUR_EYES`), khóa thêm bằng CHECK `CK_ops_FieldIssue_FourEyes`; cần `ops.issue.verify` (kỹ sư hiện trường không có) | `IntelligenceTests`, E2E |
+| Không đóng vấn đề khi chưa có bằng chứng | HIGH/CRITICAL bắt buộc nguyên nhân; mọi vấn đề cần ảnh SAU trước khi `RESOLVED`; sau `RESOLVED` nội dung bị khóa | `IntelligenceTests`, E2E |
+| Lợi nhuận là dữ liệu nhạy cảm | `fin.profit.view` (PM, giám đốc, kế toán…; kỹ sư hiện trường không có → 403 dù gọi thẳng API); quét/chụp/quyết định cần `fin.anomaly.manage`; dữ liệu dự án ngoài phạm vi → 404 | `IntelligenceTests`, E2E |
+| Không tính chỉ số khi dữ liệu chưa đáng tin | EV/CPI/SPI chỉ khi đủ 4 điều kiện; trả lý do thay vì số | `CostRuleTests`, `IntelligenceTests` |
+| Phát hiện không tự sửa dữ liệu | Bộ quy tắc chỉ ghi `fin.CostAnomaly` + bằng chứng; không có đường ghi vào ngân sách/HĐ/chứng từ; quyết định Đã xử lý/Bỏ qua bắt buộc ghi chú, có nhật ký, không bị quét lại ghi đè | `IntelligenceTests`, E2E |
+| Job nền không mượn quyền người dùng | Quét định kỳ chỉ chạy dưới `SystemActor` (UserId 0) đúng tenant; gọi đường hệ thống từ ngữ cảnh người dùng → `ForbiddenException` | `IntelligenceTests` |
+| Agent S1 chỉ đọc | Vai trò `AI_AGENT_ANALYST` (chỉ quyền xem), 4 công cụ chỉ đọc, cài ở DRAFT, mức OBSERVE/RECOMMEND | `IntelligenceTests` |
+| Sự kiện lỗi không thất lạc | Thử lại giãn cách, `DEAD_LETTER` sau 5 lần; đưa lại hàng đợi cần `ai.automation.manage`, ghi nhật ký | `IntelligenceTests`, vitest |
+
+Quyền mới: `ops.issue.report`, `ops.issue.manage`, `ops.issue.verify`, `fin.profit.view`, `fin.anomaly.manage`.
+
 ## Các bảo vệ khác
 - SQL luôn tham số hóa; cột sắp xếp lấy từ whitelist; `LIKE` được escape.
 - Header `X-Company-Id` kiểm tra với `core.UserCompany`.

@@ -23,7 +23,7 @@ export const P = {
   fin: {
     ledgerView: 'fin.ledger.view', budgetView: 'fin.budget.view', budgetManage: 'fin.budget.manage', budgetApprove: 'fin.budget.approve',
     payableView: 'fin.payable.view', payableManage: 'fin.payable.manage', receivableView: 'fin.receivable.view', receivableManage: 'fin.receivable.manage',
-    reportView: 'fin.report.view', costImport: 'fin.cost.import',
+    reportView: 'fin.report.view', costImport: 'fin.cost.import', profitView: 'fin.profit.view', anomalyManage: 'fin.anomaly.manage',
   },
   acp: {
     view: 'acp.acceptance.view', manage: 'acp.acceptance.manage', approve: 'acp.acceptance.approve',
@@ -37,6 +37,7 @@ export const P = {
   ops: {
     diaryManage: 'ops.diary.manage', diaryConfirm: 'ops.diary.confirm', progressVerify: 'ops.progress.verify', qualityManage: 'ops.quality.manage',
     safetyManage: 'ops.safety.manage', incidentReport: 'ops.incident.report', wbsManage: 'prj.wbs.manage',
+    issueReport: 'ops.issue.report', issueManage: 'ops.issue.manage', issueVerify: 'ops.issue.verify',
   },
   eqp: { view: 'eqp.equipment.view', manage: 'eqp.equipment.manage' },
   rpt: { view: 'rpt.report.view', manage: 'rpt.report.manage', dashboardManage: 'rpt.dashboard.manage', dataSourceManage: 'rpt.datasource.manage' },

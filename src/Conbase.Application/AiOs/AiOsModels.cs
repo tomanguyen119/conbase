@@ -71,11 +71,15 @@ public static class RunFeedback
 /// <summary>The business event catalogue. <c>Source</c> says who emits it; events without a source yet are listed honestly as not emitted.</summary>
 public static class BusinessEventTypes
 {
+    /// <summary>Version of the payload contract written with each event; bump when a payload shape changes incompatibly.</summary>
+    public const int SchemaVersion = 1;
+
     public const string ProjectCreated = "Project.Created", ProjectProgressUpdated = "Project.ProgressUpdated", ProjectBudgetExceeded = "Project.BudgetExceeded",
         TenderCreated = "Tender.Created", SupplierRegistered = "Supplier.Registered", QuotationReceived = "Quotation.Received",
         PurchaseRequestCreated = "PurchaseRequest.Created", PurchaseRequestSubmitted = "PurchaseRequest.Submitted", PurchaseOrderApproved = "PurchaseOrder.Approved",
         InvoiceUploaded = "Invoice.Uploaded", InvoiceMismatchDetected = "Invoice.MismatchDetected", ContractExpiring = "Contract.Expiring",
-        PaymentDue = "Payment.Due", InventoryBelowMinimum = "Inventory.BelowMinimum", TaskOverdue = "Task.Overdue";
+        PaymentDue = "Payment.Due", InventoryBelowMinimum = "Inventory.BelowMinimum", TaskOverdue = "Task.Overdue",
+        FieldIssueCreated = "FieldIssue.Created", CostAnomalyDetected = "Cost.AnomalyDetected";
 
     public sealed record Info(string EventType, string Description, string Source, bool Emitted);
 
@@ -96,6 +100,8 @@ public static class BusinessEventTypes
         new(PaymentDue, "Công nợ phải trả đến hạn (7 ngày)", "EventScanner (hằng ngày)", true),
         new(InventoryBelowMinimum, "Tồn kho dưới định mức", "EventScanner (hằng ngày, mỗi tuần tối đa một lần cho một vật tư/kho)", true),
         new(TaskOverdue, "Việc phê duyệt quá hạn", "EventScanner (hằng ngày)", true),
+        new(FieldIssueCreated, "Vấn đề hiện trường được báo cáo", "FieldIssueService.Create", true),
+        new(CostAnomalyDetected, "Phát hiện bất thường chi phí mới", "CostIntelligenceService (quét bất thường)", true),
     ];
 
     public static bool IsKnown(string type) => Catalogue.Any(c => c.EventType == type);
@@ -152,7 +158,8 @@ public sealed record SubscriptionInput(string EventType, IReadOnlyList<EventCond
 public sealed record SubscriptionRow(long Id, long TenantId, long? AgentId, long? WorkflowId, string EventType, string? ConditionJson, string? Instruction, bool IsActive);
 
 public sealed record BusinessEventDto(long Id, string EventType, string EntityType, long? EntityId, long? ProjectId, JsonElement Payload, DateTime OccurredAt,
-    string Source, string Status, int RunsCreated, string? ProducedByName, string? LastError);
+    string Source, string Status, int RunsCreated, string? ProducedByName, string? LastError, int Attempts = 0, DateTime? NextAttemptAt = null,
+    string? CorrelationId = null, int SchemaVersion = 1);
 public sealed record BusinessEventRow(long Id, long TenantId, long? CompanyId, string EventType, string EntityType, long? EntityId, long? ProjectId,
     string PayloadJson, DateTime OccurredAt, long? ProducedBy, string Source, string Status);
 public sealed class EventQuery : ListQuery

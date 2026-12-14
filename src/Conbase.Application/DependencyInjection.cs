@@ -53,6 +53,7 @@ public static class DependencyInjection
         services.AddScoped<Subcontracts.WorkPackageService>();
         services.AddScoped<Inventory.InventoryService>();
         services.AddScoped<Construction.ConstructionService>();
+        services.AddScoped<Construction.FieldIssueService>();
         services.AddScoped<Equipment.EquipmentService>();
         services.AddScoped<Documents.PortalFileService>();
         services.AddScoped<Finance.FinanceAccess>();
@@ -64,6 +65,7 @@ public static class DependencyInjection
         services.AddScoped<Finance.PaymentPlanService>();
         services.AddScoped<Finance.PaymentOrderService>();
         services.AddScoped<Finance.BudgetService>();
+        services.AddScoped<Finance.CostIntelligenceService>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.AcceptanceHandler>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.ClaimHandler>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.SettlementHandler>();
@@ -90,11 +92,16 @@ public static class DependencyInjection
         services.AddScoped<AiOs.AiTool, AiOs.Tools.CreatePurchaseRequestDraftTool>();
         services.AddScoped<AiOs.AiTool, AiOs.Tools.NotifyRequesterTool>();
         services.AddScoped<AiOs.AiTool, AiOs.Tools.GetPurchaseRequestTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.CostIntelligenceTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.ListCostAnomaliesTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.FieldSummaryTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.GetFieldIssueTool>();
         services.AddScoped<AiOs.ToolExecutionEngine>();
         services.AddScoped<AiOs.AgentRuntime>();
         services.AddScoped<AiOs.AiOsService>();
         services.AddScoped<AiOs.EvaluationService>();
         services.AddScoped<AiOs.ProcurementPilotService>();
+        services.AddScoped<AiOs.IntelligencePilotService>();
         services.AddSingleton<AiOs.AiOrchestrator>();
         services.AddSingleton<AiOs.AiEventDispatcher>();
         return services;

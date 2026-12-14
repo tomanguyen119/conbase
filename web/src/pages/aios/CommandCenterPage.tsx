@@ -12,7 +12,7 @@ import { Can } from '../../components/Can';
 import { useCan } from '../../hooks/usePermission';
 import { aiosApi } from '../../services/aiosApi';
 import { P } from '../../types/permissions';
-import type { AgentListItem, CommandCenterOverview, RunListItem, WorkflowDto } from '../../types/aios';
+import type { AgentListItem, BusinessEvent, CommandCenterOverview, RunListItem, WorkflowDto } from '../../types/aios';
 import { fmtDateTime, fmtNumber } from '../../utils/format';
 import { agentStatus, domains, eventStatus, levelInfo, rate, runStatus, stepTypes, triggers, usd } from '../../modules/aios/labels';
 
@@ -151,10 +151,25 @@ function WorkflowsTab() {
   );
 }
 
+/** Requeue is offered only for parked events and only with ai.automation.manage (the API checks both again). */
+export function EventRetry({ event, onDone }: { event: BusinessEvent; onDone: () => void }) {
+  const canManage = useCan(P.ai.automationManage);
+  const [busy, setBusy] = useState(false);
+  if (!canManage || !['DEAD_LETTER', 'FAILED'].includes(event.status)) return null;
+  return (
+    <Button size="sm" variant="secondary" loading={busy} onClick={async () => {
+      setBusy(true);
+      try { await aiosApi.requeueEvent(event.id); toast.success('Đã đưa sự kiện lại hàng đợi.'); onDone(); }
+      catch (e) { toast.error(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+    }}>Đưa lại hàng đợi</Button>
+  );
+}
+
 function EventsTab() {
   const [page, setPage] = useState(1);
+  const [status, setStatus] = useState('');
   const types = useQuery({ queryKey: ['aios', 'event-types'], queryFn: aiosApi.eventTypes });
-  const q = useQuery({ queryKey: ['aios', 'events', page], queryFn: () => aiosApi.events({ page, pageSize: 20 }), placeholderData: keepPreviousData });
+  const q = useQuery({ queryKey: ['aios', 'events', page, status], queryFn: () => aiosApi.events({ page, pageSize: 20, status: status || undefined }), placeholderData: keepPreviousData });
   return (
     <div className="space-y-4">
       <Card>
@@ -170,14 +185,26 @@ function EventsTab() {
           </ul>
         )}
       </Card>
+      <Field label="Lọc trạng thái" className="max-w-xs">
+        <Select value={status} onChange={e => { setStatus(e.target.value); setPage(1); }}>
+          <option value="">Tất cả</option>{Object.entries(eventStatus).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+        </Select>
+      </Field>
       <DataTable caption="Sự kiện gần đây" data={q.data} loading={q.isLoading} error={q.error} onRetry={() => q.refetch()} rowKey={e => e.id} onPage={setPage}
         columns={[
           { key: 'type', header: 'Sự kiện', cell: e => <div><code className="text-xs">{e.eventType}</code><p className="text-xs text-ink-muted">{e.entityType}{e.entityId ? ` #${e.entityId}` : ''}</p></div> },
-          { key: 'status', header: 'Xử lý', cell: e => <div className="flex gap-1"><LabelBadge map={eventStatus} status={e.status} />{e.runsCreated > 0 && <Badge tone="info">{e.runsCreated} lượt</Badge>}</div> },
+          { key: 'status', header: 'Xử lý', cell: e => (
+            <div className="space-y-1">
+              <div className="flex flex-wrap gap-1"><LabelBadge map={eventStatus} status={e.status} />{e.runsCreated > 0 && <Badge tone="info">{e.runsCreated} lượt</Badge>}
+                {e.attempts > 1 && <Badge tone="warning">{e.attempts} lần thử</Badge>}</div>
+              {e.lastError && e.status !== 'DISPATCHED' && <p className="max-w-md truncate text-xs text-danger" title={e.lastError}>{e.lastError}</p>}
+              {e.status === 'PENDING' && e.nextAttemptAt && <p className="text-xs text-ink-muted">Thử lại lúc {fmtDateTime(e.nextAttemptAt)}</p>}
+              <EventRetry event={e} onDone={() => q.refetch()} />
+            </div>) },
           { key: 'source', header: 'Nguồn', cell: e => e.source, hideBelow: 'md' },
           { key: 'at', header: 'Thời điểm', cell: e => fmtDateTime(e.occurredAt), hideBelow: 'md' },
         ]}
-        mobileCard={e => <div><code className="text-xs">{e.eventType}</code><p className="text-xs text-ink-muted">{fmtDateTime(e.occurredAt)} · {eventStatus[e.status]?.label ?? e.status}</p></div>}
+        mobileCard={e => <div className="space-y-1"><code className="text-xs">{e.eventType}</code><p className="text-xs text-ink-muted">{fmtDateTime(e.occurredAt)} · {eventStatus[e.status]?.label ?? e.status}</p><EventRetry event={e} onDone={() => q.refetch()} /></div>}
         empty={<EmptyState title="Chưa có sự kiện" />} />
     </div>
   );

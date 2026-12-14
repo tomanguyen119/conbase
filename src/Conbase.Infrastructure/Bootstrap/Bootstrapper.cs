@@ -31,7 +31,7 @@ public static class RoleTemplates
             || p.StartsWith("doc.document.") && p != Permissions.Document.Manage || p == Permissions.Core.PartnerView || p.StartsWith("ops.") || p.StartsWith("acp.acceptance")
             || p is "pur.request.create" or "est.boq.view" or "ctr.contract.view" or "inv.stock.view" or "fin.budget.view" or "ai.assistant.use" or Permissions.Rfq.View
             || p is Permissions.Purchase.RequestView or Permissions.Purchase.OrderView or Permissions.Subcontract.PackageView or Permissions.Finance.LedgerView
-                or Permissions.Equipment.View or Permissions.Acceptance.ClaimView or Permissions.Finance.ReportView
+                or Permissions.Equipment.View or Permissions.Acceptance.ClaimView or Permissions.Finance.ReportView or Permissions.Finance.ProfitView
                 or Permissions.Report.View or Permissions.Report.Manage or Permissions.Report.DashboardManage),
         ("WAREHOUSE", "Kho – Thiết bị", "Thủ kho: nhập xuất, chuyển kho, kiểm kê; quản lý thiết bị, nhật ký máy, chi phí vận hành",
             p => p.StartsWith("inv.") || p.StartsWith("eqp.")
@@ -56,7 +56,8 @@ public static class RoleTemplates
                 or Permissions.Report.View or Permissions.Report.Manage or Permissions.Report.DashboardManage or Permissions.Ai.Use),
         // four-eyes: the engineer reports; confirming diaries and verifying progress belongs to the project manager
         ("SITE_ENGINEER", "Kỹ sư công trường", "Nhật ký, khối lượng, sự cố, ảnh hiện trường", p => p.StartsWith("ops.")
-            && p is not (Permissions.Construction.DiaryConfirm or Permissions.Construction.ProgressVerify)
+            && p is not (Permissions.Construction.DiaryConfirm or Permissions.Construction.ProgressVerify or Permissions.Construction.IssueVerify
+                or Permissions.Construction.IssueManage)
             || p is Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload or "pur.request.create" or "acp.acceptance.manage" or "inv.stock.view"
                 or Permissions.Purchase.RequestView or Permissions.Equipment.View or Permissions.Acceptance.View),
         // least-privilege role for the procurement pilot agents (assigned to agent identities only; read + draft purchase requests)
@@ -64,6 +65,10 @@ public static class RoleTemplates
             p => p is Permissions.Material.View or Permissions.Inventory.StockView or Permissions.Project.View or Permissions.Finance.LedgerView
                 or Permissions.Purchase.RequestView or Permissions.Purchase.RequestCreate or Permissions.Purchase.OrderView or Permissions.Vendor.View
                 or Permissions.Core.PartnerView),
+        // least-privilege role for the S1 analysis agents (profit protection, field monitoring): read only, no write permission at all
+        ("AI_AGENT_ANALYST", "AI – Agent phân tích", "Quyền tối thiểu cho agent phân tích chi phí/hiện trường: chỉ đọc dự án, sổ chi phí, báo cáo chi phí, lợi nhuận",
+            p => p is Permissions.Project.View or Permissions.Finance.LedgerView or Permissions.Finance.ReportView or Permissions.Finance.ProfitView
+                or Permissions.Finance.BudgetView or Permissions.Material.View),
         ("VIEWER", "Chỉ xem", "Chỉ xem dữ liệu nghiệp vụ trong phạm vi (không gồm quản trị hệ thống)",
             p => p.EndsWith(".view") && (!p.StartsWith("core.") || p == Permissions.Core.PartnerView) && p != Permissions.Workflow.InstanceView && !p.StartsWith("ai.")),
     ];

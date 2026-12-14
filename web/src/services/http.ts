@@ -89,5 +89,11 @@ export const http = {
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
+  /** Fetches a binary with the authenticated session (e.g. a site photo shown in an <img> through an object URL). */
+  blob: async (path: string) => {
+    const res = await raw(path);
+    if (!res.ok) await parse(res);
+    return res.blob();
+  },
   refreshTokens,
 };

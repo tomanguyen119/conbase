@@ -97,6 +97,8 @@ public static class DependencyInjection
         services.AddScoped<Conbase.Application.Finance.IFinanceRepository, FinanceRepository>();
         services.AddScoped<Conbase.Application.Finance.IPaymentRepository, PaymentRepository>();
         services.AddScoped<Conbase.Application.Finance.IBudgetRepository, BudgetRepository>();
+        services.AddScoped<Conbase.Application.Finance.ICostIntelligenceRepository, CostIntelligenceRepository>();
+        services.AddScoped<Conbase.Application.Construction.IFieldIssueRepository, FieldIssueRepository>();
 
         services.AddScoped<Conbase.Application.Analytics.IReportEngine, Reporting.ReportEngine>();
         services.AddScoped<Conbase.Application.Analytics.IReportRepository, ReportRepository>();
@@ -104,6 +106,7 @@ public static class DependencyInjection
         services.AddHostedService<OutboxDispatcher>();
         services.AddHostedService<WorkflowSlaMonitor>();
         services.AddHostedService<HrOnlineSyncScheduler>();
+        services.AddHostedService<CostIntelligenceScheduler>();
 
         // AI OS
         services.AddScoped<Conbase.Application.AiOs.IAiOsRepository, AiOsRepository>();
