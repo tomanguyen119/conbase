@@ -83,7 +83,8 @@ public static class BusinessEventTypes
         ContractEventRecorded = "Contract.EventRecorded", ContractObligationDue = "Contract.ObligationDue",
         CashflowShortfallForecast = "Cashflow.ShortfallForecast", TenderDeadlineApproaching = "Tender.DeadlineApproaching",
         TenderBidDecided = "Tender.BidDecided", BimVersionProcessed = "Bim.VersionProcessed",
-        BenchmarkDataSetComputed = "Benchmark.DataSetComputed", CarbonEmissionsCalculated = "Carbon.EmissionsCalculated";
+        BenchmarkDataSetComputed = "Benchmark.DataSetComputed", CarbonEmissionsCalculated = "Carbon.EmissionsCalculated",
+        ClientApprovalDecided = "ClientPortal.ApprovalDecided", ClientFeedbackReceived = "ClientPortal.FeedbackReceived";
 
     public sealed record Info(string EventType, string Description, string Source, bool Emitted);
 
@@ -114,6 +115,8 @@ public static class BusinessEventTypes
         new(BimVersionProcessed, "Phiên bản mô hình BIM xử lý xong (kèm số mapping bị mất/khôi phục)", "Job xử lý IFC (nền)", true),
         new(BenchmarkDataSetComputed, "Bộ dữ liệu benchmark của doanh nghiệp được tính lại", "BenchmarkService (tính thủ công / hằng ngày)", true),
         new(CarbonEmissionsCalculated, "Dữ liệu phát thải carbon được đồng bộ / tính lại (kèm số bản ghi chưa tính được)", "CarbonService (đồng bộ thủ công / hằng ngày)", true),
+        new(ClientApprovalDecided, "Chủ đầu tư phê duyệt / từ chối / yêu cầu bổ sung một hồ sơ trên cổng (đã xác thực lại mật khẩu)", "ClientPortalService.Decide", true),
+        new(ClientFeedbackReceived, "Chủ đầu tư gửi góp ý / yêu cầu làm rõ / phản hồi trên cổng", "ClientPortalService (luồng trao đổi)", true),
     ];
 
     public static bool IsKnown(string type) => Catalogue.Any(c => c.EventType == type);

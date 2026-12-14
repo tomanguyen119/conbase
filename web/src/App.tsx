@@ -5,6 +5,7 @@ import { queryClient } from './services/queryClient';
 import { PageLoader, Toaster } from './design-system';
 import { AppLayout } from './layouts/AppLayout';
 import { PortalLayout } from './layouts/PortalLayout';
+import { ClientLayout } from './layouts/ClientLayout';
 import { useAuth } from './stores/authStore';
 import { setPasswordChangeRequiredHandler, setSessionExpiredHandler } from './services/http';
 import LoginPage from './pages/auth/LoginPage';
@@ -97,11 +98,17 @@ const ApInvoiceListPage = lazy(() => import('./pages/finance/DebtPages').then(m 
 const ApInvoiceDetailPage = lazy(() => import('./pages/finance/DebtPages').then(m => ({ default: m.ApInvoiceDetailPage })));
 const BankAccountListPage = lazy(() => import('./pages/finance/BankPages').then(m => ({ default: m.BankAccountListPage })));
 const BankAccountDetailPage = lazy(() => import('./pages/finance/BankPages').then(m => ({ default: m.BankAccountDetailPage })));
+const ClientHomePage = lazy(() => import('./pages/client/ClientPages').then(m => ({ default: m.ClientHomePage })));
+const ClientProjectPage = lazy(() => import('./pages/client/ClientPages').then(m => ({ default: m.ClientProjectPage })));
+const ClientAccountPage = lazy(() => import('./pages/client/ClientPages').then(m => ({ default: m.ClientAccountPage })));
 const PaymentPlanListPage = lazy(() => import('./pages/finance/PaymentPages').then(m => ({ default: m.PaymentPlanListPage })));
 const PaymentPlanDetailPage = lazy(() => import('./pages/finance/PaymentPages').then(m => ({ default: m.PaymentPlanDetailPage })));
 const PaymentOrderListPage = lazy(() => import('./pages/finance/PaymentPages').then(m => ({ default: m.PaymentOrderListPage })));
 
 const isPortalUser = (userType?: string) => userType === 'SUPPLIER' || userType === 'SUBCONTRACTOR';
+const isClientUser = (userType?: string) => userType === 'CLIENT';
+/** Home of an account type: internal app, supplier/subcontractor portal or investor portal. */
+const homeOf = (userType?: string) => (isClientUser(userType) ? '/client' : isPortalUser(userType) ? '/portal' : '/');
 
 
 function RequireAuth() {
@@ -116,11 +123,16 @@ function RequireAuth() {
 /** Supplier / subcontractor accounts only see the portal; internal accounts never see it. (UX only – the API enforces both.) */
 function InternalOnly() {
   const me = useAuth(s => s.me);
-  return isPortalUser(me?.userType) ? <Navigate to="/portal" replace /> : <AppLayout />;
+  return homeOf(me?.userType) === '/' ? <AppLayout /> : <Navigate to={homeOf(me?.userType)} replace />;
 }
 function PortalOnly() {
   const me = useAuth(s => s.me);
-  return isPortalUser(me?.userType) ? <PortalLayout /> : <Navigate to="/" replace />;
+  return isPortalUser(me?.userType) ? <PortalLayout /> : <Navigate to={homeOf(me?.userType)} replace />;
+}
+/** Investor (CLIENT) accounts see only the investor portal (the API enforces it: 403 CLIENT_PORTAL_ONLY outside /api/client-portal). */
+function ClientOnly() {
+  const me = useAuth(s => s.me);
+  return isClientUser(me?.userType) ? <ClientLayout /> : <Navigate to={homeOf(me?.userType)} replace />;
 }
 
 /** Route-level permission gate (UX only — the API is the enforcement point). */
@@ -147,6 +159,16 @@ const router = createBrowserRouter([
         { path: 'orders', element: S(<PortalOrdersPage />) },
         { path: 'orders/:id', element: S(<PortalOrderDetailPage />) },
         { path: 'files', element: S(<PortalFilesPage />) },
+        { path: '*', element: S(<NotFoundPage />) },
+      ],
+    }, {
+      path: 'client',
+      element: <ClientOnly />,
+      children: [
+        { index: true, element: S(<ClientHomePage />) },
+        { path: 'account', element: S(<ClientAccountPage />) },
+        { path: 'projects/:pid', element: S(<ClientProjectPage />) },
+        { path: 'projects/:pid/:section', element: S(<ClientProjectPage />) },
         { path: '*', element: S(<NotFoundPage />) },
       ],
     }, {

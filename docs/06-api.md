@@ -485,3 +485,37 @@ Quy tắc đồng bộ: phòng ban khớp theo `ref` (phòng ban cùng mã chưa
 | GET | `/esg/equipment` | view | Thiết bị + loại nhiên liệu khai báo |
 | PUT | `/esg/equipment/{id}/fuel-type` | `eqp.equipment.manage` | `{fuelType}` (DIESEL, GASOLINE, LPG, NATURAL_GAS, BIODIESEL, ELECTRIC, NONE); đồng bộ lại |
 | POST | `/ai/os/templates/s7-sustainability` | `ai.agent.manage` + `ai.automation.manage` | Cài SUSTAINABILITY_AGENT (DRAFT, OBSERVE) |
+
+## Client Portal (S8)
+### Phía chủ đầu tư – `/api/client-portal` (chỉ tài khoản `CLIENT`; dự án không được cấp → 404)
+| Phương thức | Đường dẫn | Ghi chú |
+|---|---|---|
+| GET | `/me`, `/projects` | Danh tính, tổ chức CĐT, dự án được cấp (vai trò, % thực tế, số chờ duyệt, trao đổi mở) |
+| GET | `/projects/{id}/overview` | Tổng quan + các mục được bật (`sections`) + lời ghi chú nguồn |
+| GET | `/projects/{id}/progress`, `/milestones`, `/acceptances`, `/finance` | 403 nếu nhà thầu chưa bật mục (tài chính: cần cả quyền xem tài chính của tài khoản) |
+| GET | `/projects/{id}/photos?from&to`, `/issues`, `/models`, `/reports`, `/reports/{rid}` | Chỉ nội dung đã công bố |
+| GET | `/projects/{id}/documents?category&search`, `/documents/{pubId}` | Tài liệu + các phiên bản đã công bố |
+| POST | `/projects/{id}/documents` | multipart `file, title, category, note`; REVIEWER/APPROVER |
+| GET | `/projects/{id}/files/{pubId}?version=` | Tải tệp (tài liệu: chỉ phiên bản đã công bố; ảnh/BIM: bản hiện hành) |
+| GET / POST | `/projects/{id}/threads` | POST `{kind COMMENT/CLARIFICATION/FEEDBACK, subject, body, targetType, targetId}`; `/threads/{tid}`, `/threads/{tid}/messages` `{body}`, `/threads/{tid}/close` |
+| GET | `/projects/{id}/approvals?status`, `/approvals/{aid}` | |
+| POST | `/projects/{id}/approvals/{aid}/decision` | `{action APPROVE/REJECT/REQUEST_INFO, comment, password}`; APPROVER; 409 `APPROVAL_NOT_PENDING`, 422 `REAUTH_FAILED` / `REAUTH_LOCKED` |
+| GET | `/projects/{id}/activity` | Hoạt động của chính tài khoản |
+| POST | `/projects/{id}/ask` | `{question}` → `{intent, answer, facts, sources, asOf}` |
+
+### Phía nhà thầu – `/api/projects/{projectId}/client-portal`
+| Phương thức | Đường dẫn | Quyền | Ghi chú |
+|---|---|---|---|
+| GET | `` | `cpt.portal.view` | Cấu hình, quyền truy cập, tài khoản của CĐT, số đếm |
+| PUT | `/settings` | `cpt.portal.manage` | `{isEnabled, showProgress, showMilestones, showAcceptances, showFinance, welcomeNote}` |
+| POST | `/users` | `cpt.portal.manage` | `{userName, fullName, email, phone, accessRole, canViewFinance, validTo}` → mật khẩu tạm (một lần) |
+| POST | `/users/{uid}/reset-password`, `/users/{uid}/deactivate` `{reason}` | `cpt.portal.manage` | Chỉ tài khoản CLIENT của CĐT có quyền ở dự án |
+| POST / PUT | `/accesses`, `/accesses/{aid}`, `/accesses/{aid}/revoke` `{reason}` | `cpt.portal.manage` | |
+| GET | `/publications?itemType&status&search`, `/candidates?itemType&search` | view / `cpt.content.publish` | Ứng viên chỉ gồm nội dung được phép |
+| POST | `/publications` `{itemType, sourceId, category, title, note}`, `/publications/{pid}/versions`, `/publications/{pid}/withdraw` | `cpt.content.publish` | 409 `ALREADY_PUBLISHED`, `NO_NEW_VERSION`, `PUBLICATION_WITHDRAWN` |
+| GET | `/milestones` | view | Mốc của dự án (cho yêu cầu xác nhận mốc) |
+| GET / POST / PUT | `/reports`, `/reports/{rid}`; POST `/reports/{rid}/publish`, `/reports/{rid}/withdraw` | view / `cpt.content.publish` | Số `BCCDT-…`; chỉ sửa bản nháp (`REPORT_NOT_DRAFT`) |
+| GET / POST | `/threads`, `/threads/{tid}`, `/threads/{tid}/messages`, `/threads/{tid}/close` | view / `cpt.content.publish` | |
+| GET / POST | `/approvals`, `/approvals/{aid}`; POST `/approvals/{aid}/resubmit` `{comment, publicationIds}`, `/approvals/{aid}/cancel` `{reason}` | view / `cpt.approval.submit` | Số `PDCDT-…`; 422 `PORTAL_DISABLED`, `NO_CLIENT_APPROVER`; 409 `MILESTONE_PENDING` |
+| GET | `/activity` | view | Hoạt động của cả hai phía |
+

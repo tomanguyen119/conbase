@@ -29,6 +29,7 @@ public static class RoleTemplates
             || p is Permissions.Rfq.Open or Permissions.Material.VerifyCode or Permissions.Acceptance.ClaimCertify or Permissions.Tender.CriteriaManage),
         ("PROJECT_MANAGER", "Giám đốc dự án", "Quản lý dự án được phân công", p => p.StartsWith("prj.") && p != Permissions.Project.Create
             || p.StartsWith("bim.") || p == Permissions.Benchmark.View || p is Permissions.Sustainability.View or Permissions.Sustainability.ActivityManage
+            || p.StartsWith("cpt.")
             || p.StartsWith("doc.document.") && p != Permissions.Document.Manage || p == Permissions.Core.PartnerView || p.StartsWith("ops.") || p.StartsWith("acp.acceptance")
             || p is "pur.request.create" or "est.boq.view" or "ctr.contract.view" or "inv.stock.view" or "fin.budget.view" or "ai.assistant.use" or Permissions.Rfq.View
             || p is Permissions.Purchase.RequestView or Permissions.Purchase.OrderView or Permissions.Subcontract.PackageView or Permissions.Finance.LedgerView
@@ -69,7 +70,7 @@ public static class RoleTemplates
                 or Permissions.Construction.IssueManage)
             || p is Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload or "pur.request.create" or "acp.acceptance.manage" or "inv.stock.view"
                 or Permissions.Purchase.RequestView or Permissions.Equipment.View or Permissions.Acceptance.View or Permissions.Bim.View
-                or Permissions.Sustainability.View or Permissions.Sustainability.ActivityManage),
+                or Permissions.Sustainability.View or Permissions.Sustainability.ActivityManage or Permissions.ClientPortal.View),
         // least-privilege role for the procurement pilot agents (assigned to agent identities only; read + draft purchase requests)
         ("AI_AGENT_PROCUREMENT", "AI – Agent mua hàng", "Quyền tối thiểu cho agent mua hàng: đọc vật tư, tồn kho, dự án, chi phí, nhà cung cấp; lập đề nghị mua NHÁP",
             p => p is Permissions.Material.View or Permissions.Inventory.StockView or Permissions.Project.View or Permissions.Finance.LedgerView

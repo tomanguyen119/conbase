@@ -112,3 +112,33 @@ public sealed class PasswordChangeGate(RequestDelegate next)
         await next(ctx);
     }
 }
+
+/// <summary>
+/// Client Portal isolation (S8): an investor (CLIENT) account may call only the client-portal API, its own notifications and the session endpoints.
+/// Every internal API answers 403 CLIENT_PORTAL_ONLY whatever permissions exist, so hiding screens is never the only protection.
+/// </summary>
+public sealed class ClientIsolationGate(RequestDelegate next)
+{
+    public const string ItemKey = "conbase.clientUser";
+    private static readonly string[] AllowedExact =
+        ["/api/auth/me", "/api/auth/change-password", "/api/auth/logout", "/api/auth/refresh", "/api/notifications", "/api/client-portal"];
+    private static readonly string[] AllowedPrefixes = ["/api/client-portal/", "/api/notifications/"];
+
+    public static bool IsAllowed(PathString path)
+    {
+        if (!path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase)) return true; // static files of the web app
+        var p = path.Value ?? "";
+        return AllowedExact.Any(a => p.Equals(a, StringComparison.OrdinalIgnoreCase))
+               || AllowedPrefixes.Any(a => p.StartsWith(a, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public async Task InvokeAsync(HttpContext ctx)
+    {
+        if (ctx.Items.ContainsKey(ItemKey) && !IsAllowed(ctx.Request.Path))
+        {
+            await ErrorHandlingMiddleware.WriteAsync(ctx, 403, new ApiError("CLIENT_PORTAL_ONLY", "Tài khoản chủ đầu tư chỉ được sử dụng cổng thông tin chủ đầu tư."));
+            return;
+        }
+        await next(ctx);
+    }
+}

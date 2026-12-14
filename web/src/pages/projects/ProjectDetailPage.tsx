@@ -22,6 +22,7 @@ import { ProjectCashflowTab } from '../../modules/cashflow/CashflowViews';
 import { ProjectBimTab } from '../../modules/bim/ProjectBimTab';
 import { ProjectBenchmarkTab } from '../../modules/benchmark/ProjectBenchmarkTab';
 import { ProjectCarbonTab } from '../../modules/carbon/ProjectCarbonTab';
+import { ProjectClientPortalTab } from '../../modules/clientportal/ProjectClientPortalTab';
 import { ProjectDiaryCard, ProjectProgressCard, ProjectQualityCard, ProjectSafetyCard, ProjectWarehouseCard } from '../../modules/construction/ProjectConstructionCards';
 import { adminApi, projectApi, workflowApi } from '../../services/api';
 import { HttpError } from '../../services/http';
@@ -184,6 +185,7 @@ export default function ProjectDetailPage() {
   const canBim = useCan(P.bim.view);
   const canBmk = useCan(P.bmk.view);
   const canEsg = useCan(P.esg.view);
+  const canCpt = useCan(P.cpt.view);
   const canBoq = useCan(P.est.boqView);
   const canRfq = useCan(P.rfq.view);
   const canPrView = useCan(P.pur.requestView), canPoView = useCan(P.pur.orderView), canCtrView = useCan(P.ctr.view), canWpView = useCan(P.sub.packageView);
@@ -227,7 +229,7 @@ export default function ProjectDetailPage() {
             ...(canBoq ? [{ key: 'boq', label: 'BOQ & dự toán' }] : []), ...(canRfq ? [{ key: 'rfq', label: 'Báo giá' }] : []),
             ...(canPur ? [{ key: 'purchasing', label: 'Mua hàng' }] : []), ...(canCtr ? [{ key: 'contracts', label: 'Hợp đồng' }] : []), ...(canLedger ? [{ key: 'cost', label: 'Chi phí' }] : []), ...(canFinance ? [{ key: 'finance', label: 'Ngân sách & báo cáo' }] : []), ...(canProfit ? [{ key: 'profit', label: 'Lợi nhuận' }] : []), ...(canCashflow ? [{ key: 'cashflow', label: 'Dòng tiền' }] : []),
             { key: 'field', label: 'Hiện trường' }, { key: 'progress', label: 'Tiến độ' }, { key: 'diary', label: 'Nhật ký' }, { key: 'quality', label: 'Chất lượng' }, { key: 'safety', label: 'An toàn' },
-            ...(canStock ? [{ key: 'warehouse', label: 'Kho' }] : []), ...(canBim ? [{ key: 'bim', label: 'BIM / Digital Twin' }] : []), ...(canBmk ? [{ key: 'benchmark', label: 'Benchmark' }] : []), ...(canEsg ? [{ key: 'carbon', label: 'Carbon' }] : []), { key: 'approval', label: 'Phê duyệt' }]} />
+            ...(canStock ? [{ key: 'warehouse', label: 'Kho' }] : []), ...(canBim ? [{ key: 'bim', label: 'BIM / Digital Twin' }] : []), ...(canBmk ? [{ key: 'benchmark', label: 'Benchmark' }] : []), ...(canEsg ? [{ key: 'carbon', label: 'Carbon' }] : []), ...(canCpt ? [{ key: 'client-portal', label: 'Cổng CĐT' }] : []), { key: 'approval', label: 'Phê duyệt' }]} />
       </div>
       <div role="tabpanel" id={`prj-panel-${tab}`} aria-labelledby={`prj-${tab}`}>
         {tab === 'overview' && <Overview p={p} />}
@@ -250,6 +252,7 @@ export default function ProjectDetailPage() {
         {tab === 'bim' && canBim && <ProjectBimTab projectId={p.id} editable={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}
         {tab === 'benchmark' && canBmk && <ProjectBenchmarkTab projectId={p.id} />}
         {tab === 'carbon' && canEsg && <ProjectCarbonTab projectId={p.id} />}
+        {tab === 'client-portal' && canCpt && <ProjectClientPortalTab projectId={p.id} />}
         {tab === 'approval' && <Approval p={p} />}
       </div>
 

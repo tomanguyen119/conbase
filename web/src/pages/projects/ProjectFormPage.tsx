@@ -153,7 +153,7 @@ export default function ProjectFormPage() {
                   <option value="">— Chưa chỉ định —</option>
                   {existing.data?.projectManagerUserId && !users.data?.items.some(u => u.id === existing.data!.projectManagerUserId) &&
                     <option value={existing.data.projectManagerUserId}>{existing.data.projectManagerName}</option>}
-                  {users.data?.items.map(u => <option key={u.id} value={u.id}>{u.fullName} ({u.userName})</option>)}
+                  {users.data?.items.filter(u => u.userType === 'INTERNAL').map(u => <option key={u.id} value={u.id}>{u.fullName} ({u.userName})</option>)}
                 </Select>
               </Field>
             </CardBody>

@@ -107,6 +107,7 @@ public static class DependencyInjection
         services.AddScoped<Conbase.Application.Bim.IBimRepository, BimRepository>();
         services.AddScoped<Conbase.Application.Benchmark.IBenchmarkRepository, BenchmarkRepository>();
         services.AddScoped<Conbase.Application.Carbon.ICarbonRepository, CarbonRepository>();
+        services.AddScoped<Conbase.Application.ClientPortal.IClientPortalRepository, ClientPortalRepository>();
         services.AddSingleton<Conbase.Application.Bim.IBimBulkWriter, BimBulkWriter>();
         services.AddSingleton<Conbase.Application.Contracts.IContractTextExtractor, Contracts.ContractTextExtractor>();
         services.AddSingleton<Conbase.Application.Documents.ISpreadsheetReader, Contracts.SpreadsheetReader>();

@@ -86,6 +86,9 @@ public static class DependencyInjection
         services.AddScoped<Bim.BimProcessingService>();
         services.AddScoped<Benchmark.BenchmarkService>();
         services.AddScoped<Carbon.CarbonService>();
+        services.AddScoped<ClientPortal.ClientContext>();
+        services.AddScoped<ClientPortal.ClientPortalService>();
+        services.AddScoped<ClientPortal.ClientPortalAdminService>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.AcceptanceHandler>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.ClaimHandler>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.SettlementHandler>();

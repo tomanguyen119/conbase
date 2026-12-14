@@ -220,6 +220,20 @@ Quyền mới: `ops.issue.report`, `ops.issue.manage`, `ops.issue.verify`, `fin.
 | AI chỉ đọc | Agent OBSERVE, vai trò `AI_AGENT_ESG` chỉ đọc, 4 công cụ `Read` | `CarbonTests` (cài template) |
 | Nhật ký | `ESG_FACTOR_CREATE/RETIRE/VERIFY`, `ESG_ACTIVITY_CREATE/UPDATE/VOID/VERIFY`, `ESG_SYNC`, `ESG_TARGET_*`, `ESG_REPORT_*`, `EQUIPMENT_FUEL_TYPE` | `CarbonTests` |
 
+## Quy tắc Client Portal (S8)
+| Quy tắc | Cách thực thi | Kiểm chứng |
+|---|---|---|
+| Cách ly khỏi hệ thống nội bộ | Loại người dùng `CLIENT`; middleware `ClientIsolationGate` chỉ cho `/api/client-portal/**`, `/api/notifications/**` và `/api/auth/me|change-password|logout|refresh`, còn lại 403 `CLIENT_PORTAL_ONLY`; quyền nội bộ chỉ cấp cho INTERNAL/SYSTEM; giao diện: `ClientOnly` / `InternalOnly` chuyển hướng theo loại tài khoản | `ClientPortalTests` (mọi API nội bộ 403), E2E |
+| Đổi projectId → 404 | Mọi endpoint cổng nạp danh sách quyền của chính tài khoản (quyền ACTIVE, trong hiệu lực, cổng bật, dự án không xóa/hủy, CĐT của dự án = đối tác của quyền); dự án khác → 404 `Dự án`, kể cả dự án khác của cùng CĐT chưa được cấp | `ClientPortalTests` (bắt buộc “CĐT đổi projectId trên URL”), E2E (API + UI) |
+| Chỉ lớp công bố | Truy vấn cổng dùng cột tường minh, chỉ đọc `cpt.Publication` (tài liệu ghim phiên bản đã công bố, độ mật PUBLIC/INTERNAL) và các mục được bật; không truy vấn giá vốn, ngân sách, lợi nhuận, PO, NCC, thầu phụ, đấu thầu; danh sách ứng viên công bố loại sẵn nội dung không được phép | `ClientPortalTests` (không lộ chi phí/bản mật/phiên bản chưa công bố) |
+| Tài chính | Chỉ khi mục tài chính được bật **và** quyền xem tài chính của tài khoản; chỉ hợp đồng doanh thu với CĐT, đề nghị thanh toán, hóa đơn/thu | `ClientPortalTests` |
+| Phân quyền theo vai trò CĐT | VIEWER chỉ xem; REVIEWER góp ý + gửi tài liệu; APPROVER + quyết định; kiểm tra phía API | `ClientPortalTests` (VIEWER quyết định → 403), E2E |
+| Quyết định có xác thực lại | Mật khẩu bắt buộc cho mỗi quyết định; kiểm tra khóa tài khoản, sai → ghi lần sai + login log + audit, 5 lần → khóa 15 phút; CHECK CSDL: lịch sử quyết định phải là phía CLIENT và `Reauthenticated = 1` | `ClientPortalTests`, Vitest, E2E |
+| Phía nhà thầu | `cpt.portal.view` (xem), `cpt.portal.manage` (cấu hình, tài khoản, quyền), `cpt.content.publish` (công bố, báo cáo, trao đổi), `cpt.approval.submit` (trình/trình lại/hủy); kèm phạm vi dự án (ngoài phạm vi → 404). PM có đủ, kỹ sư hiện trường chỉ xem. Đặt lại mật khẩu/khóa chỉ cho tài khoản CLIENT của đúng CĐT có quyền ở dự án (khác → 404) | `ClientPortalTests` |
+| AI theo quyền người hỏi | Trợ lý CĐT gọi lại chính dịch vụ cổng với danh tính CĐT; không LLM, không agent nền; câu hỏi chi phí/lợi nhuận/dự án khác → ngoài phạm vi | `ClientPortalEngineTests`, `ClientPortalTests`, E2E |
+| Không lẫn dữ liệu doanh nghiệp | Mọi bảng `cpt.*` có TenantId (+ CompanyId); tài khoản CĐT gắn công ty của dự án | `ClientPortalTests` |
+| Nhật ký | Audit `CLIENT_DOWNLOAD`, `CLIENT_SUBMIT_DOCUMENT`, `CLIENT_THREAD/REPLY/CLOSE_THREAD`, `CLIENT_APPROVE/REJECT/REQUEST_INFO`, `CLIENT_REAUTH_FAILED`, `CLIENT_UPLOAD` + thao tác của nhà thầu; `cpt.ActivityLog` cho lịch sử cổng (CĐT chỉ xem hoạt động của chính mình) | `ClientPortalTests`, E2E |
+
 ## Các bảo vệ khác
 - SQL luôn tham số hóa; cột sắp xếp lấy từ whitelist; `LIKE` được escape.
 - Header `X-Company-Id` kiểm tra với `core.UserCompany`.

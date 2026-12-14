@@ -20,6 +20,7 @@
 | S5 – Project Digital Twin | Tải IFC2x3/IFC4, xử lý nền có thử lại; viewer 3D trong trình duyệt; liên kết cấu kiện ↔ 11 loại đối tượng ERP theo GlobalId, giữ qua phiên bản, liên kết mất chờ người xử lý; so sánh phiên bản; 4D từ tiến độ đã xác nhận + phụ thuộc + đường găng; 5D không ghi trùng; đối chiếu khối lượng; agent BIM OBSERVE | IFC lỗi / 30 000 cấu kiện / đổi phiên bản / liên kết mất đều có test; tổng 5D = tổng ERP; không có công cụ ghi cho AI | ✅ (227 test backend, 102 test web, E2E `bim.e2e.cjs`; giới hạn xem mục 1j) |
 | S6 – Project Benchmark | 31 chỉ số chuẩn hóa 6 nhóm có định nghĩa/công thức/nguồn; bộ dữ liệu theo ngày từ chứng từ thật; chỉ so sánh công trình tương đồng; số mẫu + “Không đủ mẫu”; quyền theo nhóm và phạm vi; xếp hạng, rủi ro chi phí, NCC; benchmark ngành theo đồng ý, ẩn danh, ngưỡng 5 DN/10 dự án; agent OBSERVE | ✅ Xong |
 | S7 – Sustainability & Carbon | Phát thải = hoạt động × hệ số, Scope 1/2/3; không hệ số cài sẵn, hệ số có nguồn/năm/phiên bản/phạm vi/phương pháp; thiếu hệ số → chưa tính, không bằng 0, tự tính lại; dữ liệu tự động từ phiếu kho + nhật ký thiết bị, nhập tay có chứng từ; chưa xác minh mặc định, không tự xác minh; dashboard + mức đầy đủ + giả định; bất thường, phương án vật liệu, mục tiêu, báo cáo nháp; agent OBSERVE | ✅ Xong |
+| S8 – Client Portal | Tài khoản CLIENT tách biệt, chỉ API cổng (nội bộ 403), đổi projectId → 404; lớp công bố (tài liệu ghim phiên bản, ảnh, vấn đề, BIM, báo cáo chốt số liệu); mục tiến độ/mốc/nghiệm thu/tài chính do nhà thầu bật; phê duyệt có xác thực lại + lịch sử + audit + sự kiện; trao đổi hai chiều; trợ lý CĐT theo quyền người hỏi | ✅ Xong |
 
 **9 năng lực chiến lược (S0–S9)**: audit, gap CSDL/API, rủi ro và thứ tự triển khai ở [tài liệu 10](10-strategic-audit.md).
 
@@ -125,6 +126,15 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 - Báo cáo ESG chỉ là bản nháp nội bộ; chưa có mẫu theo chuẩn công bố (GHG Protocol, ISO 14064, GRI) và không thay thế kiểm toán/xác minh độc lập.
 - Agent Bền vững cài DRAFT/OBSERVE, chỉ có 4 công cụ đọc.
 
+### 1m. Giới hạn đã biết của S8
+- Xác thực lại bằng mật khẩu; chưa có OTP/ký số cho quyết định của CĐT (quyết định trên cổng là xác nhận nghiệp vụ, không thay thế chữ ký số hồ sơ pháp lý).
+- Trợ lý CĐT phân loại theo từ khóa tiếng Việt/Anh cho 6 nhóm câu hỏi; câu hỏi khác nhận câu trả lời phạm vi hỗ trợ. Không dùng LLM nên không trả lời câu hỏi tự do.
+- Báo cáo tuần/tháng do nhà thầu lập và công bố thủ công (chưa lập lịch tự động); ảnh trong báo cáo dùng ảnh đã công bố.
+- Phiên bản tài liệu do CĐT gửi chỉ có phiên bản 1; tài liệu sửa đổi gửi thành tài liệu mới.
+- Mô hình BIM trên cổng là xem 3D chỉ đọc (xoay/phóng), không có liên kết ERP, 4D/5D.
+- Phiên đăng nhập được lưu đệm trạng thái 15 giây: khóa tài khoản CĐT có hiệu lực ngay ở cổng (403) và ở lần đăng nhập sau (401); token cũ hết hạn sau tối đa 15 phút.
+- Không có agent AI OS cho cổng: CĐT không được dùng agent có quyền rộng hơn tài khoản của mình.
+
 ## 2. Rủi ro & biện pháp
 
 | Rủi ro | Mức | Biện pháp |
@@ -205,4 +215,10 @@ node e2e/carbon.e2e.cjs                        # S7: dự án → nhập điện
                                                #     → thêm hệ số có nguồn (thiếu nguồn bị từ chối) → tự tính lại 1.200 kWh × 0,6 = 720 kg CO2e
                                                #     → người nhập không tự xác minh (UI ẩn + API 422), cán bộ ESG xác minh có tài liệu → bản ghi đã xác minh không sửa được
                                                #     → báo cáo ESG nháp → người xem bị API từ chối (403), điện thoại không tràn ngang
+node e2e/client-portal.e2e.cjs                 # S8: bật cổng + tạo tài khoản APPROVER (mật khẩu tạm) + công bố tài liệu + trình phê duyệt (UI nhà thầu)
+                                               #     → CĐT đổi mật khẩu lần đầu → /client: tiến độ thực tế/kế hoạch đã xác nhận, 1 chờ duyệt
+                                               #     → URL nội bộ chuyển về /client, API nội bộ 403 CLIENT_PORTAL_ONLY, dự án khác 404 (API + UI)
+                                               #     → Gantt + bảng, tải phiên bản đã công bố → VIEWER không được quyết định (403)
+                                               #     → sai mật khẩu bị từ chối, đúng → đã duyệt “Đã xác thực lại” + audit → trợ lý (không lộ chi phí)
+                                               #     → làm rõ của CĐT được nhà thầu trả lời trong UI → điện thoại không tràn ngang
 ```

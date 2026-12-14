@@ -366,7 +366,7 @@ public sealed partial class VendorService(
         });
     }
 
-    private static string GenerateTemporaryPassword()
+    internal static string GenerateTemporaryPassword()
     {
         const string upper = "ABCDEFGHJKLMNPQRSTUVWXYZ", lower = "abcdefghijkmnopqrstuvwxyz", digits = "23456789", special = "#@$%&*!";
         var all = upper + lower + digits + special;

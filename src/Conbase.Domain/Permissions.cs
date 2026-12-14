@@ -249,6 +249,20 @@ public static class Permissions
         public const string ReportManage = "esg.report.manage";
     }
 
+    /// <summary>S8 Client Portal – contractor side. Client (investor) accounts never hold these: they only reach /api/client-portal, filtered by
+    /// their own project access, and see only what was published.</summary>
+    public static class ClientPortal
+    {
+        /// <summary>See the portal of a project: settings, client accounts, publications, threads, approvals, activity log (within project scope).</summary>
+        public const string View = "cpt.portal.view";
+        /// <summary>Enable the portal, choose the live sections, create client accounts of the project's investor, grant / revoke project access.</summary>
+        public const string Manage = "cpt.portal.manage";
+        /// <summary>Publish / withdraw documents, photos, field issues and BIM models; write weekly / monthly reports; answer client threads.</summary>
+        public const string Publish = "cpt.content.publish";
+        /// <summary>Submit packages for the client's decision, resubmit after a request for information, cancel.</summary>
+        public const string ApprovalSubmit = "cpt.approval.submit";
+    }
+
     public static class Equipment
     {
         public const string View = "eqp.equipment.view";

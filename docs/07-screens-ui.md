@@ -120,8 +120,16 @@ Thẻ đề xuất ở `/ai/proposals` ghi rõ nguồn (“Đề xuất của ag
 | `/projects/:id?tab=carbon` | **Carbon** (S7): thẻ tổng phát thải đã tính (ghi số bản ghi chưa tính), Scope 1/2/3, kg/m², mức đầy đủ dữ liệu; lời miễn trừ; bảng bản ghi thiếu hệ số; biểu đồ tháng xếp chồng theo Scope (chuyển dạng bảng); theo nguồn/vật liệu/thiết bị/thầu phụ; giả định & phương pháp; bảng dữ liệu hoạt động (lọc trạng thái tính, “Chưa tính” thay vì 0) + *Đồng bộ chứng từ*, *Nhập dữ liệu*; chi tiết bản ghi: lịch sử tính kèm nguồn hệ số, xác minh (ẩn với người nhập), sửa, hủy có lý do |
 | `/sustainability` | **Phát triển bền vững** (menu Phân tích & AI): Tổng quan (lọc kỳ, theo công trình), Hệ số phát thải (thêm/thay thế/ngừng dùng/xác minh có tài liệu), Bất thường & gợi ý, So sánh vật liệu, Mục tiêu, Báo cáo ESG nháp (khoảng trống dữ liệu), Nhiên liệu thiết bị |
 
+### Client Portal (S8)
+| Đường dẫn | Nội dung |
+|---|---|
+| `/projects/:id?tab=client-portal` | **Cổng CĐT** (phía nhà thầu): Cấu hình & tài khoản (bật cổng, mục hiển thị, lời chào; tạo tài khoản → mật khẩu tạm hiện một lần; cấp/sửa/thu hồi quyền; đặt lại mật khẩu; khóa), Nội dung công bố (công bố từ danh sách đủ điều kiện, nhóm tài liệu, cảnh báo có phiên bản mới chưa công bố, thu hồi), Báo cáo (nháp → công bố/thu hồi), Phê duyệt (trình tài liệu đã công bố hoặc mốc, trình lại, hủy, lịch sử), Trao đổi, Lịch sử |
+| `/client` | **Cổng chủ đầu tư** (bố cục riêng, không có menu nội bộ): danh sách dự án được cấp; một dự án → vào thẳng |
+| `/client/projects/:pid/:section?` | Tab Tổng quan, Tiến độ (Gantt kế hoạch–thực tế có nhãn chữ trạng thái, chuyển dạng bảng; mốc; nghiệm thu), Tài liệu (phiên bản, tải, gửi tài liệu, góp ý), Hiện trường (ảnh, vấn đề), Báo cáo, Phê duyệt (hộp thoại quyết định nhập lại mật khẩu), Trao đổi, Mô hình BIM (3D chỉ đọc), Tài chính (khi được xem), Trợ lý, Lịch sử |
+| `/client/account` | Đổi mật khẩu |
+
 ## Màn hình theo lộ trình
-Tất cả màn hình trong phạm vi giai đoạn 0–8 và S1–S7 đã có. Màn hình mới tiếp tục dùng lại DataTable, Field, Modal, Tabs, workflow timeline và upload tài liệu hiện có.
+Tất cả màn hình trong phạm vi giai đoạn 0–8 và S1–S8 đã có. Màn hình mới tiếp tục dùng lại DataTable, Field, Modal, Tabs, workflow timeline và upload tài liệu hiện có.
 
 ## Cấu trúc thư mục `web/src`
 `components/` · `layouts/` · `pages/` · `modules/` (workflow, documents, estimates, rfqs, vendors, purchasing, construction, finance, analytics, aios, intelligence, bim) · `hooks/` · `services/` (http, api, queryClient, tokenStore) · `stores/` (auth, ui, breadcrumb) · `types/` · `utils/` · `design-system/`.

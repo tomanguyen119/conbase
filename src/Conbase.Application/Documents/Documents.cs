@@ -227,6 +227,29 @@ public sealed class DocumentService(IDocumentRepository repo, IFileStorage stora
         return new FileDownload(await storage.OpenReadAsync(key, CancellationToken.None), f.FileName, f.ContentType);
     }
 
+    /// <summary>
+    /// File sent by an investor (client portal) for one project it has been granted: stored as an INTERNAL document of that project and of the
+    /// investor partner, in the project's company, so the contractor's project team sees it through the normal document permissions.
+    /// The caller (ClientPortalService) has already checked the client's access to the project and its role.
+    /// </summary>
+    internal async Task<(long Id, string DocumentNo)> UploadForClientAsync(long tenantId, long companyId, long projectId, long partnerId, long userId,
+        string category, string title, IncomingFile file)
+    {
+        var (ext, safeName) = await ValidateFileAsync(file);
+        await using var content = file.Open();
+        var stored = await storage.SaveAsync(tenantId, content, ext, CancellationToken.None);
+        return await db.InTransactionAsync(async () =>
+        {
+            // Client numbers use their own prefix: the gap-free company sequence belongs to internal users.
+            var docNo = $"TLCDT-{DateTime.UtcNow:yyyy}-{Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(5))}";
+            var meta = new UploadMeta(title, category, projectId, partnerId, "INTERNAL", null, "Tải lên từ cổng chủ đầu tư", null, null);
+            var newId = await repo.InsertAsync(tenantId, companyId, docNo, meta, userId);
+            await repo.InsertVersionAsync(tenantId, newId, 1, safeName, NormalizeContentType(ext), stored, null, userId);
+            await audit.WriteAsync("CLIENT_UPLOAD", "doc.Document", newId, null, new { docNo, projectId, partnerId, title, safeName, stored.Size, stored.Sha256 });
+            return (newId, docNo);
+        });
+    }
+
     private async Task EnsureCanReadAsync(DocumentDetail doc)
     {
         if (doc.ProjectId is { } pid) await authz.EnsureProjectAccessAsync(pid, Permissions.Document.View);

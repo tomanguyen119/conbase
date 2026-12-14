@@ -58,6 +58,7 @@ export const P = {
   esg: {
     view: 'esg.carbon.view', activityManage: 'esg.activity.manage', factorManage: 'esg.factor.manage', dataVerify: 'esg.data.verify', reportManage: 'esg.report.manage',
   },
+  cpt: { view: 'cpt.portal.view', manage: 'cpt.portal.manage', publish: 'cpt.content.publish', approvalSubmit: 'cpt.approval.submit' },
   bim: { view: 'bim.model.view', manage: 'bim.model.manage', mappingManage: 'bim.mapping.manage' },
   est: { boqView: 'est.boq.view', boqManage: 'est.boq.manage', estimateManage: 'est.estimate.manage', estimateApprove: 'est.estimate.approve' },
 } as const;

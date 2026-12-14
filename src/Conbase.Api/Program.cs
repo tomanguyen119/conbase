@@ -62,7 +62,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
             {
                 var db = ctx.HttpContext.RequestServices.GetRequiredService<IDbSession>();
                 var value = await db.Connection.QueryFirstOrDefaultAsync<SessionState?>("""
-                    SELECT LOWER(REPLACE(CONVERT(nvarchar(36), u.SecurityStamp), '-', '')) AS Stamp, u.MustChangePassword
+                    SELECT LOWER(REPLACE(CONVERT(nvarchar(36), u.SecurityStamp), '-', '')) AS Stamp, u.MustChangePassword, u.UserType
                     FROM core.AppUser u JOIN core.Tenant t ON t.Id = u.TenantId
                     WHERE u.Id = @uid AND u.IsDeleted = 0 AND u.Status = N'ACTIVE' AND u.IsLocked = 0 AND t.Status = N'ACTIVE'
                     """, new { uid = long.TryParse(uid, out var id) ? id : 0 });
@@ -75,7 +75,11 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
             // re-check the database before rejecting, so fresh sessions work immediately and revoked ones still fail.
             else if (!string.Equals(current?.Stamp, stamp, StringComparison.OrdinalIgnoreCase)) current = await LoadAsync();
             if (current is null || !string.Equals(current.Stamp, stamp, StringComparison.OrdinalIgnoreCase)) ctx.Fail("Session revoked.");
-            else if (current.MustChangePassword) ctx.HttpContext.Items[PasswordChangeGate.ItemKey] = true;
+            else
+            {
+                if (current.MustChangePassword) ctx.HttpContext.Items[PasswordChangeGate.ItemKey] = true;
+                if (current.UserType == "CLIENT") ctx.HttpContext.Items[ClientIsolationGate.ItemKey] = true;
+            }
         },
         OnChallenge = async ctx =>
         {
@@ -160,6 +164,7 @@ if (app.Configuration.GetValue("Swagger:Enabled", app.Environment.IsDevelopment(
 app.UseCors();
 app.UseAuthentication();
 app.UseMiddleware<PasswordChangeGate>();
+app.UseMiddleware<ClientIsolationGate>();
 app.UseMiddleware<CompanyContextMiddleware>();
 app.UseRateLimiter();
 app.UseAuthorization();
@@ -185,4 +190,4 @@ await app.RunAsync();
 
 public partial class Program;
 
-internal sealed record SessionState(string Stamp, bool MustChangePassword);
+internal sealed record SessionState(string Stamp, bool MustChangePassword, string UserType);
