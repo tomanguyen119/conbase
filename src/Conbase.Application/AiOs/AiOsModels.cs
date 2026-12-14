@@ -34,7 +34,7 @@ public static class ToolCategories
 
 public static class AgentDomains
 {
-    public static readonly string[] All = ["PROCUREMENT", "MATERIAL", "FINANCE", "SUPPLIER", "DATA", "WORKFLOW", "DOCUMENT", "PROJECT", "CONTRACT", "GENERAL"];
+    public static readonly string[] All = ["PROCUREMENT", "MATERIAL", "FINANCE", "SUPPLIER", "DATA", "WORKFLOW", "DOCUMENT", "PROJECT", "CONTRACT", "TENDER", "GENERAL"];
 }
 
 public static class ModelTiers
@@ -81,7 +81,8 @@ public static class BusinessEventTypes
         PaymentDue = "Payment.Due", InventoryBelowMinimum = "Inventory.BelowMinimum", TaskOverdue = "Task.Overdue",
         FieldIssueCreated = "FieldIssue.Created", CostAnomalyDetected = "Cost.AnomalyDetected",
         ContractEventRecorded = "Contract.EventRecorded", ContractObligationDue = "Contract.ObligationDue",
-        CashflowShortfallForecast = "Cashflow.ShortfallForecast";
+        CashflowShortfallForecast = "Cashflow.ShortfallForecast", TenderDeadlineApproaching = "Tender.DeadlineApproaching",
+        TenderBidDecided = "Tender.BidDecided";
 
     public sealed record Info(string EventType, string Description, string Source, bool Emitted);
 
@@ -107,6 +108,8 @@ public static class BusinessEventTypes
         new(ContractEventRecorded, "Sự kiện hợp đồng được ghi nhận (có thể là căn cứ khiếu nại)", "ContractIntelligenceService (ghi sự kiện)", true),
         new(ContractObligationDue, "Nghĩa vụ hợp đồng sắp đến hạn / quá hạn", "Nhắc nghĩa vụ hợp đồng (hằng ngày)", true),
         new(CashflowShortfallForecast, "Dự báo số dư tiền xuống dưới mức tối thiểu trong 90 ngày", "Theo dõi dòng tiền (2 lần/ngày)", true),
+        new(TenderDeadlineApproaching, "Gói thầu sắp đến hạn nộp hồ sơ (7/3/1 ngày)", "Nhắc hạn nộp thầu (hằng ngày)", true),
+        new(TenderBidDecided, "Quyết định Bid/No-Bid được người có thẩm quyền ghi nhận", "BidDecisionService (quyết định)", true),
     ];
 
     public static bool IsKnown(string type) => Catalogue.Any(c => c.EventType == type);

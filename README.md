@@ -5,10 +5,10 @@ CONBASE quản lý toàn bộ vòng đời dự án xây dựng (cơ hội → �
 | Thành phần | Công nghệ |
 |---|---|
 | API | ASP.NET Core 8 Web API, C#, **Dapper** (không EF), SQL tham số hóa |
-| CSDL | SQL Server 2019+ (196 bảng, 20 schema – sinh từ một mô hình duy nhất) |
+| CSDL | SQL Server 2019+ (204 bảng, 20 schema – sinh từ một mô hình duy nhất) |
 | Bảo mật | JWT + refresh token xoay vòng, RBAC + quyền chi tiết + phạm vi dữ liệu, đa tenant/công ty/chi nhánh, audit log |
 | Web | React 18 + TypeScript + Tailwind (Vite), responsive + điều hướng riêng cho di động |
-| Kiểm thử | xUnit (185 test, chạy trên SQL Server thật), Vitest (83), Playwright E2E (11 kịch bản) |
+| Kiểm thử | xUnit (202 test, chạy trên SQL Server thật), Vitest (90), Playwright E2E (12 kịch bản) |
 
 ## Trạng thái hiện tại
 
@@ -26,8 +26,9 @@ CONBASE quản lý toàn bộ vòng đời dự án xây dựng (cơ hội → �
 | S1 | **Field + Cost Intelligence**: vấn đề hiện trường có ảnh TRƯỚC/SAU từ camera điện thoại, **báo khi mất mạng không mất, không trùng** (hàng chờ trên máy + `clientRequestId`), xác nhận bốn mắt; **lợi nhuận dự án** tách Thực tế / Kế hoạch / Dự báo, EAC có phương pháp, EV/CPI/SPI chỉ khi dữ liệu đáng tin (nếu không thì nêu lý do), chụp số liệu theo ngày; **7 quy tắc phát hiện bất thường chi phí** có bằng chứng, người quyết định, hệ thống không tự sửa ngân sách/giá HĐ; sự kiện có version/correlation/dead-letter; 2 agent chỉ đọc – **API + giao diện + test** | ✅ Xong |
 | S2 | **Contract & Claim Intelligence**: đọc hợp đồng PDF/Word theo trang, AI đề xuất điều khoản **kèm trích dẫn nguyên văn + số trang**, máy tự loại trích dẫn không có trong văn bản, **chỉ điều khoản do người xác nhận mới được dùng**; phát hiện điều khoản mâu thuẫn; nghĩa vụ, mốc (`prj.Milestone`), sự kiện có hạn thông báo, nhắc việc; hồ sơ khiếu nại nháp → duyệt nội bộ → **người ghi nhận đã gửi** (hệ thống không gửi); agent hợp đồng ở OBSERVE – **API + giao diện + test** | ✅ Xong |
 | S3 | **Cashflow & Financing Intelligence**: dự báo thu/chi theo ngày/tuần/tháng/quý từ số dư ngân hàng, công nợ, kế hoạch chi, hợp đồng (tạm ứng, mốc, khối lượng theo tiến độ, giữ lại), đơn hàng, ngân sách còn lại và khoản dự kiến do người nhập; mỗi dòng ghi rõ **Thực tế / Đã xác nhận / Dự báo / Kịch bản** và chứng từ nguồn; số dư đầu/cuối kỳ, mức tối thiểu, **funding gap** và ngày bắt đầu thiếu tiền – **thiếu dữ liệu thì nói rõ, không tự điền số**; 5 loại kịch bản so với kế hoạch gốc; vốn lưu động (tuổi nợ, giữ lại, tạm ứng, vốn bị chiếm dụng; DSO/DPO chỉ tính khi đủ dữ liệu); gợi ý thứ tự thanh toán; màn hình CEO/CFO; cảnh báo thiếu tiền 12h/lần không trùng; agent tài chính ở OBSERVE, chỉ đọc – **không vay, không cam kết tín dụng, không chuyển tiền** – **API + giao diện + test** | ✅ Xong |
+| S4 | **Tender Intelligence**: đọc hồ sơ mời thầu PDF/Word/Excel theo trang, AI đề xuất yêu cầu **kèm tệp, trang, trích dẫn nguyên văn, độ tin cậy**; máy tự loại yêu cầu không có trong hồ sơ, **chỉ yêu cầu do người xác nhận mới được dùng**; checklist hồ sơ dự thầu + đánh giá đáp ứng; **Bid / No-Bid** theo tiêu chí có trọng số cấu hình theo công ty (Bid / Bid có điều kiện / No-Bid, mỗi kết luận kèm lý do, quyết định do người có thẩm quyền); **AI BOQ**: nhập BOQ từ Excel/CSV có nhận dạng đơn vị, **dòng thiếu đơn vị chỉ được nhập khi người chọn đơn vị** (không tự đoán), phát hiện thiếu khối lượng/đơn giá/trùng số hiệu, so giá với lịch sử đã duyệt (không tự áp giá); **kịch bản giá** cạnh tranh/mục tiêu/an toàn/rủi ro (chi phí, giá dự thầu, biên, hòa vốn, độ nhạy) → trình giá qua luồng phê duyệt hiện có, **không tự nộp thầu**; nhắc hạn nộp; agent đấu thầu OBSERVE – **API + giao diện + test** | ✅ Xong |
 
-**Tiếp theo – 9 năng lực chiến lược (S0–S9):** S0 audit, S1, S2 và S3 đã xong ([tài liệu 10](docs/10-strategic-audit.md)); S4 là bước kế tiếp.
+**Tiếp theo – 9 năng lực chiến lược (S0–S9):** S0 audit, S1, S2, S3 và S4 đã xong ([tài liệu 10](docs/10-strategic-audit.md)); S5 là bước kế tiếp.
 
 Màn hình chỉ xuất hiện khi chức năng đã chạy thật end-to-end (không có màn hình giả / dữ liệu mock).
 

@@ -253,6 +253,53 @@ public sealed class ContractReminderScheduler(IServiceScopeFactory scopes, JobOp
     }
 }
 
+/// <summary>S4: every 6 hours, reminds tender owners 7/3/1 days before the submission deadline (one Tender.DeadlineApproaching event per threshold).</summary>
+public sealed class TenderDeadlineScheduler(IServiceScopeFactory scopes, JobOptions job, ILogger<TenderDeadlineScheduler> logger) : BackgroundService
+{
+    public static readonly TimeSpan Interval = TimeSpan.FromHours(6);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!job.Enabled) return;
+        if (!await JobOptions.DelayAsync(TimeSpan.FromMinutes(5), stoppingToken)) return;
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try { await RunOnceAsync(stoppingToken); }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception ex) { logger.LogError(ex, "Tender deadline reminder failed"); }
+            if (!await JobOptions.DelayAsync(Interval, stoppingToken)) return;
+        }
+    }
+
+    public async Task<int> RunOnceAsync(CancellationToken ct)
+    {
+        IReadOnlyList<(long TenantId, long CompanyId)> companies;
+        using (var scope = scopes.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.SystemActor>().ActFor(0, 0);
+            companies = await scope.ServiceProvider.GetRequiredService<Conbase.Application.Tenders.TenderDeadlineService>().ActiveCompaniesAsync();
+        }
+        var published = 0;
+        foreach (var (tenantId, companyId) in companies)
+        {
+            ct.ThrowIfCancellationRequested();
+            using var scope = scopes.CreateScope();
+            scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.SystemActor>().ActFor(tenantId, companyId);
+            try
+            {
+                var db = scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.IDbSession>();
+                var svc = scope.ServiceProvider.GetRequiredService<Conbase.Application.Tenders.TenderDeadlineService>();
+                published += (await db.InTransactionAsync(() => svc.RunAsync())).Published;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex, "Tender deadline reminder failed for company {CompanyId} (tenant {TenantId})", companyId, tenantId);
+            }
+        }
+        return published;
+    }
+}
+
 /// <summary>S3: twice a day, forecasts 90 days per company and raises Cashflow.ShortfallForecast once per expected first shortfall date.</summary>
 public sealed class CashflowWatchScheduler(IServiceScopeFactory scopes, JobOptions job, ILogger<CashflowWatchScheduler> logger) : BackgroundService
 {

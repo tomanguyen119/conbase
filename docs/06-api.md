@@ -394,3 +394,27 @@ Quy tắc đồng bộ: phòng ban khớp theo `ref` (phòng ban cùng mã chưa
 | PUT | `/cashflow/scenarios/{id}` | `fin.cashflow.manage` | Thay toàn bộ điều chỉnh, cần `rowVersion` |
 | POST | `/cashflow/scenarios/{id}/archive`, `/restore` | `fin.cashflow.manage` | `{rowVersion}` |
 | POST | `/ai/os/templates/s3-finance` | `ai.agent.manage` + `ai.automation.manage` | Cài FINANCING_AGENT (DRAFT/OBSERVE) |
+
+## Tender Intelligence (S4) – `/api`
+| Phương thức | Đường dẫn | Quyền | Ghi chú |
+|---|---|---|---|
+| GET | `/tenders/{id}/intelligence` | `tnd.package.view` | Tài liệu gắn gói, lượt đọc, yêu cầu (tệp, trang, trích dẫn, độ tin cậy, trạng thái, đáp ứng), checklist `gaps` |
+| GET | `/tender-analyses/{id}/pages/{n}` | `tnd.package.view` | Nội dung một trang đã trích |
+| POST | `/tenders/{id}/analyses` | `tnd.document.analyze` + xem tài liệu | `{documentId}`; tài liệu phải gắn với gói; trả `status` ANALYZED/TEXT_ONLY/NO_TEXT/FAILED, số đề xuất/giữ/loại |
+| POST | `/tenders/{id}/requirements` | `tnd.requirement.confirm` | Nhập tay (đã xác nhận) |
+| POST | `/tender-requirements/{id}/confirm`, `/reject` | `tnd.requirement.confirm` | `rowVersion`; loại cần `note`; giá trị khác trích dẫn cần `note` |
+| PUT | `/tender-requirements/{id}/compliance` | `tnd.package.manage` | `{compliance, note, responsibleUserId, dueDate, rowVersion}` |
+| GET/PUT | `/tender-criteria` | view / `tnd.criteria.manage` | Tổng trọng số tiêu chí đang dùng = 100 |
+| GET/POST | `/tenders/{id}/bid-evaluations` | view / `tnd.bid.evaluate` | Tạo lượt mới (409 nếu còn lượt nháp) |
+| PUT | `/bid-evaluations/{id}` | `tnd.bid.evaluate` | `{scores:[{criterionId, score 0–5, note}], rowVersion}` |
+| POST | `/bid-evaluations/{id}/refresh-facts` | `tnd.bid.evaluate` | Cập nhật dữ kiện hệ thống |
+| POST | `/bid-evaluations/{id}/decide` | `tnd.bid.approve` | `{decision: BID/NO_BID, note, rowVersion}` |
+| GET | `/tenders/{id}/pricing` | `tnd.pricing.view` | Dự toán của gói, kịch bản, giá đối thủ đã ghi nhận |
+| POST | `/tenders/{id}/pricing-scenarios` | `tnd.pricing.manage` | `{scenarioName, scenarioType, estimateId, lines, companyOverheadPct, contingencyPct, insurancePct, profitPct, vatPct, note}` |
+| PUT | `/pricing-scenarios/{id}` | `tnd.pricing.manage` | Cần `rowVersion` |
+| POST | `/pricing-scenarios/{id}/archive`, `/restore` | `tnd.pricing.manage` | `{rowVersion}` |
+| POST | `/pricing-scenarios/{id}/propose-price` | `tnd.package.manage` | `{discountPct, reason}` → lần trình giá mới (quy trình `TENDER_PRICE`) |
+| GET | `/boqs/{id}/analysis` | `est.boq.view` | Vấn đề dữ liệu, gợi ý đơn vị, khoảng giá lịch sử, tổng theo nhóm chi phí |
+| POST | `/boqs/{id}/import/preview` | `est.boq.manage` (BOQ nháp) + xem tài liệu | `{documentId, sheetName}` – .xlsx/.csv gắn với gói thầu/dự án của BOQ |
+| POST | `/boqs/{id}/import` | `est.boq.manage` | `{documentId, sheetName, unitChoices: {dòng: uomId}, skipRows}` – dòng còn thiếu đơn vị/khối lượng bị bỏ qua và báo |
+| POST | `/ai/os/templates/s4-tender` | `ai.agent.manage` + `ai.automation.manage` | Cài TENDER_AGENT (DRAFT/OBSERVE) |

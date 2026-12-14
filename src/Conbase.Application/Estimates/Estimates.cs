@@ -126,6 +126,45 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
         return (await repo.GetAsync(me.TenantId, me.CompanyId, boqId))!;
     }
 
+    /// <summary>BOQ head after the view permission + project/tender scope check (another company's or out-of-scope BOQ → 404).</summary>
+    public Task<BoqHead> ViewableAsync(long boqId) => AccessAsync(boqId, Permissions.Estimate.BoqView);
+
+    /// <summary>BOQ head after the manage check; the BOQ must be a draft that is not locked.</summary>
+    public Task<BoqHead> EditableHeadAsync(long boqId) => EditableAsync(boqId);
+
+    /// <summary>
+    /// Imports rows that a person has reviewed (file import). Every row passes the same validation as a hand-entered item; SECTION rows become parents
+    /// of the rows that follow them. A row number that already exists in the BOQ gets a suffix. One transaction, one recalculation, one audit entry.
+    /// </summary>
+    public async Task<(int Imported, int Sections)> ImportItemsAsync(long boqId, IReadOnlyList<BoqItemInput> rows, object source)
+    {
+        var head = await EditableAsync(boqId);
+        if (rows.Count == 0) throw ValidationException.For("rows", "Không có dòng hợp lệ để nhập.");
+        if (rows.Count > 5000) throw ValidationException.For("rows", "Tối đa 5.000 dòng mỗi lần nhập.");
+        var sections = 0;
+        await db.InTransactionAsync(async () =>
+        {
+            long? parent = null;
+            var order = 0;
+            foreach (var r in rows)
+            {
+                var itemNo = (r.ItemNo ?? "").Trim();
+                if (itemNo.Length > 0 && await repo.ItemNoExistsAsync(boqId, itemNo, null))
+                {
+                    var n = 2;
+                    while (await repo.ItemNoExistsAsync(boqId, $"{itemNo}-{n}", null)) n++;
+                    itemNo = $"{itemNo}-{n}";
+                }
+                var clean = await ValidateItemAsync(head, r with { ItemNo = itemNo, ParentItemId = r.ItemType == "SECTION" ? null : parent, SortOrder = ++order }, null);
+                var id = await repo.InsertItemAsync(me.TenantId, boqId, clean, me.UserId);
+                if (clean.ItemType == "SECTION") { parent = id; sections++; }
+            }
+            await repo.RecalculateAsync(boqId);
+            await audit.WriteAsync("IMPORT_ITEMS", "est.Boq", boqId, null, new { rows = rows.Count, sections, source });
+        });
+        return (rows.Count - sections, sections);
+    }
+
     public async Task<BoqDetail> UpdateItemAsync(long boqId, long itemId, BoqItemInput input)
     {
         var head = await EditableAsync(boqId);

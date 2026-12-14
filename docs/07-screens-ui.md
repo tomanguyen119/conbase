@@ -43,7 +43,7 @@ Khả năng truy cập (WCAG 2.2 AA): tương phản màu theo bảng trên, vù
 | `/rfqs`, `/rfqs/:id` | Yêu cầu báo giá: dòng vật tư, mời NCC, phát hành/đóng/mở niêm phong/hủy, báo giá (niêm phong), so sánh & chấm điểm, đề xuất chọn + tuyến phê duyệt | `pur.rfq.view` |
 | `/crm`, `/crm/:id` | Cơ hội: pipeline theo giai đoạn, chuyển giai đoạn, hoạt động, tạo gói thầu | `crm.opportunity.view` |
 | `/tenders`, `/tenders/:id` | Gói thầu: nhiệm vụ hồ sơ, đối thủ, giá dự thầu theo phiên bản (trình duyệt), nộp thầu, kết quả; BOQ của gói | `tnd.package.view` |
-| `/boqs/:id` | BOQ dạng cây, đơn giá dự toán, duyệt/khóa, tạo phiên bản | `est.boq.view` |
+| `/boqs/:id` | BOQ dạng cây, đơn giá dự toán, duyệt/khóa, tạo phiên bản; **Nhập từ Excel** (S4: xem trước, chọn đơn vị cho dòng thiếu, bỏ qua dòng) và **Kiểm tra BOQ** (vấn đề dữ liệu, khoảng giá lịch sử) | `est.boq.view` |
 | `/projects/:id` (tab BOQ, RFQ) | BOQ và RFQ của dự án | `est.boq.view` / `pur.rfq.view` |
 | `/purchase-requests`, `/purchase-requests/:id` | Đề nghị mua: dòng vật tư (gắn BOQ/mã chi phí), trình duyệt, lập RFQ hoặc PO từ đề nghị, chứng từ liên quan | `pur.request.view` |
 | `/purchase-orders`, `/purchase-orders/:id` | Đơn mua hàng: từ kết quả chọn (giá khóa) hoặc từ đề nghị; trình duyệt, gửi NCC, hủy; cảnh báo khớp sổ cam kết | `pur.order.view` |
@@ -92,6 +92,9 @@ Quy tắc biểu đồ: một trục y, bảng màu 8 màu cố định theo th�
 | `/contracts/:id?tab=clauses` | **Điều khoản (AI)** (S2): chọn/tải tệp hợp đồng, “Đọc điều khoản”, lịch sử lượt đọc (đề xuất/giữ/loại, nguồn chữ, số trang), cảnh báo mâu thuẫn; thẻ điều khoản có trích dẫn, trang, độ tin cậy, “Xem trang gốc” (tô sáng trích dẫn); Chờ xác nhận / Đã xác nhận / Đã loại; hộp xác nhận cho sửa loại/giá trị và báo mâu thuẫn; loại cần lý do; nhập tay |
 | `/contracts/:id?tab=obligations` | **Nghĩa vụ & mốc** (S2): nghĩa vụ (bên, hạn, quá hạn, căn cứ), mốc hợp đồng (kế hoạch/thực tế, chậm, hủy) |
 | `/contracts/:id?tab=claims` | **Sự kiện & khiếu nại** (S2): lời nhắc “AI chỉ soạn NHÁP”, sự kiện với nhãn hạn thông báo (còn n ngày/hôm nay/quá hạn), ghi nhận đã thông báo; hồ sơ khiếu nại (nhãn “AI soạn nháp”), chi tiết: cảnh báo, căn cứ, trình duyệt, ghi nhận đã gửi, kết quả, hủy/rút. Dùng được trên điện thoại |
+| `/tenders/:id?tab=requirements` | **Yêu cầu hồ sơ** (S4): chọn/tải tệp HSMT (PDF/Word/Excel/.txt), “Đọc yêu cầu”, lượt đọc; checklist hồ sơ dự thầu; thẻ yêu cầu có trích dẫn, tệp, trang, độ tin cậy, “Xem trang gốc” (tô sáng), xác nhận/loại (cần lý do), đánh giá đáp ứng; nhập tay. Dùng được trên điện thoại |
+| `/tenders/:id?tab=bid` | **Bid / No-Bid** (S4): tạo/đánh giá lại, bảng tiêu chí (trọng số, dữ kiện hệ thống, điểm gợi ý, điểm 0–5, ghi chú), điểm tổng, khuyến nghị + lý do + điều kiện, quyết định (chỉ người có quyền duyệt, cần lý do), cấu hình tiêu chí, lượt trước |
+| `/tenders/:id?tab=pricing` | **Kịch bản giá** (S4, cần `tnd.pricing.view`): giá gói thầu, giá đã duyệt, thẻ kịch bản (giá gồm VAT, biên, tổng chi phí, hòa vốn, thành phần, độ nhạy), tạo/sửa/lưu trữ, “Trình giá theo kịch bản” (qua phê duyệt) |
 | `/cashflow` | **Dòng tiền** (S3), 6 tab: *Tổng quan* (CEO/CFO: tiền hiện có, phải thu/trả, ngày bắt đầu thiếu tiền, cảnh báo, nhu cầu 30/60/90 ngày, tiền theo dự án, khoản quá hạn); *Dự báo* (chu kỳ, kỳ dự báo, kịch bản; 7 ô đầu kỳ/thu/chi/thuần/cuối kỳ/mức tối thiểu/funding gap – “Chưa xác định/Không tính được” khi thiếu dữ liệu; biểu đồ cột thu/chi + đường số dư, nút “Xem dạng bảng”; khoảng trống dữ liệu; danh sách khoản có nhãn loại dữ liệu + chứng từ nguồn; theo nhóm; chưa xếp được vào kỳ); *Kịch bản* (tạo/sửa/lưu trữ, so sánh với kế hoạch gốc); *Vốn lưu động*; *Ưu tiên thanh toán*; *Khoản dự kiến* (thêm/sửa/hủy có lý do – ẩn với người chỉ xem). Dùng được trên điện thoại |
 | `/projects/:id?tab=cashflow` | **Dòng tiền dự án** (S3): như tab Dự báo, giới hạn một dự án + khoản dự kiến của dự án |
 
@@ -100,7 +103,7 @@ Tab Sự kiện của `/ai/os` (S1): lọc trạng thái, số lần thử, lỗ
 Thẻ đề xuất ở `/ai/proposals` ghi rõ nguồn (“Đề xuất của agent X” / “Quy trình tự động”), lý do chính sách và liên kết tới lượt chạy.
 
 ## Màn hình theo lộ trình
-Tất cả màn hình trong phạm vi giai đoạn 0–8, S1, S2 và S3 đã có. Màn hình mới tiếp tục dùng lại DataTable, Field, Modal, Tabs, workflow timeline và upload tài liệu hiện có.
+Tất cả màn hình trong phạm vi giai đoạn 0–8, S1, S2, S3 và S4 đã có. Màn hình mới tiếp tục dùng lại DataTable, Field, Modal, Tabs, workflow timeline và upload tài liệu hiện có.
 
 ## Cấu trúc thư mục `web/src`
 `components/` · `layouts/` · `pages/` · `modules/` (workflow, documents, estimates, rfqs, vendors, purchasing, construction, finance, analytics, aios, intelligence) · `hooks/` · `services/` (http, api, queryClient, tokenStore) · `stores/` (auth, ui, breadcrumb) · `types/` · `utils/` · `design-system/`.

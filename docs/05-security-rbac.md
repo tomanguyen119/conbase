@@ -181,3 +181,16 @@ Quyền mới: `ops.issue.report`, `ops.issue.manage`, `ops.issue.verify`, `fin.
 - Lỗi trả về theo phong bì thống nhất `{success, data, error{code,message,details}, traceId}`; lỗi hệ thống không lộ stack trace.
 - Header bảo mật (X-Content-Type-Options, X-Frame-Options DENY, Referrer-Policy, …), CORS theo cấu hình.
 - Lịch sử phê duyệt chỉ hiển thị cho người tham gia, người có `wf.instance.view`, hoặc người xem được chứng từ gốc.
+
+## Quy tắc Tender Intelligence (S4)
+| Quy tắc | Cách thực thi | Kiểm thử |
+|---|---|---|
+| Phân quyền S4 | `tnd.document.analyze`, `tnd.requirement.confirm`, `tnd.bid.evaluate` (kinh doanh – đấu thầu), `tnd.bid.approve` + `tnd.criteria.manage` (ban lãnh đạo), `tnd.pricing.view`/`tnd.pricing.manage` (QS; kinh doanh chỉ xem). **Người xem không có `tnd.pricing.view`.** Gói thầu ngoài công ty → 404; ghi khi thiếu quyền → 403 dù giao diện đã ẩn | `TenderIntelligenceTests`, E2E |
+| Không bịa điều kiện | Yêu cầu AI phải có trích dẫn nguyên văn trên trang khai báo, nếu không bị loại bằng máy; CHECK ở CSDL buộc AI có nguồn; chỉ yêu cầu đã xác nhận vào checklist, đánh giá và công cụ agent | `TenderIntelligenceTests`, Vitest, E2E |
+| Tài liệu đọc được | Trước khi mở tệp, kiểm tra quyền xem tài liệu (mức bảo mật) + tệp phải gắn với chính gói thầu/dự án của BOQ | `TenderIntelligenceTests` |
+| Không lẫn dữ liệu giữa doanh nghiệp/công ty | Mọi truy vấn lọc theo tenant + công ty; tiêu chí Bid/No-Bid theo công ty | `TenderIntelligenceTests` (tenant chéo, công ty mới) |
+| Không tự áp đơn giá | Nhập BOQ giữ giá của tệp; gợi ý giá chỉ hiển thị; dòng thiếu đơn vị cần người chọn | `TenderIntelligenceTests` (“BOQ thiếu đơn vị”), Vitest, E2E |
+| Không tự nộp / tự xác nhận giá | Kịch bản giá chỉ trình qua quy trình `TENDER_PRICE`; quyết định Bid/No-Bid cần `tnd.bid.approve` + lý do; agent không có công cụ ghi | `TenderIntelligenceTests`, E2E |
+| Không xóa | Yêu cầu chỉ loại có lý do; kịch bản lưu trữ/khôi phục; đánh giá cũ chuyển `SUPERSEDED`; RowVersion (409 khi cũ); nhật ký mọi thay đổi | `TenderIntelligenceTests` |
+| Chống trùng | Một lượt đánh giá nháp/gói (409 `EVALUATION_OPEN`); tên kịch bản không trùng; đọc lại cùng phiên bản không tạo trùng yêu cầu; nhắc hạn chống trùng theo gói + ngưỡng | `TenderIntelligenceTests` |
+| Agent đấu thầu tối thiểu | Vai trò `AI_AGENT_TENDER` chỉ đọc, không xem giá; cài DRAFT/OBSERVE; cài lần 2 → 409 | `TenderIntelligenceTests` |

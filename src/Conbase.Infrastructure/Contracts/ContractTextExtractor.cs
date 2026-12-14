@@ -27,6 +27,7 @@ public sealed class ContractTextExtractor : IContractTextExtractor
             ".pdf" => Pdf(buffer),
             ".docx" => Docx(buffer),
             ".txt" => Text(buffer),
+            ".xlsx" => Xlsx(buffer),
             _ => new ExtractedText("NONE", []),
         };
     }
@@ -63,6 +64,24 @@ public sealed class ContractTextExtractor : IContractTextExtractor
         }
         var sections = Sections(paragraphs);
         return new ExtractedText(sections.Sum(x => x.Trim().Length) < 1 ? "NONE" : "DOCX", sections);
+    }
+
+    /// <summary>Excel: each visible sheet becomes one or more sections ("Bảng: name", then one line per row, cells separated by " | ").</summary>
+    private static ExtractedText Xlsx(Stream s)
+    {
+        var lines = new List<(string, bool)>();
+        foreach (var sheet in new SpreadsheetReader().Read(s, "x.xlsx"))
+        {
+            var first = true;
+            foreach (var row in sheet.Rows)
+            {
+                if (row.All(c => c.Length == 0)) continue;
+                if (first) { lines.Add(($"Bảng: {sheet.Name}", true)); first = false; }
+                lines.Add((string.Join(" | ", row), false));
+            }
+        }
+        var sections = Sections(lines);
+        return new ExtractedText(sections.Sum(x => x.Trim().Length) < 1 ? "NONE" : "XLSX", sections);
     }
 
     private static ExtractedText Text(Stream s)

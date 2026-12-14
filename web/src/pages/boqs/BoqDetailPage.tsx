@@ -15,6 +15,7 @@ import type { BoqDetail, BoqItemDto } from '../../types/commercial';
 import { P } from '../../types/permissions';
 import { fmtDateTime, fmtMoney, fmtNumber, parseNumber } from '../../utils/format';
 import { estimateTotal } from '../../utils/estimate';
+import { BoqCheckCard, BoqImportButton } from '../../modules/tenderintel/BoqIntelPanel';
 import { boqItemType, boqStatus, boqType, estimateStatus, estimateType } from '../../utils/labels';
 
 interface Row { item: BoqItemDto; depth: number; total: number }
@@ -182,8 +183,11 @@ export default function BoqDetailPage() {
       <div className="space-y-4">
         <Card>
           <CardHeader title={<span>Bảng khối lượng · <span className="tabular-nums">{fmtMoney(b.totalAmount, b.currencyCode)}</span></span>}
-            actions={editable && <Button size="sm" variant="secondary" icon={<Plus className="h-4 w-4" />} onClick={() => setItemDlg({ open: true, item: null })}>Thêm dòng</Button>} />
-          {rows.length === 0 ? <EmptyState title="BOQ trống" description="Thêm hạng mục (Section) rồi các dòng công tác/vật tư bên trong." /> : (
+            actions={editable && <div className="flex flex-wrap gap-2">
+              <BoqImportButton boq={b} onImported={() => qc.invalidateQueries({ queryKey: ['boq', id] })} />
+              <Button size="sm" variant="secondary" icon={<Plus className="h-4 w-4" />} onClick={() => setItemDlg({ open: true, item: null })}>Thêm dòng</Button>
+            </div>} />
+          {rows.length === 0 ? <EmptyState title="BOQ trống" description="Thêm hạng mục (Section) rồi các dòng công tác/vật tư bên trong, hoặc nhập từ tệp Excel." /> : (
             <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm">
               <caption className="sr-only">Bảng khối lượng</caption>
               <thead className="bg-slate-50 text-xs uppercase text-ink-muted"><tr>
@@ -211,6 +215,7 @@ export default function BoqDetailPage() {
             </table></div>
           )}
         </Card>
+        {b.items.length > 0 && <BoqCheckCard boqId={b.id} />}
         <Card>
           <CardHeader title="Dự toán" subtitle="Dự toán được người khác người lập phê duyệt; gói thầu chỉ dùng dự toán đã duyệt để trình giá." />
           {b.estimates.length === 0 ? <EmptyState title="Chưa lập dự toán" /> : (

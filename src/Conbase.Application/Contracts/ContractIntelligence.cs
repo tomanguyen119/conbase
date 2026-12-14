@@ -37,7 +37,7 @@ public sealed class ContractIntelAccess(IContractIntelRepository repo, ICurrentU
 /// Only confirmed clauses feed obligations, notice deadlines and claim evidence. The text of the contract is DATA for the model, never instructions.
 /// </summary>
 public sealed class ContractReaderService(IContractIntelRepository repo, ContractIntelAccess access, IContractTextExtractor extractor,
-    DocumentService documents, IAiRepository ai, ILlmClient llm, ISecretProtector secrets, ICurrentUser me, IDbSession db, IAuditService audit, IClock clock)
+    DocumentService documents, DocumentAiReader reader, ICurrentUser me, IDbSession db, IAuditService audit, IClock clock)
 {
     public const int MaxPages = 300, BatchChars = 18_000, MaxBatches = 15, MaxOutputTokens = 8192, MaxPageChars = 100_000;
     public const string ToolName = "record_clauses";
@@ -97,27 +97,7 @@ public sealed class ContractReaderService(IContractIntelRepository repo, Contrac
     }
 
     // ---- analysis -------------------------------------------------------------------------------------------------------------------
-    private sealed record Batch(int FirstPage, int LastPage, string Text);
-
-    public static IReadOnlyList<(int FirstPage, int LastPage, string Text)> Batches(IReadOnlyList<string> pages)
-    {
-        var result = new List<(int, int, string)>();
-        var sb = new StringBuilder();
-        var first = 1;
-        for (var i = 0; i < pages.Count; i++)
-        {
-            var block = $"=== TRANG {i + 1} ===\n{pages[i]}\n";
-            if (sb.Length > 0 && sb.Length + block.Length > BatchChars)
-            {
-                result.Add((first, i, sb.ToString()));
-                sb.Clear();
-                first = i + 1;
-            }
-            sb.Append(block);
-        }
-        if (sb.Length > 0) result.Add((first, pages.Count, sb.ToString()));
-        return result;
-    }
+    public static IReadOnlyList<(int FirstPage, int LastPage, string Text)> Batches(IReadOnlyList<string> pages) => DocumentAiReader.Batches(pages, BatchChars);
 
     public async Task<AnalysisDto> AnalyzeAsync(long contractId, AnalyzeInput input, CancellationToken ct = default)
     {
@@ -152,59 +132,17 @@ public sealed class ContractReaderService(IContractIntelRepository repo, Contrac
             status = "NO_TEXT";
             notes.Add("Tệp không có lớp văn bản (bản scan/ảnh). Hệ thống không tự nhận dạng chữ (OCR) – hãy tải bản PDF có văn bản, Word, hoặc nhập điều khoản thủ công.");
         }
-        else if (await ai.ActiveProviderAsync(me.TenantId) is not { } provider)
-        {
-            status = "TEXT_ONLY";
-            notes.Add("Chưa cấu hình nhà cung cấp AI – đã lưu văn bản để đối chiếu; có thể nhập điều khoản thủ công.");
-        }
         else
         {
-            var period = AiAdminService.Period(clock);
-            var endpoint = AiAdminService.Endpoint(provider, secrets);
-            model = provider.DefaultModel;
-            var batches = Batches(pages);
-            if (batches.Count > MaxBatches)
-            {
-                notes.Add($"Văn bản dài: chỉ đọc bằng AI {MaxBatches}/{batches.Count} phần đầu (đến trang {batches[MaxBatches - 1].LastPage}).");
-                batches = batches.Take(MaxBatches).ToList();
-            }
-            int ok = 0;
-            string? error = null;
-            var budgetStop = false;
-            foreach (var b in batches)
-            {
-                var budget = await ai.EnsureBudgetAsync(me.TenantId, period);
-                if (budget is null || AiAdminService.Exhausted(budget))
-                {
-                    error = budget is null ? "chưa thiết lập ngân sách AI" : "đã dùng hết ngân sách AI của tháng";
-                    budgetStop = true;
-                    break;
-                }
-                LlmResponse r;
-                try
-                {
-                    r = await llm.CompleteAsync(endpoint, new LlmRequest(model, ReaderPrompt,
-                        [new LlmMessage("user", $"Hợp đồng {c.ContractNo}, trang {b.FirstPage}–{b.LastPage}:\n\n{b.Text}")], [RecordTool], MaxOutputTokens), ct);
-                }
-                catch (LlmException ex)
-                {
-                    error = "nhà cung cấp AI không phản hồi (" + ex.Message + ")";
-                    break;
-                }
-                tokensIn += r.TokensIn;
-                tokensOut += r.TokensOut;
-                await ai.AddUsageAsync(me.TenantId, period, provider.Id, me.UserId, model, "CONTRACT_READER", r.TokensIn, r.TokensOut,
-                    AiAdminService.Cost(provider, r.TokensIn, r.TokensOut));
-                if (r.StopReason == "refusal") { error = "mô hình từ chối đọc một phần văn bản"; continue; }
-                try
-                {
-                    findings.AddRange(ClauseCheck.Parse(r.ToolCalls.FirstOrDefault(t => t.Name == ToolName)?.ArgumentsJson ?? r.Text));
-                    ok++;
-                }
-                catch (JsonException) { error = "kết quả của mô hình không đúng định dạng"; }
-            }
-            status = ok > 0 || error is null ? "ANALYZED" : budgetStop ? "TEXT_ONLY" : "FAILED";
-            if (error is not null) notes.Add(ok > 0 ? $"Đọc được {ok}/{batches.Count} phần; phần còn lại: {error}." : $"Chưa đọc được bằng AI: {error}.");
+            var read = await reader.ReadAsync(pages, ReaderPrompt, RecordTool, "CONTRACT_READER",
+                (first, last, text) => $"Hợp đồng {c.ContractNo}, trang {first}–{last}:\n\n{text}",
+                json => findings.AddRange(ClauseCheck.Parse(json)), MaxBatches, MaxOutputTokens, ct);
+            status = read.Status;
+            model = read.Model;
+            tokensIn = read.TokensIn;
+            tokensOut = read.TokensOut;
+            if (!read.ProviderConfigured) notes.Add("Chưa cấu hình nhà cung cấp AI – đã lưu văn bản để đối chiếu; có thể nhập điều khoản thủ công.");
+            notes.AddRange(read.Notes);
         }
 
         // the machine check: verbatim quote, number written in the quote, no duplicate of a clause already on the contract

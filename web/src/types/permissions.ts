@@ -13,7 +13,10 @@ export const P = {
   sup: { view: 'sup.vendor.view', manage: 'sup.vendor.manage', approve: 'sup.vendor.approve' },
   rfq: { view: 'pur.rfq.view', manage: 'pur.rfq.manage', open: 'pur.rfq.open' },
   crm: { view: 'crm.opportunity.view', manage: 'crm.opportunity.manage', activity: 'crm.activity.manage' },
-  tnd: { view: 'tnd.package.view', manage: 'tnd.package.manage' },
+  tnd: {
+    view: 'tnd.package.view', manage: 'tnd.package.manage', documentAnalyze: 'tnd.document.analyze', requirementConfirm: 'tnd.requirement.confirm',
+    bidEvaluate: 'tnd.bid.evaluate', bidApprove: 'tnd.bid.approve', criteriaManage: 'tnd.criteria.manage', pricingView: 'tnd.pricing.view', pricingManage: 'tnd.pricing.manage',
+  },
   pur: {
     requestView: 'pur.request.view', requestCreate: 'pur.request.create', requestApprove: 'pur.request.approve',
     orderView: 'pur.order.view', orderManage: 'pur.order.manage', orderApprove: 'pur.order.approve',

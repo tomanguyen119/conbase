@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ban, Check, Edit3, Flag, Gavel, Plus, Send, Trophy, X } from 'lucide-react';
-import { Alert, Badge, Button, Card, CardBody, CardHeader, Checkbox, EmptyState, ErrorState, Field, IconButton, Input, Modal, PageLoader, ProgressBar, Select, Textarea, toast } from '../../design-system';
+import { Alert, Badge, Button, Card, CardBody, CardHeader, Checkbox, EmptyState, ErrorState, Field, IconButton, Input, Modal, PageLoader, ProgressBar, Select, Tabs, Textarea, toast } from '../../design-system';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { SearchBox } from '../../components/SearchBox';
@@ -19,6 +19,7 @@ import type { TenderDetail, TenderListItem } from '../../types/commercial';
 import { P } from '../../types/permissions';
 import { BoqListCard } from '../../modules/estimates/BoqListCard';
 import { InstanceTimeline } from '../../modules/workflow/InstanceTimeline';
+import { BidTab, PricingTab, RequirementsTab } from '../../modules/tenderintel/TenderIntelTabs';
 import { fmtCompactMoney, fmtDate, fmtDateTime, fmtMoney, fmtNumber, parseNumber } from '../../utils/format';
 import { awardStatus, contractType, taskStatus, tenderStatus } from '../../utils/labels';
 
@@ -223,6 +224,10 @@ export function TenderDetailPage() {
   const id = Number(useParams().id);
   const qc = useQueryClient();
   const canManage = useCan(P.tnd.manage);
+  const canPricing = useCan(P.tnd.pricingView);
+  const [sp, setSp] = useSearchParams();
+  const tabs = ['overview', 'requirements', 'bid', ...(canPricing ? ['pricing'] : [])];
+  const tab = tabs.includes(sp.get('tab') ?? '') ? sp.get('tab')! : 'overview';
   const q = useQuery({ queryKey: ['tender', id], queryFn: () => tenderApi.get(id) });
   const [dlg, setDlg] = useState<null | 'edit' | 'price' | 'result' | 'competitor' | 'task' | 'submit' | 'opened' | 'cancel'>(null);
   const [task, setTask] = useState({ title: '', dueDate: '' });
@@ -252,7 +257,16 @@ export function TenderDetailPage() {
         </>} />
       {t.status === 'PRICE_APPROVAL' && <Alert tone="warning" className="mb-4">Giá dự thầu đang chờ phê duyệt – chưa thể nộp thầu.</Alert>}
       {t.resultNote && <Alert tone={t.status === 'WON' ? 'success' : 'danger'} className="mb-4">Kết quả ({fmtDate(t.resultDate)}): {t.resultNote}</Alert>}
-      <div className="grid gap-4 xl:grid-cols-3">
+      <div className="mb-4">
+        <Tabs idPrefix="tnd" value={tab} onChange={k => setSp(s => { s.set('tab', k); return s; }, { replace: true })}
+          items={[{ key: 'overview', label: 'Tổng quan' }, { key: 'requirements', label: 'Yêu cầu hồ sơ' }, { key: 'bid', label: 'Bid / No-Bid' },
+            ...(canPricing ? [{ key: 'pricing', label: 'Kịch bản giá' }] : [])]} />
+      </div>
+      <div role="tabpanel" id={`tnd-panel-${tab}`} aria-labelledby={`tnd-${tab}`}>
+      {tab === 'requirements' && <RequirementsTab tenderId={t.id} />}
+      {tab === 'bid' && <BidTab tenderId={t.id} />}
+      {tab === 'pricing' && canPricing && <PricingTab tenderId={t.id} preparing={t.status === 'PREPARING'} onProposed={() => qc.invalidateQueries({ queryKey: ['tender', id] })} />}
+      {tab === 'overview' && <div className="grid gap-4 xl:grid-cols-3">
         <Card className="xl:col-span-2">
           <CardHeader title="Thông tin gói thầu" />
           <CardBody><dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -300,6 +314,7 @@ export function TenderDetailPage() {
             </table></div>
           )}
         </Card>
+      </div>}
       </div>
       <TenderForm open={dlg === 'edit'} onClose={close} t={t} onSaved={set} />
       <PriceDialog t={t} open={dlg === 'price'} onClose={close} onSaved={set} />

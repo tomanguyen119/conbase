@@ -81,6 +81,14 @@ public static class Permissions
     {
         public const string View = "tnd.package.view";
         public const string Manage = "tnd.package.manage";
+        // S4 – Tender Intelligence
+        public const string DocumentAnalyze = "tnd.document.analyze";
+        public const string RequirementConfirm = "tnd.requirement.confirm";
+        public const string BidEvaluate = "tnd.bid.evaluate";
+        public const string BidApprove = "tnd.bid.approve";
+        public const string CriteriaManage = "tnd.criteria.manage";
+        public const string PricingView = "tnd.pricing.view";
+        public const string PricingManage = "tnd.pricing.manage";
     }
 
     public static class Estimate

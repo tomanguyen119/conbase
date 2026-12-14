@@ -26,7 +26,7 @@ public static class RoleTemplates
     public static readonly (string Code, string Name, string Description, Func<string, bool> Includes)[] All =
     [
         ("DIRECTOR", "Ban lãnh đạo", "Xem toàn bộ, phê duyệt cấp cao", p => p.EndsWith(".view") || p.EndsWith(".approve") || p.StartsWith("rpt.") || p == "ai.assistant.use" || p == "wf.instance.view" || p == Permissions.Ai.ActionConfirm
-            || p is Permissions.Rfq.Open or Permissions.Material.VerifyCode or Permissions.Acceptance.ClaimCertify),
+            || p is Permissions.Rfq.Open or Permissions.Material.VerifyCode or Permissions.Acceptance.ClaimCertify or Permissions.Tender.CriteriaManage),
         ("PROJECT_MANAGER", "Giám đốc dự án", "Quản lý dự án được phân công", p => p.StartsWith("prj.") && p != Permissions.Project.Create
             || p.StartsWith("doc.document.") && p != Permissions.Document.Manage || p == Permissions.Core.PartnerView || p.StartsWith("ops.") || p.StartsWith("acp.acceptance")
             || p is "pur.request.create" or "est.boq.view" or "ctr.contract.view" or "inv.stock.view" or "fin.budget.view" or "ai.assistant.use" or Permissions.Rfq.View
@@ -46,11 +46,13 @@ public static class RoleTemplates
             || p is Permissions.Core.PartnerView or Permissions.Core.PartnerManage or Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload
             || p is Permissions.Contract.ClauseAnalyze or Permissions.Contract.ClauseConfirm or Permissions.Contract.ObligationManage),
         ("SALES", "Kinh doanh – Đấu thầu", "Cơ hội, khách hàng, gói thầu, hồ sơ dự thầu", p => p.StartsWith("crm.") || p.StartsWith("tnd.package.")
+            || p is Permissions.Tender.DocumentAnalyze or Permissions.Tender.RequirementConfirm or Permissions.Tender.BidEvaluate or Permissions.Tender.PricingView
             || p is Permissions.Core.PartnerView or Permissions.Core.PartnerManage or Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload
                 or Permissions.Estimate.BoqView or Permissions.Material.View or Permissions.Contract.View or Permissions.Contract.Manage
                 or Permissions.Contract.ClauseAnalyze or Permissions.Contract.ClauseConfirm or Permissions.Contract.ObligationManage),
         ("QS", "Dự toán – QS", "BOQ, dự toán, mã chi phí, giá dự thầu", p => p.StartsWith("est.") && !p.EndsWith(".approve")
-            || p is Permissions.Material.View or Permissions.Tender.View or Permissions.Project.View or Permissions.Core.PartnerView
+            || p is Permissions.Material.View or Permissions.Tender.View or Permissions.Tender.PricingView or Permissions.Tender.PricingManage or Permissions.Tender.RequirementConfirm
+                or Permissions.Project.View or Permissions.Core.PartnerView
                 or Permissions.Document.View or Permissions.Document.Upload or Permissions.Rfq.View
                 or Permissions.Subcontract.PackageView or Permissions.Subcontract.PackageManage or Permissions.Contract.View),
         ("ACCOUNTANT", "Tài chính kế toán", "Công nợ, thanh toán, ngân sách", p => p.StartsWith("fin.") && !p.EndsWith(".approve") || p.StartsWith("pay.") && !p.EndsWith(".approve")
@@ -80,8 +82,12 @@ public static class RoleTemplates
         ("AI_AGENT_FINANCE", "AI – Agent tài chính", "Quyền tối thiểu cho agent tài chính: chỉ đọc dòng tiền, công nợ, tài khoản ngân hàng, kế hoạch chi",
             p => p is Permissions.Finance.CashflowView or Permissions.Finance.PayableView or Permissions.Finance.ReceivableView
                 or Permissions.Payment.BankView or Permissions.Payment.PlanView or Permissions.Project.View),
+        // least-privilege role for the S4 tender agent: read the package, confirmed requirements, Bid/No-Bid and BOQ – it cannot price, decide or submit
+        ("AI_AGENT_TENDER", "AI – Agent đấu thầu", "Quyền tối thiểu cho agent đấu thầu: chỉ đọc gói thầu, yêu cầu đã xác nhận, đánh giá Bid/No-Bid, BOQ",
+            p => p is Permissions.Tender.View or Permissions.Estimate.BoqView or Permissions.Core.PartnerView),
         ("VIEWER", "Chỉ xem", "Chỉ xem dữ liệu nghiệp vụ trong phạm vi (không gồm quản trị hệ thống)",
-            p => p.EndsWith(".view") && (!p.StartsWith("core.") || p == Permissions.Core.PartnerView) && p != Permissions.Workflow.InstanceView && !p.StartsWith("ai.")),
+            p => p.EndsWith(".view") && (!p.StartsWith("core.") || p == Permissions.Core.PartnerView) && p != Permissions.Workflow.InstanceView && !p.StartsWith("ai.")
+                && p != Permissions.Tender.PricingView),
     ];
 }
 

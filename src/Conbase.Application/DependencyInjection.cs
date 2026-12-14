@@ -51,6 +51,7 @@ public static class DependencyInjection
         services.AddScoped<IWorkflowDocumentHandler, Contracts.ContractHandler>();
         services.AddScoped<IWorkflowDocumentHandler, Contracts.VariationHandler>();
         services.AddScoped<Contracts.ContractIntelAccess>();
+        services.AddScoped<Ai.DocumentAiReader>();
         services.AddScoped<Contracts.ContractReaderService>();
         services.AddScoped<Contracts.ContractObligationService>();
         services.AddScoped<Contracts.ContractClaimService>();
@@ -72,6 +73,12 @@ public static class DependencyInjection
         services.AddScoped<Finance.BudgetService>();
         services.AddScoped<Finance.CostIntelligenceService>();
         services.AddScoped<Finance.CashflowService>();
+        services.AddScoped<Tenders.TenderIntelAccess>();
+        services.AddScoped<Tenders.TenderReaderService>();
+        services.AddScoped<Tenders.BidDecisionService>();
+        services.AddScoped<Tenders.TenderPricingService>();
+        services.AddScoped<Tenders.BoqIntelService>();
+        services.AddScoped<Tenders.TenderDeadlineService>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.AcceptanceHandler>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.ClaimHandler>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.SettlementHandler>();
@@ -105,6 +112,9 @@ public static class DependencyInjection
         services.AddScoped<AiOs.AiTool, AiOs.Tools.ContractBriefTool>();
         services.AddScoped<AiOs.AiTool, AiOs.Tools.DraftClaimTool>();
         services.AddScoped<AiOs.AiTool, AiOs.Tools.CashflowSummaryTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.TenderBriefTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.BidAssessmentTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.BoqCheckTool>();
         services.AddScoped<AiOs.AiTool, AiOs.Tools.WorkingCapitalTool>();
         services.AddScoped<AiOs.AiTool, AiOs.Tools.PaymentPriorityTool>();
         services.AddScoped<AiOs.ToolExecutionEngine>();
@@ -115,6 +125,7 @@ public static class DependencyInjection
         services.AddScoped<AiOs.IntelligencePilotService>();
         services.AddScoped<AiOs.ContractPilotService>();
         services.AddScoped<AiOs.FinancingPilotService>();
+        services.AddScoped<AiOs.TenderPilotService>();
         services.AddSingleton<AiOs.AiOrchestrator>();
         services.AddSingleton<AiOs.AiEventDispatcher>();
         return services;

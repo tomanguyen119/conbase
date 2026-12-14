@@ -16,6 +16,7 @@
 | S1 – Field + Cost Intelligence | Vấn đề hiện trường hợp nhất + ảnh TRƯỚC/SAU, hàng chờ offline không trùng, xác nhận bốn mắt; lợi nhuận dự án tách thực tế/kế hoạch/dự báo, EAC có phương pháp, EV/CPI/SPI có điều kiện, ảnh chụp lợi nhuận theo ngày; 7 quy tắc phát hiện bất thường có bằng chứng; sự kiện có version/correlation/dead-letter; 2 agent chỉ đọc | Báo cáo mất mạng gửi lại đúng một lần; không tính CPI/SPI khi dữ liệu chưa đủ; quét lại không trùng, quyết định của người không bị ghi đè; không đường nào để hệ thống tự sửa ngân sách/giá HĐ | ✅ (160 test backend, 67 test web, E2E `intelligence.e2e.cjs`; giới hạn xem mục 1f) |
 | S2 – Contract & Claim Intelligence | Đọc hợp đồng theo trang, điều khoản có trích dẫn nguyên văn do máy kiểm tra, người xác nhận; mâu thuẫn; nghĩa vụ, mốc, sự kiện + hạn thông báo, nhắc việc; khiếu nại nháp → duyệt → người ghi nhận đã gửi; agent OBSERVE | Không có trích dẫn bịa nào được giữ; chỉ điều khoản đã xác nhận được dùng; hệ thống không gửi gì thay người |
 | S3 – Cashflow & Financing Intelligence | Dự báo dòng tiền từ ngân hàng, công nợ, kế hoạch chi, hợp đồng (tạm ứng, mốc, khối lượng theo tiến độ, giữ lại), PO, ngân sách, khoản dự kiến; funding gap; 5 loại kịch bản; vốn lưu động; màn CEO/CFO; gợi ý thứ tự thanh toán; cảnh báo thiếu tiền; agent tài chính OBSERVE chỉ đọc | Thiếu dữ liệu thì nói rõ, không tự điền; không đếm trùng hợp đồng/công nợ; kịch bản không đổi kế hoạch gốc; không ghi sổ, không vay, không chuyển tiền | ✅ (185 test backend, 83 test web, E2E `cashflow.e2e.cjs`; giới hạn xem mục 1h) |
+| S4 – Tender Intelligence | Đọc HSMT PDF/Word/Excel có trích dẫn + trang; checklist + đáp ứng; Bid/No-Bid theo tiêu chí có trọng số cấu hình; nhập/kiểm tra BOQ (đơn vị, thiếu dữ liệu, giá lịch sử); kịch bản giá 4 loại + độ nhạy → trình giá; nhắc hạn nộp; agent đấu thầu OBSERVE chỉ đọc | Không bịa điều kiện (máy loại trích dẫn không khớp); mỗi kết luận có lý do; không tự áp đơn giá; không tự nộp thầu / xác nhận giá | ✅ (202 test backend, 90 test web, E2E `tenders.e2e.cjs`; giới hạn xem mục 1i) |
 
 **9 năng lực chiến lược (S0–S9)**: audit, gap CSDL/API, rủi ro và thứ tự triển khai ở [tài liệu 10](10-strategic-audit.md).
 
@@ -80,6 +81,16 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 - **Thuế, lương, chi phí quản lý, vay/trả nợ** chưa có nguồn tự động: cần nhập ở “Khoản dự kiến”. Lương lấy từ HrOnline chỉ là chi phí đã phát sinh, chưa thành lịch chi.
 - **Cảnh báo** 12 giờ/lần trong tiến trình API (`Jobs__Enabled`), tối đa một sự kiện/công ty/ngày.
 - **Agent tài chính** cài ở DRAFT/OBSERVE và không có công cụ ghi; không có tích hợp ngân hàng để chuyển tiền.
+
+### 1i. Giới hạn đã biết của S4
+- **Không OCR**: hồ sơ scan không có lớp chữ chỉ được lưu, người nhập yêu cầu tay. Excel đọc giá trị ô (không đọc công thức, ô gộp được đọc như ô đầu).
+- **Nhập BOQ** từ .xlsx/.csv, một trang tính mỗi lần; cột nhận theo tiêu đề tiếng Việt/Anh thông dụng; không đọc mã hiệu định mức, không gắn mã chi phí tự động (Kiểm tra BOQ báo “chưa gắn mã chi phí”).
+- **Giá lịch sử** chỉ so trong cùng công ty theo mã chi phí + đơn vị, PO 12 tháng và BOQ đã duyệt; không có giá thị trường bên ngoài. Dòng chưa có mã chi phí không so được.
+- **Kịch bản giá**: dự toán chưa gắn mã chi phí → toàn bộ là “Chi phí khác”, độ nhạy theo vật tư không tính (chỉ biến động toàn bộ chi phí trực tiếp). Không mô phỏng xác suất thắng thầu.
+- **Dữ kiện Bid/No-Bid** là tín hiệu đếm được trong hệ thống (không có dữ liệu tài chính ngoài); điểm gợi ý chỉ là gợi ý – người chấm quyết định.
+- **Nhắc hạn** 6 giờ/lần trong tiến trình API (`Jobs__Enabled`); ngưỡng 7/3/1 ngày cố định.
+- **Agent đấu thầu** cài DRAFT/OBSERVE, không có quyền xem giá và không có công cụ ghi.
+- Lỗi có sẵn ghi nhận khi kiểm thử: mã đối tác tự sinh có thể trùng khi tạo đối tác ở công ty thứ hai cùng tenant (dãy số theo công ty, mã duy nhất theo tenant) → 409; chưa sửa trong S4.
 
 ## 2. Rủi ro & biện pháp
 
@@ -146,5 +157,8 @@ node e2e/contracts.e2e.cjs                     # S2: PDF 2 trang (trình duyệt
                                                #     → xem trang gốc → xác nhận/loại có lý do → nghĩa vụ → sự kiện (hạn thông báo) → khiếu nại → duyệt → người ghi nhận đã gửi
 node e2e/cashflow.e2e.cjs                      # S3: công ty mới (không dữ liệu) → “Chưa xác định/Không tính được”; tài khoản 100 tr → khoản thuế 150 tr nhập ở UI
                                                #     → funding gap 70 tr; kịch bản phát sinh 10 tr → 80 tr (gốc không đổi); người xem: không nút ghi, API 403; điện thoại
+node e2e/tenders.e2e.cjs                       # S4: PDF HSMT 2 trang → đọc yêu cầu (mô hình giả loopback) → yêu cầu bịa bị loại → xem trang gốc → xác nhận, “chưa đáp ứng”
+                                               #     → checklist nghiêm trọng → Bid/No-Bid (80 điểm → có điều kiện) → quyết định có lý do → nhập BOQ CSV thiếu đơn vị
+                                               #     (chọn đơn vị / bỏ qua) → kịch bản giá từ dự toán đã duyệt → trình giá → giám đốc duyệt; người xem bị API chặn; điện thoại
                                                # (đăng nhập nhiều lần: chạy lại liên tiếp có thể chạm giới hạn 60 lần/phút → chờ 1 phút)
 ```
