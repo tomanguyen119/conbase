@@ -110,14 +110,15 @@ public sealed class BimModelService(IBimRepository repo, BimAccess access, ICurr
             throw ValidationException.For("file", "Chỉ nhận tệp IFC (.ifc, IFC2x3 / IFC4). Tệp Revit (.rvt) cần xuất sang IFC trước.");
         var note = AdminService.Optional(changeNote, "changeNote", 1000);
         // the file is streamed to the store in its own short transaction (a large upload never holds the version transaction open)
-        var docId = await documents.StoreAttachmentAsync(new UploadMeta($"{m.ModelCode} – IFC {Path.GetFileName(file.FileName)}", "DESIGN", m.ProjectId, null,
+        var safeName = SafeFileName(file.FileName);
+        var docId = await documents.StoreAttachmentAsync(new UploadMeta($"{m.ModelCode} – IFC {safeName}", "DESIGN", m.ProjectId, null,
             "INTERNAL", "BIM,IFC", note, "bim.Model", m.Id), file, BimValues.Extensions, BimValues.MaxUploadBytes);
         var versionId = await db.InTransactionAsync(async () =>
         {
             var versionNo = await repo.NextVersionNoAsync(modelId);
-            var vid = await repo.InsertVersionAsync(me.TenantId, modelId, versionNo, docId, Path.GetFileName(file.FileName)!, file.Length, note, me.UserId);
+            var vid = await repo.InsertVersionAsync(me.TenantId, modelId, versionNo, docId, safeName, file.Length, note, me.UserId);
             await repo.InsertJobAsync(me.TenantId, me.CompanyId, vid, me.UserId);
-            await audit.WriteAsync("UPLOAD", "bim.ModelVersion", vid, null, new { modelId, versionNo, docId, file.FileName, file.Length });
+            await audit.WriteAsync("UPLOAD", "bim.ModelVersion", vid, null, new { modelId, versionNo, docId, FileName = safeName, file.Length });
             return vid;
         });
         return (await repo.VersionsAsync(me.TenantId, modelId, m.CurrentVersionId)).Single(v => v.Id == versionId);
@@ -238,6 +239,16 @@ public sealed class BimModelService(IBimRepository repo, BimAccess access, ICurr
             await repo.DeleteViewpointAsync(viewpointId);
             await audit.WriteAsync("DELETE", "bim.Viewpoint", viewpointId, new { vp.Name }, null);
         });
+    }
+
+    /// <summary>Same cleaning as a document upload: file name only, no path or control/invalid characters, at most 255 characters.</summary>
+    internal static string SafeFileName(string? raw)
+    {
+        var name = Path.GetFileName(raw ?? "").Trim();
+        foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
+        name = new string(name.Select(ch => char.IsControl(ch) ? '_' : ch).ToArray());
+        if (name.Length == 0) name = "model.ifc";
+        return name.Length > 255 ? name[^255..] : name;
     }
 }
 

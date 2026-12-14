@@ -17,7 +17,7 @@ namespace Conbase.Infrastructure.Reporting;
 /// </summary>
 public static partial class ReportSql
 {
-    [GeneratedRegex("^[A-Za-z][A-Za-z0-9_]{0,127}$")] private static partial Regex IdentifierRegex();
+    [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9_]{0,127}\z")] private static partial Regex IdentifierRegex();
     [GeneratedRegex("^rpt\\.vw_[A-Za-z0-9_]{1,120}$")] private static partial Regex ViewRegex();
 
     public const string ReaderUser = "conbase_report_reader";

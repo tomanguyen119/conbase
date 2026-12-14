@@ -166,7 +166,7 @@ public sealed class AiRepository(IDbSession db) : RepositoryBase(db), IAiReposit
         var where = """
             WHERE p.TenantId = @tenantId AND p.IsDeleted = 0 AND (@allTenant = 1 OR p.UserId = @userId)
               AND (@status IS NULL OR p.Status = @status) AND (@conversationId IS NULL OR p.ConversationId = @conversationId)
-              AND (@search IS NULL OR p.Title LIKE @search ESCAPE '\' OR p.ActionType LIKE @search ESCAPE '\')
+              AND (@search IS NULL OR p.Title LIKE @search OR p.ActionType LIKE @search)
               AND (@origin IS NULL OR (@origin = N'AGENT' AND p.RunId IS NOT NULL) OR (@origin = N'CHAT' AND p.RunId IS NULL))
             """;
         var args = new { tenantId, userId, allTenant, status = q.Status, conversationId = q.ConversationId, search = Like(q.Search), origin = q.Origin, q.Offset, q.PageSize };

@@ -1,6 +1,6 @@
 /*
  * Phase-8 end-to-end flow (AI OS) against a running stack (API + web). The only stand-in is the model: a local OpenAI-compatible server on
- * 127.0.0.1 that plays the four pilot agents deterministically, using only ids it was given (loopback http is accepted for providers).
+ * 127.0.0.1 that plays the four pilot agents deterministically, using only ids it was given (the Development settings allow-list 127.0.0.1 in Security:Outbound:AllowedHosts – production refuses internal addresses).
  *   BASE_URL=http://localhost:5173 TENANT=DEMO ADMIN_USER=admin ADMIN_PASS=... node e2e/aios.e2e.cjs
  * Admin, through the UI: installs the procurement pilot (agents in DRAFT, nothing runs) → activates the procurement agent on its page
  * (identity + least-privilege role visible) → activates the replenishment workflow. A "stock below minimum" event starts the workflow:

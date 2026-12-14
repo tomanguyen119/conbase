@@ -23,6 +23,14 @@ public sealed class SpreadsheetReader : ISpreadsheetReader
 
     private static List<SheetTable> Xlsx(Stream s)
     {
+        if (!s.CanSeek)
+        {
+            var copy = new MemoryStream();
+            s.CopyTo(copy);
+            copy.Position = 0;
+            s = copy;
+        }
+        ZipGuard.Check(s);
         using var doc = SpreadsheetDocument.Open(s, false);
         var wb = doc.WorkbookPart;
         if (wb?.Workbook.Sheets is null) return [];

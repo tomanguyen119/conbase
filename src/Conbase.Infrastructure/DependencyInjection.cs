@@ -45,17 +45,20 @@ public static class DependencyInjection
         Bind<SmtpOptions>("Smtp");
         Bind<JobOptions>("Jobs");
         Bind<Ai.SecretOptions>("Security");
+        var outbound = Bind<Conbase.Application.Security.OutboundOptions>("Security:Outbound");
         Bind<Conbase.Application.AiOs.AiOsOptions>("AiOs");
         Bind<Conbase.Application.Bim.BimOptions>("Bim");
         Bind<Conbase.Application.Analytics.Semantic.StudioDistributionOptions>("Studio");
         Bind<Conbase.Application.Benchmark.BenchmarkOptions>("Benchmark");
 
         services.AddMemoryCache();
-        services.AddHttpClient(Ai.LlmClient.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(120));
+        services.AddHttpClient(Ai.LlmClient.HttpClientName, c => { c.Timeout = TimeSpan.FromSeconds(120); c.MaxResponseContentBufferSize = outbound.MaxResponseBytes; })
+            .ConfigurePrimaryHttpMessageHandler(() => OutboundGuard.Handler(outbound));
         services.AddSingleton<Conbase.Application.Ai.ISecretProtector, Ai.AesGcmSecretProtector>();
         services.AddScoped<Conbase.Application.Ai.ILlmClient, Ai.LlmClient>();
         services.AddScoped<Conbase.Application.Ai.IAiRepository, AiRepository>();
-        services.AddHttpClient(Integrations.HrOnlineClient.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(60));
+        services.AddHttpClient(Integrations.HrOnlineClient.HttpClientName, c => { c.Timeout = TimeSpan.FromSeconds(60); c.MaxResponseContentBufferSize = outbound.MaxResponseBytes; })
+            .ConfigurePrimaryHttpMessageHandler(() => OutboundGuard.Handler(outbound));
         services.AddScoped<Conbase.Application.Integrations.IHrOnlineClient, Integrations.HrOnlineClient>();
         services.AddScoped<Conbase.Application.Integrations.IHrOnlineRepository, HrOnlineRepository>();
         services.AddScoped<SystemActor>();

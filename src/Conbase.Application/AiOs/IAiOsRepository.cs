@@ -125,7 +125,8 @@ public interface IAiOsRepository
     Task<RunRow?> RunAsync(long tenantId, long id);
     Task<RunRow?> RunByIdAsync(long id);
     Task<RunListItem?> RunItemAsync(long tenantId, long id);
-    Task<PagedResult<RunListItem>> ListRunsAsync(long tenantId, RunQuery q);
+    /// <summary>Runs of the caller's company whose project (if any) is inside the caller's project scope.</summary>
+    Task<PagedResult<RunListItem>> ListRunsAsync(long tenantId, long companyId, Abstractions.ProjectScope scope, long userId, RunQuery q);
     Task<IReadOnlyList<RunListItem>> ChildRunsAsync(long runId);
     Task<RunCounts> RunCountsAsync(long tenantId, DateTime since);
     Task<decimal?> AutomationRateAsync(long tenantId, DateTime since);

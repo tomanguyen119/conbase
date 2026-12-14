@@ -232,6 +232,7 @@ public sealed partial class AdminService(
         if (clean.CompanyIds.Count == 0) throw ValidationException.For("companyIds", "Chọn ít nhất một công ty.");
         if (await repo.CountValidCompaniesAsync(me.TenantId, clean.CompanyIds) != clean.CompanyIds.Count)
             throw ValidationException.For("companyIds", "Công ty không hợp lệ.");
+        await EnsureDepartmentAsync(input.DepartmentId, clean.CompanyIds);
         if (await repo.UserNameOrEmailExistsAsync(me.TenantId, userName, email.ToUpperInvariant(), null))
             throw new ConflictException("Tên đăng nhập hoặc email đã tồn tại.", "DUPLICATE_USER");
 
@@ -249,12 +250,16 @@ public sealed partial class AdminService(
     {
         await authz.EnsurePermissionAsync(Permissions.Core.UserManage);
         var before = await repo.GetUserAsync(me.TenantId, id) ?? throw new NotFoundException("Người dùng", id);
+        EnsureMayManage(before);
         var email = Email(input.Email, "email", true)!;
         if (input.Status is not ("ACTIVE" or "INACTIVE")) throw ValidationException.For("status", "Trạng thái không hợp lệ.");
         if (id == me.UserId && input.Status != "ACTIVE") throw new BusinessRuleException("SELF_DEACTIVATE", "Không thể tự vô hiệu hóa tài khoản của mình.");
         var companies = input.CompanyIds?.Distinct().ToList() ?? [];
         if (companies.Count == 0 || await repo.CountValidCompaniesAsync(me.TenantId, companies) != companies.Count)
             throw ValidationException.For("companyIds", "Danh sách công ty không hợp lệ.");
+        await EnsureDepartmentAsync(input.DepartmentId, companies);
+        if (id == me.UserId && !me.IsTenantAdmin && !companies.ToHashSet().SetEquals(before.CompanyIds))
+            throw new ForbiddenException("Không thể tự thay đổi danh sách công ty của chính mình.");
         if (await repo.UserNameOrEmailExistsAsync(me.TenantId, before.UserName, email.ToUpperInvariant(), id))
             throw new ConflictException("Email đã được sử dụng.", "DUPLICATE_USER");
         var clean = input with { Email = email, FullName = Required(input.FullName, "fullName", 150), Phone = Optional(input.Phone, "phone", 30), CompanyIds = companies };
@@ -273,7 +278,7 @@ public sealed partial class AdminService(
     {
         await authz.EnsurePermissionAsync(Permissions.Core.UserManage);
         if (id == me.UserId) throw new BusinessRuleException("SELF_LOCK", "Không thể tự khóa tài khoản của mình.");
-        _ = await repo.GetUserAsync(me.TenantId, id) ?? throw new NotFoundException("Người dùng", id);
+        EnsureMayManage(await repo.GetUserAsync(me.TenantId, id) ?? throw new NotFoundException("Người dùng", id));
         await db.InTransactionAsync(async () =>
         {
             await repo.SetLockAsync(me.TenantId, id, locked, me.UserId);
@@ -284,7 +289,7 @@ public sealed partial class AdminService(
     public async Task ResetPasswordAsync(long id, ResetPasswordInput input)
     {
         await authz.EnsurePermissionAsync(Permissions.Core.UserManage);
-        _ = await repo.GetUserAsync(me.TenantId, id) ?? throw new NotFoundException("Người dùng", id);
+        EnsureMayManage(await repo.GetUserAsync(me.TenantId, id) ?? throw new NotFoundException("Người dùng", id));
         PasswordPolicy.Validate(input.NewPassword, "newPassword");
         await db.InTransactionAsync(async () =>
         {
@@ -295,11 +300,14 @@ public sealed partial class AdminService(
 
     public async Task<RoleAssignmentDto> AssignRoleAsync(long userId, RoleAssignmentInput input)
     {
-        await authz.EnsurePermissionAsync(Permissions.Core.RoleManage);
+        await EnsureRoleManagerAsync();
+        if (userId == me.UserId) throw new ForbiddenException("Không thể tự gán vai trò cho chính mình.");
         var target = await repo.GetUserAsync(me.TenantId, userId) ?? throw new NotFoundException("Người dùng", userId);
+        EnsureMayManage(target);
         if (target.UserType != "INTERNAL")
             throw new BusinessRuleException("EXTERNAL_USER_ROLE", "Tài khoản nhà cung cấp/thầu phụ chỉ dùng cổng đối tác, không được gán vai trò nội bộ.");
-        _ = await repo.GetRoleAsync(me.TenantId, input.RoleId) ?? throw ValidationException.For("roleId", "Vai trò không tồn tại.");
+        var role = await repo.GetRoleAsync(me.TenantId, input.RoleId) ?? throw ValidationException.For("roleId", "Vai trò không tồn tại.");
+        await EnsureCanGrantAsync(role.Permissions);
         if (!DataScopeTypes.All.Contains(input.ScopeType)) throw ValidationException.For("scopeType", "Phạm vi dữ liệu không hợp lệ.");
         if (input.ValidFrom is { } f && input.ValidTo is { } t && t < f) throw ValidationException.For("validTo", "Ngày kết thúc phải sau ngày bắt đầu.");
         if (!await repo.ScopeTargetValidAsync(me.TenantId, input))
@@ -316,14 +324,49 @@ public sealed partial class AdminService(
 
     public async Task RemoveRoleAssignmentAsync(long assignmentId)
     {
-        await authz.EnsurePermissionAsync(Permissions.Core.RoleManage);
+        await EnsureRoleManagerAsync();
         var before = await repo.GetRoleAssignmentAsync(me.TenantId, assignmentId) ?? throw new NotFoundException("Phân quyền", assignmentId);
+        if (!me.IsTenantAdmin && (await repo.GetRoleAsync(me.TenantId, before.RoleId)) is { } assigned) await EnsureCanGrantAsync(assigned.Permissions);
         await db.InTransactionAsync(async () =>
         {
             await repo.DeleteRoleAssignmentAsync(me.TenantId, assignmentId, me.UserId);
             await audit.WriteAsync("REVOKE_ROLE", "core.RoleAssignment", assignmentId, before, null);
         });
         authz.InvalidateTenantCache(me.TenantId);
+    }
+
+    // ------------------------------------------------------------ anti-escalation guards
+    /// <summary>A department must belong to this tenant and to one of the user's companies (ids from the client are never trusted).</summary>
+    private async Task EnsureDepartmentAsync(long? departmentId, IReadOnlyList<long> companyIds)
+    {
+        if (departmentId is not { } dep) return;
+        foreach (var c in companyIds)
+            if (await repo.GetDepartmentAsync(me.TenantId, c, dep) is not null) return;
+        throw ValidationException.For("departmentId", "Phòng ban không thuộc công ty của người dùng.");
+    }
+
+    /// <summary>Only a tenant administrator may change, lock or reset another tenant administrator.</summary>
+    private void EnsureMayManage(UserDetail target)
+    {
+        if (target.IsTenantAdmin && !me.IsTenantAdmin && target.Id != me.UserId)
+            throw new ForbiddenException("Chỉ quản trị doanh nghiệp mới được thay đổi tài khoản quản trị doanh nghiệp.");
+    }
+
+    /// <summary>Role management is a tenant-wide function: a narrower grant (company/project) must not be able to mint tenant-wide roles.</summary>
+    private async Task EnsureRoleManagerAsync()
+    {
+        await authz.EnsurePermissionAsync(Permissions.Core.RoleManage);
+        if (!me.IsTenantAdmin && !(await authz.GetProjectScopeAsync(Permissions.Core.RoleManage)).All)
+            throw new ForbiddenException("Quản lý vai trò cần quyền ở phạm vi toàn doanh nghiệp.");
+    }
+
+    /// <summary>No one can hand out (to others or to a role) a permission they do not hold themselves.</summary>
+    private async Task EnsureCanGrantAsync(IEnumerable<string> permissions)
+    {
+        if (me.IsTenantAdmin) return;
+        var mine = await authz.GetPermissionsAsync();
+        var missing = permissions.Where(p => !mine.Contains(p)).ToList();
+        if (missing.Count > 0) throw new ForbiddenException($"Không thể cấp quyền mà bạn không có: {string.Join(", ", missing.Take(5))}.");
     }
 
     // ------------------------------------------------------------ roles
@@ -347,7 +390,7 @@ public sealed partial class AdminService(
 
     public async Task<RoleDetail> SaveRoleAsync(long? id, RoleInput input)
     {
-        await authz.EnsurePermissionAsync(Permissions.Core.RoleManage);
+        await EnsureRoleManagerAsync();
         var clean = input with
         {
             RoleCode = NormalizeCode(input.RoleCode, "roleCode"),
@@ -364,6 +407,8 @@ public sealed partial class AdminService(
             before = await repo.GetRoleAsync(me.TenantId, existing) ?? throw new NotFoundException("Vai trò", existing);
             if (before.IsSystem && before.RoleCode != clean.RoleCode) throw new BusinessRuleException("SYSTEM_ROLE", "Không thể đổi mã vai trò hệ thống.");
         }
+        // only permissions the caller holds may be added (removing is always allowed)
+        await EnsureCanGrantAsync(clean.Permissions.Except(before?.Permissions ?? [], StringComparer.OrdinalIgnoreCase).ToList());
         var result = await db.InTransactionAsync(async () =>
         {
             var roleId = id ?? await repo.InsertRoleAsync(me.TenantId, clean, me.UserId);

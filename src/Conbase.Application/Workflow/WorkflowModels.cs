@@ -88,6 +88,10 @@ public interface IWorkflowRepository
     Task<long?> DepartmentHeadOfUserAsync(long tenantId, long userId);
     Task<long?> ActiveDelegateAsync(long tenantId, long fromUserId, string documentType, DateOnly today);
     Task<bool> IsActiveInternalUserAsync(long tenantId, long userId);
+    /// <summary>True when the user works in the company (core.UserCompany).</summary>
+    Task<bool> UserInCompanyAsync(long tenantId, long userId, long companyId);
+    /// <summary>True when both users work in at least one common company.</summary>
+    Task<bool> UsersShareCompanyAsync(long tenantId, long a, long b);
     // inbox
     Task<PagedResult<TaskListItem>> ListTasksAsync(long tenantId, long userId, TaskQuery q, DateTime now);
     Task<InstanceDetail?> GetInstanceDetailAsync(long tenantId, long instanceId);

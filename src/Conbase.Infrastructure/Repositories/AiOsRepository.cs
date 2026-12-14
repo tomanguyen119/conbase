@@ -854,7 +854,7 @@ public sealed class AiOsRepository(IDbSession db) : RepositoryBase(db), IAiOsRep
     public Task<RunListItem?> RunItemAsync(long tenantId, long id) =>
         FirstAsync<RunListItem>(RunItemSelect + " WHERE r.TenantId = @tenantId AND r.Id = @id", new { tenantId, id });
 
-    public async Task<PagedResult<RunListItem>> ListRunsAsync(long tenantId, RunQuery q)
+    public async Task<PagedResult<RunListItem>> ListRunsAsync(long tenantId, long companyId, ProjectScope scope, long userId, RunQuery q)
     {
         const string where = """
             WHERE r.TenantId = @tenantId AND (@status IS NULL OR r.Status = @status) AND (@agentId IS NULL OR r.AgentId = @agentId
@@ -862,12 +862,14 @@ public sealed class AiOsRepository(IDbSession db) : RepositoryBase(db), IAiOsRep
               AND (@workflowId IS NULL OR r.WorkflowId = @workflowId) AND (@trigger IS NULL OR r.TriggerType = @trigger)
               AND (@includeEval = 1 OR r.IsDryRun = 0) AND r.ParentRunId IS NULL
               AND (@search IS NULL OR r.Title LIKE @search)
-            """;
-        var args = new
+              AND r.CompanyId = @companyId
+              AND (r.ProjectId IS NULL OR EXISTS (SELECT 1 FROM prj.Project p WHERE p.Id = r.ProjectId AND p.TenantId = r.TenantId AND
+            """ + Services.ScopeSql.ProjectPredicate + "))";
+        var args = Services.ScopeSql.Params(scope, userId, new
         {
-            tenantId, status = q.Status, agentId = q.AgentId, workflowId = q.WorkflowId, trigger = q.Trigger, includeEval = q.IncludeEval || q.Trigger == RunTriggers.Eval,
+            tenantId, companyId, status = q.Status, agentId = q.AgentId, workflowId = q.WorkflowId, trigger = q.Trigger, includeEval = q.IncludeEval || q.Trigger == RunTriggers.Eval,
             search = Like(q.Search), q.Offset, q.PageSize,
-        };
+        });
         var total = await ScalarAsync<long>("SELECT COUNT(*) FROM ai.AgentRun r " + where, args);
         var items = await QueryAsync<RunListItem>(RunItemSelect + "\n" + where + " ORDER BY r.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY", args);
         return new PagedResult<RunListItem>(items.ToList(), q.Page, q.PageSize, total);

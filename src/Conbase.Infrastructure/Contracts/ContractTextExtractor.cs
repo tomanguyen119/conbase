@@ -22,6 +22,7 @@ public sealed class ContractTextExtractor : IContractTextExtractor
         var buffer = new MemoryStream();
         await content.CopyToAsync(buffer, ct);
         buffer.Position = 0;
+        if (Path.GetExtension(fileName).ToLowerInvariant() is ".docx" or ".xlsx") ZipGuard.Check(buffer);
         return Path.GetExtension(fileName).ToLowerInvariant() switch
         {
             ".pdf" => Pdf(buffer),

@@ -106,7 +106,11 @@ public sealed class DocumentRepository(IDbSession db) : RepositoryBase(db), IDoc
     public async Task<bool> HasExplicitAccessAsync(long documentId, long userId) =>
         await ScalarAsync<int>("""
             SELECT COUNT(*) FROM doc.DocumentAccess a WHERE a.DocumentId = @documentId
-              AND (a.UserId = @userId OR a.RoleId IN (SELECT ra.RoleId FROM core.RoleAssignment ra WHERE ra.UserId = @userId AND ra.IsDeleted = 0))
+              AND (a.UserId = @userId OR a.RoleId IN (
+                    SELECT ra.RoleId FROM core.RoleAssignment ra JOIN core.Role r ON r.Id = ra.RoleId AND r.IsDeleted = 0
+                    WHERE ra.UserId = @userId AND ra.IsDeleted = 0 AND ra.TenantId = a.TenantId
+                      AND (ra.ValidFrom IS NULL OR ra.ValidFrom <= CAST(sysutcdatetime() AS date))
+                      AND (ra.ValidTo IS NULL OR ra.ValidTo >= CAST(sysutcdatetime() AS date))))
             """, new { documentId, userId }) > 0;
 
     public async Task<bool> EntityExistsAsync(long tenantId, string entityName, long entityId)

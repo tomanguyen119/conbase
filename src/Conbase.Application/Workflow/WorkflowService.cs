@@ -114,6 +114,7 @@ public sealed class WorkflowService(
         if (!await repo.IsActiveInternalUserAsync(me.TenantId, from)) throw ValidationException.For("fromUserId", "Người ủy quyền không hợp lệ.");
         if (input.ToUserId == from) throw ValidationException.For("toUserId", "Không thể ủy quyền cho chính mình.");
         if (!await repo.IsActiveInternalUserAsync(me.TenantId, input.ToUserId)) throw ValidationException.For("toUserId", "Người nhận phải là người dùng nội bộ đang hoạt động.");
+        if (!await repo.UsersShareCompanyAsync(me.TenantId, from, input.ToUserId)) throw ValidationException.For("toUserId", "Người nhận phải cùng công ty với người ủy quyền.");
         if (input.DocumentType is { } dt && !DocumentTypes.All.Contains(dt)) throw ValidationException.For("documentType", "Loại chứng từ không hợp lệ.");
         if (input.EndDate < input.StartDate) throw ValidationException.For("endDate", "Ngày kết thúc phải sau ngày bắt đầu.");
         if (input.EndDate < clock.Today) throw ValidationException.For("endDate", "Thời gian ủy quyền đã qua.");
@@ -202,7 +203,8 @@ public sealed class WorkflowService(
             {
                 case WorkflowActions.Delegate:
                     if (!step.AllowDelegate) throw new BusinessRuleException("DELEGATE_NOT_ALLOWED", "Bước này không cho phép ủy quyền.");
-                    if (req.DelegateToUserId is not { } to || to == me.UserId || to == instance.SubmittedBy || !await repo.IsActiveInternalUserAsync(me.TenantId, to))
+                    if (req.DelegateToUserId is not { } to || to == me.UserId || to == instance.SubmittedBy || !await repo.IsActiveInternalUserAsync(me.TenantId, to)
+                        || !await repo.UserInCompanyAsync(me.TenantId, to, instance.CompanyId))
                         throw ValidationException.For("delegateToUserId", "Người nhận ủy quyền không hợp lệ.");
                     await repo.UpdateTaskAsync(task.Id, WorkflowStatus.Skipped, comment, now, me.UserId);
                     var newTask = await repo.InsertTaskAsync(me.TenantId, instance.Id, task.StepId, task.StepNo, to, me.UserId, task.DueAt, me.UserId);

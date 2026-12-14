@@ -56,6 +56,7 @@ public sealed class AuthorizationService(IDbSession db, ICurrentUser me, IMemory
         var rows = (await QueryAsync<Grant>("""
             SELECT DISTINCT p.PermissionCode, a.ScopeType, a.CompanyId, a.BranchId, a.ProjectId
             FROM core.RoleAssignment a
+            JOIN core.Role r ON r.Id = a.RoleId AND r.TenantId = @TenantId AND r.IsDeleted = 0
             JOIN core.RolePermission rp ON rp.RoleId = a.RoleId
             JOIN core.Permission p ON p.Id = rp.PermissionId
             JOIN core.AppUser u ON u.Id = @UserId AND u.TenantId = @TenantId AND u.IsDeleted = 0 AND u.Status = N'ACTIVE' AND u.IsLocked = 0 AND u.UserType IN (N'INTERNAL', N'SYSTEM')

@@ -109,6 +109,7 @@ public sealed class ContractReaderService(IContractIntelRepository repo, Contrac
             throw ValidationException.For("documentId", "Chỉ đọc được tệp PDF, Word (.docx) hoặc văn bản (.txt).");
 
         ExtractedText text;
+        await documents.GetAsync(doc.DocumentId); // the caller must be allowed to read this document (confidentiality, scope)
         var file = await documents.OpenAttachmentAsync(doc.DocumentId);
         await using (file.Content)
         {

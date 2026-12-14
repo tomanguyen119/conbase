@@ -215,6 +215,16 @@ public sealed class WorkflowRepository(IDbSession db) : RepositoryBase(db), IWor
         await ScalarAsync<int>("SELECT COUNT(*) FROM core.AppUser WHERE TenantId = @tenantId AND Id = @userId AND IsDeleted = 0 AND Status = N'ACTIVE' AND IsLocked = 0 AND UserType = N'INTERNAL'",
             new { tenantId, userId }) > 0;
 
+    public async Task<bool> UserInCompanyAsync(long tenantId, long userId, long companyId) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM core.UserCompany WHERE TenantId = @tenantId AND UserId = @userId AND CompanyId = @companyId",
+            new { tenantId, userId, companyId }) > 0;
+
+    public async Task<bool> UsersShareCompanyAsync(long tenantId, long a, long b) =>
+        await ScalarAsync<int>("""
+            SELECT COUNT(*) FROM core.UserCompany x JOIN core.UserCompany y ON y.CompanyId = x.CompanyId AND y.TenantId = x.TenantId
+            WHERE x.TenantId = @tenantId AND x.UserId = @a AND y.UserId = @b
+            """, new { tenantId, a, b }) > 0;
+
     public async Task<PagedResult<TaskListItem>> ListTasksAsync(long tenantId, long userId, TaskQuery q, DateTime now)
     {
         var done = string.Equals(q.Box, "done", StringComparison.OrdinalIgnoreCase);

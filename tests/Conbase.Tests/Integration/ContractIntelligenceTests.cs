@@ -79,7 +79,7 @@ public class ContractIntelligenceTests(ConbaseFactory f)
         return builder.Build();
     }
 
-    private static MultipartFormDataContent Upload(byte[] bytes, string fileName, long projectId, long contractId)
+    private static MultipartFormDataContent Upload(byte[] bytes, string fileName, long projectId, long contractId, string confidentiality = "INTERNAL")
     {
         var form = new MultipartFormDataContent();
         var file = new ByteArrayContent(bytes);
@@ -87,7 +87,7 @@ public class ContractIntelligenceTests(ConbaseFactory f)
         form.Add(file, "file", fileName);
         form.Add(new StringContent("Hợp đồng thi công đã ký"), "title");
         form.Add(new StringContent("CONTRACT"), "category");
-        form.Add(new StringContent("INTERNAL"), "confidentiality");
+        form.Add(new StringContent(confidentiality), "confidentiality");
         form.Add(new StringContent(projectId.ToString()), "projectId");
         form.Add(new StringContent("ctr.Contract"), "entityName");
         form.Add(new StringContent(contractId.ToString()), "entityId");
@@ -123,6 +123,33 @@ public class ContractIntelligenceTests(ConbaseFactory f)
         var contract = await Fin.ContractAsync(admin, director, "INVESTOR", project.Id, project.InvestorPartnerId, [(a2.Id, 20m, 1_500_000m)], 10m, 10m, 5m, 12);
         var doc = await admin.OkAsync(admin.SendFormAsync<DocumentDetail>("/api/documents", Upload(file ?? Docx(Page1, Page2), fileName, project.Id, contract.Id)));
         return new Setup(admin, director, project, contract, doc);
+    }
+
+    /// <summary>Security AZ-5: the reader opens the file only for someone allowed to read that document – a RESTRICTED file cannot be read
+    /// through the AI by a user who may analyse contracts but is not on the document's access list.</summary>
+    [Fact]
+    public async Task A_restricted_contract_file_cannot_be_read_through_the_analysis_by_someone_without_document_access()
+    {
+        var s = await ContractWithFileAsync();
+        var admin = s.Admin;
+        var form = Upload(Docx(Page1, Page2), "mat.docx", s.Project.Id, s.Contract.Id, "RESTRICTED");
+        var secret = await admin.OkAsync(admin.SendFormAsync<DocumentDetail>("/api/documents", form));
+        Assert.Equal("RESTRICTED", secret.Confidentiality);
+
+        var role = await admin.OkAsync(admin.PostAsync<Conbase.Application.Admin.RoleDetail>("/api/admin/roles", new
+        {
+            roleCode = TestData.Unique("CAN"), roleName = "Phân tích hợp đồng",
+            permissions = new[] { "ctr.contract.view", "ctr.clause.analyze", "prj.project.view", "doc.document.view" },
+        }));
+        var analyst = await TestData.CreateUserAsync(f, admin, "ana", []);
+        await admin.OkAsync(admin.PostAsync<Conbase.Application.Admin.RoleAssignmentDto>($"/api/admin/users/{analyst.Id}/roles", new { roleId = role.Id, scopeType = "TENANT" }));
+        var api = await f.LoginAsync(analyst.UserName, TestData.Password);
+        f.Llm.Reset();
+
+        Assert.Equal(HttpStatusCode.NotFound, (await api.GetAsync<DocumentDetail>($"/api/documents/{secret.Id}")).Status);
+        var r = await api.PostAsync<AnalysisDto>($"/api/contracts/{s.Contract.Id}/analyses", new { documentId = secret.Id });
+        Assert.Equal(HttpStatusCode.NotFound, r.Status);
+        Assert.Empty(f.Llm.Calls);
     }
 
     private static object Clause(int page, string type, string quote, decimal? value = null, string? unit = null, string? clauseRef = null) =>

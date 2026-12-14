@@ -31,7 +31,7 @@ public sealed partial class AiOsService(IAiOsRepository repo, IAiRepository ai, 
         var agents = await repo.ListAgentsAsync(me.TenantId, new AgentQuery { PageSize = 200 }, DayStart(), MonthStart(), now.AddHours(-24));
         var counts = await repo.RunCountsAsync(me.TenantId, now.AddHours(-24));
         var automation = await repo.AutomationRateAsync(me.TenantId, now.AddDays(-30));
-        var recent = await repo.ListRunsAsync(me.TenantId, new RunQuery { PageSize = 15 });
+        var recent = await repo.ListRunsAsync(me.TenantId, me.CompanyId, await authz.GetProjectScopeAsync(Permissions.Project.View), me.UserId, new RunQuery { PageSize = 15 });
         var (tokens, cost) = await repo.TenantUsageAsync(me.TenantId, MonthStart());
         return new CommandCenterOverview(options.KillSwitch || setting.KillSwitch, setting.KillSwitchReason, setting.KillSwitchAt, setting.KillSwitchByName,
             options.KillSwitch, agents.Items.Count(a => a.Status == AgentStatus.Active), agents.Items.Count(a => a.Status == AgentStatus.Paused),
@@ -468,18 +468,32 @@ public sealed partial class AiOsService(IAiOsRepository repo, IAiRepository ai, 
         w.EscalationRoleName, w.Status, w.VersionNo, stats.Runs, stats.Rate, Convert.ToBase64String(w.RowVersion));
 
     // ================================================================== runs
+    /// <summary>A run (its input, tool calls and outputs) is visible only inside the caller's company and project scope – the agent's own
+    /// identity may have read more than the person looking at the run is allowed to see.</summary>
+    private async Task<RunRow> ScopedRunAsync(long id)
+    {
+        var run = await repo.RunAsync(me.TenantId, id);
+        if (run is null || run.CompanyId != me.CompanyId) throw new NotFoundException("Lượt chạy", id);
+        if (run.ProjectId is { } pid)
+        {
+            try { await authz.EnsureProjectAccessAsync(pid, Permissions.Project.View); }
+            catch (Exception e) when (e is NotFoundException or ForbiddenException) { throw new NotFoundException("Lượt chạy", id); }
+        }
+        return run;
+    }
+
     public async Task<PagedResult<RunListItem>> RunsAsync(RunQuery q)
     {
         await authz.EnsurePermissionAsync(Permissions.Ai.AgentView);
         if (q.Status is not null && !RunStatus.All.Contains(q.Status)) throw ValidationException.For("status", "Trạng thái không hợp lệ.");
-        return await repo.ListRunsAsync(me.TenantId, q);
+        return await repo.ListRunsAsync(me.TenantId, me.CompanyId, await authz.GetProjectScopeAsync(Permissions.Project.View), me.UserId, q);
     }
 
     public async Task<RunDetail> RunAsync(long id)
     {
         var perms = await authz.GetPermissionsAsync();
         if (!perms.Contains(Permissions.Ai.AgentView)) throw new ForbiddenException();
-        var run = await repo.RunAsync(me.TenantId, id) ?? throw new NotFoundException("Lượt chạy", id);
+        var run = await ScopedRunAsync(id);
         var item = (await repo.RunItemAsync(me.TenantId, id))!;
         var evt = run.EventId is { } eid ? await repo.EventAsync(me.TenantId, eid) : null;
         var context = AiOrchestrator.Parse(run.ContextJson);
@@ -526,7 +540,7 @@ public sealed partial class AiOsService(IAiOsRepository repo, IAiRepository ai, 
     public async Task<RunDetail> CancelRunAsync(long id, StatusReasonInput input)
     {
         await authz.EnsurePermissionAsync(Permissions.Ai.RunControl);
-        var run = await repo.RunAsync(me.TenantId, id) ?? throw new NotFoundException("Lượt chạy", id);
+        var run = await ScopedRunAsync(id);
         var reason = AdminService.Required(input.Reason, "reason", 500);
         if (RunStatus.Terminal.Contains(run.Status)) throw new BusinessRuleException("INVALID_TRANSITION", "Lượt chạy đã kết thúc.");
         await db.InTransactionAsync(async () =>
@@ -543,7 +557,7 @@ public sealed partial class AiOsService(IAiOsRepository repo, IAiRepository ai, 
     public async Task<RunDetail> RetryRunAsync(long id)
     {
         await authz.EnsurePermissionAsync(Permissions.Ai.RunControl);
-        var run = await repo.RunAsync(me.TenantId, id) ?? throw new NotFoundException("Lượt chạy", id);
+        var run = await ScopedRunAsync(id);
         if (run.Status is not (RunStatus.Failed or RunStatus.Escalated or RunStatus.TimedOut) || run.IsDryRun || run.TriggerType == RunTriggers.Delegation)
             throw new BusinessRuleException("INVALID_TRANSITION", "Chỉ chạy lại được lượt chạy lỗi, leo thang hoặc quá hạn.");
         if (options.KillSwitch || (await repo.SettingAsync(me.TenantId)).KillSwitch) throw new BusinessRuleException("AI_KILL_SWITCH", "AI đang bị dừng khẩn cấp.");
@@ -558,7 +572,7 @@ public sealed partial class AiOsService(IAiOsRepository repo, IAiRepository ai, 
     public async Task<RunDetail> FeedbackAsync(long id, FeedbackInput input)
     {
         await authz.EnsurePermissionAsync(Permissions.Ai.RunControl);
-        var run = await repo.RunAsync(me.TenantId, id) ?? throw new NotFoundException("Lượt chạy", id);
+        var run = await ScopedRunAsync(id);
         if (!RunFeedback.All.Contains(input.Feedback)) throw ValidationException.For("feedback", "Đánh giá không hợp lệ.");
         if (!RunStatus.Terminal.Contains(run.Status)) throw new BusinessRuleException("RUN_NOT_FINISHED", "Chỉ đánh giá lượt chạy đã kết thúc.");
         var note = AdminService.Optional(input.Note, "note", 1000);

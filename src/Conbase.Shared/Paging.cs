@@ -13,7 +13,7 @@ public class ListQuery
     public string? Sort { get; set; }
     public bool Desc { get; set; }
 
-    public int Page { get => _page; set => _page = value < 1 ? 1 : value; }
+    public int Page { get => _page; set => _page = value switch { < 1 => 1, > 1_000_000 => 1_000_000, _ => value }; }
     public int PageSize { get => _pageSize; set => _pageSize = value switch { < 1 => 20, > 200 => 200, _ => value }; }
     public int Offset => (Page - 1) * PageSize;
 

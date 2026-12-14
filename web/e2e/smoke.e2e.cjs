@@ -90,7 +90,9 @@ async function toastText(page, text) { await page.getByRole('status').filter({ h
   await page.getByLabel('Địa điểm').fill('Hà Nội');
   await page.getByLabel('Quản lý dự án').selectOption({ label: /admin/ }).catch(async () => {
     const opts = await page.getByLabel('Quản lý dự án').locator('option').allTextContents();
-    await page.getByLabel('Quản lý dự án').selectOption({ label: opts.find(o => o.includes(`(${ADMIN})`)) });
+    // the picker lists the first 200 active users by name; on a tenant with more, any internal user will do
+    const pick = opts.find(o => o.includes(`(${ADMIN})`)) ?? opts.find(o => /\(.+\)$/.test(o));
+    await page.getByLabel('Quản lý dự án').selectOption({ label: pick });
   });
   await page.getByRole('button', { name: 'Lưu' }).click();
   await page.getByRole('heading', { name: projectName }).waitFor();

@@ -66,7 +66,7 @@ public sealed class OutboxDispatcher(DatabaseOptions db, SmtpOptions smtp, JobOp
         {
             try
             {
-                using var mail = new MailMessage(smtp.From, m.Recipient, m.Subject ?? "", m.Body) { IsBodyHtml = true };
+                using var mail = new MailMessage(smtp.From, m.Recipient, m.Subject ?? "", m.Body) { IsBodyHtml = false }; // bodies are plain text that contains user data
                 await client.SendMailAsync(mail, ct);
                 await conn.ExecuteAsync("UPDATE core.OutboxMessage SET Status = N'SENT', SentAt = sysutcdatetime(), Attempts = Attempts + 1 WHERE Id = @Id", new { m.Id });
             }

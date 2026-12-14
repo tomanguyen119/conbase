@@ -18,7 +18,7 @@ namespace Conbase.Application.Integrations;
 /// </summary>
 public sealed partial class HrOnlineService(
     IHrOnlineRepository repo, IHrOnlineClient client, ISecretProtector secrets, ICurrentUser me, IAuthorizationService authz,
-    IDbSession db, IAuditService audit, IClock clock, BudgetService budgets, IAdminRepository admin)
+    IDbSession db, IAuditService audit, IClock clock, BudgetService budgets, IAdminRepository admin, Security.OutboundOptions outbound)
 {
     private const int MaxErrors = 50;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -34,7 +34,7 @@ public sealed partial class HrOnlineService(
     public async Task<HrOnlineConfigDto> SaveConfigAsync(HrOnlineConfigInput input)
     {
         await authz.EnsurePermissionAsync(Permissions.Core.IntegrationManage);
-        var baseUrl = ValidateBaseUrl(input.BaseUrl);
+        var baseUrl = ValidateBaseUrl(input.BaseUrl, outbound);
         var key = AdminService.Optional(input.ApiKey, "apiKey", 500);
         if (input.SyncIntervalMinutes is { } m && m is < 15 or > 10080)
             throw ValidationException.For("syncIntervalMinutes", "Chu kỳ đồng bộ từ 15 phút đến 7 ngày (để trống = chỉ đồng bộ thủ công).");
@@ -51,6 +51,8 @@ public sealed partial class HrOnlineService(
             }
             else
             {
+                if (key is null && Security.OutboundPolicy.CredentialAudience(existing.BaseUrl, "") != Security.OutboundPolicy.CredentialAudience(baseUrl, ""))
+                    throw ValidationException.For("apiKey", "Đổi địa chỉ máy chủ HrOnline cần nhập lại khóa API.");
                 var rv = Partners.PartnerService.ParseRowVersion(input.RowVersion);
                 if (!await repo.UpdateEndpointAsync(me.TenantId, existing.Id, clean, key is null ? null : secrets.Protect(key), rv, me.UserId))
                     throw new ConflictException("Cấu hình đã được người khác thay đổi – tải lại trang.", "CONCURRENCY");
@@ -344,14 +346,8 @@ public sealed partial class HrOnlineService(
         return (row, new HrEndpoint(row.BaseUrl, key));
     }
 
-    internal static string ValidateBaseUrl(string? value)
-    {
-        var url = AdminService.Required(value, "baseUrl", 500).TrimEnd('/');
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.UserInfo)
-            || !(uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback)))
-            throw ValidationException.For("baseUrl", "Địa chỉ phải là URL https (http chỉ cho máy cục bộ), không chứa tham số hay thông tin đăng nhập.");
-        return url;
-    }
+    internal static string ValidateBaseUrl(string? value, Security.OutboundOptions outbound) =>
+        Security.OutboundPolicy.ValidateBaseUrl(AdminService.Required(value, "baseUrl", 500), "baseUrl", outbound);
 
     internal static string DeptCode(string raw)
     {

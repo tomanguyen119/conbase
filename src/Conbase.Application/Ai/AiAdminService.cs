@@ -8,7 +8,7 @@ namespace Conbase.Application.Ai;
 
 /// <summary>Provider configuration (encrypted keys, one active provider), monthly token/cost budgets and the usage log.</summary>
 public sealed class AiAdminService(IAiRepository repo, ISecretProtector secrets, ILlmClient llm, ICurrentUser me, IAuthorizationService authz,
-    IDbSession db, IAuditService audit, IClock clock)
+    IDbSession db, IAuditService audit, IClock clock, Security.OutboundOptions outbound)
 {
     public async Task<IReadOnlyList<ProviderDto>> ProvidersAsync()
     {
@@ -19,7 +19,7 @@ public sealed class AiAdminService(IAiRepository repo, ISecretProtector secrets,
     public async Task<ProviderDto> CreateProviderAsync(ProviderInput input)
     {
         await authz.EnsurePermissionAsync(Permissions.Ai.ProviderManage);
-        var clean = Clean(input, requireKey: true);
+        var clean = Clean(input, requireKey: true, outbound);
         var id = await db.InTransactionAsync(async () =>
         {
             var newId = await repo.InsertProviderAsync(me.TenantId, clean, secrets.Protect(clean.ApiKey!), me.UserId);
@@ -34,7 +34,11 @@ public sealed class AiAdminService(IAiRepository repo, ISecretProtector secrets,
     {
         await authz.EnsurePermissionAsync(Permissions.Ai.ProviderManage);
         var before = await repo.ProviderAsync(me.TenantId, id) ?? throw new NotFoundException("Nhà cung cấp AI", id);
-        var clean = Clean(input, requireKey: false);
+        var clean = Clean(input, requireKey: false, outbound);
+        // a stored key is bound to the server it was entered for: moving the provider to another host needs the key again
+        if (clean.ApiKey is null && Security.OutboundPolicy.CredentialAudience(before.BaseUrl, before.ProviderCode)
+            != Security.OutboundPolicy.CredentialAudience(clean.BaseUrl, clean.ProviderCode))
+            throw ValidationException.For("apiKey", "Đổi nhà cung cấp hoặc địa chỉ máy chủ cần nhập lại khóa API.");
         var rv = Partners.PartnerService.ParseRowVersion(input.RowVersion);
         await db.InTransactionAsync(async () =>
         {
@@ -144,7 +148,7 @@ public sealed class AiAdminService(IAiRepository repo, ISecretProtector secrets,
     private static object Safe(ProviderInput p, bool keyChanged) =>
         new { p.ProviderCode, p.DisplayName, p.BaseUrl, p.DefaultModel, p.SmallModel, p.LargeModel, p.IsActive, p.InputCostPerMTok, p.OutputCostPerMTok, ApiKeyChanged = keyChanged };
 
-    private static ProviderInput Clean(ProviderInput i, bool requireKey)
+    private static ProviderInput Clean(ProviderInput i, bool requireKey, Security.OutboundOptions outbound)
     {
         var code = (i.ProviderCode ?? "").Trim().ToUpperInvariant();
         if (!AiProviderCodes.All.Contains(code)) throw ValidationException.For("providerCode", "Nhà cung cấp không được hỗ trợ.");
@@ -155,12 +159,7 @@ public sealed class AiAdminService(IAiRepository repo, ISecretProtector secrets,
         var baseUrl = AdminService.Optional(i.BaseUrl, "baseUrl", 500)?.TrimEnd('/');
         if (baseUrl is null && code is AiProviderCodes.AzureOpenAi or AiProviderCodes.Compatible)
             throw ValidationException.For("baseUrl", "Nhà cung cấp này cần địa chỉ máy chủ.");
-        if (baseUrl is not null)
-        {
-            if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.UserInfo)
-                || !(uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback)))
-                throw ValidationException.For("baseUrl", "Địa chỉ phải là URL https (http chỉ cho máy cục bộ), không chứa tham số hay thông tin đăng nhập.");
-        }
+        if (baseUrl is not null) baseUrl = Security.OutboundPolicy.ValidateBaseUrl(baseUrl, "baseUrl", outbound);
         if (i.InputCostPerMTok is < 0 || i.OutputCostPerMTok is < 0) throw ValidationException.For("inputCostPerMTok", "Đơn giá không được âm.");
         var small = AdminService.Optional(i.SmallModel, "smallModel", 100);
         var large = AdminService.Optional(i.LargeModel, "largeModel", 100);

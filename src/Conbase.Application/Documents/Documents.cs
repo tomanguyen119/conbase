@@ -277,6 +277,9 @@ public sealed class DocumentService(IDocumentRepository repo, IFileStorage stora
         }
         else if (!signatures.Any(sig => read >= sig.Length && head.AsSpan(0, sig.Length).SequenceEqual(sig)))
             throw ValidationException.For("file", "Nội dung tệp không khớp định dạng khai báo.");
+        // RIFF is a container (WAV, AVI…): a WebP image carries "WEBP" at offset 8
+        if (ext.Equals(".webp", StringComparison.OrdinalIgnoreCase) && (read < 12 || !head.AsSpan(8, 4).SequenceEqual("WEBP"u8)))
+            throw ValidationException.For("file", "Nội dung tệp không khớp định dạng khai báo.");
         return (ext.ToLowerInvariant(), safeName);
     }
 

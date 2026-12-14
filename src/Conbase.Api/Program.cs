@@ -11,6 +11,7 @@ using Conbase.Infrastructure.Security;
 using Conbase.Shared;
 using Dapper;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.IdentityModel.Tokens;
@@ -45,6 +46,9 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
         ValidAudience = jwt.Audience,
         IssuerSigningKey = signingKey,
         ValidateIssuerSigningKey = true,
+        ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
+        RequireExpirationTime = true,
+        RequireSignedTokens = true,
         ValidateLifetime = true,
         ClockSkew = TimeSpan.FromSeconds(30),
         NameClaimType = "unique_name",
@@ -148,12 +152,41 @@ using (var scope = app.Services.CreateScope())
     await scope.ServiceProvider.GetRequiredService<Conbase.Application.AiOs.IAiOsRepository>().SyncToolsAsync(tools);
 }
 
+// Behind a reverse proxy / load balancer: trust X-Forwarded-For/Proto only from the configured proxies, so rate limits and
+// security logs see the real client address. Off unless configured (a directly exposed API must not trust these headers).
+var proxies = app.Configuration.GetSection("Security:ForwardedHeaders:KnownProxies").Get<string[]>() ?? [];
+if (proxies.Length > 0)
+{
+    var fh = new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto, ForwardLimit = 1 };
+    fh.KnownNetworks.Clear();
+    fh.KnownProxies.Clear();
+    foreach (var p in proxies) fh.KnownProxies.Add(System.Net.IPAddress.Parse(p));
+    app.UseForwardedHeaders(fh);
+}
+if (string.IsNullOrWhiteSpace(app.Configuration["Security:SecretKey"]) && !app.Environment.IsDevelopment())
+    app.Logger.LogWarning("Security:SecretKey is not set: stored integration secrets are encrypted with a key derived from Jwt:SigningKey. Set a separate 32-byte key.");
+
 app.UseMiddleware<ErrorHandlingMiddleware>();
 app.Use(async (ctx, next) =>
 {
-    ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
-    ctx.Response.Headers["X-Frame-Options"] = "DENY";
-    ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
+    // set when the response starts, so error/401 envelopes written after Response.Clear() carry them too
+    ctx.Response.OnStarting(() =>
+    {
+        var h = ctx.Response.Headers;
+        h["X-Content-Type-Options"] = "nosniff";
+        h["X-Frame-Options"] = "DENY";
+        h["Referrer-Policy"] = "no-referrer";
+        h["Cross-Origin-Opener-Policy"] = "same-origin";
+        h["Cross-Origin-Resource-Policy"] = "same-origin";
+        h["Permissions-Policy"] = "camera=(self), geolocation=(self), microphone=(), payment=(), usb=(), publickey-credentials-get=(self), publickey-credentials-create=(self)";
+        // The SPA is served from this origin; web-ifc needs WebAssembly compilation, Tailwind/recharts need inline style attributes.
+        if (!ctx.Request.Path.StartsWithSegments("/swagger"))
+            h["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+                + "font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'";
+        if (ctx.Request.IsHttps) h["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";
+        if (ctx.Request.Path.StartsWithSegments("/api")) h["Cache-Control"] = "no-store";
+        return Task.CompletedTask;
+    });
     await next();
 });
 if (app.Configuration.GetValue("Swagger:Enabled", app.Environment.IsDevelopment()))

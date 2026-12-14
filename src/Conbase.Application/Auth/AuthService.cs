@@ -13,38 +13,46 @@ public sealed class AuthOptions
 public sealed class AuthService(
     IAuthRepository repo, IPasswordHasher hasher, ITokenService tokens, IClock clock, IDbSession db, AuthOptions options, IAuditService audit)
 {
+    private const string GenericLoginError = "Thông tin đăng nhập không chính xác.";
+    private static string? dummyHash;
+
     public async Task<TokenResponse> LoginAsync(LoginRequest req, string? ip, string? userAgent)
     {
         if (string.IsNullOrWhiteSpace(req.TenantCode) || string.IsNullOrWhiteSpace(req.UserName) || string.IsNullOrEmpty(req.Password))
             throw new ValidationException("Vui lòng nhập mã doanh nghiệp, tên đăng nhập và mật khẩu.");
 
         var user = await repo.FindForLoginAsync(req.TenantCode.Trim(), req.UserName.Trim());
+        // Always run one PBKDF2 verification so response time does not reveal whether the account exists (anti-enumeration).
+        var passwordOk = hasher.Verify(req.Password, user?.PasswordHash ?? (dummyHash ??= hasher.Hash(Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24)))));
         if (user is null)
         {
             var tenantId = await repo.FindTenantIdAsync(req.TenantCode.Trim());
             if (tenantId is not null)
                 await repo.WriteLoginLogAsync(tenantId.Value, null, req.UserName, false, "UNKNOWN_USER", ip, userAgent);
-            throw new UnauthorizedException("Thông tin đăng nhập không chính xác.");
+            throw new UnauthorizedException(GenericLoginError);
         }
 
         var now = clock.UtcNow;
+        // Account state is only disclosed to someone who proved the password; everyone else gets the same generic answer.
         if (user.TenantStatus != "ACTIVE" || user.Status != "ACTIVE" || user.IsLocked)
         {
             await repo.WriteLoginLogAsync(user.TenantId, user.Id, user.UserName, false, "ACCOUNT_DISABLED", ip, userAgent);
-            throw new UnauthorizedException("Tài khoản đã bị khóa hoặc ngừng hoạt động.");
+            throw new UnauthorizedException(passwordOk ? "Tài khoản đã bị khóa hoặc ngừng hoạt động." : GenericLoginError);
         }
         if (user.LockoutEndAt is { } end && end > now)
         {
             await repo.WriteLoginLogAsync(user.TenantId, user.Id, user.UserName, false, "LOCKED_OUT", ip, userAgent);
-            throw new UnauthorizedException($"Tài khoản tạm khóa do đăng nhập sai nhiều lần. Thử lại sau {Math.Ceiling((end - now).TotalMinutes)} phút.");
+            throw new UnauthorizedException(passwordOk
+                ? $"Tài khoản tạm khóa do đăng nhập sai nhiều lần. Thử lại sau {Math.Ceiling((end - now).TotalMinutes)} phút."
+                : GenericLoginError);
         }
-        if (!hasher.Verify(req.Password, user.PasswordHash))
+        if (!passwordOk)
         {
             var failed = user.FailedLoginCount + 1;
             DateTime? lockout = failed >= options.MaxFailedAttempts ? now.AddMinutes(options.LockoutMinutes) : null;
             await repo.RecordFailedLoginAsync(user.Id, lockout is null ? failed : 0, lockout);
             await repo.WriteLoginLogAsync(user.TenantId, user.Id, user.UserName, false, "BAD_PASSWORD", ip, userAgent);
-            throw new UnauthorizedException("Thông tin đăng nhập không chính xác.");
+            throw new UnauthorizedException(GenericLoginError);
         }
 
         await repo.RecordSuccessfulLoginAsync(user.Id, now);
