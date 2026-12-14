@@ -4,7 +4,7 @@
 
 .DESCRIPTION
   Runs on the build machine (Windows PowerShell 5.1 or PowerShell 7, on Windows or Linux) from a clean checkout.
-  Needs: .NET 8 SDK, Node.js 20+ and npm. Does not need IIS or SQL Server.
+  Needs: .NET 8 SDK, Node.js 24 LTS (or 22.12+) and npm. Does not need IIS or SQL Server.
 
     web : npm ci → typecheck → lint → unit tests → vite build        (-SkipWebChecks skips typecheck/lint/tests)
     api : dotnet publish src/Conbase.Api -c Release -r win-x64 --self-contained false
@@ -68,6 +68,13 @@ New-Item -ItemType Directory -Path $app -Force | Out-Null
 Step 'Frontend (web/)'
 $web = Join-Path $repo 'web'
 $npm = if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) { 'npm.cmd' } else { 'npm' }
+# vitest 5 / vite need Node ^22.12 || ^24 || >=26 (Node 20 fails in the test reporter: Map.groupBy)
+$nodeV = "$(& node -v 2>$null)".Trim().TrimStart('v')
+if (-not $nodeV) { throw 'Không thấy Node.js – cài Node.js 24 LTS (x64).' }
+$nv = [version]($nodeV -replace '[^0-9.].*$', '')
+if (-not (($nv.Major -eq 22 -and $nv.Minor -ge 12) -or $nv.Major -eq 24 -or $nv.Major -ge 26)) {
+    throw "Node.js v$nodeV không được hỗ trợ – cần 22.12+, 24 LTS hoặc 26+. Cài Node.js 24 LTS (x64)."
+}
 Invoke-Native $npm @('ci', '--no-audit', '--no-fund') $web
 if (-not $SkipWebChecks) {
     Invoke-Native $npm @('run', 'typecheck') $web

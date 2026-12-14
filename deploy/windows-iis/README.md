@@ -8,7 +8,7 @@ Bộ script này đưa CONBASE lên **một máy chủ Windows Server 2019/2022 
 
 | Tệp | Chạy ở đâu | Dùng khi nào |
 |---|---|---|
-| `build-release.ps1` | máy build (Windows hoặc Linux, có .NET 8 SDK + Node 20) | mỗi lần phát hành → `artifacts\conbase-<phiên bản>.zip` |
+| `build-release.ps1` | máy build (Windows hoặc Linux, có .NET 8 SDK + Node.js 24 LTS (hoặc 22.12+)) | mỗi lần phát hành → `artifacts\conbase-<phiên bản>.zip` |
 | `install-iis.ps1` | máy chủ, **một lần** (chạy lại an toàn) | cài IIS, tạo pool/site/HTTPS, thư mục và phân quyền |
 | `set-secrets.ps1` | máy chủ | đặt khóa, chuỗi kết nối, mật khẩu (không bao giờ in ra màn hình) |
 | `deploy.ps1` | máy chủ, mỗi lần phát hành | sao lưu → migration → chuyển bản → kiểm tra; `-Rollback` để quay lại |
