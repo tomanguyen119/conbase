@@ -50,7 +50,8 @@ function Read-ConbaseSettings([string] $Path) {
 function Get-PoolEnvCollection($sm, [string] $Pool) {
     $p = $sm.ApplicationPools[$Pool]
     if ($null -eq $p) { throw "Không có application pool '$Pool'. Chạy install-iis.ps1 trước." }
-    $p.GetCollection('environmentVariables')
+    # comma: return the collection itself – PowerShell would otherwise unroll it (an empty collection becomes $null)
+    ,$p.GetCollection('environmentVariables')
 }
 
 # Returns the pool's environment variables as a hashtable (values stay in memory only).
