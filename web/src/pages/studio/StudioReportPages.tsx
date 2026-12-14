@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Edit3, FileBarChart, FileSpreadsheet, History, Play, Plus, Share2, Sparkles, Trash2 } from 'lucide-react';
+import { CalendarClock, Download, Edit3, FileBarChart, FileSpreadsheet, History, Play, Plus, Share2, Sparkles, Trash2 } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Modal, PageLoader, Spinner, toast } from '../../design-system';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
@@ -12,6 +12,8 @@ import { useListState } from '../../hooks/useListState';
 import { ShareDialog } from '../../modules/analytics/ShareDialog';
 import { ParameterInputs, SectionView } from '../../modules/studio/report';
 import { defaultParamValues } from '../../modules/studio/format';
+import { ExportDialog } from '../../modules/studio/ExportDialog';
+import { useCan } from '../../hooks/usePermission';
 import { HttpError } from '../../services/http';
 import { studioApi } from '../../services/studioApi';
 import { useCrumb } from '../../stores/breadcrumbStore';
@@ -79,7 +81,8 @@ export function StudioReportViewPage() {
   const r = useQuery({ queryKey: ['studio-report', id], queryFn: () => studioApi.report(id) });
   const model = useQuery({ queryKey: ['studio-model'], queryFn: studioApi.model, staleTime: 60_000 });
   const [values, setValues] = useState<Record<string, ParamValue>>({});
-  const [dialog, setDialog] = useState<'versions' | 'share' | 'delete' | null>(null);
+  const [dialog, setDialog] = useState<'versions' | 'share' | 'delete' | 'export' | null>(null);
+  const canManage = useCan(P.rpt.manage);
   const run = useMutation({ mutationFn: (v: Record<string, ParamValue>) => studioApi.runReport(id, v) });
   useCrumb(`/studio/reports/${id}`, r.data?.reportName);
   const report = r.data;
@@ -106,6 +109,8 @@ export function StudioReportViewPage() {
         actions={<>
           <Badge>v{x.version}</Badge>
           <Button variant="secondary" icon={<History className="h-4 w-4" />} onClick={() => setDialog('versions')}>Lịch sử</Button>
+          <Button variant="secondary" icon={<Download className="h-4 w-4" />} onClick={() => setDialog('export')}>Xuất tệp</Button>
+          {canManage && <Button variant="secondary" icon={<CalendarClock className="h-4 w-4" />} onClick={() => nav(`/studio/schedules?report=${id}`)}>Lập lịch gửi</Button>}
           {x.isOwner && <Button variant="secondary" icon={<Share2 className="h-4 w-4" />} onClick={() => setDialog('share')}>Chia sẻ</Button>}
           {x.canEdit && <Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => nav(`/studio/reports/${id}/edit`)}>Sửa</Button>}
           {x.isOwner && <Button variant="danger" icon={<Trash2 className="h-4 w-4" />} onClick={() => setDialog('delete')}>Xóa</Button>}
@@ -129,6 +134,7 @@ export function StudioReportViewPage() {
           </div>
         </>
       )}
+      <ExportDialog open={dialog === 'export'} onClose={() => setDialog(null)} reportId={id} parameters={values} canUseTemplates={canManage} />
       <VersionsDialog r={x} open={dialog === 'versions'} onClose={() => setDialog(null)} onRestored={n => { qc.setQueryData(['studio-report', id], n); setDialog(null); }} />
       <ShareDialog open={dialog === 'share'} onClose={() => setDialog(null)} shares={x.shares} what="báo cáo"
         onSave={async s => { const n = await studioApi.shareReport(id, s); qc.setQueryData(['studio-report', id], n); toast.success('Đã cập nhật chia sẻ.'); }} />

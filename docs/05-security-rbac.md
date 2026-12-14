@@ -314,6 +314,18 @@ Quyền mới: `ops.issue.report`, `ops.issue.manage`, `ops.issue.verify`, `fin.
 | Không ánh xạ sai lặng lẽ | Độ chắc chắn hiển thị từng cột; trung bình/thấp/không khớp/công thức không chuyển được → cảnh báo; người dùng sửa ánh xạ | `StudioTemplateTests`, Vitest |
 | Quyền người dùng | Chỉ chỉ tiêu được xem là ứng viên ánh xạ; mã ngoài quyền bị từ chối; xem trước theo phạm vi người dùng; mẫu chỉ người tải lên thấy | `StudioTemplateTests` (PM, admin 404) |
 
+## Quy tắc Report Studio – Lập lịch, phân phối & xuất tệp (Phase 6)
+| Quy tắc | Cách thực thi | Kiểm chứng |
+|---|---|---|
+| Không gửi vượt quyền người nhận | Mỗi tệp lập trong phạm vi riêng với danh tính người nhận (`SystemActor.ActAsRecipient`), quyền + phạm vi dữ liệu + chia sẻ báo cáo kiểm tra lại lúc lập; không đạt → `DENIED`, không có tệp | `StudioDistributionTests`, E2E |
+| Không dùng quyền chủ lịch/quản trị | Chủ lịch chỉ chọn báo cáo và người nhận; số liệu luôn theo quyền người nhận | `StudioDistributionTests` (PM 66M / giám đốc 76M) |
+| Người nhận hợp lệ | Nội bộ, đang hoạt động, thuộc công ty, thấy được báo cáo – kiểm tra khi lưu (400) và khi chạy | `StudioDistributionTests` |
+| Tệp riêng người nhận | Tải tệp chỉ chủ tệp (người khác kể cả quản trị → 404), có hạn, audit `DOWNLOAD` | `StudioDistributionTests`, E2E |
+| E-mail không chứa số liệu | Chỉ liên kết tới ứng dụng (đăng nhập để tải) | `StudioDistributionTests` |
+| Mẫu xuất an toàn | Chỉ mẫu Excel của chính người yêu cầu; không chạy macro/công thức; số trong mẫu bị thay/xóa; CSV chống injection | `StudioExportTests`, `StudioDistributionTests` |
+| Không bịa số liệu | Phần không có quyền/không có dữ liệu để trống kèm ghi chú; mọi phần bị chặn → không lập tệp | `StudioExportTests` |
+| Quyền & audit | Lịch cần `rpt.report.manage`, chỉ chủ lịch thấy/sửa; xuất cần quyền xem báo cáo; tạo/sửa/xóa lịch, yêu cầu xuất, lập tệp, tải tệp đều ghi audit | `StudioDistributionTests` |
+
 ## Quy tắc Report Studio – AI Generator (Phase 4)
 | Quy tắc | Cách thực thi | Kiểm chứng |
 |---|---|---|

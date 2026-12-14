@@ -10,6 +10,7 @@ import type {
 } from '../types/studio';
 import type { AiGenerationRow, StudioAiInput, StudioAiResult } from '../types/studio';
 import type { TemplateAnalysis, TemplateListItem, TemplateMappingOverride } from '../types/studio';
+import type { ExportJobDto, ExportRequest, RecipientCandidate, ScheduleDto, ScheduleInput, ScheduleRunDto } from '../types/studio';
 import type { FormulaCheck, MeasureInput, MeasureVersion, ModelField, ModelMeasure, QueryLogRow, SemanticModelDto, SemanticQuery, SemanticResult } from '../types/studio';
 
 export const studioApi = {
@@ -58,5 +59,19 @@ export const studioApi = {
   },
   templateDraft: (id: number, mappings: TemplateMappingOverride[]) => http.post<TemplateAnalysis>(`/api/studio/templates/${id}/draft`, { mappings }),
   deleteTemplate: (id: number) => http.del<boolean>(`/api/studio/templates/${id}`),
+
+  // Phase 6 – files are produced in the background AS their recipient (rights checked when they run); only that person downloads them
+  requestExport: (reportId: number, r: ExportRequest) => http.post<ExportJobDto>(`/api/studio/reports/${reportId}/exports`, r),
+  exports: () => http.get<ExportJobDto[]>('/api/studio/exports'),
+  exportJob: (id: number) => http.get<ExportJobDto>(`/api/studio/exports/${id}`),
+  downloadExport: (j: Pick<ExportJobDto, 'id' | 'fileName'>) => http.download(`/api/studio/exports/${j.id}/download`, undefined, j.fileName ?? 'bao-cao'),
+  schedules: () => http.get<ScheduleDto[]>('/api/studio/schedules'),
+  schedule: (id: number) => http.get<ScheduleDto>(`/api/studio/schedules/${id}`),
+  createSchedule: (i: ScheduleInput) => http.post<ScheduleDto>('/api/studio/schedules', i),
+  updateSchedule: (id: number, i: ScheduleInput) => http.put<ScheduleDto>(`/api/studio/schedules/${id}`, i),
+  deleteSchedule: (id: number) => http.del<boolean>(`/api/studio/schedules/${id}`),
+  runSchedule: (id: number) => http.post<ScheduleRunDto>(`/api/studio/schedules/${id}/run`),
+  scheduleRuns: (id: number) => http.get<ScheduleRunDto[]>(`/api/studio/schedules/${id}/runs`),
+  recipients: (search?: string) => http.get<RecipientCandidate[]>('/api/studio/schedules/recipients', search ? { search } : undefined),
   previewReport: (definition: StudioReportDefinition, parameters: Record<string, ParamValue>) => http.post<StudioReportRun>('/api/studio/reports/preview', { definition, parameters }),
 };

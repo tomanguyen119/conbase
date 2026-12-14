@@ -11,7 +11,7 @@ public sealed class HttpCurrentUser(IHttpContextAccessor accessor, SystemActor s
     public bool IsAuthenticated => system.Active ? system.UserId > 0 : User?.Identity?.IsAuthenticated == true;
     public long UserId => system.Active ? system.UserId : Claim(ConbaseClaims.UserId);
     public long TenantId => system.Active ? system.TenantId : Claim(ConbaseClaims.TenantId);
-    public bool IsTenantAdmin => User?.FindFirstValue(ConbaseClaims.TenantAdmin) == "1";
+    public bool IsTenantAdmin => system.Active ? system.IsTenantAdmin : User?.FindFirstValue(ConbaseClaims.TenantAdmin) == "1";
     public long CompanyId => system.Active ? system.CompanyId : accessor.HttpContext?.Items[CompanyContextMiddleware.ItemKey] is long c ? c : 0;
     public string? IpAddress => accessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
     public string? CorrelationId => accessor.HttpContext?.TraceIdentifier;

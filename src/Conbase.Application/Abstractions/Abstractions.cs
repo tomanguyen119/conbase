@@ -117,6 +117,19 @@ public sealed class SystemActor
         ActFor(tenantId, companyId);
         UserId = agentUserId;
     }
+
+    /// <summary>Tenant-admin flag of the person a background export runs as (read from core.AppUser at run time); never set for agents.</summary>
+    public bool IsTenantAdmin { get; private set; }
+
+    /// <summary>
+    /// Runs the scope as a real person – used only by the report export worker to produce a file FOR that person: rights, data scope and the
+    /// tenant-admin flag are those stored for the user now, exactly as if they opened the report themselves.
+    /// </summary>
+    public void ActAsRecipient(long tenantId, long companyId, long userId, bool isTenantAdmin)
+    {
+        ActAs(tenantId, companyId, userId);
+        IsTenantAdmin = isTenantAdmin;
+    }
 }
 
 /// <summary>

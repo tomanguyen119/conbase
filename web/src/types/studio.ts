@@ -152,7 +152,7 @@ export type TemplateConfidence = 'HIGH' | 'MEDIUM' | 'LOW' | 'NONE' | 'USER';
 export interface TemplateColumn { index: number; letter: string; header: string; kind: 'TEXT' | 'NUMBER' | 'FORMULA' | 'EMPTY'; formula: string | null; formulaRow: number | null }
 export interface TemplateBlock {
   id: string; sheet: string; kind: 'TABLE' | 'KPI' | 'CHART'; title: string | null; headerRow: number | null; columns: TemplateColumn[]; rowLabels: string[];
-  hasTotalRow: boolean; chartType: string | null; categoryColumn: number | null;
+  hasTotalRow: boolean; chartType: string | null; categoryColumn: number | null; firstDataRow?: number | null; lastDataRow?: number | null; totalRow?: number | null;
 }
 export interface TemplateLayout { blocks: TemplateBlock[]; notes: string[] }
 export interface TemplateMapping {
@@ -171,3 +171,33 @@ export interface TemplateListItem { id: number; fileName: string; sourceKind: 'E
 export interface TemplateMappingOverride { blockId: string; column: number; target: TemplateTarget; code?: string | null; bucket?: string | null }
 /** Router state handed from the template page to the report builder (never stored). */
 export interface TemplateDraftState { templateDraft: { definition: StudioReportDefinition; name: string; preview: StudioReportRun | null } }
+
+// ------------------------------------------------------------------ Phase 6: exports, schedules, distribution
+export type ExportFormat = 'XLSX' | 'XLSX_TEMPLATE' | 'PDF' | 'CSV';
+export type ExportStatus = 'QUEUED' | 'RUNNING' | 'DONE' | 'DENIED' | 'FAILED';
+export interface ExportJobDto {
+  id: number; reportId: number; reportName: string | null; reportVersion: number | null; format: ExportFormat; status: ExportStatus; message: string | null;
+  fileName: string | null; fileSize: number | null; deniedSections: number; scheduleId: number | null; scheduleName: string | null; createdAt: string;
+  finishedAt: string | null; expiresAt: string | null; canDownload: boolean;
+}
+export interface ExportRequest { format: ExportFormat; parameters?: Record<string, ParamValue>; templateId?: number | null }
+export type ScheduleFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY';
+export type RunStatus = 'RUNNING' | 'DONE' | 'PARTIAL' | 'FAILED';
+export interface ScheduleRecipient { userId: number; fullName: string; email: string | null }
+export interface ScheduleDto {
+  id: number; reportId: number; reportName: string; scheduleName: string; format: ExportFormat; templateId: number | null; templateName: string | null;
+  parameters: Record<string, ParamValue> | null; frequency: ScheduleFrequency; timeOfDay: string; dayOfWeek: number | null; dayOfMonth: number | null;
+  deliverEmail: boolean; isActive: boolean; nextRunAt: string | null; lastRunAt: string | null; lastStatus: RunStatus | null; recipients: ScheduleRecipient[];
+  ownerUserId: number; ownerName: string; rowVersion: string;
+}
+export interface ScheduleInput {
+  reportId: number; scheduleName: string; format: ExportFormat; templateId: number | null; parameters: Record<string, ParamValue> | null;
+  frequency: ScheduleFrequency; timeOfDay: string; dayOfWeek: number | null; dayOfMonth: number | null; recipientUserIds: number[]; deliverEmail: boolean;
+  isActive: boolean; rowVersion?: string;
+}
+export interface ScheduleRunJob { jobId: number; userId: number; fullName: string; status: ExportStatus; message: string | null; deniedSections: number }
+export interface ScheduleRunDto {
+  id: number; triggerKind: 'SCHEDULE' | 'MANUAL'; status: RunStatus; delivered: number; denied: number; failed: number; startedAt: string;
+  finishedAt: string | null; jobs: ScheduleRunJob[];
+}
+export interface RecipientCandidate { userId: number; fullName: string; email: string | null; userName: string }

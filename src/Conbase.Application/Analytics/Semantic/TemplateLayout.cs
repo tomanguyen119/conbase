@@ -28,8 +28,12 @@ public interface ITemplateWorkbookReader
 public sealed record TemplateColumn(int Index, string Letter, string Header, string Kind, string? Formula = null, int? FormulaRow = null);
 /// <param name="Kind">TABLE · KPI · CHART</param>
 /// <param name="RowLabels">First-column labels of the data rows (TABLE) – shown to the user only, never sent to an AI.</param>
+/// <param name="FirstDataRow">TABLE: one-based worksheet row under the header(s) where data starts (where an export writes its rows).</param>
+/// <param name="LastDataRow">TABLE: one-based last sample data row (excluding the total row); null when the template has no data row.</param>
+/// <param name="TotalRow">TABLE: one-based row of the total line, when there is one.</param>
 public sealed record TemplateBlock(string Id, string Sheet, string Kind, string? Title, int? HeaderRow, IReadOnlyList<TemplateColumn> Columns,
-    IReadOnlyList<string> RowLabels, bool HasTotalRow, string? ChartType = null, int? CategoryColumn = null);
+    IReadOnlyList<string> RowLabels, bool HasTotalRow, string? ChartType = null, int? CategoryColumn = null, int? FirstDataRow = null,
+    int? LastDataRow = null, int? TotalRow = null);
 public sealed record TemplateLayout(IReadOnlyList<TemplateBlock> Blocks, IReadOnlyList<string> Notes);
 
 /// <summary>
@@ -120,14 +124,19 @@ public static partial class TemplateLayoutBuilder
                     var end = first;
                     var labels = new List<string>();
                     var total = false;
+                    int? lastData = null, totalRow = null;
                     var kinds = header.Keys.ToDictionary(k => k, _ => (Text: 0, Value: 0, Formula: (string?)null, FormulaRow: (int?)null));
                     while (end < rows.Count && rows[end].Any(c => c.Text.Length > 0 || c.Formula is not null))
                     {
                         var cells = rows[end];
                         var label = cells.FirstOrDefault(c => IsText(c))?.Text.Trim();
                         var isTotal = label is not null && IsTotalLabel(label);
-                        if (isTotal) total = true;
-                        else if (label is not null && labels.Count < MaxRowLabels && !labels.Contains(label)) labels.Add(Clean(label));
+                        if (isTotal) { total = true; totalRow ??= end + 1; }
+                        else
+                        {
+                            lastData = end + 1;
+                            if (label is not null && labels.Count < MaxRowLabels && !labels.Contains(label)) labels.Add(Clean(label));
+                        }
                         foreach (var c in cells)
                         {
                             if (!kinds.TryGetValue(c.Column, out var k)) continue;
@@ -145,7 +154,8 @@ public static partial class TemplateLayoutBuilder
                         return new TemplateColumn(h.Key, Letter(h.Key), h.Value, kind, k.Formula, k.FormulaRow);
                     }).ToList();
                     if (header.Count > MaxColumns) notes.Add($"Sheet “{sheet.Name}”: chỉ đọc {MaxColumns} cột đầu của bảng.");
-                    blocks.Add(new TemplateBlock($"b{blocks.Count + 1}", sheet.Name, "TABLE", pendingTitle, r + 1, columns, labels, total));
+                    blocks.Add(new TemplateBlock($"b{blocks.Count + 1}", sheet.Name, "TABLE", pendingTitle, r + 1, columns, labels, total, null, null, first + 1,
+                        lastData, totalRow));
                     found++;
                     pendingTitle = null;
                     r = end;

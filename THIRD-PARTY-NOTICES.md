@@ -24,3 +24,12 @@ Phiên bản được ghim chính xác trong `web/package.json` (không dùng `^
 
 ### Máy chủ
 Bộ đọc IFC phía máy chủ (`src/Conbase.Application/Bim/IfcStepReader.cs`) là mã của Conbase, đọc định dạng STEP (ISO 10303-21) công khai; không dùng thư viện IFC bên thứ ba.
+
+## Report Studio – Export Engine (Phase 6, máy chủ)
+
+| Thư viện / tài nguyên | Phiên bản | Giấy phép | Cách dùng | Nghĩa vụ |
+|---|---|---|---|---|
+| Phông DejaVu Sans, DejaVu Sans Bold | 2.37 | **Bitstream Vera Fonts License** (+ phần Arev: public domain) | Nhúng vào `Conbase.Infrastructure` (`Resources/Fonts/`) để in tiếng Việt trong PDF xuất ra; **không sửa** phông | Cho phép dùng/nhúng/phân phối thương mại; giữ thông báo bản quyền và giấy phép (`src/Conbase.Infrastructure/Resources/Fonts/DejaVu-LICENSE.txt`); không bán riêng tệp phông; nếu sửa phải đổi tên |
+| ClosedXML | 0.104.2 | MIT | Ghi tệp Excel xuất (đã dùng ở Api, nay thêm vào Infrastructure) | Giữ thông báo bản quyền |
+| DocumentFormat.OpenXml (Open XML SDK) | 3.1.1 | MIT | Điền số liệu vào mẫu Excel của người dùng (giữ định dạng/công thức/biểu đồ) | Giữ thông báo bản quyền |
+| PdfPig (UglyToad.PdfPig) | 0.1.16 | Apache-2.0 | Dựng tệp PDF (`PdfDocumentBuilder`) | Giữ thông báo bản quyền và NOTICE nếu có |

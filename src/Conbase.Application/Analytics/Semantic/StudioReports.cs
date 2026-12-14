@@ -127,11 +127,12 @@ public sealed partial class StudioReportService(IStudioReportRepository repo, IR
     }
 
     // ------------------------------------------------------------------ run
-    public async Task<StudioReportRun> RunAsync(long id, StudioRunInput? input, CancellationToken ct = default)
+    /// <param name="origin">Query-log origin: REPORT when a person opens it, SCHEDULE / EXPORT when the background export runs it as its recipient.</param>
+    public async Task<StudioReportRun> RunAsync(long id, StudioRunInput? input, CancellationToken ct = default, string origin = "REPORT")
     {
         await EnsureViewAsync();
         var r = await RowAsync(id);
-        return await ExecuteAsync(Parse(r.DefinitionJson), input?.Parameters, r.Id, r.ReportName, r.CurrentVersion, ct);
+        return await ExecuteAsync(Parse(r.DefinitionJson), input?.Parameters, r.Id, r.ReportName, r.CurrentVersion, ct, origin);
     }
 
     /// <summary>Runs an unsaved draft (the builder's live preview). Same checks as a saved report; nothing is stored.</summary>

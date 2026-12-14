@@ -602,3 +602,23 @@ Quy tắc đồng bộ: phòng ban khớp theo `ref` (phòng ban cùng mã chưa
 | GET | `/{id}` | Bố cục + ánh xạ đã lưu (không có bản nháp) |
 | POST | `/{id}/draft` | `{mappings[{blockId, column, target, code?, bucket?}]}` → lưu thay đổi ánh xạ (độ chắc chắn `USER`) và dựng lại bản nháp theo quyền hiện tại; mã ngoài quyền/không tồn tại, cột lạ → 400; mẫu FAILED → 400 |
 | DELETE | `/{id}` | Xóa mềm mẫu của mình |
+
+### `/api/studio` – Xuất tệp (Phase 6; xem báo cáo: `rpt.report.view` hoặc `rpt.report.manage`; tệp chỉ người yêu cầu/người nhận thấy)
+| Phương thức | Đường dẫn | Ghi chú |
+|---|---|---|
+| POST | `/reports/{id}/exports` | `{format XLSX/PDF/CSV/XLSX_TEMPLATE, parameters?, templateId?}` → 201 việc xuất `QUEUED` (chạy nền theo quyền người yêu cầu); mẫu phải là mẫu Excel của mình; > 5 việc đang chờ → 400 |
+| GET | `/exports` | Tệp của tôi (tự xuất và nhận theo lịch): trạng thái, ghi chú, kích thước, hạn tải, `canDownload` |
+| GET | `/exports/{id}` | Một tệp của tôi (người khác → 404) |
+| GET | `/exports/{id}/download` | Tải tệp `DONE` chưa hết hạn; audit `DOWNLOAD` |
+
+### `/api/studio/schedules` – Lịch gửi báo cáo (Phase 6; cần `rpt.report.manage`; chỉ chủ lịch)
+| Phương thức | Đường dẫn | Ghi chú |
+|---|---|---|
+| GET | `/` | Lịch của tôi (tần suất, lần tới, kết quả lần gần nhất, người nhận) |
+| GET | `/{id}` | Chi tiết |
+| POST | `/` | `{reportId, scheduleName, format, templateId?, parameters?, frequency DAILY/WEEKLY/MONTHLY, timeOfDay HH:mm (giờ VN), dayOfWeek 1–7?, dayOfMonth 1–28?, recipientUserIds[], deliverEmail, isActive}` → 201; người nhận không hợp lệ/không thấy báo cáo → 400 |
+| PUT | `/{id}` | Như POST + `rowVersion` (409 khi xung đột) |
+| DELETE | `/{id}` | Xóa mềm |
+| POST | `/{id}/run` | *Gửi ngay* → lượt `MANUAL` (400 nếu lượt trước chưa xong) |
+| GET | `/{id}/runs` | Lịch sử lượt gửi, từng người nhận: `DONE` / `DENIED` / `FAILED` + lý do |
+| GET | `/recipients?search=` | Người dùng nội bộ đang hoạt động của công ty có thể nhận |

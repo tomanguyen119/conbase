@@ -13,6 +13,8 @@ const entityLink = (n: NotificationItem) => {
   if (!n.entityName || !n.entityId) return null;
   if (n.entityName.startsWith('wf.')) return '/approvals';
   if (n.entityName === 'PROJECT_ACTIVATION' || n.entityName === 'prj.Project') return `/projects/${n.entityId}`;
+  if (n.entityName === 'rpt.ExportJob') return `/studio/exports?job=${n.entityId}`;
+  if (n.entityName === 'rpt.ReportSchedule') return '/studio/schedules';
   return null;
 };
 

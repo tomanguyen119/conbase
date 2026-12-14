@@ -47,6 +47,7 @@ public static class DependencyInjection
         Bind<Ai.SecretOptions>("Security");
         Bind<Conbase.Application.AiOs.AiOsOptions>("AiOs");
         Bind<Conbase.Application.Bim.BimOptions>("Bim");
+        Bind<Conbase.Application.Analytics.Semantic.StudioDistributionOptions>("Studio");
         Bind<Conbase.Application.Benchmark.BenchmarkOptions>("Benchmark");
 
         services.AddMemoryCache();
@@ -122,6 +123,8 @@ public static class DependencyInjection
         services.AddScoped<Conbase.Application.Analytics.Semantic.IStudioAiRepository, ReportRepository>();
         services.AddScoped<Conbase.Application.Analytics.Semantic.IStudioTemplateRepository, ReportRepository>();
         services.AddScoped<Conbase.Application.Analytics.Semantic.ISemanticModelRepository, SemanticModelRepository>();
+        services.AddScoped<Conbase.Application.Analytics.Semantic.IStudioDistributionRepository, StudioDistributionRepository>();
+        services.AddSingleton<Conbase.Application.Analytics.Semantic.IReportExporter, Exports.ReportExporter>();
 
         services.AddHostedService<OutboxDispatcher>();
         services.AddHostedService<WorkflowSlaMonitor>();
@@ -138,6 +141,8 @@ public static class DependencyInjection
         services.AddHostedService(sp => sp.GetRequiredService<CarbonScheduler>());
         services.AddSingleton<BimProcessingWorker>();
         services.AddHostedService(sp => sp.GetRequiredService<BimProcessingWorker>());
+        services.AddSingleton<ReportDistributionWorker>();
+        services.AddHostedService(sp => sp.GetRequiredService<ReportDistributionWorker>());
 
         // AI OS
         services.AddScoped<Conbase.Application.AiOs.IAiOsRepository, AiOsRepository>();

@@ -151,6 +151,9 @@ Thẻ đề xuất ở `/ai/proposals` ghi rõ nguồn (“Đề xuất của ag
 | `/studio/dashboards/:id` | **Xem dashboard**: bộ lọc chung, chọn giá trị → *Lọc các widget khác* / *Đi sâu* / *Mở báo cáo*, chip lọc chéo, *Lên một mức*; *Lịch sử*, *Chia sẻ*, *Vai trò*, *Sửa*, *Xóa* theo quyền; bấm trực tiếp vào cột/lát biểu đồ để chọn |
 | `/studio/reports/new?ai=1`, `/studio/dashboards/new?ai=1` (và nút *Tạo bằng AI* trong trình dựng) | **Tạo bằng AI** (Phase 4, cần quyền trợ lý AI): nhập yêu cầu tiếng Việt → xem cảnh báo, cách AI hiểu từng cụm từ, phần không có dữ liệu, nguồn số liệu, danh sách thay đổi → *Áp dụng vào trình dựng* → kiểm tra số xem trước → *Lưu* |
 | `/studio/templates` (nút *Từ mẫu Excel / ảnh* trên danh sách báo cáo, lối vào trên trang Studio) | **Báo cáo từ mẫu Excel / ảnh** (Phase 5): tải mẫu, *Mẫu của tôi*, bảng ánh xạ từng khối (độ chắc chắn, chọn lại dữ liệu tương ứng), *Tạo lại bản nháp*, cảnh báo, nguồn số liệu, xem trước → *Mở trong trình dựng* → *Lưu* |
+| Trang báo cáo Studio: nút *Xuất tệp*, *Lập lịch gửi* | **Xuất tệp** (Phase 6): chọn Excel / PDF / CSV / Excel theo mẫu của tôi, theo dõi trạng thái lập tệp nền, *Tải tệp*; *Lập lịch gửi* mở lịch mới cho báo cáo |
+| `/studio/schedules` (lối vào trên trang Studio; cần quyền quản lý báo cáo) | **Lịch gửi báo cáo**: danh sách lịch (thời gian giờ VN, định dạng, người nhận, lần tới, kết quả gần nhất); tạo/sửa (tìm người nhận nội bộ, tần suất, định dạng/mẫu, e-mail chỉ liên kết, tạm dừng); *Gửi ngay*; *Lịch sử gửi* – ai nhận, ai không và lý do; xóa |
+| `/studio/exports` | **Tệp xuất của tôi**: tệp tự xuất và tệp nhận theo lịch (lập theo quyền của chính mình), trạng thái, ghi chú phần bị chặn, hạn tải, *Tải*; thông báo mở thẳng tệp |
 
 ## Màn hình theo lộ trình
 Tất cả màn hình trong phạm vi giai đoạn 0–8 và S1–S9 đã có. Màn hình mới tiếp tục dùng lại DataTable, Field, Modal, Tabs, workflow timeline và upload tài liệu hiện có.

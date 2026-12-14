@@ -221,3 +221,38 @@ public sealed class StudioTemplatesController(Conbase.Application.Analytics.Sema
         public IFormFile? File { get; set; }
     }
 }
+
+/// <summary>
+/// Report Studio – files. An export is produced in the background AS the requester (rights checked when it runs) and only they can download it.
+/// </summary>
+[Route("api/studio")]
+public sealed class StudioExportsController(Conbase.Application.Analytics.Semantic.StudioExportService svc) : ApiControllerBase
+{
+    [HttpPost("reports/{id:long}/exports")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.ExportJobDto>>> RequestExport(long id, Conbase.Application.Analytics.Semantic.ExportRequest input) =>
+        Created(await svc.RequestAsync(id, input));
+
+    [HttpGet("exports")] public async Task<ActionResult<ApiResponse<IReadOnlyList<Conbase.Application.Analytics.Semantic.ExportJobDto>>>> List() => Ok(await svc.ListAsync());
+    [HttpGet("exports/{id:long}")] public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.ExportJobDto>>> Get(long id) => Ok(await svc.GetAsync(id));
+
+    [HttpGet("exports/{id:long}/download")]
+    public async Task<IActionResult> Download(long id, CancellationToken ct)
+    {
+        var f = await svc.DownloadAsync(id, ct);
+        return File(f.Content, f.ContentType, f.FileName);
+    }
+}
+
+/// <summary>Report Studio – schedules: who receives which report, when, in which format (each recipient's own rights at run time).</summary>
+[Route("api/studio/schedules")]
+public sealed class StudioSchedulesController(Conbase.Application.Analytics.Semantic.StudioScheduleService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<IReadOnlyList<Conbase.Application.Analytics.Semantic.ScheduleDto>>>> List() => Ok(await svc.ListAsync());
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.ScheduleDto>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPost] public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.ScheduleDto>>> Create(Conbase.Application.Analytics.Semantic.ScheduleInput input) => Created(await svc.CreateAsync(input));
+    [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.ScheduleDto>>> Update(long id, Conbase.Application.Analytics.Semantic.ScheduleInput input) => Ok(await svc.UpdateAsync(id, input));
+    [HttpDelete("{id:long}")] public async Task<ActionResult<ApiResponse<bool>>> Delete(long id) { await svc.DeleteAsync(id); return Ok(true); }
+    [HttpPost("{id:long}/run")] public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.ScheduleRunDto>>> RunNow(long id) => Ok(await svc.RunNowAsync(id));
+    [HttpGet("{id:long}/runs")] public async Task<ActionResult<ApiResponse<IReadOnlyList<Conbase.Application.Analytics.Semantic.ScheduleRunDto>>>> Runs(long id) => Ok(await svc.RunsAsync(id));
+    [HttpGet("recipients")] public async Task<ActionResult<ApiResponse<IReadOnlyList<Conbase.Application.Analytics.Semantic.RecipientCandidate>>>> Recipients([FromQuery] string? search) => Ok(await svc.RecipientCandidatesAsync(search));
+}

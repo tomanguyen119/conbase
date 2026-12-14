@@ -624,3 +624,69 @@ public sealed class IntelligenceScheduler(Conbase.Application.Intelligence.Intel
         }
     }
 }
+
+/// <summary>
+/// Report distribution: starts the schedules that are due, then produces queued export files – each one in its own scope acting AS the person
+/// who receives it (rights and project scope read from the database now), so no file ever holds more than its recipient may see – and finally
+/// closes the schedule runs whose files are all done. Every 30 seconds by default (Jobs:IntervalSeconds caps it).
+/// </summary>
+public sealed class ReportDistributionWorker(IServiceScopeFactory scopes, JobOptions job, ILogger<ReportDistributionWorker> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!job.Enabled) return;
+        if (!await JobOptions.DelayAsync(TimeSpan.FromSeconds(20), stoppingToken)) return; // let migrations/bootstrap finish first
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try { await RunOnceAsync(stoppingToken); }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception ex) { logger.LogError(ex, "Report distribution worker failed"); }
+            if (!await JobOptions.DelayAsync(TimeSpan.FromSeconds(Math.Clamp(job.IntervalSeconds, 5, 30)), stoppingToken)) return;
+        }
+    }
+
+    /// <summary>One pass: due schedules → queued files (up to <paramref name="maxJobs"/>) → finished runs. Returns the number of files handled.</summary>
+    public async Task<int> RunOnceAsync(CancellationToken ct, int maxJobs = 50)
+    {
+        using (var scope = scopes.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.SystemActor>().ActFor(0, 0);
+            await scope.ServiceProvider.GetRequiredService<Conbase.Application.Analytics.Semantic.ReportDistributionProcessor>().StartDueSchedulesAsync(ct);
+        }
+        var handled = 0;
+        while (handled < maxJobs)
+        {
+            IReadOnlyList<Conbase.Application.Analytics.Semantic.ClaimedExportJob> claimed;
+            using (var scope = scopes.CreateScope())
+            {
+                scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.SystemActor>().ActFor(0, 0);
+                claimed = await scope.ServiceProvider.GetRequiredService<Conbase.Application.Analytics.Semantic.IStudioDistributionRepository>()
+                    .ClaimExportJobsAsync(Math.Min(10, maxJobs - handled));
+            }
+            if (claimed.Count == 0) break;
+            foreach (var c in claimed)
+            {
+                ct.ThrowIfCancellationRequested();
+                using var scope = scopes.CreateScope();
+                scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.SystemActor>().ActAsRecipient(c.TenantId, c.CompanyId, c.UserId, c.IsTenantAdmin);
+                try
+                {
+                    var status = await scope.ServiceProvider.GetRequiredService<Conbase.Application.Analytics.Semantic.ReportDistributionProcessor>()
+                        .ProcessJobAsync(c.Id, ct);
+                    logger.LogInformation("Report export {JobId} for user {UserId}: {Status}", c.Id, c.UserId, status);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogError(ex, "Report export {JobId} failed", c.Id);
+                }
+                handled++;
+            }
+        }
+        using (var scope = scopes.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.SystemActor>().ActFor(0, 0);
+            await scope.ServiceProvider.GetRequiredService<Conbase.Application.Analytics.Semantic.ReportDistributionProcessor>().FinalizeRunsAsync(ct);
+        }
+        return handled;
+    }
+}

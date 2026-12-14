@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { BarChart3, BookOpenCheck, Compass, FileSpreadsheet, FileStack, LayoutDashboard, LayoutGrid, type LucideIcon } from 'lucide-react';
+import { BarChart3, BookOpenCheck, Compass, FileSpreadsheet, FileStack, LayoutDashboard, LayoutGrid, type LucideIcon, CalendarClock, Download } from 'lucide-react';
 import { Badge, Card, CardBody, CardHeader, EmptyState } from '../../design-system';
 import { PageHeader } from '../../components/PageHeader';
 import { useCan } from '../../hooks/usePermission';
@@ -23,6 +23,8 @@ export default function StudioHomePage() {
     { to: '/studio/model', title: 'Mô hình dữ liệu & chỉ số', text: 'Danh mục KPI và công thức có phiên bản, chiều phân tích, nguồn dữ liệu và mức nhạy cảm.', icon: BookOpenCheck, perms: [] },
     ...(canReports ? [{ to: '/studio/reports', title: 'Báo cáo Studio', text: 'Báo cáo nhiều phần: KPI, bảng, ma trận, biểu đồ, tham số, trường tính, lịch sử phiên bản.', icon: FileStack, perms: [] }] : []),
     ...(canBuild ? [{ to: '/studio/templates', title: 'Báo cáo từ mẫu Excel / ảnh', text: 'Tải mẫu đang dùng: hệ thống đọc bố cục, ánh xạ cột vào mô hình dữ liệu và dựng bản nháp.', icon: FileSpreadsheet, perms: [] }] : []),
+    ...(canBuild ? [{ to: '/studio/schedules', title: 'Lịch gửi báo cáo', text: 'Gửi báo cáo định kỳ (Excel, PDF, CSV, theo mẫu); mỗi người nhận một tệp theo quyền của chính họ.', icon: CalendarClock, perms: [] }] : []),
+    ...(canReports ? [{ to: '/studio/exports', title: 'Tệp xuất của tôi', text: 'Tệp báo cáo bạn đã xuất hoặc nhận theo lịch – chỉ bạn tải được.', icon: Download, perms: [] }] : []),
     ...(canReports ? [{ to: '/reports', title: 'Báo cáo theo nguồn', text: 'Báo cáo một nguồn dữ liệu đã lưu, chia sẻ và xuất Excel/CSV.', icon: BarChart3, perms: [] }] : []),
     ...(canStudioBoards ? [{ to: '/studio/dashboards', title: 'Dashboard Studio', text: 'Bộ lọc chung, lọc chéo, đi sâu theo cấp, mẫu theo vai trò – tính theo quyền của người xem.', icon: LayoutDashboard, perms: [] }] : []),
     ...(canBoards ? [{ to: '/dashboards', title: 'Bảng điều khiển theo nguồn', text: 'Bảng điều khiển widget một nguồn dữ liệu.', icon: LayoutGrid, perms: [] }] : []),

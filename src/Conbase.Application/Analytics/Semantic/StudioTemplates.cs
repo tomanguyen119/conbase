@@ -33,6 +33,8 @@ public interface IStudioTemplateRepository
     Task<long> InsertTemplateAsync(ReportTemplateInsert t);
     /// <summary>Only the uploader's own templates (a template may hold a company's internal layout).</summary>
     Task<ReportTemplateRow?> GetTemplateAsync(long tenantId, long userId, long id);
+    /// <summary>For the export worker only: the template of a schedule, whoever runs it (a template holds layout, never data).</summary>
+    Task<ReportTemplateRow?> GetTemplateByIdAsync(long tenantId, long id);
     Task UpdateTemplateMappingAsync(long id, string mappingJson);
     Task<IReadOnlyList<TemplateListItem>> ListTemplatesAsync(long tenantId, long userId, int take);
     Task DeleteTemplateAsync(long id, long userId);

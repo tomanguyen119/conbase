@@ -111,6 +111,9 @@ public static class DependencyInjection
         services.AddScoped<Analytics.Semantic.StudioDashboardService>();
         services.AddScoped<Analytics.Semantic.StudioAiService>();
         services.AddScoped<Analytics.Semantic.StudioTemplateService>();
+        services.AddScoped<Analytics.Semantic.StudioExportService>();
+        services.AddScoped<Analytics.Semantic.StudioScheduleService>();
+        services.AddScoped<Analytics.Semantic.ReportDistributionProcessor>();
         services.AddScoped<Ai.AiAdminService>();
         services.AddScoped<Ai.AiToolbox>();
         services.AddScoped<Ai.AiAssistantService>();

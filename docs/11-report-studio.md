@@ -60,7 +60,7 @@ Nguyên tắc chính xác số liệu:
 | BI_DashboardTemplates, BI_RoleDashboards | Mẫu theo vai trò là định nghĩa trong mã (EXECUTIVE, PROJECT_CONTROL, FINANCE, PROCUREMENT); `rpt.DashboardRole` gán dashboard cho vai trò |
 | BI_AIRequests, BI_AIGeneratedConfigs | `rpt.AiGeneration` (yêu cầu, chế độ CREATE/REFINE, cấu hình kết quả đã kiểm tra, trạng thái, cảnh báo, mô hình, token); mức dùng AI ghi `ai.UsageLog` (feature `STUDIO_GENERATOR`) |
 | BI_ReportTemplates, BI_TemplateMappings | `rpt.ReportTemplate` (file mẫu Excel/ảnh của người tải lên: bố cục JSON, ánh xạ cột → mô hình có độ chắc chắn, file lưu trong kho tệp cho xuất theo mẫu ở Phase 6); mức dùng AI đọc ảnh ghi `ai.UsageLog` (feature `STUDIO_TEMPLATE`) |
-| BI_ReportSchedules | Các phase sau |
+| BI_ReportSchedules, BI_ScheduleRecipients, BI_ReportDistributions, BI_ExportJobs | `rpt.ReportSchedule` (báo cáo, định dạng, mẫu, tham số, tần suất theo giờ VN, lần chạy tới), `rpt.ScheduleRecipient` (người dùng nội bộ), `rpt.ScheduleRun` (mỗi lượt gửi: theo lịch / gửi ngay, kết quả), `rpt.ExportJob` (một tệp cho một người: trạng thái, tệp trong kho tệp, số phần bị chặn, hạn tải); truy vấn ghi `rpt.QueryLog` origin `EXPORT` / `SCHEDULE` |
 
 ## 4. Lộ trình & trạng thái
 
@@ -72,7 +72,7 @@ Nguyên tắc chính xác số liệu:
 | 3 | Dashboard Builder: bộ lọc chung, cross-filter, drill-down/through, template theo vai trò | ✅ (§7) |
 | 4 | AI Report/Dashboard Generator (ngôn ngữ tự nhiên → cấu hình, sửa tăng dần, giải thích có nguồn) | ✅ (§8) |
 | 5 | Excel & Image Template Intelligence (đọc mẫu, ánh xạ cột có độ chắc chắn, chuyển công thức, bản nháp xem trước theo quyền) | ✅ (§9) |
-| 6 | Lập lịch, phân phối, Export Engine (Excel template, PDF, CSV) chạy nền | |
+| 6 | Lập lịch, phân phối, Export Engine (Excel template, PDF, CSV) chạy nền | ✅ (§10) |
 | 7 | Phân tích nâng cao | |
 
 ## 5. Phase 1 – Semantic Data Layer (đã xong)
@@ -175,3 +175,27 @@ Nguyên tắc chính xác số liệu:
 **Màn hình `/studio/templates`:** tải mẫu (kiểm tra macro/định dạng/quyền ngay trên trình duyệt), *Mẫu của tôi*, từng khối kèm bảng ánh xạ (ô, tiêu đề trong mẫu, công thức, *Dữ liệu tương ứng* chọn lại được, độ chắc chắn, ghi chú/khả năng khác), *Tạo lại bản nháp*, cảnh báo, nguồn số liệu, xem trước, *Mở trong trình dựng* (đưa bản nháp qua trạng thái điều hướng – không lưu) → kiểm tra → *Lưu báo cáo*.
 
 **Kiểm thử Phase 5:** `StudioTemplateTests` (workbook thật dựng bằng Open XML SDK: KPI, tiêu đề hai tầng, công thức → trường tính, dòng tổng, biểu đồ; số trong mẫu không xuất hiện trong kết quả; xem trước PM 66M/80M khớp chứng từ, không có dự án ngoài phạm vi; đổi ánh xạ → công thức phụ thuộc báo lỗi; mã ngoài quyền/cột lạ/loại lạ → 400; mẫu riêng người tải; không tạo báo cáo cho đến khi lưu qua API trình dựng; macro trong gói .xlsx, .xlsm, .xls, file giả → 400; workbook không có khối → FAILED; kỹ sư 403; ảnh: phần ảnh gửi tới nhà cung cấp, công nợ không phải của PM → không ánh xạ, chiều thời gian theo tháng, không có nhà cung cấp AI → FAILED), `TemplateIntelligenceTests` (chuyển/từ chối công thức, bố cục, chuẩn hóa tiêu đề, kiểm tra gói), Vitest `studioTemplates.test.tsx`, E2E `studio-templates.e2e.cjs` (file .xlsx do script tạo với số sai cố ý; PM: ánh xạ, cảnh báo, xem trước 121 500 000 / 100 000 000, đổi ánh xạ, mở trình dựng, lưu; gói macro bị API từ chối; ảnh qua mô hình giả lập; kỹ sư 403; điện thoại không tràn).
+
+## 10. Phase 6 – Lập lịch, phân phối & Export Engine (đã xong)
+
+**Nguyên tắc:** mỗi tệp được lập **cho đúng một người** và **bằng quyền của chính người đó tại lúc lập** (không phải quyền người tạo lịch, không phải quyền quản trị). Không ai nhận số liệu vượt quyền; không có quyền → không có tệp, chủ lịch được báo rõ ai không nhận và vì sao. Tệp chỉ người nhận tải được.
+
+**Xuất tệp (`POST /api/studio/reports/{id}/exports`):** quyền `rpt.report.view` hoặc `rpt.report.manage`, báo cáo phải thấy được (chủ sở hữu/chia sẻ); tham số được kiểm tra như khi chạy; tối đa 5 tệp đang chờ mỗi người; định dạng:
+- **Excel (.xlsx)** – ClosedXML: dòng thông tin (báo cáo, phiên bản, người lập, thời điểm giờ VN, tham số), mỗi phần một bảng (số giữ dạng số, định dạng tiền/%), ma trận trải phẳng, KPI “Chỉ tiêu | Giá trị”, trang *Định nghĩa chỉ tiêu* (nguồn số liệu).
+- **PDF** – PdfPig + phông DejaVu nhúng (tiếng Việt): A4 ngang, bảng lặp tiêu đề khi sang trang, “Trang i/n”, phụ lục định nghĩa chỉ tiêu; biểu đồ xuất thành bảng số liệu.
+- **CSV (UTF-8 có BOM)** – số thô dạng bất biến; ô bắt đầu bằng `= + - @ tab CR` được vô hiệu hóa (chống CSV injection).
+- **Excel theo mẫu** – mẫu Excel **của chính người yêu cầu** (Phase 5, đã phân tích): `ExcelTemplateFiller` (Open XML SDK) mở lại file mẫu, điền theo khối (khối của mẫu ↔ phần cùng mã của báo cáo dựng từ mẫu): KPI ghi giá trị; bảng chèn dòng tại vùng dữ liệu và dời công thức, ô gộp, định dạng có điều kiện, xác thực dữ liệu, tên vùng, vùng biểu đồ, neo hình; cột STT đánh lại; cột công thức chưa ánh xạ giữ công thức dời dòng; dòng mẫu thừa bị xóa; xóa giá trị đệm công thức/biểu đồ và bật tính lại khi mở. **Số trong mẫu không bao giờ còn lại**; phần không có quyền/không có dữ liệu để trống và ghi chú. Không chạy macro, không tính công thức trên máy chủ.
+
+Phần không đủ quyền trong tệp → để trống kèm ghi chú “không có quyền xem”; mọi phần dữ liệu đều bị chặn → tệp `DENIED`, không lập tệp rỗng giả.
+
+**Lịch gửi (`/api/studio/schedules`, cần `rpt.report.manage`, chỉ chủ lịch thấy/sửa):** tần suất hằng ngày / hằng tuần (thứ) / hằng tháng (ngày 1–28) theo giờ Việt Nam; người nhận là người dùng nội bộ, đang hoạt động, thuộc công ty và **đã thấy báo cáo** (kiểm tra khi lưu – 400 kèm tên người không hợp lệ); e-mail (tùy chọn) **chỉ chứa liên kết, không chứa số liệu**; rowversion (409); xóa mềm; *Gửi ngay* (từ chối nếu lượt trước chưa xong).
+
+**Chạy nền (`ReportDistributionWorker`, mỗi ≤ 30 giây):**
+1. Lịch đến hạn được đẩy lần chạy tới bằng cập nhật lạc quan (nhiều máy chủ không chạy trùng); chủ lịch không còn hợp lệ → lịch tự tạm dừng. Một giao dịch tạo lượt gửi + một `ExportJob` cho mỗi người nhận.
+2. Lấy việc bằng `READPAST/UPDLOCK` (việc kẹt > 30 phút được trả lại hàng đợi). Mỗi việc chạy trong phạm vi DI riêng **với danh tính người nhận** (`SystemActor.ActAsRecipient`): kiểm tra lại tài khoản, quyền, báo cáo còn được chia sẻ → không đạt: `DENIED` kèm lý do. Truy vấn qua engine báo cáo (`EXECUTE AS conbase_report_reader`, tham số hóa, giới hạn dòng/thời gian), ghi `rpt.QueryLog`.
+3. Tệp lưu trong kho tệp (hết hạn sau `Studio:ExportRetentionDays`, mặc định 30 ngày), audit `EXPORT`, thông báo trong ứng dụng cho người nhận, e-mail liên kết nếu bật (`Studio:AppUrl`).
+4. Đóng lượt gửi: `DONE` (tất cả nhận) / `PARTIAL` / `FAILED` (không ai nhận); chủ lịch được thông báo tên người không nhận.
+
+**Màn hình:** nút *Xuất tệp* (chọn định dạng/mẫu, theo dõi trạng thái, *Tải tệp*) và *Lập lịch gửi* trên trang báo cáo; `/studio/schedules` (danh sách, tạo/sửa với tìm người nhận, *Gửi ngay*, *Lịch sử gửi* từng người nhận/không nhận và lý do, xóa); `/studio/exports` *Tệp xuất của tôi* (tự xuất và nhận theo lịch, trạng thái, hạn tải). Thông báo mở thẳng tệp/lịch tương ứng.
+
+**Kiểm thử Phase 6:** `StudioDistributionTests` (cùng một lịch: tệp PM chỉ có dự án A 66M, tệp giám đốc có A+B 76M; người khác tải → 404; e-mail không chứa số; thông báo, audit, `QueryLog SCHEDULE`; gỡ chia sẻ → lượt sau `PARTIAL`, PM `DENIED`, chủ lịch được báo, lưu lịch với PM đó → 400; PDF/CSV/theo mẫu – giá trị ô mẫu kiểm tra từng ô, đệm công thức đã xóa; kiểm tra đầu vào 400, người xem 403, quản lý khác 404; hai worker chạy đồng thời → một lượt; tạm dừng, 409, xóa mềm, audit), `StudioExportTests` (lịch theo giờ VN, CSV an toàn, tên tệp, giá trị XLSX/CSV, PDF tiếng Việt 120 dòng có số trang, điền mẫu chèn dòng – dòng tổng/SUM/biểu đồ dời đúng, OpenXmlValidator 0 lỗi, phần bị chặn để trống), Vitest `studioDistribution.test.tsx`, E2E `studio-schedules.e2e.cjs` (worker thật: xuất Excel và tải; lập lịch từ báo cáo, *Gửi ngay*, 2 người nhận; tệp PM chỉ A 120 000 000, tệp giám đốc A+B 121 500 000, người khác 404; PM thấy tệp trong *Tệp xuất của tôi*; điện thoại không tràn).

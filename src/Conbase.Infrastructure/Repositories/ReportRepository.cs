@@ -358,6 +358,12 @@ public sealed class ReportRepository(IDbSession db) : RepositoryBase(db), IRepor
         FROM rpt.ReportTemplate WHERE Id = @id AND TenantId = @tenantId AND CreatedBy = @userId AND IsDeleted = 0
         """, new { tenantId, userId, id });
 
+    public Task<ReportTemplateRow?> GetTemplateByIdAsync(long tenantId, long id) => FirstAsync<ReportTemplateRow>("""
+        SELECT Id, CreatedBy AS UserId, SourceKind, FileName, ContentType, StorageKey, FileSize, Sha256, LayoutJson, MappingJson, Status, Message, Model,
+               TokensIn, TokensOut, CreatedAt
+        FROM rpt.ReportTemplate WHERE Id = @id AND TenantId = @tenantId AND IsDeleted = 0
+        """, new { tenantId, id });
+
     public Task UpdateTemplateMappingAsync(long id, string mappingJson) => ExecAsync(
         "UPDATE rpt.ReportTemplate SET MappingJson = @mappingJson, UpdatedAt = SYSUTCDATETIME() WHERE Id = @id AND IsDeleted = 0", new { id, mappingJson });
 
