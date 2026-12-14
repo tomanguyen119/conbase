@@ -39,6 +39,13 @@ public class ConfigurationChecksTests
             ["Storage:RootPath"] = "/var/lib/conbase/storage", ["Security:Identity:AppUrl"] = "https://erp.example.vn", ["AllowedHosts"] = "erp.example.vn",
         });
         Assert.Empty(ConfigurationChecks.Review(hardened, new Env("Production")));
+        // the migration login only in the deployment step (deploy/windows-iis): the runtime process names its own login instead
+        var runtimeOnly = Config(new()
+        {
+            ["Security:SecretKey"] = "x", ["Database:RuntimeUser"] = "conbase_app", ["Database:AutoMigrate"] = "false",
+            ["Storage:RootPath"] = "/var/lib/conbase/storage", ["Security:Identity:AppUrl"] = "https://erp.example.vn", ["AllowedHosts"] = "erp.example.vn",
+        });
+        Assert.Empty(ConfigurationChecks.Review(runtimeOnly, new Env("Production")));
         Assert.Empty(ConfigurationChecks.Review(Config(new()), new Env("Development")));
     }
 

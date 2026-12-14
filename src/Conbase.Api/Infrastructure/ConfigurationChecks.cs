@@ -12,8 +12,10 @@ public static class ConfigurationChecks
         if (env.IsDevelopment()) return w;
         if (string.IsNullOrWhiteSpace(c["Security:SecretKey"]))
             w.Add("Security:SecretKey is not set: stored secrets are encrypted with a key derived from Jwt:SigningKey. Set a separate 32-byte key (docs/12-security.md §7.3).");
-        if (string.IsNullOrWhiteSpace(c["Database:MigrationConnectionString"]))
-            w.Add("Database:MigrationConnectionString is not set: migrations and the application share one account. Use a separate runtime login (docs/12-security.md §7.1).");
+        // Separate accounts are configured either way: the migration login given to this process, or (recommended) only to the
+        // deployment step, with Database:RuntimeUser naming the least-privileged login this process runs as.
+        if (string.IsNullOrWhiteSpace(c["Database:MigrationConnectionString"]) && string.IsNullOrWhiteSpace(c["Database:RuntimeUser"]))
+            w.Add("Database:MigrationConnectionString / Database:RuntimeUser are not set: migrations and the application share one account. Use a separate runtime login (docs/12-security.md §7.1).");
         if (c.GetValue("Database:AutoMigrate", true))
             w.Add("Database:AutoMigrate is on: prefer running `--migrate` as a deployment step with the migration account.");
         var root = c["Storage:RootPath"] ?? "storage";
