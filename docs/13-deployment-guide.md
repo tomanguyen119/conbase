@@ -66,8 +66,9 @@ Khi khởi động ngoài Development, API ghi cảnh báo `Configuration: …` 
 - [ ] `dotnet test` (ứng dụng chạy bằng login ít quyền trong test) – đạt
 - [ ] `cd web && npm ci && npm run typecheck && npm run lint && npm test && npm run build` – đạt
 - [ ] `npm audit --omit=dev` = 0, `dotnet list package --vulnerable --include-transitive` = 0
-- [ ] E2E (`web/e2e/*.e2e.cjs`) trên môi trường staging – đạt. Chạy liên tiếp cả 25 bộ sẽ chạm giới hạn đăng nhập theo IP (20/phút): trên staging đặt tạm `RateLimit__AuthPerMinute`/`RefreshPerMinute` cao cho lượt kiểm thử, **không** áp dụng cho production
+- [ ] E2E (`web/e2e/*.e2e.cjs`) trên môi trường staging – đạt. Chạy liên tiếp cả 27 bộ sẽ chạm giới hạn đăng nhập theo IP (20/phút): trên staging đặt tạm `RateLimit__AuthPerMinute`/`RefreshPerMinute` cao cho lượt kiểm thử, **không** áp dụng cho production
 - [ ] Sao lưu đầy đủ ngay trước `--migrate` (`14-backup-recovery.md`) và có script rollback của các migration mới
+- [ ] Kiểm tra hộp đen `RATE_LIMIT_CHECK=1 node e2e/security-dast.e2e.cjs` trên staging (cần Swagger bật tạm; giữ giới hạn đăng nhập mặc định nhưng nâng tạm `RateLimit__PerMinute` vì công cụ gọi khoảng 800 endpoint trong một phút; chỉ chạy trên hệ thống của mình, có phê duyệt) – đạt
 - [ ] Log khởi động không có cảnh báo `SECURITY:` / `Configuration:`
 - [ ] `GET /health` = 200 qua reverse proxy; header CSP/HSTS có mặt
 

@@ -166,7 +166,8 @@ async function noOverflow(p, where) {
   await page.getByRole('button', { name: `Gửi ngay “${sname}”` }).click();
   await toastText(page, 'vào hàng đợi gửi');
   const runs = page.getByRole('list', { name: 'Các lượt gửi' });
-  await runs.locator('li').first().getByText('Hoàn tất').first().waitFor({ timeout: 150000 });
+  // wait for the run's own tally, not the first "Hoàn tất": a recipient line can finish before the run is complete
+  await runs.locator('li').first().getByText(/Đã nhận: 2/).first().waitFor({ timeout: 150000 });
   const runText = await runs.innerText();
   assert(runText.includes('Gửi ngay') && runText.includes('Đã nhận: 2') && runText.includes(`Giám đốc dự án Lịch gửi ${run}`) && runText.includes(`Giám đốc Lịch gửi ${run}`), `both recipients delivered (got ${runText.replace(/\n/g, ' | ')})`);
   await shot(page, 'studio-dist-03-runs');

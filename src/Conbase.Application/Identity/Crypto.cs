@@ -98,7 +98,11 @@ public static class Totp
         Span<byte> counter = stackalloc byte[8];
         for (var i = 7; i >= 0; i--) { counter[i] = (byte)(step & 0xFF); step >>= 8; }
         Span<byte> hash = stackalloc byte[20];
+        // RFC 6238 / RFC 4226: authenticator apps compute HMAC-SHA1. HMAC security does not rest on SHA-1 collision resistance,
+        // so this is not the weakness CA5350 targets; the secret is 160 bits, encrypted at rest, and codes are single-use.
+#pragma warning disable CA5350
         HMACSHA1.HashData(key, counter, hash);
+#pragma warning restore CA5350
         var offset = hash[^1] & 0x0F;
         var binary = ((hash[offset] & 0x7F) << 24) | (hash[offset + 1] << 16) | (hash[offset + 2] << 8) | hash[offset + 3];
         return (binary % 1_000_000).ToString().PadLeft(Digits, '0');

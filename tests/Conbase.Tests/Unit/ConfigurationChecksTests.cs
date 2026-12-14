@@ -41,4 +41,23 @@ public class ConfigurationChecksTests
         Assert.Empty(ConfigurationChecks.Review(hardened, new Env("Production")));
         Assert.Empty(ConfigurationChecks.Review(Config(new()), new Env("Development")));
     }
+
+    [Fact]
+    public void Development_values_copied_to_production_are_named_without_their_value()
+    {
+        var w = ConfigurationChecks.Review(Config(new()
+        {
+            ["Jwt:SigningKey"] = "dev-only-signing-key-change-me-0123456789abcdef",
+            ["Database:ConnectionString"] = "Server=db;Database=Conbase;User Id=sa;Password=Conbase@Dev2026",
+            ["Seed:Enabled"] = "true", ["Seed:AdminPassword"] = "Admin@123456",
+        }), new Env("Production"));
+        Assert.Contains(w, m => m.StartsWith("Jwt:SigningKey is a development placeholder"));
+        Assert.Contains(w, m => m.StartsWith("Database:ConnectionString signs in as 'sa'"));
+        Assert.Contains(w, m => m.StartsWith("Seed:AdminPassword"));
+        Assert.DoesNotContain(w, m => m.Contains("dev-only-signing") || m.Contains("Conbase@Dev2026") || m.Contains("Admin@123456"));
+
+        // a least-privilege login whose name merely contains "sa" is not flagged
+        var ok = ConfigurationChecks.Review(Config(new() { ["Database:ConnectionString"] = "Server=db;User Id=conbase_app;Password=x" }), new Env("Production"));
+        Assert.DoesNotContain(ok, m => m.Contains("signs in as 'sa'"));
+    }
 }

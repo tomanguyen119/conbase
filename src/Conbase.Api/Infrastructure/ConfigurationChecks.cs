@@ -25,9 +25,31 @@ public static class ConfigurationChecks
             w.Add("Seed:Enabled is on outside Development.");
         if ((c["Security:Identity:AppUrl"] ?? "") is { Length: > 0 } appUrl && !appUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             w.Add("Security:Identity:AppUrl is not https: links in e-mails and QR approvals would travel in clear text.");
+        // CFG-4: values copied from appsettings.Development.json (named only, never echoed)
+        foreach (var key in new[] { "Jwt:SigningKey", "Security:SecretKey", "Benchmark:PoolKey" })
+            if ((c[key] ?? "") is { Length: > 0 } v && (v.Contains("dev-only", StringComparison.OrdinalIgnoreCase) || v.Contains("change-me", StringComparison.OrdinalIgnoreCase)))
+                w.Add($"{key} is a development placeholder: generate a new random key and keep it in a secret store (docs/13-deployment-guide.md).");
+        foreach (var key in new[] { "Database:ConnectionString", "Database:MigrationConnectionString" })
+            if (UsesSa(c[key]))
+                w.Add($"{key} signs in as 'sa': the application must not run as sysadmin/db_owner (docs/12-security.md §7.1).");
+        if (c.GetValue("Seed:Enabled", false) && (c["Seed:AdminPassword"] ?? "") == "Admin@123456")
+            w.Add("Seed:AdminPassword is the documented development password.");
         if ((c["AllowedHosts"] ?? "*") == "*")
             w.Add("AllowedHosts is '*': restrict it to the public host name(s).");
         return w;
+    }
+
+    private static bool UsesSa(string? cs)
+    {
+        if (string.IsNullOrWhiteSpace(cs)) return false;
+        try
+        {
+            var b = new System.Data.Common.DbConnectionStringBuilder { ConnectionString = cs };
+            foreach (var k in new[] { "User Id", "UID", "User", "Username" })
+                if (b.TryGetValue(k, out var u) && string.Equals(u?.ToString()?.Trim(), "sa", StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        catch (ArgumentException) { }
+        return false;
     }
 
     public static void Warn(IConfiguration c, IHostEnvironment env, ILogger log)

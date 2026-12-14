@@ -3,6 +3,8 @@
 Tài liệu này là báo cáo kiểm toán bảo mật (trước/sau khắc phục), kiến trúc bảo mật, hướng dẫn triển khai, sao lưu – phục hồi và ứng phó sự cố của CONBASE.
 Kiểm toán thực hiện trên mã nguồn và cơ sở dữ liệu môi trường phát triển (không tấn công hệ thống production hay hạ tầng bên thứ ba).
 
+**Báo cáo cuối (Phase 5)** – trạng thái cuối của từng phát hiện, kết quả công cụ quét, kiểm thử cuối, rủi ro còn lại và việc cần phê duyệt: `16-security-final-report.md`.
+
 ## 1. Phạm vi & phương pháp (Phase 0)
 
 - Đọc mã: xác thực (`AuthService`, `TokenService`, `Program.cs`, middleware), phân quyền (`AuthorizationService`, data scope), toàn bộ repository Dapper (≈150 chỗ SQL có nội suy), upload/download, gọi HTTP ra ngoài, background job, AI Gateway/AI OS, web (lưu token, chuyển hướng, render HTML).
@@ -319,6 +321,8 @@ Lỗi phát hiện nhờ E2E và đã sửa trước khi commit: client gửi `t
 | npm production (59 gói) | MIT (42), ISC (12), BSD-3-Clause (2: d3-ease, react-transition-group), MIT AND ISC (victory-vendor), **MPL-2.0** (web-ifc – copyleft theo từng tệp: dùng nguyên bản không sửa đổi; nếu sửa tệp của web-ifc thì phải công bố mã nguồn các tệp đó), **OFL-1.1** (phông Inter – được phép nhúng) |
 
 Không có gói GPL, AGPL, SSPL hoặc giấy phép phi thương mại.
+
+**Phase 5:** ghim các gói gián tiếp lỗi thời (IdentityModel 8.18.0, Azure.Identity 1.17.1, Microsoft.Identity.Client 4.93.0, SqlClient 5.2.3 – đều MIT); còn 162 gói NuGet kể cả gián tiếp, 0 lỗ hổng – xem `16-security-final-report.md` §3.
 
 ### 7.10 Migration và rollback
 
