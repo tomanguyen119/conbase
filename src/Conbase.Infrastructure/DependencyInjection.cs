@@ -108,6 +108,8 @@ public static class DependencyInjection
         services.AddScoped<Conbase.Application.Benchmark.IBenchmarkRepository, BenchmarkRepository>();
         services.AddScoped<Conbase.Application.Carbon.ICarbonRepository, CarbonRepository>();
         services.AddScoped<Conbase.Application.ClientPortal.IClientPortalRepository, ClientPortalRepository>();
+        services.AddScoped<Conbase.Application.Intelligence.IIntelligenceRepository, IntelligenceRepository>();
+        services.AddScoped<Conbase.Application.AiOs.IAutonomyRepository, AutonomyRepository>();
         services.AddSingleton<Conbase.Application.Bim.IBimBulkWriter, BimBulkWriter>();
         services.AddSingleton<Conbase.Application.Contracts.IContractTextExtractor, Contracts.ContractTextExtractor>();
         services.AddSingleton<Conbase.Application.Documents.ISpreadsheetReader, Contracts.SpreadsheetReader>();
@@ -124,6 +126,8 @@ public static class DependencyInjection
         services.AddHostedService<TenderDeadlineScheduler>();
         services.AddSingleton<BenchmarkScheduler>();
         services.AddHostedService(sp => sp.GetRequiredService<BenchmarkScheduler>());
+        services.AddSingleton<IntelligenceScheduler>();
+        services.AddHostedService(sp => sp.GetRequiredService<IntelligenceScheduler>());
         services.AddSingleton<CarbonScheduler>();
         services.AddHostedService(sp => sp.GetRequiredService<CarbonScheduler>());
         services.AddSingleton<BimProcessingWorker>();

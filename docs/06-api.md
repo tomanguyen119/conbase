@@ -519,3 +519,27 @@ Quy tắc đồng bộ: phòng ban khớp theo `ref` (phòng ban cùng mã chưa
 | GET / POST | `/approvals`, `/approvals/{aid}`; POST `/approvals/{aid}/resubmit` `{comment, publicationIds}`, `/approvals/{aid}/cancel` `{reason}` | view / `cpt.approval.submit` | Số `PDCDT-…`; 422 `PORTAL_DISABLED`, `NO_CLIENT_APPROVER`; 409 `MILESTONE_PENDING` |
 | GET | `/activity` | view | Hoạt động của cả hai phía |
 
+
+## Unified Intelligence (S9)
+### `/api/intelligence` (`intel.insight.view`, phạm vi dự án; mảng không có quyền → ở `hiddenDomains`)
+| Phương thức | Đường dẫn | Ghi chú |
+|---|---|---|
+| GET | `/ceo` | CEO 360: danh mục, lợi nhuận (Dự báo), dòng tiền, rủi ro, hiệu suất, khuyến nghị ưu tiên, `sections[].visible` |
+| GET | `/portfolio-risk?mine&level&search&page&pageSize` | Rủi ro theo dự án (từ đánh giá đã lưu; chưa tính → UNKNOWN) |
+| GET | `/projects/{id}/overview` | Tổng hợp 360: đánh giá trực tiếp, tóm tắt, các mục theo mảng (fact có loại/thời điểm/nguồn), khuyến nghị, diễn biến |
+| GET | `/projects/{id}/risk`, `/projects/{id}/trend?days=` | Đánh giá đã lưu (`stale` khi không phải hôm nay) |
+| POST | `/projects/{id}/risk/refresh` | Tính lại + lưu + khuyến nghị; tăng mức → `Project.RiskEscalated` |
+| GET | `/recommendations?projectId&status&domain&page&pageSize` | |
+| POST | `/recommendations/{id}/decision` | `intel.recommendation.manage`; `{status ACKNOWLEDGED/DISMISSED/OPEN, note, rowVersion}`; DISMISSED cần lý do; 409 rowversion; RESOLVED → 400 |
+| POST | `/command` | `{text (3–500), projectId?}` → `{intent, intentLabel, outcome ANSWERED/NAVIGATED/NEEDS_PROJECT/AMBIGUOUS/UNKNOWN, message, lines[], candidates[], suggestions[], route}` |
+| GET | `/command/history`, `/command/examples` | Lịch sử lệnh của chính người dùng |
+| GET | `/queue`; POST `/queue/{id}/requeue` | `ai.automation.manage`; hàng đợi đánh giá theo sự kiện, chạy lại dead-letter (audit) |
+| POST | `/agent/install` | `ai.agent.manage`; agent tổng hợp mẫu DRAFT/OBSERVE; đã có → 409 `PILOT_INSTALLED` |
+
+### `/api/ai/autonomy-policies` (xem: `ai.agent.view`; ghi: `ai.agent.manage`)
+| Phương thức | Đường dẫn | Ghi chú |
+|---|---|---|
+| GET | `?includeInactive=` , `/domains` | |
+| POST / PUT | ``, `/{id}` | `{agentId?, domain?, toolCode?, maxLevel OBSERVE/RECOMMEND/PROPOSE/EXECUTE, note, rowVersion}`; trùng → 409 |
+| POST | `/{id}/deactivate` | `{rowVersion}` |
+| GET | `/effective?agentId&toolCode` | `{level, agentLevel, cappedBy[]}` |

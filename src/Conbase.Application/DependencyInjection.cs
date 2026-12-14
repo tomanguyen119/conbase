@@ -89,6 +89,14 @@ public static class DependencyInjection
         services.AddScoped<ClientPortal.ClientContext>();
         services.AddScoped<ClientPortal.ClientPortalService>();
         services.AddScoped<ClientPortal.ClientPortalAdminService>();
+        services.AddScoped<Intelligence.SignalCollector>();
+        services.AddScoped<Intelligence.RiskWriter>();
+        services.AddScoped<Intelligence.ProjectIntelligenceService>();
+        services.AddScoped<Intelligence.PortfolioService>();
+        services.AddScoped<Intelligence.RecommendationService>();
+        services.AddScoped<Intelligence.CommandService>();
+        services.AddScoped<Intelligence.RiskQueueService>();
+        services.AddSingleton<Intelligence.IntelligenceWorker>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.AcceptanceHandler>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.ClaimHandler>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.SettlementHandler>();
@@ -139,7 +147,10 @@ public static class DependencyInjection
         services.AddScoped<AiOs.AiTool, AiOs.Tools.CarbonInsightsTool>();
         services.AddScoped<AiOs.AiTool, AiOs.Tools.CarbonFactorsTool>();
         services.AddScoped<AiOs.AiTool, AiOs.Tools.CarbonMaterialOptionsTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.ProjectOverviewTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.PortfolioRiskTool>();
         services.AddScoped<AiOs.ToolExecutionEngine>();
+        services.AddScoped<AiOs.AutonomyService>();
         services.AddScoped<AiOs.AgentRuntime>();
         services.AddScoped<AiOs.AiOsService>();
         services.AddScoped<AiOs.EvaluationService>();
@@ -151,6 +162,7 @@ public static class DependencyInjection
         services.AddScoped<AiOs.DigitalTwinPilotService>();
         services.AddScoped<AiOs.BenchmarkPilotService>();
         services.AddScoped<AiOs.CarbonPilotService>();
+        services.AddScoped<AiOs.UnifiedIntelligencePilotService>();
         services.AddSingleton<AiOs.AiOrchestrator>();
         services.AddSingleton<AiOs.AiEventDispatcher>();
         return services;

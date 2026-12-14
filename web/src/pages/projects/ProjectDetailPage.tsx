@@ -23,6 +23,7 @@ import { ProjectBimTab } from '../../modules/bim/ProjectBimTab';
 import { ProjectBenchmarkTab } from '../../modules/benchmark/ProjectBenchmarkTab';
 import { ProjectCarbonTab } from '../../modules/carbon/ProjectCarbonTab';
 import { ProjectClientPortalTab } from '../../modules/clientportal/ProjectClientPortalTab';
+import { ProjectIntelTab } from '../../modules/unified/ProjectIntelTab';
 import { ProjectDiaryCard, ProjectProgressCard, ProjectQualityCard, ProjectSafetyCard, ProjectWarehouseCard } from '../../modules/construction/ProjectConstructionCards';
 import { adminApi, projectApi, workflowApi } from '../../services/api';
 import { HttpError } from '../../services/http';
@@ -186,6 +187,7 @@ export default function ProjectDetailPage() {
   const canBmk = useCan(P.bmk.view);
   const canEsg = useCan(P.esg.view);
   const canCpt = useCan(P.cpt.view);
+  const canIntel = useCan(P.intel.view);
   const canBoq = useCan(P.est.boqView);
   const canRfq = useCan(P.rfq.view);
   const canPrView = useCan(P.pur.requestView), canPoView = useCan(P.pur.orderView), canCtrView = useCan(P.ctr.view), canWpView = useCan(P.sub.packageView);
@@ -225,7 +227,7 @@ export default function ProjectDetailPage() {
 
       <div className="mb-4">
         <Tabs idPrefix="prj" value={tab} onChange={k => setSp(s => { s.set('tab', k); return s; }, { replace: true })}
-          items={[{ key: 'overview', label: 'Tổng quan' }, { key: 'members', label: 'Thành viên', count: p.members.filter(m => m.isActive).length }, { key: 'documents', label: 'Tài liệu', count: p.links.documents },
+          items={[{ key: 'overview', label: 'Tổng quan' }, ...(canIntel ? [{ key: 'intel', label: 'Tổng hợp 360' }] : []), { key: 'members', label: 'Thành viên', count: p.members.filter(m => m.isActive).length }, { key: 'documents', label: 'Tài liệu', count: p.links.documents },
             ...(canBoq ? [{ key: 'boq', label: 'BOQ & dự toán' }] : []), ...(canRfq ? [{ key: 'rfq', label: 'Báo giá' }] : []),
             ...(canPur ? [{ key: 'purchasing', label: 'Mua hàng' }] : []), ...(canCtr ? [{ key: 'contracts', label: 'Hợp đồng' }] : []), ...(canLedger ? [{ key: 'cost', label: 'Chi phí' }] : []), ...(canFinance ? [{ key: 'finance', label: 'Ngân sách & báo cáo' }] : []), ...(canProfit ? [{ key: 'profit', label: 'Lợi nhuận' }] : []), ...(canCashflow ? [{ key: 'cashflow', label: 'Dòng tiền' }] : []),
             { key: 'field', label: 'Hiện trường' }, { key: 'progress', label: 'Tiến độ' }, { key: 'diary', label: 'Nhật ký' }, { key: 'quality', label: 'Chất lượng' }, { key: 'safety', label: 'An toàn' },
@@ -233,6 +235,7 @@ export default function ProjectDetailPage() {
       </div>
       <div role="tabpanel" id={`prj-panel-${tab}`} aria-labelledby={`prj-${tab}`}>
         {tab === 'overview' && <Overview p={p} />}
+        {tab === 'intel' && canIntel && <ProjectIntelTab projectId={p.id} />}
         {tab === 'members' && <Members p={p} />}
         {tab === 'documents' && <Documents p={p} />}
         {tab === 'boq' && canBoq && <BoqListCard projectId={p.id} editable={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}

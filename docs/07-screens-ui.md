@@ -128,8 +128,17 @@ Thẻ đề xuất ở `/ai/proposals` ghi rõ nguồn (“Đề xuất của ag
 | `/client/projects/:pid/:section?` | Tab Tổng quan, Tiến độ (Gantt kế hoạch–thực tế có nhãn chữ trạng thái, chuyển dạng bảng; mốc; nghiệm thu), Tài liệu (phiên bản, tải, gửi tài liệu, góp ý), Hiện trường (ảnh, vấn đề), Báo cáo, Phê duyệt (hộp thoại quyết định nhập lại mật khẩu), Trao đổi, Mô hình BIM (3D chỉ đọc), Tài chính (khi được xem), Trợ lý, Lịch sử |
 | `/client/account` | Đổi mật khẩu |
 
+### Unified Intelligence (S9)
+| Đường dẫn | Nội dung |
+|---|---|
+| `/intelligence` | **Trung tâm điều hành tổng hợp** (menu *Điều hành tổng hợp*): tab CEO 360, Giám đốc tài chính, Giám đốc dự án, Chỉ huy trưởng (dự án tôi phụ trách, lọc mức/tìm), Kế toán, Hàng đợi sự kiện (quyền tự động hóa); mọi khối có nhãn loại dữ liệu + thời điểm; nút *Tạo agent tổng hợp (mẫu)* |
+| `/projects/:id?tab=intel` | **Tổng hợp 360**: mức rủi ro (đã lưu + tính trực tiếp), *Tính lại*, tóm tắt, yếu tố theo mảng (mức, giá trị, ngưỡng, loại, thời điểm, nguồn có liên kết, dữ liệu thiếu), thông báo mảng bị ẩn, các thẻ theo mảng, khuyến nghị (Nhận xử lý / Bỏ qua có lý do / Mở lại), diễn biến |
+| `/apps` | **Ứng dụng** (App Launcher): chỉ ứng dụng người dùng có quyền |
+| Thanh đầu trang | **Hỏi Conbase** (✨, Ctrl+J): câu hỏi tiếng Việt, gợi ý, trả lời có nhãn dữ liệu, chọn dự án, mở màn hình dữ liệu |
+| `/ai/os?tab=autonomy` | **Mức tự chủ**: ma trận giới hạn agent × lĩnh vực × công cụ (L1–L5), thêm/ngừng, hiện cả giới hạn đã ngừng |
+
 ## Màn hình theo lộ trình
-Tất cả màn hình trong phạm vi giai đoạn 0–8 và S1–S8 đã có. Màn hình mới tiếp tục dùng lại DataTable, Field, Modal, Tabs, workflow timeline và upload tài liệu hiện có.
+Tất cả màn hình trong phạm vi giai đoạn 0–8 và S1–S9 đã có. Màn hình mới tiếp tục dùng lại DataTable, Field, Modal, Tabs, workflow timeline và upload tài liệu hiện có.
 
 ## Cấu trúc thư mục `web/src`
 `components/` · `layouts/` · `pages/` · `modules/` (workflow, documents, estimates, rfqs, vendors, purchasing, construction, finance, analytics, aios, intelligence, bim) · `hooks/` · `services/` (http, api, queryClient, tokenStore) · `stores/` (auth, ui, breadcrumb) · `types/` · `utils/` · `design-system/`.

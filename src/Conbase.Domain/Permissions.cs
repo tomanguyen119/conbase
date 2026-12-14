@@ -263,6 +263,16 @@ public static class Permissions
         public const string ApprovalSubmit = "cpt.approval.submit";
     }
 
+    /// <summary>S9 Unified Intelligence – a read layer over S1–S8. Holding it never widens data access: every factor, section and answer is
+    /// still filtered by the module permission (fin.profit.view, fin.cashflow.view, ctr.contract.view …) and project scope of the reader.</summary>
+    public static class Intelligence
+    {
+        /// <summary>Project 360 / risk assessment, portfolio risk, CEO 360, recommendations and the global AI command box.</summary>
+        public const string View = "intel.insight.view";
+        /// <summary>Acknowledge or dismiss cross-module recommendations of projects in scope.</summary>
+        public const string RecommendationManage = "intel.recommendation.manage";
+    }
+
     public static class Equipment
     {
         public const string View = "eqp.equipment.view";

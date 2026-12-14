@@ -255,3 +255,16 @@ Quyền mới: `ops.issue.report`, `ops.issue.manage`, `ops.issue.verify`, `fin.
 | Không xóa | Yêu cầu chỉ loại có lý do; kịch bản lưu trữ/khôi phục; đánh giá cũ chuyển `SUPERSEDED`; RowVersion (409 khi cũ); nhật ký mọi thay đổi | `TenderIntelligenceTests` |
 | Chống trùng | Một lượt đánh giá nháp/gói (409 `EVALUATION_OPEN`); tên kịch bản không trùng; đọc lại cùng phiên bản không tạo trùng yêu cầu; nhắc hạn chống trùng theo gói + ngưỡng | `TenderIntelligenceTests` |
 | Agent đấu thầu tối thiểu | Vai trò `AI_AGENT_TENDER` chỉ đọc, không xem giá; cài DRAFT/OBSERVE; cài lần 2 → 409 | `TenderIntelligenceTests` |
+
+## Quy tắc Unified Intelligence (S9)
+| Quy tắc | Cách thực thi | Kiểm chứng |
+|---|---|---|
+| Chỉ dữ liệu người xem được phép | Mỗi mảng gắn với quyền của phân hệ nguồn (`DomainAccess`); mảng không có quyền không được đọc, không vào điểm rủi ro, liệt kê ở `hiddenDomains`; dự án ngoài phạm vi → 404; danh mục/CEO 360 lọc theo phạm vi | `UnifiedIntelligenceTests` (kỹ sư hiện trường không thấy hợp đồng/chi phí/dòng tiền; PM dự án khác 404), E2E |
+| Không SQL tùy ý | Lệnh “Hỏi Conbase” phân loại bằng quy tắc thành ý định cố định, gọi dịch vụ có sẵn; không sinh/chạy SQL, không LLM | `UnifiedIntelligenceUnitTests` |
+| Không lộ dữ liệu qua lệnh | Tìm dự án chỉ trong phạm vi người hỏi; không khớp → NEEDS_PROJECT, không nêu tên dự án khác | `UnifiedIntelligenceTests` |
+| Dự báo ≠ thực tế | Mọi yếu tố, dòng trả lời, chỉ số có `dataKind` (ACTUAL/CONFIRMED/PLAN/FORECAST/INFERRED) + thời điểm + nguồn, UI luôn hiển thị nhãn | Unit, Vitest, E2E |
+| AI không tự quyết | Khuyến nghị chỉ là đề xuất; người Nhận xử lý / Bỏ qua (có lý do) – `intel.recommendation.manage`; RESOLVED chỉ do hệ thống từ dữ liệu | `UnifiedIntelligenceTests`, E2E (kỹ sư 403) |
+| Mức tự chủ chỉ hạ | `AutonomyMatrix.Resolve` lấy mức thấp nhất; quản lý giới hạn cần `ai.agent.manage`; trùng giới hạn → 409; rowversion khi sửa/ngừng | `UnifiedIntelligenceTests` |
+| Agent quyền tối thiểu | Agent mẫu DRAFT/OBSERVE, vai trò `AI_AGENT_INTEL` chỉ `.view`, không có công cụ ghi | `UnifiedIntelligenceTests` |
+| Sự kiện tin cậy | Checkpoint, không bỏ qua sự kiện chưa ổn định, idempotent theo dự án, thử lại, dead-letter, mã truy vết, audit khi chạy lại | `UnifiedIntelligenceTests` |
+| Quyền | `intel.insight.view` (xem: ban lãnh đạo, PM, kế toán, kỹ sư công trường, admin), `intel.recommendation.manage` (quyết định khuyến nghị: PM, admin); vai trò `AI_AGENT_INTEL` chỉ đọc cho agent | Bootstrapper, E2E |

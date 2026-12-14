@@ -80,7 +80,7 @@ public sealed class AiOsOptions
 /// Runs in the scope of the executing identity.
 /// </summary>
 public sealed class ToolExecutionEngine(IEnumerable<AiTool> tools, IAiOsRepository repo, IAiRepository ai, IAuthorizationService authz, ICurrentUser me,
-    IClock clock, IAuditService audit, IDbSession db, AiOsOptions options)
+    IClock clock, IAuditService audit, IDbSession db, AiOsOptions options, IAutonomyRepository autonomy)
 {
     public const int MaxOutputChars = 12_000;
     private readonly Dictionary<string, AiTool> _byCode = tools.ToDictionary(t => t.Definition.Code);
@@ -115,17 +115,22 @@ public sealed class ToolExecutionEngine(IEnumerable<AiTool> tools, IAiOsReposito
         var ungrounded = def.Risk == RiskLevels.Read ? [] : AiSafety.Ungrounded(input, ctx.KnownIds);
         var facts = schemaErrors.Count == 0 ? tool.Facts(input) : input;
         var matched = PolicyEngine.MatchRules(ctx.Rules, def.Code, facts);
+        // autonomy matrix: the tenant may cap an agent / domain / tool below the agent's own level (never above it)
+        var effective = ctx.Agent is null ? null
+            : AutonomyMatrix.Resolve(ctx.Agent.ExecutionLevel, ctx.Agent.Id, def.Domain, def.Code, await autonomy.ActiveRulesAsync(ctx.TenantId));
         var decision = PolicyEngine.Evaluate(new PolicyInput(
             KillSwitch: options.KillSwitch || (await repo.SettingAsync(ctx.TenantId)).KillSwitch,
             AgentStatus: ctx.Agent?.Status ?? AgentStatus.Active, IsEvaluation: ctx.IsEvaluation, ToolCode: def.Code, ToolCategory: def.Category,
             ToolRisk: def.Risk, ToolActive: true, TenantEnabled: setting?.IsEnabled ?? true, TenantAlwaysApproval: setting?.AlwaysRequireApproval ?? false,
             TenantMaxPerHour: setting?.MaxCallsPerHour, ToolCallsLastHour: callsLastHour, AllowedTools: ctx.AllowedTools,
-            ExecutionLevel: ctx.Agent?.ExecutionLevel ?? ExecutionLevels.Observe, RunToolCalls: ctx.ToolCalls - 1,
+            ExecutionLevel: effective?.Level ?? ExecutionLevels.Observe, RunToolCalls: ctx.ToolCalls - 1,
             MaxToolCalls: ctx.Version?.MaxToolCalls ?? 20, TenantBudgetOk: tenantOk, AgentBudgetOk: agentOk, HasPermission: hasPermission,
             InputValid: schemaErrors.Count == 0, InputErrors: string.Join("; ", schemaErrors.Take(5)), Ungrounded: ungrounded,
             MatchedApprovalRules: matched, InjectionSuspected: ctx.InjectionSuspected, ForcedApproval: ctx.ForcedApproval,
             MemoryEnabled: ctx.Version?.MemoryEnabled ?? false));
 
+        if (effective is { CappedBy.Count: > 0 } && decision.Kind != PolicyKind.Allow)
+            decision = decision with { Reason = decision.Reason + " (giới hạn bởi ma trận mức tự chủ: " + string.Join("; ", effective.CappedBy) + ")" };
         if (decision.Code == "UNGROUNDED_REFERENCE") ctx.Ungrounded.AddRange(ungrounded);
         if (decision.Kind == PolicyKind.Deny)
         {

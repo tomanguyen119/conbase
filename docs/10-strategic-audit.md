@@ -314,7 +314,7 @@ Thứ tự trong prompt được giữ, chỉ điều chỉnh nội dung từng 
 | **S6** ✅ | Benchmark nội bộ (+ thuộc tính dự án); ngành chỉ khi có đồng ý và đủ mẫu | Cần dữ liệu S1–S3 | TB / Cao |
 | **S7** ✅ | Carbon | Dữ liệu hoạt động từ kho, thiết bị, hiện trường | TB |
 | **S8** ✅ | Client Portal | Cần lớp công bố cho tiến độ, tài liệu, BIM | Cao |
-| **S9** | Unified Intelligence: orchestrator tổng hợp, CEO 360, rủi ro dự án, App Launcher, Global AI Command, dashboard vai trò | Cần các agent chuyên trách S1–S8 | Cao |
+| **S9** ✅ | Unified Intelligence: orchestrator tổng hợp, CEO 360, rủi ro dự án, App Launcher, Global AI Command, dashboard vai trò | Cần các agent chuyên trách S1–S8 | Cao |
 
 **Trạng thái S1 (đã xong):** V010 (`ops.FieldIssue`, `fin.CostAnomaly`, `fin.ProfitSnapshot`, mở rộng `ops.SitePhoto` và `ai.BusinessEvent`), vấn đề hiện trường + ảnh + hàng chờ offline không trùng + bốn mắt, lợi nhuận/EAC/EV có điều kiện, 7 quy tắc bất thường có bằng chứng, quét định kỳ dưới danh tính hệ thống, sự kiện có version/correlation/dead-letter, 2 agent chỉ đọc (DRAFT). Chưa làm trong S1, chuyển sang bước sau: báo cáo ngày theo khu vực/thiết bị (vẫn dùng nhật ký công trường hiện có), ngưỡng quy tắc cấu hình theo tenant. Chi tiết: tài liệu 02 (luồng), 05 (quy tắc), 06 (API), 08 mục 1f (giới hạn).
 
@@ -331,6 +331,8 @@ Thứ tự trong prompt được giữ, chỉ điều chỉnh nội dung từng 
 **Trạng thái S7 (đã xong):** V016 (cột `eqp.Equipment.FuelType`; schema `esg`: `esg.EmissionFactor`, `esg.ActivityRecord`, `esg.EmissionRecord`, `esg.Target`, `esg.Report`; miền agent SUSTAINABILITY). Đúng thiết kế §3.8: không cài sẵn hệ số; thiếu hệ số → `MISSING_FACTOR` với giá trị NULL (test bắt buộc “Carbon emission thiếu hệ số”), tính lại khi có hệ số; tự động từ phiếu xuất/trả kho và nhật ký thiết bị (máy thuê → Scope 3), nhập tay điện/nước/vận chuyển/chất thải/thầu phụ có chứng từ; `UNVERIFIED` mặc định, xác minh cần quyền + tài liệu, không tự xác minh. Dashboard đủ các chiều yêu cầu + mức đầy đủ dữ liệu + giả định; bất thường theo quy tắc, so sánh phương án vật liệu, mục tiêu, báo cáo ESG nháp; agent Bền vững chỉ đọc (DRAFT/OBSERVE). Chi tiết: tài liệu 02, 05, 06, 07, 08 mục 1l.
 
 **Trạng thái S8 (đã xong):** V017 (loại người dùng `CLIENT` + CHECK không là quản trị tenant; schema `cpt`: `cpt.ProjectSetting`, `cpt.ProjectAccess`, `cpt.Publication`, `cpt.PublicationVersion`, `cpt.Report`, `cpt.Thread`, `cpt.Message`, `cpt.Approval`, `cpt.ApprovalItem`, `cpt.ApprovalHistory` (CHECK: quyết định phải phía CLIENT và đã xác thực lại), `cpt.ActivityLog`). Đúng thiết kế §3.9: API riêng `/api/client-portal` + middleware cách ly (API nội bộ → 403), lớp công bố (tài liệu ghim phiên bản, ảnh, vấn đề, BIM, báo cáo chốt số liệu), mục trực tiếp do nhà thầu bật; ca bắt buộc “CĐT đổi projectId trên URL / truy cập URL dự án khác → 404” có trong `ClientPortalTests` và E2E. Phê duyệt có xác thực lại (khóa sau 5 lần), lịch sử vòng, audit, sự kiện `ClientPortal.ApprovalDecided` / `ClientPortal.FeedbackReceived`, thông báo hai phía; trợ lý CĐT tất định chạy bằng quyền của người hỏi. Kiểm thử: xUnit `ClientPortalTests` (7, SQL Server thật) + `ClientPortalEngineTests` (18), Vitest `clientportal.test.tsx` (12), E2E `e2e/client-portal.e2e.cjs`. Giới hạn: tài liệu 08 §1m.
+
+**Trạng thái S9 (đã xong):** V018 (schema `intel`: `intel.ProjectRiskSnapshot`, `intel.RiskRefresh`, `intel.ConsumerCheckpoint`, `intel.Recommendation`, `intel.CommandLog`; `ai.AutonomyPolicy`; quyền `intel.insight.view`, `intel.recommendation.manage`; vai trò `AI_AGENT_INTEL`); `SignalCollector` đọc trực tiếp dịch vụ/repository của các phân hệ theo quyền người xem, `RiskEngine` thuần (15 yếu tố, 8 quy tắc khuyến nghị), `CommandParser` theo quy tắc, `IntelligenceWorker` + `IntelligenceScheduler` (sự kiện → hàng đợi → đánh giá, dead-letter), `AutonomyMatrix` trong ToolEngine; API `/api/intelligence`, `/api/ai/autonomy-policies`; UI `/intelligence`, `/apps`, tab Tổng hợp 360, Hỏi Conbase (Ctrl+J), tab Mức tự chủ. Kiểm thử: `UnifiedIntelligenceUnitTests` (20 ca), `UnifiedIntelligenceTests` (4, SQL Server thật), Vitest `unified.test.tsx` (8), E2E `unified.e2e.cjs`.
 
 ## 8. Tiêu chí nghiệm thu chung cho mỗi giai đoạn S1–S9
 
@@ -359,4 +361,5 @@ Tiêu chí riêng cho từng năng lực lấy nguyên văn từ Phần XXI củ
 | S6 | Dữ liệu benchmark không đủ mẫu |
 | S7 | Thiếu hệ số phát thải |
 | S8 | CĐT truy cập URL dự án khác |
+| S9 | Người dùng không có quyền một mảng (không lộ qua điểm rủi ro, lệnh hay khuyến nghị); sự kiện chưa ổn định không bị bỏ qua |
 | Mọi giai đoạn | Agent truy cập tenant khác |

@@ -591,3 +591,36 @@ public sealed class BimProcessingWorker(IServiceScopeFactory scopes, JobOptions 
         return handled;
     }
 }
+
+/// <summary>
+/// S9: drives the Unified Intelligence worker – every few minutes it consumes risk-relevant business events into the refresh queue and recomputes
+/// the queued projects; once a day it writes a scheduled snapshot for every active project so trends exist even when nothing was published.
+/// </summary>
+public sealed class IntelligenceScheduler(Conbase.Application.Intelligence.IntelligenceWorker worker, JobOptions job, ILogger<IntelligenceScheduler> logger)
+    : BackgroundService
+{
+    public static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
+    private DateOnly _lastDaily;
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!job.Enabled) return;
+        if (!await JobOptions.DelayAsync(TimeSpan.FromMinutes(3), stoppingToken)) return;
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await worker.RunOnceAsync(stoppingToken);
+                var today = DateOnly.FromDateTime(DateTime.UtcNow);
+                if (today != _lastDaily)
+                {
+                    await worker.RunDailyAsync(stoppingToken);
+                    _lastDaily = today;
+                }
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception ex) { logger.LogError(ex, "Unified intelligence scheduler failed"); }
+            if (!await JobOptions.DelayAsync(Interval, stoppingToken)) return;
+        }
+    }
+}

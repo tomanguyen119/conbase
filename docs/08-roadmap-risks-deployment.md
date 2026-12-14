@@ -21,6 +21,7 @@
 | S6 – Project Benchmark | 31 chỉ số chuẩn hóa 6 nhóm có định nghĩa/công thức/nguồn; bộ dữ liệu theo ngày từ chứng từ thật; chỉ so sánh công trình tương đồng; số mẫu + “Không đủ mẫu”; quyền theo nhóm và phạm vi; xếp hạng, rủi ro chi phí, NCC; benchmark ngành theo đồng ý, ẩn danh, ngưỡng 5 DN/10 dự án; agent OBSERVE | ✅ Xong |
 | S7 – Sustainability & Carbon | Phát thải = hoạt động × hệ số, Scope 1/2/3; không hệ số cài sẵn, hệ số có nguồn/năm/phiên bản/phạm vi/phương pháp; thiếu hệ số → chưa tính, không bằng 0, tự tính lại; dữ liệu tự động từ phiếu kho + nhật ký thiết bị, nhập tay có chứng từ; chưa xác minh mặc định, không tự xác minh; dashboard + mức đầy đủ + giả định; bất thường, phương án vật liệu, mục tiêu, báo cáo nháp; agent OBSERVE | ✅ Xong |
 | S8 – Client Portal | Tài khoản CLIENT tách biệt, chỉ API cổng (nội bộ 403), đổi projectId → 404; lớp công bố (tài liệu ghim phiên bản, ảnh, vấn đề, BIM, báo cáo chốt số liệu); mục tiến độ/mốc/nghiệm thu/tài chính do nhà thầu bật; phê duyệt có xác thực lại + lịch sử + audit + sự kiện; trao đổi hai chiều; trợ lý CĐT theo quyền người hỏi | ✅ Xong |
+| S9 – Unified Intelligence | CEO 360 + 4 bảng vai trò; rủi ro dự án 15 yếu tố/6 mảng có ngưỡng, loại dữ liệu, thời điểm, nguồn; mảng không có quyền bị ẩn và không vào điểm; khuyến nghị liên phân hệ có căn cứ, người quyết định, tự hết hiệu lực; Hỏi Conbase (Ctrl+J) theo quy tắc, không SQL/LLM; App Launcher; tích hợp sự kiện (checkpoint, thử lại, dead-letter, mã truy vết); ma trận mức tự chủ chỉ hạ mức; agent tổng hợp DRAFT/OBSERVE chỉ đọc | ✅ Xong |
 
 **9 năng lực chiến lược (S0–S9)**: audit, gap CSDL/API, rủi ro và thứ tự triển khai ở [tài liệu 10](10-strategic-audit.md).
 
@@ -135,6 +136,14 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 - Phiên đăng nhập được lưu đệm trạng thái 15 giây: khóa tài khoản CĐT có hiệu lực ngay ở cổng (403) và ở lần đăng nhập sau (401); token cũ hết hạn sau tối đa 15 phút.
 - Không có agent AI OS cho cổng: CĐT không được dùng agent có quyền rộng hơn tài khoản của mình.
 
+### 1n. Giới hạn đã biết của S9
+- “Hỏi Conbase” phân loại bằng từ khóa (không dấu) cho 10 ý định; câu hỏi tự do ngoài các ý định nhận gợi ý cách hỏi. Không dùng LLM nên không trả lời câu hỏi mở.
+- Ngưỡng rủi ro là hằng số trong `RiskEngine` (ghi bằng chữ ở từng yếu tố), chưa cấu hình theo doanh nghiệp.
+- Đánh giá đã lưu một bản/ngày/dự án; tác vụ nền 5 phút/lần cho hàng đợi sự kiện và mỗi ngày một lần cho toàn bộ – số trực tiếp luôn có ở tab Tổng hợp 360.
+- Lợi nhuận danh mục lấy từ ảnh chụp lợi nhuận gần nhất; dự án chưa có ngân sách và chưa có chi phí không được tính vào số dự báo.
+- Ma trận mức tự chủ chỉ hạ mức thực thi; không có “nâng mức tạm thời”. Agent tổng hợp chưa có eval suite riêng (công cụ chỉ đọc, dùng lại kiểm thử của dịch vụ).
+- 22 sự kiện `Project.RiskEscalated` trên CSDL dev sinh ra trước khi sửa quy tắc “lần đánh giá định kỳ đầu là mốc nền” vẫn còn (đầu ra thật của hệ thống, không xóa).
+
 ## 2. Rủi ro & biện pháp
 
 | Rủi ro | Mức | Biện pháp |
@@ -221,4 +230,11 @@ node e2e/client-portal.e2e.cjs                 # S8: bật cổng + tạo tài k
                                                #     → Gantt + bảng, tải phiên bản đã công bố → VIEWER không được quyết định (403)
                                                #     → sai mật khẩu bị từ chối, đúng → đã duyệt “Đã xác thực lại” + audit → trợ lý (không lộ chi phí)
                                                #     → làm rõ của CĐT được nhà thầu trả lời trong UI → điện thoại không tràn ngang
+node e2e/unified.e2e.cjs                       # S9: dự án (WBS lẽ ra xong hôm qua) + hợp đồng CĐT + sự kiện chậm mặt bằng chưa khiếu nại
+                                               #     → /apps → /intelligence CEO 360 + 5 tab vai trò → Tổng hợp 360: chưa tính = Chưa đánh giá
+                                               #     → Tính lại → Nghiêm trọng, yếu tố có loại/nguồn, không biên 100% khi chưa có chi phí
+                                               #     → DELAY_CLAIM: bỏ qua thiếu lý do bị chặn, Nhận xử lý, tính lại giữ quyết định
+                                               #     → Ctrl+J: câu ngắn bị chặn, câu dòng tiền, câu dự án có nhãn dữ liệu → mở dự án
+                                               #     → agent tổng hợp DRAFT, thêm/ngừng giới hạn mức tự chủ → kỹ sư: ẩn hợp đồng/chi phí/
+                                               #       dòng tiền, API 403 khi quyết định/sửa ma trận/cài agent, điện thoại không tràn ngang
 ```

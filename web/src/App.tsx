@@ -20,6 +20,8 @@ const ProjectListPage = lazy(() => import('./pages/projects/ProjectListPage'));
 const BimModelPage = lazy(() => import('./pages/bim/BimModelPage'));
 const BenchmarkPage = lazy(() => import('./pages/benchmark/BenchmarkPage'));
 const SustainabilityPage = lazy(() => import('./pages/carbon/SustainabilityPage'));
+const IntelligencePage = lazy(() => import('./pages/intelligence/IntelligencePage'));
+const AppLauncherPage = lazy(() => import('./pages/intelligence/AppLauncherPage'));
 const ProjectDetailPage = lazy(() => import('./pages/projects/ProjectDetailPage'));
 const ProjectFormPage = lazy(() => import('./pages/projects/ProjectFormPage'));
 const PartnerListPage = lazy(() => import('./pages/partners/PartnerListPage'));
@@ -213,6 +215,8 @@ const router = createBrowserRouter([
         { path: 'cashflow', element: S(<Gate perm={P.fin.cashflowView}><CashflowPage /></Gate>) },
         { path: 'benchmark', element: S(<Gate perm={P.bmk.view}><BenchmarkPage /></Gate>) },
         { path: 'sustainability', element: S(<Gate perm={P.esg.view}><SustainabilityPage /></Gate>) },
+        { path: 'intelligence', element: S(<Gate perm={P.intel.view}><IntelligencePage /></Gate>) },
+        { path: 'apps', element: S(<AppLauncherPage />) },
         { path: 'payables', element: S(<Gate perm={P.fin.payableView}><PayableListPage /></Gate>) },
         { path: 'payables/:id', element: S(<Gate perm={P.fin.payableView}><PayableDetailPage /></Gate>) },
         { path: 'receivables', element: S(<Gate perm={P.fin.receivableView}><ReceivableListPage /></Gate>) },

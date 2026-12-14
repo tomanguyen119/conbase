@@ -14,6 +14,7 @@ import { aiosApi } from '../../services/aiosApi';
 import { P } from '../../types/permissions';
 import type { AgentListItem, BusinessEvent, CommandCenterOverview, RunListItem, WorkflowDto } from '../../types/aios';
 import { fmtDateTime, fmtNumber } from '../../utils/format';
+import { AutonomyTab } from '../../modules/unified/AutonomyTab';
 import { agentStatus, domains, eventStatus, levelInfo, rate, runStatus, stepTypes, triggers, usd } from '../../modules/aios/labels';
 
 /** Emergency stop: everything an agent could do stops at once; events are still recorded (and suppressed). */
@@ -282,13 +283,14 @@ export default function CommandCenterPage() {
           {o.waitingApproval > 0 && <Alert tone="warning">Có {o.waitingApproval} lượt chạy đang chờ người duyệt. <Link className="font-medium underline" to="/ai/proposals">Mở danh sách đề xuất</Link>.</Alert>}
           <Tabs idPrefix="aios" value={tab} onChange={k => setSp({ tab: k }, { replace: true })} items={[
             { key: 'agents', label: 'Agent', count: o.agents.length }, { key: 'runs', label: 'Lượt chạy' }, { key: 'workflows', label: 'Quy trình' },
-            { key: 'events', label: 'Sự kiện' }, { key: 'cost', label: 'Chi phí' },
+            { key: 'events', label: 'Sự kiện' }, { key: 'autonomy', label: 'Mức tự chủ' }, { key: 'cost', label: 'Chi phí' },
           ]} />
           <div role="tabpanel" id={`aios-panel-${tab}`} aria-labelledby={`aios-${tab}`}>
             {tab === 'agents' && <AgentsTab agents={o.agents} />}
             {tab === 'runs' && <RunsTab />}
             {tab === 'workflows' && <WorkflowsTab />}
             {tab === 'events' && <EventsTab />}
+            {tab === 'autonomy' && <AutonomyTab agents={o.agents} />}
             {tab === 'cost' && <CostTab />}
           </div>
         </div>

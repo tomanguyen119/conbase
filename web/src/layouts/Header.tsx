@@ -10,6 +10,7 @@ import { P } from '../types/permissions';
 import { fmtDateTime, initials } from '../utils/format';
 import { Breadcrumb } from './Breadcrumb';
 import { Logo } from './Sidebar';
+import { CommandBox } from '../modules/unified/CommandBox';
 
 function useOutside(ref: React.RefObject<HTMLElement>, onOut: () => void) {
   useEffect(() => {
@@ -187,11 +188,13 @@ export function Header() {
       <div className="flex h-14 items-center gap-3 px-4 lg:hidden">
         <div className="rounded-lg bg-navy p-1"><Logo compact /></div>
         <div className="min-w-0 flex-1"><Breadcrumb /></div>
+        <CommandBox />
         <Notifications />
       </div>
       <div className="hidden h-16 items-center gap-4 px-6 lg:flex">
         <div className="min-w-[180px] flex-1"><Breadcrumb /></div>
         <GlobalSearch />
+        <CommandBox shortcut />
         <CompanySwitcher inHeader />
         <QuickCreate />
         <Notifications />
