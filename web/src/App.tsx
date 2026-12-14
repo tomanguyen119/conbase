@@ -51,6 +51,7 @@ const StudioSchedulesPage = lazy(() => import('./pages/studio/StudioDistribution
 const StudioExportsPage = lazy(() => import('./pages/studio/StudioDistributionPages').then(m => ({ default: m.StudioExportsPage })));
 const StudioDashboardBuilderPage = lazy(() => import('./pages/studio/StudioDashboardBuilderPage'));
 const StudioDashboardListPage = lazy(() => import('./pages/studio/StudioDashboardPages').then(m => ({ default: m.StudioDashboardListPage })));
+const StudioInsightsPage = lazy(() => import('./pages/studio/InsightsPage'));
 const StudioDashboardViewPage = lazy(() => import('./pages/studio/StudioDashboardPages').then(m => ({ default: m.StudioDashboardViewPage })));
 const ReportListPage = lazy(() => import('./pages/analytics/ReportPages').then(m => ({ default: m.ReportListPage })));
 const ReportEditorPage = lazy(() => import('./pages/analytics/ReportPages').then(m => ({ default: m.ReportEditorPage })));
@@ -256,6 +257,7 @@ const router = createBrowserRouter([
         { path: 'studio/reports/new', element: S(<Gate perm={P.rpt.manage}><StudioReportBuilderPage /></Gate>) },
         { path: 'studio/reports/:id', element: S(<Gate perm={[P.rpt.view, P.rpt.manage]}><StudioReportViewPage /></Gate>) },
         { path: 'studio/reports/:id/edit', element: S(<Gate perm={P.rpt.manage}><StudioReportBuilderPage /></Gate>) },
+        { path: 'studio/insights', element: S(<Gate perm={[P.rpt.view, P.rpt.manage, P.rpt.dashboardManage]}><StudioInsightsPage /></Gate>) },
         { path: 'studio/dashboards', element: S(<Gate perm={[P.rpt.view, P.rpt.manage, P.rpt.dashboardManage]}><StudioDashboardListPage /></Gate>) },
         { path: 'studio/dashboards/new', element: S(<Gate perm={P.rpt.dashboardManage}><StudioDashboardBuilderPage /></Gate>) },
         { path: 'studio/dashboards/:id', element: S(<Gate perm={[P.rpt.view, P.rpt.manage, P.rpt.dashboardManage]}><StudioDashboardViewPage /></Gate>) },

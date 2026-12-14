@@ -335,3 +335,14 @@ Quyền mới: `ops.issue.report`, `ops.issue.manage`, `ops.issue.verify`, `fin.
 | Không ánh xạ sai lặng lẽ | Mã lạ, độ chắc chắn thấp/trung bình, cụm từ không có dữ liệu, chỉ tiêu tự thêm → cảnh báo hiển thị trước khi áp dụng | `StudioAiTests`, Vitest |
 | Không bịa số liệu | Số liệu chỉ từ xem trước của máy chủ; câu giải thích có số không kiểm chứng bị bỏ; nguồn số liệu do máy chủ dựng | `StudioAiTests` |
 | Ngân sách & lịch sử | Kiểm tra ngân sách AI trước mỗi lượt; mức dùng `ai.UsageLog`; mọi yêu cầu ghi `rpt.AiGeneration`; lịch sử chỉ của chính người dùng | `StudioAiTests` |
+
+## Quy tắc Report Studio – Phân tích nâng cao (Phase 7)
+
+| Quy tắc | Cách thực thi | Kiểm thử |
+|---|---|---|
+| Chỉ truy vấn đã kiểm soát | Dự báo/bất thường/biến động/liên phân hệ chỉ gọi Semantic Query Engine (chỉ số đã định nghĩa, tham số hóa, `EXECUTE AS` tài khoản chỉ đọc, giới hạn dòng); không SQL tự do; mọi truy vấn ghi `rpt.QueryLog` origin `INSIGHT` | `StudioInsightTests` |
+| Quyền người xem, mỗi lần chạy | Kiểm tra `rpt.report.view` / `rpt.report.manage` / `rpt.dashboard.manage`, quyền nguồn và trường nhạy cảm, phạm vi dự án khi phân tích và khi widget `INSIGHT` chạy trên dashboard; chỉ số không có quyền → *Không có quyền*, không tính | `StudioInsightTests` (PM chỉ thấy dự án A), E2E |
+| Không trình bày dự báo như thực tế | Điểm dự báo có loại `FORECAST`, nhãn “Dự báo – không phải số thực tế”; tháng chưa đủ là `PARTIAL`; thiếu dữ liệu → `INSUFFICIENT`, không có số dự báo | `StudioInsightTests`, Vitest |
+| AI không bịa số, không vượt quyền | AI chỉ nhận dữ kiện đã tính (không SQL, không tên view, không dữ liệu ngoài quyền); ý không trích căn cứ hoặc có số không nằm trong căn cứ bị bỏ; cần `ai.assistant.use`, kiểm ngân sách, ghi `ai.UsageLog` `STUDIO_INSIGHT` | `StudioInsightTests`, `StudioInsightMathTests` |
+| Khuyến nghị chỉ là tư vấn | Khuyến nghị có căn cứ và liên kết phân hệ; hệ thống không tự duyệt, không ghi dữ liệu nghiệp vụ, không chuyển tiền | `StudioInsightTests` |
+| Lịch sử | `rpt.InsightRun` cho mỗi lần phân tích; lịch sử chỉ của chính người dùng | `StudioInsightTests` |

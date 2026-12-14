@@ -11,6 +11,7 @@ import type {
 import type { AiGenerationRow, StudioAiInput, StudioAiResult } from '../types/studio';
 import type { TemplateAnalysis, TemplateListItem, TemplateMappingOverride } from '../types/studio';
 import type { ExportJobDto, ExportRequest, RecipientCandidate, ScheduleDto, ScheduleInput, ScheduleRunDto } from '../types/studio';
+import type { InsightRequest, InsightResult, InsightRunRow } from '../types/studio';
 import type { FormulaCheck, MeasureInput, MeasureVersion, ModelField, ModelMeasure, QueryLogRow, SemanticModelDto, SemanticQuery, SemanticResult } from '../types/studio';
 
 export const studioApi = {
@@ -74,4 +75,8 @@ export const studioApi = {
   scheduleRuns: (id: number) => http.get<ScheduleRunDto[]>(`/api/studio/schedules/${id}/runs`),
   recipients: (search?: string) => http.get<RecipientCandidate[]>('/api/studio/schedules/recipients', search ? { search } : undefined),
   previewReport: (definition: StudioReportDefinition, parameters: Record<string, ParamValue>) => http.post<StudioReportRun>('/api/studio/reports/preview', { definition, parameters }),
+
+  // Phase 7 – forecasts / anomalies / variance / cross-module rules, computed from governed measures with the caller's rights; AI only rewords the facts
+  analyzeInsight: (r: InsightRequest) => http.post<InsightResult>('/api/studio/insights/analyze', r),
+  insightHistory: () => http.get<InsightRunRow[]>('/api/studio/insights/history'),
 };

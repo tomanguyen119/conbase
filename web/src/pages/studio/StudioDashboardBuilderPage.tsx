@@ -17,9 +17,10 @@ import { useCrumb } from '../../stores/breadcrumbStore';
 import { AiGeneratorDialog } from '../../modules/studio/aiGenerator';
 import { useCan } from '../../hooks/usePermission';
 import { P } from '../../types/permissions';
+import type { InsightWidgetKind } from '../../types/studio';
 import type { DashboardWidget, SemanticCalculation, SemanticDimensionRef, SemanticModelDto, StudioDashboardDefinition, WidgetRun, WidgetType } from '../../types/studio';
 
-const widgetTypeLabel: Record<WidgetType, string> = { KPI: 'Thẻ KPI', BAR: 'Cột', LINE: 'Đường', AREA: 'Vùng', PIE: 'Tròn', DONUT: 'Vành khuyên', TABLE: 'Bảng' };
+const widgetTypeLabel: Record<WidgetType, string> = { KPI: 'Thẻ KPI', BAR: 'Cột', LINE: 'Đường', AREA: 'Vùng', PIE: 'Tròn', DONUT: 'Vành khuyên', TABLE: 'Bảng', INSIGHT: 'Phân tích (AI Insight)' };
 const spanLabel: Record<number, string> = { 3: '1/4', 4: '1/3', 6: '1/2', 8: '2/3', 12: 'Toàn chiều rộng' };
 const spanClass: Record<number, string> = { 3: 'lg:col-span-3', 4: 'lg:col-span-4', 6: 'lg:col-span-6', 8: 'lg:col-span-8', 12: 'lg:col-span-12' };
 const charts: WidgetType[] = ['BAR', 'LINE', 'AREA', 'PIE', 'DONUT'];
@@ -27,8 +28,10 @@ const charts: WidgetType[] = ['BAR', 'LINE', 'AREA', 'PIE', 'DONUT'];
 const newId = () => `w${Date.now().toString(36)}${Math.floor(Math.random() * 1000).toString(36)}`;
 const blank = (type: WidgetType): DashboardWidget => ({
   id: newId(), type, title: widgetTypeLabel[type], measures: [], dimensions: [], filters: [], sort: [], limit: null, span: type === 'KPI' ? 12 : 6,
-  crossFilter: type !== 'KPI', drillPath: [], drillReportId: null, drillReportParameter: null,
+  crossFilter: type !== 'KPI' && type !== 'INSIGHT', drillPath: [], drillReportId: null, drillReportParameter: null,
+  ...(type === 'INSIGHT' ? { span: 12, insight: { kind: 'FORECAST' as const, months: 12, horizon: 3 } } : {}),
 });
+const insightKindLabel: Record<InsightWidgetKind, string> = { FORECAST: 'Dự báo (1 chỉ số, theo tháng)', ANOMALY: 'Bất thường (1 chỉ số, 1 chiều)', RECOMMENDATIONS: 'Cảnh báo & khuyến nghị liên phân hệ' };
 const emptyDef: StudioDashboardDefinition = { widgets: [blank('KPI')], filters: [], fixedFilters: [], calculations: [] };
 
 /** Dashboard builder: settings (name, global filters) · data (measures, calculations, dimensions) · canvas (widgets on a 12-column grid) · widget properties. */
@@ -109,7 +112,7 @@ export default function StudioDashboardBuilderPage() {
     const ref: SemanticDimensionRef = { dimension: code, bucket: code === 'TIME' ? 'MONTH' : null };
     setWidget({ ...widget, dimensions: oneDim ? [ref] : [...(widget.dimensions ?? []), ref], drillPath: oneDim ? widget.drillPath : [] });
   };
-  const single = !!widget && widget.type !== 'KPI' && (widget.dimensions ?? []).length === 1;
+  const single = !!widget && widget.type !== 'KPI' && widget.type !== 'INSIGHT' && (widget.dimensions ?? []).length === 1;
   const levels = widget ? [...(widget.dimensions ?? []).slice(0, 1), ...(widget.drillPath ?? [])] : [];
   const reportParams = (drillReport.data?.definition.parameters ?? []).filter(p => ['EQ', 'IN'].includes(p.op) && levels.some(l => l.dimension === p.dimension)
     && dims.find(d => d.dimensionCode === p.dimension)?.dimensionType !== 'TIME');
@@ -277,9 +280,35 @@ export default function StudioDashboardBuilderPage() {
                   <Select value={widget.type} onChange={e => {
                     const t = e.target.value as WidgetType;
                     const dimsNow = t === 'KPI' ? [] : charts.includes(t) ? (widget.dimensions ?? []).slice(0, 1) : widget.dimensions ?? [];
-                    setWidget({ ...widget, type: t, dimensions: dimsNow, crossFilter: t !== 'KPI' && widget.crossFilter, drillPath: dimsNow.length === 1 ? widget.drillPath : [] });
+                    setWidget({ ...widget, type: t, dimensions: dimsNow, crossFilter: t !== 'KPI' && t !== 'INSIGHT' && widget.crossFilter, drillPath: dimsNow.length === 1 && t !== 'INSIGHT' ? widget.drillPath : [],
+                      insight: t === 'INSIGHT' ? widget.insight ?? { kind: 'FORECAST', months: 12, horizon: 3 } : null, ...(t === 'INSIGHT' ? { drillReportId: null, drillReportParameter: null, sort: [], limit: null } : {}) });
                   }}>{(Object.keys(widgetTypeLabel) as WidgetType[]).map(t => <option key={t} value={t}>{widgetTypeLabel[t]}</option>)}</Select>
                 </Field>
+                {widget.type === 'INSIGHT' && widget.insight && (
+                  <fieldset className="space-y-2 rounded-lg border border-line p-3">
+                    <legend className="px-1 text-sm font-medium text-ink">Phân tích</legend>
+                    <Field label="Loại phân tích">
+                      <Select value={widget.insight.kind} onChange={e => setWidget({ ...widget, insight: { ...widget.insight!, kind: e.target.value as InsightWidgetKind, groupBy: null } })}>
+                        {(Object.keys(insightKindLabel) as InsightWidgetKind[]).map(k => <option key={k} value={k}>{insightKindLabel[k]}</option>)}
+                      </Select>
+                    </Field>
+                    {widget.insight.kind === 'ANOMALY' && (
+                      <Field label="So sánh trong cùng" hint="Chiều khác chiều phân tích, không phải thời gian">
+                        <Select value={widget.insight.groupBy ?? ''} onChange={e => setWidget({ ...widget, insight: { ...widget.insight!, groupBy: e.target.value || null } })}>
+                          <option value="">— Toàn bộ —</option>
+                          {dims.filter(d => d.dimensionType === 'ATTRIBUTE').map(d => <option key={d.dimensionCode} value={d.dimensionCode}>{d.displayName}</option>)}
+                        </Select>
+                      </Field>
+                    )}
+                    {widget.insight.kind !== 'RECOMMENDATIONS' && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <Field label="Số tháng lịch sử"><Input type="number" min={6} max={36} value={widget.insight.months ?? 12} onChange={e => setWidget({ ...widget, insight: { ...widget.insight!, months: Number(e.target.value) } })} /></Field>
+                        {widget.insight.kind === 'FORECAST' && <Field label="Số tháng dự báo"><Input type="number" min={1} max={12} value={widget.insight.horizon ?? 3} onChange={e => setWidget({ ...widget, insight: { ...widget.insight!, horizon: Number(e.target.value) } })} /></Field>}
+                      </div>
+                    )}
+                    <p className="text-xs text-ink-muted">{widget.insight.kind === 'FORECAST' ? 'Chọn đúng 1 chỉ số, không chọn chiều.' : widget.insight.kind === 'ANOMALY' ? 'Chọn 1 chỉ số và 1 chiều (Thời gian = theo tháng).' : 'Chọn 2–12 chỉ số; chiều mặc định là Dự án.'} Bộ lọc thời gian của dashboard không áp dụng – phân tích dùng cửa sổ thời gian riêng.</p>
+                  </fieldset>
+                )}
                 <Field label="Tiêu đề widget"><Input value={widget.title ?? ''} maxLength={200} onChange={e => setWidget({ ...widget, title: e.target.value })} /></Field>
                 <Field label="Độ rộng widget">
                   <Select value={widget.span} onChange={e => setWidget({ ...widget, span: Number(e.target.value) })}>{Object.entries(spanLabel).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
@@ -319,7 +348,7 @@ export default function StudioDashboardBuilderPage() {
                     )}
                   </div>
                 )}
-                {widget.type !== 'KPI' && (widget.measures ?? []).length > 0 && (
+                {widget.type !== 'KPI' && widget.type !== 'INSIGHT' && (widget.measures ?? []).length > 0 && (
                   <div className="grid grid-cols-2 gap-2">
                     <Field label="Sắp xếp theo">
                       <Select value={widget.sort?.[0]?.key ?? ''} onChange={e => setWidget({ ...widget, sort: e.target.value ? [{ key: e.target.value, desc: true }] : [] })}>

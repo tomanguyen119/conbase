@@ -8,7 +8,7 @@ namespace Conbase.Infrastructure.Repositories;
 
 /// <summary>Reports and dashboards are visible to their owner, to everyone in the tenant when IsShared, or to the users / roles they are shared with.</summary>
 public sealed class ReportRepository(IDbSession db) : RepositoryBase(db), IReportRepository, IStudioReportRepository, IStudioDashboardRepository,
-    Conbase.Application.Analytics.Semantic.IStudioAiRepository, Conbase.Application.Analytics.Semantic.IStudioTemplateRepository
+    Conbase.Application.Analytics.Semantic.IStudioAiRepository, Conbase.Application.Analytics.Semantic.IStudioTemplateRepository, Conbase.Application.Analytics.Semantic.IStudioInsightRepository
 {
     private const string MyRoles = """
         (SELECT a.RoleId FROM core.RoleAssignment a WHERE a.TenantId = @tenantId AND a.IsDeleted = 0
@@ -341,6 +341,22 @@ public sealed class ReportRepository(IDbSession db) : RepositoryBase(db), IRepor
         (await QueryAsync<Conbase.Application.Analytics.Semantic.AiGenerationRow>("""
         SELECT TOP (@take) Id, TargetKind, Mode, Prompt, Status, Message, Model, Attempts, TokensIn, TokensOut, DurationMs, CreatedAt
         FROM rpt.AiGeneration WHERE TenantId = @tenantId AND UserId = @userId ORDER BY CreatedAt DESC, Id DESC
+        """, new { tenantId, userId, take })).ToList();
+
+    // ------------------------------------------------------------------ insight runs (history of the user's own analyses)
+    public Task<long> InsertInsightRunAsync(Conbase.Application.Analytics.Semantic.InsightRunInsert r) => ScalarAsync<long>("""
+        INSERT rpt.InsightRun (TenantId, CompanyId, UserId, Kind, MeasureCode, DimensionCode, RequestJson, Status, FindingCount, AnomalyCount,
+            RecommendationCount, Summary, NarrativeStatus, Narrative, Model, TokensIn, TokensOut, DurationMs)
+        OUTPUT inserted.Id
+        VALUES (@TenantId, @CompanyId, @UserId, @Kind, @MeasureCode, @DimensionCode, @RequestJson, @Status, @FindingCount, @AnomalyCount,
+            @RecommendationCount, @Summary, @NarrativeStatus, @Narrative, @Model, @TokensIn, @TokensOut, @DurationMs)
+        """, r);
+
+    public async Task<IReadOnlyList<Conbase.Application.Analytics.Semantic.InsightRunRow>> InsightRunsAsync(long tenantId, long userId, int take) =>
+        (await QueryAsync<Conbase.Application.Analytics.Semantic.InsightRunRow>("""
+        SELECT TOP (@take) Id, Kind, MeasureCode, DimensionCode, RequestJson, Status, FindingCount, AnomalyCount, RecommendationCount, Summary,
+            NarrativeStatus, Model, DurationMs, CreatedAt
+        FROM rpt.InsightRun WHERE TenantId = @tenantId AND UserId = @userId ORDER BY CreatedAt DESC, Id DESC
         """, new { tenantId, userId, take })).ToList();
 
     // ------------------------------------------------------------------ report templates (private to the uploader)

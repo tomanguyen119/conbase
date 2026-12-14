@@ -16,7 +16,13 @@ namespace Conbase.Application.Analytics.Semantic;
 public sealed record DashboardWidget(string Id, string Type, string? Title = null, IReadOnlyList<string>? Measures = null,
     IReadOnlyList<SemanticDimensionRef>? Dimensions = null, IReadOnlyList<SemanticFilter>? Filters = null, IReadOnlyList<SemanticSort>? Sort = null,
     int? Limit = null, int Span = 6, bool CrossFilter = true, IReadOnlyList<SemanticDimensionRef>? DrillPath = null, long? DrillReportId = null,
-    string? DrillReportParameter = null);
+    string? DrillReportParameter = null, InsightWidget? Insight = null);
+
+/// <summary>
+/// INSIGHT widget (Phase 7): FORECAST (one measure, monthly), ANOMALY (one measure on one dimension, optional peer group) or RECOMMENDATIONS
+/// (cross-module rules on several measures by one attribute, default PROJECT). Computed at view time with the viewer's rights.
+/// </summary>
+public sealed record InsightWidget(string Kind, string? GroupBy = null, int? Months = null, int? Horizon = null);
 
 /// <summary>Filters: global controls the viewer sets (dimension + operator fixed by the author). FixedFilters: always applied.</summary>
 public sealed record StudioDashboardDefinition(IReadOnlyList<DashboardWidget> Widgets, IReadOnlyList<ReportParameter>? Filters = null,
@@ -53,7 +59,7 @@ public sealed record DrillThroughLink(long ReportId, string ReportName, string P
 /// <param name="Notes">Filters that do not apply to this widget's measures – said explicitly, never ignored silently.</param>
 public sealed record WidgetRun(string Id, string Type, string? Title, int Span, SemanticDimensionRef? Dimension, SemanticDimensionRef? Next, int DrillLevel,
     IReadOnlyList<DrillStep> Trail, bool CrossFilter, DrillThroughLink? DrillThrough, SemanticResult? Result, string? Error, bool Denied,
-    IReadOnlyList<string> Notes);
+    IReadOnlyList<string> Notes, InsightResult? Insight = null);
 public sealed record StudioDashboardRun(long? DashboardId, string? DashboardName, int? Version, DateTime RunAt, IReadOnlyList<AppliedParameter> Filters,
     IReadOnlyList<AppliedSelection> Selections, IReadOnlyList<WidgetRun> Widgets);
 
@@ -84,10 +90,12 @@ public interface IStudioDashboardRepository
 /// measures is reported on that widget, never silently dropped. Sharing / visibility reuse rpt.Dashboard + rpt.Share.
 /// </summary>
 public sealed partial class StudioDashboardService(IStudioDashboardRepository repo, IReportRepository reports, IStudioReportRepository studioReports,
-    SemanticQueryService semantic, SemanticModelService model, IAuthorizationService authz, ICurrentUser me, IAuditService audit, IDbSession db)
+    SemanticQueryService semantic, SemanticModelService model, IAuthorizationService authz, ICurrentUser me, IAuditService audit, IDbSession db,
+    StudioInsightService insights)
 {
     public const int MaxWidgets = 16, MaxFilters = 6, MaxDrillLevels = 3, MaxKeyLength = 200, MaxSelections = 6;
-    public static readonly string[] WidgetTypes = ["KPI", "BAR", "LINE", "AREA", "PIE", "DONUT", "TABLE"];
+    public static readonly string[] WidgetTypes = ["KPI", "BAR", "LINE", "AREA", "PIE", "DONUT", "TABLE", "INSIGHT"];
+    public static readonly string[] InsightKinds = ["FORECAST", "ANOMALY", "RECOMMENDATIONS"];
     public static readonly int[] Spans = [3, 4, 6, 8, 12];
     private static readonly string[] Charts = ["BAR", "LINE", "AREA", "PIE", "DONUT"];
     private static readonly string[] BucketOrder = [DateBuckets.Year, DateBuckets.Quarter, DateBuckets.Month, DateBuckets.Day];
@@ -212,6 +220,11 @@ public sealed partial class StudioDashboardService(IStudioDashboardRepository re
             filters.AddRange(w.Filters ?? []);
             if (lv is not null) filters.AddRange(lv.Filters);
 
+            if (w.Type == "INSIGHT")
+            {
+                runs.Add(await RunInsightAsync(w, filters, notes, origin, ct));
+                continue;
+            }
             var dims = lv is null ? (w.Type == "KPI" ? [] : w.Dimensions ?? []) : [lv.Dim];
             var next = lv is not null && lv.Index < lv.Depth ? w.DrillPath![lv.Index] : null;
             var through = lv is null ? null : await DrillThroughAsync(w, lv.Dim);
@@ -235,10 +248,40 @@ public sealed partial class StudioDashboardService(IStudioDashboardRepository re
         return new StudioDashboardRun(id, name, version, DateTime.UtcNow, applied, selections.Select(s => s.Applied).ToList(), runs);
     }
 
+    internal static InsightRequest InsightRequestOf(DashboardWidget w, IReadOnlyList<SemanticFilter> filters) => w.Insight!.Kind switch
+    {
+        "FORECAST" => new InsightRequest("FORECAST", (w.Measures ?? [])[0], Months: w.Insight.Months, Horizon: w.Insight.Horizon, Filters: filters),
+        "ANOMALY" => new InsightRequest("ANOMALY", (w.Measures ?? [])[0], (w.Dimensions ?? [])[0].Dimension, w.Insight.GroupBy, w.Insight.Months, Filters: filters),
+        _ => new InsightRequest("CROSS_MODULE", Dimension: (w.Dimensions ?? []).FirstOrDefault()?.Dimension ?? "PROJECT", Measures: w.Measures, Filters: filters),
+    };
+
+    /// <summary>
+    /// An INSIGHT widget as the viewer. Forecast / monthly anomalies choose their own time window, so a time filter of the dashboard is set aside
+    /// and said on the widget.
+    /// </summary>
+    private async Task<WidgetRun> RunInsightAsync(DashboardWidget w, List<SemanticFilter> filters, List<string> notes, string origin, CancellationToken ct)
+    {
+        var m = await model.LoadAsync();
+        var time = m.Dimensions.First(d => d.DimensionType == "TIME" && d.IsActive).DimensionCode;
+        var ownWindow = w.Insight!.Kind == "FORECAST" || (w.Insight.Kind == "ANOMALY" && (w.Dimensions ?? []).FirstOrDefault()?.Dimension == time);
+        if (ownWindow && filters.Any(f => (f.Dimension ?? "").Trim().ToUpperInvariant() == time))
+        {
+            filters = filters.Where(f => (f.Dimension ?? "").Trim().ToUpperInvariant() != time).ToList();
+            notes.Add("Bộ lọc thời gian không áp dụng: phân tích dùng cửa sổ thời gian riêng.");
+        }
+        try
+        {
+            var r = await insights.ComputeAsync(InsightRequestOf(w, filters), origin, ct);
+            return new WidgetRun(w.Id, w.Type, w.Title, w.Span, null, null, 0, [], false, null, null, null, false, notes, r);
+        }
+        catch (ForbiddenException e) { return new WidgetRun(w.Id, w.Type, w.Title, w.Span, null, null, 0, [], false, null, null, e.Message, true, []); }
+        catch (ValidationException e) { return new WidgetRun(w.Id, w.Type, w.Title, w.Span, null, null, 0, [], false, null, null, e.Message, false, notes); }
+    }
+
     /// <summary>Null for widgets without exactly one dimension (KPI, multi-column tables): they neither drill nor cross-filter.</summary>
     private static Level? LevelOf(SemanticModel m, DashboardWidget w, IReadOnlyList<DashboardPick> picks)
     {
-        if (w.Type == "KPI" || w.Dimensions is not { Count: 1 })
+        if (w.Type is "KPI" or "INSIGHT" || w.Dimensions is not { Count: 1 })
         {
             if (picks.Count > 0) throw ValidationException.For("drill", $"Widget “{w.Title ?? w.Id}” không đi sâu được.");
             return null;
@@ -308,8 +351,10 @@ public sealed partial class StudioDashboardService(IStudioDashboardRepository re
                     Id = (w.Id ?? "").Trim(), Type = type, Title = string.IsNullOrWhiteSpace(w.Title) ? null : w.Title.Trim(),
                     Measures = (w.Measures ?? []).Select(U).ToList(), Dimensions = dims, Filters = w.Filters ?? [], Sort = w.Sort ?? [],
                     Span = Spans.Contains(w.Span) ? w.Span : 6,
-                    CrossFilter = w.CrossFilter && type != "KPI" && dims.Count == 1,
-                    DrillPath = (w.DrillPath ?? []).Where(x => x is not null).Select(Dim).ToList(),
+                    CrossFilter = w.CrossFilter && type is not ("KPI" or "INSIGHT") && dims.Count == 1,
+                    DrillPath = type == "INSIGHT" ? [] : (w.DrillPath ?? []).Where(x => x is not null).Select(Dim).ToList(),
+                    Insight = type != "INSIGHT" || w.Insight is null ? null
+                        : w.Insight with { Kind = U(w.Insight.Kind), GroupBy = string.IsNullOrWhiteSpace(w.Insight.GroupBy) ? null : U(w.Insight.GroupBy) },
                     DrillReportParameter = string.IsNullOrWhiteSpace(w.DrillReportParameter) ? null : U(w.DrillReportParameter),
                 };
             }).ToList(),
@@ -350,6 +395,40 @@ public sealed partial class StudioDashboardService(IStudioDashboardRepository re
                 throw ValidationException.For("filters", $"Bộ lọc “{p.Label}” không áp dụng cho chỉ số của widget nào.");
     }
 
+    private async Task ValidateInsightWidgetAsync(SemanticModel m, DashboardWidget w, string label)
+    {
+        var i = w.Insight ?? throw ValidationException.For("widgets", $"Widget phân tích “{label}”: chọn loại phân tích.");
+        if (!InsightKinds.Contains(i.Kind)) throw ValidationException.For("widgets", $"Widget “{label}”: loại phân tích '{i.Kind}' không hợp lệ.");
+        if (w.DrillReportId is not null) throw ValidationException.For("widgets", $"Widget phân tích “{label}” không mở báo cáo chi tiết.");
+        if (i.Months is < StudioInsightService.MinFitMonths or > 36) throw ValidationException.For("widgets", $"Widget “{label}”: số tháng lịch sử 6–36.");
+        if (i.Horizon is < 1 or > 12) throw ValidationException.For("widgets", $"Widget “{label}”: số tháng dự báo 1–12.");
+        var measures = w.Measures ?? [];
+        var dims = w.Dimensions ?? [];
+        var time = m.Dimensions.First(d => d.DimensionType == "TIME" && d.IsActive).DimensionCode;
+        if (measures.Any(c => m.Measure(c) is null)) throw ValidationException.For("widgets", $"Widget “{label}”: chỉ dùng chỉ số trong mô hình (không dùng trường tính).");
+        switch (i.Kind)
+        {
+            case "FORECAST":
+                if (measures.Count != 1 || dims.Count != 0) throw ValidationException.For("widgets", $"Dự báo “{label}”: chọn đúng một chỉ số, không chọn chiều.");
+                if (i.GroupBy is not null) throw ValidationException.For("widgets", $"Dự báo “{label}” không có nhóm so sánh.");
+                break;
+            case "ANOMALY":
+                if (measures.Count != 1 || dims.Count != 1) throw ValidationException.For("widgets", $"Bất thường “{label}”: chọn một chỉ số và một chiều.");
+                if (i.GroupBy is not null && (dims[0].Dimension == time || m.Dimension(i.GroupBy) is not { DimensionType: not "TIME" } g || g.DimensionCode == dims[0].Dimension))
+                    throw ValidationException.For("widgets", $"Bất thường “{label}”: nhóm so sánh phải là chiều khác (không phải thời gian).");
+                break;
+            default:
+                if (measures.Count is < 2 or > SemanticPlanner.MaxMeasures) throw ValidationException.For("widgets", $"Khuyến nghị “{label}”: chọn 2–{SemanticPlanner.MaxMeasures} chỉ số.");
+                if (dims.Count > 1 || dims.Any(x => x.Dimension == time)) throw ValidationException.For("widgets", $"Khuyến nghị “{label}”: tối đa một chiều (không phải thời gian).");
+                if (i.GroupBy is not null) throw ValidationException.For("widgets", $"Khuyến nghị “{label}” không có nhóm so sánh.");
+                break;
+        }
+        var dim = i.Kind == "FORECAST" ? new SemanticDimensionRef(time, DateBuckets.Month)
+            : dims.Count == 0 ? new SemanticDimensionRef("PROJECT") : dims[0].Dimension == time ? new SemanticDimensionRef(time, DateBuckets.Month) : dims[0];
+        try { await semantic.ValidateAsync(new SemanticQuery(measures, [dim], w.Filters)); }
+        catch (ValidationException e) { throw ValidationException.For("widgets", $"Widget “{label}”: {e.Message}"); }
+    }
+
     private async Task ValidateWidgetAsync(SemanticModel m, StudioDashboardDefinition d, DashboardWidget w)
     {
         var label = w.Title ?? w.Id;
@@ -359,6 +438,12 @@ public sealed partial class StudioDashboardService(IStudioDashboardRepository re
         if (w.Limit is < 1 or > 1000) throw ValidationException.For("widgets", $"Widget “{label}”: giới hạn dòng 1–1.000.");
         var measures = w.Measures ?? [];
         var dims = w.Dimensions ?? [];
+        if (w.Type == "INSIGHT")
+        {
+            await ValidateInsightWidgetAsync(m, w, label);
+            return;
+        }
+        if (w.Insight is not null) throw ValidationException.For("widgets", $"Widget “{label}”: cấu hình phân tích chỉ dùng cho widget Phân tích.");
         switch (w.Type)
         {
             case "KPI":
@@ -658,6 +743,38 @@ public static class DashboardTemplates
                 new("materials", "TABLE", "Vật tư", ["PO_LINE_QTY", "PO_LINE_AMOUNT"], [D("MATERIAL")], Sort: Desc("PO_LINE_AMOUNT"), Limit: 50, Span: 6),
             ],
             [new ReportParameter("PROJECT", "Dự án", "PROJECT", FilterOps.In), new ReportParameter("PERIOD", "Thời gian", "TIME", FilterOps.Between)])),
+
+        // Phase 7 – executive dashboards with analysis widgets (forecasts are labelled as forecasts; recommendations are advice for people)
+        new("CEO", "Bảng điều hành CEO", "Kết quả kinh doanh, sức khỏe dự án liên phân hệ kèm khuyến nghị, dự báo chi phí và tháng bất thường.", "DIRECTOR",
+            "Tổng giám đốc / ban lãnh đạo",
+            new StudioDashboardDefinition(
+            [
+                new("kpi", "KPI", "Kết quả kinh doanh", ["CONTRACT_REVENUE_VALUE", "REVENUE_RECOGNIZED", "GROSS_PROFIT", "PROFIT_MARGIN"], Span: 12),
+                new("health", "INSIGHT", "Sức khỏe dự án & khuyến nghị", [.. InsightRules.HealthMeasures], [D("PROJECT")], Span: 12,
+                    Insight: new InsightWidget("RECOMMENDATIONS")),
+                new("cost-forecast", "INSIGHT", "Dự báo chi phí thực tế", ["COST_ACTUAL"], Span: 6, Insight: new InsightWidget("FORECAST", Months: 12, Horizon: 3)),
+                new("cost-anomaly", "INSIGHT", "Tháng chi phí cam kết bất thường", ["COST_COMMITTED"], [Month], Span: 6,
+                    Insight: new InsightWidget("ANOMALY", Months: 12)),
+                new("by-project", "BAR", "Doanh thu và chi phí theo dự án", ["REVENUE_RECOGNIZED", "COST_ACTUAL"], [D("PROJECT")],
+                    Sort: Desc("REVENUE_RECOGNIZED"), Limit: 20, Span: 12, DrillPath: [D("COST_CODE")]),
+            ],
+            [new ReportParameter("BRANCH", "Chi nhánh", "BRANCH", FilterOps.In), new ReportParameter("PROJECT", "Dự án", "PROJECT", FilterOps.In)])),
+
+        new("CFO", "Bảng điều hành CFO", "Dòng tiền, công nợ, dự báo tiền thu – chi, giá mua bất thường và khuyến nghị tài chính theo dự án.", "ACCOUNTANT",
+            "Giám đốc tài chính / kế toán trưởng",
+            new StudioDashboardDefinition(
+            [
+                new("cash-kpi", "KPI", "Dòng tiền", ["CASH_RECEIVED", "COST_PAID", "NET_CASH", "COLLECTION_RATE"], Span: 12),
+                new("cash-in-forecast", "INSIGHT", "Dự báo tiền thu", ["CASH_RECEIVED"], Span: 6, Insight: new InsightWidget("FORECAST", Months: 12, Horizon: 3)),
+                new("cash-out-forecast", "INSIGHT", "Dự báo tiền chi", ["COST_PAID"], Span: 6, Insight: new InsightWidget("FORECAST", Months: 12, Horizon: 3)),
+                new("finance-health", "INSIGHT", "Khuyến nghị tài chính theo dự án",
+                    ["REVENUE_RECOGNIZED", "COST_ACTUAL", "RECEIVABLE_OPEN", "RECEIVABLE_OVERDUE", "PAYABLE_OVERDUE", "BUDGET_APPROVED", "COST_COMMITTED"],
+                    [D("PROJECT")], Span: 12, Insight: new InsightWidget("RECOMMENDATIONS")),
+                new("price-anomaly", "INSIGHT", "Giá mua bất thường theo nhà cung cấp (cùng vật tư)", ["AVG_PURCHASE_PRICE"], [D("PARTNER")], Span: 12,
+                    Insight: new InsightWidget("ANOMALY", GroupBy: "MATERIAL")),
+                new("debts", "KPI", "Công nợ", ["RECEIVABLE_OPEN", "RECEIVABLE_OVERDUE", "PAYABLE_OPEN", "PAYABLE_OVERDUE"], Span: 12),
+            ],
+            [new ReportParameter("PROJECT", "Dự án", "PROJECT", FilterOps.In)])),
     ];
 
 }

@@ -622,3 +622,11 @@ Quy tắc đồng bộ: phòng ban khớp theo `ref` (phòng ban cùng mã chưa
 | POST | `/{id}/run` | *Gửi ngay* → lượt `MANUAL` (400 nếu lượt trước chưa xong) |
 | GET | `/{id}/runs` | Lịch sử lượt gửi, từng người nhận: `DONE` / `DENIED` / `FAILED` + lý do |
 | GET | `/recipients?search=` | Người dùng nội bộ đang hoạt động của công ty có thể nhận |
+
+### `/api/studio/insights` – Phân tích nâng cao (Phase 7; cần `rpt.report.view` / `rpt.report.manage` / `rpt.dashboard.manage`)
+| Phương thức | Đường dẫn | Ghi chú |
+|---|---|---|
+| POST | `/analyze` | `{kind FORECAST/ANOMALY/VARIANCE/CROSS_MODULE, measure?, dimension?, groupBy?, months 6–36?, horizon 1–12?, periodA/periodB yyyy-MM?, periodMonths 1–12?, filters[] ≤ 10 (thời gian chỉ với CROSS_MODULE), measures[]? (CROSS_MODULE), explain}` → `{runId, status OK/INSUFFICIENT, forecast?, anomalies?, variance?, cross?, findings[], recommendations[] (căn cứ, liên kết), summary, narrative? (AI, chỉ khi `explain` và có `ai.assistant.use`), warnings[], denied[], lineage[]}`; chỉ số/chiều không hợp lệ → 400; không có quyền → 403 |
+| GET | `/history` | Các lần phân tích của tôi (`rpt.InsightRun`) |
+
+Dashboard: widget `type: "INSIGHT"` với `insight: {kind FORECAST/ANOMALY/RECOMMENDATIONS, groupBy?, months?, horizon?}`; kết quả trong `widgets[].insight` khi chạy. Mẫu `CEO`, `CFO` trong `/api/studio/dashboards/templates`.

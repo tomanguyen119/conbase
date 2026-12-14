@@ -91,10 +91,11 @@ export interface StudioReportRun { reportId: number | null; reportName: string |
 export interface ReportVersionRow { version: number; reportName: string; changeNote: string | null; createdAt: string; createdByName: string | null }
 
 // ------------------------------------------------------------------ Report Studio dashboards (phase 3)
-export type WidgetType = 'KPI' | 'BAR' | 'LINE' | 'AREA' | 'PIE' | 'DONUT' | 'TABLE';
+export type WidgetType = 'KPI' | 'BAR' | 'LINE' | 'AREA' | 'PIE' | 'DONUT' | 'TABLE' | 'INSIGHT';
 export interface DashboardWidget {
   id: string; type: WidgetType; title?: string | null; measures?: string[]; dimensions?: SemanticDimensionRef[]; filters?: SemanticFilter[]; sort?: SemanticSort[];
   limit?: number | null; span: number; crossFilter: boolean; drillPath?: SemanticDimensionRef[]; drillReportId?: number | null; drillReportParameter?: string | null;
+  insight?: InsightWidget | null;
 }
 export interface StudioDashboardDefinition { widgets: DashboardWidget[]; filters: ReportParameter[]; fixedFilters: SemanticFilter[]; calculations: SemanticCalculation[] }
 export interface StudioDashboardListItem {
@@ -117,6 +118,7 @@ export interface DrillThroughLink { reportId: number; reportName: string; parame
 export interface WidgetRun {
   id: string; type: WidgetType; title: string | null; span: number; dimension: SemanticDimensionRef | null; next: SemanticDimensionRef | null; drillLevel: number;
   trail: DrillStep[]; crossFilter: boolean; drillThrough: DrillThroughLink | null; result: SemanticResult | null; error: string | null; denied: boolean; notes: string[];
+  insight?: InsightResult | null;
 }
 export interface StudioDashboardRun {
   dashboardId: number | null; dashboardName: string | null; version: number | null; runAt: string; filters: AppliedParameter[]; selections: AppliedSelection[]; widgets: WidgetRun[];
@@ -201,3 +203,50 @@ export interface ScheduleRunDto {
   finishedAt: string | null; jobs: ScheduleRunJob[];
 }
 export interface RecipientCandidate { userId: number; fullName: string; email: string | null; userName: string }
+
+// ------------------------------------------------------------------ Phase 7: advanced BI intelligence (computed from governed measures only)
+export type InsightKind = 'FORECAST' | 'ANOMALY' | 'VARIANCE' | 'CROSS_MODULE';
+export interface InsightRequest {
+  kind: InsightKind; measure?: string | null; dimension?: string | null; groupBy?: string | null; months?: number | null; horizon?: number | null;
+  periodA?: string | null; periodB?: string | null; periodMonths?: number | null; filters?: SemanticFilter[]; measures?: string[] | null; explain?: boolean;
+}
+export interface ForecastPoint {
+  period: string; kind: 'ACTUAL' | 'PARTIAL' | 'FORECAST'; actual: number | null; forecast: number | null; low80: number | null; high80: number | null;
+  low95: number | null; high95: number | null;
+}
+export interface InsightForecast {
+  points: ForecastPoint[]; method: string; trend: string; slopePerMonth: number | null; rSquared: number | null; usedMonths: number; forecastTotal: number | null;
+  reliable: boolean;
+}
+export interface AnomalyItem {
+  groupKey: string | null; groupLabel: string | null; key: string | null; label: string | null; value: number; expected: number; deviationPct: number | null;
+  robustZ: number | null; direction: string; severity: string;
+}
+export interface InsightAnomalies { mode: 'TIME' | 'MEMBERS' | 'PEERS'; evaluated: number; groups: number; skippedGroups: number; items: AnomalyItem[]; method: string }
+export interface VarianceItem { key: string | null; label: string | null; a: number | null; b: number | null; delta: number | null; deltaPct: number | null; sharePct: number | null }
+export interface InsightVariance {
+  periodALabel: string; periodBLabel: string; totalA: number | null; totalB: number | null; totalDelta: number | null; totalDeltaPct: number | null; additive: boolean;
+  items: VarianceItem[]; otherCount: number;
+}
+export interface CrossMeasure { code: string; name: string; unit: string; decimals: number }
+export interface CrossRow { key: string | null; label: string | null; values: (number | null)[]; worst: string | null }
+export interface InsightCross { dimension: string; dimensionLabel: string; measures: CrossMeasure[]; rows: CrossRow[]; totals: (number | null)[]; truncated: boolean }
+export interface InsightFinding { id: string; severity: string; text: string }
+export interface InsightEvidence { measureCode: string; name: string; value: number | null; text: string }
+export interface InsightRecommendation {
+  id: string; code: string; severity: string; memberKey: string | null; memberLabel: string | null; title: string; detail: string; action: string; link: string | null;
+  evidence: InsightEvidence[];
+}
+export interface InsightNarrative { status: string; message: string | null; summary: string | null; points: { text: string; facts: string[] }[]; model: string | null }
+export interface InsightResult {
+  runId: number | null; kind: InsightKind; status: 'OK' | 'INSUFFICIENT'; title: string; runAt: string; measureCode: string | null; measureName: string | null;
+  unit: string | null; decimals: number; forecast: InsightForecast | null; anomalies: InsightAnomalies | null; variance: InsightVariance | null; cross: InsightCross | null;
+  findings: InsightFinding[]; recommendations: InsightRecommendation[]; summary: string; narrative: InsightNarrative | null; warnings: string[]; denied: string[];
+  lineage: LineageItem[];
+}
+export interface InsightRunRow {
+  id: number; kind: InsightKind; measureCode: string | null; dimensionCode: string | null; requestJson: string; status: string; findingCount: number; anomalyCount: number;
+  recommendationCount: number; summary: string | null; narrativeStatus: string | null; model: string | null; durationMs: number; createdAt: string;
+}
+export type InsightWidgetKind = 'FORECAST' | 'ANOMALY' | 'RECOMMENDATIONS';
+export interface InsightWidget { kind: InsightWidgetKind; groupBy?: string | null; months?: number | null; horizon?: number | null }

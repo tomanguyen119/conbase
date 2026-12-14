@@ -127,7 +127,7 @@ public static class SemanticPlanner
 /// </summary>
 public sealed class SemanticQueryService(SemanticModelService model, AnalyticsService analytics, ISemanticModelRepository repo, ICurrentUser me)
 {
-    public static readonly string[] Origins = ["EXPLORE", "REPORT", "WIDGET", "AI", "SCHEDULE", "EXPORT"];
+    public static readonly string[] Origins = ["EXPLORE", "REPORT", "WIDGET", "AI", "SCHEDULE", "EXPORT", "INSIGHT"];
 
     /// <summary>
     /// Checks a query without running it (used when a report / widget is saved): model rules, and that the caller may see every source and

@@ -256,3 +256,13 @@ public sealed class StudioSchedulesController(Conbase.Application.Analytics.Sema
     [HttpGet("{id:long}/runs")] public async Task<ActionResult<ApiResponse<IReadOnlyList<Conbase.Application.Analytics.Semantic.ScheduleRunDto>>>> Runs(long id) => Ok(await svc.RunsAsync(id));
     [HttpGet("recipients")] public async Task<ActionResult<ApiResponse<IReadOnlyList<Conbase.Application.Analytics.Semantic.RecipientCandidate>>>> Recipients([FromQuery] string? search) => Ok(await svc.RecipientCandidatesAsync(search));
 }
+
+/// <summary>Report Studio – advanced analytics (forecast, anomalies, variance, cross-module with recommendations), computed with the caller's rights.</summary>
+[Route("api/studio/insights")]
+public sealed class StudioInsightsController(Conbase.Application.Analytics.Semantic.StudioInsightService svc) : ApiControllerBase
+{
+    [HttpPost("analyze")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.InsightResult>>> Analyze(Conbase.Application.Analytics.Semantic.InsightRequest input, CancellationToken ct) =>
+        Ok(await svc.AnalyzeAsync(input, ct));
+    [HttpGet("history")] public async Task<ActionResult<ApiResponse<IReadOnlyList<Conbase.Application.Analytics.Semantic.InsightRunRow>>>> History() => Ok(await svc.HistoryAsync());
+}

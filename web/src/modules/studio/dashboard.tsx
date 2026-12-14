@@ -2,6 +2,7 @@ import { ArrowUpLeft, ExternalLink, Filter, Layers, Lock, X } from 'lucide-react
 import { Alert, Button, Card, CardBody, CardHeader, EmptyState, Field, Select, cx } from '../../design-system';
 import { ResultView } from '../analytics/ResultView';
 import { SemanticTable } from './components';
+import { InsightView } from './insight';
 import { formatMeasure, toChartResult, unitLabel } from './format';
 import { levelName, widgetPicks } from './dashboardState';
 import type { AppliedSelection, DashboardPick, ModelDimension, WidgetRun } from '../../types/studio';
@@ -43,7 +44,7 @@ export function WidgetView({ w, dims, selection, actions }: { w: WidgetRun; dims
   const interactive = !!actions && !w.denied && !w.error && picks.length > 0 && (w.crossFilter || !!w.next || !!w.drillThrough);
   const picked = actions?.picked ?? null;
   const pick = picked != null ? picks[picked] : undefined;
-  const chart = w.result && !['KPI', 'TABLE'].includes(w.type) ? toChartResult(w.result) : null;
+  const chart = w.result && !['KPI', 'TABLE', 'INSIGHT'].includes(w.type) ? toChartResult(w.result) : null;
   const values = chart ? chart.result.columns.slice(1).map((_, i) => i + 1) : [];
 
   return (
@@ -62,6 +63,8 @@ export function WidgetView({ w, dims, selection, actions }: { w: WidgetRun; dims
             <Alert tone="warning"><span className="inline-flex items-center gap-2"><Lock className="h-4 w-4" aria-hidden />Không có quyền: {w.error}</span></Alert>
           ) : w.error ? (
             <Alert tone="danger">{w.error}</Alert>
+          ) : w.type === 'INSIGHT' ? (
+            w.insight ? <InsightView r={w.insight} compact /> : <EmptyState title="Không có kết quả" description="Phân tích chưa trả về kết quả." />
           ) : w.result && (
             <>
               {w.result.warnings.map(x => <p key={x} className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">{x}</p>)}

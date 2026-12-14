@@ -85,7 +85,7 @@ export function SemanticTable({ r, testId, caption = 'Kết quả phân tích' }
   );
 }
 
-export function Lineage({ r }: { r: SemanticResult }) {
+export function Lineage({ r }: { r: Pick<SemanticResult, 'lineage'> }) {
   return (
     <ul className="space-y-3 text-sm" aria-label="Nguồn gốc số liệu">
       {r.lineage.map(l => (

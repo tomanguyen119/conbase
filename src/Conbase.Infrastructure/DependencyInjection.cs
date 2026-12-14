@@ -122,6 +122,7 @@ public static class DependencyInjection
         services.AddScoped<Conbase.Application.Analytics.Semantic.IStudioDashboardRepository, ReportRepository>();
         services.AddScoped<Conbase.Application.Analytics.Semantic.IStudioAiRepository, ReportRepository>();
         services.AddScoped<Conbase.Application.Analytics.Semantic.IStudioTemplateRepository, ReportRepository>();
+        services.AddScoped<Conbase.Application.Analytics.Semantic.IStudioInsightRepository, ReportRepository>();
         services.AddScoped<Conbase.Application.Analytics.Semantic.ISemanticModelRepository, SemanticModelRepository>();
         services.AddScoped<Conbase.Application.Analytics.Semantic.IStudioDistributionRepository, StudioDistributionRepository>();
         services.AddSingleton<Conbase.Application.Analytics.Semantic.IReportExporter, Exports.ReportExporter>();
