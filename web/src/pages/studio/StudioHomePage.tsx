@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { BarChart3, BookOpenCheck, Compass, FileStack, LayoutGrid, type LucideIcon } from 'lucide-react';
+import { BarChart3, BookOpenCheck, Compass, FileStack, LayoutDashboard, LayoutGrid, type LucideIcon } from 'lucide-react';
 import { Badge, Card, CardBody, CardHeader, EmptyState } from '../../design-system';
 import { PageHeader } from '../../components/PageHeader';
 import { useCan } from '../../hooks/usePermission';
@@ -16,12 +16,14 @@ export default function StudioHomePage() {
   const log = useQuery({ queryKey: ['studio-log', { page: 1, pageSize: 5 }], queryFn: () => studioApi.queryLog({ page: 1, pageSize: 5 }) });
   const canReports = useCan(P.rpt.view, P.rpt.manage);
   const canBoards = useCan(P.rpt.view, P.rpt.dashboardManage);
+  const canStudioBoards = useCan(P.rpt.view, P.rpt.manage, P.rpt.dashboardManage);
   const entries: Entry[] = [
     { to: '/studio/explore', title: 'Khám phá số liệu', text: 'Chọn chỉ số, phân tích theo dự án, thời gian, mã chi phí… kèm nguồn gốc từng con số.', icon: Compass, perms: [] },
     { to: '/studio/model', title: 'Mô hình dữ liệu & chỉ số', text: 'Danh mục KPI và công thức có phiên bản, chiều phân tích, nguồn dữ liệu và mức nhạy cảm.', icon: BookOpenCheck, perms: [] },
     ...(canReports ? [{ to: '/studio/reports', title: 'Báo cáo Studio', text: 'Báo cáo nhiều phần: KPI, bảng, ma trận, biểu đồ, tham số, trường tính, lịch sử phiên bản.', icon: FileStack, perms: [] }] : []),
     ...(canReports ? [{ to: '/reports', title: 'Báo cáo theo nguồn', text: 'Báo cáo một nguồn dữ liệu đã lưu, chia sẻ và xuất Excel/CSV.', icon: BarChart3, perms: [] }] : []),
-    ...(canBoards ? [{ to: '/dashboards', title: 'Bảng điều khiển', text: 'Bảng điều khiển động theo quyền của từng người xem.', icon: LayoutGrid, perms: [] }] : []),
+    ...(canStudioBoards ? [{ to: '/studio/dashboards', title: 'Dashboard Studio', text: 'Bộ lọc chung, lọc chéo, đi sâu theo cấp, mẫu theo vai trò – tính theo quyền của người xem.', icon: LayoutDashboard, perms: [] }] : []),
+    ...(canBoards ? [{ to: '/dashboards', title: 'Bảng điều khiển theo nguồn', text: 'Bảng điều khiển widget một nguồn dữ liệu.', icon: LayoutGrid, perms: [] }] : []),
   ];
   const m = model.data;
   const accessible = m ? m.measures.filter(x => x.accessible && x.status === 'ACTIVE').length : null;

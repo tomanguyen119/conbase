@@ -32,7 +32,10 @@ export function ResultTable({ result, dense }: { result: QueryResult; dense?: bo
 }
 
 /** Draws a query result as the chosen visual. Charts always have a table view (labels may be below 3:1 contrast otherwise). */
-export function ResultView({ result, visual, height = 288, compact }: { result: QueryResult; visual: ReportVisual | null | undefined; height?: number; compact?: boolean }) {
+/** onPick: a click on a bar / slice / point reports the row index (the caller offers keyboard-accessible alternatives). */
+export function ResultView({ result, visual, height = 288, compact, onPick, picked }: {
+  result: QueryResult; visual: ReportVisual | null | undefined; height?: number; compact?: boolean; onPick?: (row: number) => void; picked?: number | null;
+}) {
   const type = visual?.type ?? 'TABLE';
   const [asTable, setAsTable] = useState(false);
   if (result.rows.length === 0) return <EmptyState title="Không có dữ liệu" description="Không có dòng nào khớp điều kiện trong phạm vi quyền của bạn." />;
@@ -65,8 +68,8 @@ export function ResultView({ result, visual, height = 288, compact }: { result: 
     return <>{truncated}<Alert tone="info" className="mb-2">Biểu đồ cần một cột nhãn và ít nhất một cột số – đang hiển thị dạng bảng.</Alert><ResultTable result={result} dense={compact} /></>;
 
   const series = values.slice(0, SERIES.length).map((i, k) => ({ key: `v${i}`, name: result.columns[i].label, color: SERIES[k] }));
-  const data = result.rows.map(r => {
-    const o: Record<string, string | number> = { name: formatCell(r[label], result.columns[label]) };
+  const data = result.rows.map((r, rowIndex) => {
+    const o: Record<string, string | number> = { name: formatCell(r[label], result.columns[label]), _i: rowIndex };
     for (const i of values) o[`v${i}`] = toNumber(r[i]);
     return o;
   });
@@ -84,8 +87,9 @@ export function ResultView({ result, visual, height = 288, compact }: { result: 
       : sorted;
     chart = (
       <PieChart>
-        <Pie data={slices} dataKey={s.key} nameKey="name" innerRadius={type === 'DONUT' ? '55%' : 0} outerRadius="85%" stroke="#fff" strokeWidth={2} isAnimationActive={false}>
-          {slices.map((d, i) => <PieCell key={String(d.name)} fill={SERIES[i]} />)}
+        <Pie data={slices} dataKey={s.key} nameKey="name" innerRadius={type === 'DONUT' ? '55%' : 0} outerRadius="85%" stroke="#fff" strokeWidth={2} isAnimationActive={false}
+          onClick={onPick ? (d: { payload?: { _i?: number } }) => { if (d?.payload?._i != null) onPick(d.payload._i); } : undefined} cursor={onPick ? 'pointer' : undefined}>
+          {slices.map((d, i) => <PieCell key={String(d.name)} fill={SERIES[i]} fillOpacity={picked != null && (d as { _i?: number })._i !== picked ? 0.35 : 1} />)}
         </Pie>
         {tooltip}
         <Legend wrapperStyle={{ fontSize: 12, color: '#334155' }} iconType="circle" iconSize={8} />
@@ -94,7 +98,8 @@ export function ResultView({ result, visual, height = 288, compact }: { result: 
   } else if (type === 'LINE' || type === 'AREA') {
     const C = type === 'LINE' ? LineChart : AreaChart;
     chart = (
-      <C data={data} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
+      <C data={data} margin={{ top: 8, right: 12, left: 4, bottom: 0 }} style={onPick ? { cursor: 'pointer' } : undefined}
+        onClick={onPick ? (st: { activeTooltipIndex?: number } | null) => { if (st?.activeTooltipIndex != null) onPick(st.activeTooltipIndex); } : undefined}>
         <CartesianGrid stroke="#E2E8F0" vertical={false} />
         <XAxis dataKey="name" tick={axis} axisLine={false} tickLine={false} minTickGap={12} />
         <YAxis tick={axis} axisLine={false} tickLine={false} tickFormatter={tick} width={64} />
@@ -111,7 +116,12 @@ export function ResultView({ result, visual, height = 288, compact }: { result: 
         <XAxis dataKey="name" tick={axis} axisLine={false} tickLine={false} minTickGap={8} />
         <YAxis tick={axis} axisLine={false} tickLine={false} tickFormatter={tick} width={64} />
         {tooltip}{legend}
-        {series.map(s => <Bar key={s.key} dataKey={s.key} name={s.name} fill={s.color} radius={[4, 4, 0, 0]} maxBarSize={40} isAnimationActive={false} />)}
+        {series.map(s => (
+          <Bar key={s.key} dataKey={s.key} name={s.name} fill={s.color} radius={[4, 4, 0, 0]} maxBarSize={40} isAnimationActive={false} cursor={onPick ? 'pointer' : undefined}
+            onClick={onPick ? (d: { payload?: { _i?: number } }) => { if (d?.payload?._i != null) onPick(d.payload._i); } : undefined}>
+            {picked != null && data.map((_, i) => <PieCell key={i} fill={s.color} fillOpacity={i === picked ? 1 : 0.35} />)}
+          </Bar>
+        ))}
       </BarChart>
     );
   }

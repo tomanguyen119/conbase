@@ -292,3 +292,14 @@ Quyền mới: `ops.issue.report`, `ops.issue.manage`, `ops.issue.verify`, `fin.
 | Chia sẻ | `rpt.Share` có sẵn; chỉ chủ sở hữu chia sẻ/xóa/đổi chia sẻ toàn công ty; chỉ xem → sửa 403 | `StudioReportTests`, E2E |
 | Phiên bản & audit | Phiên bản bất biến, rowversion (409), khôi phục tạo phiên bản mới; mọi thao tác ghi audit | `StudioReportTests` |
 | Văn bản an toàn | Phần văn bản hiển thị dạng văn bản thuần, không render HTML | Vitest |
+
+## Quy tắc Report Studio – Dashboard Builder (Phase 3)
+| Quy tắc | Cách thực thi | Kiểm chứng |
+|---|---|---|
+| Định nghĩa không chứa SQL | Chỉ mã widget/chỉ tiêu/chiều, bộ lọc, công thức AST; đi sâu ≤ 3 mức, lọc chéo chỉ trên widget một chiều | `StudioDashboardTests` (8 định nghĩa sai) |
+| Trạng thái người xem không mở rộng quyền | Lựa chọn/đường đi sâu do máy chủ chuyển thành điều kiện có tham số (EQ/IS_NULL/khoảng thời gian), khóa ≤ 200 ký tự; widget/khóa/bộ lọc lạ → 400 | `StudioDashboardTests` |
+| Quyền tại thời điểm chạy | Mỗi widget chạy bằng quyền người xem; không đủ quyền → *Không có quyền*; drill-through chỉ hiện khi người xem được xem báo cáo đích | `StudioDashboardTests`, E2E |
+| Không bỏ lọc lặng lẽ | Bộ lọc không áp dụng được cho chỉ tiêu của widget → ghi chú trên widget | `StudioDashboardTests`, Vitest |
+| Gán vai trò | Chỉ chủ sở hữu; gán vai trò = chia sẻ quyền xem, không cho quyền sửa; không gỡ chia sẻ khi vai trò còn gán (400) | `StudioDashboardTests`, E2E |
+| Mẫu theo vai trò | Mẫu là mã trong ứng dụng; widget người tạo không có quyền bị bỏ và liệt kê rõ | `StudioDashboardTests` |
+| Phiên bản & audit | Phiên bản bất biến, rowversion (409), khôi phục tạo phiên bản mới; audit trên `rpt.Dashboard` | `StudioDashboardTests` |

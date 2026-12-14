@@ -89,3 +89,39 @@ export interface SectionRun {
 }
 export interface StudioReportRun { reportId: number | null; reportName: string | null; version: number | null; runAt: string; parameters: AppliedParameter[]; sections: SectionRun[] }
 export interface ReportVersionRow { version: number; reportName: string; changeNote: string | null; createdAt: string; createdByName: string | null }
+
+// ------------------------------------------------------------------ Report Studio dashboards (phase 3)
+export type WidgetType = 'KPI' | 'BAR' | 'LINE' | 'AREA' | 'PIE' | 'DONUT' | 'TABLE';
+export interface DashboardWidget {
+  id: string; type: WidgetType; title?: string | null; measures?: string[]; dimensions?: SemanticDimensionRef[]; filters?: SemanticFilter[]; sort?: SemanticSort[];
+  limit?: number | null; span: number; crossFilter: boolean; drillPath?: SemanticDimensionRef[]; drillReportId?: number | null; drillReportParameter?: string | null;
+}
+export interface StudioDashboardDefinition { widgets: DashboardWidget[]; filters: ReportParameter[]; fixedFilters: SemanticFilter[]; calculations: SemanticCalculation[] }
+export interface StudioDashboardListItem {
+  id: number; dashboardName: string; description: string | null; currentVersion: number; ownerUserId: number; ownerName: string; isShared: boolean; isOwner: boolean;
+  canEdit: boolean; forMyRoles: boolean; updatedAt: string;
+}
+export interface DashboardRoleDto { roleId: number; roleName: string }
+export interface StudioDashboardDetail {
+  id: number; dashboardName: string; description: string | null; definition: StudioDashboardDefinition; version: number; ownerUserId: number; ownerName: string;
+  isShared: boolean; isOwner: boolean; canEdit: boolean; shares: import('./analytics').ShareDto[]; roles: DashboardRoleDto[]; rowVersion: string; updatedAt: string;
+}
+export interface StudioDashboardInput { dashboardName: string; description: string | null; definition: StudioDashboardDefinition; isShared: boolean; changeNote?: string | null; rowVersion?: string | null }
+/** A picked value: key exactly as returned by the run (null = no value); label for display only. */
+export interface DashboardPick { key: string | null; label?: string | null }
+export interface DashboardSelection extends DashboardPick { widgetId: string }
+export interface DashboardRunState { filters?: Record<string, ParamValue>; selections?: DashboardSelection[]; drill?: Record<string, DashboardPick[]> }
+export interface AppliedSelection { widgetId: string; dimension: string; dimensionLabel: string; key: string | null; label: string | null }
+export interface DrillStep { dimension: string; bucket: string | null; key: string | null; label: string | null }
+export interface DrillThroughLink { reportId: number; reportName: string; parameter: string; op: string }
+export interface WidgetRun {
+  id: string; type: WidgetType; title: string | null; span: number; dimension: SemanticDimensionRef | null; next: SemanticDimensionRef | null; drillLevel: number;
+  trail: DrillStep[]; crossFilter: boolean; drillThrough: DrillThroughLink | null; result: SemanticResult | null; error: string | null; denied: boolean; notes: string[];
+}
+export interface StudioDashboardRun {
+  dashboardId: number | null; dashboardName: string | null; version: number | null; runAt: string; filters: AppliedParameter[]; selections: AppliedSelection[]; widgets: WidgetRun[];
+}
+export interface DashboardVersionRow { version: number; dashboardName: string; changeNote: string | null; createdAt: string; createdByName: string | null }
+export interface TemplateWidgetInfo { title: string; type: string; available: boolean; reason: string | null }
+export interface DashboardTemplateDto { code: string; name: string; description: string; audienceRoleCode: string; audience: string; widgets: TemplateWidgetInfo[] }
+export interface DashboardFromTemplateResult { dashboard: StudioDashboardDetail; omitted: string[] }

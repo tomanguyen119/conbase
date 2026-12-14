@@ -570,3 +570,20 @@ Quy tắc đồng bộ: phòng ban khớp theo `ref` (phòng ban cùng mã chưa
 | POST | `/{id}/versions/{v}/restore` | `{rowVersion}` → phiên bản mới bằng nội dung phiên bản v |
 | POST | `/{id}/run` | `{parameters[{code, value/value2/values}]}` → `{sections[{id, type, status OK/DENIED/ERROR, result | matrix, message}], parameters, durationMs}`; quyền của người xem tại thời điểm chạy |
 | POST | `/preview` | `{definition, parameters}` – chạy định nghĩa chưa lưu (cần `rpt.report.manage`) |
+
+### `/api/studio/dashboards` – Dashboard Studio (Phase 3; xem: `rpt.report.view`, `rpt.report.manage` hoặc `rpt.dashboard.manage`, ghi/xem trước/mẫu: `rpt.dashboard.manage`)
+| Phương thức | Đường dẫn | Ghi chú |
+|---|---|---|
+| GET | `/?forMyRoles=` | Dashboard STUDIO của mình + được chia sẻ + toàn công ty + gán cho vai trò của mình (`forMyRoles`) |
+| GET | `/{id}` | `{dashboard, definition, canEdit, isOwner, shares, roles}`; không được xem → 404 |
+| POST | `/` | `{dashboardName, description, isShared, definition{widgets, filters, fixedFilters, calculations}, changeNote}` → phiên bản 1; kiểm tra cấu trúc + quyền người lưu (400/403) |
+| PUT | `/{id}` | Thêm `rowVersion` (409), tạo phiên bản mới |
+| DELETE | `/{id}` | Chỉ chủ sở hữu; gỡ chia sẻ và vai trò |
+| PUT | `/{id}/shares` | Chỉ chủ sở hữu; gỡ chia sẻ của vai trò đang được gán → 400 |
+| PUT | `/{id}/roles` | Chỉ chủ sở hữu; `{roleIds}` → thêm chia sẻ xem cho vai trò; audit `ASSIGN_ROLES` |
+| GET | `/{id}/versions`, `/{id}/versions/{v}` | Lịch sử phiên bản |
+| POST | `/{id}/versions/{v}/restore` | `{rowVersion}` → phiên bản mới |
+| GET | `/templates` | 4 mẫu theo vai trò, mỗi widget ghi rõ người gọi có quyền xem không |
+| POST | `/from-template` | `{templateCode, dashboardName}` → `{dashboard, omitted}` (widget không có quyền bị bỏ, liệt kê tên); mẫu lạ → 404 |
+| POST | `/{id}/run` | `{filters, selections[{widgetId, key, label}], drill{widgetId: [{key, label}]}}` → `{widgets[{id, type, dimension, next, drillLevel, trail, crossFilter, drillThrough, result, error, denied, notes}], selections}`; quyền người xem tại thời điểm chạy; trạng thái sai → 400 |
+| POST | `/preview` | `{definition, state}` – chạy định nghĩa chưa lưu |

@@ -4,6 +4,10 @@ import type { ShareInput } from '../types/analytics';
 import type {
   ParamValue, ReportVersionRow, StudioReportDefinition, StudioReportDetail, StudioReportInput, StudioReportListItem, StudioReportRun,
 } from '../types/studio';
+import type {
+  DashboardFromTemplateResult, DashboardRunState, DashboardTemplateDto, DashboardVersionRow, StudioDashboardDefinition, StudioDashboardDetail, StudioDashboardInput,
+  StudioDashboardListItem, StudioDashboardRun,
+} from '../types/studio';
 import type { FormulaCheck, MeasureInput, MeasureVersion, ModelField, ModelMeasure, QueryLogRow, SemanticModelDto, SemanticQuery, SemanticResult } from '../types/studio';
 
 export const studioApi = {
@@ -26,5 +30,18 @@ export const studioApi = {
   reportVersions: (id: number) => http.get<ReportVersionRow[]>(`/api/studio/reports/${id}/versions`),
   restoreReport: (id: number, version: number, rowVersion: string) => http.post<StudioReportDetail>(`/api/studio/reports/${id}/versions/${version}/restore`, { rowVersion }),
   runReport: (id: number, parameters: Record<string, ParamValue>) => http.post<StudioReportRun>(`/api/studio/reports/${id}/run`, { parameters }),
+  dashboards: (p: ListParams & { forMyRoles?: boolean }) => http.get<PagedResult<StudioDashboardListItem>>('/api/studio/dashboards', p),
+  dashboard: (id: number) => http.get<StudioDashboardDetail>(`/api/studio/dashboards/${id}`),
+  createDashboard: (i: StudioDashboardInput) => http.post<StudioDashboardDetail>('/api/studio/dashboards', i),
+  updateDashboard: (id: number, i: StudioDashboardInput) => http.put<StudioDashboardDetail>(`/api/studio/dashboards/${id}`, i),
+  deleteDashboard: (id: number) => http.del<boolean>(`/api/studio/dashboards/${id}`),
+  shareDashboard: (id: number, shares: ShareInput[]) => http.put<StudioDashboardDetail>(`/api/studio/dashboards/${id}/shares`, shares),
+  dashboardRoles: (id: number, roleIds: number[]) => http.put<StudioDashboardDetail>(`/api/studio/dashboards/${id}/roles`, { roleIds }),
+  dashboardVersions: (id: number) => http.get<DashboardVersionRow[]>(`/api/studio/dashboards/${id}/versions`),
+  restoreDashboard: (id: number, version: number, rowVersion: string) => http.post<StudioDashboardDetail>(`/api/studio/dashboards/${id}/versions/${version}/restore`, { rowVersion }),
+  runDashboard: (id: number, state: DashboardRunState) => http.post<StudioDashboardRun>(`/api/studio/dashboards/${id}/run`, state),
+  previewDashboard: (definition: StudioDashboardDefinition, state: DashboardRunState) => http.post<StudioDashboardRun>('/api/studio/dashboards/preview', { definition, state }),
+  dashboardTemplates: () => http.get<DashboardTemplateDto[]>('/api/studio/dashboards/templates'),
+  dashboardFromTemplate: (templateCode: string, dashboardName?: string) => http.post<DashboardFromTemplateResult>('/api/studio/dashboards/from-template', { templateCode, dashboardName }),
   previewReport: (definition: StudioReportDefinition, parameters: Record<string, ParamValue>) => http.post<StudioReportRun>('/api/studio/reports/preview', { definition, parameters }),
 };

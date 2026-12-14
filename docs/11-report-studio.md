@@ -56,7 +56,9 @@ Nguyên tắc chính xác số liệu:
 | BI_DataPermissions | Quyền nguồn (`RequiredPermission`) + phạm vi dự án (có sẵn) + `rpt.FieldPolicy` (nhạy cảm theo tenant) + quyền `rpt.sensitive.view` |
 | BI_ReportExecutionLogs (một phần) | `rpt.QueryLog` |
 | BI_Reports, BI_ReportVersions, BI_ReportSections, BI_ReportParameters, BI_CalculatedFields | `rpt.Report` với `ReportKind = STUDIO` (định nghĩa JSON chỉ chứa mã/công thức/bộ lọc), `rpt.ReportVersion` (ảnh chụp bất biến); chia sẻ qua `rpt.Share` có sẵn |
-| BI_Dashboard*, BI_*Templates, BI_ReportSchedules, BI_AI* | Các phase sau, mở rộng `rpt.Dashboard`, `rpt.Widget`, `rpt.Share` |
+| BI_Dashboards, BI_DashboardWidgets, BI_DashboardFilters, BI_DashboardVersions | `rpt.Dashboard` với `DashboardKind = STUDIO` (định nghĩa JSON: widget, bộ lọc chung, điều kiện cố định, trường tính – chỉ mã), `rpt.DashboardVersion` (ảnh chụp bất biến) |
+| BI_DashboardTemplates, BI_RoleDashboards | Mẫu theo vai trò là định nghĩa trong mã (EXECUTIVE, PROJECT_CONTROL, FINANCE, PROCUREMENT); `rpt.DashboardRole` gán dashboard cho vai trò |
+| BI_ReportSchedules, BI_AI* | Các phase sau |
 
 ## 4. Lộ trình & trạng thái
 
@@ -65,7 +67,7 @@ Nguyên tắc chính xác số liệu:
 | 0 | Audit, Feature Gap, kiến trúc | ✅ |
 | 1 | Semantic Data Layer: nguồn mở rộng, quan hệ, chiều, chỉ tiêu, công thức có phiên bản, quyền theo trường, Semantic Query Engine, nhật ký truy vấn, màn hình Studio + Mô hình dữ liệu + Khám phá | ✅ (§5) |
 | 2 | Report Builder nhiều phần (bảng, ma trận, biểu đồ, KPI), Formula Builder trường tính, Filter Builder, version | ✅ (§6) |
-| 3 | Dashboard Builder: bộ lọc chung, cross-filter, drill-down/through, template theo vai trò | |
+| 3 | Dashboard Builder: bộ lọc chung, cross-filter, drill-down/through, template theo vai trò | ✅ (§7) |
 | 4 | AI Report/Dashboard Generator (ngôn ngữ tự nhiên → cấu hình, sửa tăng dần, giải thích có nguồn) | |
 | 5 | Excel & Image Template Intelligence | |
 | 6 | Lập lịch, phân phối, Export Engine (Excel template, PDF, CSV) chạy nền | |
@@ -115,3 +117,23 @@ Nguyên tắc chính xác số liệu:
 **Màn hình:** `/studio/reports` (danh sách), `/studio/reports/new` và `/:id/edit` (trình dựng 4 vùng: thiết lập & tham số – dữ liệu (chỉ tiêu, trường tính, chiều) – các phần – thuộc tính phần, có Xem trước), `/studio/reports/:id` (xem, nhập tham số, lịch sử phiên bản, chia sẻ).
 
 **Kiểm thử Phase 2:** `StudioReportTests` (2 kịch bản: KPI/bảng/ma trận/biểu đồ khớp chứng từ và khớp truy vấn trực tiếp, tham số lọc mọi phần; 8 định nghĩa sai bị từ chối, phiên bản 1→2→khôi phục 3, xung đột 409, PM được chia sẻ chỉ thấy dự án mình và phần công nợ bị từ chối, không sửa/xóa được), Vitest `studioReports.test.tsx` (tổng ma trận, phần bị từ chối không hiện số, văn bản không render HTML), E2E `studio-reports.e2e.cjs` (dựng → xem trước → lưu → xem → sửa v2 → khôi phục v3 → chia sẻ PM → kỹ sư bị chặn → điện thoại không tràn).
+
+## 7. Phase 3 – Dashboard Builder (đã xong)
+
+**Cơ sở dữ liệu (V021):** `rpt.Dashboard` thêm `DashboardKind` (SOURCE = bảng điều khiển theo nguồn có sẵn, STUDIO), `DefinitionJson`, `CurrentVersion` (CHECK: STUDIO bắt buộc định nghĩa, SOURCE không có). Bảng mới `rpt.DashboardVersion` và `rpt.DashboardRole` (dashboard × vai trò, duy nhất). API `/api/dashboards` cũ chỉ thấy loại SOURCE.
+
+**Định nghĩa** (chỉ mã – không SQL): ≤ 16 widget (KPI, Cột, Đường, Vùng, Tròn, Vành khuyên, Bảng; độ rộng 3/4/6/8/12 trên lưới 12 cột), ≤ 6 bộ lọc chung (dùng chung mô hình tham số của Phase 2; mỗi bộ lọc phải áp dụng được cho ít nhất một widget), điều kiện cố định, trường tính.
+- **Lọc chéo:** widget một chiều (không phải KPI) có thể lọc các widget khác bằng giá trị người xem chọn (≤ 6 lựa chọn cùng lúc). Giá trị chọn được máy chủ chuyển thành điều kiện: thời gian → khoảng `[đầu kỳ, đầu kỳ sau)`, trống → `IS_NULL`, còn lại → `EQ` (≤ 200 ký tự).
+- **Đi sâu:** tối đa 3 mức; thời gian → thời gian phải mịn hơn (năm → quý → tháng…); chiều khác không lặp lại. Giá trị đã đi qua trở thành điều kiện của mức sau.
+- **Drill-through:** mở báo cáo Studio với tham số Bằng/Thuộc trên đúng chiều widget đang hiển thị; liên kết chỉ trả về khi người xem được xem báo cáo đó.
+- **Minh bạch:** bộ lọc chung hoặc lọc chéo không áp dụng được cho chỉ tiêu của một widget không bị bỏ qua lặng lẽ – widget ghi rõ *“Lọc chéo theo … không áp dụng cho chỉ số của widget này”*.
+
+**Thực thi:** mỗi widget chạy qua Semantic Query Engine (gốc `WIDGET` trong `rpt.QueryLog`) bằng **quyền của người xem tại thời điểm chạy**; widget không đủ quyền → *Không có quyền*; trạng thái chạy (bộ lọc, lựa chọn, đường đi sâu) được kiểm tra lại toàn bộ ở máy chủ (sai → 400).
+
+**Vai trò & mẫu:** chủ sở hữu gán dashboard cho vai trò → thêm chia sẻ quyền xem cho vai trò đó (không gỡ được chia sẻ khi vai trò còn được gán); người thuộc vai trò thấy mục *Dành cho vai trò của bạn*. Tạo từ mẫu bỏ các widget người tạo không có quyền và liệt kê rõ tên.
+
+**Lưu & phiên bản:** như Phase 2 – phiên bản bất biến kèm lý do, rowversion (409), khôi phục tạo phiên bản mới, chỉ chủ sở hữu chia sẻ/gán vai trò/xóa, audit mọi thao tác ghi trên `rpt.Dashboard`.
+
+**Màn hình:** `/studio/dashboards` (danh sách, *Tạo từ mẫu*, *Dành cho vai trò của bạn*), `/studio/dashboards/new` và `/:id/edit` (thiết lập & bộ lọc chung – dữ liệu – lưới widget – thuộc tính widget, tương tác: lọc chéo, mức đi sâu, báo cáo chi tiết; Xem trước), `/studio/dashboards/:id` (bộ lọc chung, chip lọc chéo, đường đi sâu *Lên một mức*, lịch sử, chia sẻ, vai trò).
+
+**Kiểm thử Phase 3:** `StudioDashboardTests` (2 kịch bản: bộ lọc chung/lọc chéo/đi sâu khớp chứng từ và truy vấn trực tiếp, tháng cộng bằng năm, ghi chú khi bộ lọc không áp dụng, trạng thái sai → 400; 8 định nghĩa sai bị từ chối, phiên bản 1→2→khôi phục 3, 409, drill-through theo quyền người xem, gán vai trò cho PM – PM chạy bằng quyền mình, công nợ bị từ chối, không sửa/xóa; mẫu bỏ widget không có quyền), Vitest `studioDashboards.test.tsx`, E2E `studio-dashboards.e2e.cjs` (dựng → xem trước → lưu → đi sâu dự án → mã chi phí → lọc chéo → bỏ lọc → lên một mức → tạo từ mẫu → gán vai trò PM → kỹ sư bị chặn → điện thoại không tràn).

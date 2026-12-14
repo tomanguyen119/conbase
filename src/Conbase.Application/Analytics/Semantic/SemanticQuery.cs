@@ -157,6 +157,19 @@ public sealed class SemanticQueryService(SemanticModelService model, AnalyticsSe
             .ToDictionary(x => x.MeasureCode, x => x.Unit);
     }
 
+    /// <summary>
+    /// Active dimensions by which every base measure behind these measures can be grouped or filtered (directly or through an approved
+    /// relationship). Dashboards use it to apply a shared / cross filter only where it is meaningful and to say so where it is not.
+    /// </summary>
+    public async Task<IReadOnlySet<string>> FilterableDimensionsAsync(IReadOnlyList<string> measures, IReadOnlyList<SemanticCalculation>? calcs)
+    {
+        var m = SemanticPlanner.WithCalculations(await model.LoadAsync(), calcs, me.TenantId);
+        var bases = measures.Select(c => m.Measure((c ?? "").Trim().ToUpperInvariant())).OfType<MeasureRow>()
+            .SelectMany(x => SemanticPlanner.BaseMeasures(m, x)).DistinctBy(b => b.Id).ToList();
+        if (bases.Count == 0) return new HashSet<string>();
+        return m.Dimensions.Where(d => d.IsActive && bases.All(b => SemanticPlanner.Resolve(m, d, b) is not null)).Select(d => d.DimensionCode).ToHashSet();
+    }
+
     private sealed record Plan(SemanticModel Model, IReadOnlyList<MeasureRow> Requested, IReadOnlyList<MeasureRow> Bases,
         IReadOnlyList<(DimensionRow Dim, string? Bucket)> Dims, IReadOnlyList<(DimensionRow Dim, SemanticFilter Filter)> Filters,
         IReadOnlyDictionary<string, FormulaAst> Formulas);

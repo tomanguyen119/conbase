@@ -159,3 +159,30 @@ public sealed class StudioReportsController(Conbase.Application.Analytics.Semant
     public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.StudioReportRun>>> Preview(Conbase.Application.Analytics.Semantic.StudioPreviewInput input, CancellationToken ct) =>
         Ok(await svc.PreviewAsync(input, ct));
 }
+
+/// <summary>Report Studio – dashboards on the semantic layer: global filters, cross-filter, drill-down / drill-through, role templates.</summary>
+[Route("api/studio/dashboards")]
+public sealed class StudioDashboardsController(Conbase.Application.Analytics.Semantic.StudioDashboardService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<Conbase.Application.Analytics.Semantic.StudioDashboardListItem>>>> List([FromQuery] ListQuery q, [FromQuery] bool forMyRoles = false) => Ok(await svc.ListAsync(q, forMyRoles));
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.StudioDashboardDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPost] public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.StudioDashboardDetail>>> Create(Conbase.Application.Analytics.Semantic.StudioDashboardInput input) => Created(await svc.CreateAsync(input));
+    [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.StudioDashboardDetail>>> Update(long id, Conbase.Application.Analytics.Semantic.StudioDashboardInput input) => Ok(await svc.UpdateAsync(id, input));
+    [HttpDelete("{id:long}")] public async Task<ActionResult<ApiResponse<bool>>> Delete(long id) { await svc.DeleteAsync(id); return Ok(true); }
+    [HttpPut("{id:long}/shares")] public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.StudioDashboardDetail>>> Share(long id, IReadOnlyList<ShareInput> shares) => Ok(await svc.ShareAsync(id, shares));
+    [HttpPut("{id:long}/roles")] public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.StudioDashboardDetail>>> Roles(long id, Conbase.Application.Analytics.Semantic.DashboardRolesInput input) => Ok(await svc.SetRolesAsync(id, input));
+    [HttpGet("{id:long}/versions")] public async Task<ActionResult<ApiResponse<IReadOnlyList<Conbase.Application.Analytics.Semantic.DashboardVersionRow>>>> Versions(long id) => Ok(await svc.VersionsAsync(id));
+    [HttpGet("{id:long}/versions/{version:int}")] public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.StudioDashboardDefinition>>> Version(long id, int version) => Ok(await svc.VersionAsync(id, version));
+    [HttpPost("{id:long}/versions/{version:int}/restore")] public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.StudioDashboardDetail>>> Restore(long id, int version, Conbase.Application.Analytics.Semantic.RestoreInput input) => Ok(await svc.RestoreAsync(id, version, input));
+    [HttpGet("templates")] public async Task<ActionResult<ApiResponse<IReadOnlyList<Conbase.Application.Analytics.Semantic.DashboardTemplateDto>>>> Templates() => Ok(await svc.TemplatesAsync());
+    [HttpPost("from-template")] public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.DashboardFromTemplateResult>>> FromTemplate(Conbase.Application.Analytics.Semantic.DashboardFromTemplateInput input) => Created(await svc.CreateFromTemplateAsync(input));
+
+    /// <summary>Runs every widget for the caller with the dashboard state (global filters, cross-filter picks, drill levels); rights checked now.</summary>
+    [HttpPost("{id:long}/run")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.StudioDashboardRun>>> Run(long id, Conbase.Application.Analytics.Semantic.DashboardRunInput? input, CancellationToken ct) =>
+        Ok(await svc.RunAsync(id, input, ct));
+
+    [HttpPost("preview")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.StudioDashboardRun>>> Preview(Conbase.Application.Analytics.Semantic.DashboardPreviewInput input, CancellationToken ct) =>
+        Ok(await svc.PreviewAsync(input, ct));
+}

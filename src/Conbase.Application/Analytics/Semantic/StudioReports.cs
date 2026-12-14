@@ -76,9 +76,9 @@ public sealed partial class StudioReportService(IStudioReportRepository repo, IR
     public const int MaxSections = 20, MaxParameters = 8, MaxMatrixColumns = 40, MaxTextLength = 4000;
     public static readonly string[] SectionTypes = ["KPI", "TABLE", "MATRIX", "CHART", "TEXT"];
     public static readonly string[] ChartTypes = ["BAR", "LINE", "AREA", "PIE", "DONUT"];
-    public static readonly string[] ParameterOps = [FilterOps.Eq, FilterOps.In, FilterOps.Between, FilterOps.Gte, FilterOps.Lte, FilterOps.LastDays,
+    internal static readonly string[] ParameterOps = [FilterOps.Eq, FilterOps.In, FilterOps.Between, FilterOps.Gte, FilterOps.Lte, FilterOps.LastDays,
         FilterOps.ThisMonth, FilterOps.ThisYear];
-    private static readonly string[] TimeOnlyOps = [FilterOps.LastDays, FilterOps.ThisMonth, FilterOps.ThisYear, FilterOps.Between, FilterOps.Gte, FilterOps.Lte];
+    internal static readonly string[] TimeOnlyOps = [FilterOps.LastDays, FilterOps.ThisMonth, FilterOps.ThisYear, FilterOps.Between, FilterOps.Gte, FilterOps.Lte];
 
     [GeneratedRegex("^[a-z0-9_-]{1,40}$")] private static partial Regex SectionIdRegex();
     [GeneratedRegex("^[A-Z][A-Z0-9_]{1,29}$")] private static partial Regex ParamCodeRegex();
@@ -146,7 +146,7 @@ public sealed partial class StudioReportService(IStudioReportRepository repo, IR
     private async Task<StudioReportRun> ExecuteAsync(StudioReportDefinition def, IReadOnlyDictionary<string, ParamValue>? values, long? id, string? name, int? version,
         CancellationToken ct)
     {
-        var applied = ApplyParameters(def, values);
+        var applied = ApplyParameters(def.Parameters, values);
         var paramFilters = applied.Where(a => a.Value is not null || a.Values is { Count: > 0 } || a.Op is FilterOps.ThisMonth or FilterOps.ThisYear)
             .Select(a => new SemanticFilter(a.Dimension, a.Op, a.Value, a.Value2, a.Values)).ToList();
         var sections = new List<SectionRun>();
@@ -183,12 +183,13 @@ public sealed partial class StudioReportService(IStudioReportRepository repo, IR
     }
 
     /// <summary>Reader values over author defaults; the operator stays the author's. Missing required values are refused (never silently unfiltered).</summary>
-    private static IReadOnlyList<AppliedParameter> ApplyParameters(StudioReportDefinition def, IReadOnlyDictionary<string, ParamValue>? values)
+    internal static IReadOnlyList<AppliedParameter> ApplyParameters(IReadOnlyList<ReportParameter>? parameters, IReadOnlyDictionary<string, ParamValue>? values,
+        string noun = "Báo cáo", string what = "tham số")
     {
-        var ps = def.Parameters ?? [];
+        var ps = parameters ?? [];
         var given = (values ?? new Dictionary<string, ParamValue>()).ToDictionary(kv => kv.Key.Trim().ToUpperInvariant(), kv => kv.Value);
         foreach (var k in given.Keys)
-            if (ps.All(p => p.Code != k)) throw ValidationException.For("parameters", $"Báo cáo không có tham số '{k}'.");
+            if (ps.All(p => p.Code != k)) throw ValidationException.For("parameters", $"{noun} không có {what} '{k}'.");
         var list = new List<AppliedParameter>();
         foreach (var p in ps)
         {

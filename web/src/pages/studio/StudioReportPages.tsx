@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Edit3, FileBarChart, History, Play, Plus, Share2, Trash2 } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Modal, PageLoader, Spinner, toast } from '../../design-system';
@@ -71,6 +71,7 @@ export function StudioReportViewPage() {
   const id = Number(useParams().id);
   const nav = useNavigate();
   const qc = useQueryClient();
+  const [search] = useSearchParams();
   const r = useQuery({ queryKey: ['studio-report', id], queryFn: () => studioApi.report(id) });
   const model = useQuery({ queryKey: ['studio-model'], queryFn: studioApi.model, staleTime: 60_000 });
   const [values, setValues] = useState<Record<string, ParamValue>>({});
@@ -82,9 +83,14 @@ export function StudioReportViewPage() {
   useEffect(() => {
     if (!report) return;
     const v = defaultParamValues(report.definition.parameters ?? []);
+    // drill-through from a dashboard: ?p.CODE=value pre-fills that parameter (values are filters; rights are checked on the run)
+    for (const p of report.definition.parameters ?? []) {
+      const given = search.get(`p.${p.code}`);
+      if (given != null) v[p.code] = p.op === 'IN' ? { values: [given] } : { value: given };
+    }
     setValues(v);
     mutate(v);
-  }, [report, mutate]);
+  }, [report, mutate, search]);
 
   if (r.isLoading) return <PageLoader />;
   if (r.error) return <ErrorState error={r.error} onRetry={() => r.refetch()} />;
