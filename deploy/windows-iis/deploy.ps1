@@ -185,7 +185,7 @@ try {
     foreach ($k in 'Database__ConnectionString', 'Jwt__SigningKey') { if (-not $envVars.ContainsKey($k)) { throw "Pool $poolName chưa có $k – chạy set-secrets.ps1." } }
     if ($envVars['Database__AutoMigrate'] -ne 'false') { Write-Warn2 'Database__AutoMigrate nên là false (migration chỉ chạy ở bước triển khai).' }
     if (-not (Test-Path $MigrationSecretFile)) { throw "Thiếu $MigrationSecretFile – chạy set-secrets.ps1 -SaveMigrationConnection (bằng chính tài khoản Windows chạy deploy)." }
-    $migSecure = Get-Content $MigrationSecretFile -Raw | ConvertTo-SecureString   # DPAPI: only this user on this machine
+    $migSecure = (Get-Content $MigrationSecretFile -Raw).Trim() | ConvertTo-SecureString   # DPAPI: only this user on this machine
     $migBuilder = New-Object System.Data.SqlClient.SqlConnectionStringBuilder (ConvertFrom-SecureStringPlain $migSecure)
     $dbName = $migBuilder.InitialCatalog
     if (-not $dbName) { throw 'Chuỗi kết nối migration thiếu Database/Initial Catalog.' }
