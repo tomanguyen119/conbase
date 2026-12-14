@@ -10,6 +10,7 @@ import { aiAdminApi } from '../../services/analyticsApi';
 import type { AiProvider } from '../../types/analytics';
 import { fmtDate, fmtNumber, parseNumber } from '../../utils/format';
 import { aiProvider } from '../../utils/labels';
+import { today } from '../../modules/purchasing/shared';
 
 const currentPeriod = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
 const nextPeriod = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
@@ -109,7 +110,7 @@ function BudgetCard() {
 function UsageCard() {
   const first = `${currentPeriod()}-01`;
   const [from, setFrom] = useState(first);
-  const [to, setTo] = useState(new Date().toISOString().slice(0, 10));
+  const [to, setTo] = useState(today);
   const q = useQuery({ queryKey: ['ai-usage', from, to], queryFn: () => aiAdminApi.usage(from || undefined, to || undefined) });
   return (
     <Card>

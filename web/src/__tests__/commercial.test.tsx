@@ -15,7 +15,8 @@ describe('estimateTotal', () => {
 
 describe('ExpiryBadge', () => {
   it('flags expired and soon-to-expire documents', () => {
-    const iso = (days: number) => { const d = new Date(); d.setDate(d.getDate() + days); return d.toISOString().slice(0, 10); };
+    // local calendar date (the badge counts days in local time; toISOString() would be the UTC date – a day off before 07:00 in UTC+7)
+    const iso = (days: number) => { const d = new Date(); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
     const { rerender } = render(<ExpiryBadge date={iso(-3)} />);
     expect(screen.getByText(/Hết hạn/)).toBeInTheDocument();
     rerender(<ExpiryBadge date={iso(10)} />);

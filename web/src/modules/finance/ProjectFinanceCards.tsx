@@ -5,7 +5,7 @@ import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorStat
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { LabelBadge } from '../../components/StatusBadge';
 import { useCan } from '../../hooks/usePermission';
-import { ApprovalCard } from '../purchasing/shared';
+import { ApprovalCard, today } from '../purchasing/shared';
 import { Money } from './shared';
 import { useFinAction } from './hooks';
 import { budgetApi, financeLookupApi } from '../../services/financeApi';
@@ -191,7 +191,7 @@ export function ProjectLaborCard({ projectId }: { projectId: number }) {
     if (!count || count <= 0 || !amount || amount <= 0) return a.setErr('Số lao động và chi phí phải > 0.');
     void a.run(() => budgetApi.importLabor(projectId, { fiscalPeriodId: Number(f.period), hrOnlineBatchRef: f.batch.trim(), employeeCount: count, amount }), 'Đã nhập chi phí nhân công.');
   };
-  const usable = (periods.data ?? []).filter(p => !p.isClosed && p.startDate <= new Date().toISOString().slice(0, 10));
+  const usable = (periods.data ?? []).filter(p => !p.isClosed && p.startDate <= today());
   return (
     <Card>
       <CardHeader title="Chi phí nhân công (HrOnline)" actions={canImport && <Button size="sm" variant="secondary" icon={<Upload className="h-4 w-4" />}

@@ -18,6 +18,7 @@ import { useCrumb } from '../../stores/breadcrumbStore';
 import type { TenderDetail, TenderListItem } from '../../types/commercial';
 import { P } from '../../types/permissions';
 import { BoqListCard } from '../../modules/estimates/BoqListCard';
+import { today } from '../../modules/purchasing/shared';
 import { InstanceTimeline } from '../../modules/workflow/InstanceTimeline';
 import { BidTab, PricingTab, RequirementsTab } from '../../modules/tenderintel/TenderIntelTabs';
 import { fmtCompactMoney, fmtDate, fmtDateTime, fmtMoney, fmtNumber, parseNumber } from '../../utils/format';
@@ -167,7 +168,7 @@ function PriceDialog({ t, open, onClose, onSaved }: { t: TenderDetail; open: boo
 }
 
 function ResultDialog({ t, open, onClose, onSaved }: { t: TenderDetail; open: boolean; onClose: () => void; onSaved: (d: TenderDetail) => void }) {
-  const [f, setF] = useState({ result: 'WON', resultDate: new Date().toISOString().slice(0, 10), resultNote: '' });
+  const [f, setF] = useState({ result: 'WON', resultDate: today(), resultNote: '' });
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const save = async () => {
