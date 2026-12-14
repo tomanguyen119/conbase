@@ -556,3 +556,17 @@ Quy tắc đồng bộ: phòng ban khớp theo `ref` (phòng ban cùng mã chưa
 | PUT | `/model/fields/{id}/policy` | `rpt.datasource.manage`; `{sensitive: true/false/null}` (null = mặc định) |
 | POST | `/model/dimensions`, `/model/dimensions/{id}/status` | `rpt.model.manage` |
 | GET | `/model/query-log?page&pageSize` | Quản trị nguồn thấy mọi người, người khác chỉ thấy của mình |
+
+### `/api/studio/reports` – Báo cáo Studio (Phase 2; xem: `rpt.report.view` hoặc `rpt.report.manage`, ghi: `rpt.report.manage`)
+| Phương thức | Đường dẫn | Ghi chú |
+|---|---|---|
+| GET | `/` | Báo cáo STUDIO của mình + được chia sẻ + chia sẻ toàn công ty |
+| GET | `/{id}` | `{report, definition, canEdit, isOwner, shares}`; không được xem → 404 |
+| POST | `/` | `{name, description, isShared, definition{sections, parameters, filters, calculations}, changeNote}` → tạo phiên bản 1; kiểm tra cấu trúc + quyền của người lưu (400/403) |
+| PUT | `/{id}` | Thêm `rowVersion` (409 khi cũ), `changeNote`; tạo phiên bản mới; chỉ chủ sở hữu đổi `isShared` |
+| DELETE | `/{id}` | Chỉ chủ sở hữu |
+| PUT | `/{id}/shares` | Chỉ chủ sở hữu; `[{userId/roleId, canEdit}]` |
+| GET | `/{id}/versions`, `/{id}/versions/{v}` | Lịch sử phiên bản, ảnh chụp định nghĩa |
+| POST | `/{id}/versions/{v}/restore` | `{rowVersion}` → phiên bản mới bằng nội dung phiên bản v |
+| POST | `/{id}/run` | `{parameters[{code, value/value2/values}]}` → `{sections[{id, type, status OK/DENIED/ERROR, result | matrix, message}], parameters, durationMs}`; quyền của người xem tại thời điểm chạy |
+| POST | `/preview` | `{definition, parameters}` – chạy định nghĩa chưa lưu (cần `rpt.report.manage`) |

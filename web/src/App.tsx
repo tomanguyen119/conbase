@@ -43,6 +43,9 @@ const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 const StudioHomePage = lazy(() => import('./pages/studio/StudioHomePage'));
 const StudioModelPage = lazy(() => import('./pages/studio/ModelPage'));
 const StudioExplorePage = lazy(() => import('./pages/studio/ExplorePage'));
+const StudioReportBuilderPage = lazy(() => import('./pages/studio/StudioReportBuilderPage'));
+const StudioReportListPage = lazy(() => import('./pages/studio/StudioReportPages').then(m => ({ default: m.StudioReportListPage })));
+const StudioReportViewPage = lazy(() => import('./pages/studio/StudioReportPages').then(m => ({ default: m.StudioReportViewPage })));
 const ReportListPage = lazy(() => import('./pages/analytics/ReportPages').then(m => ({ default: m.ReportListPage })));
 const ReportEditorPage = lazy(() => import('./pages/analytics/ReportPages').then(m => ({ default: m.ReportEditorPage })));
 const ReportViewPage = lazy(() => import('./pages/analytics/ReportPages').then(m => ({ default: m.ReportViewPage })));
@@ -240,6 +243,10 @@ const router = createBrowserRouter([
         { path: 'studio', element: S(<Gate perm={[P.rpt.view, P.rpt.manage, P.rpt.dashboardManage, P.rpt.modelManage, P.rpt.dataSourceManage]}><StudioHomePage /></Gate>) },
         { path: 'studio/model', element: S(<Gate perm={[P.rpt.view, P.rpt.manage, P.rpt.dashboardManage, P.rpt.modelManage, P.rpt.dataSourceManage]}><StudioModelPage /></Gate>) },
         { path: 'studio/explore', element: S(<Gate perm={[P.rpt.view, P.rpt.manage, P.rpt.dashboardManage, P.rpt.modelManage, P.rpt.dataSourceManage]}><StudioExplorePage /></Gate>) },
+        { path: 'studio/reports', element: S(<Gate perm={[P.rpt.view, P.rpt.manage]}><StudioReportListPage /></Gate>) },
+        { path: 'studio/reports/new', element: S(<Gate perm={P.rpt.manage}><StudioReportBuilderPage /></Gate>) },
+        { path: 'studio/reports/:id', element: S(<Gate perm={[P.rpt.view, P.rpt.manage]}><StudioReportViewPage /></Gate>) },
+        { path: 'studio/reports/:id/edit', element: S(<Gate perm={P.rpt.manage}><StudioReportBuilderPage /></Gate>) },
         { path: 'reports', element: S(<Gate perm={[P.rpt.view, P.rpt.manage]}><ReportListPage /></Gate>) },
         { path: 'reports/new', element: S(<Gate perm={P.rpt.manage}><ReportEditorPage /></Gate>) },
         { path: 'reports/:id', element: S(<Gate perm={[P.rpt.view, P.rpt.manage]}><ReportViewPage /></Gate>) },

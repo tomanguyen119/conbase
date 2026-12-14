@@ -116,6 +116,7 @@ public static class DependencyInjection
 
         services.AddScoped<Conbase.Application.Analytics.IReportEngine, Reporting.ReportEngine>();
         services.AddScoped<Conbase.Application.Analytics.IReportRepository, ReportRepository>();
+        services.AddScoped<Conbase.Application.Analytics.Semantic.IStudioReportRepository, ReportRepository>();
         services.AddScoped<Conbase.Application.Analytics.Semantic.ISemanticModelRepository, SemanticModelRepository>();
 
         services.AddHostedService<OutboxDispatcher>();

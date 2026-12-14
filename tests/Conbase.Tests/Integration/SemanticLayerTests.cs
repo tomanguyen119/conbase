@@ -15,9 +15,9 @@ namespace Conbase.Tests.Integration;
 [Collection("api")]
 public class SemanticLayerTests(ConbaseFactory f)
 {
-    private sealed record World(ProjectDetail A, ProjectDetail B, ApiClient Admin, ApiClient Director, ApiClient Pm, long CostCodeId, string CostCode, long MaterialId);
+    internal sealed record World(ProjectDetail A, ProjectDetail B, ApiClient Admin, ApiClient Director, ApiClient Pm, long CostCodeId, string CostCode, long MaterialId);
 
-    private static object? Cell(SemanticResult r, object?[] row, string key)
+    internal static object? Cell(SemanticResult r, object?[] row, string key)
     {
         var i = r.Columns.ToList().FindIndex(c => c.Key == key);
         Assert.True(i >= 0, $"column {key} missing");
@@ -33,7 +33,7 @@ public class SemanticLayerTests(ConbaseFactory f)
     /// A (active, PM = pm): approved budget 80M on cost code CC; PO 1000 × 60 000 on CC (60M) + PO 100 × 60 000 without cost code (6M).
     /// B: PO 10 × 1 000 000 (10M), no budget. Everything through the business APIs and approvals – no inserted numbers.
     /// </summary>
-    private async Task<World> WorldAsync()
+    internal static async Task<World> WorldAsync(ConbaseFactory f)
     {
         var admin = await f.LoginAsync();
         var director = await Commercial.DirectorAsync(f, admin);
@@ -75,7 +75,7 @@ public class SemanticLayerTests(ConbaseFactory f)
     [Fact]
     public async Task Cross_source_measures_match_the_documents_and_totals_are_ratios_of_totals()
     {
-        var w = await WorldAsync();
+        var w = await WorldAsync(f);
         var r = await w.Admin.OkAsync(Run(w.Admin, ByProject(w, ["COST_COMMITTED", "BUDGET_APPROVED", "COMMITTED_VS_BUDGET_PCT", "PO_VALUE", "PROJECT_COUNT"])));
         Assert.Equal(2, r.Rows.Count);
         var a = Row(r, w.A.ProjectCode);
@@ -141,7 +141,7 @@ public class SemanticLayerTests(ConbaseFactory f)
     [Fact]
     public async Task Permissions_scope_and_sensitive_fields_are_checked_when_the_query_runs()
     {
-        var w = await WorldAsync();
+        var w = await WorldAsync(f);
         // project manager of A: only A, even when asking for both
         var pm = await w.Pm.OkAsync(Run(w.Pm, ByProject(w, ["COST_COMMITTED", "BUDGET_APPROVED"])));
         Assert.Equal([w.A.ProjectCode], pm.Rows.Select(x => Cell(pm, x, "PROJECT") as string));
@@ -202,7 +202,7 @@ public class SemanticLayerTests(ConbaseFactory f)
     [Fact]
     public async Task Queries_are_validated_against_the_model_and_never_reach_sql_as_text()
     {
-        var w = await WorldAsync();
+        var w = await WorldAsync(f);
         async Task Bad(object q, string? expect = null)
         {
             var r = await Run(w.Admin, q);
@@ -227,7 +227,7 @@ public class SemanticLayerTests(ConbaseFactory f)
     [Fact]
     public async Task Formula_registry_is_validated_versioned_audited_and_tenant_owned()
     {
-        var w = await WorldAsync();
+        var w = await WorldAsync(f);
         var code = TestData.Unique("KPI_").Replace("-", "_");
         object Formula(string expr, string? rv = null, string? note = null) => new
         {

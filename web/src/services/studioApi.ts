@@ -1,5 +1,9 @@
 import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
+import type { ShareInput } from '../types/analytics';
+import type {
+  ParamValue, ReportVersionRow, StudioReportDefinition, StudioReportDetail, StudioReportInput, StudioReportListItem, StudioReportRun,
+} from '../types/studio';
 import type { FormulaCheck, MeasureInput, MeasureVersion, ModelField, ModelMeasure, QueryLogRow, SemanticModelDto, SemanticQuery, SemanticResult } from '../types/studio';
 
 export const studioApi = {
@@ -12,4 +16,15 @@ export const studioApi = {
   setFieldPolicy: (fieldId: number, isSensitive: boolean | null, note?: string) => http.put<ModelField>(`/api/studio/model/fields/${fieldId}/policy`, { isSensitive, note }),
   queryLog: (p: ListParams) => http.get<PagedResult<QueryLogRow>>('/api/studio/model/query-log', p),
   query: (q: SemanticQuery) => http.post<SemanticResult>('/api/studio/query', q),
+
+  reports: (p: ListParams) => http.get<PagedResult<StudioReportListItem>>('/api/studio/reports', p),
+  report: (id: number) => http.get<StudioReportDetail>(`/api/studio/reports/${id}`),
+  createReport: (i: StudioReportInput) => http.post<StudioReportDetail>('/api/studio/reports', i),
+  updateReport: (id: number, i: StudioReportInput) => http.put<StudioReportDetail>(`/api/studio/reports/${id}`, i),
+  deleteReport: (id: number) => http.del<boolean>(`/api/studio/reports/${id}`),
+  shareReport: (id: number, shares: ShareInput[]) => http.put<StudioReportDetail>(`/api/studio/reports/${id}/shares`, shares),
+  reportVersions: (id: number) => http.get<ReportVersionRow[]>(`/api/studio/reports/${id}/versions`),
+  restoreReport: (id: number, version: number, rowVersion: string) => http.post<StudioReportDetail>(`/api/studio/reports/${id}/versions/${version}/restore`, { rowVersion }),
+  runReport: (id: number, parameters: Record<string, ParamValue>) => http.post<StudioReportRun>(`/api/studio/reports/${id}/run`, { parameters }),
+  previewReport: (definition: StudioReportDefinition, parameters: Record<string, ParamValue>) => http.post<StudioReportRun>('/api/studio/reports/preview', { definition, parameters }),
 };

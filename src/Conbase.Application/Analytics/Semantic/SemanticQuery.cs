@@ -16,8 +16,14 @@ public sealed record SemanticDimensionRef(string Dimension, string? Bucket = nul
 public sealed record SemanticFilter(string Dimension, string Op, string? Value = null, string? Value2 = null, IReadOnlyList<string>? Values = null);
 /// <summary>Sort by a dimension code or a measure code.</summary>
 public sealed record SemanticSort(string Key, bool Desc = false);
+/// <summary>
+/// A report-local formula (calculated field): same language and rules as registry formulas, evaluated after aggregation, never stored in the
+/// registry. It may reference registry measures and earlier calculations; it is listed in <see cref="SemanticQuery.Measures"/> like any measure.
+/// </summary>
+public sealed record SemanticCalculation(string Code, string Label, string Expression, string Unit = "NUMBER", int Decimals = 2, string NullRule = "NULL");
 public sealed record SemanticQuery(IReadOnlyList<string> Measures, IReadOnlyList<SemanticDimensionRef>? Dimensions = null,
-    IReadOnlyList<SemanticFilter>? Filters = null, IReadOnlyList<SemanticSort>? Sort = null, int? Limit = null, bool IncludeTotals = true);
+    IReadOnlyList<SemanticFilter>? Filters = null, IReadOnlyList<SemanticSort>? Sort = null, int? Limit = null, bool IncludeTotals = true,
+    IReadOnlyList<SemanticCalculation>? Calculations = null);
 
 /// <param name="Kind">DIMENSION (key), LABEL (display name of the dimension key) or MEASURE.</param>
 public sealed record SemanticColumn(string Key, string Kind, string Code, string Label, string DataType, string? Unit, int? Decimals, string? Bucket);
@@ -37,7 +43,38 @@ public sealed record DimPath(DimensionRow Dimension, DataFieldRow? KeyField, Dat
 
 public static class SemanticPlanner
 {
-    public const int MaxMeasures = 12, MaxDimensions = 6, MaxFilters = 20, MaxSubQueries = 16, DefaultLimit = 1000;
+    public const int MaxMeasures = 12, MaxDimensions = 6, MaxFilters = 20, MaxSubQueries = 16, DefaultLimit = 1000, MaxCalculations = 10;
+
+    /// <summary>Report calculations as transient FORMULA measures (negative ids). Codes must not collide with the registry (active or retired).</summary>
+    public static SemanticModel WithCalculations(SemanticModel m, IReadOnlyList<SemanticCalculation>? calcs, long tenantId)
+    {
+        if (calcs is not { Count: > 0 }) return m;
+        if (calcs.Count > MaxCalculations) throw ValidationException.For("calculations", $"Tối đa {MaxCalculations} trường tính.");
+        var extra = new List<MeasureRow>();
+        foreach (var c in calcs)
+        {
+            var code = (c.Code ?? "").Trim().ToUpperInvariant();
+            if (!SemanticModelService.CodeRegex().IsMatch(code)) throw ValidationException.For("calculations", $"Mã trường tính '{c.Code}' không hợp lệ (2–50 ký tự: chữ in hoa, số, _).");
+            if (m.Measure(code) is not null || extra.Any(e => e.MeasureCode == code))
+                throw ValidationException.For("calculations", $"Mã trường tính {code} trùng với một chỉ số đã có.");
+            var label = (c.Label ?? "").Trim();
+            if (label.Length is < 1 or > 100) throw ValidationException.For("calculations", $"Trường tính {code}: nhập tên (tối đa 100 ký tự).");
+            var unit = (c.Unit ?? "NUMBER").Trim().ToUpperInvariant();
+            if (!SemanticModelService.Units.Contains(unit)) throw ValidationException.For("calculations", $"Trường tính {code}: đơn vị không hợp lệ.");
+            var nullRule = (c.NullRule ?? "NULL").Trim().ToUpperInvariant();
+            if (!SemanticModelService.NullRules.Contains(nullRule)) throw ValidationException.For("calculations", $"Trường tính {code}: quy tắc giá trị trống không hợp lệ.");
+            if (c.Decimals is < 0 or > 6) throw ValidationException.For("calculations", $"Trường tính {code}: số chữ số thập phân 0–6.");
+            FormulaAst ast;
+            try { ast = Formula.Parse(c.Expression); }
+            catch (FormulaException e) { throw ValidationException.For("calculations", $"Trường tính {label}: {e.Message}"); }
+            foreach (var r in ast.References)
+                if (m.Measure(r) is null && extra.All(e => e.MeasureCode != r))
+                    throw ValidationException.For("calculations", $"Trường tính {label} tham chiếu [{r}] không có (chỉ dùng chỉ số trong mô hình hoặc trường tính đứng trước).");
+            extra.Add(new MeasureRow(-(extra.Count + 1), tenantId, code, label, "Trường tính của báo cáo", "FORMULA", null, null, null, null, c.Expression.Trim(), unit,
+                (byte)c.Decimals, nullRule, null, null, null, 0, "ACTIVE", false, DateTime.UtcNow, null, ""));
+        }
+        return m.WithMeasures(extra);
+    }
 
     /// <summary>Base measures behind a measure (itself when BASE), depth-limited, cycle-safe.</summary>
     public static IReadOnlyList<MeasureRow> BaseMeasures(SemanticModel m, MeasureRow x)
@@ -91,6 +128,34 @@ public static class SemanticPlanner
 public sealed class SemanticQueryService(SemanticModelService model, AnalyticsService analytics, ISemanticModelRepository repo, ICurrentUser me)
 {
     public static readonly string[] Origins = ["EXPLORE", "REPORT", "WIDGET", "AI", "SCHEDULE", "EXPORT"];
+
+    /// <summary>
+    /// Checks a query without running it (used when a report / widget is saved): model rules, and that the caller may see every source and
+    /// sensitive field it uses. Rights are checked again on every run – saving never grants anything.
+    /// </summary>
+    public async Task ValidateAsync(SemanticQuery q)
+    {
+        var perms = await model.EnsureReaderAsync();
+        Plan plan;
+        try { plan = await PlanAsync(q); }
+        catch (FormulaException e) { throw ValidationException.For("measures", e.Message); }
+        foreach (var b in plan.Bases)
+        {
+            var source = plan.Model.Source(b.DataSourceId!.Value)!;
+            if (!perms.Contains(source.Source.RequiredPermission))
+                throw new ForbiddenException($"Bạn không có quyền xem dữ liệu “{source.Source.DisplayName}” (chỉ số {b.DisplayName}).");
+            if (b.FieldId is { } fid && plan.Model.IsSensitive(fid) && !perms.Contains(Permissions.Report.SensitiveView))
+                throw new ForbiddenException($"Chỉ số {b.DisplayName} dùng dữ liệu nhạy cảm – bạn chưa được cấp quyền xem.");
+        }
+    }
+
+    /// <summary>Unit of each requested measure / calculation (for chart checks), after the same validation as a run.</summary>
+    public async Task<IReadOnlyDictionary<string, string>> UnitsAsync(IReadOnlyList<string> measures, IReadOnlyList<SemanticCalculation>? calcs)
+    {
+        var m = SemanticPlanner.WithCalculations(await model.LoadAsync(), calcs, me.TenantId);
+        return measures.Select(c => (c ?? "").Trim().ToUpperInvariant()).Distinct().Select(c => m.Measure(c)).OfType<MeasureRow>()
+            .ToDictionary(x => x.MeasureCode, x => x.Unit);
+    }
 
     private sealed record Plan(SemanticModel Model, IReadOnlyList<MeasureRow> Requested, IReadOnlyList<MeasureRow> Bases,
         IReadOnlyList<(DimensionRow Dim, string? Bucket)> Dims, IReadOnlyList<(DimensionRow Dim, SemanticFilter Filter)> Filters,
@@ -155,7 +220,7 @@ public sealed class SemanticQueryService(SemanticModelService model, AnalyticsSe
     // ------------------------------------------------------------------ planning
     private async Task<Plan> PlanAsync(SemanticQuery q)
     {
-        var m = await model.LoadAsync();
+        var m = SemanticPlanner.WithCalculations(await model.LoadAsync(), q.Calculations, me.TenantId);
         var codes = (q.Measures ?? []).Select(c => (c ?? "").Trim().ToUpperInvariant()).ToList();
         if (codes.Count == 0) throw ValidationException.For("measures", "Chọn ít nhất một chỉ số.");
         if (codes.Count > SemanticPlanner.MaxMeasures) throw ValidationException.For("measures", $"Tối đa {SemanticPlanner.MaxMeasures} chỉ số.");

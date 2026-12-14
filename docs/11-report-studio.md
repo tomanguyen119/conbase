@@ -55,7 +55,8 @@ Nguyên tắc chính xác số liệu:
 | BI_Measures, BI_Formulas, BI_SemanticModels | `rpt.Measure` (BASE = gộp một trường; FORMULA = công thức trên chỉ tiêu), `rpt.MeasureVersion` |
 | BI_DataPermissions | Quyền nguồn (`RequiredPermission`) + phạm vi dự án (có sẵn) + `rpt.FieldPolicy` (nhạy cảm theo tenant) + quyền `rpt.sensitive.view` |
 | BI_ReportExecutionLogs (một phần) | `rpt.QueryLog` |
-| BI_Report*, BI_Dashboard*, BI_*Templates, BI_ReportSchedules, BI_AI* | Các phase sau, mở rộng `rpt.Report`, `rpt.Dashboard`, `rpt.Widget`, `rpt.Share` |
+| BI_Reports, BI_ReportVersions, BI_ReportSections, BI_ReportParameters, BI_CalculatedFields | `rpt.Report` với `ReportKind = STUDIO` (định nghĩa JSON chỉ chứa mã/công thức/bộ lọc), `rpt.ReportVersion` (ảnh chụp bất biến); chia sẻ qua `rpt.Share` có sẵn |
+| BI_Dashboard*, BI_*Templates, BI_ReportSchedules, BI_AI* | Các phase sau, mở rộng `rpt.Dashboard`, `rpt.Widget`, `rpt.Share` |
 
 ## 4. Lộ trình & trạng thái
 
@@ -63,7 +64,7 @@ Nguyên tắc chính xác số liệu:
 |---|---|---|
 | 0 | Audit, Feature Gap, kiến trúc | ✅ |
 | 1 | Semantic Data Layer: nguồn mở rộng, quan hệ, chiều, chỉ tiêu, công thức có phiên bản, quyền theo trường, Semantic Query Engine, nhật ký truy vấn, màn hình Studio + Mô hình dữ liệu + Khám phá | ✅ (§5) |
-| 2 | Report Builder nhiều phần (bảng, ma trận, biểu đồ, KPI), Formula Builder trường tính, Filter Builder, version | |
+| 2 | Report Builder nhiều phần (bảng, ma trận, biểu đồ, KPI), Formula Builder trường tính, Filter Builder, version | ✅ (§6) |
 | 3 | Dashboard Builder: bộ lọc chung, cross-filter, drill-down/through, template theo vai trò | |
 | 4 | AI Report/Dashboard Generator (ngôn ngữ tự nhiên → cấu hình, sửa tăng dần, giải thích có nguồn) | |
 | 5 | Excel & Image Template Intelligence | |
@@ -97,3 +98,20 @@ Nguyên tắc chính xác số liệu:
 **Màn hình:** `/studio` (Report Studio), `/studio/explore` (Khám phá số liệu), `/studio/model` (Mô hình dữ liệu & chỉ số).
 
 **Kiểm thử Phase 1:** `FormulaTests` (30 ca), `SemanticLayerTests` (4 kịch bản tích hợp trên dữ liệu tạo qua API nghiệp vụ: tổng chéo nguồn và tỷ lệ của tổng khớp SQL trực tiếp, phân quyền & nhạy cảm & chính sách theo tenant, từ chối cấu hình sai/chèn mã, sổ công thức có phiên bản và cách ly tenant), Vitest `studio.test.ts`, E2E `studio.e2e.cjs` (quản trị khám phá 121.500.000 / 100.000.000 = 121,5 %, tạo công thức v1→v2, PM chỉ thấy dự án mình và bị từ chối công nợ/đơn giá, kỹ sư không vào được Studio, điện thoại không tràn ngang).
+
+## 6. Phase 2 – Report Builder (đã xong)
+
+**Cơ sở dữ liệu (V020):** `rpt.Report` thêm `ReportKind` (SOURCE = báo cáo theo nguồn có sẵn, STUDIO = báo cáo nhiều phần), `DefinitionJson`, `CurrentVersion`; ràng buộc CHECK: SOURCE bắt buộc nguồn + truy vấn, STUDIO bắt buộc định nghĩa và không gắn nguồn. Bảng mới `rpt.ReportVersion` (Report, Version duy nhất, tên, định nghĩa, lý do thay đổi, người tạo). Báo cáo theo nguồn và API `/api/reports` không thay đổi và không thấy báo cáo STUDIO.
+
+**Định nghĩa báo cáo** (chỉ chứa mã, công thức, bộ lọc – **không bao giờ chứa SQL**):
+- **Phần** (≤ 20): KPI (1–6 chỉ tiêu), Bảng (chiều + chỉ tiêu, sắp xếp, số dòng tối đa, dòng tổng), Ma trận (chiều dòng ≤ 4, một chiều cột ≤ 40 giá trị, 1–4 chỉ tiêu, tổng dòng/cột/tổng cộng do máy chủ tính), Biểu đồ (BAR/LINE/AREA/PIE/DONUT, một chiều, các chỉ tiêu cùng đơn vị – không có biểu đồ hai trục; tròn chỉ một chỉ tiêu), Văn bản (≤ 4000 ký tự, hiển thị dạng văn bản thuần, không HTML). Độ rộng toàn hàng/nửa hàng.
+- **Trường tính** (≤ 10): công thức cùng ngôn ngữ AST của Phase 1, chỉ tham chiếu chỉ tiêu có trong mô hình hoặc trường tính khai báo trước; mã không trùng chỉ tiêu; được thêm tạm thời vào mô hình cho lần chạy, không ghi vào sổ chỉ tiêu.
+- **Bộ lọc ba cấp:** điều kiện chung của báo cáo, **tham số** (≤ 8; người tạo chốt chiều + phép so sánh, người xem chỉ nhập giá trị; phép theo khoảng thời gian chỉ cho chiều thời gian; tham số bắt buộc thiếu giá trị → 400; tham số lạ → 400), điều kiện riêng của từng phần.
+
+**Thực thi:** mỗi phần chạy qua Semantic Query Engine với **quyền của người xem tại thời điểm chạy** (quyền nguồn, phạm vi dự án, trường nhạy cảm, nhật ký `rpt.QueryLog`). Phần người xem không đủ quyền trả về *Không có quyền* và không có số liệu; các phần còn lại vẫn hiển thị. Ma trận chạy ba truy vấn (chi tiết; theo dòng + tổng cộng; theo cột) → mọi số tổng đến từ máy chủ, không cộng ở trình duyệt.
+
+**Lưu & phiên bản:** lưu/xem trước kiểm tra cấu trúc và quyền của người lưu (không cho lưu phần dùng nguồn/trường mình không được xem). Mỗi lần lưu → phiên bản mới bất biến kèm lý do; rowversion chống ghi đè (409); khôi phục phiên bản N tạo phiên bản mới. Chia sẻ dùng `rpt.Share` và quy tắc hiện có (chỉ chủ sở hữu chia sẻ/xóa; người được chia sẻ quyền xem không sửa được). Mọi thao tác ghi có audit trên `rpt.Report`.
+
+**Màn hình:** `/studio/reports` (danh sách), `/studio/reports/new` và `/:id/edit` (trình dựng 4 vùng: thiết lập & tham số – dữ liệu (chỉ tiêu, trường tính, chiều) – các phần – thuộc tính phần, có Xem trước), `/studio/reports/:id` (xem, nhập tham số, lịch sử phiên bản, chia sẻ).
+
+**Kiểm thử Phase 2:** `StudioReportTests` (2 kịch bản: KPI/bảng/ma trận/biểu đồ khớp chứng từ và khớp truy vấn trực tiếp, tham số lọc mọi phần; 8 định nghĩa sai bị từ chối, phiên bản 1→2→khôi phục 3, xung đột 409, PM được chia sẻ chỉ thấy dự án mình và phần công nợ bị từ chối, không sửa/xóa được), Vitest `studioReports.test.tsx` (tổng ma trận, phần bị từ chối không hiện số, văn bản không render HTML), E2E `studio-reports.e2e.cjs` (dựng → xem trước → lưu → xem → sửa v2 → khôi phục v3 → chia sẻ PM → kỹ sư bị chặn → điện thoại không tràn).

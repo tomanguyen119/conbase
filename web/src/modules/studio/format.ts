@@ -1,4 +1,4 @@
-import type { Cell, ModelMeasure, SemanticColumn, SemanticResult } from '../../types/studio';
+import type { Cell, ModelMeasure, ParamValue, ReportParameter, SemanticColumn, SemanticResult } from '../../types/studio';
 import type { QueryResult } from '../../types/analytics';
 
 const nf = (d: number) => new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 0, maximumFractionDigits: d });
@@ -6,6 +6,8 @@ const nf = (d: number) => new Intl.NumberFormat('vi-VN', { minimumFractionDigits
 export const unitLabel: Record<string, string> = { MONEY: 'Tiền (VND)', PERCENT: 'Phần trăm', COUNT: 'Số lượng', NUMBER: 'Số', DAYS: 'Ngày' };
 export const kindLabel: Record<string, string> = { BASE: 'Chỉ số gốc', FORMULA: 'Công thức' };
 export const roleLabel: Record<string, string> = { DIMENSION: 'Chiều', MEASURE: 'Số đo', ATTRIBUTE: 'Thuộc tính' };
+export const TEXT_OPS = ['EQ', 'NE', 'IN', 'NOT_IN', 'CONTAINS', 'STARTS_WITH', 'IS_NULL', 'NOT_NULL'];
+export const TIME_OPS = ['THIS_YEAR', 'THIS_MONTH', 'LAST_DAYS', 'BETWEEN', 'GTE', 'LTE', 'EQ'];
 export const bucketOptions = [['YEAR', 'Năm'], ['QUARTER', 'Quý'], ['MONTH', 'Tháng'], ['DAY', 'Ngày']] as const;
 
 /** A measure value with its unit; an empty value stays visibly empty ("—"), it is never shown as 0. */
@@ -64,4 +66,13 @@ export function toChartResult(r: SemanticResult): { result: QueryResult; skipped
     ...drawn.map(m => row[r.columns.indexOf(m)] ?? null),
   ]);
   return { result: { columns, rows, truncated: r.truncated, limit: r.limit }, skipped: measures.filter(m => m.unit !== unit).map(m => m.label) };
+}
+
+export const paramOpLabel: Record<string, string> = {
+  EQ: 'Bằng', IN: 'Thuộc danh sách', BETWEEN: 'Trong khoảng', GTE: 'Từ ngày', LTE: 'Đến ngày', LAST_DAYS: 'N ngày gần nhất', THIS_MONTH: 'Tháng này', THIS_YEAR: 'Năm nay',
+};
+
+/** Author defaults as the reader's starting values. */
+export function defaultParamValues(params: ReportParameter[]): Record<string, ParamValue> {
+  return Object.fromEntries(params.map(p => [p.code, { value: p.defaultValue ?? null, value2: p.defaultValue2 ?? null, values: p.defaultValues ?? null }]));
 }

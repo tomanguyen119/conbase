@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { BarChart3, BookOpenCheck, Compass, LayoutGrid, type LucideIcon } from 'lucide-react';
+import { BarChart3, BookOpenCheck, Compass, FileStack, LayoutGrid, type LucideIcon } from 'lucide-react';
 import { Badge, Card, CardBody, CardHeader, EmptyState } from '../../design-system';
 import { PageHeader } from '../../components/PageHeader';
 import { useCan } from '../../hooks/usePermission';
@@ -19,7 +19,8 @@ export default function StudioHomePage() {
   const entries: Entry[] = [
     { to: '/studio/explore', title: 'Khám phá số liệu', text: 'Chọn chỉ số, phân tích theo dự án, thời gian, mã chi phí… kèm nguồn gốc từng con số.', icon: Compass, perms: [] },
     { to: '/studio/model', title: 'Mô hình dữ liệu & chỉ số', text: 'Danh mục KPI và công thức có phiên bản, chiều phân tích, nguồn dữ liệu và mức nhạy cảm.', icon: BookOpenCheck, perms: [] },
-    ...(canReports ? [{ to: '/reports', title: 'Báo cáo', text: 'Báo cáo đã lưu, chia sẻ và xuất Excel/CSV.', icon: BarChart3, perms: [] }] : []),
+    ...(canReports ? [{ to: '/studio/reports', title: 'Báo cáo Studio', text: 'Báo cáo nhiều phần: KPI, bảng, ma trận, biểu đồ, tham số, trường tính, lịch sử phiên bản.', icon: FileStack, perms: [] }] : []),
+    ...(canReports ? [{ to: '/reports', title: 'Báo cáo theo nguồn', text: 'Báo cáo một nguồn dữ liệu đã lưu, chia sẻ và xuất Excel/CSV.', icon: BarChart3, perms: [] }] : []),
     ...(canBoards ? [{ to: '/dashboards', title: 'Bảng điều khiển', text: 'Bảng điều khiển động theo quyền của từng người xem.', icon: LayoutGrid, perms: [] }] : []),
   ];
   const m = model.data;
@@ -27,7 +28,7 @@ export default function StudioHomePage() {
   return (
     <>
       <PageHeader title="Report Studio" subtitle="Báo cáo và phân tích trên một lớp dữ liệu ngữ nghĩa thống nhất – số liệu thật, đúng quyền, giải thích được." />
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {entries.map(e => (
           <Link key={e.to} to={e.to} className="group rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
             <Card className="h-full transition group-hover:shadow-md">

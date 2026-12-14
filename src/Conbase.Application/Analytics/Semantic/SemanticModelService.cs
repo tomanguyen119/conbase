@@ -18,7 +18,7 @@ public sealed partial class SemanticModelService(IReportEngine engine, ISemantic
     public static readonly string[] Units = ["MONEY", "PERCENT", "COUNT", "NUMBER", "DAYS"];
     public static readonly string[] NullRules = ["ZERO", "NULL"];
 
-    [GeneratedRegex("^[A-Z][A-Z0-9_]{1,49}$")] private static partial Regex CodeRegex();
+    [GeneratedRegex("^[A-Z][A-Z0-9_]{1,49}$")] internal static partial Regex CodeRegex();
 
     private SemanticModel? _model;
 

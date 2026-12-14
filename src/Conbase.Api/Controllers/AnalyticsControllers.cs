@@ -135,3 +135,27 @@ public sealed class StudioQueryController(Conbase.Application.Analytics.Semantic
     public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.SemanticResult>>> Run(Conbase.Application.Analytics.Semantic.SemanticQuery q, CancellationToken ct) =>
         Ok(await svc.RunAsync(q, "EXPLORE", ct));
 }
+
+[Route("api/studio/reports")]
+public sealed class StudioReportsController(Conbase.Application.Analytics.Semantic.StudioReportService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<Conbase.Application.Analytics.Semantic.StudioReportListItem>>>> List([FromQuery] ListQuery q) => Ok(await svc.ListAsync(q));
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.StudioReportDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPost] public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.StudioReportDetail>>> Create(Conbase.Application.Analytics.Semantic.StudioReportInput input) => Created(await svc.CreateAsync(input));
+    [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.StudioReportDetail>>> Update(long id, Conbase.Application.Analytics.Semantic.StudioReportInput input) => Ok(await svc.UpdateAsync(id, input));
+    [HttpDelete("{id:long}")] public async Task<ActionResult<ApiResponse<bool>>> Delete(long id) { await svc.DeleteAsync(id); return Ok(true); }
+    [HttpPut("{id:long}/shares")] public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.StudioReportDetail>>> Share(long id, IReadOnlyList<ShareInput> shares) => Ok(await svc.ShareAsync(id, shares));
+    [HttpGet("{id:long}/versions")] public async Task<ActionResult<ApiResponse<IReadOnlyList<Conbase.Application.Analytics.Semantic.ReportVersionRow>>>> Versions(long id) => Ok(await svc.VersionsAsync(id));
+    [HttpGet("{id:long}/versions/{version:int}")] public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.StudioReportDefinition>>> Version(long id, int version) => Ok(await svc.VersionAsync(id, version));
+    [HttpPost("{id:long}/versions/{version:int}/restore")] public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.StudioReportDetail>>> Restore(long id, int version, Conbase.Application.Analytics.Semantic.RestoreInput input) => Ok(await svc.RestoreAsync(id, version, input));
+
+    /// <summary>Runs the saved report for the caller with the reader's parameter values; each section is permission-checked now.</summary>
+    [HttpPost("{id:long}/run")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.StudioReportRun>>> Run(long id, Conbase.Application.Analytics.Semantic.StudioRunInput? input, CancellationToken ct) =>
+        Ok(await svc.RunAsync(id, input, ct));
+
+    /// <summary>Live preview of an unsaved definition in the builder.</summary>
+    [HttpPost("preview")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.StudioReportRun>>> Preview(Conbase.Application.Analytics.Semantic.StudioPreviewInput input, CancellationToken ct) =>
+        Ok(await svc.PreviewAsync(input, ct));
+}

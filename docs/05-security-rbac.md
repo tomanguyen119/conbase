@@ -281,3 +281,14 @@ Quyền mới: `ops.issue.report`, `ops.issue.manage`, `ops.issue.verify`, `fin.
 | Cách ly tenant | Chỉ tiêu của tenant khác không thấy, không chạy được, không xem được phiên bản (404) | `SemanticLayerTests` |
 | Nhật ký | Mọi lần chạy (kể cả bị từ chối) ghi `rpt.QueryLog`; mọi thay đổi mô hình ghi audit | `SemanticLayerTests` |
 | Quyền | `rpt.model.manage`, `rpt.sensitive.view` (ban giám đốc, quản trị); xem Studio cần một quyền `rpt.*` | Bootstrapper, E2E (kỹ sư 403) |
+
+## Quy tắc Report Studio – Report Builder (Phase 2)
+| Quy tắc | Cách thực thi | Kiểm chứng |
+|---|---|---|
+| Định nghĩa không chứa SQL | Chỉ mã chỉ tiêu/chiều, công thức AST, bộ lọc; mã phần/tham số theo regex; trường tính không ghi vào sổ chỉ tiêu | `StudioReportTests` (8 định nghĩa sai bị từ chối) |
+| Không lưu vượt quyền | Lưu/xem trước chạy kế hoạch với quyền người lưu: nguồn không được xem hoặc trường nhạy cảm → 403 | `StudioReportTests` (PM 403) |
+| Quyền tại thời điểm chạy | Mỗi phần chạy bằng quyền người xem; phần không đủ quyền → *Không có quyền*, không có số; phạm vi dự án áp cho mọi phần | `StudioReportTests`, Vitest, E2E |
+| Tham số không mở rộng quyền | Người xem chỉ nhập giá trị; chiều + phép so sánh do người tạo chốt; tham số lạ/thiếu bắt buộc → 400 | `StudioReportTests` |
+| Chia sẻ | `rpt.Share` có sẵn; chỉ chủ sở hữu chia sẻ/xóa/đổi chia sẻ toàn công ty; chỉ xem → sửa 403 | `StudioReportTests`, E2E |
+| Phiên bản & audit | Phiên bản bất biến, rowversion (409), khôi phục tạo phiên bản mới; mọi thao tác ghi audit | `StudioReportTests` |
+| Văn bản an toàn | Phần văn bản hiển thị dạng văn bản thuần, không render HTML | Vitest |

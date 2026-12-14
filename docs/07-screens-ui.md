@@ -137,12 +137,15 @@ Thẻ đề xuất ở `/ai/proposals` ghi rõ nguồn (“Đề xuất của ag
 | Thanh đầu trang | **Hỏi Conbase** (✨, Ctrl+J): câu hỏi tiếng Việt, gợi ý, trả lời có nhãn dữ liệu, chọn dự án, mở màn hình dữ liệu |
 | `/ai/os?tab=autonomy` | **Mức tự chủ**: ma trận giới hạn agent × lĩnh vực × công cụ (L1–L5), thêm/ngừng, hiện cả giới hạn đã ngừng |
 
-### Report Studio (Phase 1)
+### Report Studio (Phase 1–2)
 | Đường dẫn | Nội dung |
 |---|---|
 | `/studio` | **Report Studio** (menu *Phân tích & AI*): lối vào Khám phá số liệu, Mô hình dữ liệu, Báo cáo, Bảng điều khiển (chỉ khi có quyền), số liệu mô hình, lượt phân tích gần đây |
 | `/studio/explore?m=&d=` | **Khám phá số liệu**: chọn chỉ tiêu theo nguồn/công thức (đánh dấu *Không có quyền*, *Nhạy cảm*), chiều (thời gian theo năm/quý/tháng/ngày), điều kiện; bảng có dòng *Tổng cộng*, biểu đồ một trục, cảnh báo, *Nguồn gốc số liệu* |
 | `/studio/model?tab=` | **Mô hình dữ liệu & chỉ số**: chỉ tiêu (tạo/sửa công thức có kiểm tra trực tiếp, lịch sử phiên bản, ngừng dùng), chiều, nguồn & trường (mức nhạy cảm), quan hệ, nhật ký truy vấn |
+| `/studio/reports` | **Báo cáo Studio** (Phase 2): danh sách báo cáo nhiều phần của mình/được chia sẻ |
+| `/studio/reports/new`, `/studio/reports/:id/edit` | **Trình dựng báo cáo** 4 vùng: thiết lập (tên, chia sẻ, tham số, điều kiện chung) – dữ liệu (chỉ tiêu, trường tính có kiểm tra công thức, chiều) – các phần (KPI, Bảng, Ma trận, Biểu đồ, Văn bản; sắp xếp) – thuộc tính phần; *Xem trước*, *Lưu phiên bản mới* kèm lý do |
+| `/studio/reports/:id` | **Xem báo cáo**: nhập tham số → *Chạy báo cáo*; phần không đủ quyền hiện *Không có quyền*; *Lịch sử* (khôi phục), *Chia sẻ*, *Sửa*, *Xóa* theo quyền |
 
 ## Màn hình theo lộ trình
 Tất cả màn hình trong phạm vi giai đoạn 0–8 và S1–S9 đã có. Màn hình mới tiếp tục dùng lại DataTable, Field, Modal, Tabs, workflow timeline và upload tài liệu hiện có.

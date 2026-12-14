@@ -1,4 +1,5 @@
 using Conbase.Application.Analytics;
+using Conbase.Application.Analytics.Semantic;
 using Conbase.Application.Abstractions;
 using Conbase.Infrastructure.Data;
 using Conbase.Shared;
@@ -6,7 +7,7 @@ using Conbase.Shared;
 namespace Conbase.Infrastructure.Repositories;
 
 /// <summary>Reports and dashboards are visible to their owner, to everyone in the tenant when IsShared, or to the users / roles they are shared with.</summary>
-public sealed class ReportRepository(IDbSession db) : RepositoryBase(db), IReportRepository
+public sealed class ReportRepository(IDbSession db) : RepositoryBase(db), IReportRepository, IStudioReportRepository
 {
     private const string MyRoles = """
         (SELECT a.RoleId FROM core.RoleAssignment a WHERE a.TenantId = @tenantId AND a.IsDeleted = 0
@@ -34,7 +35,7 @@ public sealed class ReportRepository(IDbSession db) : RepositoryBase(db), IRepor
     // ------------------------------------------------------------ reports
     public async Task<PagedResult<ReportListItem>> ListReportsAsync(long tenantId, long userId, ListQuery q)
     {
-        var where = $"r.TenantId = @tenantId AND r.IsDeleted = 0 AND {Visible("r", "ReportId")} AND (@search IS NULL OR r.ReportName LIKE @search OR r.Description LIKE @search)";
+        var where = $"r.TenantId = @tenantId AND r.IsDeleted = 0 AND r.ReportKind = N'SOURCE' AND {Visible("r", "ReportId")} AND (@search IS NULL OR r.ReportName LIKE @search OR r.Description LIKE @search)";
         var p = new { tenantId, userId, search = Like(q.Search), q.Offset, q.PageSize };
         var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) FROM rpt.Report r WHERE {where}", p);
         var items = await QueryAsync<ReportListItem>($"""
@@ -52,7 +53,7 @@ public sealed class ReportRepository(IDbSession db) : RepositoryBase(db), IRepor
                u.FullName AS OwnerName, r.IsShared, {CanEdit("r", "ReportId")} AS CanEdit, {RowVersionB64("r.RowVersion")} AS RowVersion,
                COALESCE(r.UpdatedAt, r.CreatedAt) AS UpdatedAt
         FROM rpt.Report r JOIN rpt.DataSource d ON d.Id = r.DataSourceId JOIN core.AppUser u ON u.Id = r.OwnerUserId
-        WHERE r.Id = @id AND r.TenantId = @tenantId AND r.IsDeleted = 0 AND {Visible("r", "ReportId")}
+        WHERE r.Id = @id AND r.TenantId = @tenantId AND r.IsDeleted = 0 AND r.ReportKind = N'SOURCE' AND {Visible("r", "ReportId")}
         """, new { tenantId, userId, id });
 
     public Task<long> InsertReportAsync(long tenantId, long userId, ReportInput i, long sourceId, string queryJson, string? visualJson) => ScalarAsync<long>("""
@@ -64,13 +65,70 @@ public sealed class ReportRepository(IDbSession db) : RepositoryBase(db), IRepor
         await ExecAsync("""
             UPDATE rpt.Report SET ReportName = @ReportName, Description = @Description, DataSourceId = @sourceId, QueryJson = @queryJson, VisualJson = @visualJson,
                    IsShared = @IsShared, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
-            WHERE Id = @id AND IsDeleted = 0 AND (@rv IS NULL OR RowVersion = @rv)
+            WHERE Id = @id AND IsDeleted = 0 AND ReportKind = N'SOURCE' AND (@rv IS NULL OR RowVersion = @rv)
             """, new { id, userId, i.ReportName, i.Description, sourceId, queryJson, visualJson, i.IsShared, rv = Rv(i.RowVersion) }) == 1;
 
     public Task DeleteReportAsync(long id, long userId) => ExecAsync("""
         DELETE rpt.Share WHERE ReportId = @id;
         UPDATE rpt.Report SET IsDeleted = 1, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId WHERE Id = @id;
         """, new { id, userId });
+
+    // ------------------------------------------------------------ studio reports (ReportKind = STUDIO; same visibility and sharing)
+    public async Task<PagedResult<StudioReportListItem>> ListStudioReportsAsync(long tenantId, long userId, ListQuery q)
+    {
+        var where = $"r.TenantId = @tenantId AND r.IsDeleted = 0 AND r.ReportKind = N'STUDIO' AND {Visible("r", "ReportId")} AND (@search IS NULL OR r.ReportName LIKE @search OR r.Description LIKE @search)";
+        var p = new { tenantId, userId, search = Like(q.Search), q.Offset, q.PageSize };
+        var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) FROM rpt.Report r WHERE {where}", p);
+        var items = await QueryAsync<StudioReportListItem>($"""
+            SELECT r.Id, r.ReportName, r.Description, r.CurrentVersion, r.OwnerUserId, u.FullName AS OwnerName, r.IsShared,
+                   CAST(CASE WHEN r.OwnerUserId = @userId THEN 1 ELSE 0 END AS bit) AS IsOwner, {CanEdit("r", "ReportId")} AS CanEdit,
+                   COALESCE(r.UpdatedAt, r.CreatedAt) AS UpdatedAt
+            FROM rpt.Report r JOIN core.AppUser u ON u.Id = r.OwnerUserId
+            WHERE {where} ORDER BY COALESCE(r.UpdatedAt, r.CreatedAt) DESC, r.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
+            """, p);
+        return new PagedResult<StudioReportListItem>(items.ToList(), q.Page, q.PageSize, total);
+    }
+
+    public Task<StudioReportRow?> GetStudioReportAsync(long tenantId, long userId, long id) => FirstAsync<StudioReportRow>($"""
+        SELECT r.Id, r.ReportName, r.Description, r.DefinitionJson, r.CurrentVersion, r.OwnerUserId, u.FullName AS OwnerName, r.IsShared,
+               {CanEdit("r", "ReportId")} AS CanEdit, {RowVersionB64("r.RowVersion")} AS RowVersion, COALESCE(r.UpdatedAt, r.CreatedAt) AS UpdatedAt
+        FROM rpt.Report r JOIN core.AppUser u ON u.Id = r.OwnerUserId
+        WHERE r.Id = @id AND r.TenantId = @tenantId AND r.IsDeleted = 0 AND r.ReportKind = N'STUDIO' AND {Visible("r", "ReportId")}
+        """, new { tenantId, userId, id });
+
+    public Task<long> InsertStudioReportAsync(long tenantId, long userId, string name, string? description, string definitionJson, bool isShared) =>
+        ScalarAsync<long>("""
+            INSERT rpt.Report(TenantId, ReportName, Description, ReportKind, DefinitionJson, CurrentVersion, OwnerUserId, IsShared, CreatedBy)
+            OUTPUT inserted.Id VALUES (@tenantId, @name, @description, N'STUDIO', @definitionJson, 1, @userId, @isShared, @userId)
+            """, new { tenantId, userId, name, description, definitionJson, isShared });
+
+    public Task<int?> UpdateStudioReportAsync(long id, long userId, string name, string? description, string definitionJson, bool isShared, string rowVersion) =>
+        FirstAsync<int?>("""
+            UPDATE rpt.Report SET ReportName = @name, Description = @description, DefinitionJson = @definitionJson, IsShared = @isShared,
+                   CurrentVersion = CurrentVersion + 1, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+            OUTPUT inserted.CurrentVersion
+            WHERE Id = @id AND IsDeleted = 0 AND ReportKind = N'STUDIO' AND RowVersion = @rv
+            """, new { id, userId, name, description, definitionJson, isShared, rv = Rv(rowVersion) });
+
+    public Task InsertReportVersionAsync(long tenantId, long reportId, int version, string name, string definitionJson, string? note, long userId) => ExecAsync("""
+        INSERT rpt.ReportVersion(TenantId, ReportId, Version, ReportName, DefinitionJson, ChangeNote, CreatedBy)
+        VALUES (@tenantId, @reportId, @version, @name, @definitionJson, @note, @userId)
+        """, new { tenantId, reportId, version, name, definitionJson, note, userId });
+
+    public async Task<IReadOnlyList<ReportVersionRow>> ReportVersionsAsync(long reportId) => (await QueryAsync<ReportVersionRow>("""
+        SELECT v.Version, v.ReportName, v.ChangeNote, v.CreatedAt, u.FullName AS CreatedByName
+        FROM rpt.ReportVersion v LEFT JOIN core.AppUser u ON u.Id = v.CreatedBy
+        WHERE v.ReportId = @reportId ORDER BY v.Version DESC
+        """, new { reportId })).ToList();
+
+    public async Task<(string ReportName, string DefinitionJson)?> ReportVersionAsync(long reportId, int version)
+    {
+        var row = await FirstAsync<VersionSnapshot>("SELECT ReportName, DefinitionJson FROM rpt.ReportVersion WHERE ReportId = @reportId AND Version = @version",
+            new { reportId, version });
+        return row is null ? null : (row.ReportName, row.DefinitionJson);
+    }
+
+    private sealed record VersionSnapshot(string ReportName, string DefinitionJson);
 
     // ------------------------------------------------------------ dashboards
     public async Task<PagedResult<DashboardListItem>> ListBoardsAsync(long tenantId, long userId, ListQuery q)

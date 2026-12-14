@@ -91,6 +91,13 @@ public sealed class SemanticModel
     public JoinRow? ManyToOne(long fromSourceId, long toSourceId) =>
         Joins.FirstOrDefault(j => j.IsActive && j.Cardinality == "MANY_TO_ONE" && j.LeftSourceId == fromSourceId && j.RightSourceId == toSourceId);
 
+    /// <summary>Same model plus transient measures (report calculations) – the registry itself is not changed.</summary>
+    public SemanticModel WithMeasures(IEnumerable<MeasureRow> extra) => new()
+    {
+        Sources = Sources, SourceMeta = SourceMeta, FieldMeta = FieldMeta, Policies = Policies, Dimensions = Dimensions, Bindings = Bindings, Joins = Joins,
+        Measures = Measures.Concat(extra).ToList(),
+    };
+
     public static IReadOnlyList<QueryFilter> ParseFilters(string? json) =>
         string.IsNullOrWhiteSpace(json) ? [] : JsonSerializer.Deserialize<List<QueryFilter>>(json, AnalyticsService.Json) ?? [];
 }

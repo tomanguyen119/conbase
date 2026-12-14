@@ -54,3 +54,38 @@ export interface SemanticResult {
   columns: SemanticColumn[]; rows: Cell[][]; totals: Cell[] | null; truncated: boolean; limit: number; totalRows: number; lineage: LineageItem[];
   warnings: string[]; subQueries: number; durationMs: number;
 }
+
+// ------------------------------------------------------------------ Report Studio reports (phase 2)
+export interface SemanticCalculation { code: string; label: string; expression: string; unit: string; decimals: number; nullRule: 'ZERO' | 'NULL' }
+export interface ReportParameter {
+  code: string; label: string; dimension: string; op: string; required: boolean; defaultValue?: string | null; defaultValue2?: string | null; defaultValues?: string[] | null;
+}
+export type SectionType = 'KPI' | 'TABLE' | 'MATRIX' | 'CHART' | 'TEXT';
+export interface ReportSection {
+  id: string; type: SectionType; title?: string | null; measures?: string[]; dimensions?: SemanticDimensionRef[]; columnDimension?: SemanticDimensionRef | null;
+  filters?: SemanticFilter[]; sort?: SemanticSort[]; limit?: number | null; chart?: string | null; text?: string | null; width: 'FULL' | 'HALF'; showTotals: boolean;
+}
+export interface StudioReportDefinition { sections: ReportSection[]; parameters: ReportParameter[]; filters: SemanticFilter[]; calculations: SemanticCalculation[] }
+export interface StudioReportListItem {
+  id: number; reportName: string; description: string | null; currentVersion: number; ownerUserId: number; ownerName: string; isShared: boolean; isOwner: boolean;
+  canEdit: boolean; updatedAt: string;
+}
+export interface StudioReportDetail {
+  id: number; reportName: string; description: string | null; definition: StudioReportDefinition; version: number; ownerUserId: number; ownerName: string;
+  isShared: boolean; isOwner: boolean; canEdit: boolean; shares: import('./analytics').ShareDto[]; rowVersion: string; updatedAt: string;
+}
+export interface StudioReportInput { reportName: string; description: string | null; definition: StudioReportDefinition; isShared: boolean; changeNote?: string | null; rowVersion?: string | null }
+export interface ParamValue { value?: string | null; value2?: string | null; values?: string[] | null }
+export interface AppliedParameter { code: string; label: string; dimension: string; op: string; value: string | null; value2: string | null; values: string[] | null }
+export interface MatrixKey { key: Cell; label: string | null }
+export interface MatrixRow { headers: Cell[]; cells: (Cell[] | null)[]; total: Cell[] }
+export interface MatrixResult {
+  rowColumns: SemanticColumn[]; column: SemanticColumn; columnKeys: MatrixKey[]; measures: SemanticColumn[]; rows: MatrixRow[]; columnTotals: (Cell[] | null)[];
+  grandTotal: Cell[] | null; lineage: LineageItem[]; warnings: string[]; truncated: boolean;
+}
+export interface SectionRun {
+  id: string; type: SectionType; title: string | null; width: 'FULL' | 'HALF'; chart: string | null; text: string | null; result: SemanticResult | null;
+  matrix: MatrixResult | null; error: string | null; denied: boolean;
+}
+export interface StudioReportRun { reportId: number | null; reportName: string | null; version: number | null; runAt: string; parameters: AppliedParameter[]; sections: SectionRun[] }
+export interface ReportVersionRow { version: number; reportName: string; changeNote: string | null; createdAt: string; createdByName: string | null }
