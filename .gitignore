@@ -11,3 +11,6 @@ TestResults/
 web/e2e/screenshots/
 artifacts/
 deploy/windows-iis/conbase.settings.psd1
+
+# Python bytecode (database/demo/generator)
+__pycache__/

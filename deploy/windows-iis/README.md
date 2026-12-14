@@ -197,7 +197,13 @@ Thời gian ngừng dịch vụ bằng thời gian sao lưu cộng migration. N�
 | Job nền không chạy sau khi khởi động lại máy | chưa có request đầu tiên | kiểm tra Application Initialization đã cài; giám sát `/health` |
 | `deploy.ps1`: `Key not valid for use in specified state` | tệp migration DPAPI do tài khoản khác tạo | chạy lại `set-secrets.ps1 -SaveMigrationConnection` bằng tài khoản đang deploy |
 
-## 10. Giới hạn đã biết
+## 10. Site demo có dữ liệu mẫu
+
+Có thể dựng thêm một site demo trên cùng máy chủ, tách riêng hoàn toàn khỏi production: dùng tệp cấu hình thứ hai `-SettingsFile`, CSDL `Conbase_Demo`, khóa và tài khoản SQL riêng, `Jobs__Enabled = 'false'`.
+Sau đó nạp dữ liệu mẫu bằng `database/demo/seed-demo-data.sql`.
+Xem các bước tại [database/demo/README.md](../../database/demo/README.md).
+
+## 11. Giới hạn đã biết
 
 * Script đã được kiểm tra cú pháp bằng parser PowerShell. `build-release.ps1` đã chạy thật trên máy build. Các lệnh IIS (`Microsoft.Web.Administration`, `Install-WindowsFeature`, `icacls`, DPAPI) **chưa** chạy được trong môi trường phát triển (Linux), nên **chạy thử toàn bộ quy trình trên máy chủ staging** trước khi dùng cho production.
 * Một máy chủ, một instance. Nếu muốn mở rộng nhiều node, xem `docs/13-deployment-guide.md` §1 (cache quyền/phiên cục bộ, job nền một node).
