@@ -28,7 +28,7 @@ public static class RoleTemplates
         ("DIRECTOR", "Ban lãnh đạo", "Xem toàn bộ, phê duyệt cấp cao", p => p.EndsWith(".view") || p.EndsWith(".approve") || p.StartsWith("rpt.") || p == "ai.assistant.use" || p == "wf.instance.view" || p == Permissions.Ai.ActionConfirm
             || p is Permissions.Rfq.Open or Permissions.Material.VerifyCode or Permissions.Acceptance.ClaimCertify or Permissions.Tender.CriteriaManage),
         ("PROJECT_MANAGER", "Giám đốc dự án", "Quản lý dự án được phân công", p => p.StartsWith("prj.") && p != Permissions.Project.Create
-            || p.StartsWith("bim.") || p == Permissions.Benchmark.View
+            || p.StartsWith("bim.") || p == Permissions.Benchmark.View || p is Permissions.Sustainability.View or Permissions.Sustainability.ActivityManage
             || p.StartsWith("doc.document.") && p != Permissions.Document.Manage || p == Permissions.Core.PartnerView || p.StartsWith("ops.") || p.StartsWith("acp.acceptance")
             || p is "pur.request.create" or "est.boq.view" or "ctr.contract.view" or "inv.stock.view" or "fin.budget.view" or "ai.assistant.use" or Permissions.Rfq.View
             || p is Permissions.Purchase.RequestView or Permissions.Purchase.OrderView or Permissions.Subcontract.PackageView or Permissions.Finance.LedgerView
@@ -62,13 +62,14 @@ public static class RoleTemplates
                 or Permissions.Purchase.OrderView or Permissions.Inventory.StockView or Permissions.Equipment.View
                 or Permissions.Acceptance.View or Permissions.Acceptance.ClaimView or Permissions.Acceptance.ClaimCertify
                 or Permissions.Report.View or Permissions.Report.Manage or Permissions.Report.DashboardManage or Permissions.Ai.Use
-                or Permissions.Benchmark.View),
+                or Permissions.Benchmark.View or Permissions.Sustainability.View),
         // four-eyes: the engineer reports; confirming diaries and verifying progress belongs to the project manager
         ("SITE_ENGINEER", "Kỹ sư công trường", "Nhật ký, khối lượng, sự cố, ảnh hiện trường", p => p.StartsWith("ops.")
             && p is not (Permissions.Construction.DiaryConfirm or Permissions.Construction.ProgressVerify or Permissions.Construction.IssueVerify
                 or Permissions.Construction.IssueManage)
             || p is Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload or "pur.request.create" or "acp.acceptance.manage" or "inv.stock.view"
-                or Permissions.Purchase.RequestView or Permissions.Equipment.View or Permissions.Acceptance.View or Permissions.Bim.View),
+                or Permissions.Purchase.RequestView or Permissions.Equipment.View or Permissions.Acceptance.View or Permissions.Bim.View
+                or Permissions.Sustainability.View or Permissions.Sustainability.ActivityManage),
         // least-privilege role for the procurement pilot agents (assigned to agent identities only; read + draft purchase requests)
         ("AI_AGENT_PROCUREMENT", "AI – Agent mua hàng", "Quyền tối thiểu cho agent mua hàng: đọc vật tư, tồn kho, dự án, chi phí, nhà cung cấp; lập đề nghị mua NHÁP",
             p => p is Permissions.Material.View or Permissions.Inventory.StockView or Permissions.Project.View or Permissions.Finance.LedgerView
@@ -96,6 +97,13 @@ public static class RoleTemplates
         ("AI_AGENT_BENCHMARK", "AI – Agent benchmark", "Quyền tối thiểu cho agent benchmark: chỉ đọc kết quả benchmark, dự án, sổ chi phí, nhà cung cấp",
             p => p is Permissions.Benchmark.View or Permissions.Project.View or Permissions.Finance.LedgerView or Permissions.Vendor.View
                 or Permissions.Core.PartnerView),
+        // least-privilege role for the S7 sustainability agent: read carbon data, projects, materials and equipment – it cannot record, verify or report
+        ("AI_AGENT_ESG", "AI – Agent bền vững", "Quyền tối thiểu cho agent bền vững: chỉ đọc dữ liệu phát thải, dự án, vật tư, thiết bị",
+            p => p is Permissions.Sustainability.View or Permissions.Project.View or Permissions.Material.View or Permissions.Equipment.View),
+        ("ESG_OFFICER", "Phụ trách môi trường – ESG", "Hệ số phát thải, dữ liệu hoạt động, xác minh, mục tiêu và báo cáo ESG nháp",
+            p => p.StartsWith("esg.")
+            || p is Permissions.Project.View or Permissions.Material.View or Permissions.Equipment.View or Permissions.Inventory.StockView
+                or Permissions.Core.PartnerView or Permissions.Document.View or Permissions.Document.Upload or Permissions.Benchmark.View),
         ("VIEWER", "Chỉ xem", "Chỉ xem dữ liệu nghiệp vụ trong phạm vi (không gồm quản trị hệ thống)",
             p => p.EndsWith(".view") && (!p.StartsWith("core.") || p == Permissions.Core.PartnerView) && p != Permissions.Workflow.InstanceView && !p.StartsWith("ai.")
                 && p != Permissions.Tender.PricingView),

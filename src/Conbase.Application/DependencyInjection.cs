@@ -85,6 +85,7 @@ public static class DependencyInjection
         services.AddScoped<Bim.BimInsightService>();
         services.AddScoped<Bim.BimProcessingService>();
         services.AddScoped<Benchmark.BenchmarkService>();
+        services.AddScoped<Carbon.CarbonService>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.AcceptanceHandler>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.ClaimHandler>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.SettlementHandler>();
@@ -131,6 +132,10 @@ public static class DependencyInjection
         services.AddScoped<AiOs.AiTool, AiOs.Tools.BenchmarkRankingTool>();
         services.AddScoped<AiOs.AiTool, AiOs.Tools.BenchmarkCostRiskTool>();
         services.AddScoped<AiOs.AiTool, AiOs.Tools.BenchmarkSuppliersTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.CarbonDashboardTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.CarbonInsightsTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.CarbonFactorsTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.CarbonMaterialOptionsTool>();
         services.AddScoped<AiOs.ToolExecutionEngine>();
         services.AddScoped<AiOs.AgentRuntime>();
         services.AddScoped<AiOs.AiOsService>();
@@ -142,6 +147,7 @@ public static class DependencyInjection
         services.AddScoped<AiOs.TenderPilotService>();
         services.AddScoped<AiOs.DigitalTwinPilotService>();
         services.AddScoped<AiOs.BenchmarkPilotService>();
+        services.AddScoped<AiOs.CarbonPilotService>();
         services.AddSingleton<AiOs.AiOrchestrator>();
         services.AddSingleton<AiOs.AiEventDispatcher>();
         return services;

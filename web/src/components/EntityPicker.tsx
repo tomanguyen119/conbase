@@ -4,7 +4,7 @@ import { ChevronsUpDown, X } from 'lucide-react';
 import { cx, Spinner, useFieldControl } from '../design-system';
 import { useDebounce } from '../hooks/useDebounce';
 import { materialApi } from '../services/commercialApi';
-import { projectApi } from '../services/api';
+import { documentApi, projectApi } from '../services/api';
 
 export interface PickItem { id: number; label: string; sub?: string; extra?: unknown }
 
@@ -84,4 +84,13 @@ export function ProjectPicker(p: Omit<Props, 'queryKey' | 'search'> & { openOnly
     search={async q => (await projectApi.list({ search: q || undefined, pageSize: 20, sort: 'projectCode' })).items
       .filter(x => !openOnly || x.status === 'PLANNING' || x.status === 'ACTIVE')
       .map(x => ({ id: x.id, label: `${x.projectCode} – ${x.projectName}`, sub: x.investorName ?? undefined }))} />;
+}
+
+/** Documents (evidence: invoices, weighing slips, factor publications). With projectId, documents of that project and company-level ones. */
+export function DocumentPicker(p: Omit<Props, 'queryKey' | 'search'> & { projectId?: number | null }) {
+  const { projectId, ...rest } = p;
+  return <EntityPicker {...rest} queryKey={`document-${projectId ?? 'all'}`} placeholder={p.placeholder ?? 'Tìm chứng từ theo số, tiêu đề…'} emptyText="Không có tài liệu phù hợp"
+    search={async q => (await documentApi.list({ search: q || undefined, pageSize: 20 })).items
+      .filter(d => projectId == null || d.projectId == null || d.projectId === projectId)
+      .map(d => ({ id: d.id, label: `${d.documentNo} – ${d.title}`, sub: d.projectName ?? undefined }))} />;
 }

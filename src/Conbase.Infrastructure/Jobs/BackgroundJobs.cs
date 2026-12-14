@@ -394,6 +394,55 @@ public sealed class BenchmarkScheduler(IServiceScopeFactory scopes, JobOptions j
     }
 }
 
+/// <summary>
+/// S7: takes new material issues / returns and equipment fuel logs into the carbon activity data of every company that has carbon sources, then
+/// recalculates (a missing factor stays "not calculated"). Runs as the anonymous system actor of each company.
+/// </summary>
+public sealed class CarbonScheduler(IServiceScopeFactory scopes, JobOptions job, ILogger<CarbonScheduler> logger) : BackgroundService
+{
+    public static readonly TimeSpan Interval = TimeSpan.FromHours(12);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!job.Enabled) return;
+        if (!await JobOptions.DelayAsync(TimeSpan.FromMinutes(8), stoppingToken)) return;
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try { await RunOnceAsync(stoppingToken); }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception ex) { logger.LogError(ex, "Carbon scheduler failed"); }
+            if (!await JobOptions.DelayAsync(Interval, stoppingToken)) return;
+        }
+    }
+
+    public async Task<int> RunOnceAsync(CancellationToken ct)
+    {
+        IReadOnlyList<(long TenantId, long CompanyId)> companies;
+        using (var scope = scopes.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.SystemActor>().ActFor(0, 0);
+            companies = await scope.ServiceProvider.GetRequiredService<Conbase.Application.Carbon.CarbonService>().CompaniesAsync();
+        }
+        var ran = 0;
+        foreach (var (tenantId, companyId) in companies)
+        {
+            ct.ThrowIfCancellationRequested();
+            using var scope = scopes.CreateScope();
+            scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.SystemActor>().ActFor(tenantId, companyId);
+            try
+            {
+                await scope.ServiceProvider.GetRequiredService<Conbase.Application.Carbon.CarbonService>().RunScheduledAsync();
+                ran++;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex, "Carbon synchronisation failed for company {CompanyId} (tenant {TenantId})", companyId, tenantId);
+            }
+        }
+        return ran;
+    }
+}
+
 public sealed class CostIntelligenceScheduler(IServiceScopeFactory scopes, JobOptions job, ILogger<CostIntelligenceScheduler> logger) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromHours(6);

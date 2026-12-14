@@ -55,6 +55,9 @@ export const P = {
     knowledgeManage: 'ai.knowledge.manage', evalRun: 'ai.eval.run', killSwitch: 'ai.killswitch.manage',
   },
   bmk: { view: 'bmk.benchmark.view', manage: 'bmk.benchmark.manage', consentManage: 'bmk.consent.manage' },
+  esg: {
+    view: 'esg.carbon.view', activityManage: 'esg.activity.manage', factorManage: 'esg.factor.manage', dataVerify: 'esg.data.verify', reportManage: 'esg.report.manage',
+  },
   bim: { view: 'bim.model.view', manage: 'bim.model.manage', mappingManage: 'bim.mapping.manage' },
   est: { boqView: 'est.boq.view', boqManage: 'est.boq.manage', estimateManage: 'est.estimate.manage', estimateApprove: 'est.estimate.approve' },
 } as const;

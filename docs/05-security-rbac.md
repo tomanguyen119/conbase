@@ -206,6 +206,20 @@ Quyền mới: `ops.issue.report`, `ops.issue.manage`, `ops.issue.verify`, `fin.
 | AI chỉ đọc | Agent OBSERVE, vai trò chỉ đọc, 4 công cụ `Read`; không thay đổi hồ sơ, không tính lại, không đồng ý chia sẻ | `BenchmarkTests` (cài template) |
 | Nhật ký | `BENCHMARK_PROFILE_UPDATE`, `BENCHMARK_COMPUTE`, `BENCHMARK_COMPARISON_SAVE/ARCHIVE`, `BENCHMARK_CONSENT` | `BenchmarkTests` |
 
+## Quy tắc Sustainability & Carbon (S7)
+| Quy tắc | Cách thực thi | Kiểm chứng |
+|---|---|---|
+| Phân quyền S7 | `esg.carbon.view` (xem), `esg.activity.manage` (nhập/sửa/hủy dữ liệu, đồng bộ chứng từ), `esg.factor.manage` (hệ số), `esg.data.verify` (xác minh), `esg.report.manage` (mục tiêu, báo cáo nháp). Vai trò mới `ESG_OFFICER`; PM, kỹ sư hiện trường, kế toán được xem/nhập dữ liệu dự án; khai báo loại nhiên liệu thiết bị cần `eqp.equipment.manage` | `CarbonTests` (403 qua API), E2E |
+| Phạm vi dự án | Dữ liệu và dashboard lọc theo phạm vi dự án; dự án ngoài phạm vi → 404; mục tiêu/báo cáo toàn doanh nghiệp cần phạm vi tất cả dự án | `CarbonTests` |
+| Không tự tạo hệ số | Không có hệ số cài sẵn; hệ số bắt buộc nguồn, năm, phiên bản, đơn vị, phạm vi, phương pháp; AI không có công cụ ghi | `CarbonTests`, E2E |
+| Thiếu hệ số không tính bằng 0 | `EmissionKg` NULL + trạng thái `MISSING_FACTOR/UNIT_MISMATCH/MISSING_DATA`; tổng chỉ cộng bản ghi đã tính và báo số bản ghi chưa tính | `CarbonTests` (bắt buộc), `CarbonEngineTests`, Vitest, E2E |
+| Không gắn nhãn đạt chuẩn khi chưa xác minh | Mặc định `UNVERIFIED`; người nhập không tự xác minh (`ESG_SELF_VERIFY`); xác minh cần tài liệu; báo cáo luôn là bản nháp chưa kiểm toán | `CarbonTests`, E2E |
+| Không đếm hai lần | Vật liệu chỉ từ phiếu kho đã ghi sổ (không nhập tay); đồng bộ theo khóa nguồn, chạy lại không tạo trùng | `CarbonTests` |
+| Không xóa dữ liệu | Bản ghi hủy có lý do, giữ lịch sử tính; hệ số ngừng dùng/thay thế, không xóa | `CarbonTests` |
+| Không lẫn dữ liệu doanh nghiệp | Mọi bảng `esg.*` có TenantId + CompanyId; khóa đồng bộ theo tenant + công ty | `CarbonTests` |
+| AI chỉ đọc | Agent OBSERVE, vai trò `AI_AGENT_ESG` chỉ đọc, 4 công cụ `Read` | `CarbonTests` (cài template) |
+| Nhật ký | `ESG_FACTOR_CREATE/RETIRE/VERIFY`, `ESG_ACTIVITY_CREATE/UPDATE/VOID/VERIFY`, `ESG_SYNC`, `ESG_TARGET_*`, `ESG_REPORT_*`, `EQUIPMENT_FUEL_TYPE` | `CarbonTests` |
+
 ## Các bảo vệ khác
 - SQL luôn tham số hóa; cột sắp xếp lấy từ whitelist; `LIKE` được escape.
 - Header `X-Company-Id` kiểm tra với `core.UserCompany`.

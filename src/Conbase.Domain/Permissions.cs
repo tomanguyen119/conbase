@@ -234,6 +234,21 @@ public static class Permissions
         public const string ConsentManage = "bmk.consent.manage";
     }
 
+    /// <summary>S7 Sustainability & Carbon. Emission factors are entered by the company with their source; nothing is pre-installed or certified by the system.</summary>
+    public static class Sustainability
+    {
+        /// <summary>Carbon dashboards, activity records, emission results, factors catalogue, targets and report drafts (within project scope).</summary>
+        public const string View = "esg.carbon.view";
+        /// <summary>Record activity data (electricity, water, transport, waste, subcontractor…), void records with a reason, synchronise ERP sources.</summary>
+        public const string ActivityManage = "esg.activity.manage";
+        /// <summary>Create emission factors (source, year, version, unit, method, boundary), supersede and retire them.</summary>
+        public const string FactorManage = "esg.factor.manage";
+        /// <summary>Mark activity records and factors as verified against a supporting document (never one's own record).</summary>
+        public const string DataVerify = "esg.data.verify";
+        /// <summary>Reduction targets and ESG report drafts.</summary>
+        public const string ReportManage = "esg.report.manage";
+    }
+
     public static class Equipment
     {
         public const string View = "eqp.equipment.view";

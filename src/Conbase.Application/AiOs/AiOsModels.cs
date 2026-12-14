@@ -34,7 +34,7 @@ public static class ToolCategories
 
 public static class AgentDomains
 {
-    public static readonly string[] All = ["PROCUREMENT", "MATERIAL", "FINANCE", "SUPPLIER", "DATA", "WORKFLOW", "DOCUMENT", "PROJECT", "CONTRACT", "TENDER", "BIM", "BENCHMARK", "GENERAL"];
+    public static readonly string[] All = ["PROCUREMENT", "MATERIAL", "FINANCE", "SUPPLIER", "DATA", "WORKFLOW", "DOCUMENT", "PROJECT", "CONTRACT", "TENDER", "BIM", "BENCHMARK", "SUSTAINABILITY", "GENERAL"];
 }
 
 public static class ModelTiers
@@ -83,7 +83,7 @@ public static class BusinessEventTypes
         ContractEventRecorded = "Contract.EventRecorded", ContractObligationDue = "Contract.ObligationDue",
         CashflowShortfallForecast = "Cashflow.ShortfallForecast", TenderDeadlineApproaching = "Tender.DeadlineApproaching",
         TenderBidDecided = "Tender.BidDecided", BimVersionProcessed = "Bim.VersionProcessed",
-        BenchmarkDataSetComputed = "Benchmark.DataSetComputed";
+        BenchmarkDataSetComputed = "Benchmark.DataSetComputed", CarbonEmissionsCalculated = "Carbon.EmissionsCalculated";
 
     public sealed record Info(string EventType, string Description, string Source, bool Emitted);
 
@@ -113,6 +113,7 @@ public static class BusinessEventTypes
         new(TenderBidDecided, "Quyết định Bid/No-Bid được người có thẩm quyền ghi nhận", "BidDecisionService (quyết định)", true),
         new(BimVersionProcessed, "Phiên bản mô hình BIM xử lý xong (kèm số mapping bị mất/khôi phục)", "Job xử lý IFC (nền)", true),
         new(BenchmarkDataSetComputed, "Bộ dữ liệu benchmark của doanh nghiệp được tính lại", "BenchmarkService (tính thủ công / hằng ngày)", true),
+        new(CarbonEmissionsCalculated, "Dữ liệu phát thải carbon được đồng bộ / tính lại (kèm số bản ghi chưa tính được)", "CarbonService (đồng bộ thủ công / hằng ngày)", true),
     ];
 
     public static bool IsKnown(string type) => Catalogue.Any(c => c.EventType == type);

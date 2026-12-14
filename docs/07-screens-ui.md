@@ -114,8 +114,14 @@ Thẻ đề xuất ở `/ai/proposals` ghi rõ nguồn (“Đề xuất của ag
 | `/projects/:id?tab=benchmark` | **Benchmark** (S6): hồ sơ so sánh (loại, diện tích + nhóm, tầng, giá trị + nhóm, vùng/tỉnh, phương thức, hình thức HĐ, ngày) và hộp thoại cập nhật; bảng so sánh theo 6 nhóm A–F: giá trị dự án, trung vị nhóm, P25–P75, đánh giá, **số mẫu n/cần** – thiếu mẫu hiện huy hiệu “Không đủ mẫu” và lý do; bấm tên chỉ số mở định nghĩa/công thức/đơn vị/nguồn/kỳ/điều kiện/mẫu tối thiểu, dự án cùng nhóm được xem, dự án bị loại và lý do, benchmark ngành; chi phí theo mã gốc trên m²; lưu báo cáo |
 | `/benchmark` | **Benchmark dự án** (menu Phân tích & AI): tab So sánh (theo dự án hoặc tiêu chí), Xếp hạng dự án, Rủi ro chi phí, Nhà cung cấp, Định nghĩa chỉ số (+ giới hạn hiện tại), Báo cáo đã lưu, Dữ liệu & chia sẻ (bộ dữ liệu, tính lại, chính sách + đồng ý theo loại dữ liệu, lịch sử) |
 
+### Sustainability & Carbon (S7)
+| Đường dẫn | Nội dung |
+|---|---|
+| `/projects/:id?tab=carbon` | **Carbon** (S7): thẻ tổng phát thải đã tính (ghi số bản ghi chưa tính), Scope 1/2/3, kg/m², mức đầy đủ dữ liệu; lời miễn trừ; bảng bản ghi thiếu hệ số; biểu đồ tháng xếp chồng theo Scope (chuyển dạng bảng); theo nguồn/vật liệu/thiết bị/thầu phụ; giả định & phương pháp; bảng dữ liệu hoạt động (lọc trạng thái tính, “Chưa tính” thay vì 0) + *Đồng bộ chứng từ*, *Nhập dữ liệu*; chi tiết bản ghi: lịch sử tính kèm nguồn hệ số, xác minh (ẩn với người nhập), sửa, hủy có lý do |
+| `/sustainability` | **Phát triển bền vững** (menu Phân tích & AI): Tổng quan (lọc kỳ, theo công trình), Hệ số phát thải (thêm/thay thế/ngừng dùng/xác minh có tài liệu), Bất thường & gợi ý, So sánh vật liệu, Mục tiêu, Báo cáo ESG nháp (khoảng trống dữ liệu), Nhiên liệu thiết bị |
+
 ## Màn hình theo lộ trình
-Tất cả màn hình trong phạm vi giai đoạn 0–8 và S1–S6 đã có. Màn hình mới tiếp tục dùng lại DataTable, Field, Modal, Tabs, workflow timeline và upload tài liệu hiện có.
+Tất cả màn hình trong phạm vi giai đoạn 0–8 và S1–S7 đã có. Màn hình mới tiếp tục dùng lại DataTable, Field, Modal, Tabs, workflow timeline và upload tài liệu hiện có.
 
 ## Cấu trúc thư mục `web/src`
 `components/` · `layouts/` · `pages/` · `modules/` (workflow, documents, estimates, rfqs, vendors, purchasing, construction, finance, analytics, aios, intelligence, bim) · `hooks/` · `services/` (http, api, queryClient, tokenStore) · `stores/` (auth, ui, breadcrumb) · `types/` · `utils/` · `design-system/`.

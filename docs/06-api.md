@@ -461,3 +461,27 @@ Quy tắc đồng bộ: phòng ban khớp theo `ref` (phòng ban cùng mã chưa
 | POST | `/benchmark/comparisons/{id}/archive` | manage | |
 | GET / PUT | `/benchmark/consent` | view / `bmk.consent.manage` | Chính sách, trạng thái từng loại, lịch sử; PUT `{decisions:[{category, granted}], policyVersion, note}` |
 | POST | `/ai/os/templates/s6-benchmark` | `ai.agent.manage` + `ai.automation.manage` | Cài BENCHMARK_AGENT (DRAFT, OBSERVE) |
+
+## Sustainability & Carbon (S7) – `/api`
+| Phương thức | Đường dẫn | Quyền | Ghi chú |
+|---|---|---|---|
+| GET | `/esg/catalog` | `esg.carbon.view` | Loại hoạt động, loại nhập tay, nhiên liệu, phạm vi tính, mức tin cậy, đơn vị, phân loại Scope, loại chi tiết đã có hệ số, nhóm vật tư, lời miễn trừ |
+| GET / POST | `/esg/emission-factors` | view / `esg.factor.manage` | Lọc `activityType`, `status`; POST `{factorCode, name, activityType, materialId/materialCategoryId/fuelType/subType, unit, value, gasBasis, source, sourceYear, versionLabel, method, boundary, region, validFrom, validTo, supersedesId, note}`; 409 `ESG_FACTOR_OVERLAP` / `ESG_FACTOR_CODE_EXISTS`; tính lại bản ghi liên quan |
+| GET | `/esg/emission-factors/{id}` | view | |
+| POST | `/esg/emission-factors/{id}/retire` | `esg.factor.manage` | `{reason}` |
+| POST | `/esg/emission-factors/{id}/verify` | `esg.data.verify` | `{documentId, note}`; 422 `ESG_SELF_VERIFY` |
+| GET / POST | `/projects/{projectId}/carbon-activities` | view / `esg.activity.manage` + phạm vi | Lọc `calcStatus, activityType, from, to, page, pageSize`; POST nhập tay (vật liệu bị từ chối; đo đếm/hóa đơn cần `documentId`) |
+| GET / PUT | `/carbon-activities/{id}` | view / manage | Chi tiết + lịch sử tính; PUT chỉ bản ghi nhập tay chưa xác minh (`ESG_ACTIVITY_FROM_SOURCE`, `ESG_ACTIVITY_VERIFIED`) |
+| POST | `/carbon-activities/{id}/void` | manage | `{reason}` |
+| POST | `/carbon-activities/{id}/verify` | `esg.data.verify` | `{note}`; `ESG_SELF_VERIFY`, `ESG_VERIFY_NEEDS_DOCUMENT` |
+| POST | `/projects/{projectId}/carbon-sync` | manage | Đồng bộ phiếu kho + nhật ký thiết bị, tính lại; trả `{added, updated, voided, calculated, notCalculated, changed}` |
+| GET | `/projects/{projectId}/carbon-emissions` | view | Bản ghi phát thải đã tính (hệ số, nguồn, phương pháp) |
+| GET | `/projects/{projectId}/sustainability-dashboard` | view | `from, to` |
+| GET | `/esg/dashboard` | view | Toàn doanh nghiệp trong phạm vi; `from, to, projectId` |
+| GET | `/esg/insights` | view | Bất thường có bằng chứng + gợi ý |
+| POST | `/esg/material-options` | view | `{options:[{label, materialId, quantity, unit}], asOf}` (2–10 phương án) |
+| GET / POST | `/esg/targets` | view / `esg.report.manage` | POST `{projectId, targetYear, scope, targetType ABSOLUTE/INTENSITY, targetValue, baselineValue, baselineYear, note}`; `/esg/targets/{id}/archive` |
+| GET / POST | `/esg/reports` | view / `esg.report.manage` | POST `{title, projectId, periodFrom, periodTo}` → `ESG-…` (bản nháp); GET `/esg/reports/{id}`; `/esg/reports/{id}/archive` |
+| GET | `/esg/equipment` | view | Thiết bị + loại nhiên liệu khai báo |
+| PUT | `/esg/equipment/{id}/fuel-type` | `eqp.equipment.manage` | `{fuelType}` (DIESEL, GASOLINE, LPG, NATURAL_GAS, BIODIESEL, ELECTRIC, NONE); đồng bộ lại |
+| POST | `/ai/os/templates/s7-sustainability` | `ai.agent.manage` + `ai.automation.manage` | Cài SUSTAINABILITY_AGENT (DRAFT, OBSERVE) |

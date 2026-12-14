@@ -19,6 +19,7 @@
 | S4 – Tender Intelligence | Đọc HSMT PDF/Word/Excel có trích dẫn + trang; checklist + đáp ứng; Bid/No-Bid theo tiêu chí có trọng số cấu hình; nhập/kiểm tra BOQ (đơn vị, thiếu dữ liệu, giá lịch sử); kịch bản giá 4 loại + độ nhạy → trình giá; nhắc hạn nộp; agent đấu thầu OBSERVE chỉ đọc | Không bịa điều kiện (máy loại trích dẫn không khớp); mỗi kết luận có lý do; không tự áp đơn giá; không tự nộp thầu / xác nhận giá | ✅ (202 test backend, 90 test web, E2E `tenders.e2e.cjs`; giới hạn xem mục 1i) |
 | S5 – Project Digital Twin | Tải IFC2x3/IFC4, xử lý nền có thử lại; viewer 3D trong trình duyệt; liên kết cấu kiện ↔ 11 loại đối tượng ERP theo GlobalId, giữ qua phiên bản, liên kết mất chờ người xử lý; so sánh phiên bản; 4D từ tiến độ đã xác nhận + phụ thuộc + đường găng; 5D không ghi trùng; đối chiếu khối lượng; agent BIM OBSERVE | IFC lỗi / 30 000 cấu kiện / đổi phiên bản / liên kết mất đều có test; tổng 5D = tổng ERP; không có công cụ ghi cho AI | ✅ (227 test backend, 102 test web, E2E `bim.e2e.cjs`; giới hạn xem mục 1j) |
 | S6 – Project Benchmark | 31 chỉ số chuẩn hóa 6 nhóm có định nghĩa/công thức/nguồn; bộ dữ liệu theo ngày từ chứng từ thật; chỉ so sánh công trình tương đồng; số mẫu + “Không đủ mẫu”; quyền theo nhóm và phạm vi; xếp hạng, rủi ro chi phí, NCC; benchmark ngành theo đồng ý, ẩn danh, ngưỡng 5 DN/10 dự án; agent OBSERVE | ✅ Xong |
+| S7 – Sustainability & Carbon | Phát thải = hoạt động × hệ số, Scope 1/2/3; không hệ số cài sẵn, hệ số có nguồn/năm/phiên bản/phạm vi/phương pháp; thiếu hệ số → chưa tính, không bằng 0, tự tính lại; dữ liệu tự động từ phiếu kho + nhật ký thiết bị, nhập tay có chứng từ; chưa xác minh mặc định, không tự xác minh; dashboard + mức đầy đủ + giả định; bất thường, phương án vật liệu, mục tiêu, báo cáo nháp; agent OBSERVE | ✅ Xong |
 
 **9 năng lực chiến lược (S0–S9)**: audit, gap CSDL/API, rủi ro và thứ tự triển khai ở [tài liệu 10](10-strategic-audit.md).
 
@@ -115,6 +116,15 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 - Ngưỡng ẩn danh cố định (5 doanh nghiệp, 10 dự án, phạm vi hạn chế ≥ 5 mẫu); chưa có nhiễu vi sai (differential privacy).
 - Agent Benchmark cài DRAFT/OBSERVE, chỉ có 4 công cụ đọc.
 
+### 1l. Giới hạn đã biết của S7
+- **Không có hệ số nào sẵn có**: doanh nghiệp phải nhập hệ số từ tài liệu công bố (ví dụ hệ số lưới điện do cơ quan có thẩm quyền công bố, EPD của nhà sản xuất). Cho tới khi có hệ số, bản ghi ở trạng thái “thiếu hệ số” – đây là hành vi đúng.
+- **Vật liệu chỉ tính từ phiếu xuất kho công trình đã ghi sổ**; vật tư giao thẳng công trình không qua kho chưa được tính (ghi rõ trong giả định). Khối lượng dùng ĐVT của phiếu và quy đổi ĐVT của vật tư; không có quy đổi → “sai đơn vị”.
+- Nhiên liệu máy dựa trên `FuelLiters` của nhật ký thiết bị và loại nhiên liệu khai báo; thiết bị chưa khai báo → “thiếu dữ liệu”.
+- Chỉ tính một con số CO2e (hoặc chỉ CO2) cho mỗi hệ số; chưa tách CH4/N2O, chưa có hệ số GWP riêng, chưa phân bổ phát thải văn phòng cho dự án, chưa có hệ số theo thị trường (market-based) cho Scope 2.
+- Ngưỡng bất thường cố định (2× trung vị nhiên liệu, 1,5× trung bình 3 tháng điện); chưa cấu hình theo tenant.
+- Báo cáo ESG chỉ là bản nháp nội bộ; chưa có mẫu theo chuẩn công bố (GHG Protocol, ISO 14064, GRI) và không thay thế kiểm toán/xác minh độc lập.
+- Agent Bền vững cài DRAFT/OBSERVE, chỉ có 4 công cụ đọc.
+
 ## 2. Rủi ro & biện pháp
 
 | Rủi ro | Mức | Biện pháp |
@@ -191,4 +201,8 @@ node e2e/benchmark.e2e.cjs                     # S6: dự án FITOUT (kích ho�
                                                #     → tính lại bộ dữ liệu → mỗi chỉ số có n/cần, chi phí/m² “Không đủ mẫu” + định nghĩa/nguồn
                                                #     → lưu + mở lại báo cáo → tiêu chí thiếu nhóm quy mô bị từ chối (UI + API 422) → đồng ý/thu hồi
                                                #     → người xem bị API từ chối (403), xem trên điện thoại không tràn ngang
+node e2e/carbon.e2e.cjs                        # S7: dự án → nhập điện đo đếm (thiếu chứng từ bị từ chối) → “Chưa tính / Thiếu hệ số”, không bằng 0
+                                               #     → thêm hệ số có nguồn (thiếu nguồn bị từ chối) → tự tính lại 1.200 kWh × 0,6 = 720 kg CO2e
+                                               #     → người nhập không tự xác minh (UI ẩn + API 422), cán bộ ESG xác minh có tài liệu → bản ghi đã xác minh không sửa được
+                                               #     → báo cáo ESG nháp → người xem bị API từ chối (403), điện thoại không tràn ngang
 ```
