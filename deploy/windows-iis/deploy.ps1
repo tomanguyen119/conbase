@@ -217,7 +217,8 @@ try {
         # ======================================================== 4. backup
         if (-not $SkipBackup) {
             Write-Step "Sao lưu CSDL $dbName"
-            $file = Join-Path $BackupDir ("{0}_FULL_{1}_before_{2}.bak" -f $dbName, $stamp, $releaseId)
+            # path on the SQL Server machine: plain string (Join-Path would require the drive to exist HERE)
+            $file = $BackupDir.TrimEnd('\') + '\' + ("{0}_FULL_{1}_before_{2}.bak" -f $dbName, $stamp, $releaseId)
             $opt = if ($NoCompression) { 'NO_COMPRESSION' } else { 'COMPRESSION' }
             $conn = New-Object System.Data.SqlClient.SqlConnection $migBuilder.ConnectionString
             $conn.Open()
@@ -273,6 +274,7 @@ try {
         Write-Warn2 'Nếu migration lỗi giữa chừng: xem bảng dbo.SchemaVersion; mỗi script chạy trong transaction riêng. Khôi phục CSDL từ bản sao lưu chỉ khi có phê duyệt (README §8).'
         Set-Online $current
         Add-History ([pscustomobject]@{ time = (Get-Date).ToString('s'); release = $target; previous = $current; commit = $manifest.commit; result = 'failed-before-switch' })
+        Remove-Item $target -Recurse -Force -ErrorAction SilentlyContinue   # never served: the same package can be deployed again
         throw
     } finally { $migBuilder = $null; $migSecure = $null }
 
