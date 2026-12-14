@@ -58,7 +58,8 @@ Nguyên tắc chính xác số liệu:
 | BI_Reports, BI_ReportVersions, BI_ReportSections, BI_ReportParameters, BI_CalculatedFields | `rpt.Report` với `ReportKind = STUDIO` (định nghĩa JSON chỉ chứa mã/công thức/bộ lọc), `rpt.ReportVersion` (ảnh chụp bất biến); chia sẻ qua `rpt.Share` có sẵn |
 | BI_Dashboards, BI_DashboardWidgets, BI_DashboardFilters, BI_DashboardVersions | `rpt.Dashboard` với `DashboardKind = STUDIO` (định nghĩa JSON: widget, bộ lọc chung, điều kiện cố định, trường tính – chỉ mã), `rpt.DashboardVersion` (ảnh chụp bất biến) |
 | BI_DashboardTemplates, BI_RoleDashboards | Mẫu theo vai trò là định nghĩa trong mã (EXECUTIVE, PROJECT_CONTROL, FINANCE, PROCUREMENT); `rpt.DashboardRole` gán dashboard cho vai trò |
-| BI_ReportSchedules, BI_AI* | Các phase sau |
+| BI_AIRequests, BI_AIGeneratedConfigs | `rpt.AiGeneration` (yêu cầu, chế độ CREATE/REFINE, cấu hình kết quả đã kiểm tra, trạng thái, cảnh báo, mô hình, token); mức dùng AI ghi `ai.UsageLog` (feature `STUDIO_GENERATOR`) |
+| BI_ReportSchedules | Các phase sau |
 
 ## 4. Lộ trình & trạng thái
 
@@ -68,7 +69,7 @@ Nguyên tắc chính xác số liệu:
 | 1 | Semantic Data Layer: nguồn mở rộng, quan hệ, chiều, chỉ tiêu, công thức có phiên bản, quyền theo trường, Semantic Query Engine, nhật ký truy vấn, màn hình Studio + Mô hình dữ liệu + Khám phá | ✅ (§5) |
 | 2 | Report Builder nhiều phần (bảng, ma trận, biểu đồ, KPI), Formula Builder trường tính, Filter Builder, version | ✅ (§6) |
 | 3 | Dashboard Builder: bộ lọc chung, cross-filter, drill-down/through, template theo vai trò | ✅ (§7) |
-| 4 | AI Report/Dashboard Generator (ngôn ngữ tự nhiên → cấu hình, sửa tăng dần, giải thích có nguồn) | |
+| 4 | AI Report/Dashboard Generator (ngôn ngữ tự nhiên → cấu hình, sửa tăng dần, giải thích có nguồn) | ✅ (§8) |
 | 5 | Excel & Image Template Intelligence | |
 | 6 | Lập lịch, phân phối, Export Engine (Excel template, PDF, CSV) chạy nền | |
 | 7 | Phân tích nâng cao | |
@@ -137,3 +138,21 @@ Nguyên tắc chính xác số liệu:
 **Màn hình:** `/studio/dashboards` (danh sách, *Tạo từ mẫu*, *Dành cho vai trò của bạn*), `/studio/dashboards/new` và `/:id/edit` (thiết lập & bộ lọc chung – dữ liệu – lưới widget – thuộc tính widget, tương tác: lọc chéo, mức đi sâu, báo cáo chi tiết; Xem trước), `/studio/dashboards/:id` (bộ lọc chung, chip lọc chéo, đường đi sâu *Lên một mức*, lịch sử, chia sẻ, vai trò).
 
 **Kiểm thử Phase 3:** `StudioDashboardTests` (2 kịch bản: bộ lọc chung/lọc chéo/đi sâu khớp chứng từ và truy vấn trực tiếp, tháng cộng bằng năm, ghi chú khi bộ lọc không áp dụng, trạng thái sai → 400; 8 định nghĩa sai bị từ chối, phiên bản 1→2→khôi phục 3, 409, drill-through theo quyền người xem, gán vai trò cho PM – PM chạy bằng quyền mình, công nợ bị từ chối, không sửa/xóa; mẫu bỏ widget không có quyền), Vitest `studioDashboards.test.tsx`, E2E `studio-dashboards.e2e.cjs` (dựng → xem trước → lưu → đi sâu dự án → mã chi phí → lọc chéo → bỏ lọc → lên một mức → tạo từ mẫu → gán vai trò PM → kỹ sư bị chặn → điện thoại không tràn).
+
+## 8. Phase 4 – AI Report/Dashboard Generator (đã xong)
+
+**Nguyên tắc:** AI **chỉ đề xuất cấu hình** (mã chỉ tiêu, mã chiều, bộ lọc, bố cục). AI không truy cập dữ liệu, không viết SQL, không lưu gì. Báo cáo/dashboard chỉ được tạo khi người dùng bấm *Lưu* qua API trình dựng thông thường.
+
+**Luồng (`POST /api/studio/ai/generate`):**
+1. Kiểm tra quyền `ai.assistant.use` + quyền dựng (`rpt.report.manage` cho báo cáo, `rpt.dashboard.manage` cho dashboard); yêu cầu ≤ 2000 ký tự. Chế độ REFINE: cấu hình hiện tại của trình dựng phải tự hợp lệ với quyền người dùng trước khi gửi đi.
+2. Ngữ cảnh gửi mô hình = **phần mô hình ngữ nghĩa người dùng được xem** (mã, tên, đơn vị, chiều phân tích được, mô tả) – không có dữ liệu, không có tên view/SQL, không có tenant khác. Mô hình chỉ trả lời qua một công cụ `propose_definition`.
+3. Ngân sách AI tháng được kiểm tra trước mỗi lượt gọi; mức dùng ghi `ai.UsageLog`.
+4. Máy chủ chuẩn hóa và **kiểm tra cấu hình bằng quyền người dùng** (cùng bộ kiểm tra của trình dựng). Sai → gửi lý do lại cho mô hình **một lượt sửa**; vẫn sai → `INVALID`, không có bản nháp. Drill-through do AI đặt bị gỡ (AI không thấy mã báo cáo).
+5. **Kiểm tra lời AI tự nói:** mỗi ánh xạ “cụm từ → mã” được đối chiếu với mô hình (mã không tồn tại → cảnh báo, độ chắc chắn trung bình/thấp → cảnh báo); cụm từ không có dữ liệu (`unmapped`) → cảnh báo rõ, không thay bằng chỉ tiêu gần giống; chỉ tiêu AI tự thêm không nêu trong yêu cầu → cảnh báo; câu giải thích có con số không có trong yêu cầu/cấu hình bị **bỏ** kèm cảnh báo (AI không biết số liệu).
+6. **Nguồn số liệu** (nguồn, trường, phép gộp, công thức, phiên bản) do máy chủ dựng từ mô hình, không do AI viết. REFINE: danh sách thay đổi (thêm/sửa/bỏ phần, đổi tham số/bộ lọc/trường tính) do máy chủ so sánh.
+7. **Xem trước** chạy bằng quyền người dùng (nhật ký `rpt.QueryLog` gốc `AI`); số liệu chỉ đến từ đây.
+8. Mọi yêu cầu (kể cả thất bại: NO_PROVIDER, BUDGET, REFUSED, ERROR, INVALID) ghi `rpt.AiGeneration`; `GET /api/studio/ai/history` trả lịch sử của chính người dùng.
+
+**Màn hình:** nút *Tạo bằng AI* trên danh sách và trong trình dựng báo cáo/dashboard → hộp thoại: yêu cầu, tùy chọn *Sửa trên … đang dựng*, kết quả (cảnh báo cần kiểm tra, nội dung/thay đổi, “AI hiểu yêu cầu như sau” kèm độ chắc chắn, phần không có dữ liệu, giả định, mô tả của AI, nguồn số liệu), *Áp dụng vào trình dựng* (đưa cấu hình + số liệu xem trước vào trình dựng; tên trống được điền bằng tiêu đề đề xuất). Yêu cầu gần đây hiển thị để dùng lại.
+
+**Kiểm thử Phase 4:** `StudioAiTests` (2 kịch bản với nhà cung cấp giả lập: ngữ cảnh chỉ có mã người dùng được xem, không SQL/số liệu; lượt sửa sau khi bị từ chối; cảnh báo mã lạ/độ chắc chắn/không có dữ liệu/câu có số bịa; nguồn số liệu; xem trước 66M/80M khớp chứng từ; không lưu báo cáo; nhật ký `AI`; REFINE kèm danh sách thay đổi; hai câu trả lời sai → INVALID; PM không thấy công nợ trong ngữ cảnh, đề xuất công nợ bị từ chối, xem trước chỉ dự án của PM, drill-through bị gỡ; kỹ sư 403; lịch sử theo người dùng; hết ngân sách → dừng trước khi gọi mô hình), Vitest `studioAi.test.tsx`, E2E `studio-ai.e2e.cjs` (mô hình giả lập cục bộ: admin tạo → áp dụng → sửa tăng dần → lưu; PM tạo dashboard, đề xuất công nợ bị từ chối và sửa lại; kỹ sư 403; điện thoại không tràn).

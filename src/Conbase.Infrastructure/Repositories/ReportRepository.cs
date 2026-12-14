@@ -7,7 +7,8 @@ using Conbase.Shared;
 namespace Conbase.Infrastructure.Repositories;
 
 /// <summary>Reports and dashboards are visible to their owner, to everyone in the tenant when IsShared, or to the users / roles they are shared with.</summary>
-public sealed class ReportRepository(IDbSession db) : RepositoryBase(db), IReportRepository, IStudioReportRepository, IStudioDashboardRepository
+public sealed class ReportRepository(IDbSession db) : RepositoryBase(db), IReportRepository, IStudioReportRepository, IStudioDashboardRepository,
+    Conbase.Application.Analytics.Semantic.IStudioAiRepository
 {
     private const string MyRoles = """
         (SELECT a.RoleId FROM core.RoleAssignment a WHERE a.TenantId = @tenantId AND a.IsDeleted = 0
@@ -326,4 +327,19 @@ public sealed class ReportRepository(IDbSession db) : RepositoryBase(db), IRepor
             """, p);
         return new ShareTargets(users.ToList(), roles.ToList());
     }
+
+    // ------------------------------------------------------------------ AI generator history (rpt.AiGeneration)
+    public Task<long> InsertAiGenerationAsync(Conbase.Application.Analytics.Semantic.AiGenerationInsert g) => ScalarAsync<long>("""
+        INSERT rpt.AiGeneration (TenantId, UserId, TargetKind, Mode, Prompt, BaseDefinitionJson, ResultDefinitionJson, Status, Message, WarningsJson, Model,
+            Attempts, TokensIn, TokensOut, DurationMs)
+        OUTPUT inserted.Id
+        VALUES (@TenantId, @UserId, @TargetKind, @Mode, @Prompt, @BaseDefinitionJson, @ResultDefinitionJson, @Status, @Message, @WarningsJson, @Model,
+            @Attempts, @TokensIn, @TokensOut, @DurationMs)
+        """, g);
+
+    public async Task<IReadOnlyList<Conbase.Application.Analytics.Semantic.AiGenerationRow>> AiGenerationsAsync(long tenantId, long userId, int take) =>
+        (await QueryAsync<Conbase.Application.Analytics.Semantic.AiGenerationRow>("""
+        SELECT TOP (@take) Id, TargetKind, Mode, Prompt, Status, Message, Model, Attempts, TokensIn, TokensOut, DurationMs, CreatedAt
+        FROM rpt.AiGeneration WHERE TenantId = @tenantId AND UserId = @userId ORDER BY CreatedAt DESC, Id DESC
+        """, new { tenantId, userId, take })).ToList();
 }

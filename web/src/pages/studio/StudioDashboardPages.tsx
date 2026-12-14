@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Edit3, Filter, History, LayoutDashboard, LayoutTemplate, Play, Plus, Share2, Trash2, Users, X } from 'lucide-react';
+import { Edit3, Filter, History, LayoutDashboard, LayoutTemplate, Play, Plus, Share2, Sparkles, Trash2, Users, X } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Checkbox, EmptyState, ErrorState, Field, Input, Modal, PageLoader, Spinner, toast } from '../../design-system';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
@@ -85,6 +85,7 @@ export function StudioDashboardListPage() {
     <>
       <PageHeader title="Dashboard Studio" subtitle="Bảng điều khiển có bộ lọc chung, lọc chéo và đi sâu. Mỗi lần mở, mọi widget được tính lại theo quyền của chính người xem."
         actions={<Can perm={P.rpt.dashboardManage}>
+          <Can perm={P.ai.use}><Button variant="secondary" icon={<Sparkles className="h-4 w-4" />} onClick={() => nav('/studio/dashboards/new?ai=1')}>Tạo bằng AI</Button></Can>
           <Button variant="secondary" icon={<LayoutTemplate className="h-4 w-4" />} onClick={() => setTemplates(true)}>Tạo từ mẫu</Button>
           <Button icon={<Plus className="h-4 w-4" />} onClick={() => nav('/studio/dashboards/new')}>Tạo dashboard</Button>
         </Can>} />

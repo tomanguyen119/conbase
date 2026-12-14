@@ -303,3 +303,13 @@ Quyền mới: `ops.issue.report`, `ops.issue.manage`, `ops.issue.verify`, `fin.
 | Gán vai trò | Chỉ chủ sở hữu; gán vai trò = chia sẻ quyền xem, không cho quyền sửa; không gỡ chia sẻ khi vai trò còn gán (400) | `StudioDashboardTests`, E2E |
 | Mẫu theo vai trò | Mẫu là mã trong ứng dụng; widget người tạo không có quyền bị bỏ và liệt kê rõ | `StudioDashboardTests` |
 | Phiên bản & audit | Phiên bản bất biến, rowversion (409), khôi phục tạo phiên bản mới; audit trên `rpt.Dashboard` | `StudioDashboardTests` |
+
+## Quy tắc Report Studio – AI Generator (Phase 4)
+| Quy tắc | Cách thực thi | Kiểm chứng |
+|---|---|---|
+| AI không truy cập dữ liệu/SQL | Ngữ cảnh chỉ gồm mã + mô tả mô hình ngữ nghĩa; mô hình chỉ trả lời qua công cụ `propose_definition`; cấu hình chỉ chứa mã | `StudioAiTests` (ngữ cảnh không có SQL/số liệu), E2E |
+| AI dùng quyền người yêu cầu | Ngữ cảnh chỉ có chỉ tiêu người dùng được xem; cấu hình kiểm tra và xem trước bằng quyền người dùng; vượt quyền → bị từ chối | `StudioAiTests` (PM không thấy công nợ), E2E |
+| AI không tự lưu/ghi | Generator không tạo báo cáo/dashboard; chỉ thao tác *Lưu* của người dùng qua API trình dựng | `StudioAiTests` (số báo cáo không đổi) |
+| Không ánh xạ sai lặng lẽ | Mã lạ, độ chắc chắn thấp/trung bình, cụm từ không có dữ liệu, chỉ tiêu tự thêm → cảnh báo hiển thị trước khi áp dụng | `StudioAiTests`, Vitest |
+| Không bịa số liệu | Số liệu chỉ từ xem trước của máy chủ; câu giải thích có số không kiểm chứng bị bỏ; nguồn số liệu do máy chủ dựng | `StudioAiTests` |
+| Ngân sách & lịch sử | Kiểm tra ngân sách AI trước mỗi lượt; mức dùng `ai.UsageLog`; mọi yêu cầu ghi `rpt.AiGeneration`; lịch sử chỉ của chính người dùng | `StudioAiTests` |

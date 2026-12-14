@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, Calculator, Eye, Plus, Save, Search, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Calculator, Eye, Plus, Save, Search, Trash2, Sparkles } from 'lucide-react';
 import {
   Alert, Badge, Button, Card, CardBody, CardHeader, Checkbox, ErrorState, Field, IconButton, Input, PageLoader, Select, cx, toast,
 } from '../../design-system';
@@ -14,6 +14,9 @@ import { bucketOptions, defaultParamValues } from '../../modules/studio/format';
 import { HttpError } from '../../services/http';
 import { studioApi } from '../../services/studioApi';
 import { useCrumb } from '../../stores/breadcrumbStore';
+import { AiGeneratorDialog } from '../../modules/studio/aiGenerator';
+import { useCan } from '../../hooks/usePermission';
+import { P } from '../../types/permissions';
 import type { DashboardWidget, SemanticCalculation, SemanticDimensionRef, SemanticModelDto, StudioDashboardDefinition, WidgetRun, WidgetType } from '../../types/studio';
 
 const widgetTypeLabel: Record<WidgetType, string> = { KPI: 'Thẻ KPI', BAR: 'Cột', LINE: 'Đường', AREA: 'Vùng', PIE: 'Tròn', DONUT: 'Vành khuyên', TABLE: 'Bảng' };
@@ -45,6 +48,9 @@ export default function StudioDashboardBuilderPage() {
   const [sel, setSel] = useState<string>(emptyDef.widgets[0]!.id);
   const [search, setSearch] = useState('');
   const [calc, setCalc] = useState<{ open: boolean; initial: SemanticCalculation | null }>({ open: false, initial: null });
+  const canAi = useCan(P.ai.use);
+  const [params, setParams] = useSearchParams();
+  const [aiOpen, setAiOpen] = useState(() => params.get('ai') === '1');
   const [preview, setPreview] = useState<Record<string, WidgetRun>>({});
   useCrumb(editId ? `/studio/dashboards/${editId}/edit` : '/studio/dashboards/new', editId ? 'Sửa dashboard' : 'Dashboard mới');
 
@@ -122,6 +128,7 @@ export default function StudioDashboardBuilderPage() {
       <PageHeader title={editId ? `Sửa dashboard: ${existing.data?.dashboardName ?? ''}` : 'Dashboard mới'}
         subtitle="Dựng dashboard trên mô hình dữ liệu: bộ lọc chung, lọc chéo giữa các widget, đi sâu theo cấp và mở báo cáo chi tiết. Người xem chỉ thấy số liệu trong quyền của họ."
         actions={<>
+          {canAi && <Button variant="secondary" icon={<Sparkles className="h-4 w-4" />} onClick={() => setAiOpen(true)}>Tạo bằng AI</Button>}
           <Button variant="secondary" icon={<Eye className="h-4 w-4" />} loading={run.isPending} onClick={() => run.mutate()}>Xem trước</Button>
           <Button icon={<Save className="h-4 w-4" />} loading={save.isPending} disabled={!name.trim()} onClick={() => save.mutate()}>{editId ? 'Lưu phiên bản mới' : 'Lưu dashboard'}</Button>
         </>} />
@@ -385,6 +392,17 @@ export default function StudioDashboardBuilderPage() {
       </div>
       <CalculationDialog open={calc.open} initial={calc.initial} onClose={() => setCalc({ open: false, initial: null })}
         onSave={c => { setDef(d => ({ ...d, calculations: [...d.calculations.filter(x => x.code !== c.code), c] })); setCalc({ open: false, initial: null }); }} />
+      <AiGeneratorDialog open={aiOpen} kind="DASHBOARD" current={def.widgets.some(x => (x.measures ?? []).length > 0) ? def : null}
+        onClose={() => { setAiOpen(false); if (params.get('ai')) setParams({}, { replace: true }); }}
+        onApply={r => {
+          const d = r.dashboard!;
+          const x = { ...d, filters: d.filters ?? [], fixedFilters: d.fixedFilters ?? [], calculations: d.calculations ?? [] };
+          setDef(x); setSel(x.widgets[0]?.id ?? '');
+          if (!name.trim() && r.title) setName(r.title);
+          setPreview(Object.fromEntries((r.dashboardPreview?.widgets ?? []).map(s => [s.id, s])));
+          setAiOpen(false); if (params.get('ai')) setParams({}, { replace: true });
+          toast.success('Đã áp dụng bản nháp của AI. Kiểm tra rồi bấm Lưu.');
+        }} />
     </>
   );
 }

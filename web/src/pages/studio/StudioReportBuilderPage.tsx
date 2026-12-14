@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, Calculator, Eye, Plus, Save, Search, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Calculator, Eye, Plus, Save, Search, Trash2, Sparkles } from 'lucide-react';
 import {
   Alert, Badge, Button, Card, CardBody, CardHeader, Checkbox, ErrorState, Field, IconButton, Input, PageLoader, Select, Textarea, cx, toast,
 } from '../../design-system';
@@ -13,6 +13,9 @@ import { bucketOptions, defaultParamValues } from '../../modules/studio/format';
 import { HttpError } from '../../services/http';
 import { studioApi } from '../../services/studioApi';
 import { useCrumb } from '../../stores/breadcrumbStore';
+import { AiGeneratorDialog } from '../../modules/studio/aiGenerator';
+import { useCan } from '../../hooks/usePermission';
+import { P } from '../../types/permissions';
 import type {
   ReportSection, SectionRun, SectionType, SemanticCalculation, SemanticModelDto, StudioReportDefinition,
 } from '../../types/studio';
@@ -43,6 +46,9 @@ export default function StudioReportBuilderPage() {
   const [sel, setSel] = useState<string>(emptyDef.sections[0]!.id);
   const [search, setSearch] = useState('');
   const [calc, setCalc] = useState<{ open: boolean; initial: SemanticCalculation | null }>({ open: false, initial: null });
+  const canAi = useCan(P.ai.use);
+  const [params, setParams] = useSearchParams();
+  const [aiOpen, setAiOpen] = useState(() => params.get('ai') === '1');
   const [preview, setPreview] = useState<Record<string, SectionRun>>({});
   useCrumb(editId ? `/studio/reports/${editId}/edit` : '/studio/reports/new', editId ? 'Sửa báo cáo' : 'Báo cáo mới');
 
@@ -112,6 +118,7 @@ export default function StudioReportBuilderPage() {
       <PageHeader title={editId ? `Sửa báo cáo: ${existing.data?.reportName ?? ''}` : 'Báo cáo mới'}
         subtitle="Dựng báo cáo nhiều phần trên mô hình dữ liệu: thẻ KPI, bảng, ma trận, biểu đồ, văn bản. Người xem chỉ thấy số liệu trong quyền của họ."
         actions={<>
+          {canAi && <Button variant="secondary" icon={<Sparkles className="h-4 w-4" />} onClick={() => setAiOpen(true)}>Tạo bằng AI</Button>}
           <Button variant="secondary" icon={<Eye className="h-4 w-4" />} loading={run.isPending} onClick={() => run.mutate()}>Xem trước</Button>
           <Button icon={<Save className="h-4 w-4" />} loading={save.isPending} disabled={!name.trim()} onClick={() => save.mutate()}>{editId ? 'Lưu phiên bản mới' : 'Lưu báo cáo'}</Button>
         </>} />
@@ -372,6 +379,17 @@ export default function StudioReportBuilderPage() {
         onSave={c => {
           setDef(d => ({ ...d, calculations: d.calculations.some(x => x.code === c.code) ? d.calculations.map(x => (x.code === c.code ? c : x)) : [...d.calculations, c] }));
           setCalc({ open: false, initial: null });
+        }} />
+      <AiGeneratorDialog open={aiOpen} kind="REPORT" current={def.sections.some(x => (x.measures ?? []).length > 0 || !!x.text) ? def : null}
+        onClose={() => { setAiOpen(false); if (params.get('ai')) setParams({}, { replace: true }); }}
+        onApply={r => {
+          const d = r.report!;
+          const x = { ...d, parameters: d.parameters ?? [], filters: d.filters ?? [], calculations: d.calculations ?? [] };
+          setDef(x); setSel(x.sections[0]?.id ?? '');
+          if (!name.trim() && r.title) setName(r.title);
+          setPreview(Object.fromEntries((r.reportPreview?.sections ?? []).map(s => [s.id, s])));
+          setAiOpen(false); if (params.get('ai')) setParams({}, { replace: true });
+          toast.success('Đã áp dụng bản nháp của AI. Kiểm tra rồi bấm Lưu.');
         }} />
     </>
   );

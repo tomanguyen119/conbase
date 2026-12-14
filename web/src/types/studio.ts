@@ -125,3 +125,23 @@ export interface DashboardVersionRow { version: number; dashboardName: string; c
 export interface TemplateWidgetInfo { title: string; type: string; available: boolean; reason: string | null }
 export interface DashboardTemplateDto { code: string; name: string; description: string; audienceRoleCode: string; audience: string; widgets: TemplateWidgetInfo[] }
 export interface DashboardFromTemplateResult { dashboard: StudioDashboardDetail; omitted: string[] }
+
+// ------------------------------------------------------------------ Phase 4: AI generator
+export type AiTargetKind = 'REPORT' | 'DASHBOARD';
+export type AiGenerationStatus = 'OK' | 'INVALID' | 'NO_PROVIDER' | 'BUDGET' | 'REFUSED' | 'ERROR';
+export interface AiMappingDto { term: string; code: string; kind: string; name: string | null; confidence: 'HIGH' | 'MEDIUM' | 'LOW'; known: boolean }
+export interface AiLineage {
+  code: string; name: string; kind: string; unit: string; source: string | null; field: string | null; aggregate: string | null; expression: string | null;
+  version: number | null; scopeNote: string | null; description: string | null;
+}
+export interface StudioAiResult {
+  generationId: number; status: AiGenerationStatus; message: string | null; kind: AiTargetKind; mode: 'CREATE' | 'REFINE'; title: string | null;
+  report: StudioReportDefinition | null; dashboard: StudioDashboardDefinition | null; mappings: AiMappingDto[]; unmapped: string[]; assumptions: string[];
+  warnings: string[]; explanation: string | null; lineage: AiLineage[]; changes: string[]; reportPreview: StudioReportRun | null;
+  dashboardPreview: StudioDashboardRun | null; previewError: string | null; model: string | null; attempts: number; tokensIn: number; tokensOut: number;
+}
+export interface StudioAiInput { kind: AiTargetKind; prompt: string; currentReport?: StudioReportDefinition | null; currentDashboard?: StudioDashboardDefinition | null }
+export interface AiGenerationRow {
+  id: number; targetKind: AiTargetKind; mode: 'CREATE' | 'REFINE'; prompt: string; status: AiGenerationStatus; message: string | null; model: string | null;
+  attempts: number; tokensIn: number; tokensOut: number; durationMs: number; createdAt: string;
+}

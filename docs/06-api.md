@@ -587,3 +587,9 @@ Quy tắc đồng bộ: phòng ban khớp theo `ref` (phòng ban cùng mã chưa
 | POST | `/from-template` | `{templateCode, dashboardName}` → `{dashboard, omitted}` (widget không có quyền bị bỏ, liệt kê tên); mẫu lạ → 404 |
 | POST | `/{id}/run` | `{filters, selections[{widgetId, key, label}], drill{widgetId: [{key, label}]}}` → `{widgets[{id, type, dimension, next, drillLevel, trail, crossFilter, drillThrough, result, error, denied, notes}], selections}`; quyền người xem tại thời điểm chạy; trạng thái sai → 400 |
 | POST | `/preview` | `{definition, state}` – chạy định nghĩa chưa lưu |
+
+### `/api/studio/ai` – AI Generator (Phase 4; cần `ai.assistant.use` + `rpt.report.manage` (REPORT) hoặc `rpt.dashboard.manage` (DASHBOARD))
+| Phương thức | Đường dẫn | Ghi chú |
+|---|---|---|
+| POST | `/generate` | `{kind: REPORT/DASHBOARD, prompt (≤ 2000), currentReport?/currentDashboard?}` → `{generationId, status OK/INVALID/NO_PROVIDER/BUDGET/REFUSED/ERROR, message, mode CREATE/REFINE, title, report/dashboard (đã kiểm tra), mappings[{term, code, name, confidence, known}], unmapped, assumptions, warnings, explanation, lineage, changes, reportPreview/dashboardPreview, previewError, model, attempts, tokensIn, tokensOut}`. Không lưu gì; kind/prompt sai hoặc cấu hình hiện tại không hợp lệ → 400 |
+| GET | `/history` | 30 yêu cầu gần nhất của chính người dùng |

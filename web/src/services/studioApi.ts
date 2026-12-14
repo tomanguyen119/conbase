@@ -8,6 +8,7 @@ import type {
   DashboardFromTemplateResult, DashboardRunState, DashboardTemplateDto, DashboardVersionRow, StudioDashboardDefinition, StudioDashboardDetail, StudioDashboardInput,
   StudioDashboardListItem, StudioDashboardRun,
 } from '../types/studio';
+import type { AiGenerationRow, StudioAiInput, StudioAiResult } from '../types/studio';
 import type { FormulaCheck, MeasureInput, MeasureVersion, ModelField, ModelMeasure, QueryLogRow, SemanticModelDto, SemanticQuery, SemanticResult } from '../types/studio';
 
 export const studioApi = {
@@ -43,5 +44,7 @@ export const studioApi = {
   previewDashboard: (definition: StudioDashboardDefinition, state: DashboardRunState) => http.post<StudioDashboardRun>('/api/studio/dashboards/preview', { definition, state }),
   dashboardTemplates: () => http.get<DashboardTemplateDto[]>('/api/studio/dashboards/templates'),
   dashboardFromTemplate: (templateCode: string, dashboardName?: string) => http.post<DashboardFromTemplateResult>('/api/studio/dashboards/from-template', { templateCode, dashboardName }),
+  aiGenerate: (input: StudioAiInput) => http.post<StudioAiResult>('/api/studio/ai/generate', input),
+  aiHistory: () => http.get<AiGenerationRow[]>('/api/studio/ai/history'),
   previewReport: (definition: StudioReportDefinition, parameters: Record<string, ParamValue>) => http.post<StudioReportRun>('/api/studio/reports/preview', { definition, parameters }),
 };

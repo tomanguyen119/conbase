@@ -149,18 +149,27 @@ public sealed partial class StudioDashboardService(IStudioDashboardRepository re
     }
 
     /// <summary>Runs an unsaved draft (the builder's preview) with the same checks as a saved dashboard; nothing is stored.</summary>
-    public async Task<StudioDashboardRun> PreviewAsync(DashboardPreviewInput input, CancellationToken ct = default)
+    /// <param name="origin">Query-log origin: WIDGET for the builder, AI when the draft came from the AI generator.</param>
+    public async Task<StudioDashboardRun> PreviewAsync(DashboardPreviewInput input, CancellationToken ct = default, string origin = "WIDGET")
     {
         await authz.EnsurePermissionAsync(Permissions.Report.DashboardManage);
         var def = Normalize(input.Definition);
         await ValidateStructureAsync(def);
-        return await ExecuteAsync(def, input.State, null, null, null, ct);
+        return await ExecuteAsync(def, input.State, null, null, null, ct, origin);
+    }
+
+    /// <summary>Normalizes and validates a draft with the caller's rights; runs and stores nothing.</summary>
+    public async Task<StudioDashboardDefinition> CheckAsync(StudioDashboardDefinition? draft)
+    {
+        var def = Normalize(draft);
+        await ValidateStructureAsync(def);
+        return def;
     }
 
     private sealed record Level(SemanticDimensionRef Dim, int Index, int Depth, IReadOnlyList<SemanticFilter> Filters, IReadOnlyList<DrillStep> Trail);
 
     private async Task<StudioDashboardRun> ExecuteAsync(StudioDashboardDefinition def, DashboardRunInput? state, long? id, string? name, int? version,
-        CancellationToken ct)
+        CancellationToken ct, string origin = "WIDGET")
     {
         var m = await model.LoadAsync();
         var applied = StudioReportService.ApplyParameters(def.Filters, state?.Filters, "Dashboard", "bộ lọc");
@@ -210,7 +219,7 @@ public sealed partial class StudioDashboardService(IStudioDashboardRepository re
             {
                 var limit = w.Limit ?? (w.Type == "TABLE" ? 100 : 50);
                 var q = new SemanticQuery(w.Measures ?? [], dims, filters, w.Sort, limit, w.Type is "TABLE" or "KPI", def.Calculations);
-                var result = await semantic.RunAsync(q, "WIDGET", ct);
+                var result = await semantic.RunAsync(q, origin, ct);
                 runs.Add(new WidgetRun(w.Id, w.Type, w.Title, w.Span, lv?.Dim, next, lv?.Index ?? 0, lv?.Trail ?? [], w.CrossFilter && lv is not null, through,
                     result, null, false, notes));
             }

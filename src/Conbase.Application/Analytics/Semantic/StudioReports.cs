@@ -135,16 +135,25 @@ public sealed partial class StudioReportService(IStudioReportRepository repo, IR
     }
 
     /// <summary>Runs an unsaved draft (the builder's live preview). Same checks as a saved report; nothing is stored.</summary>
-    public async Task<StudioReportRun> PreviewAsync(StudioPreviewInput input, CancellationToken ct = default)
+    /// <param name="origin">Query-log origin: REPORT for the builder, AI when the draft came from the AI generator.</param>
+    public async Task<StudioReportRun> PreviewAsync(StudioPreviewInput input, CancellationToken ct = default, string origin = "REPORT")
     {
         await model.EnsureReaderAsync();
         var def = Normalize(input.Definition);
         await ValidateStructureAsync(def);
-        return await ExecuteAsync(def, input.Parameters, null, null, null, ct);
+        return await ExecuteAsync(def, input.Parameters, null, null, null, ct, origin);
+    }
+
+    /// <summary>Normalizes and validates a draft with the caller's rights (structure, codes, sources the caller may read); runs and stores nothing.</summary>
+    public async Task<StudioReportDefinition> CheckAsync(StudioReportDefinition? draft)
+    {
+        var def = Normalize(draft);
+        await ValidateStructureAsync(def);
+        return def;
     }
 
     private async Task<StudioReportRun> ExecuteAsync(StudioReportDefinition def, IReadOnlyDictionary<string, ParamValue>? values, long? id, string? name, int? version,
-        CancellationToken ct)
+        CancellationToken ct, string origin = "REPORT")
     {
         var applied = ApplyParameters(def.Parameters, values);
         var paramFilters = applied.Where(a => a.Value is not null || a.Values is { Count: > 0 } || a.Op is FilterOps.ThisMonth or FilterOps.ThisYear)
@@ -162,12 +171,12 @@ public sealed partial class StudioReportService(IStudioReportRepository repo, IR
             try
             {
                 if (s.Type == "MATRIX")
-                    sections.Add(new SectionRun(s.Id, s.Type, s.Title, s.Width, null, null, null, await MatrixAsync(s, filters, def.Calculations, ct), null, false));
+                    sections.Add(new SectionRun(s.Id, s.Type, s.Title, s.Width, null, null, null, await MatrixAsync(s, filters, def.Calculations, ct, origin), null, false));
                 else
                 {
                     var q = new SemanticQuery(s.Measures ?? [], s.Type == "KPI" ? [] : s.Dimensions, filters, s.Sort, s.Limit, s.Type != "CHART" && s.ShowTotals,
                         def.Calculations);
-                    sections.Add(new SectionRun(s.Id, s.Type, s.Title, s.Width, s.Chart, null, await semantic.RunAsync(q, "REPORT", ct), null, null, false));
+                    sections.Add(new SectionRun(s.Id, s.Type, s.Title, s.Width, s.Chart, null, await semantic.RunAsync(q, origin, ct), null, null, false));
                 }
             }
             catch (ForbiddenException e)
@@ -222,14 +231,14 @@ public sealed partial class StudioReportService(IStudioReportRepository repo, IR
     /// total is computed from the data (ratios of totals), never by adding cells.
     /// </summary>
     private async Task<MatrixResult> MatrixAsync(ReportSection s, IReadOnlyList<SemanticFilter> filters, IReadOnlyList<SemanticCalculation>? calcs,
-        CancellationToken ct)
+        CancellationToken ct, string origin = "REPORT")
     {
         var rowDims = s.Dimensions ?? [];
         var col = s.ColumnDimension!;
         var measures = s.Measures ?? [];
-        var detail = await semantic.RunAsync(new SemanticQuery(measures, [.. rowDims, col], filters, null, QueryValidator.HardLimit, false, calcs), "REPORT", ct);
-        var byRow = await semantic.RunAsync(new SemanticQuery(measures, rowDims, filters, s.Sort, s.Limit, true, calcs), "REPORT", ct);
-        var byCol = await semantic.RunAsync(new SemanticQuery(measures, [col], filters, null, QueryValidator.HardLimit, false, calcs), "REPORT", ct);
+        var detail = await semantic.RunAsync(new SemanticQuery(measures, [.. rowDims, col], filters, null, QueryValidator.HardLimit, false, calcs), origin, ct);
+        var byRow = await semantic.RunAsync(new SemanticQuery(measures, rowDims, filters, s.Sort, s.Limit, true, calcs), origin, ct);
+        var byCol = await semantic.RunAsync(new SemanticQuery(measures, [col], filters, null, QueryValidator.HardLimit, false, calcs), origin, ct);
 
         var colCode = col.Dimension.Trim().ToUpperInvariant();
         int Index(SemanticResult r, string kind, string code) => r.Columns.ToList().FindIndex(c => c.Kind == kind && c.Code == code);

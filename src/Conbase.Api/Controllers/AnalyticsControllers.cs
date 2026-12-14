@@ -186,3 +186,11 @@ public sealed class StudioDashboardsController(Conbase.Application.Analytics.Sem
     public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.StudioDashboardRun>>> Preview(Conbase.Application.Analytics.Semantic.DashboardPreviewInput input, CancellationToken ct) =>
         Ok(await svc.PreviewAsync(input, ct));
 }
+
+/// <summary>Report Studio – AI generator: natural language → a validated report / dashboard draft. Never saves; the user saves through the builder.</summary>
+[Route("api/studio/ai")]
+public sealed class StudioAiController(Conbase.Application.Analytics.Semantic.StudioAiService svc) : ApiControllerBase
+{
+    [HttpPost("generate")] public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.StudioAiResult>>> Generate(Conbase.Application.Analytics.Semantic.StudioAiInput input, CancellationToken ct) => Ok(await svc.GenerateAsync(input, ct));
+    [HttpGet("history")] public async Task<ActionResult<ApiResponse<IReadOnlyList<Conbase.Application.Analytics.Semantic.AiGenerationRow>>>> History() => Ok(await svc.HistoryAsync());
+}
