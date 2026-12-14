@@ -326,6 +326,32 @@ public class DocumentTests(ConbaseFactory f)
     private static readonly byte[] Pdf = "%PDF-1.7\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF"u8.ToArray();
 
     [Fact]
+    public async Task Linking_a_document_requires_access_to_the_target_records_project()
+    {
+        var admin = await f.LoginAsync();
+        var investor = await TestData.CreateInvestorAsync(admin);
+        var mine = await TestData.CreateProjectAsync(admin, investor.Id);
+        var other = await TestData.CreateProjectAsync(admin, investor.Id);
+        var pm = await TestData.CreateUserAsync(f, admin, "lnk", [("PROJECT_MANAGER", "PROJECT", mine.Id)]);
+        var api = await f.LoginAsync(pm.UserName, TestData.Password);
+
+        MultipartFormDataContent Linked(long entityId, long? projectId = null)
+        {
+            var form = Form(Pdf, "bb.pdf", "Biên bản", projectId: projectId);
+            form.Add(new StringContent("prj.Project"), "entityName");
+            form.Add(new StringContent(entityId.ToString()), "entityId");
+            return form;
+        }
+
+        await api.OkAsync(api.SendFormAsync<DocumentDetail>("/api/documents", Linked(mine.Id, mine.Id)));
+        // same tenant and company, but a project this user is not assigned to (answered like a missing record: no existence leak)
+        Assert.Equal(HttpStatusCode.NotFound, (await api.SendFormAsync<DocumentDetail>("/api/documents", Linked(other.Id))).Status);
+        // a document of one project cannot be linked to a record of another
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.SendFormAsync<DocumentDetail>("/api/documents", Linked(other.Id, mine.Id))).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.SendFormAsync<DocumentDetail>("/api/documents", Linked(long.MaxValue))).Status);
+    }
+
+    [Fact]
     public async Task Upload_version_download_roundtrip()
     {
         var admin = await f.LoginAsync();

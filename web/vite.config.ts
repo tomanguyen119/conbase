@@ -1,5 +1,4 @@
-/// <reference types="vitest" />
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
 // Dev: /api is proxied to the ASP.NET Core API. Prod: the build is copied into Conbase.Api/wwwroot (same origin).

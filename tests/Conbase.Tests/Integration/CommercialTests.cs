@@ -317,7 +317,21 @@ public class SupplierPortalAndSealedRfqTests(ConbaseFactory f)
         Assert.Equal(HttpStatusCode.BadRequest, bad.Status);
         Assert.True(bad.Error!.Details!.ContainsKey("taxCode"));
 
+        // PUB-1: an unknown tenant code and a second file for a pending tax code get the same receipt as a new file
+        var tax = "0" + Random.Shared.NextInt64(100_000_000, 999_999_999);
+        object Reg(string tenant) => new { tenantCode = tenant, companyName = "NCC Liệt Kê", taxCode = tax, email = $"{tax}@ncc.test", vendorType = "SUPPLIER" };
+        var first = await anon.OkAsync(anon.PostAsync<VendorRegistrationReceipt>("/api/public/vendor-registrations", Reg("T1")));
+        var again = await anon.PostAsync<VendorRegistrationReceipt>("/api/public/vendor-registrations", Reg("T1"));
+        var ghost = await anon.PostAsync<VendorRegistrationReceipt>("/api/public/vendor-registrations", Reg("NO-SUCH-TENANT"));
+        foreach (var r in new[] { again, ghost })
+        {
+            Assert.Equal(HttpStatusCode.Created, r.Status);
+            Assert.Equal(first.Message, r.Data!.Message);
+            Assert.Matches(@"^DK-\d{8}-[0-9A-F]{6}$", r.Data.RegistrationNo);
+        }
+
         var admin = await f.LoginAsync();
+        Assert.Single((await admin.OkAsync(admin.GetAsync<PagedResult<VendorRegistrationDto>>($"/api/vendors/registrations?search={tax}"))).Items);
         var (a, portal) = await Commercial.SupplierAsync(f, admin, "NCC Pháp Lý");
         var today = new Conbase.Infrastructure.Services.SystemClock().Today; // business date (Asia/Ho_Chi_Minh), as the API computes DaysLeft
         await portal.OkAsync(portal.PostAsync<VendorDetail>("/api/portal/legal-documents", new

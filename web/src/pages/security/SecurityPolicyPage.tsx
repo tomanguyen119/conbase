@@ -101,6 +101,7 @@ function PolicyForm() {
             <Field label="Tin cậy thiết bị (ngày)" error={fe.trustedDeviceDays} hint="0 = luôn hỏi lại, tối đa 90"><Input {...num('trustedDeviceDays')} /></Field>
             <Field label="Độ dài mật khẩu tối thiểu" error={fe.passwordMinLength} hint="10–64, áp dụng khi đổi / đặt lại"><Input {...num('passwordMinLength')} /></Field>
             <div className="flex items-end"><Checkbox label="Cảnh báo khi đăng nhập từ thiết bị mới" checked={p.alertOnNewDevice} onChange={v => set('alertOnNewDevice', v)} /></div>
+            <div className="flex items-end"><Checkbox label="Xuất dữ liệu (Excel/CSV) phải xác nhận lại danh tính" checked={p.exportRequiresStepUp} onChange={v => set('exportRequiresStepUp', v)} /></div>
           </fieldset>
           <fieldset className="space-y-3">
             <legend className="text-sm font-semibold">Giới hạn địa chỉ IP</legend>

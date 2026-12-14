@@ -233,3 +233,17 @@ public sealed class StepUpGuard(ISecurityRepository repo, ICurrentUser me, ICloc
         if (s.StepUpUntil is null || s.StepUpUntil <= clock.UtcNow) throw new StepUpRequiredException();
     }
 }
+
+/// <summary>
+/// Bulk data exports (Excel/CSV of reports, partner/project lists, Report Studio export jobs). When the tenant policy sets
+/// <see cref="TenantSecurityPolicy.ExportRequiresStepUp"/>, the caller's session must hold a recent step-up (5 minutes),
+/// checked here on the server, not only in the UI. Off by default, so existing exports keep working unchanged.
+/// </summary>
+public sealed class ExportGuard(SecurityPolicyService policies, StepUpGuard stepUp, ICurrentUser me)
+{
+    public async Task EnsureAsync()
+    {
+        var p = await policies.GetAsync(me.TenantId);
+        if (p.ExportRequiresStepUp) await stepUp.EnsureAsync();
+    }
+}

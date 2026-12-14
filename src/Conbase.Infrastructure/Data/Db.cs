@@ -7,7 +7,13 @@ namespace Conbase.Infrastructure.Data;
 
 public sealed class DatabaseOptions
 {
+    /// <summary>Runtime account: data access only (role conbase_runtime, migration V027). Never sysadmin / db_owner in production.</summary>
     public string ConnectionString { get; set; } = "";
+    /// <summary>Schema owner used only to apply migrations (deployment / --migrate). Empty: the runtime connection is used (development).</summary>
+    public string? MigrationConnectionString { get; set; }
+    /// <summary>Database user of the runtime login; after migrating it is mapped and added to conbase_runtime by the migration account.</summary>
+    public string? RuntimeUser { get; set; }
+    public string EffectiveMigrationConnectionString => string.IsNullOrWhiteSpace(MigrationConnectionString) ? ConnectionString : MigrationConnectionString;
     public bool AutoMigrate { get; set; } = true;
     public int CommandTimeoutSeconds { get; set; } = 30;
 }

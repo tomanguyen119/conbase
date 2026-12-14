@@ -98,8 +98,8 @@ Kết quả kiểm thử sau Phase 1: **427/427** test backend, 169 test Vitest,
 | Mã | Kế hoạch |
 |---|---|
 | AU-2, AU-3, AU-4 | **Đã làm ở Phase 2** – xem mục 6 |
-| CFG-2 | Phase 3: tách chuỗi kết nối migration/runtime, script tài khoản quyền tối thiểu |
-| AZ-6, AZ-8, PUB-1, FILE-5 | Phase 3 (rủi ro thấp) |
+| CFG-2 | **Đã làm ở Phase 3** – xem mục 7.1 |
+| AZ-6, AZ-8, PUB-1, FILE-5 | **Đã làm ở Phase 3** – xem mục 7.4–7.6 |
 
 ## 5. Cấu hình bảo mật (appsettings)
 
@@ -120,6 +120,9 @@ Kết quả kiểm thử sau Phase 1: **427/427** test backend, 169 test Vitest,
 | `Security:WebAuthn:RpId` / `RpName` / `Origins` | (trống) / `CONBASE` / `[]` | Passkey: tên miền RP và danh sách origin chính xác. **Trống = passkey tắt** (`PASSKEY_NOT_CONFIGURED`). Development: `localhost`, `http://localhost:5173`, `http://localhost:5080` |
 | `Smtp:PickupDirectory` | (trống) | Development ghi email ra thư mục (`storage/mail`) thay vì gửi thật |
 | `RateLimit:QrPollPerMinute` | 240 | Giới hạn thăm dò trạng thái QR mỗi IP |
+| `Security:Identity:PermissionCacheSeconds` | 30 | TTL cache quyền theo node (5–300) – §7.6 |
+| `Security:PreviousSecretKeys` / `Jwt:PreviousSigningKeys` | `[]` | Khóa cũ khi xoay khóa, chỉ giải mã/xác thực – §7.3 |
+| `Database:MigrationConnectionString` / `Database:RuntimeUser` | (trống) | Tài khoản migration riêng và user runtime – §7.1 |
 
 Ghi chú vận hành: danh sách chọn Quản lý dự án chỉ tải 200 người dùng đầu (giới hạn UX có từ trước, không phải lỗ hổng) – đưa vào backlog.
 
@@ -190,5 +193,175 @@ Lỗi phát hiện nhờ E2E và đã sửa trước khi commit: client gửi `t
 | Phiên web nay tồn tại qua các tab và sau khi đóng trình duyệt (cookie 14 ngày theo chính sách), trước đây kết thúc khi đóng tab | Thấp | Chính sách *Thời hạn tối đa* / *Không hoạt động* / *Số phiên tối đa*; người dùng tự đăng xuất thiết bị khác |
 | OTP qua email phụ thuộc bảo mật hộp thư | Trung bình | Mặc định chỉ là phương án dự phòng; quản trị có thể tắt; khuyến nghị TOTP/passkey |
 | Không xác minh attestation của passkey (chấp nhận mọi authenticator) | Thấp | Đủ cho doanh nghiệp không bắt buộc thiết bị cụ thể; có thể bổ sung danh sách AAGUID |
-| Khóa AES (`Security:SecretKey`) mất → toàn bộ TOTP không giải mã được | Trung bình | Sao lưu khóa trong kho bí mật; người dùng vẫn dùng mã khôi phục/passkey; quản trị đặt lại MFA (Phase 3: quy trình xoay khóa) |
-| `ExportRequiresStepUp` đã có trong lược đồ nhưng chưa áp dụng cho xuất dữ liệu | – | Phase 3 (không hiển thị trên giao diện cho đến khi có hiệu lực) |
+| Khóa AES (`Security:SecretKey`) mất → toàn bộ TOTP không giải mã được | Trung bình | Sao lưu khóa trong kho bí mật; người dùng vẫn dùng mã khôi phục/passkey; quản trị đặt lại MFA. **Phase 3:** vòng khóa + `--rotate-secrets` (mục 7.3) |
+| `ExportRequiresStepUp` đã có trong lược đồ nhưng chưa áp dụng cho xuất dữ liệu | – | **Phase 3:** đã áp dụng ở máy chủ (mục 7.2) |
+
+## 7. Phase 3 – Dữ liệu, bí mật, sao lưu, tệp, API, AI, phụ thuộc
+
+### 7.1 Tài khoản CSDL quyền tối thiểu (CFG-2)
+
+**Trước:** một chuỗi kết nối cho cả migration và runtime (môi trường dev dùng `sa`), nên ứng dụng có quyền DDL, GRANT và sửa/xóa nhật ký kiểm toán.
+
+**Sau:** hai tài khoản tách biệt.
+
+| Tài khoản | Cấu hình | Quyền |
+|---|---|---|
+| Migration (chủ lược đồ) | `Database:MigrationConnectionString` | `db_owner` **chỉ trên CSDL Conbase**. Chỉ dùng khi chạy `--migrate` hoặc AutoMigrate |
+| Runtime (ứng dụng) | `Database:ConnectionString` + `Database:RuntimeUser` | Role `conbase_runtime` (V027): SELECT/INSERT/UPDATE/DELETE/EXECUTE và IMPERSONATE `conbase_report_reader`. Không có DDL, GRANT hay ALTER ROLE. **DENY** UPDATE/DELETE trên `core.AuditLog`, `core.LoginLog`, `sec.SecurityEvent`; DENY INSERT/UPDATE/DELETE trên `dbo.SchemaVersion` |
+
+* Script tạo login: `database/security/create-runtime-login.sql` (sqlcmd, mật khẩu truyền qua biến, CHECK_POLICY=ON).
+* Sau mỗi lần migrate, MigrationRunner map `RuntimeUser` vào role. Tên được kiểm tra bằng regex rồi đưa vào QUOTENAME.
+* Khi khởi động, nếu tài khoản runtime là sysadmin hoặc db_owner, ứng dụng ghi **cảnh báo** chứ không dừng (không tự vô hiệu hóa hệ thống đang chạy).
+* Bước triển khai: `dotnet Conbase.Api.dll --migrate` chạy migration bằng tài khoản migration rồi thoát. Sau đó khởi động API với `Database__AutoMigrate=false`.
+* **Bộ test backend chạy ứng dụng bằng login ít quyền `conbase_test_app`**, nên mọi chức năng đã được chứng minh chạy được với quyền tối thiểu (§7.10).
+
+### 7.2 Xuất dữ liệu cần xác nhận lại (`ExportRequiresStepUp`)
+
+* `ExportGuard` (máy chủ) được gọi trước mọi xuất hàng loạt:
+  * `GET /api/reports/{id}/export`
+  * `POST /api/studio/reports/{id}/exports`
+  * `GET /api/studio/exports/{id}/download`
+  * `GET /api/partners/export`
+  * `GET /api/projects/export`
+* Khi chính sách tenant bật, phiên phải có step-up trong 5 phút; nếu không, API trả `403 STEP_UP_REQUIRED`. Mặc định là **tắt**, nên các luồng xuất hiện có không thay đổi.
+* Web: `withStepUp()` cùng `GlobalStepUp` hiện hộp thoại nhập mật khẩu hoặc mã TOTP, rồi **thử lại đúng một lần**. Nếu người dùng hủy, thao tác không được thực hiện.
+* Công tắc nằm ở *Quản trị → Chính sách bảo mật*.
+* Tải tài liệu đơn lẻ không thuộc phạm vi (đã có quyền theo dự án và mức mật).
+
+### 7.3 Bí mật và xoay vòng khóa (§8)
+
+* **Vòng khóa AES-GCM:**
+  * `Security:SecretKey` (hiện tại) dùng để mã hóa.
+  * `Security:PreviousSecretKeys[]` chỉ dùng để giải mã; thẻ GCM cho biết khóa nào đúng.
+  * Giá trị cũ được mã hóa bằng khóa suy ra từ JWT vẫn đọc được sau khi đặt khóa riêng hoặc xoay khóa JWT.
+* **Mã hóa lại:** `dotnet Conbase.Api.dll --rotate-secrets` mã hóa lại `ai.Provider.ApiKeyEncrypted`, `core.IntegrationEndpoint.SecretEncrypted` và `sec.UserMfa.TotpSecretEnc/TotpPendingEnc`.
+  * Lệnh idempotent; chỉ cập nhật một dòng nếu giá trị chưa đổi trong lúc chạy.
+  * Log chỉ ghi số lượng, không bao giờ ghi giá trị.
+* **JWT:** `Jwt:PreviousSigningKeys[]` chỉ dùng để xác thực token; token luôn được ký bằng `Jwt:SigningKey`.
+
+**Quy trình xoay khóa (có kế hoạch và phê duyệt, không tự động):**
+
+1. Sinh khóa mới (`openssl rand -base64 32`) và lưu vào kho bí mật.
+2. Đặt `Security__SecretKey` = khóa mới, `Security__PreviousSecretKeys__0` = khóa cũ. Với JWT: `Jwt__SigningKey` = khóa mới, `Jwt__PreviousSigningKeys__0` = khóa cũ. Khởi động lại; người dùng **không bị đăng xuất**.
+3. Chạy `--rotate-secrets` và kiểm tra `0 unreadable`.
+4. Sau ít nhất `Jwt:AccessTokenMinutes` (15 phút) và khi bước 3 đạt, gỡ các khóa cũ.
+5. Lưu khóa cũ ngoại tuyến trong thời gian giữ bản sao lưu: bản sao lưu cũ chứa giá trị mã hóa bằng khóa cũ.
+
+**Cảnh báo cấu hình khi khởi động** (ngoài Development; chỉ cảnh báo và chỉ ghi tên khóa, không ghi giá trị):
+* Thiếu `Security:SecretKey` hoặc `Database:MigrationConnectionString`.
+* AutoMigrate đang bật.
+* `Storage:RootPath` là đường dẫn tương đối.
+* Swagger hoặc Seed đang bật.
+* `AppUrl` không dùng https.
+* `AllowedHosts` là `*`.
+
+### 7.4 Tệp (FILE-5) và liên kết tài liệu (AZ-6)
+
+* **FILE-5:** cảnh báo khởi động khi `Storage:RootPath` là đường dẫn tương đối. Khuyến nghị: đường dẫn tuyệt đối trên volume riêng, nằm ngoài web root và được sao lưu (`database/backup/backup-storage.sh`).
+  * Các lớp bảo vệ đã có: whitelist phần mở rộng, magic bytes, giới hạn kích thước, khóa lưu trữ ngẫu nhiên, SHA-256, tải về qua API có kiểm quyền.
+* **AZ-6:** khi gắn tài liệu vào một đối tượng, máy chủ kiểm tra đối tượng thuộc **cùng công ty**. Nếu đối tượng có dự án thì người tải phải có quyền `doc.document.upload` trên **dự án đó**, và dự án của tài liệu phải trùng dự án của đối tượng.
+  * Đối tượng ngoài phạm vi được trả lời như không tồn tại, không tiết lộ thông tin.
+
+### 7.5 Đăng ký nhà cung cấp công khai (PUB-1)
+
+* Lỗi định dạng vẫn được báo như cũ.
+* Mã doanh nghiệp không tồn tại và mã số thuế đang có hồ sơ chờ duyệt đều nhận **cùng biên nhận** như hồ sơ mới; hai trường hợp này không lưu gì. Vì vậy không thể dò mã doanh nghiệp hoặc MST qua API công khai.
+* Endpoint vẫn bị giới hạn tần suất (`auth`).
+
+### 7.6 Bộ nhớ đệm phân quyền (AZ-8)
+
+* TTL cache quyền giảm từ 60 s xuống **30 s** và cấu hình được: `Security:Identity:PermissionCacheSeconds`, trong khoảng 5–300.
+* Trên node thực hiện thay đổi, quyền có hiệu lực ngay (phiên bản tenant tăng). Các node khác áp dụng sau tối đa TTL.
+* Khóa tài khoản hoặc thu hồi phiên vẫn có hiệu lực trong ≤ 15 s nhờ kiểm tra security stamp và `sid`.
+
+### 7.7 Rà soát API
+
+* **81 controller.** Mọi controller kế thừa `ApiControllerBase` (`[Authorize]`), trừ `PublicController`.
+* **14 action ẩn danh** đã được rà soát: đăng nhập/MFA/passkey/QR/làm mới/đăng xuất/quên và đặt lại mật khẩu, cùng đăng ký nhà cung cấp. Tất cả đều có giới hạn tần suất.
+* Test `ApiSurfaceTests` khóa danh sách này: thêm `[AllowAnonymous]` mới sẽ làm test thất bại cho đến khi được rà soát.
+* Đã kiểm lại các điểm sau, không phát sinh lỗi mới:
+  * Quyền kiểm ở tầng service (không chỉ ẩn nút), tenant lấy từ token.
+  * Phân trang có giới hạn; `ProblemDetails` không lộ stack trace.
+  * CSP/HSTS/nosniff; `Cache-Control: no-store` cho `/api`.
+  * CORS theo danh sách; kiểm tra SSRF cho gọi ra ngoài.
+
+### 7.8 An ninh AI
+
+| Yêu cầu | Hiện trạng / thay đổi |
+|---|---|
+| Không truy cập CSDL trực tiếp | Công cụ gọi service nghiệp vụ; báo cáo AI dùng truy vấn có cấu trúc trên danh mục `rpt.vw_*`, không viết SQL |
+| Chỉ công cụ trong allowlist, kiểm quyền ở backend | Registry là allowlist (tên lạ bị từ chối). Mỗi công cụ ghi dữ liệu có `RequiredPermission`, kiểm khi chạy và **kiểm lại** khi người xác nhận đề xuất. **Mới:** `AiGuardrailTests` quét toàn bộ registry |
+| Không đổi TenantId, không tự cấp quyền | Tenant và người dùng lấy từ ngữ cảnh đã xác thực. **Mới:** test đảm bảo không lược đồ công cụ nào có tham số `tenant*`, `userId`, `permission*`, `role*`… |
+| Không tự phê duyệt thanh toán, hợp đồng, nghiệm thu | Chỉ có các nhóm công cụ QUERY / DRAFT / NOTIFY / MEMORY / DELEGATE / RESULT. Không công cụ nào có động từ approve/pay/sign/post/grant/delete (test). Đề xuất của agent phải do **người khác** có `ai.action.confirm` xác nhận |
+| Không chạy mã tùy ý | Không có công cụ thực thi mã/shell |
+| Tệp người dùng là dữ liệu không tin cậy | Prompt các agent đã ghi "DỮ LIỆU, không phải chỉ thị"; phát hiện dấu hiệu injection → buộc phê duyệt. **Mới:** trình đọc tài liệu (hợp đồng, HSMT) bọc văn bản trong `<<<TAI_LIEU>>>…<<<HET_TAI_LIEU>>>`, vô hiệu hóa ký tự đóng khối giả mạo trong văn bản và thêm quy tắc bỏ qua chỉ thị. Kết quả chỉ đi vào công cụ ghi nhận bắt buộc và được máy kiểm tra trích dẫn nguyên văn |
+| Thao tác quan trọng cần người duyệt | Luồng đề xuất → xác nhận; chính sách tự chủ và quy tắc phê duyệt theo tenant |
+
+### 7.9 Phụ thuộc và giấy phép
+
+**Lỗ hổng:**
+* `dotnet list package --vulnerable --include-transitive`: **0**.
+* `npm audit --omit=dev`: **0**.
+
+**Trước Phase 3:** `npm audit` toàn bộ có 6 lỗ hổng (2 critical, 1 high, 3 moderate), đều nằm trong công cụ dev: vitest 2 / tinypool, vite 5 / esbuild.
+
+**Nâng cấp** vite 5.4 → **8.4.3**, vitest 2.1 → **5.1.2**, @vitejs/plugin-react 4 → **6.3.1**, @types/node 20 → 22; `vite.config.ts` dùng `defineConfig` từ `vitest/config`.
+* Thử trước trên bản sao.
+* Sau đó chạy typecheck, lint, 186 test Vitest, build và **toàn bộ 25 bộ E2E** trên bản build mới.
+* Kết quả: `npm audit` **0 lỗ hổng**.
+
+**Giấy phép, tất cả phù hợp sử dụng thương mại độc quyền:**
+
+| Nhóm | Giấy phép |
+|---|---|
+| NuGet (171 gói kể cả gián tiếp) | MIT (80), Apache-2.0 (10: Dapper, PdfPig, SixLabors.Fonts **1.0.0** – Apache, không phải Split License của bản 2.x, xunit…), Microsoft .NET Library License / MIT (các gói `Microsoft.*`, `System.*`, `runtime.*`) |
+| npm production (59 gói) | MIT (42), ISC (12), BSD-3-Clause (2: d3-ease, react-transition-group), MIT AND ISC (victory-vendor), **MPL-2.0** (web-ifc – copyleft theo từng tệp: dùng nguyên bản không sửa đổi; nếu sửa tệp của web-ifc thì phải công bố mã nguồn các tệp đó), **OFL-1.1** (phông Inter – được phép nhúng) |
+
+Không có gói GPL, AGPL, SSPL hoặc giấy phép phi thương mại.
+
+### 7.10 Migration và rollback
+
+* `V027__runtime_least_privilege.sql`: tạo role, GRANT và DENY. **Không sửa dữ liệu.**
+* Rollback: `database/rollback/V027__runtime_least_privilege.down.sql` gỡ thành viên, xóa role và dòng SchemaVersion 27.
+* Phase 3 không có thay đổi lược đồ nào khác. `ExportRequiresStepUp` đã có từ V026.
+
+### 7.11 Sao lưu
+
+Script nằm trong `database/backup/`; hướng dẫn chi tiết ở `docs/14-backup-recovery.md`.
+
+* `backup-full.sql`: CHECKSUM, COMPRESSION, rồi RESTORE VERIFYONLY.
+* `backup-log.sql`: chỉ chạy khi CSDL ở chế độ FULL recovery.
+* `restore-test.sql`: khôi phục vào **CSDL tạm**, chạy DBCC CHECKDB, báo cáo rồi xóa bản tạm.
+* `backup-storage.sh`: đóng gói kho tệp kèm SHA-256 và tự kiểm tra.
+
+Cả bốn script đã chạy thật trên SQL Server 2022: sao lưu → verify → khôi phục tạm → CHECKDB → xóa bản tạm.
+
+### 7.12 Kiểm thử Phase 3
+
+| Lớp | Nội dung | Kết quả |
+|---|---|---|
+| Tích hợp `LeastPrivilegeTests` | Login runtime không là sysadmin/db_owner, thuộc `conbase_runtime`; DDL, GRANT, ALTER ROLE, CREATE USER bị từ chối; không sửa/xóa được AuditLog/LoginLog/SecurityEvent/SchemaVersion; `EXECUTE AS conbase_report_reader` không đọc được `core.AppUser`, không leo lên `dbo` | 4 đạt |
+| **Toàn bộ backend chạy bằng login ít quyền** `conbase_test_app` | Mọi nghiệp vụ hiện có vẫn chạy với quyền tối thiểu | **494/494 đạt** |
+| `IdentityTests.Export_step_up_…` | Tắt mặc định → xuất được; bật → cả 5 endpoint trả `STEP_UP_REQUIRED`; step-up → xuất được; tenant A không bị ảnh hưởng bởi chính sách tenant B | Đạt |
+| `DocumentTests.Linking_a_document_…` (AZ-6) | PM dự án A gắn tài liệu vào dự án B → 404; dự án tài liệu ≠ dự án đối tượng → 400; đối tượng không tồn tại → 400 | Đạt |
+| `Vendor_registration_…` (PUB-1) | Tenant không tồn tại và MST đang chờ duyệt nhận cùng biên nhận; chỉ 1 hồ sơ được lưu | Đạt |
+| `SecretProtectorTests`, `KeyRotationTests` | Vòng khóa, mã hóa chỉ bằng khóa hiện tại, khóa suy ra từ JWT cũ; `--rotate-secrets` trên CSDL thật (xoay đi, idempotent, xoay về) | 5 + 1 đạt |
+| `ConfigurationChecksTests` | Cảnh báo theo tên khóa, không lộ giá trị; cấu hình chuẩn và Development không cảnh báo | 2 đạt |
+| `ApiSurfaceTests` | Mọi controller yêu cầu xác thực; danh sách action ẩn danh đúng 14 mục đã rà soát | 2 đạt |
+| `AiGuardrailTests` + `ContractIntelligenceTests` | Không công cụ nào có tham số tenant/danh tính/quyền; công cụ ghi đều cần quyền; không có công cụ phê duyệt/thanh toán/ký; tài liệu gửi mô hình được bọc vùng dữ liệu | Đạt |
+| Vitest `security.test.tsx` | Hộp thoại step-up toàn cục: hỏi mật khẩu một lần rồi thử lại; hủy → không thử lại; lỗi khác đi qua nguyên vẹn | 17 đạt (tổng 186/186, 26 tệp) |
+| E2E | `security.e2e.cjs` bước 12: bật chính sách trong UI, xuất Excel thật trong trình duyệt, khôi phục chính sách. **Toàn bộ 25 bộ E2E** chạy lại trên bản build Vite 8 | **25/25 bộ đạt** (intelligence: sửa test cho phép đúng 1 lần dò refresh 401 trên `/login` sau khi đổi người dùng) |
+| Sao lưu | Bốn script chạy thật trên SQL Server 2022 | Đạt |
+
+### 7.13 Rủi ro còn lại (Phase 3)
+
+| Rủi ro | Mức | Giảm thiểu / kế hoạch |
+|---|---|---|
+| Môi trường dev và E2E vẫn dùng `sa` (cảnh báo `SECURITY:` khi khởi động) | Thấp (chỉ dev) | Bộ test tự động đã chạy bằng login ít quyền; production theo `13-deployment-guide.md` §2 |
+| Vẫn có thể ghi thêm (INSERT) vào AuditLog/SecurityEvent bằng tài khoản runtime, vì ứng dụng cần ghi | Thấp | Không sửa/xóa được (DENY). Muốn chống chối bỏ tuyệt đối thì chuyển log ra SIEM/WORM (Phase 4) |
+| `PermissionCacheSeconds` vẫn là cache cục bộ: thu hồi quyền trên farm nhiều node có độ trễ tối đa bằng TTL | Thấp | Đặt TTL nhỏ hơn hoặc dùng cache phân tán khi scale-out; khóa tài khoản/thu hồi phiên vẫn ≤ 15 s |
+| Bản sao lưu chưa được mã hóa bằng `WITH ENCRYPTION`; recovery model FULL chưa bật | Trung bình | Cần đánh giá và phê duyệt (thay đổi cấu hình production). Trong lúc chờ: lưu trên volume/bucket mã hóa, quyền tách biệt (`14-backup-recovery.md`) |
+| Step-up khi xuất chỉ áp dụng cho xuất hàng loạt; lịch phân phối báo cáo (email đính kèm) chạy nền không có phiên | Thấp | Lịch chỉ gửi cho người nhận đã được cấp quyền và được tạo bởi người có quyền; xem lại ở Phase 4 (giám sát xuất dữ liệu bất thường) |
+| E2E không thể hiện hộp thoại step-up khi xuất trong trình duyệt thật, vì đăng nhập mới tính là step-up trong 5 phút | Thấp | Hộp thoại + thử lại được kiểm bằng Vitest; máy chủ được kiểm ở test tích hợp |
+| Trình đọc tài liệu AI: bọc vùng dữ liệu chỉ giảm chứ không loại bỏ hoàn toàn prompt injection | Thấp | Kết quả chỉ đi vào công cụ ghi nhận, phải có trích dẫn nguyên văn và được người xác nhận; không có quyền hành động |
+| web-ifc theo MPL-2.0 | Thấp | Không sửa mã web-ifc; nếu sửa phải công bố mã các tệp đã sửa |

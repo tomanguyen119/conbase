@@ -102,9 +102,14 @@ public sealed partial class VendorService(
     [GeneratedRegex(@"^\d{10}(-\d{3})?$")] private static partial Regex TaxCodeRegex();
 
     // ------------------------------------------------------------ public self-registration (anonymous)
+    /// <summary>
+    /// Anonymous. The answer never reveals whether a tenant code exists or whether a tax code already has a pending file
+    /// (audit PUB-1): input format errors are reported, everything else gets the same receipt. Unknown tenants and duplicate
+    /// pending files are simply not stored – the earlier file stays under review.
+    /// </summary>
     public async Task<VendorRegistrationReceipt> RegisterAsync(VendorRegistrationInput input)
     {
-        var tenantId = await repo.FindTenantIdAsync((input.TenantCode ?? "").Trim()) ?? throw ValidationException.For("tenantCode", "Mã doanh nghiệp không tồn tại.");
+        var tenantCode = AdminService.Required(input.TenantCode, "tenantCode");
         var taxCode = (input.TaxCode ?? "").Trim();
         if (!TaxCodeRegex().IsMatch(taxCode)) throw ValidationException.For("taxCode", "Mã số thuế gồm 10 chữ số (hoặc 10 số + '-' + 3 số chi nhánh).");
         if (!VendorTypes.Contains(input.VendorType)) throw ValidationException.For("vendorType", "Loại đăng ký không hợp lệ.");
@@ -114,11 +119,12 @@ public sealed partial class VendorService(
             Phone = AdminService.Optional(input.Phone, "phone", 30), Address = AdminService.Optional(input.Address, "address", 500),
             Description = AdminService.Optional(input.Description, "description", 4000),
         };
-        if (await repo.HasOpenRegistrationAsync(tenantId, taxCode))
-            throw new ConflictException("Mã số thuế này đã có hồ sơ đăng ký đang chờ duyệt.", "REGISTRATION_PENDING");
         var no = $"DK-{clock.UtcNow:yyyyMMdd}-{RandomNumberGenerator.GetHexString(6)}";
+        var receipt = new VendorRegistrationReceipt(no, "Đã nhận hồ sơ đăng ký. Doanh nghiệp sẽ liên hệ qua e-mail sau khi thẩm định.");
+        if (await repo.FindTenantIdAsync(tenantCode) is not { } tenantId) return receipt;
+        if (await repo.HasOpenRegistrationAsync(tenantId, taxCode)) return receipt;
         await db.InTransactionAsync(() => repo.InsertRegistrationAsync(tenantId, no, clean));
-        return new VendorRegistrationReceipt(no, "Đã nhận hồ sơ đăng ký. Doanh nghiệp sẽ liên hệ qua e-mail sau khi thẩm định.");
+        return receipt;
     }
 
     // ------------------------------------------------------------ review

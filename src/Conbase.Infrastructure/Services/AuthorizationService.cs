@@ -39,7 +39,8 @@ public static class ScopeSql
 /// role changes bump a per-tenant version so caches are invalidated immediately.
 /// Scope is computed PER PERMISSION: only role assignments whose role contains that permission contribute their scope.
 /// </summary>
-public sealed class AuthorizationService(IDbSession db, ICurrentUser me, IMemoryCache cache, IClock clock) : RepositoryBase(db), IAuthorizationService
+public sealed class AuthorizationService(IDbSession db, ICurrentUser me, IMemoryCache cache, IClock clock, Conbase.Application.Identity.IdentityOptions identity)
+    : RepositoryBase(db), IAuthorizationService
 {
     private static readonly ConcurrentDictionary<long, int> TenantVersions = new();
 
@@ -64,7 +65,7 @@ public sealed class AuthorizationService(IDbSession db, ICurrentUser me, IMemory
               AND (a.ValidFrom IS NULL OR a.ValidFrom <= @Today) AND (a.ValidTo IS NULL OR a.ValidTo >= @Today)
               AND (a.UserId = @UserId OR a.GroupId IN (SELECT gm.GroupId FROM core.UserGroupMember gm WHERE gm.UserId = @UserId))
             """, new { me.TenantId, me.UserId, Today = clock.Today })).ToList();
-        cache.Set(key, (IReadOnlyList<Grant>)rows, TimeSpan.FromSeconds(60));
+        cache.Set(key, (IReadOnlyList<Grant>)rows, TimeSpan.FromSeconds(Math.Clamp(identity.PermissionCacheSeconds, 5, 300)));
         return rows;
     }
 

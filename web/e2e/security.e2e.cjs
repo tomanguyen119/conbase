@@ -265,6 +265,21 @@ const dashboard = page => page.getByRole('heading', { name: 'Bảng điều khi�
   await page.getByRole('heading', { name: 'Đăng nhập' }).waitFor({ timeout: 20000 });
   step('admin reset the user\'s MFA after a step-up; the user\'s sessions ended');
 
+  // 12. tenant policy "exports need a recent re-authentication": switched on in the UI, the server enforces it, the web client
+  //     passes (a fresh sign-in counts as a step-up) and the Excel file is really downloaded; the policy is restored afterwards.
+  const policyBefore = await api('/api/security/policy', { token: adminLogin.accessToken });
+  await admin.getByRole('heading', { name: 'Chính sách bảo mật' }).scrollIntoViewIfNeeded();
+  const exportBox = admin.getByLabel('Xuất dữ liệu (Excel/CSV) phải xác nhận lại danh tính');
+  if (!(await exportBox.isChecked())) await exportBox.check();
+  await admin.getByRole('button', { name: 'Lưu chính sách' }).click();
+  await admin.getByText(/Đã lưu/).first().waitFor({ timeout: 15000 });
+  if (!(await api('/api/security/policy', { token: adminLogin.accessToken })).exportRequiresStepUp) throw new Error('export step-up policy not saved');
+  await admin.goto(`${BASE}/partners`);
+  const [download] = await Promise.all([admin.waitForEvent('download', { timeout: 30000 }), admin.getByRole('button', { name: 'Xuất Excel' }).click()]);
+  if (!/\.xlsx$/i.test(download.suggestedFilename())) throw new Error(`unexpected export file ${download.suggestedFilename()}`);
+  await api('/api/security/policy', { method: 'PUT', token: adminLogin.accessToken, body: { ...policyBefore, exportRequiresStepUp: policyBefore.exportRequiresStepUp } });
+  step(`export step-up policy saved in the UI; Excel export (${download.suggestedFilename()}) passes with a recent sign-in; policy restored`);
+
   await browser.close();
   // test user left disabled-free but without factors; deactivate it so it cannot be used
   await api(`/api/admin/users/${created.id}`, { method: 'PUT', token: adminLogin.accessToken, body: {

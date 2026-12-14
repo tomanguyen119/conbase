@@ -31,6 +31,8 @@ function watch(page, tag, allow = []) {
     problems.push(`[${tag}] console: ${m.text()}`);
   });
   page.on('response', r => {
+    // a stale "session may exist" hint makes /login probe the (cleared) refresh cookie once: that 401 is the expected answer
+    if (r.status() === 401 && r.url().endsWith('/api/auth/refresh') && new URL(page.url()).pathname === '/login') return;
     if (r.status() >= 400 && r.status() < 500 && r.url().includes('/api/') && !allow.some(a => String(r.status()) === a))
       problems.push(`[${tag}] unexpected ${r.status()} ${r.request().method()} ${r.url()}`);
     if (r.status() >= 500) problems.push(`[${tag}] ${r.status()} ${r.url()}`);
@@ -43,6 +45,8 @@ const assert = (c, msg) => { if (!c) throw new Error(`ASSERT: ${msg}`); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function login(page, user, pass) {
+  // the session is an HttpOnly cookie shared by every tab of a context: drop the previous user's before signing in as another
+  await page.context().clearCookies();
   await page.goto(`${BASE}/login`);
   await page.getByLabel('Mã doanh nghiệp').fill(TENANT);
   await page.getByLabel('Tên đăng nhập').fill(user);

@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { b64urlToBytes, bytesToB64url } from '../services/webauthn';
-import { http, HttpError } from '../services/http';
+import { http, HttpError, withStepUp } from '../services/http';
 import { tokenStore } from '../services/tokenStore';
 import { authApi } from '../services/api';
 import { securityApi, securityAdminApi, signInApi } from '../services/securityApi';
@@ -14,6 +14,7 @@ import LoginPage from '../pages/auth/LoginPage';
 import SecurityCenterPage from '../pages/security/SecurityCenterPage';
 import SecurityPolicyPage from '../pages/security/SecurityPolicyPage';
 import QrApprovePage from '../pages/security/QrApprovePage';
+import { GlobalStepUp } from '../pages/security/stepUp';
 import type { Me } from '../types/api';
 import type { LoginResponse, SecurityOverview, TenantSecurityPolicy } from '../types/security';
 
@@ -246,5 +247,34 @@ describe('SecurityPolicyPage', () => {
     expect(await screen.findByText('Kế toán')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Đặt lại 2 lớp' })).toHaveLength(1);
     expect(policySpy).not.toHaveBeenCalled(); // no policy form without sec.policy.manage
+  });
+});
+
+describe('export step-up (tenant policy, enforced by the server)', () => {
+  it('asks for the password once, then retries the export', async () => {
+    const stepUp = vi.spyOn(securityApi, 'stepUp').mockResolvedValue(undefined as never);
+    const action = vi.fn().mockRejectedValueOnce(stepUpError()).mockResolvedValueOnce('file');
+    wrap(<GlobalStepUp />);
+    let p!: Promise<unknown>;
+    await act(async () => { p = withStepUp(action); p.catch(() => undefined); });
+    const pwd = await screen.findByLabelText(/Mật khẩu hiện tại/);
+    fireEvent.change(pwd, { target: { value: 'Secret#12345' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' })); await p; });
+    await expect(p).resolves.toBe('file');
+    expect(stepUp).toHaveBeenCalledWith({ password: 'Secret#12345' });
+    expect(action).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry when the user cancels, and passes other errors through untouched', async () => {
+    const action = vi.fn().mockRejectedValue(stepUpError());
+    wrap(<GlobalStepUp />);
+    let p!: Promise<unknown>;
+    await act(async () => { p = withStepUp(action); p.catch(() => undefined); });
+    await screen.findByLabelText(/Mật khẩu hiện tại/);
+    await act(async () => { fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' }); });
+    await expect(p).rejects.toMatchObject({ error: { code: 'STEP_UP_CANCELLED' } });
+    expect(action).toHaveBeenCalledTimes(1);
+    const other = new HttpError(403, { code: 'FORBIDDEN', message: 'x' });
+    await expect(withStepUp(() => Promise.reject(other))).rejects.toBe(other);
   });
 });

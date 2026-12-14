@@ -36,7 +36,7 @@ builder.Services.AddControllers()
 
 // ---------------------------------------------------------------- authentication (JWT) + security stamp check
 var jwt = builder.Configuration.GetSection("Jwt").Get<JwtOptions>() ?? new JwtOptions();
-var signingKey = jwt.GetKey(); // fail fast at startup on a missing/short key instead of failing every request
+var validationKeys = jwt.GetValidationKeys(); // fail fast at startup on a missing/short key instead of failing every request
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
 {
     o.MapInboundClaims = false;
@@ -44,7 +44,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
     {
         ValidIssuer = jwt.Issuer,
         ValidAudience = jwt.Audience,
-        IssuerSigningKey = signingKey,
+        IssuerSigningKeys = validationKeys, // [current, ...previous] – rotation without signing everyone out
         ValidateIssuerSigningKey = true,
         ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
         RequireExpirationTime = true,
@@ -164,11 +164,22 @@ var app = builder.Build();
 
 // ---------------------------------------------------------------- database migration + bootstrap
 var dbOptions = app.Services.GetRequiredService<DatabaseOptions>();
-if (dbOptions.AutoMigrate)
+var migrator = app.Services.GetRequiredService<MigrationRunner>();
+// deployment step: `dotnet Conbase.Api.dll --migrate` applies migrations with Database:MigrationConnectionString and exits
+var migrateOnly = args.Contains("--migrate", StringComparer.OrdinalIgnoreCase);
+if (dbOptions.AutoMigrate || migrateOnly)
 {
-    var applied = await app.Services.GetRequiredService<MigrationRunner>().RunAsync();
+    var applied = await migrator.RunAsync();
     app.Logger.LogInformation("Database migrations applied: {Count}", applied);
+    if (migrateOnly) return;
 }
+// key rotation step: re-encrypt stored secrets with the current Security:SecretKey, then exit
+if (args.Contains("--rotate-secrets", StringComparer.OrdinalIgnoreCase))
+{
+    await app.Services.GetRequiredService<SecretRotation>().RunAsync();
+    return;
+}
+await migrator.CheckRuntimePrivilegesAsync();
 var bootstrapper = app.Services.GetRequiredService<Bootstrapper>();
 await bootstrapper.SyncPermissionsAsync();
 await bootstrapper.SeedFirstTenantAsync();
@@ -190,8 +201,7 @@ if (proxies.Length > 0)
     foreach (var p in proxies) fh.KnownProxies.Add(System.Net.IPAddress.Parse(p));
     app.UseForwardedHeaders(fh);
 }
-if (string.IsNullOrWhiteSpace(app.Configuration["Security:SecretKey"]) && !app.Environment.IsDevelopment())
-    app.Logger.LogWarning("Security:SecretKey is not set: stored integration secrets are encrypted with a key derived from Jwt:SigningKey. Set a separate 32-byte key.");
+ConfigurationChecks.Warn(app.Configuration, app.Environment, app.Logger);
 
 app.UseMiddleware<ErrorHandlingMiddleware>();
 app.Use(async (ctx, next) =>

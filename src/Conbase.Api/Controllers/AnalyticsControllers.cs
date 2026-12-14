@@ -29,8 +29,9 @@ public sealed class ReportsController(ReportService svc) : ApiControllerBase
 
     /// <summary>XLSX (typed cells) or CSV (UTF-8 BOM, formula-like cells neutralised).</summary>
     [HttpGet("{id:long}/export")]
-    public async Task<IActionResult> Export(long id, [FromQuery] string format = "xlsx")
+    public async Task<IActionResult> Export(long id, [FromServices] Conbase.Application.Identity.ExportGuard guard, [FromQuery] string format = "xlsx")
     {
+        await guard.EnsureAsync();
         var (report, result) = await svc.ExportAsync(id);
         var name = $"BaoCao_{id}_{DateTime.UtcNow:yyyyMMdd}";
         if (format.Equals("csv", StringComparison.OrdinalIgnoreCase))
@@ -229,15 +230,20 @@ public sealed class StudioTemplatesController(Conbase.Application.Analytics.Sema
 public sealed class StudioExportsController(Conbase.Application.Analytics.Semantic.StudioExportService svc) : ApiControllerBase
 {
     [HttpPost("reports/{id:long}/exports")]
-    public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.ExportJobDto>>> RequestExport(long id, Conbase.Application.Analytics.Semantic.ExportRequest input) =>
-        Created(await svc.RequestAsync(id, input));
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.ExportJobDto>>> RequestExport(long id, Conbase.Application.Analytics.Semantic.ExportRequest input,
+        [FromServices] Conbase.Application.Identity.ExportGuard guard)
+    {
+        await guard.EnsureAsync();
+        return Created(await svc.RequestAsync(id, input));
+    }
 
     [HttpGet("exports")] public async Task<ActionResult<ApiResponse<IReadOnlyList<Conbase.Application.Analytics.Semantic.ExportJobDto>>>> List() => Ok(await svc.ListAsync());
     [HttpGet("exports/{id:long}")] public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.ExportJobDto>>> Get(long id) => Ok(await svc.GetAsync(id));
 
     [HttpGet("exports/{id:long}/download")]
-    public async Task<IActionResult> Download(long id, CancellationToken ct)
+    public async Task<IActionResult> Download(long id, [FromServices] Conbase.Application.Identity.ExportGuard guard, CancellationToken ct)
     {
+        await guard.EnsureAsync();
         var f = await svc.DownloadAsync(id, ct);
         return File(f.Content, f.ContentType, f.FileName);
     }

@@ -1,7 +1,7 @@
-import { useCallback, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { Alert, Button, Field, Input, Modal } from '../../design-system';
-import { HttpError } from '../../services/http';
+import { HttpError, setStepUpHandler } from '../../services/http';
 import { securityApi } from '../../services/securityApi';
 
 /**
@@ -34,6 +34,24 @@ export function useStepUp(canUseCode: boolean) {
 
   const dialog = <StepUpDialog open={open} canUseCode={canUseCode} onClose={close} onConfirmed={confirmed} />;
   return { run, dialog };
+}
+
+/**
+ * App-wide step-up prompt used by `withStepUp` (exports guarded by the tenant policy). Mounted once inside the signed-in layout.
+ */
+export function GlobalStepUp() {
+  const [open, setOpen] = useState(false);
+  const pending = useRef<((ok: boolean) => void) | null>(null);
+  useEffect(() => {
+    setStepUpHandler(() => new Promise<boolean>(resolve => {
+      pending.current?.(false);
+      pending.current = resolve;
+      setOpen(true);
+    }));
+    return () => { setStepUpHandler(null); pending.current?.(false); pending.current = null; };
+  }, []);
+  const finish = (ok: boolean) => { setOpen(false); const r = pending.current; pending.current = null; r?.(ok); };
+  return <StepUpDialog open={open} canUseCode onClose={() => finish(false)} onConfirmed={() => finish(true)} />;
 }
 
 function StepUpDialog({ open, canUseCode, onClose, onConfirmed }: { open: boolean; canUseCode: boolean; onClose: () => void; onConfirmed: () => void }) {

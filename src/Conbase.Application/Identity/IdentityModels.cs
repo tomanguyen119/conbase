@@ -6,6 +6,11 @@ public sealed class IdentityOptions
     public string? AppUrl { get; set; }
     public string TotpIssuer { get; set; } = "CONBASE";
     public int QrLifetimeSeconds { get; set; } = 90;
+    /// <summary>
+    /// How long a node caches a user's role grants (audit AZ-8). Changes made on THIS node apply at once (the tenant's
+    /// cache version is bumped); other nodes of a farm see them after at most this many seconds. 5–300, default 30.
+    /// </summary>
+    public int PermissionCacheSeconds { get; set; } = 30;
     public int QrMaxScans { get; set; } = 5;
     public int QrStartsPerIpPer10Min { get; set; } = 30;
     public int StepUpMinutes { get; set; } = 5;

@@ -113,10 +113,17 @@ public sealed class DocumentRepository(IDbSession db) : RepositoryBase(db), IDoc
                       AND (ra.ValidTo IS NULL OR ra.ValidTo >= CAST(sysutcdatetime() AS date))))
             """, new { documentId, userId }) > 0;
 
-    public async Task<bool> EntityExistsAsync(long tenantId, string entityName, long entityId)
+    public async Task<EntityOwner?> GetEntityOwnerAsync(long tenantId, string entityName, long entityId)
     {
-        if (!EntityTables.TryGetValue(entityName, out var table)) return false;
-        return await ScalarAsync<int>($"SELECT COUNT(*) FROM {table} WHERE TenantId = @tenantId AND Id = @entityId AND IsDeleted = 0", new { tenantId, entityId }) > 0;
+        if (!EntityTables.TryGetValue(entityName, out var table)) return null;
+        // owning company / project of the target record (projects own themselves; partners are tenant-wide master data)
+        var cols = entityName switch
+        {
+            "core.Partner" => "CAST(NULL AS bigint) AS CompanyId, CAST(NULL AS bigint) AS ProjectId",
+            "prj.Project" => "CompanyId, Id AS ProjectId",
+            _ => "CompanyId, ProjectId",
+        };
+        return await FirstAsync<EntityOwner>($"SELECT {cols} FROM {table} WHERE TenantId = @tenantId AND Id = @entityId AND IsDeleted = 0", new { tenantId, entityId });
     }
 
     public async Task<bool> PartnerExistsAsync(long tenantId, long partnerId) =>

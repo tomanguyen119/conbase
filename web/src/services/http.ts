@@ -23,6 +23,22 @@ let onMfaEnrollmentRequired: () => void = () => {};
 /** The tenant requires a second factor this account has not set up yet: only the Security Center is reachable. */
 export const setMfaEnrollmentRequiredHandler = (fn: () => void) => { onMfaEnrollmentRequired = fn; };
 
+let onStepUpRequired: (() => Promise<boolean>) | null = null;
+/** Opens the app-wide "confirm your identity" dialog; resolves true once the server accepted a step-up, false when cancelled. */
+export const setStepUpHandler = (fn: (() => Promise<boolean>) | null) => { onStepUpRequired = fn; };
+
+/**
+ * Runs an action the tenant policy may guard with a recent re-authentication (e.g. bulk exports when "export requires step-up"
+ * is on). The server decides; on STEP_UP_REQUIRED the dialog is shown and, once confirmed, the action is retried exactly once.
+ */
+export async function withStepUp<T>(fn: () => Promise<T>): Promise<T> {
+  try { return await fn(); } catch (e) {
+    if (!(e instanceof HttpError) || e.error.code !== 'STEP_UP_REQUIRED' || !onStepUpRequired) throw e;
+    if (!(await onStepUpRequired())) throw new HttpError(403, { code: 'STEP_UP_CANCELLED', message: 'Đã hủy xác nhận danh tính.' });
+    return fn();
+  }
+}
+
 /** Marks the web client: the server then keeps the refresh token in its HttpOnly cookie and never returns it in a body. */
 export const CLIENT_HEADER = { 'X-Conbase-Client': 'web' } as const;
 
@@ -96,8 +112,11 @@ export const http = {
   del: async <T>(path: string) => parse<T>(await raw(path, { method: 'DELETE' })),
   /** Downloads a binary (Excel export / document) using the authenticated session and triggers a browser save. */
   download: async (path: string, params?: ListParams, fallbackName = 'download') => {
-    const res = await raw(path + toQuery(params));
-    if (!res.ok) await parse(res);
+    const res = await withStepUp(async () => {
+      const r = await raw(path + toQuery(params));
+      if (!r.ok) await parse(r);
+      return r;
+    });
     const blob = await res.blob();
     const cd = res.headers.get('Content-Disposition') ?? '';
     const m = /filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i.exec(cd);

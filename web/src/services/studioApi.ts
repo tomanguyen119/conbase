@@ -1,4 +1,4 @@
-import { http } from './http';
+import { http, withStepUp } from './http';
 import type { ListParams, PagedResult } from '../types/api';
 import type { ShareInput } from '../types/analytics';
 import type {
@@ -62,7 +62,7 @@ export const studioApi = {
   deleteTemplate: (id: number) => http.del<boolean>(`/api/studio/templates/${id}`),
 
   // Phase 6 – files are produced in the background AS their recipient (rights checked when they run); only that person downloads them
-  requestExport: (reportId: number, r: ExportRequest) => http.post<ExportJobDto>(`/api/studio/reports/${reportId}/exports`, r),
+  requestExport: (reportId: number, r: ExportRequest) => withStepUp(() => http.post<ExportJobDto>(`/api/studio/reports/${reportId}/exports`, r)),
   exports: () => http.get<ExportJobDto[]>('/api/studio/exports'),
   exportJob: (id: number) => http.get<ExportJobDto>(`/api/studio/exports/${id}`),
   downloadExport: (j: Pick<ExportJobDto, 'id' | 'fileName'>) => http.download(`/api/studio/exports/${j.id}/download`, undefined, j.fileName ?? 'bao-cao'),

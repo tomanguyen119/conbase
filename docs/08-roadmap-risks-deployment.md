@@ -168,7 +168,9 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 ### Cấu hình (biến môi trường, không commit bí mật)
 | Khóa | Ý nghĩa |
 |---|---|
-| `Database__ConnectionString` | Chuỗi kết nối SQL Server (tài khoản riêng, quyền DDL chỉ khi chạy migration) |
+| `Database__ConnectionString` | Chuỗi kết nối **runtime** (role `conbase_runtime`, không DDL) – xem `13-deployment-guide.md` §2 |
+| `Database__MigrationConnectionString`, `Database__RuntimeUser`, `Database__AutoMigrate` | Tài khoản migration riêng (chỉ lúc `--migrate`), tên user runtime, `false` ở production |
+| `Jwt__PreviousSigningKeys__N`, `Security__PreviousSecretKeys__N` | Khóa cũ khi xoay khóa (chỉ xác thực/giải mã) – `12-security.md` §7.3 |
 | `Jwt__SigningKey` | Bí mật ≥ 32 byte (Key Vault / secret store) – API không khởi động nếu thiếu |
 | `Jwt__Issuer`, `Jwt__Audience`, `Jwt__AccessTokenMinutes` | Tham số token |
 | `Auth__MaxFailedAttempts`, `Auth__LockoutMinutes`, `Auth__RefreshTokenDays` | Chính sách đăng nhập |
@@ -180,6 +182,8 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 | `Swagger__Enabled` | Tắt ở production nếu không cần |
 | `Benchmark__PoolKey` | Bí mật ≥ 32 ký tự cho mã băm một chiều của kho benchmark ngành (S6); không đặt → benchmark ngành tắt, benchmark nội bộ vẫn chạy. File `appsettings.Development.json` chỉ có khóa dev |
 | `Security__SecretKey` | Khóa (≥ 32 byte, base64) mã hóa API key của nhà cung cấp AI; nên đặt riêng, không dùng chung khóa JWT |
+
+Hướng dẫn triển khai an toàn đầy đủ: `13-deployment-guide.md`; sao lưu – khôi phục: `14-backup-recovery.md`.
 
 ### Build & phát hành (một host)
 ```bash

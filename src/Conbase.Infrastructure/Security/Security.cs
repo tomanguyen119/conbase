@@ -43,6 +43,11 @@ public sealed class JwtOptions
     public string Audience { get; set; } = "conbase-clients";
     /// <summary>HMAC-SHA256 signing key – at least 32 bytes. Must come from a secret store in production.</summary>
     public string SigningKey { get; set; } = "";
+    /// <summary>
+    /// Key rotation: earlier signing keys, accepted for VALIDATION only (tokens are always signed with <see cref="SigningKey"/>).
+    /// Keep an old key for at least AccessTokenMinutes after the switch, then remove it.
+    /// </summary>
+    public string[] PreviousSigningKeys { get; set; } = [];
     public int AccessTokenMinutes { get; set; } = 15;
 
     public SymmetricSecurityKey GetKey()
@@ -51,6 +56,15 @@ public sealed class JwtOptions
         if (bytes.Length < 32) throw new InvalidOperationException("Jwt:SigningKey must be at least 32 bytes.");
         return new SymmetricSecurityKey(bytes);
     }
+
+    /// <summary>Current key first, then previous keys still accepted for validation.</summary>
+    public IReadOnlyList<SymmetricSecurityKey> GetValidationKeys() =>
+        [GetKey(), .. PreviousSigningKeys.Where(k => !string.IsNullOrEmpty(k)).Select(k =>
+        {
+            var b = Encoding.UTF8.GetBytes(k);
+            if (b.Length < 32) throw new InvalidOperationException("Jwt:PreviousSigningKeys entries must be at least 32 bytes.");
+            return new SymmetricSecurityKey(b);
+        })];
 }
 
 public static class ConbaseClaims

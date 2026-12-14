@@ -20,7 +20,7 @@ public sealed partial class MigrationRunner(DatabaseOptions options, ILogger<Mig
     public async Task<int> RunAsync(CancellationToken ct = default)
     {
         await EnsureDatabaseAsync(ct);
-        await using var conn = new SqlConnection(options.ConnectionString);
+        await using var conn = new SqlConnection(options.EffectiveMigrationConnectionString);
         await conn.OpenAsync(ct);
         await conn.ExecuteAsync("""
             IF OBJECT_ID(N'dbo.SchemaVersion', N'U') IS NULL
@@ -59,12 +59,46 @@ public sealed partial class MigrationRunner(DatabaseOptions options, ILogger<Mig
             await tx.CommitAsync(ct);
             count++;
         }
+        await GrantRuntimeUserAsync(conn, ct);
         return count;
+    }
+
+    [GeneratedRegex(@"^[A-Za-z0-9_.@\\-]{1,128}$")] private static partial Regex PrincipalRegex();
+
+    /// <summary>Maps the runtime login (created by the DBA) into the database and puts it in conbase_runtime – data access, no DDL.</summary>
+    private async Task GrantRuntimeUserAsync(SqlConnection conn, CancellationToken ct)
+    {
+        var user = options.RuntimeUser?.Trim();
+        if (string.IsNullOrEmpty(user)) return;
+        if (!PrincipalRegex().IsMatch(user)) throw new InvalidOperationException("Database:RuntimeUser is not a valid principal name.");
+        await conn.ExecuteAsync(new CommandDefinition("""
+            DECLARE @q nvarchar(300) = QUOTENAME(@user), @sql nvarchar(max);
+            IF DATABASE_PRINCIPAL_ID(@user) IS NULL
+            BEGIN
+                IF SUSER_ID(@user) IS NULL THROW 50001, 'Database:RuntimeUser has no SQL login - create it first (database/security/create-runtime-login.sql).', 1;
+                SET @sql = N'CREATE USER ' + @q + N' FOR LOGIN ' + @q; EXEC sys.sp_executesql @sql;
+            END
+            IF IS_ROLEMEMBER(N'conbase_runtime', @user) = 0 BEGIN SET @sql = N'ALTER ROLE conbase_runtime ADD MEMBER ' + @q; EXEC sys.sp_executesql @sql; END
+            """, new { user }, cancellationToken: ct));
+        logger.LogInformation("Runtime database user {User} is a member of conbase_runtime", user);
+    }
+
+    /// <summary>Warns (never stops the application) when the runtime account is more powerful than it needs to be.</summary>
+    public async Task<(bool Sysadmin, bool DbOwner)> CheckRuntimePrivilegesAsync(CancellationToken ct = default)
+    {
+        await using var conn = new SqlConnection(options.ConnectionString);
+        await conn.OpenAsync(ct);
+        var (sysadmin, owner) = await conn.QuerySingleAsync<(int, int)>(
+            "SELECT ISNULL(IS_SRVROLEMEMBER('sysadmin'), 0), ISNULL(IS_ROLEMEMBER('db_owner'), 0)");
+        if (sysadmin == 1 || owner == 1)
+            logger.LogWarning("SECURITY: the runtime database account is {Role}. Use a conbase_runtime account in production (docs/12-security.md §7.1).",
+                sysadmin == 1 ? "sysadmin" : "db_owner");
+        return (sysadmin == 1, owner == 1);
     }
 
     private async Task EnsureDatabaseAsync(CancellationToken ct)
     {
-        var builder = new SqlConnectionStringBuilder(options.ConnectionString);
+        var builder = new SqlConnectionStringBuilder(options.EffectiveMigrationConnectionString);
         var dbName = builder.InitialCatalog;
         if (string.IsNullOrEmpty(dbName)) return;
         builder.InitialCatalog = "master";

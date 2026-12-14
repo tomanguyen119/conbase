@@ -69,6 +69,7 @@ public static class DependencyInjection
         services.AddSingleton<ITokenService, TokenService>();
         services.AddSingleton<IFileStorage, LocalFileStorage>();
         services.AddSingleton<MigrationRunner>();
+        services.AddSingleton<Security.SecretRotation>();
         services.AddSingleton<Bootstrapper>();
 
         services.AddScoped<DbSession>();

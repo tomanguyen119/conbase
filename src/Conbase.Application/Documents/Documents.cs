@@ -23,6 +23,8 @@ public sealed record DocumentDetail(long Id, string DocumentNo, string Title, st
     long? PartnerId, int CurrentVersionNo, string Confidentiality, string? Tags, string? Description, string Status, long? CreatedBy,
     IReadOnlyList<VersionDto> Versions, IReadOnlyList<LinkDto> Links);
 
+public sealed record EntityOwner(long? CompanyId, long? ProjectId);
+
 public sealed record UploadMeta(string Title, string Category, long? ProjectId, long? PartnerId, string Confidentiality, string? Tags,
     string? Description, string? EntityName, long? EntityId);
 public sealed record IncomingFile(string FileName, string ContentType, long Length, Func<Stream> Open);
@@ -39,7 +41,8 @@ public interface IDocumentRepository
     Task<VersionDto?> GetVersionAsync(long tenantId, long documentId, int versionNo);
     Task<string?> GetStorageKeyAsync(long versionId);
     Task<bool> HasExplicitAccessAsync(long documentId, long userId);
-    Task<bool> EntityExistsAsync(long tenantId, string entityName, long entityId);
+    /// <summary>Owning company/project of a linkable record in the tenant, or null when it does not exist.</summary>
+    Task<EntityOwner?> GetEntityOwnerAsync(long tenantId, string entityName, long entityId);
     Task<bool> PartnerExistsAsync(long tenantId, long partnerId);
     // vendor portal: only files uploaded by the partner's own portal accounts
     Task<long?> PortalCompanyIdAsync(long tenantId, long userId);
@@ -115,7 +118,15 @@ public sealed class DocumentService(IDocumentRepository repo, IFileStorage stora
         if (clean.EntityName is not null)
         {
             if (!LinkableEntities.Contains(clean.EntityName) || clean.EntityId is null) throw ValidationException.For("entityName", "Đối tượng liên kết không hợp lệ.");
-            if (!await repo.EntityExistsAsync(me.TenantId, clean.EntityName, clean.EntityId.Value)) throw ValidationException.For("entityId", "Đối tượng liên kết không tồn tại.");
+            var owner = await repo.GetEntityOwnerAsync(me.TenantId, clean.EntityName, clean.EntityId.Value)
+                ?? throw ValidationException.For("entityId", "Đối tượng liên kết không tồn tại.");
+            // same company as the document, and a project the uploader may work on (not only the same tenant)
+            if (owner.CompanyId is { } oc && oc != me.CompanyId) throw ValidationException.For("entityId", "Đối tượng liên kết không tồn tại.");
+            if (owner.ProjectId is { } op)
+            {
+                if (clean.ProjectId is { } dp && dp != op) throw ValidationException.For("entityId", "Đối tượng liên kết thuộc dự án khác với tài liệu.");
+                await authz.EnsureProjectAccessAsync(op, Permissions.Document.Upload);
+            }
         }
         var (ext, safeName) = await ValidateFileAsync(file);
 

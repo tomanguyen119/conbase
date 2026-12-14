@@ -8,6 +8,7 @@ import { PortalLayout } from './layouts/PortalLayout';
 import { ClientLayout } from './layouts/ClientLayout';
 import { useAuth } from './stores/authStore';
 import { setMfaEnrollmentRequiredHandler, setPasswordChangeRequiredHandler, setSessionExpiredHandler } from './services/http';
+import { GlobalStepUp } from './pages/security/stepUp';
 import LoginPage from './pages/auth/LoginPage';
 import ForcePasswordChange from './pages/account/ForcePasswordChange';
 import { useCan } from './hooks/usePermission';
@@ -322,6 +323,7 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
       <Toaster />
+      <GlobalStepUp />
     </QueryClientProvider>
   );
 }

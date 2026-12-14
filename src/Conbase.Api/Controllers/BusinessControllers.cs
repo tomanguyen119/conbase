@@ -25,8 +25,9 @@ public sealed class PartnersController(PartnerService svc) : ApiControllerBase
     [HttpPost("{id:long}/bank-accounts")] public async Task<ActionResult<ApiResponse<PartnerDetail>>> AddBank(long id, BankAccountInput input) => Ok(await svc.AddBankAccountAsync(id, input));
 
     [HttpGet("export")]
-    public async Task<IActionResult> Export([FromQuery] PartnerQuery q)
+    public async Task<IActionResult> Export([FromQuery] PartnerQuery q, [FromServices] Conbase.Application.Identity.ExportGuard guard)
     {
+        await guard.EnsureAsync();
         q.Page = 1; q.PageSize = 200;
         var rows = new List<PartnerListItem>();
         PagedResult<PartnerListItem> page;
@@ -61,8 +62,9 @@ public sealed class ProjectsController(ProjectService svc) : ApiControllerBase
     public async Task<ActionResult<ApiResponse<bool>>> RemoveMember(long id, long memberId) { await svc.RemoveMemberAsync(id, memberId); return Ok(true); }
 
     [HttpGet("export")]
-    public async Task<IActionResult> Export([FromQuery] ProjectQuery q)
+    public async Task<IActionResult> Export([FromQuery] ProjectQuery q, [FromServices] Conbase.Application.Identity.ExportGuard guard)
     {
+        await guard.EnsureAsync();
         q.Page = 1; q.PageSize = 200;
         var rows = new List<ProjectListItem>();
         PagedResult<ProjectListItem> page;

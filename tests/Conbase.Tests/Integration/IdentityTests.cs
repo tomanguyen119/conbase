@@ -244,6 +244,45 @@ public class IdentityTests(ConbaseFactory f)
         Assert.Equal("HIGH", await ScalarAsync<string>(f, "SELECT TOP 1 Severity FROM sec.SecurityAlert WHERE UserId = @Id AND AlertType = N'TOKEN_REUSE'", new { user.Id }));
     }
 
+    // ================================================================ export step-up (tenant policy)
+
+    [Fact]
+    public async Task Export_step_up_policy_guards_bulk_exports_only_in_its_own_tenant()
+    {
+        var (adminB, codeB, _) = await NewTenantAsync(f);
+        var director = await TestData.CreateUserAsync(f, adminB, "exp", [("DIRECTOR", "COMPANY", null)]);
+        var api = await SignInAsync(f, codeB, director.UserName);
+
+        // off by default: exports work exactly as before, even without a recent step-up
+        await ExpireStepUpAsync(f, director.Id);
+        using (var ok = await api.Http.GetAsync("/api/partners/export")) Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+
+        var p = await adminB.OkAsync(adminB.GetAsync<TenantSecurityPolicy>("/api/security/policy"));
+        p.ExportRequiresStepUp = true;
+        await adminB.OkAsync(adminB.PutAsync<TenantSecurityPolicy>("/api/security/policy", p));
+
+        foreach (var url in new[] { "/api/partners/export", "/api/projects/export", "/api/reports/1/export?format=csv", "/api/studio/exports/1/download" })
+        {
+            using var res = await api.Http.GetAsync(url);
+            Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+            Assert.Contains("STEP_UP_REQUIRED", await res.Content.ReadAsStringAsync());
+        }
+        var job = await api.PostAsync<object>("/api/studio/reports/1/exports", new { format = "xlsx" });
+        Assert.Equal(HttpStatusCode.Forbidden, job.Status);
+        Assert.Equal("STEP_UP_REQUIRED", job.Error?.Code);
+
+        // a re-authentication (password) opens the 5-minute window again
+        await api.OkAsync(api.PostAsync<object>("/api/security/step-up", new { password = TestData.Password }));
+        using (var again = await api.Http.GetAsync("/api/partners/export")) Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+
+        // tenant A keeps its own policy: an A user without a recent step-up still exports
+        var t1Admin = await f.LoginAsync();
+        var userA = await TestData.CreateUserAsync(f, t1Admin, "expa", [("DIRECTOR", "COMPANY", null)]);
+        var apiA = await SignInAsync(f, "T1", userA.UserName);
+        await ExpireStepUpAsync(f, userA.Id);
+        using (var a = await apiA.Http.GetAsync("/api/partners/export")) Assert.Equal(HttpStatusCode.OK, a.StatusCode);
+    }
+
     // ================================================================ tenant policy
 
     [Fact]

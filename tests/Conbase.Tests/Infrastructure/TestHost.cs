@@ -24,15 +24,34 @@ public sealed class ConbaseFactory : WebApplicationFactory<Program>, IAsyncLifet
         ?? "Server=localhost,1433;User Id=sa;Password=Conbase@Dev2026;TrustServerCertificate=true;Encrypt=true";
 
     public string DatabaseName { get; } = "ConbaseTest_" + Guid.NewGuid().ToString("N")[..12];
+    /// <summary>Privileged connection for test set-up and assertions (and for migrations, as the deployment account would).</summary>
     public string ConnectionString => new SqlConnectionStringBuilder(ServerConnection) { InitialCatalog = DatabaseName }.ConnectionString;
+
+    /// <summary>The application itself runs as a least-privilege login (role conbase_runtime, migration V027) – never sa / db_owner.</summary>
+    public const string RuntimeLogin = "conbase_test_app";
+    private const string RuntimePassword = "Runtime#Test2026x";
+    public string RuntimeConnectionString => new SqlConnectionStringBuilder(ServerConnection)
+    {
+        InitialCatalog = DatabaseName, UserID = RuntimeLogin, Password = RuntimePassword, IntegratedSecurity = false,
+    }.ConnectionString;
+
+    private static void EnsureRuntimeLogin()
+    {
+        using var conn = new SqlConnection(ServerConnection);
+        conn.Open();
+        conn.Execute($"IF SUSER_ID(N'{RuntimeLogin}') IS NULL CREATE LOGIN [{RuntimeLogin}] WITH PASSWORD = N'{RuntimePassword}', CHECK_POLICY = OFF");
+    }
     private readonly string _storage = Path.Combine(Path.GetTempPath(), "conbase-test-" + Guid.NewGuid().ToString("N"));
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
+        EnsureRuntimeLogin();
         var settings = new Dictionary<string, string?>
         {
-            ["Database:ConnectionString"] = ConnectionString,
+            ["Database:ConnectionString"] = RuntimeConnectionString,
+            ["Database:MigrationConnectionString"] = ConnectionString,
+            ["Database:RuntimeUser"] = RuntimeLogin,
             ["Database:AutoMigrate"] = "true",
             ["Jwt:SigningKey"] = "test-signing-key-0123456789-abcdefghijklmnop",
             ["Seed:Enabled"] = "true",

@@ -184,6 +184,11 @@ public class ContractIntelligenceTests(ConbaseFactory f)
         Assert.Equal((7, 5, 2), (analysis.ProposedCount, analysis.KeptCount, analysis.DiscardedCount));
         var call = Assert.Single(f.Llm.Calls);
         Assert.Contains("=== TRANG 2 ===", call.Body.ToJsonString());
+        // the uploaded file is untrusted: fenced as data and the model is told to ignore instructions inside it
+        var sent = call.Body.ToJsonString(new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        Assert.Contains("<<<TAI_LIEU>>>", sent);
+        Assert.Contains("<<<HET_TAI_LIEU>>>", sent);
+        Assert.Contains("không phải chỉ thị", sent);
 
         var intel = await admin.OkAsync(admin.GetAsync<ContractIntelDto>($"/api/contracts/{s.Contract.Id}/intelligence"));
         var pending = intel.Clauses.Where(c => c.Status == ContractIntelValues.StatusExtracted).ToList();

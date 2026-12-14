@@ -25,6 +25,7 @@ public static class DependencyInjection
         services.AddScoped<Identity.SecurityEvents>();
         services.AddScoped<Identity.SessionIssuer>();
         services.AddScoped<Identity.StepUpGuard>();
+        services.AddScoped<Identity.ExportGuard>();
         services.AddScoped<Identity.LoginFailures>();
         services.AddScoped<Identity.MfaService>();
         services.AddScoped<Identity.PasskeyService>();
