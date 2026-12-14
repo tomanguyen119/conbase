@@ -33,6 +33,7 @@ public sealed class ReportsController(ReportService svc) : ApiControllerBase
     {
         await guard.EnsureAsync();
         var (report, result) = await svc.ExportAsync(id);
+        await guard.RecordAsync($"report:{id}.{(format.Equals("csv", StringComparison.OrdinalIgnoreCase) ? "csv" : "xlsx")}", result.Rows.Count);
         var name = $"BaoCao_{id}_{DateTime.UtcNow:yyyyMMdd}";
         if (format.Equals("csv", StringComparison.OrdinalIgnoreCase))
         {
@@ -245,6 +246,7 @@ public sealed class StudioExportsController(Conbase.Application.Analytics.Semant
     {
         await guard.EnsureAsync();
         var f = await svc.DownloadAsync(id, ct);
+        await guard.RecordAsync($"studio-export:{id}:{f.FileName}");
         return File(f.Content, f.ContentType, f.FileName);
     }
 }

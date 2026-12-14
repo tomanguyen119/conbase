@@ -123,6 +123,7 @@ const PaymentOrderListPage = lazy(() => import('./pages/finance/PaymentPages').t
 
 const SecurityCenterPage = lazy(() => import('./pages/security/SecurityCenterPage'));
 const SecurityPolicyPage = lazy(() => import('./pages/security/SecurityPolicyPage'));
+const SecurityMonitorPage = lazy(() => import('./pages/security/SecurityMonitorPage'));
 const QrApprovePage = lazy(() => import('./pages/security/QrApprovePage'));
 const ForgotPasswordPage = lazy(() => import('./pages/auth/PasswordResetPages').then(m => ({ default: m.ForgotPasswordPage })));
 const ResetPasswordPage = lazy(() => import('./pages/auth/PasswordResetPages').then(m => ({ default: m.ResetPasswordPage })));
@@ -297,6 +298,7 @@ const router = createBrowserRouter([
         { path: 'me', element: S(<MePage />) },
         { path: 'settings/security', element: S(<SecurityCenterPage />) },
         { path: 'admin/security-policy', element: S(<Gate perm={[P.sec.policyManage, P.sec.incidentManage]}><SecurityPolicyPage /></Gate>) },
+        { path: 'admin/security-monitor', element: S(<Gate perm={[P.sec.monitorView, P.sec.incidentManage]}><SecurityMonitorPage /></Gate>) },
         { path: 'admin/users', element: S(<Gate perm={P.core.userView}><UsersPage /></Gate>) },
         { path: 'admin/roles', element: S(<Gate perm={P.core.roleView}><RolesPage /></Gate>) },
         { path: 'admin/audit', element: S(<Gate perm={P.core.auditView}><AuditPage /></Gate>) },

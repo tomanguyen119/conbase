@@ -32,6 +32,7 @@ public sealed class PartnersController(PartnerService svc) : ApiControllerBase
         var rows = new List<PartnerListItem>();
         PagedResult<PartnerListItem> page;
         do { page = await svc.ListAsync(q); rows.AddRange(page.Items); q.Page++; } while (rows.Count < page.Total && rows.Count < 50_000);
+        await guard.RecordAsync("partners.xlsx", rows.Count);
         return Excel.File("DoiTac", ["Mã", "Tên đối tác", "MST", "Điện thoại", "Email", "Vai trò", "Trạng thái"], rows.Select(r => new object?[]
         {
             r.PartnerCode, r.PartnerName, r.TaxCode, r.Phone, r.Email,
@@ -69,6 +70,7 @@ public sealed class ProjectsController(ProjectService svc) : ApiControllerBase
         var rows = new List<ProjectListItem>();
         PagedResult<ProjectListItem> page;
         do { page = await svc.ListAsync(q); rows.AddRange(page.Items); q.Page++; } while (rows.Count < page.Total && rows.Count < 50_000);
+        await guard.RecordAsync("projects.xlsx", rows.Count);
         return Excel.File("DuAn", ["Mã dự án", "Tên dự án", "Chủ đầu tư", "Giá trị HĐ", "Ngân sách", "Tiến độ %", "Bắt đầu", "Kết thúc dự kiến", "Giám đốc DA", "Trạng thái"],
             rows.Select(r => new object?[]
             {

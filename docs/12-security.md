@@ -123,6 +123,7 @@ Kết quả kiểm thử sau Phase 1: **427/427** test backend, 169 test Vitest,
 | `Security:Identity:PermissionCacheSeconds` | 30 | TTL cache quyền theo node (5–300) – §7.6 |
 | `Security:PreviousSecretKeys` / `Jwt:PreviousSigningKeys` | `[]` | Khóa cũ khi xoay khóa, chỉ giải mã/xác thực – §7.3 |
 | `Database:MigrationConnectionString` / `Database:RuntimeUser` | (trống) | Tài khoản migration riêng và user runtime – §7.1 |
+| `Security:Detection:*` | xem §8.4 | Ngưỡng phát hiện bất thường (chỉ cảnh báo, không tự chặn) |
 
 Ghi chú vận hành: danh sách chọn Quản lý dự án chỉ tải 200 người dùng đầu (giới hạn UX có từ trước, không phải lỗ hổng) – đưa vào backlog.
 
@@ -365,3 +366,80 @@ Cả bốn script đã chạy thật trên SQL Server 2022: sao lưu → verify 
 | E2E không thể hiện hộp thoại step-up khi xuất trong trình duyệt thật, vì đăng nhập mới tính là step-up trong 5 phút | Thấp | Hộp thoại + thử lại được kiểm bằng Vitest; máy chủ được kiểm ở test tích hợp |
 | Trình đọc tài liệu AI: bọc vùng dữ liệu chỉ giảm chứ không loại bỏ hoàn toàn prompt injection | Thấp | Kết quả chỉ đi vào công cụ ghi nhận, phải có trích dẫn nguyên văn và được người xác nhận; không có quyền hành động |
 | web-ifc theo MPL-2.0 | Thấp | Không sửa mã web-ifc; nếu sửa phải công bố mã các tệp đã sửa |
+
+## 8. Phase 4 – Giám sát, phát hiện bất thường, cảnh báo, ứng phó sự cố
+
+Quy trình vận hành cho người dùng: `15-incident-response.md`.
+
+### 8.1 Trước và sau
+
+| Hạng mục | Trước Phase 4 | Sau Phase 4 |
+|---|---|---|
+| Sự kiện bảo mật | `sec.SecurityEvent` ghi đăng nhập, MFA, phiên, QR, passkey; chỉ người dùng xem lịch sử của chính mình | Thêm `DATA_EXPORT` cho mọi xuất tệp (báo cáo CSV/XLSX, danh sách đối tác/dự án, tệp Report Studio – chỉ tên tài nguyên và số dòng, không có dữ liệu). Người có `sec.monitor.view` xem toàn bộ sự kiện **của doanh nghiệp mình** (lọc loại, kết quả, rủi ro, IP, tài khoản, thời gian; phân trang) |
+| Phát hiện | Chỉ cảnh báo cá nhân: thiết bị mới, tái sử dụng refresh token; khóa tạm thời theo tài khoản | `SecurityDetector`: dò mật khẩu hàng loạt theo IP, tấn công dồn dập theo IP, thành công sau nhiều lần sai, đăng nhập từ thiết bị + mạng lạ, xuất dữ liệu bất thường, thay đổi quyền nhạy cảm (§8.3). Kể cả đăng nhập sai với tên không tồn tại, tài khoản bị vô hiệu hóa/đang khóa |
+| Cảnh báo | Mỗi lần lặp lại bị bỏ qua (khóa trùng), chỉ người dùng liên quan nhận | Lặp lại → tăng `Occurrences`/`LastSeenAt` (không tạo thông báo mới). Cảnh báo mới: người dùng liên quan; từ mức Trung bình → mọi người có `sec.incident.manage` (trừ người thao tác); từ mức Cao → thêm email qua outbox (chỉ tiêu đề + liên kết). Trạng thái OPEN → ACKNOWLEDGED → RESOLVED (đóng cần kết luận) |
+| Bảng giám sát | Không có | `/admin/security-monitor`: tổng quan 1–90 ngày (đăng nhập thành công/thất bại theo ngày, bị chặn, rủi ro cao, xuất dữ liệu, IP và tài khoản bị nhắm tới, tư thế bảo mật: tỷ lệ MFA, quản trị chưa bật MFA, phiên một yếu tố), cảnh báo, sự kiện, sự cố |
+| Ứng phó sự cố | Không có | `sec.SecurityIncident` (số `SC-yyyy-0001` theo doanh nghiệp), vòng đời OPEN → CONTAINED → RESOLVED → CLOSED (mở lại được), gắn cảnh báo, dòng thời gian **chỉ thêm** (`DENY UPDATE, DELETE` cho `conbase_runtime`), biện pháp ngăn chặn cho một tài khoản (thu hồi phiên, đặt lại MFA, khóa – step-up + `core.user.manage`). Đóng bắt buộc nguyên nhân gốc + bài học (kiểm tra cả ở CSDL) |
+| Tự động chặn | – | **Không**. Quy tắc chỉ cảnh báo; mọi biện pháp do người thực hiện, có lý do, có nhật ký |
+
+### 8.2 Phân quyền (kiểm tra ở máy chủ)
+
+| Thao tác | Quyền |
+|---|---|
+| Xem tổng quan, sự kiện, cảnh báo, sự cố | `sec.monitor.view` **hoặc** `sec.incident.manage` |
+| Tiếp nhận/đóng cảnh báo, tạo/sửa/chuyển trạng thái sự cố, ghi chú, gắn cảnh báo | `sec.incident.manage` |
+| Thu hồi phiên / đặt lại MFA từ sự cố | `sec.incident.manage` (+ step-up cho đặt lại MFA) |
+| Khóa tài khoản từ sự cố | `sec.incident.manage` + `core.user.manage` + step-up; không tự khóa mình |
+
+Doanh nghiệp luôn lấy từ token, mọi truy vấn có `TenantId`; sự cố/cảnh báo của doanh nghiệp khác trả 404. Vai trò mẫu Giám đốc có `sec.monitor.view` (chỉ xem). Màn hình không hiển thị dữ liệu nghiệp vụ.
+
+### 8.3 Quy tắc phát hiện
+
+| Mã | Điều kiện mặc định | Mức | Khóa chống trùng |
+|---|---|---|---|
+| `PASSWORD_SPRAY` | ≥ `SprayDistinctAccounts` (5) tên đăng nhập khác nhau sai từ một IP trong `WindowMinutes` (15) | Cao | IP |
+| `IP_BRUTE_FORCE` | ≥ `IpFailureThreshold` (20) lần sai từ một IP trong cửa sổ | Trung bình | IP |
+| `SUCCESS_AFTER_FAILURES` | Thành công sau ≥ `SuccessAfterFailures` (3) lần sai kể từ lần thành công trước, trong `SuccessAfterFailuresWindowMinutes` (30) | Trung bình; Cao nếu lần sai từ IP khác | Người dùng |
+| `UNUSUAL_SIGN_IN` | Thiết bị mới (người đã có thiết bị) **và** mạng /24 (IPv4) hoặc /48 (IPv6) chưa đăng nhập thành công trong `NetworkLookbackDays` (90) | Trung bình | Người dùng + mạng |
+| `MASS_EXPORT` | ≥ `ExportsPerHour` (20) sự kiện `DATA_EXPORT` của một người trong 1 giờ | Trung bình | Người dùng |
+| `PRIVILEGE_CHANGE` | Gán vai trò hoặc thêm quyền vào vai trò thuộc nhóm nhạy cảm (quản trị, tài chính, bảo mật); quản trị khóa/mở khóa/đặt lại mật khẩu | Trung bình | Đối tượng + thao tác |
+
+Mỗi quy tắc bọc `try/catch`: lỗi phát hiện chỉ ghi cảnh báo log, **không** làm hỏng đăng nhập hay nghiệp vụ. Không ghi mật khẩu, OTP, token vào sự kiện/cảnh báo (test E2E kiểm tra mật khẩu sai không xuất hiện trong sự kiện). IP và User-Agent chỉ là dấu hiệu.
+
+### 8.4 Cấu hình (`Security:Detection`)
+
+| Khóa | Mặc định | Ý nghĩa |
+|---|---|---|
+| `Enabled` | `true` | Tắt toàn bộ quy tắc (sự kiện vẫn ghi) |
+| `WindowMinutes` / `SprayDistinctAccounts` / `IpFailureThreshold` | 15 / 5 / 20 | Cửa sổ và ngưỡng theo IP |
+| `SuccessAfterFailures` / `SuccessAfterFailuresWindowMinutes` | 3 / 30 | Thành công sau nhiều lần sai |
+| `ExportsPerHour` | 20 | Xuất dữ liệu bất thường |
+| `NetworkLookbackDays` | 90 | Mạng "quen" của người dùng |
+| `EmailHighAlerts` | `true` | Gửi email cho cảnh báo mức Cao trở lên |
+
+Sau reverse proxy phải khai báo `Security:ForwardedHeaders:KnownProxies`, nếu không mọi đăng nhập có cùng IP của proxy và quy tắc theo IP sẽ báo sai.
+
+### 8.5 Migration V028 và rollback
+
+`V028__security_monitoring.sql`: thêm `Occurrences`, `LastSeenAt`, `AcknowledgedBy/At` vào `sec.SecurityAlert` (giá trị mặc định, dữ liệu cũ giữ nguyên); bảng `sec.SecurityIncident`, `sec.SecurityIncidentAlert` (một cảnh báo thuộc tối đa một sự cố), `sec.SecurityIncidentLog`; chỉ mục cho truy vấn theo IP/người dùng trên `core.LoginLog` và theo loại trên `sec.SecurityEvent`; mọi cột khóa ngoại có chỉ mục. Rollback: `database/rollback/V028__security_monitoring.down.sql` (xóa 3 bảng mới – **mất dữ liệu sự cố**, nên xuất trước – và 4 cột, chỉ mục). Không sửa dữ liệu hiện có.
+
+### 8.6 Kiểm thử Phase 4
+
+| Lớp | Nội dung | Kết quả |
+|---|---|---|
+| Tích hợp `SecurityMonitoringTests` | Dò mật khẩu: 4 tên sai từ một IP chưa cảnh báo, tên thứ 5 → 1 cảnh báo Cao, các lần sau chỉ tăng số lần; đăng nhập sai không rõ IP không tính vào quy tắc IP; người ứng phó nhận thông báo một lần, Giám đốc (chỉ xem) không nhận; **tenant B không thấy** cảnh báo/sự kiện của A và ngược lại. Thành công sau nhiều lần sai + đăng nhập mạng lạ. Xuất hàng loạt → `MASS_EXPORT`. Gán vai trò nhạy cảm → `PRIVILEGE_CHANGE`. Phân quyền: không quyền → 403, người xem không sửa được, sự cố tenant khác → 404. Vòng đời sự cố đủ bước, ràng buộc ghi chú/kết luận, cảnh báo tự đóng, dòng thời gian không sửa được bằng tài khoản runtime (lỗi 229). Lọc + phân trang sự kiện | 7 đạt |
+| Unit `SecurityDetectionTests` | Gộp mạng /24, /48; chuyển trạng thái hợp lệ; nhóm quyền nhạy cảm | 22 đạt |
+| **Toàn bộ backend** | | **523/523 đạt** |
+| Vitest `securityMonitor.test.tsx` | Tổng quan lấy số liệu máy chủ; đóng cảnh báo bắt buộc kết luận; người chỉ xem không có nút thao tác | 3 đạt (tổng 189/189, 27 tệp) |
+| E2E `security-monitor.e2e.cjs` | 6 lần đăng nhập sai thật → cảnh báo `PASSWORD_SPRAY`, mật khẩu không có trong sự kiện → bảng giám sát → mở sự cố từ cảnh báo → máy chủ từ chối chuyển trạng thái thiếu ghi chú → ngăn chặn → xử lý xong (cảnh báo đóng) → đóng với nguyên nhân gốc và bài học → kiểm tra dòng thời gian qua API | Đạt. **Toàn bộ 26 bộ E2E** chạy lại trên bản build: 26/26 đạt (aios lỗi 1 lần ở bước xác nhận đề xuất AI khi chạy cả loạt, chạy lại riêng đạt; bước này không bị Phase 4 thay đổi) |
+
+### 8.7 Rủi ro còn lại (Phase 4)
+
+| Rủi ro | Mức | Giảm thiểu / kế hoạch |
+|---|---|---|
+| Không có GeoIP / "di chuyển bất khả thi" | Thấp | Dùng mạng /24 /48 làm dấu hiệu; cần CSDL GeoIP có giấy phép phù hợp nếu muốn bổ sung |
+| Phát hiện chạy trong ứng dụng, không có SIEM; log vẫn chèn thêm được bằng tài khoản runtime | Trung bình | Không sửa/xóa được (DENY). Khuyến nghị đẩy `sec.SecurityEvent` + log reverse proxy sang SIEM/kho WORM khi có hạ tầng |
+| Lịch phân phối báo cáo (chạy nền) không tính vào `MASS_EXPORT` | Thấp | Chỉ người có quyền tạo lịch, người nhận phải có quyền; thay đổi lịch có nhật ký |
+| Biểu đồ chia ngày theo UTC | Thấp | Ghi chú trên màn hình; giờ hiển thị chi tiết theo múi giờ trình duyệt |
+| Tấn công phân tán nhiều IP với ít lần sai mỗi IP có thể dưới ngưỡng | Trung bình | Khóa tạm thời theo tài khoản (Phase 1), MFA bắt buộc; điều chỉnh ngưỡng theo thực tế |
+| Không có quy tắc gửi cảnh báo ra ngoài (SMS, chat) | Thấp | Email cho mức Cao; tích hợp thêm qua outbox khi có yêu cầu |

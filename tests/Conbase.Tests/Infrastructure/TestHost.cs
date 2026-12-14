@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Builder;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -78,6 +79,7 @@ public sealed class ConbaseFactory : WebApplicationFactory<Program>, IAsyncLifet
             s.AddHttpClient("llm").ConfigurePrimaryHttpMessageHandler(() => new ScriptedLlmHandler(Llm));
             s.AddHttpClient("hronline").ConfigurePrimaryHttpMessageHandler(() => new FakeHrOnlineHandler(Hr)); // HrOnline is never called for real
             s.AddSingleton<Conbase.Application.Identity.ISecurityMailer>(Mail); // codes and reset links are captured, never sent
+            s.AddSingleton<Microsoft.AspNetCore.Hosting.IStartupFilter, TestClientIpFilter>(); // TestServer has no client address
         });
     }
 
@@ -201,4 +203,22 @@ public sealed class CapturingMailer : Conbase.Application.Identity.ISecurityMail
     {
         lock (_sent) return _sent.Count(m => m.To == to);
     }
+}
+
+/// <summary>Test-only: TestServer requests carry no client address. A test that needs one (IP-based detection rules) sends it in
+/// X-Test-Client-Ip; this filter runs before the application's own middleware. It exists only in the test host.</summary>
+public sealed class TestClientIpFilter : Microsoft.AspNetCore.Hosting.IStartupFilter
+{
+    public const string Header = "X-Test-Client-Ip";
+
+    public Action<Microsoft.AspNetCore.Builder.IApplicationBuilder> Configure(Action<Microsoft.AspNetCore.Builder.IApplicationBuilder> next) => app =>
+    {
+        app.Use(async (ctx, nxt) =>
+        {
+            if (ctx.Request.Headers.TryGetValue(Header, out var v) && System.Net.IPAddress.TryParse(v.ToString(), out var ip))
+                ctx.Connection.RemoteIpAddress = ip;
+            await nxt();
+        });
+        next(app);
+    };
 }

@@ -7,7 +7,7 @@ using Conbase.Shared;
 namespace Conbase.Application.Identity;
 
 /// <summary>Failed sign-in bookkeeping shared by password, second factor, passkey and step-up: temporary lockout only (never permanent).</summary>
-public sealed class LoginFailures(IAuthRepository auth, IClock clock, AuthOptions options, SecurityEvents events)
+public sealed class LoginFailures(IAuthRepository auth, IClock clock, AuthOptions options, SecurityEvents events, SecurityDetector detector)
 {
     public const string GenericError = "Thông tin đăng nhập không chính xác.";
 
@@ -23,6 +23,7 @@ public sealed class LoginFailures(IAuthRepository auth, IClock clock, AuthOption
         if (lockout is not null)
             await events.AlertAsync(user.TenantId, user.Id, "ACCOUNT_LOCKED", "MEDIUM", "Tài khoản bị tạm khóa do xác thực sai nhiều lần",
                 $"Tạm khóa {options.LockoutMinutes} phút từ {now:dd/MM/yyyy HH:mm} UTC (IP {client.Ip ?? "không rõ"}).", id, $"LOCKED:{user.Id}:{now:yyyyMMddHHmm}");
+        await detector.AfterSignInFailureAsync(user.TenantId, client.Ip);
     }
 
     /// <summary>Account must be active and not inside a lockout window. Callers that have not verified a secret get the generic message.</summary>

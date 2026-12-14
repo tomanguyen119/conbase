@@ -33,6 +33,8 @@ public static class DependencyInjection
         services.AddScoped<Identity.QrLoginService>();
         services.AddScoped<Identity.PasswordResetService>();
         services.AddScoped<Identity.SecurityCenterService>();
+        services.AddScoped<Identity.SecurityDetector>();
+        services.AddScoped<Identity.SecurityMonitorService>();
         services.AddScoped<AdminService>();
         services.AddScoped<PartnerService>();
         services.AddScoped<WorkflowService>();

@@ -7,7 +7,8 @@ using Conbase.Shared;
 namespace Conbase.Application.Admin;
 
 public sealed partial class AdminService(
-    IAdminRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit, IPasswordHasher hasher)
+    IAdminRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit, IPasswordHasher hasher,
+    Identity.SecurityDetector detector)
 {
     [GeneratedRegex("^[A-Z0-9][A-Z0-9_.-]{0,49}$")] private static partial Regex CodeRegex();
     [GeneratedRegex(@"^[^@\s]+@[^@\s]+\.[^@\s]+$")] private static partial Regex EmailRegex();
@@ -284,6 +285,8 @@ public sealed partial class AdminService(
             await repo.SetLockAsync(me.TenantId, id, locked, me.UserId);
             await audit.WriteAsync(locked ? "LOCK" : "UNLOCK", "core.AppUser", id, null, new { locked });
         });
+        await detector.PrivilegeChangedAsync(locked ? "ADMIN_ACCOUNT_LOCKED" : "ADMIN_ACCOUNT_UNLOCKED", id, $"user:{id}", [],
+            locked ? "Quản trị viên khóa tài khoản" : "Quản trị viên mở khóa tài khoản");
     }
 
     public async Task ResetPasswordAsync(long id, ResetPasswordInput input)
@@ -296,6 +299,7 @@ public sealed partial class AdminService(
             await repo.SetPasswordAsync(me.TenantId, id, hasher.Hash(input.NewPassword), true, me.UserId);
             await audit.WriteAsync("RESET_PASSWORD", "core.AppUser", id, null, null);
         });
+        await detector.PrivilegeChangedAsync("ADMIN_PASSWORD_RESET", id, $"user:{id}", [], "Quản trị viên đặt lại mật khẩu (buộc đổi ở lần đăng nhập sau)");
     }
 
     public async Task<RoleAssignmentDto> AssignRoleAsync(long userId, RoleAssignmentInput input)
@@ -312,7 +316,7 @@ public sealed partial class AdminService(
         if (input.ValidFrom is { } f && input.ValidTo is { } t && t < f) throw ValidationException.For("validTo", "Ngày kết thúc phải sau ngày bắt đầu.");
         if (!await repo.ScopeTargetValidAsync(me.TenantId, input))
             throw ValidationException.For("scopeType", "Đối tượng phạm vi (công ty/chi nhánh/phòng ban/dự án) không hợp lệ.");
-        return await db.InTransactionAsync(async () =>
+        var assigned = await db.InTransactionAsync(async () =>
         {
             var id = await repo.InsertRoleAssignmentAsync(me.TenantId, userId, input, me.UserId);
             var created = (await repo.GetRoleAssignmentAsync(me.TenantId, id))!;
@@ -320,19 +324,25 @@ public sealed partial class AdminService(
             authz.InvalidateTenantCache(me.TenantId);
             return created;
         });
+        await detector.PrivilegeChangedAsync("PRIVILEGE_GRANTED", userId, $"user:{userId}", role.Permissions,
+            $"Gán vai trò {role.RoleCode} cho {target.UserName} (phạm vi {input.ScopeType})");
+        return assigned;
     }
 
     public async Task RemoveRoleAssignmentAsync(long assignmentId)
     {
         await EnsureRoleManagerAsync();
         var before = await repo.GetRoleAssignmentAsync(me.TenantId, assignmentId) ?? throw new NotFoundException("Phân quyền", assignmentId);
-        if (!me.IsTenantAdmin && (await repo.GetRoleAsync(me.TenantId, before.RoleId)) is { } assigned) await EnsureCanGrantAsync(assigned.Permissions);
+        var assignedRole = await repo.GetRoleAsync(me.TenantId, before.RoleId);
+        if (!me.IsTenantAdmin && assignedRole is not null) await EnsureCanGrantAsync(assignedRole.Permissions);
         await db.InTransactionAsync(async () =>
         {
             await repo.DeleteRoleAssignmentAsync(me.TenantId, assignmentId, me.UserId);
             await audit.WriteAsync("REVOKE_ROLE", "core.RoleAssignment", assignmentId, before, null);
         });
         authz.InvalidateTenantCache(me.TenantId);
+        await detector.PrivilegeChangedAsync("PRIVILEGE_REVOKED", before.UserId, before.UserId is { } u ? $"user:{u}" : $"group:{before.GroupId}", [],
+            $"Thu hồi vai trò {before.RoleCode}");
     }
 
     // ------------------------------------------------------------ anti-escalation guards
@@ -419,6 +429,11 @@ public sealed partial class AdminService(
             return after;
         });
         authz.InvalidateTenantCache(me.TenantId);
+        var added = result.Permissions.Except(before?.Permissions ?? [], StringComparer.OrdinalIgnoreCase).ToList();
+        var removed = (before?.Permissions ?? []).Except(result.Permissions, StringComparer.OrdinalIgnoreCase).ToList();
+        if (added.Count > 0 || removed.Count > 0)
+            await detector.PrivilegeChangedAsync("ROLE_PERMISSIONS_CHANGED", null, $"role:{result.Id}", added,
+                $"Vai trò {result.RoleCode}: thêm {added.Count} quyền, bỏ {removed.Count} quyền");
         return result;
     }
 

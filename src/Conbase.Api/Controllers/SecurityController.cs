@@ -147,3 +147,51 @@ public sealed class SecurityController(
     [HttpPost("users/{userId:long}/revoke-sessions")]
     public async Task<ActionResult<ApiResponse<int>>> RevokeUserSessions(long userId) => Ok(await center.AdminRevokeSessionsAsync(userId));
 }
+
+/// <summary>Tenant security monitoring and incident response. Reading needs sec.monitor.view (or sec.incident.manage); every change needs
+/// sec.incident.manage – checked in <see cref="SecurityMonitorService"/>. The tenant always comes from the signed-in identity.</summary>
+[Route("api/security/monitor")]
+public sealed class SecurityMonitorController(SecurityMonitorService svc) : ApiControllerBase
+{
+    [HttpGet("summary")]
+    public async Task<ActionResult<ApiResponse<MonitorSummary>>> Summary([FromQuery] int days = 7) => Ok(await svc.SummaryAsync(days));
+
+    [HttpGet("events")]
+    public async Task<ActionResult<ApiResponse<PagedResult<TenantEventView>>>> Events([FromQuery] SecurityEventQuery q) => Ok(await svc.EventsAsync(q));
+
+    [HttpGet("alerts")]
+    public async Task<ActionResult<ApiResponse<PagedResult<TenantAlertView>>>> Alerts([FromQuery] SecurityAlertQuery q) => Ok(await svc.AlertsAsync(q));
+
+    [HttpPost("alerts/{id:long}/acknowledge")]
+    public async Task<ActionResult<ApiResponse<bool>>> Acknowledge(long id, AlertActionInput input) { await svc.AcknowledgeAlertAsync(id, input); return Ok(true); }
+
+    [HttpPost("alerts/{id:long}/resolve")]
+    public async Task<ActionResult<ApiResponse<bool>>> Resolve(long id, AlertActionInput input) { await svc.ResolveAlertAsync(id, input); return Ok(true); }
+
+    [HttpGet("responders")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<ResponderOption>>>> Responders() => Ok(await svc.RespondersAsync());
+
+    [HttpGet("incidents")]
+    public async Task<ActionResult<ApiResponse<PagedResult<IncidentRow>>>> Incidents([FromQuery] IncidentQuery q) => Ok(await svc.IncidentsAsync(q));
+
+    [HttpGet("incidents/{id:long}")]
+    public async Task<ActionResult<ApiResponse<IncidentDetail>>> Incident(long id) => Ok(await svc.IncidentAsync(id));
+
+    [HttpPost("incidents")]
+    public async Task<ActionResult<ApiResponse<IncidentDetail>>> CreateIncident(IncidentInput input) => Ok(await svc.CreateIncidentAsync(input));
+
+    [HttpPut("incidents/{id:long}")]
+    public async Task<ActionResult<ApiResponse<IncidentDetail>>> UpdateIncident(long id, IncidentUpdateInput input) => Ok(await svc.UpdateIncidentAsync(id, input));
+
+    [HttpPost("incidents/{id:long}/status")]
+    public async Task<ActionResult<ApiResponse<IncidentDetail>>> Transition(long id, IncidentTransitionInput input) => Ok(await svc.TransitionAsync(id, input));
+
+    [HttpPost("incidents/{id:long}/notes")]
+    public async Task<ActionResult<ApiResponse<IncidentDetail>>> AddNote(long id, IncidentNoteInput input) => Ok(await svc.AddNoteAsync(id, input));
+
+    [HttpPost("incidents/{id:long}/alerts")]
+    public async Task<ActionResult<ApiResponse<IncidentDetail>>> LinkAlerts(long id, IncidentLinkInput input) => Ok(await svc.LinkAlertsAsync(id, input));
+
+    [HttpPost("incidents/{id:long}/contain")]
+    public async Task<ActionResult<ApiResponse<IncidentDetail>>> Contain(long id, IncidentContainInput input) => Ok(await svc.ContainAsync(id, input));
+}

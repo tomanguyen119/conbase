@@ -182,6 +182,7 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 | `Swagger__Enabled` | Tắt ở production nếu không cần |
 | `Benchmark__PoolKey` | Bí mật ≥ 32 ký tự cho mã băm một chiều của kho benchmark ngành (S6); không đặt → benchmark ngành tắt, benchmark nội bộ vẫn chạy. File `appsettings.Development.json` chỉ có khóa dev |
 | `Security__SecretKey` | Khóa (≥ 32 byte, base64) mã hóa API key của nhà cung cấp AI; nên đặt riêng, không dùng chung khóa JWT |
+| `Security__Detection__*` | Ngưỡng phát hiện bất thường (chỉ cảnh báo, không tự chặn) – `12-security.md` §8.4; ứng phó sự cố: `15-incident-response.md` |
 
 Hướng dẫn triển khai an toàn đầy đủ: `13-deployment-guide.md`; sao lưu – khôi phục: `14-backup-recovery.md`.
 

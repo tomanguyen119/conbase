@@ -117,7 +117,9 @@ public sealed class SecurityPolicyService(ISecurityRepository repo, IClock clock
 }
 
 /// <summary>Writes the security event stream and raises de-duplicated alerts. Never pass passwords, codes, tokens or secrets in any field.</summary>
-public sealed class SecurityEvents(ISecurityRepository repo, ICurrentUser me, INotificationService notifications)
+public sealed class SecurityEvents(
+    ISecurityRepository repo, ICurrentUser me, INotificationService notifications, ISecurityMonitorRepository monitor, SecurityDetectionOptions detection,
+    IdentityOptions identity)
 {
     public Task<long> WriteAsync(SecurityEventEntry e) =>
         repo.InsertEventAsync(e with
@@ -127,19 +129,39 @@ public sealed class SecurityEvents(ISecurityRepository repo, ICurrentUser me, IN
             UserAgent = e.UserAgent is { Length: > 500 } u ? u[..500] : e.UserAgent,
         });
 
-    public async Task AlertAsync(long tenantId, long? userId, string type, string severity, string title, string? detail, long? eventId, string dedupKey,
+    /// <summary>Raises an alert, or bumps the occurrence count of the open alert with the same key. Only a new alert notifies: the affected user
+    /// (unless <paramref name="notifyUser"/> is false) and, from MEDIUM up, the tenant's incident responders (in-app; HIGH and above also by e-mail
+    /// with the title and a link only). Returns true when a new alert was created.</summary>
+    public async Task<bool> AlertAsync(long tenantId, long? userId, string type, string severity, string title, string? detail, long? eventId, string dedupKey,
         bool notifyUser = true)
     {
-        await repo.RaiseAlertAsync(tenantId, userId, type, severity, title, detail, eventId, dedupKey);
+        if (!await repo.RaiseAlertAsync(tenantId, userId, type, severity, title, detail, eventId, dedupKey)) return false;
         if (notifyUser && userId is not null)
             await notifications.NotifyAsync(tenantId, [userId.Value], "SECURITY", title, detail, "sec.SecurityAlert", null);
+        if (SecuritySeverities.Rank(severity) < SecuritySeverities.Rank("MEDIUM")) return true;
+
+        var responders = (await monitor.RespondersAsync(tenantId, Permissions.Security.IncidentManage))
+            .Where(r => r.Id != userId && !(me.IsAuthenticated && r.Id == me.UserId && me.TenantId == tenantId)).ToList();
+        if (responders.Count == 0) return true;
+        await notifications.NotifyAsync(tenantId, responders.Select(r => r.Id), "SECURITY", $"[Bảo mật · {severity}] {title}",
+            "Mở Quản trị doanh nghiệp → Giám sát bảo mật để xem và xử lý.", "sec.SecurityAlert", null);
+        if (detection.EmailHighAlerts && SecuritySeverities.Rank(severity) >= SecuritySeverities.Rank("HIGH"))
+        {
+            var link = string.IsNullOrWhiteSpace(identity.AppUrl) ? "" : $"\n\n{identity.AppUrl!.TrimEnd('/')}/admin/security-monitor";
+            foreach (var r in responders.Take(20))
+                if ((await repo.ContactAsync(r.Id))?.Email is { Length: > 0 } email)
+                    await monitor.QueueEmailAsync(tenantId, email, $"[CONBASE] Cảnh báo bảo mật mức {severity}",
+                        $"Xin chào {r.FullName},\n\nHệ thống vừa ghi nhận cảnh báo bảo mật: {title}.{link}\n\n" +
+                        "Chi tiết chỉ xem được sau khi đăng nhập. CONBASE không bao giờ yêu cầu mật khẩu hoặc mã xác thực qua e-mail.");
+        }
+        return true;
     }
 }
 
 /// <summary>Creates sessions: device record, session row (sid = refresh-token family), refresh + access tokens, new-device alert.</summary>
 public sealed class SessionIssuer(
     ISecurityRepository repo, IAuthRepository auth, ITokenService tokens, IClock clock, IDbSession db, AuthOptions authOptions,
-    IdentityOptions options, SecurityPolicyService policies, SecurityEvents events, ISessionStateCache cache)
+    IdentityOptions options, SecurityPolicyService policies, SecurityEvents events, ISessionStateCache cache, SecurityDetector detector)
 {
     public static bool ValidDeviceKey(string? key) => key is { Length: >= 32 and <= 100 } && Base64Url.TryDecode(key, out _);
 
@@ -180,6 +202,7 @@ public sealed class SessionIssuer(
             await events.AlertAsync(user.TenantId, user.Id, "NEW_DEVICE", "LOW", $"Đăng nhập từ thiết bị mới: {device.Name}",
                 $"Địa chỉ IP {client.Ip ?? "không rõ"} lúc {now:dd/MM/yyyy HH:mm} UTC. Nếu không phải bạn, hãy đổi mật khẩu và thu hồi phiên trong Cài đặt → Bảo mật.",
                 eventId, $"NEW_DEVICE:{user.Id}:{device.Id}");
+        await detector.AfterSignInAsync(user, client, device.IsNew, device.HadDevices, eventId);
 
         return new AuthOutcome(new LoginResponse(access.Token, access.ExpiresAt, plain, refreshExpires, MfaEnrollRequired: enrollRequired), device.Key);
     }
@@ -238,12 +261,23 @@ public sealed class StepUpGuard(ISecurityRepository repo, ICurrentUser me, ICloc
 /// Bulk data exports (Excel/CSV of reports, partner/project lists, Report Studio export jobs). When the tenant policy sets
 /// <see cref="TenantSecurityPolicy.ExportRequiresStepUp"/>, the caller's session must hold a recent step-up (5 minutes),
 /// checked here on the server, not only in the UI. Off by default, so existing exports keep working unchanged.
+/// Every file that leaves the system is recorded as a DATA_EXPORT security event (resource name only, never the data)
+/// and watched for unusual volume.
 /// </summary>
-public sealed class ExportGuard(SecurityPolicyService policies, StepUpGuard stepUp, ICurrentUser me)
+public sealed class ExportGuard(SecurityPolicyService policies, StepUpGuard stepUp, ICurrentUser me, SecurityEvents events, SecurityDetector detector)
 {
     public async Task EnsureAsync()
     {
         var p = await policies.GetAsync(me.TenantId);
         if (p.ExportRequiresStepUp) await stepUp.EnsureAsync();
+    }
+
+    /// <summary>Call once the data was read (permission and scope checks passed): <paramref name="resource"/> names what left the system,
+    /// e.g. "partners.xlsx" or "report:12.csv".</summary>
+    public async Task RecordAsync(string resource, int? rows = null)
+    {
+        await events.WriteAsync(new SecurityEventEntry("DATA_EXPORT", "SUCCESS", "INFO", me.TenantId, me.UserId, me.IpAddress,
+            SessionId: me.SessionId, Resource: resource, Detail: rows is null ? null : $"rows:{rows}"));
+        await detector.AfterExportAsync(resource);
     }
 }

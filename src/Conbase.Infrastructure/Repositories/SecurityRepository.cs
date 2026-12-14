@@ -386,19 +386,27 @@ public sealed class SecurityRepository(IDbSession db) : RepositoryBase(db), ISec
                     LEFT(@Detail, 1000), LEFT(@CorrelationId, 64))
             """, e);
 
-    public async Task RaiseAlertAsync(long tenantId, long? userId, string type, string severity, string title, string? detail, long? eventId, string dedupKey)
+    public async Task<bool> RaiseAlertAsync(long tenantId, long? userId, string type, string severity, string title, string? detail, long? eventId, string dedupKey)
     {
+        var args = new { tenantId, userId, type, severity, title, detail, eventId, dedupKey };
+        const string bump = """
+            UPDATE sec.SecurityAlert SET Occurrences = Occurrences + 1, LastSeenAt = sysutcdatetime(), UpdatedAt = sysutcdatetime()
+            WHERE TenantId = @tenantId AND DedupKey = LEFT(@dedupKey, 200) AND Status = N'OPEN'
+            """;
+        if (await ExecAsync(bump, args) > 0) return false;
         try
         {
             await ExecAsync("""
-                IF NOT EXISTS (SELECT 1 FROM sec.SecurityAlert WHERE TenantId = @tenantId AND DedupKey = @dedupKey AND Status = N'OPEN')
-                    INSERT sec.SecurityAlert(TenantId, UserId, AlertType, Severity, Title, Detail, EventId, DedupKey)
-                    VALUES (@tenantId, @userId, @type, @severity, LEFT(@title, 300), LEFT(@detail, 1000), @eventId, LEFT(@dedupKey, 200));
-                """, new { tenantId, userId, type, severity, title, detail, eventId, dedupKey });
+                INSERT sec.SecurityAlert(TenantId, UserId, AlertType, Severity, Title, Detail, EventId, DedupKey, LastSeenAt)
+                VALUES (@tenantId, @userId, @type, @severity, LEFT(@title, 300), LEFT(@detail, 1000), @eventId, LEFT(@dedupKey, 200), sysutcdatetime())
+                """, args);
+            return true;
         }
         catch (SqlException ex) when (ex.Number is 2601 or 2627)
         {
-            // a parallel request raised the same open alert: one is enough
+            // a parallel request raised the same open alert: count it there
+            await ExecAsync(bump, args);
+            return false;
         }
     }
 

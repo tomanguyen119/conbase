@@ -14,7 +14,7 @@ public sealed class AuthOptions
 public sealed class AuthService(
     IAuthRepository repo, IPasswordHasher hasher, ITokenService tokens, IClock clock, IDbSession db, AuthOptions options, IAuditService audit,
     ISecurityRepository security, SecurityPolicyService policies, MfaService mfa, SessionIssuer issuer, SecurityEvents events, LoginFailures failures,
-    ISessionStateCache cache)
+    ISessionStateCache cache, SecurityDetector detector)
 {
     private static string? dummyHash;
 
@@ -32,6 +32,7 @@ public sealed class AuthService(
             if (tenantId is not null)
                 await repo.WriteLoginLogAsync(tenantId.Value, null, req.UserName, false, "UNKNOWN_USER", client.Ip, client.UserAgent);
             await events.WriteAsync(new SecurityEventEntry("LOGIN_FAILED", "FAILURE", "LOW", tenantId, null, client.Ip, client.UserAgent, Detail: "UNKNOWN_USER"));
+            if (tenantId is not null) await detector.AfterSignInFailureAsync(tenantId.Value, client.Ip);
             throw new UnauthorizedException(LoginFailures.GenericError);
         }
 
@@ -40,11 +41,13 @@ public sealed class AuthService(
         if (user.TenantStatus != "ACTIVE" || user.Status != "ACTIVE" || user.IsLocked)
         {
             await repo.WriteLoginLogAsync(user.TenantId, user.Id, user.UserName, false, "ACCOUNT_DISABLED", client.Ip, client.UserAgent);
+            await detector.AfterSignInFailureAsync(user.TenantId, client.Ip);
             failures.EnsureCanSignIn(user, passwordOk);
         }
         if (user.LockoutEndAt is { } end && end > now)
         {
             await repo.WriteLoginLogAsync(user.TenantId, user.Id, user.UserName, false, "LOCKED_OUT", client.Ip, client.UserAgent);
+            await detector.AfterSignInFailureAsync(user.TenantId, client.Ip);
             failures.EnsureCanSignIn(user, passwordOk);
         }
         if (!passwordOk)

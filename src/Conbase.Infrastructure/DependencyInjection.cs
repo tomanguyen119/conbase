@@ -47,6 +47,7 @@ public static class DependencyInjection
         Bind<Ai.SecretOptions>("Security");
         Bind<Conbase.Application.Identity.IdentityOptions>("Security:Identity");
         Bind<Conbase.Application.Identity.WebAuthnOptions>("Security:WebAuthn");
+        Bind<Conbase.Application.Identity.SecurityDetectionOptions>("Security:Detection");
         var outbound = Bind<Conbase.Application.Security.OutboundOptions>("Security:Outbound");
         Bind<Conbase.Application.AiOs.AiOsOptions>("AiOs");
         Bind<Conbase.Application.Bim.BimOptions>("Bim");
@@ -81,6 +82,7 @@ public static class DependencyInjection
 
         services.AddScoped<IAuthRepository, AuthRepository>();
         services.AddScoped<Conbase.Application.Identity.ISecurityRepository, SecurityRepository>();
+        services.AddScoped<Conbase.Application.Identity.ISecurityMonitorRepository, SecurityMonitorRepository>();
         services.AddSingleton<Conbase.Application.Identity.ISessionStateCache, MemorySessionStateCache>();
         services.AddSingleton<Conbase.Application.Identity.ISecurityMailer, SmtpSecurityMailer>();
         services.AddScoped<IAdminRepository, AdminRepository>();

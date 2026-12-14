@@ -46,3 +46,40 @@ export interface UserMfaStatus {
   userId: number; userName: string; fullName: string; isTenantAdmin: boolean; totpEnabled: boolean; emailOtpEnabled: boolean;
   passkeyCount: number; lastLoginAt: string | null; activeSessions: number;
 }
+
+// ---------------------------------------------------------------- tenant monitoring & incident response (sec.monitor.view / sec.incident.manage)
+export type Severity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+export type IncidentStatus = 'OPEN' | 'CONTAINED' | 'RESOLVED' | 'CLOSED';
+export type AlertStatus = 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED';
+
+export interface MonitorSummary {
+  days: number; from: string;
+  totals: { signInSuccess: number; signInFailed: number; blocked: number; highRiskEvents: number; distinctFailingIps: number; exports: number };
+  daily: { day: string; success: number; failed: number }[];
+  topIps: { ipAddress: string; failures: number; accounts: number; successes: number; lastAt: string }[];
+  topAccounts: { userId: number | null; userName: string; failures: number; distinctIps: number; lastAt: string }[];
+  openAlerts: { severity: Severity; count: number }[];
+  openIncidents: number;
+  posture: { activeUsers: number; usersWithMfa: number; adminsWithoutMfa: number; lockedOut: number; activeSessions: number; singleFactorSessions: number };
+  eventTypes: { eventType: string; count: number }[];
+}
+export interface TenantEvent {
+  id: number; createdAt: string; eventType: string; result: 'SUCCESS' | 'FAILURE' | 'BLOCKED'; riskLevel: string; userId: number | null; userName: string | null;
+  ipAddress: string | null; userAgent: string | null; resource: string | null; detail: string | null;
+}
+export interface TenantAlert {
+  id: number; alertType: string; severity: Severity; title: string; detail: string | null; status: AlertStatus; createdAt: string; lastSeenAt: string | null;
+  occurrences: number; userId: number | null; userName: string | null; acknowledgedByName: string | null; acknowledgedAt: string | null;
+  handledByName: string | null; handledAt: string | null; note: string | null; incidentId: number | null; incidentNo: string | null;
+}
+export interface IncidentRow {
+  id: number; incidentNo: string; title: string; severity: Severity; category: string; status: IncidentStatus; summary: string | null; ownerId: number | null;
+  ownerName: string | null; detectedAt: string; containedAt: string | null; resolvedAt: string | null; closedAt: string | null; resolution: string | null;
+  rootCause: string | null; lessonsLearned: string | null; createdBy: number; createdByName: string; createdAt: string; updatedAt: string; alertCount: number;
+}
+export interface IncidentLogItem {
+  id: number; action: string; fromStatus: string | null; toStatus: string | null; targetUserId: number | null; targetUserName: string | null;
+  note: string | null; byUserName: string; createdAt: string;
+}
+export interface IncidentDetail { incident: IncidentRow; alerts: TenantAlert[]; timeline: IncidentLogItem[]; allowedTransitions: IncidentStatus[] }
+export interface Responder { id: number; userName: string; fullName: string }

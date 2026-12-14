@@ -316,7 +316,8 @@ public interface ISecurityRepository
 
     // events & alerts
     Task<long> InsertEventAsync(SecurityEventEntry e);
-    Task RaiseAlertAsync(long tenantId, long? userId, string type, string severity, string title, string? detail, long? eventId, string dedupKey);
+    /// <summary>Creates the alert, or bumps Occurrences/LastSeenAt of the open alert with the same key. True when a new alert was created.</summary>
+    Task<bool> RaiseAlertAsync(long tenantId, long? userId, string type, string severity, string title, string? detail, long? eventId, string dedupKey);
     Task<IReadOnlyList<AlertView>> AlertsForUserAsync(long userId, int limit);
     Task<int> OpenAlertsForUserAsync(long userId);
     Task<IReadOnlyList<LoginHistoryItem>> LoginHistoryAsync(long userId, int limit);
