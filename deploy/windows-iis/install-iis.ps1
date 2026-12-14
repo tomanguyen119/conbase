@@ -72,6 +72,10 @@ foreach ($p in $root, [string]$s.Environment['Storage__RootPath']) {
     if (-not $drive -or -not (Test-Path $drive)) { throw "Ổ đĩa '$drive' của '$p' không tồn tại hoặc chưa sẵn sàng – sửa RootPath / Storage__RootPath trong $SettingsFile." }
 }
 foreach ($d in $root, $releases, $logs, $placeholder) { if (-not (Test-Path $d)) { New-Item -ItemType Directory -Path $d | Out-Null } }
+# app_offline.htm only works once ASP.NET Core runs; index.html makes the empty site show the same page instead of 403.14
+if (-not (Test-Path (Join-Path $placeholder 'index.html'))) {
+    Set-Content -Path (Join-Path $placeholder 'index.html') -Encoding UTF8 -Value '<!doctype html><html lang="vi"><meta charset="utf-8"><title>CONBASE</title><p>Hệ thống đang được cài đặt.</p></html>'
+}
 if (-not (Test-Path (Join-Path $placeholder 'app_offline.htm'))) {
     Set-Content -Path (Join-Path $placeholder 'app_offline.htm') -Encoding UTF8 -Value '<!doctype html><html lang="vi"><meta charset="utf-8"><title>CONBASE</title><p>Hệ thống đang được cài đặt.</p></html>'
 }
