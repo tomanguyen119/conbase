@@ -180,6 +180,7 @@ try {
     Write-Ok "Bản $releaseId (commit $($manifest.commit), build $($manifest.builtUtc)) → $target"
 
     # ============================================================ 2. settings + plan
+    try {   # until the operator confirms, a failed check removes the release folder it just unpacked
     $envVars = Get-PoolEnvironment $poolName
     foreach ($k in 'Database__ConnectionString', 'Jwt__SigningKey') { if (-not $envVars.ContainsKey($k)) { throw "Pool $poolName chưa có $k – chạy set-secrets.ps1." } }
     if ($envVars['Database__AutoMigrate'] -ne 'false') { Write-Warn2 'Database__AutoMigrate nên là false (migration chỉ chạy ở bước triển khai).' }
@@ -199,8 +200,12 @@ try {
     Write-Host "    Health check   : $HealthUrl"
     Write-Host '    Người dùng thấy trang bảo trì trong lúc sao lưu + migration.'
     if (-not $Yes -and (Read-Host "Gõ tên site '$siteName' để tiếp tục") -ne $siteName) {
-        Remove-Item $target -Recurse -Force
         throw 'Đã hủy – không thay đổi gì.'
+    }
+
+    } catch {
+        if (Test-Path $target) { Remove-Item $target -Recurse -Force -ErrorAction SilentlyContinue }
+        throw
     }
 
     # ============================================================ 3. offline
