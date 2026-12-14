@@ -89,13 +89,16 @@ Quy tắc biểu đồ: một trục y, bảng màu 8 màu cố định theo th�
 | `/ai/os/runs/:id` | **Chi tiết lượt chạy**: bước, token/chi phí, lần thử, nhật ký công cụ kèm quyết định chính sách, đề xuất liên quan, hủy/chạy lại, phản hồi Đúng/Sai/Bịa dữ liệu | `ai.agent.view` / `ai.run.control` |
 | `/projects/:id?tab=field` | **Hiện trường** (S1): thẻ số liệu (đang mở, mức cao, quá hạn, chờ xác nhận), cảnh báo đếm từ dữ liệu; danh sách lọc trạng thái/mức độ; “Báo vấn đề” với camera trực tiếp (`capture="environment"`), GPS tùy chọn; hàng chờ trên máy khi mất mạng (tự gửi khi có mạng, nút “Gửi lại”, báo cáo bị từ chối hiển thị lý do); hộp thoại vấn đề: ảnh TRƯỚC/SAU, nhận xử lý, ghi xử lý (khóa khi chưa có ảnh SAU), xác nhận/trả lại (ẩn với chính người xử lý), hủy | `prj.project.view`; thao tác cần `ops.issue.*` |
 | `/projects/:id?tab=profit` | **Lợi nhuận** (S1): ba nhóm số liệu gắn nhãn **Thực tế / Kế hoạch / Dự báo**, cảnh báo nguồn doanh thu và chi phí chưa gắn mã; EV/CPI/SPI hoặc danh sách lý do chưa tính; bảng bất thường (mức, bằng chứng, giá trị rủi ro) + hộp thoại quyết định có ghi chú; xu hướng lợi nhuận theo ngày; bảng theo mã chi phí ghi rõ phương pháp EAC; nút “Chụp số liệu”, “Quét bất thường” | `fin.profit.view` (tab ẩn nếu thiếu); nút cần `fin.anomaly.manage` |
+| `/contracts/:id?tab=clauses` | **Điều khoản (AI)** (S2): chọn/tải tệp hợp đồng, “Đọc điều khoản”, lịch sử lượt đọc (đề xuất/giữ/loại, nguồn chữ, số trang), cảnh báo mâu thuẫn; thẻ điều khoản có trích dẫn, trang, độ tin cậy, “Xem trang gốc” (tô sáng trích dẫn); Chờ xác nhận / Đã xác nhận / Đã loại; hộp xác nhận cho sửa loại/giá trị và báo mâu thuẫn; loại cần lý do; nhập tay |
+| `/contracts/:id?tab=obligations` | **Nghĩa vụ & mốc** (S2): nghĩa vụ (bên, hạn, quá hạn, căn cứ), mốc hợp đồng (kế hoạch/thực tế, chậm, hủy) |
+| `/contracts/:id?tab=claims` | **Sự kiện & khiếu nại** (S2): lời nhắc “AI chỉ soạn NHÁP”, sự kiện với nhãn hạn thông báo (còn n ngày/hôm nay/quá hạn), ghi nhận đã thông báo; hồ sơ khiếu nại (nhãn “AI soạn nháp”), chi tiết: cảnh báo, căn cứ, trình duyệt, ghi nhận đã gửi, kết quả, hủy/rút. Dùng được trên điện thoại |
 
 Tab Sự kiện của `/ai/os` (S1): lọc trạng thái, số lần thử, lỗi cuối, thời điểm thử lại kế tiếp; nút “Đưa lại hàng đợi” cho sự kiện `DEAD_LETTER`/lỗi (chỉ người có `ai.automation.manage`).
 
 Thẻ đề xuất ở `/ai/proposals` ghi rõ nguồn (“Đề xuất của agent X” / “Quy trình tự động”), lý do chính sách và liên kết tới lượt chạy.
 
 ## Màn hình theo lộ trình
-Tất cả màn hình trong phạm vi giai đoạn 0–8 và S1 đã có. Màn hình mới tiếp tục dùng lại DataTable, Field, Modal, Tabs, workflow timeline và upload tài liệu hiện có.
+Tất cả màn hình trong phạm vi giai đoạn 0–8, S1 và S2 đã có. Màn hình mới tiếp tục dùng lại DataTable, Field, Modal, Tabs, workflow timeline và upload tài liệu hiện có.
 
 ## Cấu trúc thư mục `web/src`
 `components/` · `layouts/` · `pages/` · `modules/` (workflow, documents, estimates, rfqs, vendors, purchasing, construction, finance, analytics, aios, intelligence) · `hooks/` · `services/` (http, api, queryClient, tokenStore) · `stores/` (auth, ui, breadcrumb) · `types/` · `utils/` · `design-system/`.

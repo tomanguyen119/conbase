@@ -107,6 +107,18 @@ public static class Permissions
         public const string Manage = "ctr.contract.manage";
         public const string Approve = "ctr.contract.approve";
         public const string VariationApprove = "ctr.variation.approve";
+        /// <summary>S2: read a contract document (text extraction + AI reading of clauses with verbatim citations).</summary>
+        public const string ClauseAnalyze = "ctr.clause.analyze";
+        /// <summary>S2: confirm / reject / enter clauses – only confirmed clauses feed business data.</summary>
+        public const string ClauseConfirm = "ctr.clause.confirm";
+        /// <summary>S2: contract obligations and contract milestones.</summary>
+        public const string ObligationManage = "ctr.obligation.manage";
+        /// <summary>S2: contract events (employer delay, design change…) and the record that a notice was sent.</summary>
+        public const string EventManage = "ctr.event.manage";
+        /// <summary>S2: prepare contractual claims (drafts, evidence) and send them for internal approval.</summary>
+        public const string ClaimManage = "ctr.claim.manage";
+        /// <summary>S2: record that an APPROVED claim was sent to the counterparty, and the counterparty's answer.</summary>
+        public const string ClaimSubmit = "ctr.claim.submit";
     }
 
     public static class Subcontract

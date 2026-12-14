@@ -145,6 +145,20 @@ Quyền mới: `ai.agent.view`, `ai.agent.manage`, `ai.run.control`, `ai.automat
 | Agent S1 chỉ đọc | Vai trò `AI_AGENT_ANALYST` (chỉ quyền xem), 4 công cụ chỉ đọc, cài ở DRAFT, mức OBSERVE/RECOMMEND | `IntelligenceTests` |
 | Sự kiện lỗi không thất lạc | Thử lại giãn cách, `DEAD_LETTER` sau 5 lần; đưa lại hàng đợi cần `ai.automation.manage`, ghi nhật ký | `IntelligenceTests`, vitest |
 
+## Quy tắc Contract & Claim Intelligence (S2)
+| Quy tắc | Cơ chế | Test |
+|---|---|---|
+| AI không bịa điều khoản | Trích dẫn phải có nguyên văn trong văn bản đã đọc (`ClauseCheck.Verify`); không khớp → `REJECTED` + lý do; trang được sửa về trang thật; giá trị chỉ giữ khi có trong trích dẫn | `ContractIntelligenceTests`, `ClauseCheckTests`, E2E |
+| Chỉ điều khoản người xác nhận mới thành dữ liệu | Nghĩa vụ/mốc/hạn thông báo/khiếu nại/agent chỉ dùng `USER_CONFIRMED` (`CLAUSE_NOT_CONFIRMED`); CHECK `CK_ctr_Clause_Confirmed` (có người + thời điểm), `CK_ctr_Clause_AiCites` (điều khoản AI phải có trích dẫn + trang) | `ContractIntelligenceTests` |
+| Mâu thuẫn không bị che | `CLAUSES_DISAGREE` / `CONTRACT_DATA_MISMATCH` hiển thị; xác nhận điều khoản mâu thuẫn cần ghi chú; sửa giá trị khi xác nhận được ghi nhật ký (`corrected`) | `ContractIntelligenceTests`, E2E |
+| Văn bản hợp đồng là dữ liệu | Lời nhắc hệ thống tách văn bản; câu lệnh trong hợp đồng bị bỏ qua; mô hình chỉ ghi bằng công cụ `record_clauses` có schema | E2E (phụ lục chứa câu lệnh) |
+| Không tự gửi thông báo/khiếu nại | Không có API hay công cụ AI nào gửi; người có `ctr.event.manage` / `ctr.claim.submit` ghi nhận ngày + số công văn; ghi nhận trước khi duyệt → 422 `CLAIM_NOT_APPROVED`; CHECK `CK_ctr_Claim_Submitted` | `ContractIntelligenceTests`, E2E |
+| Khiếu nại không tự đổi hợp đồng | Kết quả chấp nhận chỉ lưu trên `ctr.Claim`; giá trị/thời hạn hợp đồng chỉ đổi qua phát sinh/phụ lục có duyệt | `ContractIntelligenceTests`, E2E |
+| Phân quyền S2 | `ctr.clause.analyze`, `ctr.clause.confirm`, `ctr.obligation.manage`, `ctr.event.manage`, `ctr.claim.manage`, `ctr.claim.submit` (PM có đủ; mua hàng/kinh doanh: đọc + xác nhận + nghĩa vụ; kỹ sư hiện trường, người xem: không) – API trả 403 dù giao diện đã ẩn; hợp đồng ngoài phạm vi dự án → 404; căn cứ từ dự án khác → 400 | `ContractIntelligenceTests`, E2E |
+| Không lẫn dữ liệu giữa doanh nghiệp | Mọi truy vấn danh sách S2 lọc theo tenant của hợp đồng | `ContractIntelligenceTests` (chuyển dữ liệu sang tenant khác → 404, không còn trong danh sách) |
+| Job nhắc việc không mượn quyền người | `RunRemindersAsync` chỉ dưới `SystemActor` (UserId 0) đúng tenant; gọi từ người dùng → `ForbiddenException`; mỗi hạn nhắc một lần | `ContractIntelligenceTests` |
+| Agent hợp đồng tối thiểu | Vai trò `AI_AGENT_CONTRACT`, cài DRAFT, mức OBSERVE; `ctr.draft_claim` rủi ro cao → luôn qua đề xuất người xác nhận | `ContractIntelligenceTests` |
+
 Quyền mới: `ops.issue.report`, `ops.issue.manage`, `ops.issue.verify`, `fin.profit.view`, `fin.anomaly.manage`.
 
 ## Các bảo vệ khác

@@ -14,6 +14,7 @@
 | 7 – Quản trị nền tảng & tích hợp | Cơ cấu tổ chức; kỳ kế toán (mở/khóa/mở lại có lý do); cấu hình quy trình phê duyệt + ủy quyền + leo thang SLA; tích hợp HrOnline (phòng ban, nhân viên, khóa người nghỉ việc, chi phí nhân công) | Tổ chức/kỳ/quy trình cấu hình hoàn toàn trên giao diện (không sửa SQL); người nghỉ việc ở HrOnline bị khóa ở Conbase sau lần đồng bộ kế tiếp; dữ liệu nhân sự một nguồn | ✅ (148 test backend, 53 test web, E2E `platform.e2e.cjs`; giới hạn xem mục 1d) |
 | 8 – AI OS tự chủ có kiểm soát | Agent registry (danh tính riêng, phiên bản, mức thực thi), tool engine + policy engine, sự kiện/outbox, quy trình tự động, đề xuất chờ người, dừng khẩn cấp, chi phí, đánh giá; pilot mua hàng đầu–cuối; Trung tâm điều hành AI | Pilot: tồn dưới định mức → đề nghị mua nháp do người xác nhận; đo accuracy/hallucination/chi phí; không đường nào để AI tự duyệt/ký/chuyển tiền | ✅ (153 test backend, 61 test web, E2E `aios.e2e.cjs`; giới hạn xem mục 1e) |
 | S1 – Field + Cost Intelligence | Vấn đề hiện trường hợp nhất + ảnh TRƯỚC/SAU, hàng chờ offline không trùng, xác nhận bốn mắt; lợi nhuận dự án tách thực tế/kế hoạch/dự báo, EAC có phương pháp, EV/CPI/SPI có điều kiện, ảnh chụp lợi nhuận theo ngày; 7 quy tắc phát hiện bất thường có bằng chứng; sự kiện có version/correlation/dead-letter; 2 agent chỉ đọc | Báo cáo mất mạng gửi lại đúng một lần; không tính CPI/SPI khi dữ liệu chưa đủ; quét lại không trùng, quyết định của người không bị ghi đè; không đường nào để hệ thống tự sửa ngân sách/giá HĐ | ✅ (160 test backend, 67 test web, E2E `intelligence.e2e.cjs`; giới hạn xem mục 1f) |
+| S2 – Contract & Claim Intelligence | Đọc hợp đồng theo trang, điều khoản có trích dẫn nguyên văn do máy kiểm tra, người xác nhận; mâu thuẫn; nghĩa vụ, mốc, sự kiện + hạn thông báo, nhắc việc; khiếu nại nháp → duyệt → người ghi nhận đã gửi; agent OBSERVE | Không có trích dẫn bịa nào được giữ; chỉ điều khoản đã xác nhận được dùng; hệ thống không gửi gì thay người |
 
 **9 năng lực chiến lược (S0–S9)**: audit, gap CSDL/API, rủi ro và thứ tự triển khai ở [tài liệu 10](10-strategic-audit.md).
 
@@ -61,6 +62,14 @@
 - **Agent S1** được cài ở DRAFT; cần người kích hoạt và gán phạm vi dự án cho danh tính agent.
 
 Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + phân quyền/phạm vi + workflow + test + tài liệu + liên kết với dự án đều chạy.
+### 1g. Giới hạn đã biết của S2
+- **PDF scan** (không có lớp chữ) chỉ báo `NO_TEXT`; chưa có OCR tích hợp – cần tệp có chữ hoặc nhập điều khoản tay.
+- **Word/.txt không có số trang cố định**: “trang” là ngắt trang trong Word hoặc đoạn ~3.000 ký tự; trích dẫn vẫn kiểm chứng được nhưng số trang có thể khác bản in.
+- **Giới hạn một lượt đọc**: tối đa 300 trang, 15 lô × 18.000 ký tự gửi mô hình; hợp đồng dài hơn được đọc phần đầu và lượt đọc ghi rõ phần chưa đọc.
+- **Mâu thuẫn** chỉ phát hiện theo loại điều khoản + giá trị số (và so với dữ liệu hợp đồng cho bảo hành/giữ lại/tạm ứng); mâu thuẫn bằng lời (điều kiện, thứ tự ưu tiên văn bản) cần người đọc.
+- **Hạn thông báo** tính theo ngày lịch từ ngày xảy ra; ngày làm việc/ngày lễ chưa được xét.
+- **Nhắc việc** mỗi 12 giờ trong tiến trình API (`Jobs__Enabled`); nhiều bản API nên bật job ở một bản.
+- **Agent hợp đồng** cài ở DRAFT/OBSERVE; muốn agent lập khiếu nại nháp phải có người kích hoạt và nâng mức, mỗi nháp vẫn qua đề xuất người xác nhận.
 
 ## 2. Rủi ro & biện pháp
 
@@ -111,7 +120,7 @@ ASPNETCORE_ENVIRONMENT=Production dotnet out/Conbase.Api.dll
 
 ### Kiểm thử trước khi phát hành
 ```bash
-dotnet test                                    # 160 test – cần SQL Server (tạo/xóa DB tạm)
+dotnet test                                    # 171 test – cần SQL Server (tạo/xóa DB tạm)
 cd web && npm run typecheck && npm run lint && npm test && npm run build
 node e2e/smoke.e2e.cjs                         # khi API + web đang chạy (BASE_URL, TENANT, ADMIN_USER, ADMIN_PASS)
 node e2e/commercial.e2e.cjs                    # giai đoạn 2: vật tư → NCC đăng ký → RFQ niêm phong → chọn thầu → CRM → đấu thầu → BOQ
@@ -123,5 +132,7 @@ node e2e/platform.e2e.cjs                      # giai đoạn 7: phòng ban → 
 node e2e/aios.e2e.cjs                          # giai đoạn 8: cài pilot → kích hoạt → sự kiện → đề xuất → người xác nhận → PR nháp; dừng khẩn cấp
 node e2e/intelligence.e2e.cjs                  # S1: kỹ sư (điện thoại) báo vấn đề có ảnh, báo khi mất mạng → gửi lại đúng 1 lần; ảnh SAU → xử lý; PM xác nhận (4 mắt);
                                                #     tab Lợi nhuận: thực tế/kế hoạch/dự báo, lý do chưa tính CPI/SPI, quét bất thường, bỏ qua có lý do, quét lại không trùng
+node e2e/contracts.e2e.cjs                     # S2: PDF 2 trang (trình duyệt in) → đọc điều khoản (mô hình giả loopback) → trích dẫn bịa bị loại; mâu thuẫn 30/45 ngày
+                                               #     → xem trang gốc → xác nhận/loại có lý do → nghĩa vụ → sự kiện (hạn thông báo) → khiếu nại → duyệt → người ghi nhận đã gửi
                                                # (đăng nhập nhiều lần: chạy lại liên tiếp có thể chạm giới hạn 60 lần/phút → chờ 1 phút)
 ```

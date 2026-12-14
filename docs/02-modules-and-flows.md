@@ -261,3 +261,27 @@ Chi tiết kiến trúc: [09 – Kiến trúc AI OS](09-ai-os-architecture.md).
 - **Sổ chi phí dự án:** PO/HĐ → COMMITTED (✅ giai đoạn 3), xuất kho/thiết bị → INCURRED (✅ giai đoạn 4), nghiệm thu → INCURRED, chi tiền → SETTLED; điều chỉnh bằng bút toán đảo, không sửa/xóa.
 - **AI:** chỉ đề xuất (`ai.ActionProposal`); CHECK bắt buộc `ConfirmedBy` trước khi `CONFIRMED/EXECUTED`; nghiệp vụ tài chính/pháp lý luôn qua workflow phê duyệt.
 - **Báo cáo động:** chỉ truy vấn qua `rpt.DataSource` trỏ tới view `rpt.vw_*` đã khai báo (CHECK tên view) – không có SQL tùy ý.
+
+## Luồng đã chạy thật (S2 – Contract & Claim Intelligence) – điều kiện “xong”: mọi số liệu lấy từ hợp đồng có trích dẫn kiểm chứng được và do người xác nhận; AI không gửi, không duyệt
+
+### Đọc hợp đồng (tab “Điều khoản (AI)” của hợp đồng, quyền `ctr.clause.analyze`)
+1. Tệp hợp đồng (PDF có lớp chữ, Word .docx, .txt) được tải lên như tài liệu gắn `ctr.Contract`. Bản đọc lấy **phiên bản hiện hành** của tài liệu.
+2. Trích chữ theo trang (PdfPig cho PDF; Word tách trang theo ngắt trang; văn bản dài chia đoạn ~3.000 ký tự) → lưu `ctr.ContractAnalysis` + `ctr.ContractPage`. PDF scan không có chữ → `NO_TEXT`, báo cần OCR, **không gọi mô hình**. Chưa cấu hình nhà cung cấp AI → `TEXT_ONLY` (vẫn lưu văn bản để nhập tay).
+3. Mô hình nhận văn bản dạng `=== TRANG n ===` (văn bản hợp đồng là DỮ LIỆU, câu lệnh trong văn bản bị bỏ qua) và trả điều khoản qua công cụ `record_clauses`: loại, tiêu đề, **trích dẫn nguyên văn**, trang, giá trị + đơn vị, độ tin cậy.
+4. **Máy kiểm tra từng trích dẫn** (`ClauseCheck`): phải có nguyên văn trong văn bản (bỏ qua khác biệt khoảng trắng, dấu nháy, hoa/thường), đủ dài; trang sai được sửa về trang thật; giá trị chỉ giữ khi con số có trong trích dẫn. Trích dẫn không khớp → lưu `REJECTED` kèm lý do “Máy kiểm tra loại: …” (vẫn hiển thị để đối chiếu). Điều khoản trùng với điều khoản đã có không được tạo lại.
+5. Điều khoản `AI_EXTRACTED` chờ người: **Xác nhận** (có thể sửa loại/tiêu đề/giá trị – ghi `corrected` vào nhật ký), **Loại** (bắt buộc lý do), hoặc **Nhập tay** (trích dẫn gắn bản đọc phải là nguyên văn). Người dùng xem trang gốc với trích dẫn được tô sáng.
+6. **Mâu thuẫn**: cùng loại điều khoản, khác giá trị (vd. thanh toán 30 ngày ở Điều 5.1 và 45 ngày ở Phụ lục) → `CLAUSES_DISAGREE`; điều khoản đã xác nhận khác dữ liệu hợp đồng (bảo hành, giữ lại, tạm ứng) → `CONTRACT_DATA_MISMATCH`. Xác nhận điều khoản mâu thuẫn với điều khoản đã xác nhận cần ghi chú (`CLAUSE_CONFLICT`).
+7. **Chỉ điều khoản `USER_CONFIRMED` được dùng** cho nghĩa vụ, mốc, hạn thông báo, căn cứ khiếu nại và công cụ của agent. Điều khoản đang được dùng không thể loại (`CLAUSE_IN_USE`).
+
+### Nghĩa vụ, mốc, sự kiện (tab “Nghĩa vụ & mốc”, “Sự kiện & khiếu nại”)
+- Nghĩa vụ (`ctr.Obligation`): bên thực hiện, hạn, người phụ trách, căn cứ điều khoản đã xác nhận; Đã thực hiện / Miễn (lý do) / Mở lại (lý do).
+- Mốc hợp đồng dùng chung `prj.Milestone` (thêm `ContractId`, `ClauseId`, loại mốc): ngày đạt không được ở tương lai; Chậm/Hủy cần ghi chú.
+- Sự kiện hợp đồng (`ctr.ContractEvent`, chỉ khi hợp đồng đang hiệu lực): hạn thông báo = ngày xảy ra + số ngày của điều khoản `NOTICE_PERIOD` đã xác nhận; chưa có điều khoản → cảnh báo, không tự đoán. Phát sự kiện `Contract.EventRecorded` (khóa idempotency). **Người ghi nhận đã gửi thông báo** (ngày + số công văn).
+- Nhắc việc: job hệ thống mỗi 12 giờ (danh tính hệ thống theo từng công ty) nhắc nghĩa vụ đến hạn trong 7 ngày/quá hạn và hạn thông báo sự kiện; mỗi mốc nhắc một lần (`LastRemindedOn`).
+
+### Hồ sơ khiếu nại (`ctr.Claim`, `ctr.ClaimEvidence`)
+1. Lập nháp (người, hoặc agent qua `ctr.draft_claim` → `AiDrafted = 1`): loại TIME/COST/TIME_AND_COST, lập luận, số ngày/giá trị, căn cứ (điều khoản đã xác nhận, sự kiện, tài liệu, vấn đề hiện trường **cùng dự án**).
+2. Trình duyệt nội bộ cần ≥ 1 điều khoản đã xác nhận (`CLAIM_NEEDS_CLAUSE`) và ≥ 1 sự kiện/tài liệu (`CLAIM_NEEDS_FACT`) → quy trình `CONTRACT_CLAIM` (Ban lãnh đạo) → `APPROVED`.
+3. **Gửi cho bên kia luôn là thao tác của người có thẩm quyền ngoài hệ thống**; người dùng có `ctr.claim.submit` chỉ ghi nhận ngày gửi + số công văn (`SUBMITTED`). Ghi kết quả: chấp nhận / một phần (bắt buộc số được chấp nhận) / từ chối. **Kết quả không tự thay đổi giá trị hay thời hạn hợp đồng** – cần lập phát sinh/phụ lục.
+4. Hủy/rút cần lý do; không xóa hồ sơ.
+- Pilot S2 (`POST /api/ai/os/templates/s2-contract`): CONTRACT_AGENT ở DRAFT, mức OBSERVE, vai trò `AI_AGENT_CONTRACT` (xem hợp đồng/dự án + lập khiếu nại nháp), 2 công cụ: `ctr.contract_brief` (chỉ điều khoản đã xác nhận) và `ctr.draft_claim` (rủi ro cao, chỉ tạo NHÁP qua đề xuất). Không có công cụ duyệt, gửi hay ghi nhận đã gửi.

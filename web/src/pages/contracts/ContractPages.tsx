@@ -19,6 +19,7 @@ import { contractApi } from '../../services/procurementApi';
 import { HttpError } from '../../services/http';
 import { useCrumb } from '../../stores/breadcrumbStore';
 import { ContractFinanceCard } from '../../modules/finance/ContractFinanceCard';
+import { ClaimsTab, ClausesTab, ObligationsTab } from '../../modules/contractintel/ContractIntelTabs';
 import type { ContractDetail, ContractListItem, VariationDetail } from '../../types/procurement';
 import { P } from '../../types/permissions';
 import { fmtDate, fmtMoney, fmtNumber, parseNumber } from '../../utils/format';
@@ -447,7 +448,8 @@ export function ContractDetailPage() {
       </CardBody></Card>
       <Tabs idPrefix="ctr" value={tab} onChange={k => setSp(s => { s.set('tab', k); return s; }, { replace: true })}
         items={[{ key: 'lines', label: 'Hạng mục', count: c.lines.length }, { key: 'terms', label: 'Thanh toán', count: c.paymentTerms.length }, { key: 'guarantees', label: 'Bảo lãnh', count: c.guarantees.length },
-          { key: 'variations', label: 'Phát sinh', count: c.variations.length }, { key: 'appendices', label: 'Phụ lục', count: c.appendices.length }, ...(inForce ? [{ key: 'finance', label: 'Thanh toán & quyết toán' }] : []), { key: 'approval', label: 'Phê duyệt' }]} />
+          { key: 'variations', label: 'Phát sinh', count: c.variations.length }, { key: 'appendices', label: 'Phụ lục', count: c.appendices.length }, ...(inForce ? [{ key: 'finance', label: 'Thanh toán & quyết toán' }] : []),
+          { key: 'clauses', label: 'Điều khoản (AI)' }, { key: 'obligations', label: 'Nghĩa vụ & mốc' }, { key: 'claims', label: 'Sự kiện & khiếu nại' }, { key: 'approval', label: 'Phê duyệt' }]} />
       <div role="tabpanel" id={`ctr-panel-${tab}`} aria-labelledby={`ctr-${tab}`} className="mt-4">
         {tab === 'lines' && (
           <Card>{c.lines.length === 0 ? <EmptyState title="Hợp đồng trọn gói, không chi tiết hạng mục" /> : (
@@ -497,6 +499,9 @@ export function ContractDetailPage() {
           </div>
         )}
         {tab === 'finance' && inForce && <ContractFinanceCard c={c} />}
+        {tab === 'clauses' && <ClausesTab contractId={c.id} projectId={c.projectId} />}
+        {tab === 'obligations' && <ObligationsTab contractId={c.id} />}
+        {tab === 'claims' && <ClaimsTab contractId={c.id} />}
         {tab === 'appendices' && (
           <Card>{c.appendices.length === 0 ? <EmptyState title="Chưa có phụ lục" description="Phụ lục được ghi nhận tự động khi phát sinh được duyệt." /> : (
             <ul className="divide-y divide-line">{c.appendices.map(a => (

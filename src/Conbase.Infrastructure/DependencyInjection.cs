@@ -99,6 +99,8 @@ public static class DependencyInjection
         services.AddScoped<Conbase.Application.Finance.IBudgetRepository, BudgetRepository>();
         services.AddScoped<Conbase.Application.Finance.ICostIntelligenceRepository, CostIntelligenceRepository>();
         services.AddScoped<Conbase.Application.Construction.IFieldIssueRepository, FieldIssueRepository>();
+        services.AddScoped<Conbase.Application.Contracts.IContractIntelRepository, ContractIntelRepository>();
+        services.AddSingleton<Conbase.Application.Contracts.IContractTextExtractor, Contracts.ContractTextExtractor>();
 
         services.AddScoped<Conbase.Application.Analytics.IReportEngine, Reporting.ReportEngine>();
         services.AddScoped<Conbase.Application.Analytics.IReportRepository, ReportRepository>();
@@ -107,6 +109,7 @@ public static class DependencyInjection
         services.AddHostedService<WorkflowSlaMonitor>();
         services.AddHostedService<HrOnlineSyncScheduler>();
         services.AddHostedService<CostIntelligenceScheduler>();
+        services.AddHostedService<ContractReminderScheduler>();
 
         // AI OS
         services.AddScoped<Conbase.Application.AiOs.IAiOsRepository, AiOsRepository>();

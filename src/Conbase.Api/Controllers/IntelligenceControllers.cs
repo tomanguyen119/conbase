@@ -85,3 +85,91 @@ public sealed class CostIntelligenceController(CostIntelligenceService svc) : Ap
     [HttpPost("cost-anomalies/{id:long}/status")]
     public async Task<ActionResult<ApiResponse<CostAnomalyDto>>> Decide(long id, AnomalyDecisionInput input) => Ok(await svc.DecideAsync(id, input));
 }
+
+/// <summary>
+/// S2 Contract & Claim Intelligence: reading contracts with verbatim citations (AI_EXTRACTED → USER_CONFIRMED / REJECTED), obligations, milestones,
+/// contract events with notice deadlines and claims. Approval of a claim runs through the workflow; sending a notice or a claim is recorded by a person.
+/// </summary>
+[Route("api")]
+public sealed class ContractIntelligenceController(Conbase.Application.Contracts.ContractReaderService reader,
+    Conbase.Application.Contracts.ContractObligationService obligations, Conbase.Application.Contracts.ContractClaimService claims) : ApiControllerBase
+{
+    // overview & reading
+    [HttpGet("contracts/{id:long}/intelligence")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Contracts.ContractIntelDto>>> Get(long id) => Ok(await reader.GetAsync(id));
+    [HttpGet("contract-analyses/{id:long}/pages/{pageNo:int}")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Contracts.ContractPageDto>>> Page(long id, int pageNo) => Ok(await reader.PageAsync(id, pageNo));
+    [HttpPost("contracts/{id:long}/analyses")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Contracts.AnalysisDto>>> Analyze(long id, Conbase.Application.Contracts.AnalyzeInput input,
+        CancellationToken ct) => Created(await reader.AnalyzeAsync(id, input, ct));
+
+    // clauses
+    [HttpPost("contracts/{id:long}/clauses")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Contracts.ClauseDto>>> AddClause(long id, Conbase.Application.Contracts.ClauseInput input) =>
+        Created(await reader.AddClauseAsync(id, input));
+    [HttpPost("clauses/{id:long}/confirm")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Contracts.ClauseDto>>> Confirm(long id, Conbase.Application.Contracts.ClauseReviewInput input) =>
+        Ok(await reader.ConfirmClauseAsync(id, input));
+    [HttpPost("clauses/{id:long}/reject")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Contracts.ClauseDto>>> Reject(long id, Conbase.Application.Contracts.ContractNoteInput input) =>
+        Ok(await reader.RejectClauseAsync(id, input));
+
+    // obligations & milestones
+    [HttpPost("contracts/{id:long}/obligations")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Contracts.ObligationDto>>> CreateObligation(long id,
+        Conbase.Application.Contracts.ObligationInput input) => Created(await obligations.CreateObligationAsync(id, input));
+    [HttpPut("obligations/{id:long}")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Contracts.ObligationDto>>> UpdateObligation(long id,
+        Conbase.Application.Contracts.ObligationInput input) => Ok(await obligations.UpdateObligationAsync(id, input));
+    [HttpPost("obligations/{id:long}/status")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Contracts.ObligationDto>>> ObligationStatus(long id,
+        Conbase.Application.Contracts.ObligationStatusInput input) => Ok(await obligations.SetObligationStatusAsync(id, input));
+    [HttpPost("contracts/{id:long}/milestones")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Contracts.ContractMilestoneDto>>> CreateMilestone(long id,
+        Conbase.Application.Contracts.ContractMilestoneInput input) => Created(await obligations.CreateMilestoneAsync(id, input));
+    [HttpPost("contract-milestones/{id:long}/status")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Contracts.ContractMilestoneDto>>> MilestoneStatus(long id,
+        Conbase.Application.Contracts.MilestoneStatusInput input) => Ok(await obligations.SetMilestoneStatusAsync(id, input));
+
+    // events
+    [HttpPost("contracts/{id:long}/events")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Contracts.ContractEventDto>>> CreateEvent(long id,
+        Conbase.Application.Contracts.ContractEventInput input) => Created(await obligations.CreateEventAsync(id, input));
+    [HttpPost("contract-events/{id:long}/notice")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Contracts.ContractEventDto>>> Notice(long id,
+        Conbase.Application.Contracts.EventNoticeInput input) => Ok(await obligations.RecordNoticeAsync(id, input));
+    [HttpPost("contract-events/{id:long}/close")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Contracts.ContractEventDto>>> CloseEvent(long id,
+        Conbase.Application.Contracts.ContractNoteInput input) => Ok(await obligations.CloseEventAsync(id, input));
+
+    // claims
+    public sealed record ClaimCreateBody(string ClaimType, string Title, string Basis, decimal? ClaimedAmount, int? ClaimedDays,
+        IReadOnlyList<Conbase.Application.Contracts.ContractClaimEvidenceInput>? Evidence);
+
+    [HttpPost("contracts/{id:long}/claims")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Contracts.ContractClaimDetail>>> CreateClaim(long id, ClaimCreateBody body) =>
+        Created(await claims.CreateAsync(id, new Conbase.Application.Contracts.ContractClaimInput(body.ClaimType, body.Title, body.Basis, body.ClaimedAmount,
+            body.ClaimedDays), body.Evidence));
+    [HttpGet("contract-claims/{id:long}")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Contracts.ContractClaimDetail>>> GetClaim(long id) => Ok(await claims.GetAsync(id));
+    [HttpPut("contract-claims/{id:long}")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Contracts.ContractClaimDetail>>> UpdateClaim(long id, Conbase.Application.Contracts.ContractClaimInput input) =>
+        Ok(await claims.UpdateAsync(id, input));
+    [HttpPost("contract-claims/{id:long}/evidence")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Contracts.ContractClaimDetail>>> AddEvidence(long id,
+        Conbase.Application.Contracts.ContractClaimEvidenceInput input) => Ok(await claims.AddEvidenceAsync(id, input));
+    [HttpDelete("contract-claims/{id:long}/evidence/{evidenceId:long}")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Contracts.ContractClaimDetail>>> RemoveEvidence(long id, long evidenceId) =>
+        Ok(await claims.RemoveEvidenceAsync(id, evidenceId));
+    [HttpPost("contract-claims/{id:long}/submit")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Contracts.ContractClaimDetail>>> SubmitClaim(long id) => Ok(await claims.SubmitForApprovalAsync(id));
+    [HttpPost("contract-claims/{id:long}/sent")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Contracts.ContractClaimDetail>>> ClaimSent(long id,
+        Conbase.Application.Contracts.ContractClaimSubmissionInput input) => Ok(await claims.RecordSubmissionAsync(id, input));
+    [HttpPost("contract-claims/{id:long}/decision")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Contracts.ContractClaimDetail>>> ClaimDecision(long id,
+        Conbase.Application.Contracts.ContractClaimDecisionInput input) => Ok(await claims.RecordDecisionAsync(id, input));
+    [HttpPost("contract-claims/{id:long}/close")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Contracts.ContractClaimDetail>>> CloseClaim(long id,
+        Conbase.Application.Contracts.ContractNoteInput input) => Ok(await claims.CloseAsync(id, input));
+}

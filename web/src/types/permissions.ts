@@ -18,7 +18,11 @@ export const P = {
     requestView: 'pur.request.view', requestCreate: 'pur.request.create', requestApprove: 'pur.request.approve',
     orderView: 'pur.order.view', orderManage: 'pur.order.manage', orderApprove: 'pur.order.approve',
   },
-  ctr: { view: 'ctr.contract.view', manage: 'ctr.contract.manage', approve: 'ctr.contract.approve', variationApprove: 'ctr.variation.approve' },
+  ctr: {
+    view: 'ctr.contract.view', manage: 'ctr.contract.manage', approve: 'ctr.contract.approve', variationApprove: 'ctr.variation.approve',
+    clauseAnalyze: 'ctr.clause.analyze', clauseConfirm: 'ctr.clause.confirm', obligationManage: 'ctr.obligation.manage', eventManage: 'ctr.event.manage',
+    claimManage: 'ctr.claim.manage', claimSubmit: 'ctr.claim.submit',
+  },
   sub: { packageView: 'sub.package.view', packageManage: 'sub.package.manage' },
   fin: {
     ledgerView: 'fin.ledger.view', budgetView: 'fin.budget.view', budgetManage: 'fin.budget.manage', budgetApprove: 'fin.budget.approve',

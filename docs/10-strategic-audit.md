@@ -305,7 +305,7 @@ Thứ tự trong prompt được giữ, chỉ điều chỉnh nội dung từng 
 |---|---|---|---|
 | **S0** ✅ | Audit (tài liệu này) | – | – |
 | **S1** ✅ | **Field + Cost Intelligence**: Field Issue hợp nhất + ảnh (`ops.SitePhoto`), báo cáo ngày theo khu vực/thiết bị, nháp offline; Cost: lợi nhuận dự án (HĐ + phát sinh − EAC), EAC có phương pháp, EV/CPI/SPI có điều kiện, ảnh chụp lợi nhuận theo kỳ, bộ phát hiện bất thường theo quy tắc + Profit Protection Agent (OBSERVE/RECOMMEND); sự kiện có version/correlation/dead-letter | Dữ liệu nền đã có; nâng cấp mang lại giá trị ngay | Cao |
-| **S2** | Contract & Claim: đọc hợp đồng có trích dẫn, nghĩa vụ, mốc (`prj.Milestone`), sự kiện, claim nháp | Cần cho Cashflow (mốc thanh toán) | Cao |
+| **S2** ✅ | Contract & Claim: đọc hợp đồng có trích dẫn, nghĩa vụ, mốc (`prj.Milestone`), sự kiện, claim nháp | Cần cho Cashflow (mốc thanh toán) | Cao |
 | **S3** | Cashflow: dự báo, kịch bản, vốn lưu động, CEO/CFO dashboard, Financing Agent | Dựa trên S1 + S2 | Cao |
 | **S4** | Tender: đọc HSMT, yêu cầu, Bid/No-Bid, kịch bản giá (dùng lại bộ đọc tài liệu S2 + lịch sử chi phí S1) | | Cao |
 | **S5** | Digital Twin: BIM upload/xử lý nền/viewer/mapping/4D/5D, agent BIM | Phụ thuộc WBS, tiến độ, chi phí đã chuẩn | Rất cao |
@@ -315,6 +315,8 @@ Thứ tự trong prompt được giữ, chỉ điều chỉnh nội dung từng 
 | **S9** | Unified Intelligence: orchestrator tổng hợp, CEO 360, rủi ro dự án, App Launcher, Global AI Command, dashboard vai trò | Cần các agent chuyên trách S1–S8 | Cao |
 
 **Trạng thái S1 (đã xong):** V010 (`ops.FieldIssue`, `fin.CostAnomaly`, `fin.ProfitSnapshot`, mở rộng `ops.SitePhoto` và `ai.BusinessEvent`), vấn đề hiện trường + ảnh + hàng chờ offline không trùng + bốn mắt, lợi nhuận/EAC/EV có điều kiện, 7 quy tắc bất thường có bằng chứng, quét định kỳ dưới danh tính hệ thống, sự kiện có version/correlation/dead-letter, 2 agent chỉ đọc (DRAFT). Chưa làm trong S1, chuyển sang bước sau: báo cáo ngày theo khu vực/thiết bị (vẫn dùng nhật ký công trường hiện có), ngưỡng quy tắc cấu hình theo tenant. Chi tiết: tài liệu 02 (luồng), 05 (quy tắc), 06 (API), 08 mục 1f (giới hạn).
+
+**Trạng thái S2 (đã xong):** V011 (`ctr.ContractAnalysis`, `ctr.ContractPage`, `ctr.Clause`, `ctr.Obligation`, `ctr.ContractEvent`, `ctr.Claim`, `ctr.ClaimEvidence`; mở rộng `prj.Milestone` với hợp đồng/điều khoản), bộ đọc PDF/Word/TXT theo trang, điều khoản có trích dẫn nguyên văn + trang + độ tin cậy, máy loại trích dẫn không khớp, trạng thái `AI_EXTRACTED → USER_CONFIRMED / REJECTED`, mâu thuẫn, nghĩa vụ/mốc/sự kiện với hạn thông báo và nhắc việc hệ thống, khiếu nại nháp → quy trình `CONTRACT_CLAIM` → người ghi nhận đã gửi, agent hợp đồng (DRAFT, OBSERVE). Ca kiểm thử bắt buộc “hợp đồng có điều khoản mâu thuẫn, AI đọc sai điều khoản” có trong `ContractIntelligenceTests` và E2E. Chưa làm: OCR cho bản scan, tính hạn theo ngày làm việc. Chi tiết: tài liệu 02, 05, 06, 07, 08 mục 1g.
 
 ## 8. Tiêu chí nghiệm thu chung cho mỗi giai đoạn S1–S9
 

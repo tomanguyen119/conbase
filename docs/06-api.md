@@ -336,6 +336,27 @@ Lỗi nghiệp vụ tiêu biểu (422/409): `ACCEPTANCE_EXCEEDS_CONTRACT`, `ACCE
 | POST | `/ai/os/events/{id}/requeue` | `ai.automation.manage` | Chỉ sự kiện `DEAD_LETTER`/`FAILED`, khác → 422 `EVENT_NOT_DEAD_LETTER` |
 | POST | `/ai/os/templates/s1-intelligence` | `ai.agent.manage` + `ai.automation.manage` + `core.role.manage` | Cài 2 agent S1 ở DRAFT; lần hai 409 `PILOT_INSTALLED` |
 
+## Contract & Claim Intelligence (S2) – `/api`
+| Phương thức | Đường dẫn | Quyền | Ghi chú |
+|---|---|---|---|
+| GET | `/contracts/{id}/intelligence` | `ctr.contract.view` | Tài liệu, lượt đọc, điều khoản, mâu thuẫn, nghĩa vụ, mốc, sự kiện, khiếu nại, `noticeDays` |
+| POST | `/contracts/{id}/analyses` | `ctr.clause.analyze` | `{documentId}` – tài liệu phải gắn hợp đồng, PDF/DOCX/TXT; trả `status` ANALYZED / TEXT_ONLY / NO_TEXT / FAILED + số đề xuất/giữ/loại |
+| GET | `/contract-analyses/{id}/pages/{pageNo}` | `ctr.contract.view` | Văn bản đúng một trang |
+| POST | `/contracts/{id}/clauses` | `ctr.clause.confirm` | Nhập tay (đã xác nhận); gắn bản đọc thì trích dẫn phải nguyên văn |
+| POST | `/clauses/{id}/confirm`, `/reject` | `ctr.clause.confirm` | Cần `rowVersion`; reject cần ghi chú; 422 `CLAUSE_NOT_PENDING`, `CLAUSE_CONFLICT`, `CLAUSE_IN_USE` |
+| POST, PUT | `/contracts/{id}/obligations`, `/obligations/{id}` | `ctr.obligation.manage` | Điều khoản căn cứ phải đã xác nhận (`CLAUSE_NOT_CONFIRMED`) |
+| POST | `/obligations/{id}/status` | `ctr.obligation.manage` | DONE / WAIVED (lý do) / OPEN (lý do); 422 `OBLIGATION_CLOSED` |
+| POST | `/contracts/{id}/milestones`, `/contract-milestones/{id}/status` | `ctr.obligation.manage` | Ghi vào `prj.Milestone`; ACHIEVED cần ngày ≤ hôm nay |
+| POST | `/contracts/{id}/events` | `ctr.event.manage` | Hợp đồng đang hiệu lực; hạn thông báo từ điều khoản đã xác nhận |
+| POST | `/contract-events/{id}/notice`, `/close` | `ctr.event.manage` | Người ghi nhận đã gửi thông báo (ngày + số công văn); đóng cần lý do |
+| POST | `/contracts/{id}/claims` | `ctr.claim.manage` | Nháp + căn cứ ban đầu tùy chọn |
+| GET, PUT | `/contract-claims/{id}` | xem / `ctr.claim.manage` | Chi tiết + cảnh báo (hạn thông báo, căn cứ không còn xác nhận…); sửa chỉ khi DRAFT |
+| POST, DELETE | `/contract-claims/{id}/evidence`, `/evidence/{evidenceId}` | `ctr.claim.manage` | CLAUSE (đã xác nhận) / EVENT / DOCUMENT / FIELD_ISSUE cùng dự án; trùng → 409 `EVIDENCE_EXISTS` |
+| POST | `/contract-claims/{id}/submit` | `ctr.claim.manage` | Trình quy trình `CONTRACT_CLAIM`; 422 `CLAIM_NEEDS_CLAUSE` / `CLAIM_NEEDS_FACT` |
+| POST | `/contract-claims/{id}/sent`, `/decision` | `ctr.claim.submit` | Ghi nhận do người thực hiện; trước khi duyệt → 422 `CLAIM_NOT_APPROVED` |
+| POST | `/contract-claims/{id}/close` | `ctr.claim.manage` | Hủy (nháp) / rút (đã duyệt, đã gửi) – cần lý do, không xóa |
+| POST | `/ai/os/templates/s2-contract` | `ai.agent.manage` + `ai.automation.manage` + `core.role.manage` | Cài CONTRACT_AGENT ở DRAFT/OBSERVE; lần hai 409 `PILOT_INSTALLED` |
+
 ## HrOnline – `/api/integrations/hronline` (quyền `core.integration.manage`)
 | Method | Đường dẫn | Ghi chú |
 |---|---|---|

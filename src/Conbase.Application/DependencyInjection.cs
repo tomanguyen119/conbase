@@ -50,6 +50,11 @@ public static class DependencyInjection
         services.AddScoped<Contracts.ContractService>();
         services.AddScoped<IWorkflowDocumentHandler, Contracts.ContractHandler>();
         services.AddScoped<IWorkflowDocumentHandler, Contracts.VariationHandler>();
+        services.AddScoped<Contracts.ContractIntelAccess>();
+        services.AddScoped<Contracts.ContractReaderService>();
+        services.AddScoped<Contracts.ContractObligationService>();
+        services.AddScoped<Contracts.ContractClaimService>();
+        services.AddScoped<IWorkflowDocumentHandler, Contracts.ContractClaimHandler>();
         services.AddScoped<Subcontracts.WorkPackageService>();
         services.AddScoped<Inventory.InventoryService>();
         services.AddScoped<Construction.ConstructionService>();
@@ -96,12 +101,15 @@ public static class DependencyInjection
         services.AddScoped<AiOs.AiTool, AiOs.Tools.ListCostAnomaliesTool>();
         services.AddScoped<AiOs.AiTool, AiOs.Tools.FieldSummaryTool>();
         services.AddScoped<AiOs.AiTool, AiOs.Tools.GetFieldIssueTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.ContractBriefTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.DraftClaimTool>();
         services.AddScoped<AiOs.ToolExecutionEngine>();
         services.AddScoped<AiOs.AgentRuntime>();
         services.AddScoped<AiOs.AiOsService>();
         services.AddScoped<AiOs.EvaluationService>();
         services.AddScoped<AiOs.ProcurementPilotService>();
         services.AddScoped<AiOs.IntelligencePilotService>();
+        services.AddScoped<AiOs.ContractPilotService>();
         services.AddSingleton<AiOs.AiOrchestrator>();
         services.AddSingleton<AiOs.AiEventDispatcher>();
         return services;

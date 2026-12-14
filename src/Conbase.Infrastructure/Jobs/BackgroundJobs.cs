@@ -202,6 +202,57 @@ public sealed class HrOnlineSyncScheduler(IServiceScopeFactory scopes, JobOption
 /// Cost Intelligence: every 6 hours each ACTIVE project gets its daily profit snapshot (once per day) and an anomaly scan. Runs per project in its own
 /// scope as the anonymous system actor, so a failure in one tenant never stops the others and no user permission is borrowed.
 /// </summary>
+/// <summary>
+/// S2: daily contract reminders – open obligations entering their 7-day window or overdue, and contract events whose notice deadline is near or passed.
+/// Runs once per company under the system identity of that company; each reminder is sent at most twice (before the deadline, once overdue).
+/// </summary>
+public sealed class ContractReminderScheduler(IServiceScopeFactory scopes, JobOptions job, ILogger<ContractReminderScheduler> logger) : BackgroundService
+{
+    public static readonly TimeSpan Interval = TimeSpan.FromHours(12);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!job.Enabled) return;
+        if (!await JobOptions.DelayAsync(TimeSpan.FromMinutes(3), stoppingToken)) return;
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try { await RunOnceAsync(stoppingToken); }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception ex) { logger.LogError(ex, "Contract reminder scheduler failed"); }
+            if (!await JobOptions.DelayAsync(Interval, stoppingToken)) return;
+        }
+    }
+
+    public async Task<int> RunOnceAsync(CancellationToken ct)
+    {
+        IReadOnlyList<(long TenantId, long CompanyId)> companies;
+        using (var scope = scopes.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.SystemActor>().ActFor(0, 0);
+            companies = await scope.ServiceProvider.GetRequiredService<Conbase.Application.Contracts.ContractObligationService>().ActiveCompaniesAsync();
+        }
+        var sent = 0;
+        foreach (var (tenantId, companyId) in companies)
+        {
+            ct.ThrowIfCancellationRequested();
+            using var scope = scopes.CreateScope();
+            scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.SystemActor>().ActFor(tenantId, companyId);
+            try
+            {
+                var db = scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.IDbSession>();
+                var svc = scope.ServiceProvider.GetRequiredService<Conbase.Application.Contracts.ContractObligationService>();
+                var (o, n) = await db.InTransactionAsync(() => svc.RunRemindersAsync());
+                sent += o + n;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex, "Contract reminders failed for company {CompanyId} (tenant {TenantId})", companyId, tenantId);
+            }
+        }
+        return sent;
+    }
+}
+
 public sealed class CostIntelligenceScheduler(IServiceScopeFactory scopes, JobOptions job, ILogger<CostIntelligenceScheduler> logger) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromHours(6);

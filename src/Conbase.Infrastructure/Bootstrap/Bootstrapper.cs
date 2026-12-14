@@ -32,7 +32,9 @@ public static class RoleTemplates
             || p is "pur.request.create" or "est.boq.view" or "ctr.contract.view" or "inv.stock.view" or "fin.budget.view" or "ai.assistant.use" or Permissions.Rfq.View
             || p is Permissions.Purchase.RequestView or Permissions.Purchase.OrderView or Permissions.Subcontract.PackageView or Permissions.Finance.LedgerView
                 or Permissions.Equipment.View or Permissions.Acceptance.ClaimView or Permissions.Finance.ReportView or Permissions.Finance.ProfitView
-                or Permissions.Report.View or Permissions.Report.Manage or Permissions.Report.DashboardManage),
+                or Permissions.Report.View or Permissions.Report.Manage or Permissions.Report.DashboardManage
+            || p is Permissions.Contract.ClauseAnalyze or Permissions.Contract.ClauseConfirm or Permissions.Contract.ObligationManage
+                or Permissions.Contract.EventManage or Permissions.Contract.ClaimManage or Permissions.Contract.ClaimSubmit),
         ("WAREHOUSE", "Kho – Thiết bị", "Thủ kho: nhập xuất, chuyển kho, kiểm kê; quản lý thiết bị, nhật ký máy, chi phí vận hành",
             p => p.StartsWith("inv.") || p.StartsWith("eqp.")
             || p is Permissions.Material.View or Permissions.Purchase.OrderView or Permissions.Project.View or Permissions.Core.PartnerView
@@ -41,10 +43,12 @@ public static class RoleTemplates
             || p is Permissions.Vendor.View or Permissions.Vendor.Manage or Permissions.Estimate.BoqView
             || p is Permissions.Subcontract.PackageView or Permissions.Subcontract.PackageManage or Permissions.Contract.View or Permissions.Contract.Manage
                 or Permissions.Finance.LedgerView or Permissions.Report.View or Permissions.Report.Manage or Permissions.Ai.Use
-            || p is Permissions.Core.PartnerView or Permissions.Core.PartnerManage or Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload),
+            || p is Permissions.Core.PartnerView or Permissions.Core.PartnerManage or Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload
+            || p is Permissions.Contract.ClauseAnalyze or Permissions.Contract.ClauseConfirm or Permissions.Contract.ObligationManage),
         ("SALES", "Kinh doanh – Đấu thầu", "Cơ hội, khách hàng, gói thầu, hồ sơ dự thầu", p => p.StartsWith("crm.") || p.StartsWith("tnd.package.")
             || p is Permissions.Core.PartnerView or Permissions.Core.PartnerManage or Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload
-                or Permissions.Estimate.BoqView or Permissions.Material.View or Permissions.Contract.View or Permissions.Contract.Manage),
+                or Permissions.Estimate.BoqView or Permissions.Material.View or Permissions.Contract.View or Permissions.Contract.Manage
+                or Permissions.Contract.ClauseAnalyze or Permissions.Contract.ClauseConfirm or Permissions.Contract.ObligationManage),
         ("QS", "Dự toán – QS", "BOQ, dự toán, mã chi phí, giá dự thầu", p => p.StartsWith("est.") && !p.EndsWith(".approve")
             || p is Permissions.Material.View or Permissions.Tender.View or Permissions.Project.View or Permissions.Core.PartnerView
                 or Permissions.Document.View or Permissions.Document.Upload or Permissions.Rfq.View
@@ -69,6 +73,9 @@ public static class RoleTemplates
         ("AI_AGENT_ANALYST", "AI – Agent phân tích", "Quyền tối thiểu cho agent phân tích chi phí/hiện trường: chỉ đọc dự án, sổ chi phí, báo cáo chi phí, lợi nhuận",
             p => p is Permissions.Project.View or Permissions.Finance.LedgerView or Permissions.Finance.ReportView or Permissions.Finance.ProfitView
                 or Permissions.Finance.BudgetView or Permissions.Material.View),
+        // least-privilege role for the S2 contract agent: read contracts/projects; may only PREPARE claim drafts (through a proposal a person confirms)
+        ("AI_AGENT_CONTRACT", "AI – Agent hợp đồng", "Quyền tối thiểu cho agent hợp đồng: đọc hợp đồng, điều khoản đã xác nhận, nghĩa vụ, sự kiện; lập hồ sơ khiếu nại NHÁP",
+            p => p is Permissions.Contract.View or Permissions.Project.View or Permissions.Contract.ClaimManage),
         ("VIEWER", "Chỉ xem", "Chỉ xem dữ liệu nghiệp vụ trong phạm vi (không gồm quản trị hệ thống)",
             p => p.EndsWith(".view") && (!p.StartsWith("core.") || p == Permissions.Core.PartnerView) && p != Permissions.Workflow.InstanceView && !p.StartsWith("ai.")),
     ];
@@ -159,6 +166,7 @@ public sealed class Bootstrapper(DatabaseOptions db, SeedOptions seed, IPassword
         ("PAYMENT_PLAN", "Phê duyệt kế hoạch thanh toán tuần", DocumentTypes.PaymentPlan, "Ban lãnh đạo phê duyệt kế hoạch chi"),
         ("BUDGET", "Phê duyệt ngân sách dự án", DocumentTypes.Budget, "Ban lãnh đạo phê duyệt ngân sách"),
         ("FINAL_SETTLEMENT", "Phê duyệt quyết toán – thanh lý hợp đồng", DocumentTypes.FinalSettlement, "Ban lãnh đạo phê duyệt quyết toán"),
+        ("CONTRACT_CLAIM", "Phê duyệt khiếu nại hợp đồng trước khi gửi", DocumentTypes.ContractClaim, "Ban lãnh đạo phê duyệt hồ sơ khiếu nại"),
     ];
 
     private static async Task<long> CreateRoleAsync(SqlConnection conn, SqlTransaction tx, long tenantId, long adminId, string code, string name, string desc,

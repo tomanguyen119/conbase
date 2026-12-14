@@ -79,7 +79,8 @@ public static class BusinessEventTypes
         PurchaseRequestCreated = "PurchaseRequest.Created", PurchaseRequestSubmitted = "PurchaseRequest.Submitted", PurchaseOrderApproved = "PurchaseOrder.Approved",
         InvoiceUploaded = "Invoice.Uploaded", InvoiceMismatchDetected = "Invoice.MismatchDetected", ContractExpiring = "Contract.Expiring",
         PaymentDue = "Payment.Due", InventoryBelowMinimum = "Inventory.BelowMinimum", TaskOverdue = "Task.Overdue",
-        FieldIssueCreated = "FieldIssue.Created", CostAnomalyDetected = "Cost.AnomalyDetected";
+        FieldIssueCreated = "FieldIssue.Created", CostAnomalyDetected = "Cost.AnomalyDetected",
+        ContractEventRecorded = "Contract.EventRecorded", ContractObligationDue = "Contract.ObligationDue";
 
     public sealed record Info(string EventType, string Description, string Source, bool Emitted);
 
@@ -102,6 +103,8 @@ public static class BusinessEventTypes
         new(TaskOverdue, "Việc phê duyệt quá hạn", "EventScanner (hằng ngày)", true),
         new(FieldIssueCreated, "Vấn đề hiện trường được báo cáo", "FieldIssueService.Create", true),
         new(CostAnomalyDetected, "Phát hiện bất thường chi phí mới", "CostIntelligenceService (quét bất thường)", true),
+        new(ContractEventRecorded, "Sự kiện hợp đồng được ghi nhận (có thể là căn cứ khiếu nại)", "ContractIntelligenceService (ghi sự kiện)", true),
+        new(ContractObligationDue, "Nghĩa vụ hợp đồng sắp đến hạn / quá hạn", "Nhắc nghĩa vụ hợp đồng (hằng ngày)", true),
     ];
 
     public static bool IsKnown(string type) => Catalogue.Any(c => c.EventType == type);

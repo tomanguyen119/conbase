@@ -79,10 +79,11 @@ public static class DocumentTypes
     public const string PurchaseOrder = "PURCHASE_ORDER";
     public const string PaymentClaim = "PAYMENT_CLAIM";
     public const string FinalSettlement = "FINAL_SETTLEMENT";
+    public const string ContractClaim = "CONTRACT_CLAIM";
 
     public static readonly string[] All =
         [ProjectActivation, PurchaseRequest, PurchaseOrder, PaymentPlan, QuoteAward, Contract, Budget, Acceptance, Variation, EstimateAdjustment, TenderPrice,
-         PaymentClaim, FinalSettlement];
+         PaymentClaim, FinalSettlement, ContractClaim];
 }
 
 public static class DocumentCategories
