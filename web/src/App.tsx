@@ -28,6 +28,11 @@ const MePage = lazy(() => import('./pages/account/MePage'));
 const UsersPage = lazy(() => import('./pages/admin/UsersPage'));
 const RolesPage = lazy(() => import('./pages/admin/RolesPage'));
 const AuditPage = lazy(() => import('./pages/admin/AuditPage'));
+const OrgPage = lazy(() => import('./pages/admin/OrgPage'));
+const PeriodsPage = lazy(() => import('./pages/admin/PeriodsPage'));
+const WorkflowConfigPage = lazy(() => import('./pages/admin/WorkflowConfigPage'));
+const HrOnlinePage = lazy(() => import('./pages/admin/HrOnlinePage'));
+const DelegationsPage = lazy(() => import('./pages/approvals/DelegationsPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 const ReportListPage = lazy(() => import('./pages/analytics/ReportPages').then(m => ({ default: m.ReportListPage })));
 const ReportEditorPage = lazy(() => import('./pages/analytics/ReportPages').then(m => ({ default: m.ReportEditorPage })));
@@ -209,6 +214,11 @@ const router = createBrowserRouter([
         { path: 'admin/users', element: S(<Gate perm={P.core.userView}><UsersPage /></Gate>) },
         { path: 'admin/roles', element: S(<Gate perm={P.core.roleView}><RolesPage /></Gate>) },
         { path: 'admin/audit', element: S(<Gate perm={P.core.auditView}><AuditPage /></Gate>) },
+        { path: 'admin/org', element: S(<Gate perm={P.core.companyView}><OrgPage /></Gate>) },
+        { path: 'admin/periods', element: S(<Gate perm={P.core.periodManage}><PeriodsPage /></Gate>) },
+        { path: 'admin/workflows', element: S(<Gate perm={P.wf.definitionManage}><WorkflowConfigPage /></Gate>) },
+        { path: 'admin/hronline', element: S(<Gate perm={P.core.integrationManage}><HrOnlinePage /></Gate>) },
+        { path: 'delegations', element: S(<DelegationsPage />) },
         { path: '*', element: S(<NotFoundPage />) },
       ],
     }],

@@ -1,4 +1,4 @@
-import { BarChart3, Bot, BotMessageSquare, LayoutGrid, Sparkles, Banknote, CalendarRange, ClipboardSignature, HandCoins, Landmark, Receipt, Wallet, Bell, Boxes, ClipboardCheck, ArrowLeftRight, Warehouse, Tractor, Building2, CheckSquare, FileSearch, FileSignature, FileText, ClipboardList, ShoppingCart, Network, FolderKanban, Gavel, LayoutDashboard, ScrollText, Shield, Target, Truck, Users, type LucideIcon } from 'lucide-react';
+import { Building, CalendarCheck, GitBranch, UserCheck, UsersRound, BarChart3, Bot, BotMessageSquare, LayoutGrid, Sparkles, Banknote, CalendarRange, ClipboardSignature, HandCoins, Landmark, Receipt, Wallet, Bell, Boxes, ClipboardCheck, ArrowLeftRight, Warehouse, Tractor, Building2, CheckSquare, FileSearch, FileSignature, FileText, ClipboardList, ShoppingCart, Network, FolderKanban, Gavel, LayoutDashboard, ScrollText, Shield, Target, Truck, Users, type LucideIcon } from 'lucide-react';
 import { P } from '../types/permissions';
 
 export interface NavItem { to: string; label: string; icon: LucideIcon; perms?: string[]; end?: boolean }
@@ -9,6 +9,7 @@ export const navGroups: NavGroup[] = [
   { label: 'Tổng quan', items: [
     { to: '/', label: 'Bảng điều khiển', icon: LayoutDashboard, end: true },
     { to: '/approvals', label: 'Phê duyệt', icon: CheckSquare },
+    { to: '/delegations', label: 'Ủy quyền phê duyệt', icon: UserCheck },
     { to: '/notifications', label: 'Thông báo', icon: Bell },
   ] },
   { label: 'Dự án', items: [
@@ -56,9 +57,13 @@ export const navGroups: NavGroup[] = [
     { to: '/materials', label: 'Vật tư', icon: Boxes, perms: [P.mat.view] },
   ] },
   { label: 'Quản trị', items: [
+    { to: '/admin/org', label: 'Cơ cấu tổ chức', icon: Building, perms: [P.core.companyView] },
     { to: '/admin/users', label: 'Người dùng', icon: Users, perms: [P.core.userView] },
     { to: '/admin/roles', label: 'Vai trò & quyền', icon: Shield, perms: [P.core.roleView] },
     { to: '/admin/audit', label: 'Nhật ký hệ thống', icon: ScrollText, perms: [P.core.auditView] },
+    { to: '/admin/periods', label: 'Kỳ kế toán', icon: CalendarCheck, perms: [P.core.periodManage] },
+    { to: '/admin/workflows', label: 'Quy trình phê duyệt', icon: GitBranch, perms: [P.wf.definitionManage] },
+    { to: '/admin/hronline', label: 'Tích hợp HrOnline', icon: UsersRound, perms: [P.core.integrationManage] },
     { to: '/admin/ai', label: 'Cấu hình AI', icon: Bot, perms: [P.ai.providerManage] },
   ] },
 ];
@@ -72,5 +77,6 @@ export const routeTitles: Record<string, string> = {
   'payment-plans': 'Kế hoạch chi tuần', 'payment-orders': 'Lệnh chi', 'bank-accounts': 'Tài khoản ngân hàng',
   portal: 'Cổng NCC', orders: 'Đơn đặt hàng', files: 'Tài liệu', profile: 'Hồ sơ năng lực', account: 'Tài khoản',
   reports: 'Báo cáo', dashboards: 'Bảng điều khiển động', ai: 'Trợ lý AI', proposals: 'Đề xuất của AI',
-  admin: 'Quản trị', users: 'Người dùng', roles: 'Vai trò & quyền', audit: 'Nhật ký hệ thống', me: 'Cá nhân', new: 'Tạo mới', edit: 'Chỉnh sửa',
+  admin: 'Quản trị', users: 'Người dùng', roles: 'Vai trò & quyền', audit: 'Nhật ký hệ thống', org: 'Cơ cấu tổ chức', periods: 'Kỳ kế toán', workflows: 'Quy trình phê duyệt', hronline: 'Tích hợp HrOnline',
+  delegations: 'Ủy quyền phê duyệt', me: 'Cá nhân', new: 'Tạo mới', edit: 'Chỉnh sửa',
 };

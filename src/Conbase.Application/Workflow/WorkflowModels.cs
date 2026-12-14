@@ -39,8 +39,29 @@ public sealed record InstanceDetail(long Id, string DocumentType, long DocumentI
 public sealed record TaskDetailItem(long Id, int StepNo, string StepName, long AssigneeUserId, string AssigneeName, string Status, DateTime? DueAt,
     DateTime? ActedAt, string? Comment);
 
+/// <summary>Minimal colleague card for picking a delegate (no e-mail/phone: visible to every internal user).</summary>
+public sealed record UserPick(long Id, string FullName, string UserName);
+public sealed record DelegationDto(long Id, long FromUserId, string FromUserName, long ToUserId, string ToUserName, string? DocumentType,
+    DateOnly StartDate, DateOnly EndDate, bool IsActive, DateTime CreatedAt);
+/// <summary>FromUserId is only honoured for holders of wf.delegation.manage; everyone else delegates their own approvals.</summary>
+public sealed record DelegationInput(long? FromUserId, long ToUserId, string? DocumentType, DateOnly StartDate, DateOnly EndDate);
+public sealed class DelegationQuery : ListQuery
+{
+    /// <summary>mine (default) | all (needs wf.delegation.manage)</summary>
+    public string? Box { get; set; }
+    public bool? ActiveOnly { get; set; }
+}
+
 public interface IWorkflowRepository
 {
+    Task<bool> RoleExistsAsync(long tenantId, long roleId);
+    Task<IReadOnlyList<UserPick>> DelegateCandidatesAsync(long tenantId, long companyId, long exceptUserId, string? search);
+    Task<bool> ScopeExistsAsync(long tenantId, long? companyId, long? branchId, long? projectId);
+    Task<PagedResult<DelegationDto>> ListDelegationsAsync(long tenantId, long? userId, bool activeOnly, ListQuery q, DateOnly today);
+    Task<DelegationDto?> GetDelegationAsync(long tenantId, long id);
+    Task<bool> DelegationOverlapsAsync(long tenantId, long fromUserId, string? documentType, DateOnly start, DateOnly end);
+    Task<long> InsertDelegationAsync(long tenantId, long fromUserId, DelegationInput input, long userId);
+    Task<bool> CancelDelegationAsync(long tenantId, long id, long userId);
     Task<IReadOnlyList<DefinitionDto>> ListDefinitionsAsync(long tenantId);
     Task<DefinitionDto?> GetDefinitionAsync(long tenantId, long id);
     Task<int> NextVersionAsync(long tenantId, string workflowCode);

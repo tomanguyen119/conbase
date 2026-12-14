@@ -419,7 +419,7 @@ public class AdminTests(ConbaseFactory f)
         var p = await admin.OkAsync(admin.PostAsync<FiscalPeriodDto>("/api/admin/fiscal-periods", new { periodCode = $"{year}-01", startDate = $"{year}-01-01", endDate = $"{year}-01-31" }));
         var overlap = await admin.PostAsync<FiscalPeriodDto>("/api/admin/fiscal-periods", new { periodCode = $"{year}-1X", startDate = $"{year}-01-15", endDate = $"{year}-02-14" });
         Assert.Equal("PERIOD_OVERLAP", overlap.Error!.Code);
-        await admin.OkAsync(admin.PostAsync<bool>($"/api/admin/fiscal-periods/{p.Id}/close", null));
+        await admin.OkAsync(admin.PostAsync<FiscalPeriodDto>($"/api/admin/fiscal-periods/{p.Id}/close", null));
         var list = await admin.OkAsync(admin.GetAsync<List<FiscalPeriodDto>>("/api/admin/fiscal-periods"));
         Assert.True(list.Single(x => x.Id == p.Id).IsClosed);
     }

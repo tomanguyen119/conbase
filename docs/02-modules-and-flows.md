@@ -4,7 +4,7 @@ Trạng thái: ✅ chạy thật (API + UI + test) · 🗄️ đã có lược �
 
 | # | Phân hệ | Schema / bảng chính | Trạng thái |
 |---|---|---|---|
-| M01 | Quản trị hệ thống, RBAC | `core`: Tenant, Company, Branch, Department, AppUser, UserCompany, Role, Permission, RolePermission, UserGroup, RoleAssignment, RefreshToken, LoginLog, AuditLog, FiscalPeriod, NumberSequence, Setting, Lookup*, Notification, OutboxMessage, IntegrationEndpoint, ApiClient | ✅ (trừ màn hình công ty/chi nhánh/kỳ kế toán – có API) |
+| M01 | Quản trị hệ thống, RBAC | `core`: Tenant, Company, Branch, Department, AppUser, UserCompany, Role, Permission, RolePermission, UserGroup, RoleAssignment, RefreshToken, LoginLog, AuditLog, FiscalPeriod, NumberSequence, Setting, Lookup*, Notification, OutboxMessage, IntegrationEndpoint, ApiClient; `HrEmployee`, `IntegrationSyncRun` (V008) | ✅ |
 | M01b | Đối tác dùng chung | `core.Partner`, PartnerContact, PartnerBankAccount, PartnerEvaluation | ✅ (đánh giá NCC 🗄️) |
 | M02 | CRM & cơ hội | `crm`: Opportunity, Activity, CapabilityProfile | ✅ cơ hội, pipeline, hoạt động (hồ sơ năng lực 🗄️) |
 | M03 | Đấu thầu | `tnd`: TenderPackage, TenderTask, PriceRevision, Competitor | ✅ |
@@ -186,6 +186,29 @@ flowchart LR
 - Nếu không cấu hình `Security__SecretKey`, khóa mã hóa API key được dẫn xuất (HKDF) từ `Jwt__SigningKey` – đổi khóa JWT thì phải nhập lại API key.
 - Dữ liệu gửi tới nhà cung cấp AI chỉ gồm phần người hỏi được phép xem, nhưng **có rời khỏi hệ thống** – chọn nhà cung cấp/vùng dữ liệu theo chính sách của doanh nghiệp.
 - Trợ lý không truy cập tài liệu đính kèm và không gửi e-mail/tin nhắn.
+
+## Luồng đã chạy thật (giai đoạn 7) – điều kiện “xong”: cấu hình hoàn toàn trên giao diện; người nghỉ việc bị khóa ở lần đồng bộ kế tiếp; dữ liệu nhân sự một nguồn
+
+### Cơ cấu tổ chức & kỳ kế toán
+1. Quản trị dựng công ty → chi nhánh → phòng ban (cây; chặn vòng lặp cha–con ở cả công ty và phòng ban).
+2. Kỳ kế toán: “Tạo 12 kỳ” cho một năm → khóa sổ lần lượt theo tháng (không bỏ qua kỳ trước) → khi cần điều chỉnh, người có `core.period.reopen` mở lại kỳ khóa gần nhất kèm lý do (nhật ký `REOPEN_PERIOD`). Mọi chứng từ tài chính có ngày trong kỳ khóa bị từ chối `PERIOD_CLOSED`.
+
+### Quy trình phê duyệt
+1. Thiết kế quy trình theo loại chứng từ + phạm vi (công ty/chi nhánh/dự án) + khoảng giá trị + ưu tiên; mỗi bước: người duyệt (vai trò, người cụ thể, quản lý dự án, trưởng phòng, quản lý trực tiếp), ANY/ALL, ngưỡng giá trị của bước, SLA, vai trò leo thang.
+2. Lưu = phiên bản mới; chứng từ đang duyệt giữ phiên bản cũ. Tắt quy trình không ảnh hưởng chứng từ đang duyệt.
+3. Quá SLA: nhắc người duyệt (tối đa 3 lần, cách ≥ 4 giờ); quá 2 lần SLA: báo một lần cho vai trò leo thang (lịch sử `ESCALATE`), không tự duyệt.
+4. Ủy quyền: trong thời gian ủy quyền (theo loại chứng từ hoặc tất cả), bước duyệt **mới** của người ủy quyền giao cho người nhận (`DelegatedFromUserId`); nếu người nhận chính là người trình thì vẫn giao cho người ủy quyền.
+
+### HrOnline (một nguồn dữ liệu nhân sự)
+1. Cấu hình địa chỉ + khóa (mã hóa) + công ty nhận cơ cấu → kiểm tra → đồng bộ (thủ công hoặc theo chu kỳ).
+2. Phòng ban/nhân viên của HrOnline được phản chiếu; tài khoản Conbase liên kết theo e-mail hoặc liên kết tay; phòng ban của tài khoản theo HrOnline; trưởng phòng theo HrOnline.
+3. Nhân viên nghỉ việc ở HrOnline → lần đồng bộ kế tiếp khóa tài khoản, thu hồi phiên; số việc phê duyệt còn treo của họ được báo để giao lại.
+4. Chi phí nhân công: chọn kỳ đang mở → lấy theo dự án từ HrOnline → ghi INCURRED qua nghiệp vụ nhập chi phí nhân công (mỗi lô × dự án một lần; dự án không khớp mã được báo lỗi, không ghi).
+
+### Thay đổi CSDL (migration viết tay `V008__phase7_platform_hr.sql`, không thuộc mô hình tự sinh ở tài liệu 03)
+- `core.IntegrationEndpoint` thêm `CompanyId`, `AutoLockLeavers`, `SyncIntervalMinutes` (CHECK 15–10080), `LastSyncAt`, `LastSyncStatus`; unique một kết nối HRONLINE mỗi tenant.
+- `core.HrEmployee`: bản sao nhân viên HrOnline (unique `(TenantId, EmployeeRef)`, một tài khoản ↔ một nhân viên); `core.IntegrationSyncRun`: nhật ký mỗi lần đồng bộ (loại, khởi chạy, trạng thái, thống kê).
+- Unique `AppUser(TenantId, HrOnlineEmployeeRef)` và `Department(CompanyId, HrOnlineRef)`; `wf.WorkflowTask.EscalatedAt`.
 
 ## Quy tắc then chốt đã khóa ở CSDL (giai đoạn 5–6)
 - **Nghiệm thu → thanh toán:** KL nghiệm thu lũy kế ≤ KL hợp đồng + phát sinh (CHECK); một biên bản nghiệm thu chỉ vào một hồ sơ thanh toán (unique).

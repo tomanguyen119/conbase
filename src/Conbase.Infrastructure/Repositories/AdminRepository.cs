@@ -318,6 +318,10 @@ public sealed class AdminRepository(IDbSession db) : RepositoryBase(db), IAdminR
     public Task<FiscalPeriodDto?> GetPeriodAsync(long tenantId, long companyId, long id) =>
         FirstAsync<FiscalPeriodDto>($"{PeriodSelect} WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @id AND IsDeleted = 0", new { tenantId, companyId, id });
 
+    public Task<FiscalPeriodDto?> GetPeriodForUpdateAsync(long tenantId, long companyId, long id) =>
+        FirstAsync<FiscalPeriodDto>("SELECT Id, PeriodCode, StartDate, EndDate, IsClosed, ClosedAt FROM core.FiscalPeriod WITH (UPDLOCK, HOLDLOCK) WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @id AND IsDeleted = 0",
+            new { tenantId, companyId, id });
+
     public async Task<bool> PeriodOverlapsAsync(long tenantId, long companyId, DateOnly start, DateOnly end) =>
         await ScalarAsync<int>("SELECT COUNT(*) FROM core.FiscalPeriod WHERE TenantId = @tenantId AND CompanyId = @companyId AND IsDeleted = 0 AND StartDate <= @end AND EndDate >= @start",
             new { tenantId, companyId, start, end }) > 0;

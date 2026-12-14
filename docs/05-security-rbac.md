@@ -103,6 +103,18 @@ Quyền mới: `acp.acceptance.view/manage/approve`, `acp.claim.view/manage/cert
 
 Quyền mới: `rpt.report.view/manage`, `rpt.dashboard.manage`, `rpt.datasource.manage`; `ai.assistant.use`, `ai.provider.manage`, `ai.action.confirm`. Migration `V007__phase6_analytics_ai.sql` cấp cho vai trò mẫu (Ban lãnh đạo có `ai.action.confirm`; Kế toán/PM/Cung ứng có quyền dựng báo cáo; Người xem chỉ xem báo cáo).
 
+## Quy tắc quản trị nền tảng & tích hợp (giai đoạn 7)
+| Quy tắc | Cơ chế | Test |
+|---|---|---|
+| Khóa sổ không bị lách | Khóa theo thứ tự; mở lại cần quyền riêng `core.period.reopen` + lý do (ghi nhật ký); các phân hệ tài chính kiểm tra `PERIOD_CLOSED` | `PlatformTests`, E2E |
+| Không vượt quyền khi cấu hình quy trình | Vai trò/người duyệt/vai trò leo thang/phạm vi phải thuộc tenant; người trình không bao giờ tự duyệt (kể cả khi được ủy quyền) | `PlatformTests` |
+| Ủy quyền có kiểm soát | Chỉ ủy quyền của chính mình; thay người khác hoặc xem toàn công ty cần `wf.delegation.manage`; hủy của người khác → 404; danh sách đồng nghiệp chỉ trả tên, không e-mail/điện thoại; người dùng cổng NCC bị từ chối | `PlatformTests`, E2E |
+| Người nghỉ việc mất quyền truy cập | Đồng bộ HrOnline khóa tài khoản, đổi security stamp, thu hồi refresh token (lý do `HR_TERMINATED`); không bao giờ khóa người đang thao tác | `HrOnlineTests`, E2E |
+| Bí mật tích hợp | Khóa HrOnline mã hóa AES-GCM, không trả về/không ghi nhật ký; chỉ `https://` (hoặc loopback); lỗi HrOnline không lộ nội dung phản hồi | `HrOnlineTests`, E2E |
+| Việc nền không mượn danh tính | Đồng bộ theo lịch chạy với `SystemActor` (UserId 0 → mọi kiểm tra quyền đều từ chối, nhật ký ghi hệ thống) | `HrOnlineTests` |
+
+Quyền mới: `core.period.reopen`, `core.integration.manage`, `wf.delegation.manage` (quản trị viên tenant có sẵn; cấp cho vai trò khác ở “Vai trò & quyền”).
+
 ## Các bảo vệ khác
 - SQL luôn tham số hóa; cột sắp xếp lấy từ whitelist; `LIKE` được escape.
 - Header `X-Company-Id` kiểm tra với `core.UserCompany`.

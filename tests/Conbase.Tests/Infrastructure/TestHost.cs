@@ -48,10 +48,15 @@ public sealed class ConbaseFactory : WebApplicationFactory<Program>, IAsyncLifet
         };
         foreach (var (key, value) in settings) builder.UseSetting(key, value);
         // the AI provider is never called for real in tests
-        builder.ConfigureTestServices(s => s.AddHttpClient("llm").ConfigurePrimaryHttpMessageHandler(() => new ScriptedLlmHandler(Llm)));
+        builder.ConfigureTestServices(s =>
+        {
+            s.AddHttpClient("llm").ConfigurePrimaryHttpMessageHandler(() => new ScriptedLlmHandler(Llm));
+            s.AddHttpClient("hronline").ConfigurePrimaryHttpMessageHandler(() => new FakeHrOnlineHandler(Hr)); // HrOnline is never called for real
+        });
     }
 
     public ScriptedLlm Llm { get; } = new();
+    public FakeHrOnline Hr { get; } = new();
 
     public Task InitializeAsync()
     {

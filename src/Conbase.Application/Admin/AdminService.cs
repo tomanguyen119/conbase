@@ -48,6 +48,17 @@ public sealed partial class AdminService(
         return v;
     }
 
+    /// <summary>True when making <paramref name="parent"/> the parent of <paramref name="self"/> would close a loop in the tree.</summary>
+    internal static bool CreatesCycle(long self, long parent, IReadOnlyDictionary<long, long?> parents)
+    {
+        var seen = new HashSet<long>();
+        for (long? cur = parent; cur is { } c; cur = parents.GetValueOrDefault(c))
+        {
+            if (c == self || !seen.Add(c)) return true;
+        }
+        return false;
+    }
+
     // ------------------------------------------------------------ companies
     public async Task<IReadOnlyList<CompanyDto>> ListCompaniesAsync()
     {
@@ -76,6 +87,9 @@ public sealed partial class AdminService(
         var before = await repo.GetCompanyAsync(me.TenantId, id) ?? throw new NotFoundException("Công ty", id);
         var (clean, currencyId) = await ValidateCompanyAsync(input, id);
         if (clean.ParentCompanyId == id) throw ValidationException.For("parentCompanyId", "Công ty không thể là công ty mẹ của chính nó.");
+        if (clean.ParentCompanyId is { } parent
+            && CreatesCycle(id, parent, (await repo.ListCompaniesAsync(me.TenantId)).ToDictionary(c => c.Id, c => c.ParentCompanyId)))
+            throw ValidationException.For("parentCompanyId", "Không thể chọn công ty con làm công ty mẹ.");
         return await db.InTransactionAsync(async () =>
         {
             await repo.UpdateCompanyAsync(me.TenantId, id, clean, currencyId, me.UserId);
@@ -159,6 +173,11 @@ public sealed partial class AdminService(
         {
             if (parent == id) throw ValidationException.For("parentDepartmentId", "Phòng ban cha không hợp lệ.");
             if (await repo.GetDepartmentAsync(me.TenantId, me.CompanyId, parent) is null) throw ValidationException.For("parentDepartmentId", "Phòng ban cha không tồn tại.");
+            if (id is { } self)
+            {
+                var all = (await repo.ListDepartmentsAsync(me.TenantId, me.CompanyId)).ToDictionary(d => d.Id, d => d.ParentDepartmentId);
+                if (CreatesCycle(self, parent, all)) throw ValidationException.For("parentDepartmentId", "Không thể chọn phòng ban cấp dưới làm phòng ban cha.");
+            }
         }
         if (clean.BranchId is { } b && await repo.GetBranchAsync(me.TenantId, me.CompanyId, b) is null)
             throw ValidationException.For("branchId", "Chi nhánh không tồn tại.");
@@ -392,14 +411,68 @@ public sealed partial class AdminService(
         });
     }
 
-    public async Task SetPeriodClosedAsync(long id, bool closed)
+    /// <summary>
+    /// Creates the missing monthly periods (code yyyy-MM) of a calendar year. Months that already overlap an existing period are skipped,
+    /// so running it twice is harmless.
+    /// </summary>
+    public async Task<IReadOnlyList<FiscalPeriodDto>> GenerateYearAsync(GenerateYearInput input)
     {
         await authz.EnsurePermissionAsync(Permissions.Core.PeriodManage);
-        var before = await repo.GetPeriodAsync(me.TenantId, me.CompanyId, id) ?? throw new NotFoundException("Kỳ kế toán", id);
-        await db.InTransactionAsync(async () =>
+        if (input.Year is < 2000 or > 2100) throw ValidationException.For("year", "Năm không hợp lệ.");
+        return await db.InTransactionAsync(async () =>
         {
-            await repo.SetPeriodClosedAsync(me.TenantId, me.CompanyId, id, closed, me.UserId);
-            await audit.WriteAsync(closed ? "CLOSE_PERIOD" : "REOPEN_PERIOD", "core.FiscalPeriod", id, before, new { closed });
+            var created = new List<FiscalPeriodDto>();
+            for (var m = 1; m <= 12; m++)
+            {
+                var start = new DateOnly(input.Year, m, 1);
+                var end = start.AddMonths(1).AddDays(-1);
+                if (await repo.PeriodOverlapsAsync(me.TenantId, me.CompanyId, start, end)) continue;
+                var id = await repo.InsertPeriodAsync(me.TenantId, me.CompanyId, new FiscalPeriodInput($"{input.Year}-{m:00}", start, end), me.UserId);
+                var p = (await repo.GetPeriodAsync(me.TenantId, me.CompanyId, id))!;
+                await audit.WriteAsync("CREATE", "core.FiscalPeriod", id, null, p);
+                created.Add(p);
+            }
+            return created;
+        });
+    }
+
+    /// <summary>
+    /// Closing locks every posting dated inside the period. Within a calendar year periods close in order
+    /// (an earlier open period cannot be skipped) and reopen in reverse order (only the latest closed one).
+    /// </summary>
+    public async Task<FiscalPeriodDto> ClosePeriodAsync(long id, PeriodActionInput input)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Core.PeriodManage);
+        var reason = Optional(input.Reason, "reason", 500);
+        return await db.InTransactionAsync(async () =>
+        {
+            var p = await repo.GetPeriodForUpdateAsync(me.TenantId, me.CompanyId, id) ?? throw new NotFoundException("Kỳ kế toán", id);
+            if (p.IsClosed) throw new ConflictException("Kỳ đã khóa sổ.", "PERIOD_ALREADY_CLOSED");
+            var sameYear = (await repo.ListPeriodsAsync(me.TenantId, me.CompanyId)).Where(x => x.StartDate.Year == p.StartDate.Year);
+            if (sameYear.FirstOrDefault(x => x.StartDate < p.StartDate && !x.IsClosed) is { } open)
+                throw new BusinessRuleException("PERIOD_SEQUENCE", $"Phải khóa kỳ {open.PeriodCode} trước kỳ {p.PeriodCode}.");
+            await repo.SetPeriodClosedAsync(me.TenantId, me.CompanyId, id, true, me.UserId);
+            var after = (await repo.GetPeriodAsync(me.TenantId, me.CompanyId, id))!;
+            await audit.WriteAsync("CLOSE_PERIOD", "core.FiscalPeriod", id, p, new { after.IsClosed, reason });
+            return after;
+        });
+    }
+
+    public async Task<FiscalPeriodDto> ReopenPeriodAsync(long id, PeriodActionInput input)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Core.PeriodReopen);
+        var reason = Optional(input.Reason, "reason", 500) ?? throw ValidationException.For("reason", "Nhập lý do mở lại kỳ.");
+        return await db.InTransactionAsync(async () =>
+        {
+            var p = await repo.GetPeriodForUpdateAsync(me.TenantId, me.CompanyId, id) ?? throw new NotFoundException("Kỳ kế toán", id);
+            if (!p.IsClosed) throw new ConflictException("Kỳ đang mở.", "PERIOD_NOT_CLOSED");
+            var sameYear = (await repo.ListPeriodsAsync(me.TenantId, me.CompanyId)).Where(x => x.StartDate.Year == p.StartDate.Year);
+            if (sameYear.FirstOrDefault(x => x.StartDate > p.StartDate && x.IsClosed) is { } later)
+                throw new BusinessRuleException("PERIOD_SEQUENCE", $"Phải mở lại kỳ {later.PeriodCode} trước.");
+            await repo.SetPeriodClosedAsync(me.TenantId, me.CompanyId, id, false, me.UserId);
+            var after = (await repo.GetPeriodAsync(me.TenantId, me.CompanyId, id))!;
+            await audit.WriteAsync("REOPEN_PERIOD", "core.FiscalPeriod", id, p, new { after.IsClosed, reason });
+            return after;
         });
     }
 

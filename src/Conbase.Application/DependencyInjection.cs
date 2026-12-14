@@ -75,6 +75,7 @@ public static class DependencyInjection
         services.AddScoped<Ai.AiAdminService>();
         services.AddScoped<Ai.AiToolbox>();
         services.AddScoped<Ai.AiAssistantService>();
+        services.AddScoped<Integrations.HrOnlineService>();
         return services;
     }
 }

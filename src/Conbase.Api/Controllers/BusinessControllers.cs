@@ -81,6 +81,12 @@ public sealed class WorkflowController(WorkflowService svc) : ApiControllerBase
 {
     [HttpGet("definitions")] public async Task<ActionResult<ApiResponse<IReadOnlyList<DefinitionDto>>>> Definitions() => Ok(await svc.ListDefinitionsAsync());
     [HttpPost("definitions")] public async Task<ActionResult<ApiResponse<DefinitionDto>>> SaveDefinition(DefinitionInput input) => Created(await svc.SaveDefinitionAsync(input));
+    [HttpPost("definitions/{id:long}/deactivate")] public async Task<ActionResult<ApiResponse<DefinitionDto>>> Deactivate(long id) => Ok(await svc.DeactivateDefinitionAsync(id));
+    [HttpGet("document-types")] public ActionResult<ApiResponse<IReadOnlyList<string>>> DocumentTypeList() => Ok(WorkflowService.DocumentTypeList);
+    [HttpGet("delegate-candidates")] public async Task<ActionResult<ApiResponse<IReadOnlyList<UserPick>>>> DelegateCandidates([FromQuery] string? search) => Ok(await svc.DelegateCandidatesAsync(search));
+    [HttpGet("delegations")] public async Task<ActionResult<ApiResponse<PagedResult<DelegationDto>>>> Delegations([FromQuery] DelegationQuery q) => Ok(await svc.ListDelegationsAsync(q));
+    [HttpPost("delegations")] public async Task<ActionResult<ApiResponse<DelegationDto>>> Delegate(DelegationInput input) => Created(await svc.CreateDelegationAsync(input));
+    [HttpPost("delegations/{id:long}/cancel")] public async Task<ActionResult<ApiResponse<DelegationDto>>> CancelDelegation(long id) => Ok(await svc.CancelDelegationAsync(id));
     [HttpGet("tasks")] public async Task<ActionResult<ApiResponse<PagedResult<TaskListItem>>>> MyTasks([FromQuery] TaskQuery q) => Ok(await svc.MyTasksAsync(q));
     [HttpPost("tasks/{taskId:long}/act")] public async Task<ActionResult<ApiResponse<InstanceDetail>>> Act(long taskId, ActRequest req) => Ok(await svc.ActAsync(taskId, req));
     [HttpGet("instances/{id:long}")] public async Task<ActionResult<ApiResponse<InstanceDetail>>> Instance(long id) => Ok(await svc.GetInstanceAsync(id));

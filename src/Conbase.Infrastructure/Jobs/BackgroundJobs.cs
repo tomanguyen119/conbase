@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Net.Mail;
 using Conbase.Infrastructure.Data;
@@ -113,6 +114,86 @@ public sealed class WorkflowSlaMonitor(DatabaseOptions db, JobOptions job, ILogg
             SELECT TenantId, Assignee, N'APPROVAL', LEFT(N'Quá hạn phê duyệt: ' + ISNULL(Title, N''), 255), N'wf.WorkflowInstance', InstanceId FROM @due;
             INSERT wf.WorkflowHistory(TenantId, InstanceId, TaskId, Action, Comment)
             SELECT TenantId, InstanceId, TaskId, N'REMIND', N'Nhắc việc tự động (quá SLA)' FROM @due;
+            """) + await EscalateAsync(conn);
+    }
+
+    /// <summary>
+    /// Escalation: a task still pending one more SLA period after its due date (i.e. 2 × SLA after it was assigned) is escalated once
+    /// to the step's EscalateToRoleId – those users are notified and the history records ESCALATE. The task itself stays with its
+    /// approver (escalation informs, it never approves on anyone's behalf).
+    /// </summary>
+    public static Task<int> EscalateAsync(SqlConnection conn) =>
+        conn.ExecuteAsync("""
+            DECLARE @esc TABLE (TaskId bigint, TenantId bigint, CompanyId bigint, RoleId bigint, Assignee bigint, SubmittedBy bigint, Title nvarchar(255), InstanceId bigint);
+            UPDATE TOP (500) t SET EscalatedAt = sysutcdatetime()
+            OUTPUT inserted.Id, inserted.TenantId, i.CompanyId, s.EscalateToRoleId, inserted.AssigneeUserId, i.SubmittedBy, i.Title, inserted.InstanceId INTO @esc
+            FROM wf.WorkflowTask t JOIN wf.WorkflowInstance i ON i.Id = t.InstanceId JOIN wf.WorkflowStep s ON s.Id = t.StepId
+            WHERE t.Status = N'PENDING' AND i.Status = N'PENDING' AND t.EscalatedAt IS NULL AND s.EscalateToRoleId IS NOT NULL AND s.SlaHours IS NOT NULL
+              AND t.DueAt < DATEADD(HOUR, -s.SlaHours, sysutcdatetime());
+            -- one notification per escalation user and document (a step with several approvers escalates as one), never to a current
+            -- approver of that document or to its submitter
+            INSERT core.Notification(TenantId, UserId, Category, Title, Body, EntityName, EntityId)
+            SELECT DISTINCT e.TenantId, u.Id, N'APPROVAL', LEFT(N'Leo thang phê duyệt quá hạn: ' + ISNULL(e.Title, N''), 255),
+                   N'Phê duyệt đã quá 2 lần thời hạn SLA – cần đôn đốc người duyệt.', N'wf.WorkflowInstance', e.InstanceId
+            FROM @esc e
+            JOIN core.RoleAssignment a ON a.TenantId = e.TenantId AND a.RoleId = e.RoleId AND a.IsDeleted = 0
+                 AND (a.ValidFrom IS NULL OR a.ValidFrom <= CAST(sysutcdatetime() AS date)) AND (a.ValidTo IS NULL OR a.ValidTo >= CAST(sysutcdatetime() AS date))
+            LEFT JOIN core.UserGroupMember gm ON gm.GroupId = a.GroupId
+            JOIN core.AppUser u ON u.Id = COALESCE(a.UserId, gm.UserId) AND u.IsDeleted = 0 AND u.Status = N'ACTIVE' AND u.IsLocked = 0 AND u.UserType = N'INTERNAL'
+            WHERE u.Id <> e.SubmittedBy
+              AND NOT EXISTS (SELECT 1 FROM @esc x WHERE x.InstanceId = e.InstanceId AND x.Assignee = u.Id)
+              AND NOT EXISTS (SELECT 1 FROM wf.WorkflowTask pt WHERE pt.InstanceId = e.InstanceId AND pt.Status = N'PENDING' AND pt.AssigneeUserId = u.Id)
+              AND EXISTS (SELECT 1 FROM core.UserCompany uc WHERE uc.UserId = u.Id AND uc.CompanyId = e.CompanyId);
+            INSERT wf.WorkflowHistory(TenantId, InstanceId, TaskId, Action, Comment)
+            SELECT TenantId, InstanceId, MIN(TaskId), N'ESCALATE', N'Leo thang tự động (quá 2 lần SLA)' FROM @esc GROUP BY TenantId, InstanceId;
             """);
+}
+
+/// <summary>
+/// Runs the HrOnline directory sync for every tenant whose endpoint is due (SyncIntervalMinutes elapsed since LastSyncAt).
+/// Each tenant runs in its own DI scope under a <see cref="Conbase.Application.Abstractions.SystemActor"/>, so no request user is
+/// borrowed and every write is audited as the system. A failure in one tenant never stops the others.
+/// </summary>
+public sealed class HrOnlineSyncScheduler(IServiceScopeFactory scopes, JobOptions job, ILogger<HrOnlineSyncScheduler> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!job.Enabled) return;
+        if (!await JobOptions.DelayAsync(TimeSpan.FromSeconds(30), stoppingToken)) return; // let migrations/bootstrap finish first
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try { await RunOnceAsync(stoppingToken); }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception ex) { logger.LogError(ex, "HrOnline scheduler failed"); }
+            if (!await JobOptions.DelayAsync(TimeSpan.FromSeconds(Math.Max(job.IntervalSeconds, 60)), stoppingToken)) return;
+        }
+    }
+
+    public async Task<int> RunOnceAsync(CancellationToken ct)
+    {
+        IReadOnlyList<Conbase.Application.Integrations.DueEndpoint> due;
+        using (var scope = scopes.CreateScope())
+        {
+            var repo = scope.ServiceProvider.GetRequiredService<Conbase.Application.Integrations.IHrOnlineRepository>();
+            var clock = scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.IClock>();
+            due = await repo.DueEndpointsAsync(clock.UtcNow);
+        }
+        var ran = 0;
+        foreach (var ep in due)
+        {
+            ct.ThrowIfCancellationRequested();
+            using var scope = scopes.CreateScope();
+            scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.SystemActor>().ActFor(ep.TenantId, ep.CompanyId);
+            try
+            {
+                await scope.ServiceProvider.GetRequiredService<Conbase.Application.Integrations.HrOnlineService>().RunDirectoryAsync("SCHEDULE");
+                ran++;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex, "HrOnline scheduled sync failed for tenant {TenantId}", ep.TenantId);
+            }
+        }
+        return ran;
     }
 }

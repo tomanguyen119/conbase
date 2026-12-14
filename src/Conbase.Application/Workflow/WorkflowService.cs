@@ -45,7 +45,20 @@ public sealed class WorkflowService(
             if (s.ApproverType == "ROLE" && s.ApproverRoleId is null) throw ValidationException.For("steps.approverRoleId", "Chọn vai trò phê duyệt.");
             if (s.ApproverType == "USER" && s.ApproverUserId is null) throw ValidationException.For("steps.approverUserId", "Chọn người phê duyệt.");
             if (s.SlaHours is < 1) throw ValidationException.For("steps.slaHours", "SLA phải ≥ 1 giờ.");
+            if (s.MinAmount is < 0) throw ValidationException.For("steps.minAmount", "Ngưỡng giá trị không được âm.");
+            // every referenced role/user must belong to this tenant (ids from another tenant are refused, not silently stored)
+            if (s.ApproverType == "ROLE" && !await repo.RoleExistsAsync(me.TenantId, s.ApproverRoleId!.Value))
+                throw ValidationException.For("steps.approverRoleId", "Vai trò phê duyệt không tồn tại.");
+            if (s.ApproverType == "USER" && !await repo.IsActiveInternalUserAsync(me.TenantId, s.ApproverUserId!.Value))
+                throw ValidationException.For("steps.approverUserId", "Người phê duyệt phải là người dùng nội bộ đang hoạt động.");
+            if (s.EscalateToRoleId is { } esc && !await repo.RoleExistsAsync(me.TenantId, esc))
+                throw ValidationException.For("steps.escalateToRoleId", "Vai trò nhận leo thang không tồn tại.");
+            if (s.EscalateToRoleId is not null && s.SlaHours is null)
+                throw ValidationException.For("steps.slaHours", "Leo thang cần SLA.");
         }
+        if (input.Priority is < 0 or > 1000) throw ValidationException.For("priority", "Độ ưu tiên từ 0 đến 1000.");
+        if (!await repo.ScopeExistsAsync(me.TenantId, input.CompanyId, input.BranchId, input.ProjectId))
+            throw ValidationException.For("companyId", "Phạm vi áp dụng (công ty/chi nhánh/dự án) không hợp lệ.");
 
         return await db.InTransactionAsync(async () =>
         {
@@ -59,6 +72,80 @@ public sealed class WorkflowService(
             return created;
         });
     }
+
+    /// <summary>Stops a definition from being used for new submissions; running instances keep their steps.</summary>
+    public async Task<DefinitionDto> DeactivateDefinitionAsync(long id)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Workflow.DefinitionManage);
+        return await db.InTransactionAsync(async () =>
+        {
+            var before = await repo.GetDefinitionAsync(me.TenantId, id) ?? throw new NotFoundException("Quy trình", id);
+            if (!before.IsActive) throw new ConflictException("Quy trình đã ngừng áp dụng.", "DEFINITION_INACTIVE");
+            await repo.DeactivateDefinitionAsync(me.TenantId, id, me.UserId);
+            var after = (await repo.GetDefinitionAsync(me.TenantId, id))!;
+            await audit.WriteAsync("DEACTIVATE", "wf.WorkflowDefinition", id, new { before.IsActive }, new { after.IsActive });
+            return after;
+        });
+    }
+
+    // ------------------------------------------------------------ delegations (vắng mặt → ủy quyền)
+    /// <summary>Colleagues an internal user may delegate to (same company). Portal users get 403.</summary>
+    public async Task<IReadOnlyList<UserPick>> DelegateCandidatesAsync(string? search)
+    {
+        if (!await repo.IsActiveInternalUserAsync(me.TenantId, me.UserId)) throw new ForbiddenException();
+        return await repo.DelegateCandidatesAsync(me.TenantId, me.CompanyId, me.UserId, string.IsNullOrWhiteSpace(search) ? null : search.Trim());
+    }
+
+    public async Task<PagedResult<DelegationDto>> ListDelegationsAsync(DelegationQuery q)
+    {
+        var all = string.Equals(q.Box, "all", StringComparison.OrdinalIgnoreCase);
+        if (all) await authz.EnsurePermissionAsync(Permissions.Workflow.DelegationManage);
+        return await repo.ListDelegationsAsync(me.TenantId, all ? null : me.UserId, q.ActiveOnly ?? false, q, clock.Today);
+    }
+
+    /// <summary>
+    /// From the start date, new approval tasks for the delegator go to the delegate (tasks already assigned stay where they are
+    /// and can be handed over with the task's own "Ủy quyền" action). Periods of one user may not overlap for the same document type.
+    /// </summary>
+    public async Task<DelegationDto> CreateDelegationAsync(DelegationInput input)
+    {
+        var from = input.FromUserId ?? me.UserId;
+        if (from != me.UserId) await authz.EnsurePermissionAsync(Permissions.Workflow.DelegationManage);
+        if (!await repo.IsActiveInternalUserAsync(me.TenantId, from)) throw ValidationException.For("fromUserId", "Người ủy quyền không hợp lệ.");
+        if (input.ToUserId == from) throw ValidationException.For("toUserId", "Không thể ủy quyền cho chính mình.");
+        if (!await repo.IsActiveInternalUserAsync(me.TenantId, input.ToUserId)) throw ValidationException.For("toUserId", "Người nhận phải là người dùng nội bộ đang hoạt động.");
+        if (input.DocumentType is { } dt && !DocumentTypes.All.Contains(dt)) throw ValidationException.For("documentType", "Loại chứng từ không hợp lệ.");
+        if (input.EndDate < input.StartDate) throw ValidationException.For("endDate", "Ngày kết thúc phải sau ngày bắt đầu.");
+        if (input.EndDate < clock.Today) throw ValidationException.For("endDate", "Thời gian ủy quyền đã qua.");
+        if (input.EndDate.DayNumber - input.StartDate.DayNumber > 366) throw ValidationException.For("endDate", "Mỗi lần ủy quyền tối đa 1 năm.");
+        return await db.InTransactionAsync(async () =>
+        {
+            if (await repo.DelegationOverlapsAsync(me.TenantId, from, input.DocumentType, input.StartDate, input.EndDate))
+                throw new ConflictException("Đã có ủy quyền trùng thời gian cho loại chứng từ này.", "DELEGATION_OVERLAP");
+            var id = await repo.InsertDelegationAsync(me.TenantId, from, input, me.UserId);
+            var created = (await repo.GetDelegationAsync(me.TenantId, id))!;
+            await audit.WriteAsync("CREATE", "wf.ApprovalDelegation", id, null, created);
+            await notifications.NotifyAsync(me.TenantId, [input.ToUserId], "APPROVAL", $"Bạn được ủy quyền phê duyệt thay {created.FromUserName}",
+                $"Từ {input.StartDate:dd/MM/yyyy} đến {input.EndDate:dd/MM/yyyy}", "wf.ApprovalDelegation", id);
+            return created;
+        });
+    }
+
+    public async Task<DelegationDto> CancelDelegationAsync(long id)
+    {
+        var d = await repo.GetDelegationAsync(me.TenantId, id) ?? throw new NotFoundException("Ủy quyền", id);
+        if (d.FromUserId != me.UserId && !await authz.HasPermissionAsync(Permissions.Workflow.DelegationManage))
+            throw new NotFoundException("Ủy quyền", id);
+        return await db.InTransactionAsync(async () =>
+        {
+            if (!await repo.CancelDelegationAsync(me.TenantId, id, me.UserId)) throw new ConflictException("Ủy quyền đã hủy.", "DELEGATION_INACTIVE");
+            var after = (await repo.GetDelegationAsync(me.TenantId, id))!;
+            await audit.WriteAsync("CANCEL", "wf.ApprovalDelegation", id, d, after);
+            return after;
+        });
+    }
+
+    public static IReadOnlyList<string> DocumentTypeList => DocumentTypes.All;
 
     // ------------------------------------------------------------ engine
     /// <summary>Starts approval for a document. Must be called inside the caller's transaction.</summary>

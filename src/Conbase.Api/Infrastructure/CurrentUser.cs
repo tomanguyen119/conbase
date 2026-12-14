@@ -4,15 +4,15 @@ using Conbase.Infrastructure.Security;
 
 namespace Conbase.Api.Infrastructure;
 
-public sealed class HttpCurrentUser(IHttpContextAccessor accessor) : ICurrentUser
+public sealed class HttpCurrentUser(IHttpContextAccessor accessor, SystemActor system) : ICurrentUser
 {
-    private ClaimsPrincipal? User => accessor.HttpContext?.User;
+    private ClaimsPrincipal? User => system.Active ? null : accessor.HttpContext?.User;
 
     public bool IsAuthenticated => User?.Identity?.IsAuthenticated == true;
     public long UserId => Claim(ConbaseClaims.UserId);
-    public long TenantId => Claim(ConbaseClaims.TenantId);
+    public long TenantId => system.Active ? system.TenantId : Claim(ConbaseClaims.TenantId);
     public bool IsTenantAdmin => User?.FindFirstValue(ConbaseClaims.TenantAdmin) == "1";
-    public long CompanyId => accessor.HttpContext?.Items[CompanyContextMiddleware.ItemKey] is long c ? c : 0;
+    public long CompanyId => system.Active ? system.CompanyId : accessor.HttpContext?.Items[CompanyContextMiddleware.ItemKey] is long c ? c : 0;
     public string? IpAddress => accessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
     public string? CorrelationId => accessor.HttpContext?.TraceIdentifier;
 

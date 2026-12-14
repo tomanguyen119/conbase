@@ -12,6 +12,58 @@ public sealed class WorkflowRepository(IDbSession db) : RepositoryBase(db), IWor
 
     private const string DefSelect = "SELECT Id, WorkflowCode, WorkflowName, DocumentType, CompanyId, BranchId, ProjectId, MinAmount, MaxAmount, Priority, VersionNo, IsActive FROM wf.WorkflowDefinition";
 
+    public async Task<bool> RoleExistsAsync(long tenantId, long roleId) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM core.Role WHERE TenantId = @tenantId AND Id = @roleId AND IsDeleted = 0", new { tenantId, roleId }) > 0;
+
+    public async Task<bool> ScopeExistsAsync(long tenantId, long? companyId, long? branchId, long? projectId) =>
+        await ScalarAsync<int>("""
+            SELECT CASE WHEN (@companyId IS NULL OR EXISTS (SELECT 1 FROM core.Company WHERE TenantId = @tenantId AND Id = @companyId AND IsDeleted = 0))
+                         AND (@branchId IS NULL OR EXISTS (SELECT 1 FROM core.Branch WHERE TenantId = @tenantId AND Id = @branchId AND IsDeleted = 0
+                                                           AND (@companyId IS NULL OR CompanyId = @companyId)))
+                         AND (@projectId IS NULL OR EXISTS (SELECT 1 FROM prj.Project WHERE TenantId = @tenantId AND Id = @projectId AND IsDeleted = 0
+                                                            AND (@companyId IS NULL OR CompanyId = @companyId)))
+                   THEN 1 ELSE 0 END
+            """, new { tenantId, companyId, branchId, projectId }) == 1;
+
+    private const string DelegationSelect = """
+        SELECT d.Id, d.FromUserId, fu.FullName AS FromUserName, d.ToUserId, tu.FullName AS ToUserName, d.DocumentType, d.StartDate, d.EndDate, d.IsActive, d.CreatedAt
+        FROM wf.ApprovalDelegation d JOIN core.AppUser fu ON fu.Id = d.FromUserId JOIN core.AppUser tu ON tu.Id = d.ToUserId
+        """;
+
+    public async Task<PagedResult<DelegationDto>> ListDelegationsAsync(long tenantId, long? userId, bool activeOnly, ListQuery q, DateOnly today)
+    {
+        var where = """
+            d.TenantId = @tenantId AND d.IsDeleted = 0 AND (@userId IS NULL OR d.FromUserId = @userId OR d.ToUserId = @userId)
+            AND (@activeOnly = 0 OR (d.IsActive = 1 AND d.EndDate >= @today))
+            AND (@search IS NULL OR fu.FullName LIKE @search OR tu.FullName LIKE @search)
+            """;
+        var p = new { tenantId, userId, activeOnly, today, search = Like(q.Search), q.Offset, q.PageSize };
+        var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) FROM wf.ApprovalDelegation d JOIN core.AppUser fu ON fu.Id = d.FromUserId JOIN core.AppUser tu ON tu.Id = d.ToUserId WHERE {where}", p);
+        var items = await QueryAsync<DelegationDto>($"{DelegationSelect} WHERE {where} ORDER BY d.IsActive DESC, d.StartDate DESC, d.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY", p);
+        return new PagedResult<DelegationDto>(items.ToList(), q.Page, q.PageSize, total);
+    }
+
+    public Task<DelegationDto?> GetDelegationAsync(long tenantId, long id) =>
+        FirstAsync<DelegationDto>($"{DelegationSelect} WHERE d.TenantId = @tenantId AND d.Id = @id AND d.IsDeleted = 0", new { tenantId, id });
+
+    public async Task<bool> DelegationOverlapsAsync(long tenantId, long fromUserId, string? documentType, DateOnly start, DateOnly end) =>
+        await ScalarAsync<int>("""
+            SELECT COUNT(*) FROM wf.ApprovalDelegation WITH (UPDLOCK, HOLDLOCK)
+            WHERE TenantId = @tenantId AND FromUserId = @fromUserId AND IsActive = 1 AND IsDeleted = 0
+              AND StartDate <= @end AND EndDate >= @start
+              AND (DocumentType IS NULL OR @documentType IS NULL OR DocumentType = @documentType)
+            """, new { tenantId, fromUserId, documentType, start, end }) > 0;
+
+    public Task<long> InsertDelegationAsync(long tenantId, long fromUserId, DelegationInput i, long userId) =>
+        ScalarAsync<long>("""
+            INSERT wf.ApprovalDelegation(TenantId, FromUserId, ToUserId, DocumentType, StartDate, EndDate, IsActive, CreatedBy)
+            OUTPUT inserted.Id VALUES (@tenantId, @fromUserId, @ToUserId, @DocumentType, @StartDate, @EndDate, 1, @userId)
+            """, new { tenantId, fromUserId, i.ToUserId, i.DocumentType, i.StartDate, i.EndDate, userId });
+
+    public async Task<bool> CancelDelegationAsync(long tenantId, long id, long userId) =>
+        await ExecAsync("UPDATE wf.ApprovalDelegation SET IsActive = 0, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE TenantId = @tenantId AND Id = @id AND IsActive = 1",
+            new { tenantId, id, userId }) == 1;
+
     public async Task<IReadOnlyList<DefinitionDto>> ListDefinitionsAsync(long tenantId)
     {
         var defs = (await QueryAsync<DefRow>($"{DefSelect} WHERE TenantId = @tenantId AND IsDeleted = 0 ORDER BY DocumentType, WorkflowCode, VersionNo DESC", new { tenantId })).ToList();
@@ -149,6 +201,15 @@ public sealed class WorkflowRepository(IDbSession db) : RepositoryBase(db), IWor
               AND @today BETWEEN d.StartDate AND d.EndDate AND (d.DocumentType IS NULL OR d.DocumentType = @documentType)
             ORDER BY CASE WHEN d.DocumentType IS NULL THEN 1 ELSE 0 END, d.Id DESC
             """, new { tenantId, fromUserId, documentType, today });
+
+    public async Task<IReadOnlyList<UserPick>> DelegateCandidatesAsync(long tenantId, long companyId, long exceptUserId, string? search) =>
+        (await QueryAsync<UserPick>("""
+            SELECT TOP (20) u.Id, u.FullName, u.UserName FROM core.AppUser u
+            WHERE u.TenantId = @tenantId AND u.Id <> @exceptUserId AND u.IsDeleted = 0 AND u.Status = N'ACTIVE' AND u.IsLocked = 0 AND u.UserType = N'INTERNAL'
+              AND EXISTS (SELECT 1 FROM core.UserCompany uc WHERE uc.UserId = u.Id AND uc.CompanyId = @companyId)
+              AND (@search IS NULL OR u.FullName LIKE @search OR u.UserName LIKE @search)
+            ORDER BY u.FullName
+            """, new { tenantId, companyId, exceptUserId, search = Like(search) })).ToList();
 
     public async Task<bool> IsActiveInternalUserAsync(long tenantId, long userId) =>
         await ScalarAsync<int>("SELECT COUNT(*) FROM core.AppUser WHERE TenantId = @tenantId AND Id = @userId AND IsDeleted = 0 AND Status = N'ACTIVE' AND IsLocked = 0 AND UserType = N'INTERNAL'",

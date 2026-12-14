@@ -47,6 +47,8 @@ public sealed class AuditQuery : ListQuery
 }
 public sealed record FiscalPeriodDto(long Id, string PeriodCode, DateOnly StartDate, DateOnly EndDate, bool IsClosed, DateTime? ClosedAt);
 public sealed record FiscalPeriodInput(string PeriodCode, DateOnly StartDate, DateOnly EndDate);
+public sealed record PeriodActionInput(string? Reason);
+public sealed record GenerateYearInput(int Year);
 
 public interface IAdminRepository
 {
@@ -105,5 +107,6 @@ public interface IAdminRepository
     Task<bool> PeriodOverlapsAsync(long tenantId, long companyId, DateOnly start, DateOnly end);
     Task<long> InsertPeriodAsync(long tenantId, long companyId, FiscalPeriodInput input, long userId);
     Task SetPeriodClosedAsync(long tenantId, long companyId, long id, bool closed, long userId);
+    Task<FiscalPeriodDto?> GetPeriodForUpdateAsync(long tenantId, long companyId, long id);
     Task<bool> IsDateInClosedPeriodAsync(long tenantId, long companyId, DateOnly date);
 }

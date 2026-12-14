@@ -11,6 +11,7 @@
 | 4 – Kho & thi công | Nhập/xuất/chuyển/kiểm kê, lô; nhật ký công trường, tiến độ, QA/QC, an toàn, thiết bị | Tồn kho = tổng sổ kho; tiến độ dự án tính từ ProgressEntry | ✅ (105 test backend, 29 test web, E2E `operations.e2e.cjs`; giới hạn xem mục 1a) |
 | 5 – Nghiệm thu & tài chính | Nghiệm thu KL, hồ sơ thanh toán, công nợ, ngân sách, dự báo chi phí, **kế hoạch thanh toán tuần với số dư ngân hàng**, lệnh chi, quyết toán; import chi phí nhân công từ HrOnline | Không thể thanh toán trùng; chi tiền chỉ xác nhận qua ngân hàng/người dùng | ✅ (111 test backend gồm test song song, 36 test web, E2E `finance.e2e.cjs`; giới hạn xem mục 1b) |
 | 6 – Phân tích & AI | Report builder trên `rpt.vw_*` whitelist, dashboard động, AI Gateway (đề xuất có xác nhận, ngân sách token, log) | Không có đường SQL tùy ý; AI không tự thực thi nghiệp vụ rủi ro | ✅ |
+| 7 – Quản trị nền tảng & tích hợp | Cơ cấu tổ chức; kỳ kế toán (mở/khóa/mở lại có lý do); cấu hình quy trình phê duyệt + ủy quyền + leo thang SLA; tích hợp HrOnline (phòng ban, nhân viên, khóa người nghỉ việc, chi phí nhân công) | Tổ chức/kỳ/quy trình cấu hình hoàn toàn trên giao diện (không sửa SQL); người nghỉ việc ở HrOnline bị khóa ở Conbase sau lần đồng bộ kế tiếp; dữ liệu nhân sự một nguồn | ✅ (148 test backend, 53 test web, E2E `platform.e2e.cjs`; giới hạn xem mục 1d) |
 
 ### 1a. Giới hạn đã biết của giai đoạn 4 (có chủ đích, ghi rõ để không bị hiểu nhầm)
 - **Serial**: theo dõi theo **lô** (số lô, hạn dùng); chưa quản lý từng số serial.
@@ -32,6 +33,12 @@
 - Không có `Security__SecretKey` → khóa mã hóa API key dẫn xuất từ `Jwt__SigningKey`; đổi khóa JWT phải nhập lại API key.
 - Trợ lý chỉ có 2 loại đề xuất (phiếu đề nghị mua nháp, kế hoạch thanh toán tuần nháp); không đọc tệp đính kèm.
 - Thêm nguồn báo cáo mới = migration tạo view `rpt.vw_*` + khai báo trong `rpt.DataSource`/`rpt.DataSourceField` + `GRANT SELECT` cho `conbase_report_reader` (người dùng cuối không tự thêm được).
+
+### 1d. Giới hạn đã biết của giai đoạn 7
+- **Leo thang SLA chỉ thông báo**: việc quá 2 lần SLA được báo một lần cho vai trò leo thang (ghi lịch sử `ESCALATE`); không tự chuyển hay tự duyệt thay.
+- **Ủy quyền áp dụng cho việc mới**: việc đã giao trước khi ủy quyền không tự chuyển – dùng thao tác “Ủy quyền” trên từng việc. Người nhận không bao giờ duyệt chứng từ do chính họ trình.
+- **HrOnline**: dùng *hợp đồng kết nối v1* (xem 06 §HrOnline); API thật của HrOnline khác định dạng thì cần một lớp chuyển đổi (adapter) phía HrOnline hoặc proxy. Nhân viên **biến mất khỏi danh sách** HrOnline không bị coi là nghỉ việc (chỉ `status = TERMINATED` hoặc có `terminationDate` ≤ hôm nay). Cơ cấu tổ chức đồng bộ vào **một** công ty đã chọn; chỉ một kết nối HrOnline mỗi tenant. Tài khoản tự liên kết theo e-mail khi khớp **đúng một** tài khoản nội bộ chưa liên kết; còn lại liên kết tay.
+- **Mẫu vai trò** chỉ được tạo khi tạo tenant – tenant đã có không tự nhận quyền mới (`core.period.reopen`, `wf.delegation.manage`, `core.integration.manage`): quản trị viên tenant có sẵn mọi quyền và cấp thêm cho vai trò khác ở “Vai trò & quyền”.
 
 Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + phân quyền/phạm vi + workflow + test + tài liệu + liên kết với dự án đều chạy.
 
@@ -84,7 +91,7 @@ ASPNETCORE_ENVIRONMENT=Production dotnet out/Conbase.Api.dll
 
 ### Kiểm thử trước khi phát hành
 ```bash
-dotnet test                                    # 138 test – cần SQL Server (tạo/xóa DB tạm)
+dotnet test                                    # 148 test – cần SQL Server (tạo/xóa DB tạm)
 cd web && npm run typecheck && npm run lint && npm test && npm run build
 node e2e/smoke.e2e.cjs                         # khi API + web đang chạy (BASE_URL, TENANT, ADMIN_USER, ADMIN_PASS)
 node e2e/commercial.e2e.cjs                    # giai đoạn 2: vật tư → NCC đăng ký → RFQ niêm phong → chọn thầu → CRM → đấu thầu → BOQ
@@ -92,5 +99,6 @@ node e2e/procurement.e2e.cjs                   # giai đoạn 3: PR → RFQ → 
 node e2e/operations.e2e.cjs                    # giai đoạn 4: kho → nhập theo PO → chuyển/xuất → INCURRED; WBS → tiến độ 4 mắt; nhật ký; sự cố; thiết bị
 node e2e/finance.e2e.cjs                       # giai đoạn 5: nghiệm thu → hồ sơ thanh toán → công nợ → kế hoạch tuần → lệnh chi → xác nhận chi
 node e2e/analytics.e2e.cjs                     # giai đoạn 6: cấu hình AI + ngân sách → báo cáo → bảng điều khiển → trợ lý đề xuất → xác nhận → PR nháp; người xem bị chặn
+node e2e/platform.e2e.cjs                      # giai đoạn 7: phòng ban → kỳ kế toán (khóa/mở lại có lý do) → thiết kế quy trình → ủy quyền → HrOnline (stub loopback): đồng bộ, khóa người nghỉ việc, chi phí nhân công
                                                # (đăng nhập nhiều lần: chạy lại liên tiếp có thể chạm giới hạn 60 lần/phút → chờ 1 phút)
 ```

@@ -19,6 +19,8 @@ public static class Permissions
         public const string LookupManage = "core.lookup.manage";
         public const string AuditView = "core.audit.view";
         public const string PeriodManage = "core.period.manage";
+        /// <summary>Reopen a closed fiscal period (separate from closing: reopening unlocks posted financial data).</summary>
+        public const string PeriodReopen = "core.period.reopen";
         public const string IntegrationManage = "core.integration.manage";
     }
 
@@ -26,6 +28,8 @@ public static class Permissions
     {
         public const string DefinitionManage = "wf.definition.manage";
         public const string InstanceView = "wf.instance.view";
+        /// <summary>View and cancel approval delegations of other users (everyone manages their own without this).</summary>
+        public const string DelegationManage = "wf.delegation.manage";
     }
 
     public static class Document

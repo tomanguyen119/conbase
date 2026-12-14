@@ -32,7 +32,9 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 | POST / PUT | `/api/admin/roles[/{id}]` | `core.role.manage` |
 | GET | `/api/admin/audit-logs` | `core.audit.view` (lọc entityName, entityId, userId, from, to) |
 | GET / POST | `/api/admin/fiscal-periods` | `core.period.manage` |
-| POST | `/api/admin/fiscal-periods/{id}/close`, `/reopen` | `core.period.manage` |
+| POST | `/api/admin/fiscal-periods/generate` `{year}` | `core.period.manage` – tạo các kỳ tháng còn thiếu của năm (bỏ qua kỳ chồng lấn) |
+| POST | `/api/admin/fiscal-periods/{id}/close` `{reason?}` | `core.period.manage` – khóa theo thứ tự trong năm (`PERIOD_SEQUENCE`, `PERIOD_ALREADY_CLOSED`) |
+| POST | `/api/admin/fiscal-periods/{id}/reopen` `{reason}` | `core.period.reopen` – lý do bắt buộc; chỉ kỳ khóa gần nhất của năm (`PERIOD_SEQUENCE`, `PERIOD_NOT_CLOSED`); ghi nhật ký `REOPEN_PERIOD` |
 | GET | `/api/lookups/currencies`, `/countries`, `/{typeCode}` | đăng nhập |
 
 ## Đối tác – `/api/partners`
@@ -58,7 +60,13 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 ## Workflow – `/api/workflow`
 | Method | Đường dẫn | Quyền |
 |---|---|---|
-| GET / POST | `/definitions` | `wf.definition.manage` – lưu là tạo phiên bản mới |
+| GET / POST | `/definitions` | `wf.definition.manage` – lưu là tạo phiên bản mới; kiểm tra vai trò/người duyệt/vai trò leo thang thuộc tenant, leo thang cần SLA, phạm vi (công ty/chi nhánh/dự án) tồn tại |
+| POST | `/definitions/{id}/deactivate` | `wf.definition.manage` (`DEFINITION_INACTIVE`) |
+| GET | `/document-types` | đăng nhập |
+| GET | `/delegate-candidates?search=` | người dùng nội bộ – đồng nghiệp cùng công ty (chỉ tên + tên đăng nhập) |
+| GET | `/delegations?box=mine|all&activeOnly=` | `all` cần `wf.delegation.manage` |
+| POST | `/delegations` `{fromUserId?, toUserId, documentType?, startDate, endDate}` | của mình; thay người khác cần `wf.delegation.manage`; trùng thời gian → 409 `DELEGATION_OVERLAP`; tối đa 1 năm |
+| POST | `/delegations/{id}/cancel` | người ủy quyền hoặc `wf.delegation.manage` (người khác → 404) |
 | GET | `/tasks?box=inbox|done` | đăng nhập – nhiệm vụ của chính mình |
 | POST | `/tasks/{taskId}/act` | chỉ người được giao; `{action: APPROVE|REJECT|RETURN|DELEGATE, comment, delegateToUserId}`; người trình không thể duyệt |
 | GET | `/instances/{id}` | người tham gia hoặc `wf.instance.view` |
@@ -283,3 +291,24 @@ Lỗi nghiệp vụ tiêu biểu (422/409): `ACCEPTANCE_EXCEEDS_CONTRACT`, `ACCE
 | GET/POST/PUT/DELETE | `/api/ai/admin/providers[/{id}]`, `POST …/{id}/test` | `ai.provider.manage` | Khóa chỉ ghi, không đọc lại |
 | GET, PUT | `/api/ai/admin/budgets`, `/api/ai/admin/budgets/{yyyy-MM}` | `ai.provider.manage` | Chỉ tháng hiện tại/tương lai |
 | GET | `/api/ai/admin/usage?from&to` | `ai.provider.manage` | ≤ 366 ngày |
+
+## HrOnline – `/api/integrations/hronline` (quyền `core.integration.manage`)
+| Method | Đường dẫn | Ghi chú |
+|---|---|---|
+| GET / PUT | `/config` | `{baseUrl, apiKey?, companyId, autoLockLeavers, syncIntervalMinutes?, isActive, rowVersion}` – khóa chỉ ghi (trả `••••••••`), mã hóa AES-GCM; `https://` hoặc `http://` loopback; chu kỳ 15–10080 phút hoặc `null` = thủ công |
+| POST | `/test` | đọc thử phòng ban + nhân viên, không ghi gì |
+| POST | `/sync` | đồng bộ phòng ban & nhân viên → `SyncRunDto` (`SUCCESS/PARTIAL/FAILED`); lỗi HrOnline không lộ nội dung phản hồi |
+| POST | `/labor-pull` `{fiscalPeriodId}` | thêm `fin.cost.import`; kỳ đã khóa → 422 `PERIOD_CLOSED`; mỗi lô × dự án nhập một lần |
+| GET | `/runs`, `/employees?status=&link=linked|unlinked&search=` | lịch sử đồng bộ, bản sao nhân viên |
+| POST | `/employees/{id}/link` `{userId|null}` | thêm `core.user.manage`; một tài khoản chỉ liên kết một nhân viên (`USER_ALREADY_LINKED`) |
+
+### Hợp đồng kết nối HrOnline v1 (Conbase là bên gọi, chỉ đọc)
+`GET {baseUrl}/{resource}?page=N` với `Authorization: Bearer {apiKey}`; phản hồi `{"items": [...], "nextPage": number|null}` (tối đa 200 trang / 100.000 dòng).
+| Resource | Trường của mỗi phần tử |
+|---|---|
+| `departments` | `ref`, `code`, `name`, `parentRef`, `headEmployeeRef`, `active` |
+| `employees` | `ref`, `code`, `fullName`, `email`, `phone`, `departmentRef`, `jobTitle`, `status` (`ACTIVE`/`ON_LEAVE`/`TERMINATED`), `terminationDate` |
+| `labor-costs?period=yyyy-MM` | `batchRef`, `projectCode`, `employeeCount`, `amount` (VND) |
+
+Quy tắc đồng bộ: phòng ban khớp theo `ref` (phòng ban cùng mã chưa có `ref` được nhận làm của HrOnline; trùng mã khác `ref` → thêm hậu tố); cha và trưởng phòng đặt sau (không tạo vòng lặp); nhân viên được lưu bản sao `core.HrEmployee`; tài khoản liên kết theo `ref` đã gán, nếu chưa thì theo e-mail khớp đúng một tài khoản nội bộ; phòng ban của tài khoản theo HrOnline; người nghỉ việc (`TERMINATED` hoặc `terminationDate` ≤ hôm nay) bị khóa, đổi security stamp và thu hồi refresh token (trừ người đang thao tác), số việc phê duyệt còn treo được báo trong thống kê. Đồng bộ theo lịch chạy dưới ngữ cảnh hệ thống (không mượn người dùng; nhật ký ghi `UserId = null`).
+

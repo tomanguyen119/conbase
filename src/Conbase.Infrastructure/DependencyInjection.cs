@@ -51,6 +51,10 @@ public static class DependencyInjection
         services.AddSingleton<Conbase.Application.Ai.ISecretProtector, Ai.AesGcmSecretProtector>();
         services.AddScoped<Conbase.Application.Ai.ILlmClient, Ai.LlmClient>();
         services.AddScoped<Conbase.Application.Ai.IAiRepository, AiRepository>();
+        services.AddHttpClient(Integrations.HrOnlineClient.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(60));
+        services.AddScoped<Conbase.Application.Integrations.IHrOnlineClient, Integrations.HrOnlineClient>();
+        services.AddScoped<Conbase.Application.Integrations.IHrOnlineRepository, HrOnlineRepository>();
+        services.AddScoped<SystemActor>();
         services.AddSingleton<IClock, SystemClock>();
         services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
         services.AddSingleton<ITokenService, TokenService>();
@@ -98,6 +102,7 @@ public static class DependencyInjection
 
         services.AddHostedService<OutboxDispatcher>();
         services.AddHostedService<WorkflowSlaMonitor>();
+        services.AddHostedService<HrOnlineSyncScheduler>();
         return services;
     }
 }

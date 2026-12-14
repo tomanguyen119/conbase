@@ -78,8 +78,14 @@ Khả năng truy cập (WCAG 2.2 AA): tương phản màu theo bảng trên, vù
 
 Quy tắc biểu đồ: một trục y, bảng màu 8 màu cố định theo thứ tự (đã kiểm tra phân biệt cho người mù màu), đầu cột bo 4px, đường 2px, chú giải khi ≥ 2 chuỗi, mỗi biểu đồ có `aria-label` tóm tắt và nút “Xem dạng bảng”. Biểu đồ “Dự án theo trạng thái” ở trang chủ đã bỏ trục y thứ hai (giá trị HĐ xem ở bảng).
 
+| `/admin/org` | **Cơ cấu tổ chức**: tab Phòng ban (cây, trưởng phòng, chi nhánh), Chi nhánh, Công ty (công ty mẹ, tiền tệ hạch toán khóa khi sửa) | `core.company.view` / `.manage` |
+| `/admin/periods` | **Kỳ kế toán** theo năm: tạo 12 kỳ, thêm kỳ lẻ, chỉ hiện “Khóa sổ” cho kỳ kế tiếp và “Mở lại” cho kỳ khóa gần nhất (bắt buộc lý do) | `core.period.manage` / `core.period.reopen` |
+| `/admin/workflows` | **Quy trình phê duyệt** theo loại chứng từ: phiên bản, phạm vi, ngưỡng giá trị; trình thiết kế bước (vai trò/người/quản lý, ANY/ALL, ngưỡng, SLA, leo thang, cho phép ủy quyền, sắp xếp); tắt quy trình | `wf.definition.manage` |
+| `/delegations` | **Ủy quyền phê duyệt**: của tôi / toàn công ty, tạo (chọn đồng nghiệp theo tên, loại chứng từ, thời gian), hủy | đăng nhập / `wf.delegation.manage` |
+| `/admin/hronline` | **Tích hợp HrOnline**: cấu hình (khóa chỉ ghi), kiểm tra, đồng bộ ngay, chu kỳ tự động, tự khóa người nghỉ việc; lấy chi phí nhân công theo kỳ; lịch sử đồng bộ (chi tiết lỗi); tab Nhân viên (lọc trạng thái/liên kết, liên kết tài khoản) | `core.integration.manage` |
+
 ## Màn hình theo lộ trình
-Chưa đưa vào menu vì API chưa có (không làm màn hình giả): cấu hình Workflow, Công ty/Chi nhánh/Kỳ kế toán. Mỗi màn hình sẽ dùng lại DataTable, Field, Modal, workflow timeline và upload tài liệu hiện có.
+Tất cả màn hình trong phạm vi giai đoạn 0–7 đã có. Màn hình mới tiếp tục dùng lại DataTable, Field, Modal, Tabs, workflow timeline và upload tài liệu hiện có.
 
 ## Cấu trúc thư mục `web/src`
 `components/` · `layouts/` · `pages/` · `modules/` (workflow, documents, estimates, rfqs, vendors, purchasing, construction, finance, analytics) · `hooks/` · `services/` (http, api, queryClient, tokenStore) · `stores/` (auth, ui, breadcrumb) · `types/` · `utils/` · `design-system/`.

@@ -87,3 +87,21 @@ public interface INotificationService
 {
     Task NotifyAsync(long tenantId, IEnumerable<long> userIds, string category, string title, string? body, string? entityName, long? entityId, CancellationToken ct = default);
 }
+
+/// <summary>
+/// Scoped marker used by background jobs that must run application services for a tenant without a signed-in user
+/// (e.g. the scheduled HrOnline sync). While active, <see cref="ICurrentUser"/> reports that tenant/company and UserId 0,
+/// so permission checks fail closed and audit rows are written as "system".
+/// </summary>
+public sealed class SystemActor
+{
+    public bool Active { get; private set; }
+    public long TenantId { get; private set; }
+    public long CompanyId { get; private set; }
+
+    public void ActFor(long tenantId, long companyId)
+    {
+        if (Active) throw new InvalidOperationException("SystemActor is already active in this scope.");
+        (Active, TenantId, CompanyId) = (true, tenantId, companyId);
+    }
+}

@@ -74,11 +74,9 @@ public sealed class FiscalPeriodsController(AdminService svc) : ApiControllerBas
     [HttpGet] public async Task<ActionResult<ApiResponse<IReadOnlyList<FiscalPeriodDto>>>> List() => Ok(await svc.ListPeriodsAsync());
     [HttpPost] public async Task<ActionResult<ApiResponse<FiscalPeriodDto>>> Create(FiscalPeriodInput input) => Created(await svc.CreatePeriodAsync(input));
 
-    [HttpPost("{id:long}/close")]
-    public async Task<ActionResult<ApiResponse<bool>>> Close(long id) { await svc.SetPeriodClosedAsync(id, true); return Ok(true); }
-
-    [HttpPost("{id:long}/reopen")]
-    public async Task<ActionResult<ApiResponse<bool>>> Reopen(long id) { await svc.SetPeriodClosedAsync(id, false); return Ok(true); }
+    [HttpPost("generate")] public async Task<ActionResult<ApiResponse<IReadOnlyList<FiscalPeriodDto>>>> Generate(GenerateYearInput input) => Ok(await svc.GenerateYearAsync(input));
+    [HttpPost("{id:long}/close")] public async Task<ActionResult<ApiResponse<FiscalPeriodDto>>> Close(long id, PeriodActionInput? input) => Ok(await svc.ClosePeriodAsync(id, input ?? new(null)));
+    [HttpPost("{id:long}/reopen")] public async Task<ActionResult<ApiResponse<FiscalPeriodDto>>> Reopen(long id, PeriodActionInput input) => Ok(await svc.ReopenPeriodAsync(id, input));
 }
 
 [Route("api/lookups")]

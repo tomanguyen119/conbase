@@ -258,3 +258,21 @@ export const aiTool: Record<string, string> = {
   list_my_approvals: 'việc chờ duyệt', propose_action: 'lập đề xuất',
 };
 export const aiProvider: Record<string, string> = { OPENAI: 'OpenAI', ANTHROPIC: 'Anthropic (Claude)', AZURE_OPENAI: 'Azure OpenAI', COMPATIBLE: 'Máy chủ tương thích OpenAI' };
+
+// ---- Phase 7: platform administration & HrOnline
+export const orgStatus: Record<string, { label: string; tone: Tone }> = {
+  ACTIVE: { label: 'Hoạt động', tone: 'success' }, INACTIVE: { label: 'Ngừng hoạt động', tone: 'neutral' },
+};
+export const approverType: Record<string, string> = {
+  ROLE: 'Theo vai trò', USER: 'Người cụ thể', PROJECT_MANAGER: 'Quản lý dự án', DEPARTMENT_HEAD: 'Trưởng phòng người trình', REQUESTER_MANAGER: 'Quản lý trực tiếp người trình',
+};
+export const approvalMode: Record<string, string> = { ANY: 'Một người duyệt là đủ', ALL: 'Tất cả phải duyệt' };
+export const syncStatus: Record<string, { label: string; tone: Tone }> = {
+  RUNNING: { label: 'Đang chạy', tone: 'info' }, SUCCESS: { label: 'Thành công', tone: 'success' },
+  PARTIAL: { label: 'Có lỗi một phần', tone: 'warning' }, FAILED: { label: 'Thất bại', tone: 'danger' },
+};
+export const syncKind: Record<string, string> = { DIRECTORY: 'Phòng ban & nhân viên', LABOR_COST: 'Chi phí nhân công', TEST: 'Kiểm tra kết nối' };
+export const syncTrigger: Record<string, string> = { MANUAL: 'Thủ công', SCHEDULE: 'Theo lịch' };
+export const hrEmployeeStatus: Record<string, { label: string; tone: Tone }> = {
+  ACTIVE: { label: 'Đang làm việc', tone: 'success' }, ON_LEAVE: { label: 'Tạm nghỉ', tone: 'warning' }, TERMINATED: { label: 'Đã nghỉ việc', tone: 'danger' },
+};
