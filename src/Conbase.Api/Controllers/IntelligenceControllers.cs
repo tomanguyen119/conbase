@@ -173,3 +173,52 @@ public sealed class ContractIntelligenceController(Conbase.Application.Contracts
     public async Task<ActionResult<ApiResponse<Conbase.Application.Contracts.ContractClaimDetail>>> CloseClaim(long id,
         Conbase.Application.Contracts.ContractNoteInput input) => Ok(await claims.CloseAsync(id, input));
 }
+
+/// <summary>
+/// S3 Cashflow &amp; Financing Intelligence. Forecasts are computed from the books on each request (never stored); scenarios are declarative what-ifs
+/// and never touch a ledger. Company views need company-wide data scope; project views need access to that project.
+/// </summary>
+[Route("api")]
+public sealed class CashflowController(CashflowService svc) : ApiControllerBase
+{
+    [HttpGet("cashflow")]
+    public async Task<ActionResult<ApiResponse<CashflowForecastDto>>> Forecast([FromQuery] CashflowQuery q) => Ok(await svc.ForecastAsync(q));
+    [HttpGet("projects/{projectId:long}/cashflow")]
+    public async Task<ActionResult<ApiResponse<CashflowForecastDto>>> ProjectForecast(long projectId, [FromQuery] CashflowQuery q) =>
+        Ok(await svc.ProjectForecastAsync(projectId, q));
+    [HttpGet("cashflow/compare")]
+    public async Task<ActionResult<ApiResponse<ScenarioComparisonDto>>> Compare([FromQuery] long scenarioId, [FromQuery] CashflowQuery q) =>
+        Ok(await svc.CompareAsync(scenarioId, q));
+    [HttpGet("cashflow/working-capital")]
+    public async Task<ActionResult<ApiResponse<WorkingCapitalDto>>> WorkingCapital([FromQuery] long? projectId) => Ok(await svc.WorkingCapitalAsync(projectId));
+    [HttpGet("cashflow/dashboard")]
+    public async Task<ActionResult<ApiResponse<CfoDashboardDto>>> Dashboard() => Ok(await svc.DashboardAsync());
+    [HttpGet("cashflow/payment-priority")]
+    public async Task<ActionResult<ApiResponse<PaymentPriorityDto>>> PaymentPriority([FromQuery] long? projectId) => Ok(await svc.PaymentPriorityAsync(projectId));
+
+    [HttpGet("cashflow/items")]
+    public async Task<ActionResult<ApiResponse<PagedResult<CashflowItemDto>>>> Items([FromQuery] CashflowItemQuery q) => Ok(await svc.ItemsAsync(q));
+    [HttpPost("cashflow/items")]
+    public async Task<ActionResult<ApiResponse<CashflowItemDto>>> CreateItem(CashflowItemInput input) => Created(await svc.CreateItemAsync(input));
+    [HttpPut("cashflow/items/{id:long}")]
+    public async Task<ActionResult<ApiResponse<CashflowItemDto>>> UpdateItem(long id, CashflowItemInput input) => Ok(await svc.UpdateItemAsync(id, input));
+    [HttpPost("cashflow/items/{id:long}/cancel")]
+    public async Task<ActionResult<ApiResponse<CashflowItemDto>>> CancelItem(long id, CashflowCancelInput input) => Ok(await svc.CancelItemAsync(id, input));
+
+    [HttpGet("cashflow/scenarios")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<CashflowScenarioDto>>>> Scenarios([FromQuery] bool includeArchived = false) =>
+        Ok(await svc.ScenariosAsync(includeArchived));
+    [HttpGet("cashflow/scenarios/{id:long}")]
+    public async Task<ActionResult<ApiResponse<CashflowScenarioDto>>> Scenario(long id) => Ok(await svc.ScenarioAsync(id));
+    [HttpPost("cashflow/scenarios")]
+    public async Task<ActionResult<ApiResponse<CashflowScenarioDto>>> CreateScenario(CashflowScenarioInput input) => Created(await svc.CreateScenarioAsync(input));
+    [HttpPut("cashflow/scenarios/{id:long}")]
+    public async Task<ActionResult<ApiResponse<CashflowScenarioDto>>> UpdateScenario(long id, CashflowScenarioInput input) =>
+        Ok(await svc.UpdateScenarioAsync(id, input));
+    [HttpPost("cashflow/scenarios/{id:long}/archive")]
+    public async Task<ActionResult<ApiResponse<CashflowScenarioDto>>> Archive(long id, CashflowStatusInput input) =>
+        Ok(await svc.SetScenarioStatusAsync(id, "ARCHIVED", input.RowVersion));
+    [HttpPost("cashflow/scenarios/{id:long}/restore")]
+    public async Task<ActionResult<ApiResponse<CashflowScenarioDto>>> Restore(long id, CashflowStatusInput input) =>
+        Ok(await svc.SetScenarioStatusAsync(id, "ACTIVE", input.RowVersion));
+}

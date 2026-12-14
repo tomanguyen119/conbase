@@ -1,4 +1,4 @@
-import { Building, CalendarCheck, GitBranch, UserCheck, UsersRound, BarChart3, Bot, BotMessageSquare, Cpu, LayoutGrid, Sparkles, Banknote, CalendarRange, ClipboardSignature, HandCoins, Landmark, Receipt, Wallet, Bell, Boxes, ClipboardCheck, ArrowLeftRight, Warehouse, Tractor, Building2, CheckSquare, FileSearch, FileSignature, FileText, ClipboardList, ShoppingCart, Network, FolderKanban, Gavel, LayoutDashboard, ScrollText, Shield, Target, Truck, Users, type LucideIcon } from 'lucide-react';
+import { Activity, Building, CalendarCheck, GitBranch, UserCheck, UsersRound, BarChart3, Bot, BotMessageSquare, Cpu, LayoutGrid, Sparkles, Banknote, CalendarRange, ClipboardSignature, HandCoins, Landmark, Receipt, Wallet, Bell, Boxes, ClipboardCheck, ArrowLeftRight, Warehouse, Tractor, Building2, CheckSquare, FileSearch, FileSignature, FileText, ClipboardList, ShoppingCart, Network, FolderKanban, Gavel, LayoutDashboard, ScrollText, Shield, Target, Truck, Users, type LucideIcon } from 'lucide-react';
 import { P } from '../types/permissions';
 
 export interface NavItem { to: string; label: string; icon: LucideIcon; perms?: string[]; end?: boolean }
@@ -45,6 +45,7 @@ export const navGroups: NavGroup[] = [
     { to: '/payment-plans', label: 'Kế hoạch chi tuần', icon: CalendarRange, perms: [P.pay.planView] },
     { to: '/payment-orders', label: 'Lệnh chi', icon: Banknote, perms: [P.pay.planView] },
     { to: '/bank-accounts', label: 'Tài khoản ngân hàng', icon: Landmark, perms: [P.pay.bankView] },
+    { to: '/cashflow', label: 'Dòng tiền', icon: Activity, perms: [P.fin.cashflowView] },
   ] },
   { label: 'Phân tích & AI', items: [
     { to: '/dashboards', label: 'Bảng điều khiển động', icon: LayoutGrid, perms: [P.rpt.view, P.rpt.dashboardManage] },
@@ -74,7 +75,7 @@ export const routeTitles: Record<string, string> = {
   materials: 'Vật tư', vendors: 'Nhà cung cấp', rfqs: 'Yêu cầu báo giá', crm: 'Cơ hội kinh doanh', tenders: 'Gói thầu', boqs: 'BOQ',
   'purchase-requests': 'Đề nghị mua hàng', 'purchase-orders': 'Đơn mua hàng', contracts: 'Hợp đồng', variations: 'Phát sinh hợp đồng', 'work-packages': 'Gói thầu phụ',
   warehouses: 'Kho', 'stock-documents': 'Chứng từ kho', 'stock-counts': 'Kiểm kê', equipment: 'Thiết bị',
-  acceptances: 'Nghiệm thu', 'payment-claims': 'Hồ sơ thanh toán', payables: 'Công nợ phải trả', receivables: 'Công nợ phải thu', 'ap-invoices': 'Hóa đơn mua vào',
+  acceptances: 'Nghiệm thu', 'payment-claims': 'Hồ sơ thanh toán', payables: 'Công nợ phải trả', cashflow: 'Dòng tiền', receivables: 'Công nợ phải thu', 'ap-invoices': 'Hóa đơn mua vào',
   'payment-plans': 'Kế hoạch chi tuần', 'payment-orders': 'Lệnh chi', 'bank-accounts': 'Tài khoản ngân hàng',
   portal: 'Cổng NCC', orders: 'Đơn đặt hàng', files: 'Tài liệu', profile: 'Hồ sơ năng lực', account: 'Tài khoản',
   reports: 'Báo cáo', dashboards: 'Bảng điều khiển động', ai: 'Trợ lý AI', proposals: 'Đề xuất của AI', os: 'Điều hành AI', runs: 'Lượt chạy', agents: 'Agent',

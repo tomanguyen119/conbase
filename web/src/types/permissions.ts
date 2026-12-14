@@ -28,6 +28,7 @@ export const P = {
     ledgerView: 'fin.ledger.view', budgetView: 'fin.budget.view', budgetManage: 'fin.budget.manage', budgetApprove: 'fin.budget.approve',
     payableView: 'fin.payable.view', payableManage: 'fin.payable.manage', receivableView: 'fin.receivable.view', receivableManage: 'fin.receivable.manage',
     reportView: 'fin.report.view', costImport: 'fin.cost.import', profitView: 'fin.profit.view', anomalyManage: 'fin.anomaly.manage',
+    cashflowView: 'fin.cashflow.view', cashflowManage: 'fin.cashflow.manage',
   },
   acp: {
     view: 'acp.acceptance.view', manage: 'acp.acceptance.manage', approve: 'acp.acceptance.approve',

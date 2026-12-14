@@ -85,6 +85,7 @@ const AcceptanceListPage = lazy(() => import('./pages/finance/AcceptancePages').
 const AcceptanceDetailPage = lazy(() => import('./pages/finance/AcceptancePages').then(m => ({ default: m.AcceptanceDetailPage })));
 const ClaimListPage = lazy(() => import('./pages/finance/ClaimPages').then(m => ({ default: m.ClaimListPage })));
 const ClaimDetailPage = lazy(() => import('./pages/finance/ClaimPages').then(m => ({ default: m.ClaimDetailPage })));
+const CashflowPage = lazy(() => import('./pages/finance/CashflowPages').then(m => ({ default: m.CashflowPage })));
 const PayableListPage = lazy(() => import('./pages/finance/DebtPages').then(m => ({ default: m.PayableListPage })));
 const PayableDetailPage = lazy(() => import('./pages/finance/DebtPages').then(m => ({ default: m.PayableDetailPage })));
 const ReceivableListPage = lazy(() => import('./pages/finance/DebtPages').then(m => ({ default: m.ReceivableListPage })));
@@ -183,6 +184,7 @@ const router = createBrowserRouter([
         { path: 'acceptances/:id', element: S(<Gate perm={P.acp.view}><AcceptanceDetailPage /></Gate>) },
         { path: 'payment-claims', element: S(<Gate perm={P.acp.claimView}><ClaimListPage /></Gate>) },
         { path: 'payment-claims/:id', element: S(<Gate perm={P.acp.claimView}><ClaimDetailPage /></Gate>) },
+        { path: 'cashflow', element: S(<Gate perm={P.fin.cashflowView}><CashflowPage /></Gate>) },
         { path: 'payables', element: S(<Gate perm={P.fin.payableView}><PayableListPage /></Gate>) },
         { path: 'payables/:id', element: S(<Gate perm={P.fin.payableView}><PayableDetailPage /></Gate>) },
         { path: 'receivables', element: S(<Gate perm={P.fin.receivableView}><ReceivableListPage /></Gate>) },

@@ -159,6 +159,18 @@ Quyền mới: `ai.agent.view`, `ai.agent.manage`, `ai.run.control`, `ai.automat
 | Job nhắc việc không mượn quyền người | `RunRemindersAsync` chỉ dưới `SystemActor` (UserId 0) đúng tenant; gọi từ người dùng → `ForbiddenException`; mỗi hạn nhắc một lần | `ContractIntelligenceTests` |
 | Agent hợp đồng tối thiểu | Vai trò `AI_AGENT_CONTRACT`, cài DRAFT, mức OBSERVE; `ctr.draft_claim` rủi ro cao → luôn qua đề xuất người xác nhận | `ContractIntelligenceTests` |
 
+## Quy tắc Cashflow & Financing Intelligence (S3)
+| Quy tắc | Cách thực thi | Kiểm thử |
+|---|---|---|
+| Phân quyền S3 | `fin.cashflow.view` (kế toán, giám đốc dự án, ban lãnh đạo, người xem), `fin.cashflow.manage` (kế toán: khoản dự kiến, kịch bản). Xem toàn công ty cần phạm vi tenant/công ty – người chỉ có phạm vi dự án → 403; dự án ngoài phạm vi → 404; ghi khi chỉ có quyền xem → 403 dù giao diện đã ẩn | `CashflowTests`, E2E |
+| Không lẫn dữ liệu giữa doanh nghiệp/công ty | Mọi truy vấn lọc theo tenant + công ty đang chọn; công ty mới không thấy số của công ty khác | `CashflowTests` |
+| Không tự điền số | Thiếu số dư đầu kỳ ⇒ funding gap `null`; DSO/DPO `null` kèm lý do khi dữ liệu chưa đủ | `CashflowTests`, `CashflowEngineTests` |
+| Không ghi sổ, không chuyển tiền | Dự báo/kịch bản/job chỉ đọc; job chạy dưới `SystemActor`, gọi từ người dùng → 403; sự kiện chống trùng theo ngày | `CashflowTests` (số bản ghi sổ/lệnh chi không đổi) |
+| Không xóa | Khoản dự kiến chỉ hủy có lý do; kịch bản chỉ lưu trữ/khôi phục; mọi thay đổi có nhật ký và RowVersion (409 khi cũ) | `CashflowTests` |
+| Agent tài chính tối thiểu | Vai trò `AI_AGENT_FINANCE` chỉ đọc, cài DRAFT/OBSERVE; 3 công cụ đều là đọc | `CashflowTests` |
+
+Quyền mới: `fin.cashflow.view`, `fin.cashflow.manage`.
+
 Quyền mới: `ops.issue.report`, `ops.issue.manage`, `ops.issue.verify`, `fin.profit.view`, `fin.anomaly.manage`.
 
 ## Các bảo vệ khác

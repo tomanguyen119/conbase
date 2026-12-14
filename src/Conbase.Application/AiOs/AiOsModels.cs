@@ -80,7 +80,8 @@ public static class BusinessEventTypes
         InvoiceUploaded = "Invoice.Uploaded", InvoiceMismatchDetected = "Invoice.MismatchDetected", ContractExpiring = "Contract.Expiring",
         PaymentDue = "Payment.Due", InventoryBelowMinimum = "Inventory.BelowMinimum", TaskOverdue = "Task.Overdue",
         FieldIssueCreated = "FieldIssue.Created", CostAnomalyDetected = "Cost.AnomalyDetected",
-        ContractEventRecorded = "Contract.EventRecorded", ContractObligationDue = "Contract.ObligationDue";
+        ContractEventRecorded = "Contract.EventRecorded", ContractObligationDue = "Contract.ObligationDue",
+        CashflowShortfallForecast = "Cashflow.ShortfallForecast";
 
     public sealed record Info(string EventType, string Description, string Source, bool Emitted);
 
@@ -105,6 +106,7 @@ public static class BusinessEventTypes
         new(CostAnomalyDetected, "Phát hiện bất thường chi phí mới", "CostIntelligenceService (quét bất thường)", true),
         new(ContractEventRecorded, "Sự kiện hợp đồng được ghi nhận (có thể là căn cứ khiếu nại)", "ContractIntelligenceService (ghi sự kiện)", true),
         new(ContractObligationDue, "Nghĩa vụ hợp đồng sắp đến hạn / quá hạn", "Nhắc nghĩa vụ hợp đồng (hằng ngày)", true),
+        new(CashflowShortfallForecast, "Dự báo số dư tiền xuống dưới mức tối thiểu trong 90 ngày", "Theo dõi dòng tiền (2 lần/ngày)", true),
     ];
 
     public static bool IsKnown(string type) => Catalogue.Any(c => c.EventType == type);

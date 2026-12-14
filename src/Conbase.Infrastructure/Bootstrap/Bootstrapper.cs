@@ -32,7 +32,7 @@ public static class RoleTemplates
             || p is "pur.request.create" or "est.boq.view" or "ctr.contract.view" or "inv.stock.view" or "fin.budget.view" or "ai.assistant.use" or Permissions.Rfq.View
             || p is Permissions.Purchase.RequestView or Permissions.Purchase.OrderView or Permissions.Subcontract.PackageView or Permissions.Finance.LedgerView
                 or Permissions.Equipment.View or Permissions.Acceptance.ClaimView or Permissions.Finance.ReportView or Permissions.Finance.ProfitView
-                or Permissions.Report.View or Permissions.Report.Manage or Permissions.Report.DashboardManage
+                or Permissions.Finance.CashflowView or Permissions.Report.View or Permissions.Report.Manage or Permissions.Report.DashboardManage
             || p is Permissions.Contract.ClauseAnalyze or Permissions.Contract.ClauseConfirm or Permissions.Contract.ObligationManage
                 or Permissions.Contract.EventManage or Permissions.Contract.ClaimManage or Permissions.Contract.ClaimSubmit),
         ("WAREHOUSE", "Kho – Thiết bị", "Thủ kho: nhập xuất, chuyển kho, kiểm kê; quản lý thiết bị, nhật ký máy, chi phí vận hành",
@@ -76,6 +76,10 @@ public static class RoleTemplates
         // least-privilege role for the S2 contract agent: read contracts/projects; may only PREPARE claim drafts (through a proposal a person confirms)
         ("AI_AGENT_CONTRACT", "AI – Agent hợp đồng", "Quyền tối thiểu cho agent hợp đồng: đọc hợp đồng, điều khoản đã xác nhận, nghĩa vụ, sự kiện; lập hồ sơ khiếu nại NHÁP",
             p => p is Permissions.Contract.View or Permissions.Project.View or Permissions.Contract.ClaimManage),
+        // least-privilege role for the S3 financing agent: read the cash flow picture only – it cannot borrow, commit credit, plan or move money
+        ("AI_AGENT_FINANCE", "AI – Agent tài chính", "Quyền tối thiểu cho agent tài chính: chỉ đọc dòng tiền, công nợ, tài khoản ngân hàng, kế hoạch chi",
+            p => p is Permissions.Finance.CashflowView or Permissions.Finance.PayableView or Permissions.Finance.ReceivableView
+                or Permissions.Payment.BankView or Permissions.Payment.PlanView or Permissions.Project.View),
         ("VIEWER", "Chỉ xem", "Chỉ xem dữ liệu nghiệp vụ trong phạm vi (không gồm quản trị hệ thống)",
             p => p.EndsWith(".view") && (!p.StartsWith("core.") || p == Permissions.Core.PartnerView) && p != Permissions.Workflow.InstanceView && !p.StartsWith("ai.")),
     ];

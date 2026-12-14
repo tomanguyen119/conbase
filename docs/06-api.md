@@ -377,3 +377,20 @@ Lỗi nghiệp vụ tiêu biểu (422/409): `ACCEPTANCE_EXCEEDS_CONTRACT`, `ACCE
 
 Quy tắc đồng bộ: phòng ban khớp theo `ref` (phòng ban cùng mã chưa có `ref` được nhận làm của HrOnline; trùng mã khác `ref` → thêm hậu tố); cha và trưởng phòng đặt sau (không tạo vòng lặp); nhân viên được lưu bản sao `core.HrEmployee`; tài khoản liên kết theo `ref` đã gán, nếu chưa thì theo e-mail khớp đúng một tài khoản nội bộ; phòng ban của tài khoản theo HrOnline; người nghỉ việc (`TERMINATED` hoặc `terminationDate` ≤ hôm nay) bị khóa, đổi security stamp và thu hồi refresh token (trừ người đang thao tác), số việc phê duyệt còn treo được báo trong thống kê. Đồng bộ theo lịch chạy dưới ngữ cảnh hệ thống (không mượn người dùng; nhật ký ghi `UserId = null`).
 
+
+## Cashflow & Financing Intelligence (S3) – `/api`
+| Phương thức | Đường dẫn | Quyền | Ghi chú |
+|---|---|---|---|
+| GET | `/cashflow?horizonDays&grain&scenarioId&includeLines` | `fin.cashflow.view` (phạm vi công ty) | Dự báo công ty: `openingBalance` (null nếu chưa có tài khoản), `periods`, `fundingGap`, `firstShortfallDate`, `lines`, `unscheduled`, `categories`, `dataGaps`; `grain` DAY/WEEK/MONTH/QUARTER; ≤ 730 ngày (DAY ≤ 120) |
+| GET | `/projects/{id}/cashflow` | `fin.cashflow.view` + phạm vi dự án | Dự báo một dự án; đầu kỳ = đã thu − đã chi |
+| GET | `/cashflow/compare?scenarioId` | `fin.cashflow.view` | Gốc ↔ kịch bản + nhận xét |
+| GET | `/cashflow/working-capital?projectId` | `fin.cashflow.view` | Tuổi nợ, giữ lại, tạm ứng, vốn bị chiếm dụng; `dso`/`dpo` = `{value, reason, formula}` |
+| GET | `/cashflow/dashboard` | `fin.cashflow.view` (công ty) | Màn CEO/CFO |
+| GET | `/cashflow/payment-priority?projectId` | `fin.cashflow.view` | Gợi ý thứ tự thanh toán (không tạo lệnh chi) |
+| GET/POST | `/cashflow/items` | view / `fin.cashflow.manage` | Khoản dự kiến: `direction`, `category` (theo chiều), `amount` > 0, `startDate` ≥ hôm nay, `recurrence` NONE/MONTHLY/QUARTERLY + `endDate` |
+| PUT | `/cashflow/items/{id}` | `fin.cashflow.manage` | Cần `rowVersion` (409 nếu cũ) |
+| POST | `/cashflow/items/{id}/cancel` | `fin.cashflow.manage` | `{reason, rowVersion}` – không xóa |
+| GET/POST | `/cashflow/scenarios`, `/cashflow/scenarios/{id}` | view / manage | Tên không trùng (`DUPLICATE_NAME`), 1–20 điều chỉnh |
+| PUT | `/cashflow/scenarios/{id}` | `fin.cashflow.manage` | Thay toàn bộ điều chỉnh, cần `rowVersion` |
+| POST | `/cashflow/scenarios/{id}/archive`, `/restore` | `fin.cashflow.manage` | `{rowVersion}` |
+| POST | `/ai/os/templates/s3-finance` | `ai.agent.manage` + `ai.automation.manage` | Cài FINANCING_AGENT (DRAFT/OBSERVE) |

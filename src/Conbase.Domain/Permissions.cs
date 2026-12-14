@@ -148,6 +148,10 @@ public static class Permissions
         public const string ProfitView = "fin.profit.view";
         /// <summary>Run the anomaly scan, acknowledge / resolve / dismiss anomalies and take a profit snapshot.</summary>
         public const string AnomalyManage = "fin.anomaly.manage";
+        /// <summary>S3: cash flow forecast, scenarios, working capital, CFO dashboard. The company view needs company-wide scope; project scope sees its projects only.</summary>
+        public const string CashflowView = "fin.cashflow.view";
+        /// <summary>S3: expected cash items entered by a person and what-if scenarios (never ledger postings).</summary>
+        public const string CashflowManage = "fin.cashflow.manage";
     }
 
     public static class Acceptance

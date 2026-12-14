@@ -15,6 +15,7 @@
 | 8 – AI OS tự chủ có kiểm soát | Agent registry (danh tính riêng, phiên bản, mức thực thi), tool engine + policy engine, sự kiện/outbox, quy trình tự động, đề xuất chờ người, dừng khẩn cấp, chi phí, đánh giá; pilot mua hàng đầu–cuối; Trung tâm điều hành AI | Pilot: tồn dưới định mức → đề nghị mua nháp do người xác nhận; đo accuracy/hallucination/chi phí; không đường nào để AI tự duyệt/ký/chuyển tiền | ✅ (153 test backend, 61 test web, E2E `aios.e2e.cjs`; giới hạn xem mục 1e) |
 | S1 – Field + Cost Intelligence | Vấn đề hiện trường hợp nhất + ảnh TRƯỚC/SAU, hàng chờ offline không trùng, xác nhận bốn mắt; lợi nhuận dự án tách thực tế/kế hoạch/dự báo, EAC có phương pháp, EV/CPI/SPI có điều kiện, ảnh chụp lợi nhuận theo ngày; 7 quy tắc phát hiện bất thường có bằng chứng; sự kiện có version/correlation/dead-letter; 2 agent chỉ đọc | Báo cáo mất mạng gửi lại đúng một lần; không tính CPI/SPI khi dữ liệu chưa đủ; quét lại không trùng, quyết định của người không bị ghi đè; không đường nào để hệ thống tự sửa ngân sách/giá HĐ | ✅ (160 test backend, 67 test web, E2E `intelligence.e2e.cjs`; giới hạn xem mục 1f) |
 | S2 – Contract & Claim Intelligence | Đọc hợp đồng theo trang, điều khoản có trích dẫn nguyên văn do máy kiểm tra, người xác nhận; mâu thuẫn; nghĩa vụ, mốc, sự kiện + hạn thông báo, nhắc việc; khiếu nại nháp → duyệt → người ghi nhận đã gửi; agent OBSERVE | Không có trích dẫn bịa nào được giữ; chỉ điều khoản đã xác nhận được dùng; hệ thống không gửi gì thay người |
+| S3 – Cashflow & Financing Intelligence | Dự báo dòng tiền từ ngân hàng, công nợ, kế hoạch chi, hợp đồng (tạm ứng, mốc, khối lượng theo tiến độ, giữ lại), PO, ngân sách, khoản dự kiến; funding gap; 5 loại kịch bản; vốn lưu động; màn CEO/CFO; gợi ý thứ tự thanh toán; cảnh báo thiếu tiền; agent tài chính OBSERVE chỉ đọc | Thiếu dữ liệu thì nói rõ, không tự điền; không đếm trùng hợp đồng/công nợ; kịch bản không đổi kế hoạch gốc; không ghi sổ, không vay, không chuyển tiền | ✅ (185 test backend, 83 test web, E2E `cashflow.e2e.cjs`; giới hạn xem mục 1h) |
 
 **9 năng lực chiến lược (S0–S9)**: audit, gap CSDL/API, rủi ro và thứ tự triển khai ở [tài liệu 10](10-strategic-audit.md).
 
@@ -70,6 +71,15 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 - **Hạn thông báo** tính theo ngày lịch từ ngày xảy ra; ngày làm việc/ngày lễ chưa được xét.
 - **Nhắc việc** mỗi 12 giờ trong tiến trình API (`Jobs__Enabled`); nhiều bản API nên bật job ở một bản.
 - **Agent hợp đồng** cài ở DRAFT/OBSERVE; muốn agent lập khiếu nại nháp phải có người kích hoạt và nâng mức, mỗi nháp vẫn qua đề xuất người xác nhận.
+
+### 1h. Giới hạn đã biết của S3
+- **Một đồng tiền**: dự báo tính theo đồng tiền gốc của công ty; tài khoản, hợp đồng, PO ngoại tệ không quy đổi mà được liệt kê ở khoảng trống dữ liệu.
+- **Khối lượng theo tiến độ** rải theo ngày kế hoạch của WBS (tuyến tính trong từng hạng mục) + độ trễ thanh toán trong điều khoản; hợp đồng không có tiến độ/độ trễ được báo thiếu, không đoán.
+- **Ngân sách còn lại chưa cam kết** rải theo tháng theo tiến độ WBS còn lại (không có WBS thì theo ngày bắt đầu/kết thúc dự án), chưa gồm VAT – là dự báo thô, gắn nhãn `FORECAST`; dự án không có cả hai thì nằm ở “Chưa xếp được vào kỳ”.
+- **Gợi ý thứ tự thanh toán** theo quy tắc cố định (quá hạn, loại đối tác, hạn); không xét lãi phạt hay chiết khấu thanh toán sớm.
+- **Thuế, lương, chi phí quản lý, vay/trả nợ** chưa có nguồn tự động: cần nhập ở “Khoản dự kiến”. Lương lấy từ HrOnline chỉ là chi phí đã phát sinh, chưa thành lịch chi.
+- **Cảnh báo** 12 giờ/lần trong tiến trình API (`Jobs__Enabled`), tối đa một sự kiện/công ty/ngày.
+- **Agent tài chính** cài ở DRAFT/OBSERVE và không có công cụ ghi; không có tích hợp ngân hàng để chuyển tiền.
 
 ## 2. Rủi ro & biện pháp
 
@@ -134,5 +144,7 @@ node e2e/intelligence.e2e.cjs                  # S1: kỹ sư (điện thoại) 
                                                #     tab Lợi nhuận: thực tế/kế hoạch/dự báo, lý do chưa tính CPI/SPI, quét bất thường, bỏ qua có lý do, quét lại không trùng
 node e2e/contracts.e2e.cjs                     # S2: PDF 2 trang (trình duyệt in) → đọc điều khoản (mô hình giả loopback) → trích dẫn bịa bị loại; mâu thuẫn 30/45 ngày
                                                #     → xem trang gốc → xác nhận/loại có lý do → nghĩa vụ → sự kiện (hạn thông báo) → khiếu nại → duyệt → người ghi nhận đã gửi
+node e2e/cashflow.e2e.cjs                      # S3: công ty mới (không dữ liệu) → “Chưa xác định/Không tính được”; tài khoản 100 tr → khoản thuế 150 tr nhập ở UI
+                                               #     → funding gap 70 tr; kịch bản phát sinh 10 tr → 80 tr (gốc không đổi); người xem: không nút ghi, API 403; điện thoại
                                                # (đăng nhập nhiều lần: chạy lại liên tiếp có thể chạm giới hạn 60 lần/phút → chờ 1 phút)
 ```

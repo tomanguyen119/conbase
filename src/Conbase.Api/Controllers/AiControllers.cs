@@ -46,7 +46,7 @@ public sealed record WorkflowStatusInput(string Status);
 [Route("api/ai/os")]
 public sealed class AiOsController(Conbase.Application.AiOs.AiOsService svc, Conbase.Application.AiOs.EvaluationService evals,
     Conbase.Application.AiOs.ProcurementPilotService pilot, Conbase.Application.AiOs.IntelligencePilotService intelligence,
-    Conbase.Application.AiOs.ContractPilotService contractPilot) : ApiControllerBase
+    Conbase.Application.AiOs.ContractPilotService contractPilot, Conbase.Application.AiOs.FinancingPilotService financingPilot) : ApiControllerBase
 {
     // overview & kill switch
     [HttpGet("overview")] public async Task<ActionResult<ApiResponse<Conbase.Application.AiOs.CommandCenterOverview>>> Overview() => Ok(await svc.OverviewAsync());
@@ -183,6 +183,8 @@ public sealed class AiOsController(Conbase.Application.AiOs.AiOsService svc, Con
     public async Task<ActionResult<ApiResponse<Conbase.Application.AiOs.IntelligenceInstallResult>>> InstallIntelligence() => Ok(await intelligence.InstallAsync());
     [HttpPost("templates/s2-contract")]
     public async Task<ActionResult<ApiResponse<Conbase.Application.AiOs.IntelligenceInstallResult>>> InstallContractAgent() => Ok(await contractPilot.InstallAsync());
+    [HttpPost("templates/s3-finance")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.AiOs.IntelligenceInstallResult>>> InstallFinancingAgent() => Ok(await financingPilot.InstallAsync());
 
     [HttpGet("eval/suites")]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<Conbase.Application.AiOs.EvalSuiteDto>>>> Suites([FromQuery] long? agentId) => Ok(await evals.SuitesAsync(agentId));

@@ -253,6 +253,54 @@ public sealed class ContractReminderScheduler(IServiceScopeFactory scopes, JobOp
     }
 }
 
+/// <summary>S3: twice a day, forecasts 90 days per company and raises Cashflow.ShortfallForecast once per expected first shortfall date.</summary>
+public sealed class CashflowWatchScheduler(IServiceScopeFactory scopes, JobOptions job, ILogger<CashflowWatchScheduler> logger) : BackgroundService
+{
+    public static readonly TimeSpan Interval = TimeSpan.FromHours(12);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!job.Enabled) return;
+        if (!await JobOptions.DelayAsync(TimeSpan.FromMinutes(4), stoppingToken)) return;
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try { await RunOnceAsync(stoppingToken); }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception ex) { logger.LogError(ex, "Cashflow watch failed"); }
+            if (!await JobOptions.DelayAsync(Interval, stoppingToken)) return;
+        }
+    }
+
+    public async Task<int> RunOnceAsync(CancellationToken ct)
+    {
+        IReadOnlyList<(long TenantId, long CompanyId)> companies;
+        using (var scope = scopes.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.SystemActor>().ActFor(0, 0);
+            companies = await scope.ServiceProvider.GetRequiredService<Conbase.Application.Finance.CashflowService>().ActiveCompaniesAsync();
+        }
+        var published = 0;
+        foreach (var (tenantId, companyId) in companies)
+        {
+            ct.ThrowIfCancellationRequested();
+            using var scope = scopes.CreateScope();
+            scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.SystemActor>().ActFor(tenantId, companyId);
+            try
+            {
+                var db = scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.IDbSession>();
+                var svc = scope.ServiceProvider.GetRequiredService<Conbase.Application.Finance.CashflowService>();
+                var r = await db.InTransactionAsync(() => svc.RunWatchAsync());
+                if (r.Published) published++;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex, "Cashflow watch failed for company {CompanyId} (tenant {TenantId})", companyId, tenantId);
+            }
+        }
+        return published;
+    }
+}
+
 public sealed class CostIntelligenceScheduler(IServiceScopeFactory scopes, JobOptions job, ILogger<CostIntelligenceScheduler> logger) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromHours(6);

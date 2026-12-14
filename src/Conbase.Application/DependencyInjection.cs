@@ -71,6 +71,7 @@ public static class DependencyInjection
         services.AddScoped<Finance.PaymentOrderService>();
         services.AddScoped<Finance.BudgetService>();
         services.AddScoped<Finance.CostIntelligenceService>();
+        services.AddScoped<Finance.CashflowService>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.AcceptanceHandler>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.ClaimHandler>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.SettlementHandler>();
@@ -103,6 +104,9 @@ public static class DependencyInjection
         services.AddScoped<AiOs.AiTool, AiOs.Tools.GetFieldIssueTool>();
         services.AddScoped<AiOs.AiTool, AiOs.Tools.ContractBriefTool>();
         services.AddScoped<AiOs.AiTool, AiOs.Tools.DraftClaimTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.CashflowSummaryTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.WorkingCapitalTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.PaymentPriorityTool>();
         services.AddScoped<AiOs.ToolExecutionEngine>();
         services.AddScoped<AiOs.AgentRuntime>();
         services.AddScoped<AiOs.AiOsService>();
@@ -110,6 +114,7 @@ public static class DependencyInjection
         services.AddScoped<AiOs.ProcurementPilotService>();
         services.AddScoped<AiOs.IntelligencePilotService>();
         services.AddScoped<AiOs.ContractPilotService>();
+        services.AddScoped<AiOs.FinancingPilotService>();
         services.AddSingleton<AiOs.AiOrchestrator>();
         services.AddSingleton<AiOs.AiEventDispatcher>();
         return services;
