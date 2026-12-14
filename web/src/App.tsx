@@ -16,6 +16,7 @@ import { Lock } from 'lucide-react';
 
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const ProjectListPage = lazy(() => import('./pages/projects/ProjectListPage'));
+const BimModelPage = lazy(() => import('./pages/bim/BimModelPage'));
 const ProjectDetailPage = lazy(() => import('./pages/projects/ProjectDetailPage'));
 const ProjectFormPage = lazy(() => import('./pages/projects/ProjectFormPage'));
 const PartnerListPage = lazy(() => import('./pages/partners/PartnerListPage'));
@@ -153,6 +154,7 @@ const router = createBrowserRouter([
         { path: 'projects', element: S(<Gate perm={P.prj.view}><ProjectListPage /></Gate>) },
         { path: 'projects/new', element: S(<Gate perm={P.prj.create}><ProjectFormPage /></Gate>) },
         { path: 'projects/:id', element: S(<Gate perm={P.prj.view}><ProjectDetailPage /></Gate>) },
+        { path: 'bim/models/:id', element: S(<Gate perm={P.bim.view}><BimModelPage /></Gate>) },
         { path: 'projects/:id/edit', element: S(<Gate perm={P.prj.update}><ProjectFormPage /></Gate>) },
         { path: 'partners', element: S(<Gate perm={P.core.partnerView}><PartnerListPage /></Gate>) },
         { path: 'partners/new', element: S(<Gate perm={P.core.partnerManage}><PartnerFormPage /></Gate>) },

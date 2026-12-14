@@ -418,3 +418,29 @@ Quy tắc đồng bộ: phòng ban khớp theo `ref` (phòng ban cùng mã chưa
 | POST | `/boqs/{id}/import/preview` | `est.boq.manage` (BOQ nháp) + xem tài liệu | `{documentId, sheetName}` – .xlsx/.csv gắn với gói thầu/dự án của BOQ |
 | POST | `/boqs/{id}/import` | `est.boq.manage` | `{documentId, sheetName, unitChoices: {dòng: uomId}, skipRows}` – dòng còn thiếu đơn vị/khối lượng bị bỏ qua và báo |
 | POST | `/ai/os/templates/s4-tender` | `ai.agent.manage` + `ai.automation.manage` | Cài TENDER_AGENT (DRAFT/OBSERVE) |
+
+## Project Digital Twin (S5) – `/api`
+| Phương thức | Đường dẫn | Quyền | Ghi chú |
+|---|---|---|---|
+| GET | `/projects/{projectId}/bim/models`, `/bim/models` | `bim.model.view` | Danh sách theo phạm vi dự án (`search`, `status`, phân trang) |
+| POST | `/projects/{projectId}/bim/models` | `bim.model.manage` | `{modelCode, modelName, discipline, description}`; trùng mã → 409 `DUPLICATE_CODE` |
+| GET / PUT | `/bim/models/{id}` | view / manage | Chi tiết: phiên bản, tầng, loại cấu kiện, thống kê liên kết. PUT `{modelName, discipline, description, status ACTIVE/ARCHIVED, rowVersion}` |
+| POST | `/bim/models/{id}/versions` | `bim.model.manage` | multipart `File` (.ifc, ≤ 2 GB) + `ChangeNote`; trả ngay phiên bản `PENDING` – xử lý ở job nền. `.rvt`/không phải IFC → 400 |
+| POST | `/bim/models/{id}/versions/{versionId}/retry` | `bim.model.manage` | Chỉ phiên bản `FAILED` |
+| GET | `/bim/models/{id}/versions/{versionId}/file` | `bim.model.view` | Tệp IFC (hỗ trợ Range) cho viewer |
+| GET | `/bim/models/{id}/compare?from&to&change` | `bim.model.view` | ADDED / REMOVED / CHANGED theo GlobalId, số liên kết trên cấu kiện bị xóa |
+| GET | `/bim/models/{id}/elements` | `bim.model.view` | `versionId`, `search` (tên/tag/vật liệu/GlobalId), `ifcType`, `storeyId`, `mapped`, phân trang ≤ 200 |
+| GET | `/bim/models/{id}/elements/{globalId}`, `/bim/elements/{globalId}?modelId` | `bim.model.view` | Cấu kiện + thuộc tính + liên kết (che đích không được xem) + lịch sử + trạng thái 4D + chi phí phân bổ |
+| GET / POST / DELETE | `/bim/models/{id}/viewpoints[/{viewpointId}]` | view (xóa: người tạo hoặc `bim.model.manage`) | Camera + trạng thái hiển thị (JSON được kiểm tra) |
+| GET | `/bim/models/{id}/mapping-targets?type&search` | `bim.mapping.manage` + quyền xem loại đích | Đối tượng cùng dự án |
+| POST | `/bim/elements/mappings` | `bim.mapping.manage` | `{modelId, globalIds[], targetType, targetId, note}` trên phiên bản hiện hành; trả `{created, alreadyMapped}` |
+| GET | `/projects/{projectId}/bim/mappings` | `bim.model.view` | `modelId`, `status` (mặc định chưa gỡ), `targetType` |
+| GET | `/bim/models/{id}/orphans` | `bim.model.view` | Liên kết bị mất + cấu kiện cũ + gợi ý |
+| POST | `/bim/mappings/{id}/remap`, `/remove` | `bim.mapping.manage` | `{globalId, note}` / `{reason}` (bắt buộc) |
+| GET | `/bim/mappings/{id}/history` | `bim.model.view` | CREATED / ORPHANED / RESTORED / REMAPPED / REMOVED |
+| GET | `/projects/{projectId}/bim/progress?modelId&date` | `bim.model.view` | 4D: WBS kế hoạch/thực tế (chỉ VERIFIED), trạng thái theo cấu kiện, đường găng |
+| GET | `/projects/{projectId}/bim/cost?modelId&groupBy` | xem BOQ + ngân sách + sổ chi phí | 5D: `STOREY` / `IFC_TYPE` / `WBS` / `ELEMENT`; `allocated` + `unallocated` = `projectTotal` |
+| GET | `/bim/models/{id}/quantity-check` | `bim.model.view` + `est.boq.view` | Khối lượng mô hình so với BOQ (tham khảo) |
+| GET / POST | `/projects/{projectId}/wbs-dependencies` | `prj.project.view` / `prj.wbs.manage` | `{predecessorId, successorId, dependencyType FS/SS/FF/SF, lagDays}`; vòng lặp → 422 `WBS_DEPENDENCY_CYCLE` |
+| DELETE | `/wbs-dependencies/{id}` | `prj.wbs.manage` | |
+| POST | `/ai/os/templates/s5-digital-twin` | `ai.agent.manage` + `ai.automation.manage` | Cài DIGITAL_TWIN_AGENT (DRAFT, OBSERVE) |

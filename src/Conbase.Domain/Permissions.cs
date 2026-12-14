@@ -212,6 +212,17 @@ public static class Permissions
         public const string WbsManage = "prj.wbs.manage";
     }
 
+    /// <summary>S5 – Project Digital Twin (BIM).</summary>
+    public static class Bim
+    {
+        /// <summary>See models, the 3D viewer, elements, their links, 4D status and (with the finance permissions) 5D cost of a project.</summary>
+        public const string View = "bim.model.view";
+        /// <summary>Create models, upload IFC versions, retry processing.</summary>
+        public const string Manage = "bim.model.manage";
+        /// <summary>Link elements to ERP records, remap and remove links.</summary>
+        public const string MappingManage = "bim.mapping.manage";
+    }
+
     public static class Equipment
     {
         public const string View = "eqp.equipment.view";

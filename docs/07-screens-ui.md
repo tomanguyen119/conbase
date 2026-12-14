@@ -102,8 +102,14 @@ Tab Sự kiện của `/ai/os` (S1): lọc trạng thái, số lần thử, lỗ
 
 Thẻ đề xuất ở `/ai/proposals` ghi rõ nguồn (“Đề xuất của agent X” / “Quy trình tự động”), lý do chính sách và liên kết tới lượt chạy.
 
+### Project Digital Twin (S5)
+| Đường dẫn | Nội dung |
+|---|---|
+| `/projects/:id?tab=bim` | **BIM / Digital Twin** (S5): danh sách mô hình của dự án (mã, bộ môn, phiên bản hiện hành, số cấu kiện, trạng thái xử lý), thêm mô hình (`bim.model.manage`) |
+| `/bim/models/:id` | **Mô hình BIM** (S5): đầu trang (dự án, bộ môn, phiên bản hiện hành, số cấu kiện đã liên kết, nút *Tải IFC*), cảnh báo liên kết bị mất / đang xử lý (trang tự cập nhật 3 giây/lần khi có phiên bản đang chờ). Tab **Mô hình 3D**: cột trái (chọn phiên bản, tìm cấu kiện, cây theo tầng/loại – bấm để cô lập, góc nhìn lưu/mở/xóa), giữa (thanh công cụ có nhãn cho bàn phím/cảm ứng: xem toàn bộ, phóng, xoay, phóng tới chọn, ẩn, cô lập, hiện tất cả, đo, mặt cắt + thanh trượt cao độ, chụp ảnh, tô màu theo mô hình/tiến độ 4D có ngày + chú giải/tình trạng liên kết; vùng 3D `role=application`; thanh trạng thái `aria-live`), phải (thông tin cấu kiện: định danh, khối lượng, 4D, chi phí 5D, liên kết ERP – che đối tượng không có quyền xem, lịch sử, thuộc tính IFC; khung **Gán liên kết** chỉ cho `bim.mapping.manage` trên phiên bản hiện hành). Tab **Phiên bản** (trạng thái, lỗi, cảnh báo đọc tệp, xử lý lại, so sánh), **Liên kết ERP** (liên kết bị mất + gợi ý, gán lại/gỡ có lý do; bảng mọi liên kết), **Tiến độ 4D** (ngày + thanh thời gian, bảng WBS kế hoạch/thực tế đã xác nhận/đường găng, phụ thuộc), **Chi phí 5D**, **Khối lượng**. Trên điện thoại: vùng 3D lên đầu, ba cột xếp dọc, không tràn ngang |
+
 ## Màn hình theo lộ trình
-Tất cả màn hình trong phạm vi giai đoạn 0–8, S1, S2, S3 và S4 đã có. Màn hình mới tiếp tục dùng lại DataTable, Field, Modal, Tabs, workflow timeline và upload tài liệu hiện có.
+Tất cả màn hình trong phạm vi giai đoạn 0–8 và S1–S5 đã có. Màn hình mới tiếp tục dùng lại DataTable, Field, Modal, Tabs, workflow timeline và upload tài liệu hiện có.
 
 ## Cấu trúc thư mục `web/src`
-`components/` · `layouts/` · `pages/` · `modules/` (workflow, documents, estimates, rfqs, vendors, purchasing, construction, finance, analytics, aios, intelligence) · `hooks/` · `services/` (http, api, queryClient, tokenStore) · `stores/` (auth, ui, breadcrumb) · `types/` · `utils/` · `design-system/`.
+`components/` · `layouts/` · `pages/` · `modules/` (workflow, documents, estimates, rfqs, vendors, purchasing, construction, finance, analytics, aios, intelligence, bim) · `hooks/` · `services/` (http, api, queryClient, tokenStore) · `stores/` (auth, ui, breadcrumb) · `types/` · `utils/` · `design-system/`.

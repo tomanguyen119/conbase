@@ -95,6 +95,8 @@ Ký hiệu: ✅ hoàn chỉnh (CSDL + API + UI + test) · 🟡 có nhưng thiế
 
 **Đề xuất:** That Open (MIT) + web-ifc (MPL-2.0), không sửa mã web-ifc. Bộ phận pháp chế của xFlow AI cần xác nhận trước khi phát hành.
 
+**Đã triển khai (S5):** web-ifc 0.0.81 (MPL-2.0, nguyên bản) + three 0.187 (MIT); phần đọc dữ liệu ở máy chủ là mã .NET tự viết. Chi tiết ở `THIRD-PARTY-NOTICES.md` và trạng thái S5 bên dưới.
+
 Xử lý mô hình lớn **không chạy trong HTTP request**:
 1. Upload IFC vào kho tài liệu (cần nâng giới hạn 50 MB riêng cho BIM và lưu trữ dạng luồng).
 2. Tạo `ProcessingJob` và chạy nền.
@@ -308,7 +310,7 @@ Thứ tự trong prompt được giữ, chỉ điều chỉnh nội dung từng 
 | **S2** ✅ | Contract & Claim: đọc hợp đồng có trích dẫn, nghĩa vụ, mốc (`prj.Milestone`), sự kiện, claim nháp | Cần cho Cashflow (mốc thanh toán) | Cao |
 | **S3** ✅ | Cashflow: dự báo, kịch bản, vốn lưu động, CEO/CFO dashboard, Financing Agent | Dựa trên S1 + S2 | Cao |
 | **S4** ✅ | Tender: đọc HSMT, yêu cầu, Bid/No-Bid, kịch bản giá (dùng lại bộ đọc tài liệu S2 + lịch sử chi phí S1) | Dựa trên S1 + S2 | Cao |
-| **S5** | Digital Twin: BIM upload/xử lý nền/viewer/mapping/4D/5D, agent BIM | Phụ thuộc WBS, tiến độ, chi phí đã chuẩn | Rất cao |
+| **S5** ✅ | Digital Twin: BIM upload/xử lý nền/viewer/mapping/4D/5D, agent BIM | Phụ thuộc WBS, tiến độ, chi phí đã chuẩn | Rất cao |
 | **S6** | Benchmark nội bộ (+ thuộc tính dự án); ngành chỉ khi có đồng ý và đủ mẫu | Cần dữ liệu S1–S3 | TB / Cao |
 | **S7** | Carbon | Dữ liệu hoạt động từ kho, thiết bị, hiện trường | TB |
 | **S8** | Client Portal | Cần lớp công bố cho tiến độ, tài liệu, BIM | Cao |
@@ -321,6 +323,8 @@ Thứ tự trong prompt được giữ, chỉ điều chỉnh nội dung từng 
 **Trạng thái S3 (đã xong):** V012 (`fin.CashflowItem`, `fin.CashflowScenario`, `fin.CashflowScenarioAdjustment`), bộ máy dự báo thuần (`CashflowEngine`) gom ngân hàng, công nợ (tách theo lệnh chi/kế hoạch chi đã duyệt), hợp đồng (tạm ứng, mốc S2, khối lượng theo tiến độ, giữ lại) không đếm trùng, PO, ngân sách còn lại, khoản dự kiến; mỗi dòng có loại dữ liệu + nguồn; funding gap và ngày thiếu tiền; 5 loại kịch bản + so sánh; vốn lưu động với DSO/DPO có điều kiện; màn CEO/CFO; gợi ý thứ tự thanh toán; job cảnh báo chống trùng; FINANCING_AGENT (DRAFT, OBSERVE, 3 công cụ đọc). Ca kiểm thử bắt buộc “dự báo dòng tiền thiếu dữ liệu” có trong `CashflowTests`, Vitest và E2E. Chưa làm: đa tiền tệ, lịch thuế/lương tự động, tích hợp ngân hàng. Chi tiết: tài liệu 02, 05, 06, 07, 08 mục 1h.
 
 **Trạng thái S4 (đã xong):** V013 (`tnd.DocumentAnalysis`, `tnd.DocumentPage`, `tnd.Requirement` (CHECK: yêu cầu AI phải có nguồn), `tnd.BidCriterion`, `tnd.BidEvaluation`, `tnd.BidEvaluationScore`, `tnd.PricingScenario`, `tnd.PricingScenarioLine`; thêm miền `TENDER` cho agent), bộ đọc tài liệu dùng chung với S2 (`DocumentAiReader`) + đọc Excel/CSV, yêu cầu có tệp/trang/trích dẫn/độ tin cậy và máy loại trích dẫn không khớp, checklist + đáp ứng, Bid/No-Bid có trọng số cấu hình theo công ty với lý do và quyết định của người có thẩm quyền, nhập/kiểm tra BOQ (đơn vị, thiếu dữ liệu, giá lịch sử – không tự áp giá), 4 kịch bản giá + hòa vốn + độ nhạy → trình giá qua `TENDER_PRICE`, nhắc hạn nộp chống trùng, TENDER_AGENT (DRAFT, OBSERVE, 3 công cụ đọc). Ca kiểm thử bắt buộc “BOQ thiếu đơn vị” có trong `TenderIntelligenceTests` (tệp .xlsx thật), Vitest và E2E (CSV). Chưa làm: OCR, gắn mã chi phí tự động khi nhập BOQ, giá thị trường bên ngoài. Chi tiết: tài liệu 02, 05, 06, 07, 08 mục 1i.
+
+**Trạng thái S5 (đã xong):** V014 (schema `bim`: `bim.Model`, `bim.ModelVersion`, `bim.ProcessingJob`, `bim.Storey`, `bim.Element`, `bim.ElementProperty`, `bim.ElementMapping` (khóa ERP riêng; GlobalId chỉ để so khớp), `bim.MappingChange`, `bim.Viewpoint`; `prj.WbsDependency`; miền agent `BIM`), bộ đọc STEP theo luồng tự viết (`IfcStepReader`, không thêm runtime – chọn thay cho phương án (a)/(b) ở mục 3.1 vì không đổi stack và không phụ thuộc RAM máy người dùng cho dữ liệu), job nền có khóa hàng/thử lại/dọn dữ liệu dở, ghi hàng loạt `SqlBulkCopy`, chuyển liên kết theo GlobalId (ORPHANED/RESTORED + lịch sử), 4D (`FourDEngine`: trạng thái, CPM, vòng lặp), 5D (`FiveDEngine`: một khoản – một lần), đối chiếu khối lượng, 4 công cụ đọc + DIGITAL_TWIN_AGENT (OBSERVE). Viewer: **web-ifc 0.0.81 (MPL-2.0, không sửa) + three 0.187 (MIT)** – không dùng That Open Components để giảm phụ thuộc; xeokit (AGPL), APS (đám mây) và xBIM (CDDL) bị loại. Test: `IfcReaderTests` (13), `BimEngineTests` (7), `BimTests` (5, SQL Server thật: tải/xử lý nền/liên kết qua 4 phiên bản, tệp lỗi, 30 000 cấu kiện, 4D/5D, quyền + tenant chéo, cài pilot), Vitest `bim.test.tsx` (12), E2E `bim.e2e.cjs`. Bốn ca bắt buộc của Phần XIX: IFC lỗi ✔, IFC lớn ✔ (30 000 cấu kiện trong test tích hợp; mô hình sinh theo luồng ở test đơn vị), đổi phiên bản ✔, mất mapping sau cập nhật ✔.
 
 ## 8. Tiêu chí nghiệm thu chung cho mỗi giai đoạn S1–S9
 

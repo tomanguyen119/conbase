@@ -440,3 +440,59 @@ public sealed class AiEventScanner(JobOptions job, Conbase.Application.AiOs.AiOs
         }
     }
 }
+
+/// <summary>
+/// S5 – processes uploaded IFC versions outside the HTTP request: claims one queued job at a time (UPDLOCK/READPAST, so several API instances can
+/// run it), parses the file as a stream and bulk-writes elements and properties. A crash leaves the job RUNNING with an expiring lock; it is claimed
+/// again until the attempt limit, then fails with a message.
+/// </summary>
+public sealed class BimProcessingWorker(IServiceScopeFactory scopes, JobOptions job, Conbase.Application.Bim.BimOptions options,
+    ILogger<BimProcessingWorker> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!job.Enabled) return;
+        if (!await JobOptions.DelayAsync(TimeSpan.FromSeconds(15), stoppingToken)) return; // let migrations/bootstrap finish first
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try { await RunOnceAsync(stoppingToken); }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception ex) { logger.LogError(ex, "BIM processing worker failed"); }
+            if (!await JobOptions.DelayAsync(TimeSpan.FromSeconds(Math.Max(options.WorkerIntervalSeconds, 1)), stoppingToken)) return;
+        }
+    }
+
+    /// <summary>Processes queued versions until none is due (or <paramref name="max"/> were handled). Returns how many were handled.</summary>
+    public async Task<int> RunOnceAsync(CancellationToken ct, int max = 20)
+    {
+        var handled = 0;
+        while (handled < max)
+        {
+            ct.ThrowIfCancellationRequested();
+            Conbase.Application.Bim.JobClaim? claim;
+            using (var scope = scopes.CreateScope())
+            {
+                scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.SystemActor>().ActFor(0, 0);
+                claim = await scope.ServiceProvider.GetRequiredService<Conbase.Application.Bim.IBimRepository>()
+                    .ClaimNextJobAsync(options.LockMinutes, options.MaxAttempts);
+            }
+            if (claim is null) break;
+            using (var scope = scopes.CreateScope())
+            {
+                scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.SystemActor>().ActFor(claim.TenantId, claim.CompanyId);
+                try
+                {
+                    var outcome = await scope.ServiceProvider.GetRequiredService<Conbase.Application.Bim.BimProcessingService>().ProcessAsync(claim, ct);
+                    logger.LogInformation("BIM version {VersionId}: {Status} ({Elements} elements)", claim.VersionId, outcome.Status, outcome.Elements);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // the lock expires and the job is claimed again (or failed for good once the attempt limit is reached)
+                    logger.LogError(ex, "BIM processing failed for version {VersionId} (tenant {TenantId})", claim.VersionId, claim.TenantId);
+                }
+            }
+            handled++;
+        }
+        return handled;
+    }
+}

@@ -173,6 +173,24 @@ Quyền mới: `fin.cashflow.view`, `fin.cashflow.manage`.
 
 Quyền mới: `ops.issue.report`, `ops.issue.manage`, `ops.issue.verify`, `fin.profit.view`, `fin.anomaly.manage`.
 
+## Quy tắc Project Digital Twin (S5)
+| Quy tắc | Cách thực thi | Kiểm thử |
+|---|---|---|
+| Phân quyền S5 | `bim.model.view` (xem mô hình, 4D), `bim.model.manage` (tạo mô hình, tải/xử lý lại phiên bản), `bim.mapping.manage` (liên kết, gán lại, gỡ). PM: toàn bộ; QS: xem + liên kết; kỹ sư hiện trường: chỉ xem. Phụ thuộc WBS cần `prj.wbs.manage`; 5D cần xem BOQ + ngân sách + sổ chi phí; đối chiếu khối lượng cần xem BOQ | `BimTests` (kỹ sư 403 khi tải/liên kết/gỡ/phụ thuộc/5D), E2E |
+| Phạm vi dự án | Mọi thao tác qua `BimAccess`: quyền + `EnsureProjectAccess` của dự án chứa mô hình; danh sách mô hình lọc theo phạm vi; PM dự án khác → 404 | `BimTests` |
+| Không lẫn dữ liệu giữa doanh nghiệp/công ty | Mọi bảng `bim.*` có TenantId + CompanyId, mọi truy vấn lọc theo cả hai; tenant khác → 404 | `BimTests` (tenant chéo) |
+| Liên kết chỉ tới đối tượng được xem | Mỗi loại đích cần quyền xem riêng (PO cần `pur.order.view`…); đích phải cùng dự án (`BIM_TARGET_OTHER_PROJECT`); khi đọc, đích người dùng không được xem bị **che** (`hidden`, không trả mã/tên); tài liệu mật hiện “(tài liệu bảo mật)” | `BimTests` (kỹ sư thấy liên kết BOQ bị che; QS 403 với PO) |
+| Không xử lý IFC lớn trong HTTP | Yêu cầu tải chỉ ghi luồng tệp + tạo job; đọc/ghi CSDL ở job nền (`BimProcessingWorker`) | `BimTests` (30 000 cấu kiện), `IfcReaderTests` (mô hình sinh theo luồng) |
+| Tệp lỗi không để lại rác | Kiểm tra đuôi + đầu tệp khi tải (400); lỗi đọc → `FAILED`, xóa dữ liệu dở theo lô; Revit gốc bị từ chối | `BimTests` (tệp cắt ngang, PDF đổi đuôi, `.rvt`), `IfcReaderTests` |
+| Khóa ERP không phải GlobalId | Bảng ERP giữ `Id` riêng; `bim.ElementMapping` lưu (ModelId, GlobalId, TargetType, TargetId) – GlobalId chỉ để so khớp | Lược đồ V014 |
+| Không mất liên kết khi đổi phiên bản | Liên kết chuyển theo GlobalId; cấu kiện mất → `ORPHANED` (không xóa), quay lại → `RESTORED`; mọi thay đổi ghi `bim.MappingChange` | `BimTests` (v1→v2→v3→v4), E2E |
+| Không tự gán lại | Gợi ý chỉ để người chọn; gán lại/gỡ cần `bim.mapping.manage`, gỡ bắt buộc lý do; agent không có công cụ ghi | `BimTests`, Vitest, E2E |
+| Tiến độ chỉ từ dữ liệu đã xác nhận | 4D đọc báo cáo tiến độ `VERIFIED` tại ngày xem; không suy từ hình dạng mô hình | `BimTests` (báo cáo đã gửi nhưng chưa xác nhận không được tính), `BimEngineTests`, E2E |
+| Không ghi trùng chi phí | Mỗi khoản BOQ/ngân sách/sổ chi phí phân bổ một lần; phần không gắn được → “Chưa phân bổ”; tổng đối chiếu với ERP | `BimTests` (cam kết 60 tr + 6 tr chưa phân bổ = 66 tr), `BimEngineTests`, E2E |
+| AI không chứng nhận | Đối chiếu khối lượng ghi rõ “tham khảo, không phải nghiệm thu”; agent `AI_AGENT_BIM` chỉ đọc, cài DRAFT/OBSERVE | `BimTests` (cài pilot) |
+| Không xóa | Mô hình lưu trữ; liên kết gỡ có lý do và giữ lịch sử; góc nhìn xóa mềm; tệp IFC lưu trong kho tài liệu | `BimTests` |
+| Chống trùng | Mã mô hình duy nhất trong dự án (409 `DUPLICATE_CODE`); liên kết cùng cặp không tạo lại; gán lại trùng liên kết đang có → 409 `DUPLICATE_MAPPING`; job nhận bằng khóa hàng | `BimTests` |
+
 ## Các bảo vệ khác
 - SQL luôn tham số hóa; cột sắp xếp lấy từ whitelist; `LIKE` được escape.
 - Header `X-Company-Id` kiểm tra với `core.UserCompany`.

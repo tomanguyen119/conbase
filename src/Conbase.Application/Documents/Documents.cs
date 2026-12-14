@@ -71,6 +71,8 @@ public sealed class DocumentService(IDocumentRepository repo, IFileStorage stora
         [".doc"] = [[0xD0, 0xCF, 0x11, 0xE0]],
         [".xls"] = [[0xD0, 0xCF, 0x11, 0xE0]],
         [".dwg"] = [[0x41, 0x43, 0x31, 0x30]],
+        // IFC (ISO 10303-21 STEP text), with or without a UTF-8 BOM – stored for the BIM module, parsed only by its background job
+        [".ifc"] = [[0x49, 0x53, 0x4F, 0x2D, 0x31, 0x30, 0x33, 0x30, 0x33, 0x2D, 0x32, 0x31], [0xEF, 0xBB, 0xBF, 0x49, 0x53, 0x4F, 0x2D, 0x31, 0x30, 0x33, 0x30, 0x33]],
         [".csv"] = null,
         [".txt"] = null,
     };
@@ -136,9 +138,9 @@ public sealed class DocumentService(IDocumentRepository repo, IFileStorage stora
     /// same validation (extension whitelist, magic bytes, size) and numbering as an upload, but no document-module permission is required.
     /// Returns the new document id. Runs inside the caller's transaction when there is one.
     /// </summary>
-    public async Task<long> StoreAttachmentAsync(UploadMeta meta, IncomingFile file, IReadOnlyCollection<string> allowedExtensions)
+    public async Task<long> StoreAttachmentAsync(UploadMeta meta, IncomingFile file, IReadOnlyCollection<string> allowedExtensions, long? maxSize = null)
     {
-        var (ext, safeName) = await ValidateFileAsync(file);
+        var (ext, safeName) = await ValidateFileAsync(file, maxSize ?? MaxFileSize);
         if (!allowedExtensions.Contains(ext)) throw ValidationException.For("file", $"Chỉ nhận tệp {string.Join(", ", allowedExtensions)}.");
         if (!DocumentCategories.All.Contains(meta.Category)) throw ValidationException.For("category", "Loại tài liệu không hợp lệ.");
         await using var content = file.Open();
@@ -233,10 +235,10 @@ public sealed class DocumentService(IDocumentRepository repo, IFileStorage stora
             throw new NotFoundException("Tài liệu", doc.Id);
     }
 
-    private static async Task<(string Ext, string SafeName)> ValidateFileAsync(IncomingFile file)
+    private static async Task<(string Ext, string SafeName)> ValidateFileAsync(IncomingFile file, long maxSize = MaxFileSize)
     {
         if (file.Length <= 0) throw ValidationException.For("file", "Tệp rỗng.");
-        if (file.Length > MaxFileSize) throw ValidationException.For("file", "Tệp vượt quá 50 MB.");
+        if (file.Length > maxSize) throw ValidationException.For("file", $"Tệp vượt quá {maxSize / (1024 * 1024):N0} MB.");
         var safeName = Path.GetFileName(file.FileName ?? "").Trim();
         foreach (var c in Path.GetInvalidFileNameChars()) safeName = safeName.Replace(c, '_');
         if (safeName.Length is 0 or > 255) throw ValidationException.For("file", "Tên tệp không hợp lệ.");
@@ -269,6 +271,7 @@ public sealed class DocumentService(IDocumentRepository repo, IFileStorage stora
         ".zip" => "application/zip",
         ".csv" => "text/csv",
         ".txt" => "text/plain",
+        ".ifc" => "application/x-step",
         _ => "application/octet-stream",
     };
 }

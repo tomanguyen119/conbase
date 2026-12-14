@@ -34,7 +34,7 @@ public static class ToolCategories
 
 public static class AgentDomains
 {
-    public static readonly string[] All = ["PROCUREMENT", "MATERIAL", "FINANCE", "SUPPLIER", "DATA", "WORKFLOW", "DOCUMENT", "PROJECT", "CONTRACT", "TENDER", "GENERAL"];
+    public static readonly string[] All = ["PROCUREMENT", "MATERIAL", "FINANCE", "SUPPLIER", "DATA", "WORKFLOW", "DOCUMENT", "PROJECT", "CONTRACT", "TENDER", "BIM", "GENERAL"];
 }
 
 public static class ModelTiers
@@ -82,7 +82,7 @@ public static class BusinessEventTypes
         FieldIssueCreated = "FieldIssue.Created", CostAnomalyDetected = "Cost.AnomalyDetected",
         ContractEventRecorded = "Contract.EventRecorded", ContractObligationDue = "Contract.ObligationDue",
         CashflowShortfallForecast = "Cashflow.ShortfallForecast", TenderDeadlineApproaching = "Tender.DeadlineApproaching",
-        TenderBidDecided = "Tender.BidDecided";
+        TenderBidDecided = "Tender.BidDecided", BimVersionProcessed = "Bim.VersionProcessed";
 
     public sealed record Info(string EventType, string Description, string Source, bool Emitted);
 
@@ -110,6 +110,7 @@ public static class BusinessEventTypes
         new(CashflowShortfallForecast, "Dự báo số dư tiền xuống dưới mức tối thiểu trong 90 ngày", "Theo dõi dòng tiền (2 lần/ngày)", true),
         new(TenderDeadlineApproaching, "Gói thầu sắp đến hạn nộp hồ sơ (7/3/1 ngày)", "Nhắc hạn nộp thầu (hằng ngày)", true),
         new(TenderBidDecided, "Quyết định Bid/No-Bid được người có thẩm quyền ghi nhận", "BidDecisionService (quyết định)", true),
+        new(BimVersionProcessed, "Phiên bản mô hình BIM xử lý xong (kèm số mapping bị mất/khôi phục)", "Job xử lý IFC (nền)", true),
     ];
 
     public static bool IsKnown(string type) => Catalogue.Any(c => c.EventType == type);

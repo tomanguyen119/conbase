@@ -28,6 +28,7 @@ public static class RoleTemplates
         ("DIRECTOR", "Ban lãnh đạo", "Xem toàn bộ, phê duyệt cấp cao", p => p.EndsWith(".view") || p.EndsWith(".approve") || p.StartsWith("rpt.") || p == "ai.assistant.use" || p == "wf.instance.view" || p == Permissions.Ai.ActionConfirm
             || p is Permissions.Rfq.Open or Permissions.Material.VerifyCode or Permissions.Acceptance.ClaimCertify or Permissions.Tender.CriteriaManage),
         ("PROJECT_MANAGER", "Giám đốc dự án", "Quản lý dự án được phân công", p => p.StartsWith("prj.") && p != Permissions.Project.Create
+            || p.StartsWith("bim.")
             || p.StartsWith("doc.document.") && p != Permissions.Document.Manage || p == Permissions.Core.PartnerView || p.StartsWith("ops.") || p.StartsWith("acp.acceptance")
             || p is "pur.request.create" or "est.boq.view" or "ctr.contract.view" or "inv.stock.view" or "fin.budget.view" or "ai.assistant.use" or Permissions.Rfq.View
             || p is Permissions.Purchase.RequestView or Permissions.Purchase.OrderView or Permissions.Subcontract.PackageView or Permissions.Finance.LedgerView
@@ -54,7 +55,8 @@ public static class RoleTemplates
             || p is Permissions.Material.View or Permissions.Tender.View or Permissions.Tender.PricingView or Permissions.Tender.PricingManage or Permissions.Tender.RequirementConfirm
                 or Permissions.Project.View or Permissions.Core.PartnerView
                 or Permissions.Document.View or Permissions.Document.Upload or Permissions.Rfq.View
-                or Permissions.Subcontract.PackageView or Permissions.Subcontract.PackageManage or Permissions.Contract.View),
+                or Permissions.Subcontract.PackageView or Permissions.Subcontract.PackageManage or Permissions.Contract.View
+                or Permissions.Bim.View or Permissions.Bim.MappingManage),
         ("ACCOUNTANT", "Tài chính kế toán", "Công nợ, thanh toán, ngân sách", p => p.StartsWith("fin.") && !p.EndsWith(".approve") || p.StartsWith("pay.") && !p.EndsWith(".approve")
             || p is Permissions.Core.PartnerView or Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload or "ctr.contract.view" or "acp.claim.manage"
                 or Permissions.Purchase.OrderView or Permissions.Inventory.StockView or Permissions.Equipment.View
@@ -65,7 +67,7 @@ public static class RoleTemplates
             && p is not (Permissions.Construction.DiaryConfirm or Permissions.Construction.ProgressVerify or Permissions.Construction.IssueVerify
                 or Permissions.Construction.IssueManage)
             || p is Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload or "pur.request.create" or "acp.acceptance.manage" or "inv.stock.view"
-                or Permissions.Purchase.RequestView or Permissions.Equipment.View or Permissions.Acceptance.View),
+                or Permissions.Purchase.RequestView or Permissions.Equipment.View or Permissions.Acceptance.View or Permissions.Bim.View),
         // least-privilege role for the procurement pilot agents (assigned to agent identities only; read + draft purchase requests)
         ("AI_AGENT_PROCUREMENT", "AI – Agent mua hàng", "Quyền tối thiểu cho agent mua hàng: đọc vật tư, tồn kho, dự án, chi phí, nhà cung cấp; lập đề nghị mua NHÁP",
             p => p is Permissions.Material.View or Permissions.Inventory.StockView or Permissions.Project.View or Permissions.Finance.LedgerView
@@ -85,6 +87,10 @@ public static class RoleTemplates
         // least-privilege role for the S4 tender agent: read the package, confirmed requirements, Bid/No-Bid and BOQ – it cannot price, decide or submit
         ("AI_AGENT_TENDER", "AI – Agent đấu thầu", "Quyền tối thiểu cho agent đấu thầu: chỉ đọc gói thầu, yêu cầu đã xác nhận, đánh giá Bid/No-Bid, BOQ",
             p => p is Permissions.Tender.View or Permissions.Estimate.BoqView or Permissions.Core.PartnerView),
+        // least-privilege role for the S5 digital-twin agent: read models, WBS/progress, BOQ, budget and ledger – it cannot map, record progress or certify
+        ("AI_AGENT_BIM", "AI – Agent Digital Twin", "Quyền tối thiểu cho agent Digital Twin: chỉ đọc mô hình BIM, WBS và tiến độ, BOQ, ngân sách, sổ chi phí dự án",
+            p => p is Permissions.Bim.View or Permissions.Project.View or Permissions.Estimate.BoqView or Permissions.Finance.BudgetView
+                or Permissions.Finance.LedgerView),
         ("VIEWER", "Chỉ xem", "Chỉ xem dữ liệu nghiệp vụ trong phạm vi (không gồm quản trị hệ thống)",
             p => p.EndsWith(".view") && (!p.StartsWith("core.") || p == Permissions.Core.PartnerView) && p != Permissions.Workflow.InstanceView && !p.StartsWith("ai.")
                 && p != Permissions.Tender.PricingView),

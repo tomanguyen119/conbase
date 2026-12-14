@@ -3,6 +3,9 @@ import { ChevronRight, Home } from 'lucide-react';
 import { useBreadcrumbLabel } from '../stores/breadcrumbStore';
 import { routeTitles } from './navigation';
 
+/** Path segments that have no page of their own (shown as text, not as a link). */
+const noPage = new Set(['/admin', '/boqs', '/bim', '/bim/models']);
+
 export function Breadcrumb() {
   const { pathname } = useLocation();
   const labels = useBreadcrumbLabel(s => s.labels);
@@ -19,8 +22,8 @@ export function Breadcrumb() {
           return (
             <li key={href} className="flex min-w-0 items-center gap-1">
               <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
-              {last || p === 'admin' || p === 'boqs'
-                ? <span aria-current={last ? 'page' : undefined} className={last ? 'truncate font-medium text-ink' : 'text-ink-muted'}>{label}</span>
+              {last || noPage.has(href)
+                ? <span aria-current={last ? 'page' : undefined} className={last ? 'truncate font-medium text-ink' : 'whitespace-nowrap text-ink-muted'}>{label}</span>
                 : <Link to={href} className="truncate text-ink-muted hover:text-ink">{label}</Link>}
             </li>
           );

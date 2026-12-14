@@ -79,6 +79,11 @@ public static class DependencyInjection
         services.AddScoped<Tenders.TenderPricingService>();
         services.AddScoped<Tenders.BoqIntelService>();
         services.AddScoped<Tenders.TenderDeadlineService>();
+        services.AddScoped<Bim.BimAccess>();
+        services.AddScoped<Bim.BimModelService>();
+        services.AddScoped<Bim.BimMappingService>();
+        services.AddScoped<Bim.BimInsightService>();
+        services.AddScoped<Bim.BimProcessingService>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.AcceptanceHandler>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.ClaimHandler>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.SettlementHandler>();
@@ -117,6 +122,10 @@ public static class DependencyInjection
         services.AddScoped<AiOs.AiTool, AiOs.Tools.BoqCheckTool>();
         services.AddScoped<AiOs.AiTool, AiOs.Tools.WorkingCapitalTool>();
         services.AddScoped<AiOs.AiTool, AiOs.Tools.PaymentPriorityTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.BimModelHealthTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.BimProgress4dTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.BimCost5dTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.BimQuantityCheckTool>();
         services.AddScoped<AiOs.ToolExecutionEngine>();
         services.AddScoped<AiOs.AgentRuntime>();
         services.AddScoped<AiOs.AiOsService>();
@@ -126,6 +135,7 @@ public static class DependencyInjection
         services.AddScoped<AiOs.ContractPilotService>();
         services.AddScoped<AiOs.FinancingPilotService>();
         services.AddScoped<AiOs.TenderPilotService>();
+        services.AddScoped<AiOs.DigitalTwinPilotService>();
         services.AddSingleton<AiOs.AiOrchestrator>();
         services.AddSingleton<AiOs.AiEventDispatcher>();
         return services;

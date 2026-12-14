@@ -17,6 +17,7 @@
 | S2 – Contract & Claim Intelligence | Đọc hợp đồng theo trang, điều khoản có trích dẫn nguyên văn do máy kiểm tra, người xác nhận; mâu thuẫn; nghĩa vụ, mốc, sự kiện + hạn thông báo, nhắc việc; khiếu nại nháp → duyệt → người ghi nhận đã gửi; agent OBSERVE | Không có trích dẫn bịa nào được giữ; chỉ điều khoản đã xác nhận được dùng; hệ thống không gửi gì thay người |
 | S3 – Cashflow & Financing Intelligence | Dự báo dòng tiền từ ngân hàng, công nợ, kế hoạch chi, hợp đồng (tạm ứng, mốc, khối lượng theo tiến độ, giữ lại), PO, ngân sách, khoản dự kiến; funding gap; 5 loại kịch bản; vốn lưu động; màn CEO/CFO; gợi ý thứ tự thanh toán; cảnh báo thiếu tiền; agent tài chính OBSERVE chỉ đọc | Thiếu dữ liệu thì nói rõ, không tự điền; không đếm trùng hợp đồng/công nợ; kịch bản không đổi kế hoạch gốc; không ghi sổ, không vay, không chuyển tiền | ✅ (185 test backend, 83 test web, E2E `cashflow.e2e.cjs`; giới hạn xem mục 1h) |
 | S4 – Tender Intelligence | Đọc HSMT PDF/Word/Excel có trích dẫn + trang; checklist + đáp ứng; Bid/No-Bid theo tiêu chí có trọng số cấu hình; nhập/kiểm tra BOQ (đơn vị, thiếu dữ liệu, giá lịch sử); kịch bản giá 4 loại + độ nhạy → trình giá; nhắc hạn nộp; agent đấu thầu OBSERVE chỉ đọc | Không bịa điều kiện (máy loại trích dẫn không khớp); mỗi kết luận có lý do; không tự áp đơn giá; không tự nộp thầu / xác nhận giá | ✅ (202 test backend, 90 test web, E2E `tenders.e2e.cjs`; giới hạn xem mục 1i) |
+| S5 – Project Digital Twin | Tải IFC2x3/IFC4, xử lý nền có thử lại; viewer 3D trong trình duyệt; liên kết cấu kiện ↔ 11 loại đối tượng ERP theo GlobalId, giữ qua phiên bản, liên kết mất chờ người xử lý; so sánh phiên bản; 4D từ tiến độ đã xác nhận + phụ thuộc + đường găng; 5D không ghi trùng; đối chiếu khối lượng; agent BIM OBSERVE | IFC lỗi / 30 000 cấu kiện / đổi phiên bản / liên kết mất đều có test; tổng 5D = tổng ERP; không có công cụ ghi cho AI | ✅ (227 test backend, 102 test web, E2E `bim.e2e.cjs`; giới hạn xem mục 1j) |
 
 **9 năng lực chiến lược (S0–S9)**: audit, gap CSDL/API, rủi ro và thứ tự triển khai ở [tài liệu 10](10-strategic-audit.md).
 
@@ -92,6 +93,18 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 - **Agent đấu thầu** cài DRAFT/OBSERVE, không có quyền xem giá và không có công cụ ghi.
 - Lỗi có sẵn ghi nhận khi kiểm thử: mã đối tác tự sinh có thể trùng khi tạo đối tác ở công ty thứ hai cùng tenant (dãy số theo công ty, mã duy nhất theo tenant) → 409; chưa sửa trong S4.
 
+### 1j. Giới hạn đã biết của S5
+- **Định dạng**: chỉ IFC2x3/IFC4 dạng STEP (`.ifc`); không nhận Revit gốc, IFC-XML, `.ifczip`. Tệp tối đa 2 GB.
+- **Máy chủ** đọc dữ liệu (cấu kiện, tầng, Pset/Qto, đơn vị) bằng bộ đọc STEP tự viết; **không tính hình học** ở máy chủ – khối lượng lấy từ Qto có trong tệp (không có Qto → “không đo được”). Thuộc tính tối đa `Bim:MaxPropertyRows` (mặc định 5 triệu dòng/phiên bản), phần vượt bị bỏ và ghi cảnh báo.
+- **Viewer** dựng hình trong trình duyệt từ chính tệp IFC (web-ifc WASM); mô hình hàng triệu cấu kiện bị giới hạn bởi RAM/GPU máy người xem – dữ liệu, tìm kiếm, liên kết, 4D/5D vẫn chạy ở máy chủ. Chưa chuyển sang định dạng tối ưu (fragments/tile) và chưa tải theo tầng.
+- **Mặt cắt** chỉ theo phương ngang (cao độ); đo khoảng cách giữa hai điểm (chưa đo diện tích/góc). Góc nhìn không lưu màu tùy chỉnh.
+- **Gợi ý gán lại** dựa trên loại, tên, tag, tầng (không so hình học). Không tự gán lại.
+- **4D** dùng trọng số WBS và tiến độ đã xác nhận; ngày thực tế bắt đầu/kết thúc lấy từ báo cáo đã xác nhận đầu/cuối. Đường găng tính trên ngày lịch (không có lịch làm việc/ngày nghỉ).
+- **5D** chia một khoản cho các cấu kiện theo thể tích nếu mọi cấu kiện đều có, nếu không theo diện tích, rồi chiều dài, cuối cùng chia đều. Dự báo = max(cam kết, thực chi) theo nhóm WBS + mã chi phí (không dùng EAC của S1). Phân bổ chỉ để hiển thị, không ghi sổ.
+- **Job** chạy trong tiến trình API (`Jobs__Enabled`); nhiều instance an toàn nhờ khóa hàng, nhưng không có hàng đợi ngoài.
+- **Agent Digital Twin** cài DRAFT/OBSERVE, chỉ có 4 công cụ đọc.
+- Thư viện bên thứ ba: web-ifc 0.0.81 (MPL-2.0, dùng nguyên bản), three 0.187 (MIT) – xem `THIRD-PARTY-NOTICES.md`; **pháp chế xFlow AI cần xác nhận trước khi phát hành thương mại**.
+
 ## 2. Rủi ro & biện pháp
 
 | Rủi ro | Mức | Biện pháp |
@@ -141,7 +154,7 @@ ASPNETCORE_ENVIRONMENT=Production dotnet out/Conbase.Api.dll
 
 ### Kiểm thử trước khi phát hành
 ```bash
-dotnet test                                    # 171 test – cần SQL Server (tạo/xóa DB tạm)
+dotnet test                                    # 227 test – cần SQL Server (tạo/xóa DB tạm)
 cd web && npm run typecheck && npm run lint && npm test && npm run build
 node e2e/smoke.e2e.cjs                         # khi API + web đang chạy (BASE_URL, TENANT, ADMIN_USER, ADMIN_PASS)
 node e2e/commercial.e2e.cjs                    # giai đoạn 2: vật tư → NCC đăng ký → RFQ niêm phong → chọn thầu → CRM → đấu thầu → BOQ
@@ -161,4 +174,6 @@ node e2e/tenders.e2e.cjs                       # S4: PDF HSMT 2 trang → đọc
                                                #     → checklist nghiêm trọng → Bid/No-Bid (80 điểm → có điều kiện) → quyết định có lý do → nhập BOQ CSV thiếu đơn vị
                                                #     (chọn đơn vị / bỏ qua) → kịch bản giá từ dự toán đã duyệt → trình giá → giám đốc duyệt; người xem bị API chặn; điện thoại
                                                # (đăng nhập nhiều lần: chạy lại liên tiếp có thể chạm giới hạn 60 lần/phút → chờ 1 phút)
+node e2e/bim.e2e.cjs                           # S5: dự án → mô hình → tải IFC (job nền) → viewer → tìm C1 → liên kết WBS + BOQ (UI) → 4D chỉ tính tiến độ đã xác nhận
+                                               #     → góc nhìn → tải v2 (C4 bị xóa): liên kết C4 “mất”, gợi ý, không tự gán; so sánh → 5D = tổng ERP; .rvt 400; kỹ sư: 403, điện thoại
 ```
