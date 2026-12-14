@@ -36,6 +36,7 @@ param(
     [string] $HealthUrl,
     [switch] $Yes
 )
+$ErrorActionPreference = 'Stop'   # stop at the first error (the module's own preference does not reach the script)
 # $PSScriptRoot is empty in param defaults (and sometimes at all) under `powershell -File` on Windows PowerShell 5.1
 $here = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Definition }
 if (-not $SettingsFile) { $SettingsFile = Join-Path $here 'conbase.settings.psd1' }

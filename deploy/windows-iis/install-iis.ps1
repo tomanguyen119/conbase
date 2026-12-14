@@ -21,12 +21,14 @@ param(
     [string] $SettingsFile,
     [switch] $SkipFeatures
 )
+$ErrorActionPreference = 'Stop'   # stop at the first error (the module's own preference does not reach the script)
 # $PSScriptRoot is empty in param defaults (and sometimes at all) under `powershell -File` on Windows PowerShell 5.1
 $here = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Definition }
 if (-not $SettingsFile) { $SettingsFile = Join-Path $here 'conbase.settings.psd1' }
 Import-Module (Join-Path $here 'Conbase.Iis.psm1') -Force
 Assert-ConbaseHost
 $s = Read-ConbaseSettings $SettingsFile
+Write-Host "Cấu hình: $SettingsFile  (HostName=$($s.Site.HostName), RootPath=$($s.Site.RootPath), Storage=$($s.Environment['Storage__RootPath']))"
 $site = $s.Site
 $poolName = $site.AppPoolName
 $poolPrincipal = "IIS AppPool\$poolName"
@@ -65,6 +67,10 @@ $root = $site.RootPath
 $releases = Join-Path $root 'releases'
 $logs = Join-Path $root 'logs'
 $placeholder = Join-Path $releases '_placeholder'
+foreach ($p in $root, [string]$s.Environment['Storage__RootPath']) {
+    $drive = [IO.Path]::GetPathRoot($p)
+    if (-not $drive -or -not (Test-Path $drive)) { throw "Ổ đĩa '$drive' của '$p' không tồn tại hoặc chưa sẵn sàng – sửa RootPath / Storage__RootPath trong $SettingsFile." }
+}
 foreach ($d in $root, $releases, $logs, $placeholder) { if (-not (Test-Path $d)) { New-Item -ItemType Directory -Path $d | Out-Null } }
 if (-not (Test-Path (Join-Path $placeholder 'app_offline.htm'))) {
     Set-Content -Path (Join-Path $placeholder 'app_offline.htm') -Encoding UTF8 -Value '<!doctype html><html lang="vi"><meta charset="utf-8"><title>CONBASE</title><p>Hệ thống đang được cài đặt.</p></html>'
