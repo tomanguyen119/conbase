@@ -97,7 +97,7 @@ Kết quả kiểm thử sau Phase 1: **427/427** test backend, 169 test Vitest,
 
 | Mã | Kế hoạch |
 |---|---|
-| AU-2, AU-3, AU-4 | Phase 2: claim `sid` + thu hồi phiên tức thì, refresh token trong cookie HttpOnly, MFA (TOTP, OTP e-mail, mã khôi phục), passkey, QR login, quên mật khẩu, quản lý thiết bị/phiên. Lược đồ dự thảo: `database/drafts/V026__security_identity.sql` (chưa áp dụng) |
+| AU-2, AU-3, AU-4 | **Đã làm ở Phase 2** – xem mục 6 |
 | CFG-2 | Phase 3: tách chuỗi kết nối migration/runtime, script tài khoản quyền tối thiểu |
 | AZ-6, AZ-8, PUB-1, FILE-5 | Phase 3 (rủi ro thấp) |
 
@@ -110,5 +110,85 @@ Kết quả kiểm thử sau Phase 1: **427/427** test backend, 169 test Vitest,
 | `Security:Outbound:AllowedHosts` | `[]` | Máy chủ nội bộ được phép (khớp chính xác), do người vận hành khai báo. Development khai báo `127.0.0.1` cho máy chủ giả trong E2E |
 | `Security:Outbound:MaxResponseBytes` | 16 MB | Giới hạn phản hồi từ dịch vụ ngoài |
 | `Security:ForwardedHeaders:KnownProxies` | `[]` | IP reverse proxy được tin cậy |
+| `Security:Identity:AppUrl` | (trống) | Địa chỉ web dùng trong liên kết đặt lại mật khẩu. Trống → chức năng quên mật khẩu không gửi email |
+| `Security:Identity:TotpIssuer` | `CONBASE` | Tên hiển thị trong ứng dụng xác thực |
+| `Security:Identity:QrLifetimeSeconds` / `QrMaxScans` / `QrStartsPerIpPer10Min` | 90 / 5 / 30 | Thời hạn mã QR (60–120 s), số lần quét tối đa, số mã QR mỗi IP trong 10 phút |
+| `Security:Identity:StepUpMinutes` | 5 | Thời gian một lần xác nhận lại (step-up) còn hiệu lực |
+| `Security:Identity:MfaChallengeMinutes` / `MfaMaxAttempts` | 5 / 5 | Thời hạn và số lần thử của bước xác thực 2 lớp khi đăng nhập |
+| `Security:Identity:EmailOtpMinutes` / `EmailOtpMaxSends` / `EmailOtpResendSeconds` | 10 / 3 / 60 | OTP email: hiệu lực, số lần gửi, khoảng cách gửi lại |
+| `Security:Identity:PasswordResetMinutes` / `PasswordResetPerHour` | 30 / 3 | Liên kết đặt lại mật khẩu |
+| `Security:WebAuthn:RpId` / `RpName` / `Origins` | (trống) / `CONBASE` / `[]` | Passkey: tên miền RP và danh sách origin chính xác. **Trống = passkey tắt** (`PASSKEY_NOT_CONFIGURED`). Development: `localhost`, `http://localhost:5173`, `http://localhost:5080` |
+| `Smtp:PickupDirectory` | (trống) | Development ghi email ra thư mục (`storage/mail`) thay vì gửi thật |
+| `RateLimit:QrPollPerMinute` | 240 | Giới hạn thăm dò trạng thái QR mỗi IP |
 
 Ghi chú vận hành: danh sách chọn Quản lý dự án chỉ tải 200 người dùng đầu (giới hạn UX có từ trước, không phải lỗ hổng) – đưa vào backlog.
+
+
+## 6. Phase 2 – Danh tính, phiên, MFA, passkey, QR login
+
+### 6.1 Kiến trúc
+
+```
+Trình duyệt (web)                       API (.NET 8)                                   SQL Server (sec.*)
+ access token: chỉ trong bộ nhớ  ──►  JWT HS256 {uid,tid,sid,sst} ─► OnTokenValidated:   sec.UserSession (= họ refresh token)
+ refresh: cookie cb_rt HttpOnly,         stamp (15 s cache) + phiên sid còn hiệu lực      sec.UserDevice (cb_dev băm)
+   SameSite=Strict, Path=/api/auth       ─► MfaEnrollmentGate                             sec.UserMfa (TOTP AES-GCM), RecoveryCode (băm)
+ X-Conbase-Client: web                  AuthService → MfaService → SessionIssuer         sec.Passkey (chỉ khóa công khai)
+ Web Locks: 1 lần xoay/lúc               PasskeyService (CBOR/COSE tự viết, ES256/RS256)  sec.AuthChallenge (MFA/OTP/WebAuthn/reset, băm)
+                                         QrLoginService, PasswordResetService             sec.QrLoginRequest (mã + poll secret băm)
+                                         SecurityCenterService, SecurityEvents            sec.TenantSecurityPolicy, SecurityEvent, SecurityAlert
+```
+
+* **Phiên = họ refresh token.** `sid` trong JWT; thu hồi phiên có hiệu lực ngay ở API (cache trạng thái 15 s, xóa cache khi thu hồi trên cùng máy chủ).
+* **Cookie chỉ cho web.** Máy khách khác (mobile/API) vẫn nhận refresh token trong body. Cookie chỉ được đọc khi có header `X-Conbase-Client: web` – form chéo trang không gửi được header này (chống login CSRF / refresh CSRF).
+* **Tái sử dụng refresh token đã xoay** → thu hồi cả họ + cảnh báo `TOKEN_REUSE` (HIGH). Web tuần tự hóa việc xoay giữa các tab bằng Web Locks nên không bị báo nhầm.
+* **Luồng đăng nhập:** mật khẩu → danh sách IP → (đã bật 2 lớp: thiết bị tin cậy bỏ qua, ngược lại thử thách MFA 5 phút/5 lần) → (chính sách bắt buộc mà chưa bật: phiên “chỉ để thiết lập” – `MfaEnrollmentGate` chỉ mở `/api/auth/*`, `/api/security/me/*`, step-up, thông báo) → phiên.
+* **Step-up:** thao tác nhạy cảm (bật/tắt TOTP, OTP email, tạo lại mã khôi phục, thêm/xóa passkey, lưu chính sách, đặt lại MFA người khác) cần xác nhận lại trong 5 phút (lần đăng nhập vừa xong được tính).
+* **QR login:** desktop nhận `code` (đưa vào QR, dạng `/qr#c=…` – fragment không gửi lên máy chủ) + `pollSecret` (chỉ desktop giữ) + số khớp. Điện thoại đã đăng nhập quét → thấy IP/thiết bị → **phải chọn đúng số** (sai số = từ chối + cảnh báo HIGH). Lần poll lấy phiên tiêu thụ yêu cầu đúng một lần (`CONSUMED`). QR không chứa token; phiên được cấp cho người phê duyệt, đúng doanh nghiệp của họ.
+* **Passkey:** attestation `none`; kiểm tra rpIdHash, origin, type, challenge dùng một lần; bộ đếm chữ ký phát hiện nhân bản; đăng nhập không mật khẩu bắt buộc User Verification.
+
+### 6.2 API mới
+
+| Nhóm | Endpoint |
+|---|---|
+| Đăng nhập | `POST /api/auth/login` (trả `mfaRequired` + `mfaToken` khi cần), `mfa/verify`, `mfa/email`, `mfa/passkey-options`, `passkey/options`, `passkey/login`, `qr/start`, `qr/poll`, `qr/cancel`, `password/forgot`, `password/reset`; `refresh`/`logout` nhận cookie |
+| Cá nhân (`/api/security/me/…`) | `overview`, `sessions` (GET, DELETE `{sid}`, POST `revoke-others`), `devices` (GET, DELETE, POST `{id}/untrust`), `login-history`, `events`, `alerts`, `totp/setup`, `totp/confirm`, DELETE `totp`, `email-otp/start`, `email-otp/confirm`, DELETE `email-otp`, `recovery-codes`, `passkeys` (GET, POST `options`, POST, DELETE) ; `POST /api/security/step-up` |
+| QR (điện thoại) | `POST /api/security/qr/scan`, `qr/approve`, `qr/reject` |
+| Quản trị | `GET/PUT /api/security/policy` (`sec.policy.manage`), `GET /api/security/users`, `POST users/{id}/reset-mfa`, `POST users/{id}/revoke-sessions` (`sec.incident.manage`; không tự thao tác trên chính mình; quản trị thường không tác động lên quản trị doanh nghiệp) |
+
+Tenant luôn lấy từ token; `TenantId` client gửi trong chính sách bị bỏ qua.
+
+### 6.3 Giao diện
+
+* **Đăng nhập:** tab *Tài khoản & mật khẩu* / *Mã QR* / *Passkey*, bước xác thực 2 lớp (ứng dụng, email, passkey, mã khôi phục, “tin cậy thiết bị này”), *Quên mật khẩu* → `/forgot-password`, `/reset-password#t=…`.
+* **Cài đặt → Bảo mật** (`/settings/security`, cổng NCC `/portal/security`, cổng CĐT `/client/security`): tổng quan, TOTP (QR + khóa chỉ hiển thị trong lúc thiết lập), OTP email, passkey, mã khôi phục (hiển thị một lần, phải xác nhận đã lưu), phiên & thiết bị, lịch sử đăng nhập, sự kiện, cảnh báo. Hộp thoại step-up tự hiện khi máy chủ trả `STEP_UP_REQUIRED`.
+* **Phê duyệt QR trên điện thoại:** `/qr#c=…` – mã bị xóa khỏi thanh địa chỉ ngay khi đọc.
+* **Quản trị → Chính sách bảo mật** (`/admin/security-policy`): chế độ MFA, nhóm bắt buộc, phương thức cho phép, thời hạn phiên/không hoạt động/số phiên, tin cậy thiết bị, độ dài mật khẩu, danh sách IP (phải chứa IP của người lưu); bảng trạng thái MFA người dùng với *Kết thúc phiên* / *Đặt lại 2 lớp*.
+* Người dùng bị bắt buộc mà chưa bật 2 lớp được chuyển thẳng tới trang Bảo mật.
+
+### 6.4 Migration & rollback
+
+`database/migrations/V026__security_identity.sql` (10 bảng `sec.*`, không sửa bảng `core`). Rollback: `database/rollback/V026__security_identity.down.sql` – chỉ xóa các đối tượng `sec.*` của V026. Không có dữ liệu sản xuất nào bị chuyển đổi; người dùng hiện có giữ nguyên cách đăng nhập (chính sách mặc định: MFA tùy chọn). Token cũ không có `sid` vẫn được chấp nhận, phiên được tạo khi làm mới lần đầu.
+
+### 6.5 Kiểm thử
+
+| Lớp | Nội dung | Kết quả |
+|---|---|---|
+| Đơn vị (`IdentityCryptoTests`) | Vector RFC 6238, lệch đồng hồ, Base32, mã khôi phục, CBOR, client data, IP/CIDR, tên thiết bị, che email | 22 đạt |
+| Tích hợp (`IdentityTests`, `QrLoginTests`, `PasskeyTests`) | TOTP + chống phát lại, giới hạn thử/khóa tạm, mã khôi phục dùng một lần, step-up, OTP email, thiết bị tin cậy, phiên/thu hồi, cookie web, cảnh báo tái sử dụng token, cổng bắt buộc MFA, chính sách cô lập tenant A/B, IP allowlist, số phiên tối đa, admin đặt lại MFA, đặt lại mật khẩu, sự kiện không chứa bí mật; QR: phát lại, dò mã, sai số, sai tenant, hết hạn, tranh chấp tiêu thụ, giới hạn quét, hủy; passkey: đăng ký/đăng nhập, sai origin, UV bắt buộc, nhân bản (bộ đếm), challenge dùng một lần | 28 đạt |
+| Toàn bộ backend | | **478/478** |
+| Vitest (`security.test.tsx`) | base64url, cookie mode + Web Locks, bước MFA, mã khôi phục, QR (quét → chọn số → đăng nhập), step-up rồi bật TOTP, khóa phương thức cuối, phiên, trang phê duyệt QR, chính sách + step-up, quyền thao tác người dùng | 15 đạt (tổng 184) |
+| E2E (`e2e/security.e2e.cjs`, trình duyệt thật) | Cookie HttpOnly/SameSite=Strict, không có bí mật trong web storage, reload + tab thứ hai; TOTP; passkey (virtual authenticator); đăng nhập mật khẩu + TOTP; passkey không mật khẩu; điện thoại + mã khôi phục; QR sai số / đúng số / không dùng lại; đăng xuất thiết bị khác; cảnh báo; admin đặt lại MFA | Đạt; smoke, client-portal, platform E2E vẫn đạt |
+
+Lỗi phát hiện nhờ E2E và đã sửa trước khi commit: client gửi `transports` của passkey sai kiểu; trang QR desktop chờ `APPROVED` trong khi máy chủ trả phiên kèm `CONSUMED`; trang phê duyệt QR không đọc mã mới khi chỉ đổi fragment; hộp thoại step-up (portal) kích hoạt submit của form chính sách bao ngoài.
+
+### 6.6 Rủi ro còn lại (Phase 2)
+
+| Rủi ro | Mức | Giảm thiểu / kế hoạch |
+|---|---|---|
+| Cache trạng thái phiên 15 s theo từng máy chủ: khi chạy nhiều instance, phiên bị thu hồi trên máy chủ khác có thể còn dùng tối đa 15 s | Thấp | Chấp nhận; nếu scale-out dùng cache phân tán (Redis) cho `sid:`/`stamp:` |
+| Phiên web nay tồn tại qua các tab và sau khi đóng trình duyệt (cookie 14 ngày theo chính sách), trước đây kết thúc khi đóng tab | Thấp | Chính sách *Thời hạn tối đa* / *Không hoạt động* / *Số phiên tối đa*; người dùng tự đăng xuất thiết bị khác |
+| OTP qua email phụ thuộc bảo mật hộp thư | Trung bình | Mặc định chỉ là phương án dự phòng; quản trị có thể tắt; khuyến nghị TOTP/passkey |
+| Không xác minh attestation của passkey (chấp nhận mọi authenticator) | Thấp | Đủ cho doanh nghiệp không bắt buộc thiết bị cụ thể; có thể bổ sung danh sách AAGUID |
+| Khóa AES (`Security:SecretKey`) mất → toàn bộ TOTP không giải mã được | Trung bình | Sao lưu khóa trong kho bí mật; người dùng vẫn dùng mã khôi phục/passkey; quản trị đặt lại MFA (Phase 3: quy trình xoay khóa) |
+| `ExportRequiresStepUp` đã có trong lược đồ nhưng chưa áp dụng cho xuất dữ liệu | – | Phase 3 (không hiển thị trên giao diện cho đến khi có hiệu lực) |

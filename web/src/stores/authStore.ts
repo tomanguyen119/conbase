@@ -3,6 +3,7 @@ import { authApi } from '../services/api';
 import { http } from '../services/http';
 import { tokenStore } from '../services/tokenStore';
 import type { Me } from '../types/api';
+import type { LoginResponse } from '../types/security';
 
 type Status = 'loading' | 'anonymous' | 'authenticated';
 
@@ -11,7 +12,10 @@ interface AuthState {
   me: Me | null;
   companyId: number | null;
   bootstrap: () => Promise<void>;
-  login: (tenant: string, user: string, password: string) => Promise<void>;
+  /** Password step. Returns the server answer: a session (signed in) or the next step (second factor). */
+  login: (tenant: string, user: string, password: string) => Promise<LoginResponse>;
+  /** Completes any sign-in step that returned a session (password, second factor, passkey, QR). */
+  finish: (r: LoginResponse) => Promise<boolean>;
   logout: () => Promise<void>;
   reloadMe: () => Promise<void>;
   setCompany: (id: number) => void;
@@ -30,7 +34,7 @@ export const useAuth = create<AuthState>((set, get) => ({
   me: null,
   companyId: null,
   async bootstrap() {
-    if (!tokenStore.refreshToken) { set({ status: 'anonymous' }); return; }
+    if (!tokenStore.hasSession) { set({ status: 'anonymous' }); return; }
     let r = await http.refreshTokens();
     if (r === 'error') { await new Promise(res => setTimeout(res, 1500)); r = await http.refreshTokens(); }
     if (r !== 'ok') {
@@ -40,9 +44,15 @@ export const useAuth = create<AuthState>((set, get) => ({
     try { await get().reloadMe(); } catch { tokenStore.clear(); set({ status: 'anonymous', me: null }); }
   },
   async login(tenant, user, password) {
-    const tokens = await authApi.login(tenant.trim(), user.trim(), password);
-    tokenStore.set(tokens);
+    const r = await authApi.login(tenant.trim(), user.trim(), password);
+    await get().finish(r);
+    return r;
+  },
+  async finish(r) {
+    if (!r.accessToken) return false;
+    tokenStore.set({ accessToken: r.accessToken });
     await get().reloadMe();
+    return true;
   },
   async reloadMe() {
     const me = await authApi.me();
@@ -51,8 +61,7 @@ export const useAuth = create<AuthState>((set, get) => ({
     set({ me, companyId, status: 'authenticated' });
   },
   async logout() {
-    const rt = tokenStore.refreshToken;
-    try { if (rt) await authApi.logout(rt); } catch { /* server unreachable: still clear locally */ }
+    try { await authApi.logout(); } catch { /* server unreachable: still clear locally */ }
     get().reset();
   },
   setCompany(id) { tokenStore.setCompany(id); set({ companyId: id }); },

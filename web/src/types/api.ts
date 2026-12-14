@@ -13,6 +13,8 @@ export interface CompanyAccess { id: number; companyCode: string; companyName: s
 export interface Me {
   userId: number; tenantId: number; tenantCode: string; userName: string; fullName: string; email: string; userType: string;
   isTenantAdmin: boolean; mustChangePassword: boolean; companies: CompanyAccess[]; permissions: string[];
+  /** The tenant requires a second factor this account has not set up: only the Security Center works until it is. */
+  mfaEnrollRequired?: boolean;
 }
 
 export interface StatusCount { status: string; count: number; contractValue: number; budgetAmount: number }

@@ -19,21 +19,36 @@ export const setSessionExpiredHandler = (fn: () => void) => { onSessionExpired =
 let onPasswordChangeRequired: () => void = () => {};
 /** The server refuses every call except /auth/me|change-password|logout while the account must change its password. */
 export const setPasswordChangeRequiredHandler = (fn: () => void) => { onPasswordChangeRequired = fn; };
+let onMfaEnrollmentRequired: () => void = () => {};
+/** The tenant requires a second factor this account has not set up yet: only the Security Center is reachable. */
+export const setMfaEnrollmentRequiredHandler = (fn: () => void) => { onMfaEnrollmentRequired = fn; };
 
-/** Single-flight refresh: concurrent 401s wait for one rotation (the server revokes a reused refresh token family). */
+/** Marks the web client: the server then keeps the refresh token in its HttpOnly cookie and never returns it in a body. */
+export const CLIENT_HEADER = { 'X-Conbase-Client': 'web' } as const;
+
+async function rotate(): Promise<RefreshResult> {
+  try {
+    const res = await fetch(`${BASE}/api/auth/refresh`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...CLIENT_HEADER }, body: '{}' });
+    if (res.status === 429 || res.status >= 500) return 'error';
+    if (!res.ok) return 'invalid';
+    const env = (await res.json()) as ApiEnvelope<TokenResponse>;
+    if (!env.success || !env.data) return 'invalid';
+    tokenStore.set(env.data);
+    return 'ok';
+  } catch { return 'error'; }
+}
+
+/**
+ * Single-flight refresh. In one tab concurrent 401s share one rotation; across tabs (which share the cookie) the Web Locks API
+ * serialises rotations, because the server treats a second use of an already-rotated token as theft and revokes the session.
+ */
 async function refreshTokens(): Promise<RefreshResult> {
-  const rt = tokenStore.refreshToken;
-  if (!rt) return 'invalid';
+  if (!tokenStore.hasSession) return 'invalid';
   refreshing ??= (async () => {
     try {
-      const res = await fetch(`${BASE}/api/auth/refresh`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken: rt }) });
-      if (res.status === 429 || res.status >= 500) return 'error';
-      if (!res.ok) return 'invalid';
-      const env = (await res.json()) as ApiEnvelope<TokenResponse>;
-      if (!env.success || !env.data) return 'invalid';
-      tokenStore.set(env.data);
-      return 'ok';
-    } catch { return 'error'; } finally { setTimeout(() => { refreshing = null; }, 0); }
+      const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+      return locks ? await locks.request('conbase-refresh', rotate) : await rotate();
+    } finally { setTimeout(() => { refreshing = null; }, 0); }
   })();
   return refreshing;
 }
@@ -48,11 +63,13 @@ export function toQuery(params?: ListParams): string {
 
 async function raw(path: string, init: RequestInit = {}, retry = true): Promise<Response> {
   const headers = new Headers(init.headers);
+  headers.set('X-Conbase-Client', 'web');
   if (tokenStore.accessToken) headers.set('Authorization', `Bearer ${tokenStore.accessToken}`);
   if (tokenStore.companyId) headers.set('X-Company-Id', String(tokenStore.companyId));
   if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
-  const res = await fetch(`${BASE}${path}`, { ...init, headers });
-  if (res.status === 401 && retry && tokenStore.refreshToken) {
+  const res = await fetch(`${BASE}${path}`, { credentials: 'same-origin', ...init, headers });
+  // only an expired access token is worth a refresh – a 401 from an anonymous sign-in step is a real answer
+  if (res.status === 401 && retry && headers.has('Authorization') && tokenStore.hasSession) {
     const r = await refreshTokens();
     if (r === 'ok') return raw(path, init, false);
     if (r === 'invalid') { tokenStore.clear(); onSessionExpired(); }
@@ -66,6 +83,7 @@ async function parse<T>(res: Response): Promise<T> {
   if (!res.ok || !env || !env.success) {
     const err: ApiError = env?.error ?? { code: `HTTP_${res.status}`, message: res.status === 429 ? 'Quá nhiều yêu cầu, vui lòng thử lại sau.' : 'Không kết nối được máy chủ.' };
     if (res.status === 403 && err.code === 'PASSWORD_CHANGE_REQUIRED') onPasswordChangeRequired();
+    if (res.status === 403 && err.code === 'MFA_ENROLLMENT_REQUIRED') onMfaEnrollmentRequired();
     throw new HttpError(res.status, err, env?.traceId);
   }
   return env.data as T;

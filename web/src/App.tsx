@@ -7,7 +7,7 @@ import { AppLayout } from './layouts/AppLayout';
 import { PortalLayout } from './layouts/PortalLayout';
 import { ClientLayout } from './layouts/ClientLayout';
 import { useAuth } from './stores/authStore';
-import { setPasswordChangeRequiredHandler, setSessionExpiredHandler } from './services/http';
+import { setMfaEnrollmentRequiredHandler, setPasswordChangeRequiredHandler, setSessionExpiredHandler } from './services/http';
 import LoginPage from './pages/auth/LoginPage';
 import ForcePasswordChange from './pages/account/ForcePasswordChange';
 import { useCan } from './hooks/usePermission';
@@ -120,18 +120,29 @@ const PaymentPlanListPage = lazy(() => import('./pages/finance/PaymentPages').th
 const PaymentPlanDetailPage = lazy(() => import('./pages/finance/PaymentPages').then(m => ({ default: m.PaymentPlanDetailPage })));
 const PaymentOrderListPage = lazy(() => import('./pages/finance/PaymentPages').then(m => ({ default: m.PaymentOrderListPage })));
 
+const SecurityCenterPage = lazy(() => import('./pages/security/SecurityCenterPage'));
+const SecurityPolicyPage = lazy(() => import('./pages/security/SecurityPolicyPage'));
+const QrApprovePage = lazy(() => import('./pages/security/QrApprovePage'));
+const ForgotPasswordPage = lazy(() => import('./pages/auth/PasswordResetPages').then(m => ({ default: m.ForgotPasswordPage })));
+const ResetPasswordPage = lazy(() => import('./pages/auth/PasswordResetPages').then(m => ({ default: m.ResetPasswordPage })));
+
 const isPortalUser = (userType?: string) => userType === 'SUPPLIER' || userType === 'SUBCONTRACTOR';
 const isClientUser = (userType?: string) => userType === 'CLIENT';
 /** Home of an account type: internal app, supplier/subcontractor portal or investor portal. */
 const homeOf = (userType?: string) => (isClientUser(userType) ? '/client' : isPortalUser(userType) ? '/portal' : '/');
+/** Cài đặt → Bảo mật inside each account type's own layout. */
+const securityOf = (userType?: string) => (homeOf(userType) === '/' ? '/settings/security' : `${homeOf(userType)}/security`);
 
 
 function RequireAuth() {
   const { status, me } = useAuth();
   const loc = useLocation();
   if (status === 'loading') return <div className="min-h-screen"><PageLoader label="Đang khởi tạo phiên làm việc…" /></div>;
-  if (status !== 'authenticated') return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />;
+  if (status !== 'authenticated') return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search + loc.hash }} />;
   if (me?.mustChangePassword) return <ForcePasswordChange />;
+  // the tenant requires a second factor this account has not set up: only the Security Center (and QR approval) are usable – the API enforces it too
+  const sec = securityOf(me?.userType);
+  if (me?.mfaEnrollRequired && loc.pathname !== sec && loc.pathname !== '/qr') return <Navigate to={sec} replace />;
   return <Outlet />;
 }
 
@@ -161,9 +172,11 @@ const S = (el: React.ReactNode) => <Suspense fallback={<PageLoader />}>{el}</Sus
 const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
   { path: '/vendor-registration', element: S(<VendorRegisterPage />) },
+  { path: '/forgot-password', element: S(<ForgotPasswordPage />) },
+  { path: '/reset-password', element: S(<ResetPasswordPage />) },
   {
     element: <RequireAuth />,
-    children: [{
+    children: [{ path: 'qr', element: S(<QrApprovePage />) }, {
       path: 'portal',
       element: <PortalOnly />,
       children: [
@@ -171,6 +184,7 @@ const router = createBrowserRouter([
         { path: 'rfqs/:id', element: S(<PortalRfqDetailPage />) },
         { path: 'profile', element: S(<PortalProfilePage />) },
         { path: 'account', element: S(<PortalAccountPage />) },
+        { path: 'security', element: S(<SecurityCenterPage />) },
         { path: 'orders', element: S(<PortalOrdersPage />) },
         { path: 'orders/:id', element: S(<PortalOrderDetailPage />) },
         { path: 'files', element: S(<PortalFilesPage />) },
@@ -182,6 +196,7 @@ const router = createBrowserRouter([
       children: [
         { index: true, element: S(<ClientHomePage />) },
         { path: 'account', element: S(<ClientAccountPage />) },
+        { path: 'security', element: S(<SecurityCenterPage />) },
         { path: 'projects/:pid', element: S(<ClientProjectPage />) },
         { path: 'projects/:pid/:section', element: S(<ClientProjectPage />) },
         { path: '*', element: S(<NotFoundPage />) },
@@ -279,6 +294,8 @@ const router = createBrowserRouter([
         { path: 'documents', element: S(<Gate perm={P.doc.view}><DocumentsPage /></Gate>) },
         { path: 'notifications', element: S(<NotificationsPage />) },
         { path: 'me', element: S(<MePage />) },
+        { path: 'settings/security', element: S(<SecurityCenterPage />) },
+        { path: 'admin/security-policy', element: S(<Gate perm={[P.sec.policyManage, P.sec.incidentManage]}><SecurityPolicyPage /></Gate>) },
         { path: 'admin/users', element: S(<Gate perm={P.core.userView}><UsersPage /></Gate>) },
         { path: 'admin/roles', element: S(<Gate perm={P.core.roleView}><RolesPage /></Gate>) },
         { path: 'admin/audit', element: S(<Gate perm={P.core.auditView}><AuditPage /></Gate>) },
@@ -298,6 +315,7 @@ export default function App() {
   useEffect(() => {
     setSessionExpiredHandler(() => { useAuth.getState().reset(); queryClient.clear(); });
     setPasswordChangeRequiredHandler(() => { void useAuth.getState().reloadMe().catch(() => undefined); }); // me.mustChangePassword → forced change screen
+    setMfaEnrollmentRequiredHandler(() => { void useAuth.getState().reloadMe().catch(() => undefined); }); // me.mfaEnrollRequired → Security Center
     bootstrap();
   }, [bootstrap]);
   return (

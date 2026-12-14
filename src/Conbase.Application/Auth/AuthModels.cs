@@ -10,7 +10,8 @@ public sealed record CompanyAccess(long Id, string CompanyCode, string CompanyNa
 
 public sealed record MeResponse(
     long UserId, long TenantId, string TenantCode, string UserName, string FullName, string Email, string UserType,
-    bool IsTenantAdmin, bool MustChangePassword, IReadOnlyList<CompanyAccess> Companies, IReadOnlyList<string> Permissions);
+    bool IsTenantAdmin, bool MustChangePassword, IReadOnlyList<CompanyAccess> Companies, IReadOnlyList<string> Permissions,
+    bool MfaEnrollRequired = false);
 
 public sealed class LoginUser
 {
@@ -35,6 +36,7 @@ public sealed class StoredRefreshToken
     public Guid FamilyId { get; init; }
     public DateTime ExpiresAt { get; init; }
     public DateTime? RevokedAt { get; init; }
+    public string? RevokedReason { get; init; }
 }
 
 public interface IAuthRepository

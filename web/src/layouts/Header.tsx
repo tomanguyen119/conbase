@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, Building, ChevronDown, FolderKanban, LogOut, Plus, Search, UserRound, KeyRound, Upload, Building2 } from 'lucide-react';
+import { Bell, Building, ChevronDown, FolderKanban, LogOut, Plus, Search, UserRound, KeyRound, ShieldCheck, Upload, Building2 } from 'lucide-react';
 import { cx, IconButton, Spinner } from '../design-system';
 import { notificationApi, partnerApi, projectApi } from '../services/api';
 import { useAuth } from '../stores/authStore';
@@ -175,6 +175,7 @@ function UserMenu() {
           <div className="border-b border-line px-4 py-3"><p className="text-sm font-medium">{me.fullName}</p><p className="truncate text-xs text-ink-muted">{me.email}</p></div>
           <Link role="menuitem" to="/me" onClick={() => setOpen(false)} className="flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-slate-50"><UserRound className="h-4 w-4" />Thông tin cá nhân</Link>
           <Link role="menuitem" to="/me?tab=password" onClick={() => setOpen(false)} className="flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-slate-50"><KeyRound className="h-4 w-4" />Đổi mật khẩu</Link>
+          <Link role="menuitem" to="/settings/security" onClick={() => setOpen(false)} className="flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-slate-50"><ShieldCheck className="h-4 w-4" />Bảo mật &amp; đăng nhập</Link>
           <button role="menuitem" onClick={async () => { await logout(); nav('/login', { replace: true }); }} className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-danger hover:bg-danger-soft"><LogOut className="h-4 w-4" />Đăng xuất</button>
         </div>
       )}

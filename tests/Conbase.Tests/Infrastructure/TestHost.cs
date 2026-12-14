@@ -46,6 +46,11 @@ public sealed class ConbaseFactory : WebApplicationFactory<Program>, IAsyncLifet
             ["RateLimit:AuthPerMinute"] = "10000",
             ["RateLimit:RefreshPerMinute"] = "10000",
             ["RateLimit:PerMinute"] = "100000",
+            ["RateLimit:QrPollPerMinute"] = "100000",
+            ["Security:Identity:AppUrl"] = "https://conbase.test",
+            ["Security:Identity:QrStartsPerIpPer10Min"] = "100000",
+            ["Security:WebAuthn:RpId"] = "conbase.test",
+            ["Security:WebAuthn:Origins:0"] = "https://conbase.test",
         };
         foreach (var (key, value) in settings) builder.UseSetting(key, value);
         // the AI provider is never called for real in tests
@@ -53,11 +58,13 @@ public sealed class ConbaseFactory : WebApplicationFactory<Program>, IAsyncLifet
         {
             s.AddHttpClient("llm").ConfigurePrimaryHttpMessageHandler(() => new ScriptedLlmHandler(Llm));
             s.AddHttpClient("hronline").ConfigurePrimaryHttpMessageHandler(() => new FakeHrOnlineHandler(Hr)); // HrOnline is never called for real
+            s.AddSingleton<Conbase.Application.Identity.ISecurityMailer>(Mail); // codes and reset links are captured, never sent
         });
     }
 
     public ScriptedLlm Llm { get; } = new();
     public FakeHrOnline Hr { get; } = new();
+    public CapturingMailer Mail { get; } = new();
 
     public Task InitializeAsync()
     {
@@ -151,5 +158,28 @@ public sealed class ApiClient(HttpClient http)
         var r = await call;
         Assert.True(r.Status is HttpStatusCode.OK or HttpStatusCode.Created, $"Expected success but got {(int)r.Status}: {r.Body}");
         return r.Data!;
+    }
+}
+
+/// <summary>Captures security e-mails (one-time codes, reset links) so tests can read them.</summary>
+public sealed class CapturingMailer : Conbase.Application.Identity.ISecurityMailer
+{
+    private readonly List<(string To, string Subject, string Body)> _sent = [];
+    public bool Configured { get; set; } = true;
+
+    public Task SendAsync(string to, string subject, string body, CancellationToken ct = default)
+    {
+        lock (_sent) _sent.Add((to, subject, body));
+        return Task.CompletedTask;
+    }
+
+    public (string To, string Subject, string Body)? Last(string to)
+    {
+        lock (_sent) return _sent.LastOrDefault(m => m.To == to) is { To: not null } m ? m : null;
+    }
+
+    public int Count(string to)
+    {
+        lock (_sent) return _sent.Count(m => m.To == to);
     }
 }

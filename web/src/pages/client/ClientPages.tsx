@@ -10,7 +10,7 @@ import { LabelBadge } from '../../components/StatusBadge';
 import { clientApi } from '../../services/clientPortalApi';
 import { http } from '../../services/http';
 import { useAuth } from '../../stores/authStore';
-import { ChangePasswordForm } from '../account/MePage';
+import { ChangePasswordForm, SecurityLinkCard } from '../account/MePage';
 import type { AskResult, BimPublicationDto, ClientDocumentDto, ClientOverview, PhotoDto, ThreadInput } from '../../types/clientportal';
 import { fmtDate, fmtDateTime, fmtFileSize, fmtMoney, fmtPercent } from '../../utils/format';
 import {
@@ -59,6 +59,7 @@ export function ClientAccountPage() {
     <>
       <PageHeader title="Tài khoản" subtitle={`${me?.userName} · ${me?.email}`} />
       <Card><CardHeader title="Đổi mật khẩu" /><CardBody><ChangePasswordForm /></CardBody></Card>
+      <SecurityLinkCard to="/client/security" className="mt-4" />
     </>
   );
 }

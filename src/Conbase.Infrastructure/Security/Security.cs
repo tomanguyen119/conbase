@@ -59,15 +59,28 @@ public static class ConbaseClaims
     public const string TenantId = "tid";
     public const string TenantAdmin = "tad";
     public const string SecurityStamp = "sst";
+    /// <summary>Session id (= refresh-token family, sec.UserSession.SessionId).</summary>
+    public const string SessionId = "sid";
 }
 
 public sealed class TokenService(JwtOptions options, IClock clock) : ITokenService
 {
     private readonly JsonWebTokenHandler _handler = new();
 
-    public AccessToken CreateAccessToken(long userId, long tenantId, string userName, bool isTenantAdmin, Guid securityStamp)
+    public AccessToken CreateAccessToken(long userId, long tenantId, string userName, bool isTenantAdmin, Guid securityStamp, Guid? sessionId = null)
     {
         var expires = clock.UtcNow.AddMinutes(options.AccessTokenMinutes);
+        var claims = new List<Claim>
+        {
+            new(JwtRegisteredClaimNames.Sub, userId.ToString()),
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N")),
+            new(ConbaseClaims.UserId, userId.ToString()),
+            new(ConbaseClaims.TenantId, tenantId.ToString()),
+            new(ConbaseClaims.TenantAdmin, isTenantAdmin ? "1" : "0"),
+            new(ConbaseClaims.SecurityStamp, securityStamp.ToString("N")),
+            new(JwtRegisteredClaimNames.UniqueName, userName),
+        };
+        if (sessionId is not null) claims.Add(new Claim(ConbaseClaims.SessionId, sessionId.Value.ToString("N")));
         var token = _handler.CreateToken(new SecurityTokenDescriptor
         {
             Issuer = options.Issuer,
@@ -76,16 +89,7 @@ public sealed class TokenService(JwtOptions options, IClock clock) : ITokenServi
             NotBefore = clock.UtcNow.AddSeconds(-5),
             IssuedAt = clock.UtcNow,
             SigningCredentials = new SigningCredentials(options.GetKey(), SecurityAlgorithms.HmacSha256),
-            Subject = new ClaimsIdentity(
-            [
-                new Claim(JwtRegisteredClaimNames.Sub, userId.ToString()),
-                new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N")),
-                new Claim(ConbaseClaims.UserId, userId.ToString()),
-                new Claim(ConbaseClaims.TenantId, tenantId.ToString()),
-                new Claim(ConbaseClaims.TenantAdmin, isTenantAdmin ? "1" : "0"),
-                new Claim(ConbaseClaims.SecurityStamp, securityStamp.ToString("N")),
-                new Claim(JwtRegisteredClaimNames.UniqueName, userName),
-            ]),
+            Subject = new ClaimsIdentity(claims),
         });
         return new AccessToken(token, expires);
     }

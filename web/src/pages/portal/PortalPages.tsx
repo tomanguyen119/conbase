@@ -16,7 +16,7 @@ import type { PortalRfqDetail, PortalRfqListItem } from '../../types/commercial'
 import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, parseNumber } from '../../utils/format';
 import { invitationStatus, portalResult, quotationStatus, rfqStatus } from '../../utils/labels';
 import { LegalDocsCard, ProfileCard } from '../../modules/vendors/VendorPanels';
-import { ChangePasswordForm } from '../account/MePage';
+import { ChangePasswordForm, SecurityLinkCard } from '../account/MePage';
 
 function Countdown({ deadline }: { deadline: string }) {
   const ms = new Date(deadline).getTime() - Date.now();
@@ -233,6 +233,7 @@ export function PortalAccountPage() {
     <>
       <PageHeader title="Tài khoản" subtitle={`${me?.userName} · ${me?.email}`} />
       <Card><CardHeader title="Đổi mật khẩu" /><CardBody><ChangePasswordForm /></CardBody></Card>
+      <SecurityLinkCard to="/portal/security" className="mt-4" />
     </>
   );
 }

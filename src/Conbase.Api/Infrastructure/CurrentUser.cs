@@ -15,6 +15,7 @@ public sealed class HttpCurrentUser(IHttpContextAccessor accessor, SystemActor s
     public long CompanyId => system.Active ? system.CompanyId : accessor.HttpContext?.Items[CompanyContextMiddleware.ItemKey] is long c ? c : 0;
     public string? IpAddress => accessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
     public string? CorrelationId => accessor.HttpContext?.TraceIdentifier;
+    public Guid? SessionId => !system.Active && Guid.TryParseExact(User?.FindFirstValue(ConbaseClaims.SessionId), "N", out var sid) ? sid : null;
 
     private long Claim(string type) => long.TryParse(User?.FindFirstValue(type), out var v) ? v : 0;
 }

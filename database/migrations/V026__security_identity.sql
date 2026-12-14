@@ -13,11 +13,11 @@ GO
 IF OBJECT_ID(N'sec.TenantPolicy', N'U') IS NULL
 CREATE TABLE sec.TenantPolicy (
     TenantId bigint NOT NULL CONSTRAINT PK_sec_TenantPolicy PRIMARY KEY CLUSTERED,
-    MfaMode nvarchar(20) NOT NULL CONSTRAINT DF_sec_TenantPolicy_MfaMode DEFAULT (N'OPTIONAL'),   -- OFF · OPTIONAL · REQUIRED
+    MfaMode nvarchar(20) NOT NULL CONSTRAINT DF_sec_TenantPolicy_MfaMode DEFAULT (N'OPTIONAL'),   -- OPTIONAL (enrolled users) · REQUIRED (everyone)
     MfaForAdmins bit NOT NULL CONSTRAINT DF_sec_TenantPolicy_MfaAdmins DEFAULT (0),
     MfaForFinance bit NOT NULL CONSTRAINT DF_sec_TenantPolicy_MfaFinance DEFAULT (0),
     MfaForSensitive bit NOT NULL CONSTRAINT DF_sec_TenantPolicy_MfaSensitive DEFAULT (0),
-    MfaOnNewDevice bit NOT NULL CONSTRAINT DF_sec_TenantPolicy_MfaNewDevice DEFAULT (0),
+    MfaOnNewDevice bit NOT NULL CONSTRAINT DF_sec_TenantPolicy_MfaNewDevice DEFAULT (0),           -- users without a second factor confirm a new device by e-mail code
     TrustedDeviceDays int NOT NULL CONSTRAINT DF_sec_TenantPolicy_TrustDays DEFAULT (30),
     SessionMaxHours int NOT NULL CONSTRAINT DF_sec_TenantPolicy_SessionMax DEFAULT (336),
     IdleTimeoutMinutes int NOT NULL CONSTRAINT DF_sec_TenantPolicy_Idle DEFAULT (0),               -- 0 = off
@@ -25,20 +25,18 @@ CREATE TABLE sec.TenantPolicy (
     QrLoginEnabled bit NOT NULL CONSTRAINT DF_sec_TenantPolicy_Qr DEFAULT (1),
     PasskeyEnabled bit NOT NULL CONSTRAINT DF_sec_TenantPolicy_Passkey DEFAULT (1),
     EmailOtpEnabled bit NOT NULL CONSTRAINT DF_sec_TenantPolicy_EmailOtp DEFAULT (1),
-    BlockNewDevices bit NOT NULL CONSTRAINT DF_sec_TenantPolicy_BlockNew DEFAULT (0),
     PasswordMinLength int NOT NULL CONSTRAINT DF_sec_TenantPolicy_PwdLen DEFAULT (10),
     AlertOnNewDevice bit NOT NULL CONSTRAINT DF_sec_TenantPolicy_AlertNew DEFAULT (1),
     IpAllowlist nvarchar(2000) NULL,                                                               -- CIDR list; NULL = any
     ExportRequiresStepUp bit NOT NULL CONSTRAINT DF_sec_TenantPolicy_ExportStepUp DEFAULT (0),
-    UploadMaxMb int NOT NULL CONSTRAINT DF_sec_TenantPolicy_UploadMax DEFAULT (100),
     UpdatedBy bigint NULL,
     UpdatedAt datetime2(3) NOT NULL CONSTRAINT DF_sec_TenantPolicy_UpdatedAt DEFAULT (sysutcdatetime()),
     RowVersion rowversion NOT NULL,
     CONSTRAINT FK_sec_TenantPolicy_Tenant FOREIGN KEY (TenantId) REFERENCES core.Tenant (Id),
-    CONSTRAINT CK_sec_TenantPolicy_Mfa CHECK (MfaMode IN (N'OFF', N'OPTIONAL', N'REQUIRED')),
+    CONSTRAINT CK_sec_TenantPolicy_Mfa CHECK (MfaMode IN (N'OPTIONAL', N'REQUIRED')),
     CONSTRAINT CK_sec_TenantPolicy_Ranges CHECK (TrustedDeviceDays BETWEEN 0 AND 90 AND SessionMaxHours BETWEEN 1 AND 720
-        AND IdleTimeoutMinutes BETWEEN 0 AND 1440 AND MaxSessionsPerUser BETWEEN 0 AND 50 AND PasswordMinLength BETWEEN 10 AND 64
-        AND UploadMaxMb BETWEEN 1 AND 500)
+        AND (IdleTimeoutMinutes = 0 OR IdleTimeoutMinutes BETWEEN 15 AND 1440) AND MaxSessionsPerUser BETWEEN 0 AND 50
+        AND PasswordMinLength BETWEEN 10 AND 64)
 );
 GO
 
@@ -83,6 +81,8 @@ CREATE TABLE sec.UserSession (
     ExpiresAt datetime2(3) NOT NULL,          -- absolute lifetime (policy SessionMaxHours)
     RevokedAt datetime2(3) NULL,
     RevokedReason nvarchar(40) NULL,
+    StepUpUntil datetime2(3) NULL,            -- re-authenticated (password or second factor) for sensitive actions until then
+    MfaEnrollRequired bit NOT NULL CONSTRAINT DF_sec_UserSession_Enroll DEFAULT (0),  -- policy requires a second factor the user has not set up yet
     UpdatedAt datetime2(3) NOT NULL CONSTRAINT DF_sec_UserSession_UpdatedAt DEFAULT (sysutcdatetime()),
     CONSTRAINT FK_sec_UserSession_Tenant FOREIGN KEY (TenantId) REFERENCES core.Tenant (Id),
     CONSTRAINT FK_sec_UserSession_User FOREIGN KEY (UserId) REFERENCES core.AppUser (Id),
@@ -166,9 +166,9 @@ CREATE TABLE sec.AuthChallenge (
     Id bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_sec_AuthChallenge PRIMARY KEY CLUSTERED,
     TenantId bigint NULL,
     UserId bigint NULL,
-    Purpose nvarchar(20) NOT NULL,            -- MFA_LOGIN · STEP_UP · WEBAUTHN_REG · WEBAUTHN_AUTH · PASSWORD_RESET
+    Purpose nvarchar(20) NOT NULL,            -- MFA_LOGIN · WEBAUTHN_REG · WEBAUTHN_AUTH · PASSWORD_RESET · EMAIL_VERIFY
     TokenHash char(64) NOT NULL,
-    SessionId uniqueidentifier NULL,          -- STEP_UP / WEBAUTHN_REG: bound to the session that asked
+    SessionId uniqueidentifier NULL,          -- WEBAUTHN_REG / EMAIL_VERIFY: bound to the session that asked
     OtpHash char(64) NULL,                    -- e-mail OTP (hash only)
     OtpExpiresAt datetime2(3) NULL,
     OtpSends int NOT NULL CONSTRAINT DF_sec_AuthChallenge_Sends DEFAULT (0),
@@ -181,7 +181,7 @@ CREATE TABLE sec.AuthChallenge (
     CONSTRAINT FK_sec_AuthChallenge_Tenant FOREIGN KEY (TenantId) REFERENCES core.Tenant (Id),
     CONSTRAINT FK_sec_AuthChallenge_User FOREIGN KEY (UserId) REFERENCES core.AppUser (Id),
     CONSTRAINT UQ_sec_AuthChallenge_Token UNIQUE (TokenHash),
-    CONSTRAINT CK_sec_AuthChallenge_Purpose CHECK (Purpose IN (N'MFA_LOGIN', N'STEP_UP', N'WEBAUTHN_REG', N'WEBAUTHN_AUTH', N'PASSWORD_RESET'))
+    CONSTRAINT CK_sec_AuthChallenge_Purpose CHECK (Purpose IN (N'MFA_LOGIN', N'WEBAUTHN_REG', N'WEBAUTHN_AUTH', N'PASSWORD_RESET', N'EMAIL_VERIFY'))
 );
 GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_sec_AuthChallenge_User' AND object_id = OBJECT_ID(N'sec.AuthChallenge'))

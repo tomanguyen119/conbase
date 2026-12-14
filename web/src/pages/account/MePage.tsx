@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { KeyRound, LogOut, ShieldCheck } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Field, Input, Tabs, toast } from '../../design-system';
 import { PageHeader } from '../../components/PageHeader';
@@ -38,6 +38,18 @@ export function ChangePasswordForm() {
   );
 }
 
+/** Entry to Cài đặt → Bảo mật from each account page. */
+export function SecurityLinkCard({ to, className }: { to: string; className?: string }) {
+  return (
+    <Card className={className}>
+      <CardBody className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <span><span className="block font-medium">Bảo mật & đăng nhập</span><span className="block text-sm text-ink-muted">Xác thực hai lớp, passkey, phiên đăng nhập và thiết bị.</span></span>
+        <Link to={to} className="inline-flex h-10 items-center gap-2 rounded-md px-4 text-sm font-medium text-ink ring-1 ring-inset ring-line hover:bg-slate-50"><ShieldCheck className="h-4 w-4" aria-hidden />Mở trang bảo mật</Link>
+      </CardBody>
+    </Card>
+  );
+}
+
 export default function MePage() {
   const { me, logout, reloadMe } = useAuth();
   const nav = useNavigate();
@@ -69,6 +81,7 @@ export default function MePage() {
               <ul className="text-sm text-ink-muted">{me.companies.map(c => <li key={c.id}>{c.companyCode} – {c.companyName}{c.isDefault ? ' (mặc định)' : ''}</li>)}</ul>
             </CardBody>
           </Card>
+          <SecurityLinkCard to="/settings/security" className="lg:col-span-2" />
           <Card>
             <CardHeader title="Quyền của tôi" subtitle={`${me.permissions.length} quyền thuộc ${modules.length} phân hệ`} actions={<Button size="sm" variant="ghost" onClick={() => reloadMe().then(() => toast.success('Đã tải lại quyền.'))}>Tải lại</Button>} />
             <CardBody>

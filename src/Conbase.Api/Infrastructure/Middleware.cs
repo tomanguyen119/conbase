@@ -122,7 +122,7 @@ public sealed class ClientIsolationGate(RequestDelegate next)
     public const string ItemKey = "conbase.clientUser";
     private static readonly string[] AllowedExact =
         ["/api/auth/me", "/api/auth/change-password", "/api/auth/logout", "/api/auth/refresh", "/api/notifications", "/api/client-portal"];
-    private static readonly string[] AllowedPrefixes = ["/api/client-portal/", "/api/notifications/"];
+    private static readonly string[] AllowedPrefixes = ["/api/client-portal/", "/api/notifications/", "/api/auth/", "/api/security/me/", "/api/security/step-up"];
 
     public static bool IsAllowed(PathString path)
     {
@@ -137,6 +137,36 @@ public sealed class ClientIsolationGate(RequestDelegate next)
         if (ctx.Items.ContainsKey(ItemKey) && !IsAllowed(ctx.Request.Path))
         {
             await ErrorHandlingMiddleware.WriteAsync(ctx, 403, new ApiError("CLIENT_PORTAL_ONLY", "Tài khoản chủ đầu tư chỉ được sử dụng cổng thông tin chủ đầu tư."));
+            return;
+        }
+        await next(ctx);
+    }
+}
+
+/// <summary>
+/// The tenant policy requires a second factor this user has not set up yet: the session may only reach the sign-in endpoints and the
+/// user's own Security Center until a factor is enrolled (enforced server-side, whatever the web app shows).
+/// </summary>
+public sealed class MfaEnrollmentGate(RequestDelegate next)
+{
+    public const string ItemKey = "conbase.mfaEnrollRequired";
+
+    public static bool IsAllowed(PathString path)
+    {
+        if (!path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase)) return true;
+        var p = path.Value ?? "";
+        return p.StartsWith("/api/auth/", StringComparison.OrdinalIgnoreCase)
+               || p.StartsWith("/api/security/me/", StringComparison.OrdinalIgnoreCase)
+               || p.Equals("/api/security/step-up", StringComparison.OrdinalIgnoreCase)
+               || p.StartsWith("/api/notifications", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public async Task InvokeAsync(HttpContext ctx)
+    {
+        if (ctx.Items.ContainsKey(ItemKey) && !IsAllowed(ctx.Request.Path))
+        {
+            await ErrorHandlingMiddleware.WriteAsync(ctx, 403, new ApiError("MFA_ENROLLMENT_REQUIRED",
+                "Chính sách doanh nghiệp yêu cầu xác thực hai lớp. Vui lòng thiết lập trong Cài đặt → Bảo mật trước khi tiếp tục."));
             return;
         }
         await next(ctx);

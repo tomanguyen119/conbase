@@ -2,12 +2,14 @@ import { http } from './http';
 import type {
   AuditLogDto, BranchDto, DashboardSummary, DocumentDetail, DocumentListItem, InstanceDetail, ListParams, LookupItem, Me, NotificationItem,
   PagedResult, PartnerDetail, PartnerInput, PartnerListItem, PermissionDto, ProjectDetail, ProjectInput, ProjectListItem, RoleDetail, RoleDto,
-  TaskListItem, TokenResponse, UserDetail, UserListItem,
+  TaskListItem, UserDetail, UserListItem,
 } from '../types/api';
+import type { LoginResponse } from '../types/security';
 
 export const authApi = {
-  login: (tenantCode: string, userName: string, password: string) => http.post<TokenResponse>('/api/auth/login', { tenantCode, userName, password }),
-  logout: (refreshToken: string) => http.post<boolean>('/api/auth/logout', { refreshToken }),
+  login: (tenantCode: string, userName: string, password: string) => http.post<LoginResponse>('/api/auth/login', { tenantCode, userName, password }),
+  /** The refresh cookie is sent automatically and cleared by the server. */
+  logout: () => http.post<boolean>('/api/auth/logout', {}),
   me: () => http.get<Me>('/api/auth/me'),
   changePassword: (currentPassword: string, newPassword: string) => http.post<boolean>('/api/auth/change-password', { currentPassword, newPassword }),
 };

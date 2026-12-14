@@ -45,6 +45,8 @@ public static class DependencyInjection
         Bind<SmtpOptions>("Smtp");
         Bind<JobOptions>("Jobs");
         Bind<Ai.SecretOptions>("Security");
+        Bind<Conbase.Application.Identity.IdentityOptions>("Security:Identity");
+        Bind<Conbase.Application.Identity.WebAuthnOptions>("Security:WebAuthn");
         var outbound = Bind<Conbase.Application.Security.OutboundOptions>("Security:Outbound");
         Bind<Conbase.Application.AiOs.AiOsOptions>("AiOs");
         Bind<Conbase.Application.Bim.BimOptions>("Bim");
@@ -77,6 +79,9 @@ public static class DependencyInjection
         services.AddScoped<IAuthorizationService, AuthorizationService>();
 
         services.AddScoped<IAuthRepository, AuthRepository>();
+        services.AddScoped<Conbase.Application.Identity.ISecurityRepository, SecurityRepository>();
+        services.AddSingleton<Conbase.Application.Identity.ISessionStateCache, MemorySessionStateCache>();
+        services.AddSingleton<Conbase.Application.Identity.ISecurityMailer, SmtpSecurityMailer>();
         services.AddScoped<IAdminRepository, AdminRepository>();
         services.AddScoped<IPartnerRepository, PartnerRepository>();
         services.AddScoped<IWorkflowRepository, WorkflowRepository>();

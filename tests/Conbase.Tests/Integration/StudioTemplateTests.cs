@@ -347,7 +347,7 @@ public class StudioTemplateTests(ConbaseFactory f)
         Assert.True(await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM ai.UsageLog WHERE Feature = N'STUDIO_TEMPLATE'") >= 1);
 
         // without an AI provider an image cannot be read – said plainly, Excel still works
-        using (var db2 = f.OpenDb()) await db2.ExecuteAsync("UPDATE ai.Provider SET IsActive = 0 WHERE TenantId = (SELECT TenantId FROM core.AppUser WHERE UserName = N'admin')");
+        using (var db2 = f.OpenDb()) await db2.ExecuteAsync("UPDATE ai.Provider SET IsActive = 0 WHERE TenantId = (SELECT Id FROM core.Tenant WHERE TenantCode = N'T1')");
         var none = await w.Pm.OkAsync(Upload(w.Pm, Png, "anh-2.png", "image/png"));
         Assert.Equal("FAILED", none.Status);
         Assert.Contains("chưa cấu hình", none.Message);

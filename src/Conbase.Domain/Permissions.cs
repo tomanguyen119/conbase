@@ -320,6 +320,25 @@ public static class Permissions
         public const string DataPii = "ai.data.pii";
     }
 
+    public static class Security
+    {
+        /// <summary>Tenant security policy: MFA rules, session limits, sign-in methods, IP allow-list.</summary>
+        public const string PolicyManage = "sec.policy.manage";
+        /// <summary>Security dashboard, security events and sign-in history of all users of the tenant.</summary>
+        public const string MonitorView = "sec.monitor.view";
+        /// <summary>Acknowledge/resolve security alerts; revoke other users' sessions; reset a user's second factor.</summary>
+        public const string IncidentManage = "sec.incident.manage";
+    }
+
+    /// <summary>Who must use a second factor under the tenant rules "admins", "finance" and "sensitive configuration".</summary>
+    public static class MfaGroups
+    {
+        public static readonly string[] Admin = [Core.UserManage, Core.RoleManage, Security.PolicyManage, Security.IncidentManage];
+        public static readonly string[] Finance =
+            [Payment.PlanApprove, Payment.OrderConfirm, Payment.BankManage, Permissions.Finance.BudgetApprove, Permissions.Finance.PayableManage, Permissions.Finance.ReceivableManage];
+        public static readonly string[] Sensitive = [Core.IntegrationManage, Ai.ProviderManage, Ai.KillSwitch, Core.PeriodReopen];
+    }
+
     /// <summary>Catalogue entries for later phases — registered now so roles can be designed up-front.</summary>
     public static readonly string[] Planned =
     [

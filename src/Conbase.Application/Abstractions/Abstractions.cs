@@ -13,6 +13,8 @@ public interface ICurrentUser
     bool IsTenantAdmin { get; }
     string? IpAddress { get; }
     string? CorrelationId { get; }
+    /// <summary>Session id (sid claim = refresh-token family). Null for background actors and tokens issued before sessions existed.</summary>
+    Guid? SessionId => null;
 }
 
 /// <summary>Scoped database session: one connection per request, optional ambient transaction.</summary>
@@ -40,7 +42,7 @@ public sealed record AccessToken(string Token, DateTime ExpiresAt);
 
 public interface ITokenService
 {
-    AccessToken CreateAccessToken(long userId, long tenantId, string userName, bool isTenantAdmin, Guid securityStamp);
+    AccessToken CreateAccessToken(long userId, long tenantId, string userName, bool isTenantAdmin, Guid securityStamp, Guid? sessionId = null);
     /// <summary>Returns (plain token for the client, SHA-256 hash for storage).</summary>
     (string Plain, string Hash) CreateRefreshToken();
     string HashRefreshToken(string plain);

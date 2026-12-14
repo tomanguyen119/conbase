@@ -61,7 +61,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
             var uid = ctx.Principal?.FindFirstValue(ConbaseClaims.UserId);
             var stamp = ctx.Principal?.FindFirstValue(ConbaseClaims.SecurityStamp);
             var cache = ctx.HttpContext.RequestServices.GetRequiredService<IMemoryCache>();
-            var key = $"stamp:{uid}";
+            var key = SessionCacheKeys.Stamp(long.TryParse(uid, out var parsedUid) ? parsedUid : 0);
             async Task<SessionState?> LoadAsync()
             {
                 var db = ctx.HttpContext.RequestServices.GetRequiredService<IDbSession>();
@@ -78,12 +78,35 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
             // A token issued after a password change carries the new stamp while the cache may still hold the old one:
             // re-check the database before rejecting, so fresh sessions work immediately and revoked ones still fail.
             else if (!string.Equals(current?.Stamp, stamp, StringComparison.OrdinalIgnoreCase)) current = await LoadAsync();
-            if (current is null || !string.Equals(current.Stamp, stamp, StringComparison.OrdinalIgnoreCase)) ctx.Fail("Session revoked.");
-            else
+            if (current is null || !string.Equals(current.Stamp, stamp, StringComparison.OrdinalIgnoreCase))
             {
-                if (current.MustChangePassword) ctx.HttpContext.Items[PasswordChangeGate.ItemKey] = true;
-                if (current.UserType == "CLIENT") ctx.HttpContext.Items[ClientIsolationGate.ItemKey] = true;
+                ctx.Fail("Session revoked.");
+                return;
             }
+            if (current.MustChangePassword) ctx.HttpContext.Items[PasswordChangeGate.ItemKey] = true;
+            if (current.UserType == "CLIENT") ctx.HttpContext.Items[ClientIsolationGate.ItemKey] = true;
+
+            // Session check (sid = refresh-token family): a revoked or expired session stops its access tokens within the cache window
+            // (15 s; at once on the instance that revoked it, which drops the entry). Tokens issued before sessions existed carry no sid.
+            var sidClaim = ctx.Principal?.FindFirstValue(ConbaseClaims.SessionId);
+            if (sidClaim is null) return;
+            if (!Guid.TryParseExact(sidClaim, "N", out var sid))
+            {
+                ctx.Fail("Invalid session.");
+                return;
+            }
+            var sessionKey = SessionCacheKeys.Session(sid);
+            if (!cache.TryGetValue(sessionKey, out SessionCheck? session))
+            {
+                var db = ctx.HttpContext.RequestServices.GetRequiredService<IDbSession>();
+                session = await db.Connection.QueryFirstOrDefaultAsync<SessionCheck>("""
+                    SELECT UserId, CAST(CASE WHEN RevokedAt IS NULL AND ExpiresAt > sysutcdatetime() THEN 1 ELSE 0 END AS bit) AS Active, MfaEnrollRequired
+                    FROM sec.UserSession WHERE SessionId = @sid
+                    """, new { sid });
+                cache.Set(sessionKey, session, TimeSpan.FromSeconds(15));
+            }
+            if (session is null || !session.Active || session.UserId.ToString() != uid) ctx.Fail("Session revoked.");
+            else if (session.MfaEnrollRequired) ctx.HttpContext.Items[MfaEnrollmentGate.ItemKey] = true;
         },
         OnChallenge = async ctx =>
         {
@@ -109,6 +132,10 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy("refresh", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = builder.Configuration.GetValue("RateLimit:RefreshPerMinute", 300), Window = TimeSpan.FromMinutes(1) }));
+    // QR sign-in: a desktop polls about every 2 s while its code lives (90 s)
+    o.AddPolicy("qrpoll", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = builder.Configuration.GetValue("RateLimit:QrPollPerMinute", 240), Window = TimeSpan.FromMinutes(1) }));
     o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.User.FindFirstValue(ConbaseClaims.UserId) ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "anon",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = builder.Configuration.GetValue("RateLimit:PerMinute", 600), Window = TimeSpan.FromMinutes(1) }));
@@ -198,6 +225,7 @@ app.UseCors();
 app.UseAuthentication();
 app.UseMiddleware<PasswordChangeGate>();
 app.UseMiddleware<ClientIsolationGate>();
+app.UseMiddleware<MfaEnrollmentGate>();
 app.UseMiddleware<CompanyContextMiddleware>();
 app.UseRateLimiter();
 app.UseAuthorization();
@@ -224,3 +252,4 @@ await app.RunAsync();
 public partial class Program;
 
 internal sealed record SessionState(string Stamp, bool MustChangePassword, string UserType);
+internal sealed record SessionCheck(long UserId, bool Active, bool MfaEnrollRequired);

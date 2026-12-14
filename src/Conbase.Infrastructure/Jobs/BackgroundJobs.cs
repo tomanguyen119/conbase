@@ -17,6 +17,8 @@ public sealed class SmtpOptions
     public string? UserName { get; set; }
     public string? Password { get; set; }
     public string From { get; set; } = "no-reply@conbase.local";
+    /// <summary>Development only: security mails (codes, reset links) are written as .eml files here instead of being sent.</summary>
+    public string? PickupDirectory { get; set; }
 }
 
 public sealed class JobOptions

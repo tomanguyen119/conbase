@@ -41,7 +41,7 @@ public sealed class AuthRepository(IDbSession db) : RepositoryBase(db), IAuthRep
             """, new { tenantId, userId, hash, familyId, expiresAt, ip });
 
     public Task<StoredRefreshToken?> FindRefreshTokenAsync(string hash) =>
-        FirstAsync<StoredRefreshToken>("SELECT Id, TenantId, UserId, FamilyId, ExpiresAt, RevokedAt FROM core.RefreshToken WHERE TokenHash = @hash", new { hash });
+        FirstAsync<StoredRefreshToken>("SELECT Id, TenantId, UserId, FamilyId, ExpiresAt, RevokedAt, RevokedReason FROM core.RefreshToken WHERE TokenHash = @hash", new { hash });
 
     public async Task<bool> TryRevokeRefreshTokenAsync(long id, string reason, long? replacedById) =>
         await ExecAsync("""

@@ -21,6 +21,17 @@ public static class DependencyInjection
     public static IServiceCollection AddConbaseApplication(this IServiceCollection services)
     {
         services.AddScoped<AuthService>();
+        services.AddScoped<Identity.SecurityPolicyService>();
+        services.AddScoped<Identity.SecurityEvents>();
+        services.AddScoped<Identity.SessionIssuer>();
+        services.AddScoped<Identity.StepUpGuard>();
+        services.AddScoped<Identity.LoginFailures>();
+        services.AddScoped<Identity.MfaService>();
+        services.AddScoped<Identity.PasskeyService>();
+        services.AddScoped<Identity.PasskeyManagementService>();
+        services.AddScoped<Identity.QrLoginService>();
+        services.AddScoped<Identity.PasswordResetService>();
+        services.AddScoped<Identity.SecurityCenterService>();
         services.AddScoped<AdminService>();
         services.AddScoped<PartnerService>();
         services.AddScoped<WorkflowService>();
