@@ -80,10 +80,12 @@ public static class DocumentTypes
     public const string PaymentClaim = "PAYMENT_CLAIM";
     public const string FinalSettlement = "FINAL_SETTLEMENT";
     public const string ContractClaim = "CONTRACT_CLAIM";
+    /// <summary>Supplier advance / payment / settlement request of a purchase order (fin.SupplierPaymentRequest).</summary>
+    public const string SupplierPayment = "SUPPLIER_PAYMENT";
 
     public static readonly string[] All =
         [ProjectActivation, PurchaseRequest, PurchaseOrder, PaymentPlan, QuoteAward, Contract, Budget, Acceptance, Variation, EstimateAdjustment, TenderPrice,
-         PaymentClaim, FinalSettlement, ContractClaim];
+         PaymentClaim, FinalSettlement, ContractClaim, SupplierPayment];
 }
 
 public static class DocumentCategories

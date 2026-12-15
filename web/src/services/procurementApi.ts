@@ -4,7 +4,7 @@ import type { RfqDetail } from '../types/commercial';
 import type {
   BuyerRuleDto, ContractDetail, ContractInput, ContractListItem, FrameworkContractOption, GuaranteeInput, MyPurchaseTask, PlanLineAssignInput,
   PurchasePlanCandidate, PurchasePlanDetail, PurchasePlanInput, PurchasePlanListItem, LedgerEntryDto, PoDetail, PoInput, PoListItem, PortalFileDto, PortalPoDetail, PortalPoListItem,
-  PrDetail, PrInput, PrListItem, ProjectCostSummary, VariationDetail, VariationInput, WorkPackageDetail, WorkPackageInput, WorkPackageListItem, WorkPackageSources,
+  PoPaymentPosition, PrDetail, PrInput, PrListItem, ProjectCostSummary, SupplierRequestDetail, SupplierRequestInput, SupplierRequestListItem, VariationDetail, VariationInput, WorkPackageDetail, WorkPackageInput, WorkPackageListItem, WorkPackageSources,
 } from '../types/procurement';
 
 export const prApi = {
@@ -52,6 +52,18 @@ export const planApi = {
   rules: () => http.get<BuyerRuleDto[]>('/api/purchase-plans/buyer-rules'),
   setRule: (i: { categoryId: number; buyerUserId: number }) => http.put<BuyerRuleDto[]>('/api/purchase-plans/buyer-rules', i),
   deleteRule: (ruleId: number) => http.del<BuyerRuleDto[]>(`/api/purchase-plans/buyer-rules/${ruleId}`),
+};
+
+/** Supplier advance / payment / settlement requests per purchase order (approval SUPPLIER_PAYMENT). */
+export const supplierPayApi = {
+  list: (p: ListParams) => http.get<PagedResult<SupplierRequestListItem>>('/api/supplier-payment-requests', p),
+  get: (id: number) => http.get<SupplierRequestDetail>(`/api/supplier-payment-requests/${id}`),
+  position: (poId: number, excludeRequestId?: number | null) =>
+    http.get<PoPaymentPosition>(`/api/supplier-payment-requests/po/${poId}/position`, { excludeRequestId: excludeRequestId ?? undefined }),
+  create: (i: SupplierRequestInput) => http.post<SupplierRequestDetail>('/api/supplier-payment-requests', i),
+  update: (id: number, i: SupplierRequestInput) => http.put<SupplierRequestDetail>(`/api/supplier-payment-requests/${id}`, i),
+  submit: (id: number) => http.post<SupplierRequestDetail>(`/api/supplier-payment-requests/${id}/submit`),
+  cancel: (id: number, reason: string) => http.post<SupplierRequestDetail>(`/api/supplier-payment-requests/${id}/cancel`, { reason }),
 };
 
 export const ledgerApi = {

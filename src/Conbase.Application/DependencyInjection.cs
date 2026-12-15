@@ -86,6 +86,10 @@ public static class DependencyInjection
         services.AddScoped<Finance.BankService>();
         services.AddScoped<Finance.PaymentPlanService>();
         services.AddScoped<Finance.PaymentOrderService>();
+        services.AddScoped<Finance.SupplierPaymentService>();
+        services.AddScoped<Finance.SupplierRequestRules>();
+        services.AddScoped<IWorkflowDocumentHandler, Finance.SupplierPaymentHandler>();
+        services.AddScoped<Inventory.ReceiptDiscrepancyService>();
         services.AddScoped<Finance.BudgetService>();
         services.AddScoped<Finance.CostIntelligenceService>();
         services.AddScoped<Finance.CashflowService>();

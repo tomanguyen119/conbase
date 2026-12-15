@@ -72,7 +72,12 @@ public sealed record ApInvoiceInput(long PartnerId, long ProjectId, long? PoId, 
     decimal SubtotalAmount, decimal VatAmount, DateOnly? DueDate, string? Description, string? RowVersion = null);
 public sealed record ApInvoiceRow(long Id, long CompanyId, string? InvoiceSeries, string InvoiceNo, DateOnly InvoiceDate, long PartnerId, long ProjectId,
     long? PoId, decimal SubtotalAmount, decimal VatAmount, decimal TotalAmount, DateOnly? DueDate, string Status);
-public sealed record PoInvoiceRef(long Id, long CompanyId, string PoNo, long ProjectId, long PartnerId, string Status, decimal SubtotalAmount, decimal InvoicedSubtotal);
+/// <summary>Order as seen by its supplier invoices. DiscountAmount: resolved receipt-discrepancy discounts, which lower what may be invoiced.</summary>
+public sealed record PoInvoiceRef(long Id, long CompanyId, string PoNo, long ProjectId, long PartnerId, string Status, decimal SubtotalAmount, decimal InvoicedSubtotal,
+    decimal DiscountAmount)
+{
+    public decimal InvoiceableSubtotal => SubtotalAmount - DiscountAmount;
+}
 
 // ------------------------------------------------------------------ bank
 public sealed record BankAccountDto(long Id, string AccountCode, string BankName, string? BankBranch, string AccountNo, string AccountName, string CurrencyCode,
@@ -384,9 +389,11 @@ public sealed class DebtService(IFinanceRepository repo, IAcceptanceRepository c
             if (inv.PoId is { } poId)
             {
                 var po = (await repo.PoForInvoiceAsync(me.TenantId, poId, id, forUpdate: true))!;
-                if (po.InvoicedSubtotal + inv.SubtotalAmount > po.SubtotalAmount)
+                if (po.Status == "CLOSED") throw new BusinessRuleException("PO_SETTLED", $"Đơn hàng {po.PoNo} đã quyết toán – không ghi nhận thêm hóa đơn.");
+                if (po.InvoicedSubtotal + inv.SubtotalAmount > po.InvoiceableSubtotal)
                     throw new BusinessRuleException("INVOICE_EXCEEDS_PO",
-                        $"Tổng hóa đơn ({po.InvoicedSubtotal + inv.SubtotalAmount:N0}) vượt giá trị đơn hàng {po.PoNo} ({po.SubtotalAmount:N0}) – không thể thanh toán trùng.");
+                        $"Tổng hóa đơn ({po.InvoicedSubtotal + inv.SubtotalAmount:N0}) vượt giá trị đơn hàng {po.PoNo} ({po.InvoiceableSubtotal:N0}" +
+                        (po.DiscountAmount > 0 ? $", đã trừ giảm giá {po.DiscountAmount:N0} theo biên bản sai lệch" : "") + ") – không thể thanh toán trùng.");
             }
             var no = await numbering.NextAsync("PAYABLE", "CNPT");
             var invoiceLabel = string.IsNullOrEmpty(inv.InvoiceSeries) ? inv.InvoiceNo : $"{inv.InvoiceSeries}/{inv.InvoiceNo}";
@@ -452,10 +459,12 @@ public sealed class DebtService(IFinanceRepository repo, IAcceptanceRepository c
             var po = await repo.PoForInvoiceAsync(me.TenantId, poId, id);
             if (po is null || po.CompanyId != me.CompanyId) throw ValidationException.For("poId", "Đơn mua hàng không tồn tại.");
             if (po.ProjectId != i.ProjectId || po.PartnerId != i.PartnerId) throw ValidationException.For("poId", "Hóa đơn phải cùng dự án và nhà cung cấp với đơn hàng.");
-            if (po.Status is not ("APPROVED" or "SENT" or "PARTIALLY_RECEIVED" or "RECEIVED" or "CLOSED"))
+            if (po.Status == "CLOSED") throw new BusinessRuleException("PO_SETTLED", $"Đơn hàng {po.PoNo} đã quyết toán – không ghi nhận thêm hóa đơn.");
+            if (po.Status is not ("APPROVED" or "SENT" or "PARTIALLY_RECEIVED" or "RECEIVED"))
                 throw new BusinessRuleException("PO_NOT_APPROVED", "Đơn mua hàng chưa được duyệt hoặc đã hủy.");
-            if (po.InvoicedSubtotal + i.SubtotalAmount > po.SubtotalAmount)
-                throw new BusinessRuleException("INVOICE_EXCEEDS_PO", $"Tổng hóa đơn vượt giá trị đơn hàng {po.PoNo} ({po.SubtotalAmount:N0}).");
+            if (po.InvoicedSubtotal + i.SubtotalAmount > po.InvoiceableSubtotal)
+                throw new BusinessRuleException("INVOICE_EXCEEDS_PO", $"Tổng hóa đơn vượt giá trị đơn hàng {po.PoNo} ({po.InvoiceableSubtotal:N0}" +
+                    (po.DiscountAmount > 0 ? $", đã trừ giảm giá {po.DiscountAmount:N0} theo biên bản sai lệch" : "") + ").");
         }
         return i with { InvoiceNo = no, InvoiceSeries = series, Description = AdminService.Optional(i.Description, "description", 1000) };
     }

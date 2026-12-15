@@ -97,6 +97,12 @@ const PurchasePlanFormPage = lazy(() => import('./pages/purchasing/PurchasePlanP
 const PurchasePlanDetailPage = lazy(() => import('./pages/purchasing/PurchasePlanPages').then(m => ({ default: m.PurchasePlanDetailPage })));
 const MyPurchaseTasksPage = lazy(() => import('./pages/purchasing/PurchasePlanPages').then(m => ({ default: m.MyPurchaseTasksPage })));
 const PendingReceiptsPage = lazy(() => import('./pages/inventory/PendingReceiptsPage'));
+const DiscrepancyListPage = lazy(() => import('./pages/inventory/ReceiptDiscrepancyPages'));
+const DiscrepancyFormPage = lazy(() => import('./pages/inventory/ReceiptDiscrepancyPages').then(m => ({ default: m.ReceiptDiscrepancyFormPage })));
+const DiscrepancyDetailPage = lazy(() => import('./pages/inventory/ReceiptDiscrepancyPages').then(m => ({ default: m.ReceiptDiscrepancyDetailPage })));
+const SupplierPaymentListPage = lazy(() => import('./pages/purchasing/SupplierPaymentPages'));
+const SupplierPaymentFormPage = lazy(() => import('./pages/purchasing/SupplierPaymentPages').then(m => ({ default: m.SupplierPaymentFormPage })));
+const SupplierPaymentDetailPage = lazy(() => import('./pages/purchasing/SupplierPaymentPages').then(m => ({ default: m.SupplierPaymentDetailPage })));
 const ContractListPage = lazy(() => import('./pages/contracts/ContractPages'));
 const ContractDetailPage = lazy(() => import('./pages/contracts/ContractPages').then(m => ({ default: m.ContractDetailPage })));
 const VariationPage = lazy(() => import('./pages/contracts/ContractPages').then(m => ({ default: m.VariationPage })));
@@ -246,6 +252,14 @@ const router = createBrowserRouter([
         { path: 'purchase-plans/:id', element: S(<Gate perm={P.pur.orderView}><PurchasePlanDetailPage /></Gate>) },
         { path: 'purchase-plans/:id/edit', element: S(<Gate perm={P.pur.orderManage}><PurchasePlanFormPage /></Gate>) },
         { path: 'pending-receipts', element: S(<Gate perm={P.inv.stockView}><PendingReceiptsPage /></Gate>) },
+        { path: 'receipt-discrepancies', element: S(<Gate perm={[P.inv.stockView, P.pur.orderView]}><DiscrepancyListPage /></Gate>) },
+        { path: 'receipt-discrepancies/new', element: S(<Gate perm={P.inv.stockPost}><DiscrepancyFormPage /></Gate>) },
+        { path: 'receipt-discrepancies/:id', element: S(<Gate perm={[P.inv.stockView, P.pur.orderView]}><DiscrepancyDetailPage /></Gate>) },
+        { path: 'receipt-discrepancies/:id/edit', element: S(<Gate perm={P.inv.stockPost}><DiscrepancyFormPage /></Gate>) },
+        { path: 'supplier-payments', element: S(<Gate perm={[P.pur.orderView, P.fin.payableView]}><SupplierPaymentListPage /></Gate>) },
+        { path: 'supplier-payments/new', element: S(<Gate perm={[P.pur.orderManage, P.fin.payableManage]}><SupplierPaymentFormPage /></Gate>) },
+        { path: 'supplier-payments/:id', element: S(<Gate perm={[P.pur.orderView, P.fin.payableView]}><SupplierPaymentDetailPage /></Gate>) },
+        { path: 'supplier-payments/:id/edit', element: S(<Gate perm={[P.pur.orderManage, P.fin.payableManage]}><SupplierPaymentFormPage /></Gate>) },
         { path: 'warehouses', element: S(<Gate perm={P.inv.stockView}><WarehouseListPage /></Gate>) },
         { path: 'warehouses/:id', element: S(<Gate perm={P.inv.stockView}><WarehouseDetailPage /></Gate>) },
         { path: 'stock-documents', element: S(<Gate perm={P.inv.stockView}><StockDocListPage /></Gate>) },

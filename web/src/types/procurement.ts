@@ -168,3 +168,35 @@ export interface PortalPoDetail {
   currencyCode: string; paymentTerms: string | null; subtotalAmount: number; vatAmount: number; totalAmount: number; status: string; lines: PortalPoLine[];
 }
 export interface PortalFileDto { id: number; documentNo: string; title: string; category: string; fileName: string; contentType: string; fileSize: number; createdAt: string; createdByName: string | null }
+
+// ---- supplier advance / payment / settlement requests ------------------------------------------------------------------------
+export interface SupplierRequestListItem {
+  id: number; requestNo: string; requestType: string; poId: number; poNo: string; projectId: number; projectCode: string; projectName: string; partnerId: number;
+  partnerName: string; requestDate: string; grossAmount: number; advanceRecovery: number; netAmount: number; status: string; createdAt: string; createdByName: string | null;
+}
+export interface SupplierRequestItemDto {
+  id: number; payableId: number; payableNo: string; invoiceNo: string | null; dueDate: string; payableAmount: number; payablePaid: number; amount: number; recovery: number;
+}
+export interface SupplierRequestDetail {
+  id: number; requestNo: string; requestType: string; poId: number; poNo: string; poStatus: string; projectId: number; projectCode: string; projectName: string;
+  partnerId: number; partnerName: string; contractId: number | null; contractNo: string | null; requestDate: string; dueDate: string | null; description: string | null;
+  grossAmount: number; advanceRecovery: number; netAmount: number; orderedValue: number | null; receivedValue: number | null; discountValue: number | null;
+  invoicedValue: number | null; advancePaid: number | null; paidValue: number | null; status: string; workflowInstanceId: number | null; payableId: number | null;
+  payableNo: string | null; approvedAt: string | null; cancelReason: string | null; rowVersion: string; createdAt: string; createdBy: number | null;
+  createdByName: string | null; items: SupplierRequestItemDto[];
+}
+export interface OpenInvoicePayable {
+  payableId: number; payableNo: string; invoiceNo: string | null; dueDate: string; amount: number; paidAmount: number; scheduledAmount: number; unscheduled: number;
+  inRequestNo: string | null;
+}
+export interface PoPaymentPosition {
+  poId: number; poNo: string; poStatus: string; projectId: number; partnerId: number; partnerName: string; contractId: number | null; contractNo: string | null;
+  orderedSubtotal: number; orderedTotal: number; receivedSubtotal: number; discountValue: number; invoicedSubtotal: number; invoicedTotal: number;
+  advanceRequested: number; advancePaid: number; advanceUnpaid: number; advanceRecovered: number; advanceRecoveryPending: number; invoicePaid: number;
+  invoiceOpen: number; settled: boolean; openDiscrepancies: number; liveRequests: number; advanceOutstanding: number; settledSubtotal: number;
+  openPayables: OpenInvoicePayable[]; settlementBlockers: string[];
+}
+export interface SupplierRequestInput {
+  requestType: string; poId: number; requestDate?: string | null; dueDate?: string | null; description?: string | null; amount?: number | null;
+  payableIds?: number[]; advanceRecovery?: number | null; rowVersion?: string;
+}

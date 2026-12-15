@@ -142,3 +142,17 @@ public sealed class BudgetsController(BudgetService svc) : ApiControllerBase
     [HttpGet("projects/{projectId:long}/labor-costs")] public async Task<ActionResult<ApiResponse<IReadOnlyList<LaborImportDto>>>> Labor(long projectId) => Ok(await svc.LaborImportsAsync(projectId));
     [HttpPost("projects/{projectId:long}/labor-costs")] public async Task<ActionResult<ApiResponse<IReadOnlyList<LaborImportDto>>>> ImportLabor(long projectId, LaborImportInput input) => Created(await svc.ImportLaborAsync(projectId, input));
 }
+
+[Route("api/supplier-payment-requests")]
+public sealed class SupplierPaymentRequestsController(SupplierPaymentService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<SupplierRequestListItem>>>> List([FromQuery] SupplierRequestQuery q) => Ok(await svc.ListAsync(q));
+    [HttpGet("po/{poId:long}/position")]
+    public async Task<ActionResult<ApiResponse<PoPaymentPosition>>> Position(long poId, [FromQuery] long? excludeRequestId) => Ok(await svc.PositionAsync(poId, excludeRequestId));
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<SupplierRequestDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPost] public async Task<ActionResult<ApiResponse<SupplierRequestDetail>>> Create(SupplierRequestInput input) => Created(await svc.CreateAsync(input));
+    [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<SupplierRequestDetail>>> Update(long id, SupplierRequestInput input) => Ok(await svc.UpdateAsync(id, input));
+    [HttpPost("{id:long}/submit")] public async Task<ActionResult<ApiResponse<SupplierRequestDetail>>> Submit(long id) => Ok(await svc.SubmitAsync(id));
+    [HttpPost("{id:long}/cancel")]
+    public async Task<ActionResult<ApiResponse<SupplierRequestDetail>>> Cancel(long id, Conbase.Application.Rfqs.ReasonInput input) => Ok(await svc.CancelAsync(id, input));
+}

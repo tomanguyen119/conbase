@@ -145,7 +145,7 @@ Luồng chuẩn:
 | Duyệt đơn hàng → sổ cam kết | ✅ | Quy trình PURCHASE_ORDER, ghi chi phí cam kết | – |
 | Thông báo thủ kho công trình | ✅ | Đơn hàng có kho nhận (mặc định kho công trình của dự án); duyệt đơn và gửi NCC → thông báo thủ kho; màn hình "Đơn hàng chờ nhận" | – |
 | Theo dõi giao hàng | ⛔ | Có sẵn bảng `pur.Delivery` (chưa dùng) | Lịch / đợt giao hàng |
-| Đề nghị thanh toán nhà cung cấp | 🟡 | Hóa đơn mua vào theo đơn hàng → công nợ phải trả | Đề nghị tạm ứng / thanh toán / quyết toán NCC theo đơn hàng hoặc hợp đồng, đưa vào Hồ sơ thanh toán |
+| Đề nghị thanh toán nhà cung cấp | ✅ | Đề nghị tạm ứng / thanh toán / quyết toán theo đơn hàng (V033, quy trình SUPPLIER_PAYMENT): tạm ứng → khoản phải trả; thanh toán theo hóa đơn có thu hồi tạm ứng; quyết toán đối chiếu nhận – giảm giá – hóa đơn rồi đóng đơn; tiền chi qua kế hoạch thanh toán → lệnh chi | Theo hợp đồng NCC (nhiều đơn) vẫn đi qua Hồ sơ thanh toán của hợp đồng |
 
 ## 5. Luồng Nhập kho công trình
 
@@ -165,7 +165,7 @@ Luồng chuẩn:
 | Bước | TT | Hiện có | Còn thiếu |
 |---|---|---|---|
 | Phiếu nhập theo đơn hàng, không vượt số đặt | ✅ | `/api/stock-documents/from-po/{poId}`, QC đạt / không đạt từng dòng | – |
-| Ghi nhận thiếu / thừa / lỗi + biên bản xử lý | ⛔ | – | Biên bản sai lệch giao nhận (số đặt, số giao, số nhận, lỗi, hướng xử lý: trả lại / giao bù / giảm giá) |
+| Ghi nhận thiếu / thừa / lỗi + biên bản xử lý | ✅ | Biên bản sai lệch giao nhận (V033): số đặt / theo phiếu giao / thực nhận / đạt, loại sai lệch; thủ kho xác nhận → phòng vật tư chốt trả lại / giao bù / giảm giá / chấp nhận; giảm giá trừ vào giá trị xuất hóa đơn | Trả hàng hỏng vẫn lập bằng phiếu trả hàng NCC (có sẵn) |
 | Cập nhật tồn kho | ✅ | `inv.StockLedger` bất biến | – |
 | Đối chiếu đơn hàng – nhập kho – hóa đơn | 🟡 | Số đã nhận / đã trả / đã xuất hóa đơn trên dòng đơn hàng; hóa đơn không vượt đơn hàng | Màn hình đối chiếu 3 bên |
 | Xuất kho cho thi công → chi phí dự án | ✅ | Xuất kho có hạng mục WBS → chi phí thực hiện | – |
@@ -224,8 +224,8 @@ Mỗi giai đoạn không phá chức năng đang chạy.
 
 | GĐ | Nội dung | Vì sao trước |
 |---|---|---|
-| **A. Mua hàng ↔ kho** | ~~Kế hoạch mua hàng + phân công người mua; hợp đồng nguyên tắc → đơn hàng lấy giá; thông báo thủ kho khi duyệt đơn~~ (xong, V032); theo dõi giao hàng; biên bản sai lệch khi nhập; đối chiếu đơn hàng – nhập – hóa đơn | Luồng chạy hằng ngày, nhiều người dùng nhất; đúng 3/7 sơ đồ |
-| **B. Thanh toán tập trung** | Đề nghị tạm ứng / thanh toán / quyết toán NCC; phiếu yêu cầu thanh toán chi phí nhỏ lẻ; bộ hồ sơ thanh toán có checklist + đối chiếu 3 bên; lệnh thu / phiếu khác; hóa đơn bán ra; danh sách chứng thư bảo lãnh + cảnh báo hết hạn | Mọi khoản chi đi đúng một đường, kiểm soát được |
+| **A. Mua hàng ↔ kho** | ~~Kế hoạch mua hàng + phân công người mua; hợp đồng nguyên tắc → đơn hàng lấy giá; thông báo thủ kho khi duyệt đơn~~ (xong, V032); ~~biên bản sai lệch khi nhập~~ (xong, V033); theo dõi giao hàng; đối chiếu đơn hàng – nhập – hóa đơn | Luồng chạy hằng ngày, nhiều người dùng nhất; đúng 3/7 sơ đồ |
+| **B. Thanh toán tập trung** | ~~Đề nghị tạm ứng / thanh toán / quyết toán NCC~~ (xong, V033); phiếu yêu cầu thanh toán chi phí nhỏ lẻ; bộ hồ sơ thanh toán có checklist + đối chiếu 3 bên; lệnh thu / phiếu khác; hóa đơn bán ra; danh sách chứng thư bảo lãnh + cảnh báo hết hạn | Mọi khoản chi đi đúng một đường, kiểm soát được |
 | **C. Tài sản** | Kho tài sản (tài sản ở kho / công trình nào); phiếu nhập / xuất / điều chuyển tài sản; HĐ mua thiết bị, liên kết HĐ thuê; phiếu yêu cầu tài sản; biên bản thanh lý; kiểm kê tài sản | Phân hệ mới, ít phụ thuộc |
 | **D. Hoàn thiện liên kết** | ~~Dự án ↔ HĐ CĐT~~ (xong, V031); lịch sử kết quả đấu thầu; duyệt tạm ứng; biên bản thanh lý hợp đồng; *Danh mục chung* (ĐVT, mã chi phí, loại tài sản…) | Chuẩn hóa dữ liệu gốc |
 
@@ -249,4 +249,14 @@ Mỗi giai đoạn không phá chức năng đang chạy.
 - **Kế hoạch mua hàng**: sau khi phiếu yêu cầu vật tư được duyệt, người phụ trách mua hàng lập kế hoạch từ các dòng còn phải mua, giao từng dòng cho nhân viên phòng vật tư (gợi ý theo nhóm vật tư) và chọn cách mua: mời báo giá / theo HĐ nguyên tắc / mua trực tiếp. Ban hành → mỗi người được thông báo và thấy việc của mình. Tiến độ dòng tự tính từ RFQ / đơn hàng, không nhập tay.
 - **Hợp đồng nguyên tắc**: HĐ nhà cung cấp có bảng đơn giá (và hạn mức nếu cần). Đơn hàng tham chiếu HĐ lấy đúng giá đã ký; vượt KL tối đa hoặc hạn mức, quá hạn hiệu lực, khác NCC/tiền tệ đều bị chặn ở máy chủ. HĐ nguyên tắc không ghi sổ cam kết và không nghiệm thu / thanh toán theo HĐ – chi phí đi theo từng đơn hàng, nên không bị tính hai lần. Mua ít thì vẫn lên đơn trực tiếp, không cần HĐ.
 - **Thủ kho**: đơn hàng có kho nhận; khi duyệt và khi gửi NCC, thủ kho của kho đó được thông báo; màn hình "Đơn hàng chờ nhận" là nơi bắt đầu phiếu nhập.
-- Chưa làm (đợt sau): biên bản sai lệch giao nhận (thiếu / thừa / lỗi); đề nghị tạm ứng / thanh toán / quyết toán NCC; phụ lục điều chỉnh giá HĐ nguyên tắc; theo dõi đợt giao hàng.
+- Chưa làm (đợt sau): phụ lục điều chỉnh giá HĐ nguyên tắc; theo dõi đợt giao hàng.
+
+## 11. Đợt Mua hàng 2 (V033)
+
+- **Biên bản sai lệch giao nhận**: thủ kho lập từ đơn hàng (nút "Biên bản sai lệch") khi hàng thiếu / thừa / hỏng / sai chủng loại, ghi số theo phiếu giao, thực nhận, đạt; xác nhận → người lập đơn và người mua phụ trách được thông báo. Phòng vật tư chốt cách xử lý từng dòng: trả lại (không giao bù), NCC giao bù, giảm giá (tối đa số sai lệch × đơn giá), chấp nhận (hàng thừa). Giảm giá làm giảm số được xuất hóa đơn của đơn hàng; hàng hỏng trả lại vẫn lập phiếu trả hàng NCC như trước.
+- **Đề nghị tạm ứng / thanh toán / quyết toán NCC** (theo đơn hàng, quy trình duyệt SUPPLIER_PAYMENT – mặc định Ban lãnh đạo duyệt):
+  - Tạm ứng: duyệt → khoản phải trả "tạm ứng", chi qua kế hoạch thanh toán → lệnh chi như mọi khoản phải trả.
+  - Thanh toán: chọn hóa đơn mua còn nợ của đơn, có thể thu hồi một phần tạm ứng; duyệt → phần thu hồi bù trừ vào hóa đơn (không phát sinh tiền), phần còn lại chờ kế hoạch thanh toán.
+  - Quyết toán: chỉ khi đã nhận đủ hoặc phần thiếu đã có biên bản "trả lại", không còn biên bản chưa xử lý, hóa đơn khớp giá trị nhận sau giảm giá, tạm ứng đã chi hết; thu hồi toàn bộ tạm ứng còn lại; duyệt → đơn hàng **Đã đóng** (không nhập kho, không ghi hóa đơn thêm).
+- Không trùng chức năng: tạm ứng / thanh toán theo **hợp đồng** vẫn dùng hợp đồng và Hồ sơ thanh toán; đề nghị NCC chỉ cho **đơn hàng**. Dòng tiền dự báo tính cả phần thu hồi tạm ứng đã duyệt.
+- Sửa thêm: hóa đơn mua không còn ghi được cho đơn đã đóng; mỗi loại đề nghị có dãy số riêng (DNTU / DNTT / DNQT).

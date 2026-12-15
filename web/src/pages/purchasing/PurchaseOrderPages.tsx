@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, Edit3, PackageCheck, PackageMinus, Send, Truck } from 'lucide-react';
+import { Ban, ClipboardX, Edit3, PackageCheck, PackageMinus, Send, Truck } from 'lucide-react';
 import { Alert, Button, Card, CardBody, ErrorState, Field, Input, Modal, PageLoader, Select, Tabs, toast } from '../../design-system';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
@@ -14,6 +14,7 @@ import { ApprovalCard, Info, today } from '../../modules/purchasing/shared';
 import { poApi } from '../../services/procurementApi';
 import { ReceiveFromPoDialog, StockDocFormDialog } from '../inventory/InventoryPages';
 import { blank } from '../inventory/stockLines';
+import { PoPaymentsTab } from './SupplierPaymentPages';
 import { HttpError } from '../../services/http';
 import { useCrumb } from '../../stores/breadcrumbStore';
 import type { PoDetail, PoListItem } from '../../types/procurement';
@@ -142,6 +143,8 @@ export function PoDetailPage() {
   const q = useQuery({ queryKey: ['po', id], queryFn: () => poApi.get(id) });
   const canManage = useCan(P.pur.orderManage);
   const canStock = useCan(P.inv.stockPost);
+  const canPay = useCan(P.pur.orderView);
+  const canPayView = useCan(P.fin.payableView);
   const nav = useNavigate();
   const [dlg, setDlg] = useState<null | 'edit' | 'submit' | 'send' | 'cancel' | 'receive' | 'return'>(null);
   useCrumb(`/purchase-orders/${id}`, q.data?.poNo);
@@ -153,6 +156,7 @@ export function PoDetailPage() {
     for (const k of ['pos', 'wf-doc', 'pr', 'cost-summary', 'ledger']) qc.invalidateQueries({ queryKey: [k] });
   };
   const received = po.lines.some(l => l.receivedQuantity > 0);
+  const showPay = (canPay || canPayView) && committed.includes(po.status);
   const cancellable = po.status === 'DRAFT' || ((po.status === 'APPROVED' || po.status === 'SENT') && !received);
   return (
     <>
@@ -160,6 +164,7 @@ export function PoDetailPage() {
         subtitle={<>Nhà cung cấp <Link to={`/vendors/${po.supplierPartnerId}`} className="font-medium text-primary hover:underline">{po.supplierName}</Link> · Dự án <Link to={`/projects/${po.projectId}`} className="font-medium text-primary hover:underline">{po.projectCode}</Link></>}
         actions={<>
           {canStock && ['APPROVED', 'SENT', 'PARTIALLY_RECEIVED'].includes(po.status) && <Button variant="secondary" icon={<PackageCheck className="h-4 w-4" />} onClick={() => setDlg('receive')}>Nhập kho</Button>}
+          {canStock && ['APPROVED', 'SENT', 'PARTIALLY_RECEIVED', 'RECEIVED'].includes(po.status) && <Button variant="secondary" icon={<ClipboardX className="h-4 w-4" />} onClick={() => nav(`/receipt-discrepancies/new?poId=${po.id}`)}>Biên bản sai lệch</Button>}
           {canStock && received && <Button variant="secondary" icon={<PackageMinus className="h-4 w-4" />} onClick={() => setDlg('return')}>Trả hàng NCC</Button>}
           {canManage && <>
           {po.status === 'DRAFT' && <><Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setDlg('edit')}>Sửa</Button><Button icon={<Send className="h-4 w-4" />} onClick={() => setDlg('submit')}>Trình duyệt</Button></>}
@@ -185,7 +190,7 @@ export function PoDetailPage() {
           <Info label="Người lập">{po.createdByName}</Info>
         </dl>
       </CardBody></Card>
-      <Tabs idPrefix="po" value={tab} onChange={k => setSp(s => { s.set('tab', k); return s; }, { replace: true })} items={[{ key: 'lines', label: 'Dòng hàng', count: po.lines.length }, { key: 'approval', label: 'Phê duyệt' }]} />
+      <Tabs idPrefix="po" value={tab} onChange={k => setSp(s => { s.set('tab', k); return s; }, { replace: true })} items={[{ key: 'lines', label: 'Dòng hàng', count: po.lines.length }, ...(showPay ? [{ key: 'payments', label: 'Thanh toán NCC' }] : []), { key: 'approval', label: 'Phê duyệt' }]} />
       <div role="tabpanel" id={`po-panel-${tab}`} aria-labelledby={`po-${tab}`} className="mt-4">
         {tab === 'lines' && (
           <Card><div className="overflow-x-auto"><table className="w-full text-left text-sm">
@@ -203,6 +208,7 @@ export function PoDetailPage() {
                 <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{fmtMoney(l.amount, po.currencyCode)}</td></tr>))}</tbody>
           </table></div></Card>
         )}
+        {tab === 'payments' && showPay && <PoPaymentsTab poId={po.id} />}
         {tab === 'approval' && <ApprovalCard type="PURCHASE_ORDER" id={po.id} title="Phê duyệt đơn mua hàng" />}
       </div>
       <PoEditDialog po={po} open={dlg === 'edit'} onClose={() => setDlg(null)} onSaved={set} />

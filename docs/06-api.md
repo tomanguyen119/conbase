@@ -181,6 +181,28 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 |---|---|---|
 | GET | `/api/stock-documents/pending-receipts[?warehouseId=&projectId=&mine=&search=]` – đơn đã duyệt / đã gửi / nhận một phần còn hàng chưa nhập; `mine=true`: kho do người đang đăng nhập phụ trách; kèm phiếu nhập nháp mới nhất | `inv.stock.view` (+ phạm vi dự án) |
 
+## Biên bản sai lệch giao nhận – `/api/receipt-discrepancies`
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/receipt-discrepancies[?projectId=&poId=&status=&search=]`, `/{id}` | `inv.stock.view` hoặc `pur.order.view` (+ phạm vi dự án) |
+| GET | `/po/{poId}` – dòng đơn hàng (đặt / đã nhận / đã trả, đơn giá) để lập biên bản | `inv.stock.post` |
+| POST / PUT | `/api/receipt-discrepancies`, `/{id}` (Nháp) – đơn phải đã duyệt..đã nhận đủ; phiếu nhập (nếu có) phải là phiếu nhập của chính đơn đó. Số sai lệch: thiếu = theo phiếu giao − thực nhận; khác = thực nhận − đạt; phải > 0 | `inv.stock.post` |
+| POST | `/{id}/confirm` (khóa, báo người lập đơn và người mua phụ trách) | `inv.stock.post` |
+| POST | `/{id}/resolve` `{lines:[{lineId, resolution, discountAmount}], note}` – mọi dòng phải có cách xử lý hợp lệ (thiếu: trả lại / giao bù; thừa: trả lại / chấp nhận); giảm giá ≤ số sai lệch × đơn giá | `pur.order.manage` |
+| POST | `/{id}/cancel` `{reason}` (Nháp / Đã xác nhận) | `inv.stock.post` hoặc `pur.order.manage` |
+
+Giảm giá đã chốt làm giảm giá trị được xuất hóa đơn của đơn hàng (`/api/ap-invoices` chặn vượt). Đơn đã quyết toán: không nhập kho (`PO_NOT_RECEIVABLE`), không ghi hóa đơn (`PO_SETTLED`).
+
+## Đề nghị thanh toán nhà cung cấp – `/api/supplier-payment-requests`
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/supplier-payment-requests[?projectId=&poId=&requestType=&status=&search=]`, `/{id}` | `pur.order.view` hoặc `fin.payable.view` (+ phạm vi) |
+| GET | `/po/{poId}/position[?excludeRequestId=]` – giá trị đặt / nhận / giảm giá / hóa đơn, tạm ứng (đề nghị, đã chi, đã và đang thu hồi), hóa đơn còn nợ, lý do chưa quyết toán được | như trên |
+| POST / PUT | `/api/supplier-payment-requests`, `/{id}` (Nháp) `{requestType, poId, requestDate, dueDate, description, amount (tạm ứng), payableIds (thanh toán), advanceRecovery}` | `pur.order.manage` hoặc `fin.payable.manage` |
+| POST | `/{id}/submit` – kiểm tra lại toàn bộ rồi trình quy trình `SUPPLIER_PAYMENT`; `/{id}/cancel` `{reason}` (Nháp) | như trên |
+
+Kiểm tra ở máy chủ: tạm ứng ≤ giá trị đơn − tạm ứng đã đề nghị; thanh toán chỉ gồm hóa đơn mua của đơn, còn phần chưa lên kế hoạch chi, không nằm trong đề nghị khác (`PAYABLE_IN_REQUEST`); thu hồi ≤ tạm ứng còn lại và ≤ số đề nghị; quyết toán bị chặn (`SETTLEMENT_BLOCKED`) khi còn biên bản chưa xử lý, còn đề nghị khác đang mở, còn thiếu hàng chưa lập biên bản, hóa đơn không khớp giá trị nhận sau giảm giá, tạm ứng đã duyệt chưa chi, hoặc tạm ứng còn lại lớn hơn số còn phải trả. Khi duyệt: tạm ứng → khoản phải trả `ADVANCE`; thanh toán / quyết toán → bù trừ thu hồi vào hóa đơn (không phát sinh tiền); quyết toán → đơn `CLOSED`. Tiền chi vẫn qua kế hoạch thanh toán → lệnh chi.
+
 ## Sổ chi phí dự án – `/api/projects/{projectId}`
 | Method | Đường dẫn | Quyền |
 |---|---|---|

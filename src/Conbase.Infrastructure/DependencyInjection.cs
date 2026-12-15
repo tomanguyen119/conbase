@@ -102,6 +102,8 @@ public static class DependencyInjection
         services.AddScoped<Conbase.Application.Purchasing.IPurchaseRequestRepository, PurchaseRequestRepository>();
         services.AddScoped<Conbase.Application.Purchasing.IPurchaseOrderRepository, PurchaseOrderRepository>();
         services.AddScoped<Conbase.Application.Purchasing.IPurchasePlanRepository, PurchasePlanRepository>();
+        services.AddScoped<Conbase.Application.Inventory.IReceiptDiscrepancyRepository, ReceiptDiscrepancyRepository>();
+        services.AddScoped<Conbase.Application.Finance.ISupplierPaymentRepository, SupplierPaymentRepository>();
         services.AddScoped<Conbase.Application.Purchasing.ILedgerRepository, LedgerRepository>();
         services.AddScoped<Conbase.Application.Contracts.IContractRepository, ContractRepository>();
         services.AddScoped<Conbase.Application.Subcontracts.IWorkPackageRepository, WorkPackageRepository>();

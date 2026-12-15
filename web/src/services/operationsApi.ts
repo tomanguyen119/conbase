@@ -1,7 +1,7 @@
 import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
 import type {
-  BalanceItem, DiaryDetail, DiaryInput, DiaryListItem, EquipmentDetail, EquipmentInput, EquipmentListItem, IncidentDto, InspectionDto, MovementSummaryRow, NcrDto,
+  BalanceItem, DiaryDetail, DiscrepancyDetail, DiscrepancyInput, DiscrepancyListItem, DiscrepancyPoInfo, DiscrepancyResolveInput, DiaryInput, DiaryListItem, EquipmentDetail, EquipmentInput, EquipmentListItem, IncidentDto, InspectionDto, MovementSummaryRow, NcrDto,
   PendingReceiptItem, ProgressEntryDto, ProgressInput, ProjectProgress, SafetyDto, StockCard, StockCountDetail, StockCountListItem, StockDocDetail, StockDocInput, StockDocListItem,
   StockReconciliation, WarehouseDetail, WarehouseInput, WarehouseListItem, WbsInput,
 } from '../types/operations';
@@ -97,4 +97,16 @@ export const equipmentApi = {
   cancelMaintenance: (mid: number) => http.post<EquipmentDetail>(`/api/equipment/maintenance/${mid}/cancel`),
   addCost: (id: number, i: { projectId: number | null; costDate: string | null; costType: string; amount: number; description: string | null }) => http.post<EquipmentDetail>(`/api/equipment/${id}/costs`, i),
   reverseCost: (costId: number, reason: string) => http.post<EquipmentDetail>(`/api/equipment/costs/${costId}/reverse`, { reason }),
+};
+
+/** Goods-receipt discrepancy records (biên bản sai lệch giao nhận). */
+export const discrepancyApi = {
+  list: (p: ListParams) => http.get<PagedResult<DiscrepancyListItem>>('/api/receipt-discrepancies', p),
+  get: (id: number) => http.get<DiscrepancyDetail>(`/api/receipt-discrepancies/${id}`),
+  po: (poId: number) => http.get<DiscrepancyPoInfo>(`/api/receipt-discrepancies/po/${poId}`),
+  create: (i: DiscrepancyInput) => http.post<DiscrepancyDetail>('/api/receipt-discrepancies', i),
+  update: (id: number, i: DiscrepancyInput) => http.put<DiscrepancyDetail>(`/api/receipt-discrepancies/${id}`, i),
+  confirm: (id: number) => http.post<DiscrepancyDetail>(`/api/receipt-discrepancies/${id}/confirm`),
+  resolve: (id: number, i: DiscrepancyResolveInput) => http.post<DiscrepancyDetail>(`/api/receipt-discrepancies/${id}/resolve`, i),
+  cancel: (id: number, reason: string) => http.post<DiscrepancyDetail>(`/api/receipt-discrepancies/${id}/cancel`, { reason }),
 };

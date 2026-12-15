@@ -24,6 +24,7 @@ export const workflowAction: Record<string, string> = {
 export const documentType: Record<string, string> = {
   PROJECT_ACTIVATION: 'Kích hoạt dự án', PURCHASE_REQUEST: 'Đề nghị mua hàng', PURCHASE_ORDER: 'Đơn mua hàng', PAYMENT_PLAN: 'Kế hoạch thanh toán', QUOTE_AWARD: 'Chọn nhà cung cấp',
   CONTRACT: 'Hợp đồng', BUDGET: 'Ngân sách', ACCEPTANCE: 'Nghiệm thu', PAYMENT_CLAIM: 'Hồ sơ thanh toán', FINAL_SETTLEMENT: 'Quyết toán hợp đồng', VARIATION: 'Phát sinh', ESTIMATE_ADJUSTMENT: 'Điều chỉnh dự toán', TENDER_PRICE: 'Giá dự thầu',
+  SUPPLIER_PAYMENT: 'Đề nghị tạm ứng / thanh toán NCC',
 };
 export const projectRoles: Record<string, string> = {
   DIRECTOR: 'Giám đốc dự án', PROJECT_MANAGER: 'Quản lý dự án', SITE_COMMANDER: 'Chỉ huy trưởng', QS: 'QS / Khối lượng', ENGINEER: 'Kỹ sư',
@@ -47,7 +48,7 @@ export const scopeLabels: Record<string, string> = {
 };
 /** Route to the source document of a workflow, when its module has a screen. */
 const sourceRoutes: Record<string, string> = {
-  PROJECT_ACTIVATION: '/projects', PURCHASE_REQUEST: '/purchase-requests', PURCHASE_ORDER: '/purchase-orders', CONTRACT: '/contracts', VARIATION: '/variations',
+  PROJECT_ACTIVATION: '/projects', PURCHASE_REQUEST: '/purchase-requests', PURCHASE_ORDER: '/purchase-orders', SUPPLIER_PAYMENT: '/supplier-payments', CONTRACT: '/contracts', VARIATION: '/variations',
   TENDER_PRICE: '/tenders',
 };
 export const sourceLink = (type: string, id: number) => (sourceRoutes[type] ? `${sourceRoutes[type]}/${id}` : null);
@@ -283,4 +284,18 @@ export const purchasePlanStatus: L = {
 export const planMethod: Record<string, string> = { RFQ: 'Mời báo giá', FRAMEWORK: 'Theo HĐ nguyên tắc', DIRECT: 'Mua trực tiếp' };
 export const planProgress: L = {
   NOT_STARTED: { label: 'Chưa thực hiện', tone: 'neutral' }, IN_PROGRESS: { label: 'Đang mua', tone: 'warning' }, DONE: { label: 'Đã đặt hàng', tone: 'success' },
+};
+
+export const discrepancyStatus: L = {
+  DRAFT: { label: 'Nháp', tone: 'neutral' }, CONFIRMED: { label: 'Chờ xử lý', tone: 'warning' }, RESOLVED: { label: 'Đã xử lý', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
+};
+export const discrepancyIssue: Record<string, string> = { SHORT: 'Thiếu hàng', OVER: 'Thừa hàng', DEFECT: 'Hỏng / không đạt', WRONG_ITEM: 'Sai chủng loại' };
+export const discrepancyResolution: Record<string, string> = { RETURN: 'Trả lại / không giao bù', REDELIVER: 'NCC giao bù', DISCOUNT: 'Giảm giá', ACCEPT: 'Chấp nhận' };
+/** Resolutions allowed per issue type (same rule as the server). */
+export const discrepancyResolutionsFor = (issue: string): string[] =>
+  issue === 'SHORT' ? ['RETURN', 'REDELIVER'] : issue === 'OVER' ? ['RETURN', 'ACCEPT'] : ['RETURN', 'REDELIVER', 'DISCOUNT', 'ACCEPT'];
+export const supplierRequestType: Record<string, string> = { ADVANCE: 'Tạm ứng', PAYMENT: 'Thanh toán', SETTLEMENT: 'Quyết toán' };
+export const supplierRequestStatus: L = {
+  DRAFT: { label: 'Nháp', tone: 'neutral' }, PENDING_APPROVAL: { label: 'Chờ duyệt', tone: 'warning' }, APPROVED: { label: 'Đã duyệt', tone: 'success' },
+  REJECTED: { label: 'Từ chối', tone: 'danger' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
 };

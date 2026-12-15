@@ -200,7 +200,9 @@ public sealed class CashflowRepository(IDbSession db) : RepositoryBase(db), ICas
                   AND x.SourceType = N'ADVANCE' AND x.Status <> N'CANCELLED' AND (@projectId IS NULL OR x.ProjectId = @projectId)), 0) AS AdvanceOutPaid,
           ISNULL((SELECT SUM(c.AdvanceRecovery) FROM acp.PaymentClaim c WHERE c.TenantId = @tenantId AND c.CompanyId = @companyId AND c.IsDeleted = 0
                   AND c.Direction = N'PAYABLE' AND (@projectId IS NULL OR c.ProjectId = @projectId)
-                  AND EXISTS (SELECT 1 FROM fin.Payable x WHERE x.PaymentClaimId = c.Id AND x.IsDeleted = 0 AND x.Status <> N'CANCELLED')), 0) AS AdvanceOutRecovered,
+                  AND EXISTS (SELECT 1 FROM fin.Payable x WHERE x.PaymentClaimId = c.Id AND x.IsDeleted = 0 AND x.Status <> N'CANCELLED')), 0)
+          + ISNULL((SELECT SUM(s.AdvanceRecovery) FROM fin.SupplierPaymentRequest s WHERE s.TenantId = @tenantId AND s.CompanyId = @companyId AND s.IsDeleted = 0
+                  AND s.Status = N'APPROVED' AND (@projectId IS NULL OR s.ProjectId = @projectId)), 0) AS AdvanceOutRecovered,
           (SELECT CAST(MIN(r.CreatedAt) AS date) FROM fin.Receivable r WHERE r.TenantId = @tenantId AND r.CompanyId = @companyId AND r.IsDeleted = 0
                   AND (@projectId IS NULL OR r.ProjectId = @projectId)) AS FirstReceivableDate,
           (SELECT CAST(MIN(x.CreatedAt) AS date) FROM fin.Payable x WHERE x.TenantId = @tenantId AND x.CompanyId = @companyId AND x.IsDeleted = 0

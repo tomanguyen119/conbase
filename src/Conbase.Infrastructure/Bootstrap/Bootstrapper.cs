@@ -202,6 +202,7 @@ public sealed class Bootstrapper(DatabaseOptions db, SeedOptions seed, IPassword
         ("BUDGET", "Phê duyệt ngân sách dự án", DocumentTypes.Budget, "Ban lãnh đạo phê duyệt ngân sách"),
         ("FINAL_SETTLEMENT", "Phê duyệt quyết toán – thanh lý hợp đồng", DocumentTypes.FinalSettlement, "Ban lãnh đạo phê duyệt quyết toán"),
         ("CONTRACT_CLAIM", "Phê duyệt khiếu nại hợp đồng trước khi gửi", DocumentTypes.ContractClaim, "Ban lãnh đạo phê duyệt hồ sơ khiếu nại"),
+        ("SUPPLIER_PAYMENT", "Phê duyệt đề nghị tạm ứng / thanh toán / quyết toán nhà cung cấp", DocumentTypes.SupplierPayment, "Ban lãnh đạo phê duyệt đề nghị chi"),
     ];
 
     private static async Task<long> CreateRoleAsync(SqlConnection conn, SqlTransaction tx, long tenantId, long adminId, string code, string name, string desc,

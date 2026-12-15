@@ -124,3 +124,35 @@ export interface EquipmentInput {
   equipmentCode: string | null; equipmentName: string; equipmentType: string; model: string | null; serialNo: string | null; plateNo: string | null; ownershipType: string;
   ownerPartnerId: number | null; purchaseDate: string | null; purchaseCost: number | null; usefulLifeMonths: number | null; residualValue: number | null; rowVersion?: string | null;
 }
+
+// ---- receipt discrepancy record (biên bản sai lệch giao nhận) ----------------------------------------------------------------
+export interface DiscrepancyListItem {
+  id: number; discrepancyNo: string; poId: number; poNo: string; projectId: number; projectCode: string; projectName: string; partnerId: number; partnerName: string;
+  warehouseName: string | null; recordDate: string; lines: number; discountAmount: number; status: string; createdAt: string; createdByName: string | null;
+}
+export interface DiscrepancyLineDto {
+  id: number; lineNo: number; poLineId: number; materialId: number; materialCode: string; materialName: string; uomCode: string; issueType: string;
+  orderedQuantity: number; deliveredQuantity: number; actualQuantity: number; acceptedQuantity: number; issueQuantity: number; unitPrice: number;
+  resolution: string | null; discountAmount: number; note: string | null;
+}
+export interface DiscrepancyDetail {
+  id: number; discrepancyNo: string; poId: number; poNo: string; stockDocumentId: number | null; stockDocNo: string | null; projectId: number; projectCode: string;
+  projectName: string; partnerId: number; partnerName: string; warehouseId: number | null; warehouseName: string | null; recordDate: string;
+  deliveryNoteNo: string | null; supplierRepName: string | null; note: string | null; status: string; confirmedAt: string | null; confirmedByName: string | null;
+  resolvedAt: string | null; resolvedByName: string | null; resolutionNote: string | null; cancelReason: string | null; rowVersion: string; createdAt: string;
+  createdBy: number | null; createdByName: string | null; lines: DiscrepancyLineDto[];
+}
+export interface DiscrepancyPoLine {
+  poLineId: number; lineNo: number; materialId: number; materialCode: string; materialName: string; uomCode: string; quantity: number; receivedQuantity: number;
+  returnedQuantity: number; unitPrice: number;
+}
+export interface DiscrepancyPoInfo {
+  poId: number; poNo: string; projectId: number; projectName: string; partnerId: number; partnerName: string; status: string; deliveryWarehouseId: number | null;
+  lines: DiscrepancyPoLine[];
+}
+export interface DiscrepancyLineInput { poLineId: number; issueType: string; deliveredQuantity: number; actualQuantity: number; acceptedQuantity: number; note?: string | null }
+export interface DiscrepancyInput {
+  poId: number; stockDocumentId?: number | null; warehouseId?: number | null; recordDate?: string | null; deliveryNoteNo?: string | null; supplierRepName?: string | null;
+  note?: string | null; lines: DiscrepancyLineInput[]; rowVersion?: string;
+}
+export interface DiscrepancyResolveInput { lines: { lineId: number; resolution: string; discountAmount: number | null }[]; note?: string | null }

@@ -50,3 +50,17 @@ public sealed class InventoryReportsController(InventoryService svc) : ApiContro
         Ok(await svc.MovementSummaryAsync(warehouseId, from, to));
     [HttpGet("reconciliation")] public async Task<ActionResult<ApiResponse<StockReconciliation>>> Reconcile() => Ok(await svc.ReconcileAsync());
 }
+
+[Route("api/receipt-discrepancies")]
+public sealed class ReceiptDiscrepanciesController(ReceiptDiscrepancyService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<DiscrepancyListItem>>>> List([FromQuery] DiscrepancyQuery q) => Ok(await svc.ListAsync(q));
+    [HttpGet("po/{poId:long}")] public async Task<ActionResult<ApiResponse<DiscrepancyPoInfo>>> Po(long poId) => Ok(await svc.PoInfoAsync(poId));
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<DiscrepancyDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPost] public async Task<ActionResult<ApiResponse<DiscrepancyDetail>>> Create(DiscrepancyInput input) => Created(await svc.CreateAsync(input));
+    [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<DiscrepancyDetail>>> Update(long id, DiscrepancyInput input) => Ok(await svc.UpdateAsync(id, input));
+    [HttpPost("{id:long}/confirm")] public async Task<ActionResult<ApiResponse<DiscrepancyDetail>>> Confirm(long id) => Ok(await svc.ConfirmAsync(id));
+    [HttpPost("{id:long}/resolve")]
+    public async Task<ActionResult<ApiResponse<DiscrepancyDetail>>> Resolve(long id, DiscrepancyResolveInput input) => Ok(await svc.ResolveAsync(id, input));
+    [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<DiscrepancyDetail>>> Cancel(long id, ReasonInput input) => Ok(await svc.CancelAsync(id, input));
+}

@@ -328,7 +328,9 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
         FirstAsync<PoInvoiceRef?>($"""
             SELECT po.Id, po.CompanyId, po.PoNo, po.ProjectId, po.SupplierPartnerId AS PartnerId, po.Status, po.SubtotalAmount,
                    ISNULL((SELECT SUM(i.SubtotalAmount) FROM fin.ApInvoice i WHERE i.PoId = po.Id AND i.IsDeleted = 0 AND i.Status = N'POSTED'
-                           AND (@excludeInvoiceId IS NULL OR i.Id <> @excludeInvoiceId)), 0) AS InvoicedSubtotal
+                           AND (@excludeInvoiceId IS NULL OR i.Id <> @excludeInvoiceId)), 0) AS InvoicedSubtotal,
+                   ISNULL((SELECT SUM(dl.DiscountAmount) FROM inv.ReceiptDiscrepancyLine dl JOIN inv.ReceiptDiscrepancy d ON d.Id = dl.DiscrepancyId
+                           WHERE d.PoId = po.Id AND d.IsDeleted = 0 AND d.Status = N'RESOLVED'), 0) AS DiscountAmount
             FROM pur.PurchaseOrder po {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} WHERE po.TenantId = @tenantId AND po.Id = @poId AND po.IsDeleted = 0
             """, new { tenantId, poId, excludeInvoiceId });
 

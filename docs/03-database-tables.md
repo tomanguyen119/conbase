@@ -515,6 +515,16 @@ Rollback: `database/rollback/V031__project_investor_contract.down.sql` (bỏ c�
 
 Rollback: `database/rollback/V032__procurement_plan_framework.down.sql` (xóa 2 bảng mới và các cột mới; kế hoạch `CANCELLED` chuyển `CLOSED`; đơn hàng giữ `ContractId`/`DeliveryWarehouseId`). HĐ nguyên tắc trở thành HĐ cung cấp giá trị 0 – rà soát trước khi chạy, sao lưu trước.
 
+### Biên bản sai lệch giao nhận, đề nghị thanh toán NCC (V033)
+- Bảng mới `inv.ReceiptDiscrepancy` (TenantId, CompanyId, DiscrepancyNo, PoId → `pur.PurchaseOrder`, StockDocumentId → phiếu nhập (tùy chọn), ProjectId, PartnerId → `core.Partner`, WarehouseId, RecordDate, DeliveryNoteNo, SupplierRepName, Note, Status `DRAFT` / `CONFIRMED` / `RESOLVED` / `CANCELLED`, ConfirmedAt/By, ResolvedAt/By, ResolutionNote, CancelReason, RowVersion).
+- Bảng mới `inv.ReceiptDiscrepancyLine` (DiscrepancyId, LineNo, PoLineId, MaterialId, IssueType `SHORT` / `OVER` / `DEFECT` / `WRONG_ITEM`, OrderedQuantity, DeliveredQuantity, ActualQuantity, AcceptedQuantity, IssueQuantity > 0, UnitPrice (chép từ đơn), Resolution `RETURN` / `REDELIVER` / `DISCOUNT` / `ACCEPT`, DiscountAmount ≥ 0 – CHECK: chỉ > 0 khi `DISCOUNT`).
+- Bảng mới `fin.SupplierPaymentRequest` (RequestNo, RequestType `ADVANCE` / `PAYMENT` / `SETTLEMENT`, PoId, ProjectId, PartnerId, ContractId, RequestDate, DueDate, Description, GrossAmount, AdvanceRecovery, **NetAmount** = Gross − Recovery (cột tính toán, lưu), số liệu chốt khi quyết toán: OrderedValue / ReceivedValue / DiscountValue / InvoicedValue / AdvancePaid / PaidValue; Status `DRAFT` / `PENDING_APPROVAL` / `APPROVED` / `REJECTED` / `CANCELLED`; WorkflowInstanceId, PayableId (khoản phải trả tạm ứng), ApprovedAt, CancelReason, RowVersion).
+- Bảng mới `fin.SupplierPaymentRequestItem` (RequestId, PayableId → `fin.Payable`, Amount, Recovery): hóa đơn trong đề nghị và phần tạm ứng thu hồi bù trừ vào từng hóa đơn.
+- `fin.Payable` thêm `SupplierPaymentRequestId` (FK, NULL): khoản phải trả `ADVANCE` sinh ra khi duyệt đề nghị tạm ứng.
+- Mọi cột khóa ngoại mới đều có chỉ mục. Không đổi dữ liệu hiện có. Đơn hàng được quyết toán chuyển `CLOSED` (trạng thái đã có sẵn).
+
+Rollback: `database/rollback/V033__receipt_discrepancy_supplier_payment.down.sql` (bỏ cột `fin.Payable.SupplierPaymentRequestId` cùng FK, chỉ mục; xóa 4 bảng mới). Khoản phải trả tạm ứng, phần thu hồi đã bù trừ và đơn hàng `CLOSED` được giữ nguyên – chỉ mất liên kết về đề nghị. Sao lưu trước, chạy bằng tài khoản migration, rồi xóa dòng V033 trong `dbo.SchemaVersion`.
+
 ### `core.NotificationTemplate` <sub>ten</sub>
 Mẫu thông báo Email/SMS/In-app
 
