@@ -75,15 +75,20 @@ public sealed class ProjectRepository(IDbSession db) : RepositoryBase(db), IProj
               (SELECT COUNT(*) FROM fin.Payable x WHERE x.ProjectId = @id AND x.IsDeleted = 0 AND x.Status IN (N'OPEN', N'PARTIALLY_PAID')) AS OpenPayables,
               (SELECT COUNT(*) FROM prj.Risk x WHERE x.ProjectId = @id AND x.IsDeleted = 0 AND x.Status <> N'CLOSED') AS Risks,
               (SELECT COUNT(*) FROM prj.ProjectTask x WHERE x.ProjectId = @id AND x.IsDeleted = 0 AND x.Status IN (N'TODO', N'IN_PROGRESS')) AS Tasks;
+
+            SELECT c.Id, c.ContractNo, c.ContractName, c.ContractType, c.PartnerId, pt.PartnerName, c.CurrentValue, c.SignedDate, c.Status
+            FROM prj.Project p JOIN ctr.Contract c ON c.Id = p.InvestorContractId JOIN core.Partner pt ON pt.Id = c.PartnerId
+            WHERE p.Id = @id AND p.TenantId = @tenantId;
             """, new { tenantId, companyId, id });
         var r = await grid.ReadFirstOrDefaultAsync<Row>();
         if (r is null) return null;
         var members = (await grid.ReadAsync<ProjectMemberDto>()).ToList();
         var links = await grid.ReadFirstAsync<ProjectLinks>();
+        var investorContract = await grid.ReadFirstOrDefaultAsync<ProjectContractRef>();
         return new ProjectDetail(r.Id, r.ProjectCode, r.ProjectName, r.InvestorPartnerId, r.InvestorName, r.MainContractorPartnerId, r.MainContractorName,
             r.ProjectTypeId, r.ProjectTypeName, r.BranchId, r.BranchName, r.OpportunityId, r.Location, r.ContractValue, r.BudgetAmount, r.CurrencyId,
             r.CurrencyCode, r.StartDate, r.PlannedEndDate, r.ActualEndDate, r.ProjectManagerUserId, r.ProjectManagerName, r.ProgressPercent, r.Description,
-            r.Status, r.RowVersion, r.CreatedAt, members, links);
+            r.Status, r.RowVersion, r.CreatedAt, members, links, investorContract);
     }
 
     public async Task<bool> CodeExistsAsync(long companyId, string code, long? excludeId) =>
@@ -166,4 +171,17 @@ public sealed class ProjectRepository(IDbSession db) : RepositoryBase(db), IProj
 
     public Task SoftDeleteAsync(long id, long userId) =>
         ExecAsync("UPDATE prj.Project SET IsDeleted = 1, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id", new { id, userId });
+
+    public Task<InvestorContractCandidate?> InvestorContractCandidateAsync(long tenantId, long companyId, long contractId) =>
+        FirstAsync<InvestorContractCandidate?>("""
+            SELECT Id, ProjectId, ContractNo, ContractType, PartnerId, Status FROM ctr.Contract
+            WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @contractId AND IsDeleted = 0
+            """, new { tenantId, companyId, contractId });
+
+    public Task SetInvestorContractAsync(long projectId, long? contractId, long userId) =>
+        ExecAsync("""
+            UPDATE p SET InvestorContractId = @contractId, ContractValue = COALESCE(c.CurrentValue, p.ContractValue), UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            FROM prj.Project p LEFT JOIN ctr.Contract c ON c.Id = @contractId
+            WHERE p.Id = @projectId
+            """, new { projectId, contractId, userId });
 }

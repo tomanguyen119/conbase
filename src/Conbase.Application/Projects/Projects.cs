@@ -28,7 +28,13 @@ public sealed record ProjectDetail(long Id, string ProjectCode, string ProjectNa
     long? OpportunityId, string? Location, decimal ContractValue, decimal BudgetAmount, long CurrencyId, string CurrencyCode,
     DateOnly? StartDate, DateOnly? PlannedEndDate, DateOnly? ActualEndDate, long? ProjectManagerUserId, string? ProjectManagerName,
     decimal ProgressPercent, string? Description, string Status, string RowVersion, DateTime CreatedAt,
-    IReadOnlyList<ProjectMemberDto> Members, ProjectLinks Links);
+    IReadOnlyList<ProjectMemberDto> Members, ProjectLinks Links, ProjectContractRef? InvestorContract = null);
+
+/// <summary>The project's main revenue contract (with the investor or the main contractor). Its current value is the project's contract value.</summary>
+public sealed record ProjectContractRef(long Id, string ContractNo, string ContractName, string ContractType, long PartnerId, string PartnerName,
+    decimal CurrentValue, DateOnly? SignedDate, string Status);
+
+public sealed record InvestorContractInput(long? ContractId);
 
 public sealed record ProjectInput(string? ProjectCode, string ProjectName, long InvestorPartnerId, long? MainContractorPartnerId, long? ProjectTypeId,
     long? BranchId, long? OpportunityId, string? Location, decimal ContractValue, decimal BudgetAmount, string CurrencyCode, DateOnly? StartDate,
@@ -57,7 +63,13 @@ public interface IProjectRepository
     /// <summary>True when any business transaction references the project (then it can never be deleted).</summary>
     Task<bool> HasTransactionsAsync(long projectId);
     Task SoftDeleteAsync(long id, long userId);
+    /// <summary>A contract of the company as a candidate investor contract (any project, so the caller can check it belongs to this one).</summary>
+    Task<InvestorContractCandidate?> InvestorContractCandidateAsync(long tenantId, long companyId, long contractId);
+    /// <summary>Sets or clears the link. When set, ContractValue is copied from the contract's current value in the same statement.</summary>
+    Task SetInvestorContractAsync(long projectId, long? contractId, long userId);
 }
+
+public sealed record InvestorContractCandidate(long Id, long ProjectId, string ContractNo, string ContractType, long PartnerId, string Status);
 
 public sealed class ProjectService(
     IProjectRepository repo, IPartnerRepository partners, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit,
@@ -105,6 +117,14 @@ public sealed class ProjectService(
         if (before.Status is ProjectStatus.Closed or ProjectStatus.Cancelled)
             throw new BusinessRuleException("PROJECT_LOCKED", "Dự án đã đóng/hủy, không thể chỉnh sửa.");
         var (clean, currencyId) = await ValidateAsync(input with { ProjectCode = input.ProjectCode ?? before.ProjectCode }, id);
+        if (before.InvestorContract is { } link)
+        {
+            // The contract value comes from the linked investor contract; the counterpart must stay the party of that contract.
+            clean = clean with { ContractValue = before.ContractValue };
+            if (!PartnerMatches(link.ContractType, link.PartnerId, clean.InvestorPartnerId, clean.MainContractorPartnerId))
+                throw ValidationException.For(link.ContractType == "INVESTOR" ? "investorPartnerId" : "mainContractorPartnerId",
+                    $"Phải khớp với bên ký hợp đồng {link.ContractNo} ({link.PartnerName}) đã chọn làm HĐ chủ đầu tư của dự án – bỏ liên kết trước nếu cần đổi.");
+        }
         if (before.Status != ProjectStatus.Planning && clean.ContractValue != before.ContractValue)
             throw new BusinessRuleException("CONTRACT_VALUE_LOCKED", "Giá trị hợp đồng chỉ thay đổi qua phụ lục/phát sinh sau khi dự án kích hoạt.");
         var rv = PartnerService.ParseRowVersion(input.RowVersion);
@@ -117,6 +137,45 @@ public sealed class ProjectService(
         });
         return (await repo.GetAsync(me.TenantId, me.CompanyId, id))!;
     }
+
+    /// <summary>
+    /// Chooses which revenue contract of the project is its contract with the investor (or with the main contractor when the company is a subcontractor).
+    /// The contract must belong to this project, be signed with the project's investor / main contractor and not be cancelled. The project's contract
+    /// value then follows that contract (original value + approved variations). Clearing the link keeps the last value.
+    /// </summary>
+    public async Task<ProjectDetail> SetInvestorContractAsync(long id, InvestorContractInput input)
+    {
+        await authz.EnsureProjectAccessAsync(id, Permissions.Project.Update);
+        await authz.EnsurePermissionAsync(Permissions.Contract.View);
+        var p = await repo.GetAsync(me.TenantId, me.CompanyId, id) ?? throw new NotFoundException("Dự án", id);
+        if (p.Status is ProjectStatus.Closed or ProjectStatus.Cancelled)
+            throw new BusinessRuleException("PROJECT_LOCKED", "Dự án đã đóng/hủy, không thể chỉnh sửa.");
+        if (input.ContractId is { } cid)
+        {
+            var c = await repo.InvestorContractCandidateAsync(me.TenantId, me.CompanyId, cid);
+            if (c is null || c.ProjectId != id) throw ValidationException.For("contractId", "Hợp đồng không thuộc dự án này.");
+            if (c.ContractType is not ("INVESTOR" or "MAIN_CONTRACTOR"))
+                throw ValidationException.For("contractId", "Chỉ chọn hợp đồng với chủ đầu tư hoặc tổng thầu (hợp đồng doanh thu).");
+            if (c.Status is ContractStatus.Cancelled) throw ValidationException.For("contractId", "Hợp đồng đã hủy.");
+            if (!PartnerMatches(c.ContractType, c.PartnerId, p.InvestorPartnerId, p.MainContractorPartnerId))
+                throw ValidationException.For("contractId", c.ContractType == "INVESTOR"
+                    ? "Bên ký hợp đồng phải là chủ đầu tư của dự án."
+                    : "Bên ký hợp đồng phải là tổng thầu của dự án (nhập Tổng thầu trong thông tin dự án trước).");
+        }
+        if (p.InvestorContract?.Id == input.ContractId) return p;
+        await db.InTransactionAsync(async () =>
+        {
+            await repo.SetInvestorContractAsync(id, input.ContractId, me.UserId);
+            var after = await repo.GetAsync(me.TenantId, me.CompanyId, id);
+            await audit.WriteAsync("LINK_INVESTOR_CONTRACT", "prj.Project", id,
+                new { InvestorContractId = p.InvestorContract?.Id, p.ContractValue }, new { InvestorContractId = input.ContractId, after!.ContractValue });
+        });
+        return (await repo.GetAsync(me.TenantId, me.CompanyId, id))!;
+    }
+
+    /// <summary>INVESTOR contracts are signed with the project's investor; MAIN_CONTRACTOR contracts with its main contractor (the investor when none is set).</summary>
+    public static bool PartnerMatches(string contractType, long contractPartnerId, long investorPartnerId, long? mainContractorPartnerId) =>
+        contractType == "INVESTOR" ? contractPartnerId == investorPartnerId : contractPartnerId == (mainContractorPartnerId ?? investorPartnerId);
 
     /// <summary>PLANNING → ACTIVE requires approval through the workflow engine.</summary>
     public async Task<long> SubmitActivationAsync(long id)

@@ -53,6 +53,7 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 | POST | `/api/projects` | `prj.project.create` |
 | PUT | `/api/projects/{id}` | `prj.project.update` |
 | DELETE | `/api/projects/{id}` | `prj.project.update` – chỉ khi chưa phát sinh nghiệp vụ |
+| PUT | `/api/projects/{id}/investor-contract` `{contractId \| null}` | `prj.project.update` + `ctr.contract.view` – chọn/bỏ **HĐ chủ đầu tư** của dự án. HĐ phải thuộc dự án, chưa hủy, loại INVESTOR (ký với CĐT của dự án) hoặc MAIN_CONTRACTOR (ký với tổng thầu; không có tổng thầu thì CĐT). Khi liên kết, `ContractValue` của dự án = giá trị hiện hành của HĐ (gốc + phát sinh đã duyệt) và `PUT /api/projects/{id}` bỏ qua `contractValue`, không cho đổi CĐT/tổng thầu khác bên ký. HĐ doanh thu đầu tiên đúng bên ký tự được liên kết khi tạo; sửa HĐ nháp / duyệt phát sinh cập nhật giá trị; hủy HĐ thì bỏ liên kết (giữ giá trị cuối) |
 | POST | `/{id}/submit-activation` | `prj.project.update` → khởi tạo workflow `PROJECT_ACTIVATION` |
 | POST | `/{id}/status` | `prj.project.approve` – theo ma trận chuyển trạng thái |
 | POST / DELETE | `/{id}/members`, `/{id}/members/{memberId}` | `prj.member.manage` |
@@ -142,6 +143,7 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 | GET | `/api/tenders`, `/{id}` | `tnd.package.view` |
 | POST / PUT / DELETE | `/api/tenders[/{id}]`, `/tasks[/{taskId}][/status]`, `/competitors[/{id}]`, `/submit`, `/opened`, `/result`, `/cancel` | `tnd.package.manage` |
 | POST | `/api/tenders/{id}/price-revisions` → workflow `TENDER_PRICE` (duyệt cần `tnd.price.approve`) | `tnd.package.manage` |
+| POST | `/api/tenders/{id}/project` (thân như tạo dự án) – **khởi tạo dự án từ gói thầu đã trúng** chưa có dự án; CĐT và cơ hội lấy theo gói thầu (giá trị gửi lên bị bỏ qua); gói thầu trỏ tới dự án mới; 409 `TENDER_HAS_PROJECT` nếu đã có. HĐ có `tenderPackageId` phải thuộc dự án của gói thầu và ký với bên mời thầu | `tnd.package.manage` + `prj.project.create` |
 | GET | `/api/boqs?projectId=&tenderPackageId=&owner=PROJECT\|TENDER&boqType=&status=&search=`, `/{id}`, `/cost-codes` | `est.boq.view` (+ phạm vi; BOQ dự thầu cần thêm `tnd.package.view`) |
 | POST / PUT / DELETE | `/api/boqs`, `/{id}/items[/{itemId}]`, `/{id}/lock`, `/{id}/versions`, `/cost-codes` | `est.boq.manage` |
 | POST | `/api/boqs/{id}/approve` | `est.estimate.approve` |

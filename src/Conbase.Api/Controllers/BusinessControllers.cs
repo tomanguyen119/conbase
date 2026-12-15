@@ -56,6 +56,9 @@ public sealed class ProjectsController(ProjectService svc) : ApiControllerBase
     [HttpPost("{id:long}/submit-activation")]
     public async Task<ActionResult<ApiResponse<long>>> SubmitActivation(long id) => Ok(await svc.SubmitActivationAsync(id));
 
+    [HttpPut("{id:long}/investor-contract")]
+    public async Task<ActionResult<ApiResponse<ProjectDetail>>> SetInvestorContract(long id, InvestorContractInput input) => Ok(await svc.SetInvestorContractAsync(id, input));
+
     [HttpPost("{id:long}/status")] public async Task<ActionResult<ApiResponse<ProjectDetail>>> ChangeStatus(long id, StatusChangeInput input) => Ok(await svc.ChangeStatusAsync(id, input));
     [HttpPost("{id:long}/members")] public async Task<ActionResult<ApiResponse<ProjectDetail>>> AddMember(long id, MemberInput input) => Ok(await svc.AddMemberAsync(id, input));
 

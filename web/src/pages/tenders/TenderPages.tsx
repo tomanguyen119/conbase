@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, Check, Edit3, Flag, Gavel, Plus, Send, Trophy, X } from 'lucide-react';
+import { Ban, Check, Edit3, FilePlus2, Flag, FolderPlus, Gavel, Plus, Send, Trophy, X } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Checkbox, EmptyState, ErrorState, Field, IconButton, Input, Modal, PageLoader, ProgressBar, Select, Tabs, Textarea, toast } from '../../design-system';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
@@ -20,6 +20,7 @@ import { P } from '../../types/permissions';
 import { BoqListCard } from '../../modules/estimates/BoqListCard';
 import { today } from '../../modules/purchasing/shared';
 import { InstanceTimeline } from '../../modules/workflow/InstanceTimeline';
+import { ContractFormDialog, type ContractPreset } from '../contracts/ContractPages';
 import { BidTab, PricingTab, RequirementsTab } from '../../modules/tenderintel/TenderIntelTabs';
 import { fmtCompactMoney, fmtDate, fmtDateTime, fmtMoney, fmtNumber, parseNumber } from '../../utils/format';
 import { awardStatus, contractType, taskStatus, tenderStatus } from '../../utils/labels';
@@ -230,7 +231,17 @@ export function TenderDetailPage() {
   const tabs = ['overview', 'requirements', 'bid', ...(canPricing ? ['pricing'] : [])];
   const tab = tabs.includes(sp.get('tab') ?? '') ? sp.get('tab')! : 'overview';
   const q = useQuery({ queryKey: ['tender', id], queryFn: () => tenderApi.get(id) });
-  const [dlg, setDlg] = useState<null | 'edit' | 'price' | 'result' | 'competitor' | 'task' | 'submit' | 'opened' | 'cancel'>(null);
+  const [dlg, setDlg] = useState<null | 'edit' | 'price' | 'result' | 'competitor' | 'task' | 'submit' | 'opened' | 'cancel' | 'contract'>(null);
+  const nav = useNavigate();
+  const canCreateProject = useCan(P.prj.create) && canManage;
+  const canCreateContract = useCan(P.ctr.manage);
+  const d = q.data;
+  // Won package → investor contract on the package's project, signed with the inviting party, value = approved bid price (server re-checks all of it).
+  const contractPreset = useMemo<ContractPreset | undefined>(() => d && d.projectId != null ? {
+    projectLabel: d.projectCode ?? undefined, partnerId: d.investorPartnerId, partnerLabel: d.investorName, contractName: `Hợp đồng ${d.packageName}`,
+    originalValue: d.bidPrice, tenderPackageId: d.id,
+  } : undefined, [d]);
+  const revenueTypes = useMemo(() => ['INVESTOR', 'MAIN_CONTRACTOR'], []);
   const [task, setTask] = useState({ title: '', dueDate: '' });
   useCrumb(`/tenders/${id}`, q.data?.packageCode);
   if (q.isLoading) return <PageLoader />;
@@ -248,13 +259,19 @@ export function TenderDetailPage() {
   return (
     <>
       <PageHeader title={t.packageName} meta={<><Badge>{t.packageCode}</Badge><StatusBadge s={t.status} />{t.contractType && <Badge tone="neutral">{contractType[t.contractType]}</Badge>}</>}
-        actions={canManage && <>
+        actions={<>
+          {t.status === 'WON' && t.projectId == null && canCreateProject &&
+            <Button icon={<FolderPlus className="h-4 w-4" />} onClick={() => nav(`/projects/new?tenderId=${t.id}`)}>Khởi tạo dự án</Button>}
+          {t.status === 'WON' && t.projectId != null && canCreateContract &&
+            <Button variant="secondary" icon={<FilePlus2 className="h-4 w-4" />} onClick={() => setDlg('contract')}>Lập HĐ chủ đầu tư</Button>}
+          {canManage && <>
           {preparing && <Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setDlg('edit')}>Sửa</Button>}
           {t.status === 'PREPARING' && <Button variant="secondary" icon={<Gavel className="h-4 w-4" />} onClick={() => setDlg('price')}>Trình giá</Button>}
           {t.status === 'PREPARING' && t.bidPrice != null && <Button icon={<Send className="h-4 w-4" />} onClick={() => setDlg('submit')}>Nộp thầu</Button>}
           {t.status === 'SUBMITTED' && <Button variant="secondary" icon={<Flag className="h-4 w-4" />} onClick={() => setDlg('opened')}>Đã mở thầu</Button>}
           {(t.status === 'SUBMITTED' || t.status === 'OPENED') && <Button icon={<Trophy className="h-4 w-4" />} onClick={() => setDlg('result')}>Ghi kết quả</Button>}
           {!['WON', 'LOST', 'CANCELLED'].includes(t.status) && <Button variant="ghost" icon={<Ban className="h-4 w-4" />} onClick={() => setDlg('cancel')}>Hủy</Button>}
+          </>}
         </>} />
       {t.status === 'PRICE_APPROVAL' && <Alert tone="warning" className="mb-4">Giá dự thầu đang chờ phê duyệt – chưa thể nộp thầu.</Alert>}
       {t.resultNote && <Alert tone={t.status === 'WON' ? 'success' : 'danger'} className="mb-4">Kết quả ({fmtDate(t.resultDate)}): {t.resultNote}</Alert>}
@@ -272,6 +289,7 @@ export function TenderDetailPage() {
           <CardHeader title="Thông tin gói thầu" />
           <CardBody><dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {row('Bên mời thầu', <Link className="text-primary hover:underline" to={`/partners/${t.investorPartnerId}`}>{t.investorName}</Link>)}
+            {row('Dự án', t.projectId != null ? <Link className="text-primary hover:underline" to={`/projects/${t.projectId}`}>{t.projectCode}</Link> : null)}
             {row('Cơ hội', t.opportunityId ? <Link className="text-primary hover:underline" to={`/crm/${t.opportunityId}`}>{t.opportunityName}</Link> : null)}{row('Phụ trách', t.ownerName)}
             {row('Giá gói thầu', fmtMoney(t.estimatedValue))}{row('Giá dự thầu đã duyệt', t.bidPrice != null ? <span className="text-success">{fmtMoney(t.bidPrice)}</span> : null)}{row('Bảo đảm dự thầu', fmtMoney(t.bidSecurityAmount))}
             {row('Phát hành HSMT', fmtDate(t.issueDate))}{row('Hạn nộp', fmtDateTime(t.submissionDeadline))}{row('Mở thầu', fmtDateTime(t.openingDate))}
@@ -318,6 +336,8 @@ export function TenderDetailPage() {
       </div>}
       </div>
       <TenderForm open={dlg === 'edit'} onClose={close} t={t} onSaved={set} />
+      {canCreateContract && t.projectId != null && <ContractFormDialog open={dlg === 'contract'} onClose={close} projectId={t.projectId} types={revenueTypes} preset={contractPreset}
+        onSaved={c => nav(`/contracts/${c.id}`)} />}
       <PriceDialog t={t} open={dlg === 'price'} onClose={close} onSaved={set} />
       <ResultDialog t={t} open={dlg === 'result'} onClose={close} onSaved={set} />
       <CompetitorDialog t={t} open={dlg === 'competitor'} onClose={close} onSaved={set} />

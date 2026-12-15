@@ -500,6 +500,10 @@ Tùy chọn cá nhân của người dùng (V030). Hiện chỉ có khóa `nav.l
 
 Rollback: `database/rollback/V030__user_preferences.down.sql` (xóa bảng – menu mọi người về mặc định).
 
+### `prj.Project.InvestorContractId` (V031)
+Cột mới của `prj.Project`: `bigint NULL` → `ctr.Contract` (FK, chỉ mục lọc `IX_prj_Project_InvestorContractId`). HĐ doanh thu được chọn làm **HĐ chủ đầu tư của dự án**; khi có, `ContractValue` của dự án = `CurrentValue` của HĐ (cập nhật khi sửa HĐ nháp, duyệt phát sinh). Mọi dự án sẵn có để NULL – script không đổi dữ liệu.
+Rollback: `database/rollback/V031__project_investor_contract.down.sql` (bỏ cột liên kết; giá trị đã chép vào `ContractValue` giữ nguyên).
+
 ### `core.NotificationTemplate` <sub>ten</sub>
 Mẫu thông báo Email/SMS/In-app
 

@@ -83,7 +83,7 @@ Luồng chuẩn:
 | Cơ hội / gói thầu, Bid–No-Bid | ✅ | `crm.Opportunity`; `tnd.TenderPackage`; `tnd.BidEvaluation` (BID/NO_BID) | – |
 | Kết quả, lịch sử đấu thầu | 🟡 | `/api/tenders/{id}/result` (trúng / trượt, ghi chú) | Bảng lịch sử kết quả |
 | Hợp đồng chủ đầu tư | ✅ | `ctr.Contract` INVESTOR/MAIN_CONTRACTOR, liên kết gói thầu | – |
-| Chuyển sang thi công: dự án chọn CĐT + HĐ CĐT | 🟡 | Dự án bắt buộc chọn chủ đầu tư; hợp đồng gắn `ProjectId` | Dự án phải có trước hợp đồng. Cần cho phép **tạo dự án từ hợp đồng đã ký** hoặc chọn HĐ CĐT ngay trong form dự án |
+| Chuyển sang thi công: dự án chọn CĐT + HĐ CĐT | ✅ | Gói thầu trúng → *Khởi tạo dự án* (CĐT, cơ hội lấy từ gói thầu; giá trị gợi ý = giá dự thầu đã duyệt) → *Lập HĐ chủ đầu tư* (gắn gói thầu, bên ký = bên mời thầu) → HĐ đầu tiên tự thành **HĐ chủ đầu tư của dự án** (`prj.Project.InvestorContractId`, V031); đổi / bỏ liên kết ở thẻ *Hợp đồng chủ đầu tư* trong dự án. Giá trị hợp đồng của dự án **lấy theo HĐ** (gồm phát sinh đã duyệt), không nhập tay khi đã liên kết | – |
 | Xác nhận giá trị hoàn thành (lũy kế) | ✅ | `acp.Acceptance` INVESTOR, dòng có kỳ trước / kỳ này / lũy kế | – |
 | Đề nghị tạm ứng / thanh toán / quyết toán | ✅ | Tạm ứng trong hợp đồng; `acp.PaymentClaim` RECEIVABLE (gửi, CĐT xác nhận / từ chối); `acp.FinalSettlement` | Tạm ứng CĐT chưa qua quy trình duyệt |
 | Theo dõi thu tiền | ✅ | `fin.Receivable` + ghi nhận thu → giao dịch ngân hàng | Chưa có chứng từ *Lệnh thu / phiếu thu* riêng |
@@ -227,7 +227,7 @@ Mỗi giai đoạn không phá chức năng đang chạy.
 | **A. Mua hàng ↔ kho** | Kế hoạch mua hàng + phân công người mua; hợp đồng nguyên tắc → đơn hàng lấy giá; thông báo thủ kho khi duyệt đơn; theo dõi giao hàng; biên bản sai lệch khi nhập; đối chiếu đơn hàng – nhập – hóa đơn | Luồng chạy hằng ngày, nhiều người dùng nhất; đúng 3/7 sơ đồ |
 | **B. Thanh toán tập trung** | Đề nghị tạm ứng / thanh toán / quyết toán NCC; phiếu yêu cầu thanh toán chi phí nhỏ lẻ; bộ hồ sơ thanh toán có checklist + đối chiếu 3 bên; lệnh thu / phiếu khác; hóa đơn bán ra; danh sách chứng thư bảo lãnh + cảnh báo hết hạn | Mọi khoản chi đi đúng một đường, kiểm soát được |
 | **C. Tài sản** | Kho tài sản (tài sản ở kho / công trình nào); phiếu nhập / xuất / điều chuyển tài sản; HĐ mua thiết bị, liên kết HĐ thuê; phiếu yêu cầu tài sản; biên bản thanh lý; kiểm kê tài sản | Phân hệ mới, ít phụ thuộc |
-| **D. Hoàn thiện liên kết** | Tạo dự án từ HĐ CĐT; lịch sử kết quả đấu thầu; duyệt tạm ứng; biên bản thanh lý hợp đồng; *Danh mục chung* (ĐVT, mã chi phí, loại tài sản…) | Chuẩn hóa dữ liệu gốc |
+| **D. Hoàn thiện liên kết** | ~~Dự án ↔ HĐ CĐT~~ (xong, V031); lịch sử kết quả đấu thầu; duyệt tạm ứng; biên bản thanh lý hợp đồng; *Danh mục chung* (ĐVT, mã chi phí, loại tài sản…) | Chuẩn hóa dữ liệu gốc |
 
 ## 9. Thay đổi trong đợt này
 

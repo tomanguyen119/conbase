@@ -38,6 +38,12 @@ export interface ProjectDetail {
   opportunityId: number | null; location: string | null; contractValue: number; budgetAmount: number; currencyId: number; currencyCode: string;
   startDate: string | null; plannedEndDate: string | null; actualEndDate: string | null; projectManagerUserId: number | null; projectManagerName: string | null;
   progressPercent: number; description: string | null; status: string; rowVersion: string; createdAt: string; members: ProjectMember[]; links: ProjectLinks;
+  /** Main revenue contract (with the investor or main contractor); when set, contractValue follows its current value. */
+  investorContract: ProjectContractRef | null;
+}
+export interface ProjectContractRef {
+  id: number; contractNo: string; contractName: string; contractType: string; partnerId: number; partnerName: string; currentValue: number;
+  signedDate: string | null; status: string;
 }
 export interface ProjectInput {
   projectCode: string | null; projectName: string; investorPartnerId: number; mainContractorPartnerId: number | null; projectTypeId: number | null;

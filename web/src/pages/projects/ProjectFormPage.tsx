@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Save } from 'lucide-react';
 import { Alert, Button, Card, CardBody, CardHeader, ErrorState, Field, Input, PageLoader, Select, Textarea, toast } from '../../design-system';
@@ -7,6 +7,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { PartnerPicker } from '../../components/PartnerPicker';
 import { useBranches, useCurrencies, useLookup } from '../../hooks/useLookups';
 import { adminApi, projectApi } from '../../services/api';
+import { tenderApi } from '../../services/commercialApi';
 import { HttpError } from '../../services/http';
 import { useCan } from '../../hooks/usePermission';
 import { P } from '../../types/permissions';
@@ -40,6 +41,18 @@ export default function ProjectFormPage() {
   const branches = useBranches(useCan(P.core.companyView));
   const users = useQuery({ queryKey: ['users-pick'], queryFn: () => adminApi.users({ pageSize: 200, status: 'ACTIVE', sort: 'fullName' }), enabled: canSeeUsers, retry: false });
   const existing = useQuery({ queryKey: ['project', editId], queryFn: () => projectApi.get(editId!), enabled: !!editId });
+  // "Khởi tạo dự án" from a won tender package: /projects/new?tenderId=…
+  const [sp] = useSearchParams();
+  const tenderId = !editId && sp.get('tenderId') ? Number(sp.get('tenderId')) : null;
+  const tender = useQuery({ queryKey: ['tender', tenderId], queryFn: () => tenderApi.get(tenderId!), enabled: !!tenderId });
+  const valueFromContract = !!existing.data?.investorContract;
+
+  useEffect(() => {
+    const t = tender.data;
+    if (!t) return;
+    setF(s => ({ ...s, projectName: s.projectName || t.packageName, investorPartnerId: t.investorPartnerId, investorName: t.investorName,
+      contractValue: s.contractValue || (t.bidPrice != null ? fmtNumber(t.bidPrice) : '') }));
+  }, [tender.data]);
 
   useEffect(() => {
     const p = existing.data;
@@ -66,13 +79,14 @@ export default function ProjectFormPage() {
     if (Object.keys(er).length) return;
     const input: ProjectInput = {
       projectCode: f.projectCode.trim() || null, projectName: f.projectName.trim(), investorPartnerId: f.investorPartnerId!, mainContractorPartnerId: f.mainContractorPartnerId,
-      projectTypeId: f.projectTypeId ? Number(f.projectTypeId) : null, branchId: f.branchId ? Number(f.branchId) : null, opportunityId: existing.data?.opportunityId ?? null,
+      projectTypeId: f.projectTypeId ? Number(f.projectTypeId) : null, branchId: f.branchId ? Number(f.branchId) : null, opportunityId: existing.data?.opportunityId ?? tender.data?.opportunityId ?? null,
       location: f.location.trim() || null, contractValue: cv, budgetAmount: bu, currencyCode: f.currencyCode, startDate: f.startDate || null, plannedEndDate: f.plannedEndDate || null,
       projectManagerUserId: f.projectManagerUserId ? Number(f.projectManagerUserId) : null, description: f.description.trim() || null, rowVersion: f.rowVersion,
     };
     setBusy(true);
     try {
-      const saved = editId ? await projectApi.update(editId, input) : await projectApi.create(input);
+      const saved = editId ? await projectApi.update(editId, input) : tenderId ? await tenderApi.createProject(tenderId, input) : await projectApi.create(input);
+      if (tenderId) { qc.invalidateQueries({ queryKey: ['tender', tenderId] }); qc.invalidateQueries({ queryKey: ['tenders'] }); }
       qc.invalidateQueries({ queryKey: ['projects'] }); qc.invalidateQueries({ queryKey: ['project', saved.id] }); qc.invalidateQueries({ queryKey: ['dashboard'] });
       toast.success(editId ? 'Đã cập nhật dự án.' : `Đã tạo dự án ${saved.projectCode}.`);
       nav(`/projects/${saved.id}`, { replace: true });
@@ -81,14 +95,19 @@ export default function ProjectFormPage() {
     } finally { setBusy(false); }
   };
 
-  if (editId && existing.isLoading) return <PageLoader />;
+  if ((editId && existing.isLoading) || (tenderId && tender.isLoading)) return <PageLoader />;
   if (existing.error) return <ErrorState error={existing.error} />;
+  if (tender.error) return <ErrorState error={tender.error} />;
+  const t = tender.data;
+  const tenderBlocked = !!t && (t.status !== 'WON' || t.projectId != null);
 
   return (
     <form onSubmit={submit} noValidate>
-      <PageHeader title={editId ? `Sửa dự án ${existing.data?.projectCode ?? ''}` : 'Tạo dự án'}
+      <PageHeader title={editId ? `Sửa dự án ${existing.data?.projectCode ?? ''}` : t ? 'Khởi tạo dự án từ gói thầu' : 'Tạo dự án'}
         subtitle={editId ? undefined : 'Dự án mới ở trạng thái Chuẩn bị; cần trình duyệt để chuyển sang Đang thi công.'}
-        actions={<><Button variant="secondary" onClick={() => nav(-1)}>Hủy</Button><Button type="submit" loading={busy} icon={<Save className="h-4 w-4" />}>Lưu</Button></>} />
+        actions={<><Button variant="secondary" onClick={() => nav(-1)}>Hủy</Button><Button type="submit" loading={busy} disabled={tenderBlocked} icon={<Save className="h-4 w-4" />}>Lưu</Button></>} />
+      {t && !tenderBlocked && <Alert tone="info" className="mb-4">Khởi tạo từ gói thầu đã trúng <Link className="font-medium text-primary hover:underline" to={`/tenders/${t.id}`}>{t.packageCode} – {t.packageName}</Link>: chủ đầu tư và cơ hội lấy theo gói thầu; giá trị gợi ý theo giá dự thầu đã duyệt. Sau khi tạo, lập hợp đồng chủ đầu tư cho dự án.</Alert>}
+      {t && tenderBlocked && <Alert tone="warning" className="mb-4">{t.projectId != null ? `Gói thầu ${t.packageCode} đã có dự án ${t.projectCode ?? ''}.` : `Gói thầu ${t.packageCode} chưa trúng thầu – chưa khởi tạo dự án được.`}</Alert>}
       {formError && <Alert tone="danger" className="mb-4">{formError}</Alert>}
       <div className="grid gap-4 xl:grid-cols-3">
         <Card className="xl:col-span-2">
@@ -107,7 +126,8 @@ export default function ProjectFormPage() {
               <Input value={f.projectName} onChange={e => set('projectName', e.target.value)} maxLength={300} />
             </Field>
             <Field label="Chủ đầu tư" required error={errors.investorPartnerId}>
-              <PartnerPicker role="INVESTOR" value={f.investorPartnerId} valueLabel={f.investorName} onChange={(v, l) => setF(s => ({ ...s, investorPartnerId: v, investorName: l }))} />
+              {t ? <Input value={f.investorName ?? ''} disabled aria-label="Chủ đầu tư" /> :
+                <PartnerPicker role="INVESTOR" value={f.investorPartnerId} valueLabel={f.investorName} onChange={(v, l) => setF(s => ({ ...s, investorPartnerId: v, investorName: l }))} />}
             </Field>
             <Field label="Tổng thầu (nếu là thầu phụ)" error={errors.mainContractorPartnerId}>
               <PartnerPicker value={f.mainContractorPartnerId} valueLabel={f.mainContractorName} onChange={(v, l) => setF(s => ({ ...s, mainContractorPartnerId: v, mainContractorName: l }))} />
@@ -125,7 +145,10 @@ export default function ProjectFormPage() {
             <CardHeader title="Giá trị & tiến độ" />
             <CardBody className="grid gap-4">
               <div className="grid grid-cols-[1fr_110px] gap-3">
-                <Field label="Giá trị hợp đồng" error={errors.contractValue}><MoneyInput value={f.contractValue} onChange={v => set('contractValue', v)} /></Field>
+                <Field label="Giá trị hợp đồng" error={errors.contractValue}
+                  hint={valueFromContract ? `Theo HĐ chủ đầu tư ${existing.data!.investorContract!.contractNo} (gồm phát sinh đã duyệt).` : undefined}>
+                  {valueFromContract ? <Input value={f.contractValue} disabled className="text-right tabular-nums" /> : <MoneyInput value={f.contractValue} onChange={v => set('contractValue', v)} />}
+                </Field>
                 <Field label="Tiền tệ" error={errors.currencyCode}>
                   <Select value={f.currencyCode} onChange={e => set('currencyCode', e.target.value)}>
                     {(currencies.data ?? [{ id: 0, code: 'VND', name: 'VND', sortOrder: 0 }]).map(c => <option key={c.code} value={c.code}>{c.code}</option>)}

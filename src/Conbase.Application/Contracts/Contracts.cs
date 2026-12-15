@@ -68,6 +68,7 @@ public sealed record ContractLineRow(long Id, long BoqItemId, decimal ContractQu
 public sealed record VariationHeadRow(long Id, long TenantId, long CompanyId, long ContractId, long ProjectId, string VariationNo, string Title, decimal ProposedAmount,
     int TimeImpactDays, string Status, long? CreatedBy);
 public sealed record VariationLineRow(long? BoqItemId, decimal Quantity, decimal Amount);
+public sealed record TenderRef(long Id, string Status, long? ProjectId, long InvestorPartnerId);
 public sealed record CleanContractLine(long BoqItemId, decimal Quantity, decimal UnitPrice);
 public sealed record CleanVariationLine(long? BoqItemId, string Description, long? UomId, decimal Quantity, decimal UnitPrice);
 
@@ -82,7 +83,16 @@ public interface IContractRepository
     Task<long?> FindCurrencyIdAsync(string code);
     Task<BoqItemRef?> BoqItemAsync(long tenantId, long projectId, long boqItemId);
     Task<bool> BoqUsableAsync(long tenantId, long projectId, long boqId);
-    Task<string?> TenderStatusAsync(long tenantId, long companyId, long tenderPackageId);
+    Task<TenderRef?> TenderAsync(long tenantId, long companyId, long tenderPackageId);
+    /// <summary>
+    /// Links a new revenue contract as the project's investor contract when the project has none yet and the contract is signed with the project's
+    /// investor (INVESTOR) or main contractor (MAIN_CONTRACTOR); the project's contract value is copied from it. Returns true when linked.
+    /// </summary>
+    Task<bool> LinkAsProjectInvestorContractAsync(long contractId, long userId);
+    /// <summary>Copies the contract's current value to the project that uses it as investor contract (no-op otherwise).</summary>
+    Task SyncProjectContractValueAsync(long contractId, long userId);
+    /// <summary>Clears the project link of a cancelled contract (the project keeps its last contract value). Returns the project id, if any.</summary>
+    Task<long?> UnlinkProjectInvestorContractAsync(long contractId, long userId);
     Task<bool> InternalUserAsync(long tenantId, long userId);
     Task<bool> ContractNoExistsAsync(long companyId, string contractNo, long? excludeId);
     Task<bool> AwardHasActiveContractAsync(long awardId, long? excludeId);
@@ -155,6 +165,8 @@ public sealed class ContractService(
             await repo.ReplaceLinesAsync(me.TenantId, newId, lines, me.UserId);
             await repo.ReplacePaymentTermsAsync(me.TenantId, newId, terms, me.UserId);
             await audit.WriteAsync("CREATE", "ctr.Contract", newId, null, new { clean, lines, terms });
+            if (ContractTypes.Revenue.Contains(clean.ContractType) && await repo.LinkAsProjectInvestorContractAsync(newId, me.UserId))
+                await audit.WriteAsync("LINK_INVESTOR_CONTRACT", "prj.Project", clean.ProjectId, null, new { InvestorContractId = newId, auto = true });
             return newId;
         });
         return (await repo.GetAsync(me.TenantId, id))!;
@@ -205,6 +217,7 @@ public sealed class ContractService(
             await repo.ReplaceLinesAsync(me.TenantId, id, lines, me.UserId);
             await repo.ReplacePaymentTermsAsync(me.TenantId, id, terms, me.UserId);
             await audit.WriteAsync("UPDATE", "ctr.Contract", id, null, new { clean, lines, terms });
+            await repo.SyncProjectContractValueAsync(id, me.UserId);
         });
         return (await repo.GetAsync(me.TenantId, id))!;
     }
@@ -256,6 +269,8 @@ public sealed class ContractService(
             }
             await repo.SetStatusAsync(id, to, me.UserId);
             await audit.WriteAsync("STATUS", "ctr.Contract", id, new { head.Status }, new { Status = to, reason, reversedEntries = reversed });
+            if (to == ContractStatus.Cancelled && await repo.UnlinkProjectInvestorContractAsync(id, me.UserId) is { } unlinkedProject)
+                await audit.WriteAsync("UNLINK_INVESTOR_CONTRACT", "prj.Project", unlinkedProject, new { InvestorContractId = id }, new { InvestorContractId = (long?)null, reason });
         });
         return (await repo.GetAsync(me.TenantId, id))!;
     }
@@ -442,8 +457,12 @@ public sealed class ContractService(
         if (i.TenderPackageId is { } tp)
         {
             if (!isRevenue) throw ValidationException.For("tenderPackageId", "Chỉ hợp đồng doanh thu gắn với gói thầu đã trúng.");
-            var st = await repo.TenderStatusAsync(me.TenantId, me.CompanyId, tp) ?? throw ValidationException.For("tenderPackageId", "Gói thầu không tồn tại.");
-            if (st != TenderStatus.Won) throw new BusinessRuleException("TENDER_NOT_WON", "Gói thầu chưa có kết quả trúng thầu.");
+            var tender = await repo.TenderAsync(me.TenantId, me.CompanyId, tp) ?? throw ValidationException.For("tenderPackageId", "Gói thầu không tồn tại.");
+            if (tender.Status != TenderStatus.Won) throw new BusinessRuleException("TENDER_NOT_WON", "Gói thầu chưa có kết quả trúng thầu.");
+            if (tender.ProjectId is { } tpProject && tpProject != i.ProjectId)
+                throw ValidationException.For("projectId", "Gói thầu đã gắn với dự án khác – hợp đồng phải thuộc dự án của gói thầu.");
+            if (tender.InvestorPartnerId != i.PartnerId)
+                throw ValidationException.For("partnerId", "Bên ký hợp đồng phải là bên mời thầu của gói thầu đã trúng.");
         }
         if (i.RfqAwardId is { } awardId)
         {
@@ -558,6 +577,7 @@ public sealed class VariationHandler(IContractRepository repo, LedgerPoster ledg
             throw new BusinessRuleException("CONTRACT_VALUE_NEGATIVE", "Giá trị hợp đồng sau phát sinh không được âm.");
         var lines = await repo.VariationLinesAsync(v.Id);
         var appendixId = await repo.ApplyVariationAsync(me.TenantId, v, lines, me.UserId);
+        await repo.SyncProjectContractValueAsync(c.Id, me.UserId);
         await ledger.PostAsync(c.TenantId, c.CompanyId,
             [new LedgerPosting(c.ProjectId, c.Direction == "REVENUE" ? Ledger.Revenue : Ledger.Cost, Ledger.Committed, null, c.PartnerId, v.ProposedAmount,
                 Ledger.SourceVariation, v.Id, 0, $"Phát sinh {v.VariationNo} – HĐ {c.ContractNo}")]);

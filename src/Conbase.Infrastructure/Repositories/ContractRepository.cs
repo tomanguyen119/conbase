@@ -137,9 +137,31 @@ public sealed class ContractRepository(IDbSession db) : RepositoryBase(db), ICon
             SELECT COUNT(*) FROM est.Boq WHERE TenantId = @tenantId AND Id = @boqId AND ProjectId = @projectId AND IsDeleted = 0 AND Status IN (N'APPROVED', N'LOCKED')
             """, new { tenantId, projectId, boqId }) > 0;
 
-    public Task<string?> TenderStatusAsync(long tenantId, long companyId, long tenderPackageId) =>
-        FirstAsync<string?>("SELECT Status FROM tnd.TenderPackage WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @tenderPackageId AND IsDeleted = 0",
+    public Task<TenderRef?> TenderAsync(long tenantId, long companyId, long tenderPackageId) =>
+        FirstAsync<TenderRef?>("SELECT Id, Status, ProjectId, InvestorPartnerId FROM tnd.TenderPackage WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @tenderPackageId AND IsDeleted = 0",
             new { tenantId, companyId, tenderPackageId });
+
+    public async Task<bool> LinkAsProjectInvestorContractAsync(long contractId, long userId) =>
+        await ExecAsync("""
+            UPDATE p SET InvestorContractId = c.Id, ContractValue = c.CurrentValue, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            FROM prj.Project p JOIN ctr.Contract c ON c.ProjectId = p.Id AND c.TenantId = p.TenantId
+            WHERE c.Id = @contractId AND p.InvestorContractId IS NULL AND p.IsDeleted = 0 AND p.Status IN (N'PLANNING', N'ACTIVE')
+              AND ((c.ContractType = N'INVESTOR' AND c.PartnerId = p.InvestorPartnerId)
+                OR (c.ContractType = N'MAIN_CONTRACTOR' AND c.PartnerId = COALESCE(p.MainContractorPartnerId, p.InvestorPartnerId)))
+            """, new { contractId, userId }) == 1;
+
+    public Task SyncProjectContractValueAsync(long contractId, long userId) =>
+        ExecAsync("""
+            UPDATE p SET ContractValue = c.CurrentValue, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            FROM prj.Project p JOIN ctr.Contract c ON c.Id = p.InvestorContractId
+            WHERE p.InvestorContractId = @contractId AND p.ContractValue <> c.CurrentValue
+            """, new { contractId, userId });
+
+    public Task<long?> UnlinkProjectInvestorContractAsync(long contractId, long userId) =>
+        FirstAsync<long?>("""
+            UPDATE prj.Project SET InvestorContractId = NULL, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            OUTPUT inserted.Id WHERE InvestorContractId = @contractId
+            """, new { contractId, userId });
 
     public async Task<bool> InternalUserAsync(long tenantId, long userId) =>
         await ScalarAsync<int>("SELECT COUNT(*) FROM core.AppUser WHERE TenantId = @tenantId AND Id = @userId AND IsDeleted = 0 AND Status = N'ACTIVE' AND UserType = N'INTERNAL'",

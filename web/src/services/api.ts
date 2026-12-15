@@ -26,6 +26,7 @@ export const projectApi = {
   changeStatus: (id: number, status: string, reason: string | null) => http.post<ProjectDetail>(`/api/projects/${id}/status`, { status, reason }),
   addMember: (id: number, m: { userId: number; projectRole: string; fromDate: string | null; toDate: string | null }) => http.post<ProjectDetail>(`/api/projects/${id}/members`, m),
   removeMember: (id: number, memberId: number) => http.del<boolean>(`/api/projects/${id}/members/${memberId}`),
+  setInvestorContract: (id: number, contractId: number | null) => http.put<ProjectDetail>(`/api/projects/${id}/investor-contract`, { contractId }),
   export: (p: ListParams) => http.download('/api/projects/export', p, 'projects.xlsx'),
 };
 

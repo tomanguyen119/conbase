@@ -48,6 +48,8 @@ public interface ITenderRepository
     Task<bool> UpdateAsync(long tenantId, long companyId, long id, TenderInput input, long ownerId, byte[] rowVersion, long userId);
     Task SetStatusAsync(long id, string status, long userId);
     Task SetResultAsync(long id, string status, DateOnly resultDate, string? note, long userId);
+    /// <summary>Attaches the project created from a won package. False when the package already has a project (concurrent call).</summary>
+    Task<bool> AttachProjectAsync(long id, long projectId, long userId);
     Task SetApprovedPriceAsync(long id, decimal price, DateTime approvedAt, long userId);
     Task<bool> OpportunityInCompanyAsync(long tenantId, long companyId, long id);
 
@@ -67,7 +69,8 @@ public interface ITenderRepository
 }
 
 public sealed class TenderService(ITenderRepository repo, IPartnerRepository partners, ICrmRepository crmRepo, CrmService crm, ICurrentUser me,
-    IAuthorizationService authz, IDbSession db, IAuditService audit, INumberingService numbering, WorkflowService workflow, IClock clock, IBusinessEvents events)
+    IAuthorizationService authz, IDbSession db, IAuditService audit, INumberingService numbering, WorkflowService workflow, IClock clock, IBusinessEvents events,
+    Projects.ProjectService projects)
 {
     private static readonly string[] ContractTypes = ["LUMP_SUM", "UNIT_PRICE", "COST_PLUS", "MIXED"];
 
@@ -225,6 +228,27 @@ public sealed class TenderService(ITenderRepository repo, IPartnerRepository par
             await audit.WriteAsync("RESULT", "tnd.TenderPackage", id, new { t.Status }, new { input.Result, input.ResultDate, note });
         });
         return (await repo.GetAsync(me.TenantId, me.CompanyId, id))!;
+    }
+
+    /// <summary>
+    /// Won package → construction: creates the project (PLANNING) for the package. The investor and opportunity are taken from the package, not from the
+    /// request; everything else is the normal project input and validation. The package then points to the project, so the investor contract signed
+    /// for the package belongs to it.
+    /// </summary>
+    public async Task<Projects.ProjectDetail> CreateProjectAsync(long id, Projects.ProjectInput input)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Tender.Manage);
+        await authz.EnsurePermissionAsync(Permissions.Project.Create);
+        var t = await repo.GetAsync(me.TenantId, me.CompanyId, id) ?? throw new NotFoundException("Gói thầu", id);
+        if (t.Status != TenderStatus.Won) throw new BusinessRuleException("TENDER_NOT_WON", "Chỉ khởi tạo dự án từ gói thầu đã trúng.");
+        if (t.ProjectId is not null) throw new ConflictException($"Gói thầu đã có dự án {t.ProjectCode}.", "TENDER_HAS_PROJECT");
+        return await db.InTransactionAsync(async () =>
+        {
+            var p = await projects.CreateAsync(input with { InvestorPartnerId = t.InvestorPartnerId, OpportunityId = t.OpportunityId });
+            if (!await repo.AttachProjectAsync(id, p.Id, me.UserId)) throw new ConflictException("Gói thầu vừa được gắn dự án khác. Vui lòng tải lại.", "TENDER_HAS_PROJECT");
+            await audit.WriteAsync("CREATE_PROJECT", "tnd.TenderPackage", id, new { ProjectId = (long?)null }, new { ProjectId = p.Id, p.ProjectCode });
+            return p;
+        });
     }
 
     public async Task<TenderDetail> CancelAsync(long id, string? reason)

@@ -33,6 +33,9 @@ public sealed class TendersController(TenderService svc) : ApiControllerBase
     [HttpPost("{id:long}/submit")] public async Task<ActionResult<ApiResponse<TenderDetail>>> SubmitBid(long id) => Ok(await svc.SubmitBidAsync(id));
     [HttpPost("{id:long}/opened")] public async Task<ActionResult<ApiResponse<TenderDetail>>> Opened(long id) => Ok(await svc.RecordOpeningAsync(id));
     [HttpPost("{id:long}/result")] public async Task<ActionResult<ApiResponse<TenderDetail>>> Result(long id, TenderResultInput input) => Ok(await svc.RecordResultAsync(id, input));
+    [HttpPost("{id:long}/project")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Projects.ProjectDetail>>> CreateProject(long id, Conbase.Application.Projects.ProjectInput input) =>
+        Created(await svc.CreateProjectAsync(id, input));
     [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<TenderDetail>>> Cancel(long id, Conbase.Application.Rfqs.ReasonInput input) => Ok(await svc.CancelAsync(id, input.Reason));
     [HttpPost("{id:long}/competitors")] public async Task<ActionResult<ApiResponse<TenderDetail>>> AddCompetitor(long id, CompetitorInput input) => Ok(await svc.AddCompetitorAsync(id, input));
     [HttpDelete("{id:long}/competitors/{competitorId:long}")] public async Task<ActionResult<ApiResponse<TenderDetail>>> RemoveCompetitor(long id, long competitorId) => Ok(await svc.RemoveCompetitorAsync(id, competitorId));

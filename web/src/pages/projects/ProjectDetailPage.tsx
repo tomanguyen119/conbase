@@ -24,6 +24,7 @@ import { ProjectBenchmarkTab } from '../../modules/benchmark/ProjectBenchmarkTab
 import { ProjectCarbonTab } from '../../modules/carbon/ProjectCarbonTab';
 import { ProjectClientPortalTab } from '../../modules/clientportal/ProjectClientPortalTab';
 import { ProjectIntelTab } from '../../modules/unified/ProjectIntelTab';
+import { InvestorContractCard } from '../../modules/projects/InvestorContractCard';
 import { ProjectDiaryCard, ProjectProgressCard, ProjectQualityCard, ProjectSafetyCard, ProjectWarehouseCard } from '../../modules/construction/ProjectConstructionCards';
 import { adminApi, projectApi, workflowApi } from '../../services/api';
 import { HttpError } from '../../services/http';
@@ -62,11 +63,12 @@ function Overview({ p }: { p: ProjectDetail }) {
         </CardBody>
       </Card>
       <div className="space-y-4">
+        <InvestorContractCard p={p} />
         <Card>
           <CardHeader title="Giá trị & tiến độ" />
           <CardBody className="space-y-4">
             <dl className="grid grid-cols-2 gap-4">
-              <Info label="Giá trị hợp đồng"><span className="tabular-nums">{fmtMoney(p.contractValue, p.currencyCode)}</span></Info>
+              <Info label={p.investorContract ? `Giá trị hợp đồng (theo ${p.investorContract.contractNo})` : 'Giá trị hợp đồng'}><span className="tabular-nums">{fmtMoney(p.contractValue, p.currencyCode)}</span></Info>
               <Info label="Ngân sách"><span className="tabular-nums">{fmtMoney(p.budgetAmount, p.currencyCode)}</span></Info>
               <Info label="Khởi công">{fmtDate(p.startDate)}</Info>
               <Info label="Hoàn thành KH"><span className={delayed ? 'text-danger' : ''}>{fmtDate(p.plannedEndDate)}</span></Info>

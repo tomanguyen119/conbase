@@ -116,7 +116,12 @@ interface CLine { key: number; boqItemId: string; quantity: string; unitPrice: s
 interface Term { key: number; description: string; termType: string; mode: 'percent' | 'amount'; value: string; dueDays: string }
 let seq = 0;
 
-export function ContractFormDialog({ open, onClose, contract, projectId, onSaved, types }: { open: boolean; onClose: () => void; contract?: ContractDetail; projectId?: number; onSaved: (c: ContractDetail) => void; types?: string[] }) {
+/** Values carried into a new contract from where it is started (project, won tender package). The server re-checks every one of them. */
+export interface ContractPreset {
+  projectLabel?: string; partnerId?: number; partnerLabel?: string; contractName?: string; originalValue?: number | null; tenderPackageId?: number;
+}
+
+export function ContractFormDialog({ open, onClose, contract, projectId, onSaved, types, preset }: { open: boolean; onClose: () => void; contract?: ContractDetail; projectId?: number; onSaved: (c: ContractDetail) => void; types?: string[]; preset?: ContractPreset }) {
   const qc = useQueryClient();
   const [f, setF] = useState({
     contractType: types?.[0] ?? 'SUBCONTRACT', projectId: null as number | null, projectLabel: null as string | null, partnerId: null as number | null, partnerLabel: null as string | null,
@@ -142,10 +147,12 @@ export function ContractFormDialog({ open, onClose, contract, projectId, onSaved
       setLines(c.lines.map(l => ({ key: ++seq, boqItemId: String(l.boqItemId), quantity: String(l.contractQuantity), unitPrice: String(l.unitPrice) })));
       setTerms(c.paymentTerms.map(t => ({ key: ++seq, description: t.description, termType: t.termType, mode: t.percent != null ? 'percent' : 'amount', value: String(t.percent ?? t.amount ?? ''), dueDays: t.dueDays != null ? String(t.dueDays) : '' })));
     } else {
-      setF(s => ({ ...s, contractType: types?.[0] ?? s.contractType, projectId: projectId ?? null, projectLabel: null, partnerId: null, partnerLabel: null, contractName: '', contractNo: '', signedDate: '', effectiveDate: '', expiryDate: '', originalValue: '', note: '' }));
+      setF(s => ({ ...s, contractType: types?.[0] ?? s.contractType, projectId: projectId ?? null, projectLabel: preset?.projectLabel ?? null, partnerId: preset?.partnerId ?? null,
+        partnerLabel: preset?.partnerLabel ?? null, contractName: preset?.contractName ?? '', contractNo: '', signedDate: '', effectiveDate: '', expiryDate: '',
+        originalValue: preset?.originalValue != null ? String(preset.originalValue) : '', note: '' }));
       setLines([]); setTerms([{ key: ++seq, description: 'Thanh toán theo khối lượng nghiệm thu', termType: 'PROGRESS', mode: 'percent', value: '95', dueDays: '30' }]);
     }
-  }, [open, contract, projectId, types]);
+  }, [open, contract, projectId, types, preset]);
   const linesTotal = lines.reduce((s, l) => s + (parseNumber(l.quantity) ?? 0) * (parseNumber(l.unitPrice) ?? 0), 0);
   const byLines = f.pricingType === 'UNIT_PRICE' && lines.length > 0;
   const fromAward = !!contract?.rfqAwardId;
@@ -165,7 +172,7 @@ export function ContractFormDialog({ open, onClose, contract, projectId, onSaved
         signedDate: f.signedDate || null, effectiveDate: f.effectiveDate || null, expiryDate: f.expiryDate || null, currencyCode: contract?.currencyCode ?? 'VND',
         originalValue: byLines ? linesTotal : parseNumber(f.originalValue) ?? 0, vatRate: parseNumber(f.vatRate) ?? 0, advancePercent: parseNumber(f.advancePercent) ?? 0,
         retentionPercent: parseNumber(f.retentionPercent) ?? 0, warrantyMonths: parseNumber(f.warrantyMonths) ?? 0, pricingType: f.pricingType,
-        boqId: contract?.boqId ?? null, rfqAwardId: contract?.rfqAwardId ?? null, workPackageId: contract?.workPackageId ?? null, tenderPackageId: contract?.tenderPackageId ?? null,
+        boqId: contract?.boqId ?? null, rfqAwardId: contract?.rfqAwardId ?? null, workPackageId: contract?.workPackageId ?? null, tenderPackageId: contract?.tenderPackageId ?? preset?.tenderPackageId ?? null,
         ownerUserId: contract?.ownerUserId ?? null, note: f.note.trim() || null, rowVersion: contract?.rowVersion ?? null,
         lines: lines.map(l => ({ boqItemId: Number(l.boqItemId), quantity: parseNumber(l.quantity) ?? 0, unitPrice: parseNumber(l.unitPrice) ?? 0 })),
         paymentTerms: terms.map(t => ({
@@ -183,6 +190,7 @@ export function ContractFormDialog({ open, onClose, contract, projectId, onSaved
       description="Hợp đồng được duyệt theo quy trình CONTRACT; giá trị ghi vào sổ cam kết của dự án (doanh thu hoặc chi phí) khi được duyệt."
       footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={busy} onClick={save}>Lưu nháp</Button></>}>
       {errs._ && <Alert tone="danger" className="mb-3">{errs._}</Alert>}
+      {!contract && preset?.tenderPackageId && <Alert tone="info" className="mb-3">Hợp đồng ký cho gói thầu đã trúng: bên ký là bên mời thầu, giá trị gợi ý theo giá dự thầu đã duyệt.</Alert>}
       <div className="grid gap-4 sm:grid-cols-6">
         <Field label="Loại hợp đồng" required className="sm:col-span-2" error={errs.contractType}>
           <Select value={f.contractType} disabled={!!contract} onChange={e => set({ contractType: e.target.value, partnerId: null, partnerLabel: null })}>{Object.entries(contractKind).filter(([k]) => !types || !!contract || types.includes(k)).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
@@ -191,7 +199,7 @@ export function ContractFormDialog({ open, onClose, contract, projectId, onSaved
           {contract ? <Input value={f.projectLabel ?? ''} disabled /> : <ProjectPicker openOnly value={f.projectId} valueLabel={f.projectLabel} onChange={(id, l) => set({ projectId: id, projectLabel: l })} />}
         </Field>
         <Field label="Đối tác" required className="sm:col-span-3" error={errs.partnerId}>
-          {fromAward ? <Input value={f.partnerLabel ?? ''} disabled /> : <PartnerPicker role={partnerRoleFor(f.contractType)} value={f.partnerId} valueLabel={f.partnerLabel} onChange={(id, l) => set({ partnerId: id, partnerLabel: l })} />}
+          {fromAward || (!contract && preset?.tenderPackageId) ? <Input value={f.partnerLabel ?? ''} disabled /> : <PartnerPicker role={partnerRoleFor(f.contractType)} value={f.partnerId} valueLabel={f.partnerLabel} onChange={(id, l) => set({ partnerId: id, partnerLabel: l })} />}
         </Field>
         <Field label="Số hợp đồng" className="sm:col-span-3" error={errs.contractNo} hint="Bỏ trống để hệ thống cấp số"><Input value={f.contractNo} onChange={e => set({ contractNo: e.target.value })} maxLength={50} /></Field>
         <Field label="Tên hợp đồng" required className="sm:col-span-6" error={errs.contractName}><Input value={f.contractName} onChange={e => set({ contractName: e.target.value })} maxLength={255} /></Field>
