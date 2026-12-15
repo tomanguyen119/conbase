@@ -159,3 +159,15 @@ public sealed class SupplierPaymentRequestsController(SupplierPaymentService svc
     [HttpPost("{id:long}/cancel")]
     public async Task<ActionResult<ApiResponse<SupplierRequestDetail>>> Cancel(long id, Conbase.Application.Rfqs.ReasonInput input) => Ok(await svc.CancelAsync(id, input));
 }
+
+[Route("api/expense-requests")]
+public sealed class ExpenseRequestsController(ExpenseRequestService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<ExpenseRequestListItem>>>> List([FromQuery] ExpenseRequestQuery q) => Ok(await svc.ListAsync(q));
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<ExpenseRequestDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPost] public async Task<ActionResult<ApiResponse<ExpenseRequestDetail>>> Create(ExpenseRequestInput input) => Created(await svc.CreateAsync(input));
+    [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<ExpenseRequestDetail>>> Update(long id, ExpenseRequestInput input) => Ok(await svc.UpdateAsync(id, input));
+    [HttpPost("{id:long}/submit")] public async Task<ActionResult<ApiResponse<ExpenseRequestDetail>>> Submit(long id) => Ok(await svc.SubmitAsync(id));
+    [HttpPost("{id:long}/cancel")]
+    public async Task<ActionResult<ApiResponse<ExpenseRequestDetail>>> Cancel(long id, Conbase.Application.Rfqs.ReasonInput input) => Ok(await svc.CancelAsync(id, input));
+}

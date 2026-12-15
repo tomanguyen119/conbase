@@ -124,3 +124,23 @@ export interface BankAccountInput {
 export interface BankTxnInput { txnDate: string | null; direction: string; amount: number; description: string | null; counterpartyName: string | null; reference: string | null }
 export interface PlanLineInput { payableId: number; amount: number; priority: string | null; sourceBankAccountId: number | null; description: string | null }
 export interface BudgetLineInput { costCodeId: number; wbsItemId: number | null; description: string | null; amount: number }
+
+// ---- expense payment requests (fin.ExpenseRequest) ----------------------------------------------------------------------------------
+export interface ExpenseRequestListItem {
+  id: number; requestNo: string; category: string; projectId: number | null; projectCode: string | null; projectName: string | null; partnerId: number; partnerName: string;
+  requestDate: string; expenseDate: string; invoiceNo: string | null; description: string; subtotalAmount: number; vatAmount: number; totalAmount: number; status: string;
+  createdAt: string; createdByName: string | null;
+}
+export interface ExpenseRequestDetail {
+  id: number; requestNo: string; category: string; projectId: number | null; projectCode: string | null; projectName: string | null; partnerId: number; partnerName: string;
+  partnerTaxCode: string | null; costCodeId: number | null; costCode: string | null; costName: string | null; requestDate: string; expenseDate: string;
+  periodFrom: string | null; periodTo: string | null; dueDate: string | null; invoiceSeries: string | null; invoiceNo: string | null; invoiceDate: string | null;
+  description: string; subtotalAmount: number; vatAmount: number; totalAmount: number; status: string; workflowInstanceId: number | null; payableId: number | null;
+  payableNo: string | null; payableStatus: string | null; payableScheduled: number | null; payablePaid: number | null; approvedAt: string | null; cancelReason: string | null;
+  rowVersion: string; createdAt: string; createdBy: number | null; createdByName: string | null;
+}
+export interface ExpenseRequestInput {
+  projectId: number | null; partnerId: number; category: string; costCodeId: number | null; requestDate: string | null; expenseDate: string | null;
+  periodFrom: string | null; periodTo: string | null; dueDate: string | null; invoiceSeries: string | null; invoiceNo: string | null; invoiceDate: string | null;
+  description: string; subtotalAmount: number; vatAmount: number; rowVersion?: string | null;
+}

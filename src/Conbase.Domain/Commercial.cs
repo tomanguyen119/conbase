@@ -203,4 +203,6 @@ public static class Ledger
     public const string SourceSettlement = "SETTLEMENT";
     /// <summary>Supplier invoice without a purchase order: a direct project expense (INCURRED cost).</summary>
     public const string SourceInvoice = "AP_INVOICE";
+    /// <summary>Approved expense payment request of a project (INCURRED cost, before VAT).</summary>
+    public const string SourceExpense = "EXPENSE";
 }

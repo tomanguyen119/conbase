@@ -542,6 +542,13 @@ Rollback: `database/rollback/V034__price_appendix_deliveries.down.sql` (xóa hà
 
 Rollback: `database/rollback/V035__ap_invoice_lines.down.sql` (xóa 2 bảng mới). Hóa đơn, công nợ, bút toán giữ nguyên – chỉ mất chi tiết dòng và phần ghép. Sao lưu trước, chạy bằng tài khoản migration, rồi xóa dòng V035 trong `dbo.SchemaVersion`.
 
+### Phiếu yêu cầu thanh toán chi phí (V036)
+- Bảng mới `fin.ExpenseRequest` (CompanyId, RequestNo duy nhất theo tenant, ProjectId NULL = chi phí chung của công ty, PartnerId = đơn vị nhận tiền, Category `ELECTRICITY` / `WATER` / `TELECOM` / `RENT` / `FUEL` / `TRANSPORT` / `OFFICE` / `REPAIR` / `FEE` / `OTHER`, CostCodeId NULL → `est.CostCode`, RequestDate, ExpenseDate, PeriodFrom/To (kỳ sử dụng, Từ ≤ Đến), DueDate, InvoiceSeries / InvoiceNo / InvoiceDate (ký hiệu và ngày chỉ có khi có số), Description, SubtotalAmount > 0, 0 ≤ VatAmount ≤ Subtotal, TotalAmount tính sẵn, Status `DRAFT` / `PENDING_APPROVAL` / `APPROVED` / `REJECTED` / `CANCELLED`, WorkflowInstanceId, PayableId (bắt buộc khi `APPROVED`), ApprovedAt, CancelReason, cột kiểm toán, RowVersion).
+- `fin.Payable` thêm cột `ExpenseRequestId` (FK, chỉ mục duy nhất có lọc) – mỗi phiếu tối đa một khoản phải trả loại `EXPENSE`.
+- Chỉ mục theo công ty, dự án, (PartnerId, InvoiceNo), mã chi phí, quy trình, công nợ. Không sửa dữ liệu hiện có.
+
+Rollback: `database/rollback/V036__expense_request.down.sql` (xóa chỉ mục, khóa ngoại, cột `ExpenseRequestId` trên `fin.Payable`, rồi xóa bảng). Khoản phải trả và bút toán đã sinh giữ nguyên (chỉ mất liên kết về phiếu). Sao lưu trước, chạy bằng tài khoản migration, rồi xóa dòng V036 trong `dbo.SchemaVersion`.
+
 ### `core.NotificationTemplate` <sub>ten</sub>
 Mẫu thông báo Email/SMS/In-app
 

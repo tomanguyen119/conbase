@@ -23,6 +23,7 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
     private const string PayableSourceNo = """
         CASE x.SourceType WHEN N'PAYMENT_CLAIM' THEN (SELECT pc.ClaimNo FROM acp.PaymentClaim pc WHERE pc.Id = x.PaymentClaimId)
                           WHEN N'AP_INVOICE' THEN (SELECT ISNULL(i.InvoiceSeries + N'/', N'') + i.InvoiceNo FROM fin.ApInvoice i WHERE i.Id = x.ApInvoiceId)
+                          WHEN N'EXPENSE' THEN (SELECT er.RequestNo FROM fin.ExpenseRequest er WHERE er.Id = x.ExpenseRequestId)
                           ELSE NULL END
         """;
 
@@ -300,7 +301,12 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
         await ScalarAsync<int>("""
             SELECT COUNT(*) FROM fin.ApInvoice WHERE PartnerId = @partnerId AND InvoiceNo = @no AND ISNULL(InvoiceSeries, N'') = ISNULL(@series, N'')
               AND IsDeleted = 0 AND Status <> N'CANCELLED' AND (@excludeId IS NULL OR Id <> @excludeId)
-            """, new { partnerId, series, no, excludeId }) > 0;
+            """, new { partnerId, series, no, excludeId }) > 0
+        // the same bill paid through an expense request (not cancelled / rejected) is not recorded again as a supplier invoice
+        || await ScalarAsync<int>("""
+            SELECT COUNT(*) FROM fin.ExpenseRequest WITH (UPDLOCK, HOLDLOCK) WHERE PartnerId = @partnerId AND InvoiceNo = @no
+              AND ISNULL(InvoiceSeries, N'') = ISNULL(@series, N'') AND IsDeleted = 0 AND Status NOT IN (N'CANCELLED', N'REJECTED')
+            """, new { partnerId, series, no }) > 0;
 
     public Task<long> InsertApInvoiceAsync(long tenantId, long companyId, ApInvoiceInput i, long userId) =>
         ScalarAsync<long>("""

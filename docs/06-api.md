@@ -209,6 +209,15 @@ Giảm giá đã chốt làm giảm giá trị được xuất hóa đơn của 
 
 Kiểm tra ở máy chủ: tạm ứng ≤ giá trị đơn − tạm ứng đã đề nghị; thanh toán chỉ gồm hóa đơn mua của đơn, còn phần chưa lên kế hoạch chi, không nằm trong đề nghị khác (`PAYABLE_IN_REQUEST`); thu hồi ≤ tạm ứng còn lại và ≤ số đề nghị; quyết toán bị chặn (`SETTLEMENT_BLOCKED`) khi còn biên bản chưa xử lý, còn đề nghị khác đang mở, còn thiếu hàng chưa lập biên bản, hóa đơn không khớp giá trị nhận sau giảm giá, tạm ứng đã duyệt chưa chi, hoặc tạm ứng còn lại lớn hơn số còn phải trả. Khi duyệt: tạm ứng → khoản phải trả `ADVANCE`; thanh toán / quyết toán → bù trừ thu hồi vào hóa đơn (không phát sinh tiền); quyết toán → đơn `CLOSED`. Tiền chi vẫn qua kế hoạch thanh toán → lệnh chi.
 
+## Phiếu yêu cầu thanh toán chi phí – `/api/expense-requests`
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/expense-requests[?projectId=&partnerId=&category=&status=&companyOnly=&search=]`, `/{id}` (kèm trạng thái, số đã lên kế hoạch / đã chi của công nợ) | `fin.expense.view` (+ phạm vi; phiếu chi phí chung cần phạm vi công ty) |
+| POST / PUT | `/api/expense-requests`, `/{id}` (Nháp, kèm `rowVersion`) `{projectId?, partnerId, category, costCodeId?, requestDate, expenseDate, periodFrom?, periodTo?, dueDate?, invoiceSeries?, invoiceNo?, invoiceDate?, description, subtotalAmount, vatAmount}` | `fin.expense.create` |
+| POST | `/{id}/submit` – kiểm tra lại hóa đơn trùng và kỳ kế toán rồi trình quy trình `EXPENSE_REQUEST`; `/{id}/cancel` `{reason}` – Nháp: người lập; Đã duyệt: `fin.payable.manage`, hủy công nợ và đảo bút toán | `fin.expense.create` |
+
+Kiểm tra ở máy chủ: dự án đang hoạt động, đơn vị nhận tiền `ACTIVE`, loại chi phí hợp lệ, mã chi phí còn dùng, ngày không ở tương lai, kỳ kế toán chưa khóa (khi có dự án), số tiền nguyên đồng, VAT ≤ tiền trước thuế; cùng đơn vị + ký hiệu + số hóa đơn đã có trên hóa đơn mua vào hoặc phiếu chi phí khác còn hiệu lực → 409 `DUPLICATE_INVOICE` (chiều ngược lại cũng chặn ở `/api/ap-invoices`). Khi duyệt: công nợ phải trả `EXPENSE` (tổng tiền, hạn = hạn thanh toán hoặc ngày duyệt) và, nếu có dự án, sổ chi phí `INCURRED` tiền trước thuế theo ngày phát sinh. Từ chối là kết thúc; trả lại / rút về Nháp. Tiền chi vẫn qua kế hoạch thanh toán → lệnh chi.
+
 ## Đợt giao hàng – `/api/purchase-orders/{id}/deliveries`, `/api/deliveries`
 | Method | Đường dẫn | Quyền |
 |---|---|---|

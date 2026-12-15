@@ -3,7 +3,7 @@ import type { ListParams, PagedResult } from '../types/api';
 import type {
   AcceptanceDetail, AcceptanceInput, AcceptanceListItem, ApInvoiceDetail, ApInvoiceInput, ApInvoiceListItem, ApInvoiceMatchesInput, PoLineForInvoice,
   BankAccountDto, BankAccountInput, BankTxnDto, BankTxnInput,
-  BudgetDetail, BudgetLineInput, BudgetListItem, ClaimDetail, ClaimInput, ClaimListItem, ClaimPreview, CostReport, ForecastDto, LaborImportDto, PayableDetail,
+  BudgetDetail, BudgetLineInput, ExpenseRequestDetail, ExpenseRequestInput, ExpenseRequestListItem, BudgetListItem, ClaimDetail, ClaimInput, ClaimListItem, ClaimPreview, CostReport, ForecastDto, LaborImportDto, PayableDetail,
   PayableListItem, PaymentOrderDto, PlanDetail, PlanLineInput, PlanListItem, ReceivableDetail, ReceivableListItem, SettlementDetail,
 } from '../types/finance';
 
@@ -116,4 +116,13 @@ export const budgetApi = {
   labor: (projectId: number) => http.get<LaborImportDto[]>(`/api/projects/${projectId}/labor-costs`),
   importLabor: (projectId: number, i: { fiscalPeriodId: number; hrOnlineBatchRef: string; employeeCount: number; amount: number }) =>
     http.post<LaborImportDto[]>(`/api/projects/${projectId}/labor-costs`, i),
+};
+
+export const expenseApi = {
+  list: (p: ListParams) => http.get<PagedResult<ExpenseRequestListItem>>('/api/expense-requests', p),
+  get: (id: number) => http.get<ExpenseRequestDetail>(`/api/expense-requests/${id}`),
+  create: (i: ExpenseRequestInput) => http.post<ExpenseRequestDetail>('/api/expense-requests', i),
+  update: (id: number, i: ExpenseRequestInput) => http.put<ExpenseRequestDetail>(`/api/expense-requests/${id}`, i),
+  submit: (id: number) => http.post<ExpenseRequestDetail>(`/api/expense-requests/${id}/submit`),
+  cancel: (id: number, reason: string) => http.post<ExpenseRequestDetail>(`/api/expense-requests/${id}/cancel`, { reason }),
 };

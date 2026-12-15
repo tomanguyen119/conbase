@@ -160,6 +160,10 @@ public static class Permissions
         public const string CashflowView = "fin.cashflow.view";
         /// <summary>S3: expected cash items entered by a person and what-if scenarios (never ledger postings).</summary>
         public const string CashflowManage = "fin.cashflow.manage";
+        /// <summary>Expense payment requests (utilities, rent, fuel, small costs) in scope; company-level ones need company-wide scope.</summary>
+        public const string ExpenseView = "fin.expense.view";
+        /// <summary>Write expense payment requests and send them for approval (approval itself is workflow EXPENSE_REQUEST).</summary>
+        public const string ExpenseCreate = "fin.expense.create";
     }
 
     public static class Acceptance

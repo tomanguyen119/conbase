@@ -33,6 +33,7 @@ public static class RoleTemplates
             || p.StartsWith("doc.document.") && p != Permissions.Document.Manage || p == Permissions.Core.PartnerView || p.StartsWith("ops.") || p.StartsWith("acp.acceptance")
             || p is "pur.request.create" or "est.boq.view" or "ctr.contract.view" or "inv.stock.view" or "fin.budget.view" or "ai.assistant.use" or Permissions.Rfq.View
             || p is Permissions.Purchase.RequestView or Permissions.Purchase.OrderView or Permissions.Subcontract.PackageView or Permissions.Finance.LedgerView
+                or Permissions.Finance.ExpenseView or Permissions.Finance.ExpenseCreate
                 or Permissions.Equipment.View or Permissions.Acceptance.ClaimView or Permissions.Finance.ReportView or Permissions.Finance.ProfitView
                 or Permissions.Finance.CashflowView or Permissions.Report.View or Permissions.Report.Manage or Permissions.Report.DashboardManage
             || p is Permissions.Contract.ClauseAnalyze or Permissions.Contract.ClauseConfirm or Permissions.Contract.ObligationManage
@@ -71,7 +72,7 @@ public static class RoleTemplates
             || p is Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload or "pur.request.create" or "acp.acceptance.manage" or "inv.stock.view"
                 or Permissions.Purchase.RequestView or Permissions.Equipment.View or Permissions.Acceptance.View or Permissions.Bim.View
                 or Permissions.Sustainability.View or Permissions.Sustainability.ActivityManage or Permissions.ClientPortal.View
-                or Permissions.Intelligence.View),
+                or Permissions.Intelligence.View or Permissions.Finance.ExpenseView or Permissions.Finance.ExpenseCreate),
         // least-privilege role for the procurement pilot agents (assigned to agent identities only; read + draft purchase requests)
         ("AI_AGENT_PROCUREMENT", "AI – Agent mua hàng", "Quyền tối thiểu cho agent mua hàng: đọc vật tư, tồn kho, dự án, chi phí, nhà cung cấp; lập đề nghị mua NHÁP",
             p => p is Permissions.Material.View or Permissions.Inventory.StockView or Permissions.Project.View or Permissions.Finance.LedgerView
@@ -204,6 +205,7 @@ public sealed class Bootstrapper(DatabaseOptions db, SeedOptions seed, IPassword
         ("CONTRACT_CLAIM", "Phê duyệt khiếu nại hợp đồng trước khi gửi", DocumentTypes.ContractClaim, "Ban lãnh đạo phê duyệt hồ sơ khiếu nại"),
         ("SUPPLIER_PAYMENT", "Phê duyệt đề nghị tạm ứng / thanh toán / quyết toán nhà cung cấp", DocumentTypes.SupplierPayment, "Ban lãnh đạo phê duyệt đề nghị chi"),
         ("CONTRACT_APPENDIX", "Phê duyệt phụ lục điều chỉnh giá hợp đồng nguyên tắc", DocumentTypes.ContractAppendix, "Ban lãnh đạo phê duyệt phụ lục"),
+        ("EXPENSE_REQUEST", "Phê duyệt phiếu yêu cầu thanh toán chi phí", DocumentTypes.ExpenseRequest, "Ban lãnh đạo phê duyệt chi phí"),
     ];
 
     private static async Task<long> CreateRoleAsync(SqlConnection conn, SqlTransaction tx, long tenantId, long adminId, string code, string name, string desc,

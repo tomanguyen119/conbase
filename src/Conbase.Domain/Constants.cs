@@ -84,10 +84,12 @@ public static class DocumentTypes
     public const string SupplierPayment = "SUPPLIER_PAYMENT";
     /// <summary>Price-adjustment appendix of a framework contract (ctr.Appendix, AppendixType PRICE_ADJUSTMENT).</summary>
     public const string ContractAppendix = "CONTRACT_APPENDIX";
+    /// <summary>Expense payment request: utilities, rent, fuel, small costs without an order or contract (fin.ExpenseRequest).</summary>
+    public const string ExpenseRequest = "EXPENSE_REQUEST";
 
     public static readonly string[] All =
         [ProjectActivation, PurchaseRequest, PurchaseOrder, PaymentPlan, QuoteAward, Contract, Budget, Acceptance, Variation, EstimateAdjustment, TenderPrice,
-         PaymentClaim, FinalSettlement, ContractClaim, SupplierPayment, ContractAppendix];
+         PaymentClaim, FinalSettlement, ContractClaim, SupplierPayment, ContractAppendix, ExpenseRequest];
 }
 
 public static class DocumentCategories

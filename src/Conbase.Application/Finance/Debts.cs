@@ -500,7 +500,7 @@ public sealed class DebtService(IFinanceRepository repo, IAcceptanceRepository c
         if (i.InvoiceDate > clock.Today) throw ValidationException.For("invoiceDate", "Ngày hóa đơn không được ở tương lai.");
         if (i.DueDate is { } due && due < i.InvoiceDate) throw ValidationException.For("dueDate", "Hạn thanh toán phải sau ngày hóa đơn.");
         if (await repo.ApInvoiceNoExistsAsync(i.PartnerId, series, no, id))
-            throw new ConflictException($"Hóa đơn {series}/{no} của nhà cung cấp này đã được ghi nhận.", "DUPLICATE_INVOICE");
+            throw new ConflictException($"Hóa đơn {series}/{no} của nhà cung cấp này đã được ghi nhận (hóa đơn mua vào hoặc phiếu yêu cầu thanh toán chi phí).", "DUPLICATE_INVOICE");
         if (i.PoId is { } poId)
         {
             var po = await repo.PoForInvoiceAsync(me.TenantId, poId, id);

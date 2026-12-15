@@ -194,7 +194,7 @@ Luồng chuẩn:
 | Lệnh thu / phiếu khác | 🟡 | Thu công nợ → giao dịch ngân hàng | Chứng từ thu, phiếu thu / chi khác |
 | Hóa đơn bán ra | ⛔ | Có sẵn bảng `fin.ArInvoice` (chưa dùng) | Toàn bộ |
 | Chứng thư bảo lãnh (CĐT, NCC, nhà thầu) | 🟡 | `ctr.Guarantee` trong từng hợp đồng | Danh sách tập trung, cảnh báo sắp hết hạn |
-| Phiếu yêu cầu thanh toán chi phí (điện, nước…) | ⛔ | Loại công nợ EXPENSE có nhưng không có chỗ lập | Phiếu yêu cầu → duyệt → công nợ phải trả |
+| Phiếu yêu cầu thanh toán chi phí (điện, nước…) | ✅ | `/expense-requests` (V036): phiếu → quy trình `EXPENSE_REQUEST` → công nợ `EXPENSE` + sổ chi phí dự án; chặn trùng hóa đơn với hóa đơn mua vào – mục 16 | Đính kèm ảnh hóa đơn |
 
 ## 7. Luồng Tài sản & thiết bị
 
@@ -225,7 +225,7 @@ Mỗi giai đoạn không phá chức năng đang chạy.
 | GĐ | Nội dung | Vì sao trước |
 |---|---|---|
 | **A. Mua hàng ↔ kho** | ~~Kế hoạch mua hàng + phân công người mua; hợp đồng nguyên tắc → đơn hàng lấy giá; thông báo thủ kho khi duyệt đơn~~ (xong, V032); ~~biên bản sai lệch khi nhập~~ (xong, V033); ~~theo dõi giao hàng, phụ lục điều chỉnh giá~~ (xong, V034); đối chiếu đơn hàng – nhập – hóa đơn | Luồng chạy hằng ngày, nhiều người dùng nhất; đúng 3/7 sơ đồ |
-| **B. Thanh toán tập trung** | ~~Đề nghị tạm ứng / thanh toán / quyết toán NCC~~ (xong, V033); phiếu yêu cầu thanh toán chi phí nhỏ lẻ; bộ hồ sơ thanh toán có checklist + đối chiếu 3 bên; lệnh thu / phiếu khác; hóa đơn bán ra; danh sách chứng thư bảo lãnh + cảnh báo hết hạn | Mọi khoản chi đi đúng một đường, kiểm soát được |
+| **B. Thanh toán tập trung** | ~~Đề nghị tạm ứng / thanh toán / quyết toán NCC~~ (xong, V033); ~~phiếu yêu cầu thanh toán chi phí nhỏ lẻ~~ (xong, V036); bộ hồ sơ thanh toán có checklist + đối chiếu 3 bên; lệnh thu / phiếu khác; hóa đơn bán ra; danh sách chứng thư bảo lãnh + cảnh báo hết hạn | Mọi khoản chi đi đúng một đường, kiểm soát được |
 | **C. Tài sản** | Kho tài sản (tài sản ở kho / công trình nào); phiếu nhập / xuất / điều chuyển tài sản; HĐ mua thiết bị, liên kết HĐ thuê; phiếu yêu cầu tài sản; biên bản thanh lý; kiểm kê tài sản | Phân hệ mới, ít phụ thuộc |
 | **D. Hoàn thiện liên kết** | ~~Dự án ↔ HĐ CĐT~~ (xong, V031); lịch sử kết quả đấu thầu; duyệt tạm ứng; biên bản thanh lý hợp đồng; *Danh mục chung* (ĐVT, mã chi phí, loại tài sản…) | Chuẩn hóa dữ liệu gốc |
 
@@ -296,3 +296,14 @@ Khi lập, sửa hoặc duyệt phiếu yêu cầu vật tư, mỗi vật tư hi
 - **Đề nghị khác**: phần chưa giữ chỗ trên đơn hàng của các phiếu khác của dự án đang chờ duyệt / đã duyệt / đặt một phần (không tính chính phiếu đang xem).
 
 Cảnh báo *Đã đủ* khi tồn kho công trình + đang về + đề nghị khác ≥ số lượng đề nghị (tồn ở kho khác không tính, chỉ gợi ý). **Chỉ tham khảo, không chặn** trình duyệt hay phê duyệt. Quyền `pur.request.view` kèm phạm vi dự án; danh sách theo từng kho (tối đa 10, kho của dự án trước) chỉ hiện cho người có `inv.stock.view`. Chỉ đọc, không ghi dữ liệu, không đổi schema.
+
+## 16. Phiếu yêu cầu thanh toán chi phí (V036)
+
+Chi phí không đi qua đơn hàng (điện, nước, viễn thông, thuê mặt bằng / nhà ở, nhiên liệu, vận chuyển lẻ, văn phòng phẩm, sửa chữa nhỏ, phí – lệ phí):
+
+1. Kỹ sư / giám đốc dự án / kế toán lập phiếu tại **Phiếu yêu cầu → Phiếu yêu cầu thanh toán chi phí**: cho một dự án hoặc là *chi phí chung của công ty* (chỉ người có phạm vi công ty). Hóa đơn không bắt buộc (chi phí không có hóa đơn vẫn lập được); nếu có thì cùng đơn vị + ký hiệu + số không được trùng với hóa đơn mua vào hoặc phiếu khác còn hiệu lực.
+2. Trình duyệt → quy trình `EXPENSE_REQUEST` (mặc định Ban lãnh đạo).
+3. Khi duyệt: sinh **công nợ phải trả `EXPENSE`** (tổng tiền gồm VAT) – từ đây đi chung đường với mọi khoản chi: kế hoạch thanh toán → lệnh chi. Nếu có dự án: ghi **sổ chi phí dự án** `INCURRED` phần trước thuế theo ngày phát sinh và mã chi phí (kỳ kế toán phải còn mở).
+4. Hủy phiếu đã duyệt (kế toán, `fin.payable.manage`): chỉ khi công nợ chưa lên kế hoạch / chưa chi; công nợ bị hủy, bút toán được đảo. Bị từ chối là kết thúc – lập phiếu mới nếu cần.
+
+Còn thiếu: đính kèm ảnh / bản scan hóa đơn trên phiếu; định mức chi phí theo loại.

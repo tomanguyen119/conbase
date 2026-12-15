@@ -102,6 +102,9 @@ const DiscrepancyFormPage = lazy(() => import('./pages/inventory/ReceiptDiscrepa
 const DiscrepancyDetailPage = lazy(() => import('./pages/inventory/ReceiptDiscrepancyPages').then(m => ({ default: m.ReceiptDiscrepancyDetailPage })));
 const PoMatchingPage = lazy(() => import('./pages/purchasing/PoMatchingPages'));
 const PoMatchingDetailPage = lazy(() => import('./pages/purchasing/PoMatchingPages').then(m => ({ default: m.PoMatchingDetailPage })));
+const ExpenseListPage = lazy(() => import('./pages/finance/ExpensePages'));
+const ExpenseFormPage = lazy(() => import('./pages/finance/ExpensePages').then(m => ({ default: m.ExpenseFormPage })));
+const ExpenseDetailPage = lazy(() => import('./pages/finance/ExpensePages').then(m => ({ default: m.ExpenseDetailPage })));
 const SupplierPaymentListPage = lazy(() => import('./pages/purchasing/SupplierPaymentPages'));
 const SupplierPaymentFormPage = lazy(() => import('./pages/purchasing/SupplierPaymentPages').then(m => ({ default: m.SupplierPaymentFormPage })));
 const SupplierPaymentDetailPage = lazy(() => import('./pages/purchasing/SupplierPaymentPages').then(m => ({ default: m.SupplierPaymentDetailPage })));
@@ -261,6 +264,10 @@ const router = createBrowserRouter([
         { path: 'receipt-discrepancies/:id/edit', element: S(<Gate perm={P.inv.stockPost}><DiscrepancyFormPage /></Gate>) },
         { path: 'po-matching', element: S(<Gate perm={[P.pur.orderView, P.fin.payableView]}><PoMatchingPage /></Gate>) },
         { path: 'po-matching/:id', element: S(<Gate perm={[P.pur.orderView, P.fin.payableView]}><PoMatchingDetailPage /></Gate>) },
+        { path: 'expense-requests', element: S(<Gate perm={[P.fin.expenseView]}><ExpenseListPage /></Gate>) },
+        { path: 'expense-requests/new', element: S(<Gate perm={[P.fin.expenseCreate]}><ExpenseFormPage /></Gate>) },
+        { path: 'expense-requests/:id', element: S(<Gate perm={[P.fin.expenseView]}><ExpenseDetailPage /></Gate>) },
+        { path: 'expense-requests/:id/edit', element: S(<Gate perm={[P.fin.expenseCreate]}><ExpenseFormPage /></Gate>) },
         { path: 'supplier-payments', element: S(<Gate perm={[P.pur.orderView, P.fin.payableView]}><SupplierPaymentListPage /></Gate>) },
         { path: 'supplier-payments/new', element: S(<Gate perm={[P.pur.orderManage, P.fin.payableManage]}><SupplierPaymentFormPage /></Gate>) },
         { path: 'supplier-payments/:id', element: S(<Gate perm={[P.pur.orderView, P.fin.payableView]}><SupplierPaymentDetailPage /></Gate>) },
