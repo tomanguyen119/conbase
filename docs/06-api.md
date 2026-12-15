@@ -260,6 +260,19 @@ Mã lỗi: 400 (dữ liệu, dòng sao kê không khớp); 404; 409 `DUPLICATE_B
 
 Mã lỗi: 400 (thiếu kỳ, đến ngày trước từ ngày, quá 366 ngày, quá 5.000 giao dịch); 404 (tài khoản không thuộc công ty). Đối chiếu sao kê (V043): `POST /api/bank-statements/preview` và `POST /api/bank-statements` nhận thêm cột `balanceColumn` (tự nhận cột "Số dư" / "Balance"); bản xem trước trả `balances` `{consistent, order ASC|DESC, opening, closing, closingDate, brokenRowNo, missingCount}`; `GET /api/bank-statements/{id}` trả thêm `openingBalance`, `closingBalance`, `balanceDate`, `bookBalance` (số dư sổ sách đến hết `balanceDate`), `balanceDifference` (sao kê − sổ).
 
+## Chứng từ hồ sơ thanh toán, đối chiếu hợp đồng (V045)
+
+| Phương thức | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/payment-claims/{id}` trả thêm `documents` (danh mục: `docType`, `title`, `isRequired`, `isReceived`, `receivedAt`, `receivedByName`, `documentId` / `documentNo` / `documentTitle`, `note`, `autoSource` – chứng từ tự có từ dữ liệu Conbase, `satisfied`) và `documentsMissing` | `acp.claim.view` |
+| POST | `/api/payment-claims/{id}/documents/init` – tạo danh mục theo mẫu cho hồ sơ lập trước V045 (409 `CHECKLIST_EXISTS` nếu đã có) | `acp.claim.manage` + phạm vi dự án |
+| POST | `/api/payment-claims/{id}/documents` `{title, isRequired}` – thêm chứng từ riêng (hồ sơ Nháp; tối đa 30; tên trùng → 400) | như trên |
+| PUT | `/api/payment-claims/{id}/documents/{itemId}` `{isRequired?, isReceived?, documentId, note}` – đánh dấu đã nhận / bỏ, gắn tài liệu, ghi chú (gửi đủ `documentId`, `note`); đổi bắt buộc chỉ khi Nháp | như trên |
+| DELETE | `/api/payment-claims/{id}/documents/{itemId}` – bỏ khỏi danh mục (Nháp; không bỏ biên bản nghiệm thu) | như trên |
+| GET | `/api/contracts/{id}/reconciliation` – giá trị hợp đồng (gồm phát sinh), nghiệm thu đã duyệt / chờ duyệt, hồ sơ (giá trị, xác nhận, hóa đơn gắn hồ sơ, đã thu / trả), hóa đơn đã ghi sổ, `issues` (`danger`: `OVER_CONTRACT`, `OVER_INVOICED`, `INVOICE_ON_VOID_CLAIM`; `warning`: `INVOICE_AMOUNT`, `INVOICE_VAT`, `NO_INVOICE`, `UNCLAIMED`; `info`: `INVOICE_NOT_LINKED`, `ACCEPTANCE_PENDING`) | `acp.claim.view` + phạm vi dự án + `fin.receivable.view` / `fin.payable.view` theo chiều |
+
+Mọi lệnh ghi trả lại chi tiết hồ sơ. `POST /api/payment-claims/{id}/submit` trả 422 `CLAIM_DOCS_MISSING` (kèm tên chứng từ) khi còn chứng từ bắt buộc chưa có. Mã lỗi khác: 400, 403, 404, 409, 422 `INVALID_STATUS`, `CHECKLIST_LOCKED`.
+
 ## Phân bổ phiếu chi khác cho dự án, kiểm kê quỹ (V044)
 
 | Phương thức | Đường dẫn | Quyền |
@@ -397,6 +410,7 @@ Chỉ đơn đã duyệt trở đi (không nháp / chờ duyệt / hủy). Giá 
 | GET | `/api/payment-claims[?projectId=&contractId=&direction=RECEIVABLE|PAYABLE&contractType=&status=]` (`contractType` ∈ INVESTOR, MAIN_CONTRACTOR, SUBCONTRACT, SUPPLY, SERVICE, EQUIPMENT_RENTAL; giá trị khác → 400), `/{id}` | `acp.claim.view` |
 | POST | `/api/payment-claims/preview` (cùng công thức với lúc lưu), `/`, `PUT /{id}`, `/{id}/submit`, `/{id}/cancel` | `acp.claim.manage` |
 | POST | `/api/payment-claims/{id}/certify` `{certifiedAmount, certifiedDate}`, `/{id}/investor-reject` `{reason}` | `acp.claim.certify` |
+| POST / PUT / DELETE | `/api/payment-claims/{id}/documents[/init\|/{itemId}]`; GET `/api/contracts/{id}/reconciliation` (V045) | `acp.claim.manage`; đối chiếu `acp.claim.view` + quyền công nợ |
 | POST | `/api/contracts/{id}/advance` `{amount?}` (một lần mỗi HĐ) | `fin.payable.manage` / `fin.receivable.manage` |
 | GET / POST | `/api/contracts/{id}/settlement` (lấy / lập nháp); `/api/settlements/{id}`, `/{id}/submit` | `ctr.contract.view` / `ctr.contract.manage` |
 

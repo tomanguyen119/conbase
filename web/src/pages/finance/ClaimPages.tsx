@@ -24,6 +24,7 @@ import type { ClaimDetail, ClaimListItem } from '../../types/finance';
 import { P } from '../../types/permissions';
 import { fmtDate, parseNumber } from '../../utils/format';
 import type { ClaimView } from '../../modules/finance/views';
+import { ClaimChecklistCard } from './ClaimDocumentPages';
 import { claimStatus, contractDirection, payableStatus, receivableStatus } from '../../utils/labels';
 
 /** Create / edit a payment claim from approved, unclaimed acceptances; figures are previewed by the server (single source of the computation). */
@@ -182,7 +183,7 @@ export function ClaimDetailPage() {
     <>
       <PageHeader title={`Hồ sơ thanh toán ${c.claimNo}`}
         meta={<><LabelBadge map={claimStatus} status={c.status} dot /><Badge>Đợt {c.periodNo}</Badge><Badge tone={revenue ? 'success' : 'neutral'}>{revenue ? 'Thu từ chủ đầu tư' : 'Trả thầu phụ / NCC'}</Badge></>}
-        subtitle={<>Hợp đồng <Link to={`/contracts/${c.contractId}`} className="font-medium text-primary hover:underline">{c.contractNo}</Link> – {c.partnerName} · Dự án <Link to={`/projects/${c.projectId}`} className="text-primary hover:underline">{c.projectCode}</Link></>}
+        subtitle={<>Hợp đồng <Link to={`/contracts/${c.contractId}`} className="font-medium text-primary hover:underline">{c.contractNo}</Link> (<Link to={`/contracts/${c.contractId}/reconciliation`} className="text-primary hover:underline">đối chiếu</Link>) – {c.partnerName} · Dự án <Link to={`/projects/${c.projectId}`} className="text-primary hover:underline">{c.projectCode}</Link></>}
         actions={<>
           {canManage && c.status === 'DRAFT' && <>
             <Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setDlg('edit')}>Sửa</Button>
@@ -207,6 +208,7 @@ export function ClaimDetailPage() {
               ...(c.certifiedAmount != null ? [{ label: `Được xác nhận (${fmtDate(c.certifiedDate)})`, value: c.certifiedAmount, strong: true }] : []),
             ]} />
           </CardBody></Card>
+          <ClaimChecklistCard claim={c} canManage={canManage} />
           <Card><CardHeader title="Biên bản nghiệm thu" />
             <ul className="divide-y divide-line">{c.acceptances.map(x => (
               <li key={x.acceptanceId} className="flex items-center justify-between px-4 py-2 text-sm">
@@ -231,7 +233,7 @@ export function ClaimDetailPage() {
       <ClaimFormDialog open={dlg === 'edit'} onClose={() => setDlg(null)} initial={c} />
       <CertifyDialog claim={c} open={dlg === 'certify'} onClose={() => setDlg(null)} />
       <ConfirmDialog open={dlg === 'submit'} title="Trình duyệt hồ sơ" confirmLabel="Trình duyệt" onClose={() => setDlg(null)}
-        message={revenue ? 'Sau khi duyệt nội bộ, hồ sơ chuyển sang "Đã gửi CĐT" để chờ xác nhận.' : 'Sau khi duyệt, hồ sơ được xác nhận và tạo công nợ phải trả để đưa vào kế hoạch chi.'}
+        message={(c.documentsMissing > 0 ? `Lưu ý: còn thiếu ${c.documentsMissing} chứng từ bắt buộc – hệ thống sẽ từ chối trình duyệt. ` : '') + (revenue ? 'Sau khi duyệt nội bộ, hồ sơ chuyển sang "Đã gửi CĐT" để chờ xác nhận.' : 'Sau khi duyệt, hồ sơ được xác nhận và tạo công nợ phải trả để đưa vào kế hoạch chi.')}
         onConfirm={() => claimApi.submit(c.id).then(() => act.run(async () => null, 'Đã trình duyệt.'))} />
       <ConfirmDialog open={dlg === 'cancel'} title="Hủy hồ sơ nháp" tone="danger" confirmLabel="Hủy hồ sơ" onClose={() => setDlg(null)}
         message="Các biên bản nghiệm thu được trả lại để đưa vào hồ sơ khác." onConfirm={() => claimApi.cancel(c.id).then(() => act.run(async () => null, 'Đã hủy hồ sơ.'))} />

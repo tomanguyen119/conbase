@@ -17,9 +17,22 @@ public sealed class AcceptancesController(AcceptanceService svc) : ApiController
     [HttpPost("{id:long}/revoke")] public async Task<ActionResult<ApiResponse<AcceptanceDetail>>> Revoke(long id, ReasonInput input) => Ok(await svc.RevokeAsync(id, input.Reason));
 }
 
-[Route("api/payment-claims")]
-public sealed class PaymentClaimsController(ClaimService svc) : ApiControllerBase
+[Route("api/contracts/{id:long}/reconciliation")]
+public sealed class ContractReconciliationController(ReconciliationService svc) : ApiControllerBase
 {
+    /// <summary>Contract – acceptance – payment claim – invoice reconciliation (V045, read only).</summary>
+    [HttpGet] public async Task<ActionResult<ApiResponse<ContractReconciliation>>> Get(long id) => Ok(await svc.GetAsync(id));
+}
+
+[Route("api/payment-claims")]
+public sealed class PaymentClaimsController(ClaimService svc, ClaimDocumentService docs) : ApiControllerBase
+{
+    // document checklist (V045): every change returns the refreshed claim
+    [HttpPost("{id:long}/documents/init")] public async Task<ActionResult<ApiResponse<ClaimDetail>>> InitDocuments(long id) { await docs.InitAsync(id); return Ok(await svc.GetAsync(id)); }
+    [HttpPost("{id:long}/documents")] public async Task<ActionResult<ApiResponse<ClaimDetail>>> AddDocument(long id, ClaimDocumentNew input) { await docs.AddAsync(id, input); return Ok(await svc.GetAsync(id)); }
+    [HttpPut("{id:long}/documents/{itemId:long}")] public async Task<ActionResult<ApiResponse<ClaimDetail>>> UpdateDocument(long id, long itemId, ClaimDocumentUpdate input) { await docs.UpdateAsync(id, itemId, input); return Ok(await svc.GetAsync(id)); }
+    [HttpDelete("{id:long}/documents/{itemId:long}")] public async Task<ActionResult<ApiResponse<ClaimDetail>>> RemoveDocument(long id, long itemId) { await docs.DeleteAsync(id, itemId); return Ok(await svc.GetAsync(id)); }
+
     [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<ClaimListItem>>>> List([FromQuery] ClaimQuery q) => Ok(await svc.ListAsync(q));
     [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<ClaimDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
     [HttpPost("preview")] public async Task<ActionResult<ApiResponse<ClaimPreview>>> Preview(ClaimInput input) => Ok(await svc.PreviewAsync(input));

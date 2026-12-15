@@ -389,3 +389,10 @@ Sổ chỉ đọc dữ liệu đã có – không thêm chức năng ghi tiền 
 **Kiểm kê quỹ:** trang quỹ tiền mặt → *Kiểm kê quỹ* → *Lập biên bản kiểm kê*: đếm theo mệnh giá → máy chủ chốt số dư sổ quỹ đến hết ngày kiểm kê, lưu chênh lệch (thực tế − sổ). Biên bản không đổi số dư. Có chênh lệch → *Lập phiếu thu xử lý thừa* (thu khác) / *Lập phiếu chi xử lý thiếu* (chi khác) đúng số tiền, đúng quỹ; sau đó số dư sổ = tiền thực tế. Một biên bản một phiếu; hủy phiếu thì biên bản trở lại *Chưa xử lý*; biên bản đã xử lý không hủy được. In theo mẫu 08a-TT.
 
 Còn thiếu: phân bổ tự động theo tỷ lệ (doanh thu / dư nợ vay theo dự án), kiểm kê quỹ ngoại tệ (mẫu 08b-TT), biên bản kiểm kê định kỳ bắt buộc (nhắc lịch).
+
+## 24. Chứng từ hồ sơ thanh toán, đối chiếu hợp đồng – nghiệm thu – hóa đơn (V045)
+
+**Chứng từ:** lập hồ sơ thanh toán → danh mục chứng từ theo mẫu của chiều thu / chi (biên bản nghiệm thu bắt buộc và tự có từ các biên bản trong hồ sơ). Kế toán đặt thêm chứng từ bắt buộc theo hợp đồng, thêm chứng từ riêng; khi nhận bản ký → *Đã nhận* (gắn tài liệu đã tải lên mục Tài liệu nếu có). Trình duyệt bị chặn khi còn chứng từ bắt buộc chưa có. Sau khi trình duyệt danh mục cố định, vẫn đánh dấu đã nhận được (ví dụ hóa đơn nhận sau khi chủ đầu tư xác nhận). Hóa đơn GTGT tự được coi là đã có khi có hóa đơn đã ghi sổ gắn hồ sơ.
+
+**Đối chiếu:** hợp đồng → *Thanh toán & quyết toán* → *Đối chiếu HĐ – nghiệm thu – hóa đơn*: một màn hình so giá trị hợp đồng ↔ nghiệm thu đã duyệt ↔ hồ sơ (đề nghị, xác nhận) ↔ hóa đơn (trước thuế, VAT) ↔ đã thu / trả. Chênh lệch được liệt kê: nghiệm thu vượt hợp đồng, hóa đơn vượt nghiệm thu, hóa đơn gắn hồ sơ đã hủy (sai lệch); hóa đơn khác giá trị / VAT hồ sơ, hồ sơ đã xác nhận chưa có hóa đơn, nghiệm thu đã duyệt chưa vào hồ sơ (cần xử lý); hóa đơn chưa gắn hồ sơ, nghiệm thu chờ duyệt (lưu ý). Chỉ đọc, không thay đổi số liệu.
+

@@ -17,6 +17,26 @@ export interface ClaimAcceptanceDto {
 }
 export interface ClaimDetail {
   id: number; claimNo: string; contractId: number; contractNo: string; contractName: string; projectId: number; projectCode: string; projectName: string; partnerId: number; partnerName: string; direction: string; periodNo: number; claimDate: string; grossAmount: number; advanceRecovery: number; retentionAmount: number; deductions: number; vatAmount: number; netAmount: number; certifiedAmount: number | null; certifiedDate: string | null; workflowInstanceId: number | null; status: string; rowVersion: string; createdAt: string; createdBy: number | null; createdByName: string | null; contractValue: number; advancePercent: number; retentionPercent: number; vatRate: number; payableId: number | null; payableNo: string | null; receivableId: number | null; receivableNo: string | null; debtAmount: number | null; debtSettled: number | null; debtStatus: string | null; acceptances: ClaimAcceptanceDto[];
+  /** Document checklist (V045); empty for a claim recorded before the checklist existed. */
+  documents: ClaimDocumentDto[]; documentsMissing: number;
+}
+/** A document of the claim's checklist; autoSource = satisfied from data in Conbase (acceptance minutes, posted invoice). */
+export interface ClaimDocumentDto {
+  id: number; sortOrder: number; docType: string; title: string; isRequired: boolean; isReceived: boolean; receivedAt: string | null; receivedByName: string | null;
+  documentId: number | null; documentNo: string | null; documentTitle: string | null; note: string | null; autoSource: string | null; satisfied: boolean;
+}
+export interface ReconClaim {
+  claimId: number; claimNo: string; periodNo: number; claimDate: string; status: string; grossAmount: number; vatAmount: number; netAmount: number; certifiedAmount: number | null;
+  acceptanceNos: string | null; invoiceCount: number; invoiceNos: string | null; invoiceSubtotal: number; invoiceVat: number; debtAmount: number | null; debtSettled: number | null;
+}
+export interface ReconAcceptance { id: number; acceptanceNo: string; acceptanceDate: string; totalAmount: number; status: string }
+export interface ReconInvoice { id: number; invoiceNo: string; invoiceDate: string; subtotalAmount: number; vatAmount: number; claimId: number | null; claimNo: string | null; claimStatus: string | null }
+export interface ReconIssue { code: string; severity: 'danger' | 'warning' | 'info'; message: string; claimId: number | null }
+/** Contract – acceptance – claim – invoice on one screen (V045). */
+export interface ContractReconciliation {
+  contractId: number; contractNo: string; contractName: string; direction: string; projectId: number; projectCode: string; partnerName: string; status: string;
+  originalValue: number; variationValue: number; vatRate: number; currentValue: number; acceptances: ReconAcceptance[]; claims: ReconClaim[]; invoices: ReconInvoice[]; issues: ReconIssue[];
+  acceptedApproved: number; acceptedPending: number; claimed: number; certified: number; invoicedSubtotal: number; invoicedVat: number; settled: number;
 }
 export interface ClaimPreview {
   grossAmount: number; advanceRecovery: number; advanceOutstanding: number; retentionAmount: number; deductions: number; vatAmount: number; netAmount: number;

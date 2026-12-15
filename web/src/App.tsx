@@ -127,6 +127,7 @@ const EquipmentDetailPage = lazy(() => import('./pages/equipment/EquipmentPages'
 const AcceptanceListPage = lazy(() => import('./pages/finance/AcceptancePages').then(m => ({ default: m.AcceptanceListPage })));
 const AcceptanceDetailPage = lazy(() => import('./pages/finance/AcceptancePages').then(m => ({ default: m.AcceptanceDetailPage })));
 const ClaimListPage = lazy(() => import('./pages/finance/ClaimPages').then(m => ({ default: m.ClaimListPage })));
+const ContractReconciliationPage = lazy(() => import('./pages/finance/ClaimDocumentPages').then(m => ({ default: m.ContractReconciliationPage })));
 const ClaimDetailPage = lazy(() => import('./pages/finance/ClaimPages').then(m => ({ default: m.ClaimDetailPage })));
 const CashflowPage = lazy(() => import('./pages/finance/CashflowPages').then(m => ({ default: m.CashflowPage })));
 const PayableListPage = lazy(() => import('./pages/finance/DebtPages').then(m => ({ default: m.PayableListPage })));
@@ -344,6 +345,7 @@ const router = createBrowserRouter([
         { path: 'contracts', element: S(<Gate perm={P.ctr.view}><ContractListPage /></Gate>) },
         ...contractKinds.map(k => ({ path: k.path.slice(1), element: S(<Gate perm={P.ctr.view}><ContractListPage key={k.key} kind={k.key} /></Gate>) })),
         { path: 'contracts/:id', element: S(<Gate perm={P.ctr.view}><ContractDetailPage /></Gate>) },
+        { path: 'contracts/:id/reconciliation', element: S(<Gate perm={P.acp.claimView}><ContractReconciliationPage /></Gate>) },
         { path: 'contract-appendices/:id', element: S(<Gate perm={P.ctr.view}><ContractAppendixRedirect /></Gate>) },
         { path: 'variations/:id', element: S(<Gate perm={P.ctr.view}><VariationPage /></Gate>) },
         { path: 'guarantees', element: S(<Gate perm={P.ctr.view}><GuaranteeListPage /></Gate>) },

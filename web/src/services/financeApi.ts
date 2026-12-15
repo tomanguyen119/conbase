@@ -4,7 +4,7 @@ import type {
 import type {
   AcceptanceDetail, AcceptanceInput, ArInvoiceDetail, ArInvoiceInput, ArInvoiceListItem, ArInvoiceSummary, UninvoicedClaim, AcceptanceListItem, ApInvoiceDetail, ApInvoiceInput, ApInvoiceListItem, ApInvoiceMatchesInput, PoLineForInvoice,
   BankAccountDto, BankAccountInput, BankBook, BankTxnDto, BankTxnInput,
-  BudgetDetail, BudgetLineInput, ExpenseRequestDetail, ExpenseRequestInput, ExpenseRequestListItem, BudgetListItem, ClaimDetail, ClaimInput, ClaimListItem, ClaimPreview, CostReport, ForecastDto, LaborImportDto, PayableDetail,
+  BudgetDetail, BudgetLineInput, ExpenseRequestDetail, ExpenseRequestInput, ExpenseRequestListItem, BudgetListItem, ClaimDetail, ClaimInput, ContractReconciliation, ClaimListItem, ClaimPreview, CostReport, ForecastDto, LaborImportDto, PayableDetail,
   PayableListItem, PaymentOrderDto, PlanDetail, PlanLineInput, PlanListItem, ReceivableDetail, ReceivableListItem, SettlementDetail,
   ReceiptVoucherDetail, ReceiptVoucherInput, ReceiptVoucherListItem, ReceiptVoucherSummary,
   BankStatementDetail, BankStatementListItem, StatementColumnMap, StatementLineCandidates, StatementLineDto, StatementPreview,
@@ -30,6 +30,12 @@ export const claimApi = {
   cancel: (id: number) => http.post<ClaimDetail>(`/api/payment-claims/${id}/cancel`),
   certify: (id: number, i: { certifiedAmount: number; certifiedDate: string | null }) => http.post<ClaimDetail>(`/api/payment-claims/${id}/certify`, i),
   investorReject: (id: number, reason: string) => http.post<ClaimDetail>(`/api/payment-claims/${id}/investor-reject`, { reason }),
+  initDocuments: (id: number) => http.post<ClaimDetail>(`/api/payment-claims/${id}/documents/init`),
+  addDocument: (id: number, i: { title: string; isRequired: boolean }) => http.post<ClaimDetail>(`/api/payment-claims/${id}/documents`, i),
+  updateDocument: (id: number, itemId: number, i: { isRequired?: boolean; isReceived?: boolean; documentId: number | null; note: string | null }) =>
+    http.put<ClaimDetail>(`/api/payment-claims/${id}/documents/${itemId}`, i),
+  removeDocument: (id: number, itemId: number) => http.del<ClaimDetail>(`/api/payment-claims/${id}/documents/${itemId}`),
+  reconciliation: (contractId: number) => http.get<ContractReconciliation>(`/api/contracts/${contractId}/reconciliation`),
 };
 
 export const settlementApi = {

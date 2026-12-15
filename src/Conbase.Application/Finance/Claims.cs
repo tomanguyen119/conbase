@@ -27,7 +27,12 @@ public sealed record ClaimDetail(long Id, string ClaimNo, long ContractId, strin
     long? WorkflowInstanceId, string Status, string RowVersion, DateTime CreatedAt, long? CreatedBy, string? CreatedByName,
     decimal ContractValue, decimal AdvancePercent, decimal RetentionPercent, decimal VatRate,
     long? PayableId, string? PayableNo, long? ReceivableId, string? ReceivableNo, decimal? DebtAmount, decimal? DebtSettled, string? DebtStatus,
-    IReadOnlyList<ClaimAcceptanceDto> Acceptances);
+    IReadOnlyList<ClaimAcceptanceDto> Acceptances)
+{
+    /// <summary>Document checklist (V045); empty for a claim made before V045 until its checklist is created.</summary>
+    public IReadOnlyList<ClaimDocumentDto> Documents { get; init; } = [];
+    public int DocumentsMissing => Documents.Count(d => d.IsRequired && !d.Satisfied);
+}
 public sealed record ClaimInput(long ContractId, DateOnly? ClaimDate, IReadOnlyList<long> AcceptanceIds, decimal? AdvanceRecovery, decimal? Deductions,
     string? RowVersion = null);
 public sealed record CertifyInput(decimal CertifiedAmount, DateOnly? CertifiedDate);
@@ -89,7 +94,8 @@ public interface IClaimRepository
 /// receivable only when the investor's certified amount is recorded.
 /// </summary>
 public sealed class ClaimService(IClaimRepository repo, IAcceptanceRepository contracts, IFinanceRepository finance, ICurrentUser me,
-    IAuthorizationService authz, IDbSession db, IAuditService audit, INumberingService numbering, WorkflowService workflow, IClock clock)
+    IAuthorizationService authz, IDbSession db, IAuditService audit, INumberingService numbering, WorkflowService workflow, IClock clock,
+    ClaimDocumentService checklist)
 {
     public async Task<PagedResult<ClaimListItem>> ListAsync(ClaimQuery q)
     {
@@ -105,7 +111,13 @@ public sealed class ClaimService(IClaimRepository repo, IAcceptanceRepository co
     public async Task<ClaimDetail> GetAsync(long id)
     {
         await RowAsync(id, Permissions.Acceptance.ClaimView);
-        return (await repo.GetAsync(me.TenantId, id))!;
+        return await DetailAsync(id);
+    }
+
+    private async Task<ClaimDetail> DetailAsync(long id)
+    {
+        var d = (await repo.GetAsync(me.TenantId, id))!;
+        return d with { Documents = await checklist.ChecklistAsync(id, d.Direction) };
     }
 
     public async Task<ClaimPreview> PreviewAsync(ClaimInput input)
@@ -126,10 +138,11 @@ public sealed class ClaimService(IClaimRepository repo, IAcceptanceRepository co
             var period = await repo.NextPeriodNoAsync(c.Id);
             var newId = await repo.InsertAsync(me.TenantId, me.CompanyId, no, locked, DirectionOf(locked), period, values, me.UserId);
             await repo.ReplaceAcceptancesAsync(me.TenantId, newId, acceptances, me.UserId);
+            await checklist.SeedAsync(newId, DirectionOf(locked));
             await audit.WriteAsync("CREATE", "acp.PaymentClaim", newId, null, new { c.Id, period, values, acceptances = acceptances.Select(a => a.Id) });
             return newId;
         });
-        return (await repo.GetAsync(me.TenantId, id))!;
+        return await DetailAsync(id);
     }
 
     public async Task<ClaimDetail> UpdateAsync(long id, ClaimInput input)
@@ -146,13 +159,16 @@ public sealed class ClaimService(IClaimRepository repo, IAcceptanceRepository co
             await repo.ReplaceAcceptancesAsync(me.TenantId, id, acceptances, me.UserId);
             await audit.WriteAsync("UPDATE", "acp.PaymentClaim", id, null, new { values, acceptances = acceptances.Select(a => a.Id) });
         });
-        return (await repo.GetAsync(me.TenantId, id))!;
+        return await DetailAsync(id);
     }
 
     public async Task<ClaimDetail> SubmitAsync(long id)
     {
         var row = await EditableAsync(id);
         if (row.NetAmount <= 0) throw new BusinessRuleException("CLAIM_NOT_POSITIVE", "Giá trị thanh toán của hồ sơ phải > 0.");
+        var missing = await checklist.MissingAsync(id, row.Direction);
+        if (missing.Count > 0)
+            throw new BusinessRuleException("CLAIM_DOCS_MISSING", $"Thiếu chứng từ bắt buộc: {string.Join("; ", missing)}.");
         await db.InTransactionAsync(async () =>
         {
             var c = (await contracts.ContractAsync(me.TenantId, row.ContractId, forUpdate: true))!;
@@ -164,7 +180,7 @@ public sealed class ClaimService(IClaimRepository repo, IAcceptanceRepository co
             await repo.SetWorkflowAsync(id, instanceId, me.UserId);
             await audit.WriteAsync("SUBMIT", "acp.PaymentClaim", id, new { row.Status }, new { Status = ClaimStatus.PendingApproval, instanceId });
         });
-        return (await repo.GetAsync(me.TenantId, id))!;
+        return await DetailAsync(id);
     }
 
     public async Task<ClaimDetail> CancelAsync(long id)
@@ -176,7 +192,7 @@ public sealed class ClaimService(IClaimRepository repo, IAcceptanceRepository co
             await repo.SetStatusAsync(id, ClaimStatus.Cancelled, me.UserId);
             await audit.WriteAsync("CANCEL", "acp.PaymentClaim", id, new { row.Status }, new { Status = ClaimStatus.Cancelled });
         });
-        return (await repo.GetAsync(me.TenantId, id))!;
+        return await DetailAsync(id);
     }
 
     /// <summary>Records the investor's certification of a submitted RECEIVABLE claim and creates the receivable for the certified amount.</summary>
@@ -202,7 +218,7 @@ public sealed class ClaimService(IClaimRepository repo, IAcceptanceRepository co
             await audit.WriteAsync("CERTIFY", "acp.PaymentClaim", id, new { locked.Status },
                 new { Status = ClaimStatus.Certified, input.CertifiedAmount, date, receivableId = rid, no });
         });
-        return (await repo.GetAsync(me.TenantId, id))!;
+        return await DetailAsync(id);
     }
 
     /// <summary>The investor refused a submitted claim: acceptances are released for a new claim.</summary>
@@ -220,7 +236,7 @@ public sealed class ClaimService(IClaimRepository repo, IAcceptanceRepository co
             await repo.SetStatusAsync(id, ClaimStatus.Rejected, me.UserId);
             await audit.WriteAsync("INVESTOR_REJECT", "acp.PaymentClaim", id, new { locked.Status }, new { Status = ClaimStatus.Rejected, reason = why });
         });
-        return (await repo.GetAsync(me.TenantId, id))!;
+        return await DetailAsync(id);
     }
 
     public static string DirectionOf(ContractRef c) => c.Direction == "REVENUE" ? "RECEIVABLE" : "PAYABLE";

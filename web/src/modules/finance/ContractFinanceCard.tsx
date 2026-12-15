@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { FileCheck2, HandCoins, RefreshCw, Send } from 'lucide-react';
+import { FileCheck2, HandCoins, RefreshCw, Scale, Send } from 'lucide-react';
 import { Alert, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, Input, Modal, PageLoader, Textarea } from '../../design-system';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { LabelBadge } from '../../components/StatusBadge';
@@ -63,8 +63,11 @@ export function ContractFinanceCard({ c }: { c: ContractDetail }) {
       <div className="space-y-4">
         {act.err && <Alert tone="danger">{act.err}</Alert>}
         <Card>
-          <CardHeader title="Hồ sơ thanh toán" actions={canAdvance && c.status === 'ACTIVE' && c.advancePercent > 0 && !hasAdvance &&
-            <Button size="sm" variant="secondary" icon={<HandCoins className="h-4 w-4" />} onClick={() => setDlg('advance')}>Tạm ứng</Button>} />
+          <CardHeader title="Hồ sơ thanh toán" actions={<div className="flex flex-wrap gap-2">
+            {canClaims && canDebts && <Link to={`/contracts/${c.id}/reconciliation`} className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-sm font-medium text-primary hover:bg-surface-muted">
+              <Scale className="h-4 w-4" aria-hidden />Đối chiếu HĐ – nghiệm thu – hóa đơn</Link>}
+            {canAdvance && c.status === 'ACTIVE' && c.advancePercent > 0 && !hasAdvance &&
+            <Button size="sm" variant="secondary" icon={<HandCoins className="h-4 w-4" />} onClick={() => setDlg('advance')}>Tạm ứng</Button>}</div>} />
           {!canClaims ? <EmptyState title="Bạn không có quyền xem hồ sơ thanh toán" /> : claims.isLoading ? <PageLoader /> : (claims.data?.items ?? []).length === 0 ? <EmptyState title="Chưa có hồ sơ thanh toán" /> : (
             <ul className="divide-y divide-line">{claims.data!.items.map(x => (
               <li key={x.id} className="flex items-center justify-between gap-2 px-4 py-2 text-sm">
