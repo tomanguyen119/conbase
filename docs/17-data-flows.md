@@ -167,7 +167,7 @@ Luồng chuẩn:
 | Phiếu nhập theo đơn hàng, không vượt số đặt | ✅ | `/api/stock-documents/from-po/{poId}`, QC đạt / không đạt từng dòng | – |
 | Ghi nhận thiếu / thừa / lỗi + biên bản xử lý | ✅ | Biên bản sai lệch giao nhận (V033): số đặt / theo phiếu giao / thực nhận / đạt, loại sai lệch; thủ kho xác nhận → phòng vật tư chốt trả lại / giao bù / giảm giá / chấp nhận; giảm giá trừ vào giá trị xuất hóa đơn | Trả hàng hỏng vẫn lập bằng phiếu trả hàng NCC (có sẵn) |
 | Cập nhật tồn kho | ✅ | `inv.StockLedger` bất biến | – |
-| Đối chiếu đơn hàng – nhập kho – hóa đơn | ✅ | Màn hình **Đối chiếu đơn hàng – hóa đơn** (`/po-matching`): mỗi đơn đã duyệt so giá trị đặt – thực nhận ròng (trừ hàng trả lại, giảm giá theo biên bản sai lệch đã xử lý) – hóa đơn đã ghi sổ, chưa VAT, sai số 1 đồng; kết quả *Hóa đơn vượt hàng nhận* / *Hàng về chưa đủ hóa đơn* / *Chờ giao hàng* / *Đã khớp*, thẻ tổng có tổng giá trị chênh; chi tiết từng dòng, phiếu nhập / trả, hóa đơn, biên bản. Cùng công thức với tình hình thanh toán đơn hàng (quyết toán NCC) | Hóa đơn mua vào chỉ ghi theo tổng tiền (không theo dòng) nên đối chiếu ở mức giá trị đơn hàng |
+| Đối chiếu đơn hàng – nhập kho – hóa đơn | ✅ | Màn hình **Đối chiếu đơn hàng – hóa đơn** (`/po-matching`): mỗi đơn đã duyệt so giá trị đặt – thực nhận ròng (trừ hàng trả lại, giảm giá theo biên bản sai lệch đã xử lý) – hóa đơn đã ghi sổ, chưa VAT, sai số 1 đồng; kết quả *Hóa đơn vượt hàng nhận* / *Hàng về chưa đủ hóa đơn* / *Chờ giao hàng* / *Đã khớp*, thẻ tổng có tổng giá trị chênh; chi tiết từng dòng, phiếu nhập / trả, hóa đơn, biên bản. Cùng công thức với tình hình thanh toán đơn hàng (quyết toán NCC). Hóa đơn nhập dòng và ghép với dòng đơn hàng thì đối chiếu thêm theo mặt hàng (xem mục 14) | Đối chiếu theo mặt hàng chỉ có khi kế toán ghép dòng; hóa đơn chỉ ghi tổng vẫn đối chiếu ở mức giá trị đơn hàng |
 | Xuất kho cho thi công → chi phí dự án | ✅ | Xuất kho có hạng mục WBS → chi phí thực hiện | – |
 
 ## 6. Luồng Thanh toán tập trung (Kế toán & tài chính)
@@ -275,4 +275,14 @@ Mỗi giai đoạn không phá chức năng đang chạy.
 - Màn hình **Đối chiếu đơn hàng – hóa đơn** trong nhóm Mua hàng (quyền xem đơn hàng **hoặc** xem công nợ phải trả, trong phạm vi dự án). Chỉ đọc: sai lệch được sửa ở nơi phát sinh (hóa đơn mua vào, phiếu nhập / trả hàng, biên bản sai lệch).
 - Công thức dùng chung với *Tình hình thanh toán đơn hàng* (V033): thực nhận ròng = (đã nhận − đã trả) × đơn giá; giá trị được xuất hóa đơn = thực nhận ròng − giảm giá theo biên bản đã xử lý; chênh lệch = hóa đơn đã ghi sổ − giá trị được xuất hóa đơn.
 - Thứ tự mặc định: hóa đơn vượt trước, rồi hàng về chưa đủ hóa đơn, chênh lệch lớn lên đầu. Lối vào thêm: tab *Thanh toán NCC* của đơn hàng.
+
+## 14. Dòng hóa đơn mua vào (V035)
+
+Hóa đơn của nhà cung cấp hiếm khi giống bên mua: tên hàng khác, đơn vị khác (tấn – bao, cây – kg), gộp nhiều mặt hàng hoặc gộp cả vận chuyển, thêm dòng chiết khấu. Vì vậy:
+
+- **Dòng hóa đơn ghi đúng như in trên hóa đơn** (`fin.ApInvoiceLine`): tên, đơn vị chữ tự do, số lượng / đơn giá có thể trống, chiết khấu là số âm. Không gắn vật tư. **Không bắt buộc**: hóa đơn chỉ có tổng tiền vẫn nhập, ghi sổ, thanh toán như trước. Có dòng thì tổng phải khớp tiền hàng và VAT của hóa đơn.
+- **Ghép với dòng đơn hàng là bước riêng, tùy chọn** (`fin.ApInvoiceLineMatch`, nhiều – nhiều): một dòng hóa đơn chia cho nhiều dòng đơn hàng (hàng gộp), nhiều dòng hóa đơn vào một dòng đơn hàng (giao nhiều đợt). Số lượng ghép **theo đơn vị của đơn hàng** – người dùng quy đổi (2 tấn = 40 bao 50 kg). Không ghép dòng chiết khấu; tổng tiền ghép của một dòng ≤ thành tiền dòng; tổng số lượng ghép trên các hóa đơn chưa hủy (cả nháp) ≤ số lượng đặt (`MATCH_EXCEEDS_ORDER`, khóa đơn hàng khi lưu phần ghép để hai người ghép cùng lúc không vượt).
+- **Ghép không đổi tiền**: không đụng công nợ, bút toán hay hạn mức `INVOICE_EXCEEDS_PO`; vì vậy làm được cả sau khi ghi sổ. Hóa đơn hủy thì phần ghép không còn được tính.
+- **Đối chiếu 3 bên theo mặt hàng**: từ dòng hóa đơn đã ghi sổ, mỗi dòng đơn hàng có *Hóa đơn ghép* (số lượng, tiền) và cảnh báo *Vượt thực nhận* khi số lượng ghép > thực nhận ròng; phần tiền hàng chưa ghép (hóa đơn chỉ ghi tổng, vận chuyển, chiết khấu) hiện riêng để không lẫn với sai lệch hàng hóa. Trạng thái đối chiếu của đơn vẫn tính theo giá trị như mục 13.
+- Sửa hóa đơn nháp thay toàn bộ dòng (giữ phần ghép đã có của từng dòng; đổi đơn hàng thì bỏ ghép). Nhật ký: `CREATE` / `UPDATE` (kèm dòng), `MATCH`.
 

@@ -72,6 +72,9 @@ public sealed class ApInvoicesController(DebtService svc) : ApiControllerBase
     [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<ApInvoiceDetail>>> Update(long id, ApInvoiceInput input) => Ok(await svc.UpdateApInvoiceAsync(id, input));
     [HttpPost("{id:long}/post")] public async Task<ActionResult<ApiResponse<ApInvoiceDetail>>> Post(long id) => Ok(await svc.PostApInvoiceAsync(id));
     [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<ApInvoiceDetail>>> Cancel(long id, ReasonInput input) => Ok(await svc.CancelApInvoiceAsync(id, input.Reason));
+    [HttpPut("{id:long}/matches")] public async Task<ActionResult<ApiResponse<ApInvoiceDetail>>> Matches(long id, ApInvoiceMatchesInput input) => Ok(await svc.UpdateInvoiceMatchesAsync(id, input));
+    [HttpGet("po-lines/{poId:long}")] public async Task<ActionResult<ApiResponse<IReadOnlyList<PoLineForInvoice>>>> PoLines(long poId, [FromQuery] long? invoiceId) =>
+        Ok(await svc.PoLinesForInvoiceAsync(poId, invoiceId));
 }
 
 [Route("api/bank-accounts")]

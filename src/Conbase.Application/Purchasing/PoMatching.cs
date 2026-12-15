@@ -36,19 +36,26 @@ public sealed record PoMatchSummary(int Total, int OverInvoiced, decimal OverInv
 
 public sealed record PoMatchPage(PoMatchSummary Summary, PagedResult<PoMatchListItem> Page);
 
-public sealed record PoMatchLine(int LineNo, string MaterialCode, string MaterialName, string UomCode, decimal Quantity, decimal ReceivedQuantity,
-    decimal ReturnedQuantity, decimal UnitPrice, decimal OrderedAmount)
+/// <summary>InvoicedQuantity / InvoicedAmount: what posted invoices matched to this line (invoice lines matched by the user, quantity in the order's unit).</summary>
+public sealed record PoMatchLine(long Id, int LineNo, string MaterialCode, string MaterialName, string UomCode, decimal Quantity, decimal ReceivedQuantity,
+    decimal ReturnedQuantity, decimal UnitPrice, decimal OrderedAmount, decimal InvoicedQuantity, decimal InvoicedAmount)
 {
     public decimal NetQuantity => ReceivedQuantity - ReturnedQuantity;
     public decimal ReceivedAmount => Math.Round(NetQuantity * UnitPrice, 4);
     public decimal RemainingQuantity => Math.Max(0, Quantity - NetQuantity);
+    /// <summary>Billed (by matched invoice lines) beyond what was received net of returns.</summary>
+    public decimal OverInvoicedQuantity => Math.Max(0, InvoicedQuantity - NetQuantity);
 }
 
 /// <summary>Goods receipt or return to supplier of the order; Value is signed (returns negative) at order prices.</summary>
 public sealed record PoMatchStockDoc(long Id, string DocNo, string DocType, DateOnly DocDate, string Status, decimal Value);
 
+/// <summary>LineCount: lines entered from the invoice; MatchedAmount: part of the goods amount matched to order lines.</summary>
 public sealed record PoMatchInvoice(long Id, string InvoiceLabel, DateOnly InvoiceDate, string Status, decimal SubtotalAmount, decimal VatAmount, decimal TotalAmount,
-    decimal PaidAmount);
+    decimal PaidAmount, int LineCount, decimal MatchedAmount)
+{
+    public decimal UnmatchedAmount => SubtotalAmount - MatchedAmount;
+}
 
 public sealed record PoMatchDiscrepancy(long Id, string DiscrepancyNo, DateOnly RecordDate, string Status, decimal DiscountAmount);
 
@@ -58,6 +65,8 @@ public sealed record PoMatchDetail(PoMatchListItem Head)
     public IReadOnlyList<PoMatchStockDoc> StockDocuments { get; init; } = [];
     public IReadOnlyList<PoMatchInvoice> Invoices { get; init; } = [];
     public IReadOnlyList<PoMatchDiscrepancy> Discrepancies { get; init; } = [];
+    /// <summary>Goods amount of posted invoices not matched to any order line (header-only invoices, unmatched or discount lines).</summary>
+    public decimal UnmatchedInvoicedAmount => Invoices.Where(i => i.Status == "POSTED").Sum(i => i.UnmatchedAmount);
 }
 
 public interface IPoMatchRepository

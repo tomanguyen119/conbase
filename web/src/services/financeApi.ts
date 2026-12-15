@@ -1,7 +1,8 @@
 import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
 import type {
-  AcceptanceDetail, AcceptanceInput, AcceptanceListItem, ApInvoiceDetail, ApInvoiceInput, ApInvoiceListItem, BankAccountDto, BankAccountInput, BankTxnDto, BankTxnInput,
+  AcceptanceDetail, AcceptanceInput, AcceptanceListItem, ApInvoiceDetail, ApInvoiceInput, ApInvoiceListItem, ApInvoiceMatchesInput, PoLineForInvoice,
+  BankAccountDto, BankAccountInput, BankTxnDto, BankTxnInput,
   BudgetDetail, BudgetLineInput, BudgetListItem, ClaimDetail, ClaimInput, ClaimListItem, ClaimPreview, CostReport, ForecastDto, LaborImportDto, PayableDetail,
   PayableListItem, PaymentOrderDto, PlanDetail, PlanLineInput, PlanListItem, ReceivableDetail, ReceivableListItem, SettlementDetail,
 } from '../types/finance';
@@ -57,6 +58,9 @@ export const apInvoiceApi = {
   update: (id: number, i: ApInvoiceInput) => http.put<ApInvoiceDetail>(`/api/ap-invoices/${id}`, i),
   post: (id: number) => http.post<ApInvoiceDetail>(`/api/ap-invoices/${id}/post`),
   cancel: (id: number, reason: string) => http.post<ApInvoiceDetail>(`/api/ap-invoices/${id}/cancel`, { reason }),
+  matches: (id: number, i: ApInvoiceMatchesInput) => http.put<ApInvoiceDetail>(`/api/ap-invoices/${id}/matches`, i),
+  poLines: (poId: number, invoiceId?: number) =>
+    http.get<PoLineForInvoice[]>(`/api/ap-invoices/po-lines/${poId}`, invoiceId ? { invoiceId } : undefined),
 };
 
 export const bankApi = {

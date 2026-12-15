@@ -252,12 +252,16 @@ export interface PoMatchListItem {
 export interface PoMatchSummary { total: number; overInvoiced: number; overInvoicedValue: number; uninvoiced: number; uninvoicedValue: number; waitingGoods: number; matched: number }
 export interface PoMatchPage { summary: PoMatchSummary; page: PagedResult<PoMatchListItem> }
 export interface PoMatchLine {
-  lineNo: number; materialCode: string; materialName: string; uomCode: string; quantity: number; receivedQuantity: number; returnedQuantity: number; unitPrice: number;
+  id: number; lineNo: number; materialCode: string; materialName: string; uomCode: string; quantity: number; receivedQuantity: number; returnedQuantity: number; unitPrice: number;
   orderedAmount: number; netQuantity: number; receivedAmount: number; remainingQuantity: number;
+  /** Matched by lines of posted invoices (order unit) and over what was received. */
+  invoicedQuantity: number; invoicedAmount: number; overInvoicedQuantity: number;
 }
 export interface PoMatchDetail {
   head: PoMatchListItem; lines: PoMatchLine[];
   stockDocuments: { id: number; docNo: string; docType: string; docDate: string; status: string; value: number }[];
-  invoices: { id: number; invoiceLabel: string; invoiceDate: string; status: string; subtotalAmount: number; vatAmount: number; totalAmount: number; paidAmount: number }[];
+  invoices: { id: number; invoiceLabel: string; invoiceDate: string; status: string; subtotalAmount: number; vatAmount: number; totalAmount: number; paidAmount: number;
+    lineCount: number; matchedAmount: number; unmatchedAmount: number }[];
   discrepancies: { id: number; discrepancyNo: string; recordDate: string; status: string; discountAmount: number }[];
+  unmatchedInvoicedAmount: number;
 }

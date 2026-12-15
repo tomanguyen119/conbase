@@ -78,8 +78,12 @@ public sealed class PoMatchRepository(IDbSession db) : RepositoryBase(db), IPoMa
             SELECT {Columns} {From}
             WHERE po.TenantId = @tenantId AND po.CompanyId = @companyId AND po.Id = @poId AND po.IsDeleted = 0 AND po.Status IN ({Matchable});
 
-            SELECT l.[LineNo], mt.MaterialCode, mt.MaterialName, uo.UomCode, l.Quantity, l.ReceivedQuantity, l.ReturnedQuantity, l.UnitPrice, l.Amount AS OrderedAmount
+            SELECT l.Id, l.[LineNo], mt.MaterialCode, mt.MaterialName, uo.UomCode, l.Quantity, l.ReceivedQuantity, l.ReturnedQuantity, l.UnitPrice,
+                   l.Amount AS OrderedAmount, CAST(ISNULL(x.Qty, 0) AS decimal(19,6)) AS InvoicedQuantity, CAST(ISNULL(x.Amt, 0) AS decimal(19,4)) AS InvoicedAmount
             FROM pur.PurchaseOrderLine l JOIN mat.Material mt ON mt.Id = l.MaterialId JOIN mat.Uom uo ON uo.Id = l.UomId
+            OUTER APPLY (SELECT SUM(m.Quantity) AS Qty, SUM(m.Amount) AS Amt
+                         FROM fin.ApInvoiceLineMatch m JOIN fin.ApInvoiceLine il ON il.Id = m.InvoiceLineId JOIN fin.ApInvoice i ON i.Id = il.ApInvoiceId
+                         WHERE m.PoLineId = l.Id AND i.IsDeleted = 0 AND i.Status = N'POSTED') x
             WHERE l.PoId = @poId ORDER BY l.[LineNo];
 
             SELECT d.Id, d.DocNo, d.DocType, d.DocDate, d.Status,
@@ -91,7 +95,10 @@ public sealed class PoMatchRepository(IDbSession db) : RepositoryBase(db), IPoMa
 
             SELECT i.Id, CASE WHEN i.InvoiceSeries IS NULL THEN i.InvoiceNo ELSE i.InvoiceSeries + N'/' + i.InvoiceNo END AS InvoiceLabel, i.InvoiceDate, i.Status,
                    i.SubtotalAmount, i.VatAmount, i.TotalAmount,
-                   ISNULL((SELECT SUM(x.PaidAmount) FROM fin.Payable x WHERE x.ApInvoiceId = i.Id AND x.IsDeleted = 0 AND x.Status <> N'CANCELLED'), 0) AS PaidAmount
+                   ISNULL((SELECT SUM(x.PaidAmount) FROM fin.Payable x WHERE x.ApInvoiceId = i.Id AND x.IsDeleted = 0 AND x.Status <> N'CANCELLED'), 0) AS PaidAmount,
+                   (SELECT COUNT(*) FROM fin.ApInvoiceLine il WHERE il.ApInvoiceId = i.Id) AS LineCount,
+                   CAST(ISNULL((SELECT SUM(m.Amount) FROM fin.ApInvoiceLineMatch m JOIN fin.ApInvoiceLine il ON il.Id = m.InvoiceLineId
+                                WHERE il.ApInvoiceId = i.Id), 0) AS decimal(19,4)) AS MatchedAmount
             FROM fin.ApInvoice i WHERE i.TenantId = @tenantId AND i.PoId = @poId AND i.IsDeleted = 0 AND i.Status <> N'CANCELLED'
             ORDER BY i.InvoiceDate, i.Id;
 

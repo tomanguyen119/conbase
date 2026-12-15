@@ -42,10 +42,12 @@ describe('three-way match', () => {
   it('details quantities per line and links receipts, invoices and discrepancies', async () => {
     const d: PoMatchDetail = {
       head: row(),
-      lines: [{ lineNo: 1, materialCode: 'CAT', materialName: 'Cát vàng', uomCode: 'M3', quantity: 100, receivedQuantity: 70, returnedQuantity: 10, unitPrice: 1_000, orderedAmount: 100_000, netQuantity: 60, receivedAmount: 60_000, remainingQuantity: 40 }],
+      lines: [{ id: 51, lineNo: 1, materialCode: 'CAT', materialName: 'Cát vàng', uomCode: 'M3', quantity: 100, receivedQuantity: 70, returnedQuantity: 10, unitPrice: 1_000, orderedAmount: 100_000, netQuantity: 60, receivedAmount: 60_000, remainingQuantity: 40,
+        invoicedQuantity: 0, invoicedAmount: 0, overInvoicedQuantity: 0 }],
       stockDocuments: [{ id: 3, docNo: 'PN-03', docType: 'RECEIPT', docDate: '2099-01-05', status: 'POSTED', value: 70_000 }, { id: 4, docNo: 'PX-04', docType: 'RETURN_TO_SUPPLIER', docDate: '2099-01-06', status: 'POSTED', value: -10_000 }],
       invoices: [],
       discrepancies: [{ id: 8, discrepancyNo: 'BBSL-08', recordDate: '2099-01-05', status: 'CONFIRMED', discountAmount: 0 }],
+      unmatchedInvoicedAmount: 0,
     };
     vi.spyOn(poMatchApi, 'get').mockResolvedValue(d);
     wrap(<PoMatchingDetailPage />, '/po-matching/5', '/po-matching/:id');
@@ -57,5 +59,28 @@ describe('three-way match', () => {
     const cells = screen.getByRole('table', { name: /theo dòng hàng/ });
     expect(cells).toHaveTextContent('Cát vàng');
     expect(cells).toHaveTextContent('40');
+  });
+
+  it('shows what invoice lines billed per order line and flags billing beyond what came in', async () => {
+    const d: PoMatchDetail = {
+      head: row({ invoicedSubtotal: 75_000, difference: 15_000, matchStatus: 'OVER_INVOICED' }),
+      lines: [{ id: 51, lineNo: 1, materialCode: 'CAT', materialName: 'Cát vàng', uomCode: 'M3', quantity: 100, receivedQuantity: 60, returnedQuantity: 0, unitPrice: 1_000, orderedAmount: 100_000, netQuantity: 60, receivedAmount: 60_000, remainingQuantity: 40,
+        invoicedQuantity: 70, invoicedAmount: 70_000, overInvoicedQuantity: 10 }],
+      stockDocuments: [],
+      invoices: [
+        { id: 7, invoiceLabel: 'C26TAA/123', invoiceDate: '2099-01-06', status: 'POSTED', subtotalAmount: 72_000, vatAmount: 7_200, totalAmount: 79_200, paidAmount: 0, lineCount: 2, matchedAmount: 70_000, unmatchedAmount: 2_000 },
+        { id: 8, invoiceLabel: '456', invoiceDate: '2099-01-07', status: 'POSTED', subtotalAmount: 3_000, vatAmount: 300, totalAmount: 3_300, paidAmount: 0, lineCount: 0, matchedAmount: 0, unmatchedAmount: 3_000 },
+      ],
+      discrepancies: [],
+      unmatchedInvoicedAmount: 5_000,
+    };
+    vi.spyOn(poMatchApi, 'get').mockResolvedValue(d);
+    wrap(<PoMatchingDetailPage />, '/po-matching/5', '/po-matching/:id');
+    const table = await screen.findByRole('table', { name: /theo dòng hàng/ });
+    expect(table).toHaveTextContent('70 · 70.000');
+    expect(screen.getByText('Vượt thực nhận 10 M3')).toBeInTheDocument();
+    expect(screen.getByText(/tiền hàng trên hóa đơn chưa ghép theo dòng/)).toHaveTextContent('5.000 ₫');
+    expect(screen.getByText('2 dòng · đã ghép 70.000 ₫')).toBeInTheDocument();
+    expect(screen.getByText('chỉ ghi tổng tiền')).toBeInTheDocument();
   });
 });

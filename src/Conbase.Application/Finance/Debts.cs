@@ -67,9 +67,14 @@ public sealed record ApInvoiceListItem(long Id, string? InvoiceSeries, string In
 public sealed record ApInvoiceDetail(long Id, string? InvoiceSeries, string InvoiceNo, DateOnly InvoiceDate, long PartnerId, string PartnerName, long ProjectId,
     string ProjectCode, string ProjectName, long? PoId, string? PoNo, decimal? PoSubtotal, decimal SubtotalAmount, decimal VatAmount, decimal TotalAmount,
     DateOnly? DueDate, string? Description, string Status, string RowVersion, DateTime CreatedAt, long? PayableId, string? PayableNo, decimal? PayablePaid,
-    string? PayableStatus);
+    string? PayableStatus)
+{
+    /// <summary>Lines as printed on the invoice (empty when the invoice was recorded with totals only).</summary>
+    public IReadOnlyList<ApInvoiceLineDto> Lines { get; init; } = [];
+}
+/// <summary>Lines: optional; when given they replace the invoice's lines and must add up to the header. Null or empty = an invoice recorded with totals only.</summary>
 public sealed record ApInvoiceInput(long PartnerId, long ProjectId, long? PoId, string? InvoiceSeries, string InvoiceNo, DateOnly InvoiceDate,
-    decimal SubtotalAmount, decimal VatAmount, DateOnly? DueDate, string? Description, string? RowVersion = null);
+    decimal SubtotalAmount, decimal VatAmount, DateOnly? DueDate, string? Description, string? RowVersion = null, IReadOnlyList<ApInvoiceLineInput>? Lines = null);
 public sealed record ApInvoiceRow(long Id, long CompanyId, string? InvoiceSeries, string InvoiceNo, DateOnly InvoiceDate, long PartnerId, long ProjectId,
     long? PoId, decimal SubtotalAmount, decimal VatAmount, decimal TotalAmount, DateOnly? DueDate, string Status);
 /// <summary>Order as seen by its supplier invoices. DiscountAmount: resolved receipt-discrepancy discounts, which lower what may be invoiced.</summary>
@@ -175,7 +180,7 @@ public sealed class FinanceAccess(IAuthorizationService authz, ICurrentUser me)
 /// </summary>
 public sealed class DebtService(IFinanceRepository repo, IAcceptanceRepository contracts, IContractRepository contractRepo, ICurrentUser me,
     IAuthorizationService authz, FinanceAccess access, IDbSession db, IAuditService audit, INumberingService numbering, LedgerPoster ledger,
-    IAdminRepository admin, IClock clock)
+    IAdminRepository admin, IClock clock, ApInvoiceLineRules lineRules, IApInvoiceLineRepository invoiceLines)
 {
     public static readonly string[] PayableSources = ["AP_INVOICE", "PAYMENT_CLAIM", "ADVANCE", "RETENTION_RELEASE", "EXPENSE", "OTHER"];
     public static readonly string[] ReceivableSources = ["AR_INVOICE", "PAYMENT_CLAIM", "ADVANCE", "RETENTION_RELEASE", "OTHER"];
@@ -339,7 +344,7 @@ public sealed class DebtService(IFinanceRepository repo, IAcceptanceRepository c
     public async Task<ApInvoiceDetail> GetApInvoiceAsync(long id)
     {
         await InvoiceAsync(id, Permissions.Finance.PayableView);
-        return (await repo.GetApInvoiceAsync(me.TenantId, id))!;
+        return await InvoiceDetailAsync(id);
     }
 
     public async Task<ApInvoiceDetail> CreateApInvoiceAsync(ApInvoiceInput input)
@@ -349,11 +354,15 @@ public sealed class DebtService(IFinanceRepository repo, IAcceptanceRepository c
         var id = await db.InTransactionAsync(async () =>
         {
             var clean = await ValidateInvoiceAsync(input, null);
+            if (clean.PoId is { } lockPo && input.Lines?.Any(l => l.Matches?.Count > 0) == true)
+                await repo.PoForInvoiceAsync(me.TenantId, lockPo, null, forUpdate: true); // serializes the ordered-quantity cap
+            var lines = await lineRules.CleanAsync(me.TenantId, input.Lines, clean.PoId, clean.SubtotalAmount, clean.VatAmount, null);
             var newId = await repo.InsertApInvoiceAsync(me.TenantId, me.CompanyId, clean, me.UserId);
+            if (lines is not null) await invoiceLines.ReplaceLinesAsync(me.TenantId, newId, lines, me.UserId);
             await audit.WriteAsync("CREATE", "fin.ApInvoice", newId, null, clean);
             return newId;
         });
-        return (await repo.GetApInvoiceAsync(me.TenantId, id))!;
+        return await InvoiceDetailAsync(id);
     }
 
     public async Task<ApInvoiceDetail> UpdateApInvoiceAsync(long id, ApInvoiceInput input)
@@ -365,11 +374,15 @@ public sealed class DebtService(IFinanceRepository repo, IAcceptanceRepository c
         await db.InTransactionAsync(async () =>
         {
             var clean = await ValidateInvoiceAsync(input, id);
+            if (clean.PoId is { } lockPo && input.Lines?.Any(l => l.Matches?.Count > 0) == true)
+                await repo.PoForInvoiceAsync(me.TenantId, lockPo, id, forUpdate: true); // serializes the ordered-quantity cap
+            var lines = await lineRules.CleanAsync(me.TenantId, input.Lines, clean.PoId, clean.SubtotalAmount, clean.VatAmount, id);
             if (!await repo.UpdateApInvoiceAsync(id, clean, rv, me.UserId))
                 throw new ConflictException("Hóa đơn đã được người khác cập nhật. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
+            await invoiceLines.ReplaceLinesAsync(me.TenantId, id, lines ?? [], me.UserId);
             await audit.WriteAsync("UPDATE", "fin.ApInvoice", id, null, clean);
         });
-        return (await repo.GetApInvoiceAsync(me.TenantId, id))!;
+        return await InvoiceDetailAsync(id);
     }
 
     /// <summary>
@@ -405,7 +418,7 @@ public sealed class DebtService(IFinanceRepository repo, IAcceptanceRepository c
             await repo.SetApInvoiceStatusAsync(id, "POSTED", me.UserId);
             await audit.WriteAsync("POST", "fin.ApInvoice", id, new { inv.Status }, new { Status = "POSTED", payableId, no });
         });
-        return (await repo.GetApInvoiceAsync(me.TenantId, id))!;
+        return await InvoiceDetailAsync(id);
     }
 
     /// <summary>Cancels a draft, or a posted invoice whose payable was never scheduled or paid (payable cancelled, expense posting reversed).</summary>
@@ -427,8 +440,42 @@ public sealed class DebtService(IFinanceRepository repo, IAcceptanceRepository c
             await repo.SetApInvoiceStatusAsync(id, "CANCELLED", me.UserId);
             await audit.WriteAsync("CANCEL", "fin.ApInvoice", id, new { inv.Status }, new { Status = "CANCELLED", reason = why });
         });
-        return (await repo.GetApInvoiceAsync(me.TenantId, id))!;
+        return await InvoiceDetailAsync(id);
     }
+
+    /// <summary>
+    /// Matches lines of a recorded invoice (draft or posted) to lines of its purchase order. Changes no money: it only says which goods the invoice
+    /// bills, for the three-way match. Lines not listed keep their matches; an empty list clears a line's matches.
+    /// </summary>
+    public async Task<ApInvoiceDetail> UpdateInvoiceMatchesAsync(long id, ApInvoiceMatchesInput input)
+    {
+        var row = await InvoiceAsync(id, Permissions.Finance.PayableManage);
+        if (row.Status == "CANCELLED") throw new BusinessRuleException("INVALID_STATUS", "Hóa đơn đã hủy – không ghép dòng.");
+        var rv = Partners.PartnerService.ParseRowVersion(input.RowVersion);
+        await db.InTransactionAsync(async () =>
+        {
+            // the order row lock serializes matching across invoices of the same order (ordered-quantity cap)
+            if (row.PoId is { } poId) await repo.PoForInvoiceAsync(me.TenantId, poId, id, forUpdate: true);
+            var matches = await lineRules.CleanMatchesAsync(me.TenantId, id, row.PoId, input.Lines);
+            if (!await invoiceLines.ReplaceMatchesAsync(me.TenantId, id, rv, matches, me.UserId))
+                throw new ConflictException("Hóa đơn đã được người khác cập nhật. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
+            await audit.WriteAsync("MATCH", "fin.ApInvoice", id, null, new { input.Lines });
+        });
+        return await InvoiceDetailAsync(id);
+    }
+
+    /// <summary>Order lines offered for matching an invoice: ordered, received net of returns, already matched by other invoices.</summary>
+    public async Task<IReadOnlyList<PoLineForInvoice>> PoLinesForInvoiceAsync(long poId, long? invoiceId)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Finance.PayableView);
+        var po = await repo.PoForInvoiceAsync(me.TenantId, poId, invoiceId);
+        if (po is null || po.CompanyId != me.CompanyId) throw new NotFoundException("Đơn mua hàng", poId);
+        await authz.EnsureProjectAccessAsync(po.ProjectId, Permissions.Finance.PayableView);
+        return await invoiceLines.PoLinesAsync(me.TenantId, poId, invoiceId);
+    }
+
+    private async Task<ApInvoiceDetail> InvoiceDetailAsync(long id) =>
+        (await repo.GetApInvoiceAsync(me.TenantId, id))! with { Lines = await invoiceLines.LinesAsync(id) };
 
     private async Task<ApInvoiceRow> InvoiceAsync(long id, string permission)
     {

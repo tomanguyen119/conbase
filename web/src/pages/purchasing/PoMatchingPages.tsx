@@ -1,7 +1,7 @@
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, FileWarning, Scale, Truck } from 'lucide-react';
-import { Card, CardHeader, EmptyState, ErrorState, PageLoader, Select } from '../../design-system';
+import { Badge, Card, CardHeader, EmptyState, ErrorState, PageLoader, Select } from '../../design-system';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { SearchBox } from '../../components/SearchBox';
@@ -79,7 +79,8 @@ export function PoMatchingDetailPage() {
   useCrumb(`/po-matching/${poId}`, q.data?.head.poNo);
   if (q.isLoading) return <PageLoader />;
   if (q.error || !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
-  const { head: h, lines, stockDocuments, invoices, discrepancies } = q.data;
+  const { head: h, lines, stockDocuments, invoices, discrepancies, unmatchedInvoicedAmount } = q.data;
+  const anyMatched = lines.some(l => l.invoicedQuantity > 0);
   const th = 'px-4 py-2';
   return (
     <>
@@ -94,12 +95,15 @@ export function PoMatchingDetailPage() {
           value={<Gap value={h.difference} />} hint={h.difference > 1 ? 'hóa đơn vượt hàng thực nhận' : h.difference < -1 ? 'nhà cung cấp chưa xuất đủ hóa đơn' : 'khớp'} />
       </div>
       <Card className="mb-4 min-w-0">
-        <CardHeader title="Số lượng theo dòng hàng" subtitle="Thực nhận = đã nhận − đã trả lại; giá trị theo đơn giá của đơn hàng." />
+        <CardHeader title="Số lượng theo dòng hàng"
+          subtitle={<>Thực nhận = đã nhận − đã trả lại; giá trị theo đơn giá của đơn hàng. Hóa đơn ghép = dòng hóa đơn đã ghi sổ được ghép với dòng đơn hàng (đơn vị của đơn hàng).
+            {h.invoicedSubtotal > 0 && unmatchedInvoicedAmount > 1 && <> Còn <strong className="text-ink">{fmtMoney(unmatchedInvoicedAmount)}</strong> tiền hàng trên hóa đơn chưa ghép theo dòng{anyMatched ? '' : ' (hóa đơn chỉ ghi tổng hoặc chưa ghép)'}.</>}</>} />
         <div className="overflow-x-auto"><table className="w-full text-left text-sm">
           <caption className="sr-only">Số lượng đặt, nhận, trả lại theo dòng hàng</caption>
           <thead className="bg-slate-50 text-xs uppercase text-ink-muted"><tr>
             <th className={th}>#</th><th className={th}>Vật tư</th><th className={`${th} text-right`}>Đặt</th><th className={`${th} text-right`}>Đã nhận</th>
             <th className={`${th} text-right`}>Trả lại</th><th className={`${th} text-right`}>Còn phải giao</th><th className={`${th} text-right`}>Đơn giá</th><th className={`${th} text-right`}>Giá trị nhận</th>
+            <th className={`${th} text-right`}>Hóa đơn ghép</th>
           </tr></thead>
           <tbody className="divide-y divide-line">{lines.map(l => (
             <tr key={l.lineNo}>
@@ -110,6 +114,10 @@ export function PoMatchingDetailPage() {
               <td className={`${th} text-right tabular-nums ${l.remainingQuantity > 0 ? 'font-medium text-warning' : ''}`}>{fmtNumber(l.remainingQuantity)}</td>
               <td className={`${th} whitespace-nowrap text-right tabular-nums`}>{fmtMoney(l.unitPrice)}</td>
               <td className={`${th} whitespace-nowrap text-right tabular-nums`}>{fmtMoney(l.receivedAmount)}</td>
+              <td className={`${th} whitespace-nowrap text-right tabular-nums`}>
+                {l.invoicedQuantity > 0 ? <>{fmtNumber(l.invoicedQuantity)} · {fmtMoney(l.invoicedAmount)}</> : <span className="text-ink-muted">—</span>}
+                {l.overInvoicedQuantity > 0 && <span className="mt-0.5 block"><Badge tone="danger">Vượt thực nhận {fmtNumber(l.overInvoicedQuantity)} {l.uomCode}</Badge></span>}
+              </td>
             </tr>))}</tbody>
         </table></div>
       </Card>
@@ -132,7 +140,8 @@ export function PoMatchingDetailPage() {
                 <Link to={`/ap-invoices/${i.id}`} className="font-medium text-primary hover:underline">HĐ {i.invoiceLabel}</Link>
                 <span className="text-ink-muted">{fmtDate(i.invoiceDate)}{i.status !== 'POSTED' && ' · nháp'}</span>
                 <span className="ml-auto text-right"><span className="block whitespace-nowrap tabular-nums">{fmtMoney(i.subtotalAmount)}</span>
-                  <span className="block text-xs text-ink-muted">đã trả {fmtMoney(i.paidAmount)} / {fmtMoney(i.totalAmount)} gồm VAT</span></span>
+                  <span className="block text-xs text-ink-muted">đã trả {fmtMoney(i.paidAmount)} / {fmtMoney(i.totalAmount)} gồm VAT</span>
+                  <span className="block text-xs text-ink-muted">{i.lineCount > 0 ? `${i.lineCount} dòng · đã ghép ${fmtMoney(i.matchedAmount)}` : 'chỉ ghi tổng tiền'}</span></span>
               </li>))}</ul>)}
         </Card>
         {discrepancies.length > 0 && <Card className="min-w-0 xl:col-span-2">

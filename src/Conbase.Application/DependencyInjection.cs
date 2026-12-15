@@ -88,6 +88,7 @@ public static class DependencyInjection
         services.AddScoped<Finance.ClaimService>();
         services.AddScoped<Finance.SettlementService>();
         services.AddScoped<Finance.DebtService>();
+        services.AddScoped<Finance.ApInvoiceLineRules>();
         services.AddScoped<Finance.BankService>();
         services.AddScoped<Finance.PaymentPlanService>();
         services.AddScoped<Finance.PaymentOrderService>();

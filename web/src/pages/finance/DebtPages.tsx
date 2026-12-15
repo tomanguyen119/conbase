@@ -9,6 +9,8 @@ import { SearchBox } from '../../components/SearchBox';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { LabelBadge } from '../../components/StatusBadge';
 import { ProjectPicker } from '../../components/EntityPicker';
+import { InvoiceLinesCard, InvoiceLinesEditor } from './ApInvoiceLines';
+import { buildLines, toDrafts, type LineDraft } from '../../modules/finance/invoiceLines';
 import { PartnerPicker } from '../../components/PartnerPicker';
 import { Can } from '../../components/Can';
 import { useCan } from '../../hooks/usePermission';
@@ -235,10 +237,12 @@ function InvoiceFormDialog({ open, onClose, initial, onSaved }: { open: boolean;
   const empty = { partnerId: null as number | null, partner: null as string | null, projectId: null as number | null, project: null as string | null, poId: '', series: '', no: '',
     date: today(), subtotal: '', vat: '', due: '', desc: '' };
   const [f, setF] = useState(empty);
+  const [lines, setLines] = useState<LineDraft[]>([]);
   const a = useFinAction(onClose);
   useLayoutEffect(() => {
     if (!open) return;
     a.setErr(undefined);
+    setLines(initial ? toDrafts(initial.lines) : []);
     setF(initial ? { partnerId: initial.partnerId, partner: initial.partnerName, projectId: initial.projectId, project: `${initial.projectCode} – ${initial.projectName}`,
       poId: initial.poId ? String(initial.poId) : '', series: initial.invoiceSeries ?? '', no: initial.invoiceNo, date: initial.invoiceDate, subtotal: String(initial.subtotalAmount),
       vat: String(initial.vatAmount), due: initial.dueDate ?? '', desc: initial.description ?? '' } : empty);
@@ -253,12 +257,15 @@ function InvoiceFormDialog({ open, onClose, initial, onSaved }: { open: boolean;
     if (!f.partnerId || !f.projectId) return a.setErr('Chọn nhà cung cấp và dự án.');
     if (!f.no.trim()) return a.setErr('Nhập số hóa đơn.');
     if (sub == null || sub <= 0 || vat < 0) return a.setErr('Tiền hàng phải > 0, VAT không âm.');
+    const built = buildLines(lines);
+    if (typeof built === 'string') return a.setErr(built);
     const body = { partnerId: f.partnerId, projectId: f.projectId, poId: f.poId ? Number(f.poId) : null, invoiceSeries: f.series.trim() || null, invoiceNo: f.no.trim(), invoiceDate: f.date,
-      subtotalAmount: sub, vatAmount: vat, dueDate: f.due || null, description: f.desc.trim() || null, rowVersion: initial?.rowVersion ?? null };
+      subtotalAmount: sub, vatAmount: vat, dueDate: f.due || null, description: f.desc.trim() || null, rowVersion: initial?.rowVersion ?? null,
+      lines: built.length > 0 ? built : null };
     void a.run(() => initial ? apInvoiceApi.update(initial.id, body) : apInvoiceApi.create(body), initial ? 'Đã cập nhật hóa đơn.' : 'Đã nhập hóa đơn.').then(x => x && onSaved?.(x));
   };
   return (
-    <Modal open={open} onClose={onClose} size="lg" title={initial ? `Sửa hóa đơn ${initial.invoiceNo}` : 'Nhập hóa đơn mua vào'}
+    <Modal open={open} onClose={onClose} size="xl" title={initial ? `Sửa hóa đơn ${initial.invoiceNo}` : 'Nhập hóa đơn mua vào'}
       description="Hóa đơn theo đơn mua hàng không được vượt giá trị đơn hàng; mỗi số hóa đơn của một nhà cung cấp chỉ ghi nhận một lần."
       footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={a.busy} onClick={save}>Lưu</Button></>}>
       {a.err && <Alert tone="danger" className="mb-3">{a.err}</Alert>}
@@ -266,7 +273,7 @@ function InvoiceFormDialog({ open, onClose, initial, onSaved }: { open: boolean;
         <Field label="Nhà cung cấp" required><PartnerPicker role="SUPPLIER" value={f.partnerId} valueLabel={f.partner} onChange={(id, l) => setF({ ...f, partnerId: id, partner: l, poId: '' })} /></Field>
         <Field label="Dự án" required><ProjectPicker value={f.projectId} valueLabel={f.project} onChange={(id, l) => setF({ ...f, projectId: id, project: l, poId: '' })} /></Field>
         <Field label="Đơn mua hàng" hint="Bỏ trống: chi phí trực tiếp (ghi vào chi phí thực hiện khi ghi sổ)" className="sm:col-span-2">
-          <Select value={f.poId} disabled={!f.projectId || !f.partnerId} onChange={e => setF({ ...f, poId: e.target.value })}>
+          <Select value={f.poId} disabled={!f.projectId || !f.partnerId} onChange={e => { setF({ ...f, poId: e.target.value }); setLines(ls => ls.map(l => ({ ...l, matches: [] }))); }}>
             <option value="">— Không theo đơn hàng —</option>{usable.map(p => <option key={p.id} value={p.id}>{p.poNo} – {new Intl.NumberFormat('vi-VN').format(p.subtotalAmount)} (chưa VAT)</option>)}</Select></Field>
         <Field label="Ký hiệu"><Input value={f.series} maxLength={20} onChange={e => setF({ ...f, series: e.target.value })} /></Field>
         <Field label="Số hóa đơn" required><Input value={f.no} maxLength={50} onChange={e => setF({ ...f, no: e.target.value })} /></Field>
@@ -276,6 +283,8 @@ function InvoiceFormDialog({ open, onClose, initial, onSaved }: { open: boolean;
         <Field label="Tiền VAT"><Input inputMode="decimal" value={f.vat} onChange={e => setF({ ...f, vat: e.target.value })} /></Field>
         <Field label="Diễn giải" className="sm:col-span-2"><Textarea value={f.desc} onChange={e => setF({ ...f, desc: e.target.value })} /></Field>
       </div>
+      <InvoiceLinesEditor lines={lines} setLines={setLines} subtotal={parseNumber(f.subtotal)} vat={parseNumber(f.vat) ?? 0}
+        onUseTotals={(amount, vat) => setF(x => ({ ...x, subtotal: String(amount), vat: String(vat) }))} />
     </Modal>
   );
 }
@@ -348,6 +357,7 @@ export function ApInvoiceDetailPage() {
           <Info label="Công nợ phải trả">{i.payableId ? <Link to={`/payables/${i.payableId}`} className="text-primary hover:underline">{i.payableNo}</Link> : null}</Info>
         </dl></CardBody></Card>
       </div>
+      <InvoiceLinesCard invoice={i} canMatch={canManage} />
       <InvoiceFormDialog open={dlg === 'edit'} onClose={() => setDlg(null)} initial={i} />
       <ConfirmDialog open={dlg === 'post'} title="Ghi sổ hóa đơn" confirmLabel="Ghi sổ" onClose={() => setDlg(null)}
         message={i.poId ? 'Tạo công nợ phải trả. Tổng hóa đơn của đơn hàng không được vượt giá trị đơn hàng.' : 'Tạo công nợ phải trả và ghi chi phí thực hiện cho dự án.'}

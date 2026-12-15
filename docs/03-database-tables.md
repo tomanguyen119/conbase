@@ -535,6 +535,13 @@ Rollback: `database/rollback/V033__receipt_discrepancy_supplier_payment.down.sql
 
 Rollback: `database/rollback/V034__price_appendix_deliveries.down.sql` (xóa hàm, 2 bảng mới, các cột mới; phụ lục `CANCELLED` chuyển `REJECTED`). Sau rollback đơn hàng lấy lại giá ký gốc khi lưu; giá các đơn đã duyệt không đổi. Sao lưu trước, chạy bằng tài khoản migration, rồi xóa dòng V034 trong `dbo.SchemaVersion`.
 
+### Dòng hóa đơn mua vào và ghép với dòng đơn hàng (V035)
+- Bảng mới `fin.ApInvoiceLine` (ApInvoiceId → `fin.ApInvoice`, LineNo, Description ≤ 500, UomText ≤ 30 (đơn vị **như in trên hóa đơn**, chữ tự do), Quantity NULL hoặc > 0, UnitPrice NULL hoặc ≥ 0, VatRate NULL hoặc 0–100, Amount ≠ 0 (âm = dòng chiết khấu), VatAmount); duy nhất (ApInvoiceId, LineNo). Dòng **không gắn vật tư**: hóa đơn thường ghi tên, đơn vị, cách gộp khác bên mua. Không bắt buộc – hóa đơn chỉ có tổng tiền vẫn hợp lệ; khi có dòng thì tổng thành tiền khớp tiền hàng (±1 đồng) và tổng VAT khớp VAT (±1 đồng mỗi dòng do làm tròn).
+- Bảng mới `fin.ApInvoiceLineMatch` (InvoiceLineId → `fin.ApInvoiceLine`, PoLineId → `pur.PurchaseOrderLine`, Quantity > 0 **theo đơn vị của dòng đơn hàng** (người dùng quy đổi), Amount > 0); duy nhất (InvoiceLineId, PoLineId); chỉ mục PoLineId (gồm Quantity, Amount). Ghép nhiều – nhiều; không đổi tiền, làm được sau khi ghi sổ.
+- Không sửa bảng / dữ liệu hiện có. Cột cũ `pur.PurchaseOrderLine.InvoicedQuantity` vẫn không dùng.
+
+Rollback: `database/rollback/V035__ap_invoice_lines.down.sql` (xóa 2 bảng mới). Hóa đơn, công nợ, bút toán giữ nguyên – chỉ mất chi tiết dòng và phần ghép. Sao lưu trước, chạy bằng tài khoản migration, rồi xóa dòng V035 trong `dbo.SchemaVersion`.
+
 ### `core.NotificationTemplate` <sub>ten</sub>
 Mẫu thông báo Email/SMS/In-app
 

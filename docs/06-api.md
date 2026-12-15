@@ -222,7 +222,7 @@ Kiểm tra ở máy chủ: đơn phải đã duyệt / đã gửi / nhận một
 | Method | Đường dẫn | Quyền |
 |---|---|---|
 | GET | `/api/po-matching?search&status&projectId&partnerId&sort&desc&page&pageSize` → `{summary:{total, overInvoiced, overInvoicedValue, uninvoiced, uninvoicedValue, waitingGoods, matched}, page}` – `status` ∈ `OVER_INVOICED`, `UNINVOICED`, `WAITING_GOODS`, `MATCHED`; summary tính trên toàn bộ bộ lọc (bỏ qua `status`) | `pur.order.view` hoặc `fin.payable.view` (+ phạm vi dự án) |
-| GET | `/api/po-matching/{poId}` – đầu đơn + dòng (đặt / nhận / trả / còn phải giao), phiếu nhập & trả hàng (giá trị theo đơn giá, trả hàng âm), hóa đơn (đã trả), biên bản sai lệch | như trên |
+| GET | `/api/po-matching/{poId}` – đầu đơn + dòng (đặt / nhận / trả / còn phải giao; `invoicedQuantity` / `invoicedAmount` = ghép từ dòng hóa đơn đã ghi sổ, `overInvoicedQuantity` = phần vượt thực nhận), phiếu nhập & trả hàng (giá trị theo đơn giá, trả hàng âm), hóa đơn (đã trả, `lineCount`, `matchedAmount`), biên bản sai lệch, `unmatchedInvoicedAmount` (tiền hàng hóa đơn đã ghi sổ chưa ghép theo dòng) | như trên |
 
 Chỉ đơn đã duyệt trở đi (không nháp / chờ duyệt / hủy). Giá trị chưa VAT; |chênh| ≤ 1 đồng coi là khớp.
 
@@ -308,7 +308,9 @@ Chỉ đơn đã duyệt trở đi (không nháp / chờ duyệt / hủy). Giá 
 | GET | `/api/payables[?projectId=&partnerId=&contractId=&sourceType=&openOnly=&schedulable=&dueTo=]`, `/{id}`; `/api/receivables…` | `fin.payable.view` / `fin.receivable.view` |
 | POST | `/api/payables/{id}/cancel`, `/api/receivables/{id}/cancel` `{reason}` | `.manage` |
 | POST | `/api/receivables/{id}/receipts` `{bankAccountId, amount, txnDate?, reference, description?}` | `fin.receivable.manage` |
-| GET / POST / PUT | `/api/ap-invoices`, `/{id}`; `/{id}/post`, `/{id}/cancel` | `fin.payable.view` / `fin.payable.manage` |
+| GET / POST / PUT | `/api/ap-invoices`, `/{id}`; `/{id}/post`, `/{id}/cancel` – thân POST/PUT có thêm `lines` (không bắt buộc): `[{description, uomText, quantity, unitPrice, vatRate, amount, vatAmount, matches:[{poLineId, quantity, amount}]}]`; `vatAmount` trống = tính từ `vatRate` (làm tròn đồng); PUT thay toàn bộ dòng (`lines` trống = chỉ ghi tổng). Chi tiết trả `lines[]` kèm `matches[]` | `fin.payable.view` / `fin.payable.manage` |
+| PUT | `/api/ap-invoices/{id}/matches` `{rowVersion, lines:[{lineId, matches:[…]}]}` – ghép dòng hóa đơn (nháp hoặc đã ghi sổ, không với hóa đơn đã hủy) với dòng đơn hàng; dòng không gửi giữ nguyên, `matches: []` xóa ghép. Lỗi: 400 (dòng chiết khấu, vượt thành tiền dòng, dòng đơn hàng khác đơn), 422 `NO_INVOICE_LINES`, `MATCH_EXCEEDS_ORDER` (tổng ghép trên các hóa đơn chưa hủy > số lượng đặt), 409 rowVersion | `fin.payable.manage` (+ phạm vi dự án) |
+| GET | `/api/ap-invoices/po-lines/{poId}?invoiceId` – dòng đơn hàng để ghép: đặt, thực nhận ròng, đã ghép ở hóa đơn khác | `fin.payable.view` (+ phạm vi dự án) |
 | GET | `/api/bank-accounts[?activeOnly=]`, `/{id}`, `/{id}/transactions` | `pay.bank.view` |
 | POST / PUT | `/api/bank-accounts`, `/{id}`, `/{id}/status`, `/{id}/transactions`, `/{id}/transactions/{txnId}/void` | `pay.bank.manage` |
 

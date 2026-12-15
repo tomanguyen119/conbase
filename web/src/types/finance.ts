@@ -46,7 +46,19 @@ export interface ApInvoiceListItem {
   id: number; invoiceSeries: string | null; invoiceNo: string; invoiceDate: string; partnerId: number; partnerName: string; projectId: number; projectCode: string; poId: number | null; poNo: string | null; subtotalAmount: number; vatAmount: number; totalAmount: number; dueDate: string | null; status: string; payableId: number | null; payableNo: string | null;
 }
 export interface ApInvoiceDetail {
-  id: number; invoiceSeries: string | null; invoiceNo: string; invoiceDate: string; partnerId: number; partnerName: string; projectId: number; projectCode: string; projectName: string; poId: number | null; poNo: string | null; poSubtotal: number | null; subtotalAmount: number; vatAmount: number; totalAmount: number; dueDate: string | null; description: string | null; status: string; rowVersion: string; createdAt: string; payableId: number | null; payableNo: string | null; payablePaid: number | null; payableStatus: string | null;
+  id: number; invoiceSeries: string | null; invoiceNo: string; invoiceDate: string; partnerId: number; partnerName: string; projectId: number; projectCode: string; projectName: string; poId: number | null; poNo: string | null; poSubtotal: number | null; subtotalAmount: number; vatAmount: number; totalAmount: number; dueDate: string | null; description: string | null; status: string; rowVersion: string; createdAt: string; payableId: number | null; payableNo: string | null; payablePaid: number | null; payableStatus: string | null; lines: ApInvoiceLineDto[];
+}
+/** Part of an invoice line attributed to an order line; quantity in the ORDER line's unit. */
+export interface ApInvoiceMatchDto { id: number; poLineId: number; poLineNo: number; materialCode: string; materialName: string; uomCode: string; quantity: number; amount: number }
+/** A line as printed on the supplier's invoice (own description and unit; negative = discount). */
+export interface ApInvoiceLineDto {
+  id: number; lineNo: number; description: string; uomText: string | null; quantity: number | null; unitPrice: number | null; vatRate: number | null; amount: number;
+  vatAmount: number; matches: ApInvoiceMatchDto[]; matchedAmount: number;
+}
+/** Order line offered for matching: ordered, received net of returns, already matched by other live invoices. */
+export interface PoLineForInvoice {
+  id: number; lineNo: number; materialCode: string; materialName: string; uomCode: string; quantity: number; unitPrice: number; netReceived: number;
+  matchedElsewhere: number; matchedAmountElsewhere: number;
 }
 export interface BankAccountDto {
   id: number; accountCode: string; bankName: string; bankBranch: string | null; accountNo: string; accountName: string; currencyCode: string; openingBalance: number; openingDate: string; minimumBalance: number; balance: number; pendingOut: number; available: number; status: string; rowVersion: string; transactions: number;
@@ -97,8 +109,14 @@ export interface AcceptanceInput {
 export interface ClaimInput { contractId: number; claimDate: string | null; acceptanceIds: number[]; advanceRecovery: number | null; deductions: number | null; rowVersion?: string | null }
 export interface ApInvoiceInput {
   partnerId: number; projectId: number; poId: number | null; invoiceSeries: string | null; invoiceNo: string; invoiceDate: string; subtotalAmount: number; vatAmount: number;
-  dueDate: string | null; description: string | null; rowVersion?: string | null;
+  dueDate: string | null; description: string | null; rowVersion?: string | null; lines?: ApInvoiceLineInput[] | null;
 }
+export interface ApInvoiceMatchInput { poLineId: number; quantity: number; amount: number }
+export interface ApInvoiceLineInput {
+  description: string; uomText: string | null; quantity: number | null; unitPrice: number | null; vatRate: number | null; amount: number; vatAmount: number | null;
+  matches?: ApInvoiceMatchInput[] | null;
+}
+export interface ApInvoiceMatchesInput { lines: { lineId: number; matches: ApInvoiceMatchInput[] }[]; rowVersion: string }
 export interface BankAccountInput {
   accountCode: string; bankName: string; bankBranch: string | null; accountNo: string; accountName: string; currencyCode: string; openingBalance: number;
   openingDate: string; minimumBalance: number; rowVersion?: string | null;
