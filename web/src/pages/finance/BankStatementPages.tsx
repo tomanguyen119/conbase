@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ArrowDownLeft, ArrowUpRight, Ban as BanIcon, CheckCheck, Copy, FileSpreadsheet, Link2, Link2Off, Plus, ReceiptText, RotateCcw, Trash2, Upload, Wand2 } from 'lucide-react';
-import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, Input, Modal, PageLoader, Select, Textarea } from '../../design-system';
+import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, Input, Modal, PageLoader, Select } from '../../design-system';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -21,6 +21,7 @@ import { P } from '../../types/permissions';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../utils/format';
 import { statementLineStatus, statementMatchMethod } from '../../utils/labels';
 import { ReceiptVoucherFormDialog, type ReceiptPrefill } from './ReceiptVoucherPages';
+import { CashVoucherFormDialog, type CashVoucherPrefill } from './CashVoucherPages';
 
 // ------------------------------------------------------------------ import: choose file → preview (columns can be corrected) → import
 function ImportDialog({ open, onClose, accountId }: { open: boolean; onClose: () => void; accountId?: number }) {
@@ -166,9 +167,8 @@ function ResolveDialog({ s, line, onClose }: { s: BankStatementDetail; line: Sta
   const open = !!line;
   const c = useQuery({ queryKey: ['statement-candidates', line?.id], queryFn: () => bankStatementApi.candidates(line!.id), enabled: open });
   const a = useFinAction(onClose);
-  const [mode, setMode] = useState<null | 'receipt' | 'txn' | 'ignore'>(null);
-  const [desc, setDesc] = useState('');
-  useLayoutEffect(() => { if (open) { setMode(null); setDesc(line!.description ?? ''); a.setErr(undefined); } }, [open, line?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [mode, setMode] = useState<null | 'receipt' | 'voucher' | 'ignore'>(null);
+  useLayoutEffect(() => { if (open) { setMode(null); a.setErr(undefined); } }, [open, line?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!line) return null;
   const isIn = line.direction === 'IN';
   const prefill: ReceiptPrefill = {
@@ -176,14 +176,13 @@ function ResolveDialog({ s, line, onClose }: { s: BankStatementDetail; line: Sta
     description: line.description, partnerId: c.data?.suggestedPartnerId ?? null, partnerName: c.data?.suggestedPartnerName ?? null,
     receivableIds: c.data?.receivables.filter(r => r.partnerId === c.data?.suggestedPartnerId).map(r => r.id) ?? [],
   };
-  const recordTxn = () => {
-    if (!desc.trim()) return a.setErr('Nhập diễn giải.');
-    void a.run(() => bankApi.addTransaction(s.bankAccountId, { txnDate: line.txnDate, direction: line.direction, amount: line.amount, description: desc.trim(),
-      counterpartyName: line.counterpartyName, reference: line.reference, statementLineId: line.id }), 'Đã ghi giao dịch từ dòng sao kê.');
+  const voucher: CashVoucherPrefill = {
+    statementLineId: line.id, bankAccountId: s.bankAccountId, direction: isIn ? 'IN' : 'OUT', date: line.txnDate, amount: line.amount,
+    reference: line.reference, description: line.description, counterpartyName: line.counterpartyName,
   };
   return (
     <>
-      <Modal open={open && mode !== 'receipt' && mode !== 'ignore'} onClose={onClose} size="lg" title={`Xử lý dòng sao kê ${line.rowNo}`}
+      <Modal open={open && mode === null} onClose={onClose} size="lg" title={`Xử lý dòng sao kê ${line.rowNo}`}
         description={`${fmtDate(line.txnDate)} · ${isIn ? 'Tiền vào' : 'Tiền ra'} ${fmtMoney(line.amount)}${line.reference ? ` · TC ${line.reference}` : ''}`}
         footer={<Button variant="secondary" onClick={onClose}>Đóng</Button>}>
         {a.err && <Alert tone="danger" className="mb-3">{a.err}</Alert>}
@@ -195,7 +194,7 @@ function ResolveDialog({ s, line, onClose }: { s: BankStatementDetail; line: Sta
               <ul className="divide-y divide-line rounded-lg border border-line">{c.data!.transactions.map(t => (
                 <li key={t.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
                   <div className="min-w-0"><p className="truncate">{t.description ?? '—'}</p>
-                    <p className="text-xs text-ink-muted">{fmtDate(t.txnDate)}{t.reference ? ` · TC ${t.reference}` : ''}{t.receiptVoucherNo ? ` · Phiếu thu ${t.receiptVoucherNo}` : ''}{t.paymentVoucherNo ? ` · PC ${t.paymentVoucherNo}` : ''}</p></div>
+                    <p className="text-xs text-ink-muted">{fmtDate(t.txnDate)}{t.reference ? ` · TC ${t.reference}` : ''}{t.receiptVoucherNo ? ` · Phiếu thu ${t.receiptVoucherNo}` : ''}{t.paymentVoucherNo ? ` · PC ${t.paymentVoucherNo}` : ''}{t.cashVoucherNo ? ` · ${t.cashVoucherNo}` : ''}</p></div>
                   <Button size="sm" icon={<Link2 className="h-4 w-4" />} loading={a.busy} onClick={() => void a.run(() => bankStatementApi.match(line.id, t.id), 'Đã ghép dòng sao kê.')}>Ghép</Button>
                 </li>))}</ul>)}
           </section>
@@ -208,18 +207,14 @@ function ResolveDialog({ s, line, onClose }: { s: BankStatementDetail; line: Sta
             </section>)}
           <section aria-labelledby="txn-h" className="mb-5">
             <h3 id="txn-h" className="mb-2 text-sm font-semibold">Khoản khác (phí, lãi, chuyển nội bộ…)</h3>
-            {mode === 'txn' ? (
-              <div className="space-y-2">
-                <Field label="Diễn giải" required><Textarea rows={2} value={desc} maxLength={1000} onChange={e => setDesc(e.target.value)} /></Field>
-                <div className="flex gap-2"><Button loading={a.busy} onClick={recordTxn}>Ghi giao dịch</Button><Button variant="ghost" onClick={() => setMode(null)}>Thôi</Button></div>
-              </div>
-            ) : <Button variant="secondary" onClick={() => setMode('txn')}>Ghi giao dịch {isIn ? 'thu' : 'chi'} khác</Button>}
+            <Button variant="secondary" icon={<Plus className="h-4 w-4" />} onClick={() => setMode('voucher')}>Lập phiếu {isIn ? 'thu' : 'chi'} khác từ dòng này</Button>
             {!isIn && <p className="mt-1 text-xs text-ink-muted">Thanh toán nhà cung cấp / thầu phụ phải đi qua lệnh chi – sau khi xác nhận lệnh chi, dòng sẽ tự ghép theo số tham chiếu.</p>}
           </section>
           <Button variant="ghost" onClick={() => setMode('ignore')}>Bỏ qua dòng này…</Button>
         </>}
       </Modal>
       <ReceiptVoucherFormDialog open={open && mode === 'receipt'} onClose={onClose} prefill={prefill} />
+      <CashVoucherFormDialog open={open && mode === 'voucher'} onClose={onClose} prefill={voucher} />
       <ConfirmDialog open={open && mode === 'ignore'} title="Bỏ qua dòng sao kê" confirmLabel="Bỏ qua" requireReason onClose={() => setMode(null)}
         message="Dòng được đánh dấu đã xem, không cần chứng từ (ví dụ đã hạch toán gộp). Có thể khôi phục sau."
         onConfirm={r => a.run(() => bankStatementApi.ignore(line.id, r), 'Đã bỏ qua dòng sao kê.').then(() => undefined)} />
@@ -247,6 +242,7 @@ export function BankStatementDetailPage() {
     { key: 'amt', header: 'Số tiền', align: 'right', cell: r => <span className={`tabular-nums ${r.direction === 'IN' ? 'text-success' : 'text-danger'}`}>{r.direction === 'IN' ? '+' : '−'}<Money v={r.amount} /></span> },
     { key: 'st', header: 'Đối chiếu', cell: r => <div><LabelBadge map={statementLineStatus} status={r.status} />
       {r.status === 'MATCHED' && <p className="mt-1 text-xs text-ink-muted">{r.receiptVoucherId ? <Link className="text-brand underline" to={`/receipt-vouchers/${r.receiptVoucherId}`}>Phiếu thu {r.receiptVoucherNo}</Link>
+        : r.cashVoucherId ? <Link className="text-brand underline" to={`/cash-vouchers/${r.cashVoucherId}`}>{r.cashVoucherNo}</Link>
         : r.paymentVoucherNo ? `Phiếu chi ${r.paymentVoucherNo}` : r.txnDescription} · {statementMatchMethod[r.matchMethod ?? ''] ?? r.matchMethod}</p>}
       {r.status === 'IGNORED' && <p className="mt-1 text-xs text-ink-muted">{r.ignoreReason}</p>}</div> },
     { key: 'act', header: '', cell: r => !q.data?.canManage ? null

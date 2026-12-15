@@ -118,7 +118,7 @@ public sealed class BankTxnQuery : ListQuery
 }
 public sealed record BankTxnDto(long Id, DateOnly TxnDate, string Direction, decimal Amount, string? Description, string? CounterpartyName, string? Reference,
     string Source, long? PaymentVoucherId, string? VoucherNo, long? ReceivableId, string? ReceivableNo, string Status, DateTime CreatedAt, string? CreatedByName,
-    long? ReceiptVoucherId, string? ReceiptVoucherNo, long? RefundVoucherId, string? RefundVoucherNo);
+    long? ReceiptVoucherId, string? ReceiptVoucherNo, long? RefundVoucherId, string? RefundVoucherNo, long? CashVoucherId = null, string? CashVoucherNo = null);
 public sealed record BankTxnInput(DateOnly? TxnDate, string Direction, decimal Amount, string? Description, string? CounterpartyName, string? Reference)
 {
     /// <summary>The bank statement line recorded by this transaction (V041): date, direction and amount must equal the line's.</summary>
@@ -129,9 +129,11 @@ public sealed record BankTxnNew(long BankAccountId, DateOnly TxnDate, string Dir
 {
     /// <summary>The receipt voucher the transaction belongs to (receipts recorded from V039 on).</summary>
     public long? ReceiptVoucherId { get; init; }
+    /// <summary>The other receipt / payment voucher the transaction belongs to (V042).</summary>
+    public long? CashVoucherId { get; init; }
 }
 public sealed record BankTxnRow(long Id, long CompanyId, long BankAccountId, DateOnly TxnDate, string Direction, decimal Amount, string Source,
-    long? PaymentVoucherId, long? ReceivableId, string Status, long? ReceiptVoucherId, bool IsRefund);
+    long? PaymentVoucherId, long? ReceivableId, string Status, long? ReceiptVoucherId, bool IsRefund, long? CashVoucherId = null);
 
 public interface IFinanceRepository
 {
@@ -618,7 +620,7 @@ public sealed class BankService(IFinanceRepository repo, IContractRepository con
             var t = await repo.TransactionAsync(me.TenantId, txnId, forUpdate: true);
             if (t is null || t.BankAccountId != id) throw new NotFoundException("Giao dịch ngân hàng", txnId);
             if (t.Status != "POSTED") throw new BusinessRuleException("INVALID_STATUS", "Giao dịch đã hủy.");
-            if (t.PaymentVoucherId is not null || t.ReceivableId is not null || t.ReceiptVoucherId is not null || t.IsRefund)
+            if (t.PaymentVoucherId is not null || t.ReceivableId is not null || t.ReceiptVoucherId is not null || t.IsRefund || t.CashVoucherId is not null)
                 throw new BusinessRuleException("TXN_LINKED", "Giao dịch gắn với phiếu chi / khoản thu – điều chỉnh qua chứng từ gốc.");
             if (await admin.IsDateInClosedPeriodAsync(me.TenantId, me.CompanyId, t.TxnDate))
                 throw new BusinessRuleException("PERIOD_CLOSED", "Giao dịch thuộc kỳ kế toán đã khóa sổ.");

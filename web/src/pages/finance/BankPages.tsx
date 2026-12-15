@@ -1,8 +1,8 @@
 import { useLayoutEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Ban, Edit3, FileSpreadsheet, Landmark, Lock, Plus } from 'lucide-react';
-import { Alert, Badge, Button, Card, CardBody, EmptyState, ErrorState, Field, Input, Modal, PageLoader, Select, Textarea } from '../../design-system';
+import { ArrowLeftRight, Ban, Edit3, FileSpreadsheet, Landmark, Lock, Plus } from 'lucide-react';
+import { Alert, Badge, Button, Card, CardBody, EmptyState, ErrorState, Field, Input, Modal, PageLoader, Select } from '../../design-system';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -14,6 +14,7 @@ import { useListState } from '../../hooks/useListState';
 import { Info, today } from '../../modules/purchasing/shared';
 import { Money } from '../../modules/finance/shared';
 import { useFinAction } from '../../modules/finance/hooks';
+import { CashVoucherFormDialog } from './CashVoucherPages';
 import { bankApi } from '../../services/financeApi';
 import { useCrumb } from '../../stores/breadcrumbStore';
 import type { BankAccountDto, BankTxnDto } from '../../types/finance';
@@ -78,6 +79,7 @@ export function BankAccountListPage() {
     <>
       <PageHeader title="Ngân hàng & quỹ tiền mặt" subtitle="Số dư = đầu kỳ + giao dịch đã ghi nhận. Khả dụng = số dư − số dư tối thiểu − lệnh chi đang xử lý."
         actions={<>
+          <Button variant="secondary" icon={<ArrowLeftRight className="h-4 w-4" />} onClick={() => nav('/cash-vouchers')}>Phiếu thu / chi khác</Button>
           <Button variant="secondary" icon={<FileSpreadsheet className="h-4 w-4" />} onClick={() => nav('/bank-statements')}>Đối chiếu sao kê</Button>
           <Can perm={P.pay.bankManage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Thêm tài khoản / quỹ</Button></Can>
         </>} />
@@ -104,33 +106,6 @@ export function BankAccountListPage() {
   );
 }
 
-function TxnDialog({ bank, open, onClose }: { bank: BankAccountDto; open: boolean; onClose: () => void }) {
-  const a = useFinAction(onClose);
-  const [f, setF] = useState({ date: today(), dir: 'IN', amount: '', desc: '', party: '', ref: '' });
-  useLayoutEffect(() => { if (open) { setF({ date: today(), dir: 'IN', amount: '', desc: '', party: '', ref: '' }); a.setErr(undefined); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
-  const submit = () => {
-    const v = parseNumber(f.amount);
-    if (v == null || v <= 0) return a.setErr('Số tiền phải > 0.');
-    if (!f.desc.trim()) return a.setErr('Nhập diễn giải.');
-    void a.run(() => bankApi.addTransaction(bank.id, { txnDate: f.date || null, direction: f.dir, amount: v, description: f.desc.trim(), counterpartyName: f.party.trim() || null, reference: f.ref.trim() || null }), 'Đã ghi giao dịch.');
-  };
-  return (
-    <Modal open={open} onClose={onClose} title={`Ghi giao dịch – ${bank.accountCode}`} size="md"
-      description="Dùng cho phí, lãi, chuyển nội bộ… theo sao kê. Thanh toán công nợ phải đi qua lệnh chi; thu công nợ ghi ở màn hình công nợ phải thu."
-      footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={a.busy} onClick={submit}>Ghi</Button></>}>
-      {a.err && <Alert tone="danger" className="mb-3">{a.err}</Alert>}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Loại"><Select value={f.dir} onChange={e => setF({ ...f, dir: e.target.value })}><option value="IN">Thu (báo có)</option><option value="OUT">Chi (báo nợ)</option></Select></Field>
-        <Field label="Ngày"><Input type="date" max={today()} value={f.date} onChange={e => setF({ ...f, date: e.target.value })} /></Field>
-        <Field label="Số tiền" required><Input inputMode="decimal" value={f.amount} onChange={e => setF({ ...f, amount: e.target.value })} /></Field>
-        <Field label="Số tham chiếu"><Input value={f.ref} maxLength={100} onChange={e => setF({ ...f, ref: e.target.value })} /></Field>
-        <Field label="Đối tác" className="sm:col-span-2"><Input value={f.party} maxLength={255} onChange={e => setF({ ...f, party: e.target.value })} /></Field>
-        <Field label="Diễn giải" required className="sm:col-span-2"><Textarea value={f.desc} onChange={e => setF({ ...f, desc: e.target.value })} /></Field>
-      </div>
-    </Modal>
-  );
-}
-
 export function BankAccountDetailPage() {
   const id = Number(useParams().id);
   const nav = useNavigate();
@@ -148,10 +123,11 @@ export function BankAccountDetailPage() {
   const columns: Column<BankTxnDto>[] = [
     { key: 'date', header: 'Ngày', cell: r => fmtDate(r.txnDate) },
     { key: 'desc', header: 'Diễn giải', cell: r => <div><p className={r.status === 'VOID' ? 'line-through text-ink-muted' : ''}>{r.description ?? '—'}</p>
-      <p className="text-xs text-ink-muted">{[r.counterpartyName, r.reference && `TC ${r.reference}`, r.voucherNo && `PC ${r.voucherNo}`, r.receivableNo && `Thu ${r.receivableNo}`, r.receiptVoucherNo && `Phiếu thu ${r.receiptVoucherNo}`, r.refundVoucherNo && `Hoàn trả phiếu thu ${r.refundVoucherNo}`].filter(Boolean).join(' · ')}</p></div> },
+      <p className="text-xs text-ink-muted">{[r.counterpartyName, r.reference && `TC ${r.reference}`, r.voucherNo && `PC ${r.voucherNo}`, r.receivableNo && `Thu ${r.receivableNo}`, r.receiptVoucherNo && `Phiếu thu ${r.receiptVoucherNo}`, r.refundVoucherNo && `Hoàn trả phiếu thu ${r.refundVoucherNo}`].filter(Boolean).join(' · ')}
+        {r.cashVoucherId && <>{' · '}<Link to={`/cash-vouchers/${r.cashVoucherId}`} className="text-primary hover:underline" onClick={e => e.stopPropagation()}>{r.cashVoucherNo}</Link></>}</p></div> },
     { key: 'src', header: 'Nguồn', cell: r => txnSource[r.source] ?? r.source, hideBelow: 'lg' },
     { key: 'amt', header: 'Số tiền', align: 'right', cell: r => <span className={r.direction === 'IN' ? 'text-success' : 'text-danger'}><LabelBadge map={txnDirection} status={r.direction} /> <Money v={r.amount} /></span> },
-    { key: 'act', header: '', cell: r => canManage && r.status === 'POSTED' && !r.paymentVoucherId && !r.receivableId && !r.receiptVoucherId && !r.refundVoucherId
+    { key: 'act', header: '', cell: r => canManage && r.status === 'POSTED' && !r.paymentVoucherId && !r.receivableId && !r.receiptVoucherId && !r.refundVoucherId && !r.cashVoucherId
       ? <Button size="sm" variant="ghost" onClick={e => { e.stopPropagation(); setVoiding(r); }}>Hủy</Button> : r.status === 'VOID' ? <Badge tone="neutral">Đã hủy</Badge> : null },
   ];
   return (
@@ -164,7 +140,7 @@ export function BankAccountDetailPage() {
           <Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setDlg('edit')}>Sửa</Button>
           {b.status === 'ACTIVE' ? <Button variant="secondary" icon={<Ban className="h-4 w-4" />} onClick={() => setDlg('close')}>Đóng tài khoản</Button>
             : <Button variant="secondary" onClick={() => setDlg('reopen')}>Mở lại</Button>}
-          {b.status === 'ACTIVE' && <Button icon={<Plus className="h-4 w-4" />} onClick={() => setDlg('txn')}>Ghi giao dịch</Button>}
+          {b.status === 'ACTIVE' && <Button icon={<Plus className="h-4 w-4" />} onClick={() => setDlg('txn')}>Lập phiếu thu / chi khác</Button>}
           </>}
         </>} />
       {act.err && <Alert tone="danger" className="mb-4">{act.err}</Alert>}
@@ -188,7 +164,7 @@ export function BankAccountDetailPage() {
             <span className={r.direction === 'IN' ? 'text-success' : 'text-danger'}>{r.direction === 'IN' ? '+' : '−'}<Money v={r.amount} /></span></div>} />
       </Card>
       <BankFormDialog open={dlg === 'edit'} onClose={() => setDlg(null)} initial={b} />
-      <TxnDialog bank={b} open={dlg === 'txn'} onClose={() => setDlg(null)} />
+      <CashVoucherFormDialog open={dlg === 'txn'} accountId={b.id} onClose={() => setDlg(null)} onSaved={x => nav(`/cash-vouchers/${x.id}`)} />
       <ConfirmDialog open={dlg === 'close' || dlg === 'reopen'} title={dlg === 'close' ? 'Đóng tài khoản' : 'Mở lại tài khoản'} confirmLabel={dlg === 'close' ? 'Đóng' : 'Mở lại'} onClose={() => setDlg(null)}
         message={dlg === 'close' ? 'Tài khoản đóng không dùng để chi/thu và không tính vào tiền khả dụng. Không đóng được khi còn lệnh chi đang xử lý.' : 'Tài khoản sẽ được dùng lại để chi/thu.'}
         onConfirm={() => bankApi.setStatus(b.id, dlg === 'close' ? 'CLOSED' : 'ACTIVE').then(() => act.run(async () => null, 'Đã cập nhật trạng thái.'))} />

@@ -240,6 +240,18 @@ V040: khi lập, `partnerId` tùy chọn nếu `allocations` rỗng; `amount` (t
 
 Mã lỗi: 400 (thiếu / sai trường, ngày tương lai, trùng công nợ, tiền lẻ); 409 `DUPLICATE_BANK_REFERENCE`, `CONCURRENCY_CONFLICT` (đổi trạng thái đồng thời); 422 `RECEIVABLE_OTHER_PARTNER`, `RECEIVABLE_CLOSED`, `RECEIPT_EXCEEDS_OPEN`, `BANK_ACCOUNT_CLOSED`, `PERIOD_CLOSED`, `INVALID_STATUS`, `INSUFFICIENT_BALANCE`, `ADVANCE_ALREADY_RECOVERED`. Chi tiết công nợ phải thu (`receipts[]`) và giao dịch ngân hàng có thêm `voucherId` / `voucherNo` (`receiptVoucherId` / `receiptVoucherNo`).
 
+## Phiếu thu / chi khác – `/api/cash-vouchers` (V042)
+
+| Phương thức | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/cash-vouchers[?direction=IN\|OUT&category=&bankAccountId=&from=&to=&status=&search=&sort=&page=&pageSize=]` – `bankAccountId` lấy cả phiếu chuyển đến tài khoản đó | `pay.bank.view` |
+| GET | `/summary` (cùng bộ lọc) – số phiếu / tiền thu khác, chi khác, chuyển nội bộ (đã ghi sổ), số phiếu đã hủy | như trên |
+| GET | `/{id}` – chi tiết, thông tin công ty để in, giao dịch của phiếu (tài khoản, chiều, trạng thái, đã đối chiếu sao kê) | như trên |
+| POST | `/` `{direction, category, bankAccountId, targetAccountId?, voucherDate?, amount, partnerId?, personName?, reference?, description, originalDocs?, statementLineId?}` – ghi sổ ngay | `pay.bank.manage` |
+| POST | `/{id}/cancel` `{reason}` | như trên |
+
+Mã lỗi: 400 (dữ liệu, dòng sao kê không khớp); 404; 409 `DUPLICATE_BANK_REFERENCE`, `CONCURRENCY_CONFLICT`; 422 `INSUFFICIENT_BALANCE`, `BANK_ACCOUNT_CLOSED`, `PERIOD_CLOSED`, `STATEMENT_LINE_RESOLVED`, `INVALID_STATUS`. Giao dịch ngân hàng (`GET /api/bank-accounts/{id}/transactions`) trả thêm `cashVoucherId`, `cashVoucherNo`; dòng sao kê và giao dịch gợi ý ghép cũng có số phiếu. `POST /api/bank-accounts/{id}/transactions` (ghi tay) giữ nguyên để tương thích, giao diện chuyển sang phiếu thu / chi khác.
+
 ## Đối chiếu sao kê – `/api/bank-statements` (V041)
 
 | Phương thức | Đường dẫn | Quyền |

@@ -39,7 +39,7 @@ public sealed record BankStatementDetail(long Id, long BankAccountId, string Ban
 public sealed record StatementLineDto(long Id, int RowNo, DateOnly TxnDate, string Direction, decimal Amount, string? Reference, string? Description,
     string? CounterpartyName, string? CounterpartyAccount, string Status, string? MatchMethod, string? IgnoreReason, long? BankTransactionId,
     DateOnly? TxnDateMatched, string? TxnDescription, long? ReceiptVoucherId, string? ReceiptVoucherNo, long? PaymentVoucherId, string? PaymentVoucherNo,
-    DateTime? ResolvedAt, string? ResolvedByName);
+    DateTime? ResolvedAt, string? ResolvedByName, long? CashVoucherId = null, string? CashVoucherNo = null);
 
 public sealed record StatementPreview(string Sheet, StatementColumnMap? Map, IReadOnlyList<string> Headers, IReadOnlyList<StatementLineDraft> Sample,
     int LineCount, int InCount, decimal InAmount, int OutCount, decimal OutAmount, DateOnly? FromDate, DateOnly? ToDate, int DuplicateCount,
@@ -47,7 +47,7 @@ public sealed record StatementPreview(string Sheet, StatementColumnMap? Map, IRe
 
 /// <summary>A transaction a line could be matched to: same account, direction and amount, posted, not matched to another line.</summary>
 public sealed record StatementCandidateTxn(long Id, DateOnly TxnDate, decimal Amount, string? Reference, string? Description, string? CounterpartyName,
-    string? ReceiptVoucherNo, string? PaymentVoucherNo);
+    string? ReceiptVoucherNo, string? PaymentVoucherNo, string? CashVoucherNo = null);
 public sealed record StatementSuggestedReceivable(long Id, string ReceivableNo, long PartnerId, string PartnerName, string ProjectCode, decimal OpenAmount,
     string Reason);
 public sealed record StatementLineCandidates(IReadOnlyList<StatementCandidateTxn> Transactions, long? SuggestedPartnerId, string? SuggestedPartnerName,
@@ -99,14 +99,22 @@ public interface IBankStatementRepository
 public sealed class StatementLineLink(IBankStatementRepository repo, ICurrentUser me)
 {
     /// <summary>The line, locked; it must be UNMATCHED, of this account and direction (400 otherwise).</summary>
-    public async Task<StatementLineRow> LockAsync(long lineId, long accountId, string direction, decimal amount, DateOnly date, string dateField = "receiptDate")
+    public Task<StatementLineRow> LockAsync(long lineId, long accountId, string direction, decimal amount, DateOnly date, string dateField = "receiptDate") =>
+        LockAsync(lineId, [(accountId, direction)], amount, date, dateField);
+
+    /// <summary>
+    /// The line, locked; it must be UNMATCHED and belong to one of the (account, direction) <paramref name="sides"/> of the document – a transfer
+    /// between own accounts may be recorded from the OUT line of the source account or from the IN line of the target account.
+    /// </summary>
+    public async Task<StatementLineRow> LockAsync(long lineId, IReadOnlyList<(long AccountId, string Direction)> sides, decimal amount, DateOnly date,
+        string dateField)
     {
         var line = await repo.LineAsync(me.TenantId, lineId, forUpdate: true);
         if (line is null || line.CompanyId != me.CompanyId) throw new NotFoundException("Dòng sao kê", lineId);
         if (line.Status != StatementLineStatus.Unmatched)
             throw new BusinessRuleException("STATEMENT_LINE_RESOLVED", "Dòng sao kê đã được ghép hoặc bỏ qua.");
-        if (line.BankAccountId != accountId) throw ValidationException.For("bankAccountId", "Tài khoản khác tài khoản của sao kê.");
-        if (line.Direction != direction) throw ValidationException.For("statementLineId", "Chiều tiền khác dòng sao kê.");
+        if (!sides.Any(x => x.AccountId == line.BankAccountId)) throw ValidationException.For("bankAccountId", "Tài khoản khác tài khoản của sao kê.");
+        if (!sides.Contains((line.BankAccountId, line.Direction))) throw ValidationException.For("statementLineId", "Chiều tiền khác dòng sao kê.");
         if (line.Amount != amount) throw ValidationException.For("amount", $"Số tiền phải bằng số tiền trên sao kê ({line.Amount:N0}).");
         if (line.TxnDate != date) throw ValidationException.For(dateField, $"Ngày phải bằng ngày trên sao kê ({line.TxnDate:dd/MM/yyyy}).");
         return line;

@@ -247,6 +247,17 @@ export const receiptVoucherStatus: L = { POSTED: { label: 'Đã ghi sổ', tone:
 export const bankStatus: L = { ACTIVE: { label: 'Đang dùng', tone: 'success' }, CLOSED: { label: 'Đã đóng', tone: 'neutral' } };
 export const txnDirection: L = { IN: { label: 'Thu', tone: 'success' }, OUT: { label: 'Chi', tone: 'danger' } };
 export const txnSource: Record<string, string> = { MANUAL: 'Ghi nhận thủ công', STATEMENT_IMPORT: 'Sao kê', BANK_API: 'Ngân hàng' };
+export const cashVoucherStatus: L = { POSTED: { label: 'Đã ghi sổ', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' } };
+/** Other receipt / payment voucher categories (V042), in the order shown in the form. */
+export const cashVoucherCategoryIn: Record<string, string> = {
+  INTEREST: 'Lãi tiền gửi', LOAN_IN: 'Nhận tiền vay', CAPITAL: 'Góp vốn, nhận vốn', DEPOSIT_RETURN: 'Nhận lại tiền ký quỹ, đặt cọc', TAX_REFUND: 'Hoàn thuế',
+  ASSET_SALE: 'Thu thanh lý tài sản', OTHER_IN: 'Thu khác',
+};
+export const cashVoucherCategoryOut: Record<string, string> = {
+  BANK_FEE: 'Phí ngân hàng', LOAN_REPAY: 'Trả nợ vay, lãi vay', TAX: 'Nộp thuế, phí, lệ phí', SALARY: 'Lương, bảo hiểm', DEPOSIT: 'Ký quỹ, đặt cọc',
+  OTHER_OUT: 'Chi khác', TRANSFER: 'Chuyển tiền nội bộ',
+};
+export const cashVoucherCategory: Record<string, string> = { ...cashVoucherCategoryIn, ...cashVoucherCategoryOut };
 export const statementLineStatus: L = { UNMATCHED: { label: 'Chưa ghép', tone: 'warning' }, MATCHED: { label: 'Đã ghép', tone: 'success' }, IGNORED: { label: 'Bỏ qua', tone: 'neutral' } };
 export const statementMatchMethod: Record<string, string> = { REF: 'tự ghép theo số tham chiếu', DATE_AMT: 'tự ghép theo ngày và số tiền', MANUAL: 'ghép tay', CREATED: 'ghi từ dòng sao kê' };
 export const planStatus: L = {

@@ -142,6 +142,9 @@ const ApInvoiceListPage = lazy(() => import('./pages/finance/DebtPages').then(m 
 const ApInvoiceDetailPage = lazy(() => import('./pages/finance/DebtPages').then(m => ({ default: m.ApInvoiceDetailPage })));
 const BankAccountListPage = lazy(() => import('./pages/finance/BankPages').then(m => ({ default: m.BankAccountListPage })));
 const BankAccountDetailPage = lazy(() => import('./pages/finance/BankPages').then(m => ({ default: m.BankAccountDetailPage })));
+const CashVoucherListPage = lazy(() => import('./pages/finance/CashVoucherPages'));
+const CashVoucherDetailPage = lazy(() => import('./pages/finance/CashVoucherPages').then(m => ({ default: m.CashVoucherDetailPage })));
+const CashVoucherPrintPage = lazy(() => import('./pages/finance/CashVoucherPages').then(m => ({ default: m.CashVoucherPrintPage })));
 const BankStatementListPage = lazy(() => import('./pages/finance/BankStatementPages').then(m => ({ default: m.BankStatementListPage })));
 const BankStatementDetailPage = lazy(() => import('./pages/finance/BankStatementPages').then(m => ({ default: m.BankStatementDetailPage })));
 const ClientHomePage = lazy(() => import('./pages/client/ClientPages').then(m => ({ default: m.ClientHomePage })));
@@ -217,7 +220,8 @@ const router = createBrowserRouter([
     element: <RequireAuth />,
     children: [{ path: 'qr', element: S(<QrApprovePage />) }, { path: 'qr/scan', element: S(<QrScanPage />) },
       // printable documents: no application layout (internal accounts with the permission; the API enforces both)
-      { path: 'print/receipt-vouchers/:id', element: S(<PrintOnly perm={P.fin.receivableView}><ReceiptVoucherPrintPage /></PrintOnly>) }, {
+      { path: 'print/receipt-vouchers/:id', element: S(<PrintOnly perm={P.fin.receivableView}><ReceiptVoucherPrintPage /></PrintOnly>) },
+      { path: 'print/cash-vouchers/:id', element: S(<PrintOnly perm={P.pay.bankView}><CashVoucherPrintPage /></PrintOnly>) }, {
       path: 'portal',
       element: <PortalOnly />,
       children: [
@@ -320,6 +324,8 @@ const router = createBrowserRouter([
         { path: 'ap-invoices/:id', element: S(<Gate perm={P.fin.payableView}><ApInvoiceDetailPage /></Gate>) },
         { path: 'bank-accounts', element: S(<Gate perm={P.pay.bankView}><BankAccountListPage /></Gate>) },
         { path: 'bank-accounts/:id', element: S(<Gate perm={P.pay.bankView}><BankAccountDetailPage /></Gate>) },
+        { path: 'cash-vouchers', element: S(<Gate perm={P.pay.bankView}><CashVoucherListPage /></Gate>) },
+        { path: 'cash-vouchers/:id', element: S(<Gate perm={P.pay.bankView}><CashVoucherDetailPage /></Gate>) },
         { path: 'bank-statements', element: S(<Gate perm={P.pay.bankView}><BankStatementListPage /></Gate>) },
         { path: 'bank-statements/:id', element: S(<Gate perm={P.pay.bankView}><BankStatementDetailPage /></Gate>) },
         { path: 'payment-plans', element: S(<Gate perm={P.pay.planView}><PaymentPlanListPage /></Gate>) },

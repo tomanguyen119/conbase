@@ -191,7 +191,7 @@ Luồng chuẩn:
 | Hồ sơ tập trung từ các phân hệ | 🟡 | `/payment-claims` gom thầu phụ + CĐT; `fin.Payable` là điểm hội tụ (AP_INVOICE, PAYMENT_CLAIM, ADVANCE, RETENTION_RELEASE…) | Nguồn: NCC theo đơn hàng, thiết bị, chi phí nhỏ lẻ; *bộ hồ sơ* có danh mục chứng từ |
 | Kiểm tra chứng từ, đối chiếu 3 bên | 🟡 | Hồ sơ ↔ biên bản nghiệm thu; hóa đơn ↔ đơn hàng | Checklist chứng từ; đối chiếu hợp đồng–nghiệm thu–hóa đơn trên một màn hình |
 | Kế hoạch chi (duyệt) → lệnh chi → ngân hàng → công nợ | ✅ | `pay.PaymentPlan` (PAYMENT_PLAN), `pay.PaymentOrder`, `pay.BankTransaction`; không chi trùng | – |
-| Lệnh thu / phiếu khác | 🟡 | **Phiếu thu** (V039–V040, §19): một khoản tiền về phân bổ cho nhiều công nợ, nhiều dự án; tiền chưa xác định / thu thừa treo chờ phân bổ hoặc hoàn trả; quỹ tiền mặt; in phiếu; hủy có lý do. **Đối chiếu sao kê** (V041, §20): nhập sao kê, tự ghép, lập phiếu thu / ghi phí từ dòng | Phiếu thu / chi khác có số chứng từ riêng (hiện ghi là giao dịch ngân hàng thủ công) |
+| Lệnh thu / phiếu khác | ✅ | **Phiếu thu** (V039–V040, §19): một khoản tiền về phân bổ cho nhiều công nợ, nhiều dự án; tiền chưa xác định / thu thừa treo chờ phân bổ hoặc hoàn trả; quỹ tiền mặt; in phiếu; hủy có lý do. **Đối chiếu sao kê** (V041, §20): nhập sao kê, tự ghép, lập phiếu thu / chi từ dòng. **Phiếu thu / chi khác** (V042, §21): phí, lãi, vay, vốn, thuế, lương, ký quỹ, chuyển nội bộ – số chứng từ riêng, in phiếu | |
 | Hóa đơn bán ra | ✅ | Kinh doanh → Hóa đơn bán ra (V038, §18) | Xuất hóa đơn điện tử qua nhà cung cấp HĐĐT |
 | Chứng thư bảo lãnh (CĐT, NCC, nhà thầu) | ✅ | `/guarantees` (V037): sổ tập trung cả bảo lãnh công ty phát hành và nhận từ đối tác, nhắc 30 / 7 ngày và quá hạn, gia hạn có lịch sử, giải tỏa / yêu cầu thanh toán – mục 17 | Bảo lãnh dự thầu gắn gói thầu (chưa có chỗ ghi); phí bảo lãnh, hạn mức ngân hàng |
 | Phiếu yêu cầu thanh toán chi phí (điện, nước…) | ✅ | `/expense-requests` (V036): phiếu → quy trình `EXPENSE_REQUEST` → công nợ `EXPENSE` + sổ chi phí dự án; chặn trùng hóa đơn với hóa đơn mua vào – mục 16 | Đính kèm ảnh hóa đơn |
@@ -341,7 +341,7 @@ Menu **Kinh doanh → Phiếu thu**. Kế toán ghi theo sao kê / giấy báo c
 - Không sửa phiếu; ghi nhầm thì **hủy** (bắt buộc lý do): hủy giao dịch, trả lại công nợ, đảo bút toán. Không hủy được khi kỳ đã khóa, số dư không đủ, hoặc tạm ứng đã được hồ sơ thanh toán thu hồi.
 - Nút *Ghi nhận thu tiền* trên trang công nợ phải thu vẫn dùng được và tạo phiếu thu một dòng – một đường ghi nhận duy nhất. Khoản thu trước V039 giữ nguyên (hiển thị "Thu trước khi có phiếu thu").
 
-Còn thiếu: phiếu thu / chi khác có số chứng từ riêng không gắn công nợ (hiện ghi là giao dịch ngân hàng thủ công).
+Phiếu thu / chi không gắn công nợ: xem §21.
 
 ## 20. Đối chiếu sao kê ngân hàng (V041)
 
@@ -349,10 +349,24 @@ Ngân hàng & quỹ tiền mặt → **Đối chiếu sao kê** → **Nhập sao
 
 Sau khi nhập, mỗi dòng được **tự ghép** với giao dịch đã có trong Conbase (lệnh chi đã xác nhận, phiếu thu, giao dịch ghi tay): trước theo số tham chiếu (cùng tài khoản, chiều, số tiền), sau theo ngày + số tiền khi chỉ có đúng một khả năng. Dòng còn lại kế toán xử lý:
 - Tiền khách hàng trả → **Lập phiếu thu từ dòng này**: hệ thống gợi ý khách hàng (số tài khoản đối ứng đã khai báo, mã số thuế hoặc tên trong nội dung) và công nợ (số công nợ / hồ sơ thanh toán ghi trong nội dung chuyển tiền); phiếu thu ghi sổ và ghép dòng cùng lúc. Chưa rõ người trả thì lập phiếu thu chưa phân bổ (§19).
-- Phí, lãi, chuyển nội bộ → **Ghi giao dịch** từ dòng.
+- Phí, lãi, vay, chuyển nội bộ → **Lập phiếu thu / chi khác** từ dòng (§21).
 - Đã có giao dịch nhưng khác tham chiếu / ngày → **Ghép** tay với giao dịch gợi ý (±10 ngày, cùng số tiền).
 - Không cần chứng từ → **Bỏ qua** có lý do (khôi phục được).
 
 Thanh toán nhà cung cấp vẫn đi qua lệnh chi; sau khi xác nhận lệnh chi, *Tự ghép lại* sẽ ghép dòng theo tham chiếu. Hủy phiếu thu / giao dịch đã ghép thì dòng trở lại chưa ghép. Nhập sao kê không làm thay đổi số dư.
 
 Còn thiếu: kết nối API ngân hàng (nhận sao kê tự động), đối chiếu số dư cuối kỳ theo sao kê, định dạng .xls cũ và MT940.
+
+## 21. Phiếu thu / chi khác (V042)
+
+Ngân hàng & quỹ tiền mặt → **Phiếu thu / chi khác**, hoặc *Lập phiếu thu / chi khác* ở trang một tài khoản, hoặc từ dòng sao kê chưa ghép. Dùng cho tiền vào / ra không gắn công nợ nào:
+- Thu: lãi tiền gửi, nhận tiền vay, góp vốn, nhận lại ký quỹ / đặt cọc, hoàn thuế, thanh lý tài sản, thu khác.
+- Chi: phí ngân hàng, trả nợ vay / lãi vay, nộp thuế / phí, lương / bảo hiểm, ký quỹ / đặt cọc, chi khác.
+- **Chuyển tiền nội bộ** giữa các tài khoản và quỹ của công ty (rút tiền gửi về quỹ tiền mặt, nộp tiền mặt vào ngân hàng, chuyển giữa hai ngân hàng): một phiếu, hai giao dịch – số dư tổng không đổi.
+
+Mỗi phiếu có số riêng (PTK / PCK), ghi sổ ngay khi lưu, in được theo mẫu 01-TT / 02-TT. Ghi nhầm thì **hủy có lý do**: giao dịch bị hủy, số dư trả lại, dòng sao kê đã ghép trở lại chưa ghép. Không chi vượt số dư; không hủy nếu làm số dư âm (ví dụ tiền đã chuyển về quỹ đã chi hết – hủy các phiếu chi sau trước).
+
+Ranh giới để không trùng chức năng: trả nhà cung cấp / thầu phụ đi qua **lệnh chi**; thu của khách hàng qua **phiếu thu** (§19); chi phí dự án qua **phiếu yêu cầu thanh toán chi phí**. Phiếu thu / chi khác không ghi vào sổ cái dự án.
+
+Còn thiếu: phân bổ phí ngân hàng / lãi vay cho dự án, sổ quỹ tiền mặt in theo kỳ (mẫu S07-DN), kiểm kê quỹ.
+

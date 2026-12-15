@@ -151,10 +151,13 @@ async function pick(scope, label, text) {
 
     // ---- 3. bank fee recorded, SMS fee ignored ----------------------------------------------------------------------------------
     await rowOf(refs[2]).getByRole('button', { name: 'Xử lý' }).click();
-    await r.getByRole('button', { name: 'Ghi giao dịch chi khác' }).click();
-    assert(await r.getByLabel('Diễn giải').inputValue() === 'Phi chuyen tien', 'description from the line');
-    await r.getByRole('button', { name: 'Ghi giao dịch' }).click();
-    await page.getByText('Đã ghi giao dịch từ dòng sao kê.').waitFor();
+    await r.getByRole('button', { name: 'Lập phiếu chi khác từ dòng này' }).click();
+    const cv = page.getByRole('dialog', { name: 'Lập chứng từ từ dòng sao kê' });
+    assert(await cv.getByLabel('Diễn giải').inputValue() === 'Phi chuyen tien', 'description from the line');
+    assert(await cv.getByLabel('Số tiền').isDisabled(), 'amount locked to the line');
+    await cv.getByLabel('Nội dung').selectOption('BANK_FEE');
+    await cv.getByRole('button', { name: 'Ghi sổ' }).click();
+    await page.getByText('Đã lập phiếu chi khác.').waitFor();
     await rowOf(refs[3]).getByRole('button', { name: 'Xử lý' }).click();
     await r.getByRole('button', { name: 'Bỏ qua dòng này…' }).click();
     const ig = page.getByRole('dialog', { name: 'Bỏ qua dòng sao kê' });
@@ -167,7 +170,7 @@ async function pick(scope, label, text) {
     await page.getByText('ghi từ dòng sao kê').first().waitFor();
     await page.getByText('Phí SMS hạch toán gộp cuối tháng').waitFor();
     await shot(page, 'bs-03-done', true);
-    step('fee recorded as a bank transaction from its line; SMS fee ignored with a reason; every line resolved');
+    step('fee recorded as an other payment voucher (PCK) from its line; SMS fee ignored with a reason; every line resolved');
 
     // ---- 4. balance and the same file again ---------------------------------------------------------------------------------------
     const acc = await api(token, 'GET', `/api/bank-accounts/${bank.id}`);

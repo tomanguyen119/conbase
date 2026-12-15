@@ -65,8 +65,9 @@ public sealed class BankStatementRepository(IDbSession db) : RepositoryBase(db),
     private const string LineSelect = """
         SELECT l.Id, l.RowNo, l.TxnDate, l.Direction, l.Amount, l.Reference, l.Description, l.CounterpartyName, l.CounterpartyAccount, l.Status, l.MatchMethod,
                l.IgnoreReason, l.BankTransactionId, t.TxnDate AS TxnDateMatched, t.Description AS TxnDescription, t.ReceiptVoucherId,
-               rv.VoucherNo AS ReceiptVoucherNo, t.PaymentVoucherId, pv.VoucherNo AS PaymentVoucherNo, l.ResolvedAt, u.FullName AS ResolvedByName
-        FROM pay.BankStatementLine l LEFT JOIN pay.BankTransaction t ON t.Id = l.BankTransactionId
+               rv.VoucherNo AS ReceiptVoucherNo, t.PaymentVoucherId, pv.VoucherNo AS PaymentVoucherNo, l.ResolvedAt, u.FullName AS ResolvedByName,
+               t.CashVoucherId, cv.VoucherNo AS CashVoucherNo
+        FROM pay.BankStatementLine l LEFT JOIN pay.BankTransaction t ON t.Id = l.BankTransactionId LEFT JOIN pay.CashVoucher cv ON cv.Id = t.CashVoucherId
         LEFT JOIN pay.ReceiptVoucher rv ON rv.Id = t.ReceiptVoucherId LEFT JOIN pay.PaymentVoucher pv ON pv.Id = t.PaymentVoucherId
         LEFT JOIN core.AppUser u ON u.Id = l.ResolvedBy
         """;
@@ -171,8 +172,9 @@ public sealed class BankStatementRepository(IDbSession db) : RepositoryBase(db),
     }
 
     private const string CandidateSelect = """
-        SELECT t.Id, t.TxnDate, t.Amount, t.Reference, t.Description, t.CounterpartyName, rv.VoucherNo AS ReceiptVoucherNo, pv.VoucherNo AS PaymentVoucherNo
-        FROM pay.BankTransaction t LEFT JOIN pay.ReceiptVoucher rv ON rv.Id = t.ReceiptVoucherId LEFT JOIN pay.PaymentVoucher pv ON pv.Id = t.PaymentVoucherId
+        SELECT t.Id, t.TxnDate, t.Amount, t.Reference, t.Description, t.CounterpartyName, rv.VoucherNo AS ReceiptVoucherNo, pv.VoucherNo AS PaymentVoucherNo,
+               cv.VoucherNo AS CashVoucherNo
+        FROM pay.BankTransaction t LEFT JOIN pay.CashVoucher cv ON cv.Id = t.CashVoucherId LEFT JOIN pay.ReceiptVoucher rv ON rv.Id = t.ReceiptVoucherId LEFT JOIN pay.PaymentVoucher pv ON pv.Id = t.PaymentVoucherId
         """;
 
     public async Task<IReadOnlyList<StatementCandidateTxn>> CandidatesAsync(StatementLineRow line, int days) =>

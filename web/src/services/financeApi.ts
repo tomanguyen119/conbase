@@ -1,5 +1,6 @@
 import { http } from './http';
-import type { ListParams, PagedResult } from '../types/api';
+import type {
+  CashVoucherDetail, CashVoucherInput, CashVoucherListItem, CashVoucherSummary, ListParams, PagedResult } from '../types/api';
 import type {
   AcceptanceDetail, AcceptanceInput, ArInvoiceDetail, ArInvoiceInput, ArInvoiceListItem, ArInvoiceSummary, UninvoicedClaim, AcceptanceListItem, ApInvoiceDetail, ApInvoiceInput, ApInvoiceListItem, ApInvoiceMatchesInput, PoLineForInvoice,
   BankAccountDto, BankAccountInput, BankTxnDto, BankTxnInput,
@@ -177,4 +178,12 @@ export const bankStatementApi = {
   unmatch: (lineId: number) => http.post<StatementLineDto>(`/api/bank-statements/lines/${lineId}/unmatch`),
   ignore: (lineId: number, reason: string) => http.post<StatementLineDto>(`/api/bank-statements/lines/${lineId}/ignore`, { reason }),
   restore: (lineId: number) => http.post<StatementLineDto>(`/api/bank-statements/lines/${lineId}/restore`),
+};
+
+export const cashVoucherApi = {
+  list: (p: ListParams) => http.get<PagedResult<CashVoucherListItem>>('/api/cash-vouchers', p),
+  summary: (p: ListParams) => http.get<CashVoucherSummary>('/api/cash-vouchers/summary', p),
+  get: (id: number) => http.get<CashVoucherDetail>(`/api/cash-vouchers/${id}`),
+  create: (i: CashVoucherInput) => http.post<CashVoucherDetail>('/api/cash-vouchers', i),
+  cancel: (id: number, reason: string) => http.post<CashVoucherDetail>(`/api/cash-vouchers/${id}/cancel`, { reason }),
 };

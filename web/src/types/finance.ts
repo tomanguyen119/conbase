@@ -74,6 +74,8 @@ export interface BankTxnDto {
   receiptVoucherId: number | null; receiptVoucherNo: string | null;
   /** Set when the transaction pays back money of a receipt voucher. */
   refundVoucherId: number | null; refundVoucherNo: string | null;
+  /** Set when the transaction belongs to an other receipt / payment voucher (V042). */
+  cashVoucherId: number | null; cashVoucherNo: string | null;
 }
 export interface PlanListItem {
   id: number; planNo: string; weekYear: number; weekNo: number; weekStart: string; weekEnd: string; totalProposed: number; totalApproved: number; paidAmount: number; lineCount: number; status: string; createdAt: string; createdByName: string | null;
@@ -250,12 +252,40 @@ export interface StatementLineDto {
   counterpartyName: string | null; counterpartyAccount: string | null; status: string; matchMethod: string | null; ignoreReason: string | null;
   bankTransactionId: number | null; txnDateMatched: string | null; txnDescription: string | null; receiptVoucherId: number | null;
   receiptVoucherNo: string | null; paymentVoucherId: number | null; paymentVoucherNo: string | null; resolvedAt: string | null; resolvedByName: string | null;
+  cashVoucherId: number | null; cashVoucherNo: string | null;
 }
 export interface StatementCandidateTxn {
   id: number; txnDate: string; amount: number; reference: string | null; description: string | null; counterpartyName: string | null;
-  receiptVoucherNo: string | null; paymentVoucherNo: string | null;
+  receiptVoucherNo: string | null; paymentVoucherNo: string | null; cashVoucherNo: string | null;
 }
 export interface StatementLineCandidates {
   transactions: StatementCandidateTxn[]; suggestedPartnerId: number | null; suggestedPartnerName: string | null; partnerReason: string | null;
   receivables: { id: number; receivableNo: string; partnerId: number; partnerName: string; projectCode: string; openAmount: number; reason: string }[];
+}
+
+// ------------------------------------------------------------------ other receipt / payment vouchers (V042)
+export interface CashVoucherListItem {
+  id: number; voucherNo: string; voucherDate: string; direction: string; category: string; bankAccountId: number; bankAccountCode: string;
+  targetAccountId: number | null; targetAccountCode: string | null; amount: number; partnerId: number | null; partnerName: string | null;
+  personName: string | null; reference: string | null; description: string; status: string;
+}
+export interface CashVoucherSummary {
+  inCount: number; inAmount: number; outCount: number; outAmount: number; transferCount: number; transferAmount: number; cancelled: number;
+}
+export interface CashVoucherTxn {
+  id: number; bankAccountId: number; bankAccountCode: string; txnDate: string; direction: string; amount: number; status: string; isReconciled: boolean;
+}
+export interface CashVoucherDetail {
+  id: number; voucherNo: string; voucherDate: string; direction: string; category: string; bankAccountId: number; bankAccountCode: string; bankName: string;
+  bankAccountNo: string; accountType: string; targetAccountId: number | null; targetAccountCode: string | null; targetBankName: string | null;
+  targetAccountType: string | null; amount: number; partnerId: number | null; partnerName: string | null; partnerTaxCode: string | null;
+  partnerAddress: string | null; personName: string | null; reference: string | null; description: string; originalDocs: string | null; status: string;
+  cancelReason: string | null; cancelledAt: string | null; cancelledByName: string | null; createdAt: string; createdByName: string | null;
+  companyName: string; companyTaxCode: string | null; companyAddress: string | null; currencyCode: string; transactions: CashVoucherTxn[];
+  canManage: boolean;
+}
+export interface CashVoucherInput {
+  direction: string; category: string; bankAccountId: number; targetAccountId: number | null; voucherDate: string | null; amount: number;
+  partnerId: number | null; personName: string | null; reference: string | null; description: string; originalDocs: string | null;
+  statementLineId?: number | null;
 }

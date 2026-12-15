@@ -109,6 +109,16 @@ public sealed class ReceiptVouchersController(ReceiptVoucherService svc) : ApiCo
     [HttpPost("{id:long}/refund")] public async Task<ActionResult<ApiResponse<ReceiptVoucherDetail>>> Refund(long id, ReceiptRefundInput input) => Ok(await svc.RefundAsync(id, input));
 }
 
+[Route("api/cash-vouchers")]
+public sealed class CashVouchersController(CashVoucherService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<CashVoucherListItem>>>> List([FromQuery] CashVoucherQuery q) => Ok(await svc.ListAsync(q));
+    [HttpGet("summary")] public async Task<ActionResult<ApiResponse<CashVoucherSummary>>> Summary([FromQuery] CashVoucherQuery q) => Ok(await svc.SummaryAsync(q));
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<CashVoucherDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPost] public async Task<ActionResult<ApiResponse<CashVoucherDetail>>> Create(CashVoucherInput input) => Created(await svc.CreateAsync(input));
+    [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<CashVoucherDetail>>> Cancel(long id, ReasonInput input) => Ok(await svc.CancelAsync(id, input.Reason));
+}
+
 [Route("api/bank-accounts")]
 public sealed class BankAccountsController(BankService svc) : ApiControllerBase
 {

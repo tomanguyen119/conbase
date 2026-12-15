@@ -439,8 +439,8 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
         var items = await QueryAsync<BankTxnDto>($"""
             SELECT t.Id, t.TxnDate, t.Direction, t.Amount, t.Description, t.CounterpartyName, t.Reference, t.Source, t.PaymentVoucherId, v.VoucherNo,
                    t.ReceivableId, r.ReceivableNo, t.Status, t.CreatedAt, u.FullName AS CreatedByName, t.ReceiptVoucherId, rv.VoucherNo AS ReceiptVoucherNo,
-                   rf.VoucherId AS RefundVoucherId, frv.VoucherNo AS RefundVoucherNo
-            FROM pay.BankTransaction t LEFT JOIN pay.PaymentVoucher v ON v.Id = t.PaymentVoucherId LEFT JOIN fin.Receivable r ON r.Id = t.ReceivableId
+                   rf.VoucherId AS RefundVoucherId, frv.VoucherNo AS RefundVoucherNo, t.CashVoucherId, cv.VoucherNo AS CashVoucherNo
+            FROM pay.BankTransaction t LEFT JOIN pay.CashVoucher cv ON cv.Id = t.CashVoucherId LEFT JOIN pay.PaymentVoucher v ON v.Id = t.PaymentVoucherId LEFT JOIN fin.Receivable r ON r.Id = t.ReceivableId
             LEFT JOIN pay.ReceiptVoucher rv ON rv.Id = t.ReceiptVoucherId
             LEFT JOIN pay.ReceiptRefund rf ON rf.BankTransactionId = t.Id LEFT JOIN pay.ReceiptVoucher frv ON frv.Id = rf.VoucherId
             LEFT JOIN core.AppUser u ON u.Id = t.CreatedBy
@@ -453,7 +453,8 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
         FirstAsync<BankTxnRow?>($"""
             SELECT t.Id, t.CompanyId, t.BankAccountId, t.TxnDate, t.Direction, t.Amount, t.Source, t.PaymentVoucherId, t.ReceivableId, t.Status,
                    t.ReceiptVoucherId,
-                   CAST(CASE WHEN EXISTS (SELECT 1 FROM pay.ReceiptRefund rf WHERE rf.BankTransactionId = t.Id) THEN 1 ELSE 0 END AS bit) AS IsRefund
+                   CAST(CASE WHEN EXISTS (SELECT 1 FROM pay.ReceiptRefund rf WHERE rf.BankTransactionId = t.Id) THEN 1 ELSE 0 END AS bit) AS IsRefund,
+                   t.CashVoucherId
             FROM pay.BankTransaction t {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} WHERE t.TenantId = @tenantId AND t.Id = @id AND t.IsDeleted = 0
             """, new { tenantId, id });
 
@@ -464,12 +465,12 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
     public Task<long> InsertTransactionAsync(long tenantId, long companyId, BankTxnNew t, long userId) =>
         ScalarAsync<long>("""
             INSERT pay.BankTransaction(TenantId, CompanyId, BankAccountId, TxnDate, Direction, Amount, Description, CounterpartyName, Reference, ExternalRef,
-                                       Source, PaymentVoucherId, ReceivableId, ReceiptVoucherId, Status, CreatedBy)
+                                       Source, PaymentVoucherId, ReceivableId, ReceiptVoucherId, CashVoucherId, Status, CreatedBy)
             OUTPUT inserted.Id
             VALUES (@tenantId, @companyId, @BankAccountId, @TxnDate, @Direction, @Amount, @Description, @CounterpartyName, @Reference, @ExternalRef, @Source,
-                    @PaymentVoucherId, @ReceivableId, @ReceiptVoucherId, N'POSTED', @userId)
+                    @PaymentVoucherId, @ReceivableId, @ReceiptVoucherId, @CashVoucherId, N'POSTED', @userId)
             """, new { tenantId, companyId, t.BankAccountId, t.TxnDate, t.Direction, t.Amount, t.Description, t.CounterpartyName, t.Reference, t.ExternalRef,
-                t.Source, t.PaymentVoucherId, t.ReceivableId, t.ReceiptVoucherId, userId });
+                t.Source, t.PaymentVoucherId, t.ReceivableId, t.ReceiptVoucherId, t.CashVoucherId, userId });
 
     /// <summary>Voids the transaction; a bank statement line matched to it becomes unmatched again (the money on the statement still needs a document).</summary>
     public Task VoidTransactionAsync(long id, long userId) =>
