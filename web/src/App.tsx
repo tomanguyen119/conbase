@@ -15,6 +15,7 @@ import { useCan } from './hooks/usePermission';
 import { P } from './types/permissions';
 import { EmptyState } from './design-system';
 import { Lock } from 'lucide-react';
+import { contractKinds } from './modules/contracts/kinds';
 
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const ProjectListPage = lazy(() => import('./pages/projects/ProjectListPage'));
@@ -260,6 +261,7 @@ const router = createBrowserRouter([
         { path: 'payment-plans/:id', element: S(<Gate perm={P.pay.planView}><PaymentPlanDetailPage /></Gate>) },
         { path: 'payment-orders', element: S(<Gate perm={P.pay.planView}><PaymentOrderListPage /></Gate>) },
         { path: 'contracts', element: S(<Gate perm={P.ctr.view}><ContractListPage /></Gate>) },
+        ...contractKinds.map(k => ({ path: k.path.slice(1), element: S(<Gate perm={P.ctr.view}><ContractListPage key={k.key} kind={k.key} /></Gate>) })),
         { path: 'contracts/:id', element: S(<Gate perm={P.ctr.view}><ContractDetailPage /></Gate>) },
         { path: 'variations/:id', element: S(<Gate perm={P.ctr.view}><VariationPage /></Gate>) },
         { path: 'work-packages', element: S(<Gate perm={P.sub.packageView}><WorkPackageListPage /></Gate>) },

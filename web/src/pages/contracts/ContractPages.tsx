@@ -26,44 +26,76 @@ import { fmtDate, fmtMoney, fmtNumber, parseNumber } from '../../utils/format';
 import {
   contractDirection, contractKind, contractStatus, contractTransitions, guaranteeStatus, guaranteeType, pricingType, termType, variationStatus, variationType,
 } from '../../utils/labels';
+import { contractKinds, kindByKey, kindOfContract, type ContractKindKey } from '../../modules/contracts/kinds';
 
 const partnerRoleFor = (type: string) =>
   type === 'INVESTOR' || type === 'MAIN_CONTRACTOR' ? 'INVESTOR' as const : type === 'SUBCONTRACT' ? 'SUBCONTRACTOR' as const : type === 'SUPPLY' ? 'SUPPLIER' as const : undefined;
 
 // ------------------------------------------------------------------ list
-export default function ContractListPage() {
+/** One list for all contracts, or the list of one kind (its own module, counterpart, filters and related screens). */
+export default function ContractListPage({ kind: kindKey }: { kind?: ContractKindKey }) {
+  const kind = kindKey ? kindByKey(kindKey) : undefined;
   const nav = useNavigate();
   const { params, update, toggleSort } = useListState();
-  const q = useQuery({ queryKey: ['contracts', params], queryFn: () => contractApi.list(params), placeholderData: keepPreviousData });
+  const query = { ...params, ...(kind?.filter ?? {}) };
+  if (kind && kind.types.length > 1 && params.contractType && kind.types.includes(params.contractType as string)) query.contractType = params.contractType as string;
+  const q = useQuery({ queryKey: ['contracts', query], queryFn: () => contractApi.list(query), placeholderData: keepPreviousData });
   const [open, setOpen] = useState(false);
+  const typeOptions = kind ? kind.types : Object.keys(contractKind);
   const columns: Column<ContractListItem>[] = [
     { key: 'no', header: 'Số hợp đồng', sortKey: 'contractNo', cell: r => <div className="max-w-xs"><p className="font-medium text-primary">{r.contractNo}</p><p className="truncate text-xs text-ink-muted">{r.contractName}</p></div> },
-    { key: 'type', header: 'Loại', cell: r => <div><p className="text-sm">{contractKind[r.contractType] ?? r.contractType}</p><Badge tone={r.direction === 'REVENUE' ? 'success' : 'neutral'}>{contractDirection[r.direction]}</Badge></div>, hideBelow: 'md' },
-    { key: 'partner', header: 'Đối tác', sortKey: 'partnerName', cell: r => <span className="block max-w-xs truncate">{r.partnerName}</span> },
+    ...(!kind || kind.types.length > 1 ? [{ key: 'type', header: 'Loại', cell: (r: ContractListItem) => <div><p className="text-sm">{contractKind[r.contractType] ?? r.contractType}</p>{!kind && <Badge tone={r.direction === 'REVENUE' ? 'success' : 'neutral'}>{contractDirection[r.direction]}</Badge>}</div>, hideBelow: 'md' as const }] : []),
+    { key: 'partner', header: kind?.partnerLabel ?? 'Đối tác', sortKey: 'partnerName', cell: r => <span className="block max-w-xs truncate">{r.partnerName}</span> },
     { key: 'prj', header: 'Dự án', sortKey: 'projectName', cell: r => <span className="text-sm">{r.projectCode}</span>, hideBelow: 'lg' },
-    { key: 'exp', header: 'Hết hạn', sortKey: 'expiryDate', cell: r => fmtDate(r.expiryDate), hideBelow: 'xl' },
+    { key: 'exp', header: 'Hết hạn', sortKey: 'expiryDate', cell: r => fmtDate(r.expiryDate), hideBelow: kind?.key === 'equipment-rental' ? 'md' : 'xl' },
     { key: 'val', header: 'Giá trị hiện hành', sortKey: 'currentValue', align: 'right', cell: r => <div className="whitespace-nowrap text-right tabular-nums">{fmtMoney(r.currentValue, r.currencyCode)}{r.approvedVariationValue !== 0 && <p className="text-xs text-ink-muted">PS {fmtMoney(r.approvedVariationValue, r.currencyCode)}</p>}</div> },
     { key: 'st', header: 'Trạng thái', sortKey: 'status', cell: r => <LabelBadge map={contractStatus} status={r.status} dot /> },
   ];
   return (
     <>
-      <PageHeader title="Hợp đồng" subtitle="Hợp đồng doanh thu (chủ đầu tư/tổng thầu) và chi phí (thầu phụ, cung cấp, dịch vụ, thuê thiết bị). Giá trị chỉ thay đổi qua phát sinh được duyệt."
-        actions={<Can perm={P.ctr.manage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Tạo hợp đồng</Button></Can>} />
+      <PageHeader title={kind?.label ?? 'Tất cả hợp đồng'}
+        subtitle={kind ? <>{kind.subtitle} <Link to="/contracts" className="whitespace-nowrap font-medium text-primary hover:underline">Xem tất cả hợp đồng</Link></>
+          : 'Tổng hợp mọi loại hợp đồng: doanh thu (chủ đầu tư/tổng thầu) và chi phí (thầu phụ, cung cấp, dịch vụ, thuê thiết bị). Giá trị chỉ thay đổi qua phát sinh được duyệt.'}
+        actions={<Can perm={P.ctr.manage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>{kind ? `Tạo ${kind.label.charAt(0).toLowerCase()}${kind.label.slice(1)}` : 'Tạo hợp đồng'}</Button></Can>} />
+      {kind ? (
+        <div className="mb-4 grid gap-3 lg:grid-cols-[1fr_auto]">
+          <ul className="list-disc space-y-0.5 rounded-card border border-line bg-surface px-8 py-3 text-sm text-ink-muted" aria-label="Đặc thù loại hợp đồng">
+            {kind.notes.map(n => <li key={n}>{n}</li>)}
+          </ul>
+          <nav aria-label="Chức năng liên quan" className="flex flex-wrap items-start gap-2 lg:max-w-md lg:justify-end">
+            {kind.related.map(r => (
+              <Link key={r.to} to={r.to} className="inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-ink ring-1 ring-inset ring-line hover:bg-slate-50">
+                <r.icon className="h-4 w-4 text-ink-muted" aria-hidden />{r.label}
+              </Link>
+            ))}
+          </nav>
+        </div>
+      ) : (
+        <nav aria-label="Hợp đồng theo loại" className="mb-4 flex flex-wrap gap-2">
+          {contractKinds.map(k => (
+            <Link key={k.key} to={k.path} className="inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-ink ring-1 ring-inset ring-line hover:bg-slate-50">
+              <k.icon className="h-4 w-4 text-ink-muted" aria-hidden />{k.label}
+            </Link>
+          ))}
+        </nav>
+      )}
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:flex-wrap md:items-center">
-          <SearchBox value={(params.search as string) ?? ''} onChange={v => update({ search: v })} placeholder="Tìm theo số, tên, đối tác…" label="Tìm hợp đồng" />
-          <Select aria-label="Lọc theo chiều" value={(params.direction as string) ?? ''} onChange={e => update({ direction: e.target.value })} className="md:w-40">
-            <option value="">Doanh thu & chi phí</option>{Object.entries(contractDirection).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </Select>
-          <Select aria-label="Lọc theo loại" value={(params.contractType as string) ?? ''} onChange={e => update({ contractType: e.target.value })} className="md:w-48">
-            <option value="">Mọi loại</option>{Object.entries(contractKind).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </Select>
+          <SearchBox value={(params.search as string) ?? ''} onChange={v => update({ search: v })} placeholder={`Tìm theo số, tên, ${(kind?.partnerLabel ?? 'đối tác').toLowerCase()}…`} label="Tìm hợp đồng" />
+          {!kind && (
+            <Select aria-label="Lọc theo chiều" value={(params.direction as string) ?? ''} onChange={e => update({ direction: e.target.value })} className="md:w-40">
+              <option value="">Doanh thu & chi phí</option>{Object.entries(contractDirection).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </Select>)}
+          {typeOptions.length > 1 && (
+            <Select aria-label="Lọc theo loại" value={(params.contractType as string) ?? ''} onChange={e => update({ contractType: e.target.value })} className="md:w-48">
+              <option value="">Mọi loại</option>{typeOptions.map(k => <option key={k} value={k}>{contractKind[k]}</option>)}
+            </Select>)}
           <Select aria-label="Lọc theo trạng thái" value={(params.status as string) ?? ''} onChange={e => update({ status: e.target.value })} className="md:w-44">
             <option value="">Mọi trạng thái</option>{Object.entries(contractStatus).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
           </Select>
           {q.data && <p className="text-sm text-ink-muted md:ml-auto">{q.data.total.toLocaleString('vi-VN')} hợp đồng</p>}
         </div>
-        <DataTable caption="Danh sách hợp đồng" columns={columns} data={q.data} loading={q.isFetching} error={q.error} onRetry={() => q.refetch()} rowKey={r => r.id}
+        <DataTable caption={kind ? `Danh sách ${kind.label.charAt(0).toLowerCase()}${kind.label.slice(1)}` : 'Danh sách hợp đồng'} columns={columns} data={q.data} loading={q.isFetching} error={q.error} onRetry={() => q.refetch()} rowKey={r => r.id}
           onRowClick={r => nav(`/contracts/${r.id}`)} sort={params.sort as string} desc={params.desc as boolean} onSort={toggleSort}
           onPage={p => update({ page: p }, false)} onPageSize={s => update({ pageSize: s })}
           mobileCard={r => (
@@ -74,7 +106,7 @@ export default function ContractListPage() {
             </div>
           )} />
       </Card>
-      <ContractFormDialog open={open} onClose={() => setOpen(false)} onSaved={c => nav(`/contracts/${c.id}`)} />
+      <ContractFormDialog open={open} onClose={() => setOpen(false)} types={kind?.types} onSaved={c => nav(`/contracts/${c.id}`)} />
     </>
   );
 }
@@ -84,10 +116,10 @@ interface CLine { key: number; boqItemId: string; quantity: string; unitPrice: s
 interface Term { key: number; description: string; termType: string; mode: 'percent' | 'amount'; value: string; dueDays: string }
 let seq = 0;
 
-export function ContractFormDialog({ open, onClose, contract, projectId, onSaved }: { open: boolean; onClose: () => void; contract?: ContractDetail; projectId?: number; onSaved: (c: ContractDetail) => void }) {
+export function ContractFormDialog({ open, onClose, contract, projectId, onSaved, types }: { open: boolean; onClose: () => void; contract?: ContractDetail; projectId?: number; onSaved: (c: ContractDetail) => void; types?: string[] }) {
   const qc = useQueryClient();
   const [f, setF] = useState({
-    contractType: 'SUBCONTRACT', projectId: null as number | null, projectLabel: null as string | null, partnerId: null as number | null, partnerLabel: null as string | null,
+    contractType: types?.[0] ?? 'SUBCONTRACT', projectId: null as number | null, projectLabel: null as string | null, partnerId: null as number | null, partnerLabel: null as string | null,
     contractName: '', contractNo: '', signedDate: '', effectiveDate: '', expiryDate: '', pricingType: 'LUMP_SUM', originalValue: '', vatRate: '8', advancePercent: '0',
     retentionPercent: '5', warrantyMonths: '12', note: '',
   });
@@ -110,10 +142,10 @@ export function ContractFormDialog({ open, onClose, contract, projectId, onSaved
       setLines(c.lines.map(l => ({ key: ++seq, boqItemId: String(l.boqItemId), quantity: String(l.contractQuantity), unitPrice: String(l.unitPrice) })));
       setTerms(c.paymentTerms.map(t => ({ key: ++seq, description: t.description, termType: t.termType, mode: t.percent != null ? 'percent' : 'amount', value: String(t.percent ?? t.amount ?? ''), dueDays: t.dueDays != null ? String(t.dueDays) : '' })));
     } else {
-      setF(s => ({ ...s, projectId: projectId ?? null, projectLabel: null, partnerId: null, partnerLabel: null, contractName: '', contractNo: '', signedDate: '', effectiveDate: '', expiryDate: '', originalValue: '', note: '' }));
+      setF(s => ({ ...s, contractType: types?.[0] ?? s.contractType, projectId: projectId ?? null, projectLabel: null, partnerId: null, partnerLabel: null, contractName: '', contractNo: '', signedDate: '', effectiveDate: '', expiryDate: '', originalValue: '', note: '' }));
       setLines([]); setTerms([{ key: ++seq, description: 'Thanh toán theo khối lượng nghiệm thu', termType: 'PROGRESS', mode: 'percent', value: '95', dueDays: '30' }]);
     }
-  }, [open, contract, projectId]);
+  }, [open, contract, projectId, types]);
   const linesTotal = lines.reduce((s, l) => s + (parseNumber(l.quantity) ?? 0) * (parseNumber(l.unitPrice) ?? 0), 0);
   const byLines = f.pricingType === 'UNIT_PRICE' && lines.length > 0;
   const fromAward = !!contract?.rfqAwardId;
@@ -153,7 +185,7 @@ export function ContractFormDialog({ open, onClose, contract, projectId, onSaved
       {errs._ && <Alert tone="danger" className="mb-3">{errs._}</Alert>}
       <div className="grid gap-4 sm:grid-cols-6">
         <Field label="Loại hợp đồng" required className="sm:col-span-2" error={errs.contractType}>
-          <Select value={f.contractType} disabled={!!contract} onChange={e => set({ contractType: e.target.value, partnerId: null, partnerLabel: null })}>{Object.entries(contractKind).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
+          <Select value={f.contractType} disabled={!!contract} onChange={e => set({ contractType: e.target.value, partnerId: null, partnerLabel: null })}>{Object.entries(contractKind).filter(([k]) => !types || !!contract || types.includes(k)).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
         </Field>
         <Field label="Dự án" required className="sm:col-span-4" error={errs.projectId}>
           {contract ? <Input value={f.projectLabel ?? ''} disabled /> : <ProjectPicker openOnly value={f.projectId} valueLabel={f.projectLabel} onChange={(id, l) => set({ projectId: id, projectLabel: l })} />}
@@ -408,6 +440,7 @@ export function ContractDetailPage() {
   if (q.isLoading) return <PageLoader />;
   if (q.error || !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const c = q.data;
+  const kind = kindOfContract(c.contractType);
   const set = (d: ContractDetail) => { qc.setQueryData(['contract', id], d); for (const k of ['contracts', 'wf-doc', 'cost-summary', 'ledger']) qc.invalidateQueries({ queryKey: [k] }); };
   const reload = () => { qc.invalidateQueries({ queryKey: ['contract', id] }); qc.invalidateQueries({ queryKey: ['wf-doc'] }); };
   const transitions = (contractTransitions[c.status] ?? []).filter(s => s !== 'TERMINATED' || canApprove);
@@ -416,7 +449,7 @@ export function ContractDetailPage() {
     <>
       <PageHeader title={c.contractName}
         meta={<><Badge>{c.contractNo}</Badge><LabelBadge map={contractStatus} status={c.status} dot /><Badge tone={c.direction === 'REVENUE' ? 'success' : 'neutral'}>{contractKind[c.contractType]} · {contractDirection[c.direction]}</Badge></>}
-        subtitle={<>Đối tác <span className="font-medium">{c.partnerName}</span>{c.partnerTaxCode && ` (MST ${c.partnerTaxCode})`} · Dự án <Link to={`/projects/${c.projectId}`} className="font-medium text-primary hover:underline">{c.projectCode}</Link></>}
+        subtitle={<>{kind && <><Link to={kind.path} className="font-medium text-primary hover:underline">{kind.label}</Link> · </>}{kind?.partnerLabel ?? 'Đối tác'} <span className="font-medium">{c.partnerName}</span>{c.partnerTaxCode && ` (MST ${c.partnerTaxCode})`} · Dự án <Link to={`/projects/${c.projectId}`} className="font-medium text-primary hover:underline">{c.projectCode}</Link></>}
         actions={canManage && <>
           {c.status === 'DRAFT' && <><Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setDlg('edit')}>Sửa</Button><Button icon={<Send className="h-4 w-4" />} onClick={() => setDlg('submit')}>Trình duyệt</Button></>}
           {c.status === 'ACTIVE' && <Button icon={<FilePlus2 className="h-4 w-4" />} onClick={() => setDlg('variation')}>Lập phát sinh</Button>}

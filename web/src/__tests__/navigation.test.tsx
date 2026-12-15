@@ -67,7 +67,7 @@ describe('NavMenu', () => {
   it('pins favourites per account', () => {
     useAuth.setState({ me: me([P.prj.view], 7) });
     const { unmount } = show();
-    fireEvent.click(screen.getByRole('button', { name: /Dự án & hợp đồng/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Dự án & thi công/ }));
     const row = screen.getByRole('link', { name: 'Dự án' }).closest('li')!;
     const pin = within(row).getByRole('button', { name: 'Ghim vào Truy cập nhanh' });
     expect(pin).toHaveAccessibleDescription('Dự án');

@@ -18,7 +18,21 @@ Khả năng truy cập (WCAG 2.2 AA): tương phản màu theo bảng trên, vù
 
 ## Bố cục
 - **Desktop:** sidebar 248px (thu gọn 72px, nhớ lựa chọn) · header: breadcrumb, tìm kiếm toàn cục (Ctrl+K – dự án, đối tác), chọn công ty, Tạo mới, thông báo, tài khoản.
-- **Menu chức năng** (`layouts/navigation.ts`, dùng chung cho desktop và di động – `layouts/NavMenu.tsx`): 9 nhóm theo luồng công việc – *Tổng quan* (bảng điều khiển, phê duyệt, ủy quyền, thông báo, ứng dụng) · *Kinh doanh & đấu thầu* · *Dự án & hợp đồng* (dự án, hợp đồng, gói thầu phụ, nghiệm thu, tài liệu) · *Mua hàng* (đề nghị mua, RFQ, đơn mua, NCC, vật tư) · *Kho & thiết bị* · *Tài chính* · *Báo cáo & phân tích* · *Trợ lý AI* · *Quản trị hệ thống*.
+- **Menu chức năng** (`layouts/navigation.ts`, dùng chung cho desktop và di động – `layouts/NavMenu.tsx`): 9 nhóm theo luồng công việc – *Tổng quan* (bảng điều khiển, phê duyệt, ủy quyền, thông báo, ứng dụng) · *Kinh doanh & đấu thầu* · *Dự án & thi công* (dự án, gói thầu phụ, HĐ thầu phụ, nghiệm thu, tài liệu) · *Mua hàng* (đề nghị mua, RFQ, đơn mua, HĐ cung cấp vật tư, HĐ dịch vụ, NCC, vật tư) · *Kho & thiết bị* · *Tài chính* · *Báo cáo & phân tích* · *Trợ lý AI* · *Quản trị hệ thống*.
+  - **Hợp đồng tách theo loại, nằm ở phân hệ nơi công việc diễn ra** (`modules/contracts/kinds.ts`):
+
+    | Loại | Đường dẫn | Phân hệ | Lọc API |
+    |---|---|---|---|
+    | HĐ chủ đầu tư / tổng thầu (doanh thu) | `/contracts/revenue` | Kinh doanh & đấu thầu | `direction=REVENUE`, lọc thêm Với CĐT / Với tổng thầu |
+    | HĐ thầu phụ | `/contracts/subcontract` | Dự án & thi công | `contractType=SUBCONTRACT` |
+    | HĐ cung cấp vật tư | `/contracts/supply` | Mua hàng | `SUPPLY` |
+    | HĐ dịch vụ | `/contracts/service` | Mua hàng | `SERVICE` |
+    | HĐ thuê thiết bị | `/contracts/equipment-rental` | Kho & thiết bị | `EQUIPMENT_RENTAL` |
+
+    - Mỗi trang có tiêu đề riêng, đúng tên đối tác (chủ đầu tư / thầu phụ / nhà cung cấp / đơn vị dịch vụ / đơn vị cho thuê), ghi chú đặc thù, lối tắt sang chức năng liên quan (gói thầu, nghiệm thu, đơn mua, thiết bị, công nợ…) và nút tạo chỉ cho phép đúng loại đó. Với HĐ thuê thiết bị, cột hết hạn luôn hiển thị.
+    - Chi tiết hợp đồng (`/contracts/:id`) dùng chung cho mọi loại và có liên kết về danh sách đúng loại.
+    - *Tất cả hợp đồng* (`/contracts`, nhóm Báo cáo & phân tích) để xem tổng hợp.
+    - Cùng một bảng `ctr.Contract` và cùng API, không có kho dữ liệu thứ hai. Quyền `ctr.contract.*` vẫn được kiểm tra ở máy chủ.
   - Nhóm thu/mở được, nhớ trạng thái trên máy. Nhóm chứa trang đang xem tự mở. Mặc định chỉ mở *Tổng quan*.
   - Ô **Tìm chức năng** (phím `/` trên desktop): không dấu, có từ khóa (vd. "uy nhiem chi" → Lệnh chi, "ke toan" → Kỳ kế toán). Enter mở kết quả đầu.
   - **Ghim ★ → Truy cập nhanh** đầu menu (tối đa 8, lưu theo tài khoản trên máy, không lưu lên máy chủ).

@@ -1,4 +1,4 @@
-import { Compass, Radar, AppWindow, Activity, Scale, Leaf, Building, CalendarCheck, GitBranch, UserCheck, UsersRound, BarChart3, Bot, BotMessageSquare, Cpu, LayoutGrid, Sparkles, Banknote, CalendarRange, ClipboardSignature, HandCoins, Landmark, Receipt, Wallet, Bell, Boxes, ClipboardCheck, ArrowLeftRight, Warehouse, Tractor, Building2, CheckSquare, FileSearch, FileSignature, FileText, ClipboardList, ShoppingCart, Network, FolderKanban, Gavel, LayoutDashboard, ScrollText, Shield, ShieldCheck, Target, Truck, Users, type LucideIcon , ShieldAlert } from 'lucide-react';
+import { Forklift, Package, Wrench, Compass, Radar, AppWindow, Activity, Scale, Leaf, Building, CalendarCheck, GitBranch, UserCheck, UsersRound, BarChart3, Bot, BotMessageSquare, Cpu, LayoutGrid, Sparkles, Banknote, CalendarRange, ClipboardSignature, HandCoins, Landmark, Receipt, Wallet, Bell, Boxes, ClipboardCheck, ArrowLeftRight, Warehouse, Tractor, Building2, CheckSquare, FileSearch, FileSignature, FileText, ClipboardList, ShoppingCart, Network, FolderKanban, Gavel, LayoutDashboard, ScrollText, Shield, ShieldCheck, Target, Truck, Users, type LucideIcon , ShieldAlert } from 'lucide-react';
 import { P } from '../types/permissions';
 
 export interface NavItem { to: string; label: string; icon: LucideIcon; perms?: string[]; end?: boolean; keywords?: string }
@@ -20,12 +20,13 @@ export const navGroups: NavGroup[] = [
   { key: 'sales', label: 'Kinh doanh & đấu thầu', icon: Target, items: [
     { to: '/crm', label: 'Cơ hội kinh doanh', icon: Target, perms: [P.crm.view], keywords: 'crm khach hang' },
     { to: '/tenders', label: 'Gói thầu', icon: Gavel, perms: [P.tnd.view], keywords: 'dau thau ho so moi thau' },
+    { to: '/contracts/revenue', label: 'Hợp đồng chủ đầu tư', icon: HandCoins, perms: [P.ctr.view], keywords: 'hop dong doanh thu dau ra tong thau' },
     { to: '/partners', label: 'Đối tác', icon: Building2, perms: [P.core.partnerView], keywords: 'khach hang chu dau tu nha thau' },
   ] },
-  { key: 'projects', label: 'Dự án & hợp đồng', icon: FolderKanban, items: [
+  { key: 'projects', label: 'Dự án & thi công', icon: FolderKanban, items: [
     { to: '/projects', label: 'Dự án', icon: FolderKanban, perms: [P.prj.view], keywords: 'thi cong hien truong tien do bim' },
-    { to: '/contracts', label: 'Hợp đồng', icon: FileSignature, perms: [P.ctr.view], keywords: 'phat sinh' },
     { to: '/work-packages', label: 'Gói thầu phụ', icon: Network, perms: [P.sub.packageView], keywords: 'thau phu' },
+    { to: '/contracts/subcontract', label: 'Hợp đồng thầu phụ', icon: FileSignature, perms: [P.ctr.view], keywords: 'giao khoan' },
     { to: '/acceptances', label: 'Nghiệm thu', icon: ClipboardSignature, perms: [P.acp.view], keywords: 'khoi luong' },
     { to: '/documents', label: 'Tài liệu', icon: FileText, perms: [P.doc.view], keywords: 'ho so van ban' },
   ] },
@@ -33,6 +34,8 @@ export const navGroups: NavGroup[] = [
     { to: '/purchase-requests', label: 'Đề nghị mua hàng', icon: ClipboardList, perms: [P.pur.requestView], keywords: 'pr' },
     { to: '/rfqs', label: 'Yêu cầu báo giá', icon: FileSearch, perms: [P.rfq.view], keywords: 'rfq bao gia' },
     { to: '/purchase-orders', label: 'Đơn mua hàng', icon: ShoppingCart, perms: [P.pur.orderView], keywords: 'po dat hang' },
+    { to: '/contracts/supply', label: 'Hợp đồng cung cấp vật tư', icon: Package, perms: [P.ctr.view], keywords: 'hop dong mua hang nguyen tac' },
+    { to: '/contracts/service', label: 'Hợp đồng dịch vụ', icon: Wrench, perms: [P.ctr.view], keywords: 'tu van thiet ke giam sat thi nghiem van chuyen' },
     { to: '/vendors', label: 'Nhà cung cấp', icon: Truck, perms: [P.sup.view], keywords: 'ncc' },
     { to: '/materials', label: 'Vật tư', icon: Boxes, perms: [P.mat.view], keywords: 'danh muc vat lieu' },
   ] },
@@ -41,6 +44,7 @@ export const navGroups: NavGroup[] = [
     { to: '/stock-documents', label: 'Chứng từ kho', icon: ArrowLeftRight, perms: [P.inv.stockView], keywords: 'nhap xuat chuyen kho' },
     { to: '/stock-counts', label: 'Kiểm kê', icon: ClipboardCheck, perms: [P.inv.stockView] },
     { to: '/equipment', label: 'Thiết bị', icon: Tractor, perms: [P.eqp.view], keywords: 'may moc xe' },
+    { to: '/contracts/equipment-rental', label: 'Hợp đồng thuê thiết bị', icon: Forklift, perms: [P.ctr.view], keywords: 'thue may' },
   ] },
   { key: 'finance', label: 'Tài chính', icon: Wallet, items: [
     { to: '/payment-claims', label: 'Hồ sơ thanh toán', icon: Receipt, perms: [P.acp.claimView] },
@@ -54,6 +58,7 @@ export const navGroups: NavGroup[] = [
   ] },
   { key: 'insight', label: 'Báo cáo & phân tích', icon: BarChart3, items: [
     { to: '/intelligence', label: 'Điều hành tổng hợp', icon: Radar, perms: [P.intel.view], keywords: 'ceo cfo 360' },
+    { to: '/contracts', label: 'Tất cả hợp đồng', icon: FileSignature, perms: [P.ctr.view], end: true, keywords: 'hop dong tong hop phat sinh' },
     { to: '/reports', label: 'Báo cáo', icon: BarChart3, perms: [P.rpt.view, P.rpt.manage] },
     { to: '/dashboards', label: 'Bảng điều khiển động', icon: LayoutGrid, perms: [P.rpt.view, P.rpt.dashboardManage] },
     { to: '/studio', label: 'Report Studio', icon: Compass, perms: [P.rpt.view, P.rpt.manage, P.rpt.dashboardManage, P.rpt.modelManage, P.rpt.dataSourceManage] },
@@ -97,7 +102,7 @@ export function groupOfPath(pathname: string): string | undefined {
 export const routeTitles: Record<string, string> = {
   '': 'Bảng điều khiển', intelligence: 'Điều hành tổng hợp', apps: 'Ứng dụng', benchmark: 'Benchmark', sustainability: 'Phát triển bền vững', projects: 'Dự án', bim: 'BIM', models: 'Mô hình', partners: 'Đối tác', approvals: 'Phê duyệt', documents: 'Tài liệu', notifications: 'Thông báo',
   materials: 'Vật tư', vendors: 'Nhà cung cấp', rfqs: 'Yêu cầu báo giá', crm: 'Cơ hội kinh doanh', tenders: 'Gói thầu', boqs: 'BOQ',
-  'purchase-requests': 'Đề nghị mua hàng', 'purchase-orders': 'Đơn mua hàng', contracts: 'Hợp đồng', variations: 'Phát sinh hợp đồng', 'work-packages': 'Gói thầu phụ',
+  'purchase-requests': 'Đề nghị mua hàng', 'purchase-orders': 'Đơn mua hàng', contracts: 'Hợp đồng', revenue: 'HĐ chủ đầu tư', subcontract: 'HĐ thầu phụ', supply: 'HĐ cung cấp vật tư', service: 'HĐ dịch vụ', 'equipment-rental': 'HĐ thuê thiết bị', variations: 'Phát sinh hợp đồng', 'work-packages': 'Gói thầu phụ',
   warehouses: 'Kho', 'stock-documents': 'Chứng từ kho', 'stock-counts': 'Kiểm kê', equipment: 'Thiết bị',
   acceptances: 'Nghiệm thu', 'payment-claims': 'Hồ sơ thanh toán', payables: 'Công nợ phải trả', cashflow: 'Dòng tiền', receivables: 'Công nợ phải thu', 'ap-invoices': 'Hóa đơn mua vào',
   'payment-plans': 'Kế hoạch chi tuần', 'payment-orders': 'Lệnh chi', 'bank-accounts': 'Tài khoản ngân hàng',

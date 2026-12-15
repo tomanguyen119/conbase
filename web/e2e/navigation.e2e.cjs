@@ -104,6 +104,36 @@ async function approve(phone, desk) {
     await row('Lệnh chi').first().getByRole('button', { name: 'Bỏ ghim khỏi Truy cập nhanh' }).click(); // leave the shared dev account as it was
     step('desktop: pin to "Truy cập nhanh", icon rail opens a group');
 
+    // ---- 1b. Contracts by kind, each in its own module ------------------------------------------------------------------------
+    if (await page.getByRole('button', { name: 'Mở rộng thanh bên' }).count()) await page.getByRole('button', { name: 'Mở rộng thanh bên' }).click();
+    for (const [grp, name] of [['Kinh doanh & đấu thầu', 'Hợp đồng chủ đầu tư'], ['Dự án & thi công', 'Hợp đồng thầu phụ'], ['Mua hàng', 'Hợp đồng cung cấp vật tư'],
+      ['Mua hàng', 'Hợp đồng dịch vụ'], ['Kho & thiết bị', 'Hợp đồng thuê thiết bị']]) {
+      if (await group(grp).getAttribute('aria-expanded') === 'false') await group(grp).click();
+      await side.getByRole('link', { name, exact: true }).click();
+      await page.getByRole('heading', { name, level: 1 }).waitFor();
+    }
+    await page.getByRole('navigation', { name: 'Chức năng liên quan' }).getByRole('link', { name: 'Thiết bị' }).waitFor();
+    await page.screenshot({ path: `${OUT}/nav-09-contracts-rental.png` });
+    await side.getByRole('link', { name: 'Hợp đồng thầu phụ', exact: true }).click();
+    await page.getByRole('heading', { name: 'Hợp đồng thầu phụ', level: 1 }).waitFor();
+    await page.waitForLoadState('networkidle');
+    assert(await page.getByLabel('Lọc theo loại').count() === 0, 'one-type page has no type filter');
+    const types = await page.getByRole('table').getByRole('row').count();
+    if (types > 1) {
+      await page.getByRole('table').getByRole('row').nth(1).click();
+      await page.waitForURL(/\/contracts\/\d+$/);
+      await page.getByRole('main').getByRole('link', { name: 'Hợp đồng thầu phụ' }).click(); // back to its own list
+      await page.getByRole('heading', { name: 'Hợp đồng thầu phụ', level: 1 }).waitFor();
+    }
+    await page.getByRole('button', { name: 'Tạo hợp đồng thầu phụ' }).click();
+    const opts = await page.getByRole('dialog').getByLabel(/^Loại hợp đồng/).locator('option').allTextContents();
+    assert(opts.length === 1 && opts[0] === 'Thầu phụ', `subcontract page creates subcontracts only (${opts})`);
+    await page.keyboard.press('Escape');
+    await page.getByRole('link', { name: 'Xem tất cả hợp đồng' }).click();
+    await page.getByRole('heading', { name: 'Tất cả hợp đồng', level: 1 }).waitFor();
+    await page.screenshot({ path: `${OUT}/nav-10-contracts-all.png` });
+    step('contracts: each kind in its module, own list/filters/related screens, detail links back');
+
     // ---- 2. Phone menu ------------------------------------------------------------------------------------------------------
     const mctx = await browser.newContext({ ...devices['iPhone 13'], locale: 'vi-VN' });
     const phone = await mctx.newPage(); watch(phone, 'phone');
