@@ -57,6 +57,7 @@ export const navGroups: NavGroup[] = [
   { key: 'assets', label: 'Tài sản', icon: Tractor, items: [
     { to: '/equipment', label: 'Danh sách tài sản', icon: Tractor, perms: [P.eqp.view], keywords: 'thiet bi may moc xe sua chua bao duong kiem tra thanh ly' },
     { to: '/contracts/equipment-rental', label: 'Hợp đồng thuê thiết bị', icon: Forklift, perms: [P.ctr.view], keywords: 'thue may' },
+    { to: '/asset-counts', label: 'Kiểm kê tài sản', icon: ClipboardCheck, perms: [P.eqp.view], keywords: 'kiem ke tscd tai san co dinh 05-tscd doi chieu' },
   ] },
   { key: 'stock', label: 'Kho công trình', icon: Warehouse, items: [
     { to: '/warehouses', label: 'Danh sách kho', icon: Warehouse, perms: [P.inv.stockView], keywords: 'ton kho bao cao ton' },
@@ -131,7 +132,7 @@ export const routeTitles: Record<string, string> = {
   '': 'Bảng điều khiển', intelligence: 'Điều hành tổng hợp', apps: 'Ứng dụng', benchmark: 'Benchmark', sustainability: 'Phát triển bền vững', projects: 'Dự án', bim: 'BIM', models: 'Mô hình', partners: 'Chủ đầu tư & đối tác', approvals: 'Phê duyệt', documents: 'Tài liệu', notifications: 'Thông báo',
   materials: 'Vật tư', vendors: 'Nhà cung cấp', rfqs: 'Yêu cầu báo giá', crm: 'Cơ hội kinh doanh', tenders: 'Gói thầu', boqs: 'Dự toán công trình',
   'purchase-requests': 'Phiếu yêu cầu vật tư', 'expense-requests': 'Phiếu chi phí', guarantees: 'Chứng thư bảo lãnh', 'ar-invoices': 'Hóa đơn bán ra', 'receipt-vouchers': 'Phiếu thu', 'purchase-orders': 'Đơn hàng NCC', 'purchase-plans': 'Kế hoạch mua hàng', 'my-tasks': 'Việc của tôi', 'pending-receipts': 'Đơn hàng chờ nhận', 'receipt-discrepancies': 'Biên bản sai lệch', 'supplier-payments': 'Đề nghị thanh toán NCC', 'po-matching': 'Đối chiếu đơn hàng – hóa đơn', contracts: 'Hợp đồng', revenue: 'HĐ chủ đầu tư', subcontract: 'HĐ thầu phụ', supply: 'HĐ nhà cung cấp', service: 'HĐ dịch vụ', 'equipment-rental': 'HĐ thuê thiết bị', variations: 'Phát sinh hợp đồng', 'work-packages': 'Gói thầu phụ',
-  warehouses: 'Danh sách kho', 'stock-documents': 'Chứng từ kho', 'stock-counts': 'Kiểm kê', equipment: 'Tài sản',
+  warehouses: 'Danh sách kho', 'stock-documents': 'Chứng từ kho', 'stock-counts': 'Kiểm kê', equipment: 'Tài sản', 'asset-counts': 'Kiểm kê tài sản',
   acceptances: 'Nghiệm thu', 'payment-claims': 'Hồ sơ thanh toán', payables: 'Công nợ phải trả', cashflow: 'Dòng tiền', receivables: 'Công nợ phải thu', 'ap-invoices': 'Hóa đơn mua vào',
   'payment-plans': 'Kế hoạch chi', 'payment-orders': 'Lệnh chi', 'bank-accounts': 'Ngân hàng & quỹ tiền mặt', 'cash-vouchers': 'Phiếu thu / chi khác', 'bank-statements': 'Sao kê ngân hàng', 'cash-counts': 'Kiểm kê quỹ', reconciliation: 'Đối chiếu', results: 'Lịch sử kết quả',
   portal: 'Cổng NCC', orders: 'Đơn đặt hàng', files: 'Tài liệu', profile: 'Hồ sơ năng lực', account: 'Tài khoản',

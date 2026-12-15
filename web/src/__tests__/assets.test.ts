@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest';
+import { assetLocation, contractTypeFor, countLineError, depreciation, disposalErrors, disposalMethods, disposalPreview } from '../modules/equipment/assets';
+
+describe('asset depreciation (same rule as the server)', () => {
+  it('is straight-line by full months, rounded, capped at cost − residual', () => {
+    expect(depreciation(120_000_000, 0, 60, '2024-01-15', '2025-01-15')).toBe(24_000_000);
+    expect(depreciation(120_000_000, 0, 60, '2024-01-15', '2025-01-14')).toBe(22_000_000); // 11 full months
+    expect(depreciation(100_000_000, 10_000_000, 36, '2024-01-01', '2024-02-01')).toBe(2_500_000);
+    expect(depreciation(100, 0, 3, '2024-01-01', '2024-02-01')).toBe(33);
+    expect(depreciation(100, 0, 6, '2024-01-01', '2024-04-01')).toBe(50);
+    expect(depreciation(120_000_000, 20_000_000, 12, '2020-01-01', '2026-01-01')).toBe(100_000_000);
+  });
+  it('is 0 without data, before the purchase date, or when cost ≤ residual', () => {
+    expect(depreciation(100, 0, null, '2024-01-01', '2025-01-01')).toBe(0);
+    expect(depreciation(100, 0, 12, null, '2025-01-01')).toBe(0);
+    expect(depreciation(100, 0, 12, '2025-01-01', '2024-01-01')).toBe(0);
+    expect(depreciation(100, 100, 12, '2024-01-01', '2025-01-01')).toBe(0);
+    expect(depreciation(100, 0, 12, '2024-01-31', '2024-02-29')).toBe(0);
+  });
+});
+
+describe('disposal', () => {
+  const owned = { ownershipType: 'OWNED', purchaseCost: 120_000_000, residualValue: 0, usefulLifeMonths: 60, purchaseDate: '2024-01-15' };
+  const rented = { ...owned, ownershipType: 'RENTED', purchaseCost: 0 };
+  it('offers sale / scrap / transfer / loss for owned assets and only return for rented ones', () => {
+    expect(disposalMethods('OWNED')).toEqual(['SALE', 'SCRAP', 'TRANSFER', 'LOSS']);
+    expect(disposalMethods('RENTED')).toEqual(['RETURN_OWNER']);
+    expect(disposalMethods('LEASED')).toEqual(['RETURN_OWNER']);
+  });
+  it('previews book value and gain / loss', () => {
+    expect(disposalPreview(owned, '2025-01-15', 100_000_000, 2_000_000)).toEqual({ originalCost: 120_000_000, accumulated: 24_000_000, bookValue: 96_000_000, gainLoss: 2_000_000 });
+    expect(disposalPreview(rented, '2025-01-15', 0, 500_000)).toEqual({ originalCost: 0, accumulated: 0, bookValue: 0, gainLoss: -500_000 });
+  });
+  it('validates like the server', () => {
+    const ok = { method: 'SCRAP', date: '2025-01-15', buyerId: null, proceeds: null, cost: null, reason: 'Hỏng' };
+    expect(disposalErrors(ok, owned, '2026-01-01')).toEqual({});
+    expect(disposalErrors({ ...ok, reason: ' ' }, owned, '2026-01-01').reason).toBeTruthy();
+    expect(disposalErrors({ ...ok, method: 'SALE' }, owned, '2026-01-01').buyerPartnerId).toBeTruthy();
+    expect(disposalErrors({ ...ok, date: '2026-02-01' }, owned, '2026-01-01').disposalDate).toMatch(/tương lai/);
+    expect(disposalErrors({ ...ok, date: '2023-12-31' }, owned, '2026-01-01').disposalDate).toMatch(/trước ngày mua/);
+    expect(disposalErrors({ ...ok, proceeds: -1 }, owned, '2026-01-01').proceeds).toBeTruthy();
+    expect(disposalErrors({ ...ok, cost: -1 }, owned, '2026-01-01').disposalCost).toBeTruthy();
+    expect(disposalErrors({ ...ok, method: 'RETURN_OWNER', proceeds: 5 }, rented, '2026-01-01').proceeds).toMatch(/thuê/);
+    expect(disposalErrors(ok, rented, '2026-01-01').method).toBeTruthy();
+  });
+});
+
+describe('asset helpers', () => {
+  it('links owned assets to supply contracts and rented ones to rental contracts', () => {
+    expect(contractTypeFor('OWNED')).toBe('SUPPLY');
+    expect(contractTypeFor('RENTED')).toBe('EQUIPMENT_RENTAL');
+  });
+  it('describes the location', () => {
+    expect(assetLocation({ condition: 'IN_USE', currentProjectCode: 'DA01', currentWarehouseName: null })).toBe('Dự án DA01');
+    expect(assetLocation({ condition: 'AVAILABLE', currentProjectCode: null, currentWarehouseName: 'Kho tổng' })).toBe('Kho Kho tổng');
+    expect(assetLocation({ condition: 'DISPOSED', currentProjectCode: null, currentWarehouseName: null })).toBe('Đã thanh lý');
+    expect(assetLocation({ condition: 'AVAILABLE', currentProjectCode: null, currentWarehouseName: null })).toBe('Chưa xác định');
+  });
+  it('checks a count line', () => {
+    expect(countLineError(null, null, '')).toBeUndefined();
+    expect(countLineError(null, 'BROKEN', '')).toBeTruthy();
+    expect(countLineError('MISSING', 'BROKEN', '')).toBeTruthy();
+    expect(countLineError('ELSEWHERE', null, ' ')).toBeTruthy();
+    expect(countLineError('ELSEWHERE', null, 'Kho B')).toBeUndefined();
+    expect(countLineError('FOUND', 'BROKEN', '')).toBeUndefined();
+  });
+});

@@ -273,6 +273,24 @@ Mã lỗi: 400 (thiếu kỳ, đến ngày trước từ ngày, quá 366 ngày, 
 
 Mọi lệnh ghi trả lại chi tiết hồ sơ. `POST /api/payment-claims/{id}/submit` trả 422 `CLAIM_DOCS_MISSING` (kèm tên chứng từ) khi còn chứng từ bắt buộc chưa có. Mã lỗi khác: 400, 403, 404, 409, 422 `INVALID_STATUS`, `CHECKLIST_LOCKED`.
 
+## Tài sản: vị trí kho, hợp đồng, thanh lý, kiểm kê (V047)
+
+| Phương thức | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/equipment?warehouseId=&contractId=` – thêm bộ lọc; dòng có `currentWarehouseId`, `currentWarehouseName`, `contractNo` | `eqp.equipment.view` |
+| GET | `/api/equipment/{id}` – thêm kho hiện tại, hợp đồng (số, tên, loại), `transfers`, `disposal`, `accumulatedDepreciation`, `bookValue` (đến hôm nay, tài sản sở hữu đang dùng) | `eqp.equipment.view` |
+| POST / PUT | `/api/equipment` nhận thêm `contractId` (sở hữu → HĐ nhà cung cấp; thuê → HĐ thuê thiết bị cùng bên cho thuê; không nhận HĐ đã hủy; PUT không gửi = bỏ liên kết) và `warehouseId` (chỉ khi tạo: nhập kho ngay) | `eqp.equipment.manage` (+ `ctr.contract.view` khi gắn HĐ) |
+| POST | `/api/equipment/{id}/transfer` `{warehouseId, transferDate?, note?}` – nhập / chuyển kho; 422 `EQUIPMENT_IN_USE` khi đang điều động, 400 khi cùng kho hoặc ngày trước lần di chuyển gần nhất / ở tương lai | `eqp.equipment.manage` |
+| POST | `/api/equipment/{id}/return` nhận thêm `warehouseId?` – thu hồi về kho (ghi `RETURN`) | `eqp.equipment.manage` |
+| POST | `/api/equipment/{id}/dispose` `{reason, disposalDate?, method?, buyerPartnerId?, proceeds?, disposalCost?, members?}` – cấp số TLTS, chốt nguyên giá / hao mòn / giá trị còn lại; mặc định `SCRAP` (sở hữu) hoặc `RETURN_OWNER` (thuê); `SALE` bắt buộc bên mua; thuê không có giá trị thu hồi | `eqp.equipment.manage` |
+| GET | `/api/equipment/{id}/disposal` – dữ liệu in biên bản thanh lý 02-TSCĐ | `eqp.equipment.view` |
+| GET | `/api/asset-counts?status=&from=&to=&search=` – mới nhất trước | `eqp.equipment.view` |
+| GET | `/api/asset-counts/{id}` – biên bản, dòng (theo sổ / thực tế), tổng hợp `checked`, `found`, `missing`, `elsewhere`, `conditionChanged`, `missingCost` | `eqp.equipment.view` |
+| POST | `/api/asset-counts` `{countDate?, warehouseId?, projectId?, members?, note?}` – chốt danh sách tài sản đang dùng trong phạm vi; 422 `NO_ASSETS` khi rỗng | `eqp.equipment.manage` |
+| PUT | `/api/asset-counts/{id}/lines/{lineId}` `{result?, actualCondition?, note?}` – `MISSING` không ghi tình trạng, `ELSEWHERE` bắt buộc ghi chú | `eqp.equipment.manage` |
+| POST | `/api/asset-counts/{id}/complete` `{conclusion?, rowVersion}` – 422 `COUNT_INCOMPLETE` khi còn dòng chưa kiểm; 409 khi `rowVersion` cũ | `eqp.equipment.manage` |
+| POST | `/api/asset-counts/{id}/cancel` `{reason}` | `eqp.equipment.manage` |
+
 ## Biên bản thanh lý hợp đồng, lịch sử kết quả đấu thầu (V046)
 
 | Phương thức | Đường dẫn | Quyền |
@@ -421,6 +439,7 @@ Chỉ đơn đã duyệt trở đi (không nháp / chờ duyệt / hủy). Giá 
 | POST | `/api/payment-claims/{id}/certify` `{certifiedAmount, certifiedDate}`, `/{id}/investor-reject` `{reason}` | `acp.claim.certify` |
 | POST / PUT / DELETE | `/api/payment-claims/{id}/documents[/init\|/{itemId}]`; GET `/api/contracts/{id}/reconciliation` (V045) | `acp.claim.manage`; đối chiếu `acp.claim.view` + quyền công nợ |
 | GET / PUT | `/api/settlements/{id}/liquidation`; GET `/api/tenders/results`, `/api/tenders/{id}/history` (V046) | thanh lý `ctr.contract.view` / `ctr.contract.manage` + phạm vi dự án; đấu thầu `tnd.view` |
+| GET / POST / PUT | `/api/equipment/{id}/transfer`, `/dispose`, `/disposal`; `/api/asset-counts` (V047) | xem `eqp.equipment.view`; ghi `eqp.equipment.manage` |
 | POST | `/api/contracts/{id}/advance` `{amount?}` (một lần mỗi HĐ) | `fin.payable.manage` / `fin.receivable.manage` |
 | GET / POST | `/api/contracts/{id}/settlement` (lấy / lập nháp); `/api/settlements/{id}`, `/{id}/submit` | `ctr.contract.view` / `ctr.contract.manage` |
 

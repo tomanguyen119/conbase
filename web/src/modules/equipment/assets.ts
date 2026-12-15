@@ -1,0 +1,73 @@
+/** Pure helpers for the asset screens (V047). The server re-validates everything. */
+
+export const OWNED_DISPOSAL = ['SALE', 'SCRAP', 'TRANSFER', 'LOSS'] as const;
+
+/** Disposal methods allowed for an ownership type: an owned asset is sold / scrapped / transferred / lost; a rented or leased one only goes back to its owner. */
+export function disposalMethods(ownershipType: string): string[] {
+  return ownershipType === 'OWNED' ? [...OWNED_DISPOSAL] : ['RETURN_OWNER'];
+}
+
+const isoParts = (d: string) => d.split('-').map(Number) as [number, number, number];
+
+/**
+ * Straight-line accumulated depreciation at `asOf` – same rule as EquipmentValues.Depreciation on the server:
+ * (cost − residual) × full months since the purchase date / useful life, capped at cost − residual, rounded to whole VND.
+ */
+export function depreciation(cost: number, residual: number, lifeMonths: number | null, purchaseDate: string | null, asOf: string): number {
+  if (!purchaseDate || !lifeMonths || lifeMonths <= 0 || cost <= residual || asOf <= purchaseDate) return 0;
+  const [fy, fm, fd] = isoParts(purchaseDate);
+  const [ty, tm, td] = isoParts(asOf);
+  const months = (ty - fy) * 12 + tm - fm - (td < fd ? 1 : 0);
+  if (months <= 0) return 0;
+  if (months >= lifeMonths) return cost - residual;
+  const v = ((cost - residual) * months) / lifeMonths;
+  return Math.sign(v) * Math.round(Math.abs(v)); // away from zero, like MidpointRounding.AwayFromZero
+}
+
+export interface DisposalPreview { originalCost: number; accumulated: number; bookValue: number; gainLoss: number }
+
+/** Book value and gain / loss shown before the disposal is saved (the server snapshots the same figures). */
+export function disposalPreview(eq: { ownershipType: string; purchaseCost: number; residualValue: number; usefulLifeMonths: number | null; purchaseDate: string | null },
+  date: string, proceeds: number, cost: number): DisposalPreview {
+  const owned = eq.ownershipType === 'OWNED';
+  const originalCost = owned ? eq.purchaseCost : 0;
+  const accumulated = owned ? depreciation(eq.purchaseCost, eq.residualValue, eq.usefulLifeMonths, eq.purchaseDate, date) : 0;
+  const bookValue = originalCost - accumulated;
+  return { originalCost, accumulated, bookValue, gainLoss: proceeds - cost - bookValue };
+}
+
+export interface DisposalForm { method: string; date: string; buyerId: number | null; proceeds: number | null; cost: number | null; reason: string }
+
+/** Client-side checks mirroring EquipmentService.DisposeAsync; keys are the API field names. */
+export function disposalErrors(f: DisposalForm, eq: { ownershipType: string; purchaseDate: string | null }, todayIso: string): Record<string, string> {
+  const e: Record<string, string> = {};
+  if (!f.reason.trim()) e.reason = 'Nhập lý do thanh lý.';
+  if (!disposalMethods(eq.ownershipType).includes(f.method)) e.method = eq.ownershipType === 'OWNED' ? 'Chọn hình thức thanh lý.' : 'Thiết bị thuê chỉ trả lại bên cho thuê.';
+  if (!f.date) e.disposalDate = 'Chọn ngày thanh lý.';
+  else if (f.date > todayIso) e.disposalDate = 'Ngày thanh lý không được ở tương lai.';
+  else if (eq.purchaseDate && f.date < eq.purchaseDate) e.disposalDate = 'Ngày thanh lý trước ngày mua / nhận.';
+  if (f.proceeds != null && f.proceeds < 0) e.proceeds = 'Giá trị thu hồi không được âm.';
+  if (eq.ownershipType !== 'OWNED' && (f.proceeds ?? 0) > 0) e.proceeds = 'Thiết bị thuê không có giá trị thu hồi.';
+  if (f.cost != null && f.cost < 0) e.disposalCost = 'Chi phí thanh lý không được âm.';
+  if (f.method === 'SALE' && !f.buyerId) e.buyerPartnerId = 'Bán thanh lý phải có bên mua.';
+  return e;
+}
+
+/** Contract type an asset links to: a purchase (SUPPLY) for an owned asset, a rental contract otherwise. */
+export const contractTypeFor = (ownershipType: string) => (ownershipType === 'OWNED' ? 'SUPPLY' : 'EQUIPMENT_RENTAL');
+
+/** Where the asset is now, in words. */
+export function assetLocation(x: { condition: string; currentProjectCode: string | null; currentWarehouseName: string | null }): string {
+  if (x.condition === 'DISPOSED') return 'Đã thanh lý';
+  if (x.currentProjectCode) return `Dự án ${x.currentProjectCode}`;
+  if (x.currentWarehouseName) return `Kho ${x.currentWarehouseName}`;
+  return 'Chưa xác định';
+}
+
+/** Client checks of a count line (mirrors AssetCountService.UpdateLineAsync). */
+export function countLineError(result: string | null, condition: string | null, note: string): string | undefined {
+  if (!result) return condition ? 'Chọn kết quả trước khi ghi tình trạng.' : undefined;
+  if (result === 'MISSING' && condition) return 'Tài sản không tìm thấy thì không ghi tình trạng.';
+  if (result === 'ELSEWHERE' && !note.trim()) return 'Ghi rõ tài sản đang ở đâu.';
+  return undefined;
+}

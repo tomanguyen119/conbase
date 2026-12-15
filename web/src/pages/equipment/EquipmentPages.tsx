@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, Edit3, Plus, Truck, Undo2, Wrench } from 'lucide-react';
+import { ArrowRightLeft, Ban, Edit3, Plus, Printer, Truck, Undo2, Wrench } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, Input, Modal, PageLoader, Select, Tabs, Textarea, toast } from '../../design-system';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
@@ -14,13 +14,15 @@ import { Can } from '../../components/Can';
 import { useCan } from '../../hooks/usePermission';
 import { useListState } from '../../hooks/useListState';
 import { Info, today } from '../../modules/purchasing/shared';
+import { AssetContractSelect, WarehouseSelect } from '../../modules/equipment/AssetPickers';
+import { assetLocation, disposalErrors, disposalMethods, disposalPreview } from '../../modules/equipment/assets';
 import { equipmentApi } from '../../services/operationsApi';
 import { HttpError } from '../../services/http';
 import { useCrumb } from '../../stores/breadcrumbStore';
 import type { EquipmentDetail, EquipmentListItem, MaintenanceDto } from '../../types/operations';
 import { P } from '../../types/permissions';
 import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, parseNumber } from '../../utils/format';
-import { costType, equipmentCondition, equipmentType, maintenanceStatus, maintenanceType, ownershipType } from '../../utils/labels';
+import { costType, disposalMethod, equipmentCondition, equipmentType, maintenanceStatus, maintenanceType, ownershipType, transferType } from '../../utils/labels';
 
 const MANUAL_CONDITIONS = ['AVAILABLE', 'MAINTENANCE', 'BROKEN'];
 
@@ -42,7 +44,7 @@ function useAction(id: number, onClose: () => void) {
 
 function EquipmentFormDialog({ open, onClose, eq, onSaved }: { open: boolean; onClose: () => void; eq?: EquipmentDetail; onSaved: (e: EquipmentDetail) => void }) {
   const qc = useQueryClient();
-  const empty = { code: '', name: '', type: 'MACHINE', model: '', serial: '', plate: '', ownership: 'OWNED', ownerId: null as number | null, ownerName: null as string | null, purchaseDate: '', purchaseCost: '', life: '', residual: '' };
+  const empty = { code: '', name: '', type: 'MACHINE', model: '', serial: '', plate: '', ownership: 'OWNED', ownerId: null as number | null, ownerName: null as string | null, purchaseDate: '', purchaseCost: '', life: '', residual: '', contractId: '', warehouseId: '' };
   const [f, setF] = useState(empty);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -53,6 +55,7 @@ function EquipmentFormDialog({ open, onClose, eq, onSaved }: { open: boolean; on
       code: eq.equipmentCode, name: eq.equipmentName, type: eq.equipmentType, model: eq.model ?? '', serial: eq.serialNo ?? '', plate: eq.plateNo ?? '', ownership: eq.ownershipType,
       ownerId: eq.ownerPartnerId, ownerName: eq.ownerName, purchaseDate: eq.purchaseDate ?? '', purchaseCost: eq.purchaseCost ? String(eq.purchaseCost) : '',
       life: eq.usefulLifeMonths ? String(eq.usefulLifeMonths) : '', residual: eq.residualValue ? String(eq.residualValue) : '',
+      contractId: eq.contractId ? String(eq.contractId) : '', warehouseId: '',
     } : empty);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, eq]);
@@ -67,6 +70,7 @@ function EquipmentFormDialog({ open, onClose, eq, onSaved }: { open: boolean; on
         equipmentCode: f.code.trim() || null, equipmentName: f.name.trim(), equipmentType: f.type, model: f.model.trim() || null, serialNo: f.serial.trim() || null, plateNo: f.plate.trim() || null,
         ownershipType: f.ownership, ownerPartnerId: f.ownership === 'OWNED' ? null : f.ownerId, purchaseDate: f.purchaseDate || null, purchaseCost: parseNumber(f.purchaseCost),
         usefulLifeMonths: parseNumber(f.life), residualValue: parseNumber(f.residual), rowVersion: eq?.rowVersion ?? null,
+        contractId: f.contractId ? Number(f.contractId) : null, warehouseId: !eq && f.warehouseId ? Number(f.warehouseId) : null,
       };
       const saved = eq ? await equipmentApi.update(eq.id, body) : await equipmentApi.create(body);
       qc.invalidateQueries({ queryKey: ['equipment'] }); qc.invalidateQueries({ queryKey: ['equipment-item', saved.id] });
@@ -84,12 +88,19 @@ function EquipmentFormDialog({ open, onClose, eq, onSaved }: { open: boolean; on
         <Field label="Model" error={errs.model}><Input value={f.model} onChange={e => setF({ ...f, model: e.target.value })} maxLength={100} /></Field>
         <Field label="Số serial" error={errs.serialNo}><Input value={f.serial} onChange={e => setF({ ...f, serial: e.target.value })} maxLength={100} /></Field>
         <Field label="Biển số" error={errs.plateNo}><Input value={f.plate} onChange={e => setF({ ...f, plate: e.target.value })} maxLength={50} /></Field>
-        <Field label="Hình thức sở hữu" required><Select value={f.ownership} onChange={e => setF({ ...f, ownership: e.target.value })}>{Object.entries(ownershipType).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
-        {f.ownership !== 'OWNED' && <Field label="Bên cho thuê" required error={errs.ownerPartnerId} className="sm:col-span-2"><PartnerPicker role="SUPPLIER" value={f.ownerId} valueLabel={f.ownerName} onChange={(id, l) => setF({ ...f, ownerId: id, ownerName: l })} /></Field>}
+        <Field label="Hình thức sở hữu" required><Select value={f.ownership} onChange={e => setF({ ...f, ownership: e.target.value, contractId: '' })}>{Object.entries(ownershipType).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
+        {f.ownership !== 'OWNED' && <Field label="Bên cho thuê" required error={errs.ownerPartnerId} className="sm:col-span-2"><PartnerPicker role="SUPPLIER" value={f.ownerId} valueLabel={f.ownerName} onChange={(id, l) => setF({ ...f, ownerId: id, ownerName: l, contractId: '' })} /></Field>}
         <Field label="Ngày mua / nhận" error={errs.purchaseDate}><Input type="date" value={f.purchaseDate} onChange={e => setF({ ...f, purchaseDate: e.target.value })} /></Field>
         <Field label="Nguyên giá" error={errs.purchaseCost}><Input inputMode="decimal" value={f.purchaseCost} onChange={e => setF({ ...f, purchaseCost: e.target.value })} /></Field>
         <Field label="Thời gian sử dụng (tháng)" error={errs.usefulLifeMonths}><Input inputMode="numeric" value={f.life} onChange={e => setF({ ...f, life: e.target.value })} /></Field>
-        <Field label="Giá trị thu hồi" error={errs.residualValue}><Input inputMode="decimal" value={f.residual} onChange={e => setF({ ...f, residual: e.target.value })} /></Field>
+        <Field label="Giá trị thu hồi ước tính" hint="Giá trị còn lại dự kiến khi hết thời gian sử dụng" error={errs.residualValue}><Input inputMode="decimal" value={f.residual} onChange={e => setF({ ...f, residual: e.target.value })} /></Field>
+        <Field label={f.ownership === 'OWNED' ? 'Hợp đồng mua' : 'Hợp đồng thuê'} error={errs.contractId} className="sm:col-span-2"
+          hint={f.ownership === 'OWNED' ? 'Hợp đồng nhà cung cấp đã mua thiết bị' : 'Hợp đồng thuê thiết bị với bên cho thuê ở trên'}>
+          <AssetContractSelect ownershipType={f.ownership} partnerId={f.ownerId} value={f.contractId} onChange={v => setF({ ...f, contractId: v })} invalid={!!errs.contractId} />
+        </Field>
+        {!eq && <Field label="Nhập vào kho" error={errs.warehouseId} hint="Kho đang giữ thiết bị; bỏ trống nếu chưa nhập kho" className="sm:col-span-2">
+          <WarehouseSelect value={f.warehouseId} onChange={v => setF({ ...f, warehouseId: v })} invalid={!!errs.warehouseId} />
+        </Field>}
       </div>
     </Modal>
   );
@@ -105,7 +116,7 @@ export function EquipmentListPage() {
     { key: 'name', header: 'Thiết bị', sortKey: 'equipmentName', cell: r => <div><p className="font-medium">{r.equipmentName}</p><p className="text-xs text-ink-muted">{[r.model, r.plateNo].filter(Boolean).join(' · ')}</p></div> },
     { key: 'type', header: 'Loại', cell: r => equipmentType[r.equipmentType] ?? r.equipmentType, hideBelow: 'md' },
     { key: 'own', header: 'Sở hữu', cell: r => <span>{ownershipType[r.ownershipType]}{r.ownerName ? <span className="block text-xs text-ink-muted">{r.ownerName}</span> : null}</span>, hideBelow: 'lg' },
-    { key: 'prj', header: 'Đang ở dự án', cell: r => r.currentProjectCode ?? '—', hideBelow: 'md' },
+    { key: 'loc', header: 'Vị trí', cell: r => <span>{assetLocation(r)}{r.contractNo ? <span className="block text-xs text-ink-muted">HĐ {r.contractNo}</span> : null}</span>, hideBelow: 'md' },
     { key: 'cond', header: 'Tình trạng', sortKey: 'condition', cell: r => <LabelBadge map={equipmentCondition} status={r.condition} dot /> },
   ];
   return (
@@ -121,13 +132,14 @@ export function EquipmentListPage() {
           <Select aria-label="Lọc loại" value={(params.equipmentType as string) ?? ''} onChange={e => update({ equipmentType: e.target.value })} className="md:w-48">
             <option value="">Mọi loại</option>{Object.entries(equipmentType).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </Select>
+          <div className="md:w-56"><WarehouseSelect aria-label="Lọc theo kho" placeholder="Mọi kho" value={(params.warehouseId as string) ?? ''} onChange={v => update({ warehouseId: v })} /></div>
         </div>
         <DataTable caption="Danh sách thiết bị" columns={columns} data={q.data} loading={q.isFetching} error={q.error} onRetry={() => q.refetch()} rowKey={r => r.id}
           onRowClick={r => nav(`/equipment/${r.id}`)} sort={params.sort as string} desc={params.desc as boolean} onSort={toggleSort}
           onPage={p => update({ page: p }, false)} onPageSize={s => update({ pageSize: s })}
           empty={<EmptyState icon={<Truck className="h-6 w-6" />} title="Chưa có thiết bị" description="Thêm máy móc, phương tiện tự có hoặc thuê ngoài để điều động về dự án." />}
           mobileCard={r => <div><div className="flex justify-between gap-2"><p className="truncate font-medium">{r.equipmentCode} · {r.equipmentName}</p><LabelBadge map={equipmentCondition} status={r.condition} /></div>
-            <p className="text-xs text-ink-muted">{equipmentType[r.equipmentType]} · {ownershipType[r.ownershipType]}{r.currentProjectCode ? ` · ${r.currentProjectCode}` : ''}</p></div>} />
+            <p className="text-xs text-ink-muted">{equipmentType[r.equipmentType]} · {ownershipType[r.ownershipType]} · {assetLocation(r)}</p></div>} />
       </Card>
       <EquipmentFormDialog open={open} onClose={() => setOpen(false)} onSaved={e => nav(`/equipment/${e.id}`)} />
     </>
@@ -153,16 +165,95 @@ function AssignDialog({ eq, open, onClose }: { eq: EquipmentDetail; open: boolea
 
 function ReturnDialog({ eq, open, onClose }: { eq: EquipmentDetail; open: boolean; onClose: () => void }) {
   const a = useAction(eq.id, onClose);
-  const [f, setF] = useState({ to: '', condition: 'AVAILABLE' });
-  useLayoutEffect(() => { if (open) { setF({ to: today(), condition: 'AVAILABLE' }); a.setErr(undefined); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [f, setF] = useState({ to: '', condition: 'AVAILABLE', warehouseId: '' });
+  useLayoutEffect(() => { if (open) { setF({ to: today(), condition: 'AVAILABLE', warehouseId: '' }); a.setErr(undefined); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Modal open={open} onClose={onClose} title={`Thu hồi ${eq.equipmentCode} từ ${eq.currentProjectCode ?? ''}`} size="sm"
-      footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={a.busy} onClick={() => a.run(() => equipmentApi.return(eq.id, { toDate: f.to || null, condition: f.condition }), 'Đã thu hồi thiết bị.')}>Thu hồi</Button></>}>
+      footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={a.busy} onClick={() => a.run(() => equipmentApi.return(eq.id, { toDate: f.to || null, condition: f.condition, warehouseId: f.warehouseId ? Number(f.warehouseId) : null }), 'Đã thu hồi thiết bị.')}>Thu hồi</Button></>}>
       {a.err && <Alert tone="danger" className="mb-3">{a.err}</Alert>}
       <div className="space-y-4">
         <Field label="Đến ngày"><Input type="date" value={f.to} onChange={e => setF({ ...f, to: e.target.value })} /></Field>
         <Field label="Tình trạng khi thu hồi"><Select value={f.condition} onChange={e => setF({ ...f, condition: e.target.value })}>{MANUAL_CONDITIONS.map(c => <option key={c} value={c}>{equipmentCondition[c].label}</option>)}</Select></Field>
+        <Field label="Nhập về kho" hint="Bỏ trống nếu thiết bị không về kho (ví dụ trả thẳng bên cho thuê)"><WarehouseSelect value={f.warehouseId} onChange={v => setF({ ...f, warehouseId: v })} /></Field>
       </div>
+    </Modal>
+  );
+}
+
+function TransferDialog({ eq, open, onClose }: { eq: EquipmentDetail; open: boolean; onClose: () => void }) {
+  const a = useAction(eq.id, onClose);
+  const [f, setF] = useState({ warehouseId: '', date: '', note: '' });
+  useLayoutEffect(() => { if (open) { setF({ warehouseId: '', date: today(), note: '' }); a.setErr(undefined); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const submit = () => {
+    if (!f.warehouseId) { a.setErr('Chọn kho nhận.'); return; }
+    a.run(() => equipmentApi.transfer(eq.id, { warehouseId: Number(f.warehouseId), transferDate: f.date || null, note: f.note.trim() || null }), 'Đã chuyển kho thiết bị.');
+  };
+  return (
+    <Modal open={open} onClose={onClose} title={eq.currentWarehouseId ? `Chuyển kho ${eq.equipmentCode}` : `Nhập kho ${eq.equipmentCode}`} size="sm"
+      description={eq.currentWarehouseName ? `Đang ở kho ${eq.currentWarehouseName}.` : 'Thiết bị chưa ở kho nào.'}
+      footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={a.busy} onClick={submit}>{eq.currentWarehouseId ? 'Chuyển kho' : 'Nhập kho'}</Button></>}>
+      {a.err && <Alert tone="danger" className="mb-3">{a.err}</Alert>}
+      <div className="space-y-4">
+        <Field label="Kho nhận" required><WarehouseSelect value={f.warehouseId} exclude={eq.currentWarehouseId} placeholder="— Chọn kho —" onChange={v => setF({ ...f, warehouseId: v })} /></Field>
+        <Field label="Ngày chuyển"><Input type="date" max={today()} value={f.date} onChange={e => setF({ ...f, date: e.target.value })} /></Field>
+        <Field label="Ghi chú"><Input value={f.note} maxLength={500} onChange={e => setF({ ...f, note: e.target.value })} /></Field>
+      </div>
+    </Modal>
+  );
+}
+
+function DisposeDialog({ eq, open, onClose }: { eq: EquipmentDetail; open: boolean; onClose: () => void }) {
+  const a = useAction(eq.id, onClose);
+  const methods = disposalMethods(eq.ownershipType);
+  const blank = () => ({ method: methods[0] === 'SALE' ? 'SCRAP' : methods[0], date: today(), buyerId: null as number | null, buyer: null as string | null, proceeds: '', cost: '', reason: '', members: '' });
+  const [f, setF] = useState(blank);
+  const [errs, setErrs] = useState<Record<string, string>>({});
+  useLayoutEffect(() => { if (open) { setF(blank()); setErrs({}); a.setErr(undefined); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const owned = eq.ownershipType === 'OWNED';
+  const proceeds = parseNumber(f.proceeds); const cost = parseNumber(f.cost);
+  const pv = disposalPreview(eq, f.date || today(), proceeds ?? 0, cost ?? 0);
+  const set = (p: Partial<typeof f>, keys: string[]) => { setF(x => ({ ...x, ...p })); setErrs(e => Object.fromEntries(Object.entries(e).filter(([k]) => !keys.includes(k)))); };
+  const submit = () => {
+    const fe = disposalErrors({ method: f.method, date: f.date, buyerId: f.buyerId, proceeds, cost, reason: f.reason }, eq, today());
+    setErrs(fe); if (Object.keys(fe).length) return;
+    a.run(() => equipmentApi.dispose(eq.id, { reason: f.reason.trim(), disposalDate: f.date, method: f.method, buyerPartnerId: f.buyerId, proceeds, disposalCost: cost, members: f.members.trim() || null }),
+      owned ? 'Đã lập biên bản thanh lý.' : 'Đã ghi nhận trả thiết bị.');
+  };
+  return (
+    <Modal open={open} onClose={onClose} size="lg" title={owned ? `Thanh lý ${eq.equipmentCode}` : `Trả thiết bị ${eq.equipmentCode}`}
+      description={owned ? 'Lập biên bản thanh lý TSCĐ (mẫu 02-TSCĐ). Thiết bị ngừng sử dụng vĩnh viễn; hồ sơ, điều động và chi phí vẫn được giữ. Hệ thống không tự hạch toán – kế toán ghi sổ theo biên bản.'
+        : 'Thiết bị thuê được trả lại bên cho thuê và ngừng theo dõi; lịch sử vẫn được giữ.'}
+      footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button variant="danger" loading={a.busy} onClick={submit}>{owned ? 'Thanh lý' : 'Trả thiết bị'}</Button></>}>
+      {a.err && <Alert tone="danger" className="mb-3">{a.err}</Alert>}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Hình thức" required error={errs.method}>
+          <Select value={f.method} invalid={!!errs.method} onChange={e => set({ method: e.target.value }, ['method', 'buyerPartnerId'])}>{methods.map(m => <option key={m} value={m}>{disposalMethod[m]}</option>)}</Select>
+        </Field>
+        <Field label="Ngày thanh lý" required error={errs.disposalDate}>
+          <Input type="date" max={today()} min={eq.purchaseDate ?? undefined} value={f.date} invalid={!!errs.disposalDate} onChange={e => set({ date: e.target.value }, ['disposalDate'])} />
+        </Field>
+        {owned && <Field label="Bên mua / nhận" required={f.method === 'SALE'} error={errs.buyerPartnerId} className="sm:col-span-2">
+          <PartnerPicker value={f.buyerId} valueLabel={f.buyer} invalid={!!errs.buyerPartnerId} onChange={(id, l) => set({ buyerId: id, buyer: l }, ['buyerPartnerId'])} />
+        </Field>}
+        {owned && <Field label="Giá trị thu hồi (VND)" hint="Tiền bán / phế liệu thu được" error={errs.proceeds}>
+          <Input inputMode="decimal" value={f.proceeds} invalid={!!errs.proceeds} onChange={e => set({ proceeds: e.target.value }, ['proceeds'])} />
+        </Field>}
+        <Field label="Chi phí thanh lý (VND)" error={errs.disposalCost}>
+          <Input inputMode="decimal" value={f.cost} invalid={!!errs.disposalCost} onChange={e => set({ cost: e.target.value }, ['disposalCost'])} />
+        </Field>
+        <Field label="Lý do" required error={errs.reason} className="sm:col-span-2">
+          <Textarea rows={2} maxLength={1000} value={f.reason} invalid={!!errs.reason} onChange={e => set({ reason: e.target.value }, ['reason'])} />
+        </Field>
+        <Field label="Ban thanh lý" hint="Mỗi người một dòng: Ông/Bà … – chức vụ – đại diện …" className="sm:col-span-2">
+          <Textarea rows={3} maxLength={1000} value={f.members} onChange={e => set({ members: e.target.value }, [])} />
+        </Field>
+      </div>
+      {owned && <dl className="mt-4 grid gap-3 rounded-lg bg-canvas p-3 text-sm sm:grid-cols-4" aria-live="polite">
+        <div><dt className="text-ink-muted">Nguyên giá</dt><dd className="font-semibold tabular-nums">{fmtMoney(pv.originalCost)}</dd></div>
+        <div><dt className="text-ink-muted">Hao mòn lũy kế</dt><dd className="font-semibold tabular-nums">{fmtMoney(pv.accumulated)}</dd></div>
+        <div><dt className="text-ink-muted">Giá trị còn lại</dt><dd className="font-semibold tabular-nums">{fmtMoney(pv.bookValue)}</dd></div>
+        <div><dt className="text-ink-muted">Lãi / lỗ thanh lý</dt><dd className={`font-semibold tabular-nums ${pv.gainLoss < 0 ? 'text-danger' : 'text-success'}`}>{pv.gainLoss > 0 ? '+' : ''}{fmtMoney(pv.gainLoss)}</dd></div>
+      </dl>}
     </Modal>
   );
 }
@@ -253,7 +344,8 @@ export function EquipmentDetailPage() {
   const tab = sp.get('tab') ?? 'assign';
   const q = useQuery({ queryKey: ['equipment-item', id], queryFn: () => equipmentApi.get(id), enabled: Number.isFinite(id) });
   const canManage = useCan(P.eqp.manage);
-  const [dlg, setDlg] = useState<null | 'edit' | 'assign' | 'return' | 'usage' | 'maint' | 'cost' | 'dispose' | 'condition'>(null);
+  const canViewContract = useCan(P.ctr.view);
+  const [dlg, setDlg] = useState<null | 'edit' | 'assign' | 'return' | 'usage' | 'maint' | 'cost' | 'dispose' | 'condition' | 'transfer'>(null);
   const [completeM, setCompleteM] = useState<MaintenanceDto>();
   const [cancelM, setCancelM] = useState<MaintenanceDto>();
   const [reverse, setReverse] = useState<number>();
@@ -271,7 +363,8 @@ export function EquipmentDetailPage() {
       <PageHeader title={e.equipmentName}
         meta={<><Badge>{e.equipmentCode}</Badge><LabelBadge map={equipmentCondition} status={e.condition} /><Badge tone="info">{equipmentType[e.equipmentType]}</Badge></>}
         actions={canManage && active && <>
-          {!inUse && <Button variant="secondary" icon={<Ban className="h-4 w-4" />} onClick={() => setDlg('dispose')}>Thanh lý</Button>}
+          {!inUse && <Button variant="secondary" icon={<Ban className="h-4 w-4" />} onClick={() => setDlg('dispose')}>{e.ownershipType === 'OWNED' ? 'Thanh lý' : 'Trả thiết bị'}</Button>}
+          {!inUse && <Button variant="secondary" icon={<ArrowRightLeft className="h-4 w-4" />} onClick={() => setDlg('transfer')}>{e.currentWarehouseId ? 'Chuyển kho' : 'Nhập kho'}</Button>}
           {!inUse && <Button variant="secondary" onClick={() => { setCond(e.condition); setDlg('condition'); }}>Đổi tình trạng</Button>}
           <Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setDlg('edit')}>Sửa</Button>
           <Button variant="secondary" icon={<Wrench className="h-4 w-4" />} onClick={() => setDlg('maint')}>Lịch bảo dưỡng</Button>
@@ -280,19 +373,40 @@ export function EquipmentDetailPage() {
         </>} />
       <Card className="mb-4"><CardBody>
         <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Info label="Đang ở dự án">{e.currentProjectId ? <Link className="text-primary hover:underline" to={`/projects/${e.currentProjectId}`}>{e.currentProjectCode} – {e.currentProjectName}</Link> : 'Không điều động'}</Info>
+          <Info label="Vị trí hiện tại">{e.currentProjectId ? <Link className="text-primary hover:underline" to={`/projects/${e.currentProjectId}`}>Dự án {e.currentProjectCode} – {e.currentProjectName}</Link>
+            : e.currentWarehouseId ? `Kho ${e.currentWarehouseCode} – ${e.currentWarehouseName}` : assetLocation(e)}</Info>
           <Info label="Sở hữu">{ownershipType[e.ownershipType]}{e.ownerName ? ` · ${e.ownerName}` : ''}</Info>
           <Info label="Model / serial / biển số">{[e.model, e.serialNo, e.plateNo].filter(Boolean).join(' · ') || null}</Info>
           <Info label="Nguyên giá">{e.purchaseCost ? <span className="tabular-nums">{fmtMoney(e.purchaseCost)}</span> : null}</Info>
           <Info label="Tổng giờ hoạt động"><span className="tabular-nums">{fmtNumber(e.totalHours)}</span></Info>
           <Info label="Chi phí vận hành đã ghi"><span className="tabular-nums">{fmtMoney(e.totalOperatingCost)}</span></Info>
           <Info label="Ngày mua / nhận">{e.purchaseDate ? fmtDate(e.purchaseDate) : null}</Info>
+          <Info label={e.ownershipType === 'OWNED' ? 'Hợp đồng mua' : 'Hợp đồng thuê'}>{e.contractId ? (canViewContract
+            ? <Link className="text-primary hover:underline" to={`/contracts/${e.contractId}`}>{e.contractNo} – {e.contractName}</Link> : `${e.contractNo} – ${e.contractName}`) : null}</Info>
+          {e.ownershipType === 'OWNED' && active && <>
+            <Info label="Hao mòn lũy kế đến nay"><span className="tabular-nums">{fmtMoney(e.accumulatedDepreciation)}</span>
+              <span className="block text-xs font-normal text-ink-muted">{e.usefulLifeMonths ? `Đường thẳng, ${e.usefulLifeMonths} tháng` : 'Chưa nhập thời gian sử dụng'}</span></Info>
+            <Info label="Giá trị còn lại"><span className="tabular-nums">{fmtMoney(e.bookValue)}</span></Info>
+          </>}
         </dl>
-        {!active && <Alert tone="info" className="mt-4">Thiết bị đã thanh lý – lịch sử điều động và chi phí được giữ nguyên.</Alert>}
+        {!active && !e.disposal && <Alert tone="info" className="mt-4">Thiết bị đã thanh lý – lịch sử điều động và chi phí được giữ nguyên.</Alert>}
       </CardBody></Card>
+      {e.disposal && <Card className="mb-4"><CardHeader title={`Biên bản thanh lý ${e.disposal.disposalNo}`} subtitle={`${disposalMethod[e.disposal.method] ?? e.disposal.method} · ngày ${fmtDate(e.disposal.disposalDate)}`}
+        actions={<Button size="sm" variant="secondary" icon={<Printer className="h-4 w-4" />} onClick={() => window.open(`/print/equipment/${e.id}/disposal`, '_blank', 'noopener')}>In biên bản</Button>} />
+        <CardBody><dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Info label="Nguyên giá"><span className="tabular-nums">{fmtMoney(e.disposal.originalCost)}</span></Info>
+          <Info label="Hao mòn lũy kế"><span className="tabular-nums">{fmtMoney(e.disposal.accumulatedDepreciation)}</span></Info>
+          <Info label="Giá trị còn lại"><span className="tabular-nums">{fmtMoney(e.disposal.bookValue)}</span></Info>
+          <Info label="Giá trị thu hồi"><span className="tabular-nums">{fmtMoney(e.disposal.proceeds)}</span></Info>
+          <Info label="Chi phí thanh lý"><span className="tabular-nums">{fmtMoney(e.disposal.disposalCost)}</span></Info>
+          <Info label="Lãi / lỗ thanh lý"><span className={`tabular-nums font-medium ${e.disposal.gainLoss < 0 ? 'text-danger' : 'text-success'}`}>{e.disposal.gainLoss > 0 ? '+' : ''}{fmtMoney(e.disposal.gainLoss)}</span></Info>
+          <Info label="Bên mua / nhận">{e.disposal.buyerName}</Info>
+          <Info label="Người lập">{e.disposal.createdByName} · {fmtDateTime(e.disposal.createdAt)}</Info>
+          <Info label="Lý do"><span className="whitespace-pre-line">{e.disposal.reason}</span></Info>
+        </dl></CardBody></Card>}
       <div className="mb-4">
         <Tabs idPrefix="eq" value={tab} onChange={k => setSp(s => { s.set('tab', k); return s; }, { replace: true })}
-          items={[{ key: 'assign', label: 'Điều động', count: e.assignments.length }, { key: 'usage', label: 'Nhật ký máy', count: e.usage.length }, { key: 'maint', label: 'Bảo dưỡng', count: e.maintenance.length }, { key: 'cost', label: 'Chi phí vận hành', count: e.costs.length }]} />
+          items={[{ key: 'assign', label: 'Điều động', count: e.assignments.length }, { key: 'usage', label: 'Nhật ký máy', count: e.usage.length }, { key: 'maint', label: 'Bảo dưỡng', count: e.maintenance.length }, { key: 'cost', label: 'Chi phí vận hành', count: e.costs.length }, { key: 'moves', label: 'Nhập / chuyển kho', count: e.transfers.length }]} />
       </div>
       <div role="tabpanel" id={`eq-panel-${tab}`} aria-labelledby={`eq-${tab}`}>
         {tab === 'assign' && <Card><CardHeader title="Lịch sử điều động" />
@@ -327,7 +441,15 @@ export function EquipmentDetailPage() {
               <span className={`whitespace-nowrap text-sm tabular-nums ${c.reversed ? 'line-through text-ink-muted' : 'font-medium'}`}>{fmtMoney(c.amount)}</span>
               {c.reversed ? <Badge>Đã đảo</Badge> : canManage && <Button size="sm" variant="secondary" onClick={() => setReverse(c.id)}>Đảo bút toán</Button>}
             </li>))}</ul>}</Card>}
+        {tab === 'moves' && <Card><CardHeader title="Nhập / chuyển kho" subtitle="Thiết bị ở kho khi không điều động; điều động tới dự án thì rời kho." />
+          {e.transfers.length === 0 ? <EmptyState title="Chưa nhập kho" /> : <ul className="divide-y divide-line">{e.transfers.map(t => (
+            <li key={t.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+              <span className="w-24 text-sm">{fmtDate(t.transferDate)}</span>
+              <div className="min-w-0 flex-1"><p className="text-sm font-medium">{transferType[t.transferType] ?? t.transferType}: {t.fromWarehouseName ? `${t.fromWarehouseName} → ` : t.fromProjectCode ? `dự án ${t.fromProjectCode} → ` : ''}{t.toWarehouseName}</p>
+                <p className="text-xs text-ink-muted">{t.note ? `${t.note} · ` : ''}{t.createdByName} · {fmtDateTime(t.createdAt)}</p></div>
+            </li>))}</ul>}</Card>}
       </div>
+      <TransferDialog eq={e} open={dlg === 'transfer'} onClose={close} />
       <EquipmentFormDialog open={dlg === 'edit'} onClose={close} eq={e} onSaved={() => undefined} />
       <AssignDialog eq={e} open={dlg === 'assign'} onClose={close} />
       <ReturnDialog eq={e} open={dlg === 'return'} onClose={close} />
@@ -338,9 +460,7 @@ export function EquipmentDetailPage() {
         footer={<><Button variant="secondary" onClick={close}>Hủy</Button><Button onClick={async () => { try { await equipmentApi.condition(e.id, cond); toast.success('Đã cập nhật tình trạng.'); refresh(); close(); } catch (x) { toast.error(x instanceof HttpError ? x.message : String(x)); } }}>Lưu</Button></>}>
         <Field label="Tình trạng"><Select value={cond} onChange={x => setCond(x.target.value)}>{MANUAL_CONDITIONS.map(c => <option key={c} value={c}>{equipmentCondition[c].label}</option>)}</Select></Field>
       </Modal>
-      <ConfirmDialog open={dlg === 'dispose'} onClose={close} title={`Thanh lý ${e.equipmentCode}`} tone="danger" confirmLabel="Thanh lý" requireReason
-        message="Thiết bị ngừng sử dụng vĩnh viễn; hồ sơ, điều động và chi phí vẫn được giữ."
-        onConfirm={async r => { await equipmentApi.dispose(e.id, r!); toast.success('Đã thanh lý thiết bị.'); refresh(); }} />
+      <DisposeDialog eq={e} open={dlg === 'dispose'} onClose={close} />
       <ConfirmDialog open={!!cancelM} onClose={() => setCancelM(undefined)} title="Hủy lịch bảo dưỡng" tone="danger" confirmLabel="Hủy lịch"
         message="Lịch bảo dưỡng chưa thực hiện sẽ chuyển sang Đã hủy."
         onConfirm={async () => { await equipmentApi.cancelMaintenance(cancelM!.id); toast.success('Đã hủy lịch.'); refresh(); }} />

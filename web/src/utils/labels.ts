@@ -219,6 +219,12 @@ export const equipmentCondition: L = {
 };
 export const maintenanceType: Record<string, string> = { PREVENTIVE: 'Bảo dưỡng định kỳ', REPAIR: 'Sửa chữa', INSPECTION: 'Kiểm định' };
 export const maintenanceStatus: L = { PLANNED: { label: 'Kế hoạch', tone: 'warning' }, DONE: { label: 'Đã thực hiện', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' } };
+export const disposalMethod: Record<string, string> = {
+  SALE: 'Bán thanh lý', SCRAP: 'Hủy bỏ / bán phế liệu', TRANSFER: 'Chuyển giao cho đơn vị khác', LOSS: 'Mất / tổn thất', RETURN_OWNER: 'Trả lại bên cho thuê',
+};
+export const transferType: Record<string, string> = { RECEIVE: 'Nhập kho', TRANSFER: 'Chuyển kho', RETURN: 'Thu hồi từ dự án về kho' };
+export const assetCountStatus: L = { DRAFT: { label: 'Đang kiểm kê', tone: 'warning' }, COMPLETED: { label: 'Đã hoàn thành', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' } };
+export const assetCountResult: L = { FOUND: { label: 'Có mặt', tone: 'success' }, MISSING: { label: 'Không tìm thấy', tone: 'danger' }, ELSEWHERE: { label: 'Ở nơi khác', tone: 'warning' } };
 export const costType: Record<string, string> = { FUEL: 'Nhiên liệu', RENTAL: 'Thuê máy', REPAIR: 'Sửa chữa', OPERATOR: 'Nhân công vận hành', TRANSPORT: 'Vận chuyển', OTHER: 'Khác' };
 
 // ---- phase 5: acceptance & finance ---------------------------------------------------------------------------------------

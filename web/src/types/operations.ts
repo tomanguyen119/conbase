@@ -112,6 +112,7 @@ export interface IncidentDto {
 export interface EquipmentListItem {
   id: number; equipmentCode: string; equipmentName: string; equipmentType: string; model: string | null; plateNo: string | null; ownershipType: string; ownerName: string | null;
   currentProjectId: number | null; currentProjectCode: string | null; currentProjectName: string | null; condition: string; status: string;
+  currentWarehouseId: number | null; currentWarehouseName: string | null; contractNo: string | null;
 }
 export interface AssignmentDto { id: number; projectId: number; projectCode: string; projectName: string; fromDate: string; toDate: string | null; dailyRate: number; responsibleUserId: number | null; responsibleName: string | null; status: string }
 export interface MaintenanceDto { id: number; maintenanceType: string; plannedDate: string | null; performedDate: string | null; vendorPartnerId: number | null; vendorName: string | null; projectId: number | null; projectCode: string | null; cost: number; meterReading: number | null; description: string | null; status: string }
@@ -120,10 +121,46 @@ export interface OperatingCostDto { id: number; projectId: number; projectCode: 
 export interface EquipmentDetail extends EquipmentListItem {
   serialNo: string | null; ownerPartnerId: number | null; purchaseDate: string | null; purchaseCost: number; usefulLifeMonths: number | null; residualValue: number;
   rowVersion: string; totalHours: number; totalOperatingCost: number; assignments: AssignmentDto[]; maintenance: MaintenanceDto[]; usage: UsageDto[]; costs: OperatingCostDto[];
+  currentWarehouseCode: string | null; contractId: number | null; contractName: string | null; contractType: string | null;
+  transfers: TransferDto[]; disposal: DisposalDto | null; accumulatedDepreciation: number; bookValue: number;
 }
+export interface TransferDto {
+  id: number; transferType: string; fromWarehouseId: number | null; fromWarehouseName: string | null; toWarehouseId: number; toWarehouseName: string;
+  fromProjectId: number | null; fromProjectCode: string | null; transferDate: string; note: string | null; createdAt: string; createdByName: string | null;
+}
+export interface DisposalDto {
+  id: number; disposalNo: string; disposalDate: string; method: string; buyerPartnerId: number | null; buyerName: string | null; proceeds: number; disposalCost: number;
+  originalCost: number; accumulatedDepreciation: number; bookValue: number; gainLoss: number; reason: string; members: string | null; createdAt: string; createdByName: string | null;
+}
+export interface DisposalPrintDto {
+  companyName: string; companyAddress: string | null; companyTaxCode: string | null; equipmentCode: string; equipmentName: string; equipmentType: string;
+  model: string | null; serialNo: string | null; plateNo: string | null; purchaseDate: string | null; usefulLifeMonths: number | null; contractNo: string | null; disposal: DisposalDto;
+}
+export interface DisposeInput {
+  reason: string; disposalDate: string | null; method: string; buyerPartnerId: number | null; proceeds: number | null; disposalCost: number | null; members: string | null;
+}
+export interface AssetCountListItem {
+  id: number; countNo: string; countDate: string; warehouseId: number | null; warehouseName: string | null; projectId: number | null; projectCode: string | null;
+  status: string; lines: number; checked: number; missing: number; elsewhere: number; conditionChanged: number;
+}
+export interface AssetCountLineDto {
+  id: number; equipmentId: number; equipmentCode: string; equipmentName: string; equipmentType: string; model: string | null; serialNo: string | null; plateNo: string | null;
+  ownershipType: string; originalCost: number; expectedWarehouseId: number | null; expectedWarehouseName: string | null; expectedProjectId: number | null;
+  expectedProjectCode: string | null; expectedCondition: string; result: string | null; actualCondition: string | null; note: string | null; checkedAt: string | null;
+  checkedByName: string | null; conditionChanged: boolean;
+}
+export interface AssetCountDetail {
+  id: number; countNo: string; countDate: string; warehouseId: number | null; warehouseName: string | null; projectId: number | null; projectCode: string | null;
+  projectName: string | null; members: string | null; note: string | null; conclusion: string | null; status: string; completedAt: string | null; completedByName: string | null;
+  cancelReason: string | null; createdAt: string; createdByName: string | null; rowVersion: string; companyName: string; lines: AssetCountLineDto[];
+  checked: number; found: number; missing: number; elsewhere: number; conditionChanged: number; missingCost: number;
+}
+export interface AssetCountInput { countDate: string | null; warehouseId: number | null; projectId: number | null; members: string | null; note: string | null }
+export interface AssetCountLineInput { result: string | null; actualCondition: string | null; note: string | null }
 export interface EquipmentInput {
   equipmentCode: string | null; equipmentName: string; equipmentType: string; model: string | null; serialNo: string | null; plateNo: string | null; ownershipType: string;
   ownerPartnerId: number | null; purchaseDate: string | null; purchaseCost: number | null; usefulLifeMonths: number | null; residualValue: number | null; rowVersion?: string | null;
+  contractId?: number | null; warehouseId?: number | null;
 }
 
 // ---- receipt discrepancy record (biên bản sai lệch giao nhận) ----------------------------------------------------------------

@@ -402,3 +402,12 @@ Còn thiếu: phân bổ tự động theo tỷ lệ (doanh thu / dư nợ vay t
 
 **Đấu thầu:** mỗi lần gói thầu đổi trạng thái (tạo, trình giá, duyệt giá, nộp, mở thầu, kết quả, hủy) máy chủ ghi một dòng `tnd.TenderStatusHistory` trong cùng câu lệnh → khung *Diễn biến gói thầu*. *Lịch sử kết quả* đọc các gói đã kết thúc trong kỳ (theo ngày kết quả) cùng đối thủ đã ghi nhận → tỷ lệ trúng, chênh lệch giá với đơn vị trúng, thống kê theo chủ đầu tư và đối thủ. Không thay đổi luồng duyệt giá dự thầu hiện có.
 
+## 26. Tài sản: vị trí kho, hợp đồng, thanh lý, kiểm kê (V047)
+
+**Vòng đời:** thêm tài sản (gắn hợp đồng mua / thuê, chọn kho nhận) → `RECEIVE` vào kho → *Chuyển kho* (`TRANSFER`) khi không điều động → *Điều động* tới dự án: rời kho (`CurrentWarehouseId` = NULL) → *Thu hồi* chọn kho nhận (`RETURN`) hoặc không về kho. Ngày nhập / chuyển không được trước lần di chuyển gần nhất.
+
+**Khấu hao:** tính khi đọc, đường thẳng theo tháng tròn từ ngày mua: (nguyên giá − giá trị thu hồi ước tính) × tháng / thời gian sử dụng, tối đa bằng nguyên giá − giá trị thu hồi ước tính; tài sản thuê không khấu hao. Đây là số tham khảo trên hồ sơ tài sản, không phải sổ khấu hao kế toán.
+
+**Thanh lý:** chỉ khi không điều động → chọn hình thức (sở hữu: bán / hủy / chuyển giao / mất; thuê: trả bên cho thuê), bên mua (bắt buộc khi bán), giá trị thu hồi, chi phí → máy chủ cấp số TLTS, chốt nguyên giá, hao mòn, giá trị còn lại tại ngày thanh lý, lãi / lỗ = thu hồi − chi phí − giá trị còn lại; tài sản chuyển DISPOSED, rời kho. Không tự hạch toán: kế toán ghi sổ theo biên bản (02-TSCĐ) – tiền bán thu bằng phiếu thu / hóa đơn bán ra như thường lệ.
+
+**Kiểm kê:** lập biên bản theo phạm vi (toàn công ty / kho / dự án) → máy chủ chốt danh sách tài sản đang dùng và nơi / tình trạng theo sổ → ban kiểm kê ghi từng tài sản *Có mặt / Không tìm thấy / Ở nơi khác* + tình trạng thực tế → hoàn thành khi kiểm hết (kết luận) → in 05-TSCĐ. Kiểm kê không tự sửa tài sản: chênh lệch được xử lý bằng thao tác thường (chuyển kho, đổi tình trạng, thanh lý *mất*) sau khi xem xét.

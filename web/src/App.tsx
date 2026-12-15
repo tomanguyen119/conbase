@@ -149,6 +149,10 @@ const CashVoucherPrintPage = lazy(() => import('./pages/finance/CashVoucherPages
 const CashCountListPage = lazy(() => import('./pages/finance/CashCountPages'));
 const CashCountDetailPage = lazy(() => import('./pages/finance/CashCountPages').then(m => ({ default: m.CashCountDetailPage })));
 const LiquidationPrintPage = lazy(() => import('./pages/finance/LiquidationPages').then(m => ({ default: m.LiquidationPrintPage })));
+const AssetCountListPage = lazy(() => import('./pages/equipment/AssetCountPages'));
+const AssetCountDetailPage = lazy(() => import('./pages/equipment/AssetCountPages').then(m => ({ default: m.AssetCountDetailPage })));
+const AssetCountPrintPage = lazy(() => import('./pages/equipment/AssetCountPages').then(m => ({ default: m.AssetCountPrintPage })));
+const DisposalPrintPage = lazy(() => import('./pages/equipment/AssetCountPages').then(m => ({ default: m.DisposalPrintPage })));
 const TenderResultsPage = lazy(() => import('./pages/tenders/TenderResultsPage').then(m => ({ default: m.TenderResultsPage })));
 const CashCountPrintPage = lazy(() => import('./pages/finance/CashCountPages').then(m => ({ default: m.CashCountPrintPage })));
 const BankBookPage = lazy(() => import('./pages/finance/BankBookPages').then(m => ({ default: m.BankBookPage })));
@@ -231,6 +235,8 @@ const router = createBrowserRouter([
       { path: 'print/receipt-vouchers/:id', element: S(<PrintOnly perm={P.fin.receivableView}><ReceiptVoucherPrintPage /></PrintOnly>) },
       { path: 'print/cash-vouchers/:id', element: S(<PrintOnly perm={P.pay.bankView}><CashVoucherPrintPage /></PrintOnly>) },
       { path: 'print/settlements/:id/liquidation', element: S(<PrintOnly perm={P.ctr.view}><LiquidationPrintPage /></PrintOnly>) },
+      { path: 'print/asset-counts/:id', element: S(<PrintOnly perm={P.eqp.view}><AssetCountPrintPage /></PrintOnly>) },
+      { path: 'print/equipment/:id/disposal', element: S(<PrintOnly perm={P.eqp.view}><DisposalPrintPage /></PrintOnly>) },
       { path: 'print/cash-counts/:id', element: S(<PrintOnly perm={P.pay.bankView}><CashCountPrintPage /></PrintOnly>) },
       { path: 'print/bank-accounts/:id/book', element: S(<PrintOnly perm={P.pay.bankView}><BankBookPrintPage /></PrintOnly>) }, {
       path: 'portal',
@@ -313,6 +319,8 @@ const router = createBrowserRouter([
         { path: 'stock-counts/:id', element: S(<Gate perm={P.inv.stockView}><StockCountDetailPage /></Gate>) },
         { path: 'equipment', element: S(<Gate perm={P.eqp.view}><EquipmentListPage /></Gate>) },
         { path: 'equipment/:id', element: S(<Gate perm={P.eqp.view}><EquipmentDetailPage /></Gate>) },
+        { path: 'asset-counts', element: S(<Gate perm={P.eqp.view}><AssetCountListPage /></Gate>) },
+        { path: 'asset-counts/:id', element: S(<Gate perm={P.eqp.view}><AssetCountDetailPage /></Gate>) },
         { path: 'acceptances', element: S(<Gate perm={P.acp.view}><AcceptanceListPage /></Gate>) },
         ...acceptanceViews.map(v => ({ path: v.path.slice(1), element: S(<Gate perm={P.acp.view}><AcceptanceListPage key={v.key} view={v} /></Gate>) })),
         { path: 'acceptances/:id', element: S(<Gate perm={P.acp.view}><AcceptanceDetailPage /></Gate>) },

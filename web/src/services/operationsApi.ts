@@ -3,7 +3,8 @@ import type { ListParams, PagedResult } from '../types/api';
 import type {
   BalanceItem, DiaryDetail, DiscrepancyDetail, DiscrepancyInput, DiscrepancyListItem, DiscrepancyPoInfo, DiscrepancyResolveInput, DiaryInput, DiaryListItem, EquipmentDetail, EquipmentInput, EquipmentListItem, IncidentDto, InspectionDto, MovementSummaryRow, NcrDto,
   PendingReceiptItem, ProgressEntryDto, ProgressInput, ProjectProgress, SafetyDto, StockCard, StockCountDetail, StockCountListItem, StockDocDetail, StockDocInput, StockDocListItem,
-  StockReconciliation, WarehouseDetail, WarehouseInput, WarehouseListItem, WbsInput,
+  StockReconciliation, WarehouseDetail, WarehouseInput, WarehouseListItem, WbsInput, AssetCountDetail, AssetCountInput, AssetCountLineInput, AssetCountListItem,
+  DisposalPrintDto, DisposeInput,
 } from '../types/operations';
 
 export const warehouseApi = {
@@ -86,9 +87,11 @@ export const equipmentApi = {
   create: (i: EquipmentInput) => http.post<EquipmentDetail>('/api/equipment', i),
   update: (id: number, i: EquipmentInput) => http.put<EquipmentDetail>(`/api/equipment/${id}`, i),
   condition: (id: number, condition: string) => http.post<EquipmentDetail>(`/api/equipment/${id}/condition`, { condition }),
-  dispose: (id: number, reason: string) => http.post<EquipmentDetail>(`/api/equipment/${id}/dispose`, { reason }),
+  dispose: (id: number, i: DisposeInput) => http.post<EquipmentDetail>(`/api/equipment/${id}/dispose`, i),
+  disposal: (id: number) => http.get<DisposalPrintDto>(`/api/equipment/${id}/disposal`),
+  transfer: (id: number, i: { warehouseId: number; transferDate: string | null; note: string | null }) => http.post<EquipmentDetail>(`/api/equipment/${id}/transfer`, i),
   assign: (id: number, i: { projectId: number; fromDate: string | null; dailyRate: number | null; responsibleUserId: number | null }) => http.post<EquipmentDetail>(`/api/equipment/${id}/assign`, i),
-  return: (id: number, i: { toDate: string | null; condition: string | null }) => http.post<EquipmentDetail>(`/api/equipment/${id}/return`, i),
+  return: (id: number, i: { toDate: string | null; condition: string | null; warehouseId?: number | null }) => http.post<EquipmentDetail>(`/api/equipment/${id}/return`, i),
   usage: (id: number, i: { usageDate: string | null; hours: number; fuelLiters: number | null; operatorName: string | null; note: string | null }) => http.post<EquipmentDetail>(`/api/equipment/${id}/usage`, i),
   planMaintenance: (id: number, i: { maintenanceType: string; plannedDate: string | null; vendorPartnerId: number | null; cost: number | null; description: string | null }) =>
     http.post<EquipmentDetail>(`/api/equipment/${id}/maintenance`, i),
@@ -97,6 +100,16 @@ export const equipmentApi = {
   cancelMaintenance: (mid: number) => http.post<EquipmentDetail>(`/api/equipment/maintenance/${mid}/cancel`),
   addCost: (id: number, i: { projectId: number | null; costDate: string | null; costType: string; amount: number; description: string | null }) => http.post<EquipmentDetail>(`/api/equipment/${id}/costs`, i),
   reverseCost: (costId: number, reason: string) => http.post<EquipmentDetail>(`/api/equipment/costs/${costId}/reverse`, { reason }),
+};
+
+/** Asset counts (biên bản kiểm kê TSCĐ, mẫu 05-TSCĐ). */
+export const assetCountApi = {
+  list: (p: ListParams) => http.get<PagedResult<AssetCountListItem>>('/api/asset-counts', p),
+  get: (id: number) => http.get<AssetCountDetail>(`/api/asset-counts/${id}`),
+  create: (i: AssetCountInput) => http.post<AssetCountDetail>('/api/asset-counts', i),
+  line: (id: number, lineId: number, i: AssetCountLineInput) => http.put<AssetCountDetail>(`/api/asset-counts/${id}/lines/${lineId}`, i),
+  complete: (id: number, i: { conclusion: string | null; rowVersion: string }) => http.post<AssetCountDetail>(`/api/asset-counts/${id}/complete`, i),
+  cancel: (id: number, reason: string) => http.post<AssetCountDetail>(`/api/asset-counts/${id}/cancel`, { reason }),
 };
 
 /** Goods-receipt discrepancy records (biên bản sai lệch giao nhận). */

@@ -347,7 +347,7 @@ export interface CashCountInput {
 export interface CashVoucherInput {
   direction: string; category: string; bankAccountId: number; targetAccountId: number | null; voucherDate: string | null; amount: number;
   partnerId: number | null; personName: string | null; reference: string | null; description: string; originalDocs: string | null;
-  statementLineId?: number | null;
+  statementLineId?: number | null; cashCountId?: number | null;
 }
 
 /** Contract liquidation minutes (V046): figures from the final settlement, parties from the company and the contract's partner. */

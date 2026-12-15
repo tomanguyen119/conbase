@@ -14,8 +14,8 @@ IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_eqp_Equipment_CurrentWare
     DROP INDEX IX_eqp_Equipment_CurrentWarehouseId ON eqp.Equipment;
 IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_eqp_Equipment_ContractId' AND object_id = OBJECT_ID(N'eqp.Equipment'))
     DROP INDEX IX_eqp_Equipment_ContractId ON eqp.Equipment;
-IF OBJECT_ID(N'FK_eqp_Equipment_CurrentWarehouseId', N'F') IS NOT NULL ALTER TABLE eqp.Equipment DROP CONSTRAINT FK_eqp_Equipment_CurrentWarehouseId;
-IF OBJECT_ID(N'FK_eqp_Equipment_ContractId', N'F') IS NOT NULL ALTER TABLE eqp.Equipment DROP CONSTRAINT FK_eqp_Equipment_ContractId;
+IF OBJECT_ID(N'eqp.FK_eqp_Equipment_CurrentWarehouseId', N'F') IS NOT NULL ALTER TABLE eqp.Equipment DROP CONSTRAINT FK_eqp_Equipment_CurrentWarehouseId;
+IF OBJECT_ID(N'eqp.FK_eqp_Equipment_ContractId', N'F') IS NOT NULL ALTER TABLE eqp.Equipment DROP CONSTRAINT FK_eqp_Equipment_ContractId;
 GO
 IF COL_LENGTH(N'eqp.Equipment', N'CurrentWarehouseId') IS NOT NULL ALTER TABLE eqp.Equipment DROP COLUMN CurrentWarehouseId;
 IF COL_LENGTH(N'eqp.Equipment', N'ContractId') IS NOT NULL ALTER TABLE eqp.Equipment DROP COLUMN ContractId;
