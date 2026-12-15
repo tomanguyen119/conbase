@@ -233,6 +233,10 @@ Mã lỗi 422: `PROJECT_NOT_OPEN`, `CONTRACT_NOT_INVOICEABLE`, `CLAIM_NOT_SUBMIT
 | GET | `/{id}` – kèm `canManage`, các dòng phân bổ và tình trạng hiện tại của từng công nợ | như trên |
 | POST | `{partnerId, bankAccountId, receiptDate?, bankReference, description?, allocations:[{receivableId, amount}]}` – ghi sổ ngay: giao dịch ngân hàng IN, số đã thu của công nợ, doanh thu `SETTLED` theo dự án | `fin.receivable.manage` |
 | POST | `/{id}/cancel` `{reason}` – hủy giao dịch, trả lại công nợ, đảo bút toán; số phiếu và số tham chiếu không dùng lại | như trên |
+| POST | `/{id}/allocate` `{partnerId?, allocations:[{receivableId, amount}]}` – phân bổ tiền chưa phân bổ (V040); phiếu chưa có khách hàng thì gán `partnerId` | như trên |
+| POST | `/{id}/refund` `{amount, refundDate?, reference?, description?}` – hoàn trả tiền thừa: giao dịch OUT trên tài khoản của phiếu (V040) | như trên |
+
+V040: khi lập, `partnerId` tùy chọn nếu `allocations` rỗng; `amount` (tùy chọn, mặc định = tổng dòng) là số tiền về, phần dư là tiền chưa phân bổ; `bankReference` tùy chọn với quỹ tiền mặt. Danh sách thêm lọc `unallocated=true` và cột `unallocated`, `accountType`; tổng hợp thêm `unallocatedCount` / `unallocatedAmount`; chi tiết thêm `allocated`, `refunded`, `unallocated`, `refunds[]`, thông tin công ty / địa chỉ khách hàng (in phiếu) và `allocatedAt` / `allocatedByName` cho dòng phân bổ sau. Mã lỗi thêm: 422 `ALLOCATION_EXCEEDS_UNALLOCATED`, `REFUND_EXCEEDS_UNALLOCATED`.
 
 Mã lỗi: 400 (thiếu / sai trường, ngày tương lai, trùng công nợ, tiền lẻ); 409 `DUPLICATE_BANK_REFERENCE`, `CONCURRENCY_CONFLICT` (đổi trạng thái đồng thời); 422 `RECEIVABLE_OTHER_PARTNER`, `RECEIVABLE_CLOSED`, `RECEIPT_EXCEEDS_OPEN`, `BANK_ACCOUNT_CLOSED`, `PERIOD_CLOSED`, `INVALID_STATUS`, `INSUFFICIENT_BALANCE`, `ADVANCE_ALREADY_RECOVERED`. Chi tiết công nợ phải thu (`receipts[]`) và giao dịch ngân hàng có thêm `voucherId` / `voucherNo` (`receiptVoucherId` / `receiptVoucherNo`).
 
@@ -360,6 +364,8 @@ Chỉ đơn đã duyệt trở đi (không nháp / chờ duyệt / hủy). Giá 
 | GET | `/api/ap-invoices/po-lines/{poId}?invoiceId` – dòng đơn hàng để ghép: đặt, thực nhận ròng, đã ghép ở hóa đơn khác | `fin.payable.view` (+ phạm vi dự án) |
 | GET | `/api/bank-accounts[?activeOnly=]`, `/{id}`, `/{id}/transactions` | `pay.bank.view` |
 | POST / PUT | `/api/bank-accounts`, `/{id}`, `/{id}/status`, `/{id}/transactions`, `/{id}/transactions/{txnId}/void` | `pay.bank.manage` |
+
+Tài khoản có `accountType` = `BANK` (mặc định) hoặc `CASH` (quỹ tiền mặt, V040; không cần tên ngân hàng / số tài khoản). Không đổi loại khi đã có giao dịch (422 `BANK_ACCOUNT_IN_USE`). Giao dịch thêm `refundVoucherId` / `refundVoucherNo` (hoàn trả của phiếu thu).
 
 ## Kế hoạch thanh toán tuần & lệnh chi – `/api/payment-plans`, `/api/payment-orders`
 | Method | Đường dẫn | Quyền |

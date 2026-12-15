@@ -369,7 +369,7 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
         SELECT b.Id, b.AccountCode, b.BankName, b.BankBranch, b.AccountNo, b.AccountName, cu.CurrencyCode, b.OpeningBalance, b.OpeningDate, b.MinimumBalance,
                {Balance} AS Balance, {PendingOut} AS PendingOut, {Balance} - b.MinimumBalance - {PendingOut} AS Available, b.Status,
                {RowVersionB64("b.RowVersion")} AS RowVersion,
-               (SELECT COUNT(*) FROM pay.BankTransaction t WHERE t.BankAccountId = b.Id AND t.IsDeleted = 0) AS Transactions
+               (SELECT COUNT(*) FROM pay.BankTransaction t WHERE t.BankAccountId = b.Id AND t.IsDeleted = 0) AS Transactions, b.AccountType
         FROM pay.BankAccount b JOIN core.Currency cu ON cu.Id = b.CurrencyId
         """;
 
@@ -385,7 +385,7 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
     public Task<BankAccountRow?> BankAccountAsync(long tenantId, long id, bool forUpdate = false) =>
         FirstAsync<BankAccountRow?>($"""
             SELECT b.Id, b.CompanyId, b.AccountCode, cu.CurrencyCode, b.OpeningDate, b.MinimumBalance, b.Status, {Balance} AS Balance, {PendingOut} AS PendingOut,
-                   (SELECT COUNT(*) FROM pay.BankTransaction t WHERE t.BankAccountId = b.Id AND t.IsDeleted = 0) AS Transactions
+                   (SELECT COUNT(*) FROM pay.BankTransaction t WHERE t.BankAccountId = b.Id AND t.IsDeleted = 0) AS Transactions, b.AccountType
             FROM pay.BankAccount b {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} JOIN core.Currency cu ON cu.Id = b.CurrencyId
             WHERE b.TenantId = @tenantId AND b.Id = @id AND b.IsDeleted = 0
             """, new { tenantId, id });
@@ -403,12 +403,12 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
     public Task<long> InsertBankAccountAsync(long tenantId, long companyId, BankAccountInput i, long currencyId, long userId) =>
         ScalarAsync<long>("""
             INSERT pay.BankAccount(TenantId, CompanyId, AccountCode, BankName, BankBranch, AccountNo, AccountName, CurrencyId, OpeningBalance, OpeningDate,
-                                   MinimumBalance, Status, CreatedBy)
+                                   MinimumBalance, Status, CreatedBy, AccountType)
             OUTPUT inserted.Id
             VALUES (@tenantId, @companyId, @AccountCode, @BankName, @BankBranch, @AccountNo, @AccountName, @currencyId, @OpeningBalance, @OpeningDate,
-                    @MinimumBalance, N'ACTIVE', @userId)
+                    @MinimumBalance, N'ACTIVE', @userId, @AccountType)
             """, new { tenantId, companyId, i.AccountCode, i.BankName, i.BankBranch, i.AccountNo, i.AccountName, currencyId, i.OpeningBalance, i.OpeningDate,
-                i.MinimumBalance, userId });
+                i.MinimumBalance, userId, AccountType = i.AccountType ?? "BANK" });
 
     public async Task<bool> UpdateBankAccountAsync(long id, BankAccountInput i, long currencyId, bool balanceLocked, byte[] rowVersion, long userId) =>
         await ExecAsync("""
@@ -417,10 +417,11 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
                    CurrencyId = CASE WHEN @balanceLocked = 1 THEN CurrencyId ELSE @currencyId END,
                    OpeningBalance = CASE WHEN @balanceLocked = 1 THEN OpeningBalance ELSE @OpeningBalance END,
                    OpeningDate = CASE WHEN @balanceLocked = 1 THEN OpeningDate ELSE @OpeningDate END,
+                   AccountType = CASE WHEN @balanceLocked = 1 THEN AccountType ELSE @AccountType END,
                    UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
             WHERE Id = @id AND RowVersion = @rowVersion AND IsDeleted = 0
             """, new { id, i.AccountCode, i.BankName, i.BankBranch, i.AccountNo, i.AccountName, i.MinimumBalance, currencyId, balanceLocked, i.OpeningBalance,
-                i.OpeningDate, rowVersion, userId }) == 1;
+                i.OpeningDate, rowVersion, userId, AccountType = i.AccountType ?? "BANK" }) == 1;
 
     public Task SetBankAccountStatusAsync(long id, string status, long userId) =>
         ExecAsync("UPDATE pay.BankAccount SET Status = @status, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id", new { id, status, userId });
@@ -437,9 +438,11 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
         var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) FROM pay.BankTransaction t WHERE {where}", p);
         var items = await QueryAsync<BankTxnDto>($"""
             SELECT t.Id, t.TxnDate, t.Direction, t.Amount, t.Description, t.CounterpartyName, t.Reference, t.Source, t.PaymentVoucherId, v.VoucherNo,
-                   t.ReceivableId, r.ReceivableNo, t.Status, t.CreatedAt, u.FullName AS CreatedByName, t.ReceiptVoucherId, rv.VoucherNo AS ReceiptVoucherNo
+                   t.ReceivableId, r.ReceivableNo, t.Status, t.CreatedAt, u.FullName AS CreatedByName, t.ReceiptVoucherId, rv.VoucherNo AS ReceiptVoucherNo,
+                   rf.VoucherId AS RefundVoucherId, frv.VoucherNo AS RefundVoucherNo
             FROM pay.BankTransaction t LEFT JOIN pay.PaymentVoucher v ON v.Id = t.PaymentVoucherId LEFT JOIN fin.Receivable r ON r.Id = t.ReceivableId
             LEFT JOIN pay.ReceiptVoucher rv ON rv.Id = t.ReceiptVoucherId
+            LEFT JOIN pay.ReceiptRefund rf ON rf.BankTransactionId = t.Id LEFT JOIN pay.ReceiptVoucher frv ON frv.Id = rf.VoucherId
             LEFT JOIN core.AppUser u ON u.Id = t.CreatedBy
             WHERE {where} ORDER BY t.TxnDate DESC, t.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
             """, p);
@@ -449,7 +452,8 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
     public Task<BankTxnRow?> TransactionAsync(long tenantId, long id, bool forUpdate = false) =>
         FirstAsync<BankTxnRow?>($"""
             SELECT t.Id, t.CompanyId, t.BankAccountId, t.TxnDate, t.Direction, t.Amount, t.Source, t.PaymentVoucherId, t.ReceivableId, t.Status,
-                   t.ReceiptVoucherId
+                   t.ReceiptVoucherId,
+                   CAST(CASE WHEN EXISTS (SELECT 1 FROM pay.ReceiptRefund rf WHERE rf.BankTransactionId = t.Id) THEN 1 ELSE 0 END AS bit) AS IsRefund
             FROM pay.BankTransaction t {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} WHERE t.TenantId = @tenantId AND t.Id = @id AND t.IsDeleted = 0
             """, new { tenantId, id });
 

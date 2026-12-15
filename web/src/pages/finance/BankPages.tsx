@@ -22,36 +22,45 @@ import { fmtDate, fmtMoney, parseNumber } from '../../utils/format';
 import { bankStatus, txnDirection, txnSource } from '../../utils/labels';
 
 function BankFormDialog({ open, onClose, initial, onSaved }: { open: boolean; onClose: () => void; initial?: BankAccountDto; onSaved?: (b: BankAccountDto) => void }) {
-  const empty = { code: '', bank: '', branch: '', no: '', name: '', currency: 'VND', opening: '0', openingDate: today(), minimum: '0' };
+  const empty = { type: 'BANK', code: '', bank: '', branch: '', no: '', name: '', currency: 'VND', opening: '0', openingDate: today(), minimum: '0' };
   const [f, setF] = useState(empty);
   const a = useFinAction(onClose);
   const locked = !!initial && initial.transactions > 0;
   useLayoutEffect(() => {
     if (!open) return;
     a.setErr(undefined);
-    setF(initial ? { code: initial.accountCode, bank: initial.bankName, branch: initial.bankBranch ?? '', no: initial.accountNo, name: initial.accountName, currency: initial.currencyCode,
+    setF(initial ? { type: initial.accountType, code: initial.accountCode, bank: initial.bankName, branch: initial.bankBranch ?? '', no: initial.accountNo, name: initial.accountName, currency: initial.currencyCode,
       opening: String(initial.openingBalance), openingDate: initial.openingDate, minimum: String(initial.minimumBalance) } : empty);
   }, [open, initial]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = () => {
-    if (!f.code.trim() || !f.bank.trim() || !f.no.trim() || !f.name.trim()) return a.setErr('Nhập mã, ngân hàng, số và tên tài khoản.');
+    const cash = f.type === 'CASH';
+    if (!f.code.trim() || !f.name.trim() || (!cash && (!f.bank.trim() || !f.no.trim())))
+      return a.setErr(cash ? 'Nhập mã và tên quỹ.' : 'Nhập mã, ngân hàng, số và tên tài khoản.');
     const opening = parseNumber(f.opening), minimum = parseNumber(f.minimum);
     if (opening == null || minimum == null || minimum < 0) return a.setErr('Số dư đầu kỳ và số dư tối thiểu phải là số (tối thiểu không âm).');
-    const body = { accountCode: f.code.trim(), bankName: f.bank.trim(), bankBranch: f.branch.trim() || null, accountNo: f.no.trim(), accountName: f.name.trim(), currencyCode: f.currency,
-      openingBalance: opening, openingDate: f.openingDate, minimumBalance: minimum, rowVersion: initial?.rowVersion ?? null };
+    const body = { accountType: f.type, accountCode: f.code.trim(), bankName: f.bank.trim(), bankBranch: f.branch.trim() || null, accountNo: f.no.trim(), accountName: f.name.trim(),
+      currencyCode: f.currency, openingBalance: opening, openingDate: f.openingDate, minimumBalance: minimum, rowVersion: initial?.rowVersion ?? null };
     void a.run(() => initial ? bankApi.update(initial.id, body) : bankApi.create(body), initial ? 'Đã cập nhật tài khoản.' : 'Đã thêm tài khoản.').then(x => x && onSaved?.(x));
   };
   return (
-    <Modal open={open} onClose={onClose} size="lg" title={initial ? `Sửa ${initial.accountCode}` : 'Thêm tài khoản ngân hàng'}
+    <Modal open={open} onClose={onClose} size="lg" title={initial ? `Sửa ${initial.accountCode}` : 'Thêm tài khoản / quỹ tiền mặt'}
       footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={a.busy} onClick={save}>Lưu</Button></>}>
       {a.err && <Alert tone="danger" className="mb-3">{a.err}</Alert>}
-      {locked && <Alert tone="info" className="mb-3">Tài khoản đã phát sinh giao dịch: không đổi tiền tệ, ngày và số dư đầu kỳ.</Alert>}
+      {locked && <Alert tone="info" className="mb-3">Tài khoản đã phát sinh giao dịch: không đổi loại, tiền tệ, ngày và số dư đầu kỳ.</Alert>}
       <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Loại" required className="sm:col-span-2">
+          <Select value={f.type} disabled={locked} onChange={e => setF({ ...f, type: e.target.value })}>
+            <option value="BANK">Tài khoản ngân hàng</option><option value="CASH">Quỹ tiền mặt</option>
+          </Select>
+        </Field>
         <Field label="Mã tài khoản" required><Input value={f.code} maxLength={50} onChange={e => setF({ ...f, code: e.target.value })} /></Field>
         <Field label="Tiền tệ" required><Select value={f.currency} disabled={locked} onChange={e => setF({ ...f, currency: e.target.value })}><option value="VND">VND</option><option value="USD">USD</option></Select></Field>
-        <Field label="Ngân hàng" required><Input value={f.bank} maxLength={255} onChange={e => setF({ ...f, bank: e.target.value })} /></Field>
-        <Field label="Chi nhánh"><Input value={f.branch} maxLength={255} onChange={e => setF({ ...f, branch: e.target.value })} /></Field>
-        <Field label="Số tài khoản" required><Input value={f.no} maxLength={50} onChange={e => setF({ ...f, no: e.target.value })} /></Field>
-        <Field label="Tên chủ tài khoản" required><Input value={f.name} maxLength={255} onChange={e => setF({ ...f, name: e.target.value })} /></Field>
+        {f.type !== 'CASH' && <>
+          <Field label="Ngân hàng" required><Input value={f.bank} maxLength={255} onChange={e => setF({ ...f, bank: e.target.value })} /></Field>
+          <Field label="Chi nhánh"><Input value={f.branch} maxLength={255} onChange={e => setF({ ...f, branch: e.target.value })} /></Field>
+          <Field label="Số tài khoản" required><Input value={f.no} maxLength={50} onChange={e => setF({ ...f, no: e.target.value })} /></Field>
+        </>}
+        <Field label={f.type === 'CASH' ? 'Tên quỹ' : 'Tên chủ tài khoản'} required><Input value={f.name} maxLength={255} onChange={e => setF({ ...f, name: e.target.value })} /></Field>
         <Field label="Số dư đầu kỳ" required><Input inputMode="decimal" disabled={locked} value={f.opening} onChange={e => setF({ ...f, opening: e.target.value })} /></Field>
         <Field label="Ngày số dư đầu kỳ" required><Input type="date" disabled={locked} value={f.openingDate} onChange={e => setF({ ...f, openingDate: e.target.value })} /></Field>
         <Field label="Số dư tối thiểu phải giữ" hint="Không được dùng để lập kế hoạch chi"><Input inputMode="decimal" value={f.minimum} onChange={e => setF({ ...f, minimum: e.target.value })} /></Field>
@@ -67,8 +76,8 @@ export function BankAccountListPage() {
   const active = (q.data ?? []).filter(b => b.status === 'ACTIVE' && b.currencyCode === 'VND');
   return (
     <>
-      <PageHeader title="Tài khoản ngân hàng" subtitle="Số dư = đầu kỳ + giao dịch đã ghi nhận. Khả dụng = số dư − số dư tối thiểu − lệnh chi đang xử lý."
-        actions={<Can perm={P.pay.bankManage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Thêm tài khoản</Button></Can>} />
+      <PageHeader title="Ngân hàng & quỹ tiền mặt" subtitle="Số dư = đầu kỳ + giao dịch đã ghi nhận. Khả dụng = số dư − số dư tối thiểu − lệnh chi đang xử lý."
+        actions={<Can perm={P.pay.bankManage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Thêm tài khoản / quỹ</Button></Can>} />
       {q.isLoading ? <PageLoader /> : q.error ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : (
         <>
           <div className="mb-4 grid gap-3 sm:grid-cols-3">
@@ -80,7 +89,7 @@ export function BankAccountListPage() {
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{q.data!.map(b => (
               <button key={b.id} type="button" onClick={() => nav(`/bank-accounts/${b.id}`)} className="text-left">
                 <Card className="h-full p-4 transition-shadow hover:shadow-pop">
-                  <div className="flex items-start justify-between gap-2"><div><p className="font-semibold text-ink">{b.accountCode}</p><p className="text-sm text-ink-muted">{b.bankName} · {b.accountNo}</p></div>
+                  <div className="flex items-start justify-between gap-2"><div><p className="font-semibold text-ink">{b.accountCode}</p><p className="text-sm text-ink-muted">{b.accountType === 'CASH' ? `Quỹ tiền mặt · ${b.accountName}` : `${b.bankName} · ${b.accountNo}`}</p></div>
                     <LabelBadge map={bankStatus} status={b.status} /></div>
                   <p className="mt-3 text-2xl font-semibold tabular-nums">{fmtMoney(b.balance, b.currencyCode)}</p>
                   <p className="text-sm text-ink-muted">Khả dụng <span className={b.available < 0 ? 'font-medium text-danger' : 'font-medium text-ink'}>{fmtMoney(b.available, b.currencyCode)}</span></p>
@@ -135,15 +144,16 @@ export function BankAccountDetailPage() {
   const columns: Column<BankTxnDto>[] = [
     { key: 'date', header: 'Ngày', cell: r => fmtDate(r.txnDate) },
     { key: 'desc', header: 'Diễn giải', cell: r => <div><p className={r.status === 'VOID' ? 'line-through text-ink-muted' : ''}>{r.description ?? '—'}</p>
-      <p className="text-xs text-ink-muted">{[r.counterpartyName, r.reference && `TC ${r.reference}`, r.voucherNo && `PC ${r.voucherNo}`, r.receivableNo && `Thu ${r.receivableNo}`, r.receiptVoucherNo && `Phiếu thu ${r.receiptVoucherNo}`].filter(Boolean).join(' · ')}</p></div> },
+      <p className="text-xs text-ink-muted">{[r.counterpartyName, r.reference && `TC ${r.reference}`, r.voucherNo && `PC ${r.voucherNo}`, r.receivableNo && `Thu ${r.receivableNo}`, r.receiptVoucherNo && `Phiếu thu ${r.receiptVoucherNo}`, r.refundVoucherNo && `Hoàn trả phiếu thu ${r.refundVoucherNo}`].filter(Boolean).join(' · ')}</p></div> },
     { key: 'src', header: 'Nguồn', cell: r => txnSource[r.source] ?? r.source, hideBelow: 'lg' },
     { key: 'amt', header: 'Số tiền', align: 'right', cell: r => <span className={r.direction === 'IN' ? 'text-success' : 'text-danger'}><LabelBadge map={txnDirection} status={r.direction} /> <Money v={r.amount} /></span> },
-    { key: 'act', header: '', cell: r => canManage && r.status === 'POSTED' && !r.paymentVoucherId && !r.receivableId && !r.receiptVoucherId
+    { key: 'act', header: '', cell: r => canManage && r.status === 'POSTED' && !r.paymentVoucherId && !r.receivableId && !r.receiptVoucherId && !r.refundVoucherId
       ? <Button size="sm" variant="ghost" onClick={e => { e.stopPropagation(); setVoiding(r); }}>Hủy</Button> : r.status === 'VOID' ? <Badge tone="neutral">Đã hủy</Badge> : null },
   ];
   return (
     <>
-      <PageHeader title={`${b.accountCode} · ${b.bankName}`} meta={<LabelBadge map={bankStatus} status={b.status} dot />} subtitle={`${b.accountNo} – ${b.accountName}${b.bankBranch ? ` · ${b.bankBranch}` : ''}`}
+      <PageHeader title={b.accountType === 'CASH' ? `${b.accountCode} · Quỹ tiền mặt` : `${b.accountCode} · ${b.bankName}`} meta={<LabelBadge map={bankStatus} status={b.status} dot />}
+        subtitle={b.accountType === 'CASH' ? b.accountName : `${b.accountNo} – ${b.accountName}${b.bankBranch ? ` · ${b.bankBranch}` : ''}`}
         actions={canManage && <>
           <Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setDlg('edit')}>Sửa</Button>
           {b.status === 'ACTIVE' ? <Button variant="secondary" icon={<Ban className="h-4 w-4" />} onClick={() => setDlg('close')}>Đóng tài khoản</Button>

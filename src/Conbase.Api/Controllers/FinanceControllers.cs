@@ -105,6 +105,8 @@ public sealed class ReceiptVouchersController(ReceiptVoucherService svc) : ApiCo
     [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<ReceiptVoucherDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
     [HttpPost] public async Task<ActionResult<ApiResponse<ReceiptVoucherDetail>>> Create(ReceiptVoucherInput input) => Created(await svc.CreateAsync(input));
     [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<ReceiptVoucherDetail>>> Cancel(long id, ReasonInput input) => Ok(await svc.CancelAsync(id, input.Reason));
+    [HttpPost("{id:long}/allocate")] public async Task<ActionResult<ApiResponse<ReceiptVoucherDetail>>> Allocate(long id, ReceiptAllocateInput input) => Ok(await svc.AllocateAsync(id, input));
+    [HttpPost("{id:long}/refund")] public async Task<ActionResult<ApiResponse<ReceiptVoucherDetail>>> Refund(long id, ReceiptRefundInput input) => Ok(await svc.RefundAsync(id, input));
 }
 
 [Route("api/bank-accounts")]

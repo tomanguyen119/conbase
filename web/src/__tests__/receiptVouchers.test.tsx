@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allocatedTotal, allocationLines, autoAllocate, receiptFormErrors, type ReceiptForm } from '../modules/finance/receiptVouchers';
+import { allocateFormErrors, allocatedTotal, allocationLines, amountInWords, autoAllocate, receiptFormErrors, unallocatedOf, type ReceiptForm } from '../modules/finance/receiptVouchers';
 
 const open = [
   { id: 3, receivableNo: 'PT-3', openAmount: 4_000_000, dueDate: '2026-03-01' },
@@ -36,11 +36,15 @@ describe('receiptFormErrors', () => {
     expect(receiptFormErrors(form(), open, today)).toEqual({});
     expect(receiptFormErrors(form({ total: '1000000' }), open, today)).toEqual({});
   });
-  it('requires partner, account, reference and a non-future date', () => {
+  it('requires account, reference and a non-future date; the customer only once a line is settled', () => {
     const e = receiptFormErrors(form({ partnerId: null, bankAccountId: '', reference: ' ', date: '2026-12-16' }), open, today);
     expect(Object.keys(e).sort()).toEqual(['bankAccountId', 'bankReference', 'partnerId', 'receiptDate']);
+    expect(receiptFormErrors(form({ partnerId: null, amounts: {}, total: '5000000' }), open, today)).toEqual({});   // payer not identified yet
   });
-  it('requires at least one line', () => {
+  it('a cash fund needs no reference', () => {
+    expect(receiptFormErrors(form({ reference: '' }), open, today, { cash: true })).toEqual({});
+  });
+  it('needs a line or the money received', () => {
     expect(receiptFormErrors(form({ amounts: {} }), open, today).allocations).toBeTruthy();
   });
   it('rejects fractional, zero and above-open lines', () => {
@@ -49,8 +53,31 @@ describe('receiptFormErrors', () => {
     expect(e['line-2']).toBe('Vượt số còn phải thu.');
     expect(e['line-3']).toBeTruthy();
   });
-  it('requires the lines to add up to the typed total', () => {
-    expect(receiptFormErrors(form({ total: '1500000' }), open, today).allocations).toMatch(/khác số tiền về/);
+  it('lets money above the lines stay unallocated, but not lines above the money', () => {
+    expect(receiptFormErrors(form({ total: '1500000' }), open, today)).toEqual({});
+    expect(unallocatedOf(form({ total: '1500000' }))).toBe(500_000);
+    expect(receiptFormErrors(form({ total: '500000' }), open, today).allocations).toMatch(/vượt số tiền về/);
     expect(receiptFormErrors(form({ total: '1,5' }), open, today).total).toBeTruthy();
+  });
+});
+
+describe('allocateFormErrors', () => {
+  it('needs the customer, a line, and stays within the unallocated money', () => {
+    expect(Object.keys(allocateFormErrors(null, {}, open, 1_000_000)).sort()).toEqual(['allocations', 'partnerId']);
+    expect(allocateFormErrors(7, { 1: '1000000' }, open, 1_000_000)).toEqual({});
+    expect(allocateFormErrors(7, { 1: '600000', 2: '600000' }, open, 1_000_000).allocations).toMatch(/vượt số tiền chưa phân bổ/);
+  });
+});
+
+describe('amountInWords', () => {
+  it('reads Vietnamese amounts', () => {
+    expect(amountInWords(0)).toBe('Không đồng');
+    expect(amountInWords(21)).toBe('Hai mươi mốt đồng');
+    expect(amountInWords(105)).toBe('Một trăm linh năm đồng');
+    expect(amountInWords(1_250_000)).toBe('Một triệu hai trăm năm mươi nghìn đồng');
+    expect(amountInWords(1_000_001)).toBe('Một triệu không trăm linh một đồng');
+    expect(amountInWords(2_015_400_000)).toBe('Hai tỷ không trăm mười lăm triệu bốn trăm nghìn đồng');
+    expect(amountInWords(35_000_014)).toBe('Ba mươi lăm triệu không trăm mười bốn đồng');
+    expect(amountInWords(1_000_000_000_000)).toBe('Một nghìn tỷ đồng');
   });
 });

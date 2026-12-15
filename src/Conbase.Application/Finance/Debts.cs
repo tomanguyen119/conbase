@@ -93,13 +93,20 @@ public sealed record PoInvoiceRef(long Id, long CompanyId, string PoNo, long Pro
 }
 
 // ------------------------------------------------------------------ bank
+/// <summary>Kind of money account: a bank account, or a cash fund (quỹ tiền mặt) – same balance and transaction rules, no bank reference needed.</summary>
+public static class BankAccountType
+{
+    public const string Bank = "BANK";
+    public const string Cash = "CASH";
+}
 public sealed record BankAccountDto(long Id, string AccountCode, string BankName, string? BankBranch, string AccountNo, string AccountName, string CurrencyCode,
     decimal OpeningBalance, DateOnly OpeningDate, decimal MinimumBalance, decimal Balance, decimal PendingOut, decimal Available, string Status,
-    string RowVersion, int Transactions);
-public sealed record BankAccountInput(string AccountCode, string BankName, string? BankBranch, string AccountNo, string AccountName, string CurrencyCode,
-    decimal OpeningBalance, DateOnly OpeningDate, decimal MinimumBalance, string? RowVersion = null);
+    string RowVersion, int Transactions, string AccountType);
+/// <param name="AccountType">BANK (default) or CASH; for a cash fund the bank name and account number may be left empty.</param>
+public sealed record BankAccountInput(string AccountCode, string? BankName, string? BankBranch, string? AccountNo, string AccountName, string CurrencyCode,
+    decimal OpeningBalance, DateOnly OpeningDate, decimal MinimumBalance, string? RowVersion = null, string? AccountType = null);
 public sealed record BankAccountRow(long Id, long CompanyId, string AccountCode, string CurrencyCode, DateOnly OpeningDate, decimal MinimumBalance, string Status,
-    decimal Balance, decimal PendingOut, int Transactions)
+    decimal Balance, decimal PendingOut, int Transactions, string AccountType)
 {
     public decimal Available => Balance - MinimumBalance - PendingOut;
 }
@@ -111,7 +118,7 @@ public sealed class BankTxnQuery : ListQuery
 }
 public sealed record BankTxnDto(long Id, DateOnly TxnDate, string Direction, decimal Amount, string? Description, string? CounterpartyName, string? Reference,
     string Source, long? PaymentVoucherId, string? VoucherNo, long? ReceivableId, string? ReceivableNo, string Status, DateTime CreatedAt, string? CreatedByName,
-    long? ReceiptVoucherId, string? ReceiptVoucherNo);
+    long? ReceiptVoucherId, string? ReceiptVoucherNo, long? RefundVoucherId, string? RefundVoucherNo);
 public sealed record BankTxnInput(DateOnly? TxnDate, string Direction, decimal Amount, string? Description, string? CounterpartyName, string? Reference);
 public sealed record BankTxnNew(long BankAccountId, DateOnly TxnDate, string Direction, decimal Amount, string? Description, string? CounterpartyName,
     string? Reference, string? ExternalRef, string Source, long? PaymentVoucherId, long? ReceivableId)
@@ -120,7 +127,7 @@ public sealed record BankTxnNew(long BankAccountId, DateOnly TxnDate, string Dir
     public long? ReceiptVoucherId { get; init; }
 }
 public sealed record BankTxnRow(long Id, long CompanyId, long BankAccountId, DateOnly TxnDate, string Direction, decimal Amount, string Source,
-    long? PaymentVoucherId, long? ReceivableId, string Status, long? ReceiptVoucherId);
+    long? PaymentVoucherId, long? ReceivableId, string Status, long? ReceiptVoucherId, bool IsRefund);
 
 public interface IFinanceRepository
 {
@@ -535,8 +542,9 @@ public sealed class BankService(IFinanceRepository repo, IContractRepository con
             var (clean, currencyId) = await ValidateAsync(input, id);
             var locked = row.Transactions > 0 || row.PendingOut > 0;
             var opening = locked ? (await repo.GetBankAccountAsync(me.TenantId, id))!.OpeningBalance : clean.OpeningBalance;
-            if (locked && (clean.CurrencyCode != row.CurrencyCode || clean.OpeningDate != row.OpeningDate || clean.OpeningBalance != opening))
-                throw new BusinessRuleException("BANK_ACCOUNT_IN_USE", "Tài khoản đã phát sinh giao dịch – không đổi tiền tệ, ngày và số dư đầu kỳ.");
+            if (locked && (clean.CurrencyCode != row.CurrencyCode || clean.OpeningDate != row.OpeningDate || clean.OpeningBalance != opening
+                           || clean.AccountType != row.AccountType))
+                throw new BusinessRuleException("BANK_ACCOUNT_IN_USE", "Tài khoản đã phát sinh giao dịch – không đổi loại tài khoản, tiền tệ, ngày và số dư đầu kỳ.");
             if (!await repo.UpdateBankAccountAsync(id, clean, currencyId, locked, rv, me.UserId))
                 throw new ConflictException("Tài khoản đã được người khác cập nhật. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
             await audit.WriteAsync("UPDATE", "pay.BankAccount", id, null, new { clean, openingBalanceLocked = locked });
@@ -602,7 +610,7 @@ public sealed class BankService(IFinanceRepository repo, IContractRepository con
             var t = await repo.TransactionAsync(me.TenantId, txnId, forUpdate: true);
             if (t is null || t.BankAccountId != id) throw new NotFoundException("Giao dịch ngân hàng", txnId);
             if (t.Status != "POSTED") throw new BusinessRuleException("INVALID_STATUS", "Giao dịch đã hủy.");
-            if (t.PaymentVoucherId is not null || t.ReceivableId is not null || t.ReceiptVoucherId is not null)
+            if (t.PaymentVoucherId is not null || t.ReceivableId is not null || t.ReceiptVoucherId is not null || t.IsRefund)
                 throw new BusinessRuleException("TXN_LINKED", "Giao dịch gắn với phiếu chi / khoản thu – điều chỉnh qua chứng từ gốc.");
             if (await admin.IsDateInClosedPeriodAsync(me.TenantId, me.CompanyId, t.TxnDate))
                 throw new BusinessRuleException("PERIOD_CLOSED", "Giao dịch thuộc kỳ kế toán đã khóa sổ.");
@@ -627,8 +635,11 @@ public sealed class BankService(IFinanceRepository repo, IContractRepository con
     private async Task<(BankAccountInput, long)> ValidateAsync(BankAccountInput i, long? id)
     {
         var code = AdminService.Required(i.AccountCode, "accountCode", 50).ToUpperInvariant();
-        var bank = AdminService.Required(i.BankName, "bankName", 150);
-        var accountNo = AdminService.Required(i.AccountNo, "accountNo", 50);
+        var type = (i.AccountType ?? BankAccountType.Bank).Trim().ToUpperInvariant();
+        if (type is not (BankAccountType.Bank or BankAccountType.Cash)) throw ValidationException.For("accountType", "Loại tài khoản không hợp lệ.");
+        var cash = type == BankAccountType.Cash;
+        var bank = cash ? AdminService.Optional(i.BankName, "bankName", 150) ?? "Tiền mặt" : AdminService.Required(i.BankName, "bankName", 150);
+        var accountNo = cash ? AdminService.Optional(i.AccountNo, "accountNo", 50) ?? code : AdminService.Required(i.AccountNo, "accountNo", 50);
         var currency = (i.CurrencyCode ?? "").Trim().ToUpperInvariant();
         var currencyId = await contractRepo.FindCurrencyIdAsync(currency) ?? throw ValidationException.For("currencyCode", "Tiền tệ không hợp lệ.");
         if (i.OpeningBalance < 0) throw ValidationException.For("openingBalance", "Số dư đầu kỳ không được âm.");
@@ -639,7 +650,7 @@ public sealed class BankService(IFinanceRepository repo, IContractRepository con
             throw new ConflictException("Số tài khoản tại ngân hàng này đã được khai báo.", "DUPLICATE_ACCOUNT_NO");
         return (i with
         {
-            AccountCode = code, BankName = bank, AccountNo = accountNo, CurrencyCode = currency,
+            AccountCode = code, BankName = bank, AccountNo = accountNo, CurrencyCode = currency, AccountType = type,
             AccountName = AdminService.Required(i.AccountName, "accountName", 150), BankBranch = AdminService.Optional(i.BankBranch, "bankBranch", 150),
         }, currencyId);
     }

@@ -66,10 +66,14 @@ export interface PoLineForInvoice {
 }
 export interface BankAccountDto {
   id: number; accountCode: string; bankName: string; bankBranch: string | null; accountNo: string; accountName: string; currencyCode: string; openingBalance: number; openingDate: string; minimumBalance: number; balance: number; pendingOut: number; available: number; status: string; rowVersion: string; transactions: number;
+  /** BANK or CASH (quỹ tiền mặt). */
+  accountType: string;
 }
 export interface BankTxnDto {
   id: number; txnDate: string; direction: string; amount: number; description: string | null; counterpartyName: string | null; reference: string | null; source: string; paymentVoucherId: number | null; voucherNo: string | null; receivableId: number | null; receivableNo: string | null; status: string; createdAt: string; createdByName: string | null;
   receiptVoucherId: number | null; receiptVoucherNo: string | null;
+  /** Set when the transaction pays back money of a receipt voucher. */
+  refundVoucherId: number | null; refundVoucherNo: string | null;
 }
 export interface PlanListItem {
   id: number; planNo: string; weekYear: number; weekNo: number; weekStart: string; weekEnd: string; totalProposed: number; totalApproved: number; paidAmount: number; lineCount: number; status: string; createdAt: string; createdByName: string | null;
@@ -124,7 +128,7 @@ export interface ApInvoiceLineInput {
 export interface ApInvoiceMatchesInput { lines: { lineId: number; matches: ApInvoiceMatchInput[] }[]; rowVersion: string }
 export interface BankAccountInput {
   accountCode: string; bankName: string; bankBranch: string | null; accountNo: string; accountName: string; currencyCode: string; openingBalance: number;
-  openingDate: string; minimumBalance: number; rowVersion?: string | null;
+  openingDate: string; minimumBalance: number; rowVersion?: string | null; accountType?: string;
 }
 export interface BankTxnInput { txnDate: string | null; direction: string; amount: number; description: string | null; counterpartyName: string | null; reference: string | null }
 export interface PlanLineInput { payableId: number; amount: number; priority: string | null; sourceBankAccountId: number | null; description: string | null }
@@ -178,22 +182,35 @@ export interface ArInvoiceInput {
 
 // ------------------------------------------------------------------ receipt vouchers (phiếu thu)
 export interface ReceiptVoucherListItem {
-  id: number; voucherNo: string; receiptDate: string; partnerId: number; partnerName: string; bankAccountId: number; bankAccountCode: string;
+  id: number; voucherNo: string; receiptDate: string; partnerId: number | null; partnerName: string | null; bankAccountId: number; bankAccountCode: string;
   bankReference: string; amount: number; allocations: number; projects: string | null; description: string | null; status: string;
+  unallocated: number; accountType: string;
 }
 export interface ReceiptAllocationDto {
   id: number; receivableId: number; receivableNo: string; sourceType: string; sourceNo: string | null; projectId: number; projectCode: string;
   contractId: number | null; contractNo: string | null; description: string; receivableAmount: number; receivableReceived: number; dueDate: string;
   receivableStatus: string; amount: number;
+  allocatedAt: string | null; allocatedByName: string | null;
 }
 export interface ReceiptVoucherDetail {
-  id: number; voucherNo: string; receiptDate: string; partnerId: number; partnerName: string; partnerTaxCode: string | null; bankAccountId: number;
+  id: number; voucherNo: string; receiptDate: string; partnerId: number | null; partnerName: string | null; partnerTaxCode: string | null;
+  partnerAddress: string | null; bankAccountId: number; accountType: string;
+  companyName: string; companyTaxCode: string | null; companyAddress: string | null;
   bankAccountCode: string; bankName: string; bankAccountNo: string; bankReference: string; amount: number; description: string | null; status: string;
   cancelReason: string | null; cancelledAt: string | null; cancelledByName: string | null; bankTransactionId: number | null; createdAt: string;
   createdByName: string | null; allocations: ReceiptAllocationDto[]; canManage: boolean;
+  refunds: ReceiptRefundDto[]; allocated: number; refunded: number; unallocated: number;
 }
-export interface ReceiptVoucherSummary { posted: number; postedAmount: number; cancelled: number; openReceivables: number; overdueReceivables: number }
+export interface ReceiptRefundDto {
+  id: number; refundDate: string; amount: number; reference: string | null; description: string | null; bankTransactionId: number; createdAt: string;
+  createdByName: string | null;
+}
+export interface ReceiptVoucherSummary {
+  posted: number; postedAmount: number; cancelled: number; openReceivables: number; overdueReceivables: number; unallocatedCount: number; unallocatedAmount: number;
+}
 export interface ReceiptVoucherInput {
-  partnerId: number; bankAccountId: number; receiptDate: string | null; bankReference: string; description: string | null;
+  partnerId: number | null; bankAccountId: number; receiptDate: string | null; bankReference: string | null; description: string | null;
   allocations: { receivableId: number; amount: number }[];
+  /** Money received; empty = sum of the lines. Above the lines the rest stays unallocated. */
+  amount?: number | null;
 }

@@ -542,6 +542,15 @@ Rollback: `database/rollback/V034__price_appendix_deliveries.down.sql` (xóa hà
 
 Rollback: `database/rollback/V035__ap_invoice_lines.down.sql` (xóa 2 bảng mới). Hóa đơn, công nợ, bút toán giữ nguyên – chỉ mất chi tiết dòng và phần ghép. Sao lưu trước, chạy bằng tài khoản migration, rồi xóa dòng V035 trong `dbo.SchemaVersion`.
 
+### Phiếu thu đợt 2 – tiền chưa phân bổ, hoàn trả, quỹ tiền mặt (V040)
+- `pay.ReceiptVoucher.PartnerId` cho phép NULL: tiền về chưa xác định người chuyển. Chỉ mục danh sách, chỉ mục và khóa ngoại PartnerId được gỡ rồi tạo lại quanh lệnh ALTER.
+- `pay.ReceiptAllocation` thêm `AllocatedAt` + `AllocatedBy` (NULL, → `core.AppUser`, chỉ mục có lọc): dòng phân bổ sau khi lập phiếu (NULL = phân bổ ngay lúc lập).
+- Bảng mới `pay.ReceiptRefund` (VoucherId → phiếu, RefundDate, Amount > 0, BankTransactionId → `pay.BankTransaction` duy nhất, Reference, Description, CreatedAt, CreatedBy): hoàn trả tiền thừa; mỗi lần hoàn trả là một giao dịch OUT.
+- `pay.BankAccount.AccountType` `nvarchar(10) NOT NULL DEFAULT 'BANK'`, `CK` ∈ {`BANK`, `CASH`}: quỹ tiền mặt dùng chung sổ giao dịch / số dư với tài khoản ngân hàng. Dữ liệu hiện có nhận `BANK`.
+- Số chưa phân bổ của phiếu = tiền về − tổng phân bổ − tổng hoàn trả (chỉ tính phiếu `POSTED`), tính khi đọc, không lưu.
+
+Rollback: `database/rollback/V040__receipt_unallocated_cash.down.sql` – nếu còn phiếu chưa có khách hàng thì dừng (`THROW 50040`), không xóa gì (gán khách hàng hoặc hủy các phiếu đó trước). Ngược lại xóa `AccountType`, bảng `pay.ReceiptRefund`, hai cột phân bổ, khôi phục `PartnerId NOT NULL` cùng khóa ngoại / chỉ mục. Giao dịch hoàn trả vẫn còn trong sổ ngân hàng (thành giao dịch thủ công); quỹ tiền mặt trở thành tài khoản thường. Sao lưu trước, chạy bằng tài khoản migration, rồi xóa dòng V040 trong `dbo.SchemaVersion`; quay lại bản ứng dụng trước V040 cùng lúc. Đã thử lên – xuống – lên trên bản sao cơ sở dữ liệu.
+
 ### Phiếu thu (V039)
 - Bảng mới `pay.ReceiptVoucher`: một khoản tiền khách hàng / chủ đầu tư chuyển về theo sao kê (CompanyId, VoucherNo `PT-YYYY-nnnnn` duy nhất theo công ty, PartnerId, BankAccountId, ReceiptDate, Amount > 0, BankReference bắt buộc, Description, Status `POSTED` / `CANCELLED`, CancelReason + CancelledAt + CancelledBy bắt buộc khi hủy – `CK_pay_ReceiptVoucher_Cancel`). Chỉ mục danh sách (TenantId, CompanyId, ReceiptDate) và chỉ mục cho mọi khóa ngoại.
 - Bảng mới `pay.ReceiptAllocation` (VoucherId → phiếu, ReceivableId → `fin.Receivable`, Amount > 0): phân bổ cho từng công nợ, có thể ở nhiều dự án; duy nhất (VoucherId, ReceivableId).

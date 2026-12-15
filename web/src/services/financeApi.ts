@@ -145,4 +145,8 @@ export const receiptVoucherApi = {
   get: (id: number) => http.get<ReceiptVoucherDetail>(`/api/receipt-vouchers/${id}`),
   create: (i: ReceiptVoucherInput) => http.post<ReceiptVoucherDetail>('/api/receipt-vouchers', i),
   cancel: (id: number, reason: string) => http.post<ReceiptVoucherDetail>(`/api/receipt-vouchers/${id}/cancel`, { reason }),
+  allocate: (id: number, i: { partnerId: number | null; allocations: { receivableId: number; amount: number }[] }) =>
+    http.post<ReceiptVoucherDetail>(`/api/receipt-vouchers/${id}/allocate`, i),
+  refund: (id: number, i: { amount: number; refundDate: string | null; reference: string | null; description: string | null }) =>
+    http.post<ReceiptVoucherDetail>(`/api/receipt-vouchers/${id}/refund`, i),
 };

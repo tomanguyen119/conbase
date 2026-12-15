@@ -86,7 +86,7 @@ Luồng chuẩn:
 | Chuyển sang thi công: dự án chọn CĐT + HĐ CĐT | ✅ | Gói thầu trúng → *Khởi tạo dự án* (CĐT, cơ hội lấy từ gói thầu; giá trị gợi ý = giá dự thầu đã duyệt) → *Lập HĐ chủ đầu tư* (gắn gói thầu, bên ký = bên mời thầu) → HĐ đầu tiên tự thành **HĐ chủ đầu tư của dự án** (`prj.Project.InvestorContractId`, V031) – **kể cả khi HĐ còn nháp / chưa duyệt** (quy tắc đã được xác nhận, giữ nguyên); đổi / bỏ liên kết ở thẻ *Hợp đồng chủ đầu tư* trong dự án. Giá trị hợp đồng của dự án **lấy theo HĐ** (gồm phát sinh đã duyệt), không nhập tay khi đã liên kết | – |
 | Xác nhận giá trị hoàn thành (lũy kế) | ✅ | `acp.Acceptance` INVESTOR, dòng có kỳ trước / kỳ này / lũy kế | – |
 | Đề nghị tạm ứng / thanh toán / quyết toán | ✅ | Tạm ứng trong hợp đồng; `acp.PaymentClaim` RECEIVABLE (gửi, CĐT xác nhận / từ chối); `acp.FinalSettlement` | Tạm ứng CĐT chưa qua quy trình duyệt |
-| Theo dõi thu tiền | ✅ | `fin.Receivable` + ghi nhận thu → giao dịch ngân hàng | Chưa có chứng từ *Lệnh thu / phiếu thu* riêng |
+| Theo dõi thu tiền | ✅ | `fin.Receivable` + phiếu thu (§19) → giao dịch ngân hàng / quỹ tiền mặt | Nhập sao kê tự ghép |
 
 ## 3. Luồng Thầu phụ (Thi công)
 
@@ -191,7 +191,7 @@ Luồng chuẩn:
 | Hồ sơ tập trung từ các phân hệ | 🟡 | `/payment-claims` gom thầu phụ + CĐT; `fin.Payable` là điểm hội tụ (AP_INVOICE, PAYMENT_CLAIM, ADVANCE, RETENTION_RELEASE…) | Nguồn: NCC theo đơn hàng, thiết bị, chi phí nhỏ lẻ; *bộ hồ sơ* có danh mục chứng từ |
 | Kiểm tra chứng từ, đối chiếu 3 bên | 🟡 | Hồ sơ ↔ biên bản nghiệm thu; hóa đơn ↔ đơn hàng | Checklist chứng từ; đối chiếu hợp đồng–nghiệm thu–hóa đơn trên một màn hình |
 | Kế hoạch chi (duyệt) → lệnh chi → ngân hàng → công nợ | ✅ | `pay.PaymentPlan` (PAYMENT_PLAN), `pay.PaymentOrder`, `pay.BankTransaction`; không chi trùng | – |
-| Lệnh thu / phiếu khác | 🟡 | **Phiếu thu** (V039, §19): một khoản tiền về phân bổ cho nhiều công nợ, nhiều dự án; hủy có lý do | Tiền thu chưa xác định / thu thừa, quỹ tiền mặt, nhập sao kê tự ghép, phiếu chi khác |
+| Lệnh thu / phiếu khác | 🟡 | **Phiếu thu** (V039–V040, §19): một khoản tiền về phân bổ cho nhiều công nợ, nhiều dự án; tiền chưa xác định / thu thừa treo chờ phân bổ hoặc hoàn trả; quỹ tiền mặt; in phiếu; hủy có lý do | Nhập sao kê tự ghép, phiếu thu / chi khác không gắn công nợ |
 | Hóa đơn bán ra | ✅ | Kinh doanh → Hóa đơn bán ra (V038, §18) | Xuất hóa đơn điện tử qua nhà cung cấp HĐĐT |
 | Chứng thư bảo lãnh (CĐT, NCC, nhà thầu) | ✅ | `/guarantees` (V037): sổ tập trung cả bảo lãnh công ty phát hành và nhận từ đối tác, nhắc 30 / 7 ngày và quá hạn, gia hạn có lịch sử, giải tỏa / yêu cầu thanh toán – mục 17 | Bảo lãnh dự thầu gắn gói thầu (chưa có chỗ ghi); phí bảo lãnh, hạn mức ngân hàng |
 | Phiếu yêu cầu thanh toán chi phí (điện, nước…) | ✅ | `/expense-requests` (V036): phiếu → quy trình `EXPENSE_REQUEST` → công nợ `EXPENSE` + sổ chi phí dự án; chặn trùng hóa đơn với hóa đơn mua vào – mục 16 | Đính kèm ảnh hóa đơn |
@@ -330,12 +330,15 @@ Hủy hóa đơn bắt buộc lý do; hóa đơn bán khác đã thu tiền khô
 
 Còn thiếu: kết nối nhà cung cấp hóa đơn điện tử để phát hành trực tiếp, hóa đơn điều chỉnh / thay thế, nhiều dòng hàng trên một hóa đơn, báo cáo bảng kê thuế GTGT đầu ra.
 
-## 19. Phiếu thu (V039)
+## 19. Phiếu thu (V039–V040)
 
 Menu **Kinh doanh → Phiếu thu**. Kế toán ghi theo sao kê / giấy báo có: một khoản tiền khách hàng hoặc chủ đầu tư chuyển về một tài khoản, kèm số tham chiếu ngân hàng → chọn các công nợ phải thu đang mở của khách hàng đó (có thể ở nhiều dự án: hồ sơ thanh toán, tạm ứng, hóa đơn bán khác…) → nhập số tiền từng dòng hoặc **Phân bổ** tự động (hạn sớm trước) → ghi sổ. Một lần ghi sổ tạo: giao dịch ngân hàng IN, số đã thu của từng công nợ (Đã thu đủ / Thu một phần), doanh thu `SETTLED` theo từng dự án trong sổ chi phí – doanh thu.
 
-- Tổng phân bổ bằng đúng số tiền về (chưa có khoản thu chưa phân bổ); không thu vượt số còn lại; một số tham chiếu chỉ ghi một lần trên một tài khoản.
+- Tổng phân bổ không vượt số tiền về; không thu vượt số còn lại của công nợ; một số tham chiếu chỉ ghi một lần trên một tài khoản.
+- **Tiền chưa phân bổ (V040)**: tiền về chưa rõ người chuyển (để trống khách hàng) hoặc khách chuyển thừa → phần dư treo "chưa phân bổ" trên phiếu, giao dịch ngân hàng vẫn ghi đủ số tiền. Khi xác định được: **Phân bổ** (chọn khách hàng nếu chưa có) → ghi số đã thu, doanh thu `SETTLED` theo ngày phân bổ. Nếu phải trả lại: **Hoàn trả** → giao dịch OUT trên cùng tài khoản, giảm số chưa phân bổ.
+- **Quỹ tiền mặt (V040)**: menu *Ngân hàng & quỹ tiền mặt*, loại *Quỹ tiền mặt*; phiếu thu vào quỹ không cần số tham chiếu ngân hàng. Số dư, sổ giao dịch như tài khoản ngân hàng.
+- **In phiếu thu**: mẫu 01-TT (Thông tư 200), số tiền bằng chữ, bảng công nợ được thu, chữ ký.
 - Không sửa phiếu; ghi nhầm thì **hủy** (bắt buộc lý do): hủy giao dịch, trả lại công nợ, đảo bút toán. Không hủy được khi kỳ đã khóa, số dư không đủ, hoặc tạm ứng đã được hồ sơ thanh toán thu hồi.
 - Nút *Ghi nhận thu tiền* trên trang công nợ phải thu vẫn dùng được và tạo phiếu thu một dòng – một đường ghi nhận duy nhất. Khoản thu trước V039 giữ nguyên (hiển thị "Thu trước khi có phiếu thu").
 
-Còn thiếu: khoản tiền về chưa xác định khách hàng / thu thừa (treo chờ phân bổ), quỹ tiền mặt, nhập sao kê ngân hàng và tự ghép theo số tham chiếu, in phiếu thu theo mẫu, phiếu thu / chi khác không gắn công nợ.
+Còn thiếu: nhập sao kê ngân hàng và tự ghép theo số tham chiếu, phiếu thu / chi khác không gắn công nợ.

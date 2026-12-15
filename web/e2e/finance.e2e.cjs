@@ -121,8 +121,8 @@ const isoDate = d => d.toISOString().slice(0, 10);
   // ---- 1. Bank account (UI) ----------------------------------------------------------------------------------------------------
   await login(page, ADMIN, ADMIN_PASS);
   await page.getByRole('heading', { name: 'Bảng điều khiển' }).waitFor();
-  await menu(page, 'Tài khoản ngân hàng');
-  await page.getByRole('heading', { name: 'Tài khoản ngân hàng' }).waitFor();
+  await menu(page, 'Ngân hàng & quỹ tiền mặt');
+  await page.getByRole('heading', { name: 'Ngân hàng & quỹ tiền mặt' }).waitFor();
   await page.getByRole('button', { name: 'Thêm tài khoản' }).click();
   let d = page.getByRole('dialog');
   const bankCode = `TK${run}`;

@@ -110,11 +110,11 @@ async function pick(scope, label, text) {
   await page.getByRole('button', { name: 'Lập phiếu thu' }).click();
   const d = page.getByRole('dialog', { name: 'Lập phiếu thu' });
   await d.getByRole('button', { name: 'Ghi sổ phiếu thu' }).click();
-  await d.getByText('Chọn khách hàng / chủ đầu tư đã trả tiền.').waitFor();
+  await d.getByText('Nhập số tiền về, hoặc số tiền thu cho ít nhất một khoản công nợ.').waitFor();
   await d.getByText('Nhập số tham chiếu giao dịch trên sao kê ngân hàng.').waitFor();
   await pick(d, 'Khách hàng / chủ đầu tư', customer);
   for (const r of [a, b, c]) await d.getByLabel(`Số tiền thu cho ${r.receivableNo}`).waitFor();
-  await d.getByLabel('Tài khoản nhận').selectOption(String(bank.id));
+  await d.getByLabel('Tài khoản / quỹ nhận').selectOption(String(bank.id));
   const ref = `FT26${run}`;
   await d.getByLabel('Số tham chiếu ngân hàng').fill(ref);
   await d.getByLabel('Số tiền về').fill('5000000');
@@ -122,8 +122,10 @@ async function pick(scope, label, text) {
   await d.getByRole('button', { name: 'Ghi sổ phiếu thu' }).click();
   await d.getByText('Vượt số còn phải thu.').waitFor();                                // above what is open
   await d.getByLabel(`Số tiền thu cho ${c.receivableNo}`).fill('1000000');
+  await d.getByLabel('Số tiền về').fill('500000');
   await d.getByRole('button', { name: 'Ghi sổ phiếu thu' }).click();
-  await d.getByText(/khác số tiền về/).waitFor();                                       // lines must add up to the money received
+  await d.getByText(/vượt số tiền về/).waitFor();                                       // lines may not exceed the money received
+  await d.getByLabel('Số tiền về').fill('5000000');
   await d.getByRole('button', { name: 'Phân bổ' }).click();                             // earliest due first
   assert(await d.getByLabel(`Số tiền thu cho ${a.receivableNo}`).inputValue() === '2200000', 'first due settled in full');
   assert(await d.getByLabel(`Số tiền thu cho ${b.receivableNo}`).inputValue() === '1100000', 'second due settled in full');
@@ -175,6 +177,75 @@ async function pick(scope, label, text) {
   await shot(page, 'rv-04-list');
   step('cancelled with a reason: receivables reopened, bank balance back to 0, voucher listed as cancelled');
 
+  // ---- 4. money from a payer not identified yet: recorded at once, allocated later, part paid back ---------------------------------
+  await page.goto(`${BASE}/receipt-vouchers`);
+  await page.getByRole('button', { name: 'Lập phiếu thu' }).click();
+  let d2 = page.getByRole('dialog', { name: 'Lập phiếu thu' });
+  await d2.getByLabel('Tài khoản / quỹ nhận').selectOption(String(bank.id));
+  await d2.getByLabel('Số tham chiếu ngân hàng').fill(`FT27${run}`);
+  await d2.getByRole('button', { name: 'Ghi sổ phiếu thu' }).click();
+  await d2.getByText('Nhập số tiền về, hoặc số tiền thu cho ít nhất một khoản công nợ.').waitFor();
+  await d2.getByLabel('Số tiền về').fill('4000000');
+  await d2.getByLabel('Diễn giải').fill('Tiền về chưa rõ người chuyển');
+  await d2.getByRole('button', { name: 'Ghi sổ phiếu thu' }).click();
+  await page.waitForURL(/\/receipt-vouchers\/\d+$/);
+  const uid = Number(new URL(page.url()).pathname.split('/').pop());
+  await page.getByText('Chưa xác định khách hàng').first().waitFor();
+  await page.getByText(/Còn 4\.000\.000 ₫ chưa phân bổ và chưa xác định khách hàng/).waitFor();
+  await page.getByRole('button', { name: 'Phân bổ', exact: true }).click();
+  const ad = page.getByRole('dialog', { name: 'Phân bổ tiền chưa phân bổ' });
+  await ad.getByRole('button', { name: 'Phân bổ', exact: true }).click();
+  await ad.getByText('Chọn khách hàng / chủ đầu tư đã trả tiền.').waitFor();
+  await pick(ad, 'Khách hàng / chủ đầu tư đã trả tiền', customer);
+  await ad.getByLabel(`Số tiền thu cho ${a.receivableNo}`).fill('2200000');
+  await ad.getByRole('button', { name: 'Phân bổ', exact: true }).click();
+  await page.getByText('Đã phân bổ tiền thu.').waitFor();
+  let u = await api(token, 'GET', `/api/receipt-vouchers/${uid}`);
+  assert(u.partnerId === partner.id && u.allocated === 2_200_000 && u.unallocated === 1_800_000, `allocated later: 2.2 m, 1.8 m left (got ${u.allocated} / ${u.unallocated})`);
+  await page.getByText(/phân bổ sau/).first().waitFor();
+  await page.getByRole('button', { name: 'Hoàn trả' }).click();
+  const rd = page.getByRole('dialog', { name: 'Hoàn trả tiền thừa' });
+  await rd.getByLabel('Số tiền hoàn trả').fill('2000000');
+  await rd.getByRole('button', { name: 'Ghi nhận hoàn trả' }).click();
+  await rd.getByText(/Tối đa 1\.800\.000/).waitFor();
+  await rd.getByLabel('Số tiền hoàn trả').fill('1000000');
+  await rd.getByLabel('Diễn giải').fill('Khách chuyển thừa');
+  await rd.getByRole('button', { name: 'Ghi nhận hoàn trả' }).click();
+  await page.getByText('Đã ghi nhận hoàn trả.').waitFor();
+  u = await api(token, 'GET', `/api/receipt-vouchers/${uid}`);
+  const bal = await api(token, 'GET', `/api/bank-accounts/${bank.id}`);
+  assert(u.refunded === 1_000_000 && u.unallocated === 800_000 && bal.balance === 3_000_000, `refund 1 m: 0.8 m left, balance 3 m (got ${u.unallocated} / ${bal.balance})`);
+  await shot(page, 'rv-06-unallocated', true);
+  await page.goto(`${BASE}/receipt-vouchers?unallocated=true`);
+  await page.getByRole('cell', { name: new RegExp(u.voucherNo) }).waitFor();
+  step(`voucher ${u.voucherNo}: 4 m from an unknown payer → customer identified, 2.2 m allocated later, 1 m paid back, 0.8 m still unallocated`);
+
+  // ---- 5. printable voucher (mẫu 01-TT) ---------------------------------------------------------------------------------------
+  const pp = await ctx.newPage(); watch(pp, 'print');
+  await pp.goto(`${BASE}/print/receipt-vouchers/${uid}`);
+  await pp.getByRole('heading', { name: 'Phiếu thu', level: 1 }).waitFor();
+  await pp.getByText('Bốn triệu đồng').waitFor();
+  await pp.getByText(u.voucherNo).first().waitFor();
+  await shot(pp, 'rv-07-print', true);
+  await pp.close();
+  step('printable voucher: amount in words, signatures');
+
+  // ---- 6. cash fund: no bank reference needed ---------------------------------------------------------------------------------
+  const cashFund = await api(token, 'POST', '/api/bank-accounts', { accountType: 'CASH', accountCode: `QTM${run}`, accountName: 'Quỹ tiền mặt văn phòng', currencyCode: 'VND', openingBalance: 0, openingDate: '2026-01-01', minimumBalance: 0 });
+  await page.goto(`${BASE}/receipt-vouchers`);
+  await page.getByRole('button', { name: 'Lập phiếu thu' }).click();
+  d2 = page.getByRole('dialog', { name: 'Lập phiếu thu' });
+  await pick(d2, 'Khách hàng / chủ đầu tư', customer);
+  await d2.getByLabel('Tài khoản / quỹ nhận').selectOption(String(cashFund.id));
+  await d2.getByText('Không bắt buộc với quỹ tiền mặt – để trống thì dùng số phiếu').waitFor();
+  await d2.getByLabel(`Số tiền thu cho ${b.receivableNo}`).fill('500000');
+  await d2.getByRole('button', { name: 'Ghi sổ phiếu thu' }).click();
+  await page.waitForURL(/\/receipt-vouchers\/\d+$/);
+  const cv = await api(token, 'GET', `/api/receipt-vouchers/${new URL(page.url()).pathname.split('/').pop()}`);
+  assert(cv.accountType === 'CASH' && cv.bankReference === cv.voucherNo && cv.amount === 500_000, 'cash receipt without reference: the voucher number is the reference');
+  await page.getByText('Quỹ tiền mặt').first().waitFor();
+  step(`cash receipt ${cv.voucherNo} into ${cashFund.accountCode} without a bank reference`);
+
   // ---- mobile --------------------------------------------------------------------------------------------------------------
   const mctx = await browser.newContext({ ...devices['iPhone 13'], locale: 'vi-VN' });
   const mp = await mctx.newPage(); watch(mp, 'mobile');
@@ -190,7 +261,7 @@ async function pick(scope, label, text) {
   await mp.getByRole('button', { name: 'Lập phiếu thu' }).click();
   const md = mp.getByRole('dialog', { name: 'Lập phiếu thu' });
   await pick(md, 'Khách hàng / chủ đầu tư', customer);
-  await md.getByLabel(`Số tiền thu cho ${a.receivableNo}`).waitFor();
+  await md.getByLabel(`Số tiền thu cho ${c.receivableNo}`).waitFor();
   const dOverflow = await mp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert(dOverflow <= 1, `mobile form: no horizontal overflow (got ${dOverflow}px)`);
   await shot(mp, 'rv-05-mobile-form');

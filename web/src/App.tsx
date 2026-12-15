@@ -137,6 +137,7 @@ const ArInvoiceListPage = lazy(() => import('./pages/finance/ArInvoicePages'));
 const ArInvoiceDetailPage = lazy(() => import('./pages/finance/ArInvoicePages').then(m => ({ default: m.ArInvoiceDetailPage })));
 const ReceiptVoucherListPage = lazy(() => import('./pages/finance/ReceiptVoucherPages'));
 const ReceiptVoucherDetailPage = lazy(() => import('./pages/finance/ReceiptVoucherPages').then(m => ({ default: m.ReceiptVoucherDetailPage })));
+const ReceiptVoucherPrintPage = lazy(() => import('./pages/finance/ReceiptVoucherPages').then(m => ({ default: m.ReceiptVoucherPrintPage })));
 const ApInvoiceListPage = lazy(() => import('./pages/finance/DebtPages').then(m => ({ default: m.ApInvoiceListPage })));
 const ApInvoiceDetailPage = lazy(() => import('./pages/finance/DebtPages').then(m => ({ default: m.ApInvoiceDetailPage })));
 const BankAccountListPage = lazy(() => import('./pages/finance/BankPages').then(m => ({ default: m.BankAccountListPage })));
@@ -191,6 +192,12 @@ function ClientOnly() {
   return isClientUser(me?.userType) ? <ClientLayout /> : <Navigate to={homeOf(me?.userType)} replace />;
 }
 
+/** A printable page: internal accounts only, behind the same permission gate, without the application layout. */
+function PrintOnly({ perm, children }: { perm: string; children: React.ReactNode }) {
+  const me = useAuth(s => s.me);
+  return homeOf(me?.userType) === '/' ? <Gate perm={perm}>{children}</Gate> : <Navigate to={homeOf(me?.userType)} replace />;
+}
+
 /** Route-level permission gate (UX only — the API is the enforcement point). */
 function Gate({ perm, children }: { perm: string | string[]; children: React.ReactNode }) {
   const ok = useCan(...(Array.isArray(perm) ? perm : [perm]));
@@ -206,7 +213,9 @@ const router = createBrowserRouter([
   { path: '/reset-password', element: S(<ResetPasswordPage />) },
   {
     element: <RequireAuth />,
-    children: [{ path: 'qr', element: S(<QrApprovePage />) }, { path: 'qr/scan', element: S(<QrScanPage />) }, {
+    children: [{ path: 'qr', element: S(<QrApprovePage />) }, { path: 'qr/scan', element: S(<QrScanPage />) },
+      // printable documents: no application layout (internal accounts with the permission; the API enforces both)
+      { path: 'print/receipt-vouchers/:id', element: S(<PrintOnly perm={P.fin.receivableView}><ReceiptVoucherPrintPage /></PrintOnly>) }, {
       path: 'portal',
       element: <PortalOnly />,
       children: [
