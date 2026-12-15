@@ -369,29 +369,54 @@ export interface CashVoucherDetail {
   cancelReason: string | null; cancelledAt: string | null; cancelledByName: string | null; createdAt: string; createdByName: string | null;
   companyName: string; companyTaxCode: string | null; companyAddress: string | null; currencyCode: string; transactions: CashVoucherTxn[];
   canManage: boolean; allocations: CashVoucherAllocationDto[]; cashCountId: number | null; cashCountNo: string | null; canAllocate: boolean;
+  /** How the allocation was worked out (V050): MANUAL / PERCENT / COST / REVENUE / CONTRACT_VALUE; null = not allocated or allocated before V050. */
+  allocationBasis: string | null; allocationFrom: string | null; allocationTo: string | null;
 }
 /** Part of an other payment (bank fee, loan interest, tax, salary…) charged to a project: posted to the project's actual cost. */
 export interface CashVoucherAllocationDto {
   id: number; projectId: number; projectCode: string; projectName: string; costCodeId: number | null; costCode: string | null; costName: string | null;
-  amount: number; note: string | null;
+  amount: number; note: string | null; ratio: number | null;
 }
-export interface CashVoucherAllocationLine { projectId: number; costCodeId: number | null; amount: number; note: string | null }
+export interface CashVoucherAllocationLine { projectId: number; costCodeId: number | null; amount: number; note: string | null; ratio?: number | null }
+export interface CashVoucherAllocationInput { lines: CashVoucherAllocationLine[]; basis?: string | null; from?: string | null; to?: string | null }
+/** Request for a proposed split by a ratio basis (V050) – the server saves nothing. */
+export interface AllocationProposalInput {
+  basis: string; projects: { projectId: number; percent: number | null }[] | null; amount: number | null; from: string | null; to: string | null;
+  costCodeId: number | null;
+}
+export interface AllocationProposalLine {
+  projectId: number; projectCode: string; projectName: string; costCodeId: number | null; weight: number; ratio: number; amount: number;
+}
+export interface AllocationProposal { basis: string; from: string | null; to: string | null; amount: number; totalWeight: number; lines: AllocationProposalLine[] }
 export interface CashCountListItem {
   id: number; countNo: string; bankAccountId: number; accountCode: string; accountName: string; countDate: string; bookBalance: number;
   actualAmount: number; difference: number; settlementVoucherId: number | null; settlementVoucherNo: string | null; status: string;
+  currencyCode: string; exchangeRate: number | null;
 }
 export interface CashCountLineDto { denomination: number; quantity: number; amount: number }
-/** Biên bản kiểm kê quỹ (mẫu 08a-TT). */
+/** Biên bản kiểm kê quỹ (mẫu 08a-TT; 08b-TT for a foreign-currency fund, with VND equivalents at the count's exchange rate). */
 export interface CashCountDetail {
   id: number; countNo: string; bankAccountId: number; accountCode: string; accountName: string; currencyCode: string; countDate: string;
   bookBalance: number; actualAmount: number; difference: number; members: string | null; cashierName: string | null; reason: string | null;
   conclusion: string | null; settlementVoucherId: number | null; settlementVoucherNo: string | null; status: string; cancelReason: string | null;
   cancelledAt: string | null; cancelledByName: string | null; createdAt: string; createdByName: string | null; companyName: string;
   companyTaxCode: string | null; companyAddress: string | null; lines: CashCountLineDto[]; canManage: boolean;
+  exchangeRate: number | null; formCode: string; bookBalanceVnd: number | null; actualAmountVnd: number | null; differenceVnd: number | null;
 }
 export interface CashCountInput {
   bankAccountId: number; countDate: string | null; actualAmount: number | null; lines: { denomination: number; quantity: number }[];
-  members: string | null; cashierName: string | null; reason: string | null; conclusion: string | null;
+  members: string | null; cashierName: string | null; reason: string | null; conclusion: string | null; exchangeRate?: number | null;
+}
+/** A cash fund with its periodic count schedule (V050) and where it stands today. */
+export interface CashCountScheduleDto {
+  bankAccountId: number; accountCode: string; accountName: string; currencyCode: string; accountStatus: string; openingDate: string;
+  scheduleId: number | null; frequency: string | null; responsibleUserId: number | null; responsibleName: string | null; isActive: boolean;
+  effectiveFrom: string | null; lastCountDate: string | null; rowVersion: string | null;
+  /** NONE / UPCOMING / DUE / OVERDUE / DONE */
+  dueStatus: string; periodEnd: string | null;
+}
+export interface CashCountScheduleInput {
+  frequency: string; responsibleUserId: number | null; isActive: boolean; effectiveFrom: string | null; rowVersion: string | null;
 }
 export interface CashVoucherInput {
   direction: string; category: string; bankAccountId: number; targetAccountId: number | null; voucherDate: string | null; amount: number;

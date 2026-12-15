@@ -114,6 +114,7 @@ public static class DependencyInjection
         services.AddScoped<Conbase.Application.Finance.ICashVoucherRepository, CashVoucherRepository>();
         services.AddScoped<Conbase.Application.Finance.IBankBookRepository, BankBookRepository>();
         services.AddScoped<Conbase.Application.Finance.ICashCountRepository, CashCountRepository>();
+        services.AddScoped<Conbase.Application.Finance.ICashCountScheduleRepository, CashCountScheduleRepository>();
         services.AddScoped<Conbase.Application.Finance.IClaimDocumentRepository, ClaimDocumentRepository>();
         services.AddScoped<Conbase.Application.Finance.IReconciliationRepository, ReconciliationRepository>();
         services.AddScoped<Conbase.Application.Finance.IBankStatementRepository, BankStatementRepository>();
@@ -170,6 +171,7 @@ public static class DependencyInjection
         services.AddHostedService<BankConnectionScheduler>();
         services.AddHostedService<CostIntelligenceScheduler>();
         services.AddHostedService<ContractReminderScheduler>();
+        services.AddHostedService<CashCountReminderScheduler>();
         services.AddHostedService<CashflowWatchScheduler>();
         services.AddHostedService<TenderDeadlineScheduler>();
         services.AddSingleton<BenchmarkScheduler>();

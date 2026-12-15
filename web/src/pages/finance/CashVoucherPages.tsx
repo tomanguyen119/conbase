@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Ban, FolderKanban, Landmark, Plus, Printer, Trash2 } from 'lucide-react';
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Ban, Calculator, FolderKanban, Landmark, Plus, Printer, Trash2 } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, Input, Modal, PageLoader, Select, Textarea } from '../../design-system';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
@@ -20,7 +20,10 @@ import { amountInWords } from '../../modules/finance/receiptVouchers';
 import {
   cashVoucherErrors, categoriesOf, counterpartyOf, isTransfer, payingAccountOf, toInput, type CashVoucherForm,
 } from '../../modules/finance/cashVouchers';
-import { allocationErrors, allocationTotal, toAllocationLines, type AllocationRow } from '../../modules/finance/cashCounts';
+import {
+  ALLOCATION_BASES, allocationBasisLabel, allocationErrors, allocationTotal, basisHasPeriod, proposalErrors, ratioPercent, toAllocationLines,
+  toProposalInput, type AllocationRow, type ProposalForm,
+} from '../../modules/finance/cashCounts';
 import { boqApi } from '../../services/commercialApi';
 import { cashVoucherApi } from '../../services/financeApi';
 import { useCrumb } from '../../stores/breadcrumbStore';
@@ -288,10 +291,14 @@ function AllocationCard({ v }: { v: CashVoucherDetail }) {
         actions={v.canManage && v.canAllocate ? <Button variant="secondary" icon={<FolderKanban className="h-4 w-4" />} onClick={() => setEditing(true)}>
           {v.allocations.length ? 'Sửa phân bổ' : 'Phân bổ cho dự án'}</Button> : undefined} />
       {v.allocations.length > 0 && (
+        <p className="px-4 text-sm text-ink-muted sm:px-6" data-testid="allocation-basis">Cách phân bổ: <strong className="text-ink">{allocationBasisLabel(v.allocationBasis)}</strong>
+          {v.allocationFrom && v.allocationTo ? ` – kỳ ${fmtDate(v.allocationFrom)} – ${fmtDate(v.allocationTo)}` : ''}</p>
+      )}
+      {v.allocations.length > 0 && (
         <ul className="divide-y divide-line">{v.allocations.map(x => (
           <li key={x.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm sm:px-6">
             <div><p className="font-medium"><Link to={`/projects/${x.projectId}`} className="text-primary hover:underline">{x.projectCode}</Link> – {x.projectName}</p>
-              <p className="text-xs text-ink-muted">{x.costCode ? `${x.costCode} ${x.costName}` : 'Không mã chi phí'}{x.note ? ` · ${x.note}` : ''}</p></div>
+              <p className="text-xs text-ink-muted">{x.costCode ? `${x.costCode} ${x.costName}` : 'Không mã chi phí'}{x.ratio != null ? ` · tỷ lệ ${ratioPercent(x.ratio)}` : ''}{x.note ? ` · ${x.note}` : ''}</p></div>
             <Money v={x.amount} />
           </li>))}</ul>
       )}
@@ -307,32 +314,99 @@ const newRow = (p: Partial<AllocationRow> = {}): AllocationRow => ({ key: `r${++
 function AllocationDialog({ open, v, onClose }: { open: boolean; v: CashVoucherDetail; onClose: () => void }) {
   const [rows, setRows] = useState<AllocationRow[]>([]);
   const [errs, setErrs] = useState<Record<string, string>>({});
+  const [prop, setProp] = useState<ProposalForm>({ basis: 'MANUAL', from: '', to: '', amount: '', costCodeId: '' });
+  /** The basis and period of the split now in the rows (MANUAL once an amount is edited by hand). */
+  const [applied, setApplied] = useState<{ basis: string; from: string | null; to: string | null }>({ basis: 'MANUAL', from: null, to: null });
+  const [proposing, setProposing] = useState(false);
   const a = useFinAction(onClose);
   const costCodes = useQuery({ queryKey: ['cost-codes'], queryFn: boqApi.costCodes, staleTime: 300_000, enabled: open });
   useLayoutEffect(() => {
     if (!open) return;
     setRows(v.allocations.length
-      ? v.allocations.map(x => newRow({ projectId: x.projectId, projectLabel: `${x.projectCode} – ${x.projectName}`, costCodeId: x.costCodeId ? String(x.costCodeId) : '', amount: String(x.amount), note: x.note ?? '' }))
+      ? v.allocations.map(x => newRow({ projectId: x.projectId, projectLabel: `${x.projectCode} – ${x.projectName}`, costCodeId: x.costCodeId ? String(x.costCodeId) : '', amount: String(x.amount), note: x.note ?? '', ratio: x.ratio }))
       : [newRow({ amount: String(v.amount) })]);
+    const basis = v.allocations.length ? v.allocationBasis ?? 'MANUAL' : 'MANUAL';
+    setApplied({ basis, from: v.allocationFrom, to: v.allocationTo });
+    setProp({ basis, from: v.allocationFrom ?? '', to: v.allocationTo ?? '', amount: String(v.amount), costCodeId: '' });
     setErrs({}); a.setErr(undefined);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (key: string, p: Partial<AllocationRow>) => {
-    setRows(rs => rs.map(r => (r.key === key ? { ...r, ...p } : r)));
-    setErrs(e => Object.fromEntries(Object.entries(e).filter(([k]) => !k.startsWith(`${key}.`) && k !== 'total')));
+    // an amount or project changed by hand: the split is no longer the proposed one
+    const manual = 'amount' in p || 'projectId' in p;
+    setRows(rs => rs.map(r => (r.key === key ? { ...r, ...p, ...(manual ? { ratio: null } : {}) } : manual ? { ...r, ratio: null } : r)));
+    if (manual) setApplied({ basis: 'MANUAL', from: null, to: null });
+    setErrs(e => Object.fromEntries(Object.entries(e).filter(([k]) => !k.startsWith(`${key}.`) && k !== 'total' && k !== 'projects')));
+  };
+  const setP = (p: Partial<ProposalForm>) => {
+    setProp(x => ({ ...x, ...p }));
+    setErrs(e => Object.fromEntries(Object.entries(e).filter(([k]) => !(k in p) && k !== 'projects')));
+  };
+  const propose = async () => {
+    const fe = proposalErrors(prop, rows, v.amount);
+    setErrs(fe);
+    if (Object.keys(fe).length) return;
+    setProposing(true); a.setErr(undefined);
+    try {
+      const r = await cashVoucherApi.proposeAllocation(v.id, toProposalInput(prop, rows));
+      const notes = new Map(rows.filter(x => x.projectId).map(x => [x.projectId, x]));
+      setRows(r.lines.map(l => newRow({
+        projectId: l.projectId, projectLabel: `${l.projectCode} – ${l.projectName}`, costCodeId: l.costCodeId ? String(l.costCodeId) : notes.get(l.projectId)?.costCodeId ?? '',
+        amount: String(l.amount), note: notes.get(l.projectId)?.note ?? '', ratio: l.ratio, percent: notes.get(l.projectId)?.percent ?? '',
+      })));
+      setApplied({ basis: r.basis, from: r.from, to: r.to });
+    } catch (e) {
+      a.setErr(e instanceof Error ? e.message : 'Không tính được phân bổ.');
+    } finally { setProposing(false); }
   };
   const total = allocationTotal(rows);
   const save = () => {
     const fe = allocationErrors(rows, v.amount);
     setErrs(fe);
     if (Object.keys(fe).length) return;
-    void a.run(() => cashVoucherApi.allocate(v.id, toAllocationLines(rows)), rows.length ? 'Đã phân bổ chi phí cho dự án.' : 'Đã bỏ phân bổ – toàn bộ là chi phí chung.');
+    void a.run(() => cashVoucherApi.allocate(v.id, rows.length
+      ? { lines: toAllocationLines(rows), basis: applied.basis, from: applied.from, to: applied.to }
+      : { lines: [] }), rows.length ? 'Đã phân bổ chi phí cho dự án.' : 'Đã bỏ phân bổ – toàn bộ là chi phí chung.');
   };
+  const hint = ALLOCATION_BASES.find(b => b.value === prop.basis)?.hint;
   return (
     <Modal open={open} onClose={onClose} size="xl" title={`Phân bổ ${v.voucherNo} cho dự án`}
       description={`Số tiền phiếu chi ${fmtMoney(v.amount)}. Mỗi dòng ghi vào chi phí thực tế (đã phát sinh và đã chi) của dự án. Lưu lại sẽ thay toàn bộ phân bổ cũ – bút toán cũ được đảo. Phần không phân bổ là chi phí chung.`}
       footer={<><Button variant="secondary" onClick={onClose}>Hủy bỏ</Button><Button loading={a.busy} onClick={save}>Lưu phân bổ</Button></>}>
       {a.err && <Alert tone="danger" className="mb-3">{a.err}</Alert>}
       {errs.total && <Alert tone="danger" className="mb-3">{errs.total}</Alert>}
+      <fieldset className="mb-4 grid gap-3 rounded-lg border border-line bg-surface-muted p-3 md:grid-cols-12" aria-describedby="basis-hint">
+        <legend className="px-1 text-sm font-semibold">Phân bổ theo tỷ lệ</legend>
+        <Field label="Cách phân bổ" error={errs.basis} className="md:col-span-4">
+          <Select value={prop.basis} onChange={e => setP({ basis: e.target.value })}>
+            {ALLOCATION_BASES.map(b => <option key={b.value} value={b.value}>{b.label}</option>)}
+          </Select>
+        </Field>
+        {prop.basis !== 'MANUAL' && <>
+          <Field label="Số tiền phân bổ" required error={errs.amount} className="md:col-span-3">
+            <Input inputMode="numeric" value={prop.amount} invalid={!!errs.amount} onChange={e => setP({ amount: e.target.value })} />
+          </Field>
+          {basisHasPeriod(prop.basis) && <>
+            <Field label="Từ ngày" required error={errs.from} className="md:col-span-2">
+              <Input type="date" value={prop.from} invalid={!!errs.from} onChange={e => setP({ from: e.target.value })} />
+            </Field>
+            <Field label="Đến ngày" required error={errs.to} className="md:col-span-3">
+              <Input type="date" value={prop.to} invalid={!!errs.to} onChange={e => setP({ to: e.target.value })} />
+            </Field>
+          </>}
+          <Field label="Mã chi phí cho các dòng" className="md:col-span-4">
+            <Select value={prop.costCodeId} onChange={e => setP({ costCodeId: e.target.value })}>
+              <option value="">— Giữ theo từng dòng —</option>{costCodes.data?.filter(c => c.isActive).map(c => <option key={c.id} value={c.id}>{c.costCode} {c.costName}</option>)}
+            </Select>
+          </Field>
+          <div className="flex items-end md:col-span-3">
+            <Button variant="secondary" icon={<Calculator className="h-4 w-4" />} loading={proposing} onClick={() => void propose()}>Tính phân bổ</Button>
+          </div>
+        </>}
+        <p id="basis-hint" className="text-xs text-ink-muted md:col-span-12">{hint}
+          {prop.basis !== 'MANUAL' && prop.basis !== 'PERCENT' ? ' Đã chọn dự án ở các dòng thì chỉ chia cho các dự án đó; chưa chọn thì chia cho mọi dự án đang mở trong phạm vi của bạn có số liệu.' : ''}
+          {prop.basis !== 'MANUAL' ? ' Số tiền làm tròn đến đồng, tổng luôn khớp; xem lại rồi bấm Lưu phân bổ.' : ''}</p>
+        {errs.projects && <Alert tone="danger" className="md:col-span-12">{errs.projects}</Alert>}
+      </fieldset>
       <div className="space-y-3">
         {rows.map((r, i) => (
           <fieldset key={r.key} className="grid gap-3 rounded-lg border border-line p-3 md:grid-cols-12">
@@ -345,10 +419,16 @@ function AllocationDialog({ open, v, onClose }: { open: boolean; v: CashVoucherD
                 <option value="">— Không chọn —</option>{costCodes.data?.filter(c => c.isActive || String(c.id) === r.costCodeId).map(c => <option key={c.id} value={c.id}>{c.costCode} {c.costName}</option>)}
               </Select>
             </Field>
-            <Field label="Số tiền" required error={errs[`${r.key}.amount`]} className="md:col-span-3">
+            <Field label="Số tiền" required error={errs[`${r.key}.amount`]} hint={r.ratio != null ? `Tỷ lệ ${ratioPercent(r.ratio)}` : undefined} className="md:col-span-3">
               <Input inputMode="numeric" value={r.amount} invalid={!!errs[`${r.key}.amount`]} onChange={e => set(r.key, { amount: e.target.value })} />
             </Field>
-            <Field label="Ghi chú" className="md:col-span-10">
+            {prop.basis === 'PERCENT' && (
+              <Field label="Tỷ lệ %" required error={errs[`${r.key}.percent`]} className="md:col-span-2">
+                <Input inputMode="decimal" value={r.percent ?? ''} invalid={!!errs[`${r.key}.percent`]}
+                  onChange={e => { const val = e.target.value; setRows(rs => rs.map(x => (x.key === r.key ? { ...x, percent: val } : x))); setErrs(er => Object.fromEntries(Object.entries(er).filter(([k]) => k !== `${r.key}.percent` && k !== 'projects'))); }} />
+              </Field>
+            )}
+            <Field label="Ghi chú" className={prop.basis === 'PERCENT' ? 'md:col-span-8' : 'md:col-span-10'}>
               <Input value={r.note} maxLength={500} onChange={e => set(r.key, { note: e.target.value })} />
             </Field>
             <div className="flex items-end md:col-span-2">

@@ -2,7 +2,7 @@ import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
 import type {
   BankConnectionDto, BankConnectionInput, BankConnectionRunDto, BankProviderDto,
-  CashCountDetail, CashCountInput, CashCountListItem, CashVoucherAllocationLine, CashVoucherDetail, CashVoucherInput, CashVoucherListItem, CashVoucherSummary,
+  CashCountDetail, CashCountInput, CashCountListItem, CashVoucherAllocationInput, AllocationProposal, AllocationProposalInput, CashCountScheduleDto, CashCountScheduleInput, CashVoucherDetail, CashVoucherInput, CashVoucherListItem, CashVoucherSummary,
   AcceptanceDetail, AcceptanceInput, ArInvoiceDetail, ArInvoiceInput, ArInvoiceListItem, ArInvoiceSummary, ArVatRegister, UninvoicedClaim, AcceptanceListItem, ApInvoiceDetail, ApInvoiceInput, ApInvoiceListItem, ApInvoiceMatchesInput, PoLineForInvoice,
   BankAccountDto, BankAccountInput, BankBook, BankTxnDto, BankTxnInput,
   BudgetDetail, BudgetLineInput, ExpenseRequestDetail, ExpenseRequestInput, ExpenseRequestListItem, BudgetListItem, ClaimDetail, ClaimInput, ContractReconciliation, LiquidationDto, LiquidationInput, ClaimListItem, ClaimPreview, CostReport, ForecastDto, LaborImportDto, PayableDetail,
@@ -209,7 +209,8 @@ export const cashVoucherApi = {
   get: (id: number) => http.get<CashVoucherDetail>(`/api/cash-vouchers/${id}`),
   create: (i: CashVoucherInput) => http.post<CashVoucherDetail>('/api/cash-vouchers', i),
   cancel: (id: number, reason: string) => http.post<CashVoucherDetail>(`/api/cash-vouchers/${id}/cancel`, { reason }),
-  allocate: (id: number, lines: CashVoucherAllocationLine[]) => http.put<CashVoucherDetail>(`/api/cash-vouchers/${id}/allocations`, { lines }),
+  allocate: (id: number, input: CashVoucherAllocationInput) => http.put<CashVoucherDetail>(`/api/cash-vouchers/${id}/allocations`, input),
+  proposeAllocation: (id: number, input: AllocationProposalInput) => http.post<AllocationProposal>(`/api/cash-vouchers/${id}/allocation-proposal`, input),
 };
 
 export const cashCountApi = {
@@ -217,4 +218,7 @@ export const cashCountApi = {
   get: (id: number) => http.get<CashCountDetail>(`/api/cash-counts/${id}`),
   create: (i: CashCountInput) => http.post<CashCountDetail>('/api/cash-counts', i),
   cancel: (id: number, reason: string) => http.post<CashCountDetail>(`/api/cash-counts/${id}/cancel`, { reason }),
+  schedules: () => http.get<CashCountScheduleDto[]>('/api/cash-counts/schedules'),
+  saveSchedule: (bankAccountId: number, i: CashCountScheduleInput) => http.put<CashCountScheduleDto>(`/api/cash-counts/schedules/${bankAccountId}`, i),
+  scheduleStaff: (search: string) => http.get<{ id: number; fullName: string; userName: string }[]>('/api/cash-counts/schedules/staff', { search }),
 };

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  FOREIGN_DENOMINATIONS, allocationBasisLabel, basisHasPeriod, countForm, denominationsFor, dueStatusOf, frequencyLabel, percentOf, proposalErrors,
+  rateOf, ratioPercent, toProposalInput, vndOf,
   VND_DENOMINATIONS, allocationErrors, allocationTotal, cashCountErrors, countLines, countedAmount, differenceLabel, quantityOf, settlementOf,
   toAllocationLines, toCountInput, type AllocationRow, type CashCountForm,
 } from '../modules/finance/cashCounts';
@@ -66,6 +68,71 @@ describe('allocation of an other payment to projects', () => {
     const rows = [row({ costCodeId: '7', note: ' lãi T12 ' }), row({ key: 'b', projectId: 2, amount: '2.000' })];
     expect(allocationTotal(rows)).toBe(3_000);
     expect(toAllocationLines(rows)).toEqual([
-      { projectId: 1, costCodeId: 7, amount: 1_000, note: 'lãi T12' }, { projectId: 2, costCodeId: null, amount: 2_000, note: null }]);
+      { projectId: 1, costCodeId: 7, amount: 1_000, note: 'lãi T12', ratio: null }, { projectId: 2, costCodeId: null, amount: 2_000, note: null, ratio: null }]);
+  });
+});
+
+describe('split by a ratio basis (V050)', () => {
+  const r = (p: Partial<AllocationRow>): AllocationRow => ({ key: 'a', projectId: 1, projectLabel: 'DA1', costCodeId: '', amount: '', note: '', ...p });
+  const prop = { basis: 'PERCENT', from: '', to: '', amount: '1000001', costCodeId: '' };
+
+  it('checks percents, amount and period like the server', () => {
+    expect(percentOf('33,3333')).toBe(33.3333);
+    expect(percentOf('33,33333')).toBeNull();
+    expect(percentOf('0')).toBeNull();
+    expect(proposalErrors(prop, [r({ percent: '60' }), r({ key: 'b', projectId: 2, percent: '40' })], 1_000_001)).toEqual({});
+    expect(proposalErrors(prop, [r({ percent: '60' }), r({ key: 'b', projectId: 2, percent: '30' })], 1_000_001).projects).toMatch('100%');
+    expect(Object.keys(proposalErrors(prop, [r({ percent: '' })], 1_000_001))).toContain('a.percent');
+    expect(proposalErrors(prop, [], 1_000_001).projects).toBeDefined();
+    expect(proposalErrors({ ...prop, amount: '2000000' }, [r({ percent: '100' })], 1_000_001).amount).toBeDefined();
+    expect(proposalErrors({ ...prop, amount: '1,5' }, [r({ percent: '100' })], 1_000_001).amount).toBeDefined();
+    const cost = { ...prop, basis: 'COST' };
+    expect(Object.keys(proposalErrors(cost, [], 1_000_001)).sort()).toEqual(['from', 'to']);
+    expect(proposalErrors({ ...cost, from: '2026-12-01', to: '2026-11-30' }, [], 1_000_001).to).toBeDefined();
+    expect(proposalErrors({ ...cost, from: '2026-11-01', to: '2026-11-30' }, [], 1_000_001)).toEqual({});
+    expect(proposalErrors({ ...prop, basis: 'MANUAL' }, [], 1_000_001).basis).toBeDefined();
+    expect(proposalErrors({ ...cost, from: '2026-11-01', to: '2026-11-30' }, [r({}), r({ key: 'b' })], 1_000_001).projects).toMatch('lặp');
+  });
+
+  it('asks for the chosen projects only (none = every open project in scope) and drops the period where it does not apply', () => {
+    expect(toProposalInput(prop, [r({ percent: '60' }), r({ key: 'b', projectId: 2, percent: '40' }), r({ key: 'c', projectId: null })])).toEqual({
+      basis: 'PERCENT', amount: 1_000_001, costCodeId: null, from: null, to: null,
+      projects: [{ projectId: 1, percent: 60 }, { projectId: 2, percent: 40 }],
+    });
+    expect(toProposalInput({ basis: 'COST', from: '2026-11-01', to: '2026-11-30', amount: '500', costCodeId: '4' }, [r({ projectId: null })]))
+      .toEqual({ basis: 'COST', amount: 500, costCodeId: 4, from: '2026-11-01', to: '2026-11-30', projects: null });
+    expect(toProposalInput({ basis: 'CONTRACT_VALUE', from: '2026-11-01', to: '2026-11-30', amount: '500', costCodeId: '' }, [r({ percent: '50' })]))
+      .toMatchObject({ from: null, to: null, projects: [{ projectId: 1, percent: null }] });
+    expect(toAllocationLines([r({ amount: '600001', ratio: 0.6 })])[0].ratio).toBe(0.6);
+  });
+
+  it('labels', () => {
+    expect([basisHasPeriod('COST'), basisHasPeriod('REVENUE'), basisHasPeriod('PERCENT')]).toEqual([true, true, false]);
+    expect(allocationBasisLabel('CONTRACT_VALUE')).toBe('Theo giá trị hợp đồng');
+    expect(allocationBasisLabel(null)).toBe('Nhập tay');
+    expect(ratioPercent(1 / 3)).toBe('33,3333%');
+  });
+});
+
+describe('foreign-currency count (08b-TT) and count schedules (V050)', () => {
+  it('uses foreign notes, needs an exchange rate and shows VND equivalents', () => {
+    expect([countForm('VND'), countForm('USD')]).toEqual(['08a-TT', '08b-TT']);
+    expect(denominationsFor('USD')).toBe(FOREIGN_DENOMINATIONS);
+    const f = form({ quantities: { 100: '9', 50: '1', 10: '4' }, exchangeRate: '25.450,5' });
+    expect(countedAmount(f, denominationsFor('USD'))).toBe(990);
+    expect(toCountInput(f, 'USD')).toMatchObject({ exchangeRate: 25_450.5, lines: [{ denomination: 100, quantity: 9 }, { denomination: 50, quantity: 1 }, { denomination: 10, quantity: 4 }] });
+    expect(toCountInput(form({ exchangeRate: '25000' }))).toMatchObject({ exchangeRate: null });
+    expect(cashCountErrors(form({ exchangeRate: '' }), '2026-12-15', undefined, 'USD').exchangeRate).toMatch('USD');
+    expect(cashCountErrors(form({ exchangeRate: '' }), '2026-12-15')).toEqual({});
+    expect([rateOf('0'), rateOf('-1'), rateOf('1,1234567'), rateOf('25000')]).toEqual([null, null, null, 25_000]);
+    expect([vndOf(990, 25_450.5), vndOf(1, 2.5), vndOf(-1, 2.5)]).toEqual([25_195_995, 3, -3]);
+  });
+
+  it('shows where a fund stands', () => {
+    expect(dueStatusOf({ dueStatus: 'OVERDUE', periodEnd: '2026-11-30' })).toEqual({ label: 'Quá hạn kiểm kê kỳ 30/11/2026', tone: 'danger' });
+    expect(dueStatusOf({ dueStatus: 'DUE', periodEnd: '2026-12-31' }).tone).toBe('warning');
+    expect(dueStatusOf({ dueStatus: 'DONE', periodEnd: '2026-12-31' }).label).toBe('Đã kiểm kê – kỳ tới 31/12/2026');
+    expect(dueStatusOf({ dueStatus: 'NONE', periodEnd: null }).tone).toBe('neutral');
+    expect([frequencyLabel('QUARTERLY'), frequencyLabel(null)]).toEqual(['Hằng quý', 'Chưa đặt lịch']);
   });
 });

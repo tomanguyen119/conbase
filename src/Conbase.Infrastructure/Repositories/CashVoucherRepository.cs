@@ -1,6 +1,8 @@
 using Conbase.Application.Abstractions;
 using Conbase.Application.Finance;
+using Conbase.Domain;
 using Conbase.Infrastructure.Data;
+using Conbase.Infrastructure.Services;
 using Conbase.Shared;
 
 namespace Conbase.Infrastructure.Repositories;
@@ -114,7 +116,7 @@ public sealed class CashVoucherRepository(IDbSession db) : RepositoryBase(db), I
 
     public async Task<IReadOnlyList<CashVoucherAllocationDto>> AllocationsAsync(long voucherId) =>
         (await QueryAsync<CashVoucherAllocationDto>("""
-            SELECT a.Id, a.ProjectId, p.ProjectCode, p.ProjectName, a.CostCodeId, c.CostCode, c.CostName, a.Amount, a.Note
+            SELECT a.Id, a.ProjectId, p.ProjectCode, p.ProjectName, a.CostCodeId, c.CostCode, c.CostName, a.Amount, a.Note, a.Ratio
             FROM pay.CashVoucherAllocation a JOIN prj.Project p ON p.Id = a.ProjectId LEFT JOIN est.CostCode c ON c.Id = a.CostCodeId
             WHERE a.VoucherId = @voucherId ORDER BY a.Id
             """, new { voucherId })).ToList();
@@ -125,9 +127,48 @@ public sealed class CashVoucherRepository(IDbSession db) : RepositoryBase(db), I
         var ids = new List<long>(lines.Count);
         foreach (var l in lines)
             ids.Add(await ScalarAsync<long>("""
-                INSERT pay.CashVoucherAllocation(VoucherId, ProjectId, CostCodeId, Amount, Note, CreatedBy) OUTPUT inserted.Id
-                VALUES (@voucherId, @ProjectId, @CostCodeId, @Amount, @Note, @userId)
-                """, new { voucherId, l.ProjectId, l.CostCodeId, l.Amount, l.Note, userId }));
+                INSERT pay.CashVoucherAllocation(VoucherId, ProjectId, CostCodeId, Amount, Note, Ratio, CreatedBy) OUTPUT inserted.Id
+                VALUES (@voucherId, @ProjectId, @CostCodeId, @Amount, @Note, @Ratio, @userId)
+                """, new { voucherId, l.ProjectId, l.CostCodeId, l.Amount, l.Note, l.Ratio, userId }));
         return ids;
+    }
+
+    public Task SetAllocationBasisAsync(long voucherId, string? basis, DateOnly? from, DateOnly? to) =>
+        ExecAsync("UPDATE pay.CashVoucher SET AllocationBasis = @basis, AllocationFrom = @from, AllocationTo = @to WHERE Id = @voucherId",
+            new { voucherId, basis, from, to });
+
+    public Task<CashVoucherAllocationBasisRow?> AllocationBasisAsync(long voucherId) =>
+        FirstAsync<CashVoucherAllocationBasisRow?>("SELECT AllocationBasis, AllocationFrom, AllocationTo FROM pay.CashVoucher WHERE Id = @voucherId",
+            new { voucherId });
+
+    public async Task<IReadOnlyList<AllocationWeightRow>> AllocationWeightsAsync(long tenantId, long companyId, string basis, DateOnly? from,
+        DateOnly? to, IReadOnlyList<long>? projectIds, ProjectScope scope, long userId)
+    {
+        var weight = basis switch
+        {
+            AllocationBasis.Cost or AllocationBasis.Revenue => """
+                ISNULL((SELECT SUM(l.Amount) FROM fin.ProjectLedger l
+                        WHERE l.TenantId = p.TenantId AND l.ProjectId = p.Id AND l.Category = @category AND l.Stage = @incurred
+                          AND l.SourceType <> @cashVoucher AND l.EntryDate BETWEEN @from AND @to), 0)
+                """,
+            AllocationBasis.ContractValue => "p.ContractValue",
+            _ => "CAST(0 AS decimal(19,4))",
+        };
+        var dp = ScopeSql.Params(scope, userId, new
+        {
+            tenantId, companyId, from, to,
+            category = basis == AllocationBasis.Revenue ? Ledger.Revenue : Ledger.Cost,
+            incurred = Ledger.Incurred, cashVoucher = Ledger.SourceCashVoucher,
+            filter = projectIds is not null, ids = projectIds is { Count: > 0 } ? projectIds : [0L],
+            open = new[] { ProjectStatus.Planning, ProjectStatus.Active, ProjectStatus.OnHold, ProjectStatus.Completed },
+        });
+        return (await QueryAsync<AllocationWeightRow>($"""
+            SELECT p.Id AS ProjectId, p.ProjectCode, p.ProjectName, CAST({weight} AS decimal(19,4)) AS Weight
+            FROM prj.Project p
+            WHERE p.TenantId = @tenantId AND p.CompanyId = @companyId AND p.IsDeleted = 0 AND p.Status IN @open
+              AND (@filter = 0 OR p.Id IN @ids)
+              AND {ScopeSql.ProjectPredicate}
+            ORDER BY p.ProjectCode
+            """, dp)).ToList();
     }
 }

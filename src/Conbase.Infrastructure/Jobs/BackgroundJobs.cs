@@ -308,6 +308,56 @@ public sealed class ContractReminderScheduler(IServiceScopeFactory scopes, JobOp
     }
 }
 
+/// <summary>
+/// V050: twice a day, reminds the person responsible for each scheduled cash fund when its periodic count comes due and once more when it is overdue
+/// (CashCountScheduleService). Runs once per company under the system identity of that company.
+/// </summary>
+public sealed class CashCountReminderScheduler(IServiceScopeFactory scopes, JobOptions job, ILogger<CashCountReminderScheduler> logger) : BackgroundService
+{
+    public static readonly TimeSpan Interval = TimeSpan.FromHours(12);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!job.Enabled) return;
+        if (!await JobOptions.DelayAsync(TimeSpan.FromMinutes(4), stoppingToken)) return;
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try { await RunOnceAsync(stoppingToken); }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception ex) { logger.LogError(ex, "Cash count reminder scheduler failed"); }
+            if (!await JobOptions.DelayAsync(Interval, stoppingToken)) return;
+        }
+    }
+
+    public async Task<int> RunOnceAsync(CancellationToken ct)
+    {
+        IReadOnlyList<(long TenantId, long CompanyId)> companies;
+        using (var scope = scopes.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.SystemActor>().ActFor(0, 0);
+            companies = await scope.ServiceProvider.GetRequiredService<Conbase.Application.Finance.CashCountScheduleService>().ActiveCompaniesAsync();
+        }
+        var sent = 0;
+        foreach (var (tenantId, companyId) in companies)
+        {
+            ct.ThrowIfCancellationRequested();
+            using var scope = scopes.CreateScope();
+            scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.SystemActor>().ActFor(tenantId, companyId);
+            try
+            {
+                var db = scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.IDbSession>();
+                var svc = scope.ServiceProvider.GetRequiredService<Conbase.Application.Finance.CashCountScheduleService>();
+                sent += await db.InTransactionAsync(() => svc.RunRemindersAsync());
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex, "Cash count reminders failed for company {CompanyId} (tenant {TenantId})", companyId, tenantId);
+            }
+        }
+        return sent;
+    }
+}
+
 /// <summary>S4: every 6 hours, reminds tender owners 7/3/1 days before the submission deadline (one Tender.DeadlineApproaching event per threshold).</summary>
 public sealed class TenderDeadlineScheduler(IServiceScopeFactory scopes, JobOptions job, ILogger<TenderDeadlineScheduler> logger) : BackgroundService
 {

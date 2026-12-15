@@ -59,15 +59,29 @@ public sealed record CashVoucherDetail(long Id, string VoucherNo, DateOnly Vouch
     /// <summary>The cash count (biên bản kiểm kê quỹ) whose difference this voucher settles.</summary>
     public long? CashCountId { get; init; }
     public string? CashCountNo { get; init; }
+    /// <summary>How the allocation was worked out (V050, <see cref="AllocationBasis"/>); null = not allocated or allocated before V050.</summary>
+    public string? AllocationBasis { get; init; }
+    public DateOnly? AllocationFrom { get; init; }
+    public DateOnly? AllocationTo { get; init; }
     public bool CanManage { get; init; }
     public bool CanAllocate => Status == CashVoucherStatus.Posted && Direction == "OUT" && CashVoucherCategory.Allocatable.Contains(Category);
 }
 
 public sealed record CashVoucherAllocationDto(long Id, long ProjectId, string ProjectCode, string ProjectName, long? CostCodeId, string? CostCode,
-    string? CostName, decimal Amount, string? Note);
-public sealed record CashVoucherAllocationLine(long ProjectId, long? CostCodeId, decimal Amount, string? Note);
-/// <summary>The new allocation of the voucher (replaces the earlier one); empty = the whole payment stays a company-level cost.</summary>
-public sealed record CashVoucherAllocationInput(IReadOnlyList<CashVoucherAllocationLine>? Lines);
+    string? CostName, decimal Amount, string? Note, decimal? Ratio);
+/// <summary><c>Ratio</c> (V050): the project's share when the split was proposed by a ratio basis (0 &lt; ratio &lt;= 1, 6 decimals).</summary>
+public sealed record CashVoucherAllocationLine(long ProjectId, long? CostCodeId, decimal Amount, string? Note, decimal? Ratio = null);
+/// <summary>
+/// The new allocation of the voucher (replaces the earlier one); empty = the whole payment stays a company-level cost. <c>Basis</c> / <c>From</c> /
+/// <c>To</c> (V050): how the split was worked out – kept with the voucher; null basis = MANUAL.
+/// </summary>
+public sealed record CashVoucherAllocationInput(IReadOnlyList<CashVoucherAllocationLine>? Lines)
+{
+    public string? Basis { get; init; }
+    public DateOnly? From { get; init; }
+    public DateOnly? To { get; init; }
+}
+public sealed record CashVoucherAllocationBasisRow(string? AllocationBasis, DateOnly? AllocationFrom, DateOnly? AllocationTo);
 
 /// <summary>
 /// An other receipt / payment. <c>TargetAccountId</c> only for category TRANSFER (OUT): the money goes into that own account. <c>StatementLineId</c>:
@@ -99,6 +113,15 @@ public interface ICashVoucherRepository
     Task<IReadOnlyList<CashVoucherAllocationDto>> AllocationsAsync(long voucherId);
     /// <summary>Deletes the voucher's allocation rows and inserts the new ones; returns the new ids in input order.</summary>
     Task<IReadOnlyList<long>> ReplaceAllocationsAsync(long voucherId, IReadOnlyList<CashVoucherAllocationLine> lines, long userId);
+    Task SetAllocationBasisAsync(long voucherId, string? basis, DateOnly? from, DateOnly? to);
+    Task<CashVoucherAllocationBasisRow?> AllocationBasisAsync(long voucherId);
+    /// <summary>
+    /// Open projects (planning / active / on hold / completed) of the company in the user's scope, with their weight for the basis: COST / REVENUE =
+    /// ledger INCURRED in [from, to] (cash voucher allocations excluded, so a split never feeds on itself); CONTRACT_VALUE = the project's contract
+    /// value; PERCENT = 0. <c>projectIds</c> null = all such projects.
+    /// </summary>
+    Task<IReadOnlyList<AllocationWeightRow>> AllocationWeightsAsync(long tenantId, long companyId, string basis, DateOnly? from, DateOnly? to,
+        IReadOnlyList<long>? projectIds, ProjectScope scope, long userId);
 }
 
 /// <summary>
@@ -277,6 +300,17 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
         if (row.Direction != "OUT" || !CashVoucherCategory.Allocatable.Contains(row.Category))
             throw new BusinessRuleException("NOT_ALLOCATABLE", "Chỉ phân bổ phiếu chi phí ngân hàng, lãi vay, thuế / phí, lương hoặc chi khác cho dự án.");
         if (lines.Count > MaxAllocationLines) throw ValidationException.For("lines", $"Tối đa {MaxAllocationLines} dòng phân bổ.");
+        var basis = lines.Count == 0 ? null : input.Basis ?? AllocationBasis.Manual;
+        if (basis is not null && !AllocationBasis.All.Contains(basis)) throw ValidationException.For("basis", "Cách phân bổ không hợp lệ.");
+        DateOnly? from = null, to = null;
+        if (AllocationBasis.HasPeriod(basis))
+        {
+            if (input.From is null || input.To is null) throw ValidationException.For("from", "Phân bổ theo chi phí / doanh thu cần kỳ từ ngày – đến ngày.");
+            if (input.To < input.From) throw ValidationException.For("to", "Đến ngày phải sau từ ngày.");
+            (from, to) = (input.From, input.To);
+        }
+        else if (lines.Count > 0 && (input.From is not null || input.To is not null))
+            throw ValidationException.For("from", "Chỉ phân bổ theo chi phí / doanh thu mới có kỳ.");
         var seen = new HashSet<(long, long?)>();
         for (var i = 0; i < lines.Count; i++)
         {
@@ -284,6 +318,8 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
             if (l.Amount <= 0 || l.Amount != decimal.Round(l.Amount, 0)) throw ValidationException.For($"lines[{i}].amount", "Số tiền phải > 0 và là số nguyên đồng.");
             if (!seen.Add((l.ProjectId, l.CostCodeId))) throw ValidationException.For($"lines[{i}].projectId", "Dự án và mã chi phí bị lặp.");
             if (l.Note is { Length: > 500 }) throw ValidationException.For($"lines[{i}].note", "Ghi chú tối đa 500 ký tự.");
+            if (l.Ratio is { } r && (r <= 0 || r > 1 || r != decimal.Round(r, AllocationSplit.RatioScale)))
+                throw ValidationException.For($"lines[{i}].ratio", "Tỷ lệ phải > 0, ≤ 1 và tối đa 6 chữ số thập phân.");
             var status = await contracts.ProjectStatusAsync(me.TenantId, me.CompanyId, l.ProjectId)
                 ?? throw ValidationException.For($"lines[{i}].projectId", "Dự án không tồn tại.");
             if (status is not (ProjectStatus.Active or ProjectStatus.Planning or ProjectStatus.OnHold or ProjectStatus.Completed))
@@ -294,6 +330,7 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
         }
         var total = lines.Sum(l => l.Amount);
         if (total > row.Amount) throw ValidationException.For("lines", $"Tổng phân bổ ({total:N0}) vượt số tiền phiếu ({row.Amount:N0}).");
+        if (lines.Sum(l => l.Ratio ?? 0) > 1.0001m) throw ValidationException.For("lines", "Tổng tỷ lệ vượt 100%.");
         var clean = lines.Select(l => l with { Note = string.IsNullOrWhiteSpace(l.Note) ? null : l.Note.Trim() }).ToList();
 
         await db.InTransactionAsync(async () =>
@@ -301,18 +338,86 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
             var v = (await repo.RowAsync(me.TenantId, id, forUpdate: true))!;
             if (v.Status != CashVoucherStatus.Posted) throw new ConflictException("Chứng từ vừa thay đổi trạng thái. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
             var before = await repo.AllocationsAsync(id);
+            var beforeBasis = await repo.AllocationBasisAsync(id);
             if (before.Count == 0 && clean.Count == 0) return;
             var reversed = before.Count > 0 ? await ledger.ReverseAsync(v.CompanyId, Ledger.SourceCashVoucher, id, $"Phân bổ lại {v.VoucherNo}") : 0;
             var ids = await repo.ReplaceAllocationsAsync(id, clean, me.UserId);
+            await repo.SetAllocationBasisAsync(id, basis, from, to);
             var postings = clean.SelectMany((l, i) => new[] { Ledger.Incurred, Ledger.Settled }.Select(stage =>
                 new LedgerPosting(l.ProjectId, Ledger.Cost, stage, l.CostCodeId, null, l.Amount, Ledger.SourceCashVoucher, id, ids[i],
                     $"{v.VoucherNo}{(l.Note is null ? "" : $" – {l.Note}")}"))).ToList();
             await ledger.PostAsync(me.TenantId, v.CompanyId, postings);
             await audit.WriteAsync("ALLOCATE", "pay.CashVoucher", id,
-                new { allocations = before.Select(a => new { a.ProjectId, a.CostCodeId, a.Amount }) },
-                new { allocations = clean, ledgerReversed = reversed, ledgerPosted = postings.Count });
+                new { basis = beforeBasis?.AllocationBasis, from = beforeBasis?.AllocationFrom, to = beforeBasis?.AllocationTo,
+                      allocations = before.Select(a => new { a.ProjectId, a.CostCodeId, a.Amount, a.Ratio }) },
+                new { basis, from, to, allocations = clean, ledgerReversed = reversed, ledgerPosted = postings.Count });
         });
         return await DetailAsync(id);
+    }
+
+    /// <summary>
+    /// Proposes a split of a payment over projects by a ratio basis (V050) – nothing is saved: the user reviews the lines and saves them with
+    /// <see cref="AllocateAsync"/>. Amounts are whole đồng and add up to the amount exactly (largest remainder). Only open projects in the user's
+    /// scope are proposed.
+    /// </summary>
+    public async Task<AllocationProposal> ProposeAllocationAsync(long id, AllocationProposalInput input)
+    {
+        var row = await LoadAsync(id, Permissions.Payment.BankManage);
+        if (row.Status != CashVoucherStatus.Posted) throw new BusinessRuleException("INVALID_STATUS", "Chứng từ đã hủy.");
+        if (row.Direction != "OUT" || !CashVoucherCategory.Allocatable.Contains(row.Category))
+            throw new BusinessRuleException("NOT_ALLOCATABLE", "Chỉ phân bổ phiếu chi phí ngân hàng, lãi vay, thuế / phí, lương hoặc chi khác cho dự án.");
+        var basis = input.Basis ?? "";
+        if (!AllocationBasis.Proposable.Contains(basis)) throw ValidationException.For("basis", "Chọn cách phân bổ: tỷ lệ %, chi phí, doanh thu hoặc giá trị hợp đồng.");
+        var amount = input.Amount ?? row.Amount;
+        if (amount <= 0 || amount != decimal.Round(amount, 0)) throw ValidationException.For("amount", "Số tiền phân bổ phải > 0 và là số nguyên đồng.");
+        if (amount > row.Amount) throw ValidationException.For("amount", $"Số tiền phân bổ vượt số tiền phiếu ({row.Amount:N0}).");
+        DateOnly? from = null, to = null;
+        if (AllocationBasis.HasPeriod(basis))
+        {
+            if (input.From is null) throw ValidationException.For("from", "Nhập từ ngày.");
+            if (input.To is null) throw ValidationException.For("to", "Nhập đến ngày.");
+            if (input.To < input.From) throw ValidationException.For("to", "Đến ngày phải sau từ ngày.");
+            (from, to) = (input.From, input.To);
+        }
+        var projects = input.Projects ?? [];
+        if (projects.Count > MaxAllocationLines) throw ValidationException.For("projects", $"Tối đa {MaxAllocationLines} dự án.");
+        if (projects.Select(p => p.ProjectId).Distinct().Count() != projects.Count) throw ValidationException.For("projects", "Dự án bị lặp.");
+        if (basis == AllocationBasis.Percent)
+        {
+            if (projects.Count == 0) throw ValidationException.For("projects", "Chọn dự án và nhập tỷ lệ %.");
+            for (var i = 0; i < projects.Count; i++)
+                if (projects[i].Percent is not { } pc || pc <= 0 || pc > 100 || pc != decimal.Round(pc, 4))
+                    throw ValidationException.For($"projects[{i}].percent", "Tỷ lệ phải > 0, ≤ 100 và tối đa 4 chữ số thập phân.");
+            if (projects.Sum(p => p.Percent!.Value) != 100m) throw ValidationException.For("projects", "Tổng tỷ lệ phải bằng 100%.");
+        }
+        else if (projects.Any(p => p.Percent is not null)) throw ValidationException.For("projects", "Chỉ cách phân bổ theo tỷ lệ % mới nhập %.");
+        if (input.CostCodeId is { } cc && !await budgets.CostCodeUsableAsync(me.TenantId, me.CompanyId, cc))
+            throw ValidationException.For("costCodeId", "Mã chi phí không hợp lệ.");
+
+        var scope = await authz.GetProjectScopeAsync(Permissions.Payment.BankManage);
+        var rows = scope.IsEmpty ? [] : await repo.AllocationWeightsAsync(me.TenantId, me.CompanyId, basis, from, to,
+            projects.Count == 0 ? null : projects.Select(p => p.ProjectId).ToList(), scope, me.UserId);
+        var byId = rows.ToDictionary(r => r.ProjectId);
+        for (var i = 0; i < projects.Count; i++)
+            if (!byId.ContainsKey(projects[i].ProjectId))
+                throw ValidationException.For($"projects[{i}].projectId", "Dự án không tồn tại, đã đóng hoặc ngoài phạm vi được giao.");
+        var weighted = (projects.Count == 0
+                ? rows.Select(r => (Row: r, Weight: r.Weight))
+                : projects.Select(p => (Row: byId[p.ProjectId], Weight: basis == AllocationBasis.Percent ? p.Percent!.Value : byId[p.ProjectId].Weight)))
+            .Where(x => x.Weight > 0).ToList();
+        if (weighted.Count == 0)
+            throw new BusinessRuleException("NO_ALLOCATION_BASIS", basis switch
+            {
+                AllocationBasis.Cost => "Không dự án nào có chi phí phát sinh trong kỳ để làm căn cứ phân bổ.",
+                AllocationBasis.Revenue => "Không dự án nào có doanh thu phát sinh trong kỳ để làm căn cứ phân bổ.",
+                _ => "Không dự án nào có giá trị hợp đồng để làm căn cứ phân bổ.",
+            });
+        if (weighted.Count > MaxAllocationLines)
+            throw new BusinessRuleException("TOO_MANY_PROJECTS", $"Có {weighted.Count} dự án có căn cứ phân bổ – chọn tối đa {MaxAllocationLines} dự án.");
+        var parts = AllocationSplit.Split(amount, weighted.Select(x => x.Weight).ToList());
+        var lines = weighted.Select((x, i) => new AllocationProposalLine(x.Row.ProjectId, x.Row.ProjectCode, x.Row.ProjectName, input.CostCodeId,
+            x.Weight, parts[i].Ratio, parts[i].Amount)).Where(l => l.Amount > 0).ToList(); // a tiny share can round to 0 đồng: nothing to post
+        return new AllocationProposal(basis, from, to, amount, weighted.Sum(x => x.Weight), lines);
     }
 
     private async Task ValidateQueryAsync(CashVoucherQuery q)
@@ -337,8 +442,12 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
     {
         var d = (await repo.GetAsync(me.TenantId, id))!;
         var count = await counts.BySettlementAsync(id);
+        var basis = await repo.AllocationBasisAsync(id);
         return d with
         {
+            AllocationBasis = basis?.AllocationBasis,
+            AllocationFrom = basis?.AllocationFrom,
+            AllocationTo = basis?.AllocationTo,
             Allocations = await repo.AllocationsAsync(id),
             CashCountId = count?.Id,
             CashCountNo = count?.CountNo,

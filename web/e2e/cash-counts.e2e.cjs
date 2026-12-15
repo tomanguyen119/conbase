@@ -4,6 +4,8 @@
  * (1) An other payment (loan interest) charged to a project from the voucher page: over-allocation refused in the form, part allocated →
  *     project ledger INCURRED; re-allocated to nothing → reversed. (2) Cash count (mẫu 08a-TT) from the cash fund page: book balance shown live,
  *     a difference needs a reason, print, shortage settled by one other payment voucher prefilled from the count, fund balance = counted cash.
+ * (3) V050: split by percent (proposed in whole đồng, saved with its basis), a USD fund counted on 08b-TT with VND equivalents, a monthly
+ *     count schedule with a responsible person.
  * Desktop + mobile.
  */
 const { chromium, devices } = require('playwright');
@@ -177,11 +179,87 @@ const noOverflow = async (p, what) => {
   await shot(page, 'kk-06-list');
   step('settlement: other payment prefilled from the count, fund balance now 950.000; settled count locked');
 
-  // ---- 4. mobile -----------------------------------------------------------------------------------------------------------------------
+  // ---- 4. V050: split by percent, a USD fund counted on 08b-TT, periodic count schedule ---------------------------------------------
+  const project2 = await api(token, 'POST', '/api/projects', { projectName: `Lãi vay E2E B ${run}`, investorPartnerId: investor.id, contractValue: 1e9, budgetAmount: 8e8, currencyCode: 'VND', startDate: '2026-12-01', plannedEndDate: '2027-12-31' });
+  await page.goto(`${BASE}/cash-vouchers/${interest.id}`);
+  await page.getByRole('button', { name: 'Phân bổ cho dự án' }).click();
+  d = page.getByRole('dialog', { name: `Phân bổ ${interest.voucherNo} cho dự án` });
+  await d.getByLabel('Cách phân bổ').selectOption('PERCENT');
+  const row1 = d.getByRole('group', { name: 'Dòng phân bổ 1' });
+  await pick(row1, 'Dự án', project.projectCode);
+  await row1.getByLabel('Tỷ lệ %').fill('60');
+  await d.getByRole('button', { name: 'Thêm dự án' }).click();
+  const row2 = d.getByRole('group', { name: 'Dòng phân bổ 2' });
+  await pick(row2, 'Dự án', project2.projectCode);
+  await row2.getByLabel('Tỷ lệ %').fill('30');
+  await d.getByRole('button', { name: 'Tính phân bổ' }).click();
+  await d.getByText(/Tổng tỷ lệ phải bằng 100%/).waitFor();
+  await row2.getByLabel('Tỷ lệ %').fill('40');
+  await d.getByRole('button', { name: 'Tính phân bổ' }).click();
+  await row1.getByText('Tỷ lệ 60%').waitFor();
+  assert(await row1.getByLabel('Số tiền').inputValue() === '1800000' && await row2.getByLabel('Số tiền').inputValue() === '1200000', 'split 60/40 of 3.000.000');
+  await shot(page, 'kk-08-ratio');
+  await d.getByRole('button', { name: 'Lưu phân bổ' }).click();
+  await page.getByText('Đã phân bổ chi phí cho dự án.').waitFor();
+  await page.getByTestId('allocation-basis').getByText('Theo tỷ lệ %').waitFor();
+  await page.getByText(/tỷ lệ 60%/).waitFor();
+  assert(await projectCost() === 1_800_000, 'project 1 gets 60%');
+  step('ratio split: percents must add up to 100%; 60/40 proposed in whole đồng, saved with basis and ratios');
+
+  const usd = await api(token, 'POST', '/api/bank-accounts', {
+    accountType: 'CASH', accountCode: `KKU${run}`, bankName: null, bankBranch: null, accountNo: null, accountName: 'Quỹ ngoại tệ E2E', currencyCode: 'USD',
+    openingBalance: 1000, openingDate: '2026-01-01', minimumBalance: 0,
+  });
+  await page.goto(`${BASE}/cash-counts?bankAccountId=${usd.id}`);
+  await page.getByRole('button', { name: 'Lập biên bản kiểm kê' }).click();
+  d = page.getByRole('dialog', { name: 'Lập biên bản kiểm kê quỹ' });
+  await d.getByText('1.000 USD', { exact: true }).first().waitFor();
+  await d.getByLabel('Số tờ mệnh giá 100', { exact: true }).fill('9');
+  await d.getByLabel('Số tờ mệnh giá 50', { exact: true }).fill('1');
+  await d.getByLabel('Số tờ mệnh giá 10', { exact: true }).fill('4');
+  await d.getByLabel('Lý do thừa / thiếu').fill('Thiếu 10 USD chưa rõ nguyên nhân');
+  await d.getByRole('button', { name: 'Lập biên bản' }).click();
+  await d.getByText(/Quỹ ngoại tệ \(USD\) – nhập tỷ giá/).waitFor();
+  await d.getByLabel(/Tỷ giá quy đổi/).fill('25.450,5');
+  await d.getByText('≈ 25.195.995 ₫').waitFor();
+  await shot(page, 'kk-09-usd-form');
+  await d.getByRole('button', { name: 'Lập biên bản' }).click();
+  await page.getByText('Đã lập biên bản kiểm kê quỹ.').waitFor();
+  await page.getByText('08b-TT', { exact: true }).waitFor();
+  await page.getByText('≈ -254.505 ₫').waitFor();
+  const usdCountId = page.url().split('/').pop();
+  const pu = await ctx.newPage(); watch(pu, 'print-usd');
+  await pu.goto(`${BASE}/print/cash-counts/${usdCountId}`);
+  await pu.getByText('Mẫu số 08b – TT').waitFor();
+  await pu.getByText('(Dùng cho ngoại tệ)').waitFor();
+  await pu.getByRole('columnheader', { name: 'Quy ra VND' }).waitFor();
+  await shot(pu, 'kk-10-print-08b', true);
+  await pu.close();
+  step('USD fund: exchange rate required, VND equivalents shown, printed on 08b-TT');
+
+  await page.goto(`${BASE}/cash-counts`);
+  await page.getByRole('list', { name: 'Lịch kiểm kê theo quỹ' }).waitFor();
+  const more = page.getByRole('button', { name: /^Xem tất cả \d+ quỹ$/ });
+  if (await more.count()) await more.click();
+  const sched = page.getByTestId(`schedule-${usd.accountCode}`);
+  await sched.getByText('Không nhắc lịch').waitFor();
+  await sched.getByRole('button', { name: `Đặt lịch kiểm kê quỹ ${usd.accountCode}` }).click();
+  d = page.getByRole('dialog', { name: `Lịch kiểm kê quỹ ${usd.accountCode}` });
+  await d.getByLabel('Chu kỳ').selectOption('MONTHLY');
+  await d.getByLabel('Áp dụng từ ngày').fill('2026-01-01');
+  await pick(d, 'Người phụ trách', ADMIN);
+  await d.getByRole('button', { name: 'Lưu lịch' }).click();
+  await page.getByText('Đã lưu lịch kiểm kê.').waitFor();
+  await sched.getByText(/Đã kiểm kê – kỳ tới/).waitFor();
+  await sched.getByText(/Hằng tháng · phụ trách:/).waitFor();
+  await shot(page, 'kk-11-schedules');
+  step('schedule: monthly with a responsible person; counted today → done, next period shown');
+
+  // ---- 5. mobile -----------------------------------------------------------------------------------------------------------------------
   const mctx = await browser.newContext({ ...devices['iPhone 13'], locale: 'vi-VN' });
   const mp = await mctx.newPage(); watch(mp, 'mobile');
   await login(mp);
-  for (const url of [`/cash-counts?bankAccountId=${cash.id}`, new URL(countUrl).pathname, `/cash-vouchers/${interest.id}`]) {
+  for (const url of [`/cash-counts?bankAccountId=${cash.id}`, '/cash-counts', new URL(countUrl).pathname, `/cash-counts/${usdCountId}`, `/cash-vouchers/${interest.id}`]) {
     await mp.goto(BASE + url);
     await mp.getByRole('heading', { level: 1 }).first().waitFor();
     await mp.waitForLoadState('networkidle');
@@ -193,10 +271,11 @@ const noOverflow = async (p, what) => {
   await noOverflow(mp, 'count form');
   await shot(mp, 'kk-07-mobile-form');
   await mp.goto(`${BASE}/cash-vouchers/${interest.id}`);
-  await mp.getByRole('button', { name: 'Phân bổ cho dự án' }).click();
-  await mp.getByRole('dialog', { name: `Phân bổ ${interest.voucherNo} cho dự án` }).getByLabel('Số tiền').waitFor();
-  await noOverflow(mp, 'allocation form');
-  step('mobile: list, detail, count form and allocation form without page overflow');
+  await mp.getByRole('button', { name: 'Sửa phân bổ' }).click();
+  await mp.getByRole('dialog', { name: `Phân bổ ${interest.voucherNo} cho dự án` }).getByLabel('Cách phân bổ').waitFor();
+  await noOverflow(mp, 'allocation form with ratio basis');
+  await shot(mp, 'kk-12-mobile-ratio');
+  step('mobile: list with schedules, VND and USD count details, count form and allocation form without page overflow');
 
   await browser.close();
   if (expected.length) problems.push(`expected refusals not seen: ${expected.join(', ')}`);

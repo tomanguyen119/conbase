@@ -360,6 +360,18 @@ V049 – bảo lãnh dự thầu: `POST /api/tenders/{id}/bid-bonds` `{issuingBa
 
 Chỉ thao tác trên bảo lãnh còn hiệu lực (`GUARANTEE_CLOSED`). Dự án ngoài phạm vi → 404. Mọi thay đổi ghi nhật ký (`ctr.Guarantee`: RELEASE / CLAIM / EXPIRE / EXTEND). Nhắc hạn: tác vụ hệ thống 12 giờ một lần (cùng tác vụ nhắc nghĩa vụ hợp đồng) gửi thông báo cho người phụ trách hợp đồng (không có thì người lập) và người ghi bảo lãnh, mỗi mốc một lần: còn 30 ngày, còn 7 ngày, quá hạn chưa đóng.
 
+## Phân bổ theo tỷ lệ, kiểm kê quỹ ngoại tệ, lịch kiểm kê (V050)
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| POST | `/api/cash-vouchers/{id}/allocation-proposal` `{basis: PERCENT\|COST\|REVENUE\|CONTRACT_VALUE, amount, from?, to?, costCodeId?, projects?:[{projectId, percent}]}` – chỉ tính, không ghi: trả `{basis, from, to, amount, totalWeight, lines:[{projectId, projectCode, projectName, costCodeId, weight, ratio, amount}]}`; chia theo phần dư lớn nhất nên tổng dòng đúng bằng `amount` (nguyên đồng). `PERCENT` cần danh sách dự án, tổng 100 %; `COST` / `REVENUE` cần kỳ (tổng phát sinh trong sổ cái dự án, không tính chính các phiếu chi khác); `CONTRACT_VALUE` theo giá trị hợp đồng của dự án đang mở | `pay.bank.manage` |
+| PUT | `/api/cash-vouchers/{id}/allocations` nhận thêm `basis`, `from`, `to` và `ratio` mỗi dòng (0 < tỷ lệ ≤ 1, 6 chữ số thập phân; tổng ≤ 1) – không gửi `basis` = `MANUAL`. Chi tiết phiếu trả `allocationBasis`, `allocationFrom`, `allocationTo`, mỗi dòng `ratio` | như trên |
+| POST | `/api/cash-counts` nhận thêm `exchangeRate` – bắt buộc với quỹ ngoại tệ (> 0, tối đa 6 chữ số thập phân, ≤ 1.000.000), không nhận với quỹ VND. Danh sách / chi tiết trả `currencyCode`, `exchangeRate`; chi tiết thêm `formCode` (`08a-TT` / `08b-TT`), `bookBalanceVnd`, `actualAmountVnd`, `differenceVnd` | `pay.bank.manage` (xem `pay.bank.view`) |
+| GET | `/api/cash-counts/schedules` – mọi quỹ tiền mặt đang dùng (hoặc đã có lịch): tần suất, người phụ trách, hiệu lực từ, lần kiểm kê gần nhất, `dueStatus` (`NONE` / `UPCOMING` / `DUE` / `OVERDUE` / `DONE`), `periodEnd` | `pay.bank.view` |
+| GET | `/api/cash-counts/schedules/staff?search=` – người có thể phụ trách | `pay.bank.manage` |
+| PUT | `/api/cash-counts/schedules/{bankAccountId}` `{frequency, responsibleUserId?, isActive, effectiveFrom?, rowVersion?}` – tạo / sửa lịch (bắt buộc `rowVersion` khi sửa) | `pay.bank.manage` |
+
+Mã lỗi: 422 `NOT_ALLOCATABLE`, `NO_ALLOCATION_BASIS` (không dự án nào có căn cứ khác 0), `TOO_MANY_PROJECTS`, `NOT_CASH_FUND`, `BANK_ACCOUNT_CLOSED`; 409 `CONCURRENCY_CONFLICT`; 400 tỷ lệ / tỷ giá / kỳ / tần suất không hợp lệ, người phụ trách không hợp lệ. Nhật ký: phân bổ ghi cả cách và tỷ lệ; biên bản ghi loại tiền và tỷ giá; `pay.CashCountSchedule` CREATE / UPDATE. Nhắc kiểm kê: tác vụ hệ thống 12 giờ một lần, mỗi kỳ (cuối tháng / quý / năm) gửi tối đa 2 thông báo cho người phụ trách (không có thì người lập lịch): *đến hạn* từ 2 ngày trước cuối kỳ, *quá hạn* sau 5 ngày; kỳ được coi là đã kiểm kê khi có biên bản ngày từ 4 ngày trước cuối kỳ trở đi.
+
 ## Phiếu yêu cầu thanh toán chi phí – `/api/expense-requests`
 | Method | Đường dẫn | Quyền |
 |---|---|---|

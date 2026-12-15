@@ -141,11 +141,17 @@ public sealed class CashVouchersController(CashVoucherService svc) : ApiControll
     [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<CashVoucherDetail>>> Cancel(long id, ReasonInput input) => Ok(await svc.CancelAsync(id, input.Reason));
     /// <summary>Replaces the project allocation of an other payment (bank fee, loan interest…); posts / reverses the project ledger.</summary>
     [HttpPut("{id:long}/allocations")] public async Task<ActionResult<ApiResponse<CashVoucherDetail>>> Allocate(long id, CashVoucherAllocationInput input) => Ok(await svc.AllocateAsync(id, input));
+    /// <summary>Proposes a split by percent / cost / revenue / contract value (V050); saves nothing.</summary>
+    [HttpPost("{id:long}/allocation-proposal")] public async Task<ActionResult<ApiResponse<AllocationProposal>>> ProposeAllocation(long id, AllocationProposalInput input) => Ok(await svc.ProposeAllocationAsync(id, input));
 }
 
 [Route("api/cash-counts")]
-public sealed class CashCountsController(CashCountService svc) : ApiControllerBase
+public sealed class CashCountsController(CashCountService svc, CashCountScheduleService schedules) : ApiControllerBase
 {
+    /// <summary>Cash funds with their periodic count schedule and due status (V050).</summary>
+    [HttpGet("schedules")] public async Task<ActionResult<ApiResponse<IReadOnlyList<CashCountScheduleDto>>>> Schedules() => Ok(await schedules.ListAsync());
+    [HttpGet("schedules/staff")] public async Task<ActionResult<ApiResponse<IReadOnlyList<Conbase.Application.Workflow.UserPick>>>> ScheduleStaff([FromQuery] string? search) => Ok(await schedules.StaffAsync(search));
+    [HttpPut("schedules/{bankAccountId:long}")] public async Task<ActionResult<ApiResponse<CashCountScheduleDto>>> SaveSchedule(long bankAccountId, CashCountScheduleInput input) => Ok(await schedules.SaveAsync(bankAccountId, input));
     [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<CashCountListItem>>>> List([FromQuery] CashCountQuery q) => Ok(await svc.ListAsync(q));
     [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<CashCountDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
     [HttpPost] public async Task<ActionResult<ApiResponse<CashCountDetail>>> Create(CashCountInput input) => Created(await svc.CreateAsync(input));

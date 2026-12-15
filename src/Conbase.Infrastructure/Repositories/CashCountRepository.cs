@@ -26,7 +26,7 @@ public sealed class CashCountRepository(IDbSession db) : RepositoryBase(db), ICa
         var order = q.Sort is null || !Sorts.ContainsKey(q.Sort) ? "c.CountDate DESC" : q.ResolveSort(Sorts, "c.Id");
         var items = await QueryAsync<CashCountListItem>($"""
             SELECT c.Id, c.CountNo, c.BankAccountId, b.AccountCode, b.AccountName, c.CountDate, c.BookBalance, c.ActualAmount, c.Difference,
-                   c.SettlementVoucherId, v.VoucherNo AS SettlementVoucherNo, c.Status
+                   c.SettlementVoucherId, v.VoucherNo AS SettlementVoucherNo, c.Status, c.CurrencyCode, c.ExchangeRate
             {from} WHERE {where} ORDER BY {order}, c.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
             """, p);
         return new PagedResult<CashCountListItem>(items.ToList(), q.Page, q.PageSize, total);
@@ -45,11 +45,11 @@ public sealed class CashCountRepository(IDbSession db) : RepositoryBase(db), ICa
     public async Task<CashCountDetail?> GetAsync(long tenantId, long id)
     {
         using var g = await MultiAsync("""
-            SELECT c.Id, c.CountNo, c.BankAccountId, b.AccountCode, b.AccountName, cur.CurrencyCode, c.CountDate, c.BookBalance, c.ActualAmount, c.Difference,
+            SELECT c.Id, c.CountNo, c.BankAccountId, b.AccountCode, b.AccountName, c.CurrencyCode, c.CountDate, c.BookBalance, c.ActualAmount, c.Difference,
                    c.Members, c.CashierName, c.Reason, c.Conclusion, c.SettlementVoucherId, v.VoucherNo AS SettlementVoucherNo, c.Status, c.CancelReason,
                    c.CancelledAt, cu.FullName AS CancelledByName, c.CreatedAt, u.FullName AS CreatedByName, co.CompanyName, co.TaxCode AS CompanyTaxCode,
-                   co.Address AS CompanyAddress
-            FROM pay.CashCount c JOIN pay.BankAccount b ON b.Id = c.BankAccountId JOIN core.Currency cur ON cur.Id = b.CurrencyId
+                   co.Address AS CompanyAddress, c.ExchangeRate
+            FROM pay.CashCount c JOIN pay.BankAccount b ON b.Id = c.BankAccountId
             JOIN core.Company co ON co.Id = c.CompanyId LEFT JOIN pay.CashVoucher v ON v.Id = c.SettlementVoucherId
             LEFT JOIN core.AppUser u ON u.Id = c.CreatedBy LEFT JOIN core.AppUser cu ON cu.Id = c.CancelledBy
             WHERE c.TenantId = @tenantId AND c.Id = @id AND c.IsDeleted = 0;
@@ -65,11 +65,12 @@ public sealed class CashCountRepository(IDbSession db) : RepositoryBase(db), ICa
     {
         var id = await ScalarAsync<long>("""
             INSERT pay.CashCount(TenantId, CompanyId, CountNo, BankAccountId, CountDate, BookBalance, ActualAmount, Members, CashierName, Reason, Conclusion,
-                                 Status, CreatedBy)
+                                 Status, CurrencyCode, ExchangeRate, CreatedBy)
             OUTPUT inserted.Id
             VALUES (@tenantId, @companyId, @no, @BankAccountId, @CountDate, @BookBalance, @ActualAmount, @Members, @CashierName, @Reason, @Conclusion,
-                    N'RECORDED', @userId)
-            """, new { tenantId, companyId, no, c.BankAccountId, c.CountDate, c.BookBalance, c.ActualAmount, c.Members, c.CashierName, c.Reason, c.Conclusion, userId });
+                    N'RECORDED', @CurrencyCode, @ExchangeRate, @userId)
+            """, new { tenantId, companyId, no, c.BankAccountId, c.CountDate, c.BookBalance, c.ActualAmount, c.Members, c.CashierName, c.Reason, c.Conclusion,
+                      c.CurrencyCode, c.ExchangeRate, userId });
         foreach (var l in lines)
             await ExecAsync("INSERT pay.CashCountLine(CountId, Denomination, Quantity) VALUES (@id, @Denomination, @Quantity)", new { id, l.Denomination, l.Quantity });
         return id;
