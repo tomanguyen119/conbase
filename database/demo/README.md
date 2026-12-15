@@ -109,12 +109,29 @@ Chỉ làm khi site chính **chưa có dữ liệu thật**, ví dụ để trì
    .\install-iis.ps1 -SkipFeatures
    Restart-WebAppPool conbase
    ```
-3. Trong SSMS, chọn CSDL **`Conbase`**, mở `database\demo\seed-demo-data.sql`, rồi sửa dòng ở đầu script thành:
+3. **Nếu CSDL đã có dữ liệu test** (script dữ liệu mẫu báo "đã có dữ liệu nghiệp vụ thật"), xóa dữ liệu test trước bằng `reset-business-data.sql`:
+   - Trong SSMS, chọn CSDL `Conbase` và mở script.
+   - Sửa dòng ở đầu thành `DECLARE @XacNhanCsdl sysname = N'Conbase';` rồi nhấn **Execute**.
+
+   Script chạy trong một giao dịch, nên chỉ có hai kết quả:
+   - xóa hết toàn bộ dữ liệu nghiệp vụ (dự án, đối tác, vật tư, kho, hợp đồng, mua hàng, tài chính, công trường, BIM, carbon, đấu thầu, báo cáo người dùng tạo, lượt chạy AI…);
+   - hoặc khi có lỗi thì hoàn tác toàn bộ, CSDL giữ nguyên.
+
+   Những gì được giữ nguyên:
+   - tenant, công ty, người dùng, vai trò, phân quyền;
+   - danh mục, cấu hình, phiên đăng nhập, MFA, audit log và nhật ký bảo mật.
+
+   Có hai ngoại lệ:
+   - người dùng cổng đối tác (khách hàng/thầu phụ/nhà cung cấp) gắn với đối tác test bị **khóa và chuyển sang ngừng hoạt động**, không bị xóa;
+   - phân quyền theo dự án test và quy trình duyệt riêng của dự án test bị xóa.
+
+   Bảng kết quả liệt kê số dòng đã xóa ở từng bảng.
+4. Trong SSMS, chọn CSDL **`Conbase`**, mở `database\demo\seed-demo-data.sql`, rồi sửa dòng ở đầu script thành:
    ```sql
    DECLARE @XacNhanCsdl sysname = N'Conbase';
    ```
    Nhấn **Execute** và xem bảng kết quả cuối.
-4. **Khi đưa vào sử dụng thật:**
+5. **Khi đưa vào sử dụng thật:**
    - Dừng site (`Stop-WebAppPool conbase`).
    - Khôi phục bản sao lưu ở bước 1 (SSMS: Restore Database… → From device, chọn **Overwrite**). Mọi thứ nhập sau bước 1 sẽ mất.
    - Đặt lại `Jobs__Enabled = 'true'`, chạy `install-iis.ps1 -SkipFeatures` và `Start-WebAppPool conbase`.
