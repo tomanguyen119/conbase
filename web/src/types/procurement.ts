@@ -196,6 +196,12 @@ export interface PackageableBoqItem {
 }
 export interface WorkPackageSources { boqItems: PackageableBoqItem[]; uoms: { id: number; uomCode: string; uomName: string }[] }
 
+/** A delivery of the supplier's own order, as the supplier portal shows it (no buyer-internal fields). */
+export interface PortalDeliveryLine { poLineNo: number; materialName: string; uomCode: string; plannedQuantity: number; note: string | null }
+export interface PortalDeliveryDto {
+  id: number; deliveryNo: string; expectedDate: string | null; originalDate: string | null; actualDate: string | null; carrier: string | null; vehicleNo: string | null;
+  note: string | null; status: string; delayReason: string | null; cancelReason: string | null; dispatchedAt: string | null; rowVersion: string; lines: PortalDeliveryLine[];
+}
 export interface PortalPoListItem { id: number; poNo: string; companyName: string; projectName: string; orderDate: string; expectedDeliveryDate: string | null; totalAmount: number; currencyCode: string; status: string }
 export interface PortalPoLine { lineNo: number; materialName: string; description: string | null; uomCode: string; quantity: number; unitPrice: number; vatRate: number; amount: number }
 export interface PortalPoDetail {

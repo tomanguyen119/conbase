@@ -19,6 +19,18 @@ public static class DeliveryStatus
     public static readonly string[] All = [Scheduled, InTransit, Delivered, Delayed, Cancelled];
     /// <summary>Still expected: counts against the open quantity of the order lines.</summary>
     public static readonly string[] Open = [Scheduled, Delayed, InTransit];
+
+    /// <summary>Status after moving the expected date: later than first promised → DELAYED, otherwise SCHEDULED; on its way stays IN_TRANSIT.</summary>
+    public static string AfterReschedule(DeliveryHeadRow head, DateOnly date) =>
+        head.Status == InTransit ? InTransit : date > (head.OriginalDate ?? head.ExpectedDate ?? date) ? Delayed : Scheduled;
+}
+
+/// <summary>What the supplier sees of a delivery on the portal: no internal users, documents or quantities received.</summary>
+public sealed record PortalDeliveryLine(int PoLineNo, string MaterialName, string UomCode, decimal PlannedQuantity, string? Note);
+public sealed record PortalDeliveryDto(long Id, string DeliveryNo, DateOnly? ExpectedDate, DateOnly? OriginalDate, DateOnly? ActualDate, string? Carrier,
+    string? VehicleNo, string? Note, string Status, string? DelayReason, string? CancelReason, DateTime? DispatchedAt, string RowVersion)
+{
+    public IReadOnlyList<PortalDeliveryLine> Lines { get; init; } = [];
 }
 
 public sealed record DeliveryLineDto(long Id, long PoLineId, int PoLineNo, long MaterialId, string MaterialCode, string MaterialName, string UomCode,
@@ -62,6 +74,9 @@ public interface IDeliveryRepository
     Task LinkReceiptAsync(long stockDocumentId, long deliveryId);
     /// <summary>Closes the open delivery a posted receipt was made for (DELIVERED, actual date = receipt date). Returns the delivery id, if any.</summary>
     Task<long?> CompleteByReceiptAsync(long stockDocumentId, DateOnly actualDate, long userId);
+    /// <summary>Deliveries of an order addressed to the partner and already sent to it (portal).</summary>
+    Task<IReadOnlyList<PortalDeliveryDto>> PortalListAsync(long tenantId, long partnerId, long poId);
+    Task<DeliveryHeadRow?> PortalHeadAsync(long tenantId, long partnerId, long id);
     /// <summary>Cancels open deliveries of the order with nothing left to deliver on any of their lines (received through other receipts).</summary>
     Task<int> CloseFulfilledAsync(long poId, long userId);
 }
@@ -142,8 +157,7 @@ public sealed class DeliveryService(IDeliveryRepository repo, IPurchaseOrderRepo
         if (!DeliveryStatus.Open.Contains(head.Status)) throw new BusinessRuleException("INVALID_STATUS", "Đợt giao đã nhận hoặc đã hủy.");
         if (date == head.ExpectedDate) throw ValidationException.For("expectedDate", "Ngày giao mới trùng ngày hiện tại.");
         if (date < clock.Today) throw ValidationException.For("expectedDate", "Ngày giao mới không được trước hôm nay.");
-        var status = head.Status == DeliveryStatus.InTransit ? DeliveryStatus.InTransit
-            : date > (head.OriginalDate ?? head.ExpectedDate ?? date) ? DeliveryStatus.Delayed : DeliveryStatus.Scheduled;
+        var status = DeliveryStatus.AfterReschedule(head, date);
         await db.InTransactionAsync(async () =>
         {
             var po = await LockPoAsync(head.PoId);
@@ -272,3 +286,91 @@ public sealed class DeliveryService(IDeliveryRepository repo, IPurchaseOrderRepo
         return (date, clean);
     }
 }
+
+/// <summary>
+/// Supplier side of the delivery schedule: on orders sent to it, the supplier confirms dispatch (vehicle, carrier) and reports a new date
+/// (reason required, later than first promised = delayed). The storekeeper and the buyer who made the order are told. Planning, quantities and
+/// cancelling stay with purchasing.
+/// </summary>
+public sealed class PortalDeliveryService(IDeliveryRepository repo, IPurchaseOrderRepository pos, Vendors.PortalContext portal, IDbSession db, IAuditService audit,
+    INotificationService notifications, IClock clock)
+{
+    private const string Entity = "pur.Delivery";
+
+    public async Task<IReadOnlyList<PortalDeliveryDto>> ListAsync(long poId)
+    {
+        var who = await portal.RequireAsync();
+        return await repo.PortalListAsync(who.TenantId, who.PartnerId, poId);
+    }
+
+    public async Task<PortalDeliveryDto> DispatchAsync(long id, DeliveryDispatchInput input)
+    {
+        var (who, head) = await HeadAsync(id);
+        var rv = Partners.PartnerService.ParseRowVersion(input.RowVersion);
+        if (head.Status is not (DeliveryStatus.Scheduled or DeliveryStatus.Delayed))
+            throw new BusinessRuleException("INVALID_STATUS", "Chỉ xác nhận xuất hàng cho đợt đang chờ giao.");
+        var carrier = AdminService.Optional(input.Carrier, "carrier", 150);
+        var vehicle = AdminService.Required(input.VehicleNo, "vehicleNo", 30);
+        await db.InTransactionAsync(async () =>
+        {
+            var po = await LockPoAsync(who, head.PoId);
+            if (!await repo.DispatchAsync(id, carrier, vehicle, rv, who.UserId))
+                throw new ConflictException("Đợt giao vừa được cập nhật. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
+            await audit.WriteAsync("PORTAL_DISPATCH", Entity, id, new { head.Status }, new { Status = DeliveryStatus.InTransit, carrier, vehicle, partnerId = who.PartnerId });
+            await NotifyAsync(po, $"NCC đã xuất hàng đợt {head.DeliveryNo} – đơn {po.PoNo}",
+                $"Dự kiến đến {head.ExpectedDate:dd/MM/yyyy}, xe {vehicle}." + (carrier is null ? "" : $" Đơn vị vận chuyển: {carrier}."));
+        });
+        return await ReloadAsync(who, head.PoId, id);
+    }
+
+    public async Task<PortalDeliveryDto> RescheduleAsync(long id, DeliveryRescheduleInput input)
+    {
+        var (who, head) = await HeadAsync(id);
+        var rv = Partners.PartnerService.ParseRowVersion(input.RowVersion);
+        var reason = AdminService.Required(input.Reason, "reason", 480);
+        var date = input.ExpectedDate ?? throw ValidationException.For("expectedDate", "Nhập ngày giao mới.");
+        if (!DeliveryStatus.Open.Contains(head.Status)) throw new BusinessRuleException("INVALID_STATUS", "Đợt giao đã nhận hoặc đã hủy.");
+        if (date == head.ExpectedDate) throw ValidationException.For("expectedDate", "Ngày giao mới trùng ngày hiện tại.");
+        if (date < clock.Today) throw ValidationException.For("expectedDate", "Ngày giao mới không được trước hôm nay.");
+        var status = DeliveryStatus.AfterReschedule(head, date);
+        await db.InTransactionAsync(async () =>
+        {
+            var po = await LockPoAsync(who, head.PoId);
+            if (!await repo.RescheduleAsync(id, date, status, $"NCC báo: {reason}", rv, who.UserId))
+                throw new ConflictException("Đợt giao vừa được cập nhật. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
+            await audit.WriteAsync("PORTAL_RESCHEDULE", Entity, id, new { head.ExpectedDate, head.Status },
+                new { ExpectedDate = date, Status = status, reason, partnerId = who.PartnerId });
+            await NotifyAsync(po, $"NCC báo đổi ngày giao {head.DeliveryNo} – đơn {po.PoNo}",
+                $"Ngày giao mới {date:dd/MM/yyyy} (trước: {head.ExpectedDate:dd/MM/yyyy}). Lý do: {reason}");
+        });
+        return await ReloadAsync(who, head.PoId, id);
+    }
+
+    private async Task<(Vendors.PortalIdentity Who, DeliveryHeadRow Head)> HeadAsync(long id)
+    {
+        var who = await portal.RequireAsync();
+        var head = await repo.PortalHeadAsync(who.TenantId, who.PartnerId, id) ?? throw new NotFoundException("Đợt giao hàng", id);
+        return (who, head);
+    }
+
+    private async Task<PoHeadRow> LockPoAsync(Vendors.PortalIdentity who, long poId)
+    {
+        var po = (await pos.GetHeadByIdAsync(who.TenantId, poId))!;
+        po = (await pos.GetHeadAsync(who.TenantId, po.CompanyId, poId, forUpdate: true))!;
+        if (po.SupplierPartnerId != who.PartnerId) throw new NotFoundException("Đợt giao hàng", poId);
+        if (po.Status is not (PoStatus.Sent or PoStatus.PartiallyReceived))
+            throw new BusinessRuleException("PO_NOT_DELIVERABLE", $"Đơn {po.PoNo} không còn chờ giao hàng.");
+        return po;
+    }
+
+    /// <summary>Storekeeper of the delivery warehouse (receiving inbox) and the buyer who made the order.</summary>
+    private async Task NotifyAsync(PoHeadRow po, string title, string body)
+    {
+        await PurchaseOrderHandler.NotifyKeeperAsync(pos, notifications, po.TenantId, po.CompanyId, po, title, body);
+        if (po.CreatedBy is { } buyer) await notifications.NotifyAsync(po.TenantId, [buyer], "PURCHASE", title, body, "pur.PurchaseOrder", po.Id);
+    }
+
+    private async Task<PortalDeliveryDto> ReloadAsync(Vendors.PortalIdentity who, long poId, long id) =>
+        (await repo.PortalListAsync(who.TenantId, who.PartnerId, poId)).Single(d => d.Id == id);
+}
+

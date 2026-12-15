@@ -133,6 +133,11 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 | GET | `/purchase-orders`, `/purchase-orders/{id}` | đơn của chính đối tác, trạng thái ≥ `SENT` |
 | GET / POST | `/files` (multipart `file`, `title`) | tệp của chính đối tác (tài liệu `CONFIDENTIAL`) |
 | GET | `/files/{id}/download` | tệp của đối tác khác → 404 |
+| GET | `/purchase-orders/{id}/deliveries` | đợt giao của đơn của mình (≥ `SENT`); không có trường nội bộ (người lập, phiếu kho) |
+| POST | `/deliveries/{id}/dispatch` `{carrier, vehicleNo, rowVersion}` | NCC xác nhận xuất hàng: **bắt buộc biển số xe**; đợt Đã lên lịch / Giao chậm → `IN_TRANSIT`; đơn phải `SENT` / `PARTIALLY_RECEIVED` |
+| POST | `/deliveries/{id}/reschedule` `{expectedDate, reason, rowVersion}` | NCC báo ngày giao mới: bắt buộc lý do (lưu "NCC báo: …"), ngày ≥ hôm nay và khác ngày hiện tại; sau hẹn ban đầu → `DELAYED`, hẹn ban đầu giữ nguyên |
+
+Đợt giao của đối tác khác → 404; người dùng cổng gọi `/api/deliveries/*` nội bộ → 403; `rowVersion` cũ → 409. Thủ kho kho nhận và người lập đơn được thông báo; ghi nhật ký `PORTAL_DISPATCH` / `PORTAL_RESCHEDULE`.
 
 ## CRM, đấu thầu, BOQ
 | Method | Đường dẫn | Quyền |

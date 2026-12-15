@@ -3,7 +3,7 @@ import type { ListParams, PagedResult } from '../types/api';
 import type { RfqDetail } from '../types/commercial';
 import type {
   BuyerRuleDto, ContractDetail, ContractInput, ContractListItem, FrameworkContractOption, GuaranteeInput, MyPurchaseTask, PlanLineAssignInput,
-  PurchasePlanCandidate, PurchasePlanDetail, PurchasePlanInput, PurchasePlanListItem, LedgerEntryDto, PoDetail, PoInput, PoListItem, PortalFileDto, PortalPoDetail, PortalPoListItem,
+  PurchasePlanCandidate, PurchasePlanDetail, PurchasePlanInput, PurchasePlanListItem, LedgerEntryDto, PoDetail, PoInput, PoListItem, PortalDeliveryDto, PortalFileDto, PortalPoDetail, PortalPoListItem,
   PoPaymentPosition, PrDetail, PrInput, PrListItem, ProjectCostSummary, SupplierRequestDetail, SupplierRequestInput, SupplierRequestListItem, VariationDetail, VariationInput, PriceAppendixDetail, PriceAppendixInput, DeliveryDto, DeliveryInput, WorkPackageDetail, WorkPackageInput, WorkPackageListItem, WorkPackageSources,
 } from '../types/procurement';
 
@@ -109,6 +109,9 @@ export const workPackageApi = {
 export const portalProcurementApi = {
   orders: (p: ListParams) => http.get<PagedResult<PortalPoListItem>>('/api/portal/purchase-orders', p),
   order: (id: number) => http.get<PortalPoDetail>(`/api/portal/purchase-orders/${id}`),
+  deliveries: (poId: number) => http.get<PortalDeliveryDto[]>(`/api/portal/purchase-orders/${poId}/deliveries`),
+  dispatch: (id: number, i: { carrier: string | null; vehicleNo: string | null; rowVersion: string }) => http.post<PortalDeliveryDto>(`/api/portal/deliveries/${id}/dispatch`, i),
+  reschedule: (id: number, i: { expectedDate: string; reason: string; rowVersion: string }) => http.post<PortalDeliveryDto>(`/api/portal/deliveries/${id}/reschedule`, i),
   files: (p: ListParams) => http.get<PagedResult<PortalFileDto>>('/api/portal/files', p),
   upload: (form: FormData) => http.post<PortalFileDto>('/api/portal/files', form),
   download: (id: number, name: string) => http.download(`/api/portal/files/${id}/download`, undefined, name),

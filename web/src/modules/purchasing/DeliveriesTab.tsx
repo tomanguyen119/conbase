@@ -89,6 +89,9 @@ export function DeliveriesTab({ po, canManage, canReceive, onReceive }: { po: Po
   );
 }
 
+/** The fields the reschedule / dispatch dialogs need: shared by the buyer screen and the supplier portal. */
+export type DeliveryRef = Pick<DeliveryDto, 'id' | 'deliveryNo' | 'expectedDate' | 'originalDate' | 'status' | 'carrier' | 'vehicleNo' | 'rowVersion'>;
+
 type LineState = { poLineId: number; label: string; uom: string; free: number; qty: string; note: string };
 
 function DeliveryDialog({ po, deliveries, delivery, open, onClose, onSaved }: { po: PoDetail; deliveries: DeliveryDto[]; delivery?: DeliveryDto; open: boolean; onClose: () => void; onSaved: () => void }) {
@@ -139,7 +142,7 @@ function DeliveryDialog({ po, deliveries, delivery, open, onClose, onSaved }: { 
           <Input type="date" value={f.expectedDate} min={today()} disabled={!!delivery} onChange={e => setF({ ...f, expectedDate: e.target.value })} /></Field>
         <Field label="Đơn vị vận chuyển" error={errs.carrier}><Input value={f.carrier} maxLength={150} onChange={e => setF({ ...f, carrier: e.target.value })} /></Field>
         <Field label="Biển số xe" error={errs.vehicleNo}><Input value={f.vehicleNo} maxLength={30} onChange={e => setF({ ...f, vehicleNo: e.target.value })} /></Field>
-        <Field label="Ghi chú" className="sm:col-span-3" error={errs.note}><Textarea rows={2} maxLength={1000} value={f.note} onChange={e => setF({ ...f, note: e.target.value })} /></Field>
+        <Field label="Ghi chú" hint="Nhà cung cấp xem được trên cổng nhà cung cấp" className="sm:col-span-3" error={errs.note}><Textarea rows={2} maxLength={1000} value={f.note} onChange={e => setF({ ...f, note: e.target.value })} /></Field>
       </div>
       <h3 className="mb-2 mt-4 text-sm font-semibold">Vật tư của đợt</h3>
       {lines.length === 0 ? <p className="text-sm text-ink-muted">Mọi dòng của đơn đã nhận đủ hoặc đã xếp vào đợt giao khác.</p> : (
@@ -154,7 +157,10 @@ function DeliveryDialog({ po, deliveries, delivery, open, onClose, onSaved }: { 
   );
 }
 
-function RescheduleDialog({ delivery, onClose, onSaved }: { delivery: DeliveryDto | null; onClose: () => void; onSaved: () => void }) {
+export function RescheduleDialog({ delivery, onClose, onSaved, submit = (id, b) => deliveryApi.reschedule(id, b), title = 'Đổi ngày giao', confirmLabel = 'Đổi ngày' }: {
+  delivery: DeliveryRef | null; onClose: () => void; onSaved: () => void;
+  submit?: (id: number, body: { expectedDate: string; reason: string; rowVersion: string }) => Promise<unknown>; title?: string; confirmLabel?: string;
+}) {
   const [f, setF] = useState({ date: '', reason: '' });
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -166,13 +172,13 @@ function RescheduleDialog({ delivery, onClose, onSaved }: { delivery: DeliveryDt
     if (!f.reason.trim()) fe.reason = 'Nhập lý do.';
     if (Object.keys(fe).length) { setErrs(fe); return; }
     setBusy(true); setErrs({});
-    try { await deliveryApi.reschedule(delivery!.id, { expectedDate: f.date, reason: f.reason.trim(), rowVersion: delivery!.rowVersion }); toast.success('Đã đổi ngày giao.'); onSaved(); onClose(); }
+    try { await submit(delivery!.id, { expectedDate: f.date, reason: f.reason.trim(), rowVersion: delivery!.rowVersion }); toast.success('Đã đổi ngày giao.'); onSaved(); onClose(); }
     catch (e) { if (e instanceof HttpError) setErrs({ ...e.fieldErrors, _: e.message }); else toast.error(e); } finally { setBusy(false); }
   };
   return (
-    <Modal open={!!delivery} onClose={onClose} size="sm" title={`Đổi ngày giao ${delivery?.deliveryNo ?? ''}`}
+    <Modal open={!!delivery} onClose={onClose} size="sm" title={`${title} ${delivery?.deliveryNo ?? ''}`}
       description={`Hẹn ban đầu: ${fmtDate(delivery?.originalDate ?? delivery?.expectedDate)}. Ngày sau hẹn ban đầu chuyển đợt sang “Giao chậm”.`}
-      footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={busy} onClick={save}>Đổi ngày</Button></>}>
+      footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={busy} onClick={save}>{confirmLabel}</Button></>}>
       {errs._ && <Alert tone="danger" className="mb-3">{errs._}</Alert>}
       <div className="space-y-4">
         <Field label="Ngày giao mới" required error={errs.expectedDate}><Input type="date" min={today()} value={f.date} onChange={e => setF({ ...f, date: e.target.value })} /></Field>
@@ -183,24 +189,29 @@ function RescheduleDialog({ delivery, onClose, onSaved }: { delivery: DeliveryDt
   );
 }
 
-function DispatchDialog({ delivery, onClose, onSaved }: { delivery: DeliveryDto | null; onClose: () => void; onSaved: () => void }) {
+export function DispatchDialog({ delivery, onClose, onSaved, submit = (id, b) => deliveryApi.dispatch(id, b), vehicleRequired = false, title = 'Nhà cung cấp đã xuất hàng –' }: {
+  delivery: DeliveryRef | null; onClose: () => void; onSaved: () => void;
+  submit?: (id: number, body: { carrier: string | null; vehicleNo: string | null; rowVersion: string }) => Promise<unknown>; vehicleRequired?: boolean; title?: string;
+}) {
   const [f, setF] = useState({ carrier: '', vehicleNo: '' });
   const [err, setErr] = useState<string>();
+  const [vehicleErr, setVehicleErr] = useState<string>();
   const [busy, setBusy] = useState(false);
-  useLayoutEffect(() => { if (delivery) { setF({ carrier: delivery.carrier ?? '', vehicleNo: delivery.vehicleNo ?? '' }); setErr(undefined); } }, [delivery]);
+  useLayoutEffect(() => { if (delivery) { setF({ carrier: delivery.carrier ?? '', vehicleNo: delivery.vehicleNo ?? '' }); setErr(undefined); setVehicleErr(undefined); } }, [delivery]);
   const save = async () => {
-    setBusy(true); setErr(undefined);
-    try { await deliveryApi.dispatch(delivery!.id, { carrier: f.carrier.trim() || null, vehicleNo: f.vehicleNo.trim() || null, rowVersion: delivery!.rowVersion }); toast.success('Đã ghi nhận xuất hàng.'); onSaved(); onClose(); }
-    catch (e) { setErr(e instanceof HttpError ? e.message : String(e)); } finally { setBusy(false); }
+    if (vehicleRequired && !f.vehicleNo.trim()) { setVehicleErr('Nhập biển số xe để thủ kho đón hàng.'); return; }
+    setBusy(true); setErr(undefined); setVehicleErr(undefined);
+    try { await submit(delivery!.id, { carrier: f.carrier.trim() || null, vehicleNo: f.vehicleNo.trim() || null, rowVersion: delivery!.rowVersion }); toast.success('Đã ghi nhận xuất hàng.'); onSaved(); onClose(); }
+    catch (e) { if (e instanceof HttpError) { setErr(e.message); setVehicleErr(e.fieldErrors?.vehicleNo); } else setErr(String(e)); } finally { setBusy(false); }
   };
   return (
-    <Modal open={!!delivery} onClose={onClose} size="sm" title={`Nhà cung cấp đã xuất hàng – ${delivery?.deliveryNo ?? ''}`}
+    <Modal open={!!delivery} onClose={onClose} size="sm" title={`${title} ${delivery?.deliveryNo ?? ''}`}
       description="Đợt giao chuyển sang “Đang vận chuyển”; thủ kho được báo biển số xe để đón hàng."
       footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={busy} onClick={save}>Xác nhận</Button></>}>
       {err && <Alert tone="danger" className="mb-3">{err}</Alert>}
       <div className="space-y-4">
         <Field label="Đơn vị vận chuyển"><Input value={f.carrier} maxLength={150} onChange={e => setF({ ...f, carrier: e.target.value })} /></Field>
-        <Field label="Biển số xe"><Input value={f.vehicleNo} maxLength={30} onChange={e => setF({ ...f, vehicleNo: e.target.value })} /></Field>
+        <Field label="Biển số xe" required={vehicleRequired} error={vehicleErr}><Input value={f.vehicleNo} maxLength={30} onChange={e => setF({ ...f, vehicleNo: e.target.value })} /></Field>
       </div>
     </Modal>
   );

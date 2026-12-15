@@ -144,7 +144,7 @@ Luồng chuẩn:
 | Hợp đồng nguyên tắc → đơn hàng lấy giá hợp đồng | ✅ | HĐ cung cấp "nguyên tắc" có bảng giá + hạn mức (V032); đơn hàng chọn HĐ, giá/VAT lấy từ HĐ; kiểm soát KL tối đa từng vật tư và hạn mức lũy kế; HĐ không ghi sổ (đơn hàng ghi) | ~~Phụ lục điều chỉnh giá~~ (xong, V034) |
 | Duyệt đơn hàng → sổ cam kết | ✅ | Quy trình PURCHASE_ORDER, ghi chi phí cam kết | – |
 | Thông báo thủ kho công trình | ✅ | Đơn hàng có kho nhận (mặc định kho công trình của dự án); duyệt đơn và gửi NCC → thông báo thủ kho; màn hình "Đơn hàng chờ nhận" | – |
-| Theo dõi giao hàng | ✅ | Đợt giao theo đơn hàng (V034): số lượng từng dòng, ngày hẹn, vận chuyển; xuất hàng / đổi ngày có lý do (giao chậm) / hủy; thủ kho được báo và nhập kho theo đợt; ghi sổ phiếu nhập đóng đợt với ngày thực nhận; tỷ lệ đúng hạn tính theo hẹn ban đầu | NCC tự cập nhật trên cổng nhà cung cấp |
+| Theo dõi giao hàng | ✅ | Đợt giao theo đơn hàng (V034): số lượng từng dòng, ngày hẹn, vận chuyển; xuất hàng / đổi ngày có lý do (giao chậm) / hủy; thủ kho được báo và nhập kho theo đợt; ghi sổ phiếu nhập đóng đợt với ngày thực nhận; tỷ lệ đúng hạn tính theo hẹn ban đầu; NCC tự xác nhận xuất hàng / báo đổi ngày trên cổng | — |
 | Đề nghị thanh toán nhà cung cấp | ✅ | Đề nghị tạm ứng / thanh toán / quyết toán theo đơn hàng (V033, quy trình SUPPLIER_PAYMENT): tạm ứng → khoản phải trả; thanh toán theo hóa đơn có thu hồi tạm ứng; quyết toán đối chiếu nhận – giảm giá – hóa đơn rồi đóng đơn; tiền chi qua kế hoạch thanh toán → lệnh chi | Theo hợp đồng NCC (nhiều đơn) vẫn đi qua Hồ sơ thanh toán của hợp đồng |
 
 ## 5. Luồng Nhập kho công trình
@@ -268,5 +268,5 @@ Mỗi giai đoạn không phá chức năng đang chạy.
 - **Đợt giao hàng**: phòng mua tách đơn đã duyệt thành các đợt (GH-01, GH-02…) – không vượt phần chưa nhận / chưa xếp đợt; thủ kho kho nhận được thông báo khi lập, NCC xuất hàng (biển số xe), đổi ngày (có lý do, sau hẹn ban đầu là "giao chậm"), hủy. Thủ kho nhập kho theo đợt từ "Đơn hàng chờ nhận" hoặc tab Giao hàng; ghi sổ phiếu nhập đóng đợt với ngày thực nhận. Đợt không còn gì để giao (đã nhận qua phiếu khác) tự đóng.
   - Tỷ lệ giao đúng hạn của NCC (benchmark) so ngày thực nhận với ngày hẹn ban đầu, không phải ngày đã dời.
 - Không trùng chức năng: dùng lại `ctr.Appendix` (phụ lục) và `pur.Delivery` / `inv.StockDocument.DeliveryId` có sẵn; nhập kho vẫn qua chứng từ kho như trước (đơn giao một lần không bắt buộc lập đợt).
-- Chưa làm: NCC tự xác nhận xuất hàng trên cổng nhà cung cấp.
+- **NCC tự cập nhật trên cổng nhà cung cấp** (không cần migration): khi đơn đã gửi, NCC thấy lịch giao trong chi tiết đơn, xác nhận xuất hàng (bắt buộc biển số xe) hoặc báo ngày giao mới kèm lý do; thủ kho và người lập đơn được thông báo. Dùng lại `pur.Delivery` và cùng quy tắc trạng thái với màn hình nội bộ (sau hẹn ban đầu → Giao chậm; tỷ lệ đúng hạn vẫn theo hẹn ban đầu). NCC chỉ thấy đợt của đơn của mình.
 

@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, Upload } from 'lucide-react';
+import { CalendarClock, Download, Truck, Upload } from 'lucide-react';
 import { Alert, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, IconButton, Input, Modal, PageLoader, toast } from '../../design-system';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
@@ -11,10 +11,11 @@ import { useListState } from '../../hooks/useListState';
 import { portalProcurementApi } from '../../services/procurementApi';
 import { HttpError } from '../../services/http';
 import { useCrumb } from '../../stores/breadcrumbStore';
-import type { PortalFileDto, PortalPoListItem } from '../../types/procurement';
+import type { PortalDeliveryDto, PortalFileDto, PortalPoListItem } from '../../types/procurement';
 import { fmtDate, fmtDateTime, fmtFileSize, fmtMoney, fmtNumber } from '../../utils/format';
-import { poStatus } from '../../utils/labels';
+import { deliveryStatus, poStatus } from '../../utils/labels';
 import { Info } from '../../modules/purchasing/shared';
+import { DispatchDialog, RescheduleDialog } from '../../modules/purchasing/DeliveriesTab';
 
 export function PortalOrdersPage() {
   const nav = useNavigate();
@@ -58,7 +59,7 @@ export function PortalOrderDetailPage() {
     <>
       <PageHeader title={`Đơn đặt hàng ${o.poNo}`} meta={<LabelBadge map={poStatus} status={o.status} dot />} subtitle={<><Link to="/portal/orders" className="text-primary hover:underline">Đơn đặt hàng</Link> · {o.companyName}</>} />
       <div className="grid gap-4 xl:grid-cols-3">
-        <Card className="xl:col-span-2">
+        <Card className="min-w-0 xl:col-span-2">
           <CardHeader title="Hàng đặt" />
           <div className="overflow-x-auto"><table className="w-full text-left text-sm">
             <caption className="sr-only">Hàng trong đơn đặt hàng</caption>
@@ -82,7 +83,54 @@ export function PortalOrderDetailPage() {
           <Info label="Điều khoản thanh toán">{o.paymentTerms}</Info>
         </dl></CardBody></Card>
       </div>
+      <PortalDeliveries poId={o.id} poStatus={o.status} />
     </>
+  );
+}
+
+const PORTAL_OPEN = ['SCHEDULED', 'DELAYED'];
+const PORTAL_DELIVERABLE_PO = ['SENT', 'PARTIALLY_RECEIVED'];
+
+/**
+ * Delivery schedule the buyer planned for this order. The supplier confirms dispatch (vehicle plate so the storekeeper can meet the truck) or reports
+ * a new date with a reason; both notify the storekeeper and the buyer. On-time rate is measured against the date first promised.
+ */
+function PortalDeliveries({ poId, poStatus: status }: { poId: number; poStatus: string }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['portal-deliveries', poId], queryFn: () => portalProcurementApi.deliveries(poId) });
+  const [dispatch, setDispatch] = useState<PortalDeliveryDto | null>(null);
+  const [move, setMove] = useState<PortalDeliveryDto | null>(null);
+  const reload = () => qc.invalidateQueries({ queryKey: ['portal-deliveries', poId] });
+  const canAct = PORTAL_DELIVERABLE_PO.includes(status);
+  const list = q.data ?? [];
+  return (
+    <Card className="mt-4">
+      <CardHeader title="Lịch giao hàng" subtitle="Các đợt giao bên mua đã lập. Xác nhận khi xe đã xuất hàng, hoặc báo ngày giao mới kèm lý do; thủ kho và người mua được thông báo ngay." />
+      {q.isLoading ? <PageLoader /> : q.error ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : list.length === 0
+        ? <EmptyState icon={<Truck className="h-6 w-6" />} title="Chưa có đợt giao" description="Bên mua chưa chia đơn thành các đợt giao: giao theo ngày dự kiến của đơn." />
+        : <ul className="divide-y divide-line">{list.map(d => (
+          <li key={d.id} className="px-4 py-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">{d.deliveryNo}</span><LabelBadge map={deliveryStatus} status={d.status} />
+              <span className="text-sm">{d.status === 'DELIVERED' ? <>Đã nhận ngày {fmtDate(d.actualDate)}</> : <>Giao {fmtDate(d.expectedDate)}</>}
+                {d.originalDate && d.originalDate !== d.expectedDate && <span className="text-ink-muted"> (hẹn ban đầu {fmtDate(d.originalDate)})</span>}</span>
+              {(d.carrier || d.vehicleNo) && <span className="text-sm text-ink-muted">· {[d.carrier, d.vehicleNo && `xe ${d.vehicleNo}`].filter(Boolean).join(', ')}</span>}
+              {canAct && PORTAL_OPEN.includes(d.status) && <span className="ml-auto flex flex-wrap gap-2">
+                <Button size="sm" icon={<Truck className="h-4 w-4" />} onClick={() => setDispatch(d)}>Xác nhận xuất hàng</Button>
+                <Button size="sm" variant="secondary" icon={<CalendarClock className="h-4 w-4" />} onClick={() => setMove(d)}>Báo đổi ngày giao</Button>
+              </span>}
+            </div>
+            {d.delayReason && <p className="mt-1 text-xs text-warning">Lý do đổi ngày: {d.delayReason}</p>}
+            {d.cancelReason && <p className="mt-1 text-xs text-ink-muted">Lý do hủy: {d.cancelReason}</p>}
+            {d.dispatchedAt && <p className="mt-1 text-xs text-ink-muted">Xuất hàng lúc {fmtDateTime(d.dispatchedAt)}</p>}
+            <ul className="mt-2 grid gap-1 text-sm sm:grid-cols-2">{d.lines.map(l => (
+              <li key={l.poLineNo} className="flex gap-2"><span className="font-mono text-xs text-ink-muted">#{l.poLineNo}</span><span className="min-w-0 flex-1 truncate">{l.materialName}</span>
+                <span className="whitespace-nowrap tabular-nums">{fmtNumber(l.plannedQuantity)} {l.uomCode}</span></li>))}</ul>
+            {d.note && <p className="mt-1 text-xs text-ink-muted">Ghi chú bên mua: {d.note}</p>}
+          </li>))}</ul>}
+      <DispatchDialog delivery={dispatch} onClose={() => setDispatch(null)} onSaved={reload} submit={portalProcurementApi.dispatch} vehicleRequired title="Xác nhận xuất hàng –" />
+      <RescheduleDialog delivery={move} onClose={() => setMove(null)} onSaved={reload} submit={portalProcurementApi.reschedule} title="Báo đổi ngày giao" confirmLabel="Gửi bên mua" />
+    </Card>
   );
 }
 

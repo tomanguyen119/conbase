@@ -96,8 +96,14 @@ public sealed class RfqsController(RfqService svc) : ApiControllerBase
 /// <summary>Supplier / subcontractor portal. Services refuse internal accounts and filter every query by the caller's partner.</summary>
 [Route("api/portal")]
 public sealed class PortalController(VendorPortalService vendor, PortalRfqService rfqs, Conbase.Application.Purchasing.PortalPoService orders,
-    Conbase.Application.Documents.PortalFileService files) : ApiControllerBase
+    Conbase.Application.Documents.PortalFileService files, Conbase.Application.Purchasing.PortalDeliveryService deliveries) : ApiControllerBase
 {
+    [HttpGet("purchase-orders/{id:long}/deliveries")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<Conbase.Application.Purchasing.PortalDeliveryDto>>>> Deliveries(long id) => Ok(await deliveries.ListAsync(id));
+    [HttpPost("deliveries/{id:long}/dispatch")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Purchasing.PortalDeliveryDto>>> Dispatch(long id, Conbase.Application.Purchasing.DeliveryDispatchInput input) => Ok(await deliveries.DispatchAsync(id, input));
+    [HttpPost("deliveries/{id:long}/reschedule")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Purchasing.PortalDeliveryDto>>> Reschedule(long id, Conbase.Application.Purchasing.DeliveryRescheduleInput input) => Ok(await deliveries.RescheduleAsync(id, input));
     [HttpGet("files")] public async Task<ActionResult<ApiResponse<PagedResult<Conbase.Application.Documents.PortalFileDto>>>> Files([FromQuery] ListQuery q) => Ok(await files.ListAsync(q));
 
     [HttpPost("files"), RequestSizeLimit(Conbase.Application.Documents.DocumentService.MaxFileSize + 1024 * 1024), Consumes("multipart/form-data")]

@@ -291,4 +291,92 @@ public class PriceAppendixDeliveryTests(ConbaseFactory f)
         }));
         Assert.Equal("GH-02", again.DeliveryNo);
     }
+
+    [Fact]
+    public async Task Supplier_confirms_dispatch_and_reports_a_new_date_on_the_portal_only_for_its_own_sent_orders()
+    {
+        var admin = await f.LoginAsync();
+        var director = await Commercial.DirectorAsync(f, admin);
+        var project = await Fin.ActiveProjectAsync(f, admin, director);
+        var cement = await Commercial.ActiveMaterialAsync(admin, "Xi măng PCB40", "BAO");
+        var (s, portal) = await Commercial.SupplierAsync(f, admin, "NCC cổng giao hàng");
+        var (_, other) = await Commercial.SupplierAsync(f, admin, "NCC khác");
+        var keeperUser = await TestData.CreateUserAsync(f, admin, "thukho", [("WAREHOUSE", "TENANT", null)]);
+        var site = await admin.OkAsync(admin.PostAsync<WarehouseDetail>("/api/warehouses", new
+        {
+            warehouseName = "Kho công trình " + TestData.Unique("W"), warehouseType = "SITE", projectId = project.Id, keeperUserId = keeperUser.Id,
+        }));
+        var po = await admin.OkAsync(admin.PostAsync<PoDetail>("/api/purchase-orders", new
+        {
+            projectId = project.Id, supplierPartnerId = s.PartnerId, currencyCode = "VND", deliveryWarehouseId = site.Id,
+            lines = new[] { new { materialId = cement.Id, quantity = 100m, unitPrice = 90_000m, vatRate = 8m } },
+        }));
+        po = await admin.OkAsync(admin.PostAsync<PoDetail>($"/api/purchase-orders/{po.Id}/submit", null));
+        await Commercial.ApproveAsync(director, po.WorkflowInstanceId!.Value);
+        var lineId = po.Lines.Single().Id;
+        var d1 = await admin.OkAsync(admin.PostAsync<DeliveryDto>($"/api/purchase-orders/{po.Id}/deliveries", new
+        {
+            expectedDate = Today.AddDays(2), note = "Giao giờ hành chính", lines = new[] { new { poLineId = lineId, plannedQuantity = 60m } },
+        }));
+        var d2 = await admin.OkAsync(admin.PostAsync<DeliveryDto>($"/api/purchase-orders/{po.Id}/deliveries", new
+        {
+            expectedDate = Today.AddDays(6), lines = new[] { new { poLineId = lineId, plannedQuantity = 40m } },
+        }));
+
+        // not visible before the order is sent to the supplier
+        Assert.Empty(await portal.OkAsync(portal.GetAsync<List<PortalDeliveryDto>>($"/api/portal/purchase-orders/{po.Id}/deliveries")));
+        Assert.Equal(HttpStatusCode.NotFound, (await portal.PostAsync<PortalDeliveryDto>($"/api/portal/deliveries/{d1.Id}/dispatch", new
+        {
+            vehicleNo = "29C-1", rowVersion = d1.RowVersion,
+        })).Status);
+        await admin.OkAsync(admin.PostAsync<PoDetail>($"/api/purchase-orders/{po.Id}/send", null));
+
+        var list = await portal.OkAsync(portal.GetAsync<List<PortalDeliveryDto>>($"/api/portal/purchase-orders/{po.Id}/deliveries"));
+        Assert.Equal(["GH-01", "GH-02"], list.Select(x => x.DeliveryNo));
+        Assert.Equal((60m, "Giao giờ hành chính"), (list[0].Lines.Single().PlannedQuantity, list[0].Note));
+        // another supplier sees and touches nothing; internal endpoints stay closed to the portal
+        Assert.Empty(await other.OkAsync(other.GetAsync<List<PortalDeliveryDto>>($"/api/portal/purchase-orders/{po.Id}/deliveries")));
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PostAsync<PortalDeliveryDto>($"/api/portal/deliveries/{d1.Id}/dispatch", new
+        {
+            vehicleNo = "29C-1", rowVersion = list[0].RowVersion,
+        })).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await portal.GetAsync<List<DeliveryDto>>($"/api/purchase-orders/{po.Id}/deliveries")).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await portal.PostAsync<DeliveryDto>($"/api/deliveries/{d1.Id}/cancel", new { reason = "x" })).Status);
+
+        // dispatch needs the vehicle; the keeper and the buyer are told
+        var keeperBefore = await NotificationsAsync(keeperUser.Id, "pur.PurchaseOrder", po.Id);
+        Assert.Equal(HttpStatusCode.BadRequest, (await portal.PostAsync<PortalDeliveryDto>($"/api/portal/deliveries/{d1.Id}/dispatch", new
+        {
+            carrier = "Xe nhà", rowVersion = list[0].RowVersion,
+        })).Status);
+        var sent = await portal.OkAsync(portal.PostAsync<PortalDeliveryDto>($"/api/portal/deliveries/{d1.Id}/dispatch", new
+        {
+            carrier = "Xe nhà máy", vehicleNo = "51D-678.90", rowVersion = list[0].RowVersion,
+        }));
+        Assert.Equal(("IN_TRANSIT", "51D-678.90"), (sent.Status, sent.VehicleNo));
+        Assert.Equal(keeperBefore + 1, await NotificationsAsync(keeperUser.Id, "pur.PurchaseOrder", po.Id));
+        var internalView = await admin.OkAsync(admin.GetAsync<DeliveryDto>($"/api/deliveries/{d1.Id}"));
+        Assert.NotNull(internalView.DispatchedByName);
+        // a stale copy is refused
+        Assert.Equal(HttpStatusCode.Conflict, (await portal.PostAsync<PortalDeliveryDto>($"/api/portal/deliveries/{d2.Id}/reschedule", new
+        {
+            expectedDate = Today.AddDays(9), reason = "Hết xe", rowVersion = d1.RowVersion,
+        })).Status);
+
+        // reporting a later date than first promised: delayed, reason kept with its source
+        Assert.Equal(HttpStatusCode.BadRequest, (await portal.PostAsync<PortalDeliveryDto>($"/api/portal/deliveries/{d2.Id}/reschedule", new
+        {
+            expectedDate = Today.AddDays(9), rowVersion = list[1].RowVersion,
+        })).Status);
+        var moved = await portal.OkAsync(portal.PostAsync<PortalDeliveryDto>($"/api/portal/deliveries/{d2.Id}/reschedule", new
+        {
+            expectedDate = Today.AddDays(9), reason = "Nhà máy bảo trì", rowVersion = list[1].RowVersion,
+        }));
+        Assert.Equal(("DELAYED", Today.AddDays(9), Today.AddDays(6), "NCC báo: Nhà máy bảo trì"), (moved.Status, moved.ExpectedDate, moved.OriginalDate, moved.DelayReason));
+        Assert.True(await NotificationsAsync(po.CreatedBy!.Value, "pur.PurchaseOrder", po.Id) >= 2); // the buyer heard of both
+        Assert.Equal("INVALID_STATUS", (await portal.PostAsync<PortalDeliveryDto>($"/api/portal/deliveries/{d1.Id}/dispatch", new
+        {
+            vehicleNo = "51D-1", rowVersion = sent.RowVersion,
+        })).Error!.Code);
+    }
 }

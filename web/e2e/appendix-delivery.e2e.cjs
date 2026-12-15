@@ -2,7 +2,8 @@
  * Procurement round 3 end-to-end against a running stack (API + web). No mocks.
  *   BASE_URL=http://localhost:5173 TENANT=DEMO ADMIN_USER=admin ADMIN_PASS=... node e2e/appendix-delivery.e2e.cjs
  * Framework contract → price appendix PL-01 in the UI (approved) → order takes the new price → buyer splits it into two deliveries,
- * dispatches one and delays the other (UI) → keeper receives the dispatched one from the inbox (UI) → posting closes it DELIVERED.
+ * sends it → the supplier confirms dispatch of one and reports a new date for the other in the supplier portal (UI) → the buyer sees both →
+ * keeper receives the dispatched one from the inbox (UI) → posting closes it DELIVERED.
  * Desktop + mobile screenshots; fails on console errors, 5xx or mobile overflow.
  */
 const { chromium, devices } = require('playwright');
@@ -32,13 +33,14 @@ const step = s => console.log(`✔ ${s}`);
 const shot = (p, name, full = false) => p.screenshot({ path: `${OUT}/${name}.png`, fullPage: full });
 const assert = (c, msg) => { if (!c) throw new Error(`ASSERT: ${msg}`); };
 
-async function login(page, user, pass) {
+async function login(page, user, pass, portal = false) {
   await page.goto(`${BASE}/login`);
   await page.getByLabel('Mã doanh nghiệp').fill(TENANT);
   await page.getByLabel('Tên đăng nhập').fill(user);
   await page.getByLabel(/^Mật khẩu\*?$/).fill(pass);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
-  await page.getByRole('heading', { name: 'Bảng điều khiển' }).waitFor();
+  if (portal) await page.waitForURL(`${BASE}/portal`);
+  else await page.getByRole('heading', { name: 'Bảng điều khiển' }).waitFor();
 }
 async function toastText(page, text) { await page.getByRole('status').filter({ hasText: text }).first().waitFor({ timeout: 15000 }); }
 async function call(token, method, url, body) {
@@ -72,8 +74,10 @@ async function vendor(token, name) {
   const tax = '0' + String(Math.floor(100_000_000 + Math.random() * 899_999_999));
   await api('', 'POST', '/api/public/vendor-registrations', { tenantCode: TENANT, companyName: name, taxCode: tax, email: `${tax}@example.vn`, vendorType: 'SUPPLIER', phone: '0900000000' });
   const reg = (await api(token, 'GET', `/api/vendors/registrations?search=${tax}`)).items[0];
-  const ok = await api(token, 'POST', `/api/vendors/registrations/${reg.id}/approve`, { createPortalUser: false });
-  return { partnerId: ok.partnerId };
+  const ok = await api(token, 'POST', `/api/vendors/registrations/${reg.id}/approve`, { createPortalUser: true });
+  const t = await loginApi(ok.portalUserName, ok.temporaryPassword);
+  await api(t, 'POST', '/api/auth/change-password', { currentPassword: ok.temporaryPassword, newPassword: NEW_PASS });
+  return { partnerId: ok.partnerId, user: ok.portalUserName, token: await loginApi(ok.portalUserName, NEW_PASS) };
 }
 const idFrom = (page, seg) => Number(new URL(page.url()).pathname.split(`/${seg}/`)[1]);
 
@@ -160,28 +164,49 @@ const idFrom = (page, seg) => Number(new URL(page.url()).pathname.split(`/${seg}
   assert(await d.getByLabel(/^Số lượng giao/).inputValue() === '150', 'second delivery prefilled with the 150 left');
   await d.getByRole('button', { name: 'Lập đợt giao' }).click();
   await toastText(page, 'Đã lập đợt giao GH-02');
-  const first = page.getByRole('listitem').filter({ hasText: 'GH-01' }).first();
-  await first.getByRole('button', { name: 'Đã xuất hàng' }).click();
-  d = page.getByRole('dialog');
-  await d.getByLabel('Biển số xe').fill('29C-123.45');
+  assert((await api(supplier.token, 'GET', `/api/portal/purchase-orders/${po.id}/deliveries`)).length === 0, 'supplier sees no delivery before the order is sent');
+  await api(token, 'POST', `/api/purchase-orders/${po.id}/send`);
+  step('order 350 bao @ 90.000 split into GH-01 (200) and GH-02 (150), then sent to the supplier');
+
+  // ---- 2b. Supplier portal: confirm dispatch, report a new date ----------------------------------------------------------------
+  const sctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, deviceScaleFactor: 1, locale: 'vi-VN' });
+  const sp = await sctx.newPage(); watch(sp, 'supplier');
+  await login(sp, supplier.user, NEW_PASS, true);
+  await sp.goto(`${BASE}/portal/orders/${po.id}`);
+  await sp.getByRole('heading', { name: 'Lịch giao hàng' }).waitFor();
+  const s1 = sp.getByRole('listitem').filter({ hasText: 'GH-01' }).first();
+  await s1.getByRole('button', { name: 'Xác nhận xuất hàng' }).click();
+  d = sp.getByRole('dialog');
   await d.getByRole('button', { name: 'Xác nhận' }).click();
-  await toastText(page, 'Đã ghi nhận xuất hàng');
-  await first.getByText('Đang vận chuyển').waitFor();
-  const second = page.getByRole('listitem').filter({ hasText: 'GH-02' }).first();
-  await second.getByRole('button', { name: 'Đổi ngày' }).click();
-  d = page.getByRole('dialog');
+  await d.getByText('Nhập biển số xe để thủ kho đón hàng.').waitFor();
+  await d.getByLabel(/Biển số xe/).fill('29C-123.45');
+  await shot(sp, 'gh-05a-portal-dispatch');
+  await d.getByRole('button', { name: 'Xác nhận' }).click();
+  await toastText(sp, 'Đã ghi nhận xuất hàng');
+  await s1.getByText('Đang vận chuyển').waitFor();
+  const s2 = sp.getByRole('listitem').filter({ hasText: 'GH-02' }).first();
+  await s2.getByRole('button', { name: 'Báo đổi ngày giao' }).click();
+  d = sp.getByRole('dialog');
   await d.getByLabel(/Ngày giao mới/).fill(plus(10));
   await d.getByText(/giao chậm so với hẹn ban đầu/).waitFor();
   await d.getByLabel(/Lý do/).fill('Nhà máy bảo trì lò');
-  await d.getByRole('button', { name: 'Đổi ngày' }).click();
-  await toastText(page, 'Đã đổi ngày giao');
-  await second.getByText('Giao chậm').waitFor();
+  await d.getByRole('button', { name: 'Gửi bên mua' }).click();
+  await toastText(sp, 'Đã đổi ngày giao');
+  await s2.getByText('Giao chậm').waitFor();
+  await s2.getByText(/NCC báo: Nhà máy bảo trì lò/).waitFor();
+  assert(await s1.getByRole('button').count() === 0, 'no action left on a dispatched delivery in the portal');
+  await shot(sp, 'gh-05b-portal-deliveries', true);
+  const buyerNotes = await api(token, 'GET', '/api/notifications?pageSize=50');
+  assert(buyerNotes.items.some(n => /NCC báo đổi ngày giao GH-02/.test(n.title)), 'buyer notified of the new date');
+  await page.goto(`${BASE}/purchase-orders/${po.id}?tab=deliveries`);
+  await page.getByRole('listitem').filter({ hasText: 'GH-01' }).first().getByText('Đang vận chuyển').waitFor();
+  await page.getByRole('listitem').filter({ hasText: 'GH-02' }).first().getByText(/NCC báo: Nhà máy bảo trì lò/).waitFor();
   await shot(page, 'gh-05-deliveries', true);
-  step('order 350 bao @ 90.000 split into GH-01 (200, dispatched) and GH-02 (150, delayed with reason)');
+  step('supplier confirmed GH-01 dispatch (plate required) and moved GH-02 with a reason in the portal; buyer notified and sees both');
 
   // ---- 3. Keeper receives the shipment from the inbox ------------------------------------------------------------------------
   const notes = await api(keeper.token, 'GET', '/api/notifications?pageSize=50');
-  assert(notes.items.some(n => /GH-01/.test(n.title)), 'keeper notified about GH-01');
+  assert(notes.items.some(n => /NCC đã xuất hàng đợt GH-01/.test(n.title)), 'keeper notified that the supplier dispatched GH-01');
   const kctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: 'vi-VN' });
   const kp = await kctx.newPage(); watch(kp, 'keeper');
   await login(kp, keeper.userName, NEW_PASS);
@@ -210,6 +235,13 @@ const idFrom = (page, seg) => Number(new URL(page.url()).pathname.split(`/${seg}
 
   // ---- 4. Mobile ----------------------------------------------------------------------------------------------------------------
   const mctx = await browser.newContext({ ...devices['iPhone 13'], locale: 'vi-VN' });
+  const msp = await (await browser.newContext({ ...devices['iPhone 13'], locale: 'vi-VN' })).newPage(); watch(msp, 'mobile-supplier');
+  await login(msp, supplier.user, NEW_PASS, true);
+  await msp.goto(`${BASE}/portal/orders/${po.id}`);
+  await msp.getByRole('heading', { name: 'Lịch giao hàng' }).waitFor();
+  const sover = await msp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  if (sover > 1) problems.push(`[mobile-supplier] horizontal overflow ${sover}px on portal order`);
+  await shot(msp, 'gh-m0-portal-deliveries', true);
   const mp = await mctx.newPage(); watch(mp, 'mobile');
   await login(mp, ADMIN, ADMIN_PASS);
   for (const [url, name] of [[`/purchase-orders/${po.id}?tab=deliveries`, 'gh-m1-deliveries'], [`/contracts/${contract.id}?tab=appendices&appendix=${apxId}`, 'gh-m2-appendix'], ['/pending-receipts', 'gh-m3-pending']]) {

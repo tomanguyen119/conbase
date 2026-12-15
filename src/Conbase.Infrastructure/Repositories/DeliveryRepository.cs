@@ -132,5 +132,39 @@ public sealed class DeliveryRepository(IDbSession db) : RepositoryBase(db), IDel
           AND NOT EXISTS (SELECT 1 FROM inv.StockDocument x WHERE x.DeliveryId = d.Id AND x.Status = N'DRAFT' AND x.IsDeleted = 0)
         """, new { poId, userId });
 
+    /// <summary>Same visibility as the supplier's orders on the portal: sent to the partner (or later).</summary>
+    private const string PortalPo = "po.TenantId = @tenantId AND po.SupplierPartnerId = @partnerId AND po.IsDeleted = 0 AND po.Status IN (N'SENT', N'PARTIALLY_RECEIVED', N'RECEIVED', N'CLOSED')";
+
+    private sealed record PortalLineRow(long DeliveryId, int PoLineNo, string MaterialName, string UomCode, decimal PlannedQuantity, string? Note);
+
+    public async Task<IReadOnlyList<PortalDeliveryDto>> PortalListAsync(long tenantId, long partnerId, long poId)
+    {
+        using var g = await MultiAsync($"""
+            SELECT d.Id, d.DeliveryNo, d.ExpectedDate, d.OriginalDate, d.ActualDate, d.Carrier, d.VehicleNo, d.Note, d.Status, d.DelayReason, d.CancelReason,
+                   d.DispatchedAt, {RowVersionB64("d.RowVersion")} AS RowVersion
+            FROM pur.Delivery d JOIN pur.PurchaseOrder po ON po.Id = d.PoId
+            WHERE d.PoId = @poId AND {PortalPo}
+            ORDER BY d.Id;
+
+            SELECT dl.DeliveryId, pl.[LineNo] AS PoLineNo, m.MaterialName, u.UomCode, dl.PlannedQuantity, dl.Note
+            FROM pur.DeliveryLine dl JOIN pur.Delivery d ON d.Id = dl.DeliveryId JOIN pur.PurchaseOrder po ON po.Id = d.PoId
+                 JOIN pur.PurchaseOrderLine pl ON pl.Id = dl.PoLineId JOIN mat.Material m ON m.Id = pl.MaterialId JOIN mat.Uom u ON u.Id = pl.UomId
+            WHERE d.PoId = @poId AND {PortalPo}
+            ORDER BY pl.[LineNo];
+            """, new { tenantId, partnerId, poId });
+        var heads = (await g.ReadAsync<PortalDeliveryDto>()).ToList();
+        var lines = (await g.ReadAsync<PortalLineRow>()).ToLookup(l => l.DeliveryId);
+        return heads.Select(h => h with
+        {
+            Lines = lines[h.Id].Select(l => new PortalDeliveryLine(l.PoLineNo, l.MaterialName, l.UomCode, l.PlannedQuantity, l.Note)).ToList(),
+        }).ToList();
+    }
+
+    public Task<DeliveryHeadRow?> PortalHeadAsync(long tenantId, long partnerId, long id) => FirstAsync<DeliveryHeadRow>($"""
+        SELECT d.Id, d.PoId, d.DeliveryNo, d.ExpectedDate, d.OriginalDate, d.Status, d.StockDocumentId, d.CreatedBy
+        FROM pur.Delivery d JOIN pur.PurchaseOrder po ON po.Id = d.PoId
+        WHERE d.Id = @id AND d.TenantId = @tenantId AND {PortalPo}
+        """, new { id, tenantId, partnerId });
+
     private static string? Trim(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 }
