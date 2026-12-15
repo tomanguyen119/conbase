@@ -169,7 +169,7 @@ export const workPackageStatus: L = {
 };
 export const ledgerStage: Record<string, string> = { COMMITTED: 'Cam kết', INCURRED: 'Phát sinh', SETTLED: 'Đã thanh toán' };
 export const ledgerCategory: Record<string, string> = { COST: 'Chi phí', REVENUE: 'Doanh thu' };
-export const ledgerSource: Record<string, string> = { PO: 'Đơn mua hàng', CONTRACT: 'Hợp đồng', VARIATION: 'Phát sinh', STOCK: 'Chứng từ kho', EQUIPMENT: 'Thiết bị' };
+export const ledgerSource: Record<string, string> = { PO: 'Đơn mua hàng', CONTRACT: 'Hợp đồng', VARIATION: 'Phát sinh', STOCK: 'Chứng từ kho', EQUIPMENT: 'Thiết bị', AR_INVOICE: 'Hóa đơn bán ra' };
 
 // ---- phase 4: warehouse, construction, equipment ----
 export const warehouseType: Record<string, string> = { CENTRAL: 'Kho tổng', SITE: 'Kho công trình', BRANCH: 'Kho chi nhánh' };
@@ -234,8 +234,10 @@ export const receivableStatus: L = {
   OPEN: { label: 'Chưa thu', tone: 'warning' }, PARTIALLY_RECEIVED: { label: 'Thu một phần', tone: 'info' }, RECEIVED: { label: 'Đã thu đủ', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
 };
 export const debtSource: Record<string, string> = {
-  ADVANCE: 'Tạm ứng', PAYMENT_CLAIM: 'Hồ sơ thanh toán', AP_INVOICE: 'Hóa đơn mua vào', RETENTION_RELEASE: 'Hoàn trả giữ lại', EXPENSE: 'Chi phí', OTHER: 'Khác',
+  ADVANCE: 'Tạm ứng', PAYMENT_CLAIM: 'Hồ sơ thanh toán', AP_INVOICE: 'Hóa đơn mua vào', AR_INVOICE: 'Hóa đơn bán ra', RETENTION_RELEASE: 'Hoàn trả giữ lại', EXPENSE: 'Chi phí', OTHER: 'Khác',
 };
+/** Sales invoice: for an investor contract (receivable already exists) or another sale (creates its receivable). */
+export const arInvoiceKind: Record<string, string> = { CONTRACT: 'Theo hợp đồng chủ đầu tư', OTHER: 'Bán hàng, dịch vụ khác' };
 export const invoiceStatus: L = { DRAFT: { label: 'Nháp', tone: 'neutral' }, POSTED: { label: 'Đã ghi sổ', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' } };
 export const bankStatus: L = { ACTIVE: { label: 'Đang dùng', tone: 'success' }, CLOSED: { label: 'Đã đóng', tone: 'neutral' } };
 export const txnDirection: L = { IN: { label: 'Thu', tone: 'success' }, OUT: { label: 'Chi', tone: 'danger' } };

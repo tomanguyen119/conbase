@@ -542,6 +542,14 @@ Rollback: `database/rollback/V034__price_appendix_deliveries.down.sql` (xóa hà
 
 Rollback: `database/rollback/V035__ap_invoice_lines.down.sql` (xóa 2 bảng mới). Hóa đơn, công nợ, bút toán giữ nguyên – chỉ mất chi tiết dòng và phần ghép. Sao lưu trước, chạy bằng tài khoản migration, rồi xóa dòng V035 trong `dbo.SchemaVersion`.
 
+### Hóa đơn bán ra (V038)
+- `fin.ArInvoice` (bảng có sẵn, trước đây chưa dùng) thêm cột (đều NULL): `Description`, `CancelReason`, `PostedAt`, `PostedBy` (→ `core.[User]`, chỉ mục có lọc).
+- Ràng buộc: tiền hàng > 0, 0 ≤ VAT ≤ tiền hàng (`CK_fin_ArInvoice_Amounts`); có hồ sơ thanh toán thì phải có hợp đồng (`CK_fin_ArInvoice_ClaimNeedsContract`); hạn thanh toán ≥ ngày hóa đơn (`CK_fin_ArInvoice_DueDate`). Chỉ mục danh sách `IX_fin_ArInvoice_List` (TenantId, CompanyId, InvoiceDate).
+- `fin.Receivable`: `CK_fin_Receivable_ArInvoice` – công nợ loại `AR_INVOICE` phải trỏ `ArInvoiceId`.
+- Hóa đơn theo hợp đồng chủ đầu tư **không** sinh công nợ (công nợ đã có từ hồ sơ thanh toán); hóa đơn bán hàng / dịch vụ khác sinh một công nợ `AR_INVOICE` khi ghi sổ. Không sửa dữ liệu hiện có.
+
+Rollback: `database/rollback/V038__ar_invoice.down.sql` (xóa ràng buộc, chỉ mục, khóa ngoại và 4 cột mới). Sao lưu trước, chạy bằng tài khoản migration, rồi xóa dòng V038 trong `dbo.SchemaVersion`. Hóa đơn và công nợ đã sinh giữ nguyên.
+
 ### Sổ chứng thư bảo lãnh (V037)
 - `ctr.Guarantee` thêm cột (đều NULL): `StatusDate`, `StatusNote` (ngày và lý do giải tỏa / yêu cầu thanh toán / đánh dấu hết hạn), `LastReminderStage` (`D30` / `D7` / `EXPIRED` – mỗi mốc nhắc một lần, gia hạn thì xóa), `RemindedOn`; chỉ mục `IX_ctr_Guarantee_Register` (TenantId, Status, ExpiryDate).
 - Bảng mới `ctr.GuaranteeExtension` (GuaranteeId → `ctr.Guarantee`, AmendmentNo, AmendmentDate, OldExpiryDate → NewExpiryDate (không lùi), OldAmount → NewAmount (> 0), Note, CreatedBy): lịch sử sửa đổi theo văn bản ngân hàng, có ít nhất một thay đổi, không sửa / xóa.

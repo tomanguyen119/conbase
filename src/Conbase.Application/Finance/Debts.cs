@@ -37,12 +37,17 @@ public sealed record ReceivableListItem(long Id, string ReceivableNo, long Partn
 public sealed record ReceiptDto(long Id, DateOnly TxnDate, decimal Amount, string BankAccountCode, string? Reference, string? Description, string Status);
 public sealed record ReceivableDetail(long Id, string ReceivableNo, long PartnerId, string PartnerName, long ProjectId, string ProjectCode, string ProjectName,
     long? ContractId, string? ContractNo, string SourceType, long? PaymentClaimId, string? ClaimNo, string Description, decimal Amount, decimal ReceivedAmount,
-    decimal OpenAmount, DateOnly DueDate, string Status, DateTime CreatedAt, IReadOnlyList<ReceiptDto> Receipts);
+    decimal OpenAmount, DateOnly DueDate, string Status, DateTime CreatedAt, IReadOnlyList<ReceiptDto> Receipts)
+{
+    /// <summary>The sales invoice that created the receivable (other sale).</summary>
+    public long? ArInvoiceId { get; init; }
+    public string? InvoiceNo { get; init; }
+}
 
 public sealed record PayableNew(long PartnerId, long? ProjectId, long? ContractId, string SourceType, long? ApInvoiceId, long? PaymentClaimId, long? PaymentTermId,
     string Description, decimal Amount, DateOnly DueDate);
 public sealed record ReceivableNew(long PartnerId, long ProjectId, long? ContractId, string SourceType, long? PaymentClaimId, string Description, decimal Amount,
-    DateOnly DueDate);
+    DateOnly DueDate, long? ArInvoiceId = null);
 public sealed record PayableRow(long Id, long CompanyId, string PayableNo, long PartnerId, long? ProjectId, long? ContractId, string SourceType, long? ApInvoiceId,
     long? PaymentClaimId, decimal Amount, decimal ScheduledAmount, decimal PaidAmount, DateOnly DueDate, string Status, string Description)
 {
@@ -287,6 +292,7 @@ public sealed class DebtService(IFinanceRepository repo, IAcceptanceRepository c
         await access.EnsureAsync(r.ProjectId, Permissions.Finance.ReceivableManage, "Công nợ phải thu", id);
         var why = AdminService.Required(reason, "reason", 1000);
         if (r.SourceType == "PAYMENT_CLAIM") throw new BusinessRuleException("RECEIVABLE_FROM_CLAIM", "Công nợ từ hồ sơ thanh toán không hủy trực tiếp.");
+        if (r.SourceType == "AR_INVOICE") throw new BusinessRuleException("RECEIVABLE_FROM_INVOICE", "Công nợ từ hóa đơn bán ra chỉ hủy bằng cách hủy hóa đơn.");
         await db.InTransactionAsync(async () =>
         {
             if (!await repo.CancelReceivableAsync(id, me.UserId))

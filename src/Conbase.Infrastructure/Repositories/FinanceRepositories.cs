@@ -156,7 +156,8 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
         var order = q.Sort is null || !ReceivableSorts.ContainsKey(q.Sort) ? "x.DueDate ASC" : q.ResolveSort(ReceivableSorts, "x.Id");
         var items = await QueryAsync<ReceivableListItem>($"""
             SELECT x.Id, x.ReceivableNo, x.PartnerId, pt.PartnerName, x.ProjectId, p.ProjectCode, x.ContractId, c.ContractNo, x.SourceType,
-                   (SELECT pc.ClaimNo FROM acp.PaymentClaim pc WHERE pc.Id = x.PaymentClaimId) AS SourceNo, x.Description, x.Amount, x.ReceivedAmount,
+                   CASE x.SourceType WHEN N'AR_INVOICE' THEN (SELECT ISNULL(ai.InvoiceSeries + N'/', N'') + ai.InvoiceNo FROM fin.ArInvoice ai WHERE ai.Id = x.ArInvoiceId)
+                        ELSE (SELECT pc.ClaimNo FROM acp.PaymentClaim pc WHERE pc.Id = x.PaymentClaimId) END AS SourceNo, x.Description, x.Amount, x.ReceivedAmount,
                    x.OpenAmount, x.DueDate,
                    CASE WHEN x.DueDate < @today AND x.Status IN (N'OPEN', N'PARTIALLY_RECEIVED') THEN DATEDIFF(day, x.DueDate, @today) ELSE 0 END AS OverdueDays, x.Status
             {from} WHERE {where} ORDER BY {order}, x.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
@@ -180,15 +181,16 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
 
     private sealed record ReceivableHead(long Id, string ReceivableNo, long PartnerId, string PartnerName, long ProjectId, string ProjectCode, string ProjectName,
         long? ContractId, string? ContractNo, string SourceType, long? PaymentClaimId, string? ClaimNo, string Description, decimal Amount, decimal ReceivedAmount,
-        decimal OpenAmount, DateOnly DueDate, string Status, DateTime CreatedAt);
+        decimal OpenAmount, DateOnly DueDate, string Status, DateTime CreatedAt, long? ArInvoiceId, string? InvoiceNo);
 
     public async Task<ReceivableDetail?> GetReceivableAsync(long tenantId, long id)
     {
         using var g = await MultiAsync("""
             SELECT x.Id, x.ReceivableNo, x.PartnerId, pt.PartnerName, x.ProjectId, p.ProjectCode, p.ProjectName, x.ContractId, c.ContractNo, x.SourceType,
-                   x.PaymentClaimId, pc.ClaimNo, x.Description, x.Amount, x.ReceivedAmount, x.OpenAmount, x.DueDate, x.Status, x.CreatedAt
+                   x.PaymentClaimId, pc.ClaimNo, x.Description, x.Amount, x.ReceivedAmount, x.OpenAmount, x.DueDate, x.Status, x.CreatedAt,
+                   x.ArInvoiceId, ISNULL(ai.InvoiceSeries + N'/', N'') + ai.InvoiceNo AS InvoiceNo
             FROM fin.Receivable x JOIN core.Partner pt ON pt.Id = x.PartnerId JOIN prj.Project p ON p.Id = x.ProjectId LEFT JOIN ctr.Contract c ON c.Id = x.ContractId
-            LEFT JOIN acp.PaymentClaim pc ON pc.Id = x.PaymentClaimId
+            LEFT JOIN acp.PaymentClaim pc ON pc.Id = x.PaymentClaimId LEFT JOIN fin.ArInvoice ai ON ai.Id = x.ArInvoiceId
             WHERE x.TenantId = @tenantId AND x.Id = @id AND x.IsDeleted = 0;
 
             SELECT t.Id, t.TxnDate, t.Amount, b.AccountCode AS BankAccountCode, t.Reference, t.Description, t.Status
@@ -198,16 +200,19 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
         if (h is null) return null;
         var receipts = (await g.ReadAsync<ReceiptDto>()).ToList();
         return new ReceivableDetail(h.Id, h.ReceivableNo, h.PartnerId, h.PartnerName, h.ProjectId, h.ProjectCode, h.ProjectName, h.ContractId, h.ContractNo,
-            h.SourceType, h.PaymentClaimId, h.ClaimNo, h.Description, h.Amount, h.ReceivedAmount, h.OpenAmount, h.DueDate, h.Status, h.CreatedAt, receipts);
+            h.SourceType, h.PaymentClaimId, h.ClaimNo, h.Description, h.Amount, h.ReceivedAmount, h.OpenAmount, h.DueDate, h.Status, h.CreatedAt, receipts)
+        { ArInvoiceId = h.ArInvoiceId, InvoiceNo = h.InvoiceNo };
     }
 
     public Task<long> InsertReceivableAsync(long tenantId, long companyId, string no, ReceivableNew x, long userId) =>
         ScalarAsync<long>("""
-            INSERT fin.Receivable(TenantId, CompanyId, ReceivableNo, PartnerId, ProjectId, ContractId, SourceType, PaymentClaimId, Description, Amount, DueDate,
-                                  Status, CreatedBy)
+            INSERT fin.Receivable(TenantId, CompanyId, ReceivableNo, PartnerId, ProjectId, ContractId, SourceType, PaymentClaimId, ArInvoiceId, Description, Amount,
+                                  DueDate, Status, CreatedBy)
             OUTPUT inserted.Id
-            VALUES (@tenantId, @companyId, @no, @PartnerId, @ProjectId, @ContractId, @SourceType, @PaymentClaimId, @Description, @Amount, @DueDate, N'OPEN', @userId)
-            """, new { tenantId, companyId, no, x.PartnerId, x.ProjectId, x.ContractId, x.SourceType, x.PaymentClaimId, x.Description, x.Amount, x.DueDate, userId });
+            VALUES (@tenantId, @companyId, @no, @PartnerId, @ProjectId, @ContractId, @SourceType, @PaymentClaimId, @ArInvoiceId, @Description, @Amount, @DueDate,
+                    N'OPEN', @userId)
+            """, new { tenantId, companyId, no, x.PartnerId, x.ProjectId, x.ContractId, x.SourceType, x.PaymentClaimId, x.ArInvoiceId, x.Description, x.Amount,
+                x.DueDate, userId });
 
     public async Task<bool> AdjustReceivedAsync(long id, decimal delta, long userId) =>
         await ExecAsync("""

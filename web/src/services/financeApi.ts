@@ -1,7 +1,7 @@
 import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
 import type {
-  AcceptanceDetail, AcceptanceInput, AcceptanceListItem, ApInvoiceDetail, ApInvoiceInput, ApInvoiceListItem, ApInvoiceMatchesInput, PoLineForInvoice,
+  AcceptanceDetail, AcceptanceInput, ArInvoiceDetail, ArInvoiceInput, ArInvoiceListItem, ArInvoiceSummary, UninvoicedClaim, AcceptanceListItem, ApInvoiceDetail, ApInvoiceInput, ApInvoiceListItem, ApInvoiceMatchesInput, PoLineForInvoice,
   BankAccountDto, BankAccountInput, BankTxnDto, BankTxnInput,
   BudgetDetail, BudgetLineInput, ExpenseRequestDetail, ExpenseRequestInput, ExpenseRequestListItem, BudgetListItem, ClaimDetail, ClaimInput, ClaimListItem, ClaimPreview, CostReport, ForecastDto, LaborImportDto, PayableDetail,
   PayableListItem, PaymentOrderDto, PlanDetail, PlanLineInput, PlanListItem, ReceivableDetail, ReceivableListItem, SettlementDetail,
@@ -125,4 +125,15 @@ export const expenseApi = {
   update: (id: number, i: ExpenseRequestInput) => http.put<ExpenseRequestDetail>(`/api/expense-requests/${id}`, i),
   submit: (id: number) => http.post<ExpenseRequestDetail>(`/api/expense-requests/${id}/submit`),
   cancel: (id: number, reason: string) => http.post<ExpenseRequestDetail>(`/api/expense-requests/${id}/cancel`, { reason }),
+};
+
+export const arInvoiceApi = {
+  list: (p: ListParams) => http.get<PagedResult<ArInvoiceListItem>>('/api/ar-invoices', p),
+  summary: (p: ListParams) => http.get<ArInvoiceSummary>('/api/ar-invoices/summary', p),
+  uninvoiced: (projectId?: number) => http.get<UninvoicedClaim[]>('/api/ar-invoices/uninvoiced-claims', projectId ? { projectId } : undefined),
+  get: (id: number) => http.get<ArInvoiceDetail>(`/api/ar-invoices/${id}`),
+  create: (i: ArInvoiceInput) => http.post<ArInvoiceDetail>('/api/ar-invoices', i),
+  update: (id: number, i: ArInvoiceInput) => http.put<ArInvoiceDetail>(`/api/ar-invoices/${id}`, i),
+  post: (id: number) => http.post<ArInvoiceDetail>(`/api/ar-invoices/${id}/post`),
+  cancel: (id: number, reason: string) => http.post<ArInvoiceDetail>(`/api/ar-invoices/${id}/cancel`, { reason }),
 };

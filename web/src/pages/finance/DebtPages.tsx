@@ -203,7 +203,7 @@ export function ReceivableDetailPage() {
         subtitle={<>{r.partnerName} · Dự án <Link to={`/projects/${r.projectId}`} className="text-primary hover:underline">{r.projectCode}</Link>
           {r.contractId && <> · HĐ <Link to={`/contracts/${r.contractId}`} className="text-primary hover:underline">{r.contractNo}</Link></>}</>}
         actions={canManage && open && <>
-          {r.receivedAmount === 0 && <Button variant="secondary" icon={<Ban className="h-4 w-4" />} onClick={() => setDlg('cancel')}>Hủy</Button>}
+          {r.receivedAmount === 0 && r.sourceType !== 'PAYMENT_CLAIM' && r.sourceType !== 'AR_INVOICE' && <Button variant="secondary" icon={<Ban className="h-4 w-4" />} onClick={() => setDlg('cancel')}>Hủy</Button>}
           <Button icon={<Receipt className="h-4 w-4" />} onClick={() => setDlg('receipt')}>Ghi nhận tiền về</Button></>} />
       {act.err && <Alert tone="danger" className="mb-4">{act.err}</Alert>}
       <div className="grid gap-4 lg:grid-cols-3">
@@ -213,7 +213,9 @@ export function ReceivableDetailPage() {
         <Card className="lg:col-span-2"><CardBody><dl className="grid gap-4 sm:grid-cols-2">
           <Info label="Diễn giải">{r.description}</Info>
           <Info label="Hạn thu">{fmtDate(r.dueDate)}</Info>
-          <Info label="Hồ sơ thanh toán">{r.paymentClaimId ? <Link to={`/payment-claims/${r.paymentClaimId}`} className="text-primary hover:underline">{r.claimNo}</Link> : null}</Info>
+          {r.arInvoiceId
+            ? <Info label="Hóa đơn bán ra"><Link to={`/ar-invoices/${r.arInvoiceId}`} className="text-primary hover:underline">{r.invoiceNo}</Link></Info>
+            : <Info label="Hồ sơ thanh toán">{r.paymentClaimId ? <Link to={`/payment-claims/${r.paymentClaimId}`} className="text-primary hover:underline">{r.claimNo}</Link> : null}</Info>}
           <Info label="Ngày tạo">{fmtDateTime(r.createdAt)}</Info>
         </dl></CardBody></Card>
       </div>

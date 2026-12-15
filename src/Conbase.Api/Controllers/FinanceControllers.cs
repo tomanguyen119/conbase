@@ -77,6 +77,20 @@ public sealed class ApInvoicesController(DebtService svc) : ApiControllerBase
         Ok(await svc.PoLinesForInvoiceAsync(poId, invoiceId));
 }
 
+[Route("api/ar-invoices")]
+public sealed class ArInvoicesController(ArInvoiceService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<ArInvoiceListItem>>>> List([FromQuery] ArInvoiceQuery q) => Ok(await svc.ListAsync(q));
+    [HttpGet("summary")] public async Task<ActionResult<ApiResponse<ArInvoiceSummary>>> Summary([FromQuery] ArInvoiceQuery q) => Ok(await svc.SummaryAsync(q));
+    [HttpGet("uninvoiced-claims")] public async Task<ActionResult<ApiResponse<IReadOnlyList<UninvoicedClaim>>>> Uninvoiced([FromQuery] long? projectId) =>
+        Ok(await svc.UninvoicedClaimsAsync(projectId));
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<ArInvoiceDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPost] public async Task<ActionResult<ApiResponse<ArInvoiceDetail>>> Create(ArInvoiceInput input) => Created(await svc.CreateAsync(input));
+    [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<ArInvoiceDetail>>> Update(long id, ArInvoiceInput input) => Ok(await svc.UpdateAsync(id, input));
+    [HttpPost("{id:long}/post")] public async Task<ActionResult<ApiResponse<ArInvoiceDetail>>> Post(long id) => Ok(await svc.PostAsync(id));
+    [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<ArInvoiceDetail>>> Cancel(long id, ReasonInput input) => Ok(await svc.CancelAsync(id, input.Reason));
+}
+
 [Route("api/bank-accounts")]
 public sealed class BankAccountsController(BankService svc) : ApiControllerBase
 {

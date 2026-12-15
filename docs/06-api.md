@@ -209,6 +209,21 @@ Giảm giá đã chốt làm giảm giá trị được xuất hóa đơn của 
 
 Kiểm tra ở máy chủ: tạm ứng ≤ giá trị đơn − tạm ứng đã đề nghị; thanh toán chỉ gồm hóa đơn mua của đơn, còn phần chưa lên kế hoạch chi, không nằm trong đề nghị khác (`PAYABLE_IN_REQUEST`); thu hồi ≤ tạm ứng còn lại và ≤ số đề nghị; quyết toán bị chặn (`SETTLEMENT_BLOCKED`) khi còn biên bản chưa xử lý, còn đề nghị khác đang mở, còn thiếu hàng chưa lập biên bản, hóa đơn không khớp giá trị nhận sau giảm giá, tạm ứng đã duyệt chưa chi, hoặc tạm ứng còn lại lớn hơn số còn phải trả. Khi duyệt: tạm ứng → khoản phải trả `ADVANCE`; thanh toán / quyết toán → bù trừ thu hồi vào hóa đơn (không phát sinh tiền); quyết toán → đơn `CLOSED`. Tiền chi vẫn qua kế hoạch thanh toán → lệnh chi.
 
+## Hóa đơn bán ra – `/api/ar-invoices`
+
+| Phương thức | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/ar-invoices[?projectId=&partnerId=&contractId=&paymentClaimId=&kind=CONTRACT\|OTHER&status=&from=&to=&search=&sort=&page=&pageSize=]` | `fin.receivable.view` (+ phạm vi dự án) |
+| GET | `/summary` – số nháp, số đã ghi sổ, tiền hàng / VAT đã ghi sổ, số hồ sơ đã xác nhận chưa xuất đủ và giá trị còn lại | như trên |
+| GET | `/uninvoiced-claims[?projectId=]` – hồ sơ thanh toán chủ đầu tư đã xác nhận còn giá trị chưa xuất hóa đơn (tối đa 200) | như trên |
+| GET | `/{id}` – kèm `canManage`, công nợ liên quan, phần còn được xuất của hợp đồng / hồ sơ | như trên |
+| POST | `{projectId, partnerId, contractId?, paymentClaimId?, invoiceSeries?, invoiceNo, invoiceDate, dueDate?, subtotalAmount, vatAmount, description?}` – tạo nháp | `fin.receivable.manage` |
+| PUT | `/{id}` (+ `rowVersion`) – chỉ khi nháp; lệch phiên bản → 409 | như trên |
+| POST | `/{id}/post` – ghi sổ; bán khác sinh công nợ `AR_INVOICE` (hạn = hạn thanh toán hoặc +30 ngày) và doanh thu `INCURRED` | như trên |
+| POST | `/{id}/cancel` `{reason}` – hủy; bán khác đã ghi sổ thì hủy công nợ và đảo bút toán | như trên |
+
+Mã lỗi 422: `PROJECT_NOT_OPEN`, `CONTRACT_NOT_INVOICEABLE`, `CLAIM_NOT_SUBMITTED`, `INVOICE_EXCEEDS_CLAIM`, `INVOICE_EXCEEDS_CONTRACT`, `PERIOD_CLOSED`, `RECEIVABLE_IN_USE`; 409 `DUPLICATE_INVOICE`, `CONCURRENCY_CONFLICT`. Mọi thay đổi ghi nhật ký (`fin.ArInvoice`: CREATE / UPDATE / POST / CANCEL).
+
 ## Sổ chứng thư bảo lãnh – `/api/guarantees`
 | Method | Đường dẫn | Quyền |
 |---|---|---|

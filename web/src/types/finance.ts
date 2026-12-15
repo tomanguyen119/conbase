@@ -41,6 +41,8 @@ export interface ReceiptDto {
 }
 export interface ReceivableDetail {
   id: number; receivableNo: string; partnerId: number; partnerName: string; projectId: number; projectCode: string; projectName: string; contractId: number | null; contractNo: string | null; sourceType: string; paymentClaimId: number | null; claimNo: string | null; description: string; amount: number; receivedAmount: number; openAmount: number; dueDate: string; status: string; createdAt: string; receipts: ReceiptDto[];
+  /** The sales invoice that created the receivable (other sale). */
+  arInvoiceId?: number | null; invoiceNo?: string | null;
 }
 export interface ApInvoiceListItem {
   id: number; invoiceSeries: string | null; invoiceNo: string; invoiceDate: string; partnerId: number; partnerName: string; projectId: number; projectCode: string; poId: number | null; poNo: string | null; subtotalAmount: number; vatAmount: number; totalAmount: number; dueDate: string | null; status: string; payableId: number | null; payableNo: string | null;
@@ -143,4 +145,30 @@ export interface ExpenseRequestInput {
   projectId: number | null; partnerId: number; category: string; costCodeId: number | null; requestDate: string | null; expenseDate: string | null;
   periodFrom: string | null; periodTo: string | null; dueDate: string | null; invoiceSeries: string | null; invoiceNo: string | null; invoiceDate: string | null;
   description: string; subtotalAmount: number; vatAmount: number; rowVersion?: string | null;
+}
+
+// ---- sales invoices (hóa đơn bán ra) ----
+export interface ArInvoiceListItem {
+  id: number; invoiceSeries: string | null; invoiceNo: string; invoiceDate: string; partnerId: number; partnerName: string; projectId: number; projectCode: string;
+  contractId: number | null; contractNo: string | null; paymentClaimId: number | null; claimNo: string | null; subtotalAmount: number; vatAmount: number;
+  totalAmount: number; dueDate: string | null; status: string; receivableId: number | null; receivableNo: string | null;
+}
+/** contractInvoiced / claimInvoiced: other posted invoices, before VAT (this one excluded). receivable*: other sales only. */
+export interface ArInvoiceDetail {
+  id: number; invoiceSeries: string | null; invoiceNo: string; invoiceDate: string; partnerId: number; partnerName: string; partnerTaxCode: string | null;
+  projectId: number; projectCode: string; projectName: string; contractId: number | null; contractNo: string | null; contractValue: number | null;
+  contractVatRate: number | null; contractInvoiced: number | null; paymentClaimId: number | null; claimNo: string | null; claimPeriodNo: number | null;
+  claimGross: number | null; claimInvoiced: number | null; subtotalAmount: number; vatAmount: number; totalAmount: number; dueDate: string | null;
+  description: string | null; status: string; cancelReason: string | null; postedAt: string | null; postedByName: string | null; receivableId: number | null;
+  receivableNo: string | null; receivableStatus: string | null; receivableReceived: number | null; rowVersion: string; createdAt: string;
+  createdByName: string | null; canManage: boolean;
+}
+export interface ArInvoiceSummary { drafts: number; posted: number; postedSubtotal: number; postedVat: number; uninvoicedClaims: number; uninvoicedAmount: number }
+export interface UninvoicedClaim {
+  claimId: number; claimNo: string; periodNo: number; certifiedDate: string | null; contractId: number; contractNo: string; vatRate: number; projectId: number;
+  projectCode: string; partnerId: number; partnerName: string; grossAmount: number; invoicedSubtotal: number; remaining: number;
+}
+export interface ArInvoiceInput {
+  projectId: number; partnerId: number; contractId: number | null; paymentClaimId: number | null; invoiceSeries: string | null; invoiceNo: string;
+  invoiceDate: string | null; subtotalAmount: number; vatAmount: number; dueDate: string | null; description: string | null; rowVersion?: string | null;
 }

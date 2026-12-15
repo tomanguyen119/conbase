@@ -205,4 +205,6 @@ public static class Ledger
     public const string SourceInvoice = "AP_INVOICE";
     /// <summary>Approved expense payment request of a project (INCURRED cost, before VAT).</summary>
     public const string SourceExpense = "EXPENSE";
+    /// <summary>Sales invoice outside any investor contract (other sale): INCURRED revenue, before VAT.</summary>
+    public const string SourceArInvoice = "AR_INVOICE";
 }
