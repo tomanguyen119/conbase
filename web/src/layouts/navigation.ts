@@ -1,4 +1,4 @@
-import { ClipboardX, Zap, BookOpen, SlidersHorizontal, Calculator, Forklift, Package, Wrench, Compass, Radar, AppWindow, Activity, Scale, Leaf, Building, CalendarCheck, GitBranch, UserCheck, UsersRound, BarChart3, Bot, BotMessageSquare, Cpu, LayoutGrid, Sparkles, Banknote, CalendarRange, ClipboardSignature, HandCoins, Landmark, Receipt, Wallet, Bell, Boxes, ClipboardCheck, ArrowLeftRight, Warehouse, Tractor, Building2, CheckSquare, FileSearch, FileSignature, FileText, ClipboardList, ShoppingCart, Network, FolderKanban, Gavel, LayoutDashboard, ScrollText, Shield, ShieldCheck, Target, Truck, Users, type LucideIcon , ShieldAlert } from 'lucide-react';
+import { BookOpenCheck, Library, Settings2, ClipboardX, Zap, BookOpen, SlidersHorizontal, Calculator, Forklift, Package, Wrench, Compass, Radar, AppWindow, Activity, Scale, Leaf, Building, CalendarCheck, GitBranch, UserCheck, UsersRound, BarChart3, Bot, BotMessageSquare, Cpu, LayoutGrid, Sparkles, Banknote, CalendarRange, ClipboardSignature, HandCoins, Landmark, Receipt, Wallet, Bell, Boxes, ClipboardCheck, ArrowLeftRight, Warehouse, Tractor, Building2, CheckSquare, FileSearch, FileSignature, FileText, ClipboardList, ShoppingCart, Network, FolderKanban, Gavel, LayoutDashboard, ScrollText, Shield, ShieldCheck, Target, Truck, Users, type LucideIcon , ShieldAlert } from 'lucide-react';
 import { P } from '../types/permissions';
 
 export interface NavItem { to: string; label: string; icon: LucideIcon; perms?: string[]; end?: boolean; keywords?: string }
@@ -80,6 +80,11 @@ export const navGroups: NavGroup[] = [
     { to: '/admin/periods', label: 'Kỳ kế toán', icon: CalendarCheck, perms: [P.core.periodManage], keywords: 'khoa so' },
     { to: '/contracts', label: 'Tất cả hợp đồng', icon: FileSignature, perms: [P.ctr.view], end: true, keywords: 'hop dong tong hop phat sinh bao lanh' },
   ] },
+  { key: 'accounting', label: 'Sổ sách kế toán', icon: BookOpenCheck, items: [
+    { to: '/gl/journal', label: 'Sổ nhật ký chung', icon: BookOpenCheck, perms: [P.fin.glView], keywords: 'but toan dinh khoan so nhat ky ke toan tt99 thu cong so du dau ky' },
+    { to: '/gl/reports', label: 'Sổ cái & cân đối phát sinh', icon: Library, perms: [P.fin.glView], keywords: 'so cai bang can doi so phat sinh tai khoan so chi tiet' },
+    { to: '/gl/setup', label: 'Thiết lập kế toán', icon: Settings2, perms: [P.fin.glView], keywords: 'he thong tai khoan tt99 dinh khoan tu dong doi chieu so cai' },
+  ] },
   { key: 'insight', label: 'Phân tích & AI', icon: BarChart3, items: [
     { to: '/intelligence', label: 'Điều hành tổng hợp', icon: Radar, perms: [P.intel.view], keywords: 'ceo cfo 360' },
     { to: '/studio', label: 'Report Studio', icon: Compass, perms: [P.rpt.view, P.rpt.manage, P.rpt.dashboardManage, P.rpt.modelManage, P.rpt.dataSourceManage] },
@@ -135,7 +140,7 @@ export const routeTitles: Record<string, string> = {
   'purchase-requests': 'Phiếu yêu cầu vật tư', 'expense-requests': 'Phiếu chi phí', guarantees: 'Chứng thư bảo lãnh', 'ar-invoices': 'Hóa đơn bán ra', 'vat-register': 'Bảng kê thuế GTGT đầu ra', 'receipt-vouchers': 'Phiếu thu', 'purchase-orders': 'Đơn hàng NCC', 'purchase-plans': 'Kế hoạch mua hàng', 'my-tasks': 'Việc của tôi', 'pending-receipts': 'Đơn hàng chờ nhận', 'receipt-discrepancies': 'Biên bản sai lệch', 'supplier-payments': 'Đề nghị thanh toán NCC', 'po-matching': 'Đối chiếu đơn hàng – hóa đơn', contracts: 'Hợp đồng', revenue: 'HĐ chủ đầu tư', subcontract: 'HĐ thầu phụ', supply: 'HĐ nhà cung cấp', service: 'HĐ dịch vụ', 'equipment-rental': 'HĐ thuê thiết bị', variations: 'Phát sinh hợp đồng', 'work-packages': 'Gói thầu phụ',
   warehouses: 'Danh sách kho', 'stock-documents': 'Chứng từ kho', 'stock-counts': 'Kiểm kê', equipment: 'Tài sản', 'asset-counts': 'Kiểm kê tài sản', 'equipment-depreciation': 'Trích khấu hao',
   acceptances: 'Nghiệm thu', 'payment-claims': 'Hồ sơ thanh toán', payables: 'Công nợ phải trả', cashflow: 'Dòng tiền', receivables: 'Công nợ phải thu', 'ap-invoices': 'Hóa đơn mua vào',
-  'payment-plans': 'Kế hoạch chi', 'payment-orders': 'Lệnh chi', 'bank-accounts': 'Ngân hàng & quỹ tiền mặt', 'cash-vouchers': 'Phiếu thu / chi khác', 'bank-statements': 'Sao kê ngân hàng', 'cash-counts': 'Kiểm kê quỹ', reconciliation: 'Đối chiếu', results: 'Lịch sử kết quả',
+  gl: 'Sổ sách kế toán', journal: 'Sổ nhật ký chung', setup: 'Thiết lập kế toán', 'payment-plans': 'Kế hoạch chi', 'payment-orders': 'Lệnh chi', 'bank-accounts': 'Ngân hàng & quỹ tiền mặt', 'cash-vouchers': 'Phiếu thu / chi khác', 'bank-statements': 'Sao kê ngân hàng', 'cash-counts': 'Kiểm kê quỹ', reconciliation: 'Đối chiếu', results: 'Lịch sử kết quả',
   portal: 'Cổng NCC', orders: 'Đơn đặt hàng', files: 'Tài liệu', profile: 'Hồ sơ năng lực', account: 'Tài khoản',
   studio: 'Report Studio', model: 'Mô hình dữ liệu', explore: 'Khám phá số liệu', reports: 'Báo cáo', dashboards: 'Bảng điều khiển động', ai: 'Trợ lý AI', proposals: 'Đề xuất AI', os: 'Điều hành AI', runs: 'Lượt chạy', agents: 'Agent',
   admin: 'Quản trị', users: 'Người dùng', roles: 'Vai trò & quyền', audit: 'Nhật ký hệ thống', org: 'Cơ cấu tổ chức', periods: 'Kỳ kế toán', workflows: 'Quy trình duyệt', hronline: 'Tích hợp HrOnline',

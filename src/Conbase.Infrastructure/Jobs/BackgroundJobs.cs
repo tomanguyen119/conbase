@@ -252,6 +252,51 @@ public sealed class BankConnectionScheduler(IServiceScopeFactory scopes, JobOpti
 }
 
 /// <summary>
+/// General ledger: every 5 minutes, each company that enabled automatic posting gets the entries of its new / cancelled documents. Runs per company
+/// in its own scope as the anonymous system actor; nothing runs for a company that has not enabled the ledger (never on migrate).
+/// </summary>
+public sealed class GlPostingScheduler(IServiceScopeFactory scopes, JobOptions job, ILogger<GlPostingScheduler> logger) : BackgroundService
+{
+    public static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!job.Enabled) return;
+        if (!await JobOptions.DelayAsync(TimeSpan.FromMinutes(3), stoppingToken)) return;
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try { await RunOnceAsync(stoppingToken); }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception ex) { logger.LogError(ex, "General ledger scheduler failed"); }
+            if (!await JobOptions.DelayAsync(Interval, stoppingToken)) return;
+        }
+    }
+
+    public async Task<int> RunOnceAsync(CancellationToken ct)
+    {
+        IReadOnlyList<Conbase.Application.Accounting.GlEnabledCompany> companies;
+        using (var scope = scopes.CreateScope())
+            companies = await scope.ServiceProvider.GetRequiredService<Conbase.Application.Accounting.IGlRepository>().EnabledCompaniesAsync();
+        var ran = 0;
+        foreach (var c in companies)
+        {
+            ct.ThrowIfCancellationRequested();
+            using var scope = scopes.CreateScope();
+            scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.SystemActor>().ActFor(c.TenantId, c.CompanyId);
+            try
+            {
+                if (await scope.ServiceProvider.GetRequiredService<Conbase.Application.Accounting.GlService>().RunScheduledAsync() is not null) ran++;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex, "Scheduled ledger posting failed for company {CompanyId} (tenant {TenantId})", c.CompanyId, c.TenantId);
+            }
+        }
+        return ran;
+    }
+}
+
+/// <summary>
 /// Cost Intelligence: every 6 hours each ACTIVE project gets its daily profit snapshot (once per day) and an anomaly scan. Runs per project in its own
 /// scope as the anonymous system actor, so a failure in one tenant never stops the others and no user permission is borrowed.
 /// </summary>

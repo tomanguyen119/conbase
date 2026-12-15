@@ -120,6 +120,7 @@ public static class DependencyInjection
         services.AddScoped<Conbase.Application.Finance.IReconciliationRepository, ReconciliationRepository>();
         services.AddScoped<Conbase.Application.Finance.IBankStatementRepository, BankStatementRepository>();
         services.AddScoped<Conbase.Application.Finance.IBankConnectionRepository, BankConnectionRepository>();
+        services.AddScoped<Conbase.Application.Accounting.IGlRepository, GlRepository>();
         services.AddScoped<Conbase.Application.Finance.IBankApiConnector, Integrations.BankApiJsonConnector>();
         services.AddScoped<Conbase.Application.Finance.IBankApiConnector, Integrations.SePayConnector>();
         services.AddScoped<Conbase.Application.Purchasing.ILedgerRepository, LedgerRepository>();
@@ -172,6 +173,7 @@ public static class DependencyInjection
         services.AddHostedService<WorkflowSlaMonitor>();
         services.AddHostedService<HrOnlineSyncScheduler>();
         services.AddHostedService<BankConnectionScheduler>();
+        services.AddHostedService<GlPostingScheduler>();
         services.AddHostedService<CostIntelligenceScheduler>();
         services.AddHostedService<ContractReminderScheduler>();
         services.AddHostedService<CashCountReminderScheduler>();

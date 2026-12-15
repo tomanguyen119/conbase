@@ -463,3 +463,36 @@ Còn thiếu: phân bổ tự động theo tỷ lệ (doanh thu / dư nợ vay t
 
 **Khóa:** *Tạo khóa mới* thay khóa (khóa cũ bị từ chối ngay); *Thu hồi khóa* → mọi webhook 401 tới khi tạo khóa mới; đổi kết nối sang chuẩn khác → khóa bị xóa.
 
+## 32. Sổ cái kế toán TT99 + định khoản tự động (V053)
+
+**Thiết lập (một lần mỗi công ty, `fin.gl.setup`):** *Thiết lập kế toán* → *Nạp hệ thống tài khoản TT99* → rà soát / sửa tài khoản và *Vai trò định khoản* (45 vai trò, mỗi vai trò có tài khoản mặc định) → chọn ngày bắt đầu → *Xem trước*. Xem trước chạy toàn bộ quy tắc trên chứng từ từ ngày bắt đầu **mà không ghi gì**: số bút toán / bút toán đảo, tổng Nợ = Có theo nguồn và theo tài khoản, chứng từ không định khoản được, bút toán rơi vào kỳ đã khóa, bảng đối chiếu. Khi không còn vấn đề và đã đồng ý → *Bật và định khoản* (`confirm: true`): một lần chạy `HISTORY` ghi bút toán cho mọi chứng từ từ ngày bắt đầu (chứng từ đã hủy: bút toán gốc + bút toán đảo ngày hủy), rồi bật tự động. Không bao giờ tự chạy khi migrate. Trên production: chỉ bật theo kế hoạch được duyệt, sau khi sao lưu và xem trước.
+
+**Tự động:** mỗi 5 phút (`GlPostingScheduler`, chạy khi `Jobs__Enabled` bật; bắt đầu 3 phút sau khởi động) mỗi công ty đã bật được định khoản chứng từ mới ghi sổ và chứng từ mới hủy (bút toán đảo). Mỗi chứng từ / lần hủy chỉ một bút toán (khóa nguồn duy nhất) nên chạy lại không trùng; *Định khoản ngay* (`fin.gl.manage`) làm tương tự khi cần số liệu tức thì. Chứng từ trước ngày bắt đầu không định khoản – nhập *Số dư đầu kỳ* (gợi ý từ số dư tiền và tồn kho; đối ứng vai trò `OPENING_OFFSET`, mặc định 4211, cần rà soát).
+
+**Quy tắc theo chứng từ** (cột là vai trò → tài khoản mặc định; kế toán trưởng đổi được ở *Vai trò định khoản*):
+| Chứng từ | Nợ | Có |
+|---|---|---|
+| Hóa đơn bán ra không theo hợp đồng | 131 | 5112, 33311 |
+| Hóa đơn bán ra theo hợp đồng | 131 | 33311 (giá trị khối lượng đi theo hồ sơ thanh toán) |
+| Hồ sơ thanh toán chủ đầu tư đã xác nhận | 131 (giá trị − khấu trừ − phần CĐT cắt giảm), 5112 (khấu trừ + phần cắt giảm) | 337 (giá trị khối lượng) |
+| Nghiệm thu doanh thu (sổ chi phí dự án) | 337 | 5112 |
+| Nghiệm thu thầu phụ (sổ chi phí dự án) | 154 | 335 |
+| Hồ sơ thanh toán thầu phụ đã xác nhận | 335 (giá trị khối lượng), 1331 | 331 (giá trị − khấu trừ + VAT), 154 (khấu trừ) |
+| Hóa đơn mua vào có đơn hàng / không đơn hàng | 3388 hàng về chưa có hóa đơn hoặc 154 / 6428, 1331 | 331 |
+| Phiếu chi phí đã duyệt | 154 (dự án) / 6428, 1331 | 331 |
+| Phiếu chi (lệnh chi đã xác nhận) | 331 | 1121 / 1111 |
+| Phiếu thu; phân bổ sau; hoàn trả | 1121 / 1111 | 131 (khách chưa rõ: 3388) |
+| Phiếu thu khác | 1121 / 1111 | lãi 515, vay 3411, góp vốn 4111, hoàn ký quỹ 244, hoàn thuế 1331, thanh lý / thu khác 711, thừa quỹ 3381 |
+| Phiếu chi khác | phí ngân hàng 6427, trả vay 3411, nộp thuế 3338, lương 334, ký quỹ 244, chi khác 811, thiếu quỹ 1381 | 1121 / 1111 (chuyển nội bộ: tài khoản nhận / tài khoản chi) |
+| Giao dịch ngân hàng nhập tay (không phiếu) | tiền / 1388 | 3388 / tiền (tài khoản treo, kế toán xử lý) |
+| Phiếu kho theo giá bình quân | nhập 152, xuất cho dự án 154 | 3388 / 152 (chuyển kho không định khoản) |
+| Lần trích khấu hao | 154 (phần dự án), 6424 | 2141 |
+| Chi phí máy, nhân công, phiếu chi khác phân bổ dự án (sổ chi phí dự án) | 154 | 335 / 334 / tài khoản của phiếu |
+
+Chứng từ ngoại tệ không tự định khoản (ghi *Chứng từ chưa định khoản*).
+
+**Đối chiếu:** *Đối chiếu* so số dư sổ cái với số dư nghiệp vụ (tiền từng tài khoản, phải thu, phải trả, tồn kho). Chênh lệch được tách thành các phần đã biết – số dư đầu khai báo trên tài khoản, giao dịch trước ngày bắt đầu, bút toán số dư đầu kỳ / thủ công; với phải thu: giữ lại bảo hành chưa thu, tạm ứng chưa thu hồi, VAT hồ sơ thanh toán chưa xuất hóa đơn, tiền khách trả chưa phân bổ, công nợ khác nhập tay; phải trả: bảo hành, tạm ứng, công nợ khác – và phần **chưa giải thích**. Số liệu chỉ dùng được khi phần chưa giải thích = 0 (dữ liệu thử: 538 bút toán + 48 đảo, Nợ = Có, không vấn đề, chưa giải thích = 0 trừ quỹ ngoại tệ).
+
+**Thủ công:** *Lập bút toán* (MANUAL) / *Số dư đầu kỳ* (OPENING) – phải cân, tài khoản chi tiết đang dùng, kỳ chưa khóa. Sai thì *Đảo bút toán*. Bút toán tự động không sửa / đảo tay: hủy chứng từ gốc sẽ tự sinh bút toán đảo. *Tạm dừng định khoản tự động* giữ nguyên bút toán; bật lại tiếp tục từ ngày bắt đầu cũ (chứng từ chưa có bút toán được bổ sung).
+
+**Báo cáo:** *Cân đối phát sinh* (đầu kỳ, phát sinh, cuối kỳ theo cấp tài khoản – luôn kiểm tra tổng Nợ = tổng Có) và *Sổ cái tài khoản* (theo đối tượng / dự án), bấm từng dòng mở bút toán và chứng từ gốc.

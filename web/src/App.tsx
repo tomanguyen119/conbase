@@ -155,6 +155,10 @@ const AssetCountListPage = lazy(() => import('./pages/equipment/AssetCountPages'
 const AssetCountDetailPage = lazy(() => import('./pages/equipment/AssetCountPages').then(m => ({ default: m.AssetCountDetailPage })));
 const AssetCountPrintPage = lazy(() => import('./pages/equipment/AssetCountPages').then(m => ({ default: m.AssetCountPrintPage })));
 const DepreciationListPage = lazy(() => import('./pages/equipment/DepreciationPages'));
+const GlJournalPage = lazy(() => import('./pages/accounting/GlJournalPages'));
+const GlEntryDetailPage = lazy(() => import('./pages/accounting/GlJournalPages').then(m => ({ default: m.GlEntryDetailPage })));
+const GlReportsPage = lazy(() => import('./pages/accounting/GlReportPages'));
+const GlSetupPage = lazy(() => import('./pages/accounting/GlSetupPage'));
 const DepreciationDetailPage = lazy(() => import('./pages/equipment/DepreciationPages').then(m => ({ default: m.DepreciationDetailPage })));
 const DisposalPrintPage = lazy(() => import('./pages/equipment/AssetCountPages').then(m => ({ default: m.DisposalPrintPage })));
 const TenderResultsPage = lazy(() => import('./pages/tenders/TenderResultsPage').then(m => ({ default: m.TenderResultsPage })));
@@ -326,6 +330,10 @@ const router = createBrowserRouter([
         { path: 'equipment/:id', element: S(<Gate perm={P.eqp.view}><EquipmentDetailPage /></Gate>) },
         { path: 'asset-counts', element: S(<Gate perm={P.eqp.view}><AssetCountListPage /></Gate>) },
         { path: 'asset-counts/:id', element: S(<Gate perm={P.eqp.view}><AssetCountDetailPage /></Gate>) },
+        { path: 'gl/journal', element: S(<Gate perm={P.fin.glView}><GlJournalPage /></Gate>) },
+        { path: 'gl/journal/:id', element: S(<Gate perm={P.fin.glView}><GlEntryDetailPage /></Gate>) },
+        { path: 'gl/reports', element: S(<Gate perm={P.fin.glView}><GlReportsPage /></Gate>) },
+        { path: 'gl/setup', element: S(<Gate perm={P.fin.glView}><GlSetupPage /></Gate>) },
         { path: 'equipment-depreciation', element: S(<Gate perm={P.eqp.view}><DepreciationListPage /></Gate>) },
         { path: 'equipment-depreciation/:id', element: S(<Gate perm={P.eqp.view}><DepreciationDetailPage /></Gate>) },
         { path: 'acceptances', element: S(<Gate perm={P.acp.view}><AcceptanceListPage /></Gate>) },

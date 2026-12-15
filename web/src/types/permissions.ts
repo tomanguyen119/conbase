@@ -32,6 +32,7 @@ export const P = {
     payableView: 'fin.payable.view', payableManage: 'fin.payable.manage', receivableView: 'fin.receivable.view', receivableManage: 'fin.receivable.manage',
     reportView: 'fin.report.view', costImport: 'fin.cost.import', profitView: 'fin.profit.view', anomalyManage: 'fin.anomaly.manage',
     cashflowView: 'fin.cashflow.view', cashflowManage: 'fin.cashflow.manage', expenseView: 'fin.expense.view', expenseCreate: 'fin.expense.create',
+    glView: 'fin.gl.view', glManage: 'fin.gl.manage', glSetup: 'fin.gl.setup',
   },
   acp: {
     view: 'acp.acceptance.view', manage: 'acp.acceptance.manage', approve: 'acp.acceptance.approve',

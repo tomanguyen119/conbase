@@ -372,6 +372,29 @@ Chỉ thao tác trên bảo lãnh còn hiệu lực (`GUARANTEE_CLOSED`). Dự �
 
 Mã lỗi: 422 `NOT_ALLOCATABLE`, `NO_ALLOCATION_BASIS` (không dự án nào có căn cứ khác 0), `TOO_MANY_PROJECTS`, `NOT_CASH_FUND`, `BANK_ACCOUNT_CLOSED`; 409 `CONCURRENCY_CONFLICT`; 400 tỷ lệ / tỷ giá / kỳ / tần suất không hợp lệ, người phụ trách không hợp lệ. Nhật ký: phân bổ ghi cả cách và tỷ lệ; biên bản ghi loại tiền và tỷ giá; `pay.CashCountSchedule` CREATE / UPDATE. Nhắc kiểm kê: tác vụ hệ thống 12 giờ một lần, mỗi kỳ (cuối tháng / quý / năm) gửi tối đa 2 thông báo cho người phụ trách (không có thì người lập lịch): *đến hạn* từ 2 ngày trước cuối kỳ, *quá hạn* sau 5 ngày; kỳ được coi là đã kiểm kê khi có biên bản ngày từ 4 ngày trước cuối kỳ trở đi.
 
+## Sổ cái kế toán TT99 – `/api/gl` (V053)
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/gl/setting` – trạng thái sổ cái của công ty (`enabled`, `startDate`, `enabledAt`, `lastRunAt`, `accountCount`, `mappedRoles` / `totalRoles`, `entryCount`, `issueCount`, `canView` / `canManage` / `canSetup`) | `fin.gl.view` |
+| GET | `/api/gl/accounts` | `fin.gl.view` |
+| POST | `/api/gl/accounts/seed` – nạp hệ thống tài khoản TT99 (bỏ qua mã đã có) → số tài khoản thêm | `fin.gl.setup` |
+| POST / PUT | `/api/gl/accounts`, `/api/gl/accounts/{id}` `{code, name, nature, isActive, trackPartner, trackProject, note?, rowVersion}` (tài khoản cha suy ra từ mã; sửa không đổi mã) | `fin.gl.setup` |
+| GET / PUT | `/api/gl/roles` – vai trò định khoản → tài khoản (`[{roleCode, accountId}]`, chỉ tài khoản chi tiết đang dùng) | xem `fin.gl.view` / sửa `fin.gl.setup` |
+| POST | `/api/gl/preview` `{startDate}` – **chỉ tính, không ghi**: số bút toán / đảo, tổng Nợ = Có, các vấn đề, đối chiếu với số dư nghiệp vụ (có giải thích từng phần) | `fin.gl.setup` |
+| POST | `/api/gl/enable` `{startDate, confirm: true}` – định khoản lại toàn bộ chứng từ từ ngày bắt đầu (lần chạy `HISTORY`) rồi bật tự động | `fin.gl.setup` |
+| POST | `/api/gl/disable` → setting – dừng định khoản tự động (bút toán đã ghi giữ nguyên) | `fin.gl.setup` |
+| POST | `/api/gl/run` – định khoản ngay chứng từ mới / mới hủy | `fin.gl.manage` |
+| GET | `/api/gl/runs`, `/api/gl/issues[?page=&search=]` | `fin.gl.view` |
+| GET | `/api/gl/reconciliation` – sổ cái so với số dư nghiệp vụ: tiền từng tài khoản, phải thu, phải trả, tồn kho (`book`, `ledger`, `difference`, `explained[{label, amount}]`, `unexplained`) | `fin.gl.view` |
+| GET | `/api/gl/entries[?search=&kind=&sourceType=&accountId=&from=&to=&page=]`, `/api/gl/entries/{id}` | `fin.gl.view` |
+| POST | `/api/gl/entries` `{kind: MANUAL\|OPENING, entryDate, description, lines:[{accountId, debit, credit, partnerId?, projectId?, bankAccountId?, description?}]}` | `fin.gl.manage` |
+| POST | `/api/gl/entries/{id}/reverse` `{reason, date?}` – lập bút toán đảo cho bút toán thủ công / số dư đầu kỳ (ngày không trước ngày bút toán) | `fin.gl.manage` |
+| GET | `/api/gl/opening-suggestion` – gợi ý số dư đầu kỳ từ số dư tiền và tồn kho tại ngày bắt đầu | `fin.gl.manage` |
+| GET | `/api/gl/reports/trial-balance?from=&to=` – cân đối phát sinh (đầu kỳ, phát sinh, cuối kỳ; cộng dồn lên tài khoản tổng hợp, có cấp tài khoản để lọc trên màn hình) | `fin.gl.view` |
+| GET | `/api/gl/reports/account-ledger?accountId=&from=&to=&partnerId=&projectId=` – sổ cái / sổ chi tiết tài khoản (số dư đầu, từng dòng, lũy kế) | `fin.gl.view` |
+
+Mã lỗi: 422 `GL_NOT_SET_UP`, `ROLES_INCOMPLETE` (vai trò chưa gán tài khoản chi tiết), `GL_ALREADY_ENABLED`, `GL_DISABLED`, `GL_NO_START`, `PERIOD_CLOSED`, `ENTRY_AUTO` (bút toán tự động chỉ đổi theo chứng từ), `ENTRY_REVERSED`, `PARENT_IN_USE`, `ACCOUNT_MAPPED`; 409 `ACCOUNT_EXISTS`, xung đột phiên bản; 403 không có phạm vi toàn công ty; 400 thiếu `confirm`, Nợ ≠ Có, dòng ghi cả hai bên / tiền không nguyên đồng, tài khoản tổng hợp / ngừng dùng, khoảng báo cáo > 10 năm.
+
 ## Kết nối SePay – webhook + lấy bù (V052)
 | Method | Đường dẫn | Quyền |
 |---|---|---|

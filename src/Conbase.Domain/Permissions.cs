@@ -164,6 +164,12 @@ public static class Permissions
         public const string ExpenseView = "fin.expense.view";
         /// <summary>Write expense payment requests and send them for approval (approval itself is workflow EXPENSE_REQUEST).</summary>
         public const string ExpenseCreate = "fin.expense.create";
+        /// <summary>General ledger (sổ cái): journal, account ledger, trial balance, posting issues, reconciliation. Needs company-wide scope.</summary>
+        public const string GlView = "fin.gl.view";
+        /// <summary>Manual and opening entries (and their reversal), run the automatic posting now.</summary>
+        public const string GlManage = "fin.gl.manage";
+        /// <summary>Chart of accounts, posting-role mapping, preview and enable automatic posting (re-posts the whole history from the start date).</summary>
+        public const string GlSetup = "fin.gl.setup";
     }
 
     public static class Acceptance
@@ -340,7 +346,7 @@ public static class Permissions
         public static readonly string[] Admin = [Core.UserManage, Core.RoleManage, Security.PolicyManage, Security.IncidentManage];
         public static readonly string[] Finance =
             [Payment.PlanApprove, Payment.OrderConfirm, Payment.BankManage, Permissions.Finance.BudgetApprove, Permissions.Finance.PayableManage, Permissions.Finance.ReceivableManage];
-        public static readonly string[] Sensitive = [Core.IntegrationManage, Ai.ProviderManage, Ai.KillSwitch, Core.PeriodReopen];
+        public static readonly string[] Sensitive = [Core.IntegrationManage, Ai.ProviderManage, Ai.KillSwitch, Core.PeriodReopen, Permissions.Finance.GlSetup];
     }
 
     /// <summary>Catalogue entries for later phases — registered now so roles can be designed up-front.</summary>
