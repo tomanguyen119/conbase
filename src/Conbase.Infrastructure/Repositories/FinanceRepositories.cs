@@ -471,8 +471,13 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
             """, new { tenantId, companyId, t.BankAccountId, t.TxnDate, t.Direction, t.Amount, t.Description, t.CounterpartyName, t.Reference, t.ExternalRef,
                 t.Source, t.PaymentVoucherId, t.ReceivableId, t.ReceiptVoucherId, userId });
 
+    /// <summary>Voids the transaction; a bank statement line matched to it becomes unmatched again (the money on the statement still needs a document).</summary>
     public Task VoidTransactionAsync(long id, long userId) =>
-        ExecAsync("UPDATE pay.BankTransaction SET Status = N'VOID', UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id", new { id, userId });
+        ExecAsync("""
+            UPDATE pay.BankTransaction SET Status = N'VOID', IsReconciled = 0, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id;
+            UPDATE pay.BankStatementLine SET Status = N'UNMATCHED', BankTransactionId = NULL, MatchMethod = NULL, ResolvedAt = NULL, ResolvedBy = NULL
+            WHERE BankTransactionId = @id;
+            """, new { id, userId });
 
     public Task<decimal> AvailableCashAsync(long tenantId, long companyId, string currencyCode) =>
         ScalarAsync<decimal>($"""

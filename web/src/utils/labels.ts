@@ -247,6 +247,8 @@ export const receiptVoucherStatus: L = { POSTED: { label: 'Đã ghi sổ', tone:
 export const bankStatus: L = { ACTIVE: { label: 'Đang dùng', tone: 'success' }, CLOSED: { label: 'Đã đóng', tone: 'neutral' } };
 export const txnDirection: L = { IN: { label: 'Thu', tone: 'success' }, OUT: { label: 'Chi', tone: 'danger' } };
 export const txnSource: Record<string, string> = { MANUAL: 'Ghi nhận thủ công', STATEMENT_IMPORT: 'Sao kê', BANK_API: 'Ngân hàng' };
+export const statementLineStatus: L = { UNMATCHED: { label: 'Chưa ghép', tone: 'warning' }, MATCHED: { label: 'Đã ghép', tone: 'success' }, IGNORED: { label: 'Bỏ qua', tone: 'neutral' } };
+export const statementMatchMethod: Record<string, string> = { REF: 'tự ghép theo số tham chiếu', DATE_AMT: 'tự ghép theo ngày và số tiền', MANUAL: 'ghép tay', CREATED: 'ghi từ dòng sao kê' };
 export const planStatus: L = {
   ...draftFlow, EXECUTING: { label: 'Đang chi', tone: 'info' }, CLOSED: { label: 'Đã đóng', tone: 'neutral' },
 };

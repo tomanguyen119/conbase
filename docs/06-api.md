@@ -240,6 +240,21 @@ V040: khi lập, `partnerId` tùy chọn nếu `allocations` rỗng; `amount` (t
 
 Mã lỗi: 400 (thiếu / sai trường, ngày tương lai, trùng công nợ, tiền lẻ); 409 `DUPLICATE_BANK_REFERENCE`, `CONCURRENCY_CONFLICT` (đổi trạng thái đồng thời); 422 `RECEIVABLE_OTHER_PARTNER`, `RECEIVABLE_CLOSED`, `RECEIPT_EXCEEDS_OPEN`, `BANK_ACCOUNT_CLOSED`, `PERIOD_CLOSED`, `INVALID_STATUS`, `INSUFFICIENT_BALANCE`, `ADVANCE_ALREADY_RECOVERED`. Chi tiết công nợ phải thu (`receipts[]`) và giao dịch ngân hàng có thêm `voucherId` / `voucherNo` (`receiptVoucherId` / `receiptVoucherNo`).
 
+## Đối chiếu sao kê – `/api/bank-statements` (V041)
+
+| Phương thức | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/bank-statements[?bankAccountId=&search=&page=&pageSize=]` – sao kê đã nhập, số dòng đã ghép / bỏ qua / chưa ghép | `pay.bank.view` |
+| GET | `/{id}`, `/{id}/lines[?status=UNMATCHED\|MATCHED\|IGNORED&direction=&search=&page=&pageSize=]` – chi tiết, tổng tiền vào / ra (chưa ghép), các dòng kèm giao dịch / phiếu đã ghép | như trên |
+| POST | `/preview` (multipart: `file`, `bankAccountId`, cột tùy chọn `headerRow`, `dateColumn`, `creditColumn`, `debitColumn`, `amountColumn`, `referenceColumn`, `descriptionColumn`, `counterpartyNameColumn`, `counterpartyAccountColumn`) – đọc tệp, trả cột nhận được, 20 dòng đầu, tổng, số dòng trùng, lỗi; không lưu | `pay.bank.manage` |
+| POST | `/` (multipart như trên + `note`) – nhập các dòng mới và tự ghép ngay | như trên |
+| POST | `/{id}/auto-match` – chạy lại tự ghép (theo số tham chiếu, rồi theo ngày + số tiền khi chỉ có một khả năng) | như trên |
+| DELETE | `/{id}` – xóa sao kê không còn dòng đã ghép | như trên |
+| GET | `/lines/{lineId}/candidates` – giao dịch chưa ghép cùng tài khoản / chiều / số tiền trong ±10 ngày; với tiền vào: gợi ý khách hàng (tài khoản đối ứng, mã số thuế, tên) và công nợ (số công nợ / hồ sơ thanh toán trong nội dung, hoặc cùng khách hàng và đúng số còn phải thu) | `pay.bank.view` |
+| POST | `/lines/{lineId}/match` `{bankTransactionId}`, `/unmatch`, `/ignore` `{reason}`, `/restore` | `pay.bank.manage` |
+
+Lập chứng từ từ dòng: `POST /api/receipt-vouchers` và `POST /api/bank-accounts/{id}/transactions` nhận thêm `statementLineId` – tài khoản, ngày, (chiều) và số tiền phải đúng của dòng; để trống số tham chiếu thì lấy của dòng. Mã lỗi: 400 (tệp / cột / dòng không đọc được, không đúng dòng sao kê); 422 `STATEMENT_NO_NEW_LINES`, `STATEMENT_LINE_RESOLVED`, `STATEMENT_MISMATCH`, `STATEMENT_HAS_MATCHES`, `INVALID_STATUS`; 409 `CONCURRENCY_CONFLICT`.
+
 ## Sổ chứng thư bảo lãnh – `/api/guarantees`
 | Method | Đường dẫn | Quyền |
 |---|---|---|

@@ -203,3 +203,60 @@ public sealed class ExpenseRequestsController(ExpenseRequestService svc) : ApiCo
     [HttpPost("{id:long}/cancel")]
     public async Task<ActionResult<ApiResponse<ExpenseRequestDetail>>> Cancel(long id, Conbase.Application.Rfqs.ReasonInput input) => Ok(await svc.CancelAsync(id, input));
 }
+
+/// <summary>Bank statement import and matching (đối chiếu sao kê). The file is read only to build lines; balances change only through documents.</summary>
+[Route("api/bank-statements")]
+public sealed class BankStatementsController(BankStatementService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<BankStatementListItem>>>> List([FromQuery] BankStatementQuery q) => Ok(await svc.ListAsync(q));
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<BankStatementDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpGet("{id:long}/lines")] public async Task<ActionResult<ApiResponse<PagedResult<StatementLineDto>>>> Lines(long id, [FromQuery] StatementLineQuery q) => Ok(await svc.LinesAsync(id, q));
+
+    [HttpPost("preview"), RequestSizeLimit(BankStatementService.MaxFileSize + 1024 * 1024), Consumes("multipart/form-data")]
+    public async Task<ActionResult<ApiResponse<StatementPreview>>> Preview([FromForm] ImportForm form) =>
+        Ok(await svc.PreviewAsync(form.BankAccountId, form.ToFile(), form.ToMap()));
+
+    [HttpPost, RequestSizeLimit(BankStatementService.MaxFileSize + 1024 * 1024), Consumes("multipart/form-data")]
+    public async Task<ActionResult<ApiResponse<BankStatementDetail>>> Import([FromForm] ImportForm form) =>
+        Created(await svc.ImportAsync(form.BankAccountId, form.ToFile(), form.ToMap(), form.Note));
+
+    [HttpPost("{id:long}/auto-match")] public async Task<ActionResult<ApiResponse<BankStatementDetail>>> AutoMatch(long id) => Ok(await svc.AutoMatchAsync(id));
+
+    [HttpDelete("{id:long}")]
+    public async Task<ActionResult<ApiResponse<bool>>> Delete(long id)
+    {
+        await svc.DeleteAsync(id);
+        return Ok(true);
+    }
+
+    [HttpGet("lines/{lineId:long}/candidates")] public async Task<ActionResult<ApiResponse<StatementLineCandidates>>> Candidates(long lineId) => Ok(await svc.CandidatesAsync(lineId));
+    [HttpPost("lines/{lineId:long}/match")] public async Task<ActionResult<ApiResponse<StatementLineDto>>> Match(long lineId, StatementMatchInput input) => Ok(await svc.MatchAsync(lineId, input));
+    [HttpPost("lines/{lineId:long}/unmatch")] public async Task<ActionResult<ApiResponse<StatementLineDto>>> Unmatch(long lineId) => Ok(await svc.UnmatchAsync(lineId));
+    [HttpPost("lines/{lineId:long}/ignore")] public async Task<ActionResult<ApiResponse<StatementLineDto>>> Ignore(long lineId, StatementIgnoreInput input) => Ok(await svc.IgnoreAsync(lineId, input));
+    [HttpPost("lines/{lineId:long}/restore")] public async Task<ActionResult<ApiResponse<StatementLineDto>>> Restore(long lineId) => Ok(await svc.RestoreAsync(lineId));
+
+    /// <summary>The file, the account and – when the user corrected the detected columns – the column map (zero-based columns, one-based header row).</summary>
+    public sealed class ImportForm
+    {
+        public IFormFile? File { get; set; }
+        public long BankAccountId { get; set; }
+        public string? Note { get; set; }
+        public int? HeaderRow { get; set; }
+        public int? DateColumn { get; set; }
+        public int? CreditColumn { get; set; }
+        public int? DebitColumn { get; set; }
+        public int? AmountColumn { get; set; }
+        public int? ReferenceColumn { get; set; }
+        public int? DescriptionColumn { get; set; }
+        public int? CounterpartyNameColumn { get; set; }
+        public int? CounterpartyAccountColumn { get; set; }
+
+        public Conbase.Application.Documents.IncomingFile ToFile() => File is null
+            ? throw ValidationException.For("file", "Chưa chọn tệp sao kê.")
+            : new Conbase.Application.Documents.IncomingFile(File.FileName, File.ContentType, File.Length, File.OpenReadStream);
+
+        public StatementColumnMap? ToMap() => HeaderRow is { } h && DateColumn is { } d
+            ? new StatementColumnMap(h, d, CreditColumn, DebitColumn, AmountColumn, ReferenceColumn, DescriptionColumn, CounterpartyNameColumn, CounterpartyAccountColumn)
+            : null;
+    }
+}

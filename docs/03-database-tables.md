@@ -542,6 +542,14 @@ Rollback: `database/rollback/V034__price_appendix_deliveries.down.sql` (xóa hà
 
 Rollback: `database/rollback/V035__ap_invoice_lines.down.sql` (xóa 2 bảng mới). Hóa đơn, công nợ, bút toán giữ nguyên – chỉ mất chi tiết dòng và phần ghép. Sao lưu trước, chạy bằng tài khoản migration, rồi xóa dòng V035 trong `dbo.SchemaVersion`.
 
+### Đối chiếu sao kê ngân hàng (V041)
+- Bảng mới `pay.BankStatement`: một tệp sao kê đã nhập của một tài khoản (CompanyId, BankAccountId, FileName, FromDate ≤ ToDate, LineCount, SkippedDuplicates – số giao dịch trùng sao kê trước không nhập lại, Note, ImportedAt / ImportedBy). Chỉ mục danh sách và chỉ mục cho mọi khóa ngoại.
+- Bảng mới `pay.BankStatementLine` (StatementId, BankAccountId, RowNo – dòng trong tệp, TxnDate, Direction IN / OUT, Amount > 0, Reference, Description, CounterpartyName, CounterpartyAccount, Status `UNMATCHED` / `MATCHED` / `IGNORED`, BankTransactionId, MatchMethod `REF` / `DATE_AMT` / `MANUAL` / `CREATED`, IgnoreReason, ResolvedAt / ResolvedBy). `CK_pay_BankStatementLine_Status` buộc trạng thái khớp các cột (đã ghép thì có giao dịch, bỏ qua thì có lý do). Một giao dịch chỉ ghép với một dòng (`UX_pay_BankStatementLine_BankTransactionId`, duy nhất có lọc). Chỉ mục (BankAccountId, TxnDate, Amount) cho kiểm tra trùng khi nhập.
+- Dùng cột có sẵn `pay.BankTransaction.IsReconciled` (trước đây luôn 0): bật khi ghép, tắt khi bỏ ghép / hủy giao dịch. Giao dịch ghi từ dòng sao kê có `Source = STATEMENT_IMPORT` (giá trị đã có trong ràng buộc).
+- Nhập sao kê không tạo tiền: số dư chỉ thay đổi qua phiếu thu, lệnh chi, giao dịch ghi nhận.
+
+Rollback: `database/rollback/V041__bank_statement.down.sql` – tắt `IsReconciled` của các giao dịch đã ghép, xóa 2 bảng mới. Giao dịch, phiếu thu đã ghi từ dòng sao kê giữ nguyên. Sao lưu trước, chạy bằng tài khoản migration, rồi xóa dòng V041 trong `dbo.SchemaVersion`; quay lại bản ứng dụng trước V041 cùng lúc. Đã thử lên – xuống – lên – chạy lại trên bản sao cơ sở dữ liệu.
+
 ### Phiếu thu đợt 2 – tiền chưa phân bổ, hoàn trả, quỹ tiền mặt (V040)
 - `pay.ReceiptVoucher.PartnerId` cho phép NULL: tiền về chưa xác định người chuyển. Chỉ mục danh sách, chỉ mục và khóa ngoại PartnerId được gỡ rồi tạo lại quanh lệnh ALTER.
 - `pay.ReceiptAllocation` thêm `AllocatedAt` + `AllocatedBy` (NULL, → `core.AppUser`, chỉ mục có lọc): dòng phân bổ sau khi lập phiếu (NULL = phân bổ ngay lúc lập).

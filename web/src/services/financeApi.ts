@@ -6,6 +6,7 @@ import type {
   BudgetDetail, BudgetLineInput, ExpenseRequestDetail, ExpenseRequestInput, ExpenseRequestListItem, BudgetListItem, ClaimDetail, ClaimInput, ClaimListItem, ClaimPreview, CostReport, ForecastDto, LaborImportDto, PayableDetail,
   PayableListItem, PaymentOrderDto, PlanDetail, PlanLineInput, PlanListItem, ReceivableDetail, ReceivableListItem, SettlementDetail,
   ReceiptVoucherDetail, ReceiptVoucherInput, ReceiptVoucherListItem, ReceiptVoucherSummary,
+  BankStatementDetail, BankStatementListItem, StatementColumnMap, StatementLineCandidates, StatementLineDto, StatementPreview,
 } from '../types/finance';
 
 export const acceptanceApi = {
@@ -149,4 +150,31 @@ export const receiptVoucherApi = {
     http.post<ReceiptVoucherDetail>(`/api/receipt-vouchers/${id}/allocate`, i),
   refund: (id: number, i: { amount: number; refundDate: string | null; reference: string | null; description: string | null }) =>
     http.post<ReceiptVoucherDetail>(`/api/receipt-vouchers/${id}/refund`, i),
+};
+
+/** The statement file, its account and – when the user corrected the detected columns – the column map. */
+function statementForm(bankAccountId: number, file: File, map: StatementColumnMap | null, note?: string | null) {
+  const f = new FormData();
+  f.append('file', file);
+  f.append('bankAccountId', String(bankAccountId));
+  if (note) f.append('note', note);
+  if (map) for (const [k, v] of Object.entries(map)) if (v != null) f.append(k, String(v));
+  return f;
+}
+
+export const bankStatementApi = {
+  list: (p: ListParams) => http.get<PagedResult<BankStatementListItem>>('/api/bank-statements', p),
+  get: (id: number) => http.get<BankStatementDetail>(`/api/bank-statements/${id}`),
+  lines: (id: number, p: ListParams) => http.get<PagedResult<StatementLineDto>>(`/api/bank-statements/${id}/lines`, p),
+  preview: (bankAccountId: number, file: File, map: StatementColumnMap | null) =>
+    http.post<StatementPreview>('/api/bank-statements/preview', statementForm(bankAccountId, file, map)),
+  import: (bankAccountId: number, file: File, map: StatementColumnMap | null, note: string | null) =>
+    http.post<BankStatementDetail>('/api/bank-statements', statementForm(bankAccountId, file, map, note)),
+  autoMatch: (id: number) => http.post<BankStatementDetail>(`/api/bank-statements/${id}/auto-match`),
+  remove: (id: number) => http.del<boolean>(`/api/bank-statements/${id}`),
+  candidates: (lineId: number) => http.get<StatementLineCandidates>(`/api/bank-statements/lines/${lineId}/candidates`),
+  match: (lineId: number, bankTransactionId: number) => http.post<StatementLineDto>(`/api/bank-statements/lines/${lineId}/match`, { bankTransactionId }),
+  unmatch: (lineId: number) => http.post<StatementLineDto>(`/api/bank-statements/lines/${lineId}/unmatch`),
+  ignore: (lineId: number, reason: string) => http.post<StatementLineDto>(`/api/bank-statements/lines/${lineId}/ignore`, { reason }),
+  restore: (lineId: number) => http.post<StatementLineDto>(`/api/bank-statements/lines/${lineId}/restore`),
 };

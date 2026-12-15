@@ -61,7 +61,11 @@ public sealed record ReceiptAllocationInput(long ReceivableId, decimal Amount);
 /// left empty (payer not identified yet).
 /// </summary>
 public sealed record ReceiptVoucherInput(long? PartnerId, long BankAccountId, DateOnly? ReceiptDate, string? BankReference, string? Description,
-    IReadOnlyList<ReceiptAllocationInput>? Allocations, decimal? Amount = null);
+    IReadOnlyList<ReceiptAllocationInput>? Allocations, decimal? Amount = null)
+{
+    /// <summary>The bank statement line the money comes from (V041): date, amount and account must equal the line's, which is matched to the voucher.</summary>
+    public long? StatementLineId { get; init; }
+}
 /// <summary>Allocates unallocated money of a posted voucher; <c>PartnerId</c> identifies the payer when the voucher has none yet.</summary>
 public sealed record ReceiptAllocateInput(long? PartnerId, IReadOnlyList<ReceiptAllocationInput>? Allocations);
 public sealed record ReceiptRefundInput(decimal Amount, DateOnly? RefundDate, string? Reference, string? Description);
@@ -103,7 +107,8 @@ public interface IReceiptVoucherRepository
 /// never run concurrently.
 /// </summary>
 public sealed class ReceiptVoucherService(IReceiptVoucherRepository repo, IFinanceRepository finance, IContractRepository contracts, ICurrentUser me,
-    IAuthorizationService authz, IDbSession db, IAuditService audit, INumberingService numbering, LedgerPoster ledger, IAdminRepository admin, IClock clock)
+    IAuthorizationService authz, IDbSession db, IAuditService audit, INumberingService numbering, LedgerPoster ledger, IAdminRepository admin, IClock clock,
+    StatementLineLink statementLines)
 {
     public const int MaxAllocations = 100;
 
@@ -171,6 +176,8 @@ public sealed class ReceiptVoucherService(IReceiptVoucherRepository repo, IFinan
         return await db.InTransactionAsync(async () =>
         {
             var account = await OpenAccountAsync(input.BankAccountId, date, dateField);
+            var line = input.StatementLineId is { } lineId ? await statementLines.LockAsync(lineId, account.Id, "IN", total, date) : null;
+            if (line is not null) reference ??= line.Reference ?? $"SK-{line.Id}";
             if (reference is null && account.AccountType != BankAccountType.Cash)
                 throw ValidationException.For(referenceField, "Nhập số tham chiếu giao dịch trên sao kê ngân hàng.");
             if (reference is not null && await finance.ExternalRefExistsAsync(account.Id, reference))
@@ -185,8 +192,10 @@ public sealed class ReceiptVoucherService(IReceiptVoucherRepository repo, IFinan
             var txnId = await finance.InsertTransactionAsync(me.TenantId, me.CompanyId, new BankTxnNew(account.Id, date, "IN", total,
                 $"{no} – {txnDescription}", partner?.PartnerName, bankRef, bankRef, "MANUAL", null, null) { ReceiptVoucherId = voucherId }, me.UserId);
             await SettleAsync(voucherId, no, bankRef, lines, locked, date, allocatedBy: null);
+            if (line is not null) await statementLines.LinkAsync(line, txnId);
             await audit.WriteAsync("CREATE", "pay.ReceiptVoucher", voucherId, null,
-                new { no, input.PartnerId, account.AccountCode, date, total, unallocated = total - allocated, reference = bankRef, txnId, allocations = lines });
+                new { no, input.PartnerId, account.AccountCode, date, total, unallocated = total - allocated, reference = bankRef, txnId, allocations = lines,
+                      statementLineId = line?.Id });
             return voucherId;
         });
     }

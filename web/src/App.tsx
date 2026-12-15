@@ -142,6 +142,8 @@ const ApInvoiceListPage = lazy(() => import('./pages/finance/DebtPages').then(m 
 const ApInvoiceDetailPage = lazy(() => import('./pages/finance/DebtPages').then(m => ({ default: m.ApInvoiceDetailPage })));
 const BankAccountListPage = lazy(() => import('./pages/finance/BankPages').then(m => ({ default: m.BankAccountListPage })));
 const BankAccountDetailPage = lazy(() => import('./pages/finance/BankPages').then(m => ({ default: m.BankAccountDetailPage })));
+const BankStatementListPage = lazy(() => import('./pages/finance/BankStatementPages').then(m => ({ default: m.BankStatementListPage })));
+const BankStatementDetailPage = lazy(() => import('./pages/finance/BankStatementPages').then(m => ({ default: m.BankStatementDetailPage })));
 const ClientHomePage = lazy(() => import('./pages/client/ClientPages').then(m => ({ default: m.ClientHomePage })));
 const ClientProjectPage = lazy(() => import('./pages/client/ClientPages').then(m => ({ default: m.ClientProjectPage })));
 const ClientAccountPage = lazy(() => import('./pages/client/ClientPages').then(m => ({ default: m.ClientAccountPage })));
@@ -318,6 +320,8 @@ const router = createBrowserRouter([
         { path: 'ap-invoices/:id', element: S(<Gate perm={P.fin.payableView}><ApInvoiceDetailPage /></Gate>) },
         { path: 'bank-accounts', element: S(<Gate perm={P.pay.bankView}><BankAccountListPage /></Gate>) },
         { path: 'bank-accounts/:id', element: S(<Gate perm={P.pay.bankView}><BankAccountDetailPage /></Gate>) },
+        { path: 'bank-statements', element: S(<Gate perm={P.pay.bankView}><BankStatementListPage /></Gate>) },
+        { path: 'bank-statements/:id', element: S(<Gate perm={P.pay.bankView}><BankStatementDetailPage /></Gate>) },
         { path: 'payment-plans', element: S(<Gate perm={P.pay.planView}><PaymentPlanListPage /></Gate>) },
         { path: 'payment-plans/:id', element: S(<Gate perm={P.pay.planView}><PaymentPlanDetailPage /></Gate>) },
         { path: 'payment-orders', element: S(<Gate perm={P.pay.planView}><PaymentOrderListPage /></Gate>) },

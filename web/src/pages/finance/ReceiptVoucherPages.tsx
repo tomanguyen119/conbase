@@ -70,16 +70,39 @@ function useOpenReceivables(partnerId: number | null) {
 // ------------------------------------------------------------------ form
 const emptyForm = (): ReceiptForm => ({ partnerId: null, bankAccountId: '', date: today(), reference: '', total: '', desc: '', amounts: {} });
 
-function ReceiptVoucherFormDialog({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved?: (x: ReceiptVoucherDetail) => void }) {
+/** A receipt recorded from a bank statement line: account, date and amount are the line's; payer and receivables are suggestions. */
+export interface ReceiptPrefill {
+  statementLineId: number; bankAccountId: number; date: string; amount: number; reference: string | null; description: string | null;
+  partnerId: number | null; partnerName: string | null; receivableIds: number[];
+}
+
+export function ReceiptVoucherFormDialog({ open, onClose, onSaved, prefill }: {
+  open: boolean; onClose: () => void; onSaved?: (x: ReceiptVoucherDetail) => void; prefill?: ReceiptPrefill;
+}) {
   const [f, setF] = useState<ReceiptForm>(emptyForm);
   const [partner, setPartner] = useState<string | null>(null);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [note, setNote] = useState<string>();
+  const [suggested, setSuggested] = useState<number[]>([]);
   const a = useFinAction(onClose);
   const banks = useActiveBanks(open);
-  useLayoutEffect(() => { if (open) { setF(emptyForm()); setPartner(null); setErrs({}); setNote(undefined); a.setErr(undefined); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    if (!open) return;
+    setF(prefill ? { ...emptyForm(), partnerId: prefill.partnerId, bankAccountId: String(prefill.bankAccountId), date: prefill.date, total: String(prefill.amount),
+      reference: prefill.reference ?? '', desc: prefill.description ?? '' } : emptyForm());
+    setPartner(prefill?.partnerName ?? null); setSuggested(prefill?.receivableIds ?? []); setErrs({}); setNote(undefined); a.setErr(undefined);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const receivables = useOpenReceivables(open ? f.partnerId : null);
   const open_ = receivables.data?.items ?? [];
+  // receivables named in the transfer description: allocate the money to them once they are loaded (the user can still change it)
+  useEffect(() => {
+    const items = receivables.data?.items ?? [];
+    if (!suggested.length || !items.length || !prefill) return;
+    const hits = items.filter(r => suggested.includes(r.id));
+    setSuggested([]);
+    if (hits.length) setF(x => ({ ...x, amounts: autoAllocate(prefill.amount, hits).amounts }));
+  }, [receivables.data, suggested, prefill]);
+  const fromLine = !!prefill;
   const cash = (banks.data ?? []).find(b => String(b.id) === f.bankAccountId)?.accountType === 'CASH';
   const set = (p: Partial<ReceiptForm>, errKeys: string[] = []) => {
     setF(x => ({ ...x, ...p }));
@@ -96,18 +119,18 @@ function ReceiptVoucherFormDialog({ open, onClose, onSaved }: { open: boolean; o
   const allocated = allocatedTotal(f.amounts);
   const left = unallocatedOf(f);
   const save = () => {
-    const fe = receiptFormErrors(f, open_, today(), { cash });
+    const fe = receiptFormErrors(f, open_, today(), { cash: cash || fromLine });   // a statement line without reference gets one from the server
     setErrs(fe);
     if (Object.keys(fe).length) return;
     const allocations = allocationLines(f.amounts).filter(l => l.amount! > 0).map(l => ({ receivableId: l.receivableId, amount: l.amount! }));
     void a.run(() => receiptVoucherApi.create({
       partnerId: f.partnerId, bankAccountId: Number(f.bankAccountId), receiptDate: f.date, bankReference: f.reference.trim() || null,
-      description: f.desc.trim() || null, allocations, amount: f.total.trim() ? parseNumber(f.total) : null,
+      description: f.desc.trim() || null, allocations, amount: f.total.trim() ? parseNumber(f.total) : null, statementLineId: prefill?.statementLineId ?? null,
     }), 'Đã lập phiếu thu.').then(x => x && onSaved?.(x));
   };
   return (
-    <Modal open={open} onClose={onClose} size="xl" title="Lập phiếu thu"
-      description="Ghi theo sao kê / giấy báo có hoặc tiền mặt nộp quỹ: một khoản tiền, phân bổ cho các công nợ phải thu đang mở. Chưa rõ người chuyển hoặc tiền về nhiều hơn công nợ thì phần còn lại để chưa phân bổ trên phiếu. Phiếu được ghi sổ ngay khi lưu; ghi nhầm thì hủy phiếu."
+    <Modal open={open} onClose={onClose} size="xl" title={fromLine ? 'Lập phiếu thu từ dòng sao kê' : 'Lập phiếu thu'}
+      description={fromLine ? 'Tài khoản, ngày và số tiền lấy theo dòng sao kê. Chọn khách hàng và công nợ được thu; phần chưa xác định để chưa phân bổ trên phiếu. Phiếu được ghi sổ ngay khi lưu.' : "Ghi theo sao kê / giấy báo có hoặc tiền mặt nộp quỹ: một khoản tiền, phân bổ cho các công nợ phải thu đang mở. Chưa rõ người chuyển hoặc tiền về nhiều hơn công nợ thì phần còn lại để chưa phân bổ trên phiếu. Phiếu được ghi sổ ngay khi lưu; ghi nhầm thì hủy phiếu."}
       footer={<><Button variant="secondary" onClick={onClose}>Hủy bỏ</Button><Button loading={a.busy} onClick={save}>Ghi sổ phiếu thu</Button></>}>
       {a.err && <Alert tone="danger" className="mb-3">{a.err}</Alert>}
       <div className="grid gap-4 sm:grid-cols-2">
@@ -116,20 +139,20 @@ function ReceiptVoucherFormDialog({ open, onClose, onSaved }: { open: boolean; o
             onChange={(id, l) => { set({ partnerId: id, amounts: {} }, ['partnerId', 'allocations']); setPartner(l); setNote(undefined); }} />
         </Field>
         <Field label="Tài khoản / quỹ nhận" required error={errs.bankAccountId}>
-          <Select value={f.bankAccountId} invalid={!!errs.bankAccountId} onChange={e => set({ bankAccountId: e.target.value }, ['bankAccountId', 'bankReference'])}>
+          <Select value={f.bankAccountId} disabled={fromLine} invalid={!!errs.bankAccountId} onChange={e => set({ bankAccountId: e.target.value }, ['bankAccountId', 'bankReference'])}>
             <option value="">Chọn tài khoản…</option>{(banks.data ?? []).map(b => <option key={b.id} value={b.id}>{accountLabel(b)}</option>)}
           </Select>
         </Field>
         <Field label="Ngày tiền về" required error={errs.receiptDate}>
-          <Input type="date" max={today()} value={f.date} invalid={!!errs.receiptDate} onChange={e => set({ date: e.target.value }, ['receiptDate'])} />
+          <Input type="date" max={today()} value={f.date} disabled={fromLine} invalid={!!errs.receiptDate} onChange={e => set({ date: e.target.value }, ['receiptDate'])} />
         </Field>
         <Field label="Số tham chiếu ngân hàng" required={!cash} error={errs.bankReference}
           hint={cash ? 'Không bắt buộc với quỹ tiền mặt – để trống thì dùng số phiếu' : 'Mã giao dịch trên sao kê – mỗi số chỉ ghi nhận một lần trên một tài khoản'}>
-          <Input value={f.reference} maxLength={100} invalid={!!errs.bankReference} onChange={e => set({ reference: e.target.value }, ['bankReference'])} />
+          <Input value={f.reference} maxLength={100} disabled={fromLine && !!prefill?.reference} invalid={!!errs.bankReference} onChange={e => set({ reference: e.target.value }, ['bankReference'])} />
         </Field>
         <Field label="Số tiền về" error={errs.total} hint="Bắt buộc khi chưa phân bổ; lớn hơn tổng phân bổ thì phần còn lại chưa phân bổ">
           <div className="flex gap-2">
-            <Input inputMode="numeric" value={f.total} invalid={!!errs.total} onChange={e => set({ total: e.target.value }, ['total', 'allocations'])} />
+            <Input inputMode="numeric" value={f.total} disabled={fromLine} invalid={!!errs.total} onChange={e => set({ total: e.target.value }, ['total', 'allocations'])} />
             <Button variant="secondary" icon={<ListChecks className="h-4 w-4" />} onClick={allocate} disabled={!open_.length}>Phân bổ</Button>
           </div>
         </Field>

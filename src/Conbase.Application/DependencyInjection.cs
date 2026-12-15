@@ -100,6 +100,8 @@ public static class DependencyInjection
         services.AddScoped<Finance.ExpenseRequestService>();
         services.AddScoped<Finance.ArInvoiceService>();
         services.AddScoped<Finance.ReceiptVoucherService>();
+        services.AddScoped<Finance.StatementLineLink>();
+        services.AddScoped<Finance.BankStatementService>();
         services.AddScoped<Finance.ExpenseRules>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.ExpenseRequestHandler>();
         services.AddScoped<Inventory.ReceiptDiscrepancyService>();

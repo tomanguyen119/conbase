@@ -130,7 +130,11 @@ export interface BankAccountInput {
   accountCode: string; bankName: string; bankBranch: string | null; accountNo: string; accountName: string; currencyCode: string; openingBalance: number;
   openingDate: string; minimumBalance: number; rowVersion?: string | null; accountType?: string;
 }
-export interface BankTxnInput { txnDate: string | null; direction: string; amount: number; description: string | null; counterpartyName: string | null; reference: string | null }
+export interface BankTxnInput {
+  txnDate: string | null; direction: string; amount: number; description: string | null; counterpartyName: string | null; reference: string | null;
+  /** Bank statement line recorded by this transaction (date, direction, amount must be the line's). */
+  statementLineId?: number | null;
+}
 export interface PlanLineInput { payableId: number; amount: number; priority: string | null; sourceBankAccountId: number | null; description: string | null }
 export interface BudgetLineInput { costCodeId: number; wbsItemId: number | null; description: string | null; amount: number }
 
@@ -213,4 +217,45 @@ export interface ReceiptVoucherInput {
   allocations: { receivableId: number; amount: number }[];
   /** Money received; empty = sum of the lines. Above the lines the rest stays unallocated. */
   amount?: number | null;
+  /** Bank statement line the money comes from (account, date and amount must be the line's). */
+  statementLineId?: number | null;
+}
+
+// ---- bank statements (pay.BankStatement) --------------------------------------------------------------------------------------------
+/** Zero-based columns, one-based header row. Money = credit + debit columns, or one signed amount column. */
+export interface StatementColumnMap {
+  headerRow: number; dateColumn: number; creditColumn: number | null; debitColumn: number | null; amountColumn: number | null; referenceColumn: number | null;
+  descriptionColumn: number | null; counterpartyNameColumn: number | null; counterpartyAccountColumn: number | null;
+}
+export interface StatementLineDraft {
+  rowNo: number; txnDate: string; direction: string; amount: number; reference: string | null; description: string | null; counterpartyName: string | null;
+  counterpartyAccount: string | null;
+}
+export interface StatementPreview {
+  sheet: string; map: StatementColumnMap | null; headers: string[]; sample: StatementLineDraft[]; lineCount: number; inCount: number; inAmount: number;
+  outCount: number; outAmount: number; fromDate: string | null; toDate: string | null; duplicateCount: number; errors: { rowNo: number; message: string }[];
+  errorCount: number;
+}
+export interface BankStatementListItem {
+  id: number; bankAccountId: number; bankAccountCode: string; bankName: string; fileName: string; fromDate: string; toDate: string; lineCount: number;
+  matched: number; ignored: number; unmatched: number; skippedDuplicates: number; importedAt: string; importedByName: string | null;
+}
+export interface BankStatementDetail {
+  id: number; bankAccountId: number; bankAccountCode: string; bankName: string; bankAccountNo: string; accountType: string; fileName: string; fromDate: string;
+  toDate: string; lineCount: number; skippedDuplicates: number; note: string | null; importedAt: string; importedByName: string | null; matched: number;
+  ignored: number; unmatched: number; inAmount: number; outAmount: number; unmatchedIn: number; unmatchedOut: number; canManage: boolean; canReceive: boolean;
+}
+export interface StatementLineDto {
+  id: number; rowNo: number; txnDate: string; direction: string; amount: number; reference: string | null; description: string | null;
+  counterpartyName: string | null; counterpartyAccount: string | null; status: string; matchMethod: string | null; ignoreReason: string | null;
+  bankTransactionId: number | null; txnDateMatched: string | null; txnDescription: string | null; receiptVoucherId: number | null;
+  receiptVoucherNo: string | null; paymentVoucherId: number | null; paymentVoucherNo: string | null; resolvedAt: string | null; resolvedByName: string | null;
+}
+export interface StatementCandidateTxn {
+  id: number; txnDate: string; amount: number; reference: string | null; description: string | null; counterpartyName: string | null;
+  receiptVoucherNo: string | null; paymentVoucherNo: string | null;
+}
+export interface StatementLineCandidates {
+  transactions: StatementCandidateTxn[]; suggestedPartnerId: number | null; suggestedPartnerName: string | null; partnerReason: string | null;
+  receivables: { id: number; receivableNo: string; partnerId: number; partnerName: string; projectCode: string; openAmount: number; reason: string }[];
 }

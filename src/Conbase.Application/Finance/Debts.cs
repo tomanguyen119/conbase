@@ -119,7 +119,11 @@ public sealed class BankTxnQuery : ListQuery
 public sealed record BankTxnDto(long Id, DateOnly TxnDate, string Direction, decimal Amount, string? Description, string? CounterpartyName, string? Reference,
     string Source, long? PaymentVoucherId, string? VoucherNo, long? ReceivableId, string? ReceivableNo, string Status, DateTime CreatedAt, string? CreatedByName,
     long? ReceiptVoucherId, string? ReceiptVoucherNo, long? RefundVoucherId, string? RefundVoucherNo);
-public sealed record BankTxnInput(DateOnly? TxnDate, string Direction, decimal Amount, string? Description, string? CounterpartyName, string? Reference);
+public sealed record BankTxnInput(DateOnly? TxnDate, string Direction, decimal Amount, string? Description, string? CounterpartyName, string? Reference)
+{
+    /// <summary>The bank statement line recorded by this transaction (V041): date, direction and amount must equal the line's.</summary>
+    public long? StatementLineId { get; init; }
+}
 public sealed record BankTxnNew(long BankAccountId, DateOnly TxnDate, string Direction, decimal Amount, string? Description, string? CounterpartyName,
     string? Reference, string? ExternalRef, string Source, long? PaymentVoucherId, long? ReceivableId)
 {
@@ -506,7 +510,7 @@ public sealed class DebtService(IFinanceRepository repo, IAcceptanceRepository c
 /// and payment orders not yet confirmed. Transactions linked to a payment voucher or a receipt are corrected only through their document.
 /// </summary>
 public sealed class BankService(IFinanceRepository repo, IContractRepository contractRepo, ICurrentUser me, IAuthorizationService authz, IDbSession db,
-    IAuditService audit, IAdminRepository admin, IClock clock)
+    IAuditService audit, IAdminRepository admin, IClock clock, StatementLineLink statementLines)
 {
     public async Task<IReadOnlyList<BankAccountDto>> ListAsync(bool activeOnly)
     {
@@ -585,6 +589,8 @@ public sealed class BankService(IFinanceRepository repo, IContractRepository con
         var txnId = await db.InTransactionAsync(async () =>
         {
             var a = (await repo.BankAccountAsync(me.TenantId, id, forUpdate: true))!;
+            var line = input.StatementLineId is { } lineId ? await statementLines.LockAsync(lineId, id, input.Direction, input.Amount, date, "txnDate") : null;
+            if (line is not null) reference ??= line.Reference;
             if (a.Status != "ACTIVE") throw new BusinessRuleException("BANK_ACCOUNT_CLOSED", "Tài khoản ngân hàng đã đóng.");
             if (date < a.OpeningDate) throw ValidationException.For("txnDate", "Ngày giao dịch trước ngày mở số dư của tài khoản.");
             if (await admin.IsDateInClosedPeriodAsync(me.TenantId, me.CompanyId, date))
@@ -594,8 +600,10 @@ public sealed class BankService(IFinanceRepository repo, IContractRepository con
             if (reference is not null && await repo.ExternalRefExistsAsync(id, reference))
                 throw new ConflictException($"Số tham chiếu '{reference}' đã được ghi nhận trên tài khoản này.", "DUPLICATE_BANK_REFERENCE");
             var newId = await repo.InsertTransactionAsync(me.TenantId, me.CompanyId, new BankTxnNew(id, date, input.Direction, input.Amount, description,
-                AdminService.Optional(input.CounterpartyName, "counterpartyName", 255), reference, reference, "MANUAL", null, null), me.UserId);
-            await audit.WriteAsync("CREATE", "pay.BankTransaction", newId, null, new { id, date, input.Direction, input.Amount, reference });
+                AdminService.Optional(input.CounterpartyName, "counterpartyName", 255), reference, reference, line is null ? "MANUAL" : "STATEMENT_IMPORT",
+                null, null), me.UserId);
+            if (line is not null) await statementLines.LinkAsync(line, newId);
+            await audit.WriteAsync("CREATE", "pay.BankTransaction", newId, null, new { id, date, input.Direction, input.Amount, reference, statementLineId = line?.Id });
             return newId;
         });
         return (await repo.ListTransactionsAsync(me.TenantId, id, new BankTxnQuery { PageSize = 200 })).Items.First(t => t.Id == txnId);

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Ban, Edit3, Landmark, Lock, Plus } from 'lucide-react';
+import { Ban, Edit3, FileSpreadsheet, Landmark, Lock, Plus } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, EmptyState, ErrorState, Field, Input, Modal, PageLoader, Select, Textarea } from '../../design-system';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
@@ -77,7 +77,10 @@ export function BankAccountListPage() {
   return (
     <>
       <PageHeader title="Ngân hàng & quỹ tiền mặt" subtitle="Số dư = đầu kỳ + giao dịch đã ghi nhận. Khả dụng = số dư − số dư tối thiểu − lệnh chi đang xử lý."
-        actions={<Can perm={P.pay.bankManage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Thêm tài khoản / quỹ</Button></Can>} />
+        actions={<>
+          <Button variant="secondary" icon={<FileSpreadsheet className="h-4 w-4" />} onClick={() => nav('/bank-statements')}>Đối chiếu sao kê</Button>
+          <Can perm={P.pay.bankManage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Thêm tài khoản / quỹ</Button></Can>
+        </>} />
       {q.isLoading ? <PageLoader /> : q.error ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : (
         <>
           <div className="mb-4 grid gap-3 sm:grid-cols-3">
@@ -130,6 +133,7 @@ function TxnDialog({ bank, open, onClose }: { bank: BankAccountDto; open: boolea
 
 export function BankAccountDetailPage() {
   const id = Number(useParams().id);
+  const nav = useNavigate();
   const q = useQuery({ queryKey: ['bank', id], queryFn: () => bankApi.get(id) });
   const { params, update } = useListState();
   const txns = useQuery({ queryKey: ['bank-txns', id, params], queryFn: () => bankApi.transactions(id, params), placeholderData: keepPreviousData });
@@ -154,11 +158,14 @@ export function BankAccountDetailPage() {
     <>
       <PageHeader title={b.accountType === 'CASH' ? `${b.accountCode} · Quỹ tiền mặt` : `${b.accountCode} · ${b.bankName}`} meta={<LabelBadge map={bankStatus} status={b.status} dot />}
         subtitle={b.accountType === 'CASH' ? b.accountName : `${b.accountNo} – ${b.accountName}${b.bankBranch ? ` · ${b.bankBranch}` : ''}`}
-        actions={canManage && <>
+        actions={<>
+          {b.accountType !== 'CASH' && <Button variant="secondary" icon={<FileSpreadsheet className="h-4 w-4" />} onClick={() => nav(`/bank-statements?bankAccountId=${b.id}`)}>Sao kê</Button>}
+          {canManage && <>
           <Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setDlg('edit')}>Sửa</Button>
           {b.status === 'ACTIVE' ? <Button variant="secondary" icon={<Ban className="h-4 w-4" />} onClick={() => setDlg('close')}>Đóng tài khoản</Button>
             : <Button variant="secondary" onClick={() => setDlg('reopen')}>Mở lại</Button>}
           {b.status === 'ACTIVE' && <Button icon={<Plus className="h-4 w-4" />} onClick={() => setDlg('txn')}>Ghi giao dịch</Button>}
+          </>}
         </>} />
       {act.err && <Alert tone="danger" className="mb-4">{act.err}</Alert>}
       <Card className="mb-4"><CardBody><dl className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
