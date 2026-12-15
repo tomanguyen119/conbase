@@ -10,6 +10,7 @@ import { bankConnectionApi } from '../../services/financeApi';
 import { HttpError } from '../../services/http';
 import type { BankConnectionDto, BankConnectionRunDto } from '../../types/finance';
 import { P } from '../../types/permissions';
+import { SePayWebhookSection } from './SePayWebhookSection';
 import { fmtDate, fmtDateTime } from '../../utils/format';
 
 const runStatus: Record<string, { label: string; tone: 'success' | 'neutral' | 'danger' | 'info' }> = {
@@ -35,7 +36,7 @@ export function BankConnectionDialog({ open, onClose, accountId }: { open: boole
   const canConfigure = canSync && canIntegrate;
   const banks = useActiveBanks(open);
   const providers = useQuery({ queryKey: ['bank-providers'], queryFn: bankConnectionApi.providers, enabled: open, staleTime: 300_000 });
-  const list = useQuery({ queryKey: ['bank-connections'], queryFn: bankConnectionApi.list, enabled: open });
+  const list = useQuery({ queryKey: ['bank-connections'], queryFn: bankConnectionApi.list, enabled: open, staleTime: 0 });
   const [bank, setBank] = useState('');
   const [f, setF] = useState<ConnectionForm>(blank);
   const [errs, setErrs] = useState<Record<string, string>>({});
@@ -145,6 +146,7 @@ export function BankConnectionDialog({ open, onClose, accountId }: { open: boole
                     {r.status === 'FAILED' && r.message && <p className="text-xs text-danger">{r.message}</p>}
                   </li>))}</ul>)}
             </section>)}
+          {conn && conn.providerCode === 'SEPAY' && f.providerCode === 'SEPAY' && <SePayWebhookSection conn={conn} canConfigure={canConfigure} />}
         </>}
       </>}
     </Modal>

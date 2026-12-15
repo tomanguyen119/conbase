@@ -60,6 +60,9 @@ Internet ──HTTPS──► Reverse proxy (TLS 1.2+, HSTS) ──HTTP nội b�
 | `Swagger__Enabled`, `Seed__Enabled` | `false` (Seed chỉ bật cho lần khởi tạo tenant đầu tiên) |
 | `Security__Outbound__AllowPrivateNetworks` | `false` trừ khi LLM/HR chạy trong LAN (khi đó dùng `AllowedHosts` chính xác) |
 | `Security__Identity__PermissionCacheSeconds` | 30 (giảm nếu nhiều node và cần thu hồi quyền nhanh hơn) |
+| `Integrations__SePay__WebhookAllowedIps__0..n` | (V052, tùy chọn) chỉ nhận webhook SePay từ các IP SePay công bố (docs.sepay.vn → Tích hợp webhook → Danh sách IP). Trống = chỉ xác thực bằng khóa. Bật thì máy chủ phải thấy IP thật của người gửi (IIS in-process: có sẵn; sau reverse proxy khác: cấu hình forwarded headers trước) |
+| `Integrations__SePay__ApiBaseUrl` | mặc định `https://my.sepay.vn/userapi` – không đổi. Máy chủ cần ra Internet tới `my.sepay.vn:443` để lấy bù; SePay cần gọi được `https://<tên miền>/api/integrations/sepay/webhook` |
+| `RateLimit__WebhookPerMinute` | mặc định 300 yêu cầu/phút mỗi địa chỉ cho endpoint webhook |
 
 Khi khởi động ngoài Development, API ghi cảnh báo `Configuration: …` cho mọi mục chưa đạt (chỉ tên khóa, không ghi giá trị) – xử lý hết trước khi mở cho người dùng.
 

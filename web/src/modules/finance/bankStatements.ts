@@ -47,7 +47,10 @@ const MT940_EXT = ['.sta', '.mt940', '.940', '.txt'];
 /** True for an MT940 file name: such files carry fixed fields, so there are no columns to choose. */
 export const isMt940Name = (name: string) => MT940_EXT.some(x => name.toLowerCase().endsWith(x));
 
-export const statementFormatLabel: Record<string, string> = { XLSX: 'Excel', XLS: 'Excel 97-2003', CSV: 'CSV', MT940: 'MT940', API: 'API ngân hàng' };
+export const statementFormatLabel: Record<string, string> = { XLSX: 'Excel', XLS: 'Excel 97-2003', CSV: 'CSV', MT940: 'MT940', API: 'API ngân hàng', WEBHOOK: 'Webhook SePay' };
+
+/** The address SePay must call: this site's own origin + the webhook path (the API is served from the same origin). */
+export const webhookUrl = (path = '/api/integrations/sepay/webhook', origin = window.location.origin) => `${origin.replace(/\/+$/, '')}${path}`;
 
 /** scheme://host:port of a URL (lower case); the secret belongs to this origin, a path change keeps it. */
 export function origin(url: string): string {

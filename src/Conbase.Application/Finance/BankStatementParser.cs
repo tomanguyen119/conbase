@@ -13,8 +13,9 @@ public sealed record StatementColumnMap(int HeaderRow, int DateColumn, int? Cred
     int? DescriptionColumn, int? CounterpartyNameColumn, int? CounterpartyAccountColumn, int? BalanceColumn = null);
 
 /// <param name="Balance">The bank's balance after this line, when the file has a balance column and the cell is readable.</param>
+/// <param name="ExternalId">The gateway's own id of the transaction (SePay "id"); one line per id and account.</param>
 public sealed record StatementLineDraft(int RowNo, DateOnly TxnDate, string Direction, decimal Amount, string? Reference, string? Description,
-    string? CounterpartyName, string? CounterpartyAccount, decimal? Balance = null);
+    string? CounterpartyName, string? CounterpartyAccount, decimal? Balance = null, string? ExternalId = null);
 
 /// <summary>
 /// The file's running balances checked line by line. <c>Consistent</c>: every line has a balance and each one equals the previous balance plus / minus

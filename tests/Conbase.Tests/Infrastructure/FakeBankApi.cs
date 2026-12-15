@@ -18,11 +18,36 @@ public sealed class FakeBankApi
     public int PageSize { get; set; } = 2;
     public ConcurrentQueue<(string Url, string? Authorization, string? ClientId)> Calls { get; } = new();
 
+    /// <summary>SePay API v1 (host my.sepay.vn): transactions as SePay lists them (strings, newest first), all accounts of the token together.</summary>
+    public ConcurrentQueue<object> SePayTransactions { get; } = new();
+    /// <summary>Number of 429 answers SePay gives before answering (rate limit).</summary>
+    public int SePayThrottle { get; set; }
+
     internal HttpResponseMessage Handle(HttpRequestMessage req)
     {
         var uri = req.RequestUri!;
         Calls.Enqueue((uri.ToString(), req.Headers.Authorization?.ToString(), req.Headers.TryGetValues("X-Client-Id", out var v) ? v.First() : null));
         if (FailWith is { } code) return new HttpResponseMessage(code) { Content = new StringContent("{\"error\":\"internal detail\"}") };
+        if (uri.Host == "my.sepay.vn")
+        {
+            if (SePayThrottle > 0)
+            {
+                SePayThrottle--;
+                var r = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+                r.Headers.TryAddWithoutValidation("x-sepay-userapi-retry-after", "1");
+                return r;
+            }
+            if (uri.AbsolutePath != "/userapi/transactions/list") return new HttpResponseMessage(HttpStatusCode.NotFound);
+            var q = uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
+                .Select(p => p.Split('=', 2)).ToDictionary(p => p[0], p => Uri.UnescapeDataString(p.Length > 1 ? p[1] : ""));
+            var list = SePayTransactions.Where(t => !q.TryGetValue("account_number", out var a)
+                || JsonSerializer.SerializeToElement(t).GetProperty("account_number").GetString() == a).Reverse().ToList();
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new { status = 200, error = (string?)null, messages = new { success = true }, transactions = list }),
+                    Encoding.UTF8, "application/json"),
+            };
+        }
         var parts = uri.AbsolutePath.Trim('/').Split('/');
         var i = Array.IndexOf(parts, "accounts");
         if (i < 0 || i + 2 >= parts.Length || parts[i + 2] != "transactions") return new HttpResponseMessage(HttpStatusCode.NotFound);

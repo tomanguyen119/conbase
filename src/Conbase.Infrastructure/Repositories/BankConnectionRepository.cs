@@ -9,7 +9,8 @@ public sealed class BankConnectionRepository(IDbSession db) : RepositoryBase(db)
     private static readonly string Dto = $"""
         SELECT k.Id, k.BankAccountId, b.AccountCode AS BankAccountCode, b.BankName, b.AccountNo, k.ProviderCode, k.BaseUrl, k.ClientId,
                CAST(CASE WHEN k.SecretEncrypted IS NULL THEN 0 ELSE 1 END AS bit) AS HasSecret, k.SyncIntervalMinutes, k.LookbackDays, k.IsActive,
-               k.LastSyncAt, k.LastSyncStatus, k.LastSyncMessage, {RowVersionB64("k.RowVersion")} AS RowVersion
+               k.LastSyncAt, k.LastSyncStatus, k.LastSyncMessage, {RowVersionB64("k.RowVersion")} AS RowVersion,
+               CAST(CASE WHEN k.WebhookKeyHash IS NULL THEN 0 ELSE 1 END AS bit) AS HasWebhookKey, k.WebhookKeyHint, k.WebhookKeyCreatedAt, k.LastWebhookAt
         FROM pay.BankConnection k JOIN pay.BankAccount b ON b.Id = k.BankAccountId
         """;
 
@@ -86,4 +87,35 @@ public sealed class BankConnectionRepository(IDbSession db) : RepositoryBase(db)
               AND (k.LastSyncAt IS NULL OR DATEADD(minute, k.SyncIntervalMinutes, k.LastSyncAt) <= @utcNow)
             ORDER BY k.LastSyncAt
             """, new { utcNow })).ToList();
+
+    public Task<WebhookConnection?> ByWebhookKeyAsync(byte[] keyHash) =>
+        FirstAsync<WebhookConnection?>("""
+            SELECT Id, TenantId, CompanyId, BankAccountId, ProviderCode, IsActive FROM pay.BankConnection WHERE WebhookKeyHash = @keyHash
+            """, new { keyHash });
+
+    public Task SetWebhookKeyAsync(long id, byte[]? keyHash, string? hint, DateTime? createdAt, long userId) =>
+        ExecAsync("""
+            UPDATE pay.BankConnection SET WebhookKeyHash = @keyHash, WebhookKeyHint = @hint, WebhookKeyCreatedAt = @createdAt,
+                   UpdatedAt = SYSUTCDATETIME(), UpdatedBy = NULLIF(@userId, 0)
+            WHERE Id = @id
+            """, new { id, keyHash, hint, createdAt, userId });
+
+    public Task TouchWebhookAsync(long id, DateTime at) =>
+        ExecAsync("UPDATE pay.BankConnection SET LastWebhookAt = @at WHERE Id = @id", new { id, at });
+
+    public Task InsertWebhookEventAsync(BankWebhookEventNew e) =>
+        ExecAsync("""
+            INSERT pay.BankWebhookEvent(TenantId, ConnectionId, ReceivedAt, Status, ExternalId, TxnDate, Direction, Amount, Reference, StatementLineId, Matched,
+                                        Message, RemoteIp)
+            VALUES (@TenantId, @ConnectionId, @ReceivedAt, @Status, @ExternalId, @TxnDate, @Direction, @Amount, @Reference, @StatementLineId, @Matched,
+                    @Message, @RemoteIp)
+            """, e);
+
+    public async Task<IReadOnlyList<BankWebhookEventDto>> WebhookEventsAsync(long connectionId, int take) =>
+        (await QueryAsync<BankWebhookEventDto>("""
+            SELECT TOP (@take) e.Id, e.ReceivedAt, e.Status, e.ExternalId, e.TxnDate, e.Direction, e.Amount, e.Reference, e.StatementLineId,
+                   l.StatementId, e.Matched, e.Message
+            FROM pay.BankWebhookEvent e LEFT JOIN pay.BankStatementLine l ON l.Id = e.StatementLineId
+            WHERE e.ConnectionId = @connectionId ORDER BY e.Id DESC
+            """, new { connectionId, take })).ToList();
 }

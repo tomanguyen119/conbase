@@ -49,11 +49,14 @@ public sealed record StatementPreview(string Sheet, StatementColumnMap? Map, IRe
     IReadOnlyList<StatementRowError> Errors, int ErrorCount, StatementBalanceCheck? Balances = null, string Format = StatementFormat.Xlsx,
     IReadOnlyList<Mt940Statement>? Statements = null);
 
-/// <summary>What the statement was read from. API = fetched through a bank connection (<see cref="BankConnectionService"/>).</summary>
+/// <summary>
+/// What the statement was read from. API = fetched through a bank connection (<see cref="BankConnectionService"/>); WEBHOOK = the lines one account
+/// received by webhook on one day (<see cref="SePayWebhookService"/>).
+/// </summary>
 public static class StatementFormat
 {
-    public const string Xlsx = "XLSX", Xls = "XLS", Csv = "CSV", Mt940 = "MT940", Api = "API";
-    public static readonly string[] All = [Xlsx, Xls, Csv, Mt940, Api];
+    public const string Xlsx = "XLSX", Xls = "XLS", Csv = "CSV", Mt940 = "MT940", Api = "API", Webhook = "WEBHOOK";
+    public static readonly string[] All = [Xlsx, Xls, Csv, Mt940, Api, Webhook];
     public static readonly string[] Extensions = [".xlsx", ".xls", ".csv", ".sta", ".mt940", ".940", ".txt"];
 }
 
@@ -87,6 +90,12 @@ public interface IBankStatementRepository
     Task<IReadOnlyList<StatementLineDraft>> ExistingAsync(long accountId, DateOnly from, DateOnly to);
     Task<long> InsertAsync(long tenantId, long companyId, StatementNew s, long userId);
     Task InsertLinesAsync(long statementId, long accountId, IReadOnlyList<StatementLineDraft> lines);
+    /// <summary>The account's webhook statement of the day (format WEBHOOK), null when none yet.</summary>
+    Task<long?> WebhookStatementAsync(long accountId, DateOnly day);
+    /// <summary>Appends one line at the end of a statement (next row number) and widens its line count; returns the line id.</summary>
+    Task<long> AppendLineAsync(long statementId, long accountId, StatementLineDraft line);
+    /// <summary>The account's line carrying this gateway id (null when none).</summary>
+    Task<long?> LineIdByExternalAsync(long accountId, string externalId);
     /// <summary>
     /// Matches the statement's UNMATCHED lines in one pass: first by bank reference (same account, direction, amount), then lines without a match to the
     /// only free transaction with the same date / direction / amount (and only when that line is the only one of its kind). Returns the number matched.
@@ -223,6 +232,28 @@ public sealed class BankStatementService(IBankStatementRepository repo, IFinance
         await audit.WriteAsync("IMPORT", "pay.BankStatement", statementId, null,
             new { account.AccountCode, fileName, format, lines = fresh.Count, duplicates, matched, map });
         return (statementId, fresh.Count, duplicates, matched);
+    }
+
+    /// <summary>
+    /// One line received by webhook (runs inside the caller's transaction, under the connection's company). Locks the account like an import, skips a
+    /// line already imported (same gateway id, or same bank reference / same line as a file or API import), otherwise appends it to the account's
+    /// webhook statement of that day (created on the first line) and runs the automatic matching. Never creates money.
+    /// </summary>
+    internal async Task<(string Status, long? LineId, bool Matched)> AppendWebhookLineAsync(BankAccountRow account, StatementLineDraft line, string source)
+    {
+        await finance.BankAccountAsync(me.TenantId, account.Id, forUpdate: true);
+        var (fresh, _) = await SplitDuplicatesAsync(account.Id, [line]);
+        if (fresh.Count == 0)
+            return ("DUPLICATE", line.ExternalId is null ? null : await repo.LineIdByExternalAsync(account.Id, line.ExternalId), false);
+        var statementId = await repo.WebhookStatementAsync(account.Id, line.TxnDate)
+                          ?? await repo.InsertAsync(me.TenantId, me.CompanyId, new StatementNew(account.Id, $"{source} webhook {line.TxnDate:dd/MM/yyyy}",
+                              line.TxnDate, line.TxnDate, 0, 0, null, Format: StatementFormat.Webhook), me.UserId);
+        var lineId = await repo.AppendLineAsync(statementId, account.Id, line);
+        await repo.AutoMatchAsync(statementId, me.UserId);
+        var matched = (await repo.LineAsync(me.TenantId, lineId))!.Status == StatementLineStatus.Matched;
+        await audit.WriteAsync("WEBHOOK", "pay.BankStatement", statementId, null,
+            new { account.AccountCode, source, line.ExternalId, line.TxnDate, line.Direction, line.Amount, line.Reference, matched });
+        return ("ACCEPTED", lineId, matched);
     }
 
     public async Task<BankStatementDetail> AutoMatchAsync(long id)
@@ -401,13 +432,16 @@ public sealed class BankStatementService(IBankStatementRepository repo, IFinance
         var existing = await repo.ExistingAsync(accountId, lines.Min(l => l.TxnDate), lines.Max(l => l.TxnDate));
         var refs = existing.Where(e => e.Reference is not null).Select(e => (e.Direction, e.Reference!.ToUpperInvariant())).ToHashSet();
         var plain = existing.Where(e => e.Reference is null).Select(Key).ToList();
+        var externals = existing.Where(e => e.ExternalId is not null).Select(e => e.ExternalId!).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var fresh = new List<StatementLineDraft>();
         var seenRefs = new HashSet<(string, string)>();
         var duplicates = 0;
         foreach (var l in lines)
         {
             bool dup;
-            if (l.Reference is not null)
+            // the gateway's id is exact: the same id is the same transaction (retried webhook, catch-up fetch), whatever else changed
+            if (l.ExternalId is not null && !externals.Add(l.ExternalId)) dup = true;
+            else if (l.Reference is not null)
             {
                 var k = (l.Direction, l.Reference.ToUpperInvariant());
                 dup = refs.Contains(k) || !seenRefs.Add(k);

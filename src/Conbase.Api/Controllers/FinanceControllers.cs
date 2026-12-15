@@ -1,7 +1,9 @@
 using Conbase.Application.Finance;
 using Conbase.Application.Rfqs;
 using Conbase.Shared;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Conbase.Api.Controllers;
 
@@ -267,6 +269,64 @@ public sealed class BankConnectionsController(BankConnectionService svc) : ApiCo
     [HttpPost] public async Task<ActionResult<ApiResponse<BankConnectionDto>>> Save(BankConnectionInput input) => Ok(await svc.SaveAsync(input));
     /// <summary>Fetches now; a failed fetch is a run with status FAILED (200), not an error.</summary>
     [HttpPost("{id:long}/sync")] public async Task<ActionResult<ApiResponse<BankConnectionRunDto>>> Sync(long id) => Ok(await svc.SyncAsync(id));
+    [HttpGet("{id:long}/webhook-events")] public async Task<ActionResult<ApiResponse<IReadOnlyList<BankWebhookEventDto>>>> WebhookEvents(long id) => Ok(await svc.WebhookEventsAsync(id));
+    /// <summary>Generates (or replaces) the SePay webhook key; the key is in this response only.</summary>
+    [HttpPost("{id:long}/webhook-key")] public async Task<ActionResult<ApiResponse<WebhookKeyIssued>>> WebhookKey(long id) => Ok(await svc.GenerateWebhookKeyAsync(id));
+    [HttpDelete("{id:long}/webhook-key")] public async Task<ActionResult<ApiResponse<BankConnectionDto>>> RevokeWebhookKey(long id) => Ok(await svc.RevokeWebhookKeyAsync(id));
+}
+
+/// <summary>
+/// SePay webhook receiver. No user session: the sender is authenticated by the connection's webhook key (Authorization: Apikey), which also decides
+/// the tenant (SePayWebhookService). Answers SePay's contract {"success": true|false}. Bodies up to 64 KB, JSON or form; rate-limited per address;
+/// optional sender IP allow-list (Integrations:SePay:WebhookAllowedIps). The body and the key are never logged.
+/// </summary>
+[ApiController]
+[Route("api/integrations/sepay")]
+[AllowAnonymous]
+public sealed class SePayWebhookController(SePayWebhookService svc, Conbase.Infrastructure.Integrations.SePayOptions options) : ControllerBase
+{
+    public const int MaxBody = 64 * 1024;
+
+    [HttpPost("webhook"), EnableRateLimiting("webhook"), RequestSizeLimit(MaxBody)]
+    public async Task<IActionResult> Receive()
+    {
+        var ip = HttpContext.Connection.RemoteIpAddress;
+        if (options.WebhookAllowedIps.Length > 0 && (ip is null || !options.WebhookAllowedIps.Any(a =>
+                System.Net.IPAddress.TryParse(a, out var allowed) && allowed.Equals(ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip))))
+            return Reply(new WebhookReply(403, false, "Địa chỉ gửi không được phép."));
+        var fields = await ReadFieldsAsync();
+        if (fields is null) return Reply(new WebhookReply(400, false, "Nội dung webhook không đọc được (JSON hoặc form)."));
+        return Reply(await svc.ReceiveAsync(Request.Headers.Authorization.ToString(), fields, ip?.ToString()));
+    }
+
+    private ObjectResult Reply(WebhookReply r) => StatusCode(r.StatusCode, new { success = r.Success, message = r.Message });
+
+    /// <summary>Top-level fields as text (numbers kept as written); null when the body is neither a JSON object nor a form.</summary>
+    private async Task<Dictionary<string, string?>?> ReadFieldsAsync()
+    {
+        try
+        {
+            if (Request.HasFormContentType)
+            {
+                var form = await Request.ReadFormAsync();
+                return form.ToDictionary(k => k.Key, k => (string?)k.Value.ToString(), StringComparer.OrdinalIgnoreCase);
+            }
+            using var doc = await System.Text.Json.JsonDocument.ParseAsync(Request.Body, new System.Text.Json.JsonDocumentOptions { MaxDepth = 8 });
+            if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object) return null;
+            var d = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in doc.RootElement.EnumerateObject())
+                d[p.Name] = p.Value.ValueKind switch
+                {
+                    System.Text.Json.JsonValueKind.String => p.Value.GetString(),
+                    System.Text.Json.JsonValueKind.Number => p.Value.GetRawText(),
+                    System.Text.Json.JsonValueKind.True => "true",
+                    System.Text.Json.JsonValueKind.False => "false",
+                    _ => null,
+                };
+            return d;
+        }
+        catch (Exception e) when (e is System.Text.Json.JsonException or InvalidDataException or IOException or BadHttpRequestException) { return null; }
+    }
 }
 
 /// <summary>Bank statement import and matching (đối chiếu sao kê). The file is read only to build lines; balances change only through documents.</summary>

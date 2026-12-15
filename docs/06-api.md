@@ -372,6 +372,19 @@ Chỉ thao tác trên bảo lãnh còn hiệu lực (`GUARANTEE_CLOSED`). Dự �
 
 Mã lỗi: 422 `NOT_ALLOCATABLE`, `NO_ALLOCATION_BASIS` (không dự án nào có căn cứ khác 0), `TOO_MANY_PROJECTS`, `NOT_CASH_FUND`, `BANK_ACCOUNT_CLOSED`; 409 `CONCURRENCY_CONFLICT`; 400 tỷ lệ / tỷ giá / kỳ / tần suất không hợp lệ, người phụ trách không hợp lệ. Nhật ký: phân bổ ghi cả cách và tỷ lệ; biên bản ghi loại tiền và tỷ giá; `pay.CashCountSchedule` CREATE / UPDATE. Nhắc kiểm kê: tác vụ hệ thống 12 giờ một lần, mỗi kỳ (cuối tháng / quý / năm) gửi tối đa 2 thông báo cho người phụ trách (không có thì người lập lịch): *đến hạn* từ 2 ngày trước cuối kỳ, *quá hạn* sau 5 ngày; kỳ được coi là đã kiểm kê khi có biên bản ngày từ 4 ngày trước cuối kỳ trở đi.
 
+## Kết nối SePay – webhook + lấy bù (V052)
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/bank-connections/providers` – thêm `SEPAY` (không cần địa chỉ API; khóa bí mật = API Token của SePay; chỉ tài khoản VND) | `pay.bank.view` |
+| POST | `/api/bank-connections` với `providerCode: "SEPAY"` – như V049; đổi sang chuẩn khác thì khóa webhook bị xóa | `pay.bank.manage` + `core.integration.manage` |
+| POST | `/api/bank-connections/{id}/sync` – với SePay: `GET https://my.sepay.vn/userapi/transactions/list?account_number=&transaction_date_min=&transaction_date_max=&limit=5000` (Bearer API Token); 429 thì chờ theo `x-sepay-userapi-retry-after` (tối đa 2 lần, ≤ 10 giây); ≥ 5000 giao dịch → lỗi “giảm số ngày lấy lùi” | `pay.bank.manage` |
+| POST | `/api/bank-connections/{id}/webhook-key` → `{key, hint, path}` – **khóa chỉ có trong phản hồi này**; tạo khóa mới thì khóa cũ hết hiệu lực ngay. 422 `WEBHOOK_NOT_SUPPORTED` nếu không phải SePay | `pay.bank.manage` + `core.integration.manage` |
+| DELETE | `/api/bank-connections/{id}/webhook-key` – thu hồi khóa | `pay.bank.manage` + `core.integration.manage` |
+| GET | `/api/bank-connections/{id}/webhook-events` – 100 webhook gần nhất (`status`, `externalId`, ngày, chiều, số tiền, tham chiếu, `statementId`, `matched`, `message`) | `pay.bank.view` |
+| POST | `/api/integrations/sepay/webhook` – **không cần đăng nhập**; header `Authorization: Apikey <khóa>`; thân JSON (hoặc form) đúng mẫu SePay `{id, gateway, transactionDate "yyyy-MM-dd HH:mm:ss", accountNumber, subAccount, code, content, transferType "in"/"out", description, transferAmount, accumulated, referenceCode}` | khóa webhook |
+
+Phản hồi webhook (theo hợp đồng SePay): `200 {"success": true, "message": "stored" \| "matched" \| "duplicate"}` – giao dịch đã có (cùng `id`, hoặc cùng số tham chiếu / cùng dòng với sao kê nhập trước) vẫn là thành công để SePay không gửi lại; `401` thiếu / sai khóa; `403` IP không nằm trong danh sách cho phép (khi bật); `400` thân không đọc được, thiếu / sai `id`, `transactionDate`, `transferType`, `transferAmount` (> 0, đồng); `409` kết nối tạm dừng / tài khoản ngừng dùng; `422` khác tài khoản của kết nối, không phải VND, ngày ở tương lai hoặc trước ngày mở tài khoản; `429` vượt giới hạn. Mọi phản hồi lỗi có `{"success": false}`. Dòng nhận được nối vào sao kê `WEBHOOK` của ngày đó và tự ghép như dòng nhập từ tệp.
+
 ## Khấu hao theo kỳ, thanh lý gắn phiếu thu / chi, xử lý chênh lệch kiểm kê (V051)
 | Method | Đường dẫn | Quyền |
 |---|---|---|

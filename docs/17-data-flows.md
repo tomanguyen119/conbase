@@ -452,3 +452,14 @@ Còn thiếu: phân bổ tự động theo tỷ lệ (doanh thu / dư nợ vay t
 **Xử lý chênh lệch kiểm kê:** biên bản đã hoàn thành → từng tài sản có chênh lệch → *Xử lý*: chuyển kho (ở nơi khác; kèm đổi tình trạng nếu khác sổ), đổi tình trạng (tình trạng thủ công), thanh lý hình thức mất (không tìm thấy, tài sản sở hữu – lập biên bản thanh lý ngày hôm nay) hoặc không điều chỉnh (ghi lý do) → thao tác tài sản và đánh dấu dòng trong một giao dịch → nhật ký `RESOLVE_LINE`.
 
 **Bảng kê GTGT đầu ra:** *Tải CSV* tạo tệp ngay trên trình duyệt từ dữ liệu đang xem (không gọi thêm máy chủ); ô bắt đầu bằng `= + - @` được thêm dấu `'` để Excel không chạy công thức.
+
+## 31. Kết nối SePay – webhook + lấy bù (V052)
+
+**Cài đặt:** *Đối chiếu sao kê → Kết nối API ngân hàng* → chọn tài khoản VND → chuẩn *SePay* → dán API Token (my.sepay.vn → Cấu hình công ty → API Access) → bật → *Lưu kết nối* → *Tạo khóa webhook* (khóa hiện một lần) → trong SePay: Webhooks → Thêm webhook, sự kiện “Cả hai”, chọn tài khoản, URL `https://<máy chủ Conbase>/api/integrations/sepay/webhook`, xác thực “API Key”, dán khóa. Nên đặt *Tự động lấy mỗi* (ví dụ 60 phút) để lấy bù.
+
+**Webhook:** SePay gửi `POST` → Conbase băm khóa trong `Authorization: Apikey …` → tìm kết nối (không thấy → 401, không ghi gì) → chạy dưới danh tính hệ thống của công ty kết nối → kiểm tra kết nối bật, nội dung (id, ngày, chiều, số tiền nguyên đồng), đúng số tài khoản / tài khoản ảo, VND, ngày hợp lệ (sai → ghi lịch sử `REJECTED`, trả lỗi) → trong một giao dịch: khóa tài khoản như khi nhập sao kê, bỏ trùng (cùng mã SePay; hoặc cùng số tham chiếu / cùng dòng với sao kê đã nhập từ tệp hay API) → nối dòng vào sao kê `WEBHOOK` của ngày (tạo nếu chưa có) → tự ghép (theo tham chiếu, rồi ngày + số tiền duy nhất) → ghi lịch sử `ACCEPTED` / `DUPLICATE` + nhật ký kiểm toán → trả `{"success": true}`. Dòng chưa ghép chờ kế toán xử lý ở trang sao kê như mọi dòng khác (ghi phiếu thu / chi từ dòng, ghép tay, bỏ qua).
+
+**Lấy bù:** *Lấy sao kê ngay* hoặc lịch → API v1 `transactions/list` theo số tài khoản, từ ngày sao kê gần nhất trừ số ngày lấy lùi → giao dịch đã có (cùng mã SePay) bị bỏ qua → phần còn lại thành sao kê `API` và tự ghép. Webhook đến muộn cho giao dịch đã lấy bù là `DUPLICATE`.
+
+**Khóa:** *Tạo khóa mới* thay khóa (khóa cũ bị từ chối ngay); *Thu hồi khóa* → mọi webhook 401 tới khi tạo khóa mới; đổi kết nối sang chuẩn khác → khóa bị xóa.
+

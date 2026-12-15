@@ -11,8 +11,9 @@ namespace Conbase.Application.Finance;
 /// <param name="AccountNo">The Conbase bank account number; the connector must return this account only.</param>
 public sealed record BankApiRequest(string? BaseUrl, string AccountNo, string CurrencyCode, string? ClientId, string? Secret, DateOnly From, DateOnly To);
 /// <param name="Balance">The bank's balance after the transaction, when the API gives it.</param>
+/// <param name="ExternalId">The gateway's id of the transaction, when it has one (SePay): the line is then stored once per id.</param>
 public sealed record BankApiTransaction(DateOnly Date, string Direction, decimal Amount, string? Reference, string? Description, string? CounterpartyName,
-    string? CounterpartyAccount, decimal? Balance);
+    string? CounterpartyAccount, decimal? Balance, string? ExternalId = null);
 public sealed record BankApiResult(string? AccountNo, string? Currency, IReadOnlyList<BankApiTransaction> Items);
 
 /// <summary>A failure the user can act on (network, refused credentials, bad data). The message never contains the secret or the response body.</summary>
@@ -39,7 +40,8 @@ public sealed record BankProviderDto(string Code, string Name, string Descriptio
 
 public sealed record BankConnectionDto(long Id, long BankAccountId, string BankAccountCode, string BankName, string AccountNo, string ProviderCode,
     string? BaseUrl, string? ClientId, bool HasSecret, int? SyncIntervalMinutes, int LookbackDays, bool IsActive, DateTime? LastSyncAt,
-    string? LastSyncStatus, string? LastSyncMessage, string RowVersion)
+    string? LastSyncStatus, string? LastSyncMessage, string RowVersion, bool HasWebhookKey = false, string? WebhookKeyHint = null,
+    DateTime? WebhookKeyCreatedAt = null, DateTime? LastWebhookAt = null)
 {
     public string? ProviderName { get; init; }
     /// <summary>Masked; the secret itself is never returned.</summary>
@@ -75,7 +77,17 @@ public interface IBankConnectionRepository
     Task<DateOnly?> LastStatementDateAsync(long bankAccountId);
     /// <summary>Active connections with a schedule whose interval has elapsed (all tenants; for the scheduler).</summary>
     Task<IReadOnlyList<DueBankConnection>> DueAsync(DateTime utcNow);
+    /// <summary>The connection whose webhook key has this SHA-256 hash (all tenants: the key is the sender's only identity).</summary>
+    Task<WebhookConnection?> ByWebhookKeyAsync(byte[] keyHash);
+    /// <summary>Stores a new webhook key hash (replacing the old one) or clears it (hash null).</summary>
+    Task SetWebhookKeyAsync(long id, byte[]? keyHash, string? hint, DateTime? createdAt, long userId);
+    Task TouchWebhookAsync(long id, DateTime at);
+    Task InsertWebhookEventAsync(BankWebhookEventNew e);
+    Task<IReadOnlyList<BankWebhookEventDto>> WebhookEventsAsync(long connectionId, int take);
 }
+
+/// <summary>The webhook key, returned ONCE when generated; only its hash is kept.</summary>
+public sealed record WebhookKeyIssued(string Key, string Hint, string Path);
 
 /// <summary>
 /// Bank connections (kết nối API ngân hàng): one per bank account, using one of the registered <see cref="IBankApiConnector"/>s. A fetch (manual or
@@ -128,6 +140,8 @@ public sealed class BankConnectionService(IBankConnectionRepository repo, IEnume
         if (account.AccountType != "BANK") throw ValidationException.For("bankAccountId", "Chỉ kết nối được tài khoản ngân hàng (không phải quỹ tiền mặt).");
         var code = AdminService.Required(input.ProviderCode, "providerCode", 30).ToUpperInvariant();
         var provider = connectors.FirstOrDefault(c => c.Code == code) ?? throw ValidationException.For("providerCode", "Kiểu kết nối không hợp lệ.");
+        if (code == SePay.ProviderCode && !account.CurrencyCode.Equals("VND", StringComparison.OrdinalIgnoreCase))
+            throw ValidationException.For("providerCode", "SePay chỉ hỗ trợ tài khoản VND.");
         var baseUrl = provider.NeedsBaseUrl ? OutboundPolicy.ValidateBaseUrl(AdminService.Required(input.BaseUrl, "baseUrl", 500), "baseUrl", outbound) : null;
         var clientId = provider.UsesClientId ? AdminService.Optional(input.ClientId, "clientId", 200) : null;
         var secret = string.IsNullOrEmpty(input.Secret) ? null : input.Secret.Trim();
@@ -155,6 +169,8 @@ public sealed class BankConnectionService(IBankConnectionRepository repo, IEnume
             var rv = Partners.PartnerService.ParseRowVersion(input.RowVersion);
             if (!await repo.UpdateAsync(existing.Id, clean, code, secret is null ? null : secrets.Protect(secret), lookback, rv, me.UserId))
                 throw new ConflictException("Kết nối đã được người khác thay đổi – tải lại trang.", "CONCURRENCY_CONFLICT");
+            // a webhook key belongs to SePay: another kind of connection never accepts webhooks with it
+            if (existing.ProviderCode == SePay.ProviderCode && code != SePay.ProviderCode) await repo.SetWebhookKeyAsync(existing.Id, null, null, null, me.UserId);
             await audit.WriteAsync("UPDATE", Entity, existing.Id,
                 new { existing.ProviderCode, existing.BaseUrl, existing.ClientId, existing.SyncIntervalMinutes, existing.LookbackDays, existing.IsActive },
                 new { safe, SecretChanged = secret is not null });
@@ -162,6 +178,50 @@ public sealed class BankConnectionService(IBankConnectionRepository repo, IEnume
         });
         return Named((await repo.GetAsync(me.TenantId, id))!);
     }
+
+    public async Task<IReadOnlyList<BankWebhookEventDto>> WebhookEventsAsync(long id)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Payment.BankView);
+        await RowAsync(id);
+        return await repo.WebhookEventsAsync(id, 100);
+    }
+
+    /// <summary>
+    /// Generates the SePay webhook key of a connection (replacing any previous key, which stops working at once). The key is returned once, to be
+    /// pasted into SePay as "API Key"; Conbase keeps only its hash. Needs the same rights as configuring the connection.
+    /// </summary>
+    public async Task<WebhookKeyIssued> GenerateWebhookKeyAsync(long id)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Payment.BankManage);
+        await authz.EnsurePermissionAsync(Permissions.Core.IntegrationManage);
+        var row = await RowAsync(id);
+        if (row.ProviderCode != SePay.ProviderCode) throw new BusinessRuleException("WEBHOOK_NOT_SUPPORTED", "Chỉ kết nối SePay nhận giao dịch qua webhook.");
+        var (key, hash, hint) = SePay.NewWebhookKey();
+        await db.InTransactionAsync(async () =>
+        {
+            await repo.RowAsync(me.TenantId, id, forUpdate: true);
+            await repo.SetWebhookKeyAsync(id, hash, hint, clock.UtcNow, me.UserId);
+            await audit.WriteAsync("WEBHOOK_KEY", Entity, id, null, new { hint, replaced = true });
+        });
+        return new WebhookKeyIssued(key, hint, WebhookPath);
+    }
+
+    public async Task<BankConnectionDto> RevokeWebhookKeyAsync(long id)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Payment.BankManage);
+        await authz.EnsurePermissionAsync(Permissions.Core.IntegrationManage);
+        await RowAsync(id);
+        await db.InTransactionAsync(async () =>
+        {
+            await repo.RowAsync(me.TenantId, id, forUpdate: true);
+            await repo.SetWebhookKeyAsync(id, null, null, null, me.UserId);
+            await audit.WriteAsync("WEBHOOK_KEY_REVOKE", Entity, id, null, null);
+        });
+        return Named((await repo.GetAsync(me.TenantId, id))!);
+    }
+
+    /// <summary>The path of the webhook endpoint (the client puts its own origin in front).</summary>
+    public const string WebhookPath = "/api/integrations/sepay/webhook";
 
     /// <summary>Fetches now (manual). The result – including a failure – is the run; only a missing / paused connection is an error.</summary>
     public async Task<BankConnectionRunDto> SyncAsync(long id)
@@ -241,7 +301,7 @@ public sealed class BankConnectionService(IBankConnectionRepository repo, IEnume
             if (t.Date < from || t.Date > to) throw new BankApiException($"Giao dịch thứ {n}: ngày {t.Date:dd/MM/yyyy} ngoài kỳ đã yêu cầu.");
             var balance = t.Balance is { } b && b == decimal.Round(b, 0) && Math.Abs(b) <= 999_999_999_999_999m ? b : (decimal?)null;
             lines.Add(new StatementLineDraft(n, t.Date, t.Direction, t.Amount, Clip(t.Reference, 100), Clip(t.Description, 1000), Clip(t.CounterpartyName, 255),
-                Clip(t.CounterpartyAccount, 50), balance));
+                Clip(t.CounterpartyAccount, 50), balance, Clip(t.ExternalId, 50)));
         }
         return lines;
     }

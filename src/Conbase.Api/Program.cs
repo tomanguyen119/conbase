@@ -136,6 +136,10 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy("qrpoll", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = builder.Configuration.GetValue("RateLimit:QrPollPerMinute", 240), Window = TimeSpan.FromMinutes(1) }));
+    // SePay webhooks: one call per transaction, retried by SePay; generous per address, a cap against a flood with guessed keys
+    o.AddPolicy("webhook", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = builder.Configuration.GetValue("RateLimit:WebhookPerMinute", 300), Window = TimeSpan.FromMinutes(1) }));
     o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.User.FindFirstValue(ConbaseClaims.UserId) ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "anon",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = builder.Configuration.GetValue("RateLimit:PerMinute", 600), Window = TimeSpan.FromMinutes(1) }));

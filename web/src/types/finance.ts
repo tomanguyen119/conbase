@@ -289,7 +289,7 @@ export interface StatementPreview {
   errorCount: number; balances?: StatementBalanceCheck | null; format?: StatementFormat; statements?: Mt940Statement[] | null;
 }
 /** What a statement was read from; API = fetched through a bank connection. */
-export type StatementFormat = 'XLSX' | 'XLS' | 'CSV' | 'MT940' | 'API';
+export type StatementFormat = 'XLSX' | 'XLS' | 'CSV' | 'MT940' | 'API' | 'WEBHOOK';
 /** One :20: block of an MT940 file (accounts and balances as the bank wrote them). */
 export interface Mt940Statement {
   reference: string; account: string; currency: string; opening: number | null; openingDate: string | null; closing: number | null; closingDate: string | null;
@@ -313,6 +313,14 @@ export interface BankConnectionDto {
   id: number; bankAccountId: number; bankAccountCode: string; bankName: string; accountNo: string; providerCode: string; providerName: string | null;
   baseUrl: string | null; clientId: string | null; hasSecret: boolean; secretHint: string | null; syncIntervalMinutes: number | null; lookbackDays: number;
   isActive: boolean; lastSyncAt: string | null; lastSyncStatus: 'OK' | 'NO_NEW' | 'FAILED' | null; lastSyncMessage: string | null; rowVersion: string;
+  /** SePay: a webhook key exists (only its last 4 characters are known). */
+  hasWebhookKey: boolean; webhookKeyHint: string | null; webhookKeyCreatedAt: string | null; lastWebhookAt: string | null;
+}
+/** The webhook key, in the response that generates it only. */
+export interface WebhookKeyIssued { key: string; hint: string; path: string }
+export interface BankWebhookEventDto {
+  id: number; receivedAt: string; status: 'ACCEPTED' | 'DUPLICATE' | 'REJECTED'; externalId: string | null; txnDate: string | null; direction: 'IN' | 'OUT' | null;
+  amount: number | null; reference: string | null; statementLineId: number | null; statementId: number | null; matched: boolean; message: string | null;
 }
 export interface BankConnectionInput {
   bankAccountId: number; providerCode: string; baseUrl: string | null; clientId: string | null; secret: string | null; syncIntervalMinutes: number | null;

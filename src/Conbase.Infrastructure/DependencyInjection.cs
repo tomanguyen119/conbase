@@ -53,6 +53,7 @@ public static class DependencyInjection
         Bind<Conbase.Application.Bim.BimOptions>("Bim");
         Bind<Conbase.Application.Analytics.Semantic.StudioDistributionOptions>("Studio");
         Bind<Conbase.Application.Benchmark.BenchmarkOptions>("Benchmark");
+        Bind<Integrations.SePayOptions>("Integrations:SePay");
 
         services.AddMemoryCache();
         services.AddHttpClient(Ai.LlmClient.HttpClientName, c => { c.Timeout = TimeSpan.FromSeconds(120); c.MaxResponseContentBufferSize = outbound.MaxResponseBytes; })
@@ -120,6 +121,7 @@ public static class DependencyInjection
         services.AddScoped<Conbase.Application.Finance.IBankStatementRepository, BankStatementRepository>();
         services.AddScoped<Conbase.Application.Finance.IBankConnectionRepository, BankConnectionRepository>();
         services.AddScoped<Conbase.Application.Finance.IBankApiConnector, Integrations.BankApiJsonConnector>();
+        services.AddScoped<Conbase.Application.Finance.IBankApiConnector, Integrations.SePayConnector>();
         services.AddScoped<Conbase.Application.Purchasing.ILedgerRepository, LedgerRepository>();
         services.AddScoped<Conbase.Application.Contracts.IContractRepository, ContractRepository>();
         services.AddScoped<Conbase.Application.Contracts.IGuaranteeRepository, GuaranteeRepository>();

@@ -100,7 +100,7 @@ public sealed class BankStatementRepository(IDbSession db) : RepositoryBase(db),
     public async Task<IReadOnlyList<StatementLineDraft>> ExistingAsync(long accountId, DateOnly from, DateOnly to) =>
         (await QueryAsync<StatementLineDraft>("""
             SELECT l.RowNo, l.TxnDate, l.Direction, l.Amount, l.Reference, l.Description, l.CounterpartyName, l.CounterpartyAccount,
-                   CAST(NULL AS decimal(19,4)) AS Balance
+                   CAST(NULL AS decimal(19,4)) AS Balance, l.ExternalId
             FROM pay.BankStatementLine l
             WHERE l.BankAccountId = @accountId AND l.TxnDate BETWEEN @from AND @to
             """, new { accountId, from, to })).ToList();
@@ -115,21 +115,21 @@ public sealed class BankStatementRepository(IDbSession db) : RepositoryBase(db),
             """, new { tenantId, companyId, s.BankAccountId, s.FileName, s.FromDate, s.ToDate, s.LineCount, s.SkippedDuplicates, s.Note, userId,
                 s.OpeningBalance, s.ClosingBalance, s.BalanceDate, s.Format });
 
-    /// <summary>Multi-row INSERTs of 150 lines (9 parameters each, under SQL Server's 2100-parameter limit).</summary>
+    /// <summary>Multi-row INSERTs of 150 lines (10 parameters each, under SQL Server's 2100-parameter limit).</summary>
     public async Task InsertLinesAsync(long statementId, long accountId, IReadOnlyList<StatementLineDraft> lines)
     {
         foreach (var chunk in lines.Chunk(150))
         {
             var sql = new StringBuilder("""
                 INSERT pay.BankStatementLine(StatementId, BankAccountId, RowNo, TxnDate, Direction, Amount, Reference, Description, CounterpartyName,
-                                             CounterpartyAccount) VALUES
+                                             CounterpartyAccount, ExternalId) VALUES
                 """);
             var p = new DynamicParameters(new { statementId, accountId });
             for (var i = 0; i < chunk.Length; i++)
             {
                 var l = chunk[i];
                 sql.Append(i == 0 ? "\n" : ",\n")
-                   .Append($"(@statementId, @accountId, @r{i}, @d{i}, @dir{i}, @a{i}, @ref{i}, @desc{i}, @cn{i}, @ca{i})");
+                   .Append($"(@statementId, @accountId, @r{i}, @d{i}, @dir{i}, @a{i}, @ref{i}, @desc{i}, @cn{i}, @ca{i}, @x{i})");
                 p.Add($"r{i}", l.RowNo);
                 p.Add($"d{i}", l.TxnDate);
                 p.Add($"dir{i}", l.Direction);
@@ -138,10 +138,35 @@ public sealed class BankStatementRepository(IDbSession db) : RepositoryBase(db),
                 p.Add($"desc{i}", l.Description);
                 p.Add($"cn{i}", l.CounterpartyName);
                 p.Add($"ca{i}", l.CounterpartyAccount);
+                p.Add($"x{i}", l.ExternalId);
             }
             await ExecAsync(sql.ToString(), p);
         }
     }
+
+    public Task<long?> WebhookStatementAsync(long accountId, DateOnly day) =>
+        ScalarAsync<long?>("""
+            SELECT TOP 1 Id FROM pay.BankStatement WITH (UPDLOCK, HOLDLOCK)
+            WHERE BankAccountId = @accountId AND Format = N'WEBHOOK' AND FromDate = @day ORDER BY Id
+            """, new { accountId, day });
+
+    public Task<long> AppendLineAsync(long statementId, long accountId, StatementLineDraft l) =>
+        ScalarAsync<long>("""
+            DECLARE @row int = (SELECT ISNULL(MAX(RowNo), 0) + 1 FROM pay.BankStatementLine WITH (UPDLOCK, HOLDLOCK) WHERE StatementId = @statementId);
+            DECLARE @ids TABLE (Id bigint);
+            INSERT pay.BankStatementLine(StatementId, BankAccountId, RowNo, TxnDate, Direction, Amount, Reference, Description, CounterpartyName,
+                                         CounterpartyAccount, ExternalId)
+            OUTPUT inserted.Id INTO @ids
+            VALUES (@statementId, @accountId, @row, @TxnDate, @Direction, @Amount, @Reference, @Description, @CounterpartyName, @CounterpartyAccount,
+                    @ExternalId);
+            UPDATE pay.BankStatement SET LineCount = LineCount + 1 WHERE Id = @statementId;
+            SELECT Id FROM @ids;
+            """, new { statementId, accountId, l.TxnDate, l.Direction, l.Amount, l.Reference, l.Description, l.CounterpartyName, l.CounterpartyAccount,
+                l.ExternalId });
+
+    public Task<long?> LineIdByExternalAsync(long accountId, string externalId) =>
+        ScalarAsync<long?>("SELECT Id FROM pay.BankStatementLine WHERE BankAccountId = @accountId AND ExternalId = @externalId",
+            new { accountId, externalId });
 
     public async Task<int> AutoMatchAsync(long statementId, long userId)
     {

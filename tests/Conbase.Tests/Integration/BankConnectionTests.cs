@@ -116,7 +116,8 @@ public class BankConnectionTests(ConbaseFactory f)
         Assert.Equal(("OK", 3, 0, "MANUAL"), (run.Status, run.LineCount, run.Duplicates, run.TriggerKind));
         var call = api.Calls.Last(c => c.Url.Contains(Uri.EscapeDataString(bank.AccountNo)));
         Assert.Equal(("Bearer s3cret-token-value", "conbase-test"), (call.Authorization, call.ClientId));
-        Assert.Contains($"to={d}", call.Url);
+        // the server's "today" is Vietnam time: near midnight UTC it is already the next day
+        Assert.True(call.Url.Contains($"to={d}") || call.Url.Contains($"to={TodayDate.AddDays(1):yyyy-MM-dd}"), call.Url);
         var st = await accountant.OkAsync(accountant.GetAsync<BankStatementDetail>($"/api/bank-statements/{run.StatementId}"));
         Assert.Equal(("API", 3, 5_087_000m, 5_120_000m, 33_000m), (st.Format, st.LineCount, st.ClosingBalance, st.InAmount, st.OutAmount));
 

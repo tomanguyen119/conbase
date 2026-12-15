@@ -1,7 +1,7 @@
 import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
 import type {
-  BankConnectionDto, BankConnectionInput, BankConnectionRunDto, BankProviderDto,
+  BankConnectionDto, BankConnectionInput, BankConnectionRunDto, BankProviderDto, BankWebhookEventDto, WebhookKeyIssued,
   CashCountDetail, CashCountInput, CashCountListItem, CashVoucherAllocationInput, AllocationProposal, AllocationProposalInput, CashCountScheduleDto, CashCountScheduleInput, CashVoucherDetail, CashVoucherInput, CashVoucherListItem, CashVoucherSummary,
   AcceptanceDetail, AcceptanceInput, ArInvoiceDetail, ArInvoiceInput, ArInvoiceListItem, ArInvoiceSummary, ArVatRegister, UninvoicedClaim, AcceptanceListItem, ApInvoiceDetail, ApInvoiceInput, ApInvoiceListItem, ApInvoiceMatchesInput, PoLineForInvoice,
   BankAccountDto, BankAccountInput, BankBook, BankTxnDto, BankTxnInput,
@@ -201,6 +201,10 @@ export const bankConnectionApi = {
   runs: (id: number) => http.get<BankConnectionRunDto[]>(`/api/bank-connections/${id}/runs`),
   save: (i: BankConnectionInput) => http.post<BankConnectionDto>('/api/bank-connections', i),
   sync: (id: number) => http.post<BankConnectionRunDto>(`/api/bank-connections/${id}/sync`),
+  webhookEvents: (id: number) => http.get<BankWebhookEventDto[]>(`/api/bank-connections/${id}/webhook-events`),
+  /** SePay: generates (or replaces) the webhook key – the key is in this response only. */
+  webhookKey: (id: number) => http.post<WebhookKeyIssued>(`/api/bank-connections/${id}/webhook-key`),
+  revokeWebhookKey: (id: number) => http.del<BankConnectionDto>(`/api/bank-connections/${id}/webhook-key`),
 };
 
 export const cashVoucherApi = {

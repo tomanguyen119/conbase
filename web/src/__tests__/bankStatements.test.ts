@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { columnLetter, columnOptions, connectionErrors, isMt940Name, mapErrors, origin, signedAmount, STATEMENT_ACCEPT, statementFormatLabel, type ConnectionForm } from '../modules/finance/bankStatements';
+import { columnLetter, columnOptions, connectionErrors, isMt940Name, mapErrors, origin, signedAmount, STATEMENT_ACCEPT, statementFormatLabel, webhookUrl, type ConnectionForm } from '../modules/finance/bankStatements';
 import type { StatementColumnMap } from '../types/finance';
 
 const base: StatementColumnMap = {
@@ -44,6 +44,7 @@ describe('statement formats', () => {
     expect(['VCB.STA', 'a.mt940', 'b.940', 'c.txt'].every(isMt940Name)).toBe(true);
     expect(['saoke.xlsx', 'saoke.xls', 'saoke.csv'].some(isMt940Name)).toBe(false);
     expect(statementFormatLabel.API).toBe('API ngân hàng');
+    expect(statementFormatLabel.WEBHOOK).toBe('Webhook SePay');
   });
 });
 
@@ -75,5 +76,12 @@ describe('bank connection form', () => {
     expect(connectionErrors(form({ syncIntervalMinutes: '10081' }), p, null).syncIntervalMinutes).toBeDefined();
     expect(connectionErrors(form({ lookbackDays: '32' }), p, null).lookbackDays).toBeDefined();
     expect(connectionErrors(form({ lookbackDays: '' }), p, null).lookbackDays).toBeDefined();
+  });
+});
+
+describe('webhookUrl', () => {
+  it('puts the site origin in front of the webhook path', () => {
+    expect(webhookUrl(undefined, 'https://conbase.hronline.vn')).toBe('https://conbase.hronline.vn/api/integrations/sepay/webhook');
+    expect(webhookUrl('/api/integrations/sepay/webhook', 'https://erp.example.vn/')).toBe('https://erp.example.vn/api/integrations/sepay/webhook');
   });
 });
