@@ -819,7 +819,7 @@ DECLARE @Db sysname = DB_NAME();
 IF OBJECT_ID('tempdb..#guard_ok') IS NOT NULL DROP TABLE #guard_ok;
 IF OBJECT_ID(N'prj.Project') IS NULL
 BEGIN
-    RAISERROR(N'Từ chối: CSDL chưa có lược đồ CONBASE – triển khai (migration) trước.', 16, 1);
+    RAISERROR(N'Từ chối: CSDL "%s" chưa có lược đồ CONBASE (đang chọn nhầm CSDL – ví dụ master – hoặc chưa migration). Chọn đúng CSDL rồi chạy lại.', 16, 1, @Db);
     SET NOEXEC ON;
 END
 ELSE IF EXISTS (SELECT 1 FROM prj.Project WHERE ProjectCode LIKE N'%-D[0-9][0-9][0-9][0-9][0-9]')
