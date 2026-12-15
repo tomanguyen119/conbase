@@ -3,11 +3,13 @@
 `seed-demo-data.sql` nạp **khoảng 66.000 dòng dữ liệu mẫu tiếng Việt** vào **244 bảng** của một CSDL CONBASE **dành riêng cho demo**: dự án, đối tác, vật tư, kho, hợp đồng, mua hàng, nghiệm thu, thanh toán, nhật ký công trường, chất lượng, an toàn, thiết bị, BIM, carbon, đấu thầu, báo cáo, AI…
 Dữ liệu đúng khóa ngoại, ràng buộc CHECK và chỉ mục duy nhất. Tất cả thuộc tenant và công ty đầu tiên.
 
-> **Không bao giờ chạy script này trên CSDL production.**
-> Script tự từ chối khi:
-> - tên CSDL không chứa chữ `demo`;
+> **Không chạy script này trên CSDL đang có dữ liệu thật.** Script tự từ chối khi:
 > - CSDL chưa có lược đồ;
-> - CSDL đã nạp dữ liệu mẫu rồi.
+> - CSDL đã nạp dữ liệu mẫu rồi;
+> - tên CSDL không chứa chữ `demo` mà bạn chưa xác nhận bằng `@XacNhanCsdl` (xem mục cuối);
+> - CSDL không phải demo đã có dữ liệu nghiệp vụ thật (dự án, đối tác, vật tư, hợp đồng, đơn mua, nhân sự).
+>
+> Nếu khối kiểm tra ở đầu script không chạy được, toàn bộ phần còn lại cũng dừng.
 
 ## Script tạo và không tạo những gì
 
@@ -92,6 +94,30 @@ Thực hiện như README §5 của bộ triển khai:
 - chạy `Restart-WebAppPool conbase-demo`.
 
 Đăng nhập bằng tài khoản quản trị demo, đổi mật khẩu và bật MFA.
+
+## Nạp dữ liệu mẫu vào CSDL chính `Conbase` (site conbase.hronline.vn)
+
+Chỉ làm khi site chính **chưa có dữ liệu thật**, ví dụ để trình diễn trước khi đưa vào sử dụng.
+
+1. **Sao lưu trước.** Trong SSMS trên máy SQL, chạy:
+   ```sql
+   BACKUP DATABASE Conbase TO DISK = N'F:\SqlBackup\Conbase_truoc_du_lieu_mau.bak' WITH CHECKSUM, COMPRESSION, INIT;
+   ```
+   Đây là phương án quay lại: khôi phục bản này là CSDL trở về trạng thái sạch.
+2. **Tắt job nền cho site chính** trong lúc có dữ liệu mẫu. Đặt `Jobs__Enabled = 'false'` trong `conbase.settings.psd1`, rồi chạy:
+   ```powershell
+   .\install-iis.ps1 -SkipFeatures
+   Restart-WebAppPool conbase
+   ```
+3. Trong SSMS, chọn CSDL **`Conbase`**, mở `database\demo\seed-demo-data.sql`, rồi sửa dòng ở đầu script thành:
+   ```sql
+   DECLARE @XacNhanCsdl sysname = N'Conbase';
+   ```
+   Nhấn **Execute** và xem bảng kết quả cuối.
+4. **Khi đưa vào sử dụng thật:**
+   - Dừng site (`Stop-WebAppPool conbase`).
+   - Khôi phục bản sao lưu ở bước 1 (SSMS: Restore Database… → From device, chọn **Overwrite**). Mọi thứ nhập sau bước 1 sẽ mất.
+   - Đặt lại `Jobs__Enabled = 'true'`, chạy `install-iis.ps1 -SkipFeatures` và `Start-WebAppPool conbase`.
 
 ## Sinh lại script khi lược đồ thay đổi
 

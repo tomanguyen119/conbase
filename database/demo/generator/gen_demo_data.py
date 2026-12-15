@@ -747,7 +747,7 @@ def table_insert(t, rel, samples, step, total):
         if u.get('filter'):
             part = f"CASE WHEN {u['filter']} THEN 0 ELSE c.__n END, " + part
         dedupe.append(f"ROW_NUMBER() OVER (PARTITION BY {part} ORDER BY c.__n) AS __u{i}")
-        if t['rows'] or k in TOP_UP:
+        if True:  # also guards against rows the application created after the script was generated
             eq = ' AND '.join(f"(e.[{c}] = x.[{c}] OR (e.[{c}] IS NULL AND x.[{c}] IS NULL))" for c in ucols)
             filt = f" AND ({u['filter'].replace('[', 'e.[')})" if u.get('filter') else ''
             exists.append(f"NOT EXISTS (SELECT 1 FROM [{t['schema']}].[{t['table']}] e WHERE {eq}{filt})")
@@ -785,13 +785,14 @@ CTX = ("DECLARE @Scale int, @TenantId bigint, @CompanyId bigint, @AdminUserId bi
        "@UnusableHash = UnusableHash FROM #ctx;")
 
 HEADER = r"""/* =====================================================================================================================
-   CONBASE – DỮ LIỆU MẪU cho CSDL DEMO (KHÔNG chạy trên CSDL production)
+   CONBASE – DỮ LIỆU MẪU (CSDL demo; hoặc CSDL chính khi chưa có dữ liệu thật và đã xác nhận @XacNhanCsdl)
    ---------------------------------------------------------------------------------------------------------------------
    Sinh tự động từ lược đồ bởi database/demo/generator/gen_demo_data.py – không sửa tay; sinh lại khi lược đồ đổi.
 
    Điều kiện:
      * CSDL demo đã triển khai bằng deploy/windows-iis (migration xong) và ứng dụng đã chạy một lần với Seed__Enabled=true
-       (đã có tenant, công ty và tài khoản quản trị). Tên CSDL phải chứa chữ "demo" – script từ chối mọi CSDL khác.
+       (đã có tenant, công ty và tài khoản quản trị). CSDL có tên không chứa "demo" phải được xác nhận bằng @XacNhanCsdl
+       và chưa có dữ liệu nghiệp vụ thật; luôn sao lưu trước khi chạy.
      * Chạy bằng tài khoản có quyền ghi (conbase_migrator hoặc sa) trong SSMS hoặc sqlcmd. Mất vài phút.
    Bảo đảm:
      * Mọi bảng nghiệp vụ được thêm nhiều dòng (khoảng 150 dòng/bảng chính, 600 dòng/bảng chi tiết × @Scale), đúng khóa ngoại,
@@ -810,19 +811,41 @@ SET NUMERIC_ROUNDABORT OFF;
 SET XACT_ABORT OFF;
 SET ANSI_WARNINGS ON;
 SET ARITHABORT ON;
-IF LOWER(DB_NAME()) NOT LIKE N'%demo%'
-BEGIN
-    RAISERROR(N'Từ chối: CSDL hiện tại không phải CSDL demo (tên phải chứa "demo"). Không chạy dữ liệu mẫu trên production.', 16, 1);
-    SET NOEXEC ON;
-END
-ELSE IF OBJECT_ID(N'prj.Project') IS NULL
+-- ►►► Chạy trên CSDL có tên KHÔNG chứa chữ "demo" (ví dụ CSDL Conbase của site chính): gõ ĐÚNG tên CSDL vào dòng dưới.
+--     Trước đó PHẢI sao lưu CSDL (BACKUP DATABASE) – muốn bỏ dữ liệu mẫu thì khôi phục bản sao lưu đó.
+--     Script vẫn từ chối nếu CSDL đã có dữ liệu nghiệp vụ thật (dự án, đối tác, vật tư, hợp đồng, đơn mua…).
+DECLARE @XacNhanCsdl sysname = N'';
+DECLARE @Db sysname = DB_NAME();
+IF OBJECT_ID('tempdb..#guard_ok') IS NOT NULL DROP TABLE #guard_ok;
+IF OBJECT_ID(N'prj.Project') IS NULL
 BEGIN
     RAISERROR(N'Từ chối: CSDL chưa có lược đồ CONBASE – triển khai (migration) trước.', 16, 1);
     SET NOEXEC ON;
 END
 ELSE IF EXISTS (SELECT 1 FROM prj.Project WHERE ProjectCode LIKE N'%-D[0-9][0-9][0-9][0-9][0-9]')
 BEGIN
-    RAISERROR(N'Từ chối: CSDL này đã có dữ liệu mẫu (script chỉ chạy một lần trên CSDL demo mới).', 16, 1);
+    RAISERROR(N'Từ chối: CSDL này đã có dữ liệu mẫu (script chỉ chạy một lần).', 16, 1);
+    SET NOEXEC ON;
+END
+ELSE IF LOWER(DB_NAME()) NOT LIKE N'%demo%' AND ISNULL(@XacNhanCsdl, N'') <> DB_NAME()
+BEGIN
+    RAISERROR(N'Từ chối: CSDL "%s" không phải CSDL demo. Nếu chắc chắn muốn nạp dữ liệu mẫu vào CSDL này: sao lưu trước, rồi gõ tên CSDL vào @XacNhanCsdl ở đầu script.', 16, 1, @Db) WITH NOWAIT;
+    SET NOEXEC ON;
+END
+ELSE IF LOWER(DB_NAME()) NOT LIKE N'%demo%'
+     AND (EXISTS (SELECT 1 FROM prj.Project) OR EXISTS (SELECT 1 FROM core.Partner) OR EXISTS (SELECT 1 FROM mat.Material)
+          OR EXISTS (SELECT 1 FROM ctr.Contract) OR EXISTS (SELECT 1 FROM pur.PurchaseOrder) OR EXISTS (SELECT 1 FROM core.HrEmployee))
+BEGIN
+    RAISERROR(N'Từ chối: CSDL "%s" đã có dữ liệu nghiệp vụ thật (dự án/đối tác/vật tư/hợp đồng/đơn mua/nhân sự). Không trộn dữ liệu mẫu với dữ liệu thật.', 16, 1, @Db) WITH NOWAIT;
+    SET NOEXEC ON;
+END
+ELSE
+    CREATE TABLE #guard_ok (ok bit);
+GO
+-- every later step needs the checks above to have passed (also when that block failed to compile)
+IF OBJECT_ID('tempdb..#guard_ok') IS NULL
+BEGIN
+    RAISERROR(N'Dừng: phần kiểm tra an toàn ở đầu script không chạy hoặc không đạt.', 16, 1);
     SET NOEXEC ON;
 END;
 GO

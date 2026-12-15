@@ -1,11 +1,12 @@
 ﻿/* =====================================================================================================================
-   CONBASE – DỮ LIỆU MẪU cho CSDL DEMO (KHÔNG chạy trên CSDL production)
+   CONBASE – DỮ LIỆU MẪU (CSDL demo; hoặc CSDL chính khi chưa có dữ liệu thật và đã xác nhận @XacNhanCsdl)
    ---------------------------------------------------------------------------------------------------------------------
    Sinh tự động từ lược đồ bởi database/demo/generator/gen_demo_data.py – không sửa tay; sinh lại khi lược đồ đổi.
 
    Điều kiện:
      * CSDL demo đã triển khai bằng deploy/windows-iis (migration xong) và ứng dụng đã chạy một lần với Seed__Enabled=true
-       (đã có tenant, công ty và tài khoản quản trị). Tên CSDL phải chứa chữ "demo" – script từ chối mọi CSDL khác.
+       (đã có tenant, công ty và tài khoản quản trị). CSDL có tên không chứa "demo" phải được xác nhận bằng @XacNhanCsdl
+       và chưa có dữ liệu nghiệp vụ thật; luôn sao lưu trước khi chạy.
      * Chạy bằng tài khoản có quyền ghi (conbase_migrator hoặc sa) trong SSMS hoặc sqlcmd. Mất vài phút.
    Bảo đảm:
      * Mọi bảng nghiệp vụ được thêm nhiều dòng (khoảng 150 dòng/bảng chính, 600 dòng/bảng chi tiết × @Scale), đúng khóa ngoại,
@@ -24,19 +25,41 @@ SET NUMERIC_ROUNDABORT OFF;
 SET XACT_ABORT OFF;
 SET ANSI_WARNINGS ON;
 SET ARITHABORT ON;
-IF LOWER(DB_NAME()) NOT LIKE N'%demo%'
-BEGIN
-    RAISERROR(N'Từ chối: CSDL hiện tại không phải CSDL demo (tên phải chứa "demo"). Không chạy dữ liệu mẫu trên production.', 16, 1);
-    SET NOEXEC ON;
-END
-ELSE IF OBJECT_ID(N'prj.Project') IS NULL
+-- ►►► Chạy trên CSDL có tên KHÔNG chứa chữ "demo" (ví dụ CSDL Conbase của site chính): gõ ĐÚNG tên CSDL vào dòng dưới.
+--     Trước đó PHẢI sao lưu CSDL (BACKUP DATABASE) – muốn bỏ dữ liệu mẫu thì khôi phục bản sao lưu đó.
+--     Script vẫn từ chối nếu CSDL đã có dữ liệu nghiệp vụ thật (dự án, đối tác, vật tư, hợp đồng, đơn mua…).
+DECLARE @XacNhanCsdl sysname = N'';
+DECLARE @Db sysname = DB_NAME();
+IF OBJECT_ID('tempdb..#guard_ok') IS NOT NULL DROP TABLE #guard_ok;
+IF OBJECT_ID(N'prj.Project') IS NULL
 BEGIN
     RAISERROR(N'Từ chối: CSDL chưa có lược đồ CONBASE – triển khai (migration) trước.', 16, 1);
     SET NOEXEC ON;
 END
 ELSE IF EXISTS (SELECT 1 FROM prj.Project WHERE ProjectCode LIKE N'%-D[0-9][0-9][0-9][0-9][0-9]')
 BEGIN
-    RAISERROR(N'Từ chối: CSDL này đã có dữ liệu mẫu (script chỉ chạy một lần trên CSDL demo mới).', 16, 1);
+    RAISERROR(N'Từ chối: CSDL này đã có dữ liệu mẫu (script chỉ chạy một lần).', 16, 1);
+    SET NOEXEC ON;
+END
+ELSE IF LOWER(DB_NAME()) NOT LIKE N'%demo%' AND ISNULL(@XacNhanCsdl, N'') <> DB_NAME()
+BEGIN
+    RAISERROR(N'Từ chối: CSDL "%s" không phải CSDL demo. Nếu chắc chắn muốn nạp dữ liệu mẫu vào CSDL này: sao lưu trước, rồi gõ tên CSDL vào @XacNhanCsdl ở đầu script.', 16, 1, @Db) WITH NOWAIT;
+    SET NOEXEC ON;
+END
+ELSE IF LOWER(DB_NAME()) NOT LIKE N'%demo%'
+     AND (EXISTS (SELECT 1 FROM prj.Project) OR EXISTS (SELECT 1 FROM core.Partner) OR EXISTS (SELECT 1 FROM mat.Material)
+          OR EXISTS (SELECT 1 FROM ctr.Contract) OR EXISTS (SELECT 1 FROM pur.PurchaseOrder) OR EXISTS (SELECT 1 FROM core.HrEmployee))
+BEGIN
+    RAISERROR(N'Từ chối: CSDL "%s" đã có dữ liệu nghiệp vụ thật (dự án/đối tác/vật tư/hợp đồng/đơn mua/nhân sự). Không trộn dữ liệu mẫu với dữ liệu thật.', 16, 1, @Db) WITH NOWAIT;
+    SET NOEXEC ON;
+END
+ELSE
+    CREATE TABLE #guard_ok (ok bit);
+GO
+-- every later step needs the checks above to have passed (also when that block failed to compile)
+IF OBJECT_ID('tempdb..#guard_ok') IS NULL
+BEGIN
+    RAISERROR(N'Dừng: phần kiểm tra an toàn ở đầu script không chạy hoặc không đạt.', 16, 1);
     SET NOEXEC ON;
 END;
 GO
@@ -375,7 +398,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Category]=N'FINANCIAL' OR [Category]=N'QUALITY' OR [Category]=N'PRODUCTIVITY' OR [Category]=N'SCHEDULE' OR [Category]=N'COST')) THEN 1 WHEN NOT (([Category]=N'FINANCIAL' OR [Category]=N'QUALITY' OR [Category]=N'PRODUCTIVITY' OR [Category]=N'SCHEDULE' OR [Category]=N'COST')) THEN 0 ELSE 1 END = 1 AND [ContributorKey] IS NOT NULL AND [CompanyKey] IS NOT NULL AND [ProjectKey] IS NOT NULL AND [DefinitionCode] IS NOT NULL AND [Category] IS NOT NULL AND [Value] IS NOT NULL AND [ProjectTypeCode] IS NOT NULL AND [ContributedOn] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [bmk].[IndustryObservation] e WHERE (e.[CompanyKey] = x.[CompanyKey] OR (e.[CompanyKey] IS NULL AND x.[CompanyKey] IS NULL)) AND (e.[ProjectKey] = x.[ProjectKey] OR (e.[ProjectKey] IS NULL AND x.[ProjectKey] IS NULL)) AND (e.[DefinitionCode] = x.[DefinitionCode] OR (e.[DefinitionCode] IS NULL AND x.[DefinitionCode] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'bmk.IndustryObservation', @@ROWCOUNT, NULL);
 END TRY
@@ -408,7 +431,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [CacheKey] IS NOT NULL AND [ResponseJson] IS NOT NULL AND [Hits] IS NOT NULL AND [ExpiresAt] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ai].[LlmCache] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[CacheKey] = x.[CacheKey] OR (e.[CacheKey] IS NULL AND x.[CacheKey] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ai.LlmCache', @@ROWCOUNT, NULL);
 END TRY
@@ -547,7 +570,7 @@ BEGIN TRY
             ) r WHERE [ConsumerCode] IS NOT NULL AND [LastEventId] IS NOT NULL AND [UpdatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u0 = 1
+    WHERE __u0 = 1 AND NOT EXISTS (SELECT 1 FROM [intel].[ConsumerCheckpoint] e WHERE (e.[ConsumerCode] = x.[ConsumerCode] OR (e.[ConsumerCode] IS NULL AND x.[ConsumerCode] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'intel.ConsumerCheckpoint', @@ROWCOUNT, NULL);
 END TRY
@@ -623,7 +646,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [DocumentId] IS NOT NULL AND [ChunkNo] IS NOT NULL AND [Content] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ai].[KnowledgeChunk] e WHERE (e.[DocumentId] = x.[DocumentId] OR (e.[DocumentId] IS NULL AND x.[DocumentId] IS NULL)) AND (e.[ChunkNo] = x.[ChunkNo] OR (e.[ChunkNo] IS NULL AND x.[ChunkNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ai.KnowledgeChunk', @@ROWCOUNT, NULL);
 END TRY
@@ -670,7 +693,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([ProviderCode]=N'COMPATIBLE' OR [ProviderCode]=N'AZURE_OPENAI' OR [ProviderCode]=N'ANTHROPIC' OR [ProviderCode]=N'OPENAI')) THEN 1 WHEN NOT (([ProviderCode]=N'COMPATIBLE' OR [ProviderCode]=N'AZURE_OPENAI' OR [ProviderCode]=N'ANTHROPIC' OR [ProviderCode]=N'OPENAI')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [ProviderCode] IS NOT NULL AND [DisplayName] IS NOT NULL AND [ApiKeyEncrypted] IS NOT NULL AND [DefaultModel] IS NOT NULL AND [IsActive] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ai].[Provider] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND ((e.[IsActive]=(1) AND e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ai.Provider', @@ROWCOUNT, NULL);
 END TRY
@@ -710,7 +733,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([MaxCallsPerHour] IS NULL OR [MaxCallsPerHour]>=(1) AND [MaxCallsPerHour]<=(100000))) THEN 1 WHEN NOT (([MaxCallsPerHour] IS NULL OR [MaxCallsPerHour]>=(1) AND [MaxCallsPerHour]<=(100000))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [ToolId] IS NOT NULL AND [IsEnabled] IS NOT NULL AND [AlwaysRequireApproval] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ai].[ToolSetting] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[ToolId] = x.[ToolId] OR (e.[ToolId] IS NULL AND x.[ToolId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ai.ToolSetting', @@ROWCOUNT, NULL);
 END TRY
@@ -752,7 +775,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [ClientId] IS NOT NULL AND [ClientName] IS NOT NULL AND [ClientSecretHash] IS NOT NULL AND [IsActive] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [core].[ApiClient] e WHERE (e.[ClientId] = x.[ClientId] OR (e.[ClientId] IS NULL AND x.[ClientId] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'core.ApiClient', @@ROWCOUNT, NULL);
 END TRY
@@ -846,7 +869,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [PeriodMonth] IS NOT NULL AND [UsedTokens] IS NOT NULL AND [UsedCost] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ai].[UsageBudget] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[PeriodMonth] = x.[PeriodMonth] OR (e.[PeriodMonth] IS NULL AND x.[PeriodMonth] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ai.UsageBudget', @@ROWCOUNT, NULL);
 END TRY
@@ -886,7 +909,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([TriggerType]=N'SCHEDULED' OR [TriggerType]=N'MANUAL')) THEN 1 WHEN NOT (([TriggerType]=N'SCHEDULED' OR [TriggerType]=N'MANUAL')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [AsOfDate] IS NOT NULL AND [TriggerType] IS NOT NULL AND [ProjectCount] IS NOT NULL AND [PartnerCount] IS NOT NULL AND [ValidCount] IS NOT NULL AND [ExcludedCount] IS NOT NULL AND [SharedCount] IS NOT NULL AND [IsCurrent] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [bmk].[DataSet] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND ((e.[IsCurrent]=(1))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'bmk.DataSet', @@ROWCOUNT, NULL);
 END TRY
@@ -968,7 +991,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'INACTIVE' OR [Status]=N'ACTIVE')) THEN 1 WHEN NOT (([Status]=N'INACTIVE' OR [Status]=N'ACTIVE')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [BranchCode] IS NOT NULL AND [BranchName] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [core].[Branch] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[BranchCode] = x.[BranchCode] OR (e.[BranchCode] IS NULL AND x.[BranchCode] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'core.Branch', @@ROWCOUNT, NULL);
 END TRY
@@ -1022,7 +1045,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'INACTIVE' OR [Status]=N'ACTIVE')) THEN 1 WHEN NOT (([Status]=N'INACTIVE' OR [Status]=N'ACTIVE')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [DepartmentCode] IS NOT NULL AND [DepartmentName] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1 AND __u2 = 1
+    WHERE __u1 = 1 AND __u2 = 1 AND NOT EXISTS (SELECT 1 FROM [core].[Department] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[DepartmentCode] = x.[DepartmentCode] OR (e.[DepartmentCode] IS NULL AND x.[DepartmentCode] IS NULL)) AND ((e.[IsDeleted]=(0)))) AND NOT EXISTS (SELECT 1 FROM [core].[Department] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[HrOnlineRef] = x.[HrOnlineRef] OR (e.[HrOnlineRef] IS NULL AND x.[HrOnlineRef] IS NULL)) AND ((e.[HrOnlineRef] IS NOT NULL AND e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'core.Department', @@ROWCOUNT, NULL);
 END TRY
@@ -1250,7 +1273,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([EndDate]>=[StartDate])) THEN 1 WHEN NOT (([EndDate]>=[StartDate])) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [PeriodCode] IS NOT NULL AND [StartDate] IS NOT NULL AND [EndDate] IS NOT NULL AND [IsClosed] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [core].[FiscalPeriod] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[PeriodCode] = x.[PeriodCode] OR (e.[PeriodCode] IS NULL AND x.[PeriodCode] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'core.FiscalPeriod', @@ROWCOUNT, NULL);
 END TRY
@@ -1294,7 +1317,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'TERMINATED' OR [Status]=N'ON_LEAVE' OR [Status]=N'ACTIVE')) THEN 1 WHEN NOT (([Status]=N'TERMINATED' OR [Status]=N'ON_LEAVE' OR [Status]=N'ACTIVE')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [EmployeeRef] IS NOT NULL AND [FullName] IS NOT NULL AND [Status] IS NOT NULL AND [FirstSyncedAt] IS NOT NULL AND [LastSyncedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1 AND __u2 = 1
+    WHERE __u1 = 1 AND __u2 = 1 AND NOT EXISTS (SELECT 1 FROM [core].[HrEmployee] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[EmployeeRef] = x.[EmployeeRef] OR (e.[EmployeeRef] IS NULL AND x.[EmployeeRef] IS NULL))) AND NOT EXISTS (SELECT 1 FROM [core].[HrEmployee] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[UserId] = x.[UserId] OR (e.[UserId] IS NULL AND x.[UserId] IS NULL)) AND ((e.[UserId] IS NOT NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'core.HrEmployee', @@ROWCOUNT, NULL);
 END TRY
@@ -1344,7 +1367,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([SyncIntervalMinutes] IS NULL OR [SyncIntervalMinutes]>=(15) AND [SyncIntervalMinutes]<=(10080))) THEN 1 WHEN NOT (([SyncIntervalMinutes] IS NULL OR [SyncIntervalMinutes]>=(15) AND [SyncIntervalMinutes]<=(10080))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([SystemType]=N'OTHER' OR [SystemType]=N'AI' OR [SystemType]=N'SMS' OR [SystemType]=N'EMAIL' OR [SystemType]=N'BANK' OR [SystemType]=N'ACCOUNTING' OR [SystemType]=N'HRONLINE')) THEN 1 WHEN NOT (([SystemType]=N'OTHER' OR [SystemType]=N'AI' OR [SystemType]=N'SMS' OR [SystemType]=N'EMAIL' OR [SystemType]=N'BANK' OR [SystemType]=N'ACCOUNTING' OR [SystemType]=N'HRONLINE')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([AuthType]=N'BASIC' OR [AuthType]=N'OAUTH2' OR [AuthType]=N'API_KEY' OR [AuthType]=N'NONE')) THEN 1 WHEN NOT (([AuthType]=N'BASIC' OR [AuthType]=N'OAUTH2' OR [AuthType]=N'API_KEY' OR [AuthType]=N'NONE')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [EndpointCode] IS NOT NULL AND [EndpointName] IS NOT NULL AND [SystemType] IS NOT NULL AND [AuthType] IS NOT NULL AND [IsActive] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL AND [AutoLockLeavers] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1 AND __u2 = 1
+    WHERE __u1 = 1 AND __u2 = 1 AND NOT EXISTS (SELECT 1 FROM [core].[IntegrationEndpoint] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[EndpointCode] = x.[EndpointCode] OR (e.[EndpointCode] IS NULL AND x.[EndpointCode] IS NULL)) AND ((e.[IsDeleted]=(0)))) AND NOT EXISTS (SELECT 1 FROM [core].[IntegrationEndpoint] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[SystemType] = x.[SystemType] OR (e.[SystemType] IS NULL AND x.[SystemType] IS NULL)) AND ((e.[IsDeleted]=(0) AND e.[SystemType]=N'HRONLINE')))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'core.IntegrationEndpoint', @@ROWCOUNT, NULL);
 END TRY
@@ -1499,7 +1522,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Channel]=N'INAPP' OR [Channel]=N'SMS' OR [Channel]=N'EMAIL')) THEN 1 WHEN NOT (([Channel]=N'INAPP' OR [Channel]=N'SMS' OR [Channel]=N'EMAIL')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [TemplateCode] IS NOT NULL AND [Channel] IS NOT NULL AND [Body] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [core].[NotificationTemplate] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[TemplateCode] = x.[TemplateCode] OR (e.[TemplateCode] IS NULL AND x.[TemplateCode] IS NULL)) AND (e.[Channel] = x.[Channel] OR (e.[Channel] IS NULL AND x.[Channel] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'core.NotificationTemplate', @@ROWCOUNT, NULL);
 END TRY
@@ -1562,7 +1585,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([PartnerType]=N'INDIVIDUAL' OR [PartnerType]=N'ORGANIZATION')) THEN 1 WHEN NOT (([PartnerType]=N'INDIVIDUAL' OR [PartnerType]=N'ORGANIZATION')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'BLACKLISTED' OR [Status]=N'INACTIVE' OR [Status]=N'ACTIVE')) THEN 1 WHEN NOT (([Status]=N'BLACKLISTED' OR [Status]=N'INACTIVE' OR [Status]=N'ACTIVE')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [PartnerCode] IS NOT NULL AND [PartnerName] IS NOT NULL AND [PartnerType] IS NOT NULL AND [IsCustomer] IS NOT NULL AND [IsInvestor] IS NOT NULL AND [IsSupplier] IS NOT NULL AND [IsSubcontractor] IS NOT NULL AND [IsCompetitor] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1 AND __u2 = 1
+    WHERE __u1 = 1 AND __u2 = 1 AND NOT EXISTS (SELECT 1 FROM [core].[Partner] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[PartnerCode] = x.[PartnerCode] OR (e.[PartnerCode] IS NULL AND x.[PartnerCode] IS NULL)) AND ((e.[IsDeleted]=(0)))) AND NOT EXISTS (SELECT 1 FROM [core].[Partner] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[TaxCode] = x.[TaxCode] OR (e.[TaxCode] IS NULL AND x.[TaxCode] IS NULL)) AND ((e.[IsDeleted]=(0) AND e.[TaxCode] IS NOT NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'core.Partner', @@ROWCOUNT, NULL);
 END TRY
@@ -1610,7 +1633,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [PartnerId] IS NOT NULL AND [BankName] IS NOT NULL AND [AccountNo] IS NOT NULL AND [AccountName] IS NOT NULL AND [IsDefault] IS NOT NULL AND [IsActive] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [core].[PartnerBankAccount] e WHERE (e.[PartnerId] = x.[PartnerId] OR (e.[PartnerId] IS NULL AND x.[PartnerId] IS NULL)) AND (e.[BankName] = x.[BankName] OR (e.[BankName] IS NULL AND x.[BankName] IS NULL)) AND (e.[AccountNo] = x.[AccountNo] OR (e.[AccountNo] IS NULL AND x.[AccountNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'core.PartnerBankAccount', @@ROWCOUNT, NULL);
 END TRY
@@ -1697,7 +1720,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [UserId] IS NOT NULL AND [TokenHash] IS NOT NULL AND [FamilyId] IS NOT NULL AND [ExpiresAt] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [core].[RefreshToken] e WHERE (e.[TokenHash] = x.[TokenHash] OR (e.[TokenHash] IS NULL AND x.[TokenHash] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'core.RefreshToken', @@ROWCOUNT, NULL);
 END TRY
@@ -1754,7 +1777,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([TriggerType]=N'MANUAL' OR [TriggerType]=N'SCHEDULE' OR [TriggerType]=N'EVENT')) THEN 1 WHEN NOT (([TriggerType]=N'MANUAL' OR [TriggerType]=N'SCHEDULE' OR [TriggerType]=N'EVENT')) THEN 0 ELSE 1 END = 1 AND CASE WHEN ((([TriggerType]<>N'EVENT' OR [EventType] IS NOT NULL) AND ([TriggerType]<>N'SCHEDULE' OR [ScheduleMinutes]>=(15) AND [ScheduleMinutes]<=(10080)))) THEN 1 WHEN NOT ((([TriggerType]<>N'EVENT' OR [EventType] IS NOT NULL) AND ([TriggerType]<>N'SCHEDULE' OR [ScheduleMinutes]>=(15) AND [ScheduleMinutes]<=(10080)))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'RETIRED' OR [Status]=N'PAUSED' OR [Status]=N'ACTIVE' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'RETIRED' OR [Status]=N'PAUSED' OR [Status]=N'ACTIVE' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([TimeoutSeconds]>=(30) AND [TimeoutSeconds]<=(86400) AND ([MaxRetries]>=(0) AND [MaxRetries]<=(10)))) THEN 1 WHEN NOT (([TimeoutSeconds]>=(30) AND [TimeoutSeconds]<=(86400) AND ([MaxRetries]>=(0) AND [MaxRetries]<=(10)))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [WorkflowCode] IS NOT NULL AND [WorkflowName] IS NOT NULL AND [TriggerType] IS NOT NULL AND [StepsJson] IS NOT NULL AND [TimeoutSeconds] IS NOT NULL AND [MaxRetries] IS NOT NULL AND [Status] IS NOT NULL AND [VersionNo] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ai].[AutomationWorkflow] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[WorkflowCode] = x.[WorkflowCode] OR (e.[WorkflowCode] IS NULL AND x.[WorkflowCode] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ai.AutomationWorkflow', @@ROWCOUNT, NULL);
 END TRY
@@ -1838,7 +1861,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [GroupCode] IS NOT NULL AND [GroupName] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [core].[UserGroup] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[GroupCode] = x.[GroupCode] OR (e.[GroupCode] IS NULL AND x.[GroupCode] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'core.UserGroup', @@ROWCOUNT, NULL);
 END TRY
@@ -1884,7 +1907,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [GroupId] IS NOT NULL AND [UserId] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [core].[UserGroupMember] e WHERE (e.[GroupId] = x.[GroupId] OR (e.[GroupId] IS NULL AND x.[GroupId] IS NULL)) AND (e.[UserId] = x.[UserId] OR (e.[UserId] IS NULL AND x.[UserId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'core.UserGroupMember', @@ROWCOUNT, NULL);
 END TRY
@@ -1926,7 +1949,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([CostElement]=N'OTHER' OR [CostElement]=N'OVERHEAD' OR [CostElement]=N'SUBCONTRACT' OR [CostElement]=N'EQUIPMENT' OR [CostElement]=N'LABOR' OR [CostElement]=N'MATERIAL')) THEN 1 WHEN NOT (([CostElement]=N'OTHER' OR [CostElement]=N'OVERHEAD' OR [CostElement]=N'SUBCONTRACT' OR [CostElement]=N'EQUIPMENT' OR [CostElement]=N'LABOR' OR [CostElement]=N'MATERIAL')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CostCode] IS NOT NULL AND [CostName] IS NOT NULL AND [CostElement] IS NOT NULL AND [IsActive] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [est].[CostCode] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[CostCode] = x.[CostCode] OR (e.[CostCode] IS NULL AND x.[CostCode] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'est.CostCode', @@ROWCOUNT, NULL);
 END TRY
@@ -1969,7 +1992,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'ARCHIVED' OR [Status]=N'ACTIVE')) THEN 1 WHEN NOT (([Status]=N'ARCHIVED' OR [Status]=N'ACTIVE')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ScenarioName] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [CreatedBy] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [fin].[CashflowScenario] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[ScenarioName] = x.[ScenarioName] OR (e.[ScenarioName] IS NULL AND x.[ScenarioName] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'fin.CashflowScenario', @@ROWCOUNT, NULL);
 END TRY
@@ -2012,7 +2035,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [CategoryCode] IS NOT NULL AND [CategoryName] IS NOT NULL AND [SortOrder] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [mat].[Category] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[CategoryCode] = x.[CategoryCode] OR (e.[CategoryCode] IS NULL AND x.[CategoryCode] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'mat.Category', @@ROWCOUNT, NULL);
 END TRY
@@ -2061,7 +2084,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [ManufacturerName] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [mat].[Manufacturer] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[ManufacturerName] = x.[ManufacturerName] OR (e.[ManufacturerName] IS NULL AND x.[ManufacturerName] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'mat.Manufacturer', @@ROWCOUNT, NULL);
 END TRY
@@ -2105,7 +2128,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [BrandName] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [mat].[Brand] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[BrandName] = x.[BrandName] OR (e.[BrandName] IS NULL AND x.[BrandName] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'mat.Brand', @@ROWCOUNT, NULL);
 END TRY
@@ -2151,7 +2174,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [CategoryId] IS NOT NULL AND [GroupCode] IS NOT NULL AND [GroupName] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [mat].[MaterialGroup] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[GroupCode] = x.[GroupCode] OR (e.[GroupCode] IS NULL AND x.[GroupCode] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'mat.MaterialGroup', @@ROWCOUNT, NULL);
 END TRY
@@ -2226,7 +2249,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'INACTIVE' OR [Status]=N'ACTIVE' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'INACTIVE' OR [Status]=N'ACTIVE' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [MaterialCode] IS NOT NULL AND [MaterialName] IS NOT NULL AND [CategoryId] IS NOT NULL AND [BaseUomId] IS NOT NULL AND [IsStockItem] IS NOT NULL AND [TrackLot] IS NOT NULL AND [TrackSerial] IS NOT NULL AND [NormalizedKey] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1 AND __u2 = 1
+    WHERE __u1 = 1 AND __u2 = 1 AND NOT EXISTS (SELECT 1 FROM [mat].[Material] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[MaterialCode] = x.[MaterialCode] OR (e.[MaterialCode] IS NULL AND x.[MaterialCode] IS NULL)) AND ((e.[IsDeleted]=(0)))) AND NOT EXISTS (SELECT 1 FROM [mat].[Material] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[NormalizedKey] = x.[NormalizedKey] OR (e.[NormalizedKey] IS NULL AND x.[NormalizedKey] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'mat.Material', @@ROWCOUNT, NULL);
 END TRY
@@ -2271,7 +2294,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [MaterialId] IS NOT NULL AND [LotNo] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [inv].[Lot] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[MaterialId] = x.[MaterialId] OR (e.[MaterialId] IS NULL AND x.[MaterialId] IS NULL)) AND (e.[LotNo] = x.[LotNo] OR (e.[LotNo] IS NULL AND x.[LotNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'inv.Lot', @@ROWCOUNT, NULL);
 END TRY
@@ -2335,7 +2358,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([CodeType]=N'INTERNATIONAL' OR [CodeType]=N'SUPPLIER' OR [CodeType]=N'MANUFACTURER' OR [CodeType]=N'COMPANY')) THEN 1 WHEN NOT (([CodeType]=N'INTERNATIONAL' OR [CodeType]=N'SUPPLIER' OR [CodeType]=N'MANUFACTURER' OR [CodeType]=N'COMPANY')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([CodeType]<>'COMPANY' OR [CompanyId] IS NOT NULL)) THEN 1 WHEN NOT (([CodeType]<>'COMPANY' OR [CompanyId] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([CodeType]<>'SUPPLIER' OR [PartnerId] IS NOT NULL)) THEN 1 WHEN NOT (([CodeType]<>'SUPPLIER' OR [PartnerId] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([CodeType]<>'MANUFACTURER' OR [ManufacturerId] IS NOT NULL)) THEN 1 WHEN NOT (([CodeType]<>'MANUFACTURER' OR [ManufacturerId] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([CodeType]<>'INTERNATIONAL' OR [ClassificationSystemId] IS NOT NULL)) THEN 1 WHEN NOT (([CodeType]<>'INTERNATIONAL' OR [ClassificationSystemId] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([IsVerified]=(0) OR [VerifiedBy] IS NOT NULL)) THEN 1 WHEN NOT (([IsVerified]=(0) OR [VerifiedBy] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [MaterialId] IS NOT NULL AND [CodeType] IS NOT NULL AND [Code] IS NOT NULL AND [IsVerified] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [mat].[MaterialCode] e WHERE (e.[MaterialId] = x.[MaterialId] OR (e.[MaterialId] IS NULL AND x.[MaterialId] IS NULL)) AND (e.[CodeType] = x.[CodeType] OR (e.[CodeType] IS NULL AND x.[CodeType] IS NULL)) AND (e.[Code] = x.[Code] OR (e.[Code] IS NULL AND x.[Code] IS NULL)) AND (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[PartnerId] = x.[PartnerId] OR (e.[PartnerId] IS NULL AND x.[PartnerId] IS NULL)) AND (e.[ClassificationSystemId] = x.[ClassificationSystemId] OR (e.[ClassificationSystemId] IS NULL AND x.[ClassificationSystemId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'mat.MaterialCode', @@ROWCOUNT, NULL);
 END TRY
@@ -2384,7 +2407,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Factor]>(0))) THEN 1 WHEN NOT (([Factor]>(0))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([FromUomId]<>[ToUomId])) THEN 1 WHEN NOT (([FromUomId]<>[ToUomId])) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [FromUomId] IS NOT NULL AND [ToUomId] IS NOT NULL AND [Factor] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [mat].[UomConversion] e WHERE (e.[MaterialId] = x.[MaterialId] OR (e.[MaterialId] IS NULL AND x.[MaterialId] IS NULL)) AND (e.[FromUomId] = x.[FromUomId] OR (e.[FromUomId] IS NULL AND x.[FromUomId] IS NULL)) AND (e.[ToUomId] = x.[ToUomId] OR (e.[ToUomId] IS NULL AND x.[ToUomId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'mat.UomConversion', @@ROWCOUNT, NULL);
 END TRY
@@ -2436,7 +2459,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'CLOSED' OR [Status]=N'ACTIVE')) THEN 1 WHEN NOT (([Status]=N'CLOSED' OR [Status]=N'ACTIVE')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [AccountCode] IS NOT NULL AND [BankName] IS NOT NULL AND [AccountNo] IS NOT NULL AND [AccountName] IS NOT NULL AND [CurrencyId] IS NOT NULL AND [OpeningBalance] IS NOT NULL AND [OpeningDate] IS NOT NULL AND [MinimumBalance] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1 AND __u2 = 1
+    WHERE __u1 = 1 AND __u2 = 1 AND NOT EXISTS (SELECT 1 FROM [pay].[BankAccount] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[AccountCode] = x.[AccountCode] OR (e.[AccountCode] IS NULL AND x.[AccountCode] IS NULL)) AND ((e.[IsDeleted]=(0)))) AND NOT EXISTS (SELECT 1 FROM [pay].[BankAccount] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[BankName] = x.[BankName] OR (e.[BankName] IS NULL AND x.[BankName] IS NULL)) AND (e.[AccountNo] = x.[AccountNo] OR (e.[AccountNo] IS NULL AND x.[AccountNo] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'pay.BankAccount', @@ROWCOUNT, NULL);
 END TRY
@@ -2570,7 +2593,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [DashboardId] IS NOT NULL AND [RoleId] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [CreatedBy] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [rpt].[DashboardRole] e WHERE (e.[DashboardId] = x.[DashboardId] OR (e.[DashboardId] IS NULL AND x.[DashboardId] IS NULL)) AND (e.[RoleId] = x.[RoleId] OR (e.[RoleId] IS NULL AND x.[RoleId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'rpt.DashboardRole', @@ROWCOUNT, NULL);
 END TRY
@@ -2609,7 +2632,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Version]>=(1))) THEN 1 WHEN NOT (([Version]>=(1))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [DashboardId] IS NOT NULL AND [Version] IS NOT NULL AND [DashboardName] IS NOT NULL AND [DefinitionJson] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [CreatedBy] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [rpt].[DashboardVersion] e WHERE (e.[DashboardId] = x.[DashboardId] OR (e.[DashboardId] IS NULL AND x.[DashboardId] IS NULL)) AND (e.[Version] = x.[Version] OR (e.[Version] IS NULL AND x.[Version] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'rpt.DashboardVersion', @@ROWCOUNT, NULL);
 END TRY
@@ -2891,7 +2914,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Version]>=(1))) THEN 1 WHEN NOT (([Version]>=(1))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [ReportId] IS NOT NULL AND [Version] IS NOT NULL AND [ReportName] IS NOT NULL AND [DefinitionJson] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [CreatedBy] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [rpt].[ReportVersion] e WHERE (e.[ReportId] = x.[ReportId] OR (e.[ReportId] IS NULL AND x.[ReportId] IS NULL)) AND (e.[Version] = x.[Version] OR (e.[Version] IS NULL AND x.[Version] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'rpt.ReportVersion', @@ROWCOUNT, NULL);
 END TRY
@@ -2924,7 +2947,7 @@ BEGIN TRY
             ) r WHERE [ScheduleId] IS NOT NULL AND [UserId] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [rpt].[ScheduleRecipient] e WHERE (e.[ScheduleId] = x.[ScheduleId] OR (e.[ScheduleId] IS NULL AND x.[ScheduleId] IS NULL)) AND (e.[UserId] = x.[UserId] OR (e.[UserId] IS NULL AND x.[UserId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'rpt.ScheduleRecipient', @@ROWCOUNT, NULL);
 END TRY
@@ -3171,7 +3194,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Purpose]=N'EMAIL_VERIFY' OR [Purpose]=N'PASSWORD_RESET' OR [Purpose]=N'WEBAUTHN_AUTH' OR [Purpose]=N'WEBAUTHN_REG' OR [Purpose]=N'MFA_LOGIN')) THEN 1 WHEN NOT (([Purpose]=N'EMAIL_VERIFY' OR [Purpose]=N'PASSWORD_RESET' OR [Purpose]=N'WEBAUTHN_AUTH' OR [Purpose]=N'WEBAUTHN_REG' OR [Purpose]=N'MFA_LOGIN')) THEN 0 ELSE 1 END = 1 AND [Purpose] IS NOT NULL AND [TokenHash] IS NOT NULL AND [OtpSends] IS NOT NULL AND [Attempts] IS NOT NULL AND [ExpiresAt] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [sec].[AuthChallenge] e WHERE (e.[TokenHash] = x.[TokenHash] OR (e.[TokenHash] IS NULL AND x.[TokenHash] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'sec.AuthChallenge', @@ROWCOUNT, NULL);
 END TRY
@@ -3212,7 +3235,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Algorithm]=(-257) OR [Algorithm]=(-7))) THEN 1 WHEN NOT (([Algorithm]=(-257) OR [Algorithm]=(-7))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [UserId] IS NOT NULL AND [CredentialId] IS NOT NULL AND [PublicKey] IS NOT NULL AND [Algorithm] IS NOT NULL AND [SignCount] IS NOT NULL AND [Name] IS NOT NULL AND [UserVerified] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [sec].[Passkey] e WHERE (e.[CredentialId] = x.[CredentialId] OR (e.[CredentialId] IS NULL AND x.[CredentialId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'sec.Passkey', @@ROWCOUNT, NULL);
 END TRY
@@ -3267,7 +3290,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'CANCELLED' OR [Status]=N'CONSUMED' OR [Status]=N'EXPIRED' OR [Status]=N'REJECTED' OR [Status]=N'APPROVED' OR [Status]=N'SCANNED' OR [Status]=N'PENDING')) THEN 1 WHEN NOT (([Status]=N'CANCELLED' OR [Status]=N'CONSUMED' OR [Status]=N'EXPIRED' OR [Status]=N'REJECTED' OR [Status]=N'APPROVED' OR [Status]=N'SCANNED' OR [Status]=N'PENDING')) THEN 0 ELSE 1 END = 1 AND CASE WHEN ((NOT ([Status]=N'CONSUMED' OR [Status]=N'APPROVED') OR [ApprovedByUserId] IS NOT NULL AND [ApprovedTenantId] IS NOT NULL)) THEN 1 WHEN NOT ((NOT ([Status]=N'CONSUMED' OR [Status]=N'APPROVED') OR [ApprovedByUserId] IS NOT NULL AND [ApprovedTenantId] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND [CodeHash] IS NOT NULL AND [PollHash] IS NOT NULL AND [MatchNumber] IS NOT NULL AND [Status] IS NOT NULL AND [ScanCount] IS NOT NULL AND [ExpiresAt] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [UpdatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1 AND __u2 = 1
+    WHERE __u1 = 1 AND __u2 = 1 AND NOT EXISTS (SELECT 1 FROM [sec].[QrLoginSession] e WHERE (e.[PollHash] = x.[PollHash] OR (e.[PollHash] IS NULL AND x.[PollHash] IS NULL))) AND NOT EXISTS (SELECT 1 FROM [sec].[QrLoginSession] e WHERE (e.[CodeHash] = x.[CodeHash] OR (e.[CodeHash] IS NULL AND x.[CodeHash] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'sec.QrLoginSession', @@ROWCOUNT, NULL);
 END TRY
@@ -3399,7 +3422,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Severity]=N'CRITICAL' OR [Severity]=N'HIGH' OR [Severity]=N'MEDIUM' OR [Severity]=N'LOW')) THEN 1 WHEN NOT (([Severity]=N'CRITICAL' OR [Severity]=N'HIGH' OR [Severity]=N'MEDIUM' OR [Severity]=N'LOW')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'RESOLVED' OR [Status]=N'ACKNOWLEDGED' OR [Status]=N'OPEN')) THEN 1 WHEN NOT (([Status]=N'RESOLVED' OR [Status]=N'ACKNOWLEDGED' OR [Status]=N'OPEN')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [AlertType] IS NOT NULL AND [Severity] IS NOT NULL AND [Title] IS NOT NULL AND [DedupKey] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [UpdatedAt] IS NOT NULL AND [Occurrences] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [sec].[SecurityAlert] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[DedupKey] = x.[DedupKey] OR (e.[DedupKey] IS NULL AND x.[DedupKey] IS NULL)) AND ((e.[Status]=N'OPEN')))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'sec.SecurityAlert', @@ROWCOUNT, NULL);
 END TRY
@@ -3456,7 +3479,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Severity]=N'CRITICAL' OR [Severity]=N'HIGH' OR [Severity]=N'MEDIUM' OR [Severity]=N'LOW')) THEN 1 WHEN NOT (([Severity]=N'CRITICAL' OR [Severity]=N'HIGH' OR [Severity]=N'MEDIUM' OR [Severity]=N'LOW')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'CLOSED' OR [Status]=N'RESOLVED' OR [Status]=N'CONTAINED' OR [Status]=N'OPEN')) THEN 1 WHEN NOT (([Status]=N'CLOSED' OR [Status]=N'RESOLVED' OR [Status]=N'CONTAINED' OR [Status]=N'OPEN')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Category]=N'OTHER' OR [Category]=N'LOST_DEVICE' OR [Category]=N'MISCONFIGURATION' OR [Category]=N'PHISHING' OR [Category]=N'MALWARE' OR [Category]=N'PRIVILEGE_MISUSE' OR [Category]=N'DATA_EXFILTRATION' OR [Category]=N'BRUTE_FORCE' OR [Category]=N'ACCOUNT_COMPROMISE')) THEN 1 WHEN NOT (([Category]=N'OTHER' OR [Category]=N'LOST_DEVICE' OR [Category]=N'MISCONFIGURATION' OR [Category]=N'PHISHING' OR [Category]=N'MALWARE' OR [Category]=N'PRIVILEGE_MISUSE' OR [Category]=N'DATA_EXFILTRATION' OR [Category]=N'BRUTE_FORCE' OR [Category]=N'ACCOUNT_COMPROMISE')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]<>N'CLOSED' OR [RootCause] IS NOT NULL AND [LessonsLearned] IS NOT NULL AND [Resolution] IS NOT NULL)) THEN 1 WHEN NOT (([Status]<>N'CLOSED' OR [RootCause] IS NOT NULL AND [LessonsLearned] IS NOT NULL AND [Resolution] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [IncidentNo] IS NOT NULL AND [YearNo] IS NOT NULL AND [SeqNo] IS NOT NULL AND [Title] IS NOT NULL AND [Severity] IS NOT NULL AND [Category] IS NOT NULL AND [Status] IS NOT NULL AND [DetectedAt] IS NOT NULL AND [CreatedBy] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [UpdatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [sec].[SecurityIncident] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[YearNo] = x.[YearNo] OR (e.[YearNo] IS NULL AND x.[YearNo] IS NULL)) AND (e.[SeqNo] = x.[SeqNo] OR (e.[SeqNo] IS NULL AND x.[SeqNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'sec.SecurityIncident', @@ROWCOUNT, NULL);
 END TRY
@@ -3498,7 +3521,7 @@ BEGIN TRY
             ) r WHERE [IncidentId] IS NOT NULL AND [AlertId] IS NOT NULL AND [TenantId] IS NOT NULL AND [LinkedBy] IS NOT NULL AND [LinkedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u0 = 1 AND __u1 = 1
+    WHERE __u0 = 1 AND __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [sec].[SecurityIncidentAlert] e WHERE (e.[IncidentId] = x.[IncidentId] OR (e.[IncidentId] IS NULL AND x.[IncidentId] IS NULL)) AND (e.[AlertId] = x.[AlertId] OR (e.[AlertId] IS NULL AND x.[AlertId] IS NULL))) AND NOT EXISTS (SELECT 1 FROM [sec].[SecurityIncidentAlert] e WHERE (e.[AlertId] = x.[AlertId] OR (e.[AlertId] IS NULL AND x.[AlertId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'sec.SecurityIncidentAlert', @@ROWCOUNT, NULL);
 END TRY
@@ -3582,7 +3605,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [UserId] IS NOT NULL AND [DeviceKeyHash] IS NOT NULL AND [DeviceName] IS NOT NULL AND [FirstSeenAt] IS NOT NULL AND [LastSeenAt] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [UpdatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [sec].[UserDevice] e WHERE (e.[UserId] = x.[UserId] OR (e.[UserId] IS NULL AND x.[UserId] IS NULL)) AND (e.[DeviceKeyHash] = x.[DeviceKeyHash] OR (e.[DeviceKeyHash] IS NULL AND x.[DeviceKeyHash] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'sec.UserDevice', @@ROWCOUNT, NULL);
 END TRY
@@ -3622,7 +3645,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([TotpEnabledAt] IS NULL OR [TotpSecretEnc] IS NOT NULL)) THEN 1 WHEN NOT (([TotpEnabledAt] IS NULL OR [TotpSecretEnc] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND [UserId] IS NOT NULL AND [TenantId] IS NOT NULL AND [EmailOtpEnabled] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [UpdatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u0 = 1
+    WHERE __u0 = 1 AND NOT EXISTS (SELECT 1 FROM [sec].[UserMfa] e WHERE (e.[UserId] = x.[UserId] OR (e.[UserId] IS NULL AND x.[UserId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'sec.UserMfa', @@ROWCOUNT, NULL);
 END TRY
@@ -3669,7 +3692,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([AuthMethod]=N'PASSKEY' OR [AuthMethod]=N'QR' OR [AuthMethod]=N'PASSWORD')) THEN 1 WHEN NOT (([AuthMethod]=N'PASSKEY' OR [AuthMethod]=N'QR' OR [AuthMethod]=N'PASSWORD')) THEN 0 ELSE 1 END = 1 AND [SessionId] IS NOT NULL AND [TenantId] IS NOT NULL AND [UserId] IS NOT NULL AND [AuthMethod] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [LastSeenAt] IS NOT NULL AND [ExpiresAt] IS NOT NULL AND [MfaEnrollRequired] IS NOT NULL AND [UpdatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [sec].[UserSession] e WHERE (e.[SessionId] = x.[SessionId] OR (e.[SessionId] IS NULL AND x.[SessionId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'sec.UserSession', @@ROWCOUNT, NULL);
 END TRY
@@ -3717,7 +3740,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [PartnerId] IS NOT NULL AND [MaterialId] IS NOT NULL AND [IsActive] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [sup].[VendorMaterial] e WHERE (e.[PartnerId] = x.[PartnerId] OR (e.[PartnerId] IS NULL AND x.[PartnerId] IS NULL)) AND (e.[MaterialId] = x.[MaterialId] OR (e.[MaterialId] IS NULL AND x.[MaterialId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'sup.VendorMaterial', @@ROWCOUNT, NULL);
 END TRY
@@ -3770,7 +3793,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([ApprovalStatus]=N'SUSPENDED' OR [ApprovalStatus]=N'REJECTED' OR [ApprovalStatus]=N'APPROVED' OR [ApprovalStatus]=N'PENDING')) THEN 1 WHEN NOT (([ApprovalStatus]=N'SUSPENDED' OR [ApprovalStatus]=N'REJECTED' OR [ApprovalStatus]=N'APPROVED' OR [ApprovalStatus]=N'PENDING')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [PartnerId] IS NOT NULL AND [ApprovalStatus] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [sup].[VendorProfile] e WHERE (e.[PartnerId] = x.[PartnerId] OR (e.[PartnerId] IS NULL AND x.[PartnerId] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'sup.VendorProfile', @@ROWCOUNT, NULL);
 END TRY
@@ -3825,7 +3848,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([VendorType]=N'BOTH' OR [VendorType]=N'SUBCONTRACTOR' OR [VendorType]=N'SUPPLIER')) THEN 1 WHEN NOT (([VendorType]=N'BOTH' OR [VendorType]=N'SUBCONTRACTOR' OR [VendorType]=N'SUPPLIER')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'REJECTED' OR [Status]=N'APPROVED' OR [Status]=N'SUBMITTED')) THEN 1 WHEN NOT (([Status]=N'REJECTED' OR [Status]=N'APPROVED' OR [Status]=N'SUBMITTED')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [RegistrationNo] IS NOT NULL AND [CompanyName] IS NOT NULL AND [TaxCode] IS NOT NULL AND [Email] IS NOT NULL AND [VendorType] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [sup].[VendorRegistration] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[RegistrationNo] = x.[RegistrationNo] OR (e.[RegistrationNo] IS NULL AND x.[RegistrationNo] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'sup.VendorRegistration', @@ROWCOUNT, NULL);
 END TRY
@@ -3871,7 +3894,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [PartnerId] IS NOT NULL AND [TradeId] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [sup].[VendorTrade] e WHERE (e.[PartnerId] = x.[PartnerId] OR (e.[PartnerId] IS NULL AND x.[PartnerId] IS NULL)) AND (e.[TradeId] = x.[TradeId] OR (e.[TradeId] IS NULL AND x.[TradeId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'sup.VendorTrade', @@ROWCOUNT, NULL);
 END TRY
@@ -3915,7 +3938,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Weight]>=(0) AND [Weight]<=(100))) THEN 1 WHEN NOT (([Weight]>=(0) AND [Weight]<=(100))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [Code] IS NOT NULL AND [Name] IS NOT NULL AND [Weight] IS NOT NULL AND [IsKnockout] IS NOT NULL AND [SortOrder] IS NOT NULL AND [IsActive] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [CreatedBy] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [tnd].[BidCriterion] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[Code] = x.[Code] OR (e.[Code] IS NULL AND x.[Code] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'tnd.BidCriterion', @@ROWCOUNT, NULL);
 END TRY
@@ -4022,7 +4045,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([BusinessDomain]=N'GENERAL' OR [BusinessDomain]=N'SUSTAINABILITY' OR [BusinessDomain]=N'BENCHMARK' OR [BusinessDomain]=N'BIM' OR [BusinessDomain]=N'TENDER' OR [BusinessDomain]=N'CONTRACT' OR [BusinessDomain]=N'PROJECT' OR [BusinessDomain]=N'DOCUMENT' OR [BusinessDomain]=N'WORKFLOW' OR [BusinessDomain]=N'DATA' OR [BusinessDomain]=N'SUPPLIER' OR [BusinessDomain]=N'FINANCE' OR [BusinessDomain]=N'MATERIAL' OR [BusinessDomain]=N'PROCUREMENT')) THEN 1 WHEN NOT (([BusinessDomain]=N'GENERAL' OR [BusinessDomain]=N'SUSTAINABILITY' OR [BusinessDomain]=N'BENCHMARK' OR [BusinessDomain]=N'BIM' OR [BusinessDomain]=N'TENDER' OR [BusinessDomain]=N'CONTRACT' OR [BusinessDomain]=N'PROJECT' OR [BusinessDomain]=N'DOCUMENT' OR [BusinessDomain]=N'WORKFLOW' OR [BusinessDomain]=N'DATA' OR [BusinessDomain]=N'SUPPLIER' OR [BusinessDomain]=N'FINANCE' OR [BusinessDomain]=N'MATERIAL' OR [BusinessDomain]=N'PROCUREMENT')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([ExecutionLevel]=N'EXECUTE' OR [ExecutionLevel]=N'PROPOSE' OR [ExecutionLevel]=N'RECOMMEND' OR [ExecutionLevel]=N'OBSERVE')) THEN 1 WHEN NOT (([ExecutionLevel]=N'EXECUTE' OR [ExecutionLevel]=N'PROPOSE' OR [ExecutionLevel]=N'RECOMMEND' OR [ExecutionLevel]=N'OBSERVE')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'RETIRED' OR [Status]=N'PAUSED' OR [Status]=N'ACTIVE' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'RETIRED' OR [Status]=N'PAUSED' OR [Status]=N'ACTIVE' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [AgentCode] IS NOT NULL AND [AgentName] IS NOT NULL AND [BusinessDomain] IS NOT NULL AND [IdentityUserId] IS NOT NULL AND [ExecutionLevel] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1 AND __u2 = 1
+    WHERE __u1 = 1 AND __u2 = 1 AND NOT EXISTS (SELECT 1 FROM [ai].[Agent] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[AgentCode] = x.[AgentCode] OR (e.[AgentCode] IS NULL AND x.[AgentCode] IS NULL)) AND ((e.[IsDeleted]=(0)))) AND NOT EXISTS (SELECT 1 FROM [ai].[Agent] e WHERE (e.[IdentityUserId] = x.[IdentityUserId] OR (e.[IdentityUserId] IS NULL AND x.[IdentityUserId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ai.Agent', @@ROWCOUNT, NULL);
 END TRY
@@ -4133,7 +4156,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([ModelTier]=N'LARGE' OR [ModelTier]=N'STANDARD' OR [ModelTier]=N'SMALL')) THEN 1 WHEN NOT (([ModelTier]=N'LARGE' OR [ModelTier]=N'STANDARD' OR [ModelTier]=N'SMALL')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([MaxSteps]>=(1) AND [MaxSteps]<=(30) AND ([MaxToolCalls]>=(1) AND [MaxToolCalls]<=(100)) AND ([TimeoutSeconds]>=(10) AND [TimeoutSeconds]<=(3600)) AND ([MaxRunsPerHour]>=(1) AND [MaxRunsPerHour]<=(1000)) AND ([MemoryRetentionDays]>=(1) AND [MemoryRetentionDays]<=(3650)) AND ([MinEvalCases]>=(1) AND [MinEvalCases]<=(1000)) AND ([MinEvalAccuracy]>=(0) AND [MinEvalAccuracy]<=(1)) AND ([MinToolSuccess]>=(0) AND [MinToolSuccess]<=(1)) AND ([MaxHallucinationRate]>=(0) AND [MaxHallucinationRate]<=(1)))) THEN 1 WHEN NOT (([MaxSteps]>=(1) AND [MaxSteps]<=(30) AND ([MaxToolCalls]>=(1) AND [MaxToolCalls]<=(100)) AND ([TimeoutSeconds]>=(10) AND [TimeoutSeconds]<=(3600)) AND ([MaxRunsPerHour]>=(1) AND [MaxRunsPerHour]<=(1000)) AND ([MemoryRetentionDays]>=(1) AND [MemoryRetentionDays]<=(3650)) AND ([MinEvalCases]>=(1) AND [MinEvalCases]<=(1000)) AND ([MinEvalAccuracy]>=(0) AND [MinEvalAccuracy]<=(1)) AND ([MinToolSuccess]>=(0) AND [MinToolSuccess]<=(1)) AND ([MaxHallucinationRate]>=(0) AND [MaxHallucinationRate]<=(1)))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [AgentId] IS NOT NULL AND [VersionNo] IS NOT NULL AND [SystemInstructions] IS NOT NULL AND [ModelTier] IS NOT NULL AND [AllowedToolsJson] IS NOT NULL AND [MaxSteps] IS NOT NULL AND [MaxToolCalls] IS NOT NULL AND [TimeoutSeconds] IS NOT NULL AND [MaxRunsPerHour] IS NOT NULL AND [MemoryEnabled] IS NOT NULL AND [MemoryRetentionDays] IS NOT NULL AND [MinEvalAccuracy] IS NOT NULL AND [MinToolSuccess] IS NOT NULL AND [MaxHallucinationRate] IS NOT NULL AND [MinEvalCases] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ai].[AgentVersion] e WHERE (e.[AgentId] = x.[AgentId] OR (e.[AgentId] IS NULL AND x.[AgentId] IS NULL)) AND (e.[VersionNo] = x.[VersionNo] OR (e.[VersionNo] IS NULL AND x.[VersionNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ai.AgentVersion', @@ROWCOUNT, NULL);
 END TRY
@@ -4180,7 +4203,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([MaxLevel]=N'EXECUTE' OR [MaxLevel]=N'PROPOSE' OR [MaxLevel]=N'RECOMMEND' OR [MaxLevel]=N'OBSERVE')) THEN 1 WHEN NOT (([MaxLevel]=N'EXECUTE' OR [MaxLevel]=N'PROPOSE' OR [MaxLevel]=N'RECOMMEND' OR [MaxLevel]=N'OBSERVE')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([AgentId] IS NOT NULL OR [Domain] IS NOT NULL OR [ToolCode] IS NOT NULL)) THEN 1 WHEN NOT (([AgentId] IS NOT NULL OR [Domain] IS NOT NULL OR [ToolCode] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [MaxLevel] IS NOT NULL AND [IsActive] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [CreatedBy] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ai].[AutonomyPolicy] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[AgentId] = x.[AgentId] OR (e.[AgentId] IS NULL AND x.[AgentId] IS NULL)) AND (e.[Domain] = x.[Domain] OR (e.[Domain] IS NULL AND x.[Domain] IS NULL)) AND (e.[ToolCode] = x.[ToolCode] OR (e.[ToolCode] IS NULL AND x.[ToolCode] IS NULL)) AND ((e.[IsActive]=(1))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ai.AutonomyPolicy', @@ROWCOUNT, NULL);
 END TRY
@@ -4361,7 +4384,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Scope]=N'ENTITY' OR [Scope]=N'PROJECT' OR [Scope]=N'AGENT')) THEN 1 WHEN NOT (([Scope]=N'ENTITY' OR [Scope]=N'PROJECT' OR [Scope]=N'AGENT')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [AgentId] IS NOT NULL AND [Scope] IS NOT NULL AND [ScopeKey] IS NOT NULL AND [MemoryKey] IS NOT NULL AND [Content] IS NOT NULL AND [ExpiresAt] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ai].[AgentMemory] e WHERE (e.[AgentId] = x.[AgentId] OR (e.[AgentId] IS NULL AND x.[AgentId] IS NULL)) AND (e.[Scope] = x.[Scope] OR (e.[Scope] IS NULL AND x.[Scope] IS NULL)) AND (e.[ScopeKey] = x.[ScopeKey] OR (e.[ScopeKey] IS NULL AND x.[ScopeKey] IS NULL)) AND (e.[MemoryKey] = x.[MemoryKey] OR (e.[MemoryKey] IS NULL AND x.[MemoryKey] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ai.AgentMemory', @@ROWCOUNT, NULL);
 END TRY
@@ -4411,7 +4434,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'DEAD_LETTER' OR [Status]=N'FAILED' OR [Status]=N'SUPPRESSED' OR [Status]=N'NO_SUBSCRIBER' OR [Status]=N'DISPATCHED' OR [Status]=N'PENDING')) THEN 1 WHEN NOT (([Status]=N'DEAD_LETTER' OR [Status]=N'FAILED' OR [Status]=N'SUPPRESSED' OR [Status]=N'NO_SUBSCRIBER' OR [Status]=N'DISPATCHED' OR [Status]=N'PENDING')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Source]=N'MANUAL' OR [Source]=N'SCANNER' OR [Source]=N'SERVICE')) THEN 1 WHEN NOT (([Source]=N'MANUAL' OR [Source]=N'SCANNER' OR [Source]=N'SERVICE')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [EventType] IS NOT NULL AND [EntityType] IS NOT NULL AND [PayloadJson] IS NOT NULL AND [IdempotencyKey] IS NOT NULL AND [OccurredAt] IS NOT NULL AND [Source] IS NOT NULL AND [Status] IS NOT NULL AND [RunsCreated] IS NOT NULL AND [Attempts] IS NOT NULL AND [SchemaVersion] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ai].[BusinessEvent] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[IdempotencyKey] = x.[IdempotencyKey] OR (e.[IdempotencyKey] IS NULL AND x.[IdempotencyKey] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ai.BusinessEvent', @@ROWCOUNT, NULL);
 END TRY
@@ -4504,7 +4527,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([TriggerType]=N'DELEGATION' OR [TriggerType]=N'EVAL' OR [TriggerType]=N'MANUAL' OR [TriggerType]=N'SCHEDULE' OR [TriggerType]=N'EVENT')) THEN 1 WHEN NOT (([TriggerType]=N'DELEGATION' OR [TriggerType]=N'EVAL' OR [TriggerType]=N'MANUAL' OR [TriggerType]=N'SCHEDULE' OR [TriggerType]=N'EVENT')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'ESCALATED' OR [Status]=N'TIMED_OUT' OR [Status]=N'CANCELLED' OR [Status]=N'FAILED' OR [Status]=N'SUCCEEDED' OR [Status]=N'WAITING_APPROVAL' OR [Status]=N'RUNNING' OR [Status]=N'QUEUED')) THEN 1 WHEN NOT (([Status]=N'ESCALATED' OR [Status]=N'TIMED_OUT' OR [Status]=N'CANCELLED' OR [Status]=N'FAILED' OR [Status]=N'SUCCEEDED' OR [Status]=N'WAITING_APPROVAL' OR [Status]=N'RUNNING' OR [Status]=N'QUEUED')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([WorkflowId] IS NOT NULL OR [AgentId] IS NOT NULL)) THEN 1 WHEN NOT (([WorkflowId] IS NOT NULL OR [AgentId] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Feedback] IS NULL OR ([Feedback]=N'HALLUCINATION' OR [Feedback]=N'INCORRECT' OR [Feedback]=N'CORRECT'))) THEN 1 WHEN NOT (([Feedback] IS NULL OR ([Feedback]=N'HALLUCINATION' OR [Feedback]=N'INCORRECT' OR [Feedback]=N'CORRECT'))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [TriggerType] IS NOT NULL AND [Title] IS NOT NULL AND [Status] IS NOT NULL AND [CurrentStepNo] IS NOT NULL AND [ContextJson] IS NOT NULL AND [Attempt] IS NOT NULL AND [MaxAttempts] IS NOT NULL AND [TokensIn] IS NOT NULL AND [TokensOut] IS NOT NULL AND [Cost] IS NOT NULL AND [ToolCalls] IS NOT NULL AND [ToolFailures] IS NOT NULL AND [HumanIntervention] IS NOT NULL AND [InjectionSuspected] IS NOT NULL AND [IsDryRun] IS NOT NULL AND [IdempotencyKey] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ai].[AgentRun] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[IdempotencyKey] = x.[IdempotencyKey] OR (e.[IdempotencyKey] IS NULL AND x.[IdempotencyKey] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ai.AgentRun', @@ROWCOUNT, NULL);
 END TRY
@@ -4740,7 +4763,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'SIMULATED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DENIED' OR [Status]=N'FAILED' OR [Status]=N'SUCCEEDED')) THEN 1 WHEN NOT (([Status]=N'SIMULATED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DENIED' OR [Status]=N'FAILED' OR [Status]=N'SUCCEEDED')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [ToolCode] IS NOT NULL AND [InputJson] IS NOT NULL AND [Status] IS NOT NULL AND [PolicyDecision] IS NOT NULL AND [DurationMs] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ai].[ToolExecution] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[IdempotencyKey] = x.[IdempotencyKey] OR (e.[IdempotencyKey] IS NULL AND x.[IdempotencyKey] IS NULL)) AND ((e.[IdempotencyKey] IS NOT NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ai.ToolExecution', @@ROWCOUNT, NULL);
 END TRY
@@ -4846,7 +4869,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'ARCHIVED' OR [Status]=N'ACTIVE')) THEN 1 WHEN NOT (([Status]=N'ARCHIVED' OR [Status]=N'ACTIVE')) THEN 0 ELSE 1 END = 1 AND CASE WHEN ((isjson([Criteria])=(1) AND isjson([Result])=(1))) THEN 1 WHEN NOT ((isjson([Criteria])=(1) AND isjson([Result])=(1))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ComparisonNo] IS NOT NULL AND [Title] IS NOT NULL AND [DataSetId] IS NOT NULL AND [Criteria] IS NOT NULL AND [Result] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [CreatedBy] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [bmk].[Comparison] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[ComparisonNo] = x.[ComparisonNo] OR (e.[ComparisonNo] IS NULL AND x.[ComparisonNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'bmk.Comparison', @@ROWCOUNT, NULL);
 END TRY
@@ -4906,7 +4929,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'EXCLUDED' OR [Status]=N'VALID')) THEN 1 WHEN NOT (([Status]=N'EXCLUDED' OR [Status]=N'VALID')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([ProjectId] IS NOT NULL AND [PartnerId] IS NULL OR [ProjectId] IS NULL AND [PartnerId] IS NOT NULL)) THEN 1 WHEN NOT (([ProjectId] IS NOT NULL AND [PartnerId] IS NULL OR [ProjectId] IS NULL AND [PartnerId] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'VALID' AND [Value] IS NOT NULL AND [ExclusionReason] IS NULL OR [Status]=N'EXCLUDED' AND [Value] IS NULL AND [ExclusionReason] IS NOT NULL)) THEN 1 WHEN NOT (([Status]=N'VALID' AND [Value] IS NOT NULL AND [ExclusionReason] IS NULL OR [Status]=N'EXCLUDED' AND [Value] IS NULL AND [ExclusionReason] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [DataSetId] IS NOT NULL AND [DefinitionCode] IS NOT NULL AND [Status] IS NOT NULL AND [SourceCount] IS NOT NULL AND [PeriodTo] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [bmk].[Observation] e WHERE (e.[DataSetId] = x.[DataSetId] OR (e.[DataSetId] IS NULL AND x.[DataSetId] IS NULL)) AND (e.[DefinitionCode] = x.[DefinitionCode] OR (e.[DefinitionCode] IS NULL AND x.[DefinitionCode] IS NULL)) AND (e.[ProjectId] = x.[ProjectId] OR (e.[ProjectId] IS NULL AND x.[ProjectId] IS NULL)) AND (e.[PartnerId] = x.[PartnerId] OR (e.[PartnerId] IS NULL AND x.[PartnerId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'bmk.Observation', @@ROWCOUNT, NULL);
 END TRY
@@ -5150,7 +5173,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Stage]=N'CANCELLED' OR [Stage]=N'LOST' OR [Stage]=N'WON' OR [Stage]=N'NEGOTIATION' OR [Stage]=N'TENDERING' OR [Stage]=N'PROPOSAL' OR [Stage]=N'QUALIFIED' OR [Stage]=N'LEAD')) THEN 1 WHEN NOT (([Stage]=N'CANCELLED' OR [Stage]=N'LOST' OR [Stage]=N'WON' OR [Stage]=N'NEGOTIATION' OR [Stage]=N'TENDERING' OR [Stage]=N'PROPOSAL' OR [Stage]=N'QUALIFIED' OR [Stage]=N'LEAD')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([WinProbability]>=(0) AND [WinProbability]<=(100))) THEN 1 WHEN NOT (([WinProbability]>=(0) AND [WinProbability]<=(100))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([EstimatedValue]>=(0))) THEN 1 WHEN NOT (([EstimatedValue]>=(0))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [OpportunityCode] IS NOT NULL AND [OpportunityName] IS NOT NULL AND [CustomerPartnerId] IS NOT NULL AND [EstimatedValue] IS NOT NULL AND [WinProbability] IS NOT NULL AND [OwnerUserId] IS NOT NULL AND [Stage] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [crm].[Opportunity] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[OpportunityCode] = x.[OpportunityCode] OR (e.[OpportunityCode] IS NULL AND x.[OpportunityCode] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'crm.Opportunity', @@ROWCOUNT, NULL);
 END TRY
@@ -5237,7 +5260,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN ((([GrossFloorArea] IS NULL OR [GrossFloorArea]>(0)) AND ([FloorsAbove] IS NULL OR [FloorsAbove]>=(0) AND [FloorsAbove]<=(300)) AND ([FloorsBelow] IS NULL OR [FloorsBelow]>=(0) AND [FloorsBelow]<=(20)) AND ([Region] IS NULL OR ([Region]=N'SOUTH' OR [Region]=N'HIGHLANDS' OR [Region]=N'CENTRAL' OR [Region]=N'NORTH')) AND ([DeliveryMethod] IS NULL OR ([DeliveryMethod]=N'SUBCONTRACTOR' OR [DeliveryMethod]=N'CONSTRUCTION_ONLY' OR [DeliveryMethod]=N'DESIGN_BUILD' OR [DeliveryMethod]=N'EPC' OR [DeliveryMethod]=N'GENERAL_CONTRACTOR')) AND ([BenchmarkExcluded]=(0) OR [BenchmarkExcludedReason] IS NOT NULL))) THEN 1 WHEN NOT ((([GrossFloorArea] IS NULL OR [GrossFloorArea]>(0)) AND ([FloorsAbove] IS NULL OR [FloorsAbove]>=(0) AND [FloorsAbove]<=(300)) AND ([FloorsBelow] IS NULL OR [FloorsBelow]>=(0) AND [FloorsBelow]<=(20)) AND ([Region] IS NULL OR ([Region]=N'SOUTH' OR [Region]=N'HIGHLANDS' OR [Region]=N'CENTRAL' OR [Region]=N'NORTH')) AND ([DeliveryMethod] IS NULL OR ([DeliveryMethod]=N'SUBCONTRACTOR' OR [DeliveryMethod]=N'CONSTRUCTION_ONLY' OR [DeliveryMethod]=N'DESIGN_BUILD' OR [DeliveryMethod]=N'EPC' OR [DeliveryMethod]=N'GENERAL_CONTRACTOR')) AND ([BenchmarkExcluded]=(0) OR [BenchmarkExcludedReason] IS NOT NULL))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'CANCELLED' OR [Status]=N'CLOSED' OR [Status]=N'COMPLETED' OR [Status]=N'ON_HOLD' OR [Status]=N'ACTIVE' OR [Status]=N'PLANNING')) THEN 1 WHEN NOT (([Status]=N'CANCELLED' OR [Status]=N'CLOSED' OR [Status]=N'COMPLETED' OR [Status]=N'ON_HOLD' OR [Status]=N'ACTIVE' OR [Status]=N'PLANNING')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([ProgressPercent]>=(0) AND [ProgressPercent]<=(100))) THEN 1 WHEN NOT (([ProgressPercent]>=(0) AND [ProgressPercent]<=(100))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([PlannedEndDate] IS NULL OR [StartDate] IS NULL OR [PlannedEndDate]>=[StartDate])) THEN 1 WHEN NOT (([PlannedEndDate] IS NULL OR [StartDate] IS NULL OR [PlannedEndDate]>=[StartDate])) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ProjectCode] IS NOT NULL AND [ProjectName] IS NOT NULL AND [InvestorPartnerId] IS NOT NULL AND [ContractValue] IS NOT NULL AND [BudgetAmount] IS NOT NULL AND [CurrencyId] IS NOT NULL AND [ProgressPercent] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL AND [BenchmarkExcluded] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [prj].[Project] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[ProjectCode] = x.[ProjectCode] OR (e.[ProjectCode] IS NULL AND x.[ProjectCode] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'prj.Project', @@ROWCOUNT, NULL);
 END TRY
@@ -5334,7 +5357,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([AccessRole]=N'APPROVER' OR [AccessRole]=N'REVIEWER' OR [AccessRole]=N'VIEWER')) THEN 1 WHEN NOT (([AccessRole]=N'APPROVER' OR [AccessRole]=N'REVIEWER' OR [AccessRole]=N'VIEWER')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'REVOKED' OR [Status]=N'ACTIVE')) THEN 1 WHEN NOT (([Status]=N'REVOKED' OR [Status]=N'ACTIVE')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([ValidTo] IS NULL OR [ValidFrom] IS NULL OR [ValidTo]>=[ValidFrom])) THEN 1 WHEN NOT (([ValidTo] IS NULL OR [ValidFrom] IS NULL OR [ValidTo]>=[ValidFrom])) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'ACTIVE' OR [RevokedAt] IS NOT NULL AND [RevokedBy] IS NOT NULL)) THEN 1 WHEN NOT (([Status]=N'ACTIVE' OR [RevokedAt] IS NOT NULL AND [RevokedBy] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [UserId] IS NOT NULL AND [PartnerId] IS NOT NULL AND [AccessRole] IS NOT NULL AND [CanViewFinance] IS NOT NULL AND [Status] IS NOT NULL AND [GrantedAt] IS NOT NULL AND [GrantedBy] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [cpt].[ProjectAccess] e WHERE (e.[ProjectId] = x.[ProjectId] OR (e.[ProjectId] IS NULL AND x.[ProjectId] IS NULL)) AND (e.[UserId] = x.[UserId] OR (e.[UserId] IS NULL AND x.[UserId] IS NULL)) AND ((e.[Status]=N'ACTIVE')))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'cpt.ProjectAccess', @@ROWCOUNT, NULL);
 END TRY
@@ -5381,7 +5404,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [IsEnabled] IS NOT NULL AND [ShowProgress] IS NOT NULL AND [ShowMilestones] IS NOT NULL AND [ShowAcceptances] IS NOT NULL AND [ShowFinance] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [CreatedBy] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [cpt].[ProjectSetting] e WHERE (e.[ProjectId] = x.[ProjectId] OR (e.[ProjectId] IS NULL AND x.[ProjectId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'cpt.ProjectSetting', @@ROWCOUNT, NULL);
 END TRY
@@ -5442,7 +5465,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([ReportType]=N'MONTHLY' OR [ReportType]=N'WEEKLY')) THEN 1 WHEN NOT (([ReportType]=N'MONTHLY' OR [ReportType]=N'WEEKLY')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'WITHDRAWN' OR [Status]=N'PUBLISHED' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'WITHDRAWN' OR [Status]=N'PUBLISHED' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([PeriodTo]>=[PeriodFrom])) THEN 1 WHEN NOT (([PeriodTo]>=[PeriodFrom])) THEN 0 ELSE 1 END = 1 AND CASE WHEN ((isjson([Snapshot])=(1))) THEN 1 WHEN NOT ((isjson([Snapshot])=(1))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'DRAFT' OR [PublishedAt] IS NOT NULL AND [PublishedBy] IS NOT NULL)) THEN 1 WHEN NOT (([Status]=N'DRAFT' OR [PublishedAt] IS NOT NULL AND [PublishedBy] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [ReportNo] IS NOT NULL AND [ReportType] IS NOT NULL AND [PeriodFrom] IS NOT NULL AND [PeriodTo] IS NOT NULL AND [Title] IS NOT NULL AND [Summary] IS NOT NULL AND [Snapshot] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [CreatedBy] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [cpt].[Report] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[ReportNo] = x.[ReportNo] OR (e.[ReportNo] IS NULL AND x.[ReportNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'cpt.Report', @@ROWCOUNT, NULL);
 END TRY
@@ -5630,7 +5653,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Category]=N'OTHER' OR [Category]=N'PHOTO' OR [Category]=N'TENDER' OR [Category]=N'SUBCONTRACTOR' OR [Category]=N'SUPPLIER' OR [Category]=N'ASBUILT' OR [Category]=N'PAYMENT' OR [Category]=N'ACCEPTANCE' OR [Category]=N'TECHNICAL' OR [Category]=N'DESIGN' OR [Category]=N'LEGAL' OR [Category]=N'CONTRACT' OR [Category]=N'PROJECT')) THEN 1 WHEN NOT (([Category]=N'OTHER' OR [Category]=N'PHOTO' OR [Category]=N'TENDER' OR [Category]=N'SUBCONTRACTOR' OR [Category]=N'SUPPLIER' OR [Category]=N'ASBUILT' OR [Category]=N'PAYMENT' OR [Category]=N'ACCEPTANCE' OR [Category]=N'TECHNICAL' OR [Category]=N'DESIGN' OR [Category]=N'LEGAL' OR [Category]=N'CONTRACT' OR [Category]=N'PROJECT')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Confidentiality]=N'RESTRICTED' OR [Confidentiality]=N'CONFIDENTIAL' OR [Confidentiality]=N'INTERNAL' OR [Confidentiality]=N'PUBLIC')) THEN 1 WHEN NOT (([Confidentiality]=N'RESTRICTED' OR [Confidentiality]=N'CONFIDENTIAL' OR [Confidentiality]=N'INTERNAL' OR [Confidentiality]=N'PUBLIC')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'ARCHIVED' OR [Status]=N'ACTIVE')) THEN 1 WHEN NOT (([Status]=N'ARCHIVED' OR [Status]=N'ACTIVE')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [DocumentNo] IS NOT NULL AND [Title] IS NOT NULL AND [Category] IS NOT NULL AND [CurrentVersionNo] IS NOT NULL AND [Confidentiality] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [doc].[Document] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[DocumentNo] = x.[DocumentNo] OR (e.[DocumentNo] IS NULL AND x.[DocumentNo] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'doc.Document', @@ROWCOUNT, NULL);
 END TRY
@@ -5718,7 +5741,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [DocumentId] IS NOT NULL AND [EntityName] IS NOT NULL AND [EntityId] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [doc].[DocumentLink] e WHERE (e.[DocumentId] = x.[DocumentId] OR (e.[DocumentId] IS NULL AND x.[DocumentId] IS NULL)) AND (e.[EntityName] = x.[EntityName] OR (e.[EntityName] IS NULL AND x.[EntityName] IS NULL)) AND (e.[EntityId] = x.[EntityId] OR (e.[EntityId] IS NULL AND x.[EntityId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'doc.DocumentLink', @@ROWCOUNT, NULL);
 END TRY
@@ -5760,7 +5783,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([FileSize]>=(0))) THEN 1 WHEN NOT (([FileSize]>=(0))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [DocumentId] IS NOT NULL AND [VersionNo] IS NOT NULL AND [FileName] IS NOT NULL AND [ContentType] IS NOT NULL AND [FileSize] IS NOT NULL AND [StorageKey] IS NOT NULL AND [Sha256] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [doc].[DocumentVersion] e WHERE (e.[DocumentId] = x.[DocumentId] OR (e.[DocumentId] IS NULL AND x.[DocumentId] IS NULL)) AND (e.[VersionNo] = x.[VersionNo] OR (e.[VersionNo] IS NULL AND x.[VersionNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'doc.DocumentVersion', @@ROWCOUNT, NULL);
 END TRY
@@ -5826,7 +5849,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([FuelType] IS NULL OR ([FuelType]=N'NONE' OR [FuelType]=N'ELECTRIC' OR [FuelType]=N'BIODIESEL' OR [FuelType]=N'NATURAL_GAS' OR [FuelType]=N'LPG' OR [FuelType]=N'GASOLINE' OR [FuelType]=N'DIESEL'))) THEN 1 WHEN NOT (([FuelType] IS NULL OR ([FuelType]=N'NONE' OR [FuelType]=N'ELECTRIC' OR [FuelType]=N'BIODIESEL' OR [FuelType]=N'NATURAL_GAS' OR [FuelType]=N'LPG' OR [FuelType]=N'GASOLINE' OR [FuelType]=N'DIESEL'))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([EquipmentType]=N'OTHER' OR [EquipmentType]=N'TOOL' OR [EquipmentType]=N'VEHICLE' OR [EquipmentType]=N'MACHINE')) THEN 1 WHEN NOT (([EquipmentType]=N'OTHER' OR [EquipmentType]=N'TOOL' OR [EquipmentType]=N'VEHICLE' OR [EquipmentType]=N'MACHINE')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([OwnershipType]=N'LEASED' OR [OwnershipType]=N'RENTED' OR [OwnershipType]=N'OWNED')) THEN 1 WHEN NOT (([OwnershipType]=N'LEASED' OR [OwnershipType]=N'RENTED' OR [OwnershipType]=N'OWNED')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Condition]=N'DISPOSED' OR [Condition]=N'BROKEN' OR [Condition]=N'MAINTENANCE' OR [Condition]=N'IN_USE' OR [Condition]=N'AVAILABLE')) THEN 1 WHEN NOT (([Condition]=N'DISPOSED' OR [Condition]=N'BROKEN' OR [Condition]=N'MAINTENANCE' OR [Condition]=N'IN_USE' OR [Condition]=N'AVAILABLE')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'DISPOSED' OR [Status]=N'ACTIVE')) THEN 1 WHEN NOT (([Status]=N'DISPOSED' OR [Status]=N'ACTIVE')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([OwnershipType]='OWNED' OR [OwnerPartnerId] IS NOT NULL)) THEN 1 WHEN NOT (([OwnershipType]='OWNED' OR [OwnerPartnerId] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [EquipmentCode] IS NOT NULL AND [EquipmentName] IS NOT NULL AND [EquipmentType] IS NOT NULL AND [OwnershipType] IS NOT NULL AND [PurchaseCost] IS NOT NULL AND [ResidualValue] IS NOT NULL AND [Condition] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [eqp].[Equipment] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[EquipmentCode] = x.[EquipmentCode] OR (e.[EquipmentCode] IS NULL AND x.[EquipmentCode] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'eqp.Equipment', @@ROWCOUNT, NULL);
 END TRY
@@ -5925,7 +5948,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [EquipmentId] IS NOT NULL AND [FiscalPeriodId] IS NOT NULL AND [Amount] IS NOT NULL AND [AccumulatedAmount] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [eqp].[Depreciation] e WHERE (e.[EquipmentId] = x.[EquipmentId] OR (e.[EquipmentId] IS NULL AND x.[EquipmentId] IS NULL)) AND (e.[FiscalPeriodId] = x.[FiscalPeriodId] OR (e.[FiscalPeriodId] IS NULL AND x.[FiscalPeriodId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'eqp.Depreciation', @@ROWCOUNT, NULL);
 END TRY
@@ -6075,7 +6098,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [EquipmentId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [UsageDate] IS NOT NULL AND [Hours] IS NOT NULL AND [FuelLiters] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [eqp].[UsageLog] e WHERE (e.[EquipmentId] = x.[EquipmentId] OR (e.[EquipmentId] IS NULL AND x.[EquipmentId] IS NULL)) AND (e.[ProjectId] = x.[ProjectId] OR (e.[ProjectId] IS NULL AND x.[ProjectId] IS NULL)) AND (e.[UsageDate] = x.[UsageDate] OR (e.[UsageDate] IS NULL AND x.[UsageDate] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'eqp.UsageLog', @@ROWCOUNT, NULL);
 END TRY
@@ -6151,7 +6174,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([ActivityType]=N'OTHER' OR [ActivityType]=N'EQUIPMENT_RENTAL' OR [ActivityType]=N'SUBCONTRACT' OR [ActivityType]=N'WASTE' OR [ActivityType]=N'TRANSPORT' OR [ActivityType]=N'WATER' OR [ActivityType]=N'ELECTRICITY' OR [ActivityType]=N'FUEL' OR [ActivityType]=N'MATERIAL')) THEN 1 WHEN NOT (([ActivityType]=N'OTHER' OR [ActivityType]=N'EQUIPMENT_RENTAL' OR [ActivityType]=N'SUBCONTRACT' OR [ActivityType]=N'WASTE' OR [ActivityType]=N'TRANSPORT' OR [ActivityType]=N'WATER' OR [ActivityType]=N'ELECTRICITY' OR [ActivityType]=N'FUEL' OR [ActivityType]=N'MATERIAL')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([ActivityType]=N'MATERIAL' AND [FuelType] IS NULL AND [SubType] IS NULL AND ([MaterialId] IS NOT NULL AND [MaterialCategoryId] IS NULL OR [MaterialId] IS NULL AND [MaterialCategoryId] IS NOT NULL) OR [ActivityType]=N'FUEL' AND [FuelType] IS NOT NULL AND [MaterialId] IS NULL AND [MaterialCategoryId] IS NULL AND [SubType] IS NULL OR NOT ([ActivityType]=N'FUEL' OR [ActivityType]=N'MATERIAL') AND [SubType] IS NOT NULL AND [MaterialId] IS NULL AND [MaterialCategoryId] IS NULL AND [FuelType] IS NULL)) THEN 1 WHEN NOT (([ActivityType]=N'MATERIAL' AND [FuelType] IS NULL AND [SubType] IS NULL AND ([MaterialId] IS NOT NULL AND [MaterialCategoryId] IS NULL OR [MaterialId] IS NULL AND [MaterialCategoryId] IS NOT NULL) OR [ActivityType]=N'FUEL' AND [FuelType] IS NOT NULL AND [MaterialId] IS NULL AND [MaterialCategoryId] IS NULL AND [SubType] IS NULL OR NOT ([ActivityType]=N'FUEL' OR [ActivityType]=N'MATERIAL') AND [SubType] IS NOT NULL AND [MaterialId] IS NULL AND [MaterialCategoryId] IS NULL AND [FuelType] IS NULL)) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([FuelType] IS NULL OR ([FuelType]=N'BIODIESEL' OR [FuelType]=N'NATURAL_GAS' OR [FuelType]=N'LPG' OR [FuelType]=N'GASOLINE' OR [FuelType]=N'DIESEL'))) THEN 1 WHEN NOT (([FuelType] IS NULL OR ([FuelType]=N'BIODIESEL' OR [FuelType]=N'NATURAL_GAS' OR [FuelType]=N'LPG' OR [FuelType]=N'GASOLINE' OR [FuelType]=N'DIESEL'))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Value]>=(0))) THEN 1 WHEN NOT (([Value]>=(0))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([GasBasis]=N'CO2' OR [GasBasis]=N'CO2E')) THEN 1 WHEN NOT (([GasBasis]=N'CO2' OR [GasBasis]=N'CO2E')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([SourceYear]>=(1990) AND [SourceYear]<=(2100))) THEN 1 WHEN NOT (([SourceYear]>=(1990) AND [SourceYear]<=(2100))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Boundary]=N'OTHER' OR [Boundary]=N'SPEND_BASED' OR [Boundary]=N'WASTE_TREATMENT' OR [Boundary]=N'GRID_AVERAGE' OR [Boundary]=N'CRADLE_TO_SITE' OR [Boundary]=N'CRADLE_TO_GATE' OR [Boundary]=N'WELL_TO_WHEEL' OR [Boundary]=N'COMBUSTION')) THEN 1 WHEN NOT (([Boundary]=N'OTHER' OR [Boundary]=N'SPEND_BASED' OR [Boundary]=N'WASTE_TREATMENT' OR [Boundary]=N'GRID_AVERAGE' OR [Boundary]=N'CRADLE_TO_SITE' OR [Boundary]=N'CRADLE_TO_GATE' OR [Boundary]=N'WELL_TO_WHEEL' OR [Boundary]=N'COMBUSTION')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([ValidTo] IS NULL OR [ValidTo]>=[ValidFrom])) THEN 1 WHEN NOT (([ValidTo] IS NULL OR [ValidTo]>=[ValidFrom])) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([VerificationStatus]=N'UNVERIFIED' AND [VerifiedBy] IS NULL AND [VerifiedAt] IS NULL AND [VerificationDocumentId] IS NULL OR [VerificationStatus]=N'VERIFIED' AND [VerifiedBy] IS NOT NULL AND [VerifiedAt] IS NOT NULL AND [VerificationDocumentId] IS NOT NULL)) THEN 1 WHEN NOT (([VerificationStatus]=N'UNVERIFIED' AND [VerifiedBy] IS NULL AND [VerifiedAt] IS NULL AND [VerificationDocumentId] IS NULL OR [VerificationStatus]=N'VERIFIED' AND [VerifiedBy] IS NOT NULL AND [VerifiedAt] IS NOT NULL AND [VerificationDocumentId] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'ACTIVE' AND [RetiredReason] IS NULL OR [Status]=N'RETIRED' AND [RetiredReason] IS NOT NULL)) THEN 1 WHEN NOT (([Status]=N'ACTIVE' AND [RetiredReason] IS NULL OR [Status]=N'RETIRED' AND [RetiredReason] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [FactorCode] IS NOT NULL AND [Name] IS NOT NULL AND [ActivityType] IS NOT NULL AND [Unit] IS NOT NULL AND [Value] IS NOT NULL AND [GasBasis] IS NOT NULL AND [Source] IS NOT NULL AND [SourceYear] IS NOT NULL AND [VersionLabel] IS NOT NULL AND [Method] IS NOT NULL AND [Boundary] IS NOT NULL AND [ValidFrom] IS NOT NULL AND [VerificationStatus] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [CreatedBy] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [esg].[EmissionFactor] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[FactorCode] = x.[FactorCode] OR (e.[FactorCode] IS NULL AND x.[FactorCode] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'esg.EmissionFactor', @@ROWCOUNT, NULL);
 END TRY
@@ -6200,7 +6223,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'ARCHIVED' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'ARCHIVED' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([PeriodTo]>=[PeriodFrom])) THEN 1 WHEN NOT (([PeriodTo]>=[PeriodFrom])) THEN 0 ELSE 1 END = 1 AND CASE WHEN ((isjson([Content])=(1))) THEN 1 WHEN NOT ((isjson([Content])=(1))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ReportNo] IS NOT NULL AND [Title] IS NOT NULL AND [PeriodFrom] IS NOT NULL AND [PeriodTo] IS NOT NULL AND [Content] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [CreatedBy] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [esg].[Report] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[ReportNo] = x.[ReportNo] OR (e.[ReportNo] IS NULL AND x.[ReportNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'esg.Report', @@ROWCOUNT, NULL);
 END TRY
@@ -6344,7 +6367,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([AdjustmentType]=N'EXTRA_COST' OR [AdjustmentType]=N'SUBCONTRACTOR_EARLY' OR [AdjustmentType]=N'PROGRESS_DELAY' OR [AdjustmentType]=N'MATERIAL_PRICE' OR [AdjustmentType]=N'CUSTOMER_DELAY')) THEN 1 WHEN NOT (([AdjustmentType]=N'EXTRA_COST' OR [AdjustmentType]=N'SUBCONTRACTOR_EARLY' OR [AdjustmentType]=N'PROGRESS_DELAY' OR [AdjustmentType]=N'MATERIAL_PRICE' OR [AdjustmentType]=N'CUSTOMER_DELAY')) THEN 0 ELSE 1 END = 1 AND CASE WHEN ((([AdjustmentType]=N'SUBCONTRACTOR_EARLY' OR [AdjustmentType]=N'PROGRESS_DELAY' OR [AdjustmentType]=N'CUSTOMER_DELAY') AND ([Days]>=(1) AND [Days]<=(365)) OR [AdjustmentType]=N'MATERIAL_PRICE' AND ([Percent]>=(-50) AND [Percent]<=(200)) AND [Percent]<>(0) OR [AdjustmentType]=N'EXTRA_COST' AND [Amount]>(0) AND [EffectiveDate] IS NOT NULL)) THEN 1 WHEN NOT ((([AdjustmentType]=N'SUBCONTRACTOR_EARLY' OR [AdjustmentType]=N'PROGRESS_DELAY' OR [AdjustmentType]=N'CUSTOMER_DELAY') AND ([Days]>=(1) AND [Days]<=(365)) OR [AdjustmentType]=N'MATERIAL_PRICE' AND ([Percent]>=(-50) AND [Percent]<=(200)) AND [Percent]<>(0) OR [AdjustmentType]=N'EXTRA_COST' AND [Amount]>(0) AND [EffectiveDate] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [ScenarioId] IS NOT NULL AND [LineNo] IS NOT NULL AND [AdjustmentType] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [CreatedBy] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [fin].[CashflowScenarioAdjustment] e WHERE (e.[ScenarioId] = x.[ScenarioId] OR (e.[ScenarioId] IS NULL AND x.[ScenarioId] IS NULL)) AND (e.[LineNo] = x.[LineNo] OR (e.[LineNo] IS NULL AND x.[LineNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'fin.CashflowScenarioAdjustment', @@ROWCOUNT, NULL);
 END TRY
@@ -6400,7 +6423,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([RuleCode]=N'PAYABLE_EXCEEDS_CONTRACT' OR [RuleCode]=N'COST_AHEAD_OF_PROGRESS' OR [RuleCode]=N'MATERIAL_OVER_NORM' OR [RuleCode]=N'UNALLOCATED_COST' OR [RuleCode]=N'OVER_BUDGET' OR [RuleCode]=N'DUPLICATE_INVOICE' OR [RuleCode]=N'PRICE_ABOVE_HISTORY')) THEN 1 WHEN NOT (([RuleCode]=N'PAYABLE_EXCEEDS_CONTRACT' OR [RuleCode]=N'COST_AHEAD_OF_PROGRESS' OR [RuleCode]=N'MATERIAL_OVER_NORM' OR [RuleCode]=N'UNALLOCATED_COST' OR [RuleCode]=N'OVER_BUDGET' OR [RuleCode]=N'DUPLICATE_INVOICE' OR [RuleCode]=N'PRICE_ABOVE_HISTORY')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Severity]=N'HIGH' OR [Severity]=N'MEDIUM' OR [Severity]=N'LOW')) THEN 1 WHEN NOT (([Severity]=N'HIGH' OR [Severity]=N'MEDIUM' OR [Severity]=N'LOW')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Confidence]>=(0) AND [Confidence]<=(1))) THEN 1 WHEN NOT (([Confidence]>=(0) AND [Confidence]<=(1))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'CLEARED' OR [Status]=N'DISMISSED' OR [Status]=N'RESOLVED' OR [Status]=N'ACKNOWLEDGED' OR [Status]=N'OPEN')) THEN 1 WHEN NOT (([Status]=N'CLEARED' OR [Status]=N'DISMISSED' OR [Status]=N'RESOLVED' OR [Status]=N'ACKNOWLEDGED' OR [Status]=N'OPEN')) THEN 0 ELSE 1 END = 1 AND CASE WHEN ((NOT ([Status]=N'DISMISSED' OR [Status]=N'RESOLVED') OR [ResolutionNote] IS NOT NULL AND [ResolvedBy] IS NOT NULL)) THEN 1 WHEN NOT ((NOT ([Status]=N'DISMISSED' OR [Status]=N'RESOLVED') OR [ResolutionNote] IS NOT NULL AND [ResolvedBy] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [RuleCode] IS NOT NULL AND [Severity] IS NOT NULL AND [Confidence] IS NOT NULL AND [Title] IS NOT NULL AND [Explanation] IS NOT NULL AND [Suggestion] IS NOT NULL AND [SourceType] IS NOT NULL AND [EvidenceJson] IS NOT NULL AND [Fingerprint] IS NOT NULL AND [Status] IS NOT NULL AND [FirstDetectedAt] IS NOT NULL AND [LastDetectedAt] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [fin].[CostAnomaly] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[Fingerprint] = x.[Fingerprint] OR (e.[Fingerprint] IS NULL AND x.[Fingerprint] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'fin.CostAnomaly', @@ROWCOUNT, NULL);
 END TRY
@@ -6447,7 +6470,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [CostCodeId] IS NOT NULL AND [ForecastDate] IS NOT NULL AND [EstimateToComplete] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [fin].[CostForecast] e WHERE (e.[ProjectId] = x.[ProjectId] OR (e.[ProjectId] IS NULL AND x.[ProjectId] IS NULL)) AND (e.[CostCodeId] = x.[CostCodeId] OR (e.[CostCodeId] IS NULL AND x.[CostCodeId] IS NULL)) AND (e.[ForecastDate] = x.[ForecastDate] OR (e.[ForecastDate] IS NULL AND x.[ForecastDate] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'fin.CostForecast', @@ROWCOUNT, NULL);
 END TRY
@@ -6495,7 +6518,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [FiscalPeriodId] IS NOT NULL AND [HrOnlineBatchRef] IS NOT NULL AND [EmployeeCount] IS NOT NULL AND [Amount] IS NOT NULL AND [ImportedAt] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [fin].[LaborCostImport] e WHERE (e.[ProjectId] = x.[ProjectId] OR (e.[ProjectId] IS NULL AND x.[ProjectId] IS NULL)) AND (e.[FiscalPeriodId] = x.[FiscalPeriodId] OR (e.[FiscalPeriodId] IS NULL AND x.[FiscalPeriodId] IS NULL)) AND (e.[HrOnlineBatchRef] = x.[HrOnlineBatchRef] OR (e.[HrOnlineBatchRef] IS NULL AND x.[HrOnlineBatchRef] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'fin.LaborCostImport', @@ROWCOUNT, NULL);
 END TRY
@@ -6547,7 +6570,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Source]=N'MANUAL' OR [Source]=N'SCHEDULED')) THEN 1 WHEN NOT (([Source]=N'MANUAL' OR [Source]=N'SCHEDULED')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([RevenueSource]=N'NONE' OR [RevenueSource]=N'PROJECT' OR [RevenueSource]=N'CONTRACT')) THEN 1 WHEN NOT (([RevenueSource]=N'NONE' OR [RevenueSource]=N'PROJECT' OR [RevenueSource]=N'CONTRACT')) THEN 0 ELSE 1 END = 1 AND CASE WHEN ((([Cpi] IS NULL OR [EarnedValue] IS NOT NULL) AND ([Spi] IS NULL OR [PlannedValue] IS NOT NULL))) THEN 1 WHEN NOT ((([Cpi] IS NULL OR [EarnedValue] IS NOT NULL) AND ([Spi] IS NULL OR [PlannedValue] IS NOT NULL))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [SnapshotDate] IS NOT NULL AND [Source] IS NOT NULL AND [RevenueSource] IS NOT NULL AND [Budget] IS NOT NULL AND [Committed] IS NOT NULL AND [Incurred] IS NOT NULL AND [Settled] IS NOT NULL AND [EstimateAtCompletion] IS NOT NULL AND [ProgressPercent] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [fin].[ProfitSnapshot] e WHERE (e.[ProjectId] = x.[ProjectId] OR (e.[ProjectId] IS NULL AND x.[ProjectId] IS NULL)) AND (e.[SnapshotDate] = x.[SnapshotDate] OR (e.[SnapshotDate] IS NULL AND x.[SnapshotDate] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'fin.ProfitSnapshot', @@ROWCOUNT, NULL);
 END TRY
@@ -6627,7 +6650,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Source]=N'MANUAL' OR [Source]=N'EVENT' OR [Source]=N'SCHEDULED')) THEN 1 WHEN NOT (([Source]=N'MANUAL' OR [Source]=N'EVENT' OR [Source]=N'SCHEDULED')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([OverallLevel]=N'UNKNOWN' OR [OverallLevel]=N'CRITICAL' OR [OverallLevel]=N'HIGH' OR [OverallLevel]=N'WATCH' OR [OverallLevel]=N'LOW')) THEN 1 WHEN NOT (([OverallLevel]=N'UNKNOWN' OR [OverallLevel]=N'CRITICAL' OR [OverallLevel]=N'HIGH' OR [OverallLevel]=N'WATCH' OR [OverallLevel]=N'LOW')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([OverallScore]>=(0) AND [OverallScore]<=(100))) THEN 1 WHEN NOT (([OverallScore]>=(0) AND [OverallScore]<=(100))) THEN 0 ELSE 1 END = 1 AND CASE WHEN ((isjson([FactorsJson])=(1))) THEN 1 WHEN NOT ((isjson([FactorsJson])=(1))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [SnapshotDate] IS NOT NULL AND [ComputedAt] IS NOT NULL AND [Source] IS NOT NULL AND [OverallScore] IS NOT NULL AND [OverallLevel] IS NOT NULL AND [AssessedFactors] IS NOT NULL AND [InsufficientFactors] IS NOT NULL AND [FactorsJson] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [intel].[ProjectRiskSnapshot] e WHERE (e.[ProjectId] = x.[ProjectId] OR (e.[ProjectId] IS NULL AND x.[ProjectId] IS NULL)) AND (e.[SnapshotDate] = x.[SnapshotDate] OR (e.[SnapshotDate] IS NULL AND x.[SnapshotDate] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'intel.ProjectRiskSnapshot', @@ROWCOUNT, NULL);
 END TRY
@@ -6677,7 +6700,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'RESOLVED' OR [Status]=N'DISMISSED' OR [Status]=N'ACKNOWLEDGED' OR [Status]=N'OPEN')) THEN 1 WHEN NOT (([Status]=N'RESOLVED' OR [Status]=N'DISMISSED' OR [Status]=N'ACKNOWLEDGED' OR [Status]=N'OPEN')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Severity]=N'HIGH' OR [Severity]=N'MEDIUM' OR [Severity]=N'LOW')) THEN 1 WHEN NOT (([Severity]=N'HIGH' OR [Severity]=N'MEDIUM' OR [Severity]=N'LOW')) THEN 0 ELSE 1 END = 1 AND CASE WHEN ((NOT ([Status]=N'DISMISSED' OR [Status]=N'ACKNOWLEDGED') OR [DecidedAt] IS NOT NULL AND [DecidedBy] IS NOT NULL)) THEN 1 WHEN NOT ((NOT ([Status]=N'DISMISSED' OR [Status]=N'ACKNOWLEDGED') OR [DecidedAt] IS NOT NULL AND [DecidedBy] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND CASE WHEN ((isjson([EvidenceJson])=(1))) THEN 1 WHEN NOT ((isjson([EvidenceJson])=(1))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [RuleCode] IS NOT NULL AND [Fingerprint] IS NOT NULL AND [Severity] IS NOT NULL AND [Title] IS NOT NULL AND [Explanation] IS NOT NULL AND [ActionText] IS NOT NULL AND [Domains] IS NOT NULL AND [EvidenceJson] IS NOT NULL AND [Status] IS NOT NULL AND [FirstDetectedAt] IS NOT NULL AND [LastDetectedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [intel].[Recommendation] e WHERE (e.[ProjectId] = x.[ProjectId] OR (e.[ProjectId] IS NULL AND x.[ProjectId] IS NULL)) AND (e.[Fingerprint] = x.[Fingerprint] OR (e.[Fingerprint] IS NULL AND x.[Fingerprint] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'intel.Recommendation', @@ROWCOUNT, NULL);
 END TRY
@@ -6718,7 +6741,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'DEAD_LETTER' OR [Status]=N'PENDING')) THEN 1 WHEN NOT (([Status]=N'DEAD_LETTER' OR [Status]=N'PENDING')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [Reason] IS NOT NULL AND [EventCount] IS NOT NULL AND [RequestedAt] IS NOT NULL AND [Status] IS NOT NULL AND [Attempts] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [intel].[RiskRefresh] e WHERE (e.[ProjectId] = x.[ProjectId] OR (e.[ProjectId] IS NULL AND x.[ProjectId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'intel.RiskRefresh', @@ROWCOUNT, NULL);
 END TRY
@@ -6773,7 +6796,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([WarehouseType]=N'BRANCH' OR [WarehouseType]=N'SITE' OR [WarehouseType]=N'CENTRAL')) THEN 1 WHEN NOT (([WarehouseType]=N'BRANCH' OR [WarehouseType]=N'SITE' OR [WarehouseType]=N'CENTRAL')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'CLOSED' OR [Status]=N'ACTIVE')) THEN 1 WHEN NOT (([Status]=N'CLOSED' OR [Status]=N'ACTIVE')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([WarehouseType]<>'SITE' OR [ProjectId] IS NOT NULL)) THEN 1 WHEN NOT (([WarehouseType]<>'SITE' OR [ProjectId] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [WarehouseCode] IS NOT NULL AND [WarehouseName] IS NOT NULL AND [WarehouseType] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [inv].[Warehouse] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[WarehouseCode] = x.[WarehouseCode] OR (e.[WarehouseCode] IS NULL AND x.[WarehouseCode] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'inv.Warehouse', @@ROWCOUNT, NULL);
 END TRY
@@ -6821,7 +6844,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([MinQuantity]>=(0))) THEN 1 WHEN NOT (([MinQuantity]>=(0))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [WarehouseId] IS NOT NULL AND [MaterialId] IS NOT NULL AND [MinQuantity] IS NOT NULL AND [ReorderQuantity] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [inv].[MinStockLevel] e WHERE (e.[WarehouseId] = x.[WarehouseId] OR (e.[WarehouseId] IS NULL AND x.[WarehouseId] IS NULL)) AND (e.[MaterialId] = x.[MaterialId] OR (e.[MaterialId] IS NULL AND x.[MaterialId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'inv.MinStockLevel', @@ROWCOUNT, NULL);
 END TRY
@@ -6871,7 +6894,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'DAMAGED' OR [Status]=N'RETURNED' OR [Status]=N'ISSUED' OR [Status]=N'IN_STOCK')) THEN 1 WHEN NOT (([Status]=N'DAMAGED' OR [Status]=N'RETURNED' OR [Status]=N'ISSUED' OR [Status]=N'IN_STOCK')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [MaterialId] IS NOT NULL AND [SerialNo] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [inv].[Serial] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[MaterialId] = x.[MaterialId] OR (e.[MaterialId] IS NULL AND x.[MaterialId] IS NULL)) AND (e.[SerialNo] = x.[SerialNo] OR (e.[SerialNo] IS NULL AND x.[SerialNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'inv.Serial', @@ROWCOUNT, NULL);
 END TRY
@@ -6926,7 +6949,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Quantity]>=(0))) THEN 1 WHEN NOT (([Quantity]>=(0))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([ReservedQuantity]>=(0))) THEN 1 WHEN NOT (([ReservedQuantity]>=(0))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [WarehouseId] IS NOT NULL AND [MaterialId] IS NOT NULL AND [Quantity] IS NOT NULL AND [ReservedQuantity] IS NOT NULL AND [AvgUnitCost] IS NOT NULL AND [TotalValue] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [inv].[StockBalance] e WHERE (e.[WarehouseId] = x.[WarehouseId] OR (e.[WarehouseId] IS NULL AND x.[WarehouseId] IS NULL)) AND (e.[MaterialId] = x.[MaterialId] OR (e.[MaterialId] IS NULL AND x.[MaterialId] IS NULL)) AND (e.[LotId] = x.[LotId] OR (e.[LotId] IS NULL AND x.[LotId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'inv.StockBalance', @@ROWCOUNT, NULL);
 END TRY
@@ -6972,7 +6995,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'ADJUSTED' OR [Status]=N'COMPLETED' OR [Status]=N'COUNTING' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'ADJUSTED' OR [Status]=N'COMPLETED' OR [Status]=N'COUNTING' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [CountNo] IS NOT NULL AND [WarehouseId] IS NOT NULL AND [CountDate] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [inv].[StockCount] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[CountNo] = x.[CountNo] OR (e.[CountNo] IS NULL AND x.[CountNo] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'inv.StockCount', @@ROWCOUNT, NULL);
 END TRY
@@ -7024,7 +7047,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [CountId] IS NOT NULL AND [MaterialId] IS NOT NULL AND [SystemQuantity] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [inv].[StockCountLine] e WHERE (e.[CountId] = x.[CountId] OR (e.[CountId] IS NULL AND x.[CountId] IS NULL)) AND (e.[MaterialId] = x.[MaterialId] OR (e.[MaterialId] IS NULL AND x.[MaterialId] IS NULL)) AND (e.[LotId] = x.[LotId] OR (e.[LotId] IS NULL AND x.[LotId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'inv.StockCountLine', @@ROWCOUNT, NULL);
 END TRY
@@ -7128,7 +7151,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([IncidentType]=N'OTHER' OR [IncidentType]=N'QUALITY' OR [IncidentType]=N'ENVIRONMENT' OR [IncidentType]=N'DAMAGE' OR [IncidentType]=N'NEAR_MISS' OR [IncidentType]=N'ACCIDENT')) THEN 1 WHEN NOT (([IncidentType]=N'OTHER' OR [IncidentType]=N'QUALITY' OR [IncidentType]=N'ENVIRONMENT' OR [IncidentType]=N'DAMAGE' OR [IncidentType]=N'NEAR_MISS' OR [IncidentType]=N'ACCIDENT')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Severity]=N'CRITICAL' OR [Severity]=N'HIGH' OR [Severity]=N'MEDIUM' OR [Severity]=N'LOW')) THEN 1 WHEN NOT (([Severity]=N'CRITICAL' OR [Severity]=N'HIGH' OR [Severity]=N'MEDIUM' OR [Severity]=N'LOW')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'CLOSED' OR [Status]=N'RESOLVED' OR [Status]=N'INVESTIGATING' OR [Status]=N'REPORTED')) THEN 1 WHEN NOT (([Status]=N'CLOSED' OR [Status]=N'RESOLVED' OR [Status]=N'INVESTIGATING' OR [Status]=N'REPORTED')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [IncidentNo] IS NOT NULL AND [IncidentAt] IS NOT NULL AND [IncidentType] IS NOT NULL AND [Severity] IS NOT NULL AND [Description] IS NOT NULL AND [InjuredCount] IS NOT NULL AND [ReportedBy] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ops].[Incident] e WHERE (e.[ProjectId] = x.[ProjectId] OR (e.[ProjectId] IS NULL AND x.[ProjectId] IS NULL)) AND (e.[IncidentNo] = x.[IncidentNo] OR (e.[IncidentNo] IS NULL AND x.[IncidentNo] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ops.Incident', @@ROWCOUNT, NULL);
 END TRY
@@ -7238,7 +7261,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'CONFIRMED' OR [Status]=N'SUBMITTED' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'CONFIRMED' OR [Status]=N'SUBMITTED' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [DiaryDate] IS NOT NULL AND [ManpowerCount] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ops].[SiteDiary] e WHERE (e.[ProjectId] = x.[ProjectId] OR (e.[ProjectId] IS NULL AND x.[ProjectId] IS NULL)) AND (e.[DiaryDate] = x.[DiaryDate] OR (e.[DiaryDate] IS NULL AND x.[DiaryDate] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ops.SiteDiary', @@ROWCOUNT, NULL);
 END TRY
@@ -7333,7 +7356,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'DONE' OR [Status]=N'IN_PROGRESS' OR [Status]=N'NOT_STARTED')) THEN 1 WHEN NOT (([Status]=N'DONE' OR [Status]=N'IN_PROGRESS' OR [Status]=N'NOT_STARTED')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [PhaseCode] IS NOT NULL AND [PhaseName] IS NOT NULL AND [SortOrder] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [prj].[Phase] e WHERE (e.[ProjectId] = x.[ProjectId] OR (e.[ProjectId] IS NULL AND x.[ProjectId] IS NULL)) AND (e.[PhaseCode] = x.[PhaseCode] OR (e.[PhaseCode] IS NULL AND x.[PhaseCode] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'prj.Phase', @@ROWCOUNT, NULL);
 END TRY
@@ -7384,7 +7407,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([ProjectRole]=N'VIEWER' OR [ProjectRole]=N'PROCUREMENT' OR [ProjectRole]=N'ACCOUNTANT' OR [ProjectRole]=N'SAFETY' OR [ProjectRole]=N'QA_QC' OR [ProjectRole]=N'ENGINEER' OR [ProjectRole]=N'QS' OR [ProjectRole]=N'SITE_COMMANDER' OR [ProjectRole]=N'PROJECT_MANAGER' OR [ProjectRole]=N'DIRECTOR')) THEN 1 WHEN NOT (([ProjectRole]=N'VIEWER' OR [ProjectRole]=N'PROCUREMENT' OR [ProjectRole]=N'ACCOUNTANT' OR [ProjectRole]=N'SAFETY' OR [ProjectRole]=N'QA_QC' OR [ProjectRole]=N'ENGINEER' OR [ProjectRole]=N'QS' OR [ProjectRole]=N'SITE_COMMANDER' OR [ProjectRole]=N'PROJECT_MANAGER' OR [ProjectRole]=N'DIRECTOR')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [UserId] IS NOT NULL AND [ProjectRole] IS NOT NULL AND [IsActive] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [prj].[ProjectMember] e WHERE (e.[ProjectId] = x.[ProjectId] OR (e.[ProjectId] IS NULL AND x.[ProjectId] IS NULL)) AND (e.[UserId] = x.[UserId] OR (e.[UserId] IS NULL AND x.[UserId] IS NULL)) AND (e.[ProjectRole] = x.[ProjectRole] OR (e.[ProjectRole] IS NULL AND x.[ProjectRole] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'prj.ProjectMember', @@ROWCOUNT, NULL);
 END TRY
@@ -7437,7 +7460,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Category]=N'OTHER' OR [Category]=N'FINANCIAL' OR [Category]=N'LEGAL' OR [Category]=N'SAFETY' OR [Category]=N'QUALITY' OR [Category]=N'COST' OR [Category]=N'SCHEDULE')) THEN 1 WHEN NOT (([Category]=N'OTHER' OR [Category]=N'FINANCIAL' OR [Category]=N'LEGAL' OR [Category]=N'SAFETY' OR [Category]=N'QUALITY' OR [Category]=N'COST' OR [Category]=N'SCHEDULE')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'CLOSED' OR [Status]=N'MITIGATING' OR [Status]=N'OPEN')) THEN 1 WHEN NOT (([Status]=N'CLOSED' OR [Status]=N'MITIGATING' OR [Status]=N'OPEN')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Probability]>=(1) AND [Probability]<=(5))) THEN 1 WHEN NOT (([Probability]>=(1) AND [Probability]<=(5))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Impact]>=(1) AND [Impact]<=(5))) THEN 1 WHEN NOT (([Impact]>=(1) AND [Impact]<=(5))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [RiskCode] IS NOT NULL AND [Title] IS NOT NULL AND [Category] IS NOT NULL AND [Probability] IS NOT NULL AND [Impact] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [prj].[Risk] e WHERE (e.[ProjectId] = x.[ProjectId] OR (e.[ProjectId] IS NULL AND x.[ProjectId] IS NULL)) AND (e.[RiskCode] = x.[RiskCode] OR (e.[RiskCode] IS NULL AND x.[RiskCode] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'prj.Risk', @@ROWCOUNT, NULL);
 END TRY
@@ -7497,7 +7520,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([ProgressPercent]>=(0) AND [ProgressPercent]<=(100))) THEN 1 WHEN NOT (([ProgressPercent]>=(0) AND [ProgressPercent]<=(100))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [WbsCode] IS NOT NULL AND [WbsName] IS NOT NULL AND [Level] IS NOT NULL AND [SortOrder] IS NOT NULL AND [Weight] IS NOT NULL AND [ProgressPercent] IS NOT NULL AND [IsMilestone] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [prj].[WbsItem] e WHERE (e.[ProjectId] = x.[ProjectId] OR (e.[ProjectId] IS NULL AND x.[ProjectId] IS NULL)) AND (e.[WbsCode] = x.[WbsCode] OR (e.[WbsCode] IS NULL AND x.[WbsCode] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'prj.WbsItem', @@ROWCOUNT, NULL);
 END TRY
@@ -7600,7 +7623,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([ActivityType]=N'OTHER' OR [ActivityType]=N'EQUIPMENT_RENTAL' OR [ActivityType]=N'SUBCONTRACT' OR [ActivityType]=N'WASTE' OR [ActivityType]=N'TRANSPORT' OR [ActivityType]=N'WATER' OR [ActivityType]=N'ELECTRICITY' OR [ActivityType]=N'FUEL' OR [ActivityType]=N'MATERIAL')) THEN 1 WHEN NOT (([ActivityType]=N'OTHER' OR [ActivityType]=N'EQUIPMENT_RENTAL' OR [ActivityType]=N'SUBCONTRACT' OR [ActivityType]=N'WASTE' OR [ActivityType]=N'TRANSPORT' OR [ActivityType]=N'WATER' OR [ActivityType]=N'ELECTRICITY' OR [ActivityType]=N'FUEL' OR [ActivityType]=N'MATERIAL')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Scope]=(3) OR [Scope]=(2) OR [Scope]=(1))) THEN 1 WHEN NOT (([Scope]=(3) OR [Scope]=(2) OR [Scope]=(1))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([SourceType]=N'EQUIPMENT_USAGE' OR [SourceType]=N'STOCK_RETURN' OR [SourceType]=N'STOCK_ISSUE' OR [SourceType]=N'MANUAL')) THEN 1 WHEN NOT (([SourceType]=N'EQUIPMENT_USAGE' OR [SourceType]=N'STOCK_RETURN' OR [SourceType]=N'STOCK_ISSUE' OR [SourceType]=N'MANUAL')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([SourceType]=N'MANUAL' AND [SourceId] IS NULL OR [SourceType]<>N'MANUAL' AND [SourceId] IS NOT NULL)) THEN 1 WHEN NOT (([SourceType]=N'MANUAL' AND [SourceId] IS NULL OR [SourceType]<>N'MANUAL' AND [SourceId] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([SourceType]=N'STOCK_RETURN' AND [Quantity]<(0) OR [SourceType]<>N'STOCK_RETURN' AND [Quantity]>(0))) THEN 1 WHEN NOT (([SourceType]=N'STOCK_RETURN' AND [Quantity]<(0) OR [SourceType]<>N'STOCK_RETURN' AND [Quantity]>(0))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([PeriodFrom] IS NULL OR [PeriodTo] IS NULL OR [PeriodTo]>=[PeriodFrom])) THEN 1 WHEN NOT (([PeriodFrom] IS NULL OR [PeriodTo] IS NULL OR [PeriodTo]>=[PeriodFrom])) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Hours] IS NULL OR [Hours]>=(0))) THEN 1 WHEN NOT (([Hours] IS NULL OR [Hours]>=(0))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([DataQuality]=N'ESTIMATED' OR [DataQuality]=N'INVOICED' OR [DataQuality]=N'MEASURED')) THEN 1 WHEN NOT (([DataQuality]=N'ESTIMATED' OR [DataQuality]=N'INVOICED' OR [DataQuality]=N'MEASURED')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([CalcStatus]=N'MISSING_DATA' OR [CalcStatus]=N'UNIT_MISMATCH' OR [CalcStatus]=N'MISSING_FACTOR' OR [CalcStatus]=N'CALCULATED' OR [CalcStatus]=N'PENDING')) THEN 1 WHEN NOT (([CalcStatus]=N'MISSING_DATA' OR [CalcStatus]=N'UNIT_MISMATCH' OR [CalcStatus]=N'MISSING_FACTOR' OR [CalcStatus]=N'CALCULATED' OR [CalcStatus]=N'PENDING')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([CalcStatus]=N'CALCULATED' AND [EmissionKg] IS NOT NULL AND [FactorId] IS NOT NULL OR [CalcStatus]<>N'CALCULATED' AND [EmissionKg] IS NULL)) THEN 1 WHEN NOT (([CalcStatus]=N'CALCULATED' AND [EmissionKg] IS NOT NULL AND [FactorId] IS NOT NULL OR [CalcStatus]<>N'CALCULATED' AND [EmissionKg] IS NULL)) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([VerificationStatus]=N'UNVERIFIED' AND [VerifiedBy] IS NULL OR [VerificationStatus]=N'VERIFIED' AND [VerifiedBy] IS NOT NULL AND [VerifiedAt] IS NOT NULL)) THEN 1 WHEN NOT (([VerificationStatus]=N'UNVERIFIED' AND [VerifiedBy] IS NULL OR [VerificationStatus]=N'VERIFIED' AND [VerifiedBy] IS NOT NULL AND [VerifiedAt] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'ACTIVE' AND [VoidReason] IS NULL OR [Status]=N'VOID' AND [VoidReason] IS NOT NULL AND [VoidedAt] IS NOT NULL)) THEN 1 WHEN NOT (([Status]=N'ACTIVE' AND [VoidReason] IS NULL OR [Status]=N'VOID' AND [VoidReason] IS NOT NULL AND [VoidedAt] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [RecordNo] IS NOT NULL AND [ActivityType] IS NOT NULL AND [Scope] IS NOT NULL AND [ScopeCategory] IS NOT NULL AND [SourceType] IS NOT NULL AND [ActivityDate] IS NOT NULL AND [Quantity] IS NOT NULL AND [Unit] IS NOT NULL AND [DataQuality] IS NOT NULL AND [CalcStatus] IS NOT NULL AND [VerificationStatus] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1 AND __u2 = 1
+    WHERE __u1 = 1 AND __u2 = 1 AND NOT EXISTS (SELECT 1 FROM [esg].[ActivityRecord] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[RecordNo] = x.[RecordNo] OR (e.[RecordNo] IS NULL AND x.[RecordNo] IS NULL))) AND NOT EXISTS (SELECT 1 FROM [esg].[ActivityRecord] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[SourceType] = x.[SourceType] OR (e.[SourceType] IS NULL AND x.[SourceType] IS NULL)) AND (e.[SourceId] = x.[SourceId] OR (e.[SourceId] IS NULL AND x.[SourceId] IS NULL)) AND ((e.[SourceId] IS NOT NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'esg.ActivityRecord', @@ROWCOUNT, NULL);
 END TRY
@@ -7651,7 +7674,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Scope]=(3) OR [Scope]=(2) OR [Scope]=(1))) THEN 1 WHEN NOT (([Scope]=(3) OR [Scope]=(2) OR [Scope]=(1))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([ConversionFactor]>(0))) THEN 1 WHEN NOT (([ConversionFactor]>(0))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ActivityId] IS NOT NULL AND [FactorId] IS NOT NULL AND [Scope] IS NOT NULL AND [Quantity] IS NOT NULL AND [Unit] IS NOT NULL AND [ConversionFactor] IS NOT NULL AND [FactorUnit] IS NOT NULL AND [FactorValue] IS NOT NULL AND [EmissionKg] IS NOT NULL AND [Method] IS NOT NULL AND [IsCurrent] IS NOT NULL AND [CalculatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [esg].[EmissionRecord] e WHERE (e.[ActivityId] = x.[ActivityId] OR (e.[ActivityId] IS NULL AND x.[ActivityId] IS NULL)) AND ((e.[IsCurrent]=(1))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'esg.EmissionRecord', @@ROWCOUNT, NULL);
 END TRY
@@ -7708,7 +7731,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Category]=N'REVENUE' OR [Category]=N'COST')) THEN 1 WHEN NOT (([Category]=N'REVENUE' OR [Category]=N'COST')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Stage]=N'SETTLED' OR [Stage]=N'INCURRED' OR [Stage]=N'COMMITTED')) THEN 1 WHEN NOT (([Stage]=N'SETTLED' OR [Stage]=N'INCURRED' OR [Stage]=N'COMMITTED')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [Category] IS NOT NULL AND [Stage] IS NOT NULL AND [EntryDate] IS NOT NULL AND [Amount] IS NOT NULL AND [SourceType] IS NOT NULL AND [SourceId] IS NOT NULL AND [SourceLineId] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [fin].[ProjectLedger] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[Category] = x.[Category] OR (e.[Category] IS NULL AND x.[Category] IS NULL)) AND (e.[Stage] = x.[Stage] OR (e.[Stage] IS NULL AND x.[Stage] IS NULL)) AND (e.[SourceType] = x.[SourceType] OR (e.[SourceType] IS NULL AND x.[SourceType] IS NULL)) AND (e.[SourceId] = x.[SourceId] OR (e.[SourceId] IS NULL AND x.[SourceId] IS NULL)) AND (e.[SourceLineId] = x.[SourceLineId] OR (e.[SourceLineId] IS NULL AND x.[SourceLineId] IS NULL)) AND (e.[ReversalOfId] = x.[ReversalOfId] OR (e.[ReversalOfId] IS NULL AND x.[ReversalOfId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'fin.ProjectLedger', @@ROWCOUNT, NULL);
 END TRY
@@ -7812,7 +7835,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN ((([DependencyType]=N'SF' OR [DependencyType]=N'FF' OR [DependencyType]=N'SS' OR [DependencyType]=N'FS') AND ([LagDays]>=(-365) AND [LagDays]<=(365)))) THEN 1 WHEN NOT ((([DependencyType]=N'SF' OR [DependencyType]=N'FF' OR [DependencyType]=N'SS' OR [DependencyType]=N'FS') AND ([LagDays]>=(-365) AND [LagDays]<=(365)))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([DependencyType]=N'SF' OR [DependencyType]=N'FF' OR [DependencyType]=N'SS' OR [DependencyType]=N'FS')) THEN 1 WHEN NOT (([DependencyType]=N'SF' OR [DependencyType]=N'FF' OR [DependencyType]=N'SS' OR [DependencyType]=N'FS')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([PredecessorId]<>[SuccessorId])) THEN 1 WHEN NOT (([PredecessorId]<>[SuccessorId])) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [PredecessorId] IS NOT NULL AND [SuccessorId] IS NOT NULL AND [DependencyType] IS NOT NULL AND [LagDays] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1 AND __u2 = 1
+    WHERE __u1 = 1 AND __u2 = 1 AND NOT EXISTS (SELECT 1 FROM [prj].[WbsDependency] e WHERE (e.[PredecessorId] = x.[PredecessorId] OR (e.[PredecessorId] IS NULL AND x.[PredecessorId] IS NULL)) AND (e.[SuccessorId] = x.[SuccessorId] OR (e.[SuccessorId] IS NULL AND x.[SuccessorId] IS NULL))) AND NOT EXISTS (SELECT 1 FROM [prj].[WbsDependency] e WHERE (e.[PredecessorId] = x.[PredecessorId] OR (e.[PredecessorId] IS NULL AND x.[PredecessorId] IS NULL)) AND (e.[SuccessorId] = x.[SuccessorId] OR (e.[SuccessorId] IS NULL AND x.[SuccessorId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'prj.WbsDependency', @@ROWCOUNT, NULL);
 END TRY
@@ -7858,7 +7881,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'CLOSED' OR [Status]=N'APPROVED' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'CLOSED' OR [Status]=N'APPROVED' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [PlanNo] IS NOT NULL AND [ProjectId] IS NOT NULL AND [PeriodFrom] IS NOT NULL AND [PeriodTo] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [pur].[PurchasePlan] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[PlanNo] = x.[PlanNo] OR (e.[PlanNo] IS NULL AND x.[PlanNo] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'pur.PurchasePlan', @@ROWCOUNT, NULL);
 END TRY
@@ -7980,7 +8003,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([ContractType]=N'MIXED' OR [ContractType]=N'COST_PLUS' OR [ContractType]=N'UNIT_PRICE' OR [ContractType]=N'LUMP_SUM')) THEN 1 WHEN NOT (([ContractType]=N'MIXED' OR [ContractType]=N'COST_PLUS' OR [ContractType]=N'UNIT_PRICE' OR [ContractType]=N'LUMP_SUM')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'CANCELLED' OR [Status]=N'LOST' OR [Status]=N'WON' OR [Status]=N'OPENED' OR [Status]=N'SUBMITTED' OR [Status]=N'PRICE_APPROVAL' OR [Status]=N'PREPARING')) THEN 1 WHEN NOT (([Status]=N'CANCELLED' OR [Status]=N'LOST' OR [Status]=N'WON' OR [Status]=N'OPENED' OR [Status]=N'SUBMITTED' OR [Status]=N'PRICE_APPROVAL' OR [Status]=N'PREPARING')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [PackageCode] IS NOT NULL AND [PackageName] IS NOT NULL AND [InvestorPartnerId] IS NOT NULL AND [EstimatedValue] IS NOT NULL AND [PlannedBudget] IS NOT NULL AND [BidSecurityAmount] IS NOT NULL AND [OwnerUserId] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [tnd].[TenderPackage] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[PackageCode] = x.[PackageCode] OR (e.[PackageCode] IS NULL AND x.[PackageCode] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'tnd.TenderPackage', @@ROWCOUNT, NULL);
 END TRY
@@ -8040,7 +8063,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([BoqType]=N'VARIATION' OR [BoqType]=N'BASELINE' OR [BoqType]=N'CONTRACT' OR [BoqType]=N'TENDER')) THEN 1 WHEN NOT (([BoqType]=N'VARIATION' OR [BoqType]=N'BASELINE' OR [BoqType]=N'CONTRACT' OR [BoqType]=N'TENDER')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'SUPERSEDED' OR [Status]=N'LOCKED' OR [Status]=N'APPROVED' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'SUPERSEDED' OR [Status]=N'LOCKED' OR [Status]=N'APPROVED' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([ProjectId] IS NOT NULL OR [TenderPackageId] IS NOT NULL)) THEN 1 WHEN NOT (([ProjectId] IS NOT NULL OR [TenderPackageId] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [BoqNo] IS NOT NULL AND [BoqName] IS NOT NULL AND [BoqType] IS NOT NULL AND [VersionNo] IS NOT NULL AND [CurrencyId] IS NOT NULL AND [TotalAmount] IS NOT NULL AND [IsLocked] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [est].[Boq] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[BoqNo] = x.[BoqNo] OR (e.[BoqNo] IS NULL AND x.[BoqNo] IS NULL)) AND (e.[VersionNo] = x.[VersionNo] OR (e.[VersionNo] IS NULL AND x.[VersionNo] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'est.Boq', @@ROWCOUNT, NULL);
 END TRY
@@ -8107,7 +8130,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([ItemType]=N'PROVISIONAL' OR [ItemType]=N'EQUIPMENT' OR [ItemType]=N'LABOR' OR [ItemType]=N'MATERIAL' OR [ItemType]=N'WORK' OR [ItemType]=N'SECTION')) THEN 1 WHEN NOT (([ItemType]=N'PROVISIONAL' OR [ItemType]=N'EQUIPMENT' OR [ItemType]=N'LABOR' OR [ItemType]=N'MATERIAL' OR [ItemType]=N'WORK' OR [ItemType]=N'SECTION')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Quantity]>=(0))) THEN 1 WHEN NOT (([Quantity]>=(0))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([UnitPrice]>=(0))) THEN 1 WHEN NOT (([UnitPrice]>=(0))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [BoqId] IS NOT NULL AND [ItemNo] IS NOT NULL AND [ItemType] IS NOT NULL AND [Description] IS NOT NULL AND [Quantity] IS NOT NULL AND [UnitPrice] IS NOT NULL AND [SortOrder] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [est].[BoqItem] e WHERE (e.[BoqId] = x.[BoqId] OR (e.[BoqId] IS NULL AND x.[BoqId] IS NULL)) AND (e.[ItemNo] = x.[ItemNo] OR (e.[ItemNo] IS NULL AND x.[ItemNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'est.BoqItem', @@ROWCOUNT, NULL);
 END TRY
@@ -8218,7 +8241,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'SUPERSEDED' OR [Status]=N'DECIDED' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'SUPERSEDED' OR [Status]=N'DECIDED' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Recommendation] IS NULL OR ([Recommendation]=N'INSUFFICIENT_DATA' OR [Recommendation]=N'NO_BID' OR [Recommendation]=N'CONDITIONAL_BID' OR [Recommendation]=N'BID'))) THEN 1 WHEN NOT (([Recommendation] IS NULL OR ([Recommendation]=N'INSUFFICIENT_DATA' OR [Recommendation]=N'NO_BID' OR [Recommendation]=N'CONDITIONAL_BID' OR [Recommendation]=N'BID'))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Decision] IS NULL OR ([Decision]=N'NO_BID' OR [Decision]=N'BID'))) THEN 1 WHEN NOT (([Decision] IS NULL OR ([Decision]=N'NO_BID' OR [Decision]=N'BID'))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'DECIDED' AND [Decision] IS NOT NULL AND [DecidedBy] IS NOT NULL AND [DecidedAt] IS NOT NULL OR [Status]=N'DRAFT' AND [Decision] IS NULL OR [Status]=N'SUPERSEDED')) THEN 1 WHEN NOT (([Status]=N'DECIDED' AND [Decision] IS NOT NULL AND [DecidedBy] IS NOT NULL AND [DecidedAt] IS NOT NULL OR [Status]=N'DRAFT' AND [Decision] IS NULL OR [Status]=N'SUPERSEDED')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [TenderPackageId] IS NOT NULL AND [EvaluationNo] IS NOT NULL AND [Status] IS NOT NULL AND [AssessedWeightPct] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [CreatedBy] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1 AND __u2 = 1
+    WHERE __u1 = 1 AND __u2 = 1 AND NOT EXISTS (SELECT 1 FROM [tnd].[BidEvaluation] e WHERE (e.[TenderPackageId] = x.[TenderPackageId] OR (e.[TenderPackageId] IS NULL AND x.[TenderPackageId] IS NULL)) AND (e.[EvaluationNo] = x.[EvaluationNo] OR (e.[EvaluationNo] IS NULL AND x.[EvaluationNo] IS NULL))) AND NOT EXISTS (SELECT 1 FROM [tnd].[BidEvaluation] e WHERE (e.[TenderPackageId] = x.[TenderPackageId] OR (e.[TenderPackageId] IS NULL AND x.[TenderPackageId] IS NULL)) AND ((e.[Status]=N'DRAFT')))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'tnd.BidEvaluation', @@ROWCOUNT, NULL);
 END TRY
@@ -8263,7 +8286,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Score] IS NULL OR [Score]<=(5))) THEN 1 WHEN NOT (([Score] IS NULL OR [Score]<=(5))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([SuggestedScore] IS NULL OR [SuggestedScore]<=(5))) THEN 1 WHEN NOT (([SuggestedScore] IS NULL OR [SuggestedScore]<=(5))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [EvaluationId] IS NOT NULL AND [CriterionId] IS NOT NULL AND [CriterionCode] IS NOT NULL AND [CriterionName] IS NOT NULL AND [Weight] IS NOT NULL AND [IsKnockout] IS NOT NULL AND [SortOrder] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [tnd].[BidEvaluationScore] e WHERE (e.[EvaluationId] = x.[EvaluationId] OR (e.[EvaluationId] IS NULL AND x.[EvaluationId] IS NULL)) AND (e.[CriterionId] = x.[CriterionId] OR (e.[CriterionId] IS NULL AND x.[CriterionId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'tnd.BidEvaluationScore', @@ROWCOUNT, NULL);
 END TRY
@@ -8402,7 +8425,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([PageNo]>=(1))) THEN 1 WHEN NOT (([PageNo]>=(1))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [AnalysisId] IS NOT NULL AND [PageNo] IS NOT NULL AND [Content] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [tnd].[DocumentPage] e WHERE (e.[AnalysisId] = x.[AnalysisId] OR (e.[AnalysisId] IS NULL AND x.[AnalysisId] IS NULL)) AND (e.[PageNo] = x.[PageNo] OR (e.[PageNo] IS NULL AND x.[PageNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'tnd.DocumentPage', @@ROWCOUNT, NULL);
 END TRY
@@ -8580,7 +8603,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'CANCELLED' OR [Status]=N'RETURNED' OR [Status]=N'REJECTED' OR [Status]=N'APPROVED' OR [Status]=N'PENDING')) THEN 1 WHEN NOT (([Status]=N'CANCELLED' OR [Status]=N'RETURNED' OR [Status]=N'REJECTED' OR [Status]=N'APPROVED' OR [Status]=N'PENDING')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [DefinitionId] IS NOT NULL AND [DocumentType] IS NOT NULL AND [DocumentId] IS NOT NULL AND [CurrentStepNo] IS NOT NULL AND [SubmittedBy] IS NOT NULL AND [SubmittedAt] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [wf].[WorkflowInstance] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[DocumentType] = x.[DocumentType] OR (e.[DocumentType] IS NULL AND x.[DocumentType] IS NULL)) AND (e.[DocumentId] = x.[DocumentId] OR (e.[DocumentId] IS NULL AND x.[DocumentId] IS NULL)) AND ((e.[IsDeleted]=(0) AND e.[Status]='PENDING')))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'wf.WorkflowInstance', @@ROWCOUNT, NULL);
 END TRY
@@ -8646,7 +8669,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([EstimateType]=N'REVISED' OR [EstimateType]=N'BUDGET' OR [EstimateType]=N'TENDER')) THEN 1 WHEN NOT (([EstimateType]=N'REVISED' OR [EstimateType]=N'BUDGET' OR [EstimateType]=N'TENDER')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'SUPERSEDED' OR [Status]=N'REJECTED' OR [Status]=N'APPROVED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'SUPERSEDED' OR [Status]=N'REJECTED' OR [Status]=N'APPROVED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [EstimateNo] IS NOT NULL AND [EstimateType] IS NOT NULL AND [BoqId] IS NOT NULL AND [VersionNo] IS NOT NULL AND [DirectCost] IS NOT NULL AND [OverheadPct] IS NOT NULL AND [ProfitPct] IS NOT NULL AND [VatPct] IS NOT NULL AND [TotalAmount] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [est].[Estimate] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[EstimateNo] = x.[EstimateNo] OR (e.[EstimateNo] IS NULL AND x.[EstimateNo] IS NULL)) AND (e.[VersionNo] = x.[VersionNo] OR (e.[VersionNo] IS NULL AND x.[VersionNo] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'est.Estimate', @@ROWCOUNT, NULL);
 END TRY
@@ -8766,7 +8789,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([BudgetType]=N'REVISED' OR [BudgetType]=N'ORIGINAL')) THEN 1 WHEN NOT (([BudgetType]=N'REVISED' OR [BudgetType]=N'ORIGINAL')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'SUPERSEDED' OR [Status]=N'REJECTED' OR [Status]=N'APPROVED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'SUPERSEDED' OR [Status]=N'REJECTED' OR [Status]=N'APPROVED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [BudgetNo] IS NOT NULL AND [VersionNo] IS NOT NULL AND [BudgetType] IS NOT NULL AND [TotalAmount] IS NOT NULL AND [IsCurrent] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1 AND __u2 = 1
+    WHERE __u1 = 1 AND __u2 = 1 AND NOT EXISTS (SELECT 1 FROM [fin].[Budget] e WHERE (e.[ProjectId] = x.[ProjectId] OR (e.[ProjectId] IS NULL AND x.[ProjectId] IS NULL)) AND (e.[VersionNo] = x.[VersionNo] OR (e.[VersionNo] IS NULL AND x.[VersionNo] IS NULL)) AND ((e.[IsDeleted]=(0)))) AND NOT EXISTS (SELECT 1 FROM [fin].[Budget] e WHERE (e.[ProjectId] = x.[ProjectId] OR (e.[ProjectId] IS NULL AND x.[ProjectId] IS NULL)) AND ((e.[IsDeleted]=(0) AND e.[IsCurrent]=(1))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'fin.Budget', @@ROWCOUNT, NULL);
 END TRY
@@ -8818,7 +8841,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Amount]>=(0))) THEN 1 WHEN NOT (([Amount]>=(0))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [BudgetId] IS NOT NULL AND [CostCodeId] IS NOT NULL AND [Amount] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [fin].[BudgetLine] e WHERE (e.[BudgetId] = x.[BudgetId] OR (e.[BudgetId] IS NULL AND x.[BudgetId] IS NULL)) AND (e.[CostCodeId] = x.[CostCodeId] OR (e.[CostCodeId] IS NULL AND x.[CostCodeId] IS NULL)) AND (e.[WbsItemId] = x.[WbsItemId] OR (e.[WbsItemId] IS NULL AND x.[WbsItemId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'fin.BudgetLine', @@ROWCOUNT, NULL);
 END TRY
@@ -8871,7 +8894,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'CANCELLED' OR [Status]=N'CLOSED' OR [Status]=N'EXECUTING' OR [Status]=N'REJECTED' OR [Status]=N'APPROVED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'CANCELLED' OR [Status]=N'CLOSED' OR [Status]=N'EXECUTING' OR [Status]=N'REJECTED' OR [Status]=N'APPROVED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([WeekNo]>=(1) AND [WeekNo]<=(53))) THEN 1 WHEN NOT (([WeekNo]>=(1) AND [WeekNo]<=(53))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([WeekEnd]>=[WeekStart])) THEN 1 WHEN NOT (([WeekEnd]>=[WeekStart])) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [PlanNo] IS NOT NULL AND [WeekYear] IS NOT NULL AND [WeekNo] IS NOT NULL AND [WeekStart] IS NOT NULL AND [WeekEnd] IS NOT NULL AND [TotalProposed] IS NOT NULL AND [TotalApproved] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1 AND __u2 = 1
+    WHERE __u1 = 1 AND __u2 = 1 AND NOT EXISTS (SELECT 1 FROM [pay].[PaymentPlan] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[PlanNo] = x.[PlanNo] OR (e.[PlanNo] IS NULL AND x.[PlanNo] IS NULL)) AND ((e.[IsDeleted]=(0)))) AND NOT EXISTS (SELECT 1 FROM [pay].[PaymentPlan] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[WeekYear] = x.[WeekYear] OR (e.[WeekYear] IS NULL AND x.[WeekYear] IS NULL)) AND (e.[WeekNo] = x.[WeekNo] OR (e.[WeekNo] IS NULL AND x.[WeekNo] IS NULL)) AND ((e.[IsDeleted]=(0) AND e.[Status]<>'CANCELLED')))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'pay.PaymentPlan', @@ROWCOUNT, NULL);
 END TRY
@@ -8933,7 +8956,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'CLOSED' OR [Status]=N'CANCELLED' OR [Status]=N'ORDERED' OR [Status]=N'PARTIALLY_ORDERED' OR [Status]=N'REJECTED' OR [Status]=N'APPROVED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'CLOSED' OR [Status]=N'CANCELLED' OR [Status]=N'ORDERED' OR [Status]=N'PARTIALLY_ORDERED' OR [Status]=N'REJECTED' OR [Status]=N'APPROVED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [PrNo] IS NOT NULL AND [ProjectId] IS NOT NULL AND [RequestDate] IS NOT NULL AND [RequestedBy] IS NOT NULL AND [EstimatedAmount] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [pur].[PurchaseRequest] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[PrNo] = x.[PrNo] OR (e.[PrNo] IS NULL AND x.[PrNo] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'pur.PurchaseRequest', @@ROWCOUNT, NULL);
 END TRY
@@ -8997,7 +9020,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Quantity]>(0))) THEN 1 WHEN NOT (([Quantity]>(0))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([OrderedQuantity]>=(0))) THEN 1 WHEN NOT (([OrderedQuantity]>=(0))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [PrId] IS NOT NULL AND [LineNo] IS NOT NULL AND [MaterialId] IS NOT NULL AND [UomId] IS NOT NULL AND [Quantity] IS NOT NULL AND [EstimatedUnitPrice] IS NOT NULL AND [OrderedQuantity] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [pur].[PurchaseRequestLine] e WHERE (e.[PrId] = x.[PrId] OR (e.[PrId] IS NULL AND x.[PrId] IS NULL)) AND (e.[LineNo] = x.[LineNo] OR (e.[LineNo] IS NULL AND x.[LineNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'pur.PurchaseRequestLine', @@ROWCOUNT, NULL);
 END TRY
@@ -9052,7 +9075,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'REJECTED' OR [Status]=N'APPROVED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'REJECTED' OR [Status]=N'APPROVED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([BidPrice]>=(0))) THEN 1 WHEN NOT (([BidPrice]>=(0))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [TenderPackageId] IS NOT NULL AND [RevisionNo] IS NOT NULL AND [BidPrice] IS NOT NULL AND [DiscountPct] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [tnd].[PriceRevision] e WHERE (e.[TenderPackageId] = x.[TenderPackageId] OR (e.[TenderPackageId] IS NULL AND x.[TenderPackageId] IS NULL)) AND (e.[RevisionNo] = x.[RevisionNo] OR (e.[RevisionNo] IS NULL AND x.[RevisionNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'tnd.PriceRevision', @@ROWCOUNT, NULL);
 END TRY
@@ -9112,7 +9135,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([ScenarioType]=N'RISK' OR [ScenarioType]=N'SAFE' OR [ScenarioType]=N'TARGET' OR [ScenarioType]=N'COMPETITIVE')) THEN 1 WHEN NOT (([ScenarioType]=N'RISK' OR [ScenarioType]=N'SAFE' OR [ScenarioType]=N'TARGET' OR [ScenarioType]=N'COMPETITIVE')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'ARCHIVED' OR [Status]=N'ACTIVE')) THEN 1 WHEN NOT (([Status]=N'ARCHIVED' OR [Status]=N'ACTIVE')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([CompanyOverheadPct]>=(0) AND [CompanyOverheadPct]<=(100) AND ([ContingencyPct]>=(0) AND [ContingencyPct]<=(100)) AND ([InsurancePct]>=(0) AND [InsurancePct]<=(100)) AND ([ProfitPct]>=(-50) AND [ProfitPct]<=(100)) AND ([VatPct]>=(0) AND [VatPct]<=(100)))) THEN 1 WHEN NOT (([CompanyOverheadPct]>=(0) AND [CompanyOverheadPct]<=(100) AND ([ContingencyPct]>=(0) AND [ContingencyPct]<=(100)) AND ([InsurancePct]>=(0) AND [InsurancePct]<=(100)) AND ([ProfitPct]>=(-50) AND [ProfitPct]<=(100)) AND ([VatPct]>=(0) AND [VatPct]<=(100)))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([CostBase]>=(0) AND [TotalCost]>=(0) AND [BidPrice]>=(0))) THEN 1 WHEN NOT (([CostBase]>=(0) AND [TotalCost]>=(0) AND [BidPrice]>=(0))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [TenderPackageId] IS NOT NULL AND [ScenarioName] IS NOT NULL AND [ScenarioType] IS NOT NULL AND [CompanyOverheadPct] IS NOT NULL AND [ContingencyPct] IS NOT NULL AND [InsurancePct] IS NOT NULL AND [ProfitPct] IS NOT NULL AND [VatPct] IS NOT NULL AND [CostBase] IS NOT NULL AND [TotalCost] IS NOT NULL AND [ProfitAmount] IS NOT NULL AND [PriceExclVat] IS NOT NULL AND [VatAmount] IS NOT NULL AND [BidPrice] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [CreatedBy] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [tnd].[PricingScenario] e WHERE (e.[TenderPackageId] = x.[TenderPackageId] OR (e.[TenderPackageId] IS NULL AND x.[TenderPackageId] IS NULL)) AND (e.[ScenarioName] = x.[ScenarioName] OR (e.[ScenarioName] IS NULL AND x.[ScenarioName] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'tnd.PricingScenario', @@ROWCOUNT, NULL);
 END TRY
@@ -9148,7 +9171,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Component]=N'OTHER' OR [Component]=N'SITE_OVERHEAD' OR [Component]=N'TRANSPORT' OR [Component]=N'SUBCONTRACT' OR [Component]=N'EQUIPMENT' OR [Component]=N'LABOR' OR [Component]=N'MATERIAL')) THEN 1 WHEN NOT (([Component]=N'OTHER' OR [Component]=N'SITE_OVERHEAD' OR [Component]=N'TRANSPORT' OR [Component]=N'SUBCONTRACT' OR [Component]=N'EQUIPMENT' OR [Component]=N'LABOR' OR [Component]=N'MATERIAL')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Amount]>=(0))) THEN 1 WHEN NOT (([Amount]>=(0))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Basis]=N'MANUAL' OR [Basis]=N'BOQ' OR [Basis]=N'ESTIMATE')) THEN 1 WHEN NOT (([Basis]=N'MANUAL' OR [Basis]=N'BOQ' OR [Basis]=N'ESTIMATE')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [ScenarioId] IS NOT NULL AND [Component] IS NOT NULL AND [Amount] IS NOT NULL AND [Basis] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [tnd].[PricingScenarioLine] e WHERE (e.[ScenarioId] = x.[ScenarioId] OR (e.[ScenarioId] IS NULL AND x.[ScenarioId] IS NULL)) AND (e.[Component] = x.[Component] OR (e.[Component] IS NULL AND x.[Component] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'tnd.PricingScenarioLine', @@ROWCOUNT, NULL);
 END TRY
@@ -9298,7 +9321,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Discipline]=N'OTHER' OR [Discipline]=N'COORDINATION' OR [Discipline]=N'CIVIL' OR [Discipline]=N'MEP' OR [Discipline]=N'STRUCTURE' OR [Discipline]=N'ARCHITECTURE')) THEN 1 WHEN NOT (([Discipline]=N'OTHER' OR [Discipline]=N'COORDINATION' OR [Discipline]=N'CIVIL' OR [Discipline]=N'MEP' OR [Discipline]=N'STRUCTURE' OR [Discipline]=N'ARCHITECTURE')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'ARCHIVED' OR [Status]=N'ACTIVE')) THEN 1 WHEN NOT (([Status]=N'ARCHIVED' OR [Status]=N'ACTIVE')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [ModelCode] IS NOT NULL AND [ModelName] IS NOT NULL AND [Discipline] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [CreatedBy] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [bim].[Model] e WHERE (e.[ProjectId] = x.[ProjectId] OR (e.[ProjectId] IS NULL AND x.[ProjectId] IS NULL)) AND (e.[ModelCode] = x.[ModelCode] OR (e.[ModelCode] IS NULL AND x.[ModelCode] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'bim.Model', @@ROWCOUNT, NULL);
 END TRY
@@ -9353,7 +9376,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'FAILED' OR [Status]=N'READY' OR [Status]=N'PROCESSING' OR [Status]=N'PENDING')) THEN 1 WHEN NOT (([Status]=N'FAILED' OR [Status]=N'READY' OR [Status]=N'PROCESSING' OR [Status]=N'PENDING')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([IfcSchema] IS NULL OR ([IfcSchema]=N'IFC4X3' OR [IfcSchema]=N'IFC4' OR [IfcSchema]=N'IFC2X3'))) THEN 1 WHEN NOT (([IfcSchema] IS NULL OR ([IfcSchema]=N'IFC4X3' OR [IfcSchema]=N'IFC4' OR [IfcSchema]=N'IFC2X3'))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([EntityCount]>=(0) AND [ElementCount]>=(0) AND [StoreyCount]>=(0) AND [PropertyCount]>=(0) AND [FileSize]>(0))) THEN 1 WHEN NOT (([EntityCount]>=(0) AND [ElementCount]>=(0) AND [StoreyCount]>=(0) AND [PropertyCount]>=(0) AND [FileSize]>(0))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]<>N'FAILED' OR [Error] IS NOT NULL)) THEN 1 WHEN NOT (([Status]<>N'FAILED' OR [Error] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [ModelId] IS NOT NULL AND [VersionNo] IS NOT NULL AND [DocumentId] IS NOT NULL AND [FileName] IS NOT NULL AND [FileSize] IS NOT NULL AND [Status] IS NOT NULL AND [EntityCount] IS NOT NULL AND [ElementCount] IS NOT NULL AND [StoreyCount] IS NOT NULL AND [PropertyCount] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [CreatedBy] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [bim].[ModelVersion] e WHERE (e.[ModelId] = x.[ModelId] OR (e.[ModelId] IS NULL AND x.[ModelId] IS NULL)) AND (e.[VersionNo] = x.[VersionNo] OR (e.[VersionNo] IS NULL AND x.[VersionNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'bim.ModelVersion', @@ROWCOUNT, NULL);
 END TRY
@@ -9413,7 +9436,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([TargetType]=N'VARIATION' OR [TargetType]=N'ACCEPTANCE' OR [TargetType]=N'QUALITY' OR [TargetType]=N'ISSUE' OR [TargetType]=N'DOCUMENT' OR [TargetType]=N'CONTRACT' OR [TargetType]=N'PO' OR [TargetType]=N'MATERIAL' OR [TargetType]=N'COST_CODE' OR [TargetType]=N'BOQ_ITEM' OR [TargetType]=N'WBS')) THEN 1 WHEN NOT (([TargetType]=N'VARIATION' OR [TargetType]=N'ACCEPTANCE' OR [TargetType]=N'QUALITY' OR [TargetType]=N'ISSUE' OR [TargetType]=N'DOCUMENT' OR [TargetType]=N'CONTRACT' OR [TargetType]=N'PO' OR [TargetType]=N'MATERIAL' OR [TargetType]=N'COST_CODE' OR [TargetType]=N'BOQ_ITEM' OR [TargetType]=N'WBS')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'REMOVED' OR [Status]=N'ORPHANED' OR [Status]=N'ACTIVE')) THEN 1 WHEN NOT (([Status]=N'REMOVED' OR [Status]=N'ORPHANED' OR [Status]=N'ACTIVE')) THEN 0 ELSE 1 END = 1 AND CASE WHEN ((len([GlobalId])=(22))) THEN 1 WHEN NOT ((len([GlobalId])=(22))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [ModelId] IS NOT NULL AND [GlobalId] IS NOT NULL AND [TargetType] IS NOT NULL AND [TargetId] IS NOT NULL AND [Status] IS NOT NULL AND [ValidFromVersionId] IS NOT NULL AND [LastSeenVersionId] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [CreatedBy] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [bim].[ElementMapping] e WHERE (e.[ModelId] = x.[ModelId] OR (e.[ModelId] IS NULL AND x.[ModelId] IS NULL)) AND (e.[GlobalId] = x.[GlobalId] OR (e.[GlobalId] IS NULL AND x.[GlobalId] IS NULL)) AND (e.[TargetType] = x.[TargetType] OR (e.[TargetType] IS NULL AND x.[TargetType] IS NULL)) AND (e.[TargetId] = x.[TargetId] OR (e.[TargetId] IS NULL AND x.[TargetId] IS NULL)) AND ((e.[Status]<>N'REMOVED')))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'bim.ElementMapping', @@ROWCOUNT, NULL);
 END TRY
@@ -9570,7 +9593,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [VersionId] IS NOT NULL AND [ExpressId] IS NOT NULL AND [GlobalId] IS NOT NULL AND [SortOrder] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [bim].[Storey] e WHERE (e.[VersionId] = x.[VersionId] OR (e.[VersionId] IS NULL AND x.[VersionId] IS NULL)) AND (e.[ExpressId] = x.[ExpressId] OR (e.[ExpressId] IS NULL AND x.[ExpressId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'bim.Storey', @@ROWCOUNT, NULL);
 END TRY
@@ -9621,7 +9644,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [VersionId] IS NOT NULL AND [ExpressId] IS NOT NULL AND [GlobalId] IS NOT NULL AND [IfcType] IS NOT NULL AND [Signature] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1 AND __u2 = 1
+    WHERE __u1 = 1 AND __u2 = 1 AND NOT EXISTS (SELECT 1 FROM [bim].[Element] e WHERE (e.[VersionId] = x.[VersionId] OR (e.[VersionId] IS NULL AND x.[VersionId] IS NULL)) AND (e.[GlobalId] = x.[GlobalId] OR (e.[GlobalId] IS NULL AND x.[GlobalId] IS NULL))) AND NOT EXISTS (SELECT 1 FROM [bim].[Element] e WHERE (e.[VersionId] = x.[VersionId] OR (e.[VersionId] IS NULL AND x.[VersionId] IS NULL)) AND (e.[ExpressId] = x.[ExpressId] OR (e.[ExpressId] IS NULL AND x.[ExpressId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'bim.Element', @@ROWCOUNT, NULL);
 END TRY
@@ -9783,7 +9806,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([RequestType]=N'OTHER' OR [RequestType]=N'HANDOVER' OR [RequestType]=N'MILESTONE' OR [RequestType]=N'PAYMENT' OR [RequestType]=N'ACCEPTANCE' OR [RequestType]=N'SUBMITTAL' OR [RequestType]=N'DESIGN')) THEN 1 WHEN NOT (([RequestType]=N'OTHER' OR [RequestType]=N'HANDOVER' OR [RequestType]=N'MILESTONE' OR [RequestType]=N'PAYMENT' OR [RequestType]=N'ACCEPTANCE' OR [RequestType]=N'SUBMITTAL' OR [RequestType]=N'DESIGN')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'CANCELLED' OR [Status]=N'NEEDS_INFO' OR [Status]=N'REJECTED' OR [Status]=N'APPROVED' OR [Status]=N'PENDING')) THEN 1 WHEN NOT (([Status]=N'CANCELLED' OR [Status]=N'NEEDS_INFO' OR [Status]=N'REJECTED' OR [Status]=N'APPROVED' OR [Status]=N'PENDING')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([RequestType]<>N'MILESTONE' OR [MilestoneId] IS NOT NULL)) THEN 1 WHEN NOT (([RequestType]<>N'MILESTONE' OR [MilestoneId] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND CASE WHEN ((NOT ([Status]=N'REJECTED' OR [Status]=N'APPROVED') OR [DecidedAt] IS NOT NULL AND [DecidedBy] IS NOT NULL)) THEN 1 WHEN NOT ((NOT ([Status]=N'REJECTED' OR [Status]=N'APPROVED') OR [DecidedAt] IS NOT NULL AND [DecidedBy] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Round]>=(1))) THEN 1 WHEN NOT (([Round]>=(1))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [ApprovalNo] IS NOT NULL AND [RequestType] IS NOT NULL AND [Title] IS NOT NULL AND [Status] IS NOT NULL AND [Round] IS NOT NULL AND [SubmittedAt] IS NOT NULL AND [SubmittedBy] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [cpt].[Approval] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[ApprovalNo] = x.[ApprovalNo] OR (e.[ApprovalNo] IS NULL AND x.[ApprovalNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'cpt.Approval', @@ROWCOUNT, NULL);
 END TRY
@@ -9971,7 +9994,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([IssueType]=N'OTHER' OR [IssueType]=N'SUBCONTRACTOR' OR [IssueType]=N'EXTRA_QUANTITY' OR [IssueType]=N'EQUIPMENT_DAMAGE' OR [IssueType]=N'SAFETY' OR [IssueType]=N'CLASH' OR [IssueType]=N'DESIGN_ERROR' OR [IssueType]=N'QUALITY' OR [IssueType]=N'MATERIAL_SHORTAGE' OR [IssueType]=N'DELAY')) THEN 1 WHEN NOT (([IssueType]=N'OTHER' OR [IssueType]=N'SUBCONTRACTOR' OR [IssueType]=N'EXTRA_QUANTITY' OR [IssueType]=N'EQUIPMENT_DAMAGE' OR [IssueType]=N'SAFETY' OR [IssueType]=N'CLASH' OR [IssueType]=N'DESIGN_ERROR' OR [IssueType]=N'QUALITY' OR [IssueType]=N'MATERIAL_SHORTAGE' OR [IssueType]=N'DELAY')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Severity]=N'CRITICAL' OR [Severity]=N'HIGH' OR [Severity]=N'MEDIUM' OR [Severity]=N'LOW')) THEN 1 WHEN NOT (([Severity]=N'CRITICAL' OR [Severity]=N'HIGH' OR [Severity]=N'MEDIUM' OR [Severity]=N'LOW')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'CANCELLED' OR [Status]=N'VERIFIED' OR [Status]=N'RESOLVED' OR [Status]=N'IN_PROGRESS' OR [Status]=N'OPEN')) THEN 1 WHEN NOT (([Status]=N'CANCELLED' OR [Status]=N'VERIFIED' OR [Status]=N'RESOLVED' OR [Status]=N'IN_PROGRESS' OR [Status]=N'OPEN')) THEN 0 ELSE 1 END = 1 AND CASE WHEN ((NOT ([Status]=N'VERIFIED' OR [Status]=N'RESOLVED') OR [Resolution] IS NOT NULL AND [ResolvedBy] IS NOT NULL AND [ResolvedAt] IS NOT NULL)) THEN 1 WHEN NOT ((NOT ([Status]=N'VERIFIED' OR [Status]=N'RESOLVED') OR [Resolution] IS NOT NULL AND [ResolvedBy] IS NOT NULL AND [ResolvedAt] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]<>N'VERIFIED' OR [VerifiedBy] IS NOT NULL AND [VerifiedAt] IS NOT NULL AND [VerifiedBy]<>[ResolvedBy])) THEN 1 WHEN NOT (([Status]<>N'VERIFIED' OR [VerifiedBy] IS NOT NULL AND [VerifiedAt] IS NOT NULL AND [VerifiedBy]<>[ResolvedBy])) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]<>N'CANCELLED' OR [StatusNote] IS NOT NULL)) THEN 1 WHEN NOT (([Status]<>N'CANCELLED' OR [StatusNote] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Latitude] IS NULL AND [Longitude] IS NULL OR [Latitude]>=(-90) AND [Latitude]<=(90) AND ([Longitude]>=(-180) AND [Longitude]<=(180)))) THEN 1 WHEN NOT (([Latitude] IS NULL AND [Longitude] IS NULL OR [Latitude]>=(-90) AND [Latitude]<=(90) AND ([Longitude]>=(-180) AND [Longitude]<=(180)))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [IssueNo] IS NOT NULL AND [IssueType] IS NOT NULL AND [Title] IS NOT NULL AND [Description] IS NOT NULL AND [Severity] IS NOT NULL AND [Status] IS NOT NULL AND [ObservedAt] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [CreatedBy] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1 AND __u2 = 1
+    WHERE __u1 = 1 AND __u2 = 1 AND NOT EXISTS (SELECT 1 FROM [ops].[FieldIssue] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[IssueNo] = x.[IssueNo] OR (e.[IssueNo] IS NULL AND x.[IssueNo] IS NULL))) AND NOT EXISTS (SELECT 1 FROM [ops].[FieldIssue] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[ClientRequestId] = x.[ClientRequestId] OR (e.[ClientRequestId] IS NULL AND x.[ClientRequestId] IS NULL)) AND ((e.[ClientRequestId] IS NOT NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ops.FieldIssue', @@ROWCOUNT, NULL);
 END TRY
@@ -10034,7 +10057,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Stage]=N'GENERAL' OR [Stage]=N'AFTER' OR [Stage]=N'BEFORE')) THEN 1 WHEN NOT (([Stage]=N'GENERAL' OR [Stage]=N'AFTER' OR [Stage]=N'BEFORE')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Latitude] IS NULL AND [Longitude] IS NULL OR [Latitude]>=(-90) AND [Latitude]<=(90) AND ([Longitude]>=(-180) AND [Longitude]<=(180)))) THEN 1 WHEN NOT (([Latitude] IS NULL AND [Longitude] IS NULL OR [Latitude]>=(-90) AND [Latitude]<=(90) AND ([Longitude]>=(-180) AND [Longitude]<=(180)))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [DocumentId] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [Stage] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ops].[SitePhoto] e WHERE (e.[TenantId] = x.[TenantId] OR (e.[TenantId] IS NULL AND x.[TenantId] IS NULL)) AND (e.[ClientRequestId] = x.[ClientRequestId] OR (e.[ClientRequestId] IS NULL AND x.[ClientRequestId] IS NULL)) AND ((e.[ClientRequestId] IS NOT NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ops.SitePhoto', @@ROWCOUNT, NULL);
 END TRY
@@ -10112,7 +10135,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([ItemType]=N'BIM_MODEL' OR [ItemType]=N'FIELD_ISSUE' OR [ItemType]=N'PHOTO' OR [ItemType]=N'DOCUMENT')) THEN 1 WHEN NOT (([ItemType]=N'BIM_MODEL' OR [ItemType]=N'FIELD_ISSUE' OR [ItemType]=N'PHOTO' OR [ItemType]=N'DOCUMENT')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Origin]=N'CLIENT' OR [Origin]=N'CONTRACTOR')) THEN 1 WHEN NOT (([Origin]=N'CLIENT' OR [Origin]=N'CONTRACTOR')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Category]=N'OTHER' OR [Category]=N'BIM' OR [Category]=N'ISSUE' OR [Category]=N'PHOTO' OR [Category]=N'HANDOVER' OR [Category]=N'PAYMENT' OR [Category]=N'QUALITY' OR [Category]=N'MINUTES' OR [Category]=N'ACCEPTANCE' OR [Category]=N'DRAWING' OR [Category]=N'DESIGN')) THEN 1 WHEN NOT (([Category]=N'OTHER' OR [Category]=N'BIM' OR [Category]=N'ISSUE' OR [Category]=N'PHOTO' OR [Category]=N'HANDOVER' OR [Category]=N'PAYMENT' OR [Category]=N'QUALITY' OR [Category]=N'MINUTES' OR [Category]=N'ACCEPTANCE' OR [Category]=N'DRAWING' OR [Category]=N'DESIGN')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'WITHDRAWN' OR [Status]=N'ACTIVE')) THEN 1 WHEN NOT (([Status]=N'WITHDRAWN' OR [Status]=N'ACTIVE')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([ItemType]=N'DOCUMENT' AND [DocumentId] IS NOT NULL AND [SitePhotoId] IS NULL AND [FieldIssueId] IS NULL AND [BimModelId] IS NULL OR [ItemType]=N'PHOTO' AND [SitePhotoId] IS NOT NULL AND [DocumentId] IS NULL AND [FieldIssueId] IS NULL AND [BimModelId] IS NULL OR [ItemType]=N'FIELD_ISSUE' AND [FieldIssueId] IS NOT NULL AND [DocumentId] IS NULL AND [SitePhotoId] IS NULL AND [BimModelId] IS NULL OR [ItemType]=N'BIM_MODEL' AND [BimModelId] IS NOT NULL AND [BimVersionId] IS NOT NULL AND [DocumentId] IS NULL AND [SitePhotoId] IS NULL AND [FieldIssueId] IS NULL)) THEN 1 WHEN NOT (([ItemType]=N'DOCUMENT' AND [DocumentId] IS NOT NULL AND [SitePhotoId] IS NULL AND [FieldIssueId] IS NULL AND [BimModelId] IS NULL OR [ItemType]=N'PHOTO' AND [SitePhotoId] IS NOT NULL AND [DocumentId] IS NULL AND [FieldIssueId] IS NULL AND [BimModelId] IS NULL OR [ItemType]=N'FIELD_ISSUE' AND [FieldIssueId] IS NOT NULL AND [DocumentId] IS NULL AND [SitePhotoId] IS NULL AND [BimModelId] IS NULL OR [ItemType]=N'BIM_MODEL' AND [BimModelId] IS NOT NULL AND [BimVersionId] IS NOT NULL AND [DocumentId] IS NULL AND [SitePhotoId] IS NULL AND [FieldIssueId] IS NULL)) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Origin]=N'CONTRACTOR' OR [ItemType]=N'DOCUMENT')) THEN 1 WHEN NOT (([Origin]=N'CONTRACTOR' OR [ItemType]=N'DOCUMENT')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'ACTIVE' OR [WithdrawnAt] IS NOT NULL AND [WithdrawnBy] IS NOT NULL)) THEN 1 WHEN NOT (([Status]=N'ACTIVE' OR [WithdrawnAt] IS NOT NULL AND [WithdrawnBy] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [ItemType] IS NOT NULL AND [Origin] IS NOT NULL AND [Category] IS NOT NULL AND [Title] IS NOT NULL AND [Status] IS NOT NULL AND [PublishedAt] IS NOT NULL AND [PublishedBy] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1 AND __u2 = 1 AND __u3 = 1 AND __u4 = 1
+    WHERE __u1 = 1 AND __u2 = 1 AND __u3 = 1 AND __u4 = 1 AND NOT EXISTS (SELECT 1 FROM [cpt].[Publication] e WHERE (e.[ProjectId] = x.[ProjectId] OR (e.[ProjectId] IS NULL AND x.[ProjectId] IS NULL)) AND (e.[DocumentId] = x.[DocumentId] OR (e.[DocumentId] IS NULL AND x.[DocumentId] IS NULL)) AND ((e.[DocumentId] IS NOT NULL AND e.[Status]=N'ACTIVE'))) AND NOT EXISTS (SELECT 1 FROM [cpt].[Publication] e WHERE (e.[ProjectId] = x.[ProjectId] OR (e.[ProjectId] IS NULL AND x.[ProjectId] IS NULL)) AND (e.[SitePhotoId] = x.[SitePhotoId] OR (e.[SitePhotoId] IS NULL AND x.[SitePhotoId] IS NULL)) AND ((e.[SitePhotoId] IS NOT NULL AND e.[Status]=N'ACTIVE'))) AND NOT EXISTS (SELECT 1 FROM [cpt].[Publication] e WHERE (e.[ProjectId] = x.[ProjectId] OR (e.[ProjectId] IS NULL AND x.[ProjectId] IS NULL)) AND (e.[FieldIssueId] = x.[FieldIssueId] OR (e.[FieldIssueId] IS NULL AND x.[FieldIssueId] IS NULL)) AND ((e.[FieldIssueId] IS NOT NULL AND e.[Status]=N'ACTIVE'))) AND NOT EXISTS (SELECT 1 FROM [cpt].[Publication] e WHERE (e.[ProjectId] = x.[ProjectId] OR (e.[ProjectId] IS NULL AND x.[ProjectId] IS NULL)) AND (e.[BimModelId] = x.[BimModelId] OR (e.[BimModelId] IS NULL AND x.[BimModelId] IS NULL)) AND ((e.[BimModelId] IS NOT NULL AND e.[Status]=N'ACTIVE')))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'cpt.Publication', @@ROWCOUNT, NULL);
 END TRY
@@ -10151,7 +10174,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [ApprovalId] IS NOT NULL AND [PublicationId] IS NOT NULL AND [Round] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [cpt].[ApprovalItem] e WHERE (e.[ApprovalId] = x.[ApprovalId] OR (e.[ApprovalId] IS NULL AND x.[ApprovalId] IS NULL)) AND (e.[PublicationId] = x.[PublicationId] OR (e.[PublicationId] IS NULL AND x.[PublicationId] IS NULL)) AND (e.[Round] = x.[Round] OR (e.[Round] IS NULL AND x.[Round] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'cpt.ApprovalItem', @@ROWCOUNT, NULL);
 END TRY
@@ -10188,7 +10211,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([VersionNo]>=(1))) THEN 1 WHEN NOT (([VersionNo]>=(1))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [PublicationId] IS NOT NULL AND [VersionNo] IS NOT NULL AND [PublishedAt] IS NOT NULL AND [PublishedBy] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [cpt].[PublicationVersion] e WHERE (e.[PublicationId] = x.[PublicationId] OR (e.[PublicationId] IS NULL AND x.[PublicationId] IS NULL)) AND (e.[VersionNo] = x.[VersionNo] OR (e.[VersionNo] IS NULL AND x.[VersionNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'cpt.PublicationVersion', @@ROWCOUNT, NULL);
 END TRY
@@ -10244,7 +10267,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Severity]=N'CRITICAL' OR [Severity]=N'MAJOR' OR [Severity]=N'MINOR')) THEN 1 WHEN NOT (([Severity]=N'CRITICAL' OR [Severity]=N'MAJOR' OR [Severity]=N'MINOR')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'CLOSED' OR [Status]=N'IN_PROGRESS' OR [Status]=N'OPEN')) THEN 1 WHEN NOT (([Status]=N'CLOSED' OR [Status]=N'IN_PROGRESS' OR [Status]=N'OPEN')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [NcrNo] IS NOT NULL AND [Description] IS NOT NULL AND [Severity] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ops].[NonConformance] e WHERE (e.[ProjectId] = x.[ProjectId] OR (e.[ProjectId] IS NULL AND x.[ProjectId] IS NULL)) AND (e.[NcrNo] = x.[NcrNo] OR (e.[NcrNo] IS NULL AND x.[NcrNo] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ops.NonConformance', @@ROWCOUNT, NULL);
 END TRY
@@ -10376,7 +10399,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([InspectionType]=N'FINAL' OR [InspectionType]=N'HOLD_POINT' OR [InspectionType]=N'WORK' OR [InspectionType]=N'MATERIAL_INCOMING')) THEN 1 WHEN NOT (([InspectionType]=N'FINAL' OR [InspectionType]=N'HOLD_POINT' OR [InspectionType]=N'WORK' OR [InspectionType]=N'MATERIAL_INCOMING')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Result]=N'CONDITIONAL' OR [Result]=N'FAIL' OR [Result]=N'PASS' OR [Result]=N'PENDING')) THEN 1 WHEN NOT (([Result]=N'CONDITIONAL' OR [Result]=N'FAIL' OR [Result]=N'PASS' OR [Result]=N'PENDING')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'DONE' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'DONE' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [InspectionNo] IS NOT NULL AND [InspectionType] IS NOT NULL AND [InspectionDate] IS NOT NULL AND [InspectorUserId] IS NOT NULL AND [Result] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ops].[QualityInspection] e WHERE (e.[ProjectId] = x.[ProjectId] OR (e.[ProjectId] IS NULL AND x.[ProjectId] IS NULL)) AND (e.[InspectionNo] = x.[InspectionNo] OR (e.[InspectionNo] IS NULL AND x.[InspectionNo] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ops.QualityInspection', @@ROWCOUNT, NULL);
 END TRY
@@ -10453,7 +10476,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([RfqType]=N'SERVICE' OR [RfqType]=N'SUBCONTRACT' OR [RfqType]=N'MATERIAL')) THEN 1 WHEN NOT (([RfqType]=N'SERVICE' OR [RfqType]=N'SUBCONTRACT' OR [RfqType]=N'MATERIAL')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'CANCELLED' OR [Status]=N'AWARDED' OR [Status]=N'OPENED' OR [Status]=N'CLOSED' OR [Status]=N'OPEN' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'CANCELLED' OR [Status]=N'AWARDED' OR [Status]=N'OPENED' OR [Status]=N'CLOSED' OR [Status]=N'OPEN' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([RfqType]<>'SUBCONTRACT' OR [WorkPackageId] IS NOT NULL)) THEN 1 WHEN NOT (([RfqType]<>'SUBCONTRACT' OR [WorkPackageId] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([OpenedAt] IS NULL OR [ClosedAt] IS NOT NULL)) THEN 1 WHEN NOT (([OpenedAt] IS NULL OR [ClosedAt] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [RfqNo] IS NOT NULL AND [Title] IS NOT NULL AND [RfqType] IS NOT NULL AND [ProjectId] IS NOT NULL AND [RoundNo] IS NOT NULL AND [DeadlineAt] IS NOT NULL AND [IsSealed] IS NOT NULL AND [CurrencyId] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [pur].[Rfq] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[RfqNo] = x.[RfqNo] OR (e.[RfqNo] IS NULL AND x.[RfqNo] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'pur.Rfq', @@ROWCOUNT, NULL);
 END TRY
@@ -10507,7 +10530,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'EXPIRED' OR [Status]=N'DECLINED' OR [Status]=N'SUBMITTED' OR [Status]=N'VIEWED' OR [Status]=N'INVITED')) THEN 1 WHEN NOT (([Status]=N'EXPIRED' OR [Status]=N'DECLINED' OR [Status]=N'SUBMITTED' OR [Status]=N'VIEWED' OR [Status]=N'INVITED')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [RfqId] IS NOT NULL AND [PartnerId] IS NOT NULL AND [ContactEmail] IS NOT NULL AND [AccessTokenHash] IS NOT NULL AND [TokenExpiresAt] IS NOT NULL AND [InvitedAt] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1 AND __u2 = 1
+    WHERE __u1 = 1 AND __u2 = 1 AND NOT EXISTS (SELECT 1 FROM [pur].[RfqInvitation] e WHERE (e.[RfqId] = x.[RfqId] OR (e.[RfqId] IS NULL AND x.[RfqId] IS NULL)) AND (e.[PartnerId] = x.[PartnerId] OR (e.[PartnerId] IS NULL AND x.[PartnerId] IS NULL))) AND NOT EXISTS (SELECT 1 FROM [pur].[RfqInvitation] e WHERE (e.[AccessTokenHash] = x.[AccessTokenHash] OR (e.[AccessTokenHash] IS NULL AND x.[AccessTokenHash] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'pur.RfqInvitation', @@ROWCOUNT, NULL);
 END TRY
@@ -10581,7 +10604,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'WITHDRAWN' OR [Status]=N'SUPERSEDED' OR [Status]=N'SUBMITTED')) THEN 1 WHEN NOT (([Status]=N'WITHDRAWN' OR [Status]=N'SUPERSEDED' OR [Status]=N'SUBMITTED')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [RfqId] IS NOT NULL AND [InvitationId] IS NOT NULL AND [PartnerId] IS NOT NULL AND [RevisionNo] IS NOT NULL AND [IsLatest] IS NOT NULL AND [SubmittedAt] IS NOT NULL AND [SubmittedByName] IS NOT NULL AND [ShippingCost] IS NOT NULL AND [OtherCost] IS NOT NULL AND [DiscountAmount] IS NOT NULL AND [SubtotalAmount] IS NOT NULL AND [VatAmount] IS NOT NULL AND [TotalAmount] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1 AND __u2 = 1
+    WHERE __u1 = 1 AND __u2 = 1 AND NOT EXISTS (SELECT 1 FROM [pur].[Quotation] e WHERE (e.[RfqId] = x.[RfqId] OR (e.[RfqId] IS NULL AND x.[RfqId] IS NULL)) AND (e.[PartnerId] = x.[PartnerId] OR (e.[PartnerId] IS NULL AND x.[PartnerId] IS NULL)) AND (e.[RevisionNo] = x.[RevisionNo] OR (e.[RevisionNo] IS NULL AND x.[RevisionNo] IS NULL))) AND NOT EXISTS (SELECT 1 FROM [pur].[Quotation] e WHERE (e.[RfqId] = x.[RfqId] OR (e.[RfqId] IS NULL AND x.[RfqId] IS NULL)) AND (e.[PartnerId] = x.[PartnerId] OR (e.[PartnerId] IS NULL AND x.[PartnerId] IS NULL)) AND ((e.[IsLatest]=(1))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'pur.Quotation', @@ROWCOUNT, NULL);
 END TRY
@@ -10644,7 +10667,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [RfqId] IS NOT NULL AND [QuotationId] IS NOT NULL AND [PartnerId] IS NOT NULL AND [PriceScore] IS NOT NULL AND [CapabilityScore] IS NOT NULL AND [ExperienceScore] IS NOT NULL AND [ScheduleScore] IS NOT NULL AND [QualityScore] IS NOT NULL AND [HistoryScore] IS NOT NULL AND [TotalScore] IS NOT NULL AND [EvaluatorUserId] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [pur].[BidEvaluation] e WHERE (e.[QuotationId] = x.[QuotationId] OR (e.[QuotationId] IS NULL AND x.[QuotationId] IS NULL)) AND (e.[EvaluatorUserId] = x.[EvaluatorUserId] OR (e.[EvaluatorUserId] IS NULL AND x.[EvaluatorUserId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'pur.BidEvaluation', @@ROWCOUNT, NULL);
 END TRY
@@ -10764,7 +10787,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Quantity]>(0))) THEN 1 WHEN NOT (([Quantity]>(0))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [RfqId] IS NOT NULL AND [LineNo] IS NOT NULL AND [Description] IS NOT NULL AND [UomId] IS NOT NULL AND [Quantity] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [pur].[RfqLine] e WHERE (e.[RfqId] = x.[RfqId] OR (e.[RfqId] IS NULL AND x.[RfqId] IS NULL)) AND (e.[LineNo] = x.[LineNo] OR (e.[LineNo] IS NULL AND x.[LineNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'pur.RfqLine', @@ROWCOUNT, NULL);
 END TRY
@@ -10817,7 +10840,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([UnitPrice]>=(0))) THEN 1 WHEN NOT (([UnitPrice]>=(0))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Quantity]>=(0))) THEN 1 WHEN NOT (([Quantity]>=(0))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [QuotationId] IS NOT NULL AND [RfqLineId] IS NOT NULL AND [Quantity] IS NOT NULL AND [UnitPrice] IS NOT NULL AND [VatRate] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [pur].[QuotationLine] e WHERE (e.[QuotationId] = x.[QuotationId] OR (e.[QuotationId] IS NULL AND x.[QuotationId] IS NULL)) AND (e.[RfqLineId] = x.[RfqLineId] OR (e.[RfqLineId] IS NULL AND x.[RfqLineId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'pur.QuotationLine', @@ROWCOUNT, NULL);
 END TRY
@@ -10869,7 +10892,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Quantity]>(0))) THEN 1 WHEN NOT (([Quantity]>(0))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [AwardId] IS NOT NULL AND [RfqLineId] IS NOT NULL AND [QuotationLineId] IS NOT NULL AND [Quantity] IS NOT NULL AND [UnitPrice] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [pur].[RfqAwardLine] e WHERE (e.[AwardId] = x.[AwardId] OR (e.[AwardId] IS NULL AND x.[AwardId] IS NULL)) AND (e.[RfqLineId] = x.[RfqLineId] OR (e.[RfqLineId] IS NULL AND x.[RfqLineId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'pur.RfqAwardLine', @@ROWCOUNT, NULL);
 END TRY
@@ -10962,7 +10985,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Direction]=N'COST' OR [Direction]=N'REVENUE')) THEN 1 WHEN NOT (([Direction]=N'COST' OR [Direction]=N'REVENUE')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([PricingType]=N'MIXED' OR [PricingType]=N'COST_PLUS' OR [PricingType]=N'UNIT_PRICE' OR [PricingType]=N'LUMP_SUM')) THEN 1 WHEN NOT (([PricingType]=N'MIXED' OR [PricingType]=N'COST_PLUS' OR [PricingType]=N'UNIT_PRICE' OR [PricingType]=N'LUMP_SUM')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'CANCELLED' OR [Status]=N'TERMINATED' OR [Status]=N'LIQUIDATED' OR [Status]=N'COMPLETED' OR [Status]=N'SUSPENDED' OR [Status]=N'ACTIVE' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'CANCELLED' OR [Status]=N'TERMINATED' OR [Status]=N'LIQUIDATED' OR [Status]=N'COMPLETED' OR [Status]=N'SUSPENDED' OR [Status]=N'ACTIVE' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([OriginalValue]>=(0))) THEN 1 WHEN NOT (([OriginalValue]>=(0))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([AdvancePercent]>=(0) AND [AdvancePercent]<=(100))) THEN 1 WHEN NOT (([AdvancePercent]>=(0) AND [AdvancePercent]<=(100))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([RetentionPercent]>=(0) AND [RetentionPercent]<=(100))) THEN 1 WHEN NOT (([RetentionPercent]>=(0) AND [RetentionPercent]<=(100))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Direction]='REVENUE' AND ([ContractType]='MAIN_CONTRACTOR' OR [ContractType]='INVESTOR') OR [Direction]='COST' AND NOT [ContractType]='INVESTOR')) THEN 1 WHEN NOT (([Direction]='REVENUE' AND ([ContractType]='MAIN_CONTRACTOR' OR [ContractType]='INVESTOR') OR [Direction]='COST' AND NOT [ContractType]='INVESTOR')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([ContractType]=N'EQUIPMENT_RENTAL' OR [ContractType]=N'SERVICE' OR [ContractType]=N'SUPPLY' OR [ContractType]=N'SUBCONTRACT' OR [ContractType]=N'MAIN_CONTRACTOR' OR [ContractType]=N'INVESTOR')) THEN 1 WHEN NOT (([ContractType]=N'EQUIPMENT_RENTAL' OR [ContractType]=N'SERVICE' OR [ContractType]=N'SUPPLY' OR [ContractType]=N'SUBCONTRACT' OR [ContractType]=N'MAIN_CONTRACTOR' OR [ContractType]=N'INVESTOR')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ContractNo] IS NOT NULL AND [ContractName] IS NOT NULL AND [ContractType] IS NOT NULL AND [Direction] IS NOT NULL AND [ProjectId] IS NOT NULL AND [PartnerId] IS NOT NULL AND [CurrencyId] IS NOT NULL AND [OriginalValue] IS NOT NULL AND [ApprovedVariationValue] IS NOT NULL AND [VatRate] IS NOT NULL AND [AdvancePercent] IS NOT NULL AND [RetentionPercent] IS NOT NULL AND [WarrantyMonths] IS NOT NULL AND [PricingType] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ctr].[Contract] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[ContractNo] = x.[ContractNo] OR (e.[ContractNo] IS NULL AND x.[ContractNo] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ctr.Contract', @@ROWCOUNT, NULL);
 END TRY
@@ -11018,7 +11041,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'APPROVED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'APPROVED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ContractId] IS NOT NULL AND [SettlementDate] IS NOT NULL AND [ContractValue] IS NOT NULL AND [VariationValue] IS NOT NULL AND [AcceptedValue] IS NOT NULL AND [PaidValue] IS NOT NULL AND [RetentionValue] IS NOT NULL AND [FinalValue] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [acp].[FinalSettlement] e WHERE (e.[ContractId] = x.[ContractId] OR (e.[ContractId] IS NULL AND x.[ContractId] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'acp.FinalSettlement', @@ROWCOUNT, NULL);
 END TRY
@@ -11081,7 +11104,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Direction]=N'PAYABLE' OR [Direction]=N'RECEIVABLE')) THEN 1 WHEN NOT (([Direction]=N'PAYABLE' OR [Direction]=N'RECEIVABLE')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'CANCELLED' OR [Status]=N'REJECTED' OR [Status]=N'CERTIFIED' OR [Status]=N'SUBMITTED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'CANCELLED' OR [Status]=N'REJECTED' OR [Status]=N'CERTIFIED' OR [Status]=N'SUBMITTED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ClaimNo] IS NOT NULL AND [ContractId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [Direction] IS NOT NULL AND [PeriodNo] IS NOT NULL AND [ClaimDate] IS NOT NULL AND [GrossAmount] IS NOT NULL AND [AdvanceRecovery] IS NOT NULL AND [RetentionAmount] IS NOT NULL AND [Deductions] IS NOT NULL AND [VatAmount] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1 AND __u2 = 1
+    WHERE __u1 = 1 AND __u2 = 1 AND NOT EXISTS (SELECT 1 FROM [acp].[PaymentClaim] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[ClaimNo] = x.[ClaimNo] OR (e.[ClaimNo] IS NULL AND x.[ClaimNo] IS NULL)) AND ((e.[IsDeleted]=(0)))) AND NOT EXISTS (SELECT 1 FROM [acp].[PaymentClaim] e WHERE (e.[ContractId] = x.[ContractId] OR (e.[ContractId] IS NULL AND x.[ContractId] IS NULL)) AND (e.[PeriodNo] = x.[PeriodNo] OR (e.[PeriodNo] IS NULL AND x.[PeriodNo] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'acp.PaymentClaim', @@ROWCOUNT, NULL);
 END TRY
@@ -11134,7 +11157,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([AppendixType]=N'OTHER' OR [AppendixType]=N'PRICE_ADJUSTMENT' OR [AppendixType]=N'EXTENSION' OR [AppendixType]=N'VARIATION')) THEN 1 WHEN NOT (([AppendixType]=N'OTHER' OR [AppendixType]=N'PRICE_ADJUSTMENT' OR [AppendixType]=N'EXTENSION' OR [AppendixType]=N'VARIATION')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'REJECTED' OR [Status]=N'APPROVED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'REJECTED' OR [Status]=N'APPROVED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [ContractId] IS NOT NULL AND [AppendixNo] IS NOT NULL AND [AppendixType] IS NOT NULL AND [ValueChange] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ctr].[Appendix] e WHERE (e.[ContractId] = x.[ContractId] OR (e.[ContractId] IS NULL AND x.[ContractId] IS NULL)) AND (e.[AppendixNo] = x.[AppendixNo] OR (e.[AppendixNo] IS NULL AND x.[AppendixNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ctr.Appendix', @@ROWCOUNT, NULL);
 END TRY
@@ -11208,7 +11231,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([ClaimType]=N'TIME_AND_COST' OR [ClaimType]=N'COST' OR [ClaimType]=N'TIME')) THEN 1 WHEN NOT (([ClaimType]=N'TIME_AND_COST' OR [ClaimType]=N'COST' OR [ClaimType]=N'TIME')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'CANCELLED' OR [Status]=N'WITHDRAWN' OR [Status]=N'REJECTED' OR [Status]=N'PARTIALLY_ACCEPTED' OR [Status]=N'ACCEPTED' OR [Status]=N'SUBMITTED' OR [Status]=N'APPROVED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'CANCELLED' OR [Status]=N'WITHDRAWN' OR [Status]=N'REJECTED' OR [Status]=N'PARTIALLY_ACCEPTED' OR [Status]=N'ACCEPTED' OR [Status]=N'SUBMITTED' OR [Status]=N'APPROVED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([ClaimType]=N'TIME' AND [ClaimedDays]>(0) AND [ClaimedAmount] IS NULL OR [ClaimType]=N'COST' AND [ClaimedAmount]>(0) AND [ClaimedDays] IS NULL OR [ClaimType]=N'TIME_AND_COST' AND [ClaimedDays]>(0) AND [ClaimedAmount]>(0))) THEN 1 WHEN NOT (([ClaimType]=N'TIME' AND [ClaimedDays]>(0) AND [ClaimedAmount] IS NULL OR [ClaimType]=N'COST' AND [ClaimedAmount]>(0) AND [ClaimedDays] IS NULL OR [ClaimType]=N'TIME_AND_COST' AND [ClaimedDays]>(0) AND [ClaimedAmount]>(0))) THEN 0 ELSE 1 END = 1 AND CASE WHEN ((NOT ([Status]=N'REJECTED' OR [Status]=N'PARTIALLY_ACCEPTED' OR [Status]=N'ACCEPTED' OR [Status]=N'SUBMITTED') OR [SubmittedOn] IS NOT NULL AND [SubmittedBy] IS NOT NULL AND [SubmissionReference] IS NOT NULL)) THEN 1 WHEN NOT ((NOT ([Status]=N'REJECTED' OR [Status]=N'PARTIALLY_ACCEPTED' OR [Status]=N'ACCEPTED' OR [Status]=N'SUBMITTED') OR [SubmittedOn] IS NOT NULL AND [SubmittedBy] IS NOT NULL AND [SubmissionReference] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND CASE WHEN ((NOT ([Status]=N'REJECTED' OR [Status]=N'PARTIALLY_ACCEPTED' OR [Status]=N'ACCEPTED') OR [DecidedOn] IS NOT NULL AND [DecidedBy] IS NOT NULL AND [StatusNote] IS NOT NULL)) THEN 1 WHEN NOT ((NOT ([Status]=N'REJECTED' OR [Status]=N'PARTIALLY_ACCEPTED' OR [Status]=N'ACCEPTED') OR [DecidedOn] IS NOT NULL AND [DecidedBy] IS NOT NULL AND [StatusNote] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND CASE WHEN ((([AwardedAmount] IS NULL OR [AwardedAmount]>=(0) AND [AwardedAmount]<=isnull([ClaimedAmount],(0))) AND ([AwardedDays] IS NULL OR [AwardedDays]>=(0) AND [AwardedDays]<=isnull([ClaimedDays],(0))))) THEN 1 WHEN NOT ((([AwardedAmount] IS NULL OR [AwardedAmount]>=(0) AND [AwardedAmount]<=isnull([ClaimedAmount],(0))) AND ([AwardedDays] IS NULL OR [AwardedDays]>=(0) AND [AwardedDays]<=isnull([ClaimedDays],(0))))) THEN 0 ELSE 1 END = 1 AND CASE WHEN ((NOT ([Status]=N'CANCELLED' OR [Status]=N'WITHDRAWN') OR [StatusNote] IS NOT NULL)) THEN 1 WHEN NOT ((NOT ([Status]=N'CANCELLED' OR [Status]=N'WITHDRAWN') OR [StatusNote] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ContractId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [ClaimNo] IS NOT NULL AND [ClaimType] IS NOT NULL AND [Title] IS NOT NULL AND [Basis] IS NOT NULL AND [Status] IS NOT NULL AND [AiDrafted] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [CreatedBy] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ctr].[Claim] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[ClaimNo] = x.[ClaimNo] OR (e.[ClaimNo] IS NULL AND x.[ClaimNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ctr.Claim', @@ROWCOUNT, NULL);
 END TRY
@@ -11405,7 +11428,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([EventType]=N'OTHER' OR [EventType]=N'COUNTERPARTY_DEFAULT' OR [EventType]=N'ADDITIONAL_WORK' OR [EventType]=N'FORCE_MAJEURE' OR [EventType]=N'SUSPENSION' OR [EventType]=N'SITE_ACCESS' OR [EventType]=N'DESIGN_CHANGE' OR [EventType]=N'LATE_PAYMENT' OR [EventType]=N'EMPLOYER_DELAY')) THEN 1 WHEN NOT (([EventType]=N'OTHER' OR [EventType]=N'COUNTERPARTY_DEFAULT' OR [EventType]=N'ADDITIONAL_WORK' OR [EventType]=N'FORCE_MAJEURE' OR [EventType]=N'SUSPENSION' OR [EventType]=N'SITE_ACCESS' OR [EventType]=N'DESIGN_CHANGE' OR [EventType]=N'LATE_PAYMENT' OR [EventType]=N'EMPLOYER_DELAY')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'CLOSED' OR [Status]=N'NOTIFIED' OR [Status]=N'RECORDED')) THEN 1 WHEN NOT (([Status]=N'CLOSED' OR [Status]=N'NOTIFIED' OR [Status]=N'RECORDED')) THEN 0 ELSE 1 END = 1 AND CASE WHEN ((([ImpactDays] IS NULL OR [ImpactDays]>=(0)) AND ([ImpactAmount] IS NULL OR [ImpactAmount]>=(0)))) THEN 1 WHEN NOT ((([ImpactDays] IS NULL OR [ImpactDays]>=(0)) AND ([ImpactAmount] IS NULL OR [ImpactAmount]>=(0)))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([NotifiedOn] IS NULL OR [NotifiedBy] IS NOT NULL AND [NoticeReference] IS NOT NULL)) THEN 1 WHEN NOT (([NotifiedOn] IS NULL OR [NotifiedBy] IS NOT NULL AND [NoticeReference] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]<>N'NOTIFIED' OR [NotifiedOn] IS NOT NULL)) THEN 1 WHEN NOT (([Status]<>N'NOTIFIED' OR [NotifiedOn] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]<>N'CLOSED' OR [StatusNote] IS NOT NULL)) THEN 1 WHEN NOT (([Status]<>N'CLOSED' OR [StatusNote] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ContractId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [EventNo] IS NOT NULL AND [EventType] IS NOT NULL AND [Title] IS NOT NULL AND [Description] IS NOT NULL AND [EventDate] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [CreatedBy] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ctr].[ContractEvent] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[EventNo] = x.[EventNo] OR (e.[EventNo] IS NULL AND x.[EventNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ctr.ContractEvent', @@ROWCOUNT, NULL);
 END TRY
@@ -11460,7 +11483,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([EvidenceType]=N'CLAUSE' AND [ClauseId] IS NOT NULL AND [EventId] IS NULL AND [DocumentId] IS NULL AND [FieldIssueId] IS NULL OR [EvidenceType]=N'EVENT' AND [EventId] IS NOT NULL AND [ClauseId] IS NULL AND [DocumentId] IS NULL AND [FieldIssueId] IS NULL OR [EvidenceType]=N'DOCUMENT' AND [DocumentId] IS NOT NULL AND [ClauseId] IS NULL AND [EventId] IS NULL AND [FieldIssueId] IS NULL OR [EvidenceType]=N'FIELD_ISSUE' AND [FieldIssueId] IS NOT NULL AND [ClauseId] IS NULL AND [EventId] IS NULL AND [DocumentId] IS NULL)) THEN 1 WHEN NOT (([EvidenceType]=N'CLAUSE' AND [ClauseId] IS NOT NULL AND [EventId] IS NULL AND [DocumentId] IS NULL AND [FieldIssueId] IS NULL OR [EvidenceType]=N'EVENT' AND [EventId] IS NOT NULL AND [ClauseId] IS NULL AND [DocumentId] IS NULL AND [FieldIssueId] IS NULL OR [EvidenceType]=N'DOCUMENT' AND [DocumentId] IS NOT NULL AND [ClauseId] IS NULL AND [EventId] IS NULL AND [FieldIssueId] IS NULL OR [EvidenceType]=N'FIELD_ISSUE' AND [FieldIssueId] IS NOT NULL AND [ClauseId] IS NULL AND [EventId] IS NULL AND [DocumentId] IS NULL)) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [ClaimId] IS NOT NULL AND [EvidenceType] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [CreatedBy] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ctr].[ClaimEvidence] e WHERE (e.[ClaimId] = x.[ClaimId] OR (e.[ClaimId] IS NULL AND x.[ClaimId] IS NULL)) AND (e.[EvidenceType] = x.[EvidenceType] OR (e.[EvidenceType] IS NULL AND x.[EvidenceType] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ctr.ClaimEvidence', @@ROWCOUNT, NULL);
 END TRY
@@ -11508,7 +11531,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([ContractQuantity]>=(0))) THEN 1 WHEN NOT (([ContractQuantity]>=(0))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([AcceptedQuantity]>=(0))) THEN 1 WHEN NOT (([AcceptedQuantity]>=(0))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([AcceptedQuantity]<=([ContractQuantity]+[VariationQuantity]))) THEN 1 WHEN NOT (([AcceptedQuantity]<=([ContractQuantity]+[VariationQuantity]))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [ContractId] IS NOT NULL AND [BoqItemId] IS NOT NULL AND [ContractQuantity] IS NOT NULL AND [VariationQuantity] IS NOT NULL AND [UnitPrice] IS NOT NULL AND [AcceptedQuantity] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ctr].[ContractLine] e WHERE (e.[ContractId] = x.[ContractId] OR (e.[ContractId] IS NULL AND x.[ContractId] IS NULL)) AND (e.[BoqItemId] = x.[BoqItemId] OR (e.[BoqItemId] IS NULL AND x.[BoqItemId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ctr.ContractLine', @@ROWCOUNT, NULL);
 END TRY
@@ -11542,7 +11565,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([PageNo]>=(1))) THEN 1 WHEN NOT (([PageNo]>=(1))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [AnalysisId] IS NOT NULL AND [PageNo] IS NOT NULL AND [Content] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ctr].[ContractPage] e WHERE (e.[AnalysisId] = x.[AnalysisId] OR (e.[AnalysisId] IS NULL AND x.[AnalysisId] IS NULL)) AND (e.[PageNo] = x.[PageNo] OR (e.[PageNo] IS NULL AND x.[PageNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ctr.ContractPage', @@ROWCOUNT, NULL);
 END TRY
@@ -11596,7 +11619,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'APPROVED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'APPROVED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [ContractId] IS NOT NULL AND [LiquidationDate] IS NOT NULL AND [FinalValue] IS NOT NULL AND [PaidAmount] IS NOT NULL AND [RetentionAmount] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ctr].[Liquidation] e WHERE (e.[ContractId] = x.[ContractId] OR (e.[ContractId] IS NULL AND x.[ContractId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ctr.Liquidation', @@ROWCOUNT, NULL);
 END TRY
@@ -11723,7 +11746,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([VariationType]=N'SUBSTITUTION' OR [VariationType]=N'OMISSION' OR [VariationType]=N'ADDITION')) THEN 1 WHEN NOT (([VariationType]=N'SUBSTITUTION' OR [VariationType]=N'OMISSION' OR [VariationType]=N'ADDITION')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'CANCELLED' OR [Status]=N'REJECTED' OR [Status]=N'APPROVED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'CANCELLED' OR [Status]=N'REJECTED' OR [Status]=N'APPROVED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [ContractId] IS NOT NULL AND [VariationNo] IS NOT NULL AND [Title] IS NOT NULL AND [VariationType] IS NOT NULL AND [ProposedAmount] IS NOT NULL AND [TimeImpactDays] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ctr].[Variation] e WHERE (e.[ContractId] = x.[ContractId] OR (e.[ContractId] IS NULL AND x.[ContractId] IS NULL)) AND (e.[VariationNo] = x.[VariationNo] OR (e.[VariationNo] IS NULL AND x.[VariationNo] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ctr.Variation', @@ROWCOUNT, NULL);
 END TRY
@@ -11842,7 +11865,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'CANCELLED' OR [Status]=N'POSTED' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'CANCELLED' OR [Status]=N'POSTED' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [InvoiceNo] IS NOT NULL AND [InvoiceDate] IS NOT NULL AND [PartnerId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [SubtotalAmount] IS NOT NULL AND [VatAmount] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [fin].[ArInvoice] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[InvoiceSeries] = x.[InvoiceSeries] OR (e.[InvoiceSeries] IS NULL AND x.[InvoiceSeries] IS NULL)) AND (e.[InvoiceNo] = x.[InvoiceNo] OR (e.[InvoiceNo] IS NULL AND x.[InvoiceNo] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'fin.ArInvoice', @@ROWCOUNT, NULL);
 END TRY
@@ -11912,7 +11935,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([SourceType]=N'OTHER' OR [SourceType]=N'RETENTION_RELEASE' OR [SourceType]=N'ADVANCE' OR [SourceType]=N'PAYMENT_CLAIM' OR [SourceType]=N'AR_INVOICE')) THEN 1 WHEN NOT (([SourceType]=N'OTHER' OR [SourceType]=N'RETENTION_RELEASE' OR [SourceType]=N'ADVANCE' OR [SourceType]=N'PAYMENT_CLAIM' OR [SourceType]=N'AR_INVOICE')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'CANCELLED' OR [Status]=N'RECEIVED' OR [Status]=N'PARTIALLY_RECEIVED' OR [Status]=N'OPEN')) THEN 1 WHEN NOT (([Status]=N'CANCELLED' OR [Status]=N'RECEIVED' OR [Status]=N'PARTIALLY_RECEIVED' OR [Status]=N'OPEN')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Amount]>(0))) THEN 1 WHEN NOT (([Amount]>(0))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([ReceivedAmount]>=(0) AND [ReceivedAmount]<=[Amount])) THEN 1 WHEN NOT (([ReceivedAmount]>=(0) AND [ReceivedAmount]<=[Amount])) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ReceivableNo] IS NOT NULL AND [PartnerId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [SourceType] IS NOT NULL AND [Description] IS NOT NULL AND [Amount] IS NOT NULL AND [ReceivedAmount] IS NOT NULL AND [DueDate] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1 AND __u2 = 1 AND __u3 = 1 AND __u4 = 1
+    WHERE __u1 = 1 AND __u2 = 1 AND __u3 = 1 AND __u4 = 1 AND NOT EXISTS (SELECT 1 FROM [fin].[Receivable] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[ReceivableNo] = x.[ReceivableNo] OR (e.[ReceivableNo] IS NULL AND x.[ReceivableNo] IS NULL)) AND ((e.[IsDeleted]=(0)))) AND NOT EXISTS (SELECT 1 FROM [fin].[Receivable] e WHERE (e.[ArInvoiceId] = x.[ArInvoiceId] OR (e.[ArInvoiceId] IS NULL AND x.[ArInvoiceId] IS NULL)) AND ((e.[ArInvoiceId] IS NOT NULL AND e.[IsDeleted]=(0)))) AND NOT EXISTS (SELECT 1 FROM [fin].[Receivable] e WHERE (e.[PaymentClaimId] = x.[PaymentClaimId] OR (e.[PaymentClaimId] IS NULL AND x.[PaymentClaimId] IS NULL)) AND ((e.[PaymentClaimId] IS NOT NULL AND e.[IsDeleted]=(0)))) AND NOT EXISTS (SELECT 1 FROM [fin].[Receivable] e WHERE (e.[ContractId] = x.[ContractId] OR (e.[ContractId] IS NULL AND x.[ContractId] IS NULL)) AND (e.[SourceType] = x.[SourceType] OR (e.[SourceType] IS NULL AND x.[SourceType] IS NULL)) AND ((e.[ContractId] IS NOT NULL AND (e.[SourceType] IN (N'ADVANCE', N'RETENTION_RELEASE')) AND e.[IsDeleted]=(0) AND e.[Status]<>N'CANCELLED')))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'fin.Receivable', @@ROWCOUNT, NULL);
 END TRY
@@ -12048,7 +12071,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([AcceptanceType]=N'INVESTOR' OR [AcceptanceType]=N'SUBCONTRACTOR' OR [AcceptanceType]=N'MATERIAL_INCOMING' OR [AcceptanceType]=N'STAGE' OR [AcceptanceType]=N'WORK')) THEN 1 WHEN NOT (([AcceptanceType]=N'INVESTOR' OR [AcceptanceType]=N'SUBCONTRACTOR' OR [AcceptanceType]=N'MATERIAL_INCOMING' OR [AcceptanceType]=N'STAGE' OR [AcceptanceType]=N'WORK')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'CANCELLED' OR [Status]=N'REJECTED' OR [Status]=N'APPROVED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'CANCELLED' OR [Status]=N'REJECTED' OR [Status]=N'APPROVED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND CASE WHEN ((NOT ([AcceptanceType]='INVESTOR' OR [AcceptanceType]='SUBCONTRACTOR') OR [ContractId] IS NOT NULL)) THEN 1 WHEN NOT ((NOT ([AcceptanceType]='INVESTOR' OR [AcceptanceType]='SUBCONTRACTOR') OR [ContractId] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [AcceptanceNo] IS NOT NULL AND [AcceptanceType] IS NOT NULL AND [ProjectId] IS NOT NULL AND [AcceptanceDate] IS NOT NULL AND [IsInternal] IS NOT NULL AND [TotalAmount] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [acp].[Acceptance] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[AcceptanceNo] = x.[AcceptanceNo] OR (e.[AcceptanceNo] IS NULL AND x.[AcceptanceNo] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'acp.Acceptance', @@ROWCOUNT, NULL);
 END TRY
@@ -12107,7 +12130,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([CurrentQuantity]>(0))) THEN 1 WHEN NOT (([CurrentQuantity]>(0))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [AcceptanceId] IS NOT NULL AND [BoqItemId] IS NOT NULL AND [ContractQuantity] IS NOT NULL AND [PreviousQuantity] IS NOT NULL AND [CurrentQuantity] IS NOT NULL AND [UnitPrice] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [acp].[AcceptanceLine] e WHERE (e.[AcceptanceId] = x.[AcceptanceId] OR (e.[AcceptanceId] IS NULL AND x.[AcceptanceId] IS NULL)) AND (e.[BoqItemId] = x.[BoqItemId] OR (e.[BoqItemId] IS NULL AND x.[BoqItemId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'acp.AcceptanceLine', @@ROWCOUNT, NULL);
 END TRY
@@ -12152,7 +12175,7 @@ BEGIN TRY
             ) r WHERE [TenantId] IS NOT NULL AND [ClaimId] IS NOT NULL AND [AcceptanceId] IS NOT NULL AND [Amount] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [acp].[PaymentClaimAcceptance] e WHERE (e.[AcceptanceId] = x.[AcceptanceId] OR (e.[AcceptanceId] IS NULL AND x.[AcceptanceId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'acp.PaymentClaimAcceptance', @@ROWCOUNT, NULL);
 END TRY
@@ -12203,7 +12226,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([TermType]=N'RETENTION_RELEASE' OR [TermType]=N'FINAL' OR [TermType]=N'MILESTONE' OR [TermType]=N'PROGRESS' OR [TermType]=N'ADVANCE')) THEN 1 WHEN NOT (([TermType]=N'RETENTION_RELEASE' OR [TermType]=N'FINAL' OR [TermType]=N'MILESTONE' OR [TermType]=N'PROGRESS' OR [TermType]=N'ADVANCE')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [ContractId] IS NOT NULL AND [TermNo] IS NOT NULL AND [Description] IS NOT NULL AND [TermType] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [ctr].[PaymentTerm] e WHERE (e.[ContractId] = x.[ContractId] OR (e.[ContractId] IS NULL AND x.[ContractId] IS NULL)) AND (e.[TermNo] = x.[TermNo] OR (e.[TermNo] IS NULL AND x.[TermNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'ctr.PaymentTerm', @@ROWCOUNT, NULL);
 END TRY
@@ -12279,7 +12302,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'CANCELLED' OR [Status]=N'CLOSED' OR [Status]=N'RECEIVED' OR [Status]=N'PARTIALLY_RECEIVED' OR [Status]=N'SENT' OR [Status]=N'APPROVED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'CANCELLED' OR [Status]=N'CLOSED' OR [Status]=N'RECEIVED' OR [Status]=N'PARTIALLY_RECEIVED' OR [Status]=N'SENT' OR [Status]=N'APPROVED' OR [Status]=N'PENDING_APPROVAL' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [PoNo] IS NOT NULL AND [ProjectId] IS NOT NULL AND [SupplierPartnerId] IS NOT NULL AND [OrderDate] IS NOT NULL AND [CurrencyId] IS NOT NULL AND [SubtotalAmount] IS NOT NULL AND [VatAmount] IS NOT NULL AND [TotalAmount] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [pur].[PurchaseOrder] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[PoNo] = x.[PoNo] OR (e.[PoNo] IS NULL AND x.[PoNo] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'pur.PurchaseOrder', @@ROWCOUNT, NULL);
 END TRY
@@ -12351,7 +12374,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'CANCELLED' OR [Status]=N'POSTED' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'CANCELLED' OR [Status]=N'POSTED' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [InvoiceNo] IS NOT NULL AND [InvoiceDate] IS NOT NULL AND [PartnerId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [SubtotalAmount] IS NOT NULL AND [VatAmount] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [fin].[ApInvoice] e WHERE (e.[PartnerId] = x.[PartnerId] OR (e.[PartnerId] IS NULL AND x.[PartnerId] IS NULL)) AND (e.[InvoiceSeries] = x.[InvoiceSeries] OR (e.[InvoiceSeries] IS NULL AND x.[InvoiceSeries] IS NULL)) AND (e.[InvoiceNo] = x.[InvoiceNo] OR (e.[InvoiceNo] IS NULL AND x.[InvoiceNo] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'fin.ApInvoice', @@ROWCOUNT, NULL);
 END TRY
@@ -12427,7 +12450,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([SourceType]=N'OTHER' OR [SourceType]=N'EXPENSE' OR [SourceType]=N'RETENTION_RELEASE' OR [SourceType]=N'ADVANCE' OR [SourceType]=N'PAYMENT_CLAIM' OR [SourceType]=N'AP_INVOICE')) THEN 1 WHEN NOT (([SourceType]=N'OTHER' OR [SourceType]=N'EXPENSE' OR [SourceType]=N'RETENTION_RELEASE' OR [SourceType]=N'ADVANCE' OR [SourceType]=N'PAYMENT_CLAIM' OR [SourceType]=N'AP_INVOICE')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'CANCELLED' OR [Status]=N'PAID' OR [Status]=N'PARTIALLY_PAID' OR [Status]=N'OPEN')) THEN 1 WHEN NOT (([Status]=N'CANCELLED' OR [Status]=N'PAID' OR [Status]=N'PARTIALLY_PAID' OR [Status]=N'OPEN')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Amount]>(0))) THEN 1 WHEN NOT (([Amount]>(0))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([PaidAmount]>=(0))) THEN 1 WHEN NOT (([PaidAmount]>=(0))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([ScheduledAmount]>=(0))) THEN 1 WHEN NOT (([ScheduledAmount]>=(0))) THEN 0 ELSE 1 END = 1 AND CASE WHEN ((([PaidAmount]+[ScheduledAmount])<=[Amount])) THEN 1 WHEN NOT ((([PaidAmount]+[ScheduledAmount])<=[Amount])) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([SourceType]<>'AP_INVOICE' OR [ApInvoiceId] IS NOT NULL)) THEN 1 WHEN NOT (([SourceType]<>'AP_INVOICE' OR [ApInvoiceId] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([SourceType]<>'PAYMENT_CLAIM' OR [PaymentClaimId] IS NOT NULL)) THEN 1 WHEN NOT (([SourceType]<>'PAYMENT_CLAIM' OR [PaymentClaimId] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [PayableNo] IS NOT NULL AND [PartnerId] IS NOT NULL AND [SourceType] IS NOT NULL AND [Description] IS NOT NULL AND [Amount] IS NOT NULL AND [ScheduledAmount] IS NOT NULL AND [PaidAmount] IS NOT NULL AND [DueDate] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1 AND __u2 = 1 AND __u3 = 1 AND __u4 = 1 AND __u5 = 1
+    WHERE __u1 = 1 AND __u2 = 1 AND __u3 = 1 AND __u4 = 1 AND __u5 = 1 AND NOT EXISTS (SELECT 1 FROM [fin].[Payable] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[PayableNo] = x.[PayableNo] OR (e.[PayableNo] IS NULL AND x.[PayableNo] IS NULL)) AND ((e.[IsDeleted]=(0)))) AND NOT EXISTS (SELECT 1 FROM [fin].[Payable] e WHERE (e.[ApInvoiceId] = x.[ApInvoiceId] OR (e.[ApInvoiceId] IS NULL AND x.[ApInvoiceId] IS NULL)) AND ((e.[ApInvoiceId] IS NOT NULL AND e.[IsDeleted]=(0)))) AND NOT EXISTS (SELECT 1 FROM [fin].[Payable] e WHERE (e.[PaymentClaimId] = x.[PaymentClaimId] OR (e.[PaymentClaimId] IS NULL AND x.[PaymentClaimId] IS NULL)) AND ((e.[PaymentClaimId] IS NOT NULL AND e.[IsDeleted]=(0)))) AND NOT EXISTS (SELECT 1 FROM [fin].[Payable] e WHERE (e.[PaymentTermId] = x.[PaymentTermId] OR (e.[PaymentTermId] IS NULL AND x.[PaymentTermId] IS NULL)) AND (e.[SourceType] = x.[SourceType] OR (e.[SourceType] IS NULL AND x.[SourceType] IS NULL)) AND ((e.[PaymentTermId] IS NOT NULL AND e.[IsDeleted]=(0)))) AND NOT EXISTS (SELECT 1 FROM [fin].[Payable] e WHERE (e.[ContractId] = x.[ContractId] OR (e.[ContractId] IS NULL AND x.[ContractId] IS NULL)) AND (e.[SourceType] = x.[SourceType] OR (e.[SourceType] IS NULL AND x.[SourceType] IS NULL)) AND ((e.[ContractId] IS NOT NULL AND (e.[SourceType] IN (N'ADVANCE', N'RETENTION_RELEASE')) AND e.[IsDeleted]=(0) AND e.[Status]<>N'CANCELLED')))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'fin.Payable', @@ROWCOUNT, NULL);
 END TRY
@@ -12502,7 +12525,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Priority]=N'LOW' OR [Priority]=N'NORMAL' OR [Priority]=N'HIGH' OR [Priority]=N'CRITICAL')) THEN 1 WHEN NOT (([Priority]=N'LOW' OR [Priority]=N'NORMAL' OR [Priority]=N'HIGH' OR [Priority]=N'CRITICAL')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'CANCELLED' OR [Status]=N'PAID' OR [Status]=N'DEFERRED' OR [Status]=N'REJECTED' OR [Status]=N'APPROVED' OR [Status]=N'PROPOSED')) THEN 1 WHEN NOT (([Status]=N'CANCELLED' OR [Status]=N'PAID' OR [Status]=N'DEFERRED' OR [Status]=N'REJECTED' OR [Status]=N'APPROVED' OR [Status]=N'PROPOSED')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([ProposedAmount]>(0))) THEN 1 WHEN NOT (([ProposedAmount]>(0))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([ApprovedAmount] IS NULL OR [ApprovedAmount]>=(0) AND [ApprovedAmount]<=[ProposedAmount])) THEN 1 WHEN NOT (([ApprovedAmount] IS NULL OR [ApprovedAmount]>=(0) AND [ApprovedAmount]<=[ProposedAmount])) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [PlanId] IS NOT NULL AND [LineNo] IS NOT NULL AND [PayableId] IS NOT NULL AND [PartnerId] IS NOT NULL AND [Description] IS NOT NULL AND [OpenAmountSnapshot] IS NOT NULL AND [ProposedAmount] IS NOT NULL AND [DueDate] IS NOT NULL AND [Priority] IS NOT NULL AND [ProposedBy] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1 AND __u2 = 1
+    WHERE __u1 = 1 AND __u2 = 1 AND NOT EXISTS (SELECT 1 FROM [pay].[PaymentPlanLine] e WHERE (e.[PlanId] = x.[PlanId] OR (e.[PlanId] IS NULL AND x.[PlanId] IS NULL)) AND (e.[LineNo] = x.[LineNo] OR (e.[LineNo] IS NULL AND x.[LineNo] IS NULL))) AND NOT EXISTS (SELECT 1 FROM [pay].[PaymentPlanLine] e WHERE (e.[PlanId] = x.[PlanId] OR (e.[PlanId] IS NULL AND x.[PlanId] IS NULL)) AND (e.[PayableId] = x.[PayableId] OR (e.[PayableId] IS NULL AND x.[PayableId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'pay.PaymentPlanLine', @@ROWCOUNT, NULL);
 END TRY
@@ -12575,7 +12598,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'CANCELLED' OR [Status]=N'FAILED' OR [Status]=N'CONFIRMED' OR [Status]=N'SENT_TO_BANK' OR [Status]=N'CREATED')) THEN 1 WHEN NOT (([Status]=N'CANCELLED' OR [Status]=N'FAILED' OR [Status]=N'CONFIRMED' OR [Status]=N'SENT_TO_BANK' OR [Status]=N'CREATED')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Amount]>(0))) THEN 1 WHEN NOT (([Amount]>(0))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [OrderNo] IS NOT NULL AND [PlanLineId] IS NOT NULL AND [PayableId] IS NOT NULL AND [PartnerId] IS NOT NULL AND [BankAccountId] IS NOT NULL AND [Amount] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1 AND __u2 = 1 AND __u3 = 1
+    WHERE __u1 = 1 AND __u2 = 1 AND __u3 = 1 AND NOT EXISTS (SELECT 1 FROM [pay].[PaymentOrder] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[OrderNo] = x.[OrderNo] OR (e.[OrderNo] IS NULL AND x.[OrderNo] IS NULL)) AND ((e.[IsDeleted]=(0)))) AND NOT EXISTS (SELECT 1 FROM [pay].[PaymentOrder] e WHERE (e.[PlanLineId] = x.[PlanLineId] OR (e.[PlanLineId] IS NULL AND x.[PlanLineId] IS NULL)) AND ((e.[IsDeleted]=(0) AND e.[Status]<>'CANCELLED' AND e.[Status]<>'FAILED'))) AND NOT EXISTS (SELECT 1 FROM [pay].[PaymentOrder] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[BankAccountId] = x.[BankAccountId] OR (e.[BankAccountId] IS NULL AND x.[BankAccountId] IS NULL)) AND (e.[BankReference] = x.[BankReference] OR (e.[BankReference] IS NULL AND x.[BankReference] IS NULL)) AND ((e.[BankReference] IS NOT NULL AND e.[IsDeleted]=(0) AND e.[Status]=N'CONFIRMED')))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'pay.PaymentOrder', @@ROWCOUNT, NULL);
 END TRY
@@ -12630,7 +12653,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'CANCELLED' OR [Status]=N'POSTED' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'CANCELLED' OR [Status]=N'POSTED' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Amount]>(0))) THEN 1 WHEN NOT (([Amount]>(0))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [VoucherNo] IS NOT NULL AND [PaymentOrderId] IS NOT NULL AND [VoucherDate] IS NOT NULL AND [Amount] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1 AND __u2 = 1
+    WHERE __u1 = 1 AND __u2 = 1 AND NOT EXISTS (SELECT 1 FROM [pay].[PaymentVoucher] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[VoucherNo] = x.[VoucherNo] OR (e.[VoucherNo] IS NULL AND x.[VoucherNo] IS NULL)) AND ((e.[IsDeleted]=(0)))) AND NOT EXISTS (SELECT 1 FROM [pay].[PaymentVoucher] e WHERE (e.[PaymentOrderId] = x.[PaymentOrderId] OR (e.[PaymentOrderId] IS NULL AND x.[PaymentOrderId] IS NULL)) AND ((e.[IsDeleted]=(0) AND e.[Status]<>'CANCELLED')))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'pay.PaymentVoucher', @@ROWCOUNT, NULL);
 END TRY
@@ -12692,7 +12715,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Direction]=N'OUT' OR [Direction]=N'IN')) THEN 1 WHEN NOT (([Direction]=N'OUT' OR [Direction]=N'IN')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Source]=N'BANK_API' OR [Source]=N'STATEMENT_IMPORT' OR [Source]=N'MANUAL')) THEN 1 WHEN NOT (([Source]=N'BANK_API' OR [Source]=N'STATEMENT_IMPORT' OR [Source]=N'MANUAL')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'VOID' OR [Status]=N'POSTED')) THEN 1 WHEN NOT (([Status]=N'VOID' OR [Status]=N'POSTED')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Amount]>(0))) THEN 1 WHEN NOT (([Amount]>(0))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [BankAccountId] IS NOT NULL AND [TxnDate] IS NOT NULL AND [Direction] IS NOT NULL AND [Amount] IS NOT NULL AND [Source] IS NOT NULL AND [IsReconciled] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [pay].[BankTransaction] e WHERE (e.[BankAccountId] = x.[BankAccountId] OR (e.[BankAccountId] IS NULL AND x.[BankAccountId] IS NULL)) AND (e.[ExternalRef] = x.[ExternalRef] OR (e.[ExternalRef] IS NULL AND x.[ExternalRef] IS NULL)) AND ((e.[ExternalRef] IS NOT NULL AND e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'pay.BankTransaction', @@ROWCOUNT, NULL);
 END TRY
@@ -12739,7 +12762,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'CANCELLED' OR [Status]=N'DELAYED' OR [Status]=N'DELIVERED' OR [Status]=N'IN_TRANSIT' OR [Status]=N'SCHEDULED')) THEN 1 WHEN NOT (([Status]=N'CANCELLED' OR [Status]=N'DELAYED' OR [Status]=N'DELIVERED' OR [Status]=N'IN_TRANSIT' OR [Status]=N'SCHEDULED')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [PoId] IS NOT NULL AND [DeliveryNo] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [pur].[Delivery] e WHERE (e.[PoId] = x.[PoId] OR (e.[PoId] IS NULL AND x.[PoId] IS NULL)) AND (e.[DeliveryNo] = x.[DeliveryNo] OR (e.[DeliveryNo] IS NULL AND x.[DeliveryNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'pur.Delivery', @@ROWCOUNT, NULL);
 END TRY
@@ -12830,7 +12853,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([DocType]=N'DAMAGE' OR [DocType]=N'RETURN_FROM_SITE' OR [DocType]=N'RETURN_TO_SUPPLIER' OR [DocType]=N'ADJUSTMENT' OR [DocType]=N'TRANSFER_IN' OR [DocType]=N'TRANSFER_OUT' OR [DocType]=N'ISSUE' OR [DocType]=N'RECEIPT')) THEN 1 WHEN NOT (([DocType]=N'DAMAGE' OR [DocType]=N'RETURN_FROM_SITE' OR [DocType]=N'RETURN_TO_SUPPLIER' OR [DocType]=N'ADJUSTMENT' OR [DocType]=N'TRANSFER_IN' OR [DocType]=N'TRANSFER_OUT' OR [DocType]=N'ISSUE' OR [DocType]=N'RECEIPT')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Status]=N'CANCELLED' OR [Status]=N'POSTED' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'CANCELLED' OR [Status]=N'POSTED' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND CASE WHEN ((NOT ([DocType]='TRANSFER_IN' OR [DocType]='TRANSFER_OUT') OR [CounterWarehouseId] IS NOT NULL)) THEN 1 WHEN NOT ((NOT ([DocType]='TRANSFER_IN' OR [DocType]='TRANSFER_OUT') OR [CounterWarehouseId] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([DocType]<>'RETURN_TO_SUPPLIER' OR [PartnerId] IS NOT NULL)) THEN 1 WHEN NOT (([DocType]<>'RETURN_TO_SUPPLIER' OR [PartnerId] IS NOT NULL)) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [DocNo] IS NOT NULL AND [DocType] IS NOT NULL AND [WarehouseId] IS NOT NULL AND [DocDate] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [inv].[StockDocument] e WHERE (e.[CompanyId] = x.[CompanyId] OR (e.[CompanyId] IS NULL AND x.[CompanyId] IS NULL)) AND (e.[DocNo] = x.[DocNo] OR (e.[DocNo] IS NULL AND x.[DocNo] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'inv.StockDocument', @@ROWCOUNT, NULL);
 END TRY
@@ -12904,7 +12927,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Quantity]>(0))) THEN 1 WHEN NOT (([Quantity]>(0))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([UnitPrice]>=(0))) THEN 1 WHEN NOT (([UnitPrice]>=(0))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([ReceivedQuantity]>=(0))) THEN 1 WHEN NOT (([ReceivedQuantity]>=(0))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([ReturnedQuantity]<=[ReceivedQuantity])) THEN 1 WHEN NOT (([ReturnedQuantity]<=[ReceivedQuantity])) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([InvoicedQuantity]<=([ReceivedQuantity]-[ReturnedQuantity]))) THEN 1 WHEN NOT (([InvoicedQuantity]<=([ReceivedQuantity]-[ReturnedQuantity]))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [PoId] IS NOT NULL AND [LineNo] IS NOT NULL AND [MaterialId] IS NOT NULL AND [UomId] IS NOT NULL AND [Quantity] IS NOT NULL AND [UnitPrice] IS NOT NULL AND [VatRate] IS NOT NULL AND [ReceivedQuantity] IS NOT NULL AND [ReturnedQuantity] IS NOT NULL AND [InvoicedQuantity] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [pur].[PurchaseOrderLine] e WHERE (e.[PoId] = x.[PoId] OR (e.[PoId] IS NULL AND x.[PoId] IS NULL)) AND (e.[LineNo] = x.[LineNo] OR (e.[LineNo] IS NULL AND x.[LineNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'pur.PurchaseOrderLine', @@ROWCOUNT, NULL);
 END TRY
@@ -12980,7 +13003,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([QcStatus]=N'FAILED' OR [QcStatus]=N'PASSED' OR [QcStatus]=N'PENDING' OR [QcStatus]=N'NA')) THEN 1 WHEN NOT (([QcStatus]=N'FAILED' OR [QcStatus]=N'PASSED' OR [QcStatus]=N'PENDING' OR [QcStatus]=N'NA')) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([Quantity]<>(0))) THEN 1 WHEN NOT (([Quantity]<>(0))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([UnitCost]>=(0))) THEN 1 WHEN NOT (([UnitCost]>=(0))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [DocumentId] IS NOT NULL AND [LineNo] IS NOT NULL AND [MaterialId] IS NOT NULL AND [UomId] IS NOT NULL AND [Quantity] IS NOT NULL AND [BaseQuantity] IS NOT NULL AND [UnitCost] IS NOT NULL AND [QcStatus] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [inv].[StockDocumentLine] e WHERE (e.[DocumentId] = x.[DocumentId] OR (e.[DocumentId] IS NULL AND x.[DocumentId] IS NULL)) AND (e.[LineNo] = x.[LineNo] OR (e.[LineNo] IS NULL AND x.[LineNo] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'inv.StockDocumentLine', @@ROWCOUNT, NULL);
 END TRY
@@ -13037,7 +13060,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([QtyIn]>=(0))) THEN 1 WHEN NOT (([QtyIn]>=(0))) THEN 0 ELSE 1 END = 1 AND CASE WHEN (([QtyOut]>=(0))) THEN 1 WHEN NOT (([QtyOut]>=(0))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [WarehouseId] IS NOT NULL AND [MaterialId] IS NOT NULL AND [DocumentLineId] IS NOT NULL AND [MovementDate] IS NOT NULL AND [QtyIn] IS NOT NULL AND [QtyOut] IS NOT NULL AND [UnitCost] IS NOT NULL AND [ValueIn] IS NOT NULL AND [ValueOut] IS NOT NULL AND [BalanceQty] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [inv].[StockLedger] e WHERE (e.[DocumentLineId] = x.[DocumentLineId] OR (e.[DocumentLineId] IS NULL AND x.[DocumentLineId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'inv.StockLedger', @@ROWCOUNT, NULL);
 END TRY
@@ -13248,7 +13271,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Status]=N'CANCELLED' OR [Status]=N'CONTRACTED' OR [Status]=N'AWARDED' OR [Status]=N'BIDDING' OR [Status]=N'DRAFT')) THEN 1 WHEN NOT (([Status]=N'CANCELLED' OR [Status]=N'CONTRACTED' OR [Status]=N'AWARDED' OR [Status]=N'BIDDING' OR [Status]=N'DRAFT')) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [CompanyId] IS NOT NULL AND [ProjectId] IS NOT NULL AND [PackageCode] IS NOT NULL AND [PackageName] IS NOT NULL AND [BudgetAmount] IS NOT NULL AND [Status] IS NOT NULL AND [CreatedAt] IS NOT NULL AND [IsDeleted] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [sub].[WorkPackage] e WHERE (e.[ProjectId] = x.[ProjectId] OR (e.[ProjectId] IS NULL AND x.[ProjectId] IS NULL)) AND (e.[PackageCode] = x.[PackageCode] OR (e.[PackageCode] IS NULL AND x.[PackageCode] IS NULL)) AND ((e.[IsDeleted]=(0))))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'sub.WorkPackage', @@ROWCOUNT, NULL);
 END TRY
@@ -13296,7 +13319,7 @@ BEGIN TRY
             ) r WHERE CASE WHEN (([Quantity]>(0))) THEN 1 WHEN NOT (([Quantity]>(0))) THEN 0 ELSE 1 END = 1 AND [TenantId] IS NOT NULL AND [WorkPackageId] IS NOT NULL AND [BoqItemId] IS NOT NULL AND [Quantity] IS NOT NULL AND [CreatedAt] IS NOT NULL
         ) c
     ) x
-    WHERE __u1 = 1
+    WHERE __u1 = 1 AND NOT EXISTS (SELECT 1 FROM [sub].[WorkPackageItem] e WHERE (e.[WorkPackageId] = x.[WorkPackageId] OR (e.[WorkPackageId] IS NULL AND x.[WorkPackageId] IS NULL)) AND (e.[BoqItemId] = x.[BoqItemId] OR (e.[BoqItemId] IS NULL AND x.[BoqItemId] IS NULL)))
     ORDER BY x.__n;
     INSERT INTO #report VALUES (N'sub.WorkPackageItem', @@ROWCOUNT, NULL);
 END TRY
