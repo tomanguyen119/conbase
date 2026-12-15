@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRightLeft, Ban, Edit3, Plus, Printer, Truck, Undo2, Wrench } from 'lucide-react';
+import { ArrowDownLeft, ArrowRightLeft, ArrowUpRight, Ban, Edit3, Plus, Printer, Truck, Undo2, Wrench } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, Input, Modal, PageLoader, Select, Tabs, Textarea, toast } from '../../design-system';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
@@ -16,6 +16,7 @@ import { useListState } from '../../hooks/useListState';
 import { Info, today } from '../../modules/purchasing/shared';
 import { AssetContractSelect, WarehouseSelect } from '../../modules/equipment/AssetPickers';
 import { assetLocation, disposalErrors, disposalMethods, disposalPreview } from '../../modules/equipment/assets';
+import { CashVoucherFormDialog, type CashVoucherPrefill } from '../finance/CashVoucherPages';
 import { equipmentApi } from '../../services/operationsApi';
 import { HttpError } from '../../services/http';
 import { useCrumb } from '../../stores/breadcrumbStore';
@@ -337,6 +338,16 @@ function CostDialog({ eq, open, onClose }: { eq: EquipmentDetail; open: boolean;
   );
 }
 
+/** Other receipt of the disposal proceeds / other payment of its cost, for what is still outstanding (account chosen in the dialog). */
+function disposalVoucher(e: EquipmentDetail, direction: 'IN' | 'OUT'): CashVoucherPrefill {
+  const d = e.disposal!;
+  return {
+    equipmentDisposalId: d.id, equipmentDisposalNo: d.disposalNo, direction, category: direction === 'IN' ? 'ASSET_SALE' : 'OTHER_OUT', bankAccountId: 0,
+    date: today(), amount: direction === 'IN' ? d.proceedsOutstanding : d.costOutstanding, reference: null, counterpartyName: direction === 'IN' ? d.buyerName : null,
+    description: `${direction === 'IN' ? 'Thu tiền thanh lý' : 'Chi phí thanh lý'} ${e.equipmentCode} theo biên bản ${d.disposalNo}`,
+  };
+}
+
 export function EquipmentDetailPage() {
   const id = Number(useParams().id);
   const qc = useQueryClient();
@@ -345,6 +356,8 @@ export function EquipmentDetailPage() {
   const q = useQuery({ queryKey: ['equipment-item', id], queryFn: () => equipmentApi.get(id), enabled: Number.isFinite(id) });
   const canManage = useCan(P.eqp.manage);
   const canViewContract = useCan(P.ctr.view);
+  const canBank = useCan(P.pay.bankManage);
+  const [voucher, setVoucher] = useState<CashVoucherPrefill>();
   const [dlg, setDlg] = useState<null | 'edit' | 'assign' | 'return' | 'usage' | 'maint' | 'cost' | 'dispose' | 'condition' | 'transfer'>(null);
   const [completeM, setCompleteM] = useState<MaintenanceDto>();
   const [cancelM, setCancelM] = useState<MaintenanceDto>();
@@ -403,7 +416,34 @@ export function EquipmentDetailPage() {
           <Info label="Bên mua / nhận">{e.disposal.buyerName}</Info>
           <Info label="Người lập">{e.disposal.createdByName} · {fmtDateTime(e.disposal.createdAt)}</Info>
           <Info label="Lý do"><span className="whitespace-pre-line">{e.disposal.reason}</span></Info>
-        </dl></CardBody></Card>}
+          {e.disposal.proceeds > 0 && <Info label="Đã thu tiền thanh lý"><span className="tabular-nums">{fmtMoney(e.disposal.collected)}</span>
+            {e.disposal.proceedsOutstanding > 0 && <span className="block text-xs font-normal text-warning">Còn phải thu {fmtMoney(e.disposal.proceedsOutstanding)}</span>}</Info>}
+          {e.disposal.disposalCost > 0 && <Info label="Đã chi phí thanh lý"><span className="tabular-nums">{fmtMoney(e.disposal.paid)}</span>
+            {e.disposal.costOutstanding > 0 && <span className="block text-xs font-normal text-warning">Còn phải chi {fmtMoney(e.disposal.costOutstanding)}</span>}</Info>}
+        </dl>
+        {e.disposal.entries.length > 0 && <div className="mt-4 overflow-x-auto">
+          <table className="min-w-full text-sm">
+            <caption className="mb-2 text-left text-sm font-semibold">Định khoản gợi ý <span className="font-normal text-ink-muted">(Thông tư 200 – chuyển sang phần mềm kế toán; hệ thống không giữ sổ cái)</span></caption>
+            <thead><tr className="border-b border-line text-left text-xs text-ink-muted"><th scope="col" className="py-2 pr-3">Nghiệp vụ</th><th scope="col" className="py-2 pr-3">Nợ</th><th scope="col" className="py-2 pr-3">Có</th><th scope="col" className="py-2 text-right">Số tiền</th></tr></thead>
+            <tbody>{e.disposal.entries.map((x, i) => <tr key={i} className="border-b border-line last:border-0">
+              <td className="py-2 pr-3">{x.step}</td><td className="py-2 pr-3 tabular-nums">{x.debit}</td><td className="py-2 pr-3 tabular-nums">{x.credit}</td><td className="py-2 text-right tabular-nums">{fmtMoney(x.amount)}</td></tr>)}</tbody>
+          </table>
+        </div>}
+        {canBank && (e.disposal.proceedsOutstanding > 0 || e.disposal.costOutstanding > 0) && <div className="mt-4 flex flex-wrap gap-2">
+          {e.disposal.proceedsOutstanding > 0 && <Button size="sm" variant="secondary" icon={<ArrowDownLeft className="h-4 w-4" />}
+            onClick={() => setVoucher(disposalVoucher(e, 'IN'))}>Lập phiếu thu tiền thanh lý</Button>}
+          {e.disposal.costOutstanding > 0 && <Button size="sm" variant="secondary" icon={<ArrowUpRight className="h-4 w-4" />}
+            onClick={() => setVoucher(disposalVoucher(e, 'OUT'))}>Lập phiếu chi phí thanh lý</Button>}
+        </div>}
+        </CardBody></Card>}
+      {e.depreciations.length > 0 && <Card className="mb-4"><CardHeader title="Khấu hao đã trích theo kỳ" subtitle="Đường thẳng theo tháng; phần phân bổ cho dự án đã ghi vào sổ chi phí dự án."
+        actions={<Link to="/equipment-depreciation" className="text-sm text-primary hover:underline">Bảng trích khấu hao</Link>} />
+        <ul className="divide-y divide-line">{e.depreciations.map(d => (
+          <li key={d.runId} className="flex flex-wrap items-center gap-3 px-4 py-3">
+            <Link to={`/equipment-depreciation/${d.runId}`} className="w-24 text-sm font-medium text-primary hover:underline">{d.periodCode}</Link>
+            <span className="min-w-0 flex-1 text-xs text-ink-muted">{fmtDate(d.startDate)} – {fmtDate(d.endDate)}{d.projectAmount ? ` · phân bổ dự án ${fmtMoney(d.projectAmount)}` : ''}</span>
+            <span className="text-sm tabular-nums">{fmtMoney(d.amount)}<span className="block text-xs text-ink-muted">lũy kế {fmtMoney(d.accumulatedAmount)}</span></span>
+          </li>))}</ul></Card>}
       <div className="mb-4">
         <Tabs idPrefix="eq" value={tab} onChange={k => setSp(s => { s.set('tab', k); return s; }, { replace: true })}
           items={[{ key: 'assign', label: 'Điều động', count: e.assignments.length }, { key: 'usage', label: 'Nhật ký máy', count: e.usage.length }, { key: 'maint', label: 'Bảo dưỡng', count: e.maintenance.length }, { key: 'cost', label: 'Chi phí vận hành', count: e.costs.length }, { key: 'moves', label: 'Nhập / chuyển kho', count: e.transfers.length }]} />
@@ -461,6 +501,7 @@ export function EquipmentDetailPage() {
         <Field label="Tình trạng"><Select value={cond} onChange={x => setCond(x.target.value)}>{MANUAL_CONDITIONS.map(c => <option key={c} value={c}>{equipmentCondition[c].label}</option>)}</Select></Field>
       </Modal>
       <DisposeDialog eq={e} open={dlg === 'dispose'} onClose={close} />
+      <CashVoucherFormDialog open={!!voucher} prefill={voucher} onClose={() => setVoucher(undefined)} onSaved={() => { setVoucher(undefined); refresh(); }} />
       <ConfirmDialog open={!!cancelM} onClose={() => setCancelM(undefined)} title="Hủy lịch bảo dưỡng" tone="danger" confirmLabel="Hủy lịch"
         message="Lịch bảo dưỡng chưa thực hiện sẽ chuyển sang Đã hủy."
         onConfirm={async () => { await equipmentApi.cancelMaintenance(cancelM!.id); toast.success('Đã hủy lịch.'); refresh(); }} />

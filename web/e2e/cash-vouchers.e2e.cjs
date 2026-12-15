@@ -137,6 +137,7 @@ const loginApi = async (user, pass) => (await api('', 'POST', '/api/auth/login',
   d = page.getByRole('dialog', { name: 'Lập phiếu chi khác' });
   await d.getByLabel('Loại chứng từ').selectOption('IN');
   d = page.getByRole('dialog', { name: 'Lập phiếu thu khác' });
+  await d.getByLabel('Tài khoản / quỹ nhận tiền').locator(`option[value="${cash.id}"]`).waitFor({ state: 'attached' }); // the account list loads after the dialog opens
   assert(await d.getByLabel('Tài khoản / quỹ nhận tiền').inputValue() === String(cash.id), 'account preselected from the account page');
   await d.getByLabel('Nội dung').selectOption('OTHER_IN');
   await d.getByLabel('Người nộp tiền').fill('Trần Thị Hoa');

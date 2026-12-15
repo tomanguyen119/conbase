@@ -1,12 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { FileSpreadsheet, Printer } from 'lucide-react';
+import { Download, FileSpreadsheet, Printer } from 'lucide-react';
 import { Button, Card, EmptyState, ErrorState, Field, Input, PageLoader } from '../../design-system';
 import { PageHeader } from '../../components/PageHeader';
 import { ProjectPicker } from '../../components/EntityPicker';
 import { today } from '../../modules/purchasing/shared';
-import { invoiceLabel, monthOf, REGISTER_GROUP_TITLE, registerNote } from '../../modules/finance/arInvoices';
+import { invoiceLabel, monthOf, REGISTER_GROUP_TITLE, registerCsv, registerNote } from '../../modules/finance/arInvoices';
+import { saveCsv } from '../../modules/finance/bankBook';
 import { arInvoiceApi } from '../../services/financeApi';
 import type { ArVatRegister } from '../../types/finance';
 import { fmtDate, fmtMoney } from '../../utils/format';
@@ -82,7 +83,10 @@ export default function ArVatRegisterPage() {
     <>
       <PageHeader title="Bảng kê thuế GTGT đầu ra"
         subtitle="Hóa đơn bán ra đã ghi sổ trong kỳ, theo thuế suất: hóa đơn điều chỉnh ghi theo số tăng / giảm; hóa đơn đã hủy hoặc đã bị thay thế không đưa vào. Dùng để đối chiếu khi lập tờ khai thuế GTGT."
-        actions={<Button variant="secondary" icon={<Printer className="h-4 w-4" />} onClick={() => window.open(printUrl, '_blank', 'noopener')}>In bảng kê</Button>} />
+        actions={<>
+          <Button variant="secondary" icon={<Download className="h-4 w-4" />} disabled={!r} onClick={() => r && saveCsv(registerCsv(r), `bang-ke-gtgt-dau-ra-${r.from}-${r.to}.csv`)}>Tải CSV</Button>
+          <Button variant="secondary" icon={<Printer className="h-4 w-4" />} onClick={() => window.open(printUrl, '_blank', 'noopener')}>In bảng kê</Button>
+        </>} />
       <Card className="mb-4">
         <div className="grid gap-3 p-4 sm:grid-cols-3">
           <Field label="Từ ngày"><Input type="date" value={from} onChange={e => set({ from: e.target.value })} /></Field>

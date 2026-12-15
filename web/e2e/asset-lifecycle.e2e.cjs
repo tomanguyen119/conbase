@@ -186,7 +186,7 @@ const money = n => `${new Intl.NumberFormat('vi-VN').format(n)} ₫`;
   await done.getByRole('button', { name: 'Hoàn thành' }).click();
   await done.waitFor({ state: 'hidden' });
   await page.getByText('Đã hoàn thành', { exact: true }).first().waitFor();
-  await page.getByText(/Kiểm kê có chênh lệch/).waitFor();
+  await page.getByText(/Còn 1 chênh lệch chưa xử lý/).waitFor();
   const count = await api(token, 'GET', `/api/asset-counts/${countId}`);
   assert(count.status === 'COMPLETED' && count.conditionChanged === 1 && count.found === 1, 'count completed: 1 found, condition changed');
   assert((await api(token, 'GET', `/api/equipment/${eqId}`)).condition === 'AVAILABLE', 'the count changes no asset');

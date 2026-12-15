@@ -133,6 +133,7 @@ public static class DependencyInjection
         services.AddScoped<Conbase.Application.Construction.IConstructionRepository, ConstructionRepository>();
         services.AddScoped<Conbase.Application.Equipment.IEquipmentRepository, EquipmentRepository>();
         services.AddScoped<Conbase.Application.Equipment.IAssetCountRepository, AssetCountRepository>();
+        services.AddScoped<Conbase.Application.Equipment.IDepreciationRepository, DepreciationRepository>();
         services.AddScoped<Conbase.Application.Finance.IAcceptanceRepository, AcceptanceRepository>();
         services.AddScoped<Conbase.Application.Finance.IClaimRepository, ClaimRepository>();
         services.AddScoped<Conbase.Application.Finance.IFinanceRepository, FinanceRepository>();

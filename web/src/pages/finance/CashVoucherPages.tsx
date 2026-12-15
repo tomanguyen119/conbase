@@ -37,10 +37,11 @@ const kindOf = (v: { direction: string; category: string }) => (v.category === '
 
 /**
  * A voucher recorded from a bank statement line (account, direction, date and amount are the line's) or settling the difference of a cash count
- * (also its category: other receipt of a surplus, other payment of a shortage).
+ * (also its category: other receipt of a surplus, other payment of a shortage), or collecting the proceeds / paying the cost of an equipment disposal
+ * (direction and category are fixed; account, date and amount are chosen – bankAccountId 0 means not chosen yet).
  */
 export interface CashVoucherPrefill {
-  statementLineId?: number; cashCountId?: number; cashCountNo?: string; category?: string; bankAccountId: number; direction: 'IN' | 'OUT'; date: string;
+  statementLineId?: number; cashCountId?: number; cashCountNo?: string; equipmentDisposalId?: number; equipmentDisposalNo?: string; category?: string; bankAccountId: number; direction: 'IN' | 'OUT'; date: string;
   amount: number; reference: string | null; description: string | null; counterpartyName: string | null;
 }
 
@@ -58,12 +59,13 @@ export function CashVoucherFormDialog({ open, onClose, onSaved, direction = 'OUT
   const banks = useActiveBanks(open);
   useLayoutEffect(() => {
     if (!open) return;
-    setF(prefill ? { ...emptyForm(prefill.direction, String(prefill.bankAccountId)), category: prefill.category ?? '', date: prefill.date, amount: String(prefill.amount),
+    setF(prefill ? { ...emptyForm(prefill.direction, prefill.bankAccountId ? String(prefill.bankAccountId) : ''), category: prefill.category ?? '', date: prefill.date, amount: String(prefill.amount),
       reference: prefill.reference ?? '', desc: prefill.description ?? '', person: prefill.counterpartyName ?? '' }
       : emptyForm(direction, accountId ? String(accountId) : ''));
     setPartner(null); setErrs({}); a.setErr(undefined);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
-  const fromLine = !!prefill;
+  const fromDisposal = prefill?.equipmentDisposalId != null;
+  const fromLine = !!prefill && !fromDisposal;
   const fromCount = prefill?.cashCountId != null;
   const list = banks.data ?? [];
   const main = list.find(b => String(b.id) === f.bankAccountId);
@@ -78,12 +80,12 @@ export function CashVoucherFormDialog({ open, onClose, onSaved, direction = 'OUT
     setErrs(fe);
     if (Object.keys(fe).length) return;
     void a.run(() => cashVoucherApi.create({ ...toInput(f, parseNumber(f.amount)!), statementLineId: prefill?.statementLineId ?? null,
-      cashCountId: prefill?.cashCountId ?? null }),
+      cashCountId: prefill?.cashCountId ?? null, equipmentDisposalId: prefill?.equipmentDisposalId ?? null }),
       f.direction === 'IN' && !transfer ? 'Đã lập phiếu thu khác.' : transfer ? 'Đã ghi chuyển tiền nội bộ.' : 'Đã lập phiếu chi khác.')
       .then(x => x && onSaved?.(x));
   };
   const isIn = f.direction === 'IN';
-  const title = fromCount ? `Xử lý ${isIn ? 'thừa' : 'thiếu'} quỹ – biên bản ${prefill?.cashCountNo ?? ''}` : fromLine ? 'Lập chứng từ từ dòng sao kê'
+  const title = fromDisposal ? `${isIn ? 'Thu tiền' : 'Chi phí'} thanh lý – biên bản ${prefill?.equipmentDisposalNo ?? ''}` : fromCount ? `Xử lý ${isIn ? 'thừa' : 'thiếu'} quỹ – biên bản ${prefill?.cashCountNo ?? ''}` : fromLine ? 'Lập chứng từ từ dòng sao kê'
     : isIn ? 'Lập phiếu thu khác' : 'Lập phiếu chi khác';
   return (
     <Modal open={open} onClose={onClose} size="lg" title={title}
@@ -92,14 +94,16 @@ export function CashVoucherFormDialog({ open, onClose, onSaved, direction = 'OUT
       {a.err && <Alert tone="danger" className="mb-3">{a.err}</Alert>}
       {fromCount && <Alert tone="info" className="mb-3">{isIn ? 'Phiếu thu đưa số tiền thừa vào sổ quỹ' : 'Phiếu chi ghi giảm sổ quỹ số tiền thiếu'} để sổ khớp với tiền
         thực tế. Mỗi biên bản chỉ xử lý bằng một phiếu; hủy phiếu thì biên bản trở lại chưa xử lý.</Alert>}
+      {fromDisposal && <Alert tone="info" className="mb-3">{isIn ? 'Phiếu thu ghi nhận tiền bán / thu hồi thiết bị' : 'Phiếu chi ghi nhận chi phí thanh lý'} và gắn với
+        biên bản thanh lý. Có thể thu / chi nhiều lần nhưng tổng không vượt {isIn ? 'giá trị thu hồi' : 'chi phí thanh lý'} còn lại; hủy phiếu thì số đó trở lại chưa {isIn ? 'thu' : 'chi'}.</Alert>}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Loại chứng từ" required>
-          <Select value={f.direction} disabled={fromLine} onChange={e => set({ direction: e.target.value as 'IN' | 'OUT', category: '', targetAccountId: '' }, ['category', 'targetAccountId', 'amount'])}>
+          <Select value={f.direction} disabled={fromLine || fromDisposal} onChange={e => set({ direction: e.target.value as 'IN' | 'OUT', category: '', targetAccountId: '' }, ['category', 'targetAccountId', 'amount'])}>
             <option value="IN">Thu (tiền vào)</option><option value="OUT">Chi (tiền ra)</option>
           </Select>
         </Field>
         <Field label="Nội dung" required error={errs.category}>
-          <Select value={f.category} disabled={fromCount} invalid={!!errs.category} onChange={e => set({ category: e.target.value, targetAccountId: '' }, ['category', 'targetAccountId', 'amount'])}>
+          <Select value={f.category} disabled={fromCount || fromDisposal} invalid={!!errs.category} onChange={e => set({ category: e.target.value, targetAccountId: '' }, ['category', 'targetAccountId', 'amount'])}>
             <option value="">Chọn nội dung…</option>{categoriesOf(f.direction).map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
           </Select>
         </Field>
@@ -261,6 +265,8 @@ export function CashVoucherDetailPage() {
       </dl></CardBody></Card>
       {v.cashCountId && <Alert tone="info" className="mt-4">Phiếu xử lý chênh lệch của biên bản kiểm kê quỹ{' '}
         <Link to={`/cash-counts/${v.cashCountId}`} className="font-medium text-primary hover:underline">{v.cashCountNo}</Link>.</Alert>}
+      {v.equipmentDisposalId && <Alert tone="info" className="mt-4">{v.direction === 'IN' ? 'Phiếu thu tiền' : 'Phiếu chi phí'} thanh lý theo biên bản {v.equipmentDisposalNo} của thiết bị{' '}
+        <Link to={`/equipment/${v.equipmentId}`} className="font-medium text-primary hover:underline">{v.equipmentCode}</Link>.</Alert>}
       {(v.canAllocate || v.allocations.length > 0) && <AllocationCard v={v} />}
       <Card className="mt-4"><CardHeader title="Giao dịch" subtitle="Bút toán trên sổ tài khoản / quỹ. Đã đối chiếu = đã ghép với dòng sao kê ngân hàng." />
         <ul className="divide-y divide-line">{v.transactions.map(t => (

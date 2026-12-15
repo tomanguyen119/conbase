@@ -4,7 +4,7 @@ import type {
   BalanceItem, DiaryDetail, DiscrepancyDetail, DiscrepancyInput, DiscrepancyListItem, DiscrepancyPoInfo, DiscrepancyResolveInput, DiaryInput, DiaryListItem, EquipmentDetail, EquipmentInput, EquipmentListItem, IncidentDto, InspectionDto, MovementSummaryRow, NcrDto,
   PendingReceiptItem, ProgressEntryDto, ProgressInput, ProjectProgress, SafetyDto, StockCard, StockCountDetail, StockCountListItem, StockDocDetail, StockDocInput, StockDocListItem,
   StockReconciliation, WarehouseDetail, WarehouseInput, WarehouseListItem, WbsInput, AssetCountDetail, AssetCountInput, AssetCountLineInput, AssetCountListItem,
-  DisposalPrintDto, DisposeInput,
+  DisposalPrintDto, DisposeInput, ResolveCountLineInput, DepreciationPreview, DepreciationRunDetail, DepreciationRunInput, DepreciationRunListItem,
 } from '../types/operations';
 
 export const warehouseApi = {
@@ -110,6 +110,17 @@ export const assetCountApi = {
   line: (id: number, lineId: number, i: AssetCountLineInput) => http.put<AssetCountDetail>(`/api/asset-counts/${id}/lines/${lineId}`, i),
   complete: (id: number, i: { conclusion: string | null; rowVersion: string }) => http.post<AssetCountDetail>(`/api/asset-counts/${id}/complete`, i),
   cancel: (id: number, reason: string) => http.post<AssetCountDetail>(`/api/asset-counts/${id}/cancel`, { reason }),
+  resolve: (id: number, lineId: number, i: ResolveCountLineInput) => http.post<AssetCountDetail>(`/api/asset-counts/${id}/lines/${lineId}/resolve`, i),
+};
+
+/** Periodic depreciation of owned equipment (V051). */
+export const depreciationApi = {
+  list: (year: number | null) => http.get<DepreciationRunListItem[]>('/api/equipment-depreciation', year ? { year } : undefined),
+  get: (id: number) => http.get<DepreciationRunDetail>(`/api/equipment-depreciation/${id}`),
+  periods: () => http.get<{ id: number; periodCode: string; startDate: string; endDate: string; isClosed: boolean }[]>('/api/equipment-depreciation/periods'),
+  preview: (i: DepreciationRunInput) => http.post<DepreciationPreview>('/api/equipment-depreciation/preview', i),
+  run: (i: DepreciationRunInput) => http.post<DepreciationRunDetail>('/api/equipment-depreciation', i),
+  cancel: (id: number, reason: string) => http.post<DepreciationRunDetail>(`/api/equipment-depreciation/${id}/cancel`, { reason }),
 };
 
 /** Goods-receipt discrepancy records (biên bản sai lệch giao nhận). */

@@ -69,6 +69,18 @@ public sealed class AssetCountsController(AssetCountService svc) : ApiController
     [HttpPut("{id:long}/lines/{lineId:long}")] public async Task<ActionResult<ApiResponse<AssetCountDetail>>> Line(long id, long lineId, AssetCountLineInput input) => Ok(await svc.UpdateLineAsync(id, lineId, input));
     [HttpPost("{id:long}/complete")] public async Task<ActionResult<ApiResponse<AssetCountDetail>>> Complete(long id, CompleteCountInput input) => Ok(await svc.CompleteAsync(id, input));
     [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<AssetCountDetail>>> Cancel(long id, Conbase.Application.Rfqs.ReasonInput input) => Ok(await svc.CancelAsync(id, input));
+    [HttpPost("{id:long}/lines/{lineId:long}/resolve")] public async Task<ActionResult<ApiResponse<AssetCountDetail>>> Resolve(long id, long lineId, ResolveCountLineInput input) => Ok(await svc.ResolveLineAsync(id, lineId, input));
+}
+
+[Route("api/equipment-depreciation")]
+public sealed class EquipmentDepreciationController(DepreciationService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<IReadOnlyList<DepreciationRunListItem>>>> List([FromQuery] int? year) => Ok(await svc.ListAsync(year));
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<DepreciationRunDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpGet("periods")] public async Task<ActionResult<ApiResponse<IReadOnlyList<Conbase.Application.Admin.FiscalPeriodDto>>>> Periods() => Ok(await svc.PeriodsAsync());
+    [HttpPost("preview")] public async Task<ActionResult<ApiResponse<DepreciationPreview>>> Preview(DepreciationRunInput input) => Ok(await svc.PreviewAsync(input));
+    [HttpPost] public async Task<ActionResult<ApiResponse<DepreciationRunDetail>>> Run(DepreciationRunInput input) => Created(await svc.RunAsync(input));
+    [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<DepreciationRunDetail>>> Cancel(long id, Conbase.Application.Rfqs.ReasonInput input) => Ok(await svc.CancelAsync(id, input));
 }
 
 [Route("api/equipment")]

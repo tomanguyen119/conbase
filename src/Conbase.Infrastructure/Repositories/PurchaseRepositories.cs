@@ -524,6 +524,9 @@ public sealed class LedgerRepository(IDbSession db) : RepositoryBase(db), ILedge
                           WHEN N'EXPENSE' THEN (SELECT RequestNo FROM fin.ExpenseRequest WHERE Id = e.SourceId)
                           WHEN N'CASH_VOUCHER' THEN (SELECT VoucherNo FROM pay.CashVoucher WHERE Id = e.SourceId)
                           WHEN N'AR_INVOICE' THEN (SELECT ISNULL(InvoiceSeries + N'/', N'') + InvoiceNo FROM fin.ArInvoice WHERE Id = e.SourceId)
+                          WHEN N'EQUIPMENT_DEPRECIATION' THEN (SELECT q.EquipmentCode + N' / ' + fp.PeriodCode FROM eqp.DepreciationAllocation da
+                                                               JOIN eqp.Depreciation dp ON dp.Id = da.DepreciationId JOIN eqp.Equipment q ON q.Id = dp.EquipmentId
+                                                               JOIN core.FiscalPeriod fp ON fp.Id = dp.FiscalPeriodId WHERE da.Id = e.SourceLineId)
         END
         """;
 

@@ -19,6 +19,7 @@ import { WorkPackageFormDialog } from '../../pages/subcontracts/WorkPackageForm'
 const ledgerRoutes: Record<string, string> = {
   PO: '/purchase-orders', CONTRACT: '/contracts', VARIATION: '/variations', STOCK: '/stock-documents', ACCEPTANCE: '/acceptances', AP_INVOICE: '/ap-invoices',
   EXPENSE: '/expense-requests', AR_INVOICE: '/ar-invoices', RECEIPT_VOUCHER: '/receipt-vouchers', CASH_VOUCHER: '/cash-vouchers',
+  EQUIPMENT_DEPRECIATION: '/equipment-depreciation',
 };
 
 interface Row { id: number; to: string; title: ReactNode; sub: ReactNode; amount: number; badge: ReactNode }

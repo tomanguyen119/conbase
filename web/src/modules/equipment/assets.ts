@@ -71,3 +71,28 @@ export function countLineError(result: string | null, condition: string | null, 
   if (result === 'ELSEWHERE' && !note.trim()) return 'Ghi rõ tài sản đang ở đâu.';
   return undefined;
 }
+
+export const RESOLUTION_ACTIONS: Record<string, string> = {
+  TRANSFER: 'Chuyển kho về nơi tìm thấy', CONDITION: 'Đổi tình trạng theo thực tế', DISPOSE: 'Thanh lý (mất / tổn thất)', NO_ACTION: 'Không điều chỉnh sổ',
+};
+const MANUAL = ['AVAILABLE', 'MAINTENANCE', 'BROKEN'];
+
+/** Ways a count difference can be handled (mirrors AssetCountService.ResolveLineAsync); an asset already disposed can only be closed without adjustment. */
+export function resolutionActions(l: { result: string | null; conditionChanged: boolean; actualCondition: string | null; ownershipType: string; equipmentStatus: string }): string[] {
+  if (l.equipmentStatus !== 'ACTIVE') return ['NO_ACTION'];
+  const out: string[] = [];
+  if (l.result === 'ELSEWHERE') out.push('TRANSFER');
+  if (l.conditionChanged && l.actualCondition && MANUAL.includes(l.actualCondition)) out.push('CONDITION');
+  if (l.result === 'MISSING' && l.ownershipType === 'OWNED') out.push('DISPOSE');
+  out.push('NO_ACTION');
+  return out;
+}
+
+/** Client checks of a resolution: the holding warehouse for a transfer, a reason for a loss or for leaving the books as they are. */
+export function resolutionErrors(f: { action: string; warehouseId: string; note: string }): Record<string, string> {
+  const e: Record<string, string> = {};
+  if (!f.action) e.action = 'Chọn cách xử lý.';
+  if (f.action === 'TRANSFER' && !f.warehouseId) e.warehouseId = 'Chọn kho đang giữ tài sản.';
+  if ((f.action === 'DISPOSE' || f.action === 'NO_ACTION') && !f.note.trim()) e.note = f.action === 'DISPOSE' ? 'Ghi lý do thanh lý (mất).' : 'Ghi lý do không điều chỉnh sổ.';
+  return e;
+}

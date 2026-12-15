@@ -59,6 +59,11 @@ public sealed record CashVoucherDetail(long Id, string VoucherNo, DateOnly Vouch
     /// <summary>The cash count (biên bản kiểm kê quỹ) whose difference this voucher settles.</summary>
     public long? CashCountId { get; init; }
     public string? CashCountNo { get; init; }
+    /// <summary>The asset disposal whose proceeds / cost the voucher collects / pays (V051).</summary>
+    public long? EquipmentDisposalId { get; init; }
+    public string? EquipmentDisposalNo { get; init; }
+    public long? EquipmentId { get; init; }
+    public string? EquipmentCode { get; init; }
     /// <summary>How the allocation was worked out (V050, <see cref="AllocationBasis"/>); null = not allocated or allocated before V050.</summary>
     public string? AllocationBasis { get; init; }
     public DateOnly? AllocationFrom { get; init; }
@@ -92,6 +97,11 @@ public sealed record CashVoucherInput(string Direction, string Category, long Ba
 {
     /// <summary>The cash count whose difference the voucher settles (V044): OTHER_IN for a surplus, OTHER_OUT for a shortage, amount = the difference.</summary>
     public long? CashCountId { get; init; }
+    /// <summary>
+    /// The asset disposal (biên bản thanh lý, V051) the voucher is for: an other receipt ASSET_SALE collecting its proceeds, or an other payment
+    /// OTHER_OUT of its cost; the amount may not exceed what is still outstanding.
+    /// </summary>
+    public long? EquipmentDisposalId { get; init; }
 }
 
 // persistence
@@ -114,6 +124,8 @@ public interface ICashVoucherRepository
     /// <summary>Deletes the voucher's allocation rows and inserts the new ones; returns the new ids in input order.</summary>
     Task<IReadOnlyList<long>> ReplaceAllocationsAsync(long voucherId, IReadOnlyList<CashVoucherAllocationLine> lines, long userId);
     Task SetAllocationBasisAsync(long voucherId, string? basis, DateOnly? from, DateOnly? to);
+    Task SetEquipmentDisposalAsync(long voucherId, long disposalId);
+    Task<long?> EquipmentDisposalIdAsync(long voucherId);
     Task<CashVoucherAllocationBasisRow?> AllocationBasisAsync(long voucherId);
     /// <summary>
     /// Open projects (planning / active / on hold / completed) of the company in the user's scope, with their weight for the basis: COST / REVENUE =
@@ -133,7 +145,8 @@ public interface ICashVoucherRepository
 /// </summary>
 public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepository finance, IContractRepository contracts, ICurrentUser me,
     IAuthorizationService authz, IDbSession db, IAuditService audit, INumberingService numbering, IAdminRepository admin, IClock clock,
-    StatementLineLink statementLines, ICashCountRepository counts, IBudgetRepository budgets, LedgerPoster ledger)
+    StatementLineLink statementLines, ICashCountRepository counts, IBudgetRepository budgets, LedgerPoster ledger,
+    Equipment.IEquipmentRepository equipment)
 {
     public const int MaxAllocationLines = 50;
 
@@ -221,6 +234,27 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
                         : $"Thiếu quỹ: lập phiếu chi khác (chi khác) đúng {-count.Difference:N0}.");
             }
 
+            Equipment.DisposalMoneyRow? disposal = null;
+            if (input.EquipmentDisposalId is { } disposalId)
+            {
+                if (count is not null) throw ValidationException.For("equipmentDisposalId", "Phiếu xử lý kiểm kê quỹ không gắn với biên bản thanh lý.");
+                disposal = await equipment.DisposalMoneyAsync(me.TenantId, disposalId, forUpdate: true);
+                if (disposal is null || disposal.CompanyId != me.CompanyId) throw ValidationException.For("equipmentDisposalId", "Biên bản thanh lý không tồn tại.");
+                if (target is not null) throw ValidationException.For("category", "Chuyển tiền nội bộ không gắn với biên bản thanh lý.");
+                if (direction == "IN" && category != "ASSET_SALE") throw ValidationException.For("category", "Thu tiền thanh lý tài sản: chọn nội dung 'Thu thanh lý tài sản'.");
+                if (direction == "OUT" && category != "OTHER_OUT") throw ValidationException.For("category", "Chi phí thanh lý tài sản: chọn nội dung 'Chi khác'.");
+                if (date < disposal.DisposalDate) throw ValidationException.For("voucherDate", $"Ngày chứng từ trước ngày thanh lý ({disposal.DisposalDate:dd/MM/yyyy}).");
+                var left = direction == "IN" ? disposal.Proceeds - disposal.Collected : disposal.DisposalCost - disposal.Paid;
+                if (left <= 0)
+                    throw new BusinessRuleException("DISPOSAL_SETTLED", direction == "IN"
+                        ? $"Biên bản {disposal.DisposalNo} không còn giá trị thu hồi phải thu."
+                        : $"Biên bản {disposal.DisposalNo} không còn chi phí thanh lý phải chi.");
+                if (input.Amount > left)
+                    throw ValidationException.For("amount", direction == "IN"
+                        ? $"Vượt số còn phải thu của biên bản {disposal.DisposalNo} ({left:N0})."
+                        : $"Vượt chi phí thanh lý còn phải chi của biên bản {disposal.DisposalNo} ({left:N0}).");
+            }
+
             var sides = new List<(long, string)> { (source.Id, direction) };
             if (target is not null) sides.Add((target.Id, "IN"));
             var line = input.StatementLineId is { } lineId ? await statementLines.LockAsync(lineId, sides, input.Amount, date, "voucherDate") : null;
@@ -244,9 +278,10 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
                     line is not null && line.BankAccountId == target.Id ? "STATEMENT_IMPORT" : "MANUAL", null, null) { CashVoucherId = voucherId }, me.UserId);
             if (line is not null) await statementLines.LinkAsync(line, line.BankAccountId == source.Id ? txnId : targetTxnId!.Value);
             if (count is not null) await counts.SetSettlementAsync(count.Id, voucherId, me.UserId);
+            if (disposal is not null) await repo.SetEquipmentDisposalAsync(voucherId, disposal.Id);
             await audit.WriteAsync("CREATE", "pay.CashVoucher", voucherId, null,
                 new { no, direction, category, account = source.AccountCode, target = target?.AccountCode, date, input.Amount, input.PartnerId, reference,
-                      txnId, targetTxnId, statementLineId = line?.Id, cashCountId = count?.Id });
+                      txnId, targetTxnId, statementLineId = line?.Id, cashCountId = count?.Id, equipmentDisposalId = disposal?.Id });
             return voucherId;
         });
         return await DetailAsync(id);
@@ -443,8 +478,13 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
         var d = (await repo.GetAsync(me.TenantId, id))!;
         var count = await counts.BySettlementAsync(id);
         var basis = await repo.AllocationBasisAsync(id);
+        var disposal = await repo.EquipmentDisposalIdAsync(id) is { } did ? await equipment.DisposalMoneyAsync(me.TenantId, did) : null;
         return d with
         {
+            EquipmentDisposalId = disposal?.Id,
+            EquipmentDisposalNo = disposal?.DisposalNo,
+            EquipmentId = disposal?.EquipmentId,
+            EquipmentCode = disposal?.EquipmentCode,
             AllocationBasis = basis?.AllocationBasis,
             AllocationFrom = basis?.AllocationFrom,
             AllocationTo = basis?.AllocationTo,

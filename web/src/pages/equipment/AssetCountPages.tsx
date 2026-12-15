@@ -14,7 +14,7 @@ import { useCan } from '../../hooks/usePermission';
 import { useListState } from '../../hooks/useListState';
 import { Info, today } from '../../modules/purchasing/shared';
 import { WarehouseSelect } from '../../modules/equipment/AssetPickers';
-import { countLineError } from '../../modules/equipment/assets';
+import { countLineError, RESOLUTION_ACTIONS, resolutionActions, resolutionErrors } from '../../modules/equipment/assets';
 import { assetCountApi, equipmentApi } from '../../services/operationsApi';
 import { HttpError } from '../../services/http';
 import { useCrumb } from '../../stores/breadcrumbStore';
@@ -88,6 +88,7 @@ export default function AssetCountListPage() {
     { key: 'diff', header: 'Chênh lệch', hideBelow: 'md', cell: r => (r.missing || r.elsewhere || r.conditionChanged
       ? <span className="text-sm">{[r.missing && `${r.missing} không thấy`, r.elsewhere && `${r.elsewhere} ở nơi khác`, r.conditionChanged && `${r.conditionChanged} đổi tình trạng`].filter(Boolean).join(' · ')}</span>
       : <span className="text-ink-muted">Không</span>) },
+    { key: 'open', header: 'Chưa xử lý', align: 'right', hideBelow: 'lg', cell: r => (r.unresolved ? <Badge tone="warning">{r.unresolved}</Badge> : <span className="text-ink-muted">–</span>) },
     { key: 'st', header: 'Trạng thái', cell: r => <LabelBadge map={assetCountStatus} status={r.status} dot /> },
   ];
   return (
@@ -123,7 +124,9 @@ export default function AssetCountListPage() {
 }
 
 // ------------------------------------------------------------------ detail
-function CountLine({ c, l, editable, onSaved }: { c: AssetCountDetail; l: AssetCountLineDto; editable: boolean; onSaved: (x: AssetCountDetail) => void }) {
+function CountLine({ c, l, editable, onSaved, onResolve }: {
+  c: AssetCountDetail; l: AssetCountLineDto; editable: boolean; onSaved: (x: AssetCountDetail) => void; onResolve?: (l: AssetCountLineDto) => void;
+}) {
   const [f, setF] = useState({ result: l.result ?? '', condition: l.actualCondition ?? '', note: l.note ?? '' });
   const [err, setErr] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -146,7 +149,12 @@ function CountLine({ c, l, editable, onSaved }: { c: AssetCountDetail; l: AssetC
         </div>
         {!editable && (l.result ? <div className="text-right"><LabelBadge map={assetCountResult} status={l.result} />
           {l.conditionChanged && <Badge tone="warning" className="ml-1">Đổi tình trạng: {equipmentCondition[l.actualCondition!]?.label}</Badge>}
-          {l.note && <p className="mt-1 text-xs text-ink-muted">{l.note}</p>}</div> : <Badge>Chưa kiểm</Badge>)}
+          {l.note && <p className="mt-1 text-xs text-ink-muted">{l.note}</p>}
+          {l.resolvedAction ? <p className="mt-1 text-xs text-success">Đã xử lý: {RESOLUTION_ACTIONS[l.resolvedAction] ?? l.resolvedAction}{l.resolutionNote ? ` – ${l.resolutionNote}` : ''}
+            <span className="block text-ink-muted">{l.resolvedByName} · {fmtDateTime(l.resolvedAt!)}</span></p>
+            : c.status === 'COMPLETED' && l.hasDifference && (onResolve
+              ? <Button size="sm" variant="secondary" className="mt-1" onClick={() => onResolve(l)} aria-label={`Xử lý chênh lệch ${l.equipmentCode}`}>Xử lý</Button>
+              : <Badge tone="warning" className="mt-1">Chưa xử lý</Badge>)}</div> : <Badge>Chưa kiểm</Badge>)}
       </div>
       {editable && (
         <div className="mt-2 grid gap-2 sm:grid-cols-[10rem_10rem_1fr_auto] sm:items-start">
@@ -165,12 +173,58 @@ function CountLine({ c, l, editable, onSaved }: { c: AssetCountDetail; l: AssetC
   );
 }
 
+function ResolveDialog({ c, line, onClose, onSaved }: { c: AssetCountDetail; line?: AssetCountLineDto; onClose: () => void; onSaved: (x: AssetCountDetail) => void }) {
+  const [f, setF] = useState({ action: '', warehouseId: '', note: '' });
+  const [errs, setErrs] = useState<Record<string, string>>({});
+  const [err, setErr] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const actions = line ? resolutionActions(line) : [];
+  useLayoutEffect(() => {
+    if (line) { setF({ action: actions.length === 1 ? actions[0] : '', warehouseId: '', note: '' }); setErrs({}); setErr(undefined); }
+  }, [line]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!line) return null;
+  const save = async () => {
+    const e = resolutionErrors(f); setErrs(e);
+    if (Object.keys(e).length) return;
+    setBusy(true); setErr(undefined);
+    try {
+      onSaved(await assetCountApi.resolve(c.id, line.id, { action: f.action, warehouseId: f.action === 'TRANSFER' ? Number(f.warehouseId) : null, note: f.note.trim() || null }));
+      toast.success('Đã xử lý chênh lệch.');
+    } catch (x) { setErr(errText(x)); } finally { setBusy(false); }
+  };
+  const found = line.result ? assetCountResult[line.result]?.label : '';
+  return (
+    <Modal open onClose={onClose} size="md" title={`Xử lý chênh lệch – ${line.equipmentCode}`}
+      description={`${line.equipmentName} · kiểm kê: ${found}${line.conditionChanged ? `, tình trạng ${equipmentCondition[line.actualCondition!]?.label}` : ''}${line.note ? ` · ${line.note}` : ''}`}
+      footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={busy} onClick={save}>Xác nhận xử lý</Button></>}>
+      {err && <Alert tone="danger" className="mb-3">{err}</Alert>}
+      {line.equipmentStatus !== 'ACTIVE' && <Alert tone="info" className="mb-3">Tài sản đã thanh lý – chỉ ghi nhận đóng chênh lệch, không điều chỉnh sổ.</Alert>}
+      <div className="grid gap-4">
+        <Field label="Cách xử lý" required error={errs.action}>
+          <Select value={f.action} invalid={!!errs.action} onChange={e => { setF({ ...f, action: e.target.value }); setErrs({}); }}>
+            <option value="">Chọn…</option>{actions.map(a => <option key={a} value={a}>{RESOLUTION_ACTIONS[a]}</option>)}
+          </Select>
+        </Field>
+        {f.action === 'TRANSFER' && <Field label="Kho đang giữ tài sản" required error={errs.warehouseId}
+          hint={line.conditionChanged ? 'Tình trạng thực tế cũng được cập nhật theo kiểm kê.' : undefined}>
+          <WarehouseSelect value={f.warehouseId} invalid={!!errs.warehouseId} placeholder="Chọn kho…" onChange={v => setF({ ...f, warehouseId: v })} />
+        </Field>}
+        {f.action === 'DISPOSE' && <Alert tone="warning">Lập biên bản thanh lý hình thức “{disposalMethod.LOSS}” ngày hôm nay: tài sản chuyển sang đã thanh lý, giá trị còn lại ghi nhận tổn thất.</Alert>}
+        <Field label="Ghi chú / lý do" required={f.action === 'DISPOSE' || f.action === 'NO_ACTION'} error={errs.note}>
+          <Textarea rows={3} maxLength={500} value={f.note} invalid={!!errs.note} onChange={e => setF({ ...f, note: e.target.value })} />
+        </Field>
+      </div>
+    </Modal>
+  );
+}
+
 export function AssetCountDetailPage() {
   const id = Number(useParams().id);
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['asset-count', id], queryFn: () => assetCountApi.get(id), enabled: Number.isFinite(id) });
   const canManage = useCan(P.eqp.manage);
   const [dlg, setDlg] = useState<null | 'complete' | 'cancel'>(null);
+  const [resolving, setResolving] = useState<AssetCountLineDto>();
   const [show, setShow] = useState('ALL');
   const [conclusion, setConclusion] = useState('');
   const [err, setErr] = useState<string>();
@@ -199,8 +253,11 @@ export function AssetCountDetailPage() {
           {editable && <Button icon={<CheckCircle2 className="h-4 w-4" />} onClick={() => { setConclusion(c.conclusion ?? ''); setErr(undefined); setDlg('complete'); }}>Hoàn thành kiểm kê</Button>}
         </>} />
       {c.status === 'CANCELLED' && <Alert tone="info" className="mb-4">Biên bản đã hủy{c.cancelReason ? `: ${c.cancelReason}` : '.'}</Alert>}
-      {c.status === 'COMPLETED' && (c.missing > 0 || c.elsewhere > 0 || c.conditionChanged > 0) && <Alert tone="warning" className="mb-4">
-        Kiểm kê có chênh lệch. Hệ thống không tự sửa tài sản – xử lý từng trường hợp trên hồ sơ tài sản (chuyển kho, đổi tình trạng, {disposalMethod.LOSS.toLowerCase()} → thanh lý).</Alert>}
+      {c.status === 'COMPLETED' && c.unresolved > 0 && <Alert tone="warning" className="mb-4">
+        Còn {c.unresolved} chênh lệch chưa xử lý. Hệ thống không tự sửa tài sản – bấm “Xử lý” ở từng tài sản: chuyển kho về nơi tìm thấy, đổi tình trạng,
+        thanh lý ({disposalMethod.LOSS.toLowerCase()}) hoặc ghi lý do không điều chỉnh.</Alert>}
+      {c.status === 'COMPLETED' && c.unresolved === 0 && (c.missing > 0 || c.elsewhere > 0 || c.conditionChanged > 0) && <Alert tone="success" className="mb-4">
+        Mọi chênh lệch của biên bản đã được xử lý.</Alert>}
       <Card className="mb-4"><CardBody><dl className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
         <Info label="Tài sản cần kiểm"><span className="tabular-nums">{c.lines.length}</span></Info>
         <Info label="Đã kiểm"><span className="tabular-nums">{c.checked}</span></Info>
@@ -219,8 +276,9 @@ export function AssetCountDetailPage() {
           actions={<Select aria-label="Hiển thị" value={show} onChange={e => setShow(e.target.value)} className="w-44">
             <option value="ALL">Tất cả</option><option value="TODO">Chưa kiểm</option><option value="DIFF">Có chênh lệch</option></Select>} />
         {lines.length === 0 ? <EmptyState title="Không có tài sản phù hợp" /> : <ul className="divide-y divide-line">
-          {lines.map(l => <CountLine key={`${l.id}-${l.checkedAt ?? ''}`} c={c} l={l} editable={editable} onSaved={put} />)}</ul>}
+          {lines.map(l => <CountLine key={`${l.id}-${l.checkedAt ?? ''}`} c={c} l={l} editable={editable} onSaved={put} onResolve={canManage ? setResolving : undefined} />)}</ul>}
       </Card>
+      <ResolveDialog c={c} line={resolving} onClose={() => setResolving(undefined)} onSaved={x => { put(x); setResolving(undefined); qc.invalidateQueries({ queryKey: ['equipment'] }); }} />
       <Modal open={dlg === 'complete'} onClose={() => setDlg(null)} size="md" title="Hoàn thành kiểm kê"
         description="Biên bản được chốt, không sửa được nữa. Tài sản không tự thay đổi theo kết quả kiểm kê."
         footer={<><Button variant="secondary" onClick={() => setDlg(null)}>Hủy</Button><Button loading={busy} disabled={unchecked > 0} onClick={complete}>Hoàn thành</Button></>}>

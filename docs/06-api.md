@@ -372,6 +372,20 @@ Chỉ thao tác trên bảo lãnh còn hiệu lực (`GUARANTEE_CLOSED`). Dự �
 
 Mã lỗi: 422 `NOT_ALLOCATABLE`, `NO_ALLOCATION_BASIS` (không dự án nào có căn cứ khác 0), `TOO_MANY_PROJECTS`, `NOT_CASH_FUND`, `BANK_ACCOUNT_CLOSED`; 409 `CONCURRENCY_CONFLICT`; 400 tỷ lệ / tỷ giá / kỳ / tần suất không hợp lệ, người phụ trách không hợp lệ. Nhật ký: phân bổ ghi cả cách và tỷ lệ; biên bản ghi loại tiền và tỷ giá; `pay.CashCountSchedule` CREATE / UPDATE. Nhắc kiểm kê: tác vụ hệ thống 12 giờ một lần, mỗi kỳ (cuối tháng / quý / năm) gửi tối đa 2 thông báo cho người phụ trách (không có thì người lập lịch): *đến hạn* từ 2 ngày trước cuối kỳ, *quá hạn* sau 5 ngày; kỳ được coi là đã kiểm kê khi có biên bản ngày từ 4 ngày trước cuối kỳ trở đi.
 
+## Khấu hao theo kỳ, thanh lý gắn phiếu thu / chi, xử lý chênh lệch kiểm kê (V051)
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/equipment-depreciation[?year=]` – các lần trích (mới nhất trước), năm 1900–2200 | `eqp.equipment.view` |
+| GET | `/api/equipment-depreciation/{id}` – lần trích + từng tài sản (lũy kế đầu kỳ, trích kỳ này, lũy kế cuối kỳ, giá trị còn lại, phần dự án theo ngày) + `canCancel` | `eqp.equipment.view` |
+| GET | `/api/equipment-depreciation/periods` – kỳ kế toán để chọn | `eqp.equipment.manage` |
+| POST | `/api/equipment-depreciation/preview` `{fiscalPeriodId, postToProjects, note?}` – chỉ tính, không ghi | `eqp.equipment.manage` |
+| POST | `/api/equipment-depreciation` (cùng nội dung) – trích, ghi bút toán dự án ngày cuối kỳ | `eqp.equipment.manage` (+ phạm vi dự án nhận chi phí) |
+| POST | `/api/equipment-depreciation/{id}/cancel` `{reason}` – chỉ lần trích mới nhất, kỳ chưa khóa; đảo bút toán dự án ngày hôm nay | `eqp.equipment.manage` |
+| POST | `/api/cash-vouchers` nhận thêm `equipmentDisposalId` – thu `ASSET_SALE` / chi `OTHER_OUT` cho biên bản thanh lý. Chi tiết phiếu trả `equipmentDisposalId`, `equipmentDisposalNo`, `equipmentId`, `equipmentCode`. Chi tiết tài sản: `disposal` thêm `collected`, `paid`, `proceedsOutstanding`, `costOutstanding`, `entries[{step, debit, credit, amount}]` (định khoản gợi ý TT200) và `depreciations[]` | `pay.bank.manage` |
+| POST | `/api/asset-counts/{id}/lines/{lineId}/resolve` `{action: TRANSFER\|CONDITION\|DISPOSE\|NO_ACTION, warehouseId?, note?}` – biên bản đã hoàn thành; danh sách / chi tiết trả `unresolved`, dòng trả `resolvedAction`, `resolutionNote`, `resolvedAt`, `resolvedByName`, `equipmentStatus`, `hasDifference` | `eqp.equipment.manage` |
+
+Mã lỗi: 409 `DEPRECIATION_EXISTS` (kỳ đã trích), `CONCURRENCY_CONFLICT`; 422 `LATER_RUN_EXISTS` (đã trích kỳ sau – trích / hủy theo thứ tự), `PERIOD_CLOSED`, `PERIOD_NOT_ENDED`, `NOTHING_TO_DEPRECIATE`, `DISPOSAL_SETTLED` (đã thu / chi đủ), `INVALID_STATUS`, `ALREADY_RESOLVED`, `NO_DIFFERENCE`; 400 số tiền vượt số còn lại, sai chiều / nội dung, ngày trước ngày thanh lý, ngày thanh lý trong kỳ đã trích khấu hao, thiếu kho / lý do.
+
 ## Phiếu yêu cầu thanh toán chi phí – `/api/expense-requests`
 | Method | Đường dẫn | Quyền |
 |---|---|---|

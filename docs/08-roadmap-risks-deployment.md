@@ -29,7 +29,7 @@
 - **Serial**: theo dõi theo **lô** (số lô, hạn dùng); chưa quản lý từng số serial.
 - **Đơn vị tính**: chứng từ kho dùng **đơn vị cơ sở** của vật tư; dòng PO khác đơn vị cơ sở bị từ chối khi nhập (chưa có quy đổi ĐVT).
 - **Giá vốn**: bình quân gia quyền di động theo (kho, vật tư, lô). Kiểm kê thừa được ghi theo giá bình quân hiện tại (0 nếu kho đã hết hàng đó).
-- **Thiết bị**: chưa tính khấu hao; đơn giá ngày khi điều động chỉ để tham chiếu, **không tự ghi chi phí**; chi phí bảo dưỡng lưu ở hồ sơ thiết bị, muốn tính vào dự án phải ghi một khoản chi phí vận hành. Chi phí vận hành không sửa – chỉ đảo bút toán.
+- **Thiết bị**: khấu hao trích theo kỳ từ V051 (đường thẳng theo tháng tròn, không hỗ trợ số dư giảm dần / theo sản lượng; tài sản thuê không khấu hao); trước V051 chưa tính khấu hao; đơn giá ngày khi điều động chỉ để tham chiếu, **không tự ghi chi phí**; chi phí bảo dưỡng lưu ở hồ sơ thiết bị, muốn tính vào dự án phải ghi một khoản chi phí vận hành. Chi phí vận hành không sửa – chỉ đảo bút toán.
 - **Nâng cấp quyền**: quyền mới đưa vào mẫu vai trò hệ thống có sẵn qua migration `V005__phase4_role_grants.sql` (chạy một lần; quyền quản trị viên đã gỡ không bị cấp lại).
 
 ### 1b. Giới hạn đã biết của giai đoạn 5
@@ -143,6 +143,13 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 - Lợi nhuận danh mục lấy từ ảnh chụp lợi nhuận gần nhất; dự án chưa có ngân sách và chưa có chi phí không được tính vào số dự báo.
 - Ma trận mức tự chủ chỉ hạ mức thực thi; không có “nâng mức tạm thời”. Agent tổng hợp chưa có eval suite riêng (công cụ chỉ đọc, dùng lại kiểm thử của dịch vụ).
 - 22 sự kiện `Project.RiskEscalated` trên CSDL dev sinh ra trước khi sửa quy tắc “lần đánh giá định kỳ đầu là mốc nền” vẫn còn (đầu ra thật của hệ thống, không xóa).
+
+### 1o. Giới hạn đã biết của tài sản – tài chính V047–V051
+- **Không có sổ cái kế toán**: định khoản thanh lý chỉ là gợi ý để nhập vào phần mềm kế toán; khấu hao chỉ ghi vào sổ chi phí dự án (phần phân bổ), không ghi bút toán 214/627/642.
+- **Khấu hao**: phương pháp đường thẳng theo tháng tròn; đổi nguyên giá / thời gian sử dụng sau khi đã trích thì kỳ sau trích bù / trích ít hơn theo lũy kế mới (không điều chỉnh hồi tố kỳ đã trích). Chỉ hủy được lần trích mới nhất khi kỳ chưa khóa.
+- **Bảng kê GTGT đầu ra**: bảng kê nội bộ để đối chiếu, xuất CSV / in; không nộp trực tiếp cho cơ quan thuế, không phải tờ khai XML.
+- **Kết nối API ngân hàng**: khung kết nối, lưu khóa và lịch lấy sao kê đã có (V049); **bộ chuyển đổi riêng cho từng ngân hàng cần đặc tả API của ngân hàng** (hợp đồng dịch vụ, môi trường thử) – chưa có ngân hàng nào được nối thật.
+- **Rollback mất dữ liệu**: V049 (cấu hình / lịch sử kết nối), V050 (cách phân bổ, tỷ lệ, tỷ giá, lịch kiểm kê), V051 (lịch sử lần trích đã hủy, liên kết phiếu ↔ thanh lý, cách xử lý chênh lệch) – xem 03.
 
 ## 2. Rủi ro & biện pháp
 

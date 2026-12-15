@@ -110,7 +110,9 @@ public sealed class EquipmentRepository(IDbSession db) : RepositoryBase(db), IEq
 
     private const string DisposalSelect = """
         SELECT d.Id, d.DisposalNo, d.DisposalDate, d.Method, d.BuyerPartnerId, bp.PartnerName AS BuyerName, d.Proceeds, d.DisposalCost, d.OriginalCost,
-               d.AccumulatedDepreciation, d.BookValue, d.GainLoss, d.Reason, d.Members, d.CreatedAt, u.FullName AS CreatedByName
+               d.AccumulatedDepreciation, d.BookValue, d.GainLoss, d.Reason, d.Members, d.CreatedAt, u.FullName AS CreatedByName,
+               ISNULL((SELECT SUM(v.Amount) FROM pay.CashVoucher v WHERE v.EquipmentDisposalId = d.Id AND v.Status = N'POSTED' AND v.Direction = N'IN'), 0) AS Collected,
+               ISNULL((SELECT SUM(v.Amount) FROM pay.CashVoucher v WHERE v.EquipmentDisposalId = d.Id AND v.Status = N'POSTED' AND v.Direction = N'OUT'), 0) AS Paid
         FROM eqp.Disposal d LEFT JOIN core.Partner bp ON bp.Id = d.BuyerPartnerId LEFT JOIN core.AppUser u ON u.Id = d.CreatedBy
         """;
 
@@ -174,6 +176,29 @@ public sealed class EquipmentRepository(IDbSession db) : RepositoryBase(db), IEq
         return h is null || d is null ? null : new DisposalPrintDto(h.CompanyName, h.CompanyAddress, h.CompanyTaxCode, h.EquipmentCode, h.EquipmentName,
             h.EquipmentType, h.Model, h.SerialNo, h.PlateNo, h.PurchaseDate, h.UsefulLifeMonths, h.ContractNo, d);
     }
+
+    public Task<DisposalMoneyRow?> DisposalMoneyAsync(long tenantId, long disposalId, bool forUpdate = false) =>
+        FirstAsync<DisposalMoneyRow?>($"""
+            SELECT d.Id, d.CompanyId, d.EquipmentId, d.DisposalNo, e.EquipmentCode, d.Method, d.DisposalDate, d.Proceeds, d.DisposalCost,
+                   ISNULL((SELECT SUM(v.Amount) FROM pay.CashVoucher v WHERE v.EquipmentDisposalId = d.Id AND v.Status = N'POSTED' AND v.Direction = N'IN'), 0) AS Collected,
+                   ISNULL((SELECT SUM(v.Amount) FROM pay.CashVoucher v WHERE v.EquipmentDisposalId = d.Id AND v.Status = N'POSTED' AND v.Direction = N'OUT'), 0) AS Paid
+            FROM eqp.Disposal d {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} JOIN eqp.Equipment e ON e.Id = d.EquipmentId
+            WHERE d.TenantId = @tenantId AND d.Id = @disposalId
+            """, new { tenantId, disposalId });
+
+    public async Task<IReadOnlyList<EquipmentDepreciationDto>> DepreciationsAsync(long equipmentId) =>
+        (await QueryAsync<EquipmentDepreciationDto>("""
+            SELECT r.Id AS RunId, fp.PeriodCode, fp.StartDate, fp.EndDate, d.Amount, d.AccumulatedAmount,
+                   ISNULL((SELECT SUM(a.Amount) FROM eqp.DepreciationAllocation a WHERE a.DepreciationId = d.Id), 0) AS ProjectAmount
+            FROM eqp.Depreciation d JOIN eqp.DepreciationRun r ON r.Id = d.RunId JOIN core.FiscalPeriod fp ON fp.Id = r.FiscalPeriodId
+            WHERE d.EquipmentId = @equipmentId AND r.Status = N'POSTED' ORDER BY fp.StartDate DESC
+            """, new { equipmentId })).ToList();
+
+    public Task<DateOnly?> LastDepreciatedEndAsync(long equipmentId) =>
+        FirstAsync<DateOnly?>("""
+            SELECT TOP 1 fp.EndDate FROM eqp.Depreciation d JOIN eqp.DepreciationRun r ON r.Id = d.RunId JOIN core.FiscalPeriod fp ON fp.Id = r.FiscalPeriodId
+            WHERE d.EquipmentId = @equipmentId AND r.Status = N'POSTED' ORDER BY fp.EndDate DESC
+            """, new { equipmentId });
 
     public async Task<bool> CodeExistsAsync(long companyId, string code, long? excludeId) =>
         await ScalarAsync<int>("SELECT COUNT(*) FROM eqp.Equipment WHERE CompanyId = @companyId AND EquipmentCode = @code AND (@excludeId IS NULL OR Id <> @excludeId)",

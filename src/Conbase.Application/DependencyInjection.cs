@@ -87,6 +87,7 @@ public static class DependencyInjection
         services.AddScoped<Construction.FieldIssueService>();
         services.AddScoped<Equipment.EquipmentService>();
         services.AddScoped<Equipment.AssetCountService>();
+        services.AddScoped<Equipment.DepreciationService>();
         services.AddScoped<Documents.PortalFileService>();
         services.AddScoped<Finance.FinanceAccess>();
         services.AddScoped<Finance.AcceptanceService>();

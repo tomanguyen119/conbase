@@ -173,6 +173,7 @@ export const ledgerSource: Record<string, string> = {
   PO: 'Đơn mua hàng', CONTRACT: 'Hợp đồng', VARIATION: 'Phát sinh', STOCK: 'Chứng từ kho', EQUIPMENT: 'Thiết bị', ACCEPTANCE: 'Nghiệm thu',
   PAYMENT: 'Lệnh chi', RECEIPT: 'Thu tiền', RECEIPT_VOUCHER: 'Phiếu thu', LABOR: 'Chi phí nhân công', SETTLEMENT: 'Quyết toán',
   AP_INVOICE: 'Hóa đơn mua vào', EXPENSE: 'Phiếu chi phí', AR_INVOICE: 'Hóa đơn bán ra', CASH_VOUCHER: 'Phiếu chi khác',
+  EQUIPMENT_DEPRECIATION: 'Khấu hao thiết bị',
 };
 
 // ---- phase 4: warehouse, construction, equipment ----
@@ -223,6 +224,7 @@ export const disposalMethod: Record<string, string> = {
   SALE: 'Bán thanh lý', SCRAP: 'Hủy bỏ / bán phế liệu', TRANSFER: 'Chuyển giao cho đơn vị khác', LOSS: 'Mất / tổn thất', RETURN_OWNER: 'Trả lại bên cho thuê',
 };
 export const transferType: Record<string, string> = { RECEIVE: 'Nhập kho', TRANSFER: 'Chuyển kho', RETURN: 'Thu hồi từ dự án về kho' };
+export const depreciationStatus: L = { POSTED: { label: 'Đã trích', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' } };
 export const assetCountStatus: L = { DRAFT: { label: 'Đang kiểm kê', tone: 'warning' }, COMPLETED: { label: 'Đã hoàn thành', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' } };
 export const assetCountResult: L = { FOUND: { label: 'Có mặt', tone: 'success' }, MISSING: { label: 'Không tìm thấy', tone: 'danger' }, ELSEWHERE: { label: 'Ở nơi khác', tone: 'warning' } };
 export const costType: Record<string, string> = { FUEL: 'Nhiên liệu', RENTAL: 'Thuê máy', REPAIR: 'Sửa chữa', OPERATOR: 'Nhân công vận hành', TRANSPORT: 'Vận chuyển', OTHER: 'Khác' };

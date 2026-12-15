@@ -154,6 +154,8 @@ const LiquidationPrintPage = lazy(() => import('./pages/finance/LiquidationPages
 const AssetCountListPage = lazy(() => import('./pages/equipment/AssetCountPages'));
 const AssetCountDetailPage = lazy(() => import('./pages/equipment/AssetCountPages').then(m => ({ default: m.AssetCountDetailPage })));
 const AssetCountPrintPage = lazy(() => import('./pages/equipment/AssetCountPages').then(m => ({ default: m.AssetCountPrintPage })));
+const DepreciationListPage = lazy(() => import('./pages/equipment/DepreciationPages'));
+const DepreciationDetailPage = lazy(() => import('./pages/equipment/DepreciationPages').then(m => ({ default: m.DepreciationDetailPage })));
 const DisposalPrintPage = lazy(() => import('./pages/equipment/AssetCountPages').then(m => ({ default: m.DisposalPrintPage })));
 const TenderResultsPage = lazy(() => import('./pages/tenders/TenderResultsPage').then(m => ({ default: m.TenderResultsPage })));
 const CashCountPrintPage = lazy(() => import('./pages/finance/CashCountPages').then(m => ({ default: m.CashCountPrintPage })));
@@ -324,6 +326,8 @@ const router = createBrowserRouter([
         { path: 'equipment/:id', element: S(<Gate perm={P.eqp.view}><EquipmentDetailPage /></Gate>) },
         { path: 'asset-counts', element: S(<Gate perm={P.eqp.view}><AssetCountListPage /></Gate>) },
         { path: 'asset-counts/:id', element: S(<Gate perm={P.eqp.view}><AssetCountDetailPage /></Gate>) },
+        { path: 'equipment-depreciation', element: S(<Gate perm={P.eqp.view}><DepreciationListPage /></Gate>) },
+        { path: 'equipment-depreciation/:id', element: S(<Gate perm={P.eqp.view}><DepreciationDetailPage /></Gate>) },
         { path: 'acceptances', element: S(<Gate perm={P.acp.view}><AcceptanceListPage /></Gate>) },
         ...acceptanceViews.map(v => ({ path: v.path.slice(1), element: S(<Gate perm={P.acp.view}><AcceptanceListPage key={v.key} view={v} /></Gate>) })),
         { path: 'acceptances/:id', element: S(<Gate perm={P.acp.view}><AcceptanceDetailPage /></Gate>) },

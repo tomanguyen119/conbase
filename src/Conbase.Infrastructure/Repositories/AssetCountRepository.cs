@@ -24,7 +24,10 @@ public sealed class AssetCountRepository(IDbSession db) : RepositoryBase(db), IA
                    (SELECT COUNT(*) FROM eqp.AssetCountLine l WHERE l.CountId = c.Id AND l.Result = N'MISSING') AS Missing,
                    (SELECT COUNT(*) FROM eqp.AssetCountLine l WHERE l.CountId = c.Id AND l.Result = N'ELSEWHERE') AS Elsewhere,
                    (SELECT COUNT(*) FROM eqp.AssetCountLine l WHERE l.CountId = c.Id AND l.Result IN (N'FOUND', N'ELSEWHERE')
-                       AND l.ActualCondition IS NOT NULL AND l.ActualCondition <> l.ExpectedCondition) AS ConditionChanged
+                       AND l.ActualCondition IS NOT NULL AND l.ActualCondition <> l.ExpectedCondition) AS ConditionChanged,
+                   (SELECT COUNT(*) FROM eqp.AssetCountLine l WHERE l.CountId = c.Id AND c.Status = N'COMPLETED' AND l.ResolvedAction IS NULL
+                       AND (l.Result IN (N'MISSING', N'ELSEWHERE') OR (l.Result = N'FOUND' AND l.ActualCondition IS NOT NULL
+                            AND l.ActualCondition <> l.ExpectedCondition))) AS Unresolved
             {from} WHERE {where} ORDER BY c.CountDate DESC, c.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
             """, p);
         return new PagedResult<AssetCountListItem>(items.ToList(), q.Page, q.PageSize, total);
@@ -47,10 +50,11 @@ public sealed class AssetCountRepository(IDbSession db) : RepositoryBase(db), IA
             SELECT l.Id, l.EquipmentId, e.EquipmentCode, e.EquipmentName, e.EquipmentType, e.Model, e.SerialNo, e.PlateNo, e.OwnershipType,
                    CASE WHEN e.OwnershipType = N'OWNED' THEN e.PurchaseCost ELSE 0 END AS OriginalCost, l.ExpectedWarehouseId,
                    ew.WarehouseName AS ExpectedWarehouseName, l.ExpectedProjectId, ep.ProjectCode AS ExpectedProjectCode, l.ExpectedCondition, l.Result,
-                   l.ActualCondition, l.Note, l.CheckedAt, ku.FullName AS CheckedByName
+                   l.ActualCondition, l.Note, l.CheckedAt, ku.FullName AS CheckedByName, l.ResolvedAction, l.ResolutionNote, l.ResolvedAt,
+                   ru.FullName AS ResolvedByName, e.Status AS EquipmentStatus
             FROM eqp.AssetCountLine l JOIN eqp.AssetCount c ON c.Id = l.CountId JOIN eqp.Equipment e ON e.Id = l.EquipmentId
                  LEFT JOIN inv.Warehouse ew ON ew.Id = l.ExpectedWarehouseId LEFT JOIN prj.Project ep ON ep.Id = l.ExpectedProjectId
-                 LEFT JOIN core.AppUser ku ON ku.Id = l.CheckedBy
+                 LEFT JOIN core.AppUser ku ON ku.Id = l.CheckedBy LEFT JOIN core.AppUser ru ON ru.Id = l.ResolvedBy
             WHERE l.CountId = @id AND c.TenantId = @tenantId AND c.CompanyId = @companyId ORDER BY e.EquipmentCode, l.Id;
             """, new { tenantId, companyId, id });
         var h = await g.ReadFirstOrDefaultAsync<Head>();
@@ -62,7 +66,7 @@ public sealed class AssetCountRepository(IDbSession db) : RepositoryBase(db), IA
 
     public Task<AssetCountRow?> RowAsync(long tenantId, long companyId, long id, bool forUpdate = false) =>
         FirstAsync<AssetCountRow?>($"""
-            SELECT Id, Status, WarehouseId, ProjectId, CountDate FROM eqp.AssetCount {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")}
+            SELECT Id, Status, WarehouseId, ProjectId, CountDate, CountNo FROM eqp.AssetCount {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")}
             WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @id
             """, new { tenantId, companyId, id });
 
@@ -103,4 +107,16 @@ public sealed class AssetCountRepository(IDbSession db) : RepositoryBase(db), IA
             UPDATE eqp.AssetCount SET Status = N'CANCELLED', CancelReason = @reason, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
             WHERE Id = @id AND Status = N'DRAFT'
             """, new { id, reason, userId }) == 1;
+
+    public Task<AssetCountLineRow?> LineAsync(long countId, long lineId) =>
+        FirstAsync<AssetCountLineRow?>("""
+            SELECT l.Id, l.EquipmentId, l.ExpectedCondition, l.Result, l.ActualCondition, l.ResolvedAction, e.OwnershipType
+            FROM eqp.AssetCountLine l JOIN eqp.Equipment e ON e.Id = l.EquipmentId WHERE l.CountId = @countId AND l.Id = @lineId
+            """, new { countId, lineId });
+
+    public async Task<bool> ResolveLineAsync(long countId, long lineId, string action, string? note, long userId) =>
+        await ExecAsync("""
+            UPDATE eqp.AssetCountLine SET ResolvedAction = @action, ResolutionNote = @note, ResolvedAt = SYSUTCDATETIME(), ResolvedBy = @userId
+            WHERE Id = @lineId AND CountId = @countId AND ResolvedAction IS NULL
+            """, new { countId, lineId, action, note, userId }) == 1;
 }

@@ -171,4 +171,10 @@ public sealed class CashVoucherRepository(IDbSession db) : RepositoryBase(db), I
             ORDER BY p.ProjectCode
             """, dp)).ToList();
     }
+
+    public Task SetEquipmentDisposalAsync(long voucherId, long disposalId) =>
+        ExecAsync("UPDATE pay.CashVoucher SET EquipmentDisposalId = @disposalId WHERE Id = @voucherId", new { voucherId, disposalId });
+
+    public Task<long?> EquipmentDisposalIdAsync(long voucherId) =>
+        FirstAsync<long?>("SELECT EquipmentDisposalId FROM pay.CashVoucher WHERE Id = @voucherId", new { voucherId });
 }

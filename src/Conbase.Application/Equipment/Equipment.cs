@@ -37,12 +37,47 @@ public sealed record EquipmentDetail(long Id, string EquipmentCode, string Equip
     /// or without a purchase date / useful life.</summary>
     public decimal AccumulatedDepreciation { get; init; }
     public decimal BookValue { get; init; }
+    /// <summary>Depreciation posted by period (V051, posted runs only), newest first.</summary>
+    public IReadOnlyList<EquipmentDepreciationDto> Depreciations { get; init; } = [];
 }
+public sealed record EquipmentDepreciationDto(long RunId, string PeriodCode, DateOnly StartDate, DateOnly EndDate, decimal Amount, decimal AccumulatedAmount,
+    decimal ProjectAmount);
 public sealed record TransferDto(long Id, string TransferType, long? FromWarehouseId, string? FromWarehouseName, long ToWarehouseId, string ToWarehouseName,
     long? FromProjectId, string? FromProjectCode, DateOnly TransferDate, string? Note, DateTime CreatedAt, string? CreatedByName);
+/// <summary>
+/// Disposal (V047). <c>Collected</c> / <c>Paid</c> (V051): other receipts (ASSET_SALE) / other payments (OTHER_OUT) linked to the disposal and not
+/// cancelled. <see cref="Entries"/>: the suggested accounting entries – the accountant books them in the accounting software.
+/// </summary>
 public sealed record DisposalDto(long Id, string DisposalNo, DateOnly DisposalDate, string Method, long? BuyerPartnerId, string? BuyerName, decimal Proceeds,
     decimal DisposalCost, decimal OriginalCost, decimal AccumulatedDepreciation, decimal BookValue, decimal GainLoss, string Reason, string? Members,
-    DateTime CreatedAt, string? CreatedByName);
+    DateTime CreatedAt, string? CreatedByName, decimal Collected, decimal Paid)
+{
+    public IReadOnlyList<DisposalEntry> Entries => DisposalJournal.Entries(Method, OriginalCost, AccumulatedDepreciation, BookValue, Proceeds, DisposalCost);
+    public decimal ProceedsOutstanding => Math.Max(Proceeds - Collected, 0);
+    public decimal CostOutstanding => Math.Max(DisposalCost - Paid, 0);
+}
+/// <summary>One suggested accounting entry line (Nợ / Có) of a disposal.</summary>
+public sealed record DisposalEntry(string Step, string Debit, string Credit, decimal Amount);
+
+/// <summary>
+/// Suggested entries of a fixed asset disposal (định khoản gợi ý, Vietnamese chart of accounts): write-off – Dr 214 accumulated depreciation, Dr 811
+/// (or 1381 for an asset lost and awaiting a decision) the book value / Cr 211 the cost; proceeds – Dr 111/112/131 / Cr 711; disposal cost – Dr 811 /
+/// Cr 111/112/331. VAT on a sale is not included (it is on the sales invoice). A rented / leased asset returned to its owner has no entry.
+/// </summary>
+public static class DisposalJournal
+{
+    public static IReadOnlyList<DisposalEntry> Entries(string method, decimal original, decimal accumulated, decimal bookValue, decimal proceeds, decimal cost)
+    {
+        if (method == "RETURN_OWNER") return [];
+        var list = new List<DisposalEntry>();
+        if (accumulated > 0) list.Add(new("Ghi giảm tài sản – hao mòn lũy kế", "214", "211", accumulated));
+        if (bookValue > 0) list.Add(new(method == "LOSS" ? "Ghi giảm tài sản – giá trị còn lại chờ xử lý" : "Ghi giảm tài sản – giá trị còn lại",
+            method == "LOSS" ? "1381" : "811", "211", bookValue));
+        if (proceeds > 0) list.Add(new("Thu từ thanh lý (chưa gồm thuế GTGT)", "111 / 112 / 131", "711", proceeds));
+        if (cost > 0) list.Add(new("Chi phí thanh lý", "811", "111 / 112 / 331", cost));
+        return list;
+    }
+}
 /// <summary>Disposal print data (biên bản thanh lý TSCĐ, mẫu 02-TSCĐ).</summary>
 public sealed record DisposalPrintDto(string CompanyName, string? CompanyAddress, string? CompanyTaxCode, string EquipmentCode, string EquipmentName,
     string EquipmentType, string? Model, string? SerialNo, string? PlateNo, DateOnly? PurchaseDate, int? UsefulLifeMonths, string? ContractNo, DisposalDto Disposal);
@@ -126,7 +161,15 @@ public interface IEquipmentRepository
     Task<long> InsertDisposalAsync(long tenantId, long companyId, long equipmentId, string no, DateOnly date, string method, long? buyerId, decimal proceeds,
         decimal cost, decimal originalCost, decimal accumulated, decimal bookValue, string reason, string? members, long userId);
     Task<DisposalPrintDto?> DisposalPrintAsync(long tenantId, long companyId, long equipmentId);
+    /// <summary>The disposal with the money already collected / paid through other vouchers (V051); <c>forUpdate</c> locks the disposal row.</summary>
+    Task<DisposalMoneyRow?> DisposalMoneyAsync(long tenantId, long disposalId, bool forUpdate = false);
+    Task<IReadOnlyList<EquipmentDepreciationDto>> DepreciationsAsync(long equipmentId);
+    /// <summary>End date of the last period whose posted depreciation run includes the asset (V051).</summary>
+    Task<DateOnly?> LastDepreciatedEndAsync(long equipmentId);
 }
+
+public sealed record DisposalMoneyRow(long Id, long CompanyId, long EquipmentId, string DisposalNo, string EquipmentCode, string Method, DateOnly DisposalDate,
+    decimal Proceeds, decimal DisposalCost, decimal Collected, decimal Paid);
 
 /// <summary>
 /// Equipment: register, assignment to projects, usage logs, maintenance and operating costs. Operating costs are the equipment's
@@ -139,6 +182,7 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
     private async Task<EquipmentDetail> LoadAsync(long id)
     {
         var d = (await repo.GetAsync(me.TenantId, id))!;
+        if (d.OwnershipType == "OWNED") d = d with { Depreciations = await repo.DepreciationsAsync(id) };
         if (d.OwnershipType != "OWNED" || d.Status != "ACTIVE") return d;
         var acc = EquipmentValues.Depreciation(d.PurchaseCost, d.ResidualValue, d.UsefulLifeMonths, d.PurchaseDate, clock.Today);
         return d with { AccumulatedDepreciation = acc, BookValue = d.PurchaseCost - acc };
@@ -218,7 +262,8 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
     /// <summary>
     /// Disposal (biên bản thanh lý, V047) keeps the record and its history; only an unassigned item can be disposed. Records the method, buyer,
     /// proceeds (giá trị thu hồi) and disposal cost with a snapshot of cost, straight-line accumulated depreciation and book value at the disposal
-    /// date; gain / loss = proceeds − disposal cost − book value. No accounting entry is posted (the accountant books it from the minutes).
+    /// date; gain / loss = proceeds − disposal cost − book value. No accounting entry is posted: the disposal shows the suggested entries and the
+    /// money is collected / paid with other vouchers linked to it (V051). The date must be after the last period whose depreciation was posted.
     /// </summary>
     public async Task<EquipmentDetail> DisposeAsync(long id, DisposeInput input)
     {
@@ -232,6 +277,8 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
         var date = input.DisposalDate ?? clock.Today;
         if (date > clock.Today) throw ValidationException.For("disposalDate", "Ngày thanh lý không được ở tương lai.");
         if (row.PurchaseDate is { } pd && date < pd) throw ValidationException.For("disposalDate", "Ngày thanh lý trước ngày mua / nhận.");
+        if (await repo.LastDepreciatedEndAsync(id) is { } depEnd && date <= depEnd)
+            throw ValidationException.For("disposalDate", $"Đã trích khấu hao tài sản đến {depEnd:dd/MM/yyyy} – ngày thanh lý phải sau ngày đó (hoặc hủy lần trích khấu hao kỳ đó trước).");
         var proceeds = input.Proceeds ?? 0;
         var cost = input.DisposalCost ?? 0;
         if (proceeds < 0) throw ValidationException.For("proceeds", "Giá trị thu hồi không được âm.");

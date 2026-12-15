@@ -211,4 +211,7 @@ public static class Ledger
     public const string SourceReceiptVoucher = "RECEIPT_VOUCHER";
     /// <summary>Other payment (phiếu chi khác: bank fee, loan interest, tax…) charged to a project: COST INCURRED + SETTLED (source line = the allocation).</summary>
     public const string SourceCashVoucher = "CASH_VOUCHER";
+    /// <summary>Depreciation of owned equipment charged to the projects it worked on in a fiscal period (V051): COST INCURRED, source = the run,
+    /// source line = the asset's project share.</summary>
+    public const string SourceDepreciation = "EQUIPMENT_DEPRECIATION";
 }

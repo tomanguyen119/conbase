@@ -440,3 +440,15 @@ Còn thiếu: phân bổ tự động theo tỷ lệ (doanh thu / dư nợ vay t
 **Kiểm kê quỹ ngoại tệ:** quỹ có loại tiền khác VND → biên bản lấy loại tiền theo quỹ, bắt buộc tỷ giá → số dư sổ, thực tế, chênh lệch tính theo nguyên tệ; số quy ra VND = nguyên tệ × tỷ giá, làm tròn đồng → xử lý thừa / thiếu bằng phiếu thu / chi theo nguyên tệ như quỹ VND → in mẫu 08b-TT.
 
 **Nhắc lịch kiểm kê:** đặt lịch cho quỹ (tháng / quý / năm, người phụ trách, hiệu lực từ) → tác vụ hệ thống 12 giờ một lần, từng công ty: với mỗi lịch bật, tính kỳ cần kiểm kê gần nhất (cuối kỳ ≤ hôm nay + 2 ngày, không trước ngày hiệu lực / ngày mở quỹ) → đã có biên bản từ cuối kỳ − 4 ngày thì bỏ qua → *đến hạn* hoặc *quá hạn* (sau cuối kỳ + 5 ngày) → gửi thông báo một lần cho mỗi mức → ghi kỳ + mức đã nhắc. Đổi tần suất hoặc ngày hiệu lực thì đặt lại trạng thái nhắc. Trang kiểm kê hiện cùng trạng thái này cho từng quỹ.
+
+## 30. Khấu hao theo kỳ, thanh lý gắn phiếu thu / chi, xử lý chênh lệch kiểm kê (V051)
+
+**Trích khấu hao:** sau khi kỳ kế toán kết thúc (chưa khóa sổ) → *Trích khấu hao* → máy chủ lấy tài sản sở hữu có nguyên giá > giá trị thu hồi, thời gian sử dụng > 0, mua trước cuối kỳ, còn dùng hoặc thanh lý trong kỳ → khấu hao kỳ = lũy kế đến min(cuối kỳ, ngày thanh lý) (đường thẳng, tháng tròn, làm tròn đồng) − lũy kế các lần trích trước (kỳ bỏ sót được trích bù) → nếu phân bổ dự án: chia phần nguyên của số tiền theo số ngày điều động trong kỳ của từng dự án trên tổng số ngày trong kỳ (phần dư lớn nhất), ngày không điều động không phân bổ → ghi lần trích, dòng tài sản, dòng dự án và bút toán chi phí phát sinh `EQUIPMENT_DEPRECIATION` ngày cuối kỳ trong một giao dịch → nhật ký `DEPRECIATE`. Mỗi kỳ một lần (khóa theo công ty), phải theo thứ tự; sau khi trích, ngày thanh lý phải sau cuối kỳ đã trích.
+
+**Hủy lần trích:** chỉ lần mới nhất, kỳ chưa khóa → bút toán đảo ngày hôm nay (kỳ hôm nay phải mở) → lần trích `CANCELLED`, có thể trích lại.
+
+**Thanh lý:** biên bản thanh lý hiển thị định khoản gợi ý (214/211 hao mòn, 811 hoặc 1381 (mất)/211 giá trị còn lại, 111·112·131/711 thu thanh lý, 811/111·112·331 chi phí; trả bên cho thuê không định khoản) để nhập vào phần mềm kế toán. Tiền thu / chi thật đi qua phiếu thu khác (`ASSET_SALE`) / phiếu chi khác (`OTHER_OUT`) gắn biên bản: khóa biên bản → kiểm tra số còn lại → ghi sổ tài khoản / quỹ như phiếu thường; hủy phiếu thì số đó trở lại chưa thu / chi.
+
+**Xử lý chênh lệch kiểm kê:** biên bản đã hoàn thành → từng tài sản có chênh lệch → *Xử lý*: chuyển kho (ở nơi khác; kèm đổi tình trạng nếu khác sổ), đổi tình trạng (tình trạng thủ công), thanh lý hình thức mất (không tìm thấy, tài sản sở hữu – lập biên bản thanh lý ngày hôm nay) hoặc không điều chỉnh (ghi lý do) → thao tác tài sản và đánh dấu dòng trong một giao dịch → nhật ký `RESOLVE_LINE`.
+
+**Bảng kê GTGT đầu ra:** *Tải CSV* tạo tệp ngay trên trình duyệt từ dữ liệu đang xem (không gọi thêm máy chủ); ô bắt đầu bằng `= + - @` được thêm dấu `'` để Excel không chạy công thức.

@@ -369,6 +369,7 @@ export interface CashVoucherDetail {
   cancelReason: string | null; cancelledAt: string | null; cancelledByName: string | null; createdAt: string; createdByName: string | null;
   companyName: string; companyTaxCode: string | null; companyAddress: string | null; currencyCode: string; transactions: CashVoucherTxn[];
   canManage: boolean; allocations: CashVoucherAllocationDto[]; cashCountId: number | null; cashCountNo: string | null; canAllocate: boolean;
+  equipmentDisposalId: number | null; equipmentDisposalNo: string | null; equipmentId: number | null; equipmentCode: string | null;
   /** How the allocation was worked out (V050): MANUAL / PERCENT / COST / REVENUE / CONTRACT_VALUE; null = not allocated or allocated before V050. */
   allocationBasis: string | null; allocationFrom: string | null; allocationTo: string | null;
 }
@@ -422,6 +423,8 @@ export interface CashVoucherInput {
   direction: string; category: string; bankAccountId: number; targetAccountId: number | null; voucherDate: string | null; amount: number;
   partnerId: number | null; personName: string | null; reference: string | null; description: string; originalDocs: string | null;
   statementLineId?: number | null; cashCountId?: number | null;
+  /** Collects the proceeds (IN, ASSET_SALE) or pays the cost (OUT, OTHER_OUT) of this equipment disposal (V051). */
+  equipmentDisposalId?: number | null;
 }
 
 /** Contract liquidation minutes (V046): figures from the final settlement, parties from the company and the contract's partner. */

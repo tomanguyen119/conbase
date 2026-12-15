@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assetLocation, contractTypeFor, countLineError, depreciation, disposalErrors, disposalMethods, disposalPreview } from '../modules/equipment/assets';
+import { assetLocation, contractTypeFor, countLineError, depreciation, disposalErrors, disposalMethods, disposalPreview, resolutionActions, resolutionErrors } from '../modules/equipment/assets';
 
 describe('asset depreciation (same rule as the server)', () => {
   it('is straight-line by full months, rounded, capped at cost − residual', () => {
@@ -63,5 +63,21 @@ describe('asset helpers', () => {
     expect(countLineError('ELSEWHERE', null, ' ')).toBeTruthy();
     expect(countLineError('ELSEWHERE', null, 'Kho B')).toBeUndefined();
     expect(countLineError('FOUND', 'BROKEN', '')).toBeUndefined();
+  });
+  it('offers the resolutions the server accepts', () => {
+    const base = { result: 'FOUND', conditionChanged: false, actualCondition: 'AVAILABLE', ownershipType: 'OWNED', equipmentStatus: 'ACTIVE' };
+    expect(resolutionActions({ ...base, result: 'ELSEWHERE', conditionChanged: true, actualCondition: 'BROKEN' })).toEqual(['TRANSFER', 'CONDITION', 'NO_ACTION']);
+    expect(resolutionActions({ ...base, conditionChanged: true, actualCondition: 'IN_USE' })).toEqual(['NO_ACTION']);
+    expect(resolutionActions({ ...base, result: 'MISSING', actualCondition: null })).toEqual(['DISPOSE', 'NO_ACTION']);
+    expect(resolutionActions({ ...base, result: 'MISSING', actualCondition: null, ownershipType: 'RENTED' })).toEqual(['NO_ACTION']);
+    expect(resolutionActions({ ...base, result: 'MISSING', equipmentStatus: 'DISPOSED' })).toEqual(['NO_ACTION']);
+  });
+  it('checks a resolution', () => {
+    expect(resolutionErrors({ action: '', warehouseId: '', note: '' }).action).toBeTruthy();
+    expect(resolutionErrors({ action: 'TRANSFER', warehouseId: '', note: '' }).warehouseId).toBeTruthy();
+    expect(resolutionErrors({ action: 'TRANSFER', warehouseId: '3', note: '' })).toEqual({});
+    expect(resolutionErrors({ action: 'CONDITION', warehouseId: '', note: '' })).toEqual({});
+    expect(resolutionErrors({ action: 'DISPOSE', warehouseId: '', note: ' ' }).note).toBeTruthy();
+    expect(resolutionErrors({ action: 'NO_ACTION', warehouseId: '', note: 'Đã báo bên thuê' })).toEqual({});
   });
 });

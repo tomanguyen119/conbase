@@ -1,4 +1,5 @@
 import { parseNumber } from '../../utils/format';
+import { csvCell } from './bankBook';
 
 /** Common Vietnamese VAT rates offered as a shortcut; the user can always type the VAT printed on the invoice. */
 export const VAT_RATES = [0, 5, 8, 10] as const;
@@ -159,4 +160,29 @@ export const REGISTER_GROUP_TITLE: Record<string, string> = {
 export function registerNote(r: { invoiceKind: string; originalSeries: string | null; originalNo: string | null }) {
   if (r.invoiceKind === 'ORIGINAL' || !r.originalNo) return '';
   return `${r.invoiceKind === 'ADJUSTMENT' ? 'Điều chỉnh' : 'Thay thế'} HĐ ${invoiceLabel(r.originalSeries, r.originalNo)}`;
+}
+
+/** The output VAT register as CSV (UTF-8 with BOM for Excel): one row per invoice and rate with its group, subtotals per group and the total; amounts as plain numbers. */
+export function registerCsv(r: {
+  from: string; to: string; amount: number; vatAmount: number; companyName: string; companyTaxCode: string | null;
+  groups: { vatRateCode: string; amount: number; vatAmount: number; rows: { invoiceSeries: string | null; invoiceNo: string; invoiceDate: string; invoiceKind: string;
+    originalSeries: string | null; originalNo: string | null; partnerName: string; partnerTaxCode: string | null; projectCode: string; amount: number; vatAmount: number }[] }[];
+}): string {
+  const rows: (string | number | null)[][] = [
+    ['Bảng kê hóa đơn, chứng từ hàng hóa, dịch vụ bán ra', r.companyName, r.companyTaxCode ? `MST ${r.companyTaxCode}` : ''],
+    ['Từ ngày', r.from, 'Đến ngày', r.to],
+    [],
+    ['STT', 'Nhóm thuế suất', 'Ký hiệu – số hóa đơn', 'Ngày', 'Tên người mua', 'MST người mua', 'Doanh thu chưa thuế', 'Thuế GTGT', 'Ghi chú', 'Dự án'],
+  ];
+  let stt = 0;
+  for (const g of r.groups) {
+    const title = REGISTER_GROUP_TITLE[g.vatRateCode] ?? g.vatRateCode;
+    for (const x of g.rows) {
+      stt += 1;
+      rows.push([stt, title, invoiceLabel(x.invoiceSeries, x.invoiceNo), x.invoiceDate, x.partnerName, x.partnerTaxCode, x.amount, x.vatAmount, registerNote(x), x.projectCode]);
+    }
+    rows.push(['', `Tổng: ${title}`, '', '', '', '', g.amount, g.vatAmount, '', '']);
+  }
+  rows.push(['', 'Tổng doanh thu hàng hóa, dịch vụ bán ra', '', '', '', '', r.amount, r.vatAmount, '', '']);
+  return '\uFEFF' + rows.map(x => x.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }

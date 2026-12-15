@@ -7,7 +7,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { StatCard } from '../../components/StatCard';
 import { today } from '../../modules/purchasing/shared';
 import { Money } from '../../modules/finance/shared';
-import { bookCsv, bookForm, docLink, monthOf, periodErrors } from '../../modules/finance/bankBook';
+import { bookCsv, bookForm, docLink, monthOf, periodErrors, saveCsv } from '../../modules/finance/bankBook';
 import { bankApi } from '../../services/financeApi';
 import { useCrumb } from '../../stores/breadcrumbStore';
 import type { BankBook } from '../../types/finance';
@@ -28,12 +28,7 @@ function useBook(id: number, from: string, to: string) {
   return { q, errs };
 }
 
-function download(b: BankBook) {
-  const url = URL.createObjectURL(new Blob([bookCsv(b)], { type: 'text/csv;charset=utf-8' }));
-  const a = Object.assign(document.createElement('a'), { href: url, download: `so-${b.accountType === 'CASH' ? 'quy' : 'tien-gui'}-${b.accountCode}-${b.from}-${b.to}.csv` });
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+const download = (b: BankBook) => saveCsv(bookCsv(b), `so-${b.accountType === 'CASH' ? 'quy' : 'tien-gui'}-${b.accountCode}-${b.from}-${b.to}.csv`);
 
 /** Sổ quỹ tiền mặt / sổ tiền gửi ngân hàng of one account for a period: opening, every posted movement with its running balance, closing. */
 export function BankBookPage() {

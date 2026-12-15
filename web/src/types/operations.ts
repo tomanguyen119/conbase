@@ -123,7 +123,10 @@ export interface EquipmentDetail extends EquipmentListItem {
   rowVersion: string; totalHours: number; totalOperatingCost: number; assignments: AssignmentDto[]; maintenance: MaintenanceDto[]; usage: UsageDto[]; costs: OperatingCostDto[];
   currentWarehouseCode: string | null; contractId: number | null; contractName: string | null; contractType: string | null;
   transfers: TransferDto[]; disposal: DisposalDto | null; accumulatedDepreciation: number; bookValue: number;
+  /** Depreciation posted by period (V051), newest first. */
+  depreciations: EquipmentDepreciationDto[];
 }
+export interface EquipmentDepreciationDto { runId: number; periodCode: string; startDate: string; endDate: string; amount: number; accumulatedAmount: number; projectAmount: number }
 export interface TransferDto {
   id: number; transferType: string; fromWarehouseId: number | null; fromWarehouseName: string | null; toWarehouseId: number; toWarehouseName: string;
   fromProjectId: number | null; fromProjectCode: string | null; transferDate: string; note: string | null; createdAt: string; createdByName: string | null;
@@ -131,7 +134,10 @@ export interface TransferDto {
 export interface DisposalDto {
   id: number; disposalNo: string; disposalDate: string; method: string; buyerPartnerId: number | null; buyerName: string | null; proceeds: number; disposalCost: number;
   originalCost: number; accumulatedDepreciation: number; bookValue: number; gainLoss: number; reason: string; members: string | null; createdAt: string; createdByName: string | null;
+  /** V051: money collected / paid through other vouchers linked to the disposal, suggested accounting entries. */
+  collected: number; paid: number; proceedsOutstanding: number; costOutstanding: number; entries: DisposalEntry[];
 }
+export interface DisposalEntry { step: string; debit: string; credit: string; amount: number }
 export interface DisposalPrintDto {
   companyName: string; companyAddress: string | null; companyTaxCode: string | null; equipmentCode: string; equipmentName: string; equipmentType: string;
   model: string | null; serialNo: string | null; plateNo: string | null; purchaseDate: string | null; usefulLifeMonths: number | null; contractNo: string | null; disposal: DisposalDto;
@@ -141,19 +147,22 @@ export interface DisposeInput {
 }
 export interface AssetCountListItem {
   id: number; countNo: string; countDate: string; warehouseId: number | null; warehouseName: string | null; projectId: number | null; projectCode: string | null;
-  status: string; lines: number; checked: number; missing: number; elsewhere: number; conditionChanged: number;
+  status: string; lines: number; checked: number; missing: number; elsewhere: number; conditionChanged: number; unresolved: number;
 }
 export interface AssetCountLineDto {
   id: number; equipmentId: number; equipmentCode: string; equipmentName: string; equipmentType: string; model: string | null; serialNo: string | null; plateNo: string | null;
   ownershipType: string; originalCost: number; expectedWarehouseId: number | null; expectedWarehouseName: string | null; expectedProjectId: number | null;
   expectedProjectCode: string | null; expectedCondition: string; result: string | null; actualCondition: string | null; note: string | null; checkedAt: string | null;
   checkedByName: string | null; conditionChanged: boolean;
+  /** V051: how the difference was handled. */
+  resolvedAction: string | null; resolutionNote: string | null; resolvedAt: string | null; resolvedByName: string | null; equipmentStatus: string; hasDifference: boolean;
 }
+export interface ResolveCountLineInput { action: string; warehouseId: number | null; note: string | null }
 export interface AssetCountDetail {
   id: number; countNo: string; countDate: string; warehouseId: number | null; warehouseName: string | null; projectId: number | null; projectCode: string | null;
   projectName: string | null; members: string | null; note: string | null; conclusion: string | null; status: string; completedAt: string | null; completedByName: string | null;
   cancelReason: string | null; createdAt: string; createdByName: string | null; rowVersion: string; companyName: string; lines: AssetCountLineDto[];
-  checked: number; found: number; missing: number; elsewhere: number; conditionChanged: number; missingCost: number;
+  checked: number; found: number; missing: number; elsewhere: number; conditionChanged: number; missingCost: number; unresolved: number;
 }
 export interface AssetCountInput { countDate: string | null; warehouseId: number | null; projectId: number | null; members: string | null; note: string | null }
 export interface AssetCountLineInput { result: string | null; actualCondition: string | null; note: string | null }
@@ -194,3 +203,21 @@ export interface DiscrepancyInput {
   note?: string | null; lines: DiscrepancyLineInput[]; rowVersion?: string;
 }
 export interface DiscrepancyResolveInput { lines: { lineId: number; resolution: string; discountAmount: number | null }[]; note?: string | null }
+
+/** Periodic depreciation (V051). */
+export interface DepreciationShareDto { projectId: number; projectCode: string; projectName: string | null; days: number; amount: number }
+export interface DepreciationLineDto {
+  equipmentId: number; equipmentCode: string; equipmentName: string; purchaseCost: number; residualValue: number; usefulLifeMonths: number;
+  openingAccumulated: number; amount: number; accumulatedAmount: number; projects: DepreciationShareDto[]; bookValue: number; projectAmount: number;
+}
+export interface DepreciationPreview {
+  fiscalPeriodId: number; periodCode: string; startDate: string; endDate: string; postToProjects: boolean; lines: DepreciationLineDto[];
+  totalAmount: number; projectAmount: number; assetCount: number;
+}
+export interface DepreciationRunListItem {
+  id: number; fiscalPeriodId: number; periodCode: string; startDate: string; endDate: string; postToProjects: boolean; assetCount: number; totalAmount: number;
+  projectAmount: number; status: string; note: string | null; cancelReason: string | null; cancelledAt: string | null; cancelledByName: string | null;
+  createdAt: string; createdByName: string | null;
+}
+export interface DepreciationRunDetail { run: DepreciationRunListItem; lines: DepreciationLineDto[]; canCancel: boolean }
+export interface DepreciationRunInput { fiscalPeriodId: number; postToProjects: boolean; note: string | null }

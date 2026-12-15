@@ -42,6 +42,14 @@ export function csvCell(v: string | number | null | undefined): string {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
+/** Saves CSV text as a file in the browser. */
+export function saveCsv(text: string, fileName: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: fileName });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 /** The book as CSV (UTF-8 with BOM so Excel shows Vietnamese correctly); amounts are plain numbers. */
 export function bookCsv(b: BankBook): string {
   const rows: (string | number | null)[][] = [

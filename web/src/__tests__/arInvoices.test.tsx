@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   arInvoiceFormErrors, emptyLine, headroom, invoiceLabel, lineAmount, linesBody, lineTotals, lineVat, monthOf, netOf, rateCodeOf, REGISTER_GROUP_TITLE,
-  registerNote, VAT_CODES, vatOf, type ArInvoiceForm, type ArLineForm,
+  registerCsv, registerNote, VAT_CODES, vatOf, type ArInvoiceForm, type ArLineForm,
 } from '../modules/finance/arInvoices';
 import { groupOfPath, navGroups } from '../layouts/navigation';
 import { arInvoiceDocKind, arInvoiceKind, arInvoiceStatus, debtSource, invoiceStatus, vatRateCode } from '../utils/labels';
@@ -112,5 +112,28 @@ describe('sales invoice wiring', () => {
     // REPLACED is a sales invoice status only, not a purchase invoice one
     expect(arInvoiceStatus.REPLACED.label).toBe('Đã bị thay thế');
     expect(invoiceStatus).not.toHaveProperty('REPLACED');
+  });
+});
+
+describe('output VAT register CSV', () => {
+  it('lists each invoice under its rate with subtotals, a total and formula-safe text', () => {
+    const csv = registerCsv({
+      from: '2026-11-01', to: '2026-11-30', amount: 900, vatAmount: 80, companyName: 'Cty A', companyTaxCode: '0101',
+      groups: [{ vatRateCode: '10', amount: 900, vatAmount: 80, rows: [
+        { invoiceSeries: '1C26TAA', invoiceNo: '12', invoiceDate: '2026-11-05', invoiceKind: 'ORIGINAL', originalSeries: null, originalNo: null,
+          partnerName: '=HYPERLINK("x")', partnerTaxCode: '0202', projectCode: 'DA01', amount: 1000, vatAmount: 100 },
+        { invoiceSeries: '1C26TAA', invoiceNo: '13', invoiceDate: '2026-11-20', invoiceKind: 'ADJUSTMENT', originalSeries: '1C26TAA', originalNo: '12',
+          partnerName: 'Công ty B, chi nhánh', partnerTaxCode: null, projectCode: 'DA01', amount: -100, vatAmount: -20 },
+      ] }],
+    });
+    expect(csv.startsWith('\uFEFF')).toBe(true);
+    const lines = csv.trim().split('\r\n');
+    expect(lines).toHaveLength(8);
+    expect(lines[4]).toContain('1C26TAA/12');
+    expect(lines[4]).toContain(`"'=HYPERLINK(""x"")"`);
+    expect(lines[5]).toContain('"Công ty B, chi nhánh"');
+    expect(lines[5]).toContain(',-100,-20,');
+    expect(lines[6]).toContain(`Tổng: ${REGISTER_GROUP_TITLE['10']}`);
+    expect(lines[7]).toContain(',900,80,');
   });
 });
