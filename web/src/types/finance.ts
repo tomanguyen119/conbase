@@ -227,16 +227,21 @@ export interface ReceiptVoucherInput {
 /** Zero-based columns, one-based header row. Money = credit + debit columns, or one signed amount column. */
 export interface StatementColumnMap {
   headerRow: number; dateColumn: number; creditColumn: number | null; debitColumn: number | null; amountColumn: number | null; referenceColumn: number | null;
-  descriptionColumn: number | null; counterpartyNameColumn: number | null; counterpartyAccountColumn: number | null;
+  descriptionColumn: number | null; counterpartyNameColumn: number | null; counterpartyAccountColumn: number | null; balanceColumn?: number | null;
 }
 export interface StatementLineDraft {
   rowNo: number; txnDate: string; direction: string; amount: number; reference: string | null; description: string | null; counterpartyName: string | null;
-  counterpartyAccount: string | null;
+  counterpartyAccount: string | null; balance?: number | null;
+}
+/** Running balances of the file checked line by line (V043). */
+export interface StatementBalanceCheck {
+  consistent: boolean; order: 'ASC' | 'DESC' | null; opening: number | null; closing: number | null; closingDate: string | null; brokenRowNo: number | null;
+  missingCount: number;
 }
 export interface StatementPreview {
   sheet: string; map: StatementColumnMap | null; headers: string[]; sample: StatementLineDraft[]; lineCount: number; inCount: number; inAmount: number;
   outCount: number; outAmount: number; fromDate: string | null; toDate: string | null; duplicateCount: number; errors: { rowNo: number; message: string }[];
-  errorCount: number;
+  errorCount: number; balances?: StatementBalanceCheck | null;
 }
 export interface BankStatementListItem {
   id: number; bankAccountId: number; bankAccountCode: string; bankName: string; fileName: string; fromDate: string; toDate: string; lineCount: number;
@@ -246,6 +251,18 @@ export interface BankStatementDetail {
   id: number; bankAccountId: number; bankAccountCode: string; bankName: string; bankAccountNo: string; accountType: string; fileName: string; fromDate: string;
   toDate: string; lineCount: number; skippedDuplicates: number; note: string | null; importedAt: string; importedByName: string | null; matched: number;
   ignored: number; unmatched: number; inAmount: number; outAmount: number; unmatchedIn: number; unmatchedOut: number; canManage: boolean; canReceive: boolean;
+  openingBalance: number | null; closingBalance: number | null; balanceDate: string | null; bookBalance: number | null; balanceDifference: number | null;
+}
+/** One posted movement of the cash / bank book with the balance after it. */
+export interface BankBookLine {
+  txnId: number; txnDate: string; docKind: 'CASH' | 'RECEIPT' | 'REFUND' | 'PAYMENT' | 'RECEIVABLE' | null; docId: number | null; docNo: string | null;
+  description: string | null; counterpartyName: string | null; reference: string | null; inAmount: number; outAmount: number; balance: number;
+}
+/** Sổ quỹ tiền mặt (S07-DN) / sổ tiền gửi ngân hàng (S08-DN) of an account for a period. */
+export interface BankBook {
+  accountId: number; accountCode: string; accountName: string; bankName: string | null; bankBranch: string | null; accountNo: string | null; accountType: string;
+  currencyCode: string; companyName: string; companyTaxCode: string | null; companyAddress: string | null; from: string; to: string; openingBalance: number;
+  totalIn: number; totalOut: number; closingBalance: number; inCount: number; outCount: number; lines: BankBookLine[];
 }
 export interface StatementLineDto {
   id: number; rowNo: number; txnDate: string; direction: string; amount: number; reference: string | null; description: string | null;

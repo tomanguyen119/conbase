@@ -252,6 +252,14 @@ Mã lỗi: 400 (thiếu / sai trường, ngày tương lai, trùng công nợ, t
 
 Mã lỗi: 400 (dữ liệu, dòng sao kê không khớp); 404; 409 `DUPLICATE_BANK_REFERENCE`, `CONCURRENCY_CONFLICT`; 422 `INSUFFICIENT_BALANCE`, `BANK_ACCOUNT_CLOSED`, `PERIOD_CLOSED`, `STATEMENT_LINE_RESOLVED`, `INVALID_STATUS`. Giao dịch ngân hàng (`GET /api/bank-accounts/{id}/transactions`) trả thêm `cashVoucherId`, `cashVoucherNo`; dòng sao kê và giao dịch gợi ý ghép cũng có số phiếu. `POST /api/bank-accounts/{id}/transactions` (ghi tay) giữ nguyên để tương thích, giao diện chuyển sang phiếu thu / chi khác.
 
+## Sổ quỹ / sổ tiền gửi – `/api/bank-accounts/{id}/book` (V043)
+
+| Phương thức | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/bank-accounts/{id}/book?from=&to=` – thông tin tài khoản và công ty (để in), `openingBalance` (số dư đầu tài khoản + giao dịch đã ghi trước `from`), `lines` (giao dịch đã ghi trong kỳ, theo ngày rồi thứ tự ghi: `docKind` CASH / RECEIPT / REFUND / PAYMENT / RECEIVABLE, `docId`, `docNo`, diễn giải, đối tượng, tham chiếu, `inAmount`, `outAmount`, `balance` lũy kế), `totalIn`, `totalOut`, `closingBalance`, `inCount`, `outCount`. Giao dịch đã hủy không vào sổ | `pay.bank.view` |
+
+Mã lỗi: 400 (thiếu kỳ, đến ngày trước từ ngày, quá 366 ngày, quá 5.000 giao dịch); 404 (tài khoản không thuộc công ty). Đối chiếu sao kê (V043): `POST /api/bank-statements/preview` và `POST /api/bank-statements` nhận thêm cột `balanceColumn` (tự nhận cột "Số dư" / "Balance"); bản xem trước trả `balances` `{consistent, order ASC|DESC, opening, closing, closingDate, brokenRowNo, missingCount}`; `GET /api/bank-statements/{id}` trả thêm `openingBalance`, `closingBalance`, `balanceDate`, `bookBalance` (số dư sổ sách đến hết `balanceDate`), `balanceDifference` (sao kê − sổ).
+
 ## Đối chiếu sao kê – `/api/bank-statements` (V041)
 
 | Phương thức | Đường dẫn | Quyền |
@@ -389,7 +397,7 @@ Chỉ đơn đã duyệt trở đi (không nháp / chờ duyệt / hủy). Giá 
 | GET / POST / PUT | `/api/ap-invoices`, `/{id}`; `/{id}/post`, `/{id}/cancel` – thân POST/PUT có thêm `lines` (không bắt buộc): `[{description, uomText, quantity, unitPrice, vatRate, amount, vatAmount, matches:[{poLineId, quantity, amount}]}]`; `vatAmount` trống = tính từ `vatRate` (làm tròn đồng); PUT thay toàn bộ dòng (`lines` trống = chỉ ghi tổng). Chi tiết trả `lines[]` kèm `matches[]` | `fin.payable.view` / `fin.payable.manage` |
 | PUT | `/api/ap-invoices/{id}/matches` `{rowVersion, lines:[{lineId, matches:[…]}]}` – ghép dòng hóa đơn (nháp hoặc đã ghi sổ, không với hóa đơn đã hủy) với dòng đơn hàng; dòng không gửi giữ nguyên, `matches: []` xóa ghép. Lỗi: 400 (dòng chiết khấu, vượt thành tiền dòng, dòng đơn hàng khác đơn), 422 `NO_INVOICE_LINES`, `MATCH_EXCEEDS_ORDER` (tổng ghép trên các hóa đơn chưa hủy > số lượng đặt), 409 rowVersion | `fin.payable.manage` (+ phạm vi dự án) |
 | GET | `/api/ap-invoices/po-lines/{poId}?invoiceId` – dòng đơn hàng để ghép: đặt, thực nhận ròng, đã ghép ở hóa đơn khác | `fin.payable.view` (+ phạm vi dự án) |
-| GET | `/api/bank-accounts[?activeOnly=]`, `/{id}`, `/{id}/transactions` | `pay.bank.view` |
+| GET | `/api/bank-accounts[?activeOnly=]`, `/{id}`, `/{id}/transactions`, `/{id}/book?from=&to=` (V043) | `pay.bank.view` |
 | POST / PUT | `/api/bank-accounts`, `/{id}`, `/{id}/status`, `/{id}/transactions`, `/{id}/transactions/{txnId}/void` | `pay.bank.manage` |
 
 Tài khoản có `accountType` = `BANK` (mặc định) hoặc `CASH` (quỹ tiền mặt, V040; không cần tên ngân hàng / số tài khoản). Không đổi loại khi đã có giao dịch (422 `BANK_ACCOUNT_IN_USE`). Giao dịch thêm `refundVoucherId` / `refundVoucherNo` (hoàn trả của phiếu thu).

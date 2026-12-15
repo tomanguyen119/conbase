@@ -125,6 +125,8 @@ async function pick(scope, label, text) {
     assert(await d.getByLabel('Tiền vào (ghi có)').inputValue() === '3', 'credit column detected');
     assert(await d.getByLabel('Tiền ra (ghi nợ)').inputValue() === '2', 'debit column detected');
     await d.getByText('3.200.000').first().waitFor();
+    assert(await d.getByLabel('Số dư (để đối chiếu cuối kỳ)').inputValue() === '4', 'balance column detected');
+    await d.getByText(/Số dư trên tệp khớp từng dòng: đầu kỳ 0.*cuối kỳ 3\.183\.500/).waitFor();
     await shot(page, 'bs-01-preview');
     await d.getByRole('button', { name: 'Nhập 4 giao dịch' }).click();
     await page.getByRole('heading', { name: `saoke-${run}.csv`, level: 1 }).waitFor();
@@ -171,6 +173,29 @@ async function pick(scope, label, text) {
     await page.getByText('Phí SMS hạch toán gộp cuối tháng').waitFor();
     await shot(page, 'bs-03-done', true);
     step('fee recorded as an other payment voucher (PCK) from its line; SMS fee ignored with a reason; every line resolved');
+
+    // ---- 3b. closing balance: bank 3.183.500 vs book 3.189.000 → the ignored SMS fee; then the bank book of the period ------------
+    await page.getByText(/^Đối chiếu số dư cuối ngày/).waitFor();
+    await page.getByText('3.183.500').first().waitFor();
+    await page.getByText('3.189.000').first().waitFor();
+    await page.getByText('-5.500').first().waitFor();
+    await page.getByText(/1 dòng đã bỏ qua/).waitFor();
+    await page.getByRole('link', { name: 'Xem sổ tiền gửi' }).click();
+    await page.getByRole('heading', { name: `Sổ tiền gửi ngân hàng · ${bank.accountCode}`, level: 1 }).waitFor();
+    await page.getByRole('link', { name: early.voucherNo }).waitFor();
+    await page.getByRole('row').filter({ hasText: 'Số dư cuối kỳ' }).getByText('3.189.000').waitFor();
+    await shot(page, 'bs-05-book', true);
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Tải CSV' }).click()]);
+    const csvOut = fs.readFileSync(await dl.path(), 'utf8');
+    assert(csvOut.includes('Số dư cuối kỳ,,,,,3189000'), 'CSV closing balance');
+    const [pp] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('button', { name: 'In sổ (S08-DN)' }).click()]);
+    watch(pp, 'print');
+    await pp.getByRole('heading', { name: 'Sổ tiền gửi ngân hàng' }).waitFor();
+    await pp.getByText('Mẫu số S08-DN').waitFor();
+    await pp.getByText('Cộng phát sinh trong kỳ').waitFor();
+    await shot(pp, 'bs-06-book-print', true);
+    await pp.close();
+    step('closing balance reconciled (difference −5.500 = ignored SMS fee); bank book of the period with running balance, CSV and print (S08-DN)');
 
     // ---- 4. balance and the same file again ---------------------------------------------------------------------------------------
     const acc = await api(token, 'GET', `/api/bank-accounts/${bank.id}`);

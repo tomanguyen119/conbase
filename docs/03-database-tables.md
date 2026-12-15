@@ -542,6 +542,12 @@ Rollback: `database/rollback/V034__price_appendix_deliveries.down.sql` (xóa hà
 
 Rollback: `database/rollback/V035__ap_invoice_lines.down.sql` (xóa 2 bảng mới). Hóa đơn, công nợ, bút toán giữ nguyên – chỉ mất chi tiết dòng và phần ghép. Sao lưu trước, chạy bằng tài khoản migration, rồi xóa dòng V035 trong `dbo.SchemaVersion`.
 
+### Số dư sao kê (V043)
+- `pay.BankStatement` thêm 3 cột cho phép NULL: `OpeningBalance` (số dư ngân hàng trước giao dịch đầu tiên của tệp), `ClosingBalance` và `BalanceDate` (số dư sau giao dịch cuối cùng và ngày của giao dịch đó). Chỉ lưu khi tệp có cột số dư và số dư khớp từng dòng (số dư = số dư dòng trước ± số tiền, theo thứ tự trong tệp, cũ trước hoặc mới trước). `CK_pay_BankStatement_Balance`: ba cột cùng có hoặc cùng trống. Sao kê nhập trước V043 để trống – không đoán.
+- Không bảng mới (vẫn 289 bảng); sổ quỹ / sổ tiền gửi (`GET /api/bank-accounts/{id}/book`) đọc từ `pay.BankTransaction` hiện có, không cần cột mới.
+
+Rollback: `database/rollback/V043__statement_balance.down.sql` – bỏ ràng buộc và 3 cột; sao kê, dòng sao kê, ghép giữ nguyên (chỉ mất phần đối chiếu số dư cuối kỳ). Sao lưu trước, chạy bằng tài khoản migration, xóa dòng V043 trong `dbo.SchemaVersion`, quay lại bản ứng dụng trước V043. Đã thử lên – xuống – lên – chạy lại trên bản sao cơ sở dữ liệu (số sao kê, dòng sao kê không đổi; ràng buộc chặn dữ liệu nửa vời).
+
 ### Phiếu thu / chi khác (V042)
 - Bảng mới `pay.CashVoucher`: tiền vào / ra không gắn công nợ, số chứng từ riêng (`PTK-năm-số` thu, `PCK-năm-số` chi; duy nhất theo công ty, không dùng lại). Cột: Direction IN / OUT, Category (danh mục cố định trong ứng dụng: thu – INTEREST, LOAN_IN, CAPITAL, DEPOSIT_RETURN, TAX_REFUND, ASSET_SALE, OTHER_IN; chi – BANK_FEE, LOAN_REPAY, TAX, SALARY, DEPOSIT, OTHER_OUT, TRANSFER), BankAccountId, TargetAccountId (chỉ khi TRANSFER – chuyển giữa hai tài khoản / quỹ của công ty, `CK_pay_CashVoucher_Transfer`), VoucherDate, Amount > 0, PartnerId (tùy chọn), PersonName (người nộp / nhận in trên phiếu), Reference, Description, OriginalDocs (kèm theo chứng từ gốc), Status POSTED / CANCELLED, CancelReason / CancelledAt / CancelledBy. Chỉ mục danh sách và chỉ mục cho mọi khóa ngoại.
 - `pay.BankTransaction` thêm cột `CashVoucherId` (khóa ngoại, chỉ mục có lọc): giao dịch của phiếu – một giao dịch; chuyển nội bộ hai giao dịch (OUT tài khoản chuyển, IN tài khoản nhận). Giao dịch gắn phiếu không hủy trực tiếp được (`TXN_LINKED`), chỉ hủy qua phiếu.

@@ -120,7 +120,7 @@ public sealed class CashVouchersController(CashVoucherService svc) : ApiControll
 }
 
 [Route("api/bank-accounts")]
-public sealed class BankAccountsController(BankService svc) : ApiControllerBase
+public sealed class BankAccountsController(BankService svc, BankBookService book) : ApiControllerBase
 {
     public sealed record StatusInput(string Status);
 
@@ -130,6 +130,8 @@ public sealed class BankAccountsController(BankService svc) : ApiControllerBase
     [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<BankAccountDto>>> Update(long id, BankAccountInput input) => Ok(await svc.UpdateAsync(id, input));
     [HttpPost("{id:long}/status")] public async Task<ActionResult<ApiResponse<BankAccountDto>>> Status(long id, StatusInput input) => Ok(await svc.SetStatusAsync(id, input.Status));
     [HttpGet("{id:long}/transactions")] public async Task<ActionResult<ApiResponse<PagedResult<BankTxnDto>>>> Transactions(long id, [FromQuery] BankTxnQuery q) => Ok(await svc.TransactionsAsync(id, q));
+    /// <summary>Sổ quỹ tiền mặt / sổ tiền gửi ngân hàng of the account for a period (posted movements, running balance).</summary>
+    [HttpGet("{id:long}/book")] public async Task<ActionResult<ApiResponse<BankBook>>> Book(long id, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to) => Ok(await book.GetAsync(id, from, to));
     [HttpPost("{id:long}/transactions")] public async Task<ActionResult<ApiResponse<BankTxnDto>>> AddTransaction(long id, BankTxnInput input) => Created(await svc.AddTransactionAsync(id, input));
 
     [HttpPost("{id:long}/transactions/{txnId:long}/void")]
@@ -260,13 +262,15 @@ public sealed class BankStatementsController(BankStatementService svc) : ApiCont
         public int? DescriptionColumn { get; set; }
         public int? CounterpartyNameColumn { get; set; }
         public int? CounterpartyAccountColumn { get; set; }
+        public int? BalanceColumn { get; set; }
 
         public Conbase.Application.Documents.IncomingFile ToFile() => File is null
             ? throw ValidationException.For("file", "Chưa chọn tệp sao kê.")
             : new Conbase.Application.Documents.IncomingFile(File.FileName, File.ContentType, File.Length, File.OpenReadStream);
 
         public StatementColumnMap? ToMap() => HeaderRow is { } h && DateColumn is { } d
-            ? new StatementColumnMap(h, d, CreditColumn, DebitColumn, AmountColumn, ReferenceColumn, DescriptionColumn, CounterpartyNameColumn, CounterpartyAccountColumn)
+            ? new StatementColumnMap(h, d, CreditColumn, DebitColumn, AmountColumn, ReferenceColumn, DescriptionColumn, CounterpartyNameColumn, CounterpartyAccountColumn,
+                BalanceColumn)
             : null;
     }
 }

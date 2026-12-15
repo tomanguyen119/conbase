@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { ArrowLeftRight, Ban, Edit3, FileSpreadsheet, Landmark, Lock, Plus } from 'lucide-react';
+import { ArrowLeftRight, Ban, BookOpen, Edit3, FileSpreadsheet, Landmark, Lock, Plus } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, EmptyState, ErrorState, Field, Input, Modal, PageLoader, Select } from '../../design-system';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
@@ -135,6 +135,7 @@ export function BankAccountDetailPage() {
       <PageHeader title={b.accountType === 'CASH' ? `${b.accountCode} · Quỹ tiền mặt` : `${b.accountCode} · ${b.bankName}`} meta={<LabelBadge map={bankStatus} status={b.status} dot />}
         subtitle={b.accountType === 'CASH' ? b.accountName : `${b.accountNo} – ${b.accountName}${b.bankBranch ? ` · ${b.bankBranch}` : ''}`}
         actions={<>
+          <Button variant="secondary" icon={<BookOpen className="h-4 w-4" />} onClick={() => nav(`/bank-accounts/${b.id}/book`)}>{b.accountType === 'CASH' ? 'Sổ quỹ' : 'Sổ tiền gửi'}</Button>
           {b.accountType !== 'CASH' && <Button variant="secondary" icon={<FileSpreadsheet className="h-4 w-4" />} onClick={() => nav(`/bank-statements?bankAccountId=${b.id}`)}>Sao kê</Button>}
           {canManage && <>
           <Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setDlg('edit')}>Sửa</Button>

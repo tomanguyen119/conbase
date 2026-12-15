@@ -3,7 +3,7 @@ import type {
   CashVoucherDetail, CashVoucherInput, CashVoucherListItem, CashVoucherSummary, ListParams, PagedResult } from '../types/api';
 import type {
   AcceptanceDetail, AcceptanceInput, ArInvoiceDetail, ArInvoiceInput, ArInvoiceListItem, ArInvoiceSummary, UninvoicedClaim, AcceptanceListItem, ApInvoiceDetail, ApInvoiceInput, ApInvoiceListItem, ApInvoiceMatchesInput, PoLineForInvoice,
-  BankAccountDto, BankAccountInput, BankTxnDto, BankTxnInput,
+  BankAccountDto, BankAccountInput, BankBook, BankTxnDto, BankTxnInput,
   BudgetDetail, BudgetLineInput, ExpenseRequestDetail, ExpenseRequestInput, ExpenseRequestListItem, BudgetListItem, ClaimDetail, ClaimInput, ClaimListItem, ClaimPreview, CostReport, ForecastDto, LaborImportDto, PayableDetail,
   PayableListItem, PaymentOrderDto, PlanDetail, PlanLineInput, PlanListItem, ReceivableDetail, ReceivableListItem, SettlementDetail,
   ReceiptVoucherDetail, ReceiptVoucherInput, ReceiptVoucherListItem, ReceiptVoucherSummary,
@@ -75,6 +75,7 @@ export const bankApi = {
   transactions: (id: number, p: ListParams) => http.get<PagedResult<BankTxnDto>>(`/api/bank-accounts/${id}/transactions`, p),
   addTransaction: (id: number, i: BankTxnInput) => http.post<BankTxnDto>(`/api/bank-accounts/${id}/transactions`, i),
   voidTransaction: (id: number, txnId: number, reason: string) => http.post<BankTxnDto>(`/api/bank-accounts/${id}/transactions/${txnId}/void`, { reason }),
+  book: (id: number, from: string, to: string) => http.get<BankBook>(`/api/bank-accounts/${id}/book`, { from, to }),
 };
 
 export const planApi = {

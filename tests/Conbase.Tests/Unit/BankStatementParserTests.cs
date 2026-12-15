@@ -50,11 +50,13 @@ public class BankStatementParserTests
             ["2", "06/03/2026", "FT002", "", "", "22.000", "", "14.978.000", "Phi"],
             ["", "Cộng phát sinh", "", "", "", "22.000", "15.000.000", "", ""]);
         var map = BankStatementParser.Detect(sheet)!;
-        Assert.Equal(new StatementColumnMap(3, 1, 6, 5, null, 2, 8, 3, 4), map);
+        Assert.Equal(new StatementColumnMap(3, 1, 6, 5, null, 2, 8, 3, 4, 7), map);
         var p = BankStatementParser.Parse(sheet, map);
         Assert.Empty(p.Errors);
         Assert.Equal(2, p.Lines.Count);
-        Assert.Equal(new StatementLineDraft(4, new DateOnly(2026, 3, 5), "IN", 15_000_000m, "FT001", "TT HD 12", "CONG TY ABC", "0071000123"), p.Lines[0]);
+        Assert.Equal(new StatementLineDraft(4, new DateOnly(2026, 3, 5), "IN", 15_000_000m, "FT001", "TT HD 12", "CONG TY ABC", "0071000123", 15_000_000m),
+            p.Lines[0]);
+        Assert.Equal(new StatementBalanceCheck(true, "ASC", 0m, 14_978_000m, new DateOnly(2026, 3, 6), null, 0), BankStatementParser.CheckBalances(map, p.Lines));
         Assert.Equal(("OUT", 22_000m), (p.Lines[1].Direction, p.Lines[1].Amount));
     }
 
@@ -71,6 +73,37 @@ public class BankStatementParserTests
         Assert.Equal((2, null as int?), (p.Map!.AmountColumn, p.Map.CreditColumn));
         Assert.Equal(["IN", "OUT"], p.Lines.Select(l => l.Direction));
         Assert.Equal([4, 5], p.Errors.Select(e => e.RowNo));
+    }
+
+    [Fact]
+    public void Balances_newest_first_broken_or_missing()
+    {
+        var desc = Sheet(
+            ["Ngày", "Ghi nợ", "Ghi có", "Số dư"],
+            ["07/03/2026", "50.000", "", "1.950.000"],
+            ["06/03/2026", "", "1.000.000", "2.000.000"],
+            ["05/03/2026", "", "1.000.000", "1.000.000"]);
+        var p = BankStatementParser.Parse([desc]);
+        Assert.Equal(new StatementBalanceCheck(true, "DESC", 0m, 1_950_000m, new DateOnly(2026, 3, 7), null, 0), BankStatementParser.CheckBalances(p.Map, p.Lines));
+
+        var broken = Sheet(
+            ["Ngày", "Ghi nợ", "Ghi có", "Số dư"],
+            ["05/03/2026", "", "1.000.000", "1.000.000"],
+            ["06/03/2026", "", "1.000.000", "2.500.000"]);
+        p = BankStatementParser.Parse([broken]);
+        Assert.Equal((false, 3 as int?), (BankStatementParser.CheckBalances(p.Map, p.Lines)!.Consistent, BankStatementParser.CheckBalances(p.Map, p.Lines)!.BrokenRowNo));
+
+        var missing = Sheet(
+            ["Ngày", "Ghi nợ", "Ghi có", "Số dư"],
+            ["05/03/2026", "", "1.000.000", "1.000.000"],
+            ["06/03/2026", "", "1.000.000", ""]);
+        p = BankStatementParser.Parse([missing]);
+        Assert.Equal(new StatementBalanceCheck(false, null, null, null, null, 3, 1), BankStatementParser.CheckBalances(p.Map, p.Lines));
+
+        var none = Sheet(["Ngày", "Ghi có"], ["05/03/2026", "1.000.000"]);
+        p = BankStatementParser.Parse([none]);
+        Assert.Null(p.Map!.BalanceColumn);
+        Assert.Null(BankStatementParser.CheckBalances(p.Map, p.Lines));
     }
 
     [Fact]

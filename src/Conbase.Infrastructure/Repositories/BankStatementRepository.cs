@@ -43,7 +43,10 @@ public sealed class BankStatementRepository(IDbSession db) : RepositoryBase(db),
                    s.ToDate, s.LineCount, s.SkippedDuplicates, s.Note, s.ImportedAt, u.FullName AS ImportedByName,
                    ISNULL(x.Matched, 0) AS Matched, ISNULL(x.Ignored, 0) AS Ignored, ISNULL(x.Unmatched, 0) AS Unmatched,
                    ISNULL(x.InAmount, 0) AS InAmount, ISNULL(x.OutAmount, 0) AS OutAmount, ISNULL(x.UnmatchedIn, 0) AS UnmatchedIn,
-                   ISNULL(x.UnmatchedOut, 0) AS UnmatchedOut
+                   ISNULL(x.UnmatchedOut, 0) AS UnmatchedOut, s.OpeningBalance, s.ClosingBalance, s.BalanceDate,
+                   CASE WHEN s.BalanceDate IS NULL THEN NULL ELSE b.OpeningBalance + ISNULL((
+                       SELECT SUM(CASE t.Direction WHEN N'IN' THEN t.Amount ELSE -t.Amount END) FROM pay.BankTransaction t
+                       WHERE t.BankAccountId = b.Id AND t.Status = N'POSTED' AND t.IsDeleted = 0 AND t.TxnDate <= s.BalanceDate), 0) END AS BookBalance
             FROM pay.BankStatement s JOIN pay.BankAccount b ON b.Id = s.BankAccountId LEFT JOIN core.AppUser u ON u.Id = s.ImportedBy
             OUTER APPLY (SELECT SUM(CASE WHEN l.Status = N'MATCHED' THEN 1 ELSE 0 END) AS Matched,
                                 SUM(CASE WHEN l.Status = N'IGNORED' THEN 1 ELSE 0 END) AS Ignored,
@@ -96,17 +99,21 @@ public sealed class BankStatementRepository(IDbSession db) : RepositoryBase(db),
 
     public async Task<IReadOnlyList<StatementLineDraft>> ExistingAsync(long accountId, DateOnly from, DateOnly to) =>
         (await QueryAsync<StatementLineDraft>("""
-            SELECT l.RowNo, l.TxnDate, l.Direction, l.Amount, l.Reference, l.Description, l.CounterpartyName, l.CounterpartyAccount
+            SELECT l.RowNo, l.TxnDate, l.Direction, l.Amount, l.Reference, l.Description, l.CounterpartyName, l.CounterpartyAccount,
+                   CAST(NULL AS decimal(19,4)) AS Balance
             FROM pay.BankStatementLine l
             WHERE l.BankAccountId = @accountId AND l.TxnDate BETWEEN @from AND @to
             """, new { accountId, from, to })).ToList();
 
     public Task<long> InsertAsync(long tenantId, long companyId, StatementNew s, long userId) =>
         ScalarAsync<long>("""
-            INSERT pay.BankStatement(TenantId, CompanyId, BankAccountId, FileName, FromDate, ToDate, LineCount, SkippedDuplicates, Note, ImportedBy)
+            INSERT pay.BankStatement(TenantId, CompanyId, BankAccountId, FileName, FromDate, ToDate, LineCount, SkippedDuplicates, Note, ImportedBy,
+                                     OpeningBalance, ClosingBalance, BalanceDate)
             OUTPUT inserted.Id
-            VALUES (@tenantId, @companyId, @BankAccountId, @FileName, @FromDate, @ToDate, @LineCount, @SkippedDuplicates, @Note, @userId)
-            """, new { tenantId, companyId, s.BankAccountId, s.FileName, s.FromDate, s.ToDate, s.LineCount, s.SkippedDuplicates, s.Note, userId });
+            VALUES (@tenantId, @companyId, @BankAccountId, @FileName, @FromDate, @ToDate, @LineCount, @SkippedDuplicates, @Note, @userId,
+                    @OpeningBalance, @ClosingBalance, @BalanceDate)
+            """, new { tenantId, companyId, s.BankAccountId, s.FileName, s.FromDate, s.ToDate, s.LineCount, s.SkippedDuplicates, s.Note, userId,
+                s.OpeningBalance, s.ClosingBalance, s.BalanceDate });
 
     /// <summary>Multi-row INSERTs of 150 lines (9 parameters each, under SQL Server's 2100-parameter limit).</summary>
     public async Task InsertLinesAsync(long statementId, long accountId, IReadOnlyList<StatementLineDraft> lines)

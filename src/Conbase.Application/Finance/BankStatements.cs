@@ -31,8 +31,11 @@ public sealed record BankStatementListItem(long Id, long BankAccountId, string B
     DateOnly ToDate, int LineCount, int Matched, int Ignored, int Unmatched, int SkippedDuplicates, DateTime ImportedAt, string? ImportedByName);
 public sealed record BankStatementDetail(long Id, long BankAccountId, string BankAccountCode, string BankName, string BankAccountNo, string AccountType,
     string FileName, DateOnly FromDate, DateOnly ToDate, int LineCount, int SkippedDuplicates, string? Note, DateTime ImportedAt, string? ImportedByName,
-    int Matched, int Ignored, int Unmatched, decimal InAmount, decimal OutAmount, decimal UnmatchedIn, decimal UnmatchedOut)
+    int Matched, int Ignored, int Unmatched, decimal InAmount, decimal OutAmount, decimal UnmatchedIn, decimal UnmatchedOut,
+    decimal? OpeningBalance = null, decimal? ClosingBalance = null, DateOnly? BalanceDate = null, decimal? BookBalance = null)
 {
+    /// <summary>Bank closing balance minus the book balance of the account at <c>BalanceDate</c> (null when the file had no consistent balances).</summary>
+    public decimal? BalanceDifference => ClosingBalance - BookBalance;
     public bool CanManage { get; init; }
     public bool CanReceive { get; init; }
 }
@@ -43,7 +46,7 @@ public sealed record StatementLineDto(long Id, int RowNo, DateOnly TxnDate, stri
 
 public sealed record StatementPreview(string Sheet, StatementColumnMap? Map, IReadOnlyList<string> Headers, IReadOnlyList<StatementLineDraft> Sample,
     int LineCount, int InCount, decimal InAmount, int OutCount, decimal OutAmount, DateOnly? FromDate, DateOnly? ToDate, int DuplicateCount,
-    IReadOnlyList<StatementRowError> Errors, int ErrorCount);
+    IReadOnlyList<StatementRowError> Errors, int ErrorCount, StatementBalanceCheck? Balances = null);
 
 /// <summary>A transaction a line could be matched to: same account, direction and amount, posted, not matched to another line.</summary>
 public sealed record StatementCandidateTxn(long Id, DateOnly TxnDate, decimal Amount, string? Reference, string? Description, string? CounterpartyName,
@@ -60,7 +63,8 @@ public sealed record StatementIgnoreInput(string? Reason);
 public sealed record BankStatementRow(long Id, long CompanyId, long BankAccountId);
 public sealed record StatementLineRow(long Id, long StatementId, long CompanyId, long BankAccountId, DateOnly TxnDate, string Direction, decimal Amount,
     string? Reference, string? Description, string? CounterpartyName, string? CounterpartyAccount, string Status, long? BankTransactionId);
-public sealed record StatementNew(long BankAccountId, string FileName, DateOnly FromDate, DateOnly ToDate, int LineCount, int SkippedDuplicates, string? Note);
+public sealed record StatementNew(long BankAccountId, string FileName, DateOnly FromDate, DateOnly ToDate, int LineCount, int SkippedDuplicates, string? Note,
+    decimal? OpeningBalance = null, decimal? ClosingBalance = null, DateOnly? BalanceDate = null);
 
 public interface IBankStatementRepository
 {
@@ -190,8 +194,9 @@ public sealed class BankStatementService(IBankStatementRepository repo, IFinance
             var (fresh, duplicates) = await SplitDuplicatesAsync(bankAccountId, parsed.Lines);
             if (fresh.Count == 0)
                 throw new BusinessRuleException("STATEMENT_NO_NEW_LINES", $"Tất cả {duplicates} giao dịch của tệp đã được nhập trước đây.");
+            var balances = BankStatementParser.CheckBalances(parsed.Map, parsed.Lines) is { Consistent: true } b ? b : null;
             var statementId = await repo.InsertAsync(me.TenantId, me.CompanyId, new StatementNew(bankAccountId, fileName, fresh.Min(l => l.TxnDate),
-                fresh.Max(l => l.TxnDate), fresh.Count, duplicates, cleanNote), me.UserId);
+                fresh.Max(l => l.TxnDate), fresh.Count, duplicates, cleanNote, balances?.Opening, balances?.Closing, balances?.ClosingDate), me.UserId);
             await repo.InsertLinesAsync(statementId, bankAccountId, fresh);
             var matched = await repo.AutoMatchAsync(statementId, me.UserId);
             await audit.WriteAsync("IMPORT", "pay.BankStatement", statementId, null,
@@ -340,7 +345,7 @@ public sealed class BankStatementService(IBankStatementRepository repo, IFinance
         static bool Bad(int? c) => c is < 0 or >= Documents.ISpreadsheetReader.MaxColumns;
         if (m.HeaderRow is < 1 or > Documents.ISpreadsheetReader.MaxRows) throw ValidationException.For("headerRow", "Dòng tiêu đề không hợp lệ.");
         if (Bad(m.DateColumn) || Bad(m.CreditColumn) || Bad(m.DebitColumn) || Bad(m.AmountColumn) || Bad(m.ReferenceColumn) || Bad(m.DescriptionColumn)
-            || Bad(m.CounterpartyNameColumn) || Bad(m.CounterpartyAccountColumn))
+            || Bad(m.CounterpartyNameColumn) || Bad(m.CounterpartyAccountColumn) || Bad(m.BalanceColumn))
             throw ValidationException.For("map", "Cột không hợp lệ.");
         if (m.AmountColumn is null && m.CreditColumn is null && m.DebitColumn is null)
             throw ValidationException.For("map", "Chọn cột tiền vào / tiền ra hoặc cột số tiền.");
@@ -385,7 +390,7 @@ public sealed class BankStatementService(IBankStatementRepository repo, IFinance
         var outs = fresh.Where(l => l.Direction == "OUT").ToList();
         return new StatementPreview(p.Sheet, p.Map, p.Headers, fresh.Take(20).ToList(), fresh.Count, ins.Count, ins.Sum(l => l.Amount), outs.Count,
             outs.Sum(l => l.Amount), fresh.Count > 0 ? fresh.Min(l => l.TxnDate) : null, fresh.Count > 0 ? fresh.Max(l => l.TxnDate) : null, duplicates,
-            p.Errors.Take(50).ToList(), p.Errors.Count);
+            p.Errors.Take(50).ToList(), p.Errors.Count, BankStatementParser.CheckBalances(p.Map, p.Lines));
     }
 
     private async Task<BankAccountRow> AccountAsync(long id)

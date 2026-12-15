@@ -10,6 +10,7 @@ export const MAP_FIELDS: { key: keyof Omit<StatementColumnMap, 'headerRow'>; lab
   { key: 'descriptionColumn', label: 'Nội dung' },
   { key: 'counterpartyNameColumn', label: 'Tên người chuyển / nhận' },
   { key: 'counterpartyAccountColumn', label: 'Tài khoản đối ứng' },
+  { key: 'balanceColumn', label: 'Số dư (để đối chiếu cuối kỳ)' },
 ];
 
 /** Excel column letter of a zero-based index (0 → A, 26 → AA). */

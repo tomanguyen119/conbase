@@ -102,6 +102,9 @@ function ImportDialog({ open, onClose, accountId }: { open: boolean; onClose: ()
           <StatCard label={`Tiền ra (${preview.outCount})`} value={fmtMoney(preview.outAmount)} icon={<ArrowUpRight className="h-5 w-5" />} tone="danger" />
           <StatCard label="Đã nhập trước đây" value={String(preview.duplicateCount)} icon={<Copy className="h-5 w-5" />} hint="Bỏ qua, không nhập lại" />
         </div>
+        {preview.balances && (preview.balances.consistent
+          ? <Alert tone="success" className="mt-3">Số dư trên tệp khớp từng dòng: đầu kỳ {fmtMoney(preview.balances.opening!)}, cuối kỳ {fmtMoney(preview.balances.closing!)} (ngày {fmtDate(preview.balances.closingDate!)}) – sẽ dùng để đối chiếu với sổ sách.</Alert>
+          : <Alert tone="warning" className="mt-3">Cột số dư không khớp {preview.balances.missingCount > 0 ? `(${preview.balances.missingCount} dòng thiếu số dư, từ dòng ${preview.balances.brokenRowNo})` : `từ dòng ${preview.balances.brokenRowNo}`} – sao kê vẫn nhập được nhưng không lưu số dư để đối chiếu cuối kỳ. Kiểm tra lại cột “Số dư”.</Alert>)}
         {preview.errorCount > 0 && <Alert tone="danger" className="mt-3"><p className="font-medium">{preview.errorCount} dòng không đọc được – sửa tệp hoặc chọn lại cột</p>
           <ul className="list-disc pl-5">{preview.errors.slice(0, 8).map(e => <li key={e.rowNo}>Dòng {e.rowNo}: {e.message}</li>)}</ul></Alert>}
         {preview.sample.length > 0 && (
@@ -270,6 +273,25 @@ export function BankStatementDetailPage() {
         <StatCard label="Tiền ra chưa ghép" value={fmtMoney(s.unmatchedOut)} icon={<ArrowUpRight className="h-5 w-5" />} hint={`Tổng tiền ra ${fmtMoney(s.outAmount)}`} tone={s.unmatchedOut > 0 ? 'warning' : undefined} />
         <StatCard label="Bỏ qua" value={String(s.ignored)} icon={<BanIcon className="h-5 w-5" />} hint={s.skippedDuplicates ? `${s.skippedDuplicates} giao dịch trùng sao kê trước không nhập lại` : undefined} />
       </div>
+      {s.closingBalance != null && s.bookBalance != null ? (
+        <Card className="mb-4">
+          <CardHeader title={`Đối chiếu số dư cuối ngày ${fmtDate(s.balanceDate!)}`}
+            actions={<Link className="text-sm text-brand underline" to={`/bank-accounts/${s.bankAccountId}/book?from=${s.fromDate}&to=${s.balanceDate}`}>Xem sổ tiền gửi</Link>} />
+          <CardBody>
+            <dl className="grid gap-4 sm:grid-cols-3">
+              <div><dt className="text-xs text-ink-muted">Theo sao kê ngân hàng</dt><dd className="text-lg font-semibold tabular-nums">{fmtMoney(s.closingBalance)}</dd>
+                <dd className="text-xs text-ink-muted">Đầu kỳ tệp: {fmtMoney(s.openingBalance ?? 0)}</dd></div>
+              <div><dt className="text-xs text-ink-muted">Theo sổ sách Conbase</dt><dd className="text-lg font-semibold tabular-nums">{fmtMoney(s.bookBalance)}</dd>
+                <dd className="text-xs text-ink-muted">Giao dịch đã ghi đến hết ngày</dd></div>
+              <div><dt className="text-xs text-ink-muted">Chênh lệch (sao kê − sổ)</dt>
+                <dd className={`text-lg font-semibold tabular-nums ${s.balanceDifference === 0 ? 'text-success' : 'text-danger'}`}>{fmtMoney(s.balanceDifference ?? 0)}</dd></div>
+            </dl>
+            {s.balanceDifference === 0
+              ? <Alert tone="success" className="mt-3">Số dư sổ sách khớp với ngân hàng.</Alert>
+              : <Alert tone="warning" className="mt-3">Chênh lệch thường do: dòng sao kê chưa ghép (tiền vào {fmtMoney(s.unmatchedIn)}, tiền ra {fmtMoney(s.unmatchedOut)}){s.ignored > 0 ? `, ${s.ignored} dòng đã bỏ qua` : ''}; giao dịch đã ghi sổ nhưng chưa có trên sao kê hoặc ghi khác ngày; hoặc số dư đầu kỳ của tài khoản trong Conbase khác ngân hàng.</Alert>}
+          </CardBody>
+        </Card>)
+        : <p className="mb-4 text-sm text-ink-muted">Tệp sao kê không có cột số dư hợp lệ nên chưa đối chiếu được số dư cuối kỳ.</p>}
       {s.note && <Card className="mb-4"><CardBody><p className="text-sm">{s.note}</p></CardBody></Card>}
       <Card>
         <CardHeader title="Các dòng sao kê" subtitle={`Nhập lúc ${fmtDateTime(s.importedAt)}${s.importedByName ? ` bởi ${s.importedByName}` : ''}`} />

@@ -191,7 +191,7 @@ Luồng chuẩn:
 | Hồ sơ tập trung từ các phân hệ | 🟡 | `/payment-claims` gom thầu phụ + CĐT; `fin.Payable` là điểm hội tụ (AP_INVOICE, PAYMENT_CLAIM, ADVANCE, RETENTION_RELEASE…) | Nguồn: NCC theo đơn hàng, thiết bị, chi phí nhỏ lẻ; *bộ hồ sơ* có danh mục chứng từ |
 | Kiểm tra chứng từ, đối chiếu 3 bên | 🟡 | Hồ sơ ↔ biên bản nghiệm thu; hóa đơn ↔ đơn hàng | Checklist chứng từ; đối chiếu hợp đồng–nghiệm thu–hóa đơn trên một màn hình |
 | Kế hoạch chi (duyệt) → lệnh chi → ngân hàng → công nợ | ✅ | `pay.PaymentPlan` (PAYMENT_PLAN), `pay.PaymentOrder`, `pay.BankTransaction`; không chi trùng | – |
-| Lệnh thu / phiếu khác | ✅ | **Phiếu thu** (V039–V040, §19): một khoản tiền về phân bổ cho nhiều công nợ, nhiều dự án; tiền chưa xác định / thu thừa treo chờ phân bổ hoặc hoàn trả; quỹ tiền mặt; in phiếu; hủy có lý do. **Đối chiếu sao kê** (V041, §20): nhập sao kê, tự ghép, lập phiếu thu / chi từ dòng. **Phiếu thu / chi khác** (V042, §21): phí, lãi, vay, vốn, thuế, lương, ký quỹ, chuyển nội bộ – số chứng từ riêng, in phiếu | |
+| Lệnh thu / phiếu khác | ✅ | **Phiếu thu** (V039–V040, §19): một khoản tiền về phân bổ cho nhiều công nợ, nhiều dự án; tiền chưa xác định / thu thừa treo chờ phân bổ hoặc hoàn trả; quỹ tiền mặt; in phiếu; hủy có lý do. **Đối chiếu sao kê** (V041, §20): nhập sao kê, tự ghép, lập phiếu thu / chi từ dòng. **Phiếu thu / chi khác** (V042, §21): phí, lãi, vay, vốn, thuế, lương, ký quỹ, chuyển nội bộ – số chứng từ riêng, in phiếu. **Sổ quỹ / sổ tiền gửi** theo kỳ, in S07-DN / S08-DN, đối chiếu số dư cuối kỳ với sao kê (V043, §20, §22) | |
 | Hóa đơn bán ra | ✅ | Kinh doanh → Hóa đơn bán ra (V038, §18) | Xuất hóa đơn điện tử qua nhà cung cấp HĐĐT |
 | Chứng thư bảo lãnh (CĐT, NCC, nhà thầu) | ✅ | `/guarantees` (V037): sổ tập trung cả bảo lãnh công ty phát hành và nhận từ đối tác, nhắc 30 / 7 ngày và quá hạn, gia hạn có lịch sử, giải tỏa / yêu cầu thanh toán – mục 17 | Bảo lãnh dự thầu gắn gói thầu (chưa có chỗ ghi); phí bảo lãnh, hạn mức ngân hàng |
 | Phiếu yêu cầu thanh toán chi phí (điện, nước…) | ✅ | `/expense-requests` (V036): phiếu → quy trình `EXPENSE_REQUEST` → công nợ `EXPENSE` + sổ chi phí dự án; chặn trùng hóa đơn với hóa đơn mua vào – mục 16 | Đính kèm ảnh hóa đơn |
@@ -355,7 +355,9 @@ Sau khi nhập, mỗi dòng được **tự ghép** với giao dịch đã có t
 
 Thanh toán nhà cung cấp vẫn đi qua lệnh chi; sau khi xác nhận lệnh chi, *Tự ghép lại* sẽ ghép dòng theo tham chiếu. Hủy phiếu thu / giao dịch đã ghép thì dòng trở lại chưa ghép. Nhập sao kê không làm thay đổi số dư.
 
-Còn thiếu: kết nối API ngân hàng (nhận sao kê tự động), đối chiếu số dư cuối kỳ theo sao kê, định dạng .xls cũ và MT940.
+**Đối chiếu số dư cuối kỳ (V043)**: nếu tệp có cột *Số dư*, hệ thống kiểm tra số dư khớp từng dòng (tệp xếp cũ trước hay mới trước đều được) và lưu số dư đầu / cuối của tệp. Trang sao kê so số dư cuối ngày của ngân hàng với số dư sổ sách Conbase cùng ngày; chênh lệch thường do dòng chưa ghép, dòng bỏ qua, giao dịch ghi khác ngày hoặc số dư đầu kỳ khai báo sai. Số dư trong tệp không bao giờ tự sửa số dư sổ sách.
+
+Còn thiếu: kết nối API ngân hàng (nhận sao kê tự động), định dạng .xls cũ và MT940.
 
 ## 21. Phiếu thu / chi khác (V042)
 
@@ -368,5 +370,15 @@ Mỗi phiếu có số riêng (PTK / PCK), ghi sổ ngay khi lưu, in được t
 
 Ranh giới để không trùng chức năng: trả nhà cung cấp / thầu phụ đi qua **lệnh chi**; thu của khách hàng qua **phiếu thu** (§19); chi phí dự án qua **phiếu yêu cầu thanh toán chi phí**. Phiếu thu / chi khác không ghi vào sổ cái dự án.
 
-Còn thiếu: phân bổ phí ngân hàng / lãi vay cho dự án, sổ quỹ tiền mặt in theo kỳ (mẫu S07-DN), kiểm kê quỹ.
+Còn thiếu: phân bổ phí ngân hàng / lãi vay cho dự án, kiểm kê quỹ (biên bản kiểm kê quỹ mẫu 08a-TT).
+
+## 22. Sổ quỹ tiền mặt / sổ tiền gửi ngân hàng (V043)
+
+Trang một tài khoản → **Sổ quỹ** (quỹ tiền mặt) hoặc **Sổ tiền gửi** (ngân hàng): chọn kỳ → số dư đầu kỳ, từng giao dịch đã ghi (phiếu thu, hoàn trả, phiếu thu / chi khác, lệnh chi, giao dịch ghi tay trước đây) với số chứng từ và số tồn sau mỗi dòng, cộng phát sinh, số dư cuối kỳ. Giao dịch đã hủy không vào sổ nên số dư cuối kỳ của kỳ đến hôm nay bằng số dư sổ sách của tài khoản.
+
+- **In sổ** theo mẫu S07-DN (sổ quỹ tiền mặt) / S08-DN (sổ tiền gửi ngân hàng, Thông tư 200), có chỗ ký người ghi sổ, kế toán trưởng, giám đốc.
+- **Tải CSV** để mở bằng Excel hoặc gửi kiểm toán.
+- Kỳ tối đa 1 năm và 5.000 giao dịch (chọn kỳ ngắn hơn nếu vượt).
+
+Sổ chỉ đọc dữ liệu đã có – không thêm chức năng ghi tiền mới. Muốn sửa số liệu thì hủy / lập lại chứng từ gốc.
 

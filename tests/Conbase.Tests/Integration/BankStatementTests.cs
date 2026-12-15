@@ -77,6 +77,8 @@ public class BankStatementTests(ConbaseFactory f)
             preview.DuplicateCount, preview.ErrorCount));
         Assert.Equal((3, 0, 3, 2, 1, 5), (preview.Map!.HeaderRow, preview.Map.DateColumn, preview.Map.CreditColumn, preview.Map.DebitColumn,
             preview.Map.ReferenceColumn, preview.Map.DescriptionColumn));
+        Assert.Equal((4, true, "ASC", 0m, 4_471_000m, TodayDate), (preview.Map.BalanceColumn, preview.Balances!.Consistent, preview.Balances.Order,
+            preview.Balances.Opening, preview.Balances.Closing, preview.Balances.ClosingDate));
         Assert.Equal(1_500_000m, (await accountant.OkAsync(accountant.GetAsync<BankAccountDto>($"/api/bank-accounts/{bank.Id}"))).Balance);
 
         // ---- validation
@@ -89,6 +91,9 @@ public class BankStatementTests(ConbaseFactory f)
         // ---- import: the receipt matches by reference, the interest by date + amount
         var st = await accountant.OkAsync(accountant.SendFormAsync<BankStatementDetail>(Url, Form(bank.Id, csv)));
         Assert.Equal((5, 2, 0, 3, 4_500_000m, 29_000m, 3_000_000m), (st.LineCount, st.Matched, st.Ignored, st.Unmatched, st.InAmount, st.OutAmount, st.UnmatchedIn));
+        // the bank's closing balance (from the file's balance column) against the book: the three unmatched lines are the difference
+        Assert.Equal((0m, 4_471_000m, TodayDate, 1_500_000m, 2_971_000m), (st.OpeningBalance, st.ClosingBalance, st.BalanceDate, st.BookBalance,
+            st.BalanceDifference));
         var lines = await LinesAsync(accountant, st.Id);
         var l1 = lines.Single(l => l.Reference == ref1);
         Assert.Equal(("MATCHED", "REF", early.VoucherNo), (l1.Status, l1.MatchMethod, l1.ReceiptVoucherNo));
@@ -148,6 +153,7 @@ public class BankStatementTests(ConbaseFactory f)
 
         st = await accountant.OkAsync(accountant.GetAsync<BankStatementDetail>($"{Url}/{st.Id}"));
         Assert.Equal((4, 1, 0), (st.Matched, st.Ignored, st.Unmatched));
+        Assert.Equal((4_478_000m, -7_000m), (st.BookBalance, st.BalanceDifference));                              // only the ignored SMS fee is left
         Assert.Equal(4_478_000m, (await accountant.OkAsync(accountant.GetAsync<BankAccountDto>($"/api/bank-accounts/{bank.Id}"))).Balance);
         Assert.Equal("STATEMENT_HAS_MATCHES", (await accountant.DeleteAsync<bool>($"{Url}/{st.Id}")).Error!.Code);
 
@@ -161,10 +167,23 @@ public class BankStatementTests(ConbaseFactory f)
         Assert.Equal((st.Id, "saoke.csv", 3, 1, 1), (list.Items.Single().Id, list.Items.Single().FileName, list.Items.Single().Matched,
             list.Items.Single().Ignored, list.Items.Single().Unmatched));
 
+        // ---- cash / bank book of the period: posted movements only (the cancelled voucher's transaction is void), running balance
+        var book = await accountant.OkAsync(accountant.GetAsync<BankBook>($"/api/bank-accounts/{bank.Id}/book?from={Today}&to={Today}"));
+        Assert.Equal((0m, 1_500_000m, 22_000m, 1_478_000m, 3), (book.OpeningBalance, book.TotalIn, book.TotalOut, book.ClosingBalance, book.Lines.Count));
+        Assert.Equal(1_478_000m, book.Lines[^1].Balance);
+        Assert.Equal(("RECEIPT", early.VoucherNo), (book.Lines[0].DocKind, book.Lines[0].DocNo));
+        Assert.Equal(1_478_000m, (await accountant.OkAsync(accountant.GetAsync<BankBook>(
+            $"/api/bank-accounts/{bank.Id}/book?from={TodayDate.AddDays(1):yyyy-MM-dd}&to={TodayDate.AddDays(1):yyyy-MM-dd}"))).OpeningBalance);
+        Assert.Equal(HttpStatusCode.BadRequest, (await accountant.GetAsync<BankBook>($"/api/bank-accounts/{bank.Id}/book?from={Today}&to={TodayDate.AddDays(-1):yyyy-MM-dd}")).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await accountant.GetAsync<BankBook>($"/api/bank-accounts/{bank.Id}/book?to={Today}")).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await accountant.GetAsync<BankBook>($"/api/bank-accounts/{bank.Id}/book?from=2024-01-01&to={Today}")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await accountant.GetAsync<BankBook>($"/api/bank-accounts/999999999/book?from={Today}&to={Today}")).Status);
+
         // ---- rights: someone without bank rights sees nothing
         var engineer = await f.LoginAsync((await TestData.CreateUserAsync(f, admin, "eng", [("SITE_ENGINEER", "COMPANY", null)])).UserName, TestData.Password);
         Assert.Equal(HttpStatusCode.Forbidden, (await engineer.GetAsync<BankStatementDetail>($"{Url}/{st.Id}")).Status);
         Assert.Equal(HttpStatusCode.Forbidden, (await engineer.SendFormAsync<StatementPreview>($"{Url}/preview", Form(bank.Id, csv))).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await engineer.GetAsync<BankBook>($"/api/bank-accounts/{bank.Id}/book?from={Today}&to={Today}")).Status);
     }
 
     [Fact]

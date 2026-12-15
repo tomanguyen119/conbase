@@ -8,11 +8,21 @@ namespace Conbase.Application.Finance;
 /// Which columns of a statement sheet hold what (zero-based column indexes, one-based <c>HeaderRow</c>). Money is either two columns
 /// (<c>CreditColumn</c> = money in, <c>DebitColumn</c> = money out) or one signed <c>AmountColumn</c> (negative = out).
 /// </summary>
+/// <c>BalanceColumn</c> (optional) is the bank's running balance after each line, used only to check the file and to reconcile the closing balance.
 public sealed record StatementColumnMap(int HeaderRow, int DateColumn, int? CreditColumn, int? DebitColumn, int? AmountColumn, int? ReferenceColumn,
-    int? DescriptionColumn, int? CounterpartyNameColumn, int? CounterpartyAccountColumn);
+    int? DescriptionColumn, int? CounterpartyNameColumn, int? CounterpartyAccountColumn, int? BalanceColumn = null);
 
+/// <param name="Balance">The bank's balance after this line, when the file has a balance column and the cell is readable.</param>
 public sealed record StatementLineDraft(int RowNo, DateOnly TxnDate, string Direction, decimal Amount, string? Reference, string? Description,
-    string? CounterpartyName, string? CounterpartyAccount);
+    string? CounterpartyName, string? CounterpartyAccount, decimal? Balance = null);
+
+/// <summary>
+/// The file's running balances checked line by line. <c>Consistent</c>: every line has a balance and each one equals the previous balance plus / minus
+/// the line's amount, in the file's order (<c>Order</c> ASC = oldest first, DESC = newest first, as some banks export). Opening = before the oldest
+/// line, Closing = after the newest line (dated <c>ClosingDate</c>). <c>BrokenRowNo</c> is the first row where the chain breaks or the balance is missing.
+/// </summary>
+public sealed record StatementBalanceCheck(bool Consistent, string? Order, decimal? Opening, decimal? Closing, DateOnly? ClosingDate, int? BrokenRowNo,
+    int MissingCount);
 public sealed record StatementRowError(int RowNo, string Message);
 public sealed record ParsedStatement(string Sheet, StatementColumnMap? Map, IReadOnlyList<string> Headers, IReadOnlyList<StatementLineDraft> Lines,
     IReadOnlyList<StatementRowError> Errors);
@@ -30,6 +40,7 @@ public static class BankStatementParser
     private static readonly string[] Excluded = ["so du", "balance", "luy ke"];
     private static readonly (string Field, string[] Contains, string[] Exact)[] Fields =
     [
+        ("balance", ["so du", "balance", "luy ke"], []),
         ("counterpartyName", ["ten doi ung", "ten tai khoan doi ung", "ten tk doi ung", "nguoi chuyen", "don vi chuyen", "ten nguoi chuyen", "ten don vi doi ung",
             "remitter", "beneficiary", "counterparty name", "ten doi tac"], ["doi tac"]),
         ("counterpartyAccount", ["tai khoan doi ung", "so tai khoan doi ung", "tk doi ung", "so tk doi ung", "counterparty account", "tai khoan chuyen"], []),
@@ -89,13 +100,14 @@ public static class BankStatementParser
                 }
             }
         }
+        if (found.TryGetValue("balance", out var bc) && Normalize(row[bc]).Contains("dau ky")) found.Remove("balance");   // "Số dư đầu kỳ" title cell
         if (!found.ContainsKey("date")) return null;
         var hasTwo = found.ContainsKey("credit") || found.ContainsKey("debit");
         if (!hasTwo && !found.ContainsKey("amount")) return null;
         score = found.Count;
         int? Col(string f) => found.TryGetValue(f, out var c) ? c : null;
         return new StatementColumnMap(rowNo, found["date"], Col("credit"), Col("debit"), hasTwo ? null : Col("amount"), Col("reference"), Col("description"),
-            Col("counterpartyName"), Col("counterpartyAccount"));
+            Col("counterpartyName"), Col("counterpartyAccount"), Col("balance"));
     }
 
     /// <summary>Parses the first sheet with a recognisable header (or with <paramref name="map"/> on the first sheet that has rows).</summary>
@@ -155,10 +167,48 @@ public static class BankStatementParser
             if (amount <= 0) continue;   // opening balance or a row without money
             if (amount != decimal.Round(amount, 0)) { errors.Add(new StatementRowError(rowNo, "Số tiền có phần lẻ dưới 1 đồng.")); continue; }
             if (amount > 999_999_999_999_999m) { errors.Add(new StatementRowError(rowNo, "Số tiền quá lớn.")); continue; }
+            var balance = m.BalanceColumn is null ? null : ParseAmount(Cell(m.BalanceColumn));
+            if (balance is { } bv && (bv != decimal.Round(bv, 0) || Math.Abs(bv) > 999_999_999_999_999m)) balance = null;
             lines.Add(new StatementLineDraft(rowNo, date.Value, credit is > 0 ? "IN" : "OUT", amount, Clip(Cell(m.ReferenceColumn), 100),
-                Clip(Cell(m.DescriptionColumn), 1000), Clip(Cell(m.CounterpartyNameColumn), 255), Clip(Cell(m.CounterpartyAccountColumn), 50)));
+                Clip(Cell(m.DescriptionColumn), 1000), Clip(Cell(m.CounterpartyNameColumn), 255), Clip(Cell(m.CounterpartyAccountColumn), 50), balance));
         }
         return new ParsedStatement(sheet.Name, m, headers, lines, errors);
+    }
+
+    /// <summary>Checks the running balances of the lines in file order; null when the file has no balance column.</summary>
+    public static StatementBalanceCheck? CheckBalances(StatementColumnMap? map, IReadOnlyList<StatementLineDraft> lines)
+    {
+        if (map?.BalanceColumn is null || lines.Count == 0) return null;
+        var missing = lines.Count(l => l.Balance is null);
+        if (missing > 0) return new StatementBalanceCheck(false, null, null, null, null, lines.First(l => l.Balance is null).RowNo, missing);
+        static decimal Signed(StatementLineDraft l) => l.Direction == "IN" ? l.Amount : -l.Amount;
+        int? BrokenAsc()
+        {
+            for (var i = 1; i < lines.Count; i++)
+                if (lines[i].Balance != lines[i - 1].Balance + Signed(lines[i])) return lines[i].RowNo;
+            return null;
+        }
+        int? BrokenDesc()
+        {
+            for (var i = 0; i < lines.Count - 1; i++)
+                if (lines[i].Balance != lines[i + 1].Balance + Signed(lines[i])) return lines[i].RowNo;
+            return null;
+        }
+        var newestFirst = lines[0].TxnDate > lines[^1].TxnDate;
+        var closingDate = lines.Max(l => l.TxnDate);
+        StatementBalanceCheck Asc() => new(true, "ASC", lines[0].Balance - Signed(lines[0]), lines[^1].Balance, closingDate, null, 0);
+        StatementBalanceCheck Desc() => new(true, "DESC", lines[^1].Balance - Signed(lines[^1]), lines[0].Balance, closingDate, null, 0);
+        var asc = BrokenAsc();
+        var desc = lines.Count > 1 ? BrokenDesc() : lines[0].RowNo;
+        if (newestFirst)
+        {
+            if (desc is null) return Desc();
+            if (asc is null) return Asc();
+            return new StatementBalanceCheck(false, "DESC", null, null, null, desc, 0);
+        }
+        if (asc is null) return Asc();
+        if (desc is null) return Desc();
+        return new StatementBalanceCheck(false, "ASC", null, null, null, asc, 0);
     }
 
     private static string? Clip(string s, int max) => s.Length == 0 ? null : s.Length <= max ? s : s[..max];
