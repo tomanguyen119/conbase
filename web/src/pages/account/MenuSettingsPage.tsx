@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, FolderPlus, RotateCcw, Save, Trash2, Undo2 } from '
 import { Alert, Badge, Button, Card, CardBody, IconButton, Modal, cx, toast } from '../../design-system';
 import { PageHeader } from '../../components/PageHeader';
 import { navGroups, type NavItem } from '../../layouts/navigation';
-import { MAX_GROUPS, MAX_LABEL, newGroupKey, resolveLayout, toLayout, type ResolvedGroup } from '../../layouts/navLayout';
+import { MAX_GROUPS, MAX_LABEL, MENU_SETTINGS, newGroupKey, resolveLayout, toLayout, type ResolvedGroup } from '../../layouts/navLayout';
 import { HttpError } from '../../services/http';
 import { useAuth } from '../../stores/authStore';
 import { useNav } from '../../stores/navStore';
@@ -133,7 +133,7 @@ export default function MenuSettingsPage() {
                         return (
                           <li key={i.to} className={cx('flex flex-wrap items-center gap-2 px-4 py-2', isHidden && 'bg-slate-50')}>
                             <label className="flex min-w-0 basis-full cursor-pointer items-center gap-2 py-1 text-sm sm:basis-0 sm:flex-1">
-                              <input type="checkbox" className="h-4 w-4 accent-primary" checked={!isHidden} onChange={e => toggleHidden(i.to, e.target.checked)} />
+                              <input type="checkbox" className="h-4 w-4 accent-primary" checked={!isHidden} disabled={i.to === MENU_SETTINGS} onChange={e => toggleHidden(i.to, e.target.checked)} />
                               <i.icon className={cx('h-4 w-4 shrink-0', isHidden ? 'text-ink-muted' : 'text-ink')} aria-hidden />
                               <span className={cx('min-w-0 truncate', isHidden && 'text-ink-muted line-through')}>{i.label}</span>
                               <span className="sr-only">{isHidden ? '(đang ẩn)' : '(đang hiện)'}</span>

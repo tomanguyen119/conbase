@@ -29,7 +29,7 @@ export default function PartnerListPage() {
   ];
   return (
     <>
-      <PageHeader title="Đối tác" subtitle="Danh mục đối tác dùng chung: một pháp nhân – nhiều vai trò (chủ đầu tư, khách hàng, nhà cung cấp, thầu phụ, đối thủ)."
+      <PageHeader title="Chủ đầu tư & đối tác" subtitle="Danh mục đối tác dùng chung: một pháp nhân – nhiều vai trò (chủ đầu tư, khách hàng, nhà cung cấp, thầu phụ, đối thủ)."
         actions={<>
           <Button variant="secondary" icon={<Download className="h-4 w-4" />} loading={exporting} onClick={async () => { setExporting(true); try { await partnerApi.export({ ...params, page: undefined, pageSize: undefined }); } catch (e) { toast.error(e); } finally { setExporting(false); } }}>Xuất Excel</Button>
           <Can perm={P.core.partnerManage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => nav('/partners/new')}>Thêm đối tác</Button></Can>

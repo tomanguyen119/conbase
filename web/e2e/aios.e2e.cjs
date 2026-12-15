@@ -248,7 +248,7 @@ const server = http.createServer((req, res) => {
   // ---- 4. The person decides (UI) -----------------------------------------------------------------------------------------------
   const proposal = await until('the agent proposal', async () => (await api(token, 'GET', '/api/ai/proposals?status=PROPOSED&pageSize=100')).items.find(p => p.runId === waiting.id));
   assert(proposal.agentCode === 'PROCUREMENT_AGENT' && proposal.toolCode === 'pur.create_request_draft' && proposal.canConfirm, 'agent proposal is confirmable by the admin');
-  await menu(page, 'Đề xuất của AI');
+  await menu(page, 'Đề xuất AI');
   await page.getByRole('row').filter({ hasText: proposal.title }).first().click();
   const card = page.getByLabel(`Đề xuất: ${proposal.title}`).first();
   await card.getByText('Đề xuất của agent PROCUREMENT_AGENT', { exact: false }).waitFor();

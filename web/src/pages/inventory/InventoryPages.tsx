@@ -104,7 +104,7 @@ export function WarehouseListPage() {
   ];
   return (
     <>
-      <PageHeader title="Kho" subtitle="Tồn kho chỉ thay đổi khi ghi sổ chứng từ; mỗi dòng ghi sổ tạo một bút toán sổ kho bất biến."
+      <PageHeader title="Danh sách kho" subtitle="Kho tổng và kho từng công trình. Tồn kho chỉ thay đổi khi ghi sổ chứng từ; mỗi dòng ghi sổ tạo một bút toán sổ kho bất biến."
         actions={<>
           <Button variant="secondary" onClick={() => nav('/stock-documents')}>Chứng từ kho</Button>
           <Button variant="secondary" onClick={() => nav('/stock-counts')}>Kiểm kê</Button>

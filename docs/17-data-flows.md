@@ -1,0 +1,245 @@
+# 17. Luồng dữ liệu nghiệp vụ chuẩn hóa & menu theo quy trình
+
+Tài liệu này mô tả **luồng chạy dữ liệu chuẩn** của doanh nghiệp xây dựng, khớp với 7 sơ đồ quy trình do khách hàng cung cấp,
+và đối chiếu từng bước với hệ thống hiện tại.
+
+Ký hiệu trạng thái:
+
+- ✅ đã có đầy đủ;
+- 🟡 có một phần, phần còn thiếu ghi ở cột cuối;
+- ⛔ chưa có.
+
+Nguyên tắc chung (áp dụng mọi luồng):
+
+1. **Một chứng từ gốc, một nguồn dữ liệu.** Bước sau *lấy* dữ liệu từ bước trước (tham chiếu Id), không nhập lại.
+   - Ví dụ: gói thầu phụ lấy hạng mục từ dự toán; nghiệm thu lấy đơn giá hợp đồng; hồ sơ thanh toán lấy biên bản nghiệm thu đã duyệt.
+2. **Lũy kế không vượt gốc.** Khối lượng hoặc giá trị lũy kế không vượt cấp trên:
+   - nghiệm thu không vượt hợp đồng, hợp đồng không vượt dự toán;
+   - nhập kho không vượt đơn hàng, thanh toán không vượt nghiệm thu.
+   - Máy chủ kiểm tra, không chỉ giao diện.
+3. **Mọi đề nghị tạm ứng, thanh toán hoặc quyết toán đều đổ về *Kế toán & tài chính***, theo một đường duy nhất:
+   1. Hồ sơ thanh toán;
+   2. Công nợ phải trả hoặc phải thu;
+   3. Kế hoạch chi (đã duyệt);
+   4. Lệnh chi;
+   5. Giao dịch ngân hàng;
+   6. Cập nhật công nợ và dòng tiền.
+   - Không có cách chi tiền nào khác ngoài đường này.
+4. **Chi phí dự án ghi theo 2 tầng.**
+   - *Cam kết*: ghi khi hợp đồng hoặc đơn hàng được duyệt.
+   - *Thực hiện*: ghi khi nghiệm thu được duyệt hoặc khi xuất kho cho thi công.
+   - Báo cáo chi phí và dòng tiền đọc từ sổ này.
+5. **Phê duyệt qua một bộ máy duy nhất** (*Quy trình duyệt*, cấu hình được). Thông báo gửi cho người có trách nhiệm ở bước kế tiếp.
+
+---
+
+## 1. Menu theo quy trình (đã áp dụng)
+
+| Nhóm | Chức năng |
+|---|---|
+| **Kinh doanh** | Chủ đầu tư & đối tác · Cơ hội kinh doanh · Gói thầu · Hợp đồng chủ đầu tư · Xác nhận giá trị hoàn thành · Đề nghị thanh toán chủ đầu tư |
+| **Thi công** | Dự án · Dự toán thi công & BOQ · Gói thầu phụ · Hợp đồng thầu phụ · Nghiệm thu khối lượng thầu phụ · Đề nghị thanh toán thầu phụ · Tài liệu |
+| **Phiếu yêu cầu** | Phiếu yêu cầu vật tư |
+| **Mua hàng** | Yêu cầu báo giá · Hợp đồng nhà cung cấp · Hợp đồng dịch vụ · Đơn hàng nhà cung cấp |
+| **Tài sản** | Danh sách tài sản · Hợp đồng thuê thiết bị |
+| **Kho công trình** | Danh sách kho · Chứng từ kho · Kiểm kê |
+| **Kế toán & tài chính** | Hồ sơ thanh toán · Kế hoạch chi · Lệnh chi · Công nợ phải trả · Công nợ phải thu · Hóa đơn mua vào · Tài khoản ngân hàng · Dòng tiền · Kỳ kế toán · Tất cả hợp đồng |
+| **Phân tích & AI** | Điều hành tổng hợp · Report Studio · Bảng điều khiển động · Báo cáo · Benchmark dự án · Phát triển bền vững · Trợ lý AI · Đề xuất AI · Điều hành AI |
+| **Danh mục** | Nhà cung cấp & thầu phụ · Danh mục vật tư |
+| **Hệ thống** | Cơ cấu tổ chức · Người dùng · Vai trò & quyền · Nhật ký hệ thống · Chính sách bảo mật · Giám sát bảo mật · Quy trình duyệt · Tích hợp HrOnline · Cấu hình AI · Tùy chỉnh menu |
+
+Ghi chú về menu:
+
+- *Tổng quan* (bảng điều khiển, phê duyệt, ủy quyền, thông báo, ứng dụng) giữ ở đầu menu.
+- Menu **chỉ liệt kê chức năng đã chạy thật**, không có màn hình giữ chỗ. Các mục trong ghi chú của khách hàng chưa có (⛔ ở các bảng dưới) sẽ được thêm vào đúng nhóm khi xây xong.
+- Nghiệm thu và hồ sơ thanh toán là **cùng một dữ liệu**, hiển thị theo phân hệ:
+  - `/acceptances/investor` và `/payment-claims/investor` nằm ở *Kinh doanh*;
+  - `/acceptances/subcontract` và `/payment-claims/subcontract` nằm ở *Thi công*;
+  - `/payment-claims` (tập trung) nằm ở *Kế toán & tài chính*.
+- Mỗi người vẫn tự sắp xếp lại được ở *Tùy chỉnh menu*. Cấu hình cũ có nhóm đã bị bỏ (ví dụ "Dự toán công trình") sẽ tự trả chức năng về nhóm mới.
+
+---
+
+## 2. Luồng Chủ đầu tư (Kinh doanh)
+
+Luồng chuẩn:
+
+1. Danh sách chủ đầu tư.
+2. Cơ hội kinh doanh hoặc gói thầu.
+3. Đánh giá Bid / No-Bid. Nếu **No-Bid**: đóng cơ hội.
+4. Tham gia đấu thầu.
+5. Kết quả. Nếu **không trúng**: lưu lịch sử đấu thầu.
+6. Nếu **trúng**:
+   1. Ký hợp đồng chủ đầu tư;
+   2. Chuyển dữ liệu sang thi công;
+   3. Xác nhận giá trị hoàn thành (nhiều đợt, lũy kế);
+   4. Đề nghị tạm ứng / thanh toán;
+   5. Theo dõi thu tiền;
+   6. Quyết toán hợp đồng.
+
+| Bước | TT | Hiện có | Còn thiếu |
+|---|---|---|---|
+| Danh sách chủ đầu tư | ✅ | `core.Partner.IsInvestor` | – |
+| Cơ hội / gói thầu, Bid–No-Bid | ✅ | `crm.Opportunity`; `tnd.TenderPackage`; `tnd.BidEvaluation` (BID/NO_BID) | – |
+| Kết quả, lịch sử đấu thầu | 🟡 | `/api/tenders/{id}/result` (trúng / trượt, ghi chú) | Bảng lịch sử kết quả |
+| Hợp đồng chủ đầu tư | ✅ | `ctr.Contract` INVESTOR/MAIN_CONTRACTOR, liên kết gói thầu | – |
+| Chuyển sang thi công: dự án chọn CĐT + HĐ CĐT | 🟡 | Dự án bắt buộc chọn chủ đầu tư; hợp đồng gắn `ProjectId` | Dự án phải có trước hợp đồng. Cần cho phép **tạo dự án từ hợp đồng đã ký** hoặc chọn HĐ CĐT ngay trong form dự án |
+| Xác nhận giá trị hoàn thành (lũy kế) | ✅ | `acp.Acceptance` INVESTOR, dòng có kỳ trước / kỳ này / lũy kế | – |
+| Đề nghị tạm ứng / thanh toán / quyết toán | ✅ | Tạm ứng trong hợp đồng; `acp.PaymentClaim` RECEIVABLE (gửi, CĐT xác nhận / từ chối); `acp.FinalSettlement` | Tạm ứng CĐT chưa qua quy trình duyệt |
+| Theo dõi thu tiền | ✅ | `fin.Receivable` + ghi nhận thu → giao dịch ngân hàng | Chưa có chứng từ *Lệnh thu / phiếu thu* riêng |
+
+## 3. Luồng Thầu phụ (Thi công)
+
+Luồng chuẩn:
+
+1. Hợp đồng chủ đầu tư.
+2. Khởi tạo dự án.
+3. Dự toán thi công / BOQ.
+4. Phân chia hạng mục.
+5. Gói thầu.
+6. Mời và đánh giá thầu phụ.
+7. Chọn nhà thầu.
+8. Hợp đồng thầu phụ.
+9. Thi công.
+10. Xác nhận khối lượng (nhiều đợt, lũy kế).
+11. Đề nghị thanh toán.
+12. Kế toán kiểm tra và thanh toán.
+13. Quyết toán.
+
+| Bước | TT | Hiện có | Còn thiếu |
+|---|---|---|---|
+| Dự toán / BOQ → gói thầu từ hạng mục dự toán hoặc hạng mục mới | ✅ | `est.Boq*`; `sub.WorkPackage*` (V029); khối lượng gói không vượt dự toán | – |
+| Mời, đánh giá, chọn thầu phụ | ✅ | RFQ SUBCONTRACT, `pur.BidEvaluation`, `pur.RfqAward` (duyệt QUOTE_AWARD) | – |
+| Hợp đồng thầu phụ | ✅ | `/api/contracts/from-award/{id}` | – |
+| Xác nhận khối lượng nhiều đợt, lũy kế | ✅ | Nghiệm thu SUBCONTRACTOR, không vượt khối lượng hợp đồng | – |
+| Đề nghị tạm ứng / thanh toán / quyết toán | ✅ | Tạm ứng; `PaymentClaim` PAYABLE (duyệt) → công nợ phải trả; quyết toán chặn khi còn nghiệm thu, hồ sơ hoặc phát sinh mở | – |
+| Kế toán kiểm tra | 🟡 | Bước duyệt hồ sơ trong quy trình | Danh mục kiểm tra chứng từ (checklist) |
+| Thanh lý hợp đồng | 🟡 | Trạng thái LIQUIDATED | Biên bản thanh lý (`ctr.Liquidation` chưa dùng) |
+
+## 4. Luồng Phiếu yêu cầu vật tư → Mua hàng
+
+Luồng chuẩn:
+
+1. BOQ / kế hoạch thi công.
+2. Phiếu yêu cầu vật tư.
+3. Phê duyệt.
+4. Kế hoạch mua hàng: **phân công nhân viên mua theo loại vật tư**.
+5. Mời báo giá.
+6. So sánh giá và chọn nhà cung cấp.
+7. Kiểm tra hợp đồng:
+   - **đã có hợp đồng nguyên tắc**: đơn hàng tham chiếu hợp đồng và **lấy giá đã ký**;
+   - **chưa có**: ký hợp đồng nếu cần; mua ít thì lên đơn hàng luôn.
+8. Duyệt đơn hàng.
+9. Thông báo thủ kho công trình.
+10. Giao hàng.
+11. Nhập kho.
+12. Đối chiếu đơn hàng – giao nhận.
+13. Hồ sơ thanh toán nhà cung cấp.
+
+| Bước | TT | Hiện có | Còn thiếu |
+|---|---|---|---|
+| Phiếu yêu cầu vật tư + duyệt | ✅ | `pur.PurchaseRequest` (quy trình PURCHASE_REQUEST) | Chưa kiểm tra tồn kho công trình trước khi mua |
+| Kế hoạch mua hàng, phân công người mua | ⛔ | Có sẵn bảng `pur.PurchasePlan*` (chưa dùng) | Toàn bộ service / API / màn hình; phân công theo nhóm vật tư |
+| Mời báo giá, so sánh, duyệt nhà cung cấp | ✅ | RFQ MATERIAL (niêm phong giá), cổng NCC, `RfqAward` | – |
+| Hợp đồng nguyên tắc → đơn hàng lấy giá hợp đồng | ⛔ | Cột `pur.PurchaseOrder.ContractId` có nhưng chưa dùng | Loại "hợp đồng nguyên tắc" có bảng giá; đơn hàng chọn hợp đồng, giá lấy từ hợp đồng, kiểm soát giá trị lũy kế |
+| Duyệt đơn hàng → sổ cam kết | ✅ | Quy trình PURCHASE_ORDER, ghi chi phí cam kết | – |
+| Thông báo thủ kho công trình | ⛔ | Kho có `KeeperUserId` | Khi đơn hàng được duyệt, gửi thông báo cho thủ kho của kho nhận hàng (`DeliveryWarehouseId`) |
+| Theo dõi giao hàng | ⛔ | Có sẵn bảng `pur.Delivery` (chưa dùng) | Lịch / đợt giao hàng |
+| Đề nghị thanh toán nhà cung cấp | 🟡 | Hóa đơn mua vào theo đơn hàng → công nợ phải trả | Đề nghị tạm ứng / thanh toán / quyết toán NCC theo đơn hàng hoặc hợp đồng, đưa vào Hồ sơ thanh toán |
+
+## 5. Luồng Nhập kho công trình
+
+Luồng chuẩn:
+
+1. Đơn hàng được duyệt.
+2. Xác định công trình nhận.
+3. Thông báo thủ kho.
+4. NCC giao vật tư.
+5. Thủ kho kiểm tra: đúng số lượng và chất lượng?
+   - **Không**: ghi nhận thiếu / thừa / lỗi, rồi lập biên bản xử lý.
+6. Lập phiếu nhập kho.
+7. Cập nhật tồn kho.
+8. Đối chiếu đơn hàng.
+9. Chuyển dữ liệu cho kế toán.
+
+| Bước | TT | Hiện có | Còn thiếu |
+|---|---|---|---|
+| Phiếu nhập theo đơn hàng, không vượt số đặt | ✅ | `/api/stock-documents/from-po/{poId}`, QC đạt / không đạt từng dòng | – |
+| Ghi nhận thiếu / thừa / lỗi + biên bản xử lý | ⛔ | – | Biên bản sai lệch giao nhận (số đặt, số giao, số nhận, lỗi, hướng xử lý: trả lại / giao bù / giảm giá) |
+| Cập nhật tồn kho | ✅ | `inv.StockLedger` bất biến | – |
+| Đối chiếu đơn hàng – nhập kho – hóa đơn | 🟡 | Số đã nhận / đã trả / đã xuất hóa đơn trên dòng đơn hàng; hóa đơn không vượt đơn hàng | Màn hình đối chiếu 3 bên |
+| Xuất kho cho thi công → chi phí dự án | ✅ | Xuất kho có hạng mục WBS → chi phí thực hiện | – |
+
+## 6. Luồng Thanh toán tập trung (Kế toán & tài chính)
+
+Luồng chuẩn:
+
+1. Đề nghị thanh toán từ các phân hệ.
+2. Hồ sơ thanh toán tập trung.
+3. Kiểm tra chứng từ.
+4. Đối chiếu hợp đồng / nghiệm thu / hóa đơn.
+5. Kiểm tra công nợ.
+6. Phê duyệt thanh toán.
+7. Kế hoạch chi.
+8. Lệnh chi.
+9. Ghi nhận giao dịch ngân hàng.
+10. Cập nhật công nợ.
+11. Đối chiếu và quyết toán.
+
+| Bước | TT | Hiện có | Còn thiếu |
+|---|---|---|---|
+| Hồ sơ tập trung từ các phân hệ | 🟡 | `/payment-claims` gom thầu phụ + CĐT; `fin.Payable` là điểm hội tụ (AP_INVOICE, PAYMENT_CLAIM, ADVANCE, RETENTION_RELEASE…) | Nguồn: NCC theo đơn hàng, thiết bị, chi phí nhỏ lẻ; *bộ hồ sơ* có danh mục chứng từ |
+| Kiểm tra chứng từ, đối chiếu 3 bên | 🟡 | Hồ sơ ↔ biên bản nghiệm thu; hóa đơn ↔ đơn hàng | Checklist chứng từ; đối chiếu hợp đồng–nghiệm thu–hóa đơn trên một màn hình |
+| Kế hoạch chi (duyệt) → lệnh chi → ngân hàng → công nợ | ✅ | `pay.PaymentPlan` (PAYMENT_PLAN), `pay.PaymentOrder`, `pay.BankTransaction`; không chi trùng | – |
+| Lệnh thu / phiếu khác | 🟡 | Thu công nợ → giao dịch ngân hàng | Chứng từ thu, phiếu thu / chi khác |
+| Hóa đơn bán ra | ⛔ | Có sẵn bảng `fin.ArInvoice` (chưa dùng) | Toàn bộ |
+| Chứng thư bảo lãnh (CĐT, NCC, nhà thầu) | 🟡 | `ctr.Guarantee` trong từng hợp đồng | Danh sách tập trung, cảnh báo sắp hết hạn |
+| Phiếu yêu cầu thanh toán chi phí (điện, nước…) | ⛔ | Loại công nợ EXPENSE có nhưng không có chỗ lập | Phiếu yêu cầu → duyệt → công nợ phải trả |
+
+## 7. Luồng Tài sản & thiết bị
+
+| Bước | TT | Hiện có | Còn thiếu |
+|---|---|---|---|
+| Danh sách tài sản | ✅ | `eqp.Equipment` (sở hữu / thuê) | – |
+| Điều động về công trình | 🟡 | `eqp.Assignment` (giao / trả dự án) | Tài sản đang ở **kho** nào |
+| Phiếu nhập / xuất / điều chuyển kho tổng cho tài sản | ⛔ | Chứng từ kho hiện chỉ cho vật tư | Chứng từ kho cho tài sản (hoặc mở rộng chứng từ kho) |
+| HĐ mua thiết bị / HĐ thuê thiết bị | 🟡 | Có loại HĐ thuê thiết bị | HĐ mua thiết bị; liên kết thiết bị ↔ hợp đồng |
+| Sửa chữa, bảo dưỡng, kiểm tra | ✅ | `eqp.Maintenance` (PREVENTIVE / REPAIR / INSPECTION) | Tách màn hình *Phiếu sửa chữa* / *Phiếu kiểm tra* nếu cần |
+| Thanh lý | 🟡 | Đánh dấu thanh lý | Biên bản thanh lý, giá trị thu hồi |
+| Phiếu yêu cầu tài sản / thiết bị | ⛔ | – | Phiếu yêu cầu → duyệt → điều động hoặc mua / thuê |
+| Kiểm kê, báo cáo tồn (cả tài sản và vật tư) | 🟡 | Kiểm kê, tồn kho vật tư | Phần tài sản |
+
+---
+
+## 8. Lộ trình đề xuất (theo thứ tự ảnh hưởng dòng tiền và vận hành)
+
+Mỗi giai đoạn gồm:
+
+- migration kèm rollback;
+- API kiểm tra quyền phía máy chủ;
+- màn hình, test và E2E;
+- tài liệu.
+
+Mỗi giai đoạn không phá chức năng đang chạy.
+
+| GĐ | Nội dung | Vì sao trước |
+|---|---|---|
+| **A. Mua hàng ↔ kho** | Kế hoạch mua hàng + phân công người mua; hợp đồng nguyên tắc → đơn hàng lấy giá; thông báo thủ kho khi duyệt đơn; theo dõi giao hàng; biên bản sai lệch khi nhập; đối chiếu đơn hàng – nhập – hóa đơn | Luồng chạy hằng ngày, nhiều người dùng nhất; đúng 3/7 sơ đồ |
+| **B. Thanh toán tập trung** | Đề nghị tạm ứng / thanh toán / quyết toán NCC; phiếu yêu cầu thanh toán chi phí nhỏ lẻ; bộ hồ sơ thanh toán có checklist + đối chiếu 3 bên; lệnh thu / phiếu khác; hóa đơn bán ra; danh sách chứng thư bảo lãnh + cảnh báo hết hạn | Mọi khoản chi đi đúng một đường, kiểm soát được |
+| **C. Tài sản** | Kho tài sản (tài sản ở kho / công trình nào); phiếu nhập / xuất / điều chuyển tài sản; HĐ mua thiết bị, liên kết HĐ thuê; phiếu yêu cầu tài sản; biên bản thanh lý; kiểm kê tài sản | Phân hệ mới, ít phụ thuộc |
+| **D. Hoàn thiện liên kết** | Tạo dự án từ HĐ CĐT; lịch sử kết quả đấu thầu; duyệt tạm ứng; biên bản thanh lý hợp đồng; *Danh mục chung* (ĐVT, mã chi phí, loại tài sản…) | Chuẩn hóa dữ liệu gốc |
+
+## 9. Thay đổi trong đợt này
+
+- Sắp xếp menu theo §1.
+- Thêm các màn hình xem theo phân hệ cho nghiệm thu và hồ sơ thanh toán (§1).
+- API `GET /api/payment-claims` có thêm bộ lọc `contractType` (kiểm tra giá trị ở máy chủ).
+- **Sửa lỗi có sẵn** ở trang Hồ sơ thanh toán:
+  - bộ lọc "Thu / Chi" gửi `REVENUE` / `COST` trong khi máy chủ dùng `RECEIVABLE` / `PAYABLE`, nên khi chọn bộ lọc máy chủ trả lỗi 400;
+  - nhãn "Thu (CĐT)" không bao giờ hiện, mọi hồ sơ đều hiện là "Chi".
+  - Nay đã dùng đúng giá trị của máy chủ.
+- Thống nhất tên gọi:
+  - "Phiếu yêu cầu vật tư", "Đơn hàng nhà cung cấp", "Hợp đồng nhà cung cấp";
+  - "Kế hoạch chi", "Danh sách kho", "Danh sách tài sản", "Chủ đầu tư & đối tác";
+  - "Quy trình duyệt", "Đề xuất AI".
+- Không đổi cơ sở dữ liệu.

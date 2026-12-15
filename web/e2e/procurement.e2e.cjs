@@ -124,8 +124,8 @@ const idFrom = (page, seg) => Number(new URL(page.url()).pathname.split(`/${seg}
   // ---- 1. Purchase request in the UI ---------------------------------------------------------------------------------------
   await login(page, ADMIN, ADMIN_PASS);
   await page.getByRole('heading', { name: 'Bảng điều khiển' }).waitFor();
-  await menu(page, 'Đề nghị mua hàng');
-  await page.getByRole('heading', { name: 'Đề nghị mua hàng' }).waitFor();
+  await menu(page, 'Phiếu yêu cầu vật tư');
+  await page.getByRole('heading', { name: 'Phiếu yêu cầu vật tư' }).waitFor();
   await page.getByRole('button', { name: 'Tạo đề nghị' }).click();
   let d = page.getByRole('dialog');
   await pick(d, 'Dự án', project.projectCode);

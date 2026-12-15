@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
-import { ChevronDown, Search, SlidersHorizontal, Star, X } from 'lucide-react';
+import { ChevronDown, Search, Star, X } from 'lucide-react';
 import { cx } from '../design-system';
 import { useNav } from '../stores/navStore';
 import { fold, type NavItem } from './navigation';
@@ -133,10 +133,6 @@ export function NavMenu({ variant, onNavigate, autoFocusSearch }: { variant: Var
               );
             })}
           </div>
-          <NavLink to="/settings/menu" onClick={onNavigate}
-            className={({ isActive }) => cx('flex min-h-[36px] items-center gap-2 rounded-lg px-3 text-xs font-medium transition-colors', isActive ? st.active : st.head)}>
-            <SlidersHorizontal className="h-4 w-4 shrink-0" aria-hidden />Tùy chỉnh menu
-          </NavLink>
         </>
       )}
     </div>

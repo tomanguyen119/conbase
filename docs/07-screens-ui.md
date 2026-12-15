@@ -18,27 +18,28 @@ Khả năng truy cập (WCAG 2.2 AA): tương phản màu theo bảng trên, vù
 
 ## Bố cục
 - **Desktop:** sidebar 248px (thu gọn 72px, nhớ lựa chọn) · header: breadcrumb, tìm kiếm toàn cục (Ctrl+K – dự án, đối tác), chọn công ty, Tạo mới, thông báo, tài khoản.
-- **Menu chức năng** (`layouts/navigation.ts`, dùng chung cho desktop và di động – `layouts/NavMenu.tsx`): 9 nhóm mặc định theo luồng công việc – *Tổng quan* (bảng điều khiển, phê duyệt, ủy quyền, thông báo, ứng dụng) · *Kinh doanh & đấu thầu* · *Dự án & thi công* (dự án, dự toán & BOQ, gói thầu phụ, HĐ thầu phụ, nghiệm thu, tài liệu) · *Mua hàng* (đề nghị mua, RFQ, đơn mua, HĐ cung cấp vật tư, HĐ dịch vụ, NCC, vật tư) · *Kho & thiết bị* · *Tài chính* · *Báo cáo & phân tích* · *Trợ lý AI* · *Quản trị hệ thống*.
+- **Menu chức năng** (`layouts/navigation.ts`, dùng chung cho desktop và di động – `layouts/NavMenu.tsx`): 11 nhóm mặc định theo quy trình công ty (chi tiết và luồng dữ liệu: `docs/17-data-flows.md`) – *Tổng quan* · *Kinh doanh* (chủ đầu tư & đối tác, cơ hội, gói thầu, HĐ chủ đầu tư, xác nhận giá trị hoàn thành, đề nghị thanh toán CĐT) · *Thi công* (dự án, dự toán thi công & BOQ, gói thầu phụ, HĐ thầu phụ, nghiệm thu khối lượng thầu phụ, đề nghị thanh toán thầu phụ, tài liệu) · *Phiếu yêu cầu* (phiếu yêu cầu vật tư) · *Mua hàng* (yêu cầu báo giá, HĐ nhà cung cấp, HĐ dịch vụ, đơn hàng NCC) · *Tài sản* (danh sách tài sản, HĐ thuê thiết bị) · *Kho công trình* (danh sách kho, chứng từ kho, kiểm kê) · *Kế toán & tài chính* (hồ sơ thanh toán tập trung, kế hoạch chi, lệnh chi, công nợ phải trả/thu, hóa đơn mua vào, tài khoản ngân hàng, dòng tiền, kỳ kế toán, tất cả hợp đồng) · *Phân tích & AI* · *Danh mục* (NCC & thầu phụ, vật tư) · *Hệ thống* (… quy trình duyệt, tích hợp HrOnline, cấu hình AI, tùy chỉnh menu). Chỉ liệt kê chức năng đã chạy thật.
+  - **Nghiệm thu và đề nghị thanh toán theo phân hệ** (`modules/finance/views.ts`, cùng dữ liệu và API, lọc cố định ở trang): `/acceptances/investor` (loại INVESTOR) và `/payment-claims/investor` (`direction=RECEIVABLE`) ở *Kinh doanh*; `/acceptances/subcontract` (SUBCONTRACTOR) và `/payment-claims/subcontract` (`contractType=SUBCONTRACT`) ở *Thi công*; `/payment-claims` tập trung mọi đề nghị ở *Kế toán & tài chính*; `/acceptances` vẫn xem được mọi biên bản (gồm nội bộ).
   - **Hợp đồng tách theo loại, nằm ở phân hệ nơi công việc diễn ra** (`modules/contracts/kinds.ts`):
 
     | Loại | Đường dẫn | Phân hệ | Lọc API |
     |---|---|---|---|
-    | HĐ chủ đầu tư / tổng thầu (doanh thu) | `/contracts/revenue` | Kinh doanh & đấu thầu | `direction=REVENUE`, lọc thêm Với CĐT / Với tổng thầu |
-    | HĐ thầu phụ | `/contracts/subcontract` | Dự án & thi công | `contractType=SUBCONTRACT` |
-    | HĐ cung cấp vật tư | `/contracts/supply` | Mua hàng | `SUPPLY` |
+    | HĐ chủ đầu tư / tổng thầu (doanh thu) | `/contracts/revenue` | Kinh doanh | `direction=REVENUE`, lọc thêm Với CĐT / Với tổng thầu |
+    | HĐ thầu phụ | `/contracts/subcontract` | Thi công | `contractType=SUBCONTRACT` |
+    | HĐ nhà cung cấp | `/contracts/supply` | Mua hàng | `SUPPLY` |
     | HĐ dịch vụ | `/contracts/service` | Mua hàng | `SERVICE` |
-    | HĐ thuê thiết bị | `/contracts/equipment-rental` | Kho & thiết bị | `EQUIPMENT_RENTAL` |
+    | HĐ thuê thiết bị | `/contracts/equipment-rental` | Tài sản | `EQUIPMENT_RENTAL` |
 
     - Mỗi trang có tiêu đề riêng, đúng tên đối tác (chủ đầu tư / thầu phụ / nhà cung cấp / đơn vị dịch vụ / đơn vị cho thuê), ghi chú đặc thù, lối tắt sang chức năng liên quan (gói thầu, nghiệm thu, đơn mua, thiết bị, công nợ…) và nút tạo chỉ cho phép đúng loại đó. Với HĐ thuê thiết bị, cột hết hạn luôn hiển thị.
     - Chi tiết hợp đồng (`/contracts/:id`) dùng chung cho mọi loại và có liên kết về danh sách đúng loại.
-    - *Tất cả hợp đồng* (`/contracts`, nhóm Báo cáo & phân tích) để xem tổng hợp.
+    - *Tất cả hợp đồng* (`/contracts`, nhóm Kế toán & tài chính) để xem tổng hợp.
     - Cùng một bảng `ctr.Contract` và cùng API, không có kho dữ liệu thứ hai. Quyền `ctr.contract.*` vẫn được kiểm tra ở máy chủ.
   - Nhóm thu/mở được, nhớ trạng thái trên máy. Nhóm chứa trang đang xem tự mở. Mặc định chỉ mở *Tổng quan*.
   - Ô **Tìm chức năng** (phím `/` trên desktop): không dấu, có từ khóa (vd. "uy nhiem chi" → Lệnh chi, "ke toan" → Kỳ kế toán). Enter mở kết quả đầu.
   - **Ghim ★ → Truy cập nhanh** đầu menu (tối đa 8, lưu theo tài khoản trên máy, không lưu lên máy chủ).
   - Thanh bên thu gọn: biểu tượng các mục đã ghim và của từng nhóm; bấm vào biểu tượng nhóm để mở rộng thanh bên với nhóm đó.
   - Mục và nhóm hiển thị theo quyền. Đây chỉ là UX: mọi route và API vẫn kiểm tra quyền ở máy chủ.
-  - **Tùy chỉnh menu** (`/settings/menu`; lối vào ở cuối menu, menu tài khoản trên header và menu di động): mỗi người tự sắp xếp menu của mình – đổi thứ tự nhóm, đổi tên nhóm, thêm/xóa nhóm riêng, chuyển chức năng sang nhóm khác, đổi thứ tự, ẩn/hiện chức năng; *Lưu menu* · *Hủy thay đổi* · *Khôi phục mặc định*. Lưu trên máy chủ theo tài khoản (`/api/me/preferences/nav.layout`) nên máy tính và điện thoại dùng chung; bản sao lưu đệm trên máy để menu hiện ngay khi mở. Chức năng mới ở bản cập nhật sau tự vào nhóm mặc định của nó; đường dẫn không còn tồn tại bị bỏ qua; xóa nhóm riêng thì các chức năng trong đó về nhóm mặc định. Ẩn ≠ cấm: trang ẩn vẫn mở được bằng địa chỉ nếu có quyền; đưa chức năng không có quyền vào nhóm cũng không hiển thị và API vẫn trả 403. Các điều khiển là nút/ô chọn có nhãn (dùng được bằng bàn phím, trình đọc màn hình), không cần kéo-thả.
+  - **Tùy chỉnh menu** (`/settings/menu`; lối vào trong nhóm Hệ thống, menu tài khoản trên header và menu di động): mỗi người tự sắp xếp menu của mình – đổi thứ tự nhóm, đổi tên nhóm, thêm/xóa nhóm riêng, chuyển chức năng sang nhóm khác, đổi thứ tự, ẩn/hiện chức năng; *Lưu menu* · *Hủy thay đổi* · *Khôi phục mặc định*. Lưu trên máy chủ theo tài khoản (`/api/me/preferences/nav.layout`) nên máy tính và điện thoại dùng chung; bản sao lưu đệm trên máy để menu hiện ngay khi mở. Chức năng mới ở bản cập nhật sau tự vào nhóm mặc định của nó; đường dẫn không còn tồn tại bị bỏ qua; xóa nhóm riêng thì các chức năng trong đó về nhóm mặc định. Ẩn ≠ cấm: trang ẩn vẫn mở được bằng địa chỉ nếu có quyền; đưa chức năng không có quyền vào nhóm cũng không hiển thị và API vẫn trả 403. Các điều khiển là nút/ô chọn có nhãn (dùng được bằng bàn phím, trình đọc màn hình), không cần kéo-thả.
 - **Di động:**
   - Header gọn: logo, breadcrumb, trợ lý, nút **quét QR**, thông báo.
   - **Thanh điều hướng đáy 5 mục:** Trang chủ · Dự án · Công việc (thông báo & nhắc việc) · Phê duyệt (badge số chờ duyệt) · **Menu**.
@@ -74,7 +75,7 @@ Khả năng truy cập (WCAG 2.2 AA): tương phản màu theo bảng trên, vù
 | `/crm`, `/crm/:id` | Cơ hội: pipeline theo giai đoạn, chuyển giai đoạn, hoạt động, tạo gói thầu | `crm.opportunity.view` |
 | `/tenders`, `/tenders/:id` | Gói thầu: nhiệm vụ hồ sơ, đối thủ, giá dự thầu theo phiên bản (trình duyệt), nộp thầu, kết quả; BOQ của gói | `tnd.package.view` |
 | `/settings/menu` | **Tùy chỉnh menu** của chính người dùng (xem phần Menu chức năng) | đăng nhập |
-| `/boqs` | **Dự toán công trình** (menu *Dự án & thi công* → *Dự toán & BOQ*): mọi BOQ/dự toán trong phạm vi – lọc dự án, nguồn (dự án / dự thầu), loại, trạng thái; tạo dự toán cho dự án | `est.boq.view` (tạo: `est.boq.manage`) |
+| `/boqs` | **Dự toán công trình** (menu *Thi công* → *Dự toán thi công & BOQ*): mọi BOQ/dự toán trong phạm vi – lọc dự án, nguồn (dự án / dự thầu), loại, trạng thái; tạo dự toán cho dự án | `est.boq.view` (tạo: `est.boq.manage`) |
 | `/boqs/:id` | BOQ dạng cây, đơn giá dự toán, duyệt/khóa, tạo phiên bản; **Nhập từ Excel** (S4: xem trước, chọn đơn vị cho dòng thiếu, bỏ qua dòng) và **Kiểm tra BOQ** (vấn đề dữ liệu, khoảng giá lịch sử) | `est.boq.view` |
 | `/projects/:id` (tab BOQ, RFQ) | BOQ và RFQ của dự án | `est.boq.view` / `pur.rfq.view` |
 | `/purchase-requests`, `/purchase-requests/:id` | Đề nghị mua: dòng vật tư (gắn BOQ/mã chi phí), trình duyệt, lập RFQ hoặc PO từ đề nghị, chứng từ liên quan | `pur.request.view` |

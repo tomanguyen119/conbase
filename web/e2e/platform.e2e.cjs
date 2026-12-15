@@ -167,7 +167,7 @@ const server = http.createServer((req, res) => {
   step(`periods: ${nextYear} generated, ${closingCode} closed then reopened with a mandatory reason (audited)`);
 
   // ---- 3. Workflow designer (UI) -------------------------------------------------------------------------------------------------
-  await nav(page, 'Quy trình phê duyệt');
+  await nav(page, 'Quy trình duyệt');
   await page.getByRole('button', { name: 'Thêm quy trình' }).click();
   const wd = page.getByRole('dialog');
   await wd.getByLabel(label('Mã quy trình')).fill(`E2E${run}`);
@@ -292,7 +292,7 @@ const server = http.createServer((req, res) => {
   const vp = await vctx.newPage(); watch(vp, 'viewer', ['403']);
   await login(vp, viewer.userName, PASS);
   await vp.getByRole('heading', { name: 'Bảng điều khiển' }).first().waitFor();
-  for (const name of ['Kỳ kế toán', 'Quy trình phê duyệt', 'Tích hợp HrOnline']) { // searched, so closed menu groups cannot hide a leak
+  for (const name of ['Kỳ kế toán', 'Quy trình duyệt', 'Tích hợp HrOnline']) { // searched, so closed menu groups cannot hide a leak
     await vp.getByRole('searchbox', { name: 'Tìm chức năng' }).fill(name);
     await vp.getByRole('region', { name: 'Kết quả tìm chức năng' }).waitFor();
     assert(await vp.getByRole('navigation').getByRole('link', { name, exact: true }).count() === 0, `viewer has no "${name}" menu`);
@@ -314,7 +314,7 @@ const server = http.createServer((req, res) => {
   await login(m, ADMIN, ADMIN_PASS);
   await m.getByRole('heading', { name: 'Bảng điều khiển' }).locator('visible=true').first().waitFor();
   for (const [url, name, text] of [['/admin/org', 'p7-m1-org', `Ban chỉ huy E2E ${run}`], ['/admin/periods', 'p7-m2-periods', 'Kỳ kế toán'],
-    ['/admin/workflows', 'p7-m3-workflows', 'Quy trình phê duyệt'], ['/delegations', 'p7-m4-delegations', 'Ủy quyền phê duyệt'], ['/admin/hronline', 'p7-m5-hronline', 'Lịch sử đồng bộ']]) {
+    ['/admin/workflows', 'p7-m3-workflows', 'Quy trình duyệt'], ['/delegations', 'p7-m4-delegations', 'Ủy quyền phê duyệt'], ['/admin/hronline', 'p7-m5-hronline', 'Lịch sử đồng bộ']]) {
     await m.goto(BASE + url);
     await m.getByText(text).locator('visible=true').first().waitFor();
     const overflow = await m.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

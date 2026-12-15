@@ -136,7 +136,7 @@ export default function PrListPage() {
   ];
   return (
     <>
-      <PageHeader title="Đề nghị mua hàng" subtitle="Đề nghị được phê duyệt trước khi lập yêu cầu báo giá hoặc đơn mua hàng."
+      <PageHeader title="Phiếu yêu cầu vật tư" subtitle="Công trường yêu cầu vật tư; phiếu được phê duyệt trước khi phòng vật tư lập yêu cầu báo giá hoặc đơn hàng nhà cung cấp."
         actions={<Can perm={P.pur.requestCreate}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Tạo đề nghị</Button></Can>} />
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:items-center">

@@ -22,14 +22,15 @@ import type { AcceptanceDetail, AcceptanceListItem } from '../../types/finance';
 import { P } from '../../types/permissions';
 import { fmtDate, fmtNumber, parseNumber } from '../../utils/format';
 import { acceptanceStatus, acceptanceType } from '../../utils/labels';
+import type { AcceptanceView } from '../../modules/finance/views';
 
 const NEEDS_CONTRACT = ['SUBCONTRACTOR', 'INVESTOR'];
 
 interface Row { boqItemId: number; itemNo: string; description: string; uomCode: string | null; limit: number; done: number; unitPrice: number | null; qty: string }
 
 /** Create / edit an acceptance. Lines come from the contract (remaining = contract + variations − accepted) or, for internal acceptance, the approved BOQ. */
-export function AcceptanceFormDialog({ open, onClose, initial, onSaved }: { open: boolean; onClose: () => void; initial?: AcceptanceDetail; onSaved?: (a: AcceptanceDetail) => void }) {
-  const [f, setF] = useState({ projectId: null as number | null, projectLabel: null as string | null, type: 'SUBCONTRACTOR', contractId: '' as string, date: today(), from: '', to: '' });
+export function AcceptanceFormDialog({ open, onClose, initial, onSaved, defaultType = 'SUBCONTRACTOR' }: { open: boolean; onClose: () => void; initial?: AcceptanceDetail; onSaved?: (a: AcceptanceDetail) => void; defaultType?: string }) {
+  const [f, setF] = useState({ projectId: null as number | null, projectLabel: null as string | null, type: defaultType, contractId: '' as string, date: today(), from: '', to: '' });
   const [qty, setQty] = useState<Record<number, string>>({});
   const a = useFinAction(onClose);
   useLayoutEffect(() => {
@@ -39,7 +40,7 @@ export function AcceptanceFormDialog({ open, onClose, initial, onSaved }: { open
       setF({ projectId: initial.projectId, projectLabel: `${initial.projectCode} – ${initial.projectName}`, type: initial.acceptanceType, contractId: initial.contractId ? String(initial.contractId) : '',
         date: initial.acceptanceDate, from: initial.periodFrom ?? '', to: initial.periodTo ?? '' });
       setQty(Object.fromEntries(initial.lines.map(l => [l.boqItemId, String(l.currentQuantity)])));
-    } else { setF({ projectId: null, projectLabel: null, type: 'SUBCONTRACTOR', contractId: '', date: today(), from: '', to: '' }); setQty({}); }
+    } else { setF({ projectId: null, projectLabel: null, type: defaultType, contractId: '', date: today(), from: '', to: '' }); setQty({}); }
   }, [open, initial]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const needsContract = NEEDS_CONTRACT.includes(f.type);
@@ -121,9 +122,10 @@ export function AcceptanceFormDialog({ open, onClose, initial, onSaved }: { open
   );
 }
 
-export function AcceptanceListPage() {
+export function AcceptanceListPage({ view }: { view?: AcceptanceView }) {
   const nav = useNavigate();
-  const { params, update, toggleSort } = useListState();
+  const { params: raw, update, toggleSort } = useListState();
+  const params = view ? { ...raw, acceptanceType: view.acceptanceType } : raw;
   const q = useQuery({ queryKey: ['acceptances', params], queryFn: () => acceptanceApi.list(params), placeholderData: keepPreviousData });
   const [open, setOpen] = useState(false);
   const columns: Column<AcceptanceListItem>[] = [
@@ -137,13 +139,14 @@ export function AcceptanceListPage() {
   ];
   return (
     <>
-      <PageHeader title="Nghiệm thu khối lượng" subtitle="Cơ sở duy nhất cho hồ sơ thanh toán: giá trị lấy theo đơn giá hợp đồng, ghi nhận chi phí/doanh thu thực hiện khi được duyệt."
-        actions={<Can perm={P.acp.manage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Lập biên bản</Button></Can>} />
+      <PageHeader title={view?.title ?? 'Nghiệm thu khối lượng'} subtitle={view?.subtitle ?? 'Cơ sở duy nhất cho hồ sơ thanh toán: giá trị lấy theo đơn giá hợp đồng, ghi nhận chi phí/doanh thu thực hiện khi được duyệt.'}
+        actions={<>{view && <Link to="/acceptances" className="text-sm font-medium text-primary hover:underline">Tất cả biên bản (gồm nội bộ)</Link>}
+          <Can perm={P.acp.manage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Lập biên bản</Button></Can></>} />
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:items-center">
           <SearchBox value={(params.search as string) ?? ''} onChange={v => update({ search: v })} placeholder="Tìm số biên bản, hợp đồng, đối tác…" label="Tìm biên bản" />
-          <Select aria-label="Lọc loại" value={(params.acceptanceType as string) ?? ''} onChange={e => update({ acceptanceType: e.target.value })} className="md:w-56">
-            <option value="">Mọi loại</option>{Object.entries(acceptanceType).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
+          {!view && <Select aria-label="Lọc loại" value={(params.acceptanceType as string) ?? ''} onChange={e => update({ acceptanceType: e.target.value })} className="md:w-56">
+            <option value="">Mọi loại</option>{Object.entries(acceptanceType).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>}
           <Select aria-label="Lọc trạng thái" value={(params.status as string) ?? ''} onChange={e => update({ status: e.target.value })} className="md:w-44">
             <option value="">Mọi trạng thái</option>{Object.entries(acceptanceStatus).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</Select>
         </div>
@@ -154,7 +157,7 @@ export function AcceptanceListPage() {
           mobileCard={r => <div><div className="flex justify-between gap-2"><p className="font-medium">{r.acceptanceNo}</p><LabelBadge map={acceptanceStatus} status={r.status} /></div>
             <p className="text-xs text-ink-muted">{r.projectCode} · {r.contractNo ?? 'Nội bộ'} · {fmtDate(r.acceptanceDate)}</p>{!r.isInternal && <p className="text-sm"><Money v={r.totalAmount} /></p>}</div>} />
       </Card>
-      <AcceptanceFormDialog open={open} onClose={() => setOpen(false)} onSaved={x => nav(`/acceptances/${x.id}`)} />
+      <AcceptanceFormDialog open={open} onClose={() => setOpen(false)} onSaved={x => nav(`/acceptances/${x.id}`)} defaultType={view?.acceptanceType} />
     </>
   );
 }

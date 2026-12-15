@@ -30,19 +30,19 @@ describe('layout engine', () => {
     const layout: NavLayout = {
       version: 1,
       groups: [
-        { key: 'mine', label: 'Hay dùng', items: ['/boqs', '/purchase-orders', '/does-not-exist'] },
+        { key: 'custom-mine', label: 'Hay dùng', items: ['/boqs', '/purchase-orders', '/does-not-exist'] },
         { key: 'projects', label: 'Công trường', items: ['/work-packages', '/projects'] },
         { key: 'gone', items: [] },
       ],
       hidden: ['/documents'],
     };
     const out = applyLayout(navGroups, layout);
-    expect(out[0]).toMatchObject({ key: 'mine', label: 'Hay dùng' });
+    expect(out[0]).toMatchObject({ key: 'custom-mine', label: 'Hay dùng' });
     expect(paths(out[0])).toEqual(['/boqs', '/purchase-orders']);
     const prj = out[1];
     expect(prj.label).toBe('Công trường');
     // listed first, then the rest of the default group in default order (minus moved and hidden ones)
-    expect(paths(prj)).toEqual(['/work-packages', '/projects', '/contracts/subcontract', '/acceptances']);
+    expect(paths(prj)).toEqual(['/work-packages', '/projects', '/contracts/subcontract', '/acceptances/subcontract', '/payment-claims/subcontract']);
     expect(out.some(g => g.key === 'gone')).toBe(false); // empty groups are not shown
     expect(paths(out.find(g => g.key === 'supply'))).not.toContain('/purchase-orders');
     // every function is still reachable exactly once (except the hidden one)
@@ -50,7 +50,20 @@ describe('layout engine', () => {
     expect(new Set(all).size).toBe(all.length);
     expect(all.length).toBe(navGroups.flatMap(g => g.items).length - 1);
     // the current page opens the group it was moved to
-    expect(groupOfPath('/boqs/5', out)).toBe('mine');
+    expect(groupOfPath('/boqs/5', out)).toBe('custom-mine');
+  });
+
+  it('a saved group whose default group was removed in a release falls back to the new default places', () => {
+    const out = applyLayout(navGroups, { version: 1, groups: [{ key: 'estimate', label: 'Dự toán', items: ['/boqs'] }], hidden: [] });
+    expect(out.some(g => g.key === 'estimate')).toBe(false);
+    expect(groupOfPath('/boqs', out)).toBe('projects');
+  });
+
+  it('the menu editor itself can never be hidden', () => {
+    const out = applyLayout(navGroups, { version: 1, groups: [], hidden: ['/settings/menu', '/documents'] });
+    const all = out.flatMap(g => g.items.map(i => i.to));
+    expect(all).toContain('/settings/menu');
+    expect(all).not.toContain('/documents');
   });
 
   it('parses only well-formed layouts and drops bad entries', () => {
@@ -84,9 +97,11 @@ describe('menu with a saved layout', () => {
     render(<MemoryRouter><Menu /></MemoryRouter>);
     expect(get).toHaveBeenCalledWith('nav.layout');
     expect(await screen.findByRole('button', { name: /Mua sắm nhanh/ })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Đơn mua hàng' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Đơn hàng nhà cung cấp' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Người dùng' })).not.toBeInTheDocument(); // no permission, even if placed
     expect(JSON.parse(localStorage.getItem('conbase.nav.layout.5')!).groups[0].label).toBe('Mua sắm nhanh');
+    // "Tùy chỉnh menu" sits in "Hệ thống", which every user sees
+    fireEvent.click(screen.getByRole('button', { name: /^Hệ thống/ }));
     expect(screen.getByRole('link', { name: 'Tùy chỉnh menu' })).toHaveAttribute('href', '/settings/menu');
   });
 
@@ -115,9 +130,9 @@ describe('Tùy chỉnh menu page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Thêm nhóm' }));
     const groupNames = screen.getAllByRole('textbox', { name: /^Tên nhóm/ });
     fireEvent.change(groupNames[groupNames.length - 1], { target: { value: 'Hay dùng' } });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Nhóm của Dự toán & BOQ' }), { target: { value: 'custom-1' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Nhóm của Dự toán thi công & BOQ' }), { target: { value: 'custom-1' } });
     const mine = screen.getByRole('region', { name: 'Nhóm Hay dùng' });
-    expect(within(mine).getByText('Dự toán & BOQ')).toBeInTheDocument();
+    expect(within(mine).getByText('Dự toán thi công & BOQ')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: /Tài liệu/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Đưa nhóm Hay dùng lên' }));
     fireEvent.click(screen.getByRole('button', { name: 'Đưa Gói thầu phụ lên' }));
@@ -145,6 +160,6 @@ describe('Tùy chỉnh menu page', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Khôi phục' }));
     await waitFor(() => expect(reset).toHaveBeenCalledWith('nav.layout'));
     expect(useNav.getState().layout).toBeNull();
-    await waitFor(() => expect(screen.getAllByRole('textbox', { name: /^Tên nhóm/ }).some(t => (t as HTMLInputElement).value === 'Dự án & thi công')).toBe(true));
+    await waitFor(() => expect(screen.getAllByRole('textbox', { name: /^Tên nhóm/ }).some(t => (t as HTMLInputElement).value === 'Thi công')).toBe(true));
   });
 });

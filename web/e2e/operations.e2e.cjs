@@ -109,8 +109,8 @@ const confirm = async (page, name) => { await page.getByRole('dialog').getByRole
   // ---- 1. Central warehouse (UI) → receipt from the PO (UI) → post ------------------------------------------------------------
   await login(page, ADMIN, ADMIN_PASS);
   await page.getByRole('heading', { name: 'Bảng điều khiển' }).waitFor();
-  await menu(page, 'Kho');
-  await page.getByRole('heading', { name: 'Kho', exact: true }).waitFor();
+  await menu(page, 'Danh sách kho');
+  await page.getByRole('heading', { name: 'Danh sách kho', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Tạo kho' }).click();
   let d = page.getByRole('dialog');
   await d.getByLabel('Tên kho').fill(`Kho tổng E2E ${run}`);

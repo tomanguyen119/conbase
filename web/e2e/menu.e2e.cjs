@@ -1,7 +1,7 @@
 /*
  * "Tùy chỉnh menu": each user arranges their own menu, saved on the server so desktop and phone show the same.
  *   BASE_URL=http://localhost:5173 TENANT=DEMO ADMIN_USER=admin ADMIN_PASS=... node e2e/menu.e2e.cjs
- * 1. A fresh user with a limited role adds a group, moves "Dự toán & BOQ" into it, renames a group, hides a function, saves.
+ * 1. A fresh user with a limited role adds a group, moves "Dự toán thi công & BOQ" into it, renames a group, hides a function, saves.
  * 2. The desktop sidebar follows the layout at once; the API returns it; another user's menu is untouched.
  * 3. On a phone (new session, empty storage) the same layout loads from the server.
  * 4. Moving a function the user may not open does not grant it (route and API still check permissions). Reset → default menu.
@@ -83,6 +83,8 @@ const URL_PREF = '/api/me/preferences/nav.layout';
   await login(page, name, PASS);
   await page.getByRole('heading', { name: 'Bảng điều khiển' }).waitFor();
   const nav = page.getByRole('navigation', { name: 'Menu chức năng' });
+  const sys = nav.getByRole('button', { name: /^Hệ thống/ });
+  if (await sys.getAttribute('aria-expanded') !== 'true') await sys.click();
   await nav.getByRole('link', { name: 'Tùy chỉnh menu' }).click();
   await page.waitForURL(`${BASE}/settings/menu`);
   await page.getByRole('heading', { name: 'Tùy chỉnh menu' }).waitFor();
@@ -92,8 +94,8 @@ const URL_PREF = '/api/me/preferences/nav.layout';
   await page.getByRole('button', { name: 'Thêm nhóm' }).click();
   const names = page.getByRole('textbox', { name: /^Tên nhóm/ });
   await names.last().fill('Việc hằng ngày');
-  await page.getByRole('combobox', { name: 'Nhóm của Dự toán & BOQ' }).selectOption({ label: 'Việc hằng ngày' });
-  await page.getByRole('region', { name: 'Nhóm Việc hằng ngày' }).getByText('Dự toán & BOQ').waitFor();
+  await page.getByRole('combobox', { name: 'Nhóm của Dự toán thi công & BOQ' }).selectOption({ label: 'Việc hằng ngày' });
+  await page.getByRole('region', { name: 'Nhóm Việc hằng ngày' }).getByText('Dự toán thi công & BOQ').waitFor();
   const firstHidden = 'Tài liệu';
   await page.getByRole('checkbox', { name: new RegExp(firstHidden) }).uncheck();
   // bring the new group to the top
@@ -102,27 +104,27 @@ const URL_PREF = '/api/me/preferences/nav.layout';
     if (await up.isDisabled()) break;
     await up.click();
   }
-  const prjName = page.getByRole('region', { name: 'Nhóm Dự án & thi công' }).getByRole('textbox');
+  const prjName = page.getByRole('region', { name: 'Nhóm Thi công' }).getByRole('textbox');
   await prjName.fill('Công trường');
   await page.getByText('Có thay đổi chưa lưu').waitFor();
   await shot(page, 'menu-2-edited', true);
   await page.getByRole('button', { name: 'Lưu menu' }).click();
   await toastText(page, 'Đã lưu menu của bạn');
-  step('editor: new group "Việc hằng ngày" on top with "Dự toán & BOQ", "Tài liệu" hidden, "Dự án & thi công" renamed, saved');
+  step('editor: new group "Việc hằng ngày" on top with "Dự toán thi công & BOQ", "Tài liệu" hidden, "Thi công" renamed, saved');
 
   // ---- 2. sidebar follows; API has it -------------------------------------------------------------------------------------------
   const groups = await nav.getByRole('button', { name: /./ }).allInnerTexts();
   assert(/Việc hằng ngày/i.test(groups[0]), `first group is the new one: ${groups[0]}`);
   const mine = nav.getByRole('button', { name: /^Việc hằng ngày/i });
   if (await mine.getAttribute('aria-expanded') !== 'true') await mine.click();
-  await nav.getByRole('link', { name: 'Dự toán & BOQ' }).click();
+  await nav.getByRole('link', { name: 'Dự toán thi công & BOQ' }).click();
   await page.waitForURL(`${BASE}/boqs`);
   assert(await mine.getAttribute('aria-expanded') === 'true', 'the moved page opens its new group');
   const site = nav.getByRole('button', { name: /^Công trường/ });
   if (await site.getAttribute('aria-expanded') !== 'true') await site.click();
   await nav.getByRole('link', { name: 'Dự án' }).waitFor();
   assert(await nav.getByRole('link', { name: firstHidden }).count() === 0, 'hidden function not in the menu');
-  assert(await nav.getByRole('button', { name: /^Dự án & thi công/ }).count() === 0, 'renamed group shows its new name');
+  assert(await nav.getByRole('button', { name: /^Thi công/ }).count() === 0, 'renamed group shows its new name');
   await shot(page, 'menu-3-sidebar');
   // hidden ≠ forbidden: the page still opens by its address
   await page.goto(`${BASE}/documents`); await page.getByRole('heading', { name: 'Tài liệu' }).first().waitFor();
@@ -153,8 +155,9 @@ const URL_PREF = '/api/me/preferences/nav.layout';
   const mg = dlg.getByRole('button', { name: /^Việc hằng ngày/i });
   await mg.waitFor();
   if (await mg.getAttribute('aria-expanded') !== 'true') await mg.click();
-  await dlg.getByRole('link', { name: 'Dự toán & BOQ' }).waitFor();
+  await dlg.getByRole('link', { name: 'Dự toán thi công & BOQ' }).waitFor();
   await shot(mp, 'menu-4-mobile-menu');
+  await dlg.getByRole('searchbox', { name: 'Tìm chức năng' }).fill('tuy chinh menu');
   await dlg.getByRole('link', { name: 'Tùy chỉnh menu' }).click();
   await mp.waitForURL(`${BASE}/settings/menu`);
   await mp.getByRole('heading', { name: 'Tùy chỉnh menu' }).waitFor(); await mp.waitForLoadState('networkidle');
@@ -168,7 +171,7 @@ const URL_PREF = '/api/me/preferences/nav.layout';
   await page.getByRole('button', { name: 'Khôi phục mặc định' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Khôi phục' }).click();
   await toastText(page, 'Đã khôi phục menu mặc định');
-  await nav.getByRole('button', { name: /^Dự án & thi công/ }).waitFor();
+  await nav.getByRole('button', { name: /^Thi công/ }).waitFor();
   assert(await nav.getByRole('button', { name: /^Việc hằng ngày/i }).count() === 0, 'own group gone after reset');
   assert((await api(ut, 'GET', URL_PREF)).value === null, 'server row removed');
   step('reset: default menu back, server row removed');

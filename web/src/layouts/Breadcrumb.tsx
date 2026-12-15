@@ -1,7 +1,7 @@
 import { Link, useLocation } from 'react-router-dom';
 import { ChevronRight, Home } from 'lucide-react';
 import { useBreadcrumbLabel } from '../stores/breadcrumbStore';
-import { routeTitles } from './navigation';
+import { pathTitles, routeTitles } from './navigation';
 
 /** Path segments that have no page of their own (shown as text, not as a link). */
 const noPage = new Set(['/admin', '/bim', '/bim/models']);
@@ -17,7 +17,7 @@ export function Breadcrumb() {
         <li><Link to="/" className="flex items-center text-ink-muted hover:text-ink" aria-label="Trang chủ"><Home className="h-4 w-4" /></Link></li>
         {parts.map((p, i) => {
           const href = '/' + parts.slice(0, i + 1).join('/');
-          const label = labels[href] ?? routeTitles[p] ?? (/^\d+$/.test(p) ? `#${p}` : p);
+          const label = labels[href] ?? pathTitles[href] ?? routeTitles[p] ?? (/^\d+$/.test(p) ? `#${p}` : p);
           const last = i === parts.length - 1;
           return (
             <li key={href} className="flex min-w-0 items-center gap-1">

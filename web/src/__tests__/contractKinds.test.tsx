@@ -34,19 +34,19 @@ describe('contract kinds', () => {
     expect(groupOf('/contracts/subcontract')).toBe('projects');
     expect(groupOf('/contracts/supply')).toBe('supply');
     expect(groupOf('/contracts/service')).toBe('supply');
-    expect(groupOf('/contracts/equipment-rental')).toBe('stock');
+    expect(groupOf('/contracts/equipment-rental')).toBe('assets');
   });
 
   it('a kind page asks the API for its contracts only and creates only its own type', async () => {
     useAuth.setState({ me: me([P.ctr.view, P.ctr.manage]) });
     const list = vi.spyOn(contractApi, 'list').mockResolvedValue(empty as never);
     show(<ContractListPage kind="supply" />);
-    expect(screen.getByRole('heading', { name: 'Hợp đồng cung cấp vật tư' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Hợp đồng nhà cung cấp' })).toBeInTheDocument();
     await waitFor(() => expect(list).toHaveBeenCalledWith(expect.objectContaining({ contractType: 'SUPPLY' })));
     expect(screen.queryByLabelText('Lọc theo loại')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Lọc theo chiều')).not.toBeInTheDocument();
-    expect(within(screen.getByRole('navigation', { name: 'Chức năng liên quan' })).getByRole('link', { name: 'Đơn mua hàng' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Tạo hợp đồng cung cấp vật tư' }));
+    expect(within(screen.getByRole('navigation', { name: 'Chức năng liên quan' })).getByRole('link', { name: 'Đơn hàng nhà cung cấp' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo hợp đồng nhà cung cấp' }));
     const type = await screen.findByLabelText(/^Loại hợp đồng/);
     expect([...(type as HTMLSelectElement).options].map(o => o.value)).toEqual(['SUPPLY']);
   });

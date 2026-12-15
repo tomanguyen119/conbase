@@ -41,11 +41,11 @@ export const contractKinds: ContractKindDef[] = [
     related: [{ to: '/work-packages', label: 'Gói thầu phụ', icon: Network }, { to: '/acceptances', label: 'Nghiệm thu', icon: ClipboardSignature }, { to: '/payables', label: 'Công nợ phải trả', icon: Wallet }],
   },
   {
-    key: 'supply', path: '/contracts/supply', label: 'Hợp đồng cung cấp vật tư', short: 'Cung cấp vật tư', icon: Package,
+    key: 'supply', path: '/contracts/supply', label: 'Hợp đồng nhà cung cấp', short: 'Nhà cung cấp', icon: Package,
     filter: { contractType: 'SUPPLY' }, types: ['SUPPLY'], partnerLabel: 'Nhà cung cấp',
     subtitle: 'Hợp đồng nguyên tắc/khung với nhà cung cấp – thường hình thành từ yêu cầu báo giá đã chọn.',
     notes: ['Đặt hàng từng đợt bằng đơn mua hàng; nhận hàng qua chứng từ kho.', 'Đối chiếu hóa đơn mua vào với hàng đã nhận trước khi thanh toán.', 'Giá trị ghi vào sổ cam kết chi phí của dự án.'],
-    related: [{ to: '/rfqs', label: 'Yêu cầu báo giá', icon: FileSearch }, { to: '/purchase-orders', label: 'Đơn mua hàng', icon: ShoppingCart }, { to: '/ap-invoices', label: 'Hóa đơn mua vào', icon: Receipt }],
+    related: [{ to: '/rfqs', label: 'Yêu cầu báo giá', icon: FileSearch }, { to: '/purchase-orders', label: 'Đơn hàng nhà cung cấp', icon: ShoppingCart }, { to: '/ap-invoices', label: 'Hóa đơn mua vào', icon: Receipt }],
   },
   {
     key: 'service', path: '/contracts/service', label: 'Hợp đồng dịch vụ', short: 'Dịch vụ', icon: Wrench,
@@ -59,7 +59,7 @@ export const contractKinds: ContractKindDef[] = [
     filter: { contractType: 'EQUIPMENT_RENTAL' }, types: ['EQUIPMENT_RENTAL'], partnerLabel: 'Đơn vị cho thuê',
     subtitle: 'Thuê máy móc, xe, cốp pha, giàn giáo… theo ca, ngày hoặc tháng.',
     notes: ['Chú ý ngày hết hạn hợp đồng để gia hạn hoặc trả thiết bị đúng hạn.', 'Chi phí thuê ghi vào sổ cam kết chi phí của dự án; thanh toán qua công nợ phải trả.'],
-    related: [{ to: '/equipment', label: 'Thiết bị', icon: Tractor }, { to: '/warehouses', label: 'Kho', icon: Warehouse }, { to: '/payables', label: 'Công nợ phải trả', icon: Wallet }],
+    related: [{ to: '/equipment', label: 'Danh sách tài sản', icon: Tractor }, { to: '/warehouses', label: 'Danh sách kho', icon: Warehouse }, { to: '/payables', label: 'Công nợ phải trả', icon: Wallet }],
   },
 ];
 

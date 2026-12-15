@@ -139,7 +139,7 @@ export default function WorkflowConfigPage() {
   const range = (d: DefinitionDto) => (d.minAmount == null && d.maxAmount == null ? 'Mọi giá trị' : `${d.minAmount != null ? `từ ${fmtMoney(d.minAmount)}` : ''}${d.maxAmount != null ? ` đến ${fmtMoney(d.maxAmount)}` : ''}`.trim());
   return (
     <>
-      <PageHeader title="Quy trình phê duyệt" subtitle="Cấu hình các bước duyệt theo loại chứng từ, phạm vi và giá trị – không cần sửa mã nguồn hay cơ sở dữ liệu."
+      <PageHeader title="Quy trình duyệt" subtitle="Cấu hình các bước duyệt theo loại chứng từ, phạm vi và giá trị – không cần sửa mã nguồn hay cơ sở dữ liệu."
         actions={<Button icon={<Plus className="h-4 w-4" />} onClick={() => setDialog({ open: true })}>Thêm quy trình</Button>} />
       <div className="mb-3"><Checkbox label="Hiện cả phiên bản cũ / đã tắt" checked={showOld} onChange={setShowOld} /></div>
       {q.isLoading ? <PageLoader /> : q.error ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : groups.length === 0

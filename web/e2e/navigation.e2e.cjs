@@ -70,17 +70,17 @@ async function approve(phone, desk) {
     const side = page.getByRole('complementary', { name: 'Điều hướng chính' });
     const group = name => side.getByRole('button', { name: new RegExp(`^${name}`) });
     assert(await group('Tổng quan').getAttribute('aria-expanded') === 'true', 'Tổng quan opens by default');
-    assert(await group('Quản trị hệ thống').getAttribute('aria-expanded') === 'false', 'admin group starts closed');
+    assert(await group('Hệ thống').getAttribute('aria-expanded') === 'false', 'admin group starts closed');
     assert(await side.getByRole('link', { name: 'Người dùng', exact: true }).count() === 0, 'closed group hides its items');
     await page.screenshot({ path: `${OUT}/nav-01-desktop.png` });
-    await group('Quản trị hệ thống').click();
+    await group('Hệ thống').click();
     await side.getByRole('link', { name: 'Người dùng', exact: true }).click();
     await page.getByRole('heading', { name: 'Người dùng', level: 1 }).waitFor();
     step('desktop: grouped menu, closed groups, open on demand');
 
     await page.reload();
-    await group('Quản trị hệ thống').waitFor();
-    assert(await group('Quản trị hệ thống').getAttribute('aria-expanded') === 'true', 'open groups are remembered');
+    await group('Hệ thống').waitFor();
+    assert(await group('Hệ thống').getAttribute('aria-expanded') === 'true', 'open groups are remembered');
     await page.keyboard.press('/');
     assert(await side.getByRole('searchbox', { name: 'Tìm chức năng' }).evaluate(e => e === document.activeElement), '"/" focuses the menu search');
     await page.keyboard.type('uy nhiem chi');
@@ -90,7 +90,7 @@ async function approve(phone, desk) {
     await page.getByRole('heading', { name: 'Lệnh chi', level: 1 }).waitFor();
     step('desktop: accent-free search, Enter opens the first result');
 
-    await group('Tài chính').waitFor();
+    await group('Kế toán & tài chính').waitFor();
     const row = name => side.locator('li').filter({ has: page.getByRole('link', { name, exact: true }) });
     await row('Lệnh chi').getByRole('button', { name: 'Ghim vào Truy cập nhanh' }).click();
     await side.getByRole('list', { name: 'Truy cập nhanh' }).getByRole('link', { name: 'Lệnh chi' }).waitFor();
@@ -98,7 +98,7 @@ async function approve(phone, desk) {
     await page.getByRole('button', { name: 'Thu gọn thanh bên' }).click();
     await side.getByRole('list', { name: 'Truy cập nhanh' }).getByRole('link', { name: 'Lệnh chi' }).waitFor();
     await page.screenshot({ path: `${OUT}/nav-04-desktop-rail.png` });
-    await side.getByRole('button', { name: 'Mở nhóm Kho & thiết bị' }).click();
+    await side.getByRole('button', { name: 'Mở nhóm Kho công trình' }).click();
     await side.getByRole('link', { name: 'Kiểm kê', exact: true }).click();
     await page.getByRole('heading', { name: 'Kiểm kê', level: 1 }).waitFor();
     await row('Lệnh chi').first().getByRole('button', { name: 'Bỏ ghim khỏi Truy cập nhanh' }).click(); // leave the shared dev account as it was
@@ -106,13 +106,13 @@ async function approve(phone, desk) {
 
     // ---- 1b. Contracts by kind, each in its own module ------------------------------------------------------------------------
     if (await page.getByRole('button', { name: 'Mở rộng thanh bên' }).count()) await page.getByRole('button', { name: 'Mở rộng thanh bên' }).click();
-    for (const [grp, name] of [['Kinh doanh & đấu thầu', 'Hợp đồng chủ đầu tư'], ['Dự án & thi công', 'Hợp đồng thầu phụ'], ['Mua hàng', 'Hợp đồng cung cấp vật tư'],
-      ['Mua hàng', 'Hợp đồng dịch vụ'], ['Kho & thiết bị', 'Hợp đồng thuê thiết bị']]) {
+    for (const [grp, name] of [['Kinh doanh', 'Hợp đồng chủ đầu tư'], ['Thi công', 'Hợp đồng thầu phụ'], ['Mua hàng', 'Hợp đồng nhà cung cấp'],
+      ['Mua hàng', 'Hợp đồng dịch vụ'], ['Tài sản', 'Hợp đồng thuê thiết bị']]) {
       if (await group(grp).getAttribute('aria-expanded') === 'false') await group(grp).click();
       await side.getByRole('link', { name, exact: true }).click();
       await page.getByRole('heading', { name, level: 1 }).waitFor();
     }
-    await page.getByRole('navigation', { name: 'Chức năng liên quan' }).getByRole('link', { name: 'Thiết bị' }).waitFor();
+    await page.getByRole('navigation', { name: 'Chức năng liên quan' }).getByRole('link', { name: 'Danh sách tài sản' }).waitFor();
     await page.screenshot({ path: `${OUT}/nav-09-contracts-rental.png` });
     await side.getByRole('link', { name: 'Hợp đồng thầu phụ', exact: true }).click();
     await page.getByRole('heading', { name: 'Hợp đồng thầu phụ', level: 1 }).waitFor();
@@ -143,7 +143,7 @@ async function approve(phone, desk) {
     const menu = phone.getByRole('dialog');
     await menu.getByRole('link', { name: 'Quét QR đăng nhập máy tính' }).waitFor();
     await phone.screenshot({ path: `${OUT}/nav-05-phone-menu.png` });
-    await menu.getByRole('button', { name: /^Báo cáo & phân tích/ }).click();
+    await menu.getByRole('button', { name: /^Phân tích & AI/ }).click();
     await menu.getByRole('link', { name: 'Báo cáo', exact: true }).waitFor();
     await phone.screenshot({ path: `${OUT}/nav-06-phone-menu-group.png` });
     await menu.getByRole('searchbox', { name: 'Tìm chức năng' }).fill('kho');

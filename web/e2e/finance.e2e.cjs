@@ -142,8 +142,8 @@ const isoDate = d => d.toISOString().slice(0, 10);
   step(`bank account ${bankCode} created in the UI, balance 500,000,000`);
 
   // ---- 2. Acceptance (UI) → submit → director approval -------------------------------------------------------------------------
-  await menu(page, 'Nghiệm thu');
-  await page.getByRole('heading', { name: 'Nghiệm thu khối lượng' }).waitFor();
+  await menu(page, 'Nghiệm thu khối lượng thầu phụ');
+  await page.getByRole('heading', { name: 'Nghiệm thu khối lượng thầu phụ' }).waitFor();
   await page.getByRole('button', { name: 'Lập biên bản' }).click();
   d = page.getByRole('dialog');
   await pick(d, 'Dự án', project.projectCode);
@@ -152,7 +152,7 @@ const isoDate = d => d.toISOString().slice(0, 10);
   await d.getByLabel('Khối lượng đợt này A.1').fill('70');
   await d.getByRole('button', { name: 'Lưu nháp' }).click();
   await d.getByRole('alert').first().waitFor();                       // 70 m3 > 60 m3 under contract
-  assert(page.url().endsWith('/acceptances'), 'over-contract acceptance is not saved');
+  assert(page.url().endsWith('/acceptances/subcontract'), 'over-contract acceptance is not saved');
   await d.getByLabel('Khối lượng đợt này A.1').fill('30');
   await d.getByText('36.000.000').first().waitFor();
   await d.getByRole('button', { name: 'Lưu nháp' }).click();
@@ -202,8 +202,8 @@ const isoDate = d => d.toISOString().slice(0, 10);
 
   // ---- 4. Weekly payment plan (UI) → approval → payment order (UI) ---------------------------------------------------------
   const week = new Date(); week.setDate(week.getDate() + 7 * (3 + (Number(run) % 600)));
-  await menu(page, 'Kế hoạch chi tuần');
-  await page.getByRole('heading', { name: 'Kế hoạch thanh toán tuần' }).waitFor();
+  await menu(page, 'Kế hoạch chi');
+  await page.getByRole('heading', { name: 'Kế hoạch chi' }).waitFor();
   await page.getByRole('button', { name: 'Lập kế hoạch' }).click();
   d = page.getByRole('dialog');
   await d.getByLabel('Một ngày trong tuần').fill(isoDate(week));

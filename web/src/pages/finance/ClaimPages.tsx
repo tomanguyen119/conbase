@@ -23,10 +23,11 @@ import { useCrumb } from '../../stores/breadcrumbStore';
 import type { ClaimDetail, ClaimListItem } from '../../types/finance';
 import { P } from '../../types/permissions';
 import { fmtDate, parseNumber } from '../../utils/format';
+import type { ClaimView } from '../../modules/finance/views';
 import { claimStatus, contractDirection, payableStatus, receivableStatus } from '../../utils/labels';
 
 /** Create / edit a payment claim from approved, unclaimed acceptances; figures are previewed by the server (single source of the computation). */
-export function ClaimFormDialog({ open, onClose, initial, onSaved }: { open: boolean; onClose: () => void; initial?: ClaimDetail; onSaved?: (c: ClaimDetail) => void }) {
+export function ClaimFormDialog({ open, onClose, initial, onSaved, contractTypes }: { open: boolean; onClose: () => void; initial?: ClaimDetail; onSaved?: (c: ClaimDetail) => void; contractTypes?: string[] }) {
   const [f, setF] = useState({ projectId: null as number | null, projectLabel: null as string | null, contractId: '', date: today(), advance: '', deductions: '' });
   const [picked, setPicked] = useState<number[]>([]);
   const a = useFinAction(onClose);
@@ -40,7 +41,7 @@ export function ClaimFormDialog({ open, onClose, initial, onSaved }: { open: boo
     } else { setF({ projectId: null, projectLabel: null, contractId: '', date: today(), advance: '', deductions: '' }); setPicked([]); }
   }, [open, initial]); // eslint-disable-line react-hooks/exhaustive-deps
   const contracts = useQuery({ queryKey: ['contracts', 'for-claim', f.projectId], enabled: open && !!f.projectId, queryFn: () => contractApi.list({ projectId: f.projectId!, pageSize: 100 }) });
-  const eligible = (contracts.data?.items ?? []).filter(c => ['ACTIVE', 'COMPLETED'].includes(c.status));
+  const eligible = (contracts.data?.items ?? []).filter(c => ['ACTIVE', 'COMPLETED'].includes(c.status) && (!contractTypes || contractTypes.includes(c.contractType)));
   const accs = useQuery({
     queryKey: ['acceptances', 'unclaimed', f.contractId], enabled: open && !!f.contractId,
     queryFn: () => acceptanceApi.list({ contractId: Number(f.contractId), status: 'APPROVED', unclaimed: true, pageSize: 100 }),
@@ -103,15 +104,16 @@ export function ClaimFormDialog({ open, onClose, initial, onSaved }: { open: boo
   );
 }
 
-export function ClaimListPage() {
+export function ClaimListPage({ view }: { view?: ClaimView }) {
   const nav = useNavigate();
-  const { params, update, toggleSort } = useListState();
+  const { params: raw, update, toggleSort } = useListState();
+  const params = view ? { ...raw, ...view.fixed } : raw;
   const q = useQuery({ queryKey: ['claims', params], queryFn: () => claimApi.list(params), placeholderData: keepPreviousData });
   const [open, setOpen] = useState(false);
   const columns: Column<ClaimListItem>[] = [
     { key: 'no', header: 'Số hồ sơ', sortKey: 'claimNo', cell: r => <div><p className="font-medium text-primary">{r.claimNo}</p><p className="text-xs text-ink-muted">Đợt {r.periodNo}</p></div> },
     { key: 'ctr', header: 'Hợp đồng', cell: r => <div><p>{r.contractNo}</p><p className="text-xs text-ink-muted">{r.partnerName}</p></div> },
-    { key: 'dir', header: 'Chiều', cell: r => <Badge tone={r.direction === 'REVENUE' ? 'success' : 'neutral'}>{r.direction === 'REVENUE' ? 'Thu (CĐT)' : 'Chi (thầu phụ/NCC)'}</Badge>, hideBelow: 'lg' },
+    { key: 'dir', header: 'Chiều', cell: r => <Badge tone={r.direction === 'RECEIVABLE' ? 'success' : 'neutral'}>{r.direction === 'RECEIVABLE' ? 'Thu (CĐT)' : 'Chi (thầu phụ/NCC)'}</Badge>, hideBelow: 'lg' },
     { key: 'date', header: 'Ngày', sortKey: 'claimDate', cell: r => fmtDate(r.claimDate), hideBelow: 'md' },
     { key: 'net', header: 'Đề nghị', sortKey: 'netAmount', align: 'right', cell: r => <Money v={r.netAmount} /> },
     { key: 'cert', header: 'Xác nhận', align: 'right', cell: r => r.certifiedAmount == null ? '—' : <Money v={r.certifiedAmount} />, hideBelow: 'md' },
@@ -119,13 +121,14 @@ export function ClaimListPage() {
   ];
   return (
     <>
-      <PageHeader title="Hồ sơ thanh toán" subtitle="Lập từ biên bản nghiệm thu đã duyệt; khi được xác nhận sẽ tạo công nợ phải trả / phải thu."
-        actions={<Can perm={P.acp.claimManage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Lập hồ sơ</Button></Can>} />
+      <PageHeader title={view?.title ?? 'Hồ sơ thanh toán'} subtitle={view?.subtitle ?? 'Tập hợp mọi đề nghị thanh toán (thầu phụ, chủ đầu tư…) lập từ biên bản nghiệm thu đã duyệt; khi được xác nhận sẽ tạo công nợ phải trả / phải thu.'}
+        actions={<>{view && <Link to="/payment-claims" className="text-sm font-medium text-primary hover:underline">Hồ sơ thanh toán tập trung</Link>}
+          <Can perm={P.acp.claimManage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>{view ? 'Lập đề nghị' : 'Lập hồ sơ'}</Button></Can></>} />
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:items-center">
           <SearchBox value={(params.search as string) ?? ''} onChange={v => update({ search: v })} placeholder="Tìm số hồ sơ, hợp đồng, đối tác…" label="Tìm hồ sơ" />
-          <Select aria-label="Lọc chiều" value={(params.direction as string) ?? ''} onChange={e => update({ direction: e.target.value })} className="md:w-44">
-            <option value="">Thu và chi</option><option value="REVENUE">Thu (chủ đầu tư)</option><option value="COST">Chi (thầu phụ)</option></Select>
+          {!view && <Select aria-label="Lọc chiều" value={(params.direction as string) ?? ''} onChange={e => update({ direction: e.target.value })} className="md:w-44">
+            <option value="">Thu và chi</option><option value="RECEIVABLE">Thu (chủ đầu tư)</option><option value="PAYABLE">Chi (thầu phụ / nhà cung cấp)</option></Select>}
           <Select aria-label="Lọc trạng thái" value={(params.status as string) ?? ''} onChange={e => update({ status: e.target.value })} className="md:w-44">
             <option value="">Mọi trạng thái</option>{Object.entries(claimStatus).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</Select>
         </div>
@@ -136,7 +139,7 @@ export function ClaimListPage() {
           mobileCard={r => <div><div className="flex justify-between gap-2"><p className="font-medium">{r.claimNo} · đợt {r.periodNo}</p><LabelBadge map={claimStatus} status={r.status} /></div>
             <p className="text-xs text-ink-muted">{r.contractNo} · {r.partnerName}</p><p className="text-sm"><Money v={r.netAmount} /></p></div>} />
       </Card>
-      <ClaimFormDialog open={open} onClose={() => setOpen(false)} onSaved={c => nav(`/payment-claims/${c.id}`)} />
+      <ClaimFormDialog open={open} onClose={() => setOpen(false)} onSaved={c => nav(`/payment-claims/${c.id}`)} contractTypes={view?.contractTypes} />
     </>
   );
 }
@@ -173,7 +176,7 @@ export function ClaimDetailPage() {
   if (q.isLoading) return <PageLoader />;
   if (q.error || !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const c = q.data;
-  const revenue = c.direction === 'REVENUE';
+  const revenue = c.direction === 'RECEIVABLE';
   const debtLink = c.payableId ? `/payables/${c.payableId}` : c.receivableId ? `/receivables/${c.receivableId}` : null;
   return (
     <>

@@ -11,6 +11,8 @@ export interface NavLayout { version: 1; groups: NavLayoutGroup[]; hidden: strin
 /** A group as the editor and the menu see it, after applying a layout. */
 export interface ResolvedGroup { key: string; label: string; defaultLabel?: string; icon: LucideIcon; custom: boolean; items: NavItem[] }
 
+/** The editor itself can never be hidden, so a user can always undo their own changes. */
+export const MENU_SETTINGS = '/settings/menu';
 export const MAX_GROUPS = 20;
 export const MAX_LABEL = 60;
 const KEY_RX = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -52,6 +54,8 @@ export function resolveLayout(defaults: NavGroup[], layout: NavLayout | null): {
 
   for (const lg of layout?.groups ?? []) {
     const def = defByKey.get(lg.key);
+    // a default group removed in a later release: its functions go back to their new default places
+    if (!def && !lg.key.startsWith('custom-')) continue;
     const items: NavItem[] = [];
     for (const p of lg.items) { const it = byPath.get(p); if (it && !placed.has(p)) { placed.add(p); items.push(it); } }
     groups.push(def
@@ -66,7 +70,7 @@ export function resolveLayout(defaults: NavGroup[], layout: NavLayout | null): {
     placed.add(i.to);
     groups.find(g => g.key === homeOf.get(i.to))!.items.push(i);
   }
-  const hidden = new Set((layout?.hidden ?? []).filter(p => byPath.has(p)));
+  const hidden = new Set((layout?.hidden ?? []).filter(p => byPath.has(p) && p !== MENU_SETTINGS));
   return { groups, hidden };
 }
 
@@ -93,6 +97,7 @@ export function toLayout(groups: ResolvedGroup[], hidden: Iterable<string>): Nav
 }
 
 /** A key for a new group that does not clash with existing ones. */
+/** New groups always get a custom-N key, which is how saved own groups are told apart from removed default groups. */
 export function newGroupKey(existing: string[]): string {
   for (let n = 1; ; n++) { const k = `custom-${n}`; if (!existing.includes(k)) return k; }
 }

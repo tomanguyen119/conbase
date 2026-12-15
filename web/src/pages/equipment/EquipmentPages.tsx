@@ -110,7 +110,7 @@ export function EquipmentListPage() {
   ];
   return (
     <>
-      <PageHeader title="Thiết bị" subtitle="Điều động, nhật ký máy, bảo dưỡng và chi phí vận hành ghi thẳng vào chi phí dự án."
+      <PageHeader title="Danh sách tài sản" subtitle="Máy móc, thiết bị, phương tiện. Điều động, nhật ký máy, bảo dưỡng và chi phí vận hành ghi thẳng vào chi phí dự án."
         actions={<Can perm={P.eqp.manage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Thêm thiết bị</Button></Can>} />
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:items-center">

@@ -227,7 +227,7 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 | GET | `/api/acceptances[?projectId=&contractId=&acceptanceType=&status=&unclaimed=]`, `/{id}` | `acp.acceptance.view` (+ phạm vi dự án) |
 | POST / PUT | `/api/acceptances`, `/{id}`; `/{id}/submit`, `/{id}/cancel` | `acp.acceptance.manage` |
 | POST | `/api/acceptances/{id}/revoke` `{reason}` (đảo bút toán) | `acp.acceptance.approve` |
-| GET | `/api/payment-claims[?projectId=&contractId=&direction=&status=]`, `/{id}` | `acp.claim.view` |
+| GET | `/api/payment-claims[?projectId=&contractId=&direction=RECEIVABLE|PAYABLE&contractType=&status=]` (`contractType` ∈ INVESTOR, MAIN_CONTRACTOR, SUBCONTRACT, SUPPLY, SERVICE, EQUIPMENT_RENTAL; giá trị khác → 400), `/{id}` | `acp.claim.view` |
 | POST | `/api/payment-claims/preview` (cùng công thức với lúc lưu), `/`, `PUT /{id}`, `/{id}/submit`, `/{id}/cancel` | `acp.claim.manage` |
 | POST | `/api/payment-claims/{id}/certify` `{certifiedAmount, certifiedDate}`, `/{id}/investor-reject` `{reason}` | `acp.claim.certify` |
 | POST | `/api/contracts/{id}/advance` `{amount?}` (một lần mỗi HĐ) | `fin.payable.manage` / `fin.receivable.manage` |

@@ -58,7 +58,7 @@ export function PaymentPlanListPage() {
   ];
   return (
     <>
-      <PageHeader title="Kế hoạch thanh toán tuần" subtitle="Chi tiền chỉ từ kế hoạch đã duyệt, trong giới hạn tiền khả dụng; mỗi khoản chi được xác nhận theo chứng từ ngân hàng."
+      <PageHeader title="Kế hoạch chi" subtitle="Chi tiền chỉ từ kế hoạch đã duyệt, trong giới hạn tiền khả dụng; mỗi khoản chi được xác nhận theo chứng từ ngân hàng."
         actions={<Can perm={P.pay.planManage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Lập kế hoạch</Button></Can>} />
       <div className="mb-4 grid gap-3 sm:grid-cols-3">
         <StatCard label="Số dư ngân hàng (VND)" value={fmtMoney(vnd.reduce((s, b) => s + b.balance, 0))} icon={<Landmark className="h-5 w-5" />} to="/bank-accounts" />

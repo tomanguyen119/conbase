@@ -1,7 +1,7 @@
 /*
- * "Dự toán & BOQ" (menu group "Dự án & thi công") and work packages built from the estimate, against a running stack (API + web). No mocks.
+ * "Dự toán thi công & BOQ" (menu group "Thi công") and work packages built from the estimate, against a running stack (API + web). No mocks.
  *   BASE_URL=http://localhost:5173 TENANT=DEMO ADMIN_USER=admin ADMIN_PASS=... node e2e/estimate.e2e.cjs
- * 1. Menu "Dự án & thi công" → "Dự toán & BOQ" → BOQ list across projects, filters, create a project estimate from the list.
+ * 1. Menu "Thi công" → "Dự toán thi công & BOQ" → BOQ list across projects, filters, create a project estimate from the list.
  * 2. Work package (UI): items picked from the approved estimate (quantity still free) + a new item outside the estimate → saved, detail shows both.
  * 3. The estimate quantity is shared: a second package only sees what is left; editing the first counts its own quantity as free again.
  * 4. Subcontract RFQ from the package carries both kinds of lines. Probes: the sources API needs sign-in and checks the package's project.
@@ -79,14 +79,14 @@ const idFrom = (page, seg) => Number(new URL(page.url()).pathname.split(`/${seg}
   boq = await api(dir, 'POST', `/api/boqs/${boq.id}/approve`);
   step(`setup: project ${project.projectCode}, estimate ${boq.boqNo} approved`);
 
-  // ---- 1. Menu → Dự án & thi công → Dự toán & BOQ-------------------------------------------------------------------------------------
+  // ---- 1. Menu → Thi công → Dự toán thi công & BOQ-------------------------------------------------------------------------------------
   await login(page, ADMIN, ADMIN_PASS);
   await page.getByRole('heading', { name: 'Bảng điều khiển' }).waitFor();
   const nav = page.getByRole('navigation', { name: 'Menu chức năng' });
   assert(await nav.getByRole('button', { name: /^Dự toán công trình/ }).count() === 0, 'no separate estimate group any more');
-  const group = nav.getByRole('button', { name: /^Dự án & thi công/ });
+  const group = nav.getByRole('button', { name: /^Thi công/ });
   if (await group.getAttribute('aria-expanded') !== 'true') await group.click();
-  await nav.getByRole('link', { name: 'Dự toán & BOQ' }).click();
+  await nav.getByRole('link', { name: 'Dự toán thi công & BOQ' }).click();
   await page.waitForURL(`${BASE}/boqs`);
   await page.getByRole('heading', { name: 'Dự toán công trình' }).waitFor();
   await page.getByLabel('Tìm dự toán').fill(project.projectCode);
@@ -109,7 +109,7 @@ const idFrom = (page, seg) => Number(new URL(page.url()).pathname.split(`/${seg}
   await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Dự toán công trình' }).waitFor();
   const draft = await api(token, 'GET', `/api/boqs/${draftId}`);
   assert(draft.projectId === project.id && draft.boqType === 'VARIATION' && draft.status === 'DRAFT', 'estimate created on the chosen project as a draft');
-  step(`menu "Dự án & thi công" → "Dự toán & BOQ" → list (search, status filter) → new estimate ${draft.boqNo} on ${project.projectCode}`);
+  step(`menu "Thi công" → "Dự toán thi công & BOQ" → list (search, status filter) → new estimate ${draft.boqNo} on ${project.projectCode}`);
 
   // ---- 2. Work package from the estimate + a new item --------------------------------------------------------------------------
   await page.goto(`${BASE}/work-packages`);
@@ -194,11 +194,11 @@ const idFrom = (page, seg) => Number(new URL(page.url()).pathname.split(`/${seg}
     const overflow = await mp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     if (overflow > 1) problems.push(`${url} mobile horizontal overflow ${overflow}px`);
   }
-  // the mobile menu has it under "Dự án & thi công" too
+  // the mobile menu has it under "Thi công" too
   await mp.getByRole('button', { name: 'Menu' }).click();
-  const mg = mp.getByRole('dialog').getByRole('button', { name: /^Dự án & thi công/ });
+  const mg = mp.getByRole('dialog').getByRole('button', { name: /^Thi công/ });
   if (await mg.getAttribute('aria-expanded') !== 'true') await mg.click();
-  await mp.getByRole('dialog').getByRole('link', { name: 'Dự toán & BOQ' }).waitFor();
+  await mp.getByRole('dialog').getByRole('link', { name: 'Dự toán thi công & BOQ' }).waitFor();
   step('mobile: estimate list and package screens, menu item present');
 
   await browser.close();

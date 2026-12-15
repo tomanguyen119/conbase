@@ -28,10 +28,24 @@ describe('menu structure', () => {
   });
   it('finds the group of nested pages by the longest prefix', () => {
     expect(groupOfPath('/')).toBe('home');
-    expect(groupOfPath('/ai/os/runs/3')).toBe('ai');
+    expect(groupOfPath('/ai/os/runs/3')).toBe('insight');
+    expect(groupOfPath('/acceptances/investor')).toBe('sales');
+    expect(groupOfPath('/payment-claims/subcontract')).toBe('projects');
+    expect(groupOfPath('/payment-claims/12')).toBe('finance');
     expect(groupOfPath('/purchase-orders/12')).toBe('supply');
     expect(groupOfPath('/admin/users/5')).toBe('admin');
     expect(groupOfPath('/qr/scan')).toBeUndefined();
+  });
+  it('follows the company workflow: Kinh doanh → Thi công → Phiếu yêu cầu → Mua hàng → Tài sản → Kho → Kế toán → Phân tích & AI → Danh mục → Hệ thống', () => {
+    expect(navGroups.map(g => g.label)).toEqual(['Tổng quan', 'Kinh doanh', 'Thi công', 'Phiếu yêu cầu', 'Mua hàng', 'Tài sản', 'Kho công trình',
+      'Kế toán & tài chính', 'Phân tích & AI', 'Danh mục', 'Hệ thống']);
+    const labels = (key: string) => navGroups.find(g => g.key === key)!.items.map(i => i.label);
+    expect(labels('sales')).toEqual(['Chủ đầu tư & đối tác', 'Cơ hội kinh doanh', 'Gói thầu', 'Hợp đồng chủ đầu tư', 'Xác nhận giá trị hoàn thành', 'Đề nghị thanh toán chủ đầu tư']);
+    expect(labels('projects').slice(0, 6)).toEqual(['Dự án', 'Dự toán thi công & BOQ', 'Gói thầu phụ', 'Hợp đồng thầu phụ', 'Nghiệm thu khối lượng thầu phụ', 'Đề nghị thanh toán thầu phụ']);
+    expect(labels('finance')[0]).toBe('Hồ sơ thanh toán');
+    expect(labels('admin').at(-1)).toBe('Tùy chỉnh menu');
+    // no placeholder screens: every item is a real route
+    expect(navGroups.flatMap(g => g.items).every(i => i.to.startsWith('/'))).toBe(true);
   });
   it('folds Vietnamese accents for search', () => { expect(fold('Kỳ Kế Toán Đơn')).toBe('ky ke toan don'); });
 });
@@ -40,10 +54,10 @@ describe('NavMenu', () => {
   it('shows only permitted functions, opens the current group and hides closed groups', () => {
     useAuth.setState({ me: me([P.pur.orderView, P.core.userView]) });
     show('/purchase-orders');
-    expect(screen.getByRole('link', { name: 'Đơn mua hàng' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Đề nghị mua hàng' })).not.toBeInTheDocument(); // no permission
-    expect(screen.queryByRole('button', { name: /Tài chính/ })).not.toBeInTheDocument(); // no visible item → no group
-    const admin = screen.getByRole('button', { name: /Quản trị hệ thống/ });
+    expect(screen.getByRole('link', { name: 'Đơn hàng nhà cung cấp' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Phiếu yêu cầu vật tư' })).not.toBeInTheDocument(); // no permission
+    expect(screen.queryByRole('button', { name: /Kế toán & tài chính/ })).not.toBeInTheDocument(); // no visible item → no group
+    const admin = screen.getByRole('button', { name: /^Hệ thống/ });
     expect(admin).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('link', { name: 'Người dùng' })).not.toBeInTheDocument();
     fireEvent.click(admin);
@@ -54,7 +68,7 @@ describe('NavMenu', () => {
   it('searches without accents, across closed groups', () => {
     useAuth.setState({ me: me([P.core.periodManage, P.pay.planView]) });
     show();
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Tìm chức năng' }), { target: { value: 'ke toan' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Tìm chức năng' }), { target: { value: 'ky ke toan' } });
     const r = screen.getByRole('region', { name: 'Kết quả tìm chức năng' });
     expect(within(r).getByRole('link', { name: 'Kỳ kế toán' })).toBeInTheDocument();
     expect(within(r).queryByRole('link', { name: 'Lệnh chi' })).not.toBeInTheDocument();
@@ -67,7 +81,7 @@ describe('NavMenu', () => {
   it('pins favourites per account', () => {
     useAuth.setState({ me: me([P.prj.view], 7) });
     const { unmount } = show();
-    fireEvent.click(screen.getByRole('button', { name: /Dự án & thi công/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Thi công/ }));
     const row = screen.getByRole('link', { name: 'Dự án' }).closest('li')!;
     const pin = within(row).getByRole('button', { name: 'Ghim vào Truy cập nhanh' });
     expect(pin).toHaveAccessibleDescription('Dự án');

@@ -1,4 +1,5 @@
 using System.Net;
+using Dapper;
 using Conbase.Application.Contracts;
 using Conbase.Application.Estimates;
 using Conbase.Application.Finance;
@@ -574,5 +575,31 @@ public class FinancePermissionTests(ConbaseFactory f)
         Assert.Equal(HttpStatusCode.BadRequest, (await director.PostAsync<AcceptanceDetail>($"/api/acceptances/{acc.Id}/revoke", new { reason = "" })).Status);
         acc = await director.OkAsync(director.PostAsync<AcceptanceDetail>($"/api/acceptances/{acc.Id}/revoke", new { reason = "Đo đạc lại" }));
         Assert.Equal("CANCELLED", acc.Status);
+    }
+}
+
+/// <summary>Module views of payment claims: filter by contract type (subcontractors only, investor only…).</summary>
+[Collection("api")]
+public class ClaimViewFilterTests(ConbaseFactory f)
+{
+    private sealed record Row(long Id, string Direction, long ContractId);
+    private sealed record Page(List<Row> Items, long TotalCount);
+
+    [Fact]
+    public async Task Claims_filter_by_contract_type_and_reject_unknown_values()
+    {
+        var admin = await f.LoginAsync();
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.GetAsync<Page>("/api/payment-claims?contractType=ANYTHING")).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.GetAsync<Page>("/api/payment-claims?direction=REVENUE")).Status);
+        var sub = await admin.OkAsync(admin.GetAsync<Page>("/api/payment-claims?contractType=SUBCONTRACT&pageSize=100"));
+        Assert.All(sub.Items, r => Assert.Equal("PAYABLE", r.Direction));
+        var inv = await admin.OkAsync(admin.GetAsync<Page>("/api/payment-claims?contractType=INVESTOR&pageSize=100"));
+        Assert.All(inv.Items, r => Assert.Equal("RECEIVABLE", r.Direction));
+        await using var db = f.OpenDb();
+        var subInDb = await db.ExecuteScalarAsync<long>("""
+            SELECT COUNT_BIG(*) FROM acp.PaymentClaim pc JOIN ctr.Contract c ON c.Id = pc.ContractId
+            WHERE pc.IsDeleted = 0 AND c.ContractType = N'SUBCONTRACT' AND pc.TenantId = (SELECT Id FROM core.Tenant WHERE TenantCode = N'T1')
+            """);
+        Assert.True(sub.TotalCount <= subInDb);
     }
 }

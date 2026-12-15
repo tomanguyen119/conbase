@@ -13,6 +13,8 @@ public sealed class ClaimQuery : ListQuery
     public long? ProjectId { get; set; }
     public long? ContractId { get; set; }
     public string? Direction { get; set; }
+    /// <summary>INVESTOR, MAIN_CONTRACTOR, SUBCONTRACT, SUPPLY, SERVICE or EQUIPMENT_RENTAL: one module's claims (e.g. subcontractors only).</summary>
+    public string? ContractType { get; set; }
 }
 
 public sealed record ClaimListItem(long Id, string ClaimNo, long ContractId, string ContractNo, long ProjectId, string ProjectCode, string PartnerName,
@@ -94,6 +96,8 @@ public sealed class ClaimService(IClaimRepository repo, IAcceptanceRepository co
         await authz.EnsurePermissionAsync(Permissions.Acceptance.ClaimView);
         if (q.Status is not null && !ClaimStatus.All.Contains(q.Status)) throw ValidationException.For("status", "Trạng thái không hợp lệ.");
         if (q.Direction is not null and not ("PAYABLE" or "RECEIVABLE")) throw ValidationException.For("direction", "Chiều thanh toán không hợp lệ.");
+        if (q.ContractType is not null and not ("INVESTOR" or "MAIN_CONTRACTOR" or "SUBCONTRACT" or "SUPPLY" or "SERVICE" or "EQUIPMENT_RENTAL"))
+            throw ValidationException.For("contractType", "Loại hợp đồng không hợp lệ.");
         var scope = await authz.GetProjectScopeAsync(Permissions.Acceptance.ClaimView);
         return await repo.ListAsync(me.TenantId, me.CompanyId, q, scope, me.UserId);
     }

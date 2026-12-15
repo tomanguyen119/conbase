@@ -61,10 +61,10 @@ describe('work package rows', () => {
 });
 
 describe('Dự toán & BOQ menu item', () => {
-  it('sits in "Dự án & thi công" right after Dự án, gated by est.boq.view', () => {
+  it('sits in "Thi công" right after Dự án, gated by est.boq.view', () => {
     expect(navGroups.some(x => x.key === 'estimate')).toBe(false);
     const g = navGroups.find(x => x.key === 'projects')!;
-    expect(g.label).toBe('Dự án & thi công');
+    expect(g.label).toBe('Thi công');
     expect(g.items.slice(0, 2).map(i => [i.to, i.perms])).toEqual([['/projects', [P.prj.view]], ['/boqs', [P.est.boqView]]]);
     expect(groupOfPath('/boqs/12')).toBe('projects');
     expect(routeTitles.boqs).toBe('Dự toán công trình');

@@ -38,7 +38,7 @@ export default function PoListPage() {
   ];
   return (
     <>
-      <PageHeader title="Đơn mua hàng" subtitle="Lập từ kết quả chọn nhà cung cấp hoặc từ đề nghị mua đã duyệt. Giá trị (chưa VAT) ghi vào sổ chi phí cam kết khi đơn được duyệt." />
+      <PageHeader title="Đơn hàng nhà cung cấp" subtitle="Lập từ kết quả chọn nhà cung cấp hoặc từ phiếu yêu cầu vật tư đã duyệt. Giá trị (chưa VAT) ghi vào sổ chi phí cam kết khi đơn được duyệt." />
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:items-center">
           <SearchBox value={(params.search as string) ?? ''} onChange={v => update({ search: v })} placeholder="Tìm theo số, NCC, dự án…" label="Tìm đơn mua hàng" />

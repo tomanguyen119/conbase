@@ -16,6 +16,7 @@ import { P } from './types/permissions';
 import { EmptyState } from './design-system';
 import { Lock } from 'lucide-react';
 import { contractKinds } from './modules/contracts/kinds';
+import { acceptanceViews, claimViews } from './modules/finance/views';
 
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const ProjectListPage = lazy(() => import('./pages/projects/ProjectListPage'));
@@ -243,8 +244,10 @@ const router = createBrowserRouter([
         { path: 'equipment', element: S(<Gate perm={P.eqp.view}><EquipmentListPage /></Gate>) },
         { path: 'equipment/:id', element: S(<Gate perm={P.eqp.view}><EquipmentDetailPage /></Gate>) },
         { path: 'acceptances', element: S(<Gate perm={P.acp.view}><AcceptanceListPage /></Gate>) },
+        ...acceptanceViews.map(v => ({ path: v.path.slice(1), element: S(<Gate perm={P.acp.view}><AcceptanceListPage key={v.key} view={v} /></Gate>) })),
         { path: 'acceptances/:id', element: S(<Gate perm={P.acp.view}><AcceptanceDetailPage /></Gate>) },
         { path: 'payment-claims', element: S(<Gate perm={P.acp.claimView}><ClaimListPage /></Gate>) },
+        ...claimViews.map(v => ({ path: v.path.slice(1), element: S(<Gate perm={P.acp.claimView}><ClaimListPage key={v.key} view={v} /></Gate>) })),
         { path: 'payment-claims/:id', element: S(<Gate perm={P.acp.claimView}><ClaimDetailPage /></Gate>) },
         { path: 'cashflow', element: S(<Gate perm={P.fin.cashflowView}><CashflowPage /></Gate>) },
         { path: 'benchmark', element: S(<Gate perm={P.bmk.view}><BenchmarkPage /></Gate>) },
