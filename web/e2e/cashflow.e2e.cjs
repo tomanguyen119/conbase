@@ -31,6 +31,11 @@ function watch(page, tag) {
   });
   page.on('pageerror', e => problems.push(`[${tag}] pageerror: ${e.message}`));
 }
+// open a screen from the sidebar: groups may be closed, so go through the menu's own search box
+async function menu(page, name) {
+  await page.getByRole('searchbox', { name: 'Tìm chức năng' }).fill(name);
+  await page.getByRole('region', { name: 'Kết quả tìm chức năng' }).getByRole('link', { name, exact: true }).click();
+}
 const step = s => console.log(`✔ ${s}`);
 const shot = (p, name, full = false) => p.screenshot({ path: `${OUT}/${name}.png`, fullPage: full });
 const assert = (c, msg) => { if (!c) throw new Error(`ASSERT: ${msg}`); };
@@ -88,7 +93,7 @@ const tab = (p, name) => p.getByRole('tab', { name: new RegExp(`^${name}`) }).cl
   globalThis.__ctxs.push(ctx);
   const page = await ctx.newPage(); watch(page, 'admin');
   await login(page, ADMIN, ADMIN_PASS, company.id);
-  await page.getByRole('navigation').getByRole('link', { name: 'Dòng tiền' }).first().click();
+  await menu(page, 'Dòng tiền');
   await page.getByRole('heading', { name: 'Dòng tiền', exact: true }).waitFor();
   const dash = page.getByTestId('cfo-dashboard');
   await dash.waitFor();

@@ -5,6 +5,7 @@ import { QrCode } from '../../components/QrCode';
 import { HttpError } from '../../services/http';
 import { signInApi } from '../../services/securityApi';
 import type { LoginResponse, QrStartResponse, QrStatus } from '../../types/security';
+import { qrLoginLink } from '../security/qrLink';
 
 const POLL_MS = 2000;
 const END: Partial<Record<QrStatus, string>> = {
@@ -62,12 +63,12 @@ export function QrLoginPanel({ tenantCode, onDone, onError }: { tenantCode?: str
     return () => { stop = true; clearTimeout(timer); clearInterval(tick); };
   }, [qr, active]);
 
-  const link = qr ? `${window.location.origin}/qr#c=${qr.code}` : '';
+  const link = qr ? qrLoginLink(window.location.origin, qr.code) : '';
   const ended = END[status as QrStatus];
   return (
     <div className="mt-6 space-y-4">
       <ol className="list-decimal space-y-1 pl-5 text-sm text-ink-muted">
-        <li>Mở CONBASE trên điện thoại đã đăng nhập, hoặc dùng camera quét mã.</li>
+        <li>Trên điện thoại đã đăng nhập CONBASE, mở <strong>Menu → Quét QR đăng nhập máy tính</strong> (hoặc dùng camera của điện thoại) và quét mã.</li>
         <li>Kiểm tra thông tin và chọn đúng số hiển thị bên dưới.</li>
       </ol>
       <div className="flex flex-col items-center gap-3">

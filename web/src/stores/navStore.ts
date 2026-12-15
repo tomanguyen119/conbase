@@ -1,0 +1,45 @@
+import { create } from 'zustand';
+
+/**
+ * Menu preferences kept on this device only (no server state, nothing sensitive): which groups are open and which
+ * screens the user pinned. Pins are per account so a shared computer does not mix two people's shortcuts.
+ */
+const OPEN_KEY = 'conbase.nav.open';
+const favKey = (userId: number) => `conbase.nav.fav.${userId}`;
+const MAX_FAV = 8;
+
+function read<T>(key: string, fallback: T): T {
+  try { const v = localStorage.getItem(key); return v ? (JSON.parse(v) as T) : fallback; } catch { return fallback; }
+}
+function write(key: string, value: unknown) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode / quota: keep it in memory only */ }
+}
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+
+interface NavState {
+  open: string[];
+  favorites: string[];
+  favUser: number | null;
+  toggleGroup: (key: string) => void;
+  openGroup: (key: string) => void;
+  loadFavorites: (userId: number) => void;
+  toggleFavorite: (to: string) => void;
+}
+
+export const useNav = create<NavState>((set, get) => ({
+  open: strings(read(OPEN_KEY, ['home'])),
+  favorites: [],
+  favUser: null,
+  toggleGroup: key => set(s => {
+    const open = s.open.includes(key) ? s.open.filter(k => k !== key) : [...s.open, key];
+    write(OPEN_KEY, open);
+    return { open };
+  }),
+  openGroup: key => { if (!get().open.includes(key)) get().toggleGroup(key); },
+  loadFavorites: userId => { if (get().favUser !== userId) set({ favUser: userId, favorites: strings(read(favKey(userId), [])).slice(0, MAX_FAV) }); },
+  toggleFavorite: to => set(s => {
+    const favorites = s.favorites.includes(to) ? s.favorites.filter(f => f !== to) : [...s.favorites, to].slice(-MAX_FAV);
+    if (s.favUser != null) write(favKey(s.favUser), favorites);
+    return { favorites };
+  }),
+}));

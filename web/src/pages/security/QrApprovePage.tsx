@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, MonitorSmartphone, ShieldX, XCircle } from 'lucide-react';
+import { CheckCircle2, MonitorSmartphone, ScanLine, ShieldX, XCircle } from 'lucide-react';
 import { Alert, Button, Card, CardBody, PageLoader } from '../../design-system';
 import { HttpError } from '../../services/http';
 import { securityApi } from '../../services/securityApi';
 import { fmtDateTime } from '../../utils/format';
 import type { QrScanResponse } from '../../types/security';
+import { codeFromHash } from './qrLink';
 
 /** Reads the one-time code from the URL fragment (never sent to a server or kept in referrers) and removes it from the address bar. */
 function takeCode(): string | null {
-  const m = /(?:^|[#&])c=([A-Za-z0-9_-]{20,100})/.exec(window.location.hash);
+  const code = codeFromHash(window.location.hash);
   if (window.location.hash) window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
-  return m ? m[1] : null;
+  return code;
 }
 
 /**
@@ -88,7 +89,10 @@ export default function QrApprovePage() {
               <Button block variant="ghost" className="text-danger" disabled={busy} icon={<ShieldX className="h-4 w-4" />} onClick={reject}>Không phải tôi – từ chối</Button>
             </>
           )}
-          <p className="text-sm"><Link to="/" className="font-medium text-primary hover:underline">Về trang chủ</Link></p>
+          <p className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+            <Link to="/qr/scan" className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline"><ScanLine className="h-4 w-4" aria-hidden />Quét mã khác</Link>
+            <Link to="/" className="font-medium text-primary hover:underline">Về trang chủ</Link>
+          </p>
         </CardBody>
       </Card>
     </main>

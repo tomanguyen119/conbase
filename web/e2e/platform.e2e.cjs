@@ -65,7 +65,9 @@ async function api(token, method, url, body) {
 const loginApi = async (user, pass) => (await api('', 'POST', '/api/auth/login', { tenantCode: TENANT, userName: user, password: pass })).accessToken;
 const label = text => new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\*?$`);
 async function nav(page, name) {
-  await page.getByRole('navigation').getByRole('link', { name, exact: true }).locator('visible=true').first().click();
+  // groups of the sidebar may be closed: go through the menu's own search box
+  await page.getByRole('searchbox', { name: 'Tìm chức năng' }).fill(name);
+  await page.getByRole('region', { name: 'Kết quả tìm chức năng' }).getByRole('link', { name, exact: true }).click();
   await page.getByRole('heading', { name, level: 1 }).waitFor();
 }
 
@@ -290,8 +292,12 @@ const server = http.createServer((req, res) => {
   const vp = await vctx.newPage(); watch(vp, 'viewer', ['403']);
   await login(vp, viewer.userName, PASS);
   await vp.getByRole('heading', { name: 'Bảng điều khiển' }).first().waitFor();
-  for (const name of ['Kỳ kế toán', 'Quy trình phê duyệt', 'Tích hợp HrOnline'])
+  for (const name of ['Kỳ kế toán', 'Quy trình phê duyệt', 'Tích hợp HrOnline']) { // searched, so closed menu groups cannot hide a leak
+    await vp.getByRole('searchbox', { name: 'Tìm chức năng' }).fill(name);
+    await vp.getByRole('region', { name: 'Kết quả tìm chức năng' }).waitFor();
     assert(await vp.getByRole('navigation').getByRole('link', { name, exact: true }).count() === 0, `viewer has no "${name}" menu`);
+  }
+  await vp.getByRole('searchbox', { name: 'Tìm chức năng' }).fill('');
   await vp.getByRole('navigation').getByRole('link', { name: 'Ủy quyền phê duyệt', exact: true }).first().waitFor();
   const vt = await loginApi(viewer.userName, PASS);
   for (const [m, u, b] of [['GET', '/api/integrations/hronline/config'], ['POST', '/api/integrations/hronline/sync'], ['POST', '/api/admin/fiscal-periods/generate', { year: nextYear }],

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, Building, ChevronDown, FolderKanban, LogOut, Plus, Search, UserRound, KeyRound, ShieldCheck, Upload, Building2 } from 'lucide-react';
+import { Bell, Building, ChevronDown, FolderKanban, LogOut, Plus, ScanLine, Search, UserRound, KeyRound, ShieldCheck, Upload, Building2 } from 'lucide-react';
 import { cx, IconButton, Spinner } from '../design-system';
 import { notificationApi, partnerApi, projectApi } from '../services/api';
 import { useAuth } from '../stores/authStore';
@@ -190,6 +190,8 @@ export function Header() {
         <div className="rounded-lg bg-navy p-1"><Logo compact /></div>
         <div className="min-w-0 flex-1"><Breadcrumb /></div>
         <CommandBox />
+        <Link to="/qr/scan" aria-label="Quét QR đăng nhập máy tính" title="Quét QR đăng nhập máy tính"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-slate-100 hover:text-ink"><ScanLine className="h-5 w-5" aria-hidden /></Link>
         <Notifications />
       </div>
       <div className="hidden h-16 items-center gap-4 px-6 lg:flex">

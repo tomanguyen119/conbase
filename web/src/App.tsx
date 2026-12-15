@@ -125,6 +125,7 @@ const SecurityCenterPage = lazy(() => import('./pages/security/SecurityCenterPag
 const SecurityPolicyPage = lazy(() => import('./pages/security/SecurityPolicyPage'));
 const SecurityMonitorPage = lazy(() => import('./pages/security/SecurityMonitorPage'));
 const QrApprovePage = lazy(() => import('./pages/security/QrApprovePage'));
+const QrScanPage = lazy(() => import('./pages/security/QrScanPage'));
 const ForgotPasswordPage = lazy(() => import('./pages/auth/PasswordResetPages').then(m => ({ default: m.ForgotPasswordPage })));
 const ResetPasswordPage = lazy(() => import('./pages/auth/PasswordResetPages').then(m => ({ default: m.ResetPasswordPage })));
 
@@ -142,9 +143,9 @@ function RequireAuth() {
   if (status === 'loading') return <div className="min-h-screen"><PageLoader label="Đang khởi tạo phiên làm việc…" /></div>;
   if (status !== 'authenticated') return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search + loc.hash }} />;
   if (me?.mustChangePassword) return <ForcePasswordChange />;
-  // the tenant requires a second factor this account has not set up: only the Security Center (and QR approval) are usable – the API enforces it too
+  // the tenant requires a second factor this account has not set up: only the Security Center (and QR scan/approval) are usable – the API enforces it too
   const sec = securityOf(me?.userType);
-  if (me?.mfaEnrollRequired && loc.pathname !== sec && loc.pathname !== '/qr') return <Navigate to={sec} replace />;
+  if (me?.mfaEnrollRequired && loc.pathname !== sec && loc.pathname !== '/qr' && loc.pathname !== '/qr/scan') return <Navigate to={sec} replace />;
   return <Outlet />;
 }
 
@@ -178,7 +179,7 @@ const router = createBrowserRouter([
   { path: '/reset-password', element: S(<ResetPasswordPage />) },
   {
     element: <RequireAuth />,
-    children: [{ path: 'qr', element: S(<QrApprovePage />) }, {
+    children: [{ path: 'qr', element: S(<QrApprovePage />) }, { path: 'qr/scan', element: S(<QrScanPage />) }, {
       path: 'portal',
       element: <PortalOnly />,
       children: [

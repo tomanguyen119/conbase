@@ -18,7 +18,22 @@ Khả năng truy cập (WCAG 2.2 AA): tương phản màu theo bảng trên, vù
 
 ## Bố cục
 - **Desktop:** sidebar 248px (thu gọn 72px, nhớ lựa chọn) · header: breadcrumb, tìm kiếm toàn cục (Ctrl+K – dự án, đối tác), chọn công ty, Tạo mới, thông báo, tài khoản.
-- **Di động:** header gọn (logo, breadcrumb, thông báo) + **thanh điều hướng đáy 5 mục**: Trang chủ · Dự án · Công việc (thông báo & nhắc việc) · Phê duyệt (badge số chờ duyệt) · Cá nhân.
+- **Menu chức năng** (`layouts/navigation.ts`, dùng chung cho desktop và di động – `layouts/NavMenu.tsx`): 9 nhóm theo luồng công việc – *Tổng quan* (bảng điều khiển, phê duyệt, ủy quyền, thông báo, ứng dụng) · *Kinh doanh & đấu thầu* · *Dự án & hợp đồng* (dự án, hợp đồng, gói thầu phụ, nghiệm thu, tài liệu) · *Mua hàng* (đề nghị mua, RFQ, đơn mua, NCC, vật tư) · *Kho & thiết bị* · *Tài chính* · *Báo cáo & phân tích* · *Trợ lý AI* · *Quản trị hệ thống*.
+  - Nhóm thu/mở được, nhớ trạng thái trên máy. Nhóm chứa trang đang xem tự mở. Mặc định chỉ mở *Tổng quan*.
+  - Ô **Tìm chức năng** (phím `/` trên desktop): không dấu, có từ khóa (vd. "uy nhiem chi" → Lệnh chi, "ke toan" → Kỳ kế toán). Enter mở kết quả đầu.
+  - **Ghim ★ → Truy cập nhanh** đầu menu (tối đa 8, lưu theo tài khoản trên máy, không lưu lên máy chủ).
+  - Thanh bên thu gọn: biểu tượng các mục đã ghim và của từng nhóm; bấm vào biểu tượng nhóm để mở rộng thanh bên với nhóm đó.
+  - Mục và nhóm hiển thị theo quyền. Đây chỉ là UX: mọi route và API vẫn kiểm tra quyền ở máy chủ.
+- **Di động:**
+  - Header gọn: logo, breadcrumb, trợ lý, nút **quét QR**, thông báo.
+  - **Thanh điều hướng đáy 5 mục:** Trang chủ · Dự án · Công việc (thông báo & nhắc việc) · Phê duyệt (badge số chờ duyệt) · **Menu**.
+  - **Menu** mở bottom-sheet có đủ mọi chức năng như desktop (cùng nhóm, tìm kiếm, ghim), ô *Quét QR đăng nhập máy tính*, Cá nhân, Bảo mật, chọn công ty và Đăng xuất.
+- **Quét QR đăng nhập máy tính** (`/qr/scan`, mọi loại tài khoản; lối vào: Menu, header di động, Cài đặt → Bảo mật):
+  - Dùng camera sau. Giải mã bằng `BarcodeDetector` của trình duyệt nếu có, nếu không thì `jsQR` (Apache-2.0, tải lười). Nếu không có camera hoặc chưa cấp quyền, có thể chọn ảnh chụp mã.
+  - Chỉ chấp nhận liên kết `/qr#c=…` của **chính địa chỉ đang dùng**. Mã của trang khác bị từ chối ngay trên điện thoại, không gửi lên máy chủ.
+  - Quét xong chuyển sang màn xác nhận `/qr` sẵn có: người dùng phải chọn đúng số hiển thị trên máy tính.
+  - Camera tắt khi rời trang hoặc chuyển ứng dụng nền.
+  - Mã không được lưu hay ghi log.
 - Trạng thái danh sách (tìm kiếm, lọc, sắp xếp, trang) lưu trên URL → chia sẻ/tải lại không mất.
 
 ## Màn hình đã có (dữ liệu thật qua API)

@@ -31,6 +31,11 @@ function watch(page, tag) {
   page.on('pageerror', e => problems.push(`[${tag}] pageerror: ${e.message}`));
   page.on('response', r => { if (r.status() >= 500) problems.push(`[${tag}] ${r.status()} ${r.url()}`); });
 }
+// the sidebar's groups may be closed: open screens (and check what the menu offers) through its own search box
+async function menu(page, name) {
+  await page.getByRole('searchbox', { name: 'Tìm chức năng' }).fill(name);
+  await page.getByRole('region', { name: 'Kết quả tìm chức năng' }).getByRole('link', { name, exact: true }).click();
+}
 const step = s => console.log(`✔ ${s}`);
 
 // ---- RFC 6238 (the authenticator app) ----
@@ -247,9 +252,9 @@ const dashboard = page => page.getByRole('heading', { name: 'Bảng điều khi�
   const admin = await adminCtx.newPage(); watch(admin, 'admin');
   await passwordStep(admin, ADMIN, ADMIN_PASS);
   await dashboard(admin);
-  await admin.getByRole('link', { name: 'Chính sách bảo mật' }).first().click();
+  await menu(admin, 'Chính sách bảo mật');
   await admin.getByRole('heading', { name: 'Chính sách bảo mật' }).waitFor();
-  await admin.getByRole('searchbox').or(admin.getByLabel('Tìm người dùng')).first().fill(USER);
+  await admin.getByRole('main').getByRole('searchbox').or(admin.getByRole('main').getByLabel('Tìm người dùng')).first().fill(USER);
   await admin.getByRole('button', { name: 'Tìm' }).click();
   const row = admin.locator('tr', { hasText: USER });
   await row.getByText('Ứng dụng').waitFor();

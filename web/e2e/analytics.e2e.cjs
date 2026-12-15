@@ -30,6 +30,19 @@ function watch(page, tag, allow = []) {
   page.on('pageerror', e => problems.push(`[${tag}] pageerror: ${e.message}`));
   page.on('response', r => { if (r.status() >= 500) problems.push(`[${tag}] ${r.status()} ${r.url()}`); });
 }
+// the sidebar's groups may be closed: open screens (and check what the menu offers) through its own search box
+async function menu(page, name) {
+  await page.getByRole('searchbox', { name: 'Tìm chức năng' }).fill(name);
+  await page.getByRole('region', { name: 'Kết quả tìm chức năng' }).getByRole('link', { name, exact: true }).click();
+}
+async function menuCount(page, name) {
+  const box = page.getByRole('searchbox', { name: 'Tìm chức năng' });
+  await box.fill(name);
+  await page.getByRole('region', { name: 'Kết quả tìm chức năng' }).waitFor();
+  const n = await page.getByRole('region', { name: 'Kết quả tìm chức năng' }).getByRole('link', { name, exact: true }).count();
+  await box.fill('');
+  return n;
+}
 const step = s => console.log(`✔ ${s}`);
 const shot = (p, name, full = false) => p.screenshot({ path: `${OUT}/${name}.png`, fullPage: full });
 const assert = (c, msg) => { if (!c) throw new Error(`ASSERT: ${msg}`); };
@@ -108,7 +121,7 @@ const server = http.createServer((req, res) => {
   // ---- 1. AI configuration (UI) --------------------------------------------------------------------------------------------------
   await login(page, ADMIN, ADMIN_PASS);
   await page.getByRole('heading', { name: 'Bảng điều khiển' }).first().waitFor();
-  await page.getByRole('link', { name: 'Cấu hình AI' }).first().click();
+  await menu(page, 'Cấu hình AI');
   await page.getByRole('heading', { name: 'Cấu hình AI' }).waitFor();
   await page.getByRole('button', { name: 'Thêm nhà cung cấp' }).click();
   const pd = page.getByRole('dialog');
@@ -135,7 +148,7 @@ const server = http.createServer((req, res) => {
   step('admin configured a provider (key write-only, shown as ••••ABCD), tested it and set the monthly budget');
 
   // ---- 2. Report designer (UI) ---------------------------------------------------------------------------------------------------
-  await page.getByRole('link', { name: 'Báo cáo' }).first().click();
+  await menu(page, 'Báo cáo');
   await page.getByRole('button', { name: 'Tạo báo cáo' }).click();
   await page.getByLabel('Tên báo cáo').fill(`Dự án theo trạng thái E2E ${run}`);
   await page.getByLabel('Nguồn dữ liệu').selectOption('PROJECT');
@@ -155,7 +168,7 @@ const server = http.createServer((req, res) => {
   step(`report ${reportId} built from the whitelisted catalogue, shown as bar chart + table, exported to ${dl.suggestedFilename()}`);
 
   // ---- 3. Dashboard (UI) ---------------------------------------------------------------------------------------------------------
-  await page.getByRole('link', { name: 'Bảng điều khiển động' }).first().click();
+  await menu(page, 'Bảng điều khiển động');
   await page.getByRole('button', { name: 'Tạo bảng' }).click();
   await page.getByRole('dialog').getByLabel(/^Tên\*?$/).fill(`Điều hành E2E ${run}`);
   await page.getByRole('dialog').getByRole('button', { name: 'Lưu' }).click();
@@ -183,7 +196,7 @@ const server = http.createServer((req, res) => {
   step(`dashboard ${boardId} with KPI + bar widgets`);
 
   // ---- 4. Assistant proposes, the human confirms (UI) ---------------------------------------------------------------------------
-  await page.getByRole('link', { name: 'Trợ lý AI' }).first().click();
+  await menu(page, 'Trợ lý AI');
   await page.getByLabel('Câu hỏi cho trợ lý').fill('Tình hình dự án thế nào? Lập giúp phiếu đề nghị mua 12 tấn thép cho tầng 3.');
   await page.getByRole('button', { name: 'Gửi' }).click();
   const card = page.getByLabel(`Đề xuất: Đề nghị mua thép tầng 3 (E2E ${run})`).first();
@@ -239,8 +252,8 @@ const server = http.createServer((req, res) => {
   const vp = await vctx.newPage(); watch(vp, 'viewer', ['403']);
   await login(vp, viewerName, NEW_PASS);
   await vp.getByRole('heading', { name: 'Bảng điều khiển' }).first().waitFor();
-  assert(await vp.getByRole('link', { name: 'Trợ lý AI' }).count() === 0, 'viewer has no AI menu');
-  assert(await vp.getByRole('link', { name: 'Báo cáo' }).count() > 0, 'viewer sees the reports menu');
+  assert(await menuCount(vp, 'Trợ lý AI') === 0, 'viewer has no AI menu');
+  assert(await menuCount(vp, 'Báo cáo') > 0, 'viewer sees the reports menu');
   await vp.goto(`${BASE}/reports`);
   await vp.getByRole('heading', { name: 'Báo cáo' }).first().waitFor();
   assert(await vp.getByRole('button', { name: 'Tạo báo cáo' }).count() === 0, 'viewer cannot create reports');

@@ -26,6 +26,11 @@ function watch(page, tag) {
   page.on('pageerror', e => problems.push(`[${tag}] pageerror: ${e.message}`));
   page.on('response', r => { if (r.status() >= 500) problems.push(`[${tag}] ${r.status()} ${r.url()}`); });
 }
+// open a screen from the sidebar: groups may be closed, so go through the menu's own search box
+async function menu(page, name) {
+  await page.getByRole('searchbox', { name: 'Tìm chức năng' }).fill(name);
+  await page.getByRole('region', { name: 'Kết quả tìm chức năng' }).getByRole('link', { name, exact: true }).click();
+}
 const step = s => console.log(`✔ ${s}`);
 const shot = (p, name, full = false) => p.screenshot({ path: `${OUT}/${name}.png`, fullPage: full });
 const assert = (c, msg) => { if (!c) throw new Error(`ASSERT: ${msg}`); };
@@ -116,7 +121,7 @@ const isoDate = d => d.toISOString().slice(0, 10);
   // ---- 1. Bank account (UI) ----------------------------------------------------------------------------------------------------
   await login(page, ADMIN, ADMIN_PASS);
   await page.getByRole('heading', { name: 'Bảng điều khiển' }).waitFor();
-  await page.getByRole('navigation').getByRole('link', { name: 'Tài khoản ngân hàng' }).first().click();
+  await menu(page, 'Tài khoản ngân hàng');
   await page.getByRole('heading', { name: 'Tài khoản ngân hàng' }).waitFor();
   await page.getByRole('button', { name: 'Thêm tài khoản' }).click();
   let d = page.getByRole('dialog');
@@ -137,7 +142,7 @@ const isoDate = d => d.toISOString().slice(0, 10);
   step(`bank account ${bankCode} created in the UI, balance 500,000,000`);
 
   // ---- 2. Acceptance (UI) → submit → director approval -------------------------------------------------------------------------
-  await page.getByRole('navigation').getByRole('link', { name: 'Nghiệm thu', exact: true }).first().click();
+  await menu(page, 'Nghiệm thu');
   await page.getByRole('heading', { name: 'Nghiệm thu khối lượng' }).waitFor();
   await page.getByRole('button', { name: 'Lập biên bản' }).click();
   d = page.getByRole('dialog');
@@ -166,7 +171,7 @@ const isoDate = d => d.toISOString().slice(0, 10);
   step(`acceptance ${acceptance.acceptanceNo} (30 m3) created in the UI – 70 m3 refused – approved: 36,000,000`);
 
   // ---- 3. Payment claim from the acceptance (UI, server preview) → approval → payable ----------------------------------------
-  await page.getByRole('navigation').getByRole('link', { name: 'Hồ sơ thanh toán' }).first().click();
+  await menu(page, 'Hồ sơ thanh toán');
   await page.getByRole('heading', { name: 'Hồ sơ thanh toán' }).waitFor();
   await page.getByRole('button', { name: 'Lập hồ sơ' }).click();
   d = page.getByRole('dialog');
@@ -197,7 +202,7 @@ const isoDate = d => d.toISOString().slice(0, 10);
 
   // ---- 4. Weekly payment plan (UI) → approval → payment order (UI) ---------------------------------------------------------
   const week = new Date(); week.setDate(week.getDate() + 7 * (3 + (Number(run) % 600)));
-  await page.getByRole('navigation').getByRole('link', { name: 'Kế hoạch chi tuần' }).first().click();
+  await menu(page, 'Kế hoạch chi tuần');
   await page.getByRole('heading', { name: 'Kế hoạch thanh toán tuần' }).waitFor();
   await page.getByRole('button', { name: 'Lập kế hoạch' }).click();
   d = page.getByRole('dialog');

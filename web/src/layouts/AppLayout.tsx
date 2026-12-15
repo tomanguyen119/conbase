@@ -3,10 +3,13 @@ import { cx } from '../design-system';
 import { useUi } from '../stores/uiStore';
 import { BottomNav } from './BottomNav';
 import { Header } from './Header';
+import { MobileMenu } from './MobileMenu';
+import { useNavSync } from './navHooks';
 import { Sidebar } from './Sidebar';
 
 export function AppLayout() {
   const collapsed = useUi(s => s.sidebarCollapsed);
+  useNavSync();
   return (
     <div className="min-h-screen bg-canvas">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:text-white">Bỏ qua tới nội dung</a>
@@ -18,6 +21,7 @@ export function AppLayout() {
         </main>
       </div>
       <BottomNav />
+      <MobileMenu />
     </div>
   );
 }

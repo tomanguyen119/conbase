@@ -39,6 +39,19 @@ function watch(page, tag, allow = []) {
   page.on('pageerror', e => problems.push(`[${tag}] pageerror: ${e.message}`));
   page.on('response', r => { if (r.status() >= 500) problems.push(`[${tag}] ${r.status()} ${r.url()}`); });
 }
+// the sidebar's groups may be closed: open screens (and check what the menu offers) through its own search box
+async function menu(page, name) {
+  await page.getByRole('searchbox', { name: 'Tìm chức năng' }).fill(name);
+  await page.getByRole('region', { name: 'Kết quả tìm chức năng' }).getByRole('link', { name, exact: true }).click();
+}
+async function menuCount(page, name) {
+  const box = page.getByRole('searchbox', { name: 'Tìm chức năng' });
+  await box.fill(name);
+  await page.getByRole('region', { name: 'Kết quả tìm chức năng' }).waitFor();
+  const n = await page.getByRole('region', { name: 'Kết quả tìm chức năng' }).getByRole('link', { name, exact: true }).count();
+  await box.fill('');
+  return n;
+}
 const step = s => console.log(`✔ ${s}`);
 const shot = (p, name, full = false) => p.screenshot({ path: `${OUT}/${name}.png`, fullPage: full });
 const assert = (c, msg) => { if (!c) throw new Error(`ASSERT: ${msg}`); };
@@ -152,7 +165,7 @@ const server = http.createServer((req, res) => {
   // ---- 1. Command Center + pilot install (UI) ------------------------------------------------------------------------------------
   await login(page, ADMIN, ADMIN_PASS);
   await page.getByRole('heading', { name: 'Bảng điều khiển' }).first().waitFor();
-  await page.getByRole('link', { name: 'Điều hành AI' }).first().click();
+  await menu(page, 'Điều hành AI');
   await page.getByRole('heading', { name: 'Trung tâm điều hành AI' }).waitFor();
   await page.getByText('AI đang hoạt động').waitFor();
   const existing = (await api(token, 'GET', '/api/ai/os/agents?pageSize=100')).items;
@@ -200,7 +213,7 @@ const server = http.createServer((req, res) => {
   const workflows = await api(token, 'GET', '/api/ai/os/workflows');
   const wf = workflows.find(w => w.workflowCode === 'PROC_REPLENISH');
   if (wf.status === 'ACTIVE') await api(token, 'PUT', `/api/ai/os/workflows/${wf.id}/status`, { status: 'PAUSED' });
-  await page.getByRole('link', { name: 'Điều hành AI' }).first().click();
+  await menu(page, 'Điều hành AI');
   await page.getByRole('heading', { name: 'Trung tâm điều hành AI' }).waitFor();
   await page.getByRole('tab', { name: 'Quy trình' }).click();
   await page.getByText('Bổ sung vật tư dưới định mức').first().waitFor();
@@ -235,7 +248,7 @@ const server = http.createServer((req, res) => {
   // ---- 4. The person decides (UI) -----------------------------------------------------------------------------------------------
   const proposal = await until('the agent proposal', async () => (await api(token, 'GET', '/api/ai/proposals?status=PROPOSED&pageSize=100')).items.find(p => p.runId === waiting.id));
   assert(proposal.agentCode === 'PROCUREMENT_AGENT' && proposal.toolCode === 'pur.create_request_draft' && proposal.canConfirm, 'agent proposal is confirmable by the admin');
-  await page.getByRole('link', { name: 'Đề xuất của AI' }).first().click();
+  await menu(page, 'Đề xuất của AI');
   await page.getByRole('row').filter({ hasText: proposal.title }).first().click();
   const card = page.getByLabel(`Đề xuất: ${proposal.title}`).first();
   await card.getByText('Đề xuất của agent PROCUREMENT_AGENT', { exact: false }).waitFor();
@@ -311,7 +324,7 @@ const server = http.createServer((req, res) => {
   const vp = await vctx.newPage(); watch(vp, 'viewer', ['403']);
   await login(vp, viewerName, NEW_PASS);
   await vp.getByRole('heading', { name: 'Bảng điều khiển' }).first().waitFor();
-  assert(await vp.getByRole('link', { name: 'Điều hành AI' }).count() === 0, 'viewer has no Command Center menu');
+  assert(await menuCount(vp, 'Điều hành AI') === 0, 'viewer has no Command Center menu');
   step('viewer: no Command Center menu; API refuses overview, kill switch, pilot install, activation, level change and confirming agent proposals');
 
   // ---- 8. Mobile ---------------------------------------------------------------------------------------------------------------

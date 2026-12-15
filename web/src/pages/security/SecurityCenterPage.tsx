@@ -1,8 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlertTriangle, Fingerprint, History, KeyRound, LaptopMinimal, LifeBuoy, LogOut, Mail, MonitorSmartphone, ShieldAlert, ShieldCheck, Smartphone, Trash2,
+  AlertTriangle, Fingerprint, History, KeyRound, LaptopMinimal, LifeBuoy, LogOut, Mail, MonitorSmartphone, ScanLine, ShieldAlert, ShieldCheck, Smartphone, Trash2,
 } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, ErrorState, Field, Input, Skeleton, Tabs, toast } from '../../design-system';
 import { PageHeader } from '../../components/PageHeader';
@@ -94,6 +94,14 @@ function OverviewPanel({ ov, go }: { ov: SecurityOverview; go: (tab: string) => 
           </ul>
         </CardBody>
       </Card>
+      {ov.qrLoginEnabled && (
+        <Card>
+          <CardBody className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <span><span className="block font-medium">Đăng nhập máy tính bằng mã QR</span><span className="block text-sm text-ink-muted">Quét mã trên trang đăng nhập của máy tính bằng điện thoại này – không cần gõ mật khẩu trên máy tính.</span></span>
+            <Link to="/qr/scan" className="inline-flex h-10 shrink-0 items-center gap-2 rounded-md px-4 text-sm font-medium text-ink ring-1 ring-inset ring-line hover:bg-slate-50"><ScanLine className="h-4 w-4" aria-hidden />Quét mã QR</Link>
+          </CardBody>
+        </Card>
+      )}
     </div>
   );
 }

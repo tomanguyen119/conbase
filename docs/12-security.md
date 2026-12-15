@@ -151,6 +151,10 @@ Trình duyệt (web)                       API (.NET 8)                         
 * **Luồng đăng nhập:** mật khẩu → danh sách IP → (đã bật 2 lớp: thiết bị tin cậy bỏ qua, ngược lại thử thách MFA 5 phút/5 lần) → (chính sách bắt buộc mà chưa bật: phiên “chỉ để thiết lập” – `MfaEnrollmentGate` chỉ mở `/api/auth/*`, `/api/security/me/*`, step-up, thông báo) → phiên.
 * **Step-up:** thao tác nhạy cảm (bật/tắt TOTP, OTP email, tạo lại mã khôi phục, thêm/xóa passkey, lưu chính sách, đặt lại MFA người khác) cần xác nhận lại trong 5 phút (lần đăng nhập vừa xong được tính).
 * **QR login:** desktop nhận `code` (đưa vào QR, dạng `/qr#c=…` – fragment không gửi lên máy chủ) + `pollSecret` (chỉ desktop giữ) + số khớp. Điện thoại đã đăng nhập quét → thấy IP/thiết bị → **phải chọn đúng số** (sai số = từ chối + cảnh báo HIGH). Lần poll lấy phiên tiêu thụ yêu cầu đúng một lần (`CONSUMED`). QR không chứa token; phiên được cấp cho người phê duyệt, đúng doanh nghiệp của họ.
+  * **Điện thoại quét trong ứng dụng:** Menu → *Quét QR đăng nhập máy tính* (`/qr/scan`).
+    * Trang này chỉ nhận liên kết `/qr#c=…` cùng origin với trang đang mở. Mã của domain giả mạo bị từ chối ngay trên máy, không gọi API.
+    * Sau khi nhận mã, trang chuyển sang `/qr`. Bước chọn số và các kiểm tra phía máy chủ giữ nguyên.
+    * Camera được giải phóng khi rời trang. Không lưu và không ghi log mã.
 * **Passkey:** attestation `none`; kiểm tra rpIdHash, origin, type, challenge dùng một lần; bộ đếm chữ ký phát hiện nhân bản; đăng nhập không mật khẩu bắt buộc User Verification.
 
 ### 6.2 API mới

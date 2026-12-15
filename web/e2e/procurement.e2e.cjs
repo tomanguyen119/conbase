@@ -27,6 +27,11 @@ function watch(page, tag) {
   page.on('pageerror', e => problems.push(`[${tag}] pageerror: ${e.message}`));
   page.on('response', r => { if (r.status() >= 500) problems.push(`[${tag}] ${r.status()} ${r.url()}`); });
 }
+// open a screen from the sidebar: groups may be closed, so go through the menu's own search box
+async function menu(page, name) {
+  await page.getByRole('searchbox', { name: 'Tìm chức năng' }).fill(name);
+  await page.getByRole('region', { name: 'Kết quả tìm chức năng' }).getByRole('link', { name, exact: true }).click();
+}
 const step = s => console.log(`✔ ${s}`);
 const shot = (p, name, full = false) => p.screenshot({ path: `${OUT}/${name}.png`, fullPage: full });
 const assert = (c, msg) => { if (!c) throw new Error(`ASSERT: ${msg}`); };
@@ -119,7 +124,7 @@ const idFrom = (page, seg) => Number(new URL(page.url()).pathname.split(`/${seg}
   // ---- 1. Purchase request in the UI ---------------------------------------------------------------------------------------
   await login(page, ADMIN, ADMIN_PASS);
   await page.getByRole('heading', { name: 'Bảng điều khiển' }).waitFor();
-  await page.getByRole('navigation').getByRole('link', { name: 'Đề nghị mua hàng' }).first().click();
+  await menu(page, 'Đề nghị mua hàng');
   await page.getByRole('heading', { name: 'Đề nghị mua hàng' }).waitFor();
   await page.getByRole('button', { name: 'Tạo đề nghị' }).click();
   let d = page.getByRole('dialog');

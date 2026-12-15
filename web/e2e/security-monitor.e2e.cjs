@@ -26,6 +26,11 @@ function watch(page, tag) {
   page.on('pageerror', e => problems.push(`[${tag}] pageerror: ${e.message}`));
   page.on('response', r => { if (r.status() >= 500) problems.push(`[${tag}] ${r.status()} ${r.url()}`); });
 }
+// the sidebar's groups may be closed: open screens (and check what the menu offers) through its own search box
+async function menu(page, name) {
+  await page.getByRole('searchbox', { name: 'Tìm chức năng' }).fill(name);
+  await page.getByRole('region', { name: 'Kết quả tìm chức năng' }).getByRole('link', { name, exact: true }).click();
+}
 const step = s => console.log(`✔ ${s}`);
 
 async function call(pathname, { method = 'GET', body, token } = {}) {
@@ -72,7 +77,7 @@ async function api(pathname, opts) {
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
   await page.getByRole('heading', { name: 'Bảng điều khiển' }).waitFor({ timeout: 20000 });
 
-  await page.getByRole('link', { name: 'Giám sát bảo mật' }).first().click();
+  await menu(page, 'Giám sát bảo mật');
   await page.getByRole('heading', { name: 'Giám sát bảo mật' }).waitFor();
   await page.getByText('Cảnh báo cần xử lý').waitFor();
   await page.getByRole('figure', { name: 'Biểu đồ đăng nhập theo ngày' }).waitFor();

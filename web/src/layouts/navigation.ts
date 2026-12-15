@@ -1,81 +1,98 @@
 import { Compass, Radar, AppWindow, Activity, Scale, Leaf, Building, CalendarCheck, GitBranch, UserCheck, UsersRound, BarChart3, Bot, BotMessageSquare, Cpu, LayoutGrid, Sparkles, Banknote, CalendarRange, ClipboardSignature, HandCoins, Landmark, Receipt, Wallet, Bell, Boxes, ClipboardCheck, ArrowLeftRight, Warehouse, Tractor, Building2, CheckSquare, FileSearch, FileSignature, FileText, ClipboardList, ShoppingCart, Network, FolderKanban, Gavel, LayoutDashboard, ScrollText, Shield, ShieldCheck, Target, Truck, Users, type LucideIcon , ShieldAlert } from 'lucide-react';
 import { P } from '../types/permissions';
 
-export interface NavItem { to: string; label: string; icon: LucideIcon; perms?: string[]; end?: boolean }
-export interface NavGroup { label: string; items: NavItem[] }
+export interface NavItem { to: string; label: string; icon: LucideIcon; perms?: string[]; end?: boolean; keywords?: string }
+export interface NavGroup { key: string; label: string; icon: LucideIcon; items: NavItem[] }
 
-// Only modules that are implemented end-to-end are listed – no placeholder screens (see docs/08-roadmap.md).
+/**
+ * Main menu, grouped by the company's workflow: own work → sales → project delivery → procurement → site stock → money →
+ * analysis → AI → administration. Only modules that are implemented end-to-end are listed – no placeholder screens (see docs/08-roadmap.md).
+ * Visibility here is UX only: every route is gated again and every API checks the permission on the server.
+ */
 export const navGroups: NavGroup[] = [
-  { label: 'Tổng quan', items: [
-    { to: '/', label: 'Bảng điều khiển', icon: LayoutDashboard, end: true },
-    { to: '/intelligence', label: 'Điều hành tổng hợp', icon: Radar, perms: [P.intel.view] },
-    { to: '/apps', label: 'Ứng dụng', icon: AppWindow },
-    { to: '/approvals', label: 'Phê duyệt', icon: CheckSquare },
+  { key: 'home', label: 'Tổng quan', icon: LayoutDashboard, items: [
+    { to: '/', label: 'Bảng điều khiển', icon: LayoutDashboard, end: true, keywords: 'trang chu dashboard' },
+    { to: '/approvals', label: 'Phê duyệt', icon: CheckSquare, keywords: 'duyet cho duyet' },
     { to: '/delegations', label: 'Ủy quyền phê duyệt', icon: UserCheck },
-    { to: '/notifications', label: 'Thông báo', icon: Bell },
+    { to: '/notifications', label: 'Thông báo', icon: Bell, keywords: 'cong viec' },
+    { to: '/apps', label: 'Ứng dụng', icon: AppWindow },
   ] },
-  { label: 'Dự án', items: [
-    { to: '/projects', label: 'Dự án', icon: FolderKanban, perms: [P.prj.view] },
-    { to: '/documents', label: 'Tài liệu', icon: FileText, perms: [P.doc.view] },
+  { key: 'sales', label: 'Kinh doanh & đấu thầu', icon: Target, items: [
+    { to: '/crm', label: 'Cơ hội kinh doanh', icon: Target, perms: [P.crm.view], keywords: 'crm khach hang' },
+    { to: '/tenders', label: 'Gói thầu', icon: Gavel, perms: [P.tnd.view], keywords: 'dau thau ho so moi thau' },
+    { to: '/partners', label: 'Đối tác', icon: Building2, perms: [P.core.partnerView], keywords: 'khach hang chu dau tu nha thau' },
   ] },
-  { label: 'Kinh doanh', items: [
-    { to: '/crm', label: 'Cơ hội kinh doanh', icon: Target, perms: [P.crm.view] },
-    { to: '/tenders', label: 'Gói thầu', icon: Gavel, perms: [P.tnd.view] },
+  { key: 'projects', label: 'Dự án & hợp đồng', icon: FolderKanban, items: [
+    { to: '/projects', label: 'Dự án', icon: FolderKanban, perms: [P.prj.view], keywords: 'thi cong hien truong tien do bim' },
+    { to: '/contracts', label: 'Hợp đồng', icon: FileSignature, perms: [P.ctr.view], keywords: 'phat sinh' },
+    { to: '/work-packages', label: 'Gói thầu phụ', icon: Network, perms: [P.sub.packageView], keywords: 'thau phu' },
+    { to: '/acceptances', label: 'Nghiệm thu', icon: ClipboardSignature, perms: [P.acp.view], keywords: 'khoi luong' },
+    { to: '/documents', label: 'Tài liệu', icon: FileText, perms: [P.doc.view], keywords: 'ho so van ban' },
   ] },
-  { label: 'Cung ứng', items: [
-    { to: '/purchase-requests', label: 'Đề nghị mua hàng', icon: ClipboardList, perms: [P.pur.requestView] },
-    { to: '/rfqs', label: 'Yêu cầu báo giá', icon: FileSearch, perms: [P.rfq.view] },
-    { to: '/purchase-orders', label: 'Đơn mua hàng', icon: ShoppingCart, perms: [P.pur.orderView] },
-    { to: '/vendors', label: 'Nhà cung cấp', icon: Truck, perms: [P.sup.view] },
+  { key: 'supply', label: 'Mua hàng', icon: ShoppingCart, items: [
+    { to: '/purchase-requests', label: 'Đề nghị mua hàng', icon: ClipboardList, perms: [P.pur.requestView], keywords: 'pr' },
+    { to: '/rfqs', label: 'Yêu cầu báo giá', icon: FileSearch, perms: [P.rfq.view], keywords: 'rfq bao gia' },
+    { to: '/purchase-orders', label: 'Đơn mua hàng', icon: ShoppingCart, perms: [P.pur.orderView], keywords: 'po dat hang' },
+    { to: '/vendors', label: 'Nhà cung cấp', icon: Truck, perms: [P.sup.view], keywords: 'ncc' },
+    { to: '/materials', label: 'Vật tư', icon: Boxes, perms: [P.mat.view], keywords: 'danh muc vat lieu' },
   ] },
-  { label: 'Kho & thiết bị', items: [
-    { to: '/warehouses', label: 'Kho', icon: Warehouse, perms: [P.inv.stockView] },
-    { to: '/stock-documents', label: 'Chứng từ kho', icon: ArrowLeftRight, perms: [P.inv.stockView] },
+  { key: 'stock', label: 'Kho & thiết bị', icon: Warehouse, items: [
+    { to: '/warehouses', label: 'Kho', icon: Warehouse, perms: [P.inv.stockView], keywords: 'ton kho' },
+    { to: '/stock-documents', label: 'Chứng từ kho', icon: ArrowLeftRight, perms: [P.inv.stockView], keywords: 'nhap xuat chuyen kho' },
     { to: '/stock-counts', label: 'Kiểm kê', icon: ClipboardCheck, perms: [P.inv.stockView] },
-    { to: '/equipment', label: 'Thiết bị', icon: Tractor, perms: [P.eqp.view] },
+    { to: '/equipment', label: 'Thiết bị', icon: Tractor, perms: [P.eqp.view], keywords: 'may moc xe' },
   ] },
-  { label: 'Hợp đồng', items: [
-    { to: '/contracts', label: 'Hợp đồng', icon: FileSignature, perms: [P.ctr.view] },
-    { to: '/work-packages', label: 'Gói thầu phụ', icon: Network, perms: [P.sub.packageView] },
-  ] },
-  { label: 'Nghiệm thu & tài chính', items: [
-    { to: '/acceptances', label: 'Nghiệm thu', icon: ClipboardSignature, perms: [P.acp.view] },
+  { key: 'finance', label: 'Tài chính', icon: Wallet, items: [
     { to: '/payment-claims', label: 'Hồ sơ thanh toán', icon: Receipt, perms: [P.acp.claimView] },
-    { to: '/payables', label: 'Công nợ phải trả', icon: Wallet, perms: [P.fin.payableView] },
-    { to: '/receivables', label: 'Công nợ phải thu', icon: HandCoins, perms: [P.fin.receivableView] },
-    { to: '/ap-invoices', label: 'Hóa đơn mua vào', icon: Receipt, perms: [P.fin.payableView] },
+    { to: '/receivables', label: 'Công nợ phải thu', icon: HandCoins, perms: [P.fin.receivableView], keywords: 'thu tien' },
+    { to: '/payables', label: 'Công nợ phải trả', icon: Wallet, perms: [P.fin.payableView], keywords: 'tra tien' },
+    { to: '/ap-invoices', label: 'Hóa đơn mua vào', icon: Receipt, perms: [P.fin.payableView], keywords: 'vat' },
     { to: '/payment-plans', label: 'Kế hoạch chi tuần', icon: CalendarRange, perms: [P.pay.planView] },
-    { to: '/payment-orders', label: 'Lệnh chi', icon: Banknote, perms: [P.pay.planView] },
+    { to: '/payment-orders', label: 'Lệnh chi', icon: Banknote, perms: [P.pay.planView], keywords: 'uy nhiem chi' },
     { to: '/bank-accounts', label: 'Tài khoản ngân hàng', icon: Landmark, perms: [P.pay.bankView] },
-    { to: '/cashflow', label: 'Dòng tiền', icon: Activity, perms: [P.fin.cashflowView] },
+    { to: '/cashflow', label: 'Dòng tiền', icon: Activity, perms: [P.fin.cashflowView], keywords: 'von luu dong' },
   ] },
-  { label: 'Phân tích & AI', items: [
-    { to: '/studio', label: 'Report Studio', icon: Compass, perms: [P.rpt.view, P.rpt.manage, P.rpt.dashboardManage, P.rpt.modelManage, P.rpt.dataSourceManage] },
-    { to: '/dashboards', label: 'Bảng điều khiển động', icon: LayoutGrid, perms: [P.rpt.view, P.rpt.dashboardManage] },
+  { key: 'insight', label: 'Báo cáo & phân tích', icon: BarChart3, items: [
+    { to: '/intelligence', label: 'Điều hành tổng hợp', icon: Radar, perms: [P.intel.view], keywords: 'ceo cfo 360' },
     { to: '/reports', label: 'Báo cáo', icon: BarChart3, perms: [P.rpt.view, P.rpt.manage] },
-    { to: '/benchmark', label: 'Benchmark dự án', icon: Scale, perms: [P.bmk.view] },
-    { to: '/sustainability', label: 'Phát triển bền vững', icon: Leaf, perms: [P.esg.view] },
-    { to: '/ai', label: 'Trợ lý AI', icon: Sparkles, perms: [P.ai.use] },
+    { to: '/dashboards', label: 'Bảng điều khiển động', icon: LayoutGrid, perms: [P.rpt.view, P.rpt.dashboardManage] },
+    { to: '/studio', label: 'Report Studio', icon: Compass, perms: [P.rpt.view, P.rpt.manage, P.rpt.dashboardManage, P.rpt.modelManage, P.rpt.dataSourceManage] },
+    { to: '/benchmark', label: 'Benchmark dự án', icon: Scale, perms: [P.bmk.view], keywords: 'so sanh' },
+    { to: '/sustainability', label: 'Phát triển bền vững', icon: Leaf, perms: [P.esg.view], keywords: 'esg carbon phat thai' },
+  ] },
+  { key: 'ai', label: 'Trợ lý AI', icon: Sparkles, items: [
+    { to: '/ai', label: 'Trợ lý AI', icon: Sparkles, perms: [P.ai.use], end: true, keywords: 'chat hoi dap' },
     { to: '/ai/proposals', label: 'Đề xuất của AI', icon: BotMessageSquare, perms: [P.ai.use, P.ai.actionConfirm] },
-    { to: '/ai/os', label: 'Điều hành AI', icon: Cpu, perms: [P.ai.agentView] },
+    { to: '/ai/os', label: 'Điều hành AI', icon: Cpu, perms: [P.ai.agentView], keywords: 'agent' },
   ] },
-  { label: 'Danh mục', items: [
-    { to: '/partners', label: 'Đối tác', icon: Building2, perms: [P.core.partnerView] },
-    { to: '/materials', label: 'Vật tư', icon: Boxes, perms: [P.mat.view] },
-  ] },
-  { label: 'Quản trị', items: [
-    { to: '/admin/org', label: 'Cơ cấu tổ chức', icon: Building, perms: [P.core.companyView] },
-    { to: '/admin/users', label: 'Người dùng', icon: Users, perms: [P.core.userView] },
-    { to: '/admin/roles', label: 'Vai trò & quyền', icon: Shield, perms: [P.core.roleView] },
-    { to: '/admin/audit', label: 'Nhật ký hệ thống', icon: ScrollText, perms: [P.core.auditView] },
+  { key: 'admin', label: 'Quản trị hệ thống', icon: Shield, items: [
+    { to: '/admin/users', label: 'Người dùng', icon: Users, perms: [P.core.userView], keywords: 'tai khoan nhan vien' },
+    { to: '/admin/roles', label: 'Vai trò & quyền', icon: Shield, perms: [P.core.roleView], keywords: 'phan quyen' },
+    { to: '/admin/org', label: 'Cơ cấu tổ chức', icon: Building, perms: [P.core.companyView], keywords: 'cong ty phong ban' },
+    { to: '/admin/workflows', label: 'Quy trình phê duyệt', icon: GitBranch, perms: [P.wf.definitionManage] },
+    { to: '/admin/periods', label: 'Kỳ kế toán', icon: CalendarCheck, perms: [P.core.periodManage], keywords: 'khoa so' },
     { to: '/admin/security-policy', label: 'Chính sách bảo mật', icon: ShieldCheck, perms: [P.sec.policyManage, P.sec.incidentManage] },
     { to: '/admin/security-monitor', label: 'Giám sát bảo mật', icon: ShieldAlert, perms: [P.sec.monitorView, P.sec.incidentManage] },
-    { to: '/admin/periods', label: 'Kỳ kế toán', icon: CalendarCheck, perms: [P.core.periodManage] },
-    { to: '/admin/workflows', label: 'Quy trình phê duyệt', icon: GitBranch, perms: [P.wf.definitionManage] },
-    { to: '/admin/hronline', label: 'Tích hợp HrOnline', icon: UsersRound, perms: [P.core.integrationManage] },
+    { to: '/admin/audit', label: 'Nhật ký hệ thống', icon: ScrollText, perms: [P.core.auditView], keywords: 'audit log' },
+    { to: '/admin/hronline', label: 'Tích hợp HrOnline', icon: UsersRound, perms: [P.core.integrationManage], keywords: 'nhan su' },
     { to: '/admin/ai', label: 'Cấu hình AI', icon: Bot, perms: [P.ai.providerManage] },
   ] },
 ];
+
+/** Lower-case, accent-free text so "ke toan", "kế toán" and "KE TOAN" all match. */
+export const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'd').toLowerCase();
+
+export const allNavItems = (): NavItem[] => navGroups.flatMap(g => g.items);
+
+/** The group whose item owns the current path (longest matching prefix), so it opens by itself. */
+export function groupOfPath(pathname: string): string | undefined {
+  let best: { key: string; len: number } | undefined;
+  for (const g of navGroups) for (const i of g.items) {
+    const hit = i.to === '/' ? pathname === '/' : pathname === i.to || pathname.startsWith(i.to + '/');
+    if (hit && (!best || i.to.length > best.len)) best = { key: g.key, len: i.to.length };
+  }
+  return best?.key;
+}
 
 export const routeTitles: Record<string, string> = {
   '': 'Bảng điều khiển', intelligence: 'Điều hành tổng hợp', apps: 'Ứng dụng', benchmark: 'Benchmark', sustainability: 'Phát triển bền vững', projects: 'Dự án', bim: 'BIM', models: 'Mô hình', partners: 'Đối tác', approvals: 'Phê duyệt', documents: 'Tài liệu', notifications: 'Thông báo',
@@ -87,5 +104,5 @@ export const routeTitles: Record<string, string> = {
   portal: 'Cổng NCC', orders: 'Đơn đặt hàng', files: 'Tài liệu', profile: 'Hồ sơ năng lực', account: 'Tài khoản',
   studio: 'Report Studio', model: 'Mô hình dữ liệu', explore: 'Khám phá số liệu', reports: 'Báo cáo', dashboards: 'Bảng điều khiển động', ai: 'Trợ lý AI', proposals: 'Đề xuất của AI', os: 'Điều hành AI', runs: 'Lượt chạy', agents: 'Agent',
   admin: 'Quản trị', users: 'Người dùng', roles: 'Vai trò & quyền', audit: 'Nhật ký hệ thống', org: 'Cơ cấu tổ chức', periods: 'Kỳ kế toán', workflows: 'Quy trình phê duyệt', hronline: 'Tích hợp HrOnline',
-  delegations: 'Ủy quyền phê duyệt', me: 'Cá nhân', settings: 'Cài đặt', security: 'Bảo mật', 'security-policy': 'Chính sách bảo mật', 'security-monitor': 'Giám sát bảo mật', new: 'Tạo mới', edit: 'Chỉnh sửa',
+  delegations: 'Ủy quyền phê duyệt', me: 'Cá nhân', settings: 'Cài đặt', security: 'Bảo mật', 'security-policy': 'Chính sách bảo mật', 'security-monitor': 'Giám sát bảo mật', new: 'Tạo mới', edit: 'Chỉnh sửa', qr: 'Đăng nhập QR', scan: 'Quét mã QR',
 };
