@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ban, Edit3, FilePlus2, Plus, Send, ShieldCheck, Trash2 } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, IconButton, Input, Modal, PageLoader, Select, Tabs, Textarea, toast } from '../../design-system';
@@ -24,9 +24,10 @@ import type { ContractDetail, ContractListItem, VariationDetail } from '../../ty
 import { P } from '../../types/permissions';
 import { fmtDate, fmtMoney, fmtNumber, parseNumber } from '../../utils/format';
 import {
-  contractDirection, contractKind, contractStatus, contractTransitions, guaranteeStatus, guaranteeType, pricingType, termType, variationStatus, variationType,
+  appendixStatus, contractDirection, contractKind, contractStatus, contractTransitions, guaranteeStatus, guaranteeType, pricingType, termType, variationStatus, variationType,
 } from '../../utils/labels';
 import { contractKinds, kindByKey, kindOfContract, type ContractKindKey } from '../../modules/contracts/kinds';
+import { PriceAppendixDialog, PriceAppendixView } from '../../modules/contracts/PriceAppendix';
 
 const partnerRoleFor = (type: string) =>
   type === 'INVESTOR' || type === 'MAIN_CONTRACTOR' ? 'INVESTOR' as const : type === 'SUBCONTRACT' ? 'SUBCONTRACTOR' as const : type === 'SUPPLY' ? 'SUPPLIER' as const : undefined;
@@ -486,11 +487,14 @@ export function ContractDetailPage() {
   const q = useQuery({ queryKey: ['contract', id], queryFn: () => contractApi.get(id) });
   const canManage = useCan(P.ctr.manage);
   const canApprove = useCan(P.ctr.approve);
-  const [dlg, setDlg] = useState<null | 'edit' | 'submit' | 'variation' | 'guarantee'>(null);
+  const [dlg, setDlg] = useState<null | 'edit' | 'submit' | 'variation' | 'guarantee' | 'priceAppendix'>(null);
   const [statusTo, setStatusTo] = useState<string | null>(null);
   const [release, setRelease] = useState<number | null>(null);
   const [openVar, setOpenVar] = useState<number | null>(null);
   const variation = useQuery({ queryKey: ['variation', openVar], queryFn: () => contractApi.variation(openVar!), enabled: openVar != null });
+  const openApx = sp.get('appendix') ? Number(sp.get('appendix')) : null;
+  const setOpenApx = (aid: number | null) => setSp(s => { if (aid) { s.set('appendix', String(aid)); s.set('tab', 'appendices'); } else s.delete('appendix'); return s; }, { replace: true });
+  const priceApx = useQuery({ queryKey: ['price-appendix', openApx], queryFn: () => contractApi.priceAppendix(openApx!), enabled: openApx != null });
   useCrumb(`/contracts/${id}`, q.data?.contractNo);
   if (q.isLoading) return <PageLoader />;
   if (q.error || !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
@@ -509,6 +513,7 @@ export function ContractDetailPage() {
         actions={canManage && <>
           {c.status === 'DRAFT' && <><Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setDlg('edit')}>Sửa</Button><Button icon={<Send className="h-4 w-4" />} onClick={() => setDlg('submit')}>Trình duyệt</Button></>}
           {c.status === 'ACTIVE' && !fw && <Button icon={<FilePlus2 className="h-4 w-4" />} onClick={() => setDlg('variation')}>Lập phát sinh</Button>}
+          {c.status === 'ACTIVE' && fw && <Button icon={<FilePlus2 className="h-4 w-4" />} onClick={() => setDlg('priceAppendix')}>Lập phụ lục giá</Button>}
           {transitions.length > 0 && (
             <Select aria-label="Chuyển trạng thái hợp đồng" value="" onChange={e => e.target.value && setStatusTo(e.target.value)} className="w-auto">
               <option value="">Chuyển trạng thái…</option>{transitions.map(s => <option key={s} value={s}>{contractStatus[s]?.label ?? s}</option>)}
@@ -548,13 +553,14 @@ export function ContractDetailPage() {
         {tab === 'lines' && fw && (
           <Card>{!c.priceItems?.length ? <EmptyState title="Chưa có bảng giá" /> : (
             <div className="overflow-x-auto"><table className="w-full text-left text-sm">
-              <caption className="sr-only">Bảng đơn giá hợp đồng nguyên tắc</caption>
+              <caption className="sr-only">Bảng đơn giá hợp đồng nguyên tắc đang áp dụng hôm nay</caption>
               <thead className="bg-slate-50 text-xs uppercase text-ink-muted"><tr><th className="px-4 py-2">#</th><th className="px-4 py-2">Vật tư</th><th className="px-4 py-2 text-right">Đơn giá</th>
                 <th className="px-4 py-2 text-right">VAT</th><th className="px-4 py-2 text-right">KL tối đa</th><th className="px-4 py-2 text-right">Đã đặt</th><th className="px-4 py-2">Ghi chú</th></tr></thead>
               <tbody className="divide-y divide-line">{c.priceItems.map(x => (
                 <tr key={x.id}><td className="px-4 py-2">{x.lineNo}</td>
                   <td className="px-4 py-2"><Link to={`/materials/${x.materialId}`} className="hover:text-primary"><span className="font-mono text-xs">{x.materialCode}</span> {x.materialName}</Link></td>
-                  <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{fmtMoney(x.unitPrice, c.currencyCode)} / {x.uomCode}</td>
+                  <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{fmtMoney(x.unitPrice, c.currencyCode)} / {x.uomCode}
+                    {x.appendixNo && <span className="block text-xs text-ink-muted">theo {x.appendixNo} từ {fmtDate(x.priceFrom)}</span>}</td>
                   <td className="px-4 py-2 text-right tabular-nums">{fmtNumber(x.vatRate)}%</td>
                   <td className="px-4 py-2 text-right tabular-nums">{x.maxQuantity != null ? fmtNumber(x.maxQuantity) : '—'}</td>
                   <td className="px-4 py-2 text-right tabular-nums">{fmtNumber(x.orderedQuantity)}</td>
@@ -613,15 +619,28 @@ export function ContractDetailPage() {
         {tab === 'obligations' && <ObligationsTab contractId={c.id} />}
         {tab === 'claims' && <ClaimsTab contractId={c.id} />}
         {tab === 'appendices' && (
-          <Card>{c.appendices.length === 0 ? <EmptyState title="Chưa có phụ lục" description="Phụ lục được ghi nhận tự động khi phát sinh được duyệt." /> : (
-            <ul className="divide-y divide-line">{c.appendices.map(a => (
-              <li key={a.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm"><span className="font-medium">{a.appendixNo}</span><span className="min-w-0 flex-1">{a.description}</span>
-                <span className="tabular-nums">{a.valueChange >= 0 ? '+' : ''}{fmtMoney(a.valueChange, c.currencyCode)}</span>{a.newExpiryDate && <span className="text-ink-muted">hạn mới {fmtDate(a.newExpiryDate)}</span>}<span className="text-ink-muted">{fmtDate(a.signedDate)}</span></li>))}</ul>)}</Card>
+          <div className="space-y-4">
+            <Card>{c.appendices.length === 0 ? <EmptyState title="Chưa có phụ lục" description={fw ? 'Lập phụ lục điều chỉnh giá khi đơn giá, thời hạn hoặc hạn mức thay đổi.' : 'Phụ lục được ghi nhận tự động khi phát sinh được duyệt.'} /> : (
+              <ul className="divide-y divide-line">{c.appendices.map(a => {
+                const body = <>
+                  <span className="font-medium">{a.appendixNo}</span>{a.appendixType === 'PRICE_ADJUSTMENT' && <Badge tone="info">Điều chỉnh giá</Badge>}
+                  <span className="min-w-0 flex-1">{a.description}</span>
+                  {a.appendixType === 'PRICE_ADJUSTMENT' ? <>{a.effectiveDate && <span className="text-ink-muted">áp dụng {fmtDate(a.effectiveDate)}</span>}{a.newCeiling != null && <span className="tabular-nums text-ink-muted">hạn mức {fmtMoney(a.newCeiling, c.currencyCode)}</span>}<LabelBadge map={appendixStatus} status={a.status} /></>
+                    : <span className="tabular-nums">{a.valueChange >= 0 ? '+' : ''}{fmtMoney(a.valueChange, c.currencyCode)}</span>}
+                  {a.newExpiryDate && <span className="text-ink-muted">hạn mới {fmtDate(a.newExpiryDate)}</span>}<span className="text-ink-muted">{fmtDate(a.signedDate)}</span></>;
+                return a.appendixType === 'PRICE_ADJUSTMENT'
+                  ? <li key={a.id}><button type="button" onClick={() => setOpenApx(openApx === a.id ? null : a.id)} aria-expanded={openApx === a.id} className="flex w-full flex-wrap items-center gap-3 px-4 py-3 text-left text-sm hover:bg-slate-50">{body}</button></li>
+                  : <li key={a.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">{body}</li>;
+              })}</ul>)}</Card>
+            {openApx != null && (priceApx.isLoading ? <PageLoader /> : priceApx.data ? <PriceAppendixView a={priceApx.data} contract={c} canManage={canManage}
+              onChanged={a => { qc.setQueryData(['price-appendix', a.id], a); reload(); }} /> : <ErrorState error={priceApx.error} />)}
+          </div>
         )}
         {tab === 'approval' && <ApprovalCard type="CONTRACT" id={c.id} title="Phê duyệt hợp đồng" />}
       </div>
       <ContractFormDialog open={dlg === 'edit'} onClose={() => setDlg(null)} contract={c} onSaved={set} />
       <VariationFormDialog contract={c} open={dlg === 'variation'} onClose={() => setDlg(null)} onSaved={v => { reload(); setOpenVar(v.id); setSp(s => { s.set('tab', 'variations'); return s; }, { replace: true }); }} />
+      <PriceAppendixDialog contract={c} open={dlg === 'priceAppendix'} onClose={() => setDlg(null)} onSaved={a => { reload(); qc.setQueryData(['price-appendix', a.id], a); setOpenApx(a.id); }} />
       <GuaranteeDialog contract={c} open={dlg === 'guarantee'} onClose={() => setDlg(null)} onSaved={set} />
       <ConfirmDialog open={dlg === 'submit'} onClose={() => setDlg(null)} title="Trình duyệt hợp đồng" confirmLabel="Trình duyệt"
         message={`Hợp đồng ${fmtMoney(c.originalValue, c.currencyCode)} được gửi theo quy trình CONTRACT. Khi được duyệt, hợp đồng có hiệu lực và giá trị được ghi vào sổ cam kết ${c.direction === 'REVENUE' ? 'doanh thu' : 'chi phí'} của dự án.`}
@@ -635,4 +654,13 @@ export function ContractDetailPage() {
       {c.status === 'DRAFT' && c.workflowInstanceId && <Alert tone="warning" className="mt-4">Hợp đồng đã bị trả lại/từ chối – xem tab Phê duyệt.</Alert>}
     </>
   );
+}
+
+/** Deep link of a price appendix (approvals, notifications): opens it on its contract. */
+export function ContractAppendixRedirect() {
+  const id = Number(useParams().id);
+  const q = useQuery({ queryKey: ['price-appendix', id], queryFn: () => contractApi.priceAppendix(id) });
+  if (q.isLoading) return <PageLoader />;
+  if (q.error || !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
+  return <Navigate replace to={`/contracts/${q.data.contractId}?tab=appendices&appendix=${id}`} />;
 }

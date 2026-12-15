@@ -226,10 +226,10 @@ public sealed class BenchmarkRepository(IDbSession db) : RepositoryBase(db), IBe
     {
         using var g = await MultiAsync("""
             SELECT po.SupplierPartnerId AS PartnerId, COUNT(*) AS A,
-                   SUM(CASE WHEN d.ActualDate <= COALESCE(d.ExpectedDate, po.ExpectedDeliveryDate) THEN 1 ELSE 0 END) AS B
+                   SUM(CASE WHEN d.ActualDate <= COALESCE(d.OriginalDate, d.ExpectedDate, po.ExpectedDeliveryDate) THEN 1 ELSE 0 END) AS B
             FROM pur.Delivery d JOIN pur.PurchaseOrder po ON po.Id = d.PoId
             WHERE po.TenantId = @tenantId AND po.CompanyId = @companyId AND po.IsDeleted = 0 AND po.SupplierPartnerId IS NOT NULL
-              AND d.Status = N'DELIVERED' AND d.ActualDate IS NOT NULL AND d.ActualDate <= @asOf AND COALESCE(d.ExpectedDate, po.ExpectedDeliveryDate) IS NOT NULL
+              AND d.Status = N'DELIVERED' AND d.ActualDate IS NOT NULL AND d.ActualDate <= @asOf AND COALESCE(d.OriginalDate, d.ExpectedDate, po.ExpectedDeliveryDate) IS NOT NULL
             GROUP BY po.SupplierPartnerId;
 
             WITH h AS (

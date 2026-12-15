@@ -141,10 +141,10 @@ Luồng chuẩn:
 | Phiếu yêu cầu vật tư + duyệt | ✅ | `pur.PurchaseRequest` (quy trình PURCHASE_REQUEST) | Chưa kiểm tra tồn kho công trình trước khi mua |
 | Kế hoạch mua hàng, phân công người mua | ✅ | Kế hoạch từ dòng phiếu đã duyệt (V032), người mua gợi ý theo nhóm vật tư, ban hành → thông báo, "Việc mua hàng của tôi", tiến độ tự tính | – |
 | Mời báo giá, so sánh, duyệt nhà cung cấp | ✅ | RFQ MATERIAL (niêm phong giá), cổng NCC, `RfqAward` | – |
-| Hợp đồng nguyên tắc → đơn hàng lấy giá hợp đồng | ✅ | HĐ cung cấp "nguyên tắc" có bảng giá + hạn mức (V032); đơn hàng chọn HĐ, giá/VAT lấy từ HĐ; kiểm soát KL tối đa từng vật tư và hạn mức lũy kế; HĐ không ghi sổ (đơn hàng ghi) | Phụ lục điều chỉnh giá của HĐ nguyên tắc |
+| Hợp đồng nguyên tắc → đơn hàng lấy giá hợp đồng | ✅ | HĐ cung cấp "nguyên tắc" có bảng giá + hạn mức (V032); đơn hàng chọn HĐ, giá/VAT lấy từ HĐ; kiểm soát KL tối đa từng vật tư và hạn mức lũy kế; HĐ không ghi sổ (đơn hàng ghi) | ~~Phụ lục điều chỉnh giá~~ (xong, V034) |
 | Duyệt đơn hàng → sổ cam kết | ✅ | Quy trình PURCHASE_ORDER, ghi chi phí cam kết | – |
 | Thông báo thủ kho công trình | ✅ | Đơn hàng có kho nhận (mặc định kho công trình của dự án); duyệt đơn và gửi NCC → thông báo thủ kho; màn hình "Đơn hàng chờ nhận" | – |
-| Theo dõi giao hàng | ⛔ | Có sẵn bảng `pur.Delivery` (chưa dùng) | Lịch / đợt giao hàng |
+| Theo dõi giao hàng | ✅ | Đợt giao theo đơn hàng (V034): số lượng từng dòng, ngày hẹn, vận chuyển; xuất hàng / đổi ngày có lý do (giao chậm) / hủy; thủ kho được báo và nhập kho theo đợt; ghi sổ phiếu nhập đóng đợt với ngày thực nhận; tỷ lệ đúng hạn tính theo hẹn ban đầu | NCC tự cập nhật trên cổng nhà cung cấp |
 | Đề nghị thanh toán nhà cung cấp | ✅ | Đề nghị tạm ứng / thanh toán / quyết toán theo đơn hàng (V033, quy trình SUPPLIER_PAYMENT): tạm ứng → khoản phải trả; thanh toán theo hóa đơn có thu hồi tạm ứng; quyết toán đối chiếu nhận – giảm giá – hóa đơn rồi đóng đơn; tiền chi qua kế hoạch thanh toán → lệnh chi | Theo hợp đồng NCC (nhiều đơn) vẫn đi qua Hồ sơ thanh toán của hợp đồng |
 
 ## 5. Luồng Nhập kho công trình
@@ -224,7 +224,7 @@ Mỗi giai đoạn không phá chức năng đang chạy.
 
 | GĐ | Nội dung | Vì sao trước |
 |---|---|---|
-| **A. Mua hàng ↔ kho** | ~~Kế hoạch mua hàng + phân công người mua; hợp đồng nguyên tắc → đơn hàng lấy giá; thông báo thủ kho khi duyệt đơn~~ (xong, V032); ~~biên bản sai lệch khi nhập~~ (xong, V033); theo dõi giao hàng; đối chiếu đơn hàng – nhập – hóa đơn | Luồng chạy hằng ngày, nhiều người dùng nhất; đúng 3/7 sơ đồ |
+| **A. Mua hàng ↔ kho** | ~~Kế hoạch mua hàng + phân công người mua; hợp đồng nguyên tắc → đơn hàng lấy giá; thông báo thủ kho khi duyệt đơn~~ (xong, V032); ~~biên bản sai lệch khi nhập~~ (xong, V033); ~~theo dõi giao hàng, phụ lục điều chỉnh giá~~ (xong, V034); đối chiếu đơn hàng – nhập – hóa đơn | Luồng chạy hằng ngày, nhiều người dùng nhất; đúng 3/7 sơ đồ |
 | **B. Thanh toán tập trung** | ~~Đề nghị tạm ứng / thanh toán / quyết toán NCC~~ (xong, V033); phiếu yêu cầu thanh toán chi phí nhỏ lẻ; bộ hồ sơ thanh toán có checklist + đối chiếu 3 bên; lệnh thu / phiếu khác; hóa đơn bán ra; danh sách chứng thư bảo lãnh + cảnh báo hết hạn | Mọi khoản chi đi đúng một đường, kiểm soát được |
 | **C. Tài sản** | Kho tài sản (tài sản ở kho / công trình nào); phiếu nhập / xuất / điều chuyển tài sản; HĐ mua thiết bị, liên kết HĐ thuê; phiếu yêu cầu tài sản; biên bản thanh lý; kiểm kê tài sản | Phân hệ mới, ít phụ thuộc |
 | **D. Hoàn thiện liên kết** | ~~Dự án ↔ HĐ CĐT~~ (xong, V031); lịch sử kết quả đấu thầu; duyệt tạm ứng; biên bản thanh lý hợp đồng; *Danh mục chung* (ĐVT, mã chi phí, loại tài sản…) | Chuẩn hóa dữ liệu gốc |
@@ -260,3 +260,13 @@ Mỗi giai đoạn không phá chức năng đang chạy.
   - Quyết toán: chỉ khi đã nhận đủ hoặc phần thiếu đã có biên bản "trả lại", không còn biên bản chưa xử lý, hóa đơn khớp giá trị nhận sau giảm giá, tạm ứng đã chi hết; thu hồi toàn bộ tạm ứng còn lại; duyệt → đơn hàng **Đã đóng** (không nhập kho, không ghi hóa đơn thêm).
 - Không trùng chức năng: tạm ứng / thanh toán theo **hợp đồng** vẫn dùng hợp đồng và Hồ sơ thanh toán; đề nghị NCC chỉ cho **đơn hàng**. Dòng tiền dự báo tính cả phần thu hồi tạm ứng đã duyệt.
 - Sửa thêm: hóa đơn mua không còn ghi được cho đơn đã đóng; mỗi loại đề nghị có dãy số riêng (DNTU / DNTT / DNQT).
+
+## 12. Đợt Mua hàng 3 (V034)
+
+- **Phụ lục điều chỉnh giá HĐ nguyên tắc** (quy trình duyệt CONTRACT_APPENDIX – mặc định Ban lãnh đạo duyệt): trên HĐ nguyên tắc đang hiệu lực, phòng mua lập phụ lục với ngày áp dụng, giá mới từng vật tư (có thể bổ sung vật tư mới, đổi VAT, KL tối đa), có thể gia hạn và đổi hạn mức. Mỗi HĐ chỉ một phụ lục đang mở. Khi duyệt: hạn / hạn mức HĐ được cập nhật (kiểm tra hạn mức mới ≥ số đã đặt), người mua đang phụ trách và người lập HĐ được báo.
+  - Bảng giá ký **không bị sửa**: giá áp dụng cho đơn hàng được xác định theo **ngày đặt hàng** (đơn đặt trước ngày áp dụng giữ giá cũ). Đơn đã duyệt giữ nguyên giá; đơn nháp lấy giá mới khi lưu lại. Chi tiết HĐ hiển thị bảng giá đang áp dụng hôm nay.
+- **Đợt giao hàng**: phòng mua tách đơn đã duyệt thành các đợt (GH-01, GH-02…) – không vượt phần chưa nhận / chưa xếp đợt; thủ kho kho nhận được thông báo khi lập, NCC xuất hàng (biển số xe), đổi ngày (có lý do, sau hẹn ban đầu là "giao chậm"), hủy. Thủ kho nhập kho theo đợt từ "Đơn hàng chờ nhận" hoặc tab Giao hàng; ghi sổ phiếu nhập đóng đợt với ngày thực nhận. Đợt không còn gì để giao (đã nhận qua phiếu khác) tự đóng.
+  - Tỷ lệ giao đúng hạn của NCC (benchmark) so ngày thực nhận với ngày hẹn ban đầu, không phải ngày đã dời.
+- Không trùng chức năng: dùng lại `ctr.Appendix` (phụ lục) và `pur.Delivery` / `inv.StockDocument.DeliveryId` có sẵn; nhập kho vẫn qua chứng từ kho như trước (đơn giao một lần không bắt buộc lập đợt).
+- Chưa làm: NCC tự xác nhận xuất hàng trên cổng nhà cung cấp.
+

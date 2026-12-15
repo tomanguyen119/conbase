@@ -14,6 +14,7 @@ export interface PendingReceiptItem {
   poId: number; poNo: string; projectId: number; projectCode: string; projectName: string; supplierPartnerId: number; supplierName: string;
   orderDate: string; expectedDeliveryDate: string | null; deliveryWarehouseId: number | null; deliveryWarehouseName: string | null; keeperName: string | null;
   status: string; openLines: number; openValue: number; currencyCode: string; isOverdue: boolean; draftReceiptNo: string | null; draftReceiptId: number | null;
+  nextDeliveryId?: number | null; nextDeliveryNo?: string | null; nextDeliveryDate?: string | null; nextDeliveryStatus?: string | null;
 }
 export interface StockDocListItem {
   id: number; docNo: string; docType: string; docDate: string; warehouseId: number; warehouseName: string; counterWarehouseName: string | null; projectId: number | null;

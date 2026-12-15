@@ -525,6 +525,16 @@ Rollback: `database/rollback/V032__procurement_plan_framework.down.sql` (xóa 2 
 
 Rollback: `database/rollback/V033__receipt_discrepancy_supplier_payment.down.sql` (bỏ cột `fin.Payable.SupplierPaymentRequestId` cùng FK, chỉ mục; xóa 4 bảng mới). Khoản phải trả tạm ứng, phần thu hồi đã bù trừ và đơn hàng `CLOSED` được giữ nguyên – chỉ mất liên kết về đề nghị. Sao lưu trước, chạy bằng tài khoản migration, rồi xóa dòng V033 trong `dbo.SchemaVersion`.
 
+### Phụ lục điều chỉnh giá HĐ nguyên tắc, đợt giao hàng (V034)
+- `ctr.Appendix` (đã có) dùng loại `PRICE_ADJUSTMENT` cho phụ lục giá; thêm cột `EffectiveDate` (ngày áp dụng giá mới), `NewCeiling` (hạn mức mới, NULL hoặc > 0), `CancelReason`, `ApprovedAt`; trạng thái thêm `CANCELLED`. Phụ lục phát sinh (VARIATION) không đổi.
+- Bảng mới `ctr.AppendixPriceItem` (AppendixId, LineNo, MaterialId, UomId, OldUnitPrice / OldVatRate (giá đang áp dụng lúc lập, NULL = vật tư mới bổ sung), UnitPrice ≥ 0, VatRate 0–100, MaxQuantity NULL hoặc > 0, Note); duy nhất (AppendixId, MaterialId).
+- Hàm `ctr.fn_FrameworkPrices(@contractId, @onDate)` (inline): bảng giá **đang áp dụng tại một ngày** – theo từng vật tư, phụ lục giá đã duyệt mới nhất có ngày áp dụng ≤ ngày đó thắng, không có thì lấy bảng giá ký. Đơn hàng lấy giá theo **ngày đặt hàng**; bảng giá đã ký không bao giờ bị sửa.
+- `pur.Delivery` (đã có, trước đây chưa dùng) thêm `OriginalDate` (ngày hẹn ban đầu – dùng tính giao đúng hạn), `DelayReason`, `CancelReason`, `DispatchedAt` / `DispatchedBy` (→ `core.AppUser`), `StockDocumentId` (→ `inv.StockDocument`, phiếu nhập đã ghi sổ đóng đợt); chỉ mục (TenantId, Status, ExpectedDate).
+- Bảng mới `pur.DeliveryLine` (DeliveryId, PoLineId → `pur.PurchaseOrderLine`, PlannedQuantity > 0, Note); duy nhất (DeliveryId, PoLineId). `inv.StockDocument.DeliveryId` (đã có) nay được dùng: phiếu nhập lập theo đợt.
+- Mọi cột khóa ngoại mới đều có chỉ mục. Không đổi dữ liệu hiện có.
+
+Rollback: `database/rollback/V034__price_appendix_deliveries.down.sql` (xóa hàm, 2 bảng mới, các cột mới; phụ lục `CANCELLED` chuyển `REJECTED`). Sau rollback đơn hàng lấy lại giá ký gốc khi lưu; giá các đơn đã duyệt không đổi. Sao lưu trước, chạy bằng tài khoản migration, rồi xóa dòng V034 trong `dbo.SchemaVersion`.
+
 ### `core.NotificationTemplate` <sub>ten</sub>
 Mẫu thông báo Email/SMS/In-app
 
@@ -1896,7 +1906,7 @@ Theo dõi giao hàng của PO
 | Note | nvarchar(1000) | ✓ |  |  |
 | Status | nvarchar(30) |  | 'SCHEDULED' | SCHEDULED · IN_TRANSIT · DELIVERED · DELAYED · CANCELLED |
 
-**Unique:** (PoId, DeliveryNo)
+**Unique:** (PoId, DeliveryNo). V034 thêm OriginalDate, DelayReason, CancelReason, DispatchedAt/By, StockDocumentId và bảng dòng `pur.DeliveryLine` (xem mục V034).
 
 ## M07 – Quản lý hợp đồng (thu & chi) (`ctr`, giai đoạn 2)
 

@@ -92,7 +92,7 @@ public interface IPurchaseOrderRepository
     Task<PortalPoDetail?> PortalGetAsync(long tenantId, long partnerId, long id);
     // framework contracts & delivery warehouse
     Task<FrameworkRef?> FrameworkAsync(long tenantId, long contractId, long? excludePoId, bool forUpdate = false);
-    Task<IReadOnlyList<FrameworkItem>> FrameworkItemsAsync(long contractId, long? excludePoId);
+    Task<IReadOnlyList<FrameworkItem>> FrameworkItemsAsync(long contractId, long? excludePoId, DateOnly onDate);
     Task<IReadOnlyList<FrameworkContractOption>> FrameworkContractsAsync(long tenantId, long companyId, long? supplierPartnerId, DateOnly onDate);
     Task<DeliveryWarehouseRef?> WarehouseAsync(long tenantId, long companyId, long warehouseId);
     /// <summary>The project's only active site warehouse (null when there is none or more than one).</summary>
@@ -173,7 +173,7 @@ public sealed class PurchaseOrderService(
         {
             var fw = await repo.FrameworkAsync(me.TenantId, cid, null);
             if (fw is null || fw.CompanyId != me.CompanyId || !fw.IsFramework) throw ValidationException.For("contractId", "Hợp đồng nguyên tắc không tồn tại.");
-            var listed = (await repo.FrameworkItemsAsync(cid, null)).Select(x => x.MaterialId).ToHashSet();
+            var listed = (await repo.FrameworkItemsAsync(cid, null, input.OrderDate ?? clock.Today)).Select(x => x.MaterialId).ToHashSet();
             lines = lines.Where(l => listed.Contains(l.MaterialId)).ToList();
             if (lines.Count == 0)
                 throw new BusinessRuleException("FRAMEWORK_NO_MATCH", "Không vật tư nào của đề nghị có trong bảng giá của hợp đồng nguyên tắc này.");
@@ -336,7 +336,7 @@ public sealed class PurchaseOrderService(
             if (framework.CurrencyId != currencyId) throw ValidationException.For("currencyCode", "Tiền tệ phải trùng với hợp đồng nguyên tắc.");
             if (framework.EffectiveDate is { } from && orderDate < from || framework.ExpiryDate is { } to && orderDate > to)
                 throw new BusinessRuleException("FRAMEWORK_EXPIRED", $"Ngày đặt hàng nằm ngoài thời hạn của hợp đồng {framework.ContractNo}.");
-            priceList = (await repo.FrameworkItemsAsync(contractId, poId)).ToDictionary(x => x.MaterialId);
+            priceList = (await repo.FrameworkItemsAsync(contractId, poId, orderDate)).ToDictionary(x => x.MaterialId);
         }
 
         var prLineCache = new Dictionary<long, IReadOnlyList<PrLineRemaining>>();

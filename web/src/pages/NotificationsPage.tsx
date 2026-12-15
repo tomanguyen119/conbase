@@ -19,7 +19,7 @@ const entityLink = (n: NotificationItem) => {
   if (n.entityName === 'pur.PurchaseOrder') return n.category === 'INVENTORY' ? '/pending-receipts' : `/purchase-orders/${n.entityId}`;
   const routes: Record<string, string> = {
     'pur.PurchasePlan': '/purchase-plans', 'pur.PurchaseRequest': '/purchase-requests', 'ctr.Contract': '/contracts', 'acp.Acceptance': '/acceptances', 'acp.PaymentClaim': '/payment-claims',
-    'inv.ReceiptDiscrepancy': '/receipt-discrepancies', 'fin.SupplierPaymentRequest': '/supplier-payments',
+    'inv.ReceiptDiscrepancy': '/receipt-discrepancies', 'fin.SupplierPaymentRequest': '/supplier-payments', 'ctr.Appendix': '/contract-appendices',
   };
   return routes[n.entityName] ? `${routes[n.entityName]}/${n.entityId}` : null;
 };

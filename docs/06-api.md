@@ -203,6 +203,16 @@ Giảm giá đã chốt làm giảm giá trị được xuất hóa đơn của 
 
 Kiểm tra ở máy chủ: tạm ứng ≤ giá trị đơn − tạm ứng đã đề nghị; thanh toán chỉ gồm hóa đơn mua của đơn, còn phần chưa lên kế hoạch chi, không nằm trong đề nghị khác (`PAYABLE_IN_REQUEST`); thu hồi ≤ tạm ứng còn lại và ≤ số đề nghị; quyết toán bị chặn (`SETTLEMENT_BLOCKED`) khi còn biên bản chưa xử lý, còn đề nghị khác đang mở, còn thiếu hàng chưa lập biên bản, hóa đơn không khớp giá trị nhận sau giảm giá, tạm ứng đã duyệt chưa chi, hoặc tạm ứng còn lại lớn hơn số còn phải trả. Khi duyệt: tạm ứng → khoản phải trả `ADVANCE`; thanh toán / quyết toán → bù trừ thu hồi vào hóa đơn (không phát sinh tiền); quyết toán → đơn `CLOSED`. Tiền chi vẫn qua kế hoạch thanh toán → lệnh chi.
 
+## Đợt giao hàng – `/api/purchase-orders/{id}/deliveries`, `/api/deliveries`
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/purchase-orders/{id}/deliveries`, `/api/deliveries/{id}` | `pur.order.view` hoặc `inv.stock.view` (+ phạm vi dự án) |
+| POST | `/api/purchase-orders/{id}/deliveries` `{expectedDate, carrier, vehicleNo, note, lines:[{poLineId, plannedQuantity, note}]}` – số hiệu GH-01, GH-02… theo đơn | `pur.order.manage` |
+| PUT | `/api/deliveries/{id}` (Đã lên lịch / Giao chậm) – dòng, vận chuyển, ghi chú; không đổi ngày | `pur.order.manage` |
+| POST | `/{id}/reschedule` `{expectedDate, reason, rowVersion}` – sau ngày hẹn ban đầu → `DELAYED`; `/{id}/dispatch` `{carrier, vehicleNo, rowVersion}` → `IN_TRANSIT`; `/{id}/cancel` `{reason}` | `pur.order.manage` |
+
+Kiểm tra ở máy chủ: đơn phải đã duyệt / đã gửi / nhận một phần (`PO_NOT_DELIVERABLE`); số giao mỗi dòng ≤ đặt − đã nhận ròng − đã xếp ở đợt mở khác; ngày giao không trước hôm nay; không hủy đợt đã có phiếu nhập (`DELIVERY_HAS_RECEIPT`). Thủ kho của kho nhận được thông báo khi lập, xuất hàng, đổi ngày, hủy. `POST /api/stock-documents/from-po/{poId}` nhận thêm `deliveryId`: phiếu nháp lấy số của đợt (không vượt phần còn lại), một phiếu nháp mỗi đợt; ghi sổ phiếu → đợt `DELIVERED`, ngày thực nhận = ngày phiếu. Đợt mở không còn gì để giao (đã nhận đủ qua phiếu khác) tự đóng. Danh sách chờ nhận trả thêm `nextDeliveryId/No/Date/Status`. Tỷ lệ giao đúng hạn (benchmark) so ngày thực nhận với **ngày hẹn ban đầu**.
+
 ## Sổ chi phí dự án – `/api/projects/{projectId}`
 | Method | Đường dẫn | Quyền |
 |---|---|---|
@@ -214,6 +224,8 @@ Kiểm tra ở máy chủ: tạm ứng ≤ giá trị đơn − tạm ứng đã
 |---|---|---|
 | GET | `/api/contracts[?projectId=&direction=&contractType=&status=]`, `/{id}` | `ctr.contract.view` |
 | POST / PUT | `/api/contracts`, `/from-award/{awardId}`, `/{id}` (Nháp) | `ctr.contract.manage` |
+| POST | `/api/price-appendices/contract/{contractId}` – phụ lục điều chỉnh giá HĐ nguyên tắc đang hiệu lực `{signedDate, effectiveDate, newExpiryDate, newCeiling, description, items:[{materialId, unitPrice, vatRate, maxQuantity, note}]}`; mỗi HĐ chỉ một phụ lục nháp / chờ duyệt (`APPENDIX_OPEN`), HĐ thường → `NOT_FRAMEWORK` | `ctr.contract.manage` |
+| GET / PUT | `/api/price-appendices/{id}` (sửa khi Nháp); POST `/{id}/submit` (quy trình `CONTRACT_APPENDIX`), `/{id}/cancel` `{reason}` | `ctr.contract.view` / `ctr.contract.manage` |
 | POST | `/{id}/submit` → workflow `CONTRACT` (duyệt: `ctr.contract.approve`) | `ctr.contract.manage` |
 | POST | `/{id}/status` `{status, reason}` – TERMINATED cần `ctr.contract.approve` | `ctr.contract.manage` |
 | POST | `/{id}/guarantees`, `/{id}/guarantees/{gid}/release` | `ctr.contract.manage` |

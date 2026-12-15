@@ -66,6 +66,9 @@ public static class DependencyInjection
         services.AddScoped<Contracts.ContractService>();
         services.AddScoped<IWorkflowDocumentHandler, Contracts.ContractHandler>();
         services.AddScoped<IWorkflowDocumentHandler, Contracts.VariationHandler>();
+        services.AddScoped<Contracts.PriceAppendixService>();
+        services.AddScoped<Purchasing.DeliveryService>();
+        services.AddScoped<IWorkflowDocumentHandler, Contracts.PriceAppendixHandler>();
         services.AddScoped<Contracts.ContractIntelAccess>();
         services.AddScoped<Ai.DocumentAiReader>();
         services.AddScoped<Contracts.ContractReaderService>();

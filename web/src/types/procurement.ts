@@ -27,6 +27,21 @@ export interface PoLineDto {
   quantity: number; unitPrice: number; vatRate: number; amount: number; prLineId: number | null; prNo: string | null; awardLineId: number | null;
   boqItemId: number | null; boqItemNo: string | null; costCodeId: number | null; costCode: string | null; receivedQuantity: number;
 }
+export interface DeliveryLineDto {
+  id: number; poLineId: number; poLineNo: number; materialId: number; materialCode: string; materialName: string; uomCode: string; orderedQuantity: number;
+  receivedQuantity: number; plannedQuantity: number; note: string | null;
+}
+/** A scheduled delivery (shipment) of a purchase order. originalDate = the date first promised (on-time rate). */
+export interface DeliveryDto {
+  id: number; poId: number; poNo: string; deliveryNo: string; expectedDate: string | null; originalDate: string | null; actualDate: string | null; carrier: string | null;
+  vehicleNo: string | null; note: string | null; status: string; delayReason: string | null; cancelReason: string | null; dispatchedAt: string | null;
+  dispatchedByName: string | null; stockDocumentId: number | null; stockDocNo: string | null; draftReceiptId: number | null; draftReceiptNo: string | null;
+  isOverdue: boolean; rowVersion: string; createdAt: string; createdByName: string | null; lines: DeliveryLineDto[];
+}
+export interface DeliveryInput {
+  expectedDate?: string | null; carrier: string | null; vehicleNo: string | null; note: string | null; lines: { poLineId: number; plannedQuantity: number; note: string | null }[];
+  rowVersion?: string | null;
+}
 export interface PoDetail {
   id: number; poNo: string; projectId: number; projectCode: string; projectName: string; supplierPartnerId: number; supplierName: string; supplierTaxCode: string | null;
   rfqAwardId: number | null; rfqId: number | null; rfqNo: string | null; orderDate: string; expectedDeliveryDate: string | null; currencyCode: string;
@@ -97,7 +112,10 @@ export interface ContractLineDto { id: number; boqItemId: number; itemNo: string
 export interface PaymentTermDto { id: number; termNo: number; description: string; termType: string; percent: number | null; amount: number | null; dueDays: number | null; plannedDate: string | null }
 export interface GuaranteeDto { id: number; guaranteeType: string; issuingBank: string; guaranteeNo: string; amount: number; issueDate: string; expiryDate: string; status: string; isExpired: boolean; daysToExpiry: number }
 export interface VariationSummaryDto { id: number; variationNo: string; title: string; variationType: string; proposedAmount: number; approvedAmount: number | null; timeImpactDays: number; status: string; workflowInstanceId: number | null; createdAt: string }
-export interface AppendixDto { id: number; appendixNo: string; appendixType: string; signedDate: string | null; valueChange: number; newExpiryDate: string | null; description: string | null; status: string }
+export interface AppendixDto {
+  id: number; appendixNo: string; appendixType: string; signedDate: string | null; valueChange: number; newExpiryDate: string | null; description: string | null; status: string;
+  effectiveDate?: string | null; newCeiling?: number | null;
+}
 export interface ContractDetail {
   id: number; contractNo: string; contractName: string; contractType: string; direction: string; projectId: number; projectCode: string; projectName: string;
   partnerId: number; partnerName: string; partnerTaxCode: string | null; signedDate: string | null; effectiveDate: string | null; expiryDate: string | null;
@@ -111,6 +129,23 @@ export interface ContractDetail {
 export interface ContractPriceItemDto {
   id: number; lineNo: number; materialId: number; materialCode: string; materialName: string; uomCode: string; unitPrice: number; vatRate: number;
   maxQuantity: number | null; orderedQuantity: number; note: string | null;
+  /** Price in force today comes from this approved price appendix (null = signed price list). */
+  appendixNo?: string | null; priceFrom?: string | null;
+}
+export interface PriceAppendixItemDto {
+  id: number; lineNo: number; materialId: number; materialCode: string; materialName: string; uomCode: string; oldUnitPrice: number | null; oldVatRate: number | null;
+  unitPrice: number; vatRate: number; maxQuantity: number | null; orderedQuantity: number; note: string | null;
+}
+export interface PriceAppendixDetail {
+  id: number; contractId: number; contractNo: string; contractName: string; projectId: number; projectCode: string; partnerId: number; partnerName: string;
+  currencyCode: string; appendixNo: string; signedDate: string | null; effectiveDate: string | null; newExpiryDate: string | null; newCeiling: number | null;
+  contractExpiryDate: string | null; contractCeiling: number | null; description: string | null; status: string; workflowInstanceId: number | null;
+  approvedAt: string | null; cancelReason: string | null; rowVersion: string; createdAt: string; createdBy: number | null; createdByName: string | null;
+  items: PriceAppendixItemDto[];
+}
+export interface PriceAppendixInput {
+  signedDate: string | null; effectiveDate: string | null; newExpiryDate: string | null; newCeiling: number | null; description: string | null;
+  items: { materialId: number; unitPrice: number; vatRate: number; maxQuantity: number | null; note: string | null }[]; rowVersion?: string | null;
 }
 export interface ContractPriceItemInput { materialId: number; unitPrice: number; vatRate: number; maxQuantity: number | null; note: string | null }
 export interface ContractLineInput { boqItemId: number; quantity: number; unitPrice: number }

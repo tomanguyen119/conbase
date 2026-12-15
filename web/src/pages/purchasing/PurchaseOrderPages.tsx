@@ -13,6 +13,7 @@ import { useListState } from '../../hooks/useListState';
 import { ApprovalCard, Info, today } from '../../modules/purchasing/shared';
 import { poApi } from '../../services/procurementApi';
 import { ReceiveFromPoDialog, StockDocFormDialog } from '../inventory/InventoryPages';
+import { DeliveriesTab } from '../../modules/purchasing/DeliveriesTab';
 import { blank } from '../inventory/stockLines';
 import { PoPaymentsTab } from './SupplierPaymentPages';
 import { HttpError } from '../../services/http';
@@ -147,6 +148,8 @@ export function PoDetailPage() {
   const canPayView = useCan(P.fin.payableView);
   const nav = useNavigate();
   const [dlg, setDlg] = useState<null | 'edit' | 'submit' | 'send' | 'cancel' | 'receive' | 'return'>(null);
+  const [receiveDelivery, setReceiveDelivery] = useState<number | null>(null);
+  const canStockView = useCan(P.inv.stockView);
   useCrumb(`/purchase-orders/${id}`, q.data?.poNo);
   if (q.isLoading) return <PageLoader />;
   if (q.error || !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
@@ -157,6 +160,7 @@ export function PoDetailPage() {
   };
   const received = po.lines.some(l => l.receivedQuantity > 0);
   const showPay = (canPay || canPayView) && committed.includes(po.status);
+  const showDeliveries = (canPay || canStockView) && committed.includes(po.status);
   const cancellable = po.status === 'DRAFT' || ((po.status === 'APPROVED' || po.status === 'SENT') && !received);
   return (
     <>
@@ -190,7 +194,7 @@ export function PoDetailPage() {
           <Info label="Người lập">{po.createdByName}</Info>
         </dl>
       </CardBody></Card>
-      <Tabs idPrefix="po" value={tab} onChange={k => setSp(s => { s.set('tab', k); return s; }, { replace: true })} items={[{ key: 'lines', label: 'Dòng hàng', count: po.lines.length }, ...(showPay ? [{ key: 'payments', label: 'Thanh toán NCC' }] : []), { key: 'approval', label: 'Phê duyệt' }]} />
+      <Tabs idPrefix="po" value={tab} onChange={k => setSp(s => { s.set('tab', k); return s; }, { replace: true })} items={[{ key: 'lines', label: 'Dòng hàng', count: po.lines.length }, ...(showDeliveries ? [{ key: 'deliveries', label: 'Giao hàng' }] : []), ...(showPay ? [{ key: 'payments', label: 'Thanh toán NCC' }] : []), { key: 'approval', label: 'Phê duyệt' }]} />
       <div role="tabpanel" id={`po-panel-${tab}`} aria-labelledby={`po-${tab}`} className="mt-4">
         {tab === 'lines' && (
           <Card><div className="overflow-x-auto"><table className="w-full text-left text-sm">
@@ -208,11 +212,12 @@ export function PoDetailPage() {
                 <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{fmtMoney(l.amount, po.currencyCode)}</td></tr>))}</tbody>
           </table></div></Card>
         )}
+        {tab === 'deliveries' && showDeliveries && <DeliveriesTab po={po} canManage={canManage} canReceive={canStock} onReceive={d => { setReceiveDelivery(d); setDlg('receive'); }} />}
         {tab === 'payments' && showPay && <PoPaymentsTab poId={po.id} />}
         {tab === 'approval' && <ApprovalCard type="PURCHASE_ORDER" id={po.id} title="Phê duyệt đơn mua hàng" />}
       </div>
       <PoEditDialog po={po} open={dlg === 'edit'} onClose={() => setDlg(null)} onSaved={set} />
-      <ReceiveFromPoDialog poId={po.id} poNo={po.poNo} warehouseId={po.deliveryWarehouseId} open={dlg === 'receive'} onClose={() => setDlg(null)} />
+      <ReceiveFromPoDialog poId={po.id} poNo={po.poNo} warehouseId={po.deliveryWarehouseId} deliveryId={receiveDelivery} open={dlg === 'receive'} onClose={() => { setDlg(null); setReceiveDelivery(null); }} />
       <StockDocFormDialog open={dlg === 'return'} onClose={() => setDlg(null)} onSaved={d => nav(`/stock-documents/${d.id}`)}
         defaults={{ docType: 'RETURN_TO_SUPPLIER', poId: po.id, poNo: po.poNo, lines: po.lines.filter(l => l.receivedQuantity > 0).map(l => ({ ...blank(), materialId: l.materialId, label: `${l.materialCode} – ${l.materialName}`, uom: l.uomCode, poLineId: l.id, boqItemId: l.boqItemId, costCodeId: l.costCodeId })) }} />
       <ConfirmDialog open={dlg === 'submit'} onClose={() => setDlg(null)} title="Trình duyệt đơn mua hàng" confirmLabel="Trình duyệt"

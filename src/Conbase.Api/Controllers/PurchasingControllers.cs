@@ -19,8 +19,10 @@ public sealed class PurchaseRequestsController(PurchaseRequestService svc) : Api
 }
 
 [Route("api/purchase-orders")]
-public sealed class PurchaseOrdersController(PurchaseOrderService svc) : ApiControllerBase
+public sealed class PurchaseOrdersController(PurchaseOrderService svc, DeliveryService deliveries) : ApiControllerBase
 {
+    [HttpGet("{id:long}/deliveries")] public async Task<ActionResult<ApiResponse<IReadOnlyList<DeliveryDto>>>> Deliveries(long id) => Ok(await deliveries.ListByPoAsync(id));
+    [HttpPost("{id:long}/deliveries")] public async Task<ActionResult<ApiResponse<DeliveryDto>>> CreateDelivery(long id, DeliveryInput input) => Created(await deliveries.CreateAsync(id, input));
     [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<PoListItem>>>> List([FromQuery] PoQuery q) => Ok(await svc.ListAsync(q));
     [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<PoDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
     [HttpPost] public async Task<ActionResult<ApiResponse<PoDetail>>> Create(PoInput input) => Created(await svc.CreateAsync(input));
@@ -62,4 +64,15 @@ public sealed class ProjectLedgerController(LedgerService svc) : ApiControllerBa
 {
     [HttpGet("cost-summary")] public async Task<ActionResult<ApiResponse<ProjectCostSummary>>> Summary(long projectId) => Ok(await svc.SummaryAsync(projectId));
     [HttpGet("ledger")] public async Task<ActionResult<ApiResponse<PagedResult<LedgerEntryDto>>>> Ledger(long projectId, [FromQuery] LedgerQuery q) => Ok(await svc.ListAsync(projectId, q));
+}
+
+/// <summary>Scheduled deliveries (shipments) of purchase orders.</summary>
+[Route("api/deliveries")]
+public sealed class DeliveriesController(DeliveryService svc) : ApiControllerBase
+{
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<DeliveryDto>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<DeliveryDto>>> Update(long id, DeliveryInput input) => Ok(await svc.UpdateAsync(id, input));
+    [HttpPost("{id:long}/reschedule")] public async Task<ActionResult<ApiResponse<DeliveryDto>>> Reschedule(long id, DeliveryRescheduleInput input) => Ok(await svc.RescheduleAsync(id, input));
+    [HttpPost("{id:long}/dispatch")] public async Task<ActionResult<ApiResponse<DeliveryDto>>> Dispatch(long id, DeliveryDispatchInput input) => Ok(await svc.DispatchAsync(id, input));
+    [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<DeliveryDto>>> Cancel(long id, ReasonInput input) => Ok(await svc.CancelAsync(id, input));
 }

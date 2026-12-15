@@ -28,7 +28,7 @@ public sealed record GuaranteeDto(long Id, string GuaranteeType, string IssuingB
 public sealed record VariationSummaryDto(long Id, string VariationNo, string Title, string VariationType, decimal ProposedAmount, decimal? ApprovedAmount,
     int TimeImpactDays, string Status, long? WorkflowInstanceId, DateTime CreatedAt);
 public sealed record AppendixDto(long Id, string AppendixNo, string AppendixType, DateOnly? SignedDate, decimal ValueChange, DateOnly? NewExpiryDate,
-    string? Description, string Status);
+    string? Description, string Status, DateOnly? EffectiveDate, decimal? NewCeiling);
 
 public sealed record ContractDetail(long Id, string ContractNo, string ContractName, string ContractType, string Direction, long ProjectId, string ProjectCode,
     string ProjectName, long PartnerId, string PartnerName, string? PartnerTaxCode, DateOnly? SignedDate, DateOnly? EffectiveDate, DateOnly? ExpiryDate,
@@ -40,9 +40,12 @@ public sealed record ContractDetail(long Id, string ContractNo, string ContractN
     IReadOnlyList<VariationSummaryDto> Variations, IReadOnlyList<AppendixDto> Appendices, bool IsFramework = false, decimal? FrameworkCeiling = null,
     decimal FrameworkOrdered = 0, IReadOnlyList<ContractPriceItemDto>? PriceItems = null);
 
-/// <summary>Price-list line of a framework supply contract. OrderedQuantity = on purchase orders that are not cancelled (drafts included).</summary>
+/// <summary>
+/// Price-list line of a framework supply contract in force today: the signed price or the latest approved price appendix already effective
+/// (AppendixNo / PriceFrom). OrderedQuantity = on purchase orders that are not cancelled (drafts included).
+/// </summary>
 public sealed record ContractPriceItemDto(long Id, int LineNo, long MaterialId, string MaterialCode, string MaterialName, string UomCode, decimal UnitPrice,
-    decimal VatRate, decimal? MaxQuantity, decimal OrderedQuantity, string? Note);
+    decimal VatRate, decimal? MaxQuantity, decimal OrderedQuantity, string? Note, string? AppendixNo, DateOnly? PriceFrom);
 public sealed record ContractPriceItemInput(long MaterialId, decimal UnitPrice, decimal VatRate, decimal? MaxQuantity, string? Note);
 public sealed record CleanPriceItem(long MaterialId, long UomId, decimal UnitPrice, decimal VatRate, decimal? MaxQuantity, string? Note);
 

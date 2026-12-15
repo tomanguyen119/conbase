@@ -33,7 +33,8 @@ public sealed class PendingReceiptQuery : ListQuery
 
 public sealed record PendingReceiptItem(long PoId, string PoNo, long ProjectId, string ProjectCode, string ProjectName, long SupplierPartnerId, string SupplierName,
     DateOnly OrderDate, DateOnly? ExpectedDeliveryDate, long? DeliveryWarehouseId, string? DeliveryWarehouseName, string? KeeperName, string Status,
-    int OpenLines, decimal OpenValue, string CurrencyCode, bool IsOverdue, string? DraftReceiptNo, long? DraftReceiptId);
+    int OpenLines, decimal OpenValue, string CurrencyCode, bool IsOverdue, string? DraftReceiptNo, long? DraftReceiptId, long? NextDeliveryId = null,
+    string? NextDeliveryNo = null, DateOnly? NextDeliveryDate = null, string? NextDeliveryStatus = null);
 
 public sealed class StockCountQuery : ListQuery
 {
@@ -73,7 +74,8 @@ public sealed record StockLineInput(long MaterialId, decimal Quantity, decimal? 
     long? PoLineId, long? BoqItemId, long? CostCodeId, string? Note);
 public sealed record StockDocInput(string DocType, long WarehouseId, long? CounterWarehouseId, long? ProjectId, long? PoId, long? WbsItemId,
     DateOnly? DocDate, string? Reason, IReadOnlyList<StockLineInput> Lines, string? RowVersion = null);
-public sealed record ReceiptFromPoInput(long WarehouseId, DateOnly? DocDate);
+/// <summary>DeliveryId: receive one scheduled delivery of the order (its planned quantities); without it, everything still open.</summary>
+public sealed record ReceiptFromPoInput(long WarehouseId, DateOnly? DocDate, long? DeliveryId = null);
 
 public sealed record StockCountListItem(long Id, string CountNo, long WarehouseId, string WarehouseName, DateOnly CountDate, int Lines, int DiffLines,
     long? AdjustmentId, string? AdjustmentNo, string Status);
@@ -192,7 +194,7 @@ public interface IInventoryRepository
 /// returns from site credit it. Posted documents are never edited or deleted – corrections are opposite documents.
 /// </summary>
 public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit,
-    INumberingService numbering, LedgerPoster ledger, IAdminRepository admin, IClock clock)
+    INumberingService numbering, LedgerPoster ledger, IAdminRepository admin, IClock clock, Purchasing.IDeliveryRepository deliveries)
 {
     // ---- warehouses ----------------------------------------------------------------------------------------------------
 
@@ -364,12 +366,33 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
         await authz.EnsurePermissionAsync(Permissions.Inventory.StockPost);
         var po = await repo.PoAsync(me.TenantId, me.CompanyId, poId) ?? throw new NotFoundException("Đơn mua hàng", poId);
         await authz.EnsureProjectAccessAsync(po.ProjectId, Permissions.Inventory.StockPost);
-        var lines = (await repo.PoLinesAsync(poId)).Where(l => l.Quantity - (l.ReceivedQuantity - l.ReturnedQuantity) > 0)
-            .Select(l => new StockLineInput(l.MaterialId, l.Quantity - (l.ReceivedQuantity - l.ReturnedQuantity), null, null, null, null, l.Id, l.BoqItemId,
-                l.CostCodeId, null)).ToList();
-        if (lines.Count == 0) throw new BusinessRuleException("PO_FULLY_RECEIVED", "Đơn mua hàng đã nhận đủ.");
-        return await CreateDocAsync(new StockDocInput(StockDocType.Receipt, input.WarehouseId, null, po.ProjectId, poId, null, input.DocDate,
-            $"Nhập kho theo đơn {po.PoNo}", lines));
+        var poLines = await repo.PoLinesAsync(poId);
+        string reason = $"Nhập kho theo đơn {po.PoNo}";
+        Dictionary<long, decimal>? planned = null;
+        if (input.DeliveryId is { } deliveryId)
+        {
+            var d = await deliveries.HeadAsync(me.TenantId, me.CompanyId, deliveryId);
+            if (d is null || d.PoId != poId) throw ValidationException.For("deliveryId", "Đợt giao không thuộc đơn mua hàng.");
+            if (!Purchasing.DeliveryStatus.Open.Contains(d.Status)) throw new BusinessRuleException("DELIVERY_CLOSED", $"Đợt giao {d.DeliveryNo} đã nhận hoặc đã hủy.");
+            if ((await deliveries.GetAsync(me.TenantId, deliveryId, clock.Today))?.DraftReceiptNo is { } draftNo)
+                throw new BusinessRuleException("DELIVERY_HAS_RECEIPT", $"Đợt giao {d.DeliveryNo} đã có phiếu nhập nháp {draftNo}.");
+            planned = (await deliveries.LinesAsync(deliveryId)).ToDictionary(l => l.PoLineId, l => l.PlannedQuantity);
+            reason = $"Nhập kho theo đơn {po.PoNo} – đợt giao {d.DeliveryNo}";
+        }
+        // planned quantity of the delivery, never more than what is still open on the order line
+        var lines = poLines.Select(l => (Line: l, Open: l.Quantity - (l.ReceivedQuantity - l.ReturnedQuantity)))
+            .Select(x => (x.Line, Qty: planned is null ? x.Open : Math.Min(x.Open, planned.GetValueOrDefault(x.Line.Id))))
+            .Where(x => x.Qty > 0)
+            .Select(x => new StockLineInput(x.Line.MaterialId, x.Qty, null, null, null, null, x.Line.Id, x.Line.BoqItemId, x.Line.CostCodeId, null)).ToList();
+        if (lines.Count == 0)
+            throw new BusinessRuleException("PO_FULLY_RECEIVED", planned is null ? "Đơn mua hàng đã nhận đủ." : "Các dòng của đợt giao đã nhận đủ.");
+        return await db.InTransactionAsync(async () =>
+        {
+            var doc = await CreateDocAsync(new StockDocInput(StockDocType.Receipt, input.WarehouseId, null, po.ProjectId, poId, null, input.DocDate, reason, lines));
+            if (input.DeliveryId is not { } did) return doc;
+            await deliveries.LinkReceiptAsync(doc.Id, did);
+            return (await repo.DocAsync(me.TenantId, doc.Id))!;
+        });
     }
 
     public async Task<StockDocDetail> UpdateDocAsync(long id, StockDocInput input)
@@ -421,6 +444,9 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
             await ValidateDocAsync(ToInput(locked, await repo.DocLinesAsync(id)), locked, posting: true);
             await PostLinesAsync(locked);
             if (locked.DocType == StockDocType.TransferOut) await PostTransferInAsync(locked);
+            if (locked.DocType == StockDocType.Receipt && await deliveries.CompleteByReceiptAsync(id, locked.DocDate, me.UserId) is { } deliveryId)
+                await audit.WriteAsync("DELIVERED", "pur.Delivery", deliveryId, null, new { Status = Purchasing.DeliveryStatus.Delivered, ActualDate = locked.DocDate, StockDocumentId = id });
+            if (locked.DocType == StockDocType.Receipt && locked.PoId is { } receivedPo) await deliveries.CloseFulfilledAsync(receivedPo, me.UserId);
             await audit.WriteAsync("POST", "inv.StockDocument", id, new { locked.Status }, new { Status = StockDocStatus.Posted });
         });
         return (await repo.DocAsync(me.TenantId, id))!;

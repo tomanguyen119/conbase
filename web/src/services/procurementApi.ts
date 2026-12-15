@@ -4,7 +4,7 @@ import type { RfqDetail } from '../types/commercial';
 import type {
   BuyerRuleDto, ContractDetail, ContractInput, ContractListItem, FrameworkContractOption, GuaranteeInput, MyPurchaseTask, PlanLineAssignInput,
   PurchasePlanCandidate, PurchasePlanDetail, PurchasePlanInput, PurchasePlanListItem, LedgerEntryDto, PoDetail, PoInput, PoListItem, PortalFileDto, PortalPoDetail, PortalPoListItem,
-  PoPaymentPosition, PrDetail, PrInput, PrListItem, ProjectCostSummary, SupplierRequestDetail, SupplierRequestInput, SupplierRequestListItem, VariationDetail, VariationInput, WorkPackageDetail, WorkPackageInput, WorkPackageListItem, WorkPackageSources,
+  PoPaymentPosition, PrDetail, PrInput, PrListItem, ProjectCostSummary, SupplierRequestDetail, SupplierRequestInput, SupplierRequestListItem, VariationDetail, VariationInput, PriceAppendixDetail, PriceAppendixInput, DeliveryDto, DeliveryInput, WorkPackageDetail, WorkPackageInput, WorkPackageListItem, WorkPackageSources,
 } from '../types/procurement';
 
 export const prApi = {
@@ -87,6 +87,11 @@ export const contractApi = {
   updateVariation: (vid: number, i: VariationInput) => http.put<VariationDetail>(`/api/variations/${vid}`, i),
   submitVariation: (vid: number) => http.post<VariationDetail>(`/api/variations/${vid}/submit`),
   cancelVariation: (vid: number) => http.post<VariationDetail>(`/api/variations/${vid}/cancel`),
+  createPriceAppendix: (id: number, i: PriceAppendixInput) => http.post<PriceAppendixDetail>(`/api/price-appendices/contract/${id}`, i),
+  priceAppendix: (aid: number) => http.get<PriceAppendixDetail>(`/api/price-appendices/${aid}`),
+  updatePriceAppendix: (aid: number, i: PriceAppendixInput) => http.put<PriceAppendixDetail>(`/api/price-appendices/${aid}`, i),
+  submitPriceAppendix: (aid: number) => http.post<PriceAppendixDetail>(`/api/price-appendices/${aid}/submit`),
+  cancelPriceAppendix: (aid: number, reason: string) => http.post<PriceAppendixDetail>(`/api/price-appendices/${aid}/cancel`, { reason }),
 };
 
 export const workPackageApi = {
@@ -107,4 +112,15 @@ export const portalProcurementApi = {
   files: (p: ListParams) => http.get<PagedResult<PortalFileDto>>('/api/portal/files', p),
   upload: (form: FormData) => http.post<PortalFileDto>('/api/portal/files', form),
   download: (id: number, name: string) => http.download(`/api/portal/files/${id}/download`, undefined, name),
+};
+
+/** Delivery schedule of purchase orders (buyers plan; storekeepers see it and receive per delivery). */
+export const deliveryApi = {
+  listByPo: (poId: number) => http.get<DeliveryDto[]>(`/api/purchase-orders/${poId}/deliveries`),
+  create: (poId: number, i: DeliveryInput) => http.post<DeliveryDto>(`/api/purchase-orders/${poId}/deliveries`, i),
+  get: (id: number) => http.get<DeliveryDto>(`/api/deliveries/${id}`),
+  update: (id: number, i: DeliveryInput) => http.put<DeliveryDto>(`/api/deliveries/${id}`, i),
+  reschedule: (id: number, i: { expectedDate: string; reason: string; rowVersion: string }) => http.post<DeliveryDto>(`/api/deliveries/${id}/reschedule`, i),
+  dispatch: (id: number, i: { carrier: string | null; vehicleNo: string | null; rowVersion: string }) => http.post<DeliveryDto>(`/api/deliveries/${id}/dispatch`, i),
+  cancel: (id: number, reason: string) => http.post<DeliveryDto>(`/api/deliveries/${id}/cancel`, { reason }),
 };

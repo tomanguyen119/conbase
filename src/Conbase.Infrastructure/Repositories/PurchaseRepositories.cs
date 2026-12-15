@@ -420,14 +420,15 @@ public sealed class PurchaseOrderRepository(IDbSession db) : RepositoryBase(db),
             WHERE c.TenantId = @tenantId AND c.Id = @contractId AND c.IsDeleted = 0
             """, new { tenantId, contractId, excludePoId });
 
-    public async Task<IReadOnlyList<FrameworkItem>> FrameworkItemsAsync(long contractId, long? excludePoId) =>
+    // prices in force on the order date: original price list or the latest approved price appendix (ctr.fn_FrameworkPrices, V034)
+    public async Task<IReadOnlyList<FrameworkItem>> FrameworkItemsAsync(long contractId, long? excludePoId, DateOnly onDate) =>
         (await QueryAsync<FrameworkItem>("""
             SELECT pi.MaterialId, pi.UnitPrice, pi.VatRate, pi.MaxQuantity,
                    ISNULL((SELECT SUM(pol.Quantity) FROM pur.PurchaseOrderLine pol JOIN pur.PurchaseOrder po ON po.Id = pol.PoId
-                           WHERE po.ContractId = pi.ContractId AND pol.MaterialId = pi.MaterialId AND po.Status <> N'CANCELLED' AND po.IsDeleted = 0
+                           WHERE po.ContractId = @contractId AND pol.MaterialId = pi.MaterialId AND po.Status <> N'CANCELLED' AND po.IsDeleted = 0
                              AND (@excludePoId IS NULL OR po.Id <> @excludePoId)), 0) AS Ordered
-            FROM ctr.ContractPriceItem pi WHERE pi.ContractId = @contractId ORDER BY pi.[LineNo]
-            """, new { contractId, excludePoId })).ToList();
+            FROM ctr.fn_FrameworkPrices(@contractId, @onDate) pi ORDER BY pi.[LineNo]
+            """, new { contractId, excludePoId, onDate })).ToList();
 
     public async Task<IReadOnlyList<FrameworkContractOption>> FrameworkContractsAsync(long tenantId, long companyId, long? supplierPartnerId, DateOnly onDate)
     {
@@ -440,13 +441,13 @@ public sealed class PurchaseOrderRepository(IDbSession db) : RepositoryBase(db),
               AND (c.EffectiveDate IS NULL OR c.EffectiveDate <= @onDate) AND (c.ExpiryDate IS NULL OR c.ExpiryDate >= @onDate)
             ORDER BY pt.PartnerName, c.ContractNo;
 
-            SELECT pi.ContractId, pi.MaterialId, m.MaterialCode, m.MaterialName, u.UomCode, pi.UnitPrice, pi.VatRate, pi.MaxQuantity,
+            SELECT c.Id AS ContractId, pi.MaterialId, m.MaterialCode, m.MaterialName, u.UomCode, pi.UnitPrice, pi.VatRate, pi.MaxQuantity,
                    ISNULL((SELECT SUM(pol.Quantity) FROM pur.PurchaseOrderLine pol JOIN pur.PurchaseOrder po ON po.Id = pol.PoId
-                           WHERE po.ContractId = pi.ContractId AND pol.MaterialId = pi.MaterialId AND po.Status <> N'CANCELLED' AND po.IsDeleted = 0), 0) AS OrderedQuantity
-            FROM ctr.ContractPriceItem pi JOIN ctr.Contract c ON c.Id = pi.ContractId JOIN mat.Material m ON m.Id = pi.MaterialId JOIN mat.Uom u ON u.Id = pi.UomId
+                           WHERE po.ContractId = c.Id AND pol.MaterialId = pi.MaterialId AND po.Status <> N'CANCELLED' AND po.IsDeleted = 0), 0) AS OrderedQuantity
+            FROM ctr.Contract c CROSS APPLY ctr.fn_FrameworkPrices(c.Id, @onDate) pi JOIN mat.Material m ON m.Id = pi.MaterialId JOIN mat.Uom u ON u.Id = pi.UomId
             WHERE c.TenantId = @tenantId AND c.CompanyId = @companyId AND c.IsDeleted = 0 AND c.IsFramework = 1 AND c.Status = N'ACTIVE'
               AND (@supplierPartnerId IS NULL OR c.PartnerId = @supplierPartnerId)
-            ORDER BY pi.ContractId, pi.[LineNo];
+            ORDER BY c.Id, pi.[LineNo];
             """, new { tenantId, companyId, supplierPartnerId, onDate, excludePoId = (long?)null });
         var heads = (await g.ReadAsync<FrameworkContractOption>()).ToList();
         var items = (await g.ReadAsync<FrameworkPriceRow>()).ToList();

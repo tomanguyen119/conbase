@@ -6,7 +6,7 @@ using Conbase.Shared;
 
 namespace Conbase.Infrastructure.Repositories;
 
-public sealed class ContractRepository(IDbSession db) : RepositoryBase(db), IContractRepository
+public sealed class ContractRepository(IDbSession db, IClock clock) : RepositoryBase(db), IContractRepository
 {
     private static readonly Dictionary<string, string> Sorts = new()
     {
@@ -101,16 +101,18 @@ public sealed class ContractRepository(IDbSession db) : RepositoryBase(db), ICon
             SELECT v.Id, v.VariationNo, v.Title, v.VariationType, v.ProposedAmount, v.ApprovedAmount, v.TimeImpactDays, v.Status, v.WorkflowInstanceId, v.CreatedAt
             FROM ctr.Variation v WHERE v.ContractId = @id AND v.IsDeleted = 0 ORDER BY v.Id;
 
-            SELECT ap.Id, ap.AppendixNo, ap.AppendixType, ap.SignedDate, ap.ValueChange, ap.NewExpiryDate, ap.Description, ap.Status
+            SELECT ap.Id, ap.AppendixNo, ap.AppendixType, ap.SignedDate, ap.ValueChange, ap.NewExpiryDate, ap.Description, ap.Status, ap.EffectiveDate, ap.NewCeiling
             FROM ctr.Appendix ap WHERE ap.ContractId = @id ORDER BY ap.Id;
 
-            SELECT pi.Id, pi.[LineNo], pi.MaterialId, m.MaterialCode, m.MaterialName, u.UomCode, pi.UnitPrice, pi.VatRate, pi.MaxQuantity,
+            -- price list in force today (signed prices, replaced per material by the latest effective approved price appendix)
+            SELECT ISNULL(b.Id, -pi.[LineNo]) AS Id, pi.[LineNo], pi.MaterialId, m.MaterialCode, m.MaterialName, u.UomCode, pi.UnitPrice, pi.VatRate, pi.MaxQuantity,
                    ISNULL((SELECT SUM(pol.Quantity) FROM pur.PurchaseOrderLine pol JOIN pur.PurchaseOrder po ON po.Id = pol.PoId
-                           WHERE po.ContractId = pi.ContractId AND pol.MaterialId = pi.MaterialId AND po.Status <> N'CANCELLED' AND po.IsDeleted = 0), 0) AS OrderedQuantity,
-                   pi.Note
-            FROM ctr.ContractPriceItem pi JOIN mat.Material m ON m.Id = pi.MaterialId JOIN mat.Uom u ON u.Id = pi.UomId
-            WHERE pi.ContractId = @id ORDER BY pi.[LineNo];
-            """, new { tenantId, id });
+                           WHERE po.ContractId = @id AND pol.MaterialId = pi.MaterialId AND po.Status <> N'CANCELLED' AND po.IsDeleted = 0), 0) AS OrderedQuantity,
+                   b.Note, pi.AppendixNo, pi.EffectiveDate AS PriceFrom
+            FROM ctr.fn_FrameworkPrices(@id, @today) pi JOIN mat.Material m ON m.Id = pi.MaterialId JOIN mat.Uom u ON u.Id = pi.UomId
+                 LEFT JOIN ctr.ContractPriceItem b ON b.ContractId = @id AND b.MaterialId = pi.MaterialId
+            ORDER BY pi.[LineNo];
+            """, new { tenantId, id, today = clock.Today });
         var r = await g.ReadFirstOrDefaultAsync<DetailRow>();
         if (r is null) return null;
         var lines = (await g.ReadAsync<ContractLineDto>()).ToList();

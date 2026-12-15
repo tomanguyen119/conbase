@@ -105,6 +105,7 @@ const SupplierPaymentFormPage = lazy(() => import('./pages/purchasing/SupplierPa
 const SupplierPaymentDetailPage = lazy(() => import('./pages/purchasing/SupplierPaymentPages').then(m => ({ default: m.SupplierPaymentDetailPage })));
 const ContractListPage = lazy(() => import('./pages/contracts/ContractPages'));
 const ContractDetailPage = lazy(() => import('./pages/contracts/ContractPages').then(m => ({ default: m.ContractDetailPage })));
+const ContractAppendixRedirect = lazy(() => import('./pages/contracts/ContractPages').then(m => ({ default: m.ContractAppendixRedirect })));
 const VariationPage = lazy(() => import('./pages/contracts/ContractPages').then(m => ({ default: m.VariationPage })));
 const WorkPackageListPage = lazy(() => import('./pages/subcontracts/WorkPackagePages'));
 const WorkPackageDetailPage = lazy(() => import('./pages/subcontracts/WorkPackagePages').then(m => ({ default: m.WorkPackageDetailPage })));
@@ -293,6 +294,7 @@ const router = createBrowserRouter([
         { path: 'contracts', element: S(<Gate perm={P.ctr.view}><ContractListPage /></Gate>) },
         ...contractKinds.map(k => ({ path: k.path.slice(1), element: S(<Gate perm={P.ctr.view}><ContractListPage key={k.key} kind={k.key} /></Gate>) })),
         { path: 'contracts/:id', element: S(<Gate perm={P.ctr.view}><ContractDetailPage /></Gate>) },
+        { path: 'contract-appendices/:id', element: S(<Gate perm={P.ctr.view}><ContractAppendixRedirect /></Gate>) },
         { path: 'variations/:id', element: S(<Gate perm={P.ctr.view}><VariationPage /></Gate>) },
         { path: 'work-packages', element: S(<Gate perm={P.sub.packageView}><WorkPackageListPage /></Gate>) },
         { path: 'work-packages/:id', element: S(<Gate perm={P.sub.packageView}><WorkPackageDetailPage /></Gate>) },

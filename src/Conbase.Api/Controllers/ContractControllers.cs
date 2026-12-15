@@ -21,6 +21,17 @@ public sealed class ContractsController(ContractService svc) : ApiControllerBase
     [HttpPost("{id:long}/variations")] public async Task<ActionResult<ApiResponse<VariationDetail>>> CreateVariation(long id, VariationInput input) => Created(await svc.CreateVariationAsync(id, input));
 }
 
+/// <summary>Price-adjustment appendices of framework contracts (approval CONTRACT_APPENDIX).</summary>
+[Route("api/price-appendices")]
+public sealed class PriceAppendicesController(PriceAppendixService svc) : ApiControllerBase
+{
+    [HttpPost("contract/{contractId:long}")] public async Task<ActionResult<ApiResponse<PriceAppendixDetail>>> Create(long contractId, PriceAppendixInput input) => Created(await svc.CreateAsync(contractId, input));
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<PriceAppendixDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<PriceAppendixDetail>>> Update(long id, PriceAppendixInput input) => Ok(await svc.UpdateAsync(id, input));
+    [HttpPost("{id:long}/submit")] public async Task<ActionResult<ApiResponse<PriceAppendixDetail>>> Submit(long id) => Ok(await svc.SubmitAsync(id));
+    [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<PriceAppendixDetail>>> Cancel(long id, ReasonInput input) => Ok(await svc.CancelAsync(id, input));
+}
+
 [Route("api/variations")]
 public sealed class VariationsController(ContractService svc) : ApiControllerBase
 {

@@ -211,13 +211,17 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
                    (SELECT COUNT(*) FROM pur.PurchaseOrderLine l WHERE l.PoId = po.Id AND l.Quantity > l.ReceivedQuantity - l.ReturnedQuantity) AS OpenLines,
                    ISNULL((SELECT SUM(CAST((l.Quantity - (l.ReceivedQuantity - l.ReturnedQuantity)) * l.UnitPrice AS decimal(19,4)))
                            FROM pur.PurchaseOrderLine l WHERE l.PoId = po.Id AND l.Quantity > l.ReceivedQuantity - l.ReturnedQuantity), 0) AS OpenValue,
-                   cu.CurrencyCode, CAST(CASE WHEN po.ExpectedDeliveryDate < @today THEN 1 ELSE 0 END AS bit) AS IsOverdue,
-                   dr.DocNo AS DraftReceiptNo, dr.Id AS DraftReceiptId
+                   cu.CurrencyCode, CAST(CASE WHEN COALESCE(nd.ExpectedDate, po.ExpectedDeliveryDate) < @today THEN 1 ELSE 0 END AS bit) AS IsOverdue,
+                   dr.DocNo AS DraftReceiptNo, dr.Id AS DraftReceiptId,
+                   nd.Id AS NextDeliveryId, nd.DeliveryNo AS NextDeliveryNo, nd.ExpectedDate AS NextDeliveryDate, nd.Status AS NextDeliveryStatus
             {from}
             OUTER APPLY (SELECT TOP 1 d.Id, d.DocNo FROM inv.StockDocument d WHERE d.PoId = po.Id AND d.DocType = N'RECEIPT' AND d.Status = N'DRAFT' AND d.IsDeleted = 0
                          ORDER BY d.Id DESC) dr
+            OUTER APPLY (SELECT TOP 1 x.Id, x.DeliveryNo, x.ExpectedDate, x.Status FROM pur.Delivery x
+                         WHERE x.PoId = po.Id AND x.Status IN (N'SCHEDULED', N'DELAYED', N'IN_TRANSIT')
+                         ORDER BY CASE WHEN x.ExpectedDate IS NULL THEN 1 ELSE 0 END, x.ExpectedDate, x.Id) nd
             WHERE {where}
-            ORDER BY CASE WHEN po.ExpectedDeliveryDate IS NULL THEN 1 ELSE 0 END, po.ExpectedDeliveryDate, po.Id
+            ORDER BY CASE WHEN COALESCE(nd.ExpectedDate, po.ExpectedDeliveryDate) IS NULL THEN 1 ELSE 0 END, COALESCE(nd.ExpectedDate, po.ExpectedDeliveryDate), po.Id
             OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
             """, p);
         return new PagedResult<PendingReceiptItem>(items.ToList(), q.Page, q.PageSize, total);

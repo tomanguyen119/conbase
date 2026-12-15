@@ -13,7 +13,7 @@ import { stockDocApi, warehouseApi } from '../../services/operationsApi';
 import type { PendingReceiptItem } from '../../types/operations';
 import { P } from '../../types/permissions';
 import { fmtDate, fmtMoney } from '../../utils/format';
-import { poStatus } from '../../utils/labels';
+import { deliveryStatus, poStatus } from '../../utils/labels';
 import { ReceiveFromPoDialog } from './InventoryPages';
 
 /**
@@ -31,7 +31,11 @@ export default function PendingReceiptsPage() {
   const columns: Column<PendingReceiptItem>[] = [
     { key: 'po', header: 'Đơn hàng', cell: r => <div><Link to={`/purchase-orders/${r.poId}`} onClick={e => e.stopPropagation()} className="font-medium text-primary hover:underline">{r.poNo}</Link><p className="max-w-xs truncate text-xs text-ink-muted">{r.supplierName}</p></div> },
     { key: 'prj', header: 'Dự án / kho nhận', cell: r => <div className="max-w-xs"><p className="truncate">{r.projectCode} – {r.projectName}</p><p className="truncate text-xs text-ink-muted">{r.deliveryWarehouseName ?? 'Chưa chỉ định kho'}{r.keeperName ? ` · thủ kho ${r.keeperName}` : ''}</p></div>, hideBelow: 'md' },
-    { key: 'due', header: 'Giao dự kiến', cell: r => <span className={r.isOverdue ? 'font-medium text-danger' : ''}>{fmtDate(r.expectedDeliveryDate)}{r.isOverdue && <Badge tone="danger" className="ml-2">Trễ</Badge>}</span> },
+    { key: 'due', header: 'Giao dự kiến', cell: r => (
+      <div>
+        <span className={r.isOverdue ? 'font-medium text-danger' : ''}>{fmtDate(r.nextDeliveryDate ?? r.expectedDeliveryDate)}{r.isOverdue && <Badge tone="danger" className="ml-2">Trễ</Badge>}</span>
+        {r.nextDeliveryNo && <p className="flex items-center gap-1 text-xs text-ink-muted">Đợt {r.nextDeliveryNo}{r.nextDeliveryStatus && <LabelBadge map={deliveryStatus} status={r.nextDeliveryStatus} />}</p>}
+      </div>) },
     { key: 'open', header: 'Còn phải nhận', align: 'right', cell: r => <span className="whitespace-nowrap tabular-nums">{r.openLines} dòng<span className="block text-xs text-ink-muted">{fmtMoney(r.openValue, r.currencyCode)}</span></span>, hideBelow: 'lg' },
     { key: 'st', header: 'Trạng thái', cell: r => <LabelBadge map={poStatus} status={r.status} /> },
     { key: 'act', header: 'Thao tác', align: 'right', cell: r => r.draftReceiptId
@@ -57,11 +61,11 @@ export default function PendingReceiptsPage() {
             <div>
               <div className="flex justify-between gap-2"><p className="font-medium">{r.poNo}</p><LabelBadge map={poStatus} status={r.status} /></div>
               <p className="truncate text-xs text-ink-muted">{r.supplierName} · {r.deliveryWarehouseName ?? r.projectCode}</p>
-              <p className={r.isOverdue ? 'mt-1 text-sm text-danger' : 'mt-1 text-sm'}>Giao {fmtDate(r.expectedDeliveryDate)} · {r.openLines} dòng</p>
+              <p className={r.isOverdue ? 'mt-1 text-sm text-danger' : 'mt-1 text-sm'}>Giao {fmtDate(r.nextDeliveryDate ?? r.expectedDeliveryDate)}{r.nextDeliveryNo ? ` (đợt ${r.nextDeliveryNo})` : ''} · {r.openLines} dòng</p>
             </div>
           )} />
       </Card>
-      {receive && <ReceiveFromPoDialog poId={receive.poId} poNo={receive.poNo} warehouseId={receive.deliveryWarehouseId} open onClose={() => setReceive(null)} />}
+      {receive && <ReceiveFromPoDialog poId={receive.poId} poNo={receive.poNo} warehouseId={receive.deliveryWarehouseId} deliveryId={receive.nextDeliveryId} open onClose={() => setReceive(null)} />}
     </>
   );
 }

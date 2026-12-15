@@ -15,6 +15,7 @@ import { useListState } from '../../hooks/useListState';
 import { Info, today } from '../../modules/purchasing/shared';
 import { inventoryApi, stockCountApi, stockDocApi, warehouseApi } from '../../services/operationsApi';
 import { HttpError } from '../../services/http';
+import { deliveryApi } from '../../services/procurementApi';
 import { useCrumb } from '../../stores/breadcrumbStore';
 import type { ListParams } from '../../types/api';
 import { blank, type Line } from './stockLines';
@@ -501,24 +502,35 @@ export function StockDocFormDialog({ open, onClose, doc, defaults, onSaved }: { 
 }
 
 /** "Nhập kho theo đơn": the server builds a draft receipt with every PO line's remaining quantity; the keeper then adjusts and posts it. */
-export function ReceiveFromPoDialog({ poId, poNo, warehouseId, open, onClose }: { poId: number; poNo: string; warehouseId?: number | null; open: boolean; onClose: () => void }) {
+/** Draft receipt from an order: for one scheduled delivery (its planned quantities) or for everything still open. */
+export function ReceiveFromPoDialog({ poId, poNo, warehouseId, deliveryId, open, onClose }: { poId: number; poNo: string; warehouseId?: number | null; deliveryId?: number | null; open: boolean; onClose: () => void }) {
   const nav = useNavigate();
   const whs = useQuery({ queryKey: ['warehouses', 'pick'], queryFn: () => warehouseApi.list({ pageSize: 200, status: 'ACTIVE' }), enabled: open });
-  const [f, setF] = useState({ warehouseId: '', date: '' });
+  const dels = useQuery({ queryKey: ['po-deliveries', poId], queryFn: () => deliveryApi.listByPo(poId), enabled: open });
+  const openDels = (dels.data ?? []).filter(d => ['SCHEDULED', 'DELAYED', 'IN_TRANSIT'].includes(d.status) && !d.draftReceiptId);
+  const [f, setF] = useState({ warehouseId: '', date: '', deliveryId: '' });
   const [err, setErr] = useState<string>();
   const [busy, setBusy] = useState(false);
-  useLayoutEffect(() => { if (open) { setF({ warehouseId: warehouseId ? String(warehouseId) : '', date: today() }); setErr(undefined); } }, [open, warehouseId]);
+  useLayoutEffect(() => { if (open) { setF({ warehouseId: warehouseId ? String(warehouseId) : '', date: today(), deliveryId: deliveryId ? String(deliveryId) : '' }); setErr(undefined); } }, [open, warehouseId, deliveryId]);
   const go = async () => {
     if (!f.warehouseId) { setErr('Chọn kho nhận.'); return; }
     setBusy(true); setErr(undefined);
-    try { const d = await stockDocApi.fromPo(poId, { warehouseId: Number(f.warehouseId), docDate: f.date || null }); toast.success(`Đã lập phiếu nhập ${d.docNo} (nháp).`); onClose(); nav(`/stock-documents/${d.id}`); }
+    try {
+      const d = await stockDocApi.fromPo(poId, { warehouseId: Number(f.warehouseId), docDate: f.date || null, deliveryId: f.deliveryId ? Number(f.deliveryId) : null });
+      toast.success(`Đã lập phiếu nhập ${d.docNo} (nháp).`); onClose(); nav(`/stock-documents/${d.id}`);
+    }
     catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   return (
-    <Modal open={open} onClose={onClose} size="sm" title={`Nhập kho theo ${poNo}`} description="Phiếu nhập nháp được lập với số lượng còn lại của từng dòng đơn hàng; kiểm tra, sửa số thực nhận rồi ghi sổ."
+    <Modal open={open} onClose={onClose} size="sm" title={`Nhập kho theo ${poNo}`} description="Phiếu nhập nháp được lập với số lượng của đợt giao (hoặc toàn bộ phần còn lại của đơn); kiểm tra, sửa số thực nhận rồi ghi sổ. Ghi sổ phiếu theo đợt sẽ đóng đợt giao với ngày thực nhận."
       footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={busy} onClick={go}>Lập phiếu nhập</Button></>}>
       {err && <Alert tone="danger" className="mb-3">{err}</Alert>}
       <div className="space-y-4">
+        {(openDels.length > 0 || f.deliveryId) && (
+          <Field label="Đợt giao hàng"><Select value={f.deliveryId} onChange={e => setF({ ...f, deliveryId: e.target.value })}>
+            <option value="">Toàn bộ phần còn lại của đơn</option>
+            {openDels.map(d => <option key={d.id} value={d.id}>{d.deliveryNo} – giao {fmtDate(d.expectedDate)} ({d.lines.length} dòng)</option>)}
+          </Select></Field>)}
         <Field label="Kho nhận" required><Select value={f.warehouseId} onChange={e => setF({ ...f, warehouseId: e.target.value })}><option value="">— Chọn —</option>{whs.data?.items.map(w => <option key={w.id} value={w.id}>{w.warehouseCode} – {w.warehouseName}</option>)}</Select></Field>
         <Field label="Ngày nhập"><Input type="date" value={f.date} max={today()} onChange={e => setF({ ...f, date: e.target.value })} /></Field>
       </div>

@@ -1,0 +1,136 @@
+using Conbase.Application.Abstractions;
+using Conbase.Application.Purchasing;
+using Conbase.Infrastructure.Data;
+using Conbase.Shared;
+
+namespace Conbase.Infrastructure.Repositories;
+
+public sealed class DeliveryRepository(IDbSession db) : RepositoryBase(db), IDeliveryRepository
+{
+    private const string Open = "N'SCHEDULED', N'DELAYED', N'IN_TRANSIT'";
+
+    private static string Select(string where) => $"""
+        SELECT d.Id, d.PoId, po.PoNo, d.DeliveryNo, d.ExpectedDate, d.OriginalDate, d.ActualDate, d.Carrier, d.VehicleNo, d.Note, d.Status, d.DelayReason,
+               d.CancelReason, d.DispatchedAt, db.FullName AS DispatchedByName, d.StockDocumentId, sd.DocNo AS StockDocNo, dr.Id AS DraftReceiptId,
+               dr.DocNo AS DraftReceiptNo,
+               CAST(CASE WHEN d.Status IN ({Open}) AND d.ExpectedDate < @today THEN 1 ELSE 0 END AS bit) AS IsOverdue,
+               {RowVersionB64("d.RowVersion")} AS RowVersion, d.CreatedAt, cb.FullName AS CreatedByName
+        FROM pur.Delivery d JOIN pur.PurchaseOrder po ON po.Id = d.PoId
+             LEFT JOIN core.AppUser db ON db.Id = d.DispatchedBy LEFT JOIN core.AppUser cb ON cb.Id = d.CreatedBy
+             LEFT JOIN inv.StockDocument sd ON sd.Id = d.StockDocumentId
+             OUTER APPLY (SELECT TOP 1 x.Id, x.DocNo FROM inv.StockDocument x
+                          WHERE x.DeliveryId = d.Id AND x.Status = N'DRAFT' AND x.IsDeleted = 0 ORDER BY x.Id DESC) dr
+        WHERE d.TenantId = @tenantId AND {where};
+
+        SELECT dl.Id, dl.DeliveryId, dl.PoLineId, pl.[LineNo] AS PoLineNo, pl.MaterialId, m.MaterialCode, m.MaterialName, u.UomCode,
+               pl.Quantity AS OrderedQuantity, pl.ReceivedQuantity - pl.ReturnedQuantity AS ReceivedQuantity, dl.PlannedQuantity, dl.Note
+        FROM pur.DeliveryLine dl JOIN pur.Delivery d ON d.Id = dl.DeliveryId JOIN pur.PurchaseOrder po ON po.Id = d.PoId
+             JOIN pur.PurchaseOrderLine pl ON pl.Id = dl.PoLineId JOIN mat.Material m ON m.Id = pl.MaterialId JOIN mat.Uom u ON u.Id = pl.UomId
+        WHERE d.TenantId = @tenantId AND {where}
+        ORDER BY pl.[LineNo];
+        """;
+
+    private sealed record LineRow(long Id, long DeliveryId, long PoLineId, int PoLineNo, long MaterialId, string MaterialCode, string MaterialName, string UomCode,
+        decimal OrderedQuantity, decimal ReceivedQuantity, decimal PlannedQuantity, string? Note);
+
+    private async Task<List<DeliveryDto>> LoadAsync(string where, object p)
+    {
+        using var g = await MultiAsync(Select(where), p);
+        var heads = (await g.ReadAsync<DeliveryDto>()).ToList();
+        var lines = (await g.ReadAsync<LineRow>()).ToLookup(l => l.DeliveryId);
+        return heads.Select(h => h with
+        {
+            Lines = lines[h.Id].Select(l => new DeliveryLineDto(l.Id, l.PoLineId, l.PoLineNo, l.MaterialId, l.MaterialCode, l.MaterialName, l.UomCode,
+                l.OrderedQuantity, l.ReceivedQuantity, l.PlannedQuantity, l.Note)).ToList(),
+        }).ToList();
+    }
+
+    public async Task<IReadOnlyList<DeliveryDto>> ListByPoAsync(long tenantId, long poId, DateOnly today) =>
+        (await LoadAsync("d.PoId = @poId", new { tenantId, poId, today })).OrderBy(d => d.Id).ToList();
+
+    public async Task<DeliveryDto?> GetAsync(long tenantId, long id, DateOnly today) =>
+        (await LoadAsync("d.Id = @id", new { tenantId, id, today })).FirstOrDefault();
+
+    public Task<DeliveryHeadRow?> HeadAsync(long tenantId, long companyId, long id, bool forUpdate = false) => FirstAsync<DeliveryHeadRow>($"""
+        SELECT d.Id, d.PoId, d.DeliveryNo, d.ExpectedDate, d.OriginalDate, d.Status, d.StockDocumentId, d.CreatedBy
+        FROM pur.Delivery d {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} JOIN pur.PurchaseOrder po ON po.Id = d.PoId
+        WHERE d.Id = @id AND d.TenantId = @tenantId AND po.CompanyId = @companyId AND po.IsDeleted = 0
+        """, new { id, tenantId, companyId });
+
+    public async Task<IReadOnlyList<DeliveryPoLine>> PoLinesAsync(long poId, long? excludeDeliveryId) => (await QueryAsync<DeliveryPoLine>($"""
+        SELECT pl.Id AS PoLineId, pl.[LineNo], m.MaterialCode, pl.Quantity, pl.ReceivedQuantity - pl.ReturnedQuantity AS NetReceived,
+               ISNULL((SELECT SUM(dl.PlannedQuantity) FROM pur.DeliveryLine dl JOIN pur.Delivery d ON d.Id = dl.DeliveryId
+                       WHERE dl.PoLineId = pl.Id AND d.Status IN ({Open}) AND (@excludeDeliveryId IS NULL OR d.Id <> @excludeDeliveryId)), 0) AS PlannedElsewhere
+        FROM pur.PurchaseOrderLine pl JOIN mat.Material m ON m.Id = pl.MaterialId
+        WHERE pl.PoId = @poId
+        """, new { poId, excludeDeliveryId })).ToList();
+
+    public async Task<string> NextNoAsync(long poId)
+    {
+        var n = await ScalarAsync<int>("SELECT COUNT(*) FROM pur.Delivery WITH (UPDLOCK, HOLDLOCK) WHERE PoId = @poId", new { poId });
+        return $"GH-{n + 1:00}";
+    }
+
+    public Task<long> InsertAsync(long tenantId, long poId, string no, DeliveryInput i, long userId) => ScalarAsync<long>("""
+        INSERT pur.Delivery(TenantId, PoId, DeliveryNo, ExpectedDate, OriginalDate, Carrier, VehicleNo, Note, Status, CreatedBy)
+        OUTPUT INSERTED.Id
+        VALUES (@tenantId, @poId, @no, @ExpectedDate, @ExpectedDate, @Carrier, @VehicleNo, @Note, N'SCHEDULED', @userId)
+        """, new { tenantId, poId, no, i.ExpectedDate, Carrier = Trim(i.Carrier), VehicleNo = Trim(i.VehicleNo), Note = Trim(i.Note), userId });
+
+    public async Task<bool> UpdateAsync(long id, DeliveryInput i, byte[] rowVersion, long userId) => await ExecAsync("""
+        UPDATE pur.Delivery SET Carrier = @Carrier, VehicleNo = @VehicleNo, Note = @Note, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+        WHERE Id = @id AND RowVersion = @rowVersion AND Status IN (N'SCHEDULED', N'DELAYED')
+        """, new { id, Carrier = Trim(i.Carrier), VehicleNo = Trim(i.VehicleNo), Note = Trim(i.Note), rowVersion, userId }) == 1;
+
+    public async Task ReplaceLinesAsync(long tenantId, long deliveryId, IReadOnlyList<CleanDeliveryLine> lines, long userId)
+    {
+        await ExecAsync("DELETE pur.DeliveryLine WHERE DeliveryId = @deliveryId", new { deliveryId });
+        foreach (var l in lines)
+            await ExecAsync("""
+                INSERT pur.DeliveryLine(TenantId, DeliveryId, PoLineId, PlannedQuantity, Note, CreatedBy)
+                VALUES (@tenantId, @deliveryId, @PoLineId, @PlannedQuantity, @Note, @userId)
+                """, new { tenantId, deliveryId, l.PoLineId, l.PlannedQuantity, l.Note, userId });
+    }
+
+    public async Task<bool> RescheduleAsync(long id, DateOnly date, string status, string reason, byte[] rowVersion, long userId) => await ExecAsync($"""
+        UPDATE pur.Delivery SET ExpectedDate = @date, OriginalDate = COALESCE(OriginalDate, ExpectedDate, @date), Status = @status, DelayReason = @reason,
+               UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+        WHERE Id = @id AND RowVersion = @rowVersion AND Status IN ({Open})
+        """, new { id, date, status, reason, rowVersion, userId }) == 1;
+
+    public async Task<bool> DispatchAsync(long id, string? carrier, string? vehicleNo, byte[] rowVersion, long userId) => await ExecAsync("""
+        UPDATE pur.Delivery SET Status = N'IN_TRANSIT', Carrier = COALESCE(@carrier, Carrier), VehicleNo = COALESCE(@vehicleNo, VehicleNo),
+               DispatchedAt = SYSUTCDATETIME(), DispatchedBy = @userId, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+        WHERE Id = @id AND RowVersion = @rowVersion AND Status IN (N'SCHEDULED', N'DELAYED')
+        """, new { id, carrier, vehicleNo, rowVersion, userId }) == 1;
+
+    public async Task<bool> CancelAsync(long id, string reason, long userId) => await ExecAsync($"""
+        UPDATE pur.Delivery SET Status = N'CANCELLED', CancelReason = @reason, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+        WHERE Id = @id AND Status IN ({Open}) AND StockDocumentId IS NULL
+        """, new { id, reason, userId }) == 1;
+
+    public async Task<IReadOnlyList<CleanDeliveryLine>> LinesAsync(long deliveryId) => (await QueryAsync<CleanDeliveryLine>(
+        "SELECT PoLineId, PlannedQuantity, Note FROM pur.DeliveryLine WHERE DeliveryId = @deliveryId", new { deliveryId })).ToList();
+
+    public Task LinkReceiptAsync(long stockDocumentId, long deliveryId) =>
+        ExecAsync("UPDATE inv.StockDocument SET DeliveryId = @deliveryId WHERE Id = @stockDocumentId", new { stockDocumentId, deliveryId });
+
+    public Task<long?> CompleteByReceiptAsync(long stockDocumentId, DateOnly actualDate, long userId) => ScalarAsync<long?>($"""
+        UPDATE d SET Status = N'DELIVERED', ActualDate = @actualDate, StockDocumentId = @stockDocumentId, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+        OUTPUT INSERTED.Id
+        FROM pur.Delivery d JOIN inv.StockDocument sd ON sd.DeliveryId = d.Id
+        WHERE sd.Id = @stockDocumentId AND d.Status IN ({Open})
+        """, new { stockDocumentId, actualDate, userId });
+
+    public Task<int> CloseFulfilledAsync(long poId, long userId) => ExecAsync($"""
+        UPDATE d SET Status = N'CANCELLED', CancelReason = N'Tự đóng: các dòng của đợt đã được nhận đủ qua phiếu nhập khác.', UpdatedAt = SYSUTCDATETIME(),
+               UpdatedBy = @userId
+        FROM pur.Delivery d
+        WHERE d.PoId = @poId AND d.Status IN ({Open}) AND d.StockDocumentId IS NULL
+          AND NOT EXISTS (SELECT 1 FROM pur.DeliveryLine dl JOIN pur.PurchaseOrderLine pl ON pl.Id = dl.PoLineId
+                          WHERE dl.DeliveryId = d.Id AND pl.Quantity > pl.ReceivedQuantity - pl.ReturnedQuantity)
+          AND NOT EXISTS (SELECT 1 FROM inv.StockDocument x WHERE x.DeliveryId = d.Id AND x.Status = N'DRAFT' AND x.IsDeleted = 0)
+        """, new { poId, userId });
+
+    private static string? Trim(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+}

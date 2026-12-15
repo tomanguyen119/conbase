@@ -24,7 +24,15 @@ export const workflowAction: Record<string, string> = {
 export const documentType: Record<string, string> = {
   PROJECT_ACTIVATION: 'Kích hoạt dự án', PURCHASE_REQUEST: 'Đề nghị mua hàng', PURCHASE_ORDER: 'Đơn mua hàng', PAYMENT_PLAN: 'Kế hoạch thanh toán', QUOTE_AWARD: 'Chọn nhà cung cấp',
   CONTRACT: 'Hợp đồng', BUDGET: 'Ngân sách', ACCEPTANCE: 'Nghiệm thu', PAYMENT_CLAIM: 'Hồ sơ thanh toán', FINAL_SETTLEMENT: 'Quyết toán hợp đồng', VARIATION: 'Phát sinh', ESTIMATE_ADJUSTMENT: 'Điều chỉnh dự toán', TENDER_PRICE: 'Giá dự thầu',
-  SUPPLIER_PAYMENT: 'Đề nghị tạm ứng / thanh toán NCC',
+  SUPPLIER_PAYMENT: 'Đề nghị tạm ứng / thanh toán NCC', CONTRACT_APPENDIX: 'Phụ lục điều chỉnh giá',
+};
+export const appendixStatus: Record<string, { label: string; tone: Tone }> = {
+  DRAFT: { label: 'Nháp', tone: 'neutral' }, PENDING_APPROVAL: { label: 'Chờ duyệt', tone: 'info' }, APPROVED: { label: 'Đã duyệt', tone: 'success' },
+  REJECTED: { label: 'Bị từ chối', tone: 'danger' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
+};
+export const deliveryStatus: Record<string, { label: string; tone: Tone }> = {
+  SCHEDULED: { label: 'Đã lên lịch', tone: 'info' }, DELAYED: { label: 'Giao chậm', tone: 'warning' }, IN_TRANSIT: { label: 'Đang vận chuyển', tone: 'info' },
+  DELIVERED: { label: 'Đã nhận', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
 };
 export const projectRoles: Record<string, string> = {
   DIRECTOR: 'Giám đốc dự án', PROJECT_MANAGER: 'Quản lý dự án', SITE_COMMANDER: 'Chỉ huy trưởng', QS: 'QS / Khối lượng', ENGINEER: 'Kỹ sư',
@@ -49,7 +57,7 @@ export const scopeLabels: Record<string, string> = {
 /** Route to the source document of a workflow, when its module has a screen. */
 const sourceRoutes: Record<string, string> = {
   PROJECT_ACTIVATION: '/projects', PURCHASE_REQUEST: '/purchase-requests', PURCHASE_ORDER: '/purchase-orders', SUPPLIER_PAYMENT: '/supplier-payments', CONTRACT: '/contracts', VARIATION: '/variations',
-  TENDER_PRICE: '/tenders',
+  TENDER_PRICE: '/tenders', CONTRACT_APPENDIX: '/contract-appendices',
 };
 export const sourceLink = (type: string, id: number) => (sourceRoutes[type] ? `${sourceRoutes[type]}/${id}` : null);
 export const partnerStatus: Record<string, string> = { ACTIVE: 'Hoạt động', INACTIVE: 'Ngừng giao dịch', BLACKLISTED: 'Danh sách đen' };
