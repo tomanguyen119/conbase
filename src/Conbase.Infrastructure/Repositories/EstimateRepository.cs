@@ -10,7 +10,8 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
 {
     private static readonly Dictionary<string, string> Sorts = new()
     {
-        ["boqNo"] = "b.BoqNo", ["boqName"] = "b.BoqName", ["totalAmount"] = "b.TotalAmount", ["status"] = "b.Status",
+        ["boqNo"] = "b.BoqNo", ["boqName"] = "b.BoqName", ["totalAmount"] = "b.TotalAmount", ["status"] = "b.Status", ["boqType"] = "b.BoqType",
+        ["createdAt"] = "b.CreatedAt",
     };
 
     public async Task<PagedResult<BoqListItem>> ListAsync(long tenantId, long companyId, BoqQuery q, ProjectScope scope, bool includeTender, long userId)
@@ -18,8 +19,10 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
         var where = $"""
             b.TenantId = @tenantId AND b.CompanyId = @companyId AND b.IsDeleted = 0
             AND (@projectId IS NULL OR b.ProjectId = @projectId) AND (@tenderId IS NULL OR b.TenderPackageId = @tenderId)
-            AND (@status IS NULL OR b.Status = @status)
-            AND (@search IS NULL OR b.BoqNo LIKE @search OR b.BoqName LIKE @search OR p.ProjectName LIKE @search OR t.PackageName LIKE @search)
+            AND (@status IS NULL OR b.Status = @status) AND (@boqType IS NULL OR b.BoqType = @boqType)
+            AND (@owner IS NULL OR (@owner = 'PROJECT' AND b.ProjectId IS NOT NULL) OR (@owner = 'TENDER' AND b.TenderPackageId IS NOT NULL))
+            AND (@search IS NULL OR b.BoqNo LIKE @search OR b.BoqName LIKE @search OR p.ProjectCode LIKE @search OR p.ProjectName LIKE @search
+                 OR t.PackageCode LIKE @search OR t.PackageName LIKE @search)
             AND ((b.ProjectId IS NOT NULL AND {ScopeSql.ProjectPredicate}) OR (b.TenderPackageId IS NOT NULL AND @includeTender = 1))
             """;
         const string from = """
@@ -28,13 +31,14 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
             """;
         var p = ScopeSql.Params(scope, userId, new
         {
-            tenantId, companyId, projectId = q.ProjectId, tenderId = q.TenderPackageId, status = q.Status, search = Like(q.Search), includeTender, q.Offset, q.PageSize,
+            tenantId, companyId, projectId = q.ProjectId, tenderId = q.TenderPackageId, status = q.Status, boqType = q.BoqType, owner = q.Owner, search = Like(q.Search), includeTender, q.Offset, q.PageSize,
         });
         var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) {from} WHERE {where}", p);
         var order = q.Sort is null || !Sorts.ContainsKey(q.Sort) ? "b.CreatedAt DESC" : q.ResolveSort(Sorts, "b.Id");
         var items = await QueryAsync<BoqListItem>($"""
             SELECT b.Id, b.BoqNo, b.BoqName, b.BoqType, b.ProjectId, p.ProjectCode, b.TenderPackageId, t.PackageCode, b.VersionNo, b.TotalAmount, cu.CurrencyCode,
-                   b.IsLocked, b.Status, (SELECT COUNT(*) FROM est.BoqItem i WHERE i.BoqId = b.Id AND i.ItemType <> N'SECTION') AS Items
+                   b.IsLocked, b.Status, (SELECT COUNT(*) FROM est.BoqItem i WHERE i.BoqId = b.Id AND i.ItemType <> N'SECTION') AS Items,
+                   p.ProjectName, t.PackageName, b.CreatedAt
             {from} WHERE {where} ORDER BY {order}, b.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
             """, p);
         return new PagedResult<BoqListItem>(items.ToList(), q.Page, q.PageSize, total);

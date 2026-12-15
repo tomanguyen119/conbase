@@ -3,7 +3,7 @@ import type { ListParams, PagedResult } from '../types/api';
 import type { RfqDetail } from '../types/commercial';
 import type {
   ContractDetail, ContractInput, ContractListItem, GuaranteeInput, LedgerEntryDto, PoDetail, PoInput, PoListItem, PortalFileDto, PortalPoDetail, PortalPoListItem,
-  PrDetail, PrInput, PrListItem, ProjectCostSummary, VariationDetail, VariationInput, WorkPackageDetail, WorkPackageInput, WorkPackageListItem,
+  PrDetail, PrInput, PrListItem, ProjectCostSummary, VariationDetail, VariationInput, WorkPackageDetail, WorkPackageInput, WorkPackageListItem, WorkPackageSources,
 } from '../types/procurement';
 
 export const prApi = {
@@ -58,6 +58,8 @@ export const contractApi = {
 export const workPackageApi = {
   list: (p: ListParams) => http.get<PagedResult<WorkPackageListItem>>('/api/work-packages', p),
   get: (id: number) => http.get<WorkPackageDetail>(`/api/work-packages/${id}`),
+  sources: (projectId: number, excludePackageId?: number | null) =>
+    http.get<WorkPackageSources>('/api/work-packages/sources', { projectId, excludePackageId: excludePackageId ?? undefined }),
   create: (i: WorkPackageInput) => http.post<WorkPackageDetail>('/api/work-packages', i),
   update: (id: number, i: WorkPackageInput) => http.put<WorkPackageDetail>(`/api/work-packages/${id}`, i),
   cancel: (id: number, reason: string) => http.post<WorkPackageDetail>(`/api/work-packages/${id}/cancel`, { reason }),

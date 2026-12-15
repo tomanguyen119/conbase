@@ -1,4 +1,4 @@
-import { Forklift, Package, Wrench, Compass, Radar, AppWindow, Activity, Scale, Leaf, Building, CalendarCheck, GitBranch, UserCheck, UsersRound, BarChart3, Bot, BotMessageSquare, Cpu, LayoutGrid, Sparkles, Banknote, CalendarRange, ClipboardSignature, HandCoins, Landmark, Receipt, Wallet, Bell, Boxes, ClipboardCheck, ArrowLeftRight, Warehouse, Tractor, Building2, CheckSquare, FileSearch, FileSignature, FileText, ClipboardList, ShoppingCart, Network, FolderKanban, Gavel, LayoutDashboard, ScrollText, Shield, ShieldCheck, Target, Truck, Users, type LucideIcon , ShieldAlert } from 'lucide-react';
+import { Calculator, Forklift, Package, Wrench, Compass, Radar, AppWindow, Activity, Scale, Leaf, Building, CalendarCheck, GitBranch, UserCheck, UsersRound, BarChart3, Bot, BotMessageSquare, Cpu, LayoutGrid, Sparkles, Banknote, CalendarRange, ClipboardSignature, HandCoins, Landmark, Receipt, Wallet, Bell, Boxes, ClipboardCheck, ArrowLeftRight, Warehouse, Tractor, Building2, CheckSquare, FileSearch, FileSignature, FileText, ClipboardList, ShoppingCart, Network, FolderKanban, Gavel, LayoutDashboard, ScrollText, Shield, ShieldCheck, Target, Truck, Users, type LucideIcon , ShieldAlert } from 'lucide-react';
 import { P } from '../types/permissions';
 
 export interface NavItem { to: string; label: string; icon: LucideIcon; perms?: string[]; end?: boolean; keywords?: string }
@@ -22,6 +22,9 @@ export const navGroups: NavGroup[] = [
     { to: '/tenders', label: 'Gói thầu', icon: Gavel, perms: [P.tnd.view], keywords: 'dau thau ho so moi thau' },
     { to: '/contracts/revenue', label: 'Hợp đồng chủ đầu tư', icon: HandCoins, perms: [P.ctr.view], keywords: 'hop dong doanh thu dau ra tong thau' },
     { to: '/partners', label: 'Đối tác', icon: Building2, perms: [P.core.partnerView], keywords: 'khach hang chu dau tu nha thau' },
+  ] },
+  { key: 'estimate', label: 'Dự toán công trình', icon: Calculator, items: [
+    { to: '/boqs', label: 'Dự toán & BOQ', icon: Calculator, perms: [P.est.boqView], keywords: 'du toan boq khoi luong don gia tien luong cong trinh' },
   ] },
   { key: 'projects', label: 'Dự án & thi công', icon: FolderKanban, items: [
     { to: '/projects', label: 'Dự án', icon: FolderKanban, perms: [P.prj.view], keywords: 'thi cong hien truong tien do bim' },
@@ -101,7 +104,7 @@ export function groupOfPath(pathname: string): string | undefined {
 
 export const routeTitles: Record<string, string> = {
   '': 'Bảng điều khiển', intelligence: 'Điều hành tổng hợp', apps: 'Ứng dụng', benchmark: 'Benchmark', sustainability: 'Phát triển bền vững', projects: 'Dự án', bim: 'BIM', models: 'Mô hình', partners: 'Đối tác', approvals: 'Phê duyệt', documents: 'Tài liệu', notifications: 'Thông báo',
-  materials: 'Vật tư', vendors: 'Nhà cung cấp', rfqs: 'Yêu cầu báo giá', crm: 'Cơ hội kinh doanh', tenders: 'Gói thầu', boqs: 'BOQ',
+  materials: 'Vật tư', vendors: 'Nhà cung cấp', rfqs: 'Yêu cầu báo giá', crm: 'Cơ hội kinh doanh', tenders: 'Gói thầu', boqs: 'Dự toán công trình',
   'purchase-requests': 'Đề nghị mua hàng', 'purchase-orders': 'Đơn mua hàng', contracts: 'Hợp đồng', revenue: 'HĐ chủ đầu tư', subcontract: 'HĐ thầu phụ', supply: 'HĐ cung cấp vật tư', service: 'HĐ dịch vụ', 'equipment-rental': 'HĐ thuê thiết bị', variations: 'Phát sinh hợp đồng', 'work-packages': 'Gói thầu phụ',
   warehouses: 'Kho', 'stock-documents': 'Chứng từ kho', 'stock-counts': 'Kiểm kê', equipment: 'Thiết bị',
   acceptances: 'Nghiệm thu', 'payment-claims': 'Hồ sơ thanh toán', payables: 'Công nợ phải trả', cashflow: 'Dòng tiền', receivables: 'Công nợ phải thu', 'ap-invoices': 'Hóa đơn mua vào',

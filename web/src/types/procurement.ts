@@ -93,7 +93,11 @@ export interface WorkPackageListItem {
   id: number; packageCode: string; packageName: string; projectId: number; projectCode: string; projectName: string; budgetAmount: number;
   plannedStart: string | null; plannedEnd: string | null; items: number; contractId: number | null; contractNo: string | null; status: string;
 }
-export interface WorkPackageItemDto { id: number; boqItemId: number; itemNo: string; description: string; uomId: number | null; uomCode: string | null; quantity: number; boqQuantity: number; unitPrice: number; amount: number; note: string | null }
+/** A package line: a work item of the project's approved estimate (boqItemId) or a new item entered on the package (isCustom). */
+export interface WorkPackageItemDto {
+  id: number; boqItemId: number | null; itemNo: string; description: string; uomId: number | null; uomCode: string | null; quantity: number; boqQuantity: number | null;
+  unitPrice: number; amount: number; note: string | null; isCustom: boolean;
+}
 export interface WorkPackageDetail {
   id: number; packageCode: string; packageName: string; projectId: number; projectCode: string; projectName: string; scopeOfWork: string | null; budgetAmount: number;
   plannedStart: string | null; plannedEnd: string | null; contractId: number | null; contractNo: string | null; contractStatus: string | null; contractValue: number | null;
@@ -101,8 +105,17 @@ export interface WorkPackageDetail {
 }
 export interface WorkPackageInput {
   projectId: number; packageName: string; scopeOfWork: string | null; budgetAmount: number | null; plannedStart: string | null; plannedEnd: string | null;
-  items: { boqItemId: number; quantity: number; note: string | null }[]; rowVersion?: string | null;
+  items: WorkPackageItemInput[]; rowVersion?: string | null;
 }
+/** Either boqItemId (estimate item: description, unit and price come from the estimate) or description + uomId + unitPrice (new item). */
+export interface WorkPackageItemInput {
+  boqItemId: number | null; quantity: number; note: string | null; itemNo?: string | null; description?: string | null; uomId?: number | null; unitPrice?: number | null;
+}
+export interface PackageableBoqItem {
+  id: number; boqId: number; boqNo: string; boqName: string; versionNo: number; parentItemId: number | null; sectionNo: string | null; sectionDescription: string | null;
+  itemNo: string; itemType: string; description: string; uomId: number | null; uomCode: string | null; quantity: number; unitPrice: number; packaged: number; remaining: number; sortOrder: number;
+}
+export interface WorkPackageSources { boqItems: PackageableBoqItem[]; uoms: { id: number; uomCode: string; uomName: string }[] }
 
 export interface PortalPoListItem { id: number; poNo: string; companyName: string; projectName: string; orderDate: string; expectedDeliveryDate: string | null; totalAmount: number; currencyCode: string; status: string }
 export interface PortalPoLine { lineNo: number; materialName: string; description: string | null; uomCode: string; quantity: number; unitPrice: number; vatRate: number; amount: number }

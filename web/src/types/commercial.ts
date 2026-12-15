@@ -191,7 +191,8 @@ export interface TenderInput {
 // ---- BOQ / estimate -------------------------------------------------------------------------------------------
 export interface BoqListItem {
   id: number; boqNo: string; boqName: string; boqType: string; projectId: number | null; projectCode: string | null; tenderPackageId: number | null; packageCode: string | null;
-  versionNo: number; totalAmount: number; currencyCode: string; isLocked: boolean; status: string; items: number;
+  versionNo: number; totalAmount: number; currencyCode: string; isLocked: boolean; status: string; items: number; projectName: string | null; packageName: string | null;
+  createdAt: string | null;
 }
 export interface BoqItemDto {
   id: number; parentItemId: number | null; itemNo: string; itemType: string; description: string; specification: string | null; uomId: number | null; uomCode: string | null;

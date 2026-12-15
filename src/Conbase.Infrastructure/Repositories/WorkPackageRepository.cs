@@ -56,10 +56,13 @@ public sealed class WorkPackageRepository(IDbSession db) : RepositoryBase(db), I
             FROM sub.WorkPackage w JOIN prj.Project p ON p.Id = w.ProjectId LEFT JOIN ctr.Contract c ON c.Id = w.ContractId
             WHERE w.TenantId = @tenantId AND w.Id = @id AND w.IsDeleted = 0;
 
-            SELECT i.Id, i.BoqItemId, bi.ItemNo, bi.Description, bi.UomId, u.UomCode, i.Quantity, bi.Quantity AS BoqQuantity, bi.UnitPrice,
-                   CAST(i.Quantity * bi.UnitPrice AS decimal(19,4)) AS Amount, i.Note
-            FROM sub.WorkPackageItem i JOIN est.BoqItem bi ON bi.Id = i.BoqItemId LEFT JOIN mat.Uom u ON u.Id = bi.UomId
-            WHERE i.WorkPackageId = @id ORDER BY bi.SortOrder, bi.ItemNo, i.Id;
+            SELECT i.Id, i.BoqItemId, COALESCE(bi.ItemNo, i.ItemNo) AS ItemNo, COALESCE(bi.Description, i.Description) AS Description,
+                   COALESCE(bi.UomId, i.UomId) AS UomId, u.UomCode, i.Quantity, bi.Quantity AS BoqQuantity, COALESCE(bi.UnitPrice, i.UnitPrice) AS UnitPrice,
+                   CAST(i.Quantity * COALESCE(bi.UnitPrice, i.UnitPrice) AS decimal(19,4)) AS Amount, i.Note,
+                   CAST(CASE WHEN i.BoqItemId IS NULL THEN 1 ELSE 0 END AS bit) AS IsCustom
+            FROM sub.WorkPackageItem i LEFT JOIN est.BoqItem bi ON bi.Id = i.BoqItemId LEFT JOIN mat.Uom u ON u.Id = COALESCE(bi.UomId, i.UomId)
+            WHERE i.WorkPackageId = @id
+            ORDER BY CASE WHEN i.BoqItemId IS NULL THEN 1 ELSE 0 END, bi.SortOrder, COALESCE(bi.ItemNo, i.ItemNo), i.Id;
 
             SELECT r.Id, r.RfqNo AS No, r.Title, r.Status, CAST(NULL AS decimal(19,4)) AS Amount
             FROM pur.Rfq r WHERE r.WorkPackageId = @id AND r.IsDeleted = 0 ORDER BY r.Id;
@@ -87,6 +90,28 @@ public sealed class WorkPackageRepository(IDbSession db) : RepositoryBase(db), I
               AND b.Status IN (N'APPROVED', N'LOCKED') AND bi.ItemType <> N'SECTION'
             """, new { tenantId, projectId, boqItemId, excludePackageId });
 
+    public async Task<IReadOnlyList<PackageableBoqItem>> PackageableBoqItemsAsync(long tenantId, long projectId, long? excludePackageId) =>
+        (await QueryAsync<PackageableBoqItem>("""
+            SELECT bi.Id, b.Id AS BoqId, b.BoqNo, b.BoqName, b.VersionNo, bi.ParentItemId, s.ItemNo AS SectionNo, s.Description AS SectionDescription,
+                   bi.ItemNo, bi.ItemType, bi.Description, bi.UomId, u.UomCode, bi.Quantity, bi.UnitPrice, ISNULL(x.Packaged, 0) AS Packaged,
+                   bi.Quantity - ISNULL(x.Packaged, 0) AS Remaining, bi.SortOrder
+            FROM est.BoqItem bi JOIN est.Boq b ON b.Id = bi.BoqId
+            LEFT JOIN est.BoqItem s ON s.Id = bi.ParentItemId LEFT JOIN mat.Uom u ON u.Id = bi.UomId
+            OUTER APPLY (SELECT SUM(i.Quantity) AS Packaged FROM sub.WorkPackageItem i JOIN sub.WorkPackage w ON w.Id = i.WorkPackageId
+                         WHERE i.BoqItemId = bi.Id AND w.IsDeleted = 0 AND w.Status <> N'CANCELLED'
+                           AND (@excludePackageId IS NULL OR w.Id <> @excludePackageId)) x
+            WHERE b.TenantId = @tenantId AND b.ProjectId = @projectId AND b.IsDeleted = 0 AND b.Status IN (N'APPROVED', N'LOCKED')
+              AND bi.ItemType <> N'SECTION'
+            ORDER BY b.BoqNo, b.VersionNo, bi.SortOrder, bi.ItemNo, bi.Id
+            """, new { tenantId, projectId, excludePackageId })).ToList();
+
+    public async Task<IReadOnlyList<PackageUom>> UomsAsync(long tenantId) =>
+        (await QueryAsync<PackageUom>("SELECT Id, UomCode, UomName FROM mat.Uom WHERE TenantId IS NULL OR TenantId = @tenantId ORDER BY UomCode",
+            new { tenantId })).ToList();
+
+    public async Task<bool> UomUsableAsync(long tenantId, long uomId) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM mat.Uom WHERE Id = @uomId AND (TenantId IS NULL OR TenantId = @tenantId)", new { tenantId, uomId }) > 0;
+
     public async Task<string> NextCodeAsync(long projectId)
     {
         var n = await ScalarAsync<int>("SELECT COUNT(*) FROM sub.WorkPackage WITH (UPDLOCK, HOLDLOCK) WHERE ProjectId = @projectId", new { projectId });
@@ -112,9 +137,9 @@ public sealed class WorkPackageRepository(IDbSession db) : RepositoryBase(db), I
         await ExecAsync("DELETE sub.WorkPackageItem WHERE WorkPackageId = @packageId", new { packageId });
         foreach (var x in items)
             await ExecAsync("""
-                INSERT sub.WorkPackageItem(TenantId, WorkPackageId, BoqItemId, Quantity, Note, CreatedBy)
-                VALUES (@tenantId, @packageId, @BoqItemId, @Quantity, @Note, @userId)
-                """, new { tenantId, packageId, x.BoqItemId, x.Quantity, x.Note, userId });
+                INSERT sub.WorkPackageItem(TenantId, WorkPackageId, BoqItemId, ItemNo, Description, UomId, UnitPrice, Quantity, Note, CreatedBy)
+                VALUES (@tenantId, @packageId, @BoqItemId, @ItemNo, @Description, @UomId, @UnitPrice, @Quantity, @Note, @userId)
+                """, new { tenantId, packageId, x.BoqItemId, x.ItemNo, x.Description, x.UomId, x.UnitPrice, x.Quantity, x.Note, userId });
     }
 
     public async Task<bool> SetStatusAsync(long id, string fromStatus, string toStatus, long userId) =>

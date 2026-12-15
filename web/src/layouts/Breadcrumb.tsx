@@ -4,7 +4,7 @@ import { useBreadcrumbLabel } from '../stores/breadcrumbStore';
 import { routeTitles } from './navigation';
 
 /** Path segments that have no page of their own (shown as text, not as a link). */
-const noPage = new Set(['/admin', '/boqs', '/bim', '/bim/models']);
+const noPage = new Set(['/admin', '/bim', '/bim/models']);
 
 export function Breadcrumb() {
   const { pathname } = useLocation();

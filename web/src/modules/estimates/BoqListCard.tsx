@@ -1,34 +1,22 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Lock, Plus } from 'lucide-react';
-import { Alert, Badge, Button, Card, CardHeader, EmptyState, ErrorState, Field, Input, Modal, Select, Skeleton, toast } from '../../design-system';
+import { Badge, Button, Card, CardHeader, EmptyState, ErrorState, Skeleton } from '../../design-system';
 import { useCan } from '../../hooks/usePermission';
 import { boqApi } from '../../services/commercialApi';
-import { HttpError } from '../../services/http';
 import { P } from '../../types/permissions';
 import { fmtMoney } from '../../utils/format';
 import { boqStatus, boqType } from '../../utils/labels';
+import { BoqCreateDialog } from './BoqCreateDialog';
 
 /** BOQs of one project or one tender package (exactly one owner – enforced by the API). */
 export function BoqListCard({ projectId, tenderPackageId, editable = true }: { projectId?: number; tenderPackageId?: number; editable?: boolean }) {
   const nav = useNavigate();
-  const qc = useQueryClient();
   const canManage = useCan(P.est.boqManage);
   const params = { projectId, tenderPackageId, pageSize: 100 };
   const q = useQuery({ queryKey: ['boqs', params], queryFn: () => boqApi.list(params) });
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ boqName: '', boqType: tenderPackageId ? 'TENDER' : 'CONTRACT' });
-  const [errs, setErrs] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
-  const create = async () => {
-    setBusy(true); setErrs({});
-    try {
-      const b = await boqApi.create({ boqName: f.boqName.trim(), boqType: f.boqType, projectId: projectId ?? null, tenderPackageId: tenderPackageId ?? null, currencyCode: 'VND' });
-      qc.invalidateQueries({ queryKey: ['boqs'] }); toast.success(`Đã tạo ${b.boqNo}.`); nav(`/boqs/${b.id}`);
-    } catch (e) { if (e instanceof HttpError) setErrs({ ...e.fieldErrors, _: e.message }); else toast.error(e); } finally { setBusy(false); }
-  };
-  const types = tenderPackageId ? ['TENDER'] : ['CONTRACT', 'BASELINE', 'VARIATION'];
   return (
     <Card>
       <CardHeader title="Khối lượng & dự toán (BOQ)" subtitle="Mỗi BOQ có phiên bản; bản đã duyệt bị khóa sửa, thay đổi tạo phiên bản mới."
@@ -43,13 +31,7 @@ export function BoqListCard({ projectId, tenderPackageId, editable = true }: { p
               <Badge tone={boqStatus[b.status]?.tone}>{b.isLocked && <Lock className="h-3 w-3" aria-hidden />}{boqStatus[b.status]?.label ?? b.status}</Badge>
             </button></li>))}</ul>
         )}
-      <Modal open={open} onClose={() => setOpen(false)} size="sm" title="Tạo BOQ" footer={<><Button variant="secondary" onClick={() => setOpen(false)}>Hủy</Button><Button loading={busy} onClick={create}>Tạo</Button></>}>
-        {errs._ && <Alert tone="danger" className="mb-3">{errs._}</Alert>}
-        <div className="grid gap-4">
-          <Field label="Tên BOQ" required error={errs.boqName}><Input value={f.boqName} onChange={e => setF({ ...f, boqName: e.target.value })} /></Field>
-          <Field label="Loại" error={errs.boqType}><Select value={f.boqType} onChange={e => setF({ ...f, boqType: e.target.value })}>{types.map(t => <option key={t} value={t}>{boqType[t]}</option>)}</Select></Field>
-        </div>
-      </Modal>
+      <BoqCreateDialog open={open} onClose={() => setOpen(false)} projectId={projectId} tenderPackageId={tenderPackageId} />
     </Card>
   );
 }

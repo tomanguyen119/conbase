@@ -18,7 +18,7 @@ Khả năng truy cập (WCAG 2.2 AA): tương phản màu theo bảng trên, vù
 
 ## Bố cục
 - **Desktop:** sidebar 248px (thu gọn 72px, nhớ lựa chọn) · header: breadcrumb, tìm kiếm toàn cục (Ctrl+K – dự án, đối tác), chọn công ty, Tạo mới, thông báo, tài khoản.
-- **Menu chức năng** (`layouts/navigation.ts`, dùng chung cho desktop và di động – `layouts/NavMenu.tsx`): 9 nhóm theo luồng công việc – *Tổng quan* (bảng điều khiển, phê duyệt, ủy quyền, thông báo, ứng dụng) · *Kinh doanh & đấu thầu* · *Dự án & thi công* (dự án, gói thầu phụ, HĐ thầu phụ, nghiệm thu, tài liệu) · *Mua hàng* (đề nghị mua, RFQ, đơn mua, HĐ cung cấp vật tư, HĐ dịch vụ, NCC, vật tư) · *Kho & thiết bị* · *Tài chính* · *Báo cáo & phân tích* · *Trợ lý AI* · *Quản trị hệ thống*.
+- **Menu chức năng** (`layouts/navigation.ts`, dùng chung cho desktop và di động – `layouts/NavMenu.tsx`): 10 nhóm theo luồng công việc – *Tổng quan* (bảng điều khiển, phê duyệt, ủy quyền, thông báo, ứng dụng) · *Kinh doanh & đấu thầu* · *Dự toán công trình* (dự toán & BOQ) · *Dự án & thi công* (dự án, gói thầu phụ, HĐ thầu phụ, nghiệm thu, tài liệu) · *Mua hàng* (đề nghị mua, RFQ, đơn mua, HĐ cung cấp vật tư, HĐ dịch vụ, NCC, vật tư) · *Kho & thiết bị* · *Tài chính* · *Báo cáo & phân tích* · *Trợ lý AI* · *Quản trị hệ thống*.
   - **Hợp đồng tách theo loại, nằm ở phân hệ nơi công việc diễn ra** (`modules/contracts/kinds.ts`):
 
     | Loại | Đường dẫn | Phân hệ | Lọc API |
@@ -72,13 +72,14 @@ Khả năng truy cập (WCAG 2.2 AA): tương phản màu theo bảng trên, vù
 | `/rfqs`, `/rfqs/:id` | Yêu cầu báo giá: dòng vật tư, mời NCC, phát hành/đóng/mở niêm phong/hủy, báo giá (niêm phong), so sánh & chấm điểm, đề xuất chọn + tuyến phê duyệt | `pur.rfq.view` |
 | `/crm`, `/crm/:id` | Cơ hội: pipeline theo giai đoạn, chuyển giai đoạn, hoạt động, tạo gói thầu | `crm.opportunity.view` |
 | `/tenders`, `/tenders/:id` | Gói thầu: nhiệm vụ hồ sơ, đối thủ, giá dự thầu theo phiên bản (trình duyệt), nộp thầu, kết quả; BOQ của gói | `tnd.package.view` |
+| `/boqs` | **Dự toán công trình** (menu riêng): mọi BOQ/dự toán trong phạm vi – lọc dự án, nguồn (dự án / dự thầu), loại, trạng thái; tạo dự toán cho dự án | `est.boq.view` (tạo: `est.boq.manage`) |
 | `/boqs/:id` | BOQ dạng cây, đơn giá dự toán, duyệt/khóa, tạo phiên bản; **Nhập từ Excel** (S4: xem trước, chọn đơn vị cho dòng thiếu, bỏ qua dòng) và **Kiểm tra BOQ** (vấn đề dữ liệu, khoảng giá lịch sử) | `est.boq.view` |
 | `/projects/:id` (tab BOQ, RFQ) | BOQ và RFQ của dự án | `est.boq.view` / `pur.rfq.view` |
 | `/purchase-requests`, `/purchase-requests/:id` | Đề nghị mua: dòng vật tư (gắn BOQ/mã chi phí), trình duyệt, lập RFQ hoặc PO từ đề nghị, chứng từ liên quan | `pur.request.view` |
 | `/purchase-orders`, `/purchase-orders/:id` | Đơn mua hàng: từ kết quả chọn (giá khóa) hoặc từ đề nghị; trình duyệt, gửi NCC, hủy; cảnh báo khớp sổ cam kết | `pur.order.view` |
 | `/rfqs/:id` (tab Phê duyệt) | Kết quả chọn đã duyệt → **Tạo đơn mua hàng** / **Tạo hợp đồng**; RFQ thầu phụ mời thầu phụ | `pur.order.manage` / `ctr.contract.manage` |
 | `/contracts`, `/contracts/:id`, `/variations/:id` | Hợp đồng: dòng BOQ, đợt thanh toán, bảo lãnh, phát sinh, phụ lục, chuyển trạng thái, khớp sổ cam kết | `ctr.contract.view` |
-| `/work-packages`, `/work-packages/:id` | Gói thầu phụ: hạng mục BOQ, mời báo giá thầu phụ, hủy gói | `sub.package.view` |
+| `/work-packages`, `/work-packages/:id` | Gói thầu phụ: **Lấy từ dự toán** (chọn nhiều hạng mục, tìm không dấu, khối lượng còn lại) hoặc **Thêm hạng mục mới** ngoài dự toán; cột Nguồn (Dự toán / Mới); mời báo giá thầu phụ, hủy gói | `sub.package.view` |
 | `/projects/:id` (tab Mua hàng, Hợp đồng, Chi phí) | PR/PO, hợp đồng/gói thầu phụ của dự án; sổ chi phí: ngân sách – cam kết – còn lại, đối chiếu sổ ↔ PO/HĐ, bút toán | `pur.*.view` / `ctr.contract.view` / `fin.ledger.view` |
 | `/warehouses`, `/warehouses/:id` | Kho: banner đối chiếu tồn ↔ sổ kho; chi tiết: tồn kho (thẻ kho theo dòng), Nhập – Xuất – Tồn theo kỳ, chứng từ, kiểm kê, định mức tối thiểu; lập chứng từ, mở kiểm kê, đóng kho | `inv.stock.view` |
 | `/stock-documents`, `/stock-documents/:id` | Chứng từ kho: lập nháp (chọn lô khi xuất, số lô/HSD khi nhập), ghi sổ, hủy nháp; liên kết PO, dự án, phiếu đối ứng, kiểm kê | `inv.stock.view` (`inv.stock.post` để lập/ghi sổ) |

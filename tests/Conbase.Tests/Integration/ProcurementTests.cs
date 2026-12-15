@@ -417,6 +417,100 @@ public class ContractTests(ConbaseFactory f)
         Assert.Equal("CANCELLED", supply.Status);
         Assert.Equal(HttpStatusCode.NotFound, (await admin.DeleteAsync<object>($"/api/contracts/{main.Id}")).Status); // no delete endpoint exists
     }
+
+    [Fact]
+    public async Task Work_package_takes_estimate_items_and_new_items_and_the_estimate_quantity_rule_still_holds()
+    {
+        var admin = await f.LoginAsync();
+        var director = await Commercial.DirectorAsync(f, admin);
+        var investor = await TestData.CreateInvestorAsync(admin);
+        var project = await TestData.CreateProjectAsync(admin, investor.Id);
+        var boq = await Procurement.ApprovedBoqAsync(admin, director, project.Id);
+        var concrete = boq.Items.Single(i => i.ItemNo == "A.1");
+        var m2 = (await Commercial.CatalogAsync(admin)).Uoms.Single(u => u.UomCode == "M2");
+
+        // sources: the estimate's work items (no sections) with what is free to package, plus the units
+        var src = await admin.OkAsync(admin.GetAsync<WorkPackageSources>($"/api/work-packages/sources?projectId={project.Id}"));
+        Assert.Equal(["A.1", "A.2"], src.BoqItems.Select(i => i.ItemNo).ToArray());
+        var a1 = src.BoqItems.Single(i => i.ItemNo == "A.1");
+        Assert.Equal((100m, 0m, 100m, "A", "Phần móng"), (a1.Quantity, a1.Packaged, a1.Remaining, a1.SectionNo, a1.SectionDescription));
+        Assert.Contains(src.Uoms, u => u.Id == m2.Id);
+
+        // estimate item + two new items (one numbered by hand, one numbered by the server)
+        var wp = await admin.OkAsync(admin.PostAsync<WorkPackageDetail>("/api/work-packages", new
+        {
+            projectId = project.Id, packageName = "Móng và chống thấm",
+            items = new object[]
+            {
+                new { boqItemId = concrete.Id, quantity = 80m },
+                new { description = "Chống thấm sàn tầng hầm", uomId = m2.Id, unitPrice = 150_000m, quantity = 200m, note = "Ngoài dự toán" },
+                new { itemNo = "PS.1", description = "Vệ sinh mặt bằng", uomId = m2.Id, unitPrice = 10_000m, quantity = 500m },
+            },
+        }));
+        Assert.Equal(80m * 2_000_000m + 200m * 150_000m + 500m * 10_000m, wp.BudgetAmount);
+        Assert.Equal(3, wp.Items.Count);
+        var fromEstimate = wp.Items.Single(i => !i.IsCustom);
+        Assert.Equal((concrete.Id, 100m), (fromEstimate.BoqItemId!.Value, fromEstimate.BoqQuantity!.Value));
+        var custom = wp.Items.Where(i => i.IsCustom).OrderBy(i => i.ItemNo).ToList();
+        Assert.Equal(["PS.1", "PS.2"], custom.Select(i => i.ItemNo).ToArray());
+        Assert.All(custom, i => Assert.Null(i.BoqItemId));
+        Assert.Equal(("Chống thấm sàn tầng hầm", "M2", 30_000_000m), (custom[1].Description, custom[1].UomCode, custom[1].Amount));
+
+        // the estimate quantity is shown as packaged; the package's own quantities count as free when it is being edited
+        a1 = (await admin.OkAsync(admin.GetAsync<WorkPackageSources>($"/api/work-packages/sources?projectId={project.Id}"))).BoqItems.Single(i => i.ItemNo == "A.1");
+        Assert.Equal((80m, 20m), (a1.Packaged, a1.Remaining));
+        a1 = (await admin.OkAsync(admin.GetAsync<WorkPackageSources>($"/api/work-packages/sources?projectId={project.Id}&excludePackageId={wp.Id}"))).BoqItems.Single(i => i.ItemNo == "A.1");
+        Assert.Equal(100m, a1.Remaining);
+        Assert.Equal("QTY_EXCEEDS_BOQ", (await admin.PostAsync<WorkPackageDetail>("/api/work-packages", new
+        {
+            projectId = project.Id, packageName = "Thêm", items = new[] { new { boqItemId = concrete.Id, quantity = 21m } },
+        })).Error!.Code);
+
+        // validation: a new item needs description, unit and price; an estimate item takes them from the estimate; numbers are unique
+        async Task<HttpStatusCode> Bad(object item) => (await admin.PostAsync<WorkPackageDetail>("/api/work-packages",
+            new { projectId = project.Id, packageName = "Sai", items = new[] { item } })).Status;
+        Assert.Equal(HttpStatusCode.BadRequest, await Bad(new { description = "Thiếu ĐVT", unitPrice = 1m, quantity = 1m }));
+        Assert.Equal(HttpStatusCode.BadRequest, await Bad(new { uomId = m2.Id, unitPrice = 1m, quantity = 1m }));
+        Assert.Equal(HttpStatusCode.BadRequest, await Bad(new { description = "Giá âm", uomId = m2.Id, unitPrice = -1m, quantity = 1m }));
+        Assert.Equal(HttpStatusCode.BadRequest, await Bad(new { description = "ĐVT lạ", uomId = 999_999_999L, unitPrice = 1m, quantity = 1m }));
+        Assert.Equal(HttpStatusCode.BadRequest, await Bad(new { boqItemId = concrete.Id, description = "Đổi mô tả", quantity = 1m }));
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync<WorkPackageDetail>("/api/work-packages", new
+        {
+            projectId = project.Id, packageName = "Trùng số",
+            items = new[] { new { itemNo = "X", description = "a", uomId = m2.Id, unitPrice = 1m, quantity = 1m }, new { itemNo = "x", description = "b", uomId = m2.Id, unitPrice = 1m, quantity = 1m } },
+        })).Status);
+        // sources of a package from another project are refused
+        var other = await TestData.CreateProjectAsync(admin, investor.Id);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.GetAsync<WorkPackageSources>($"/api/work-packages/sources?projectId={other.Id}&excludePackageId={wp.Id}")).Status);
+
+        // edit: drop a new item, keep the rest (the package's own estimate quantity may be kept in full)
+        wp = await admin.OkAsync(admin.PutAsync<WorkPackageDetail>($"/api/work-packages/{wp.Id}", new
+        {
+            projectId = project.Id, packageName = wp.PackageName, rowVersion = wp.RowVersion,
+            items = new object[]
+            {
+                new { boqItemId = concrete.Id, quantity = 100m },
+                new { itemNo = "PS.2", description = "Chống thấm sàn tầng hầm", uomId = m2.Id, unitPrice = 150_000m, quantity = 200m },
+            },
+        }));
+        Assert.Equal(2, wp.Items.Count);
+        Assert.Equal(100m * 2_000_000m + 200m * 150_000m, wp.BudgetAmount);
+
+        // RFQ: estimate lines keep their BOQ link, new items go out by description and unit
+        var rfq = await admin.OkAsync(admin.PostAsync<RfqDetail>($"/api/work-packages/{wp.Id}/rfq", new { deadlineAt = DateTime.UtcNow.AddDays(5), currencyCode = "VND" }));
+        Assert.Equal(2, rfq.Lines.Count);
+        Assert.Single(rfq.Lines, l => l.BoqItemId == concrete.Id);
+        var newLine = Assert.Single(rfq.Lines, l => l.BoqItemId is null);
+        Assert.Equal(("Chống thấm sàn tầng hầm", 200m), (newLine.Description, newLine.Quantity));
+
+        // award → contract: not every line is in the estimate, so the contract is lump-sum at the awarded value
+        var (sub, subPortal) = await Commercial.SupplierAsync(f, admin, "Thầu phụ móng & chống thấm", "SUBCONTRACTOR");
+        var award = await Procurement.AwardAsync(admin, director, rfq, sub.PartnerId, subPortal, 100_000m);
+        var contract = await admin.OkAsync(admin.PostAsync<ContractDetail>($"/api/contracts/from-award/{award.Id}", new { contractName = "HĐ móng & chống thấm" }));
+        Assert.Equal(("SUBCONTRACT", "LUMP_SUM"), (contract.ContractType, contract.PricingType));
+        Assert.Equal(300m * 100_000m, contract.OriginalValue);
+        Assert.Equal(wp.Id, contract.WorkPackageId);
+    }
 }
 
 [Collection("api")]

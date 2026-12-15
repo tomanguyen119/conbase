@@ -141,7 +141,7 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 | GET | `/api/tenders`, `/{id}` | `tnd.package.view` |
 | POST / PUT / DELETE | `/api/tenders[/{id}]`, `/tasks[/{taskId}][/status]`, `/competitors[/{id}]`, `/submit`, `/opened`, `/result`, `/cancel` | `tnd.package.manage` |
 | POST | `/api/tenders/{id}/price-revisions` → workflow `TENDER_PRICE` (duyệt cần `tnd.price.approve`) | `tnd.package.manage` |
-| GET | `/api/boqs?projectId=&tenderPackageId=`, `/{id}`, `/cost-codes` | `est.boq.view` (+ phạm vi) |
+| GET | `/api/boqs?projectId=&tenderPackageId=&owner=PROJECT\|TENDER&boqType=&status=&search=`, `/{id}`, `/cost-codes` | `est.boq.view` (+ phạm vi; BOQ dự thầu cần thêm `tnd.package.view`) |
 | POST / PUT / DELETE | `/api/boqs`, `/{id}/items[/{itemId}]`, `/{id}/lock`, `/{id}/versions`, `/cost-codes` | `est.boq.manage` |
 | POST | `/api/boqs/{id}/approve` | `est.estimate.approve` |
 | POST | `/api/estimates`, `/{id}/approve`, `/{id}/reject` | `est.estimate.manage` / `est.estimate.approve` |
@@ -180,7 +180,8 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 | Method | Đường dẫn | Quyền |
 |---|---|---|
 | GET | `/[?projectId=]`, `/{id}` | `sub.package.view` |
-| POST / PUT | `/`, `/{id}` (Nháp) | `sub.package.manage` |
+| GET | `/sources?projectId=&excludePackageId=` – hạng mục dự toán (BOQ đã duyệt/khóa) còn khối lượng + danh mục ĐVT cho hạng mục mới; `excludePackageId` (khi sửa) phải cùng dự án | `sub.package.view` (+ phạm vi dự án) |
+| POST / PUT | `/`, `/{id}` (Nháp). Mỗi dòng `items[]`: `{boqItemId, quantity, note}` (từ dự toán) **hoặc** `{itemNo?, description, uomId, unitPrice, quantity, note}` (hạng mục mới) | `sub.package.manage` |
 | POST | `/{id}/cancel` `{reason}`, `/{id}/rfq` – RFQ thầu phụ | `sub.package.manage` (+ `pur.rfq.manage` cho RFQ) |
 
 ## Kho – `/api/warehouses`, `/api/stock-documents`, `/api/stock-counts`, `/api/inventory`

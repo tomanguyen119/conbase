@@ -9,10 +9,14 @@ public sealed class BoqQuery : ListQuery
 {
     public long? ProjectId { get; set; }
     public long? TenderPackageId { get; set; }
+    public string? BoqType { get; set; }
+    /// <summary>PROJECT: BOQs of projects only (the construction estimate); TENDER: bid BOQs only.</summary>
+    public string? Owner { get; set; }
 }
 
 public sealed record BoqListItem(long Id, string BoqNo, string BoqName, string BoqType, long? ProjectId, string? ProjectCode, long? TenderPackageId,
-    string? PackageCode, int VersionNo, decimal TotalAmount, string CurrencyCode, bool IsLocked, string Status, int Items);
+    string? PackageCode, int VersionNo, decimal TotalAmount, string CurrencyCode, bool IsLocked, string Status, int Items, string? ProjectName = null,
+    string? PackageName = null, DateTime? CreatedAt = null);
 
 public sealed record BoqItemDto(long Id, long? ParentItemId, string ItemNo, string ItemType, string Description, string? Specification, long? UomId,
     string? UomCode, decimal Quantity, decimal UnitPrice, decimal Amount, long? MaterialId, string? MaterialCode, long? CostCodeId, string? CostCode, int SortOrder);
@@ -84,6 +88,10 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
     public async Task<PagedResult<BoqListItem>> ListAsync(BoqQuery q)
     {
         await authz.EnsurePermissionAsync(Permissions.Estimate.BoqView);
+        if (q.BoqType is not null && !BoqTypes.Contains(q.BoqType)) throw ValidationException.For("boqType", "Loại BOQ không hợp lệ.");
+        if (q.Owner is not (null or "PROJECT" or "TENDER")) throw ValidationException.For("owner", "Chủ sở hữu BOQ không hợp lệ.");
+        if (q.Status is not null && q.Status is not (BoqStatus.Draft or BoqStatus.Approved or BoqStatus.Locked or BoqStatus.Superseded))
+            throw ValidationException.For("status", "Trạng thái không hợp lệ.");
         var scope = await authz.GetProjectScopeAsync(Permissions.Estimate.BoqView);
         var includeTender = await authz.HasPermissionAsync(Permissions.Tender.View);
         return await repo.ListAsync(me.TenantId, me.CompanyId, q, scope, includeTender, me.UserId);

@@ -1,99 +1,25 @@
 import { useLayoutEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, Edit3, FileSearch, Plus, Trash2 } from 'lucide-react';
-import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, IconButton, Input, Modal, PageLoader, Select, Textarea, toast } from '../../design-system';
+import { Ban, Calculator, Edit3, FileSearch, Plus } from 'lucide-react';
+import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, Input, Modal, PageLoader, Select, toast } from '../../design-system';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { SearchBox } from '../../components/SearchBox';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { LabelBadge } from '../../components/StatusBadge';
-import { ProjectPicker } from '../../components/EntityPicker';
 import { Can } from '../../components/Can';
 import { useCan } from '../../hooks/usePermission';
 import { useListState } from '../../hooks/useListState';
-import { Info, useApprovedBoqItems } from '../../modules/purchasing/shared';
+import { Info } from '../../modules/purchasing/shared';
+import { WorkPackageFormDialog } from './WorkPackageForm';
 import { workPackageApi } from '../../services/procurementApi';
 import { HttpError } from '../../services/http';
 import { useCrumb } from '../../stores/breadcrumbStore';
 import type { WorkPackageDetail, WorkPackageListItem } from '../../types/procurement';
 import { P } from '../../types/permissions';
-import { fmtDate, fmtMoney, fmtNumber, parseNumber } from '../../utils/format';
+import { fmtDate, fmtMoney, fmtNumber } from '../../utils/format';
 import { contractStatus, rfqStatus, workPackageStatus } from '../../utils/labels';
-
-interface Item { key: number; boqItemId: string; quantity: string; note: string }
-let seq = 0;
-
-export function WorkPackageFormDialog({ open, onClose, wp, projectId, onSaved }: { open: boolean; onClose: () => void; wp?: WorkPackageDetail; projectId?: number; onSaved: (w: WorkPackageDetail) => void }) {
-  const qc = useQueryClient();
-  const [f, setF] = useState({ projectId: null as number | null, projectLabel: null as string | null, packageName: '', scopeOfWork: '', budget: '', plannedStart: '', plannedEnd: '' });
-  const [items, setItems] = useState<Item[]>([]);
-  const [errs, setErrs] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
-  const boq = useApprovedBoqItems(open ? f.projectId : null);
-  useLayoutEffect(() => {
-    if (!open) return;
-    setErrs({});
-    if (wp) {
-      setF({ projectId: wp.projectId, projectLabel: `${wp.projectCode} – ${wp.projectName}`, packageName: wp.packageName, scopeOfWork: wp.scopeOfWork ?? '', budget: String(wp.budgetAmount), plannedStart: wp.plannedStart ?? '', plannedEnd: wp.plannedEnd ?? '' });
-      setItems(wp.items.map(i => ({ key: ++seq, boqItemId: String(i.boqItemId), quantity: String(i.quantity), note: i.note ?? '' })));
-    } else { setF({ projectId: projectId ?? null, projectLabel: null, packageName: '', scopeOfWork: '', budget: '', plannedStart: '', plannedEnd: '' }); setItems([{ key: ++seq, boqItemId: '', quantity: '', note: '' }]); }
-  }, [open, wp, projectId]);
-  const estimate = items.reduce((s, i) => s + (parseNumber(i.quantity) ?? 0) * (boq.data?.find(b => b.id === Number(i.boqItemId))?.unitPrice ?? 0), 0);
-  const save = async () => {
-    const fe: Record<string, string> = {};
-    if (!f.projectId) fe.projectId = 'Chọn dự án.';
-    if (!f.packageName.trim()) fe.packageName = 'Nhập tên gói.';
-    items.forEach((i, n) => { if (!i.boqItemId) fe[`items[${n}].boqItemId`] = 'Chọn hạng mục'; if (!(parseNumber(i.quantity)! > 0)) fe[`items[${n}].quantity`] = 'Khối lượng > 0'; });
-    setErrs(fe); if (Object.keys(fe).length) return;
-    setBusy(true);
-    try {
-      const body = {
-        projectId: f.projectId!, packageName: f.packageName.trim(), scopeOfWork: f.scopeOfWork.trim() || null, budgetAmount: f.budget ? parseNumber(f.budget) : null,
-        plannedStart: f.plannedStart || null, plannedEnd: f.plannedEnd || null, rowVersion: wp?.rowVersion ?? null,
-        items: items.map(i => ({ boqItemId: Number(i.boqItemId), quantity: parseNumber(i.quantity)!, note: i.note.trim() || null })),
-      };
-      const saved = wp ? await workPackageApi.update(wp.id, body) : await workPackageApi.create(body);
-      qc.invalidateQueries({ queryKey: ['work-packages'] }); toast.success(wp ? 'Đã cập nhật gói.' : `Đã tạo gói ${saved.packageCode}.`); onSaved(saved); onClose();
-    } catch (e) { if (e instanceof HttpError) setErrs({ ...e.fieldErrors, _: e.message }); else toast.error(e); } finally { setBusy(false); }
-  };
-  return (
-    <Modal open={open} onClose={onClose} size="xl" title={wp ? `Sửa gói ${wp.packageCode}` : 'Tạo gói thầu phụ'}
-      description="Gói gồm các hạng mục của BOQ đã duyệt. Khối lượng một hạng mục chỉ được giao một lần trên các gói còn hiệu lực."
-      footer={<><span className="mr-auto text-sm text-ink-muted">Theo đơn giá BOQ: <b className="tabular-nums text-ink">{fmtMoney(estimate)}</b></span><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={busy} onClick={save}>Lưu</Button></>}>
-      {errs._ && <Alert tone="danger" className="mb-3">{errs._}</Alert>}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Dự án" required error={errs.projectId} className="sm:col-span-2">
-          {wp ? <Input value={f.projectLabel ?? ''} disabled /> : <ProjectPicker openOnly value={f.projectId} valueLabel={f.projectLabel} onChange={(id, l) => setF({ ...f, projectId: id, projectLabel: l })} />}
-        </Field>
-        <Field label="Tên gói" required error={errs.packageName} className="sm:col-span-2"><Input value={f.packageName} onChange={e => setF({ ...f, packageName: e.target.value })} maxLength={255} /></Field>
-        <Field label="Phạm vi công việc" error={errs.scopeOfWork} className="sm:col-span-2"><Textarea value={f.scopeOfWork} onChange={e => setF({ ...f, scopeOfWork: e.target.value })} /></Field>
-        <Field label="Bắt đầu KH" error={errs.plannedStart}><Input type="date" value={f.plannedStart} onChange={e => setF({ ...f, plannedStart: e.target.value })} /></Field>
-        <Field label="Kết thúc KH" error={errs.plannedEnd}><Input type="date" value={f.plannedEnd} onChange={e => setF({ ...f, plannedEnd: e.target.value })} /></Field>
-        <Field label="Ngân sách gói" error={errs.budgetAmount} hint="Bỏ trống: tính theo đơn giá BOQ"><Input inputMode="decimal" value={f.budget} onChange={e => setF({ ...f, budget: e.target.value })} /></Field>
-      </div>
-      <div className="mb-2 mt-5 flex items-center justify-between"><h3 className="text-sm font-semibold">Hạng mục ({items.length})</h3>
-        <Button size="sm" variant="secondary" icon={<Plus className="h-4 w-4" />} disabled={!f.projectId} onClick={() => setItems(is => [...is, { key: ++seq, boqItemId: '', quantity: '', note: '' }])}>Thêm hạng mục</Button></div>
-      {f.projectId && boq.data?.length === 0 && <Alert tone="warning" className="mb-2">Dự án chưa có BOQ đã duyệt.</Alert>}
-      {errs.items && <Alert tone="danger" className="mb-2">{errs.items}</Alert>}
-      <ol className="space-y-2">{items.map((i, n) => {
-        const b = boq.data?.find(x => x.id === Number(i.boqItemId));
-        const upd = (p: Partial<Item>) => setItems(is => is.map(x => (x.key === i.key ? { ...x, ...p } : x)));
-        return (
-          <li key={i.key} className="grid gap-2 rounded-lg border border-line p-2 sm:grid-cols-12">
-            <Field label={`Hạng mục ${n + 1}`} className="sm:col-span-6" error={errs[`items[${n}].boqItemId`]}>
-              <Select value={i.boqItemId} onChange={e => { const x = boq.data?.find(y => y.id === Number(e.target.value)); upd({ boqItemId: e.target.value, quantity: i.quantity || (x ? String(x.quantity) : '') }); }}>
-                <option value="">— Chọn —</option>{boq.data?.map(x => <option key={x.id} value={x.id}>{x.boqNo} · {x.itemNo} {x.description}</option>)}
-              </Select>
-            </Field>
-            <Field label={`Khối lượng${b ? ` (BOQ ${fmtNumber(b.quantity)} ${b.uomCode ?? ''})` : ''}`} className="sm:col-span-3" error={errs[`items[${n}].quantity`]}><Input inputMode="decimal" value={i.quantity} onChange={e => upd({ quantity: e.target.value })} /></Field>
-            <Field label="Ghi chú" className="sm:col-span-2"><Input value={i.note} onChange={e => upd({ note: e.target.value })} /></Field>
-            <div className="flex items-end sm:col-span-1"><IconButton label={`Xóa hạng mục ${n + 1}`} disabled={items.length === 1} onClick={() => setItems(is => is.filter(x => x.key !== i.key))}><Trash2 className="h-4 w-4" /></IconButton></div>
-          </li>);
-      })}</ol>
-    </Modal>
-  );
-}
 
 export default function WorkPackageListPage() {
   const nav = useNavigate();
@@ -111,7 +37,7 @@ export default function WorkPackageListPage() {
   ];
   return (
     <>
-      <PageHeader title="Gói thầu phụ" subtitle="Chia BOQ đã duyệt thành gói giao thầu phụ → mời báo giá thầu phụ → chọn → hợp đồng thầu phụ."
+      <PageHeader title="Gói thầu phụ" subtitle={<>Lấy hạng mục công việc từ <Link to="/boqs" className="text-primary hover:underline">dự toán công trình</Link> hoặc thêm hạng mục mới → mời báo giá thầu phụ → chọn → hợp đồng thầu phụ.</>}
         actions={<Can perm={P.sub.packageManage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Tạo gói</Button></Can>} />
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:items-center">
@@ -153,7 +79,7 @@ function RfqDialog({ wp, open, onClose }: { wp: WorkPackageDetail; open: boolean
     } catch (e) { setErr(e instanceof HttpError ? e.message : String(e)); } finally { setBusy(false); }
   };
   return (
-    <Modal open={open} onClose={onClose} size="md" title="Mời báo giá thầu phụ" description="Danh mục = các hạng mục của gói (khối lượng, ĐVT theo BOQ). Chỉ mời được đối tác là thầu phụ đã duyệt. Giá niêm phong đến khi mở thầu."
+    <Modal open={open} onClose={onClose} size="md" title="Mời báo giá thầu phụ" description="Danh mục = các hạng mục của gói (khối lượng, ĐVT theo dự toán hoặc theo hạng mục mới). Chỉ mời được đối tác là thầu phụ đã duyệt. Giá niêm phong đến khi mở thầu."
       footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={busy} onClick={save}>Tạo yêu cầu báo giá</Button></>}>
       {err && <Alert tone="danger" className="mb-3">{err}</Alert>}
       <div className="space-y-4">
@@ -187,17 +113,18 @@ export function WorkPackageDetailPage() {
           {(w.status === 'DRAFT' || w.status === 'AWARDED') && <Button variant="ghost" icon={<Ban className="h-4 w-4" />} onClick={() => setDlg('cancel')}>Hủy gói</Button>}
         </>} />
       {w.status === 'AWARDED' && <Alert tone="info" className="mb-4">Đã chọn thầu phụ. Mở phiên báo giá đã trao để lập hợp đồng thầu phụ.</Alert>}
-      <div className="grid gap-4 xl:grid-cols-3">
-        <Card className="xl:col-span-2">
-          <CardHeader title="Hạng mục" subtitle="Khối lượng giao / khối lượng BOQ" />
+      <div className="grid gap-4 xl:grid-cols-3 [&>*]:min-w-0">
+        <Card className="min-w-0 xl:col-span-2">
+          <CardHeader title="Hạng mục công việc" subtitle={`${w.items.filter(i => !i.isCustom).length} từ dự toán · ${w.items.filter(i => i.isCustom).length} hạng mục mới`} />
           {w.items.length === 0 ? <EmptyState title="Chưa có hạng mục" /> : (
             <div className="overflow-x-auto"><table className="w-full text-left text-sm">
               <caption className="sr-only">Hạng mục gói thầu phụ</caption>
-              <thead className="bg-slate-50 text-xs uppercase text-ink-muted"><tr><th className="px-4 py-2">Hạng mục</th><th className="px-4 py-2 text-right">KL giao</th><th className="px-4 py-2 text-right">KL BOQ</th><th className="px-4 py-2 text-right">Đơn giá BOQ</th><th className="px-4 py-2 text-right">Thành tiền</th></tr></thead>
+              <thead className="bg-slate-50 text-xs uppercase text-ink-muted"><tr><th className="px-4 py-2">Hạng mục</th><th className="hidden px-4 py-2 sm:table-cell">Nguồn</th><th className="px-4 py-2 text-right">KL giao</th><th className="hidden px-4 py-2 text-right md:table-cell">KL dự toán</th><th className="hidden px-4 py-2 text-right sm:table-cell">Đơn giá</th><th className="px-4 py-2 text-right">Thành tiền</th></tr></thead>
               <tbody className="divide-y divide-line">{w.items.map(i => (
-                <tr key={i.id}><td className="px-4 py-2"><span className="font-mono text-xs">{i.itemNo}</span> {i.description}{i.note && <p className="text-xs text-ink-muted">{i.note}</p>}</td>
-                  <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{fmtNumber(i.quantity)} {i.uomCode}</td><td className="px-4 py-2 text-right tabular-nums">{fmtNumber(i.boqQuantity)}</td>
-                  <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{fmtMoney(i.unitPrice)}</td><td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{fmtMoney(i.amount)}</td></tr>))}</tbody>
+                <tr key={i.id}><td className="px-4 py-2"><span className="font-mono text-xs">{i.itemNo}</span> {i.description}{i.isCustom && <Badge tone="warning" className="ml-1 sm:hidden">Mới</Badge>}{i.note && <p className="text-xs text-ink-muted">{i.note}</p>}</td>
+                  <td className="hidden px-4 py-2 sm:table-cell">{i.isCustom ? <Badge tone="warning">Mới</Badge> : <Badge tone="info"><Calculator className="h-3 w-3" aria-hidden />Dự toán</Badge>}</td>
+                  <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{fmtNumber(i.quantity)} {i.uomCode}</td><td className="hidden px-4 py-2 text-right tabular-nums md:table-cell">{i.boqQuantity != null ? fmtNumber(i.boqQuantity) : '—'}</td>
+                  <td className="hidden whitespace-nowrap px-4 py-2 text-right tabular-nums sm:table-cell">{fmtMoney(i.unitPrice)}</td><td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{fmtMoney(i.amount)}</td></tr>))}</tbody>
             </table></div>)}
         </Card>
         <div className="space-y-4">

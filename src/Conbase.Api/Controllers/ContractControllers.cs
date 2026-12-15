@@ -35,6 +35,9 @@ public sealed class WorkPackagesController(WorkPackageService svc) : ApiControll
 {
     [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<WorkPackageListItem>>>> List([FromQuery] WorkPackageQuery q) => Ok(await svc.ListAsync(q));
     [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<WorkPackageDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
+    /// <summary>Estimate (approved BOQ) work items of the project with the quantity still free to package, and the units for new items.</summary>
+    [HttpGet("sources")] public async Task<ActionResult<ApiResponse<WorkPackageSources>>> Sources([FromQuery] long projectId, [FromQuery] long? excludePackageId) =>
+        Ok(await svc.SourcesAsync(projectId, excludePackageId));
     [HttpPost] public async Task<ActionResult<ApiResponse<WorkPackageDetail>>> Create(WorkPackageInput input) => Created(await svc.CreateAsync(input));
     [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<WorkPackageDetail>>> Update(long id, WorkPackageInput input) => Ok(await svc.UpdateAsync(id, input));
     [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<WorkPackageDetail>>> Cancel(long id, ReasonInput input) => Ok(await svc.CancelAsync(id, input));

@@ -13,7 +13,7 @@ import { fmtDate, fmtMoney } from '../../utils/format';
 import { contractDirection, contractStatus, ledgerCategory, ledgerSource, ledgerStage, poStatus, prStatus, workPackageStatus } from '../../utils/labels';
 import { PrFormDialog } from '../../pages/purchasing/PurchaseRequestPages';
 import { ContractFormDialog } from '../../pages/contracts/ContractPages';
-import { WorkPackageFormDialog } from '../../pages/subcontracts/WorkPackagePages';
+import { WorkPackageFormDialog } from '../../pages/subcontracts/WorkPackageForm';
 
 // EQUIPMENT entries point at an operating-cost line (no page of its own); the equipment code is shown instead.
 const ledgerRoutes: Record<string, string> = { PO: '/purchase-orders', CONTRACT: '/contracts', VARIATION: '/variations', STOCK: '/stock-documents' };

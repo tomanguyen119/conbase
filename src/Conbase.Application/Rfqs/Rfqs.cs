@@ -425,7 +425,7 @@ public sealed class RfqService(
             }
             if (l.BoqItemId is { } bid && !await prs.BoqItemUsableAsync(me.TenantId, i.ProjectId, bid))
                 throw ValidationException.For($"lines[{n}].boqItemId", "Hạng mục BOQ phải thuộc BOQ đã duyệt của dự án.");
-            if (workPackageId is not null && l.BoqItemId is null) throw ValidationException.For($"lines[{n}].boqItemId", "Dòng gói thầu phụ phải gắn hạng mục BOQ.");
+            // a work-package RFQ may carry lines without a BOQ link: work items added to the package outside the estimate
             lines.Add(l with { Description = desc, UomId = uom, Specification = AdminService.Optional(l.Specification, $"lines[{n}].specification", 2000) });
         }
         return (i with

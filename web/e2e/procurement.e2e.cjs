@@ -190,8 +190,11 @@ const idFrom = (page, seg) => Number(new URL(page.url()).pathname.split(`/${seg}
   d = page.getByRole('dialog');
   await pick(d, 'Dự án', project.projectCode);
   await d.getByLabel('Tên gói').fill('Bê tông móng');
-  await d.getByLabel('Hạng mục 1', { exact: true }).selectOption({ label: `${boq.boqNo} · A.1 Bê tông móng M300` });
-  await d.getByLabel(/^Khối lượng/).fill('100');
+  await d.getByRole('button', { name: 'Lấy từ dự toán' }).click();
+  const est = d.getByRole('region', { name: 'Chọn hạng mục từ dự toán' });
+  await est.getByRole('checkbox', { name: /A\.1 Bê tông móng M300/ }).check();
+  await est.getByRole('button', { name: /Thêm 1 hạng mục/ }).click();
+  await d.getByLabel('Khối lượng (dòng 1)').fill('100');
   await d.getByRole('button', { name: 'Lưu' }).click();
   await page.waitForURL(/\/work-packages\/\d+$/);
   await page.getByRole('button', { name: 'Mời báo giá thầu phụ' }).click();

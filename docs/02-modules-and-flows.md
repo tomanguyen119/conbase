@@ -87,9 +87,12 @@ Tải lên (whitelist phần mở rộng + kiểm tra magic bytes, ≤ 50 MB, t�
 5. Hủy PO đã duyệt (chưa nhận hàng, bắt buộc lý do) → **bút toán đảo** số âm, không xóa/sửa bút toán cũ; khối lượng trả lại PR/kết quả chọn. Kỳ kế toán đã khóa → không ghi sổ.
 
 ### Gói thầu phụ → RFQ thầu phụ → hợp đồng thầu phụ
-1. `sub.package.manage` tạo gói (`GT-001`…) từ hạng mục BOQ đã duyệt (không chọn được dòng nhóm); khối lượng một hạng mục chỉ giao một lần trên các gói còn hiệu lực (`QTY_EXCEEDS_BOQ`). Ngân sách mặc định = Σ KL × đơn giá BOQ.
-2. Lập RFQ `SUBCONTRACT` từ gói (gói → `BIDDING`); chỉ mời được đối tác **thầu phụ** đã duyệt; niêm phong như RFQ vật tư.
-3. Chọn thầu được duyệt → gói `AWARDED` → hợp đồng thầu phụ từ kết quả chọn: hình thức **đơn giá** (dòng theo hạng mục BOQ, giá đã chọn) hoặc trọn gói nếu dòng không gắn BOQ.
+1. `sub.package.manage` tạo gói (`GT-001`…) gồm hai loại hạng mục:
+   - **Lấy từ dự toán**: hạng mục công việc của BOQ đã duyệt/khóa của dự án (không chọn dòng nhóm). Màn hình liệt kê theo BOQ/nhóm với khối lượng **còn lại** (`GET /api/work-packages/sources`); khối lượng một hạng mục chỉ giao một lần trên các gói còn hiệu lực (`QTY_EXCEEDS_BOQ`). Mô tả, ĐVT, đơn giá lấy từ dự toán, không sửa trên gói.
+   - **Hạng mục mới ngoài dự toán** (V029): số hiệu (trống → `PS.1`, `PS.2`…, duy nhất trong gói), mô tả, ĐVT, đơn giá dự kiến, khối lượng. Không làm thay đổi dự toán; muốn đưa vào dự toán thì lập BOQ phát sinh/phiên bản mới ở *Dự toán công trình*.
+   Ngân sách mặc định = Σ KL × đơn giá (dự toán hoặc dự kiến).
+2. Lập RFQ `SUBCONTRACT` từ gói (gói → `BIDDING`): dòng dự toán giữ liên kết BOQ, dòng hạng mục mới gửi theo mô tả + ĐVT; chỉ mời được đối tác **thầu phụ** đã duyệt; niêm phong như RFQ vật tư.
+3. Chọn thầu được duyệt → gói `AWARDED` → hợp đồng thầu phụ từ kết quả chọn: hình thức **đơn giá** (dòng theo hạng mục BOQ, giá đã chọn) hoặc **trọn gói** nếu có dòng không gắn BOQ (gói có hạng mục mới).
 
 ### Hợp đồng, phát sinh, bảo lãnh
 1. Loại: `MAIN` (doanh thu, đối tác chủ đầu tư/khách hàng, có thể gắn gói thầu đã **trúng**), `SUBCONTRACT`, `SUPPLY`, `SERVICE` (chi phí); vai trò đối tác phải khớp loại. Đơn giá: giá trị = Σ dòng; trọn gói: nhập giá trị. Đợt thanh toán: tổng % ≤ 100, tổng tiền ≤ giá trị.
