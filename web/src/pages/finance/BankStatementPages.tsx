@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { ArrowDownLeft, ArrowUpRight, Ban as BanIcon, CheckCheck, Copy, FileSpreadsheet, Link2, Link2Off, Plus, ReceiptText, RotateCcw, Trash2, Upload, Wand2 } from 'lucide-react';
+import { ArrowDownLeft, PlugZap, ArrowUpRight, Ban as BanIcon, CheckCheck, Copy, FileSpreadsheet, Link2, Link2Off, Plus, ReceiptText, RotateCcw, Trash2, Upload, Wand2 } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, Input, Modal, PageLoader, Select } from '../../design-system';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
@@ -13,7 +13,8 @@ import { useListState } from '../../hooks/useListState';
 import { today } from '../../modules/purchasing/shared';
 import { Money } from '../../modules/finance/shared';
 import { useActiveBanks, useFinAction } from '../../modules/finance/hooks';
-import { MAP_FIELDS, columnOptions, mapErrors, signedAmount } from '../../modules/finance/bankStatements';
+import { MAP_FIELDS, STATEMENT_ACCEPT, columnOptions, isMt940Name, mapErrors, signedAmount, statementFormatLabel } from '../../modules/finance/bankStatements';
+import { BankConnectionDialog } from './BankConnectionDialog';
 import { bankApi, bankStatementApi } from '../../services/financeApi';
 import { useCrumb } from '../../stores/breadcrumbStore';
 import type { BankStatementDetail, BankStatementListItem, StatementColumnMap, StatementLineDto, StatementPreview } from '../../types/finance';
@@ -38,25 +39,26 @@ function ImportDialog({ open, onClose, accountId }: { open: boolean; onClose: ()
     setBank(accountId ? String(accountId) : ''); setFile(null); setPreview(null); setMap(null); setNote(''); a.setErr(undefined);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const accounts = (banks.data ?? []).filter(b => b.accountType !== 'CASH');
-  const mErr = map ? mapErrors(map) : {};
+  const mt940 = preview?.format === 'MT940' || (!!file && isMt940Name(file.name));
+  const mErr = map && !mt940 ? mapErrors(map) : {};
   const read = async (m: StatementColumnMap | null) => {
     if (!bank) return a.setErr('Chọn tài khoản ngân hàng của sao kê.');
-    if (!file) return a.setErr('Chọn tệp sao kê (.xlsx hoặc .csv).');
+    if (!file) return a.setErr('Chọn tệp sao kê (Excel, .csv hoặc MT940).');
     a.setErr(undefined);
     try {
-      const p = await bankStatementApi.preview(Number(bank), file, m);
+      const p = await bankStatementApi.preview(Number(bank), file, mt940 ? null : m);
       setPreview(p); setMap(p.map);
     } catch (e) { a.setErr(e instanceof Error ? e.message : String(e)); setPreview(null); }
   };
   const doImport = () => {
-    if (!preview || !map || Object.keys(mErr).length) return;
-    void a.run(() => bankStatementApi.import(Number(bank), file!, map, note.trim() || null), 'Đã nhập sao kê.').then(s => { if (s) { onClose(); nav(`/bank-statements/${s.id}`); } });
+    if (!preview || (!map && !mt940) || Object.keys(mErr).length) return;
+    void a.run(() => bankStatementApi.import(Number(bank), file!, mt940 ? null : map, note.trim() || null), 'Đã nhập sao kê.').then(s => { if (s) { onClose(); nav(`/bank-statements/${s.id}`); } });
   };
   const opts = columnOptions(preview?.headers ?? [], 1);
-  const changed = !!preview && JSON.stringify(map) !== JSON.stringify(preview.map);
+  const changed = !!preview && !mt940 && JSON.stringify(map) !== JSON.stringify(preview.map);
   return (
     <Modal open={open} onClose={onClose} size="xl" title="Nhập sao kê ngân hàng"
-      description="Tệp .xlsx hoặc .csv tải từ ngân hàng điện tử. Hệ thống tự nhận dòng tiêu đề và các cột; giao dịch đã nhập trước đây được bỏ qua. Nhập sao kê không làm thay đổi số dư – chỉ để đối chiếu."
+      description="Tệp Excel (.xlsx, .xls), .csv hoặc MT940 (.sta, .940) tải từ ngân hàng điện tử. Hệ thống tự nhận dòng tiêu đề và các cột; giao dịch đã nhập trước đây được bỏ qua. Nhập sao kê không làm thay đổi số dư – chỉ để đối chiếu."
       footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button>
         {preview && !changed && <Button loading={a.busy} disabled={preview.lineCount === 0 || preview.errorCount > 0} icon={<Upload className="h-4 w-4" />} onClick={doImport}>
           Nhập {preview.lineCount} giao dịch</Button>}</>}>
@@ -68,15 +70,23 @@ function ImportDialog({ open, onClose, accountId }: { open: boolean; onClose: ()
             {accounts.map(b => <option key={b.id} value={b.id}>{b.accountCode} – {b.bankName} {b.accountNo}</option>)}
           </Select>
         </Field>
-        <Field label="Tệp sao kê" required hint="Tối đa 10 MB, 5.000 dòng. Tệp .xls cũ: mở bằng Excel, lưu lại dạng .xlsx">
-          <Input type="file" accept=".xlsx,.csv" onChange={e => { setFile(e.target.files?.[0] ?? null); setPreview(null); }} />
+        <Field label="Tệp sao kê" required hint="Tối đa 10 MB, 5.000 dòng. MT940: số tài khoản trong tệp phải là tài khoản đã chọn.">
+          <Input type="file" accept={STATEMENT_ACCEPT} onChange={e => { setFile(e.target.files?.[0] ?? null); setPreview(null); }} />
         </Field>
         <Field label="Ghi chú" className="sm:col-span-2"><Input value={note} maxLength={500} onChange={e => setNote(e.target.value)} /></Field>
       </div>
       <div className="mt-3"><Button variant="secondary" icon={<FileSpreadsheet className="h-4 w-4" />} onClick={() => void read(changed ? map : null)} disabled={!bank || !file}>
         {changed ? 'Đọc lại theo cột đã chọn' : 'Đọc tệp'}</Button></div>
 
-      {preview && map && <>
+      {preview && mt940 && (preview.statements ?? []).length > 0 && (
+        <div className="mt-5 rounded-lg border border-line p-3 text-sm">
+          <p className="font-medium">Sao kê MT940 · {preview.statements!.length} kỳ</p>
+          <ul className="mt-1 list-disc pl-5 text-ink-muted">{preview.statements!.map((st, i) => (
+            <li key={`${st.reference}-${i}`}>{st.reference} · TK {st.account} · {st.currency} · {st.lineCount} giao dịch
+              {st.opening != null && <> · đầu kỳ {fmtMoney(st.opening)}</>}{st.closing != null && <> · cuối kỳ {fmtMoney(st.closing)}</>}
+              {st.balanceMismatch && <span className="text-warning"> · số dư cuối kỳ của ngân hàng khác số dư cộng dồn</span>}</li>))}</ul>
+        </div>)}
+      {preview && map && !mt940 && <>
         <fieldset className="mt-5">
           <legend className="mb-2 text-sm font-medium">Cột của sao kê <span className="font-normal text-ink-muted">(trang “{preview.sheet}”, tiêu đề ở dòng {map.headerRow})</span></legend>
           {mErr.money && <Alert tone="danger" className="mb-2">{mErr.money}</Alert>}
@@ -95,6 +105,8 @@ function ImportDialog({ open, onClose, accountId }: { open: boolean; onClose: ()
           </div>
           {changed && <p className="mt-2 text-sm text-warning">Đã đổi cột – bấm “Đọc lại theo cột đã chọn” để kiểm tra trước khi nhập.</p>}
         </fieldset>
+      </>}
+      {preview && (map || mt940) && <>
 
         <div className="mt-4 grid gap-3 sm:grid-cols-4">
           <StatCard label="Giao dịch mới" value={String(preview.lineCount)} icon={<FileSpreadsheet className="h-5 w-5" />} hint={preview.fromDate ? `${fmtDate(preview.fromDate)} – ${fmtDate(preview.toDate!)}` : undefined} />
@@ -133,9 +145,11 @@ export function BankStatementListPage() {
   const q = useQuery({ queryKey: ['bank-statements', params], queryFn: () => bankStatementApi.list(params), placeholderData: keepPreviousData });
   const banks = useQuery({ queryKey: ['banks', 'all'], queryFn: () => bankApi.list(false) });
   const [open, setOpen] = useState(false);
+  const [connOpen, setConnOpen] = useState(false);
   const columns: Column<BankStatementListItem>[] = [
     { key: 'file', header: 'Tệp sao kê', cell: r => <div><Link to={`/bank-statements/${r.id}`} className="font-medium text-ink hover:underline" onClick={e => e.stopPropagation()}>{r.fileName}</Link><p className="text-xs text-ink-muted">{r.bankAccountCode} · {r.bankName}</p></div> },
     { key: 'period', header: 'Kỳ', cell: r => `${fmtDate(r.fromDate)} – ${fmtDate(r.toDate)}` },
+    { key: 'fmt', header: 'Nguồn', hideBelow: 'md', cell: r => <Badge tone={r.format === 'API' ? 'info' : 'neutral'}>{statementFormatLabel[r.format] ?? r.format}</Badge> },
     { key: 'lines', header: 'Giao dịch', align: 'right', cell: r => r.lineCount },
     { key: 'progress', header: 'Đối chiếu', cell: r => r.unmatched === 0 ? <Badge tone="success">Đã xử lý hết</Badge>
       : <span className="text-sm"><span className="font-medium text-warning">{r.unmatched} chưa ghép</span><span className="text-ink-muted"> · {r.matched} đã ghép{r.ignored ? ` · ${r.ignored} bỏ qua` : ''}</span></span> },
@@ -144,7 +158,9 @@ export function BankStatementListPage() {
   return (
     <>
       <PageHeader title="Đối chiếu sao kê ngân hàng" subtitle="Nhập sao kê, tự ghép với giao dịch đã ghi trong hệ thống; dòng chưa ghép thì lập phiếu thu, ghi phí / lãi hoặc bỏ qua."
-        actions={<Can perm={P.pay.bankManage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Nhập sao kê</Button></Can>} />
+        actions={<Can perm={P.pay.bankManage}>
+          <Button variant="secondary" icon={<PlugZap className="h-4 w-4" />} onClick={() => setConnOpen(true)}>Kết nối API ngân hàng</Button>
+          <Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Nhập sao kê</Button></Can>} />
       <Card>
         <div className="border-b border-line p-4">
           <Field label="Tài khoản" className="md:w-80">
@@ -157,10 +173,11 @@ export function BankStatementListPage() {
         <DataTable caption="Sao kê đã nhập" columns={columns} data={q.data} loading={q.isFetching} error={q.error} onRetry={() => q.refetch()} rowKey={r => r.id}
           onRowClick={r => nav(`/bank-statements/${r.id}`)}
           onPage={p => update({ page: p }, false)} onPageSize={s => update({ pageSize: s })}
-          empty={<EmptyState icon={<FileSpreadsheet className="h-6 w-6" />} title="Chưa nhập sao kê nào" description="Tải sao kê từ ngân hàng điện tử (.xlsx / .csv) rồi bấm Nhập sao kê." />}
+          empty={<EmptyState icon={<FileSpreadsheet className="h-6 w-6" />} title="Chưa nhập sao kê nào" description="Tải sao kê từ ngân hàng điện tử (Excel, .csv, MT940) rồi bấm Nhập sao kê, hoặc kết nối API ngân hàng để lấy tự động." />}
           mobileCard={r => <div><p className="font-medium">{r.fileName}</p><p className="text-xs text-ink-muted">{r.bankAccountCode} · {fmtDate(r.fromDate)} – {fmtDate(r.toDate)} · {r.unmatched} chưa ghép</p></div>} />
       </Card>
       <ImportDialog open={open} onClose={() => setOpen(false)} accountId={params.bankAccountId ? Number(params.bankAccountId) : undefined} />
+      <BankConnectionDialog open={connOpen} onClose={() => setConnOpen(false)} accountId={params.bankAccountId ? Number(params.bankAccountId) : undefined} />
     </>
   );
 }
@@ -258,7 +275,7 @@ export function BankStatementDetailPage() {
   const s = q.data;
   return (
     <>
-      <PageHeader title={s.fileName} subtitle={`${s.bankAccountCode} · ${s.bankName} ${s.bankAccountNo} · ${fmtDate(s.fromDate)} – ${fmtDate(s.toDate)}`}
+      <PageHeader title={s.fileName} subtitle={`${s.bankAccountCode} · ${s.bankName} ${s.bankAccountNo} · ${fmtDate(s.fromDate)} – ${fmtDate(s.toDate)} · ${statementFormatLabel[s.format] ?? s.format}`}
         meta={s.unmatched === 0 ? <Badge tone="success">Đã xử lý hết</Badge> : <Badge tone="warning">{s.unmatched} dòng chưa ghép</Badge>}
         actions={s.canManage && <>
           <Button variant="secondary" icon={<Wand2 className="h-4 w-4" />} loading={act.busy} onClick={() => void act.run(async () => {

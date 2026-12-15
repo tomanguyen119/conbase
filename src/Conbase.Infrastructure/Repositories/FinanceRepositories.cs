@@ -393,7 +393,7 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
     public Task<BankAccountRow?> BankAccountAsync(long tenantId, long id, bool forUpdate = false) =>
         FirstAsync<BankAccountRow?>($"""
             SELECT b.Id, b.CompanyId, b.AccountCode, cu.CurrencyCode, b.OpeningDate, b.MinimumBalance, b.Status, {Balance} AS Balance, {PendingOut} AS PendingOut,
-                   (SELECT COUNT(*) FROM pay.BankTransaction t WHERE t.BankAccountId = b.Id AND t.IsDeleted = 0) AS Transactions, b.AccountType
+                   (SELECT COUNT(*) FROM pay.BankTransaction t WHERE t.BankAccountId = b.Id AND t.IsDeleted = 0) AS Transactions, b.AccountType, b.AccountNo
             FROM pay.BankAccount b {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} JOIN core.Currency cu ON cu.Id = b.CurrencyId
             WHERE b.TenantId = @tenantId AND b.Id = @id AND b.IsDeleted = 0
             """, new { tenantId, id });

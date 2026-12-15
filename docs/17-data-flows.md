@@ -415,6 +415,14 @@ Còn thiếu: phân bổ tự động theo tỷ lệ (doanh thu / dư nợ vay t
 
 **Bảng kê thuế GTGT đầu ra:** chọn kỳ (≤ 1 năm) → hóa đơn trạng thái *Đã ghi sổ* có ngày hóa đơn trong kỳ, trong phạm vi dự án của người dùng → nhóm theo thuế suất, cộng nhóm và tổng; hóa đơn điều chỉnh ghi số có dấu với ghi chú hóa đơn gốc; hóa đơn hủy và hóa đơn đã bị thay thế không đưa vào. Dùng đối chiếu khi lập tờ khai 01/GTGT; việc phát hành / điều chỉnh hóa đơn điện tử với cơ quan thuế thực hiện ngoài hệ thống.
 
+## 28. Bảo lãnh dự thầu, sao kê .xls / MT940, kết nối API ngân hàng (V049)
+
+**Bảo lãnh dự thầu:** người phụ trách gói thầu ghi thư bảo lãnh ngân hàng phát hành (trước hạn nộp thầu) → `ctr.Guarantee` loại BID gắn `TenderPackageId` → hiện trong sổ bảo lãnh và trên gói thầu → tác vụ nhắc hạn (30 / 7 ngày / quá hạn) gửi người phụ trách gói và người ghi → khi có kết quả: trúng – nhận lại thư bảo lãnh dự thầu, bảo lãnh thực hiện hợp đồng ghi trên hợp đồng chủ đầu tư; trượt / hủy – nhận lại thư, *Giải tỏa*. Gói đã đóng mà còn bảo lãnh hiệu lực → cảnh báo trên gói và trên bảo lãnh. Không sinh bút toán.
+
+**Sao kê từ tệp:** tệp → nhận dạng theo đuôi và nội dung (Excel 2007+ / Excel 97-2003 / HTML / XML 2003 / văn bản tab / CSV / MT940) → MT940: kiểm tra tài khoản + loại tiền, mỗi dòng :61: + :86: thành một giao dịch (đối ứng, nội dung lấy từ trường con), số dư cộng dồn từ :60F:, so với :62F: → cùng bước loại trùng, kiểm tra số dư, nhập, tự ghép như V041 / V043; ghi `Format`.
+
+**Kết nối API ngân hàng:** quản trị tích hợp cấu hình (khóa mã hóa) → kế toán bấm *Lấy sao kê ngay* hoặc tác vụ nền 15 phút kiểm tra kết nối đến hạn → ghi lần lấy `RUNNING` → giải mã khóa ngay trước khi gọi, gọi cổng ngân hàng (https, chính sách gọi ra ngoài, nhiều trang) → kiểm tra tài khoản, loại tiền, ngày, số tiền → trong một giao dịch CSDL: khóa tài khoản, loại trùng, nhập sao kê `format = API`, tự ghép → lần lấy `OK` / `NO_NEW`, cập nhật kết nối; mọi lỗi → `FAILED` + lời nhắn ngắn (không khóa, không nội dung phản hồi), không nhập dòng nào. Lấy sao kê không làm đổi số dư sổ sách: tiền chỉ ghi qua phiếu thu / chi như trước.
+
 ## 26. Tài sản: vị trí kho, hợp đồng, thanh lý, kiểm kê (V047)
 
 **Vòng đời:** thêm tài sản (gắn hợp đồng mua / thuê, chọn kho nhận) → `RECEIVE` vào kho → *Chuyển kho* (`TRANSFER`) khi không điều động → *Điều động* tới dự án: rời kho (`CurrentWarehouseId` = NULL) → *Thu hồi* chọn kho nhận (`RETURN`) hoặc không về kho. Ngày nhập / chuyển không được trước lần di chuyển gần nhất.

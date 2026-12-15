@@ -20,8 +20,11 @@ public sealed class CrmController(CrmService svc) : ApiControllerBase
 }
 
 [Route("api/tenders")]
-public sealed class TendersController(TenderService svc, TenderResultService results) : ApiControllerBase
+public sealed class TendersController(TenderService svc, TenderResultService results, Conbase.Application.Contracts.GuaranteeService guarantees) : ApiControllerBase
 {
+    /// <summary>Records a bid bond for the package (listed in /api/guarantees?tenderPackageId=…).</summary>
+    [HttpPost("{id:long}/bid-bonds")] public async Task<ActionResult<ApiResponse<Conbase.Application.Contracts.GuaranteeDetail>>> AddBidBond(long id,
+        Conbase.Application.Contracts.BidBondInput input) => Created(await guarantees.AddBidBondAsync(id, input));
     [HttpGet("results")] public async Task<ActionResult<ApiResponse<TenderResultsReport>>> Results([FromQuery] TenderResultQuery q) => Ok(await results.ReportAsync(q));
     [HttpGet("{id:long}/history")] public async Task<ActionResult<ApiResponse<IReadOnlyList<TenderHistoryDto>>>> History(long id) => Ok(await results.HistoryAsync(id));
     [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<TenderListItem>>>> List([FromQuery] TenderQuery q) => Ok(await svc.ListAsync(q));

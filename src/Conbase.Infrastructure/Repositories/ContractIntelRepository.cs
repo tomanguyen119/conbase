@@ -358,7 +358,9 @@ public sealed class ContractIntelRepository(IDbSession db) : RepositoryBase(db),
               AND (EXISTS (SELECT 1 FROM ctr.Obligation o WHERE o.CompanyId = co.Id AND o.Status = N'OPEN' AND o.IsDeleted = 0 AND o.DueDate IS NOT NULL)
                    OR EXISTS (SELECT 1 FROM ctr.ContractEvent e WHERE e.CompanyId = co.Id AND e.Status = N'RECORDED' AND e.IsDeleted = 0 AND e.NoticeDueDate IS NOT NULL)
                    OR EXISTS (SELECT 1 FROM ctr.Guarantee g JOIN ctr.Contract c ON c.Id = g.ContractId
-                              WHERE c.CompanyId = co.Id AND c.IsDeleted = 0 AND g.Status = N'ACTIVE'))
+                              WHERE c.CompanyId = co.Id AND c.IsDeleted = 0 AND g.Status = N'ACTIVE')
+                   OR EXISTS (SELECT 1 FROM ctr.Guarantee g JOIN tnd.TenderPackage tp ON tp.Id = g.TenderPackageId
+                              WHERE g.ContractId IS NULL AND tp.CompanyId = co.Id AND tp.IsDeleted = 0 AND g.Status = N'ACTIVE'))
             """)).Select(r => (r.TenantId, r.CompanyId)).ToList();
 
     private sealed record DueObligationDb(long Id, long TenantId, long CompanyId, long ContractId, string ContractNo, long ProjectId, string Title,

@@ -210,8 +210,56 @@ async function pick(scope, label, text) {
     await d.getByRole('button', { name: 'Hủy' }).click();
     step(`balance ${acc.balance.toLocaleString('vi-VN')} (receipts + fee only; ignored line moves nothing); same file again → 4 already imported, nothing to import`);
 
+    // ---- 4b. MT940 file of the same account; then a bank API connection (no real bank here: the fetch fails cleanly) -------------
+    const yy = d8 => d8.slice(2).replace(/-/g, '');
+    const iso = today.toISOString().slice(0, 10);
+    const mtRef = `FTM${run}`;
+    const mt = [':20:STMT' + run, `:25:VCBVVNVX/${bank.accountNo}`, ':28C:1/1', `:60F:C${yy(iso)}VND3183500,`,
+      `:61:${yy(iso)}${yy(iso).slice(2)}C500000,NTRF${mtRef}//${mtRef}`, `:86:/ORDP//NAME/${customer.toUpperCase()}/REMI/TAM UNG`,
+      `:62F:C${yy(iso)}VND3683500,`].join('\r\n');
+    const mtFile = path.join(OUT, '..', `vcb-${run}.sta`);
+    fs.writeFileSync(mtFile, mt);
+    await page.getByRole('button', { name: 'Nhập sao kê' }).click();
+    await d.getByLabel('Tệp sao kê').setInputFiles(mtFile);
+    await d.getByRole('button', { name: 'Đọc tệp' }).click();
+    await d.getByText(/Sao kê MT940 · 1 kỳ/).waitFor();
+    assert(await d.getByText('Cột của sao kê').count() === 0, 'MT940 has fixed fields: no column choice');
+    await d.getByText(/Số dư trên tệp khớp từng dòng/).waitFor();
+    await shot(page, 'bs-05-mt940');
+    await d.getByRole('button', { name: 'Nhập 1 giao dịch' }).click();
+    await page.getByRole('heading', { name: `vcb-${run}.sta`, level: 1 }).waitFor();
+    await page.getByText(/· MT940/).first().waitFor();
+    fs.rmSync(mtFile, { force: true });
+    step('MT940 (.sta): read without column mapping, account checked, balances consistent, imported with its format');
+
+    await page.goto(`${BASE}/bank-statements?bankAccountId=${bank.id}`);
+    await page.getByRole('button', { name: 'Kết nối API ngân hàng' }).click();
+    const cd = page.getByRole('dialog', { name: 'Kết nối API ngân hàng' });
+    await cd.getByLabel('Chuẩn kết nối').selectOption('CONBASE_JSON');
+    await cd.getByLabel(/Địa chỉ API/).fill('http://bank-gateway.example.vn/v1');
+    await cd.getByRole('button', { name: 'Lưu kết nối' }).click();
+    await cd.getByText('Địa chỉ phải bắt đầu bằng https://').waitFor();
+    await cd.getByText('Nhập khóa bí mật (API key / token) do ngân hàng cấp.').waitFor();
+    await cd.getByLabel(/Địa chỉ API/).fill('https://bank-gateway.example.vn/v1');
+    await cd.getByLabel(/Khóa bí mật/).fill('e2e-not-a-real-key');
+    await cd.getByLabel(/Bật kết nối/).check();
+    await cd.getByRole('button', { name: 'Lưu kết nối' }).click();
+    await page.getByText('Đã lưu kết nối ngân hàng.').waitFor();
+    await cd.getByText('Đã lưu (không hiển thị lại). Để trống để giữ nguyên.').waitFor();
+    assert(await cd.getByLabel(/Khóa bí mật/).inputValue() === '', 'secret never shown again');
+    const conns = await api(token, 'GET', '/api/bank-connections');
+    const conn = conns.find(x => x.bankAccountId === bank.id);
+    assert(conn && conn.hasSecret && !JSON.stringify(conns).includes('e2e-not-a-real-key'), 'secret stored, never returned');
+    await cd.getByRole('button', { name: 'Lấy sao kê ngay' }).click();
+    await cd.getByText(/Lấy sao kê không thành công/).waitFor({ timeout: 60_000 });
+    assert(!(await cd.innerText()).includes('e2e-not-a-real-key'), 'failure message carries no secret');
+    await cd.getByText('Lịch sử lấy sao kê').waitFor();
+    await shot(page, 'bs-06-connection', true);
+    await cd.getByRole('button', { name: 'Đóng' }).last().click();
+    step('bank connection: https + secret required, secret write-only, a failed fetch is recorded with a message and changes nothing');
+
     // ---- 5. mobile ----------------------------------------------------------------------------------------------------------------
-    const st = (await api(token, 'GET', `/api/bank-statements?bankAccountId=${bank.id}`)).items[0];
+    const st = (await api(token, 'GET', `/api/bank-statements?bankAccountId=${bank.id}`)).items.find(x => x.fileName === `saoke-${run}.csv`);
     const m = await browser.newContext({ ...devices['iPhone 13'], locale: 'vi-VN' });
     const mp = await m.newPage(); watch(mp, 'mobile');
     await login(mp);

@@ -106,7 +106,7 @@ public sealed record BankAccountDto(long Id, string AccountCode, string BankName
 public sealed record BankAccountInput(string AccountCode, string? BankName, string? BankBranch, string? AccountNo, string AccountName, string CurrencyCode,
     decimal OpeningBalance, DateOnly OpeningDate, decimal MinimumBalance, string? RowVersion = null, string? AccountType = null);
 public sealed record BankAccountRow(long Id, long CompanyId, string AccountCode, string CurrencyCode, DateOnly OpeningDate, decimal MinimumBalance, string Status,
-    decimal Balance, decimal PendingOut, int Transactions, string AccountType)
+    decimal Balance, decimal PendingOut, int Transactions, string AccountType, string AccountNo)
 {
     public decimal Available => Balance - MinimumBalance - PendingOut;
 }

@@ -201,6 +201,57 @@ public sealed class HrOnlineSyncScheduler(IServiceScopeFactory scopes, JobOption
 }
 
 /// <summary>
+/// Bank connections with a schedule: every 15 minutes, fetches each active connection whose interval has elapsed (BankConnectionService), one
+/// connection per DI scope under the system identity of its company. A failure is recorded on the connection's run history and never stops the others.
+/// Connections without an interval are only fetched by hand.
+/// </summary>
+public sealed class BankConnectionScheduler(IServiceScopeFactory scopes, JobOptions job, ILogger<BankConnectionScheduler> logger) : BackgroundService
+{
+    public static readonly TimeSpan Interval = TimeSpan.FromMinutes(15);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!job.Enabled) return;
+        if (!await JobOptions.DelayAsync(TimeSpan.FromMinutes(2), stoppingToken)) return;
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try { await RunOnceAsync(stoppingToken); }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception ex) { logger.LogError(ex, "Bank connection scheduler failed"); }
+            if (!await JobOptions.DelayAsync(Interval, stoppingToken)) return;
+        }
+    }
+
+    public async Task<int> RunOnceAsync(CancellationToken ct)
+    {
+        IReadOnlyList<Conbase.Application.Finance.DueBankConnection> due;
+        using (var scope = scopes.CreateScope())
+        {
+            var repo = scope.ServiceProvider.GetRequiredService<Conbase.Application.Finance.IBankConnectionRepository>();
+            var clock = scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.IClock>();
+            due = await repo.DueAsync(clock.UtcNow);
+        }
+        var ran = 0;
+        foreach (var c in due)
+        {
+            ct.ThrowIfCancellationRequested();
+            using var scope = scopes.CreateScope();
+            scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.SystemActor>().ActFor(c.TenantId, c.CompanyId);
+            try
+            {
+                await scope.ServiceProvider.GetRequiredService<Conbase.Application.Finance.BankConnectionService>().RunScheduledAsync(c.Id);
+                ran++;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex, "Scheduled bank fetch failed for connection {ConnectionId} (tenant {TenantId})", c.Id, c.TenantId);
+            }
+        }
+        return ran;
+    }
+}
+
+/// <summary>
 /// Cost Intelligence: every 6 hours each ACTIVE project gets its daily profit snapshot (once per day) and an anomaly scan. Runs per project in its own
 /// scope as the anonymous system actor, so a failure in one tenant never stops the others and no user permission is borrowed.
 /// </summary>

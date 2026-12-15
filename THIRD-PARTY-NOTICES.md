@@ -33,3 +33,12 @@ Bộ đọc IFC phía máy chủ (`src/Conbase.Application/Bim/IfcStepReader.cs`
 | ClosedXML | 0.104.2 | MIT | Ghi tệp Excel xuất (đã dùng ở Api, nay thêm vào Infrastructure) | Giữ thông báo bản quyền |
 | DocumentFormat.OpenXml (Open XML SDK) | 3.1.1 | MIT | Điền số liệu vào mẫu Excel của người dùng (giữ định dạng/công thức/biểu đồ) | Giữ thông báo bản quyền |
 | PdfPig (UglyToad.PdfPig) | 0.1.16 | Apache-2.0 | Dựng tệp PDF (`PdfDocumentBuilder`) | Giữ thông báo bản quyền và NOTICE nếu có |
+
+## Sao kê ngân hàng .xls (V049, máy chủ)
+
+| Thư viện | Phiên bản | Giấy phép | Cách dùng | Nghĩa vụ |
+|---|---|---|---|---|
+| ExcelDataReader | 3.7.0 | MIT | Đọc tệp Excel 97-2003 (BIFF, `.xls`) của sao kê ngân hàng; chỉ đọc, không có phụ thuộc khác | Giữ thông báo bản quyền |
+| System.Text.Encoding.CodePages | (đi kèm .NET 8) | MIT | Bảng mã cũ (Windows-1258…) của tệp .xls / .csv | Giữ thông báo bản quyền |
+
+Bộ đọc MT940 (`src/Conbase.Application/Finance/Mt940Parser.cs`) và bộ đọc HTML / XML Spreadsheet 2003 mang đuôi .xls là mã của Conbase.

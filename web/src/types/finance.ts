@@ -286,17 +286,41 @@ export interface StatementBalanceCheck {
 export interface StatementPreview {
   sheet: string; map: StatementColumnMap | null; headers: string[]; sample: StatementLineDraft[]; lineCount: number; inCount: number; inAmount: number;
   outCount: number; outAmount: number; fromDate: string | null; toDate: string | null; duplicateCount: number; errors: { rowNo: number; message: string }[];
-  errorCount: number; balances?: StatementBalanceCheck | null;
+  errorCount: number; balances?: StatementBalanceCheck | null; format?: StatementFormat; statements?: Mt940Statement[] | null;
+}
+/** What a statement was read from; API = fetched through a bank connection. */
+export type StatementFormat = 'XLSX' | 'XLS' | 'CSV' | 'MT940' | 'API';
+/** One :20: block of an MT940 file (accounts and balances as the bank wrote them). */
+export interface Mt940Statement {
+  reference: string; account: string; currency: string; opening: number | null; openingDate: string | null; closing: number | null; closingDate: string | null;
+  lineCount: number; balanceMismatch: boolean;
 }
 export interface BankStatementListItem {
   id: number; bankAccountId: number; bankAccountCode: string; bankName: string; fileName: string; fromDate: string; toDate: string; lineCount: number;
-  matched: number; ignored: number; unmatched: number; skippedDuplicates: number; importedAt: string; importedByName: string | null;
+  matched: number; ignored: number; unmatched: number; skippedDuplicates: number; importedAt: string; importedByName: string | null; format: StatementFormat;
 }
 export interface BankStatementDetail {
   id: number; bankAccountId: number; bankAccountCode: string; bankName: string; bankAccountNo: string; accountType: string; fileName: string; fromDate: string;
   toDate: string; lineCount: number; skippedDuplicates: number; note: string | null; importedAt: string; importedByName: string | null; matched: number;
   ignored: number; unmatched: number; inAmount: number; outAmount: number; unmatchedIn: number; unmatchedOut: number; canManage: boolean; canReceive: boolean;
   openingBalance: number | null; closingBalance: number | null; balanceDate: string | null; bookBalance: number | null; balanceDifference: number | null;
+  format: StatementFormat;
+}
+/** A bank's API able to send statements (contract v1 or a bank-specific adapter). */
+export interface BankProviderDto { code: string; name: string; description: string; needsBaseUrl: boolean; needsSecret: boolean; usesClientId: boolean }
+/** Connection of one bank account to its bank's API. The secret is write-only: only hasSecret / secretHint come back. */
+export interface BankConnectionDto {
+  id: number; bankAccountId: number; bankAccountCode: string; bankName: string; accountNo: string; providerCode: string; providerName: string | null;
+  baseUrl: string | null; clientId: string | null; hasSecret: boolean; secretHint: string | null; syncIntervalMinutes: number | null; lookbackDays: number;
+  isActive: boolean; lastSyncAt: string | null; lastSyncStatus: 'OK' | 'NO_NEW' | 'FAILED' | null; lastSyncMessage: string | null; rowVersion: string;
+}
+export interface BankConnectionInput {
+  bankAccountId: number; providerCode: string; baseUrl: string | null; clientId: string | null; secret: string | null; syncIntervalMinutes: number | null;
+  lookbackDays: number; isActive: boolean; rowVersion: string | null;
+}
+export interface BankConnectionRunDto {
+  id: number; triggerKind: 'MANUAL' | 'SCHEDULE'; startedAt: string; finishedAt: string | null; status: 'RUNNING' | 'OK' | 'NO_NEW' | 'FAILED'; fromDate: string;
+  toDate: string; lineCount: number; duplicates: number; matched: number; statementId: number | null; message: string | null; createdByName: string | null;
 }
 /** One posted movement of the cash / bank book with the balance after it. */
 export interface BankBookLine {

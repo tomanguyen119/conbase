@@ -23,7 +23,7 @@ export const navGroups: NavGroup[] = [
     { to: '/crm', label: 'Cơ hội kinh doanh', icon: Target, perms: [P.crm.view], keywords: 'crm khach hang' },
     { to: '/tenders', label: 'Gói thầu', icon: Gavel, perms: [P.tnd.view], keywords: 'dau thau ho so moi thau bid no-bid' },
     { to: '/contracts/revenue', label: 'Hợp đồng chủ đầu tư', icon: HandCoins, perms: [P.ctr.view], keywords: 'hop dong doanh thu dau ra tong thau' },
-    { to: '/guarantees', label: 'Chứng thư bảo lãnh', icon: ShieldCheck, perms: [P.ctr.view], keywords: 'bao lanh du thau thuc hien hop dong tam ung bao hanh ngan hang het han gia han giai toa' },
+    { to: '/guarantees', label: 'Chứng thư bảo lãnh', icon: ShieldCheck, perms: [P.ctr.view, P.tnd.view], keywords: 'bao lanh du thau thuc hien hop dong tam ung bao hanh ngan hang het han gia han giai toa' },
     { to: '/acceptances/investor', label: 'Xác nhận giá trị hoàn thành', icon: ClipboardSignature, perms: [P.acp.view], keywords: 'nghiem thu chu dau tu khoi luong luy ke' },
     { to: '/payment-claims/investor', label: 'Đề nghị thanh toán chủ đầu tư', icon: Receipt, perms: [P.acp.claimView], keywords: 'tam ung thanh toan quyet toan thu tien' },
     { to: '/ar-invoices', label: 'Hóa đơn bán ra', icon: FileText, perms: [P.fin.receivableView], keywords: 'hoa don gtgt vat dau ra xuat hoa don khach hang chu dau tu' },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { expiryHint, extendFormErrors, guaranteeDirection, type ExtendForm } from '../modules/contracts/guarantees';
+import { bidBondErrors, CLOSED_TENDER, expiryHint, extendFormErrors, guaranteeDirection, guaranteeOwner, type BidBondForm, type ExtendForm } from '../modules/contracts/guarantees';
 import { groupOfPath, navGroups } from '../layouts/navigation';
 import { guaranteeStatus } from '../utils/labels';
 
@@ -44,5 +44,36 @@ describe('guarantee register wiring', () => {
   it('labels both directions and every status', () => {
     expect(Object.keys(guaranteeDirection).sort()).toEqual(['COST', 'REVENUE']);
     expect(Object.keys(guaranteeStatus).sort()).toEqual(['ACTIVE', 'CLAIMED', 'EXPIRED', 'RELEASED']);
+  });
+});
+
+describe('bid bonds of a tender package', () => {
+  const tender = { bidSecurityAmount: 50_000_000, submissionDeadline: '2026-12-20T09:00:00' };
+  const bond = (p: Partial<BidBondForm> = {}): BidBondForm => ({ issuingBank: 'VCB', guaranteeNo: 'BL-01', amount: '', issueDate: today, expiryDate: '2027-03-20', ...p });
+
+  it('accepts a bond valid past the deadline, defaulting to the bid security', () => {
+    expect(bidBondErrors(bond(), tender, today)).toEqual({});
+    expect(bidBondErrors(bond({ amount: '60.000.000' }), tender, today)).toEqual({});
+  });
+
+  it('mirrors the server rules', () => {
+    expect(bidBondErrors(bond({ issuingBank: ' ', guaranteeNo: '' }), tender, today)).toMatchObject({ issuingBank: expect.any(String), guaranteeNo: expect.any(String) });
+    expect(bidBondErrors(bond({ issueDate: '2026-12-16' }), tender, today).issueDate).toMatch(/tương lai/);
+    expect(bidBondErrors(bond({ expiryDate: '2026-12-19' }), tender, today).expiryDate).toMatch(/đóng thầu/);
+    expect(bidBondErrors(bond({ expiryDate: '2026-12-01' }), tender, today).expiryDate).toMatch(/phát hành/);
+    expect(bidBondErrors(bond({ amount: '40000000' }), tender, today).amount).toMatch(/bảo đảm dự thầu/);
+    expect(bidBondErrors(bond({ amount: '1,5' }), tender, today).amount).toBeDefined();
+    expect(bidBondErrors(bond(), { bidSecurityAmount: 0, submissionDeadline: null }, today).amount).toMatch(/Nhập giá trị/);
+  });
+
+  it('links a bid bond to its package and a contract guarantee to its contract', () => {
+    expect(guaranteeOwner({ contractId: null, contractNo: null, tenderPackageId: 7, tenderPackageCode: 'GT-01' })).toEqual({ kind: 'tender', label: 'Gói thầu GT-01', to: '/tenders/7' });
+    expect(guaranteeOwner({ contractId: 3, contractNo: 'HĐ-3', tenderPackageId: null, tenderPackageCode: null })).toEqual({ kind: 'contract', label: 'HĐ-3', to: '/contracts/3?tab=guarantees' });
+    expect(CLOSED_TENDER).toEqual(['WON', 'LOST', 'CANCELLED']);
+  });
+
+  it('shows the register to tender staff as well as contract staff', () => {
+    const item = navGroups.flatMap(g => g.items).find(i => i.to === '/guarantees');
+    expect(item?.perms).toEqual(['ctr.contract.view', 'tnd.package.view']);
   });
 });

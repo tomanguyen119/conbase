@@ -249,6 +249,20 @@ public sealed class ExpenseRequestsController(ExpenseRequestService svc) : ApiCo
     public async Task<ActionResult<ApiResponse<ExpenseRequestDetail>>> Cancel(long id, Conbase.Application.Rfqs.ReasonInput input) => Ok(await svc.CancelAsync(id, input));
 }
 
+/// <summary>Bank connections: fetch an account's transactions from a bank API into statements (same matching as imported files).</summary>
+[Route("api/bank-connections")]
+public sealed class BankConnectionsController(BankConnectionService svc) : ApiControllerBase
+{
+    [HttpGet("providers")] public async Task<ActionResult<ApiResponse<IReadOnlyList<BankProviderDto>>>> Providers() => Ok(await svc.ProvidersAsync());
+    [HttpGet] public async Task<ActionResult<ApiResponse<IReadOnlyList<BankConnectionDto>>>> List() => Ok(await svc.ListAsync());
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<BankConnectionDto>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpGet("{id:long}/runs")] public async Task<ActionResult<ApiResponse<IReadOnlyList<BankConnectionRunDto>>>> Runs(long id) => Ok(await svc.RunsAsync(id));
+    /// <summary>Creates or updates the connection of input.BankAccountId (one per account). The secret is write-only.</summary>
+    [HttpPost] public async Task<ActionResult<ApiResponse<BankConnectionDto>>> Save(BankConnectionInput input) => Ok(await svc.SaveAsync(input));
+    /// <summary>Fetches now; a failed fetch is a run with status FAILED (200), not an error.</summary>
+    [HttpPost("{id:long}/sync")] public async Task<ActionResult<ApiResponse<BankConnectionRunDto>>> Sync(long id) => Ok(await svc.SyncAsync(id));
+}
+
 /// <summary>Bank statement import and matching (đối chiếu sao kê). The file is read only to build lines; balances change only through documents.</summary>
 [Route("api/bank-statements")]
 public sealed class BankStatementsController(BankStatementService svc) : ApiControllerBase

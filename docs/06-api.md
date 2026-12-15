@@ -328,15 +328,35 @@ Mọi lệnh ghi trả lại chi tiết hồ sơ. `POST /api/payment-claims/{id}
 | GET | `/lines/{lineId}/candidates` – giao dịch chưa ghép cùng tài khoản / chiều / số tiền trong ±10 ngày; với tiền vào: gợi ý khách hàng (tài khoản đối ứng, mã số thuế, tên) và công nợ (số công nợ / hồ sơ thanh toán trong nội dung, hoặc cùng khách hàng và đúng số còn phải thu) | `pay.bank.view` |
 | POST | `/lines/{lineId}/match` `{bankTransactionId}`, `/unmatch`, `/ignore` `{reason}`, `/restore` | `pay.bank.manage` |
 
+V049: tệp nhận `.xlsx`, `.xls` (Excel 97-2003, hoặc bảng HTML / XML Spreadsheet 2003 / văn bản phân tách tab mà ngân hàng lưu đuôi .xls – nhận theo nội dung), `.csv`, MT940 (`.sta`, `.mt940`, `.940`, `.txt`; bỏ qua các cột tùy chọn). Bản xem trước trả thêm `format` (`XLSX` / `XLS` / `CSV` / `MT940`) và với MT940 `statements` `[{reference, account, currency, opening, openingDate, closing, closingDate, lineCount, balanceMismatch}]`; danh sách / chi tiết trả `format` (thêm `API` cho sao kê lấy qua kết nối). MT940 của tài khoản khác hoặc loại tiền khác → 400; nội dung không phải MT940 / không phải bảng tính → 400.
+
 Lập chứng từ từ dòng: `POST /api/receipt-vouchers` và `POST /api/bank-accounts/{id}/transactions` nhận thêm `statementLineId` – tài khoản, ngày, (chiều) và số tiền phải đúng của dòng; để trống số tham chiếu thì lấy của dòng. Mã lỗi: 400 (tệp / cột / dòng không đọc được, không đúng dòng sao kê); 422 `STATEMENT_NO_NEW_LINES`, `STATEMENT_LINE_RESOLVED`, `STATEMENT_MISMATCH`, `STATEMENT_HAS_MATCHES`, `INVALID_STATUS`; 409 `CONCURRENCY_CONFLICT`.
+
+## Kết nối API ngân hàng – `/api/bank-connections` (V049)
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/providers` – chuẩn kết nối có sẵn `[{code, name, description, needsBaseUrl, needsSecret, usesClientId}]` (hiện có `CONBASE_JSON`) | `pay.bank.view` |
+| GET | `/`, `/{id}` – kết nối của các tài khoản ngân hàng: chuẩn, địa chỉ, client ID, `hasSecret`, `secretHint` (che), lịch, lấy lùi, bật / tắt, lần lấy gần nhất; **không bao giờ trả khóa bí mật** | như trên |
+| GET | `/{id}/runs` – 50 lần lấy gần nhất | như trên |
+| POST | `/` `{bankAccountId, providerCode, baseUrl?, clientId?, secret?, syncIntervalMinutes?, lookbackDays?, isActive, rowVersion?}` – tạo / sửa kết nối của tài khoản (chỉ tài khoản loại BANK). Khóa bắt buộc khi tạo và khi đổi máy chủ / chuẩn; để trống = giữ khóa đã lưu | `pay.bank.manage` + `core.integration.manage` |
+| POST | `/{id}/sync` – lấy ngay: kỳ = từ ngày cuối của sao kê gần nhất trừ số ngày lấy lùi (lần đầu 30 ngày), tối đa 92 ngày, không trước ngày mở tài khoản, đến hôm nay; giao dịch mới thành sao kê `format = API` (loại trùng, kiểm tra số dư, tự ghép như tệp). Lỗi phía ngân hàng / dữ liệu sai trả **200** với lần lấy `FAILED` và lời nhắn (không nhập dòng nào) | `pay.bank.manage` |
+
+Mã lỗi: 422 `CONNECTION_INACTIVE` (kết nối đang tắt), `CONNECTOR_MISSING` (chuẩn đã cấu hình không còn trong bản ứng dụng); 409 `CONCURRENCY_CONFLICT`; 400 địa chỉ không phải https / trỏ vào mạng nội bộ, thiếu khóa, lịch ngoài 60–10.080 phút, lấy lùi ngoài 0–31 ngày. Nhật ký `pay.BankConnection`: CREATE / UPDATE (không chứa khóa) / SYNC. Tác vụ nền 15 phút một lần lấy các kết nối bật có lịch đã đến hạn.
+
+**Chuẩn kết nối Conbase v1 (`CONBASE_JSON`)** – cổng của ngân hàng hoặc bộ chuyển đổi nội bộ trả:
+`GET {baseUrl}/accounts/{accountNo}/transactions?from=yyyy-MM-dd&to=yyyy-MM-dd&page=n`, tiêu đề `Authorization: Bearer {khóa}`, `X-Client-Id: {client ID}` (nếu có) →
+`{ "accountNo": "...", "currency": "VND", "items": [ { "date": "yyyy-MM-dd", "direction": "IN|OUT" (hoặc C/CR/CREDIT, D/DR/DEBIT), "amount": 1000000, "reference": "...", "description": "...", "counterpartyName": "...", "counterpartyAccount": "...", "balance": 5000000 } ], "nextPage": 2 | null }`.
+Số tài khoản và loại tiền phải trùng tài khoản trong hệ thống; số tiền > 0, nguyên đồng với VND; ngày trong kỳ yêu cầu; tối đa 100 trang, 5.000 giao dịch mỗi lần. Bộ chuyển đổi riêng của từng ngân hàng là một `IBankApiConnector` mới, cần đặc tả / hợp đồng API của ngân hàng đó.
 
 ## Sổ chứng thư bảo lãnh – `/api/guarantees`
 | Method | Đường dẫn | Quyền |
 |---|---|---|
-| GET | `/api/guarantees[?projectId=&partnerId=&contractId=&direction=REVENUE\|COST&guaranteeType=&status=&attention=true&search=&sort=]` – mặc định bảo lãnh còn hiệu lực trước, gần hết hạn trước; `attention` = còn hiệu lực và hết hạn trong 30 ngày hoặc đã quá hạn | `ctr.contract.view` (+ phạm vi dự án) |
+| GET | `/api/guarantees[?projectId=&partnerId=&contractId=&tenderPackageId=&direction=REVENUE\|COST&guaranteeType=&status=&attention=true&search=&sort=]` – mặc định bảo lãnh còn hiệu lực trước, gần hết hạn trước; `attention` = còn hiệu lực và hết hạn trong 30 ngày hoặc đã quá hạn | `ctr.contract.view` (+ phạm vi dự án) |
 | GET | `/summary` (số đang hiệu lực, tổng công ty phát hành / nhận từ đối tác, số sắp hết hạn / quá hạn), `/{id}` (kèm lịch sử sửa đổi, `canManage`) | như trên |
 | POST | `/{id}/release` `{note?, date?}`; `/{id}/claim` `{note (bắt buộc), date?}` – chỉ trong thời hạn; `/{id}/expire` `{note?}` – chỉ khi đã quá ngày hết hạn | `ctr.contract.manage` (+ phạm vi) |
 | POST | `/{id}/extend` `{amendmentNo?, amendmentDate?, newExpiryDate?, newAmount?, note?}` – hết hạn không lùi, giá trị > 0 nguyên đồng, phải có thay đổi; bảo lãnh đã hết hạn hoặc hợp đồng đã hủy → 422 | như trên |
+
+V049 – bảo lãnh dự thầu: `POST /api/tenders/{id}/bid-bonds` `{issuingBank, guaranteeNo, amount?, issueDate, expiryDate}` (`tnd.package.manage`) – trống giá trị = mức bảo đảm dự thầu của gói, không được thấp hơn mức đó; hết hạn không trước thời điểm đóng thầu; trùng ngân hàng + số → 400; gói đã trúng / trượt / hủy → 422 `TENDER_CLOSED`; nhật ký `ADD_BID_BOND`. Trong sổ: `contractId` = null, có `tenderPackageId`, `tenderPackageCode`, `tenderPackageName`, `tenderStatus`; đối tác = bên mời thầu, dự án khi gói có dự án. Người chỉ có `tnd.package.view` xem được bảo lãnh dự thầu; gia hạn bảo lãnh của gói đã trượt / hủy → 422. Nhắc hạn gửi người phụ trách gói thầu và người ghi bảo lãnh.
 
 Chỉ thao tác trên bảo lãnh còn hiệu lực (`GUARANTEE_CLOSED`). Dự án ngoài phạm vi → 404. Mọi thay đổi ghi nhật ký (`ctr.Guarantee`: RELEASE / CLAIM / EXPIRE / EXTEND). Nhắc hạn: tác vụ hệ thống 12 giờ một lần (cùng tác vụ nhắc nghĩa vụ hợp đồng) gửi thông báo cho người phụ trách hợp đồng (không có thì người lập) và người ghi bảo lãnh, mỗi mốc một lần: còn 30 ngày, còn 7 ngày, quá hạn chưa đóng.
 

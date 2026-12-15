@@ -23,6 +23,7 @@ import { InstanceTimeline } from '../../modules/workflow/InstanceTimeline';
 import { ContractFormDialog, type ContractPreset } from '../contracts/ContractPages';
 import { BidTab, PricingTab, RequirementsTab } from '../../modules/tenderintel/TenderIntelTabs';
 import { TenderHistoryCard } from './TenderResultsPage';
+import { TenderBidBondsCard } from '../contracts/GuaranteePages';
 import { fmtCompactMoney, fmtDate, fmtDateTime, fmtMoney, fmtNumber, parseNumber } from '../../utils/format';
 import { awardStatus, contractType, taskStatus, tenderStatus } from '../../utils/labels';
 
@@ -337,6 +338,7 @@ export function TenderDetailPage() {
           )}
         </Card>
         <TenderHistoryCard tenderId={t.id} />
+        <TenderBidBondsCard tender={t} />
       </div>}
       </div>
       <TenderForm open={dlg === 'edit'} onClose={close} t={t} onSaved={set} />

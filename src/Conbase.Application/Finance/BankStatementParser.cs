@@ -176,9 +176,13 @@ public static class BankStatementParser
     }
 
     /// <summary>Checks the running balances of the lines in file order; null when the file has no balance column.</summary>
-    public static StatementBalanceCheck? CheckBalances(StatementColumnMap? map, IReadOnlyList<StatementLineDraft> lines)
+    public static StatementBalanceCheck? CheckBalances(StatementColumnMap? map, IReadOnlyList<StatementLineDraft> lines) =>
+        CheckBalances(map?.BalanceColumn is not null, lines);
+
+    /// <param name="hasBalances">The source gives a running balance per line (a balance column, MT940, a bank API).</param>
+    public static StatementBalanceCheck? CheckBalances(bool hasBalances, IReadOnlyList<StatementLineDraft> lines)
     {
-        if (map?.BalanceColumn is null || lines.Count == 0) return null;
+        if (!hasBalances || lines.Count == 0) return null;
         var missing = lines.Count(l => l.Balance is null);
         if (missing > 0) return new StatementBalanceCheck(false, null, null, null, null, lines.First(l => l.Balance is null).RowNo, missing);
         static decimal Signed(StatementLineDraft l) => l.Direction == "IN" ? l.Amount : -l.Amount;

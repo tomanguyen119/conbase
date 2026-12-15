@@ -1,6 +1,7 @@
 import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
 import type {
+  BankConnectionDto, BankConnectionInput, BankConnectionRunDto, BankProviderDto,
   CashCountDetail, CashCountInput, CashCountListItem, CashVoucherAllocationLine, CashVoucherDetail, CashVoucherInput, CashVoucherListItem, CashVoucherSummary,
   AcceptanceDetail, AcceptanceInput, ArInvoiceDetail, ArInvoiceInput, ArInvoiceListItem, ArInvoiceSummary, ArVatRegister, UninvoicedClaim, AcceptanceListItem, ApInvoiceDetail, ApInvoiceInput, ApInvoiceListItem, ApInvoiceMatchesInput, PoLineForInvoice,
   BankAccountDto, BankAccountInput, BankBook, BankTxnDto, BankTxnInput,
@@ -190,6 +191,16 @@ export const bankStatementApi = {
   unmatch: (lineId: number) => http.post<StatementLineDto>(`/api/bank-statements/lines/${lineId}/unmatch`),
   ignore: (lineId: number, reason: string) => http.post<StatementLineDto>(`/api/bank-statements/lines/${lineId}/ignore`, { reason }),
   restore: (lineId: number) => http.post<StatementLineDto>(`/api/bank-statements/lines/${lineId}/restore`),
+};
+
+/** Bank account ↔ bank API connections. The secret is sent only when entered and never comes back. */
+export const bankConnectionApi = {
+  providers: () => http.get<BankProviderDto[]>('/api/bank-connections/providers'),
+  list: () => http.get<BankConnectionDto[]>('/api/bank-connections'),
+  get: (id: number) => http.get<BankConnectionDto>(`/api/bank-connections/${id}`),
+  runs: (id: number) => http.get<BankConnectionRunDto[]>(`/api/bank-connections/${id}/runs`),
+  save: (i: BankConnectionInput) => http.post<BankConnectionDto>('/api/bank-connections', i),
+  sync: (id: number) => http.post<BankConnectionRunDto>(`/api/bank-connections/${id}/sync`),
 };
 
 export const cashVoucherApi = {

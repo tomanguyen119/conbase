@@ -26,7 +26,7 @@ public sealed class BankStatementRepository(IDbSession db) : RepositoryBase(db),
         var items = await QueryAsync<BankStatementListItem>($"""
             SELECT s.Id, s.BankAccountId, b.AccountCode AS BankAccountCode, b.BankName, s.FileName, s.FromDate, s.ToDate, s.LineCount,
                    ISNULL(x.Matched, 0) AS Matched, ISNULL(x.Ignored, 0) AS Ignored, ISNULL(x.Unmatched, 0) AS Unmatched, s.SkippedDuplicates, s.ImportedAt,
-                   u.FullName AS ImportedByName
+                   u.FullName AS ImportedByName, s.Format
             FROM pay.BankStatement s JOIN pay.BankAccount b ON b.Id = s.BankAccountId LEFT JOIN core.AppUser u ON u.Id = s.ImportedBy
             OUTER APPLY (SELECT SUM(CASE WHEN l.Status = N'MATCHED' THEN 1 ELSE 0 END) AS Matched,
                                 SUM(CASE WHEN l.Status = N'IGNORED' THEN 1 ELSE 0 END) AS Ignored,
@@ -46,7 +46,7 @@ public sealed class BankStatementRepository(IDbSession db) : RepositoryBase(db),
                    ISNULL(x.UnmatchedOut, 0) AS UnmatchedOut, s.OpeningBalance, s.ClosingBalance, s.BalanceDate,
                    CASE WHEN s.BalanceDate IS NULL THEN NULL ELSE b.OpeningBalance + ISNULL((
                        SELECT SUM(CASE t.Direction WHEN N'IN' THEN t.Amount ELSE -t.Amount END) FROM pay.BankTransaction t
-                       WHERE t.BankAccountId = b.Id AND t.Status = N'POSTED' AND t.IsDeleted = 0 AND t.TxnDate <= s.BalanceDate), 0) END AS BookBalance
+                       WHERE t.BankAccountId = b.Id AND t.Status = N'POSTED' AND t.IsDeleted = 0 AND t.TxnDate <= s.BalanceDate), 0) END AS BookBalance, s.Format
             FROM pay.BankStatement s JOIN pay.BankAccount b ON b.Id = s.BankAccountId LEFT JOIN core.AppUser u ON u.Id = s.ImportedBy
             OUTER APPLY (SELECT SUM(CASE WHEN l.Status = N'MATCHED' THEN 1 ELSE 0 END) AS Matched,
                                 SUM(CASE WHEN l.Status = N'IGNORED' THEN 1 ELSE 0 END) AS Ignored,
@@ -108,12 +108,12 @@ public sealed class BankStatementRepository(IDbSession db) : RepositoryBase(db),
     public Task<long> InsertAsync(long tenantId, long companyId, StatementNew s, long userId) =>
         ScalarAsync<long>("""
             INSERT pay.BankStatement(TenantId, CompanyId, BankAccountId, FileName, FromDate, ToDate, LineCount, SkippedDuplicates, Note, ImportedBy,
-                                     OpeningBalance, ClosingBalance, BalanceDate)
+                                     OpeningBalance, ClosingBalance, BalanceDate, Format)
             OUTPUT inserted.Id
-            VALUES (@tenantId, @companyId, @BankAccountId, @FileName, @FromDate, @ToDate, @LineCount, @SkippedDuplicates, @Note, @userId,
-                    @OpeningBalance, @ClosingBalance, @BalanceDate)
+            VALUES (@tenantId, @companyId, @BankAccountId, @FileName, @FromDate, @ToDate, @LineCount, @SkippedDuplicates, @Note, NULLIF(@userId, 0),
+                    @OpeningBalance, @ClosingBalance, @BalanceDate, @Format)
             """, new { tenantId, companyId, s.BankAccountId, s.FileName, s.FromDate, s.ToDate, s.LineCount, s.SkippedDuplicates, s.Note, userId,
-                s.OpeningBalance, s.ClosingBalance, s.BalanceDate });
+                s.OpeningBalance, s.ClosingBalance, s.BalanceDate, s.Format });
 
     /// <summary>Multi-row INSERTs of 150 lines (9 parameters each, under SQL Server's 2100-parameter limit).</summary>
     public async Task InsertLinesAsync(long statementId, long accountId, IReadOnlyList<StatementLineDraft> lines)
@@ -154,7 +154,7 @@ public sealed class BankStatementRepository(IDbSession db) : RepositoryBase(db),
                 JOIN pay.BankTransaction t ON t.BankAccountId = l.BankAccountId AND t.Direction = l.Direction AND t.Amount = l.Amount
                                           AND (t.ExternalRef = l.Reference OR t.Reference = l.Reference)
                 WHERE l.StatementId = @statementId AND l.Status = N'UNMATCHED' AND l.Reference IS NOT NULL AND {FreeTxn})
-            UPDATE l SET Status = N'MATCHED', BankTransactionId = c.TxnId, MatchMethod = N'REF', ResolvedAt = sysutcdatetime(), ResolvedBy = @userId
+            UPDATE l SET Status = N'MATCHED', BankTransactionId = c.TxnId, MatchMethod = N'REF', ResolvedAt = sysutcdatetime(), ResolvedBy = NULLIF(@userId, 0)
             FROM pay.BankStatementLine l JOIN c ON c.LineId = l.Id
             WHERE c.rl = 1 AND c.rt = 1;
             """, new { statementId, userId });
@@ -167,7 +167,7 @@ public sealed class BankStatementRepository(IDbSession db) : RepositoryBase(db),
                 FROM pay.BankStatementLine l
                 JOIN pay.BankTransaction t ON t.BankAccountId = l.BankAccountId AND t.Direction = l.Direction AND t.Amount = l.Amount AND t.TxnDate = l.TxnDate
                 WHERE l.StatementId = @statementId AND l.Status = N'UNMATCHED' AND {FreeTxn})
-            UPDATE l SET Status = N'MATCHED', BankTransactionId = c.TxnId, MatchMethod = N'DATE_AMT', ResolvedAt = sysutcdatetime(), ResolvedBy = @userId
+            UPDATE l SET Status = N'MATCHED', BankTransactionId = c.TxnId, MatchMethod = N'DATE_AMT', ResolvedAt = sysutcdatetime(), ResolvedBy = NULLIF(@userId, 0)
             FROM pay.BankStatementLine l JOIN c ON c.LineId = l.Id
             WHERE c.nl = 1 AND c.nt = 1;
             """, new { statementId, userId });
@@ -200,7 +200,7 @@ public sealed class BankStatementRepository(IDbSession db) : RepositoryBase(db),
     {
         var n = await ExecAsync("""
             UPDATE pay.BankStatementLine SET Status = N'MATCHED', BankTransactionId = @txnId, MatchMethod = @method, IgnoreReason = NULL,
-                   ResolvedAt = sysutcdatetime(), ResolvedBy = @userId
+                   ResolvedAt = sysutcdatetime(), ResolvedBy = NULLIF(@userId, 0)
             WHERE Id = @lineId AND Status = N'UNMATCHED'
             """, new { lineId, txnId, method, userId });
         if (n == 0) return false;
@@ -223,7 +223,7 @@ public sealed class BankStatementRepository(IDbSession db) : RepositoryBase(db),
 
     public async Task<bool> SetIgnoredAsync(long lineId, string reason, long userId) =>
         await ExecAsync("""
-            UPDATE pay.BankStatementLine SET Status = N'IGNORED', IgnoreReason = @reason, ResolvedAt = sysutcdatetime(), ResolvedBy = @userId
+            UPDATE pay.BankStatementLine SET Status = N'IGNORED', IgnoreReason = @reason, ResolvedAt = sysutcdatetime(), ResolvedBy = NULLIF(@userId, 0)
             WHERE Id = @lineId AND Status = N'UNMATCHED'
             """, new { lineId, reason, userId }) > 0;
 
@@ -232,6 +232,7 @@ public sealed class BankStatementRepository(IDbSession db) : RepositoryBase(db),
 
     public Task DeleteAsync(long statementId) =>
         ExecAsync("""
+            UPDATE pay.BankConnectionRun SET StatementId = NULL WHERE StatementId = @statementId;
             DELETE FROM pay.BankStatementLine WHERE StatementId = @statementId;
             DELETE FROM pay.BankStatement WHERE Id = @statementId;
             """, new { statementId });

@@ -28,11 +28,11 @@ public sealed class StatementLineQuery : ListQuery
 }
 
 public sealed record BankStatementListItem(long Id, long BankAccountId, string BankAccountCode, string BankName, string FileName, DateOnly FromDate,
-    DateOnly ToDate, int LineCount, int Matched, int Ignored, int Unmatched, int SkippedDuplicates, DateTime ImportedAt, string? ImportedByName);
+    DateOnly ToDate, int LineCount, int Matched, int Ignored, int Unmatched, int SkippedDuplicates, DateTime ImportedAt, string? ImportedByName, string Format);
 public sealed record BankStatementDetail(long Id, long BankAccountId, string BankAccountCode, string BankName, string BankAccountNo, string AccountType,
     string FileName, DateOnly FromDate, DateOnly ToDate, int LineCount, int SkippedDuplicates, string? Note, DateTime ImportedAt, string? ImportedByName,
     int Matched, int Ignored, int Unmatched, decimal InAmount, decimal OutAmount, decimal UnmatchedIn, decimal UnmatchedOut,
-    decimal? OpeningBalance = null, decimal? ClosingBalance = null, DateOnly? BalanceDate = null, decimal? BookBalance = null)
+    decimal? OpeningBalance = null, decimal? ClosingBalance = null, DateOnly? BalanceDate = null, decimal? BookBalance = null, string Format = StatementFormat.Xlsx)
 {
     /// <summary>Bank closing balance minus the book balance of the account at <c>BalanceDate</c> (null when the file had no consistent balances).</summary>
     public decimal? BalanceDifference => ClosingBalance - BookBalance;
@@ -46,7 +46,16 @@ public sealed record StatementLineDto(long Id, int RowNo, DateOnly TxnDate, stri
 
 public sealed record StatementPreview(string Sheet, StatementColumnMap? Map, IReadOnlyList<string> Headers, IReadOnlyList<StatementLineDraft> Sample,
     int LineCount, int InCount, decimal InAmount, int OutCount, decimal OutAmount, DateOnly? FromDate, DateOnly? ToDate, int DuplicateCount,
-    IReadOnlyList<StatementRowError> Errors, int ErrorCount, StatementBalanceCheck? Balances = null);
+    IReadOnlyList<StatementRowError> Errors, int ErrorCount, StatementBalanceCheck? Balances = null, string Format = StatementFormat.Xlsx,
+    IReadOnlyList<Mt940Statement>? Statements = null);
+
+/// <summary>What the statement was read from. API = fetched through a bank connection (<see cref="BankConnectionService"/>).</summary>
+public static class StatementFormat
+{
+    public const string Xlsx = "XLSX", Xls = "XLS", Csv = "CSV", Mt940 = "MT940", Api = "API";
+    public static readonly string[] All = [Xlsx, Xls, Csv, Mt940, Api];
+    public static readonly string[] Extensions = [".xlsx", ".xls", ".csv", ".sta", ".mt940", ".940", ".txt"];
+}
 
 /// <summary>A transaction a line could be matched to: same account, direction and amount, posted, not matched to another line.</summary>
 public sealed record StatementCandidateTxn(long Id, DateOnly TxnDate, decimal Amount, string? Reference, string? Description, string? CounterpartyName,
@@ -64,7 +73,7 @@ public sealed record BankStatementRow(long Id, long CompanyId, long BankAccountI
 public sealed record StatementLineRow(long Id, long StatementId, long CompanyId, long BankAccountId, DateOnly TxnDate, string Direction, decimal Amount,
     string? Reference, string? Description, string? CounterpartyName, string? CounterpartyAccount, string Status, long? BankTransactionId);
 public sealed record StatementNew(long BankAccountId, string FileName, DateOnly FromDate, DateOnly ToDate, int LineCount, int SkippedDuplicates, string? Note,
-    decimal? OpeningBalance = null, decimal? ClosingBalance = null, DateOnly? BalanceDate = null);
+    decimal? OpeningBalance = null, decimal? ClosingBalance = null, DateOnly? BalanceDate = null, string Format = StatementFormat.Xlsx);
 
 public interface IBankStatementRepository
 {
@@ -168,10 +177,10 @@ public sealed class BankStatementService(IBankStatementRepository repo, IFinance
     public async Task<StatementPreview> PreviewAsync(long bankAccountId, IncomingFile file, StatementColumnMap? map)
     {
         await authz.EnsurePermissionAsync(Permissions.Payment.BankManage);
-        await AccountAsync(bankAccountId);
-        var parsed = Read(file, map);
+        var account = await AccountAsync(bankAccountId);
+        var (parsed, format, statements) = Read(file, map, account);
         var (fresh, duplicates) = await SplitDuplicatesAsync(bankAccountId, parsed.Lines);
-        return Preview(parsed, fresh, duplicates);
+        return Preview(parsed, fresh, duplicates) with { Format = format, Statements = statements };
     }
 
     /// <summary>Imports the file's new lines and matches them at once. Every row must be readable (fix the file or the columns first).</summary>
@@ -180,7 +189,7 @@ public sealed class BankStatementService(IBankStatementRepository repo, IFinance
         await authz.EnsurePermissionAsync(Permissions.Payment.BankManage);
         var account = await AccountAsync(bankAccountId);
         var cleanNote = AdminService.Optional(note, "note", 500);
-        var parsed = Read(file, map);
+        var (parsed, format, _) = Read(file, map, account);
         if (parsed.Errors.Count > 0)
             throw ValidationException.For("file", $"Có {parsed.Errors.Count} dòng không đọc được (dòng " +
                 string.Join(", ", parsed.Errors.Take(5).Select(e => e.RowNo)) + (parsed.Errors.Count > 5 ? ", …" : "") + "). Sửa tệp hoặc chọn lại cột.");
@@ -190,20 +199,30 @@ public sealed class BankStatementService(IBankStatementRepository repo, IFinance
 
         var id = await db.InTransactionAsync(async () =>
         {
-            await finance.BankAccountAsync(me.TenantId, bankAccountId, forUpdate: true);   // one import of an account at a time
-            var (fresh, duplicates) = await SplitDuplicatesAsync(bankAccountId, parsed.Lines);
-            if (fresh.Count == 0)
-                throw new BusinessRuleException("STATEMENT_NO_NEW_LINES", $"Tất cả {duplicates} giao dịch của tệp đã được nhập trước đây.");
-            var balances = BankStatementParser.CheckBalances(parsed.Map, parsed.Lines) is { Consistent: true } b ? b : null;
-            var statementId = await repo.InsertAsync(me.TenantId, me.CompanyId, new StatementNew(bankAccountId, fileName, fresh.Min(l => l.TxnDate),
-                fresh.Max(l => l.TxnDate), fresh.Count, duplicates, cleanNote, balances?.Opening, balances?.Closing, balances?.ClosingDate), me.UserId);
-            await repo.InsertLinesAsync(statementId, bankAccountId, fresh);
-            var matched = await repo.AutoMatchAsync(statementId, me.UserId);
-            await audit.WriteAsync("IMPORT", "pay.BankStatement", statementId, null,
-                new { account.AccountCode, fileName, lines = fresh.Count, duplicates, matched, map = parsed.Map });
-            return statementId;
+            var r = await ImportLinesAsync(account, parsed.Lines, parsed.Map?.BalanceColumn is not null, fileName, cleanNote, format, parsed.Map);
+            return r.StatementId ?? throw new BusinessRuleException("STATEMENT_NO_NEW_LINES", $"Tất cả {r.Duplicates} giao dịch của tệp đã được nhập trước đây.");
         });
         return await DetailAsync(id);
+    }
+
+    /// <summary>
+    /// Shared by file import and bank connections; runs inside the caller's transaction. Locks the account (one import at a time), drops lines already
+    /// imported, stores the rest with the bank balances when they are consistent, and matches them at once. StatementId is null when nothing was new.
+    /// </summary>
+    internal async Task<(long? StatementId, int Lines, int Duplicates, int Matched)> ImportLinesAsync(BankAccountRow account,
+        IReadOnlyList<StatementLineDraft> lines, bool hasBalances, string fileName, string? note, string format, StatementColumnMap? map)
+    {
+        await finance.BankAccountAsync(me.TenantId, account.Id, forUpdate: true);
+        var (fresh, duplicates) = await SplitDuplicatesAsync(account.Id, lines);
+        if (fresh.Count == 0) return (null, 0, duplicates, 0);
+        var balances = BankStatementParser.CheckBalances(hasBalances, lines) is { Consistent: true } b ? b : null;
+        var statementId = await repo.InsertAsync(me.TenantId, me.CompanyId, new StatementNew(account.Id, fileName, fresh.Min(l => l.TxnDate),
+            fresh.Max(l => l.TxnDate), fresh.Count, duplicates, note, balances?.Opening, balances?.Closing, balances?.ClosingDate, format), me.UserId);
+        await repo.InsertLinesAsync(statementId, account.Id, fresh);
+        var matched = await repo.AutoMatchAsync(statementId, me.UserId);
+        await audit.WriteAsync("IMPORT", "pay.BankStatement", statementId, null,
+            new { account.AccountCode, fileName, format, lines = fresh.Count, duplicates, matched, map });
+        return (statementId, fresh.Count, duplicates, matched);
     }
 
     public async Task<BankStatementDetail> AutoMatchAsync(long id)
@@ -316,13 +335,15 @@ public sealed class BankStatementService(IBankStatementRepository repo, IFinance
     }
 
     // ---------------------------------------------------------------- helpers
-    private ParsedStatement Read(IncomingFile file, StatementColumnMap? map)
+    private (ParsedStatement Parsed, string Format, IReadOnlyList<Mt940Statement>? Statements) Read(IncomingFile file, StatementColumnMap? map,
+        BankAccountRow account)
     {
         if (file.Length <= 0) throw ValidationException.For("file", "Tệp rỗng.");
         if (file.Length > MaxFileSize) throw ValidationException.For("file", "Tệp lớn hơn 10 MB.");
         var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
-        if (ext == ".xls") throw ValidationException.For("file", "Định dạng .xls cũ chưa hỗ trợ – mở bằng Excel và lưu lại dạng .xlsx hoặc .csv.");
-        if (ext is not (".xlsx" or ".csv")) throw ValidationException.For("file", "Chỉ nhận tệp .xlsx hoặc .csv.");
+        if (!StatementFormat.Extensions.Contains(ext))
+            throw ValidationException.For("file", "Chỉ nhận tệp Excel (.xlsx, .xls), .csv hoặc sao kê MT940 (.sta, .mt940, .940, .txt).");
+        if (ext is ".sta" or ".mt940" or ".940" or ".txt") return ReadMt940(file, account);
         if (map is not null) ValidateMap(map);
         IReadOnlyList<SheetTable> tables;
         try
@@ -332,12 +353,33 @@ public sealed class BankStatementService(IBankStatementRepository repo, IFinance
         }
         catch (Exception e) when (e is not AppException)
         {
-            throw ValidationException.For("file", "Không đọc được tệp – kiểm tra tệp có đúng định dạng .xlsx / .csv.");
+            throw ValidationException.For("file", "Không đọc được tệp – kiểm tra tệp có đúng định dạng Excel / .csv (tệp .xls có thể là bảng HTML, XML hoặc Excel 97-2003).");
         }
         var parsed = BankStatementParser.Parse(tables, map);
         if (parsed.Map is null)
             throw ValidationException.For("file", "Không nhận ra dòng tiêu đề của sao kê (cần cột ngày và cột số tiền) – chọn cột thủ công.");
-        return parsed;
+        return (parsed, ext switch { ".xls" => StatementFormat.Xls, ".csv" => StatementFormat.Csv, _ => StatementFormat.Xlsx }, null);
+    }
+
+    /// <summary>MT940: the statements must be of the chosen account (:25:) and in its currency; the columns are fixed, so a column map is ignored.</summary>
+    private static (ParsedStatement, string, IReadOnlyList<Mt940Statement>) ReadMt940(IncomingFile file, BankAccountRow account)
+    {
+        string text;
+        using (var s = file.Open())
+        using (var reader = new StreamReader(s, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
+            text = reader.ReadToEnd();
+        if (!Mt940Parser.Looks(text)) throw ValidationException.For("file", "Tệp không phải sao kê MT940 (không có thẻ :20: / :60F: / :61:).");
+        var mt = Mt940Parser.Parse(text);
+        foreach (var st in mt.Statements)
+        {
+            if (st.Account is { } acc && !Mt940Parser.SameAccount(acc, account.AccountNo))
+                throw ValidationException.For("file", $"Sao kê MT940 của tài khoản {acc}, khác tài khoản đã chọn ({account.AccountNo}).");
+            if (st.Currency is { } cur && !cur.Equals(account.CurrencyCode, StringComparison.OrdinalIgnoreCase))
+                throw ValidationException.For("file", $"Sao kê MT940 bằng {cur}, tài khoản đã chọn bằng {account.CurrencyCode}.");
+        }
+        var parsed = BankStatementParser.Parse(mt.Sheet, Mt940Parser.Map);
+        if (mt.Errors.Count > 0) parsed = parsed with { Errors = [.. mt.Errors, .. parsed.Errors] };
+        return (parsed, StatementFormat.Mt940, mt.Statements);
     }
 
     private static void ValidateMap(StatementColumnMap m)
@@ -390,10 +432,10 @@ public sealed class BankStatementService(IBankStatementRepository repo, IFinance
         var outs = fresh.Where(l => l.Direction == "OUT").ToList();
         return new StatementPreview(p.Sheet, p.Map, p.Headers, fresh.Take(20).ToList(), fresh.Count, ins.Count, ins.Sum(l => l.Amount), outs.Count,
             outs.Sum(l => l.Amount), fresh.Count > 0 ? fresh.Min(l => l.TxnDate) : null, fresh.Count > 0 ? fresh.Max(l => l.TxnDate) : null, duplicates,
-            p.Errors.Take(50).ToList(), p.Errors.Count, BankStatementParser.CheckBalances(p.Map, p.Lines));
+            p.Errors.Take(50).ToList(), p.Errors.Count, BankStatementParser.CheckBalances(p.Map?.BalanceColumn is not null, p.Lines));
     }
 
-    private async Task<BankAccountRow> AccountAsync(long id)
+    internal async Task<BankAccountRow> AccountAsync(long id)
     {
         var a = await finance.BankAccountAsync(me.TenantId, id);
         if (a is null || a.CompanyId != me.CompanyId) throw new NotFoundException("Tài khoản ngân hàng", id);

@@ -125,6 +125,41 @@ const loginApi = async (user, pass) => (await api('', 'POST', '/api/auth/login',
   await page.getByRole('heading', { name: `Bảo lãnh ${advNo}` }).waitFor();
   step('contract tab links each guarantee to its register page');
 
+  // ---- bid bond recorded on a tender package: validated against the deadline, listed in the register, take-back warning once the package is closed
+  const tender = await api(token, 'POST', '/api/tenders', { packageName: `Gói thầu BL dự thầu E2E ${run}`, investorPartnerId: investor.id, estimatedValue: 2e9, plannedBudget: 0,
+    bidSecurityAmount: 30_000_000, submissionDeadline: new Date(Date.now() + 10 * 864e5).toISOString(), contractType: 'LUMP_SUM' });
+  const bidNo = `BLDT-${run}`;
+  await page.goto(`${BASE}/tenders/${tender.id}`);
+  await page.getByRole('heading', { name: 'Bảo lãnh dự thầu' }).waitFor();
+  await page.getByText(/Chưa ghi bảo lãnh dự thầu/).waitFor();
+  await page.getByRole('button', { name: 'Thêm' }).last().click();
+  const bd = page.getByRole('dialog', { name: 'Ghi nhận bảo lãnh dự thầu' });
+  await bd.getByLabel(/Ngân hàng phát hành/).fill('Vietcombank CN Thăng Long');
+  await bd.getByLabel(/Số bảo lãnh/).fill(bidNo);
+  await bd.getByLabel(/Ngày hết hạn/).fill(day(5));
+  await bd.getByLabel('Giá trị').fill('20000000');
+  await bd.getByRole('button', { name: 'Lưu' }).click();
+  await bd.getByText('Bảo lãnh phải còn hiệu lực sau thời điểm đóng thầu.').waitFor();
+  await bd.getByText('Thấp hơn mức bảo đảm dự thầu gói thầu yêu cầu.').waitFor();
+  await bd.getByLabel(/Ngày hết hạn/).fill(day(100));
+  await bd.getByLabel('Giá trị').fill('');
+  await shot(page, 'guarantee-05-bid-bond');
+  await bd.getByRole('button', { name: 'Lưu' }).click();
+  await page.getByText(`Đã ghi nhận bảo lãnh dự thầu ${bidNo}.`).waitFor();
+  await page.getByRole('button', { name: new RegExp(bidNo) }).click();
+  await page.getByRole('heading', { name: `Bảo lãnh ${bidNo}` }).waitFor();
+  await page.getByRole('link', { name: tender.packageCode }).waitFor();
+  g = (await api(token, 'GET', `/api/guarantees?tenderPackageId=${tender.id}`)).items[0];
+  assert(g.guaranteeNo === bidNo && g.amount === 30_000_000 && g.guaranteeType === 'BID' && g.contractId === null, 'bid bond defaults to the bid security, no contract');
+  await api(token, 'POST', `/api/tenders/${tender.id}/cancel`, { reason: 'Chủ đầu tư dừng gói thầu (E2E)' });
+  await page.reload();
+  await page.getByText(/nhận lại thư bảo lãnh dự thầu từ bên mời thầu rồi bấm Giải tỏa/).waitFor();
+  assert(await page.getByRole('button', { name: 'Gia hạn / sửa đổi' }).count() === 0, 'no extension once the package is cancelled');
+  await page.goto(`${BASE}/tenders/${tender.id}`);
+  await page.getByText(/còn 1 bảo lãnh dự thầu chưa giải tỏa/).waitFor();
+  await shot(page, 'guarantee-06-tender-closed', true);
+  step('bid bond: recorded on the package (deadline / amount checked), in the register, take-back warning after cancellation');
+
   const mctx = await browser.newContext({ ...devices['iPhone 13'], locale: 'vi-VN' });
   const mp = await mctx.newPage(); watch(mp, 'mobile');
   await login(mp);

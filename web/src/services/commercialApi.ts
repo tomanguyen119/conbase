@@ -1,5 +1,6 @@
 import { http } from './http';
 import type { ListParams, PagedResult, ProjectDetail, ProjectInput } from '../types/api';
+import type { BidBondInput, GuaranteeDetail } from '../types/procurement';
 import type {
   ActivityDto, ActivityInput, ApproveRegistrationResult, BoqDetail, BoqItemInput, BoqListItem, BrandDto, CategoryDto, ComparisonDto, CostCodeDto, DuplicateCandidate,
   EstimateDto, EvaluationInput, ExpiringDocumentDto, GroupDto, LegalDocumentInput, ManualPriceInput, ManufacturerDto, MaterialCatalog, MaterialCodeInput, MaterialDetail,
@@ -94,6 +95,8 @@ export const tenderApi = {
   update: (id: number, i: TenderInput) => http.put<TenderDetail>(`/api/tenders/${id}`, i),
   /** Won package → project (investor and opportunity taken from the package on the server). */
   createProject: (id: number, i: ProjectInput) => http.post<ProjectDetail>(`/api/tenders/${id}/project`, i),
+  /** Records a bid bond (bảo lãnh dự thầu) of the package in the guarantee register. */
+  addBidBond: (id: number, i: BidBondInput) => http.post<GuaranteeDetail>(`/api/tenders/${id}/bid-bonds`, i),
   addTask: (id: number, i: { title: string; assigneeUserId: number | null; dueDate: string | null }) => http.post<TenderDetail>(`/api/tenders/${id}/tasks`, i),
   taskStatus: (id: number, taskId: number, status: string) => http.post<TenderDetail>(`/api/tenders/${id}/tasks/${taskId}/status`, { status }),
   removeTask: (id: number, taskId: number) => http.del<TenderDetail>(`/api/tenders/${id}/tasks/${taskId}`),

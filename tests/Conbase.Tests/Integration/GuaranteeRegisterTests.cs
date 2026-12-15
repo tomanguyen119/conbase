@@ -156,4 +156,82 @@ public class GuaranteeRegisterTests(ConbaseFactory f)
         Assert.Equal((null, "D30", "D7", "D7", "EXPIRED"), (GuaranteeService.StageOf(Today.AddDays(31), Today), GuaranteeService.StageOf(Today.AddDays(30), Today),
             GuaranteeService.StageOf(Today.AddDays(7), Today), GuaranteeService.StageOf(Today, Today), GuaranteeService.StageOf(Today.AddDays(-1), Today)));
     }
+
+    [Fact]
+    public async Task Bid_bonds_are_recorded_on_the_tender_package_and_follow_the_register_rules()
+    {
+        var admin = await f.LoginAsync();
+        var director = await Commercial.DirectorAsync(f, admin);
+        var project = await Fin.ActiveProjectAsync(f, admin, director);
+        var investor = await TestData.CreateInvestorAsync(admin);
+        var deadline = DateTime.UtcNow.AddDays(10);
+        var tender = await admin.OkAsync(admin.PostAsync<Conbase.Application.Sales.TenderDetail>("/api/tenders", new
+        {
+            packageName = "Gói thầu BLDT " + TestData.Unique("GT"), investorPartnerId = investor.Id, estimatedValue = 20_000_000_000m, plannedBudget = 0m,
+            bidSecurityAmount = 200_000_000m, submissionDeadline = deadline, contractType = "LUMP_SUM",
+        }));
+        var bondUrl = $"/api/tenders/{tender.Id}/bid-bonds";
+        var no = TestData.Unique("BLDT");
+        object Bond(object? amount = null, DateOnly? expiry = null, string? number = null) => new
+        {
+            issuingBank = "BIDV CN Sở Giao dịch 1", guaranteeNo = number ?? no, amount, issueDate = D(Today.AddDays(-2)), expiryDate = D(expiry ?? Today.AddDays(120)),
+        };
+
+        // amount: the package's bid security by default, never less; valid after the submission deadline; required fields; no duplicate
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync<GuaranteeDetail>(bondUrl, Bond(amount: 150_000_000m))).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync<GuaranteeDetail>(bondUrl, Bond(expiry: Today.AddDays(5)))).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync<GuaranteeDetail>(bondUrl, new { issuingBank = "BIDV", guaranteeNo = "X" })).Status);
+        var bond = await admin.OkAsync(admin.PostAsync<GuaranteeDetail>(bondUrl, Bond()));
+        Assert.Equal(("BID", 200_000_000m, (long?)null, tender.Id, tender.PackageCode, "REVENUE", investor.Id, true),
+            (bond.Guarantee.GuaranteeType, bond.Guarantee.Amount, bond.Guarantee.ContractId, bond.Guarantee.TenderPackageId, bond.Guarantee.TenderPackageCode,
+             bond.Guarantee.Direction, bond.Guarantee.PartnerId, bond.CanManage));
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync<GuaranteeDetail>(bondUrl, Bond())).Status);
+        var second = await admin.OkAsync(admin.PostAsync<GuaranteeDetail>(bondUrl, Bond(amount: 250_000_000m, number: TestData.Unique("BLDT"))));
+
+        // listed in the register (filter by package) and counted as issued by the company
+        var list = await admin.OkAsync(admin.GetAsync<PagedResult<GuaranteeListItem>>($"{Url}?tenderPackageId={tender.Id}"));
+        Assert.Equal(new[] { bond.Guarantee.Id, second.Guarantee.Id }.Order(), list.Items.Select(x => x.Id).Order());
+        var byType = await admin.OkAsync(admin.GetAsync<PagedResult<GuaranteeListItem>>($"{Url}?guaranteeType=BID&direction=REVENUE&pageSize=200&search={tender.PackageCode}"));
+        Assert.Equal(2, byType.Items.Count);
+
+        // a project manager (no tender rights) does not see bid bonds; a sales user scoped to another project sees them (packages are company-wide)
+        var pmUser = await TestData.CreateUserAsync(f, admin, "bdpm", [("PROJECT_MANAGER", "PROJECT", project.Id)]);
+        var pm = await f.LoginAsync(pmUser.UserName, TestData.Password);
+        Assert.DoesNotContain((await pm.OkAsync(pm.GetAsync<PagedResult<GuaranteeListItem>>($"{Url}?pageSize=200"))).Items, x => x.TenderPackageId == tender.Id);
+        Assert.Equal(HttpStatusCode.Forbidden, (await pm.GetAsync<GuaranteeDetail>($"{Url}/{bond.Guarantee.Id}")).Status);
+        var other = await Fin.ActiveProjectAsync(f, admin, director);
+        var salesUser = await TestData.CreateUserAsync(f, admin, "bdsl", [("SALES", "PROJECT", other.Id)]);
+        var sales = await f.LoginAsync(salesUser.UserName, TestData.Password);
+        Assert.Equal(2, (await sales.OkAsync(sales.GetAsync<PagedResult<GuaranteeListItem>>($"{Url}?tenderPackageId={tender.Id}"))).Items.Count);
+        Assert.True((await sales.OkAsync(sales.GetAsync<GuaranteeDetail>($"{Url}/{bond.Guarantee.Id}"))).CanManage);
+
+        // bid validity extended at the investor's request; released when the result is known
+        var ext = await sales.OkAsync(sales.PostAsync<GuaranteeDetail>($"{Url}/{bond.Guarantee.Id}/extend", new { amendmentNo = "GH-01", newExpiryDate = D(Today.AddDays(150)) }));
+        Assert.Equal(1, ext.Guarantee.ExtensionCount);
+
+        // a package with a result takes no new bid bond; a lost package's bonds can only be released
+        await using var db = f.OpenDb();
+        await db.ExecuteAsync("UPDATE tnd.TenderPackage SET Status = N'LOST' WHERE Id = @id", new { id = tender.Id });
+        Assert.Equal("TENDER_CLOSED", (await admin.PostAsync<GuaranteeDetail>(bondUrl, Bond(number: TestData.Unique("BLDT")))).Error!.Code);
+        Assert.Equal("INVALID_STATUS", (await admin.PostAsync<GuaranteeDetail>($"{Url}/{second.Guarantee.Id}/extend", new { newExpiryDate = D(Today.AddDays(200)) })).Error!.Code);
+        var released = await sales.OkAsync(sales.PostAsync<GuaranteeDetail>($"{Url}/{second.Guarantee.Id}/release", new { note = "Bên mời thầu trả lại sau khi có kết quả" }));
+        Assert.Equal("RELEASED", released.Guarantee.Status);
+
+        // the database refuses a contract-less guarantee that is not a bid bond, and one tied to both a contract and a package
+        await Assert.ThrowsAnyAsync<Microsoft.Data.SqlClient.SqlException>(() => db.ExecuteAsync("""
+            INSERT ctr.Guarantee(TenantId, ContractId, TenderPackageId, GuaranteeType, IssuingBank, GuaranteeNo, Amount, IssueDate, ExpiryDate, Status)
+            SELECT TenantId, NULL, Id, N'PERFORMANCE', N'X', N'X', 1, '2026-01-01', '2026-02-01', N'ACTIVE' FROM tnd.TenderPackage WHERE Id = @id
+            """, new { id = tender.Id }));
+
+        // reminders reach the package owner like contract guarantees
+        await db.ExecuteAsync("UPDATE tnd.TenderPackage SET Status = N'SUBMITTED' WHERE Id = @id", new { id = tender.Id });
+        await db.ExecuteAsync("UPDATE ctr.Guarantee SET ExpiryDate = @d WHERE Id = @id", new { id = bond.Guarantee.Id, d = Today.AddDays(6).ToDateTime(TimeOnly.MinValue) });
+        var scheduler = new ContractReminderScheduler(f.Services.GetRequiredService<IServiceScopeFactory>(), new JobOptions(), NullLogger<ContractReminderScheduler>.Instance);
+        await scheduler.RunOnceAsync(CancellationToken.None);
+        var title = await db.ExecuteScalarAsync<string>("SELECT TOP 1 Title FROM core.Notification WHERE EntityName = N'ctr.Guarantee' AND EntityId = @id",
+            new { id = bond.Guarantee.Id });
+        Assert.Contains($"gói thầu {tender.PackageCode}", title);
+        Assert.Equal(2, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM core.AuditLog WHERE EntityName = N'ctr.Guarantee' AND Action = N'ADD_BID_BOND' AND EntityId IN @ids",
+            new { ids = new[] { bond.Guarantee.Id, second.Guarantee.Id } }));
+    }
 }

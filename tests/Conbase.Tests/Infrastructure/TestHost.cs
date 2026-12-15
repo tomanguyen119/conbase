@@ -78,6 +78,7 @@ public sealed class ConbaseFactory : WebApplicationFactory<Program>, IAsyncLifet
         {
             s.AddHttpClient("llm").ConfigurePrimaryHttpMessageHandler(() => new ScriptedLlmHandler(Llm));
             s.AddHttpClient("hronline").ConfigurePrimaryHttpMessageHandler(() => new FakeHrOnlineHandler(Hr)); // HrOnline is never called for real
+            s.AddHttpClient("bankapi").ConfigurePrimaryHttpMessageHandler(() => new FakeBankApiHandler(Bank)); // no bank is ever called
             s.AddSingleton<Conbase.Application.Identity.ISecurityMailer>(Mail); // codes and reset links are captured, never sent
             s.AddSingleton<Microsoft.AspNetCore.Hosting.IStartupFilter, TestClientIpFilter>(); // TestServer has no client address
         });
@@ -85,6 +86,7 @@ public sealed class ConbaseFactory : WebApplicationFactory<Program>, IAsyncLifet
 
     public ScriptedLlm Llm { get; } = new();
     public FakeHrOnline Hr { get; } = new();
+    public FakeBankApi Bank { get; } = new();
     public CapturingMailer Mail { get; } = new();
 
     public Task InitializeAsync()

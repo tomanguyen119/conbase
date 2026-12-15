@@ -107,7 +107,7 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 - **5D** chia một khoản cho các cấu kiện theo thể tích nếu mọi cấu kiện đều có, nếu không theo diện tích, rồi chiều dài, cuối cùng chia đều. Dự báo = max(cam kết, thực chi) theo nhóm WBS + mã chi phí (không dùng EAC của S1). Phân bổ chỉ để hiển thị, không ghi sổ.
 - **Job** chạy trong tiến trình API (`Jobs__Enabled`); nhiều instance an toàn nhờ khóa hàng, nhưng không có hàng đợi ngoài.
 - **Agent Digital Twin** cài DRAFT/OBSERVE, chỉ có 4 công cụ đọc.
-- Thư viện bên thứ ba: web-ifc 0.0.81 (MPL-2.0, dùng nguyên bản), three 0.187 (MIT) – xem `THIRD-PARTY-NOTICES.md`; **pháp chế xFlow AI cần xác nhận trước khi phát hành thương mại**.
+- Thư viện bên thứ ba: web-ifc 0.0.81 (MPL-2.0, dùng nguyên bản), three 0.187 (MIT), ExcelDataReader 3.7.0 (MIT, đọc sao kê .xls Excel 97-2003, V049) – xem `THIRD-PARTY-NOTICES.md`; **pháp chế xFlow AI cần xác nhận trước khi phát hành thương mại**.
 
 ### 1k. Giới hạn đã biết của S6
 - **Chỉ số chưa tính** (không ước lượng thay): chi phí vận chuyển (chưa có mã chi phí riêng), chi phí sửa lỗi (NCR chưa ghi chi phí khắc phục), vòng quay vốn (chưa có vốn lưu động theo dự án), thời gian từng giai đoạn (dùng tiến độ WBS thay thế); mức hợp tác NCC chỉ lấy từ điểm đánh giá người dùng chấm. Danh sách hiển thị ở tab *Định nghĩa chỉ số*.

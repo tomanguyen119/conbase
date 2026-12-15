@@ -63,6 +63,8 @@ public static class DependencyInjection
         services.AddHttpClient(Integrations.HrOnlineClient.HttpClientName, c => { c.Timeout = TimeSpan.FromSeconds(60); c.MaxResponseContentBufferSize = outbound.MaxResponseBytes; })
             .ConfigurePrimaryHttpMessageHandler(() => OutboundGuard.Handler(outbound));
         services.AddScoped<Conbase.Application.Integrations.IHrOnlineClient, Integrations.HrOnlineClient>();
+        services.AddHttpClient(Integrations.BankApiJsonConnector.HttpClientName, c => { c.Timeout = TimeSpan.FromSeconds(60); c.MaxResponseContentBufferSize = outbound.MaxResponseBytes; })
+            .ConfigurePrimaryHttpMessageHandler(() => OutboundGuard.Handler(outbound));
         services.AddScoped<Conbase.Application.Integrations.IHrOnlineRepository, HrOnlineRepository>();
         services.AddScoped<SystemActor>();
         services.AddSingleton<IClock, SystemClock>();
@@ -115,6 +117,8 @@ public static class DependencyInjection
         services.AddScoped<Conbase.Application.Finance.IClaimDocumentRepository, ClaimDocumentRepository>();
         services.AddScoped<Conbase.Application.Finance.IReconciliationRepository, ReconciliationRepository>();
         services.AddScoped<Conbase.Application.Finance.IBankStatementRepository, BankStatementRepository>();
+        services.AddScoped<Conbase.Application.Finance.IBankConnectionRepository, BankConnectionRepository>();
+        services.AddScoped<Conbase.Application.Finance.IBankApiConnector, Integrations.BankApiJsonConnector>();
         services.AddScoped<Conbase.Application.Purchasing.ILedgerRepository, LedgerRepository>();
         services.AddScoped<Conbase.Application.Contracts.IContractRepository, ContractRepository>();
         services.AddScoped<Conbase.Application.Contracts.IGuaranteeRepository, GuaranteeRepository>();
@@ -163,6 +167,7 @@ public static class DependencyInjection
         services.AddHostedService<OutboxDispatcher>();
         services.AddHostedService<WorkflowSlaMonitor>();
         services.AddHostedService<HrOnlineSyncScheduler>();
+        services.AddHostedService<BankConnectionScheduler>();
         services.AddHostedService<CostIntelligenceScheduler>();
         services.AddHostedService<ContractReminderScheduler>();
         services.AddHostedService<CashflowWatchScheduler>();
