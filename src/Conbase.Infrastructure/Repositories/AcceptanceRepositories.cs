@@ -11,7 +11,7 @@ public sealed class AcceptanceRepository(IDbSession db) : RepositoryBase(db), IA
     public Task<ContractRef?> ContractAsync(long tenantId, long id, bool forUpdate = false) =>
         FirstAsync<ContractRef?>($"""
             SELECT c.Id, c.TenantId, c.CompanyId, c.ContractNo, c.ContractType, c.Direction, c.ProjectId, c.PartnerId, pt.PartnerName, c.Status,
-                   c.OriginalValue, c.ApprovedVariationValue, c.AdvancePercent, c.RetentionPercent, c.VatRate, c.WarrantyMonths
+                   c.OriginalValue, c.ApprovedVariationValue, c.AdvancePercent, c.RetentionPercent, c.VatRate, c.WarrantyMonths, c.IsFramework
             FROM ctr.Contract c {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} JOIN core.Partner pt ON pt.Id = c.PartnerId
             WHERE c.TenantId = @tenantId AND c.Id = @id AND c.IsDeleted = 0
             """, new { tenantId, id });

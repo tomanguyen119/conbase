@@ -34,7 +34,7 @@ public sealed class ContractRepository(IDbSession db) : RepositoryBase(db), ICon
         var order = q.Sort is null || !Sorts.ContainsKey(q.Sort) ? "c.CreatedAt DESC" : q.ResolveSort(Sorts, "c.Id");
         var items = await QueryAsync<ContractListItem>($"""
             SELECT c.Id, c.ContractNo, c.ContractName, c.ContractType, c.Direction, c.ProjectId, p.ProjectCode, p.ProjectName, c.PartnerId, pt.PartnerName,
-                   c.SignedDate, c.ExpiryDate, c.OriginalValue, c.ApprovedVariationValue, c.CurrentValue, cu.CurrencyCode, c.Status
+                   c.SignedDate, c.ExpiryDate, c.OriginalValue, c.ApprovedVariationValue, c.CurrentValue, cu.CurrencyCode, c.Status, c.IsFramework
             {from} WHERE {where} ORDER BY {order}, c.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
             """, p);
         return new PagedResult<ContractListItem>(items.ToList(), q.Page, q.PageSize, total);
@@ -42,7 +42,7 @@ public sealed class ContractRepository(IDbSession db) : RepositoryBase(db), ICon
 
     private const string HeadSelect = """
         SELECT c.Id, c.TenantId, c.CompanyId, c.ContractNo, c.ContractType, c.Direction, c.ProjectId, c.PartnerId, c.OriginalValue, c.ApprovedVariationValue,
-               c.ExpiryDate, c.WorkPackageId, c.RfqAwardId, c.Status, c.CreatedBy
+               c.ExpiryDate, c.WorkPackageId, c.RfqAwardId, c.Status, c.CreatedBy, c.IsFramework
         FROM ctr.Contract c
         """;
 
@@ -60,7 +60,11 @@ public sealed class ContractRepository(IDbSession db) : RepositoryBase(db), ICon
         string CurrencyCode, decimal OriginalValue, decimal ApprovedVariationValue, decimal CurrentValue, decimal VatRate, decimal AdvancePercent,
         decimal RetentionPercent, int WarrantyMonths, string PricingType, long? BoqId, string? BoqNo, long? WorkPackageId, string? WorkPackageCode,
         long? RfqAwardId, string? RfqNo, long? TenderPackageId, string? TenderPackageCode, long? OwnerUserId, string? OwnerName, long? WorkflowInstanceId,
-        string? Note, string Status, string RowVersion, DateTime CreatedAt, long? CreatedBy, decimal LedgerCommitted);
+        string? Note, string Status, string RowVersion, DateTime CreatedAt, long? CreatedBy, decimal LedgerCommitted, bool IsFramework,
+        decimal? FrameworkCeiling, decimal FrameworkOrdered);
+
+    /// <summary>Purchase orders (not cancelled) placed against a framework contract.</summary>
+    internal const string FrameworkPoFilter = "po.ContractId = c.Id AND po.Status <> N'CANCELLED' AND po.IsDeleted = 0";
 
     public async Task<ContractDetail?> GetAsync(long tenantId, long id)
     {
@@ -72,7 +76,9 @@ public sealed class ContractRepository(IDbSession db) : RepositoryBase(db), ICon
                    ou.FullName AS OwnerName, c.WorkflowInstanceId, c.Note, c.Status, {RowVersionB64("c.RowVersion")} AS RowVersion, c.CreatedAt, c.CreatedBy,
                    ISNULL((SELECT SUM(e.Amount) FROM fin.ProjectLedger e WHERE e.TenantId = c.TenantId AND e.Stage = N'COMMITTED'
                            AND ((e.SourceType = N'CONTRACT' AND e.SourceId = c.Id)
-                                OR (e.SourceType = N'VARIATION' AND e.SourceId IN (SELECT v.Id FROM ctr.Variation v WHERE v.ContractId = c.Id)))), 0) AS LedgerCommitted
+                                OR (e.SourceType = N'VARIATION' AND e.SourceId IN (SELECT v.Id FROM ctr.Variation v WHERE v.ContractId = c.Id)))), 0) AS LedgerCommitted,
+                   c.IsFramework, c.FrameworkCeiling,
+                   ISNULL((SELECT SUM(po.SubtotalAmount) FROM pur.PurchaseOrder po WHERE {FrameworkPoFilter}), 0) AS FrameworkOrdered
             FROM ctr.Contract c JOIN prj.Project p ON p.Id = c.ProjectId JOIN core.Partner pt ON pt.Id = c.PartnerId JOIN core.Currency cu ON cu.Id = c.CurrencyId
             LEFT JOIN est.Boq b ON b.Id = c.BoqId LEFT JOIN sub.WorkPackage wp ON wp.Id = c.WorkPackageId
             LEFT JOIN pur.RfqAward a ON a.Id = c.RfqAwardId LEFT JOIN pur.Rfq r ON r.Id = a.RfqId
@@ -97,6 +103,13 @@ public sealed class ContractRepository(IDbSession db) : RepositoryBase(db), ICon
 
             SELECT ap.Id, ap.AppendixNo, ap.AppendixType, ap.SignedDate, ap.ValueChange, ap.NewExpiryDate, ap.Description, ap.Status
             FROM ctr.Appendix ap WHERE ap.ContractId = @id ORDER BY ap.Id;
+
+            SELECT pi.Id, pi.[LineNo], pi.MaterialId, m.MaterialCode, m.MaterialName, u.UomCode, pi.UnitPrice, pi.VatRate, pi.MaxQuantity,
+                   ISNULL((SELECT SUM(pol.Quantity) FROM pur.PurchaseOrderLine pol JOIN pur.PurchaseOrder po ON po.Id = pol.PoId
+                           WHERE po.ContractId = pi.ContractId AND pol.MaterialId = pi.MaterialId AND po.Status <> N'CANCELLED' AND po.IsDeleted = 0), 0) AS OrderedQuantity,
+                   pi.Note
+            FROM ctr.ContractPriceItem pi JOIN mat.Material m ON m.Id = pi.MaterialId JOIN mat.Uom u ON u.Id = pi.UomId
+            WHERE pi.ContractId = @id ORDER BY pi.[LineNo];
             """, new { tenantId, id });
         var r = await g.ReadFirstOrDefaultAsync<DetailRow>();
         if (r is null) return null;
@@ -105,11 +118,13 @@ public sealed class ContractRepository(IDbSession db) : RepositoryBase(db), ICon
         var guarantees = (await g.ReadAsync<GuaranteeDto>()).ToList();
         var variations = (await g.ReadAsync<VariationSummaryDto>()).ToList();
         var appendices = (await g.ReadAsync<AppendixDto>()).ToList();
+        var prices = (await g.ReadAsync<ContractPriceItemDto>()).ToList();
         return new ContractDetail(r.Id, r.ContractNo, r.ContractName, r.ContractType, r.Direction, r.ProjectId, r.ProjectCode, r.ProjectName, r.PartnerId,
             r.PartnerName, r.PartnerTaxCode, r.SignedDate, r.EffectiveDate, r.ExpiryDate, r.CurrencyCode, r.OriginalValue, r.ApprovedVariationValue,
             r.CurrentValue, r.VatRate, r.AdvancePercent, r.RetentionPercent, r.WarrantyMonths, r.PricingType, r.BoqId, r.BoqNo, r.WorkPackageId,
             r.WorkPackageCode, r.RfqAwardId, r.RfqNo, r.TenderPackageId, r.TenderPackageCode, r.OwnerUserId, r.OwnerName, r.WorkflowInstanceId, r.Note,
-            r.Status, r.RowVersion, r.CreatedAt, r.CreatedBy, r.LedgerCommitted, lines, terms, guarantees, variations, appendices);
+            r.Status, r.RowVersion, r.CreatedAt, r.CreatedBy, r.LedgerCommitted, lines, terms, guarantees, variations, appendices, r.IsFramework,
+            r.FrameworkCeiling, r.FrameworkOrdered, prices);
     }
 
     public Task<ContractPartnerRef?> PartnerAsync(long tenantId, long partnerId) =>
@@ -188,16 +203,16 @@ public sealed class ContractRepository(IDbSession db) : RepositoryBase(db), ICon
         ScalarAsync<long>("""
             INSERT ctr.Contract(TenantId, CompanyId, ContractNo, ContractName, ContractType, Direction, ProjectId, PartnerId, SignedDate, EffectiveDate, ExpiryDate,
                 CurrencyId, OriginalValue, VatRate, AdvancePercent, RetentionPercent, WarrantyMonths, PricingType, BoqId, WorkPackageId, RfqAwardId, TenderPackageId,
-                OwnerUserId, Note, Status, CreatedBy)
+                OwnerUserId, Note, IsFramework, FrameworkCeiling, Status, CreatedBy)
             OUTPUT inserted.Id
             VALUES (@tenantId, @companyId, @contractNo, @ContractName, @ContractType, @direction, @ProjectId, @PartnerId, @SignedDate, @EffectiveDate, @ExpiryDate,
                 @currencyId, @OriginalValue, @VatRate, @AdvancePercent, @RetentionPercent, @WarrantyMonths, @PricingType, @BoqId, @WorkPackageId, @RfqAwardId,
-                @TenderPackageId, @OwnerUserId, @Note, N'DRAFT', @userId)
+                @TenderPackageId, @OwnerUserId, @Note, @IsFramework, @FrameworkCeiling, N'DRAFT', @userId)
             """, new
         {
             tenantId, companyId, contractNo, i.ContractName, i.ContractType, direction, i.ProjectId, i.PartnerId, i.SignedDate, i.EffectiveDate, i.ExpiryDate,
             currencyId, i.OriginalValue, i.VatRate, i.AdvancePercent, i.RetentionPercent, i.WarrantyMonths, i.PricingType, i.BoqId, i.WorkPackageId,
-            i.RfqAwardId, i.TenderPackageId, i.OwnerUserId, i.Note, userId,
+            i.RfqAwardId, i.TenderPackageId, i.OwnerUserId, i.Note, i.IsFramework, i.FrameworkCeiling, userId,
         });
 
     public async Task<bool> UpdateAsync(long id, string contractNo, ContractInput i, long currencyId, byte[] rowVersion, long userId) =>
@@ -206,13 +221,29 @@ public sealed class ContractRepository(IDbSession db) : RepositoryBase(db), ICon
                 EffectiveDate = @EffectiveDate, ExpiryDate = @ExpiryDate, CurrencyId = @currencyId, OriginalValue = @OriginalValue, VatRate = @VatRate,
                 AdvancePercent = @AdvancePercent, RetentionPercent = @RetentionPercent, WarrantyMonths = @WarrantyMonths, PricingType = @PricingType,
                 BoqId = @BoqId, WorkPackageId = @WorkPackageId, TenderPackageId = @TenderPackageId, OwnerUserId = @OwnerUserId, Note = @Note,
-                UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+                FrameworkCeiling = @FrameworkCeiling, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
             WHERE Id = @id AND RowVersion = @rowVersion AND Status = N'DRAFT'
             """, new
         {
             id, contractNo, i.ContractName, i.PartnerId, i.SignedDate, i.EffectiveDate, i.ExpiryDate, currencyId, i.OriginalValue, i.VatRate, i.AdvancePercent,
-            i.RetentionPercent, i.WarrantyMonths, i.PricingType, i.BoqId, i.WorkPackageId, i.TenderPackageId, i.OwnerUserId, i.Note, rowVersion, userId,
+            i.RetentionPercent, i.WarrantyMonths, i.PricingType, i.BoqId, i.WorkPackageId, i.TenderPackageId, i.OwnerUserId, i.Note, i.FrameworkCeiling,
+            rowVersion, userId,
         }) == 1;
+
+    public async Task ReplacePriceItemsAsync(long tenantId, long contractId, IReadOnlyList<CleanPriceItem> items, long userId)
+    {
+        await ExecAsync("DELETE ctr.ContractPriceItem WHERE ContractId = @contractId", new { contractId });
+        var n = 0;
+        foreach (var x in items)
+            await ExecAsync("""
+                INSERT ctr.ContractPriceItem(TenantId, ContractId, [LineNo], MaterialId, UomId, UnitPrice, VatRate, MaxQuantity, Note, CreatedBy)
+                VALUES (@tenantId, @contractId, @lineNo, @MaterialId, @UomId, @UnitPrice, @VatRate, @MaxQuantity, @Note, @userId)
+                """, new { tenantId, contractId, lineNo = ++n, x.MaterialId, x.UomId, x.UnitPrice, x.VatRate, x.MaxQuantity, x.Note, userId });
+    }
+
+    public Task<Conbase.Application.Rfqs.MaterialRef?> MaterialAsync(long tenantId, long materialId) =>
+        FirstAsync<Conbase.Application.Rfqs.MaterialRef?>(
+            "SELECT Id, MaterialName AS Name, BaseUomId, Status FROM mat.Material WHERE TenantId = @tenantId AND Id = @materialId AND IsDeleted = 0", new { tenantId, materialId });
 
     public async Task ReplaceLinesAsync(long tenantId, long contractId, IReadOnlyList<CleanContractLine> lines, long userId)
     {

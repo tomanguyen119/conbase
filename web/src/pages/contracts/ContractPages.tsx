@@ -8,7 +8,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { SearchBox } from '../../components/SearchBox';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { LabelBadge } from '../../components/StatusBadge';
-import { ProjectPicker } from '../../components/EntityPicker';
+import { MaterialPicker, ProjectPicker } from '../../components/EntityPicker';
 import { PartnerPicker } from '../../components/PartnerPicker';
 import { Can } from '../../components/Can';
 import { useCan } from '../../hooks/usePermission';
@@ -43,12 +43,12 @@ export default function ContractListPage({ kind: kindKey }: { kind?: ContractKin
   const [open, setOpen] = useState(false);
   const typeOptions = kind ? kind.types : Object.keys(contractKind);
   const columns: Column<ContractListItem>[] = [
-    { key: 'no', header: 'Số hợp đồng', sortKey: 'contractNo', cell: r => <div className="max-w-xs"><p className="font-medium text-primary">{r.contractNo}</p><p className="truncate text-xs text-ink-muted">{r.contractName}</p></div> },
+    { key: 'no', header: 'Số hợp đồng', sortKey: 'contractNo', cell: r => <div className="max-w-xs"><p className="font-medium text-primary">{r.contractNo}{r.isFramework && <Badge tone="info" className="ml-2">Nguyên tắc</Badge>}</p><p className="truncate text-xs text-ink-muted">{r.contractName}</p></div> },
     ...(!kind || kind.types.length > 1 ? [{ key: 'type', header: 'Loại', cell: (r: ContractListItem) => <div><p className="text-sm">{contractKind[r.contractType] ?? r.contractType}</p>{!kind && <Badge tone={r.direction === 'REVENUE' ? 'success' : 'neutral'}>{contractDirection[r.direction]}</Badge>}</div>, hideBelow: 'md' as const }] : []),
     { key: 'partner', header: kind?.partnerLabel ?? 'Đối tác', sortKey: 'partnerName', cell: r => <span className="block max-w-xs truncate">{r.partnerName}</span> },
     { key: 'prj', header: 'Dự án', sortKey: 'projectName', cell: r => <span className="text-sm">{r.projectCode}</span>, hideBelow: 'lg' },
     { key: 'exp', header: 'Hết hạn', sortKey: 'expiryDate', cell: r => fmtDate(r.expiryDate), hideBelow: kind?.key === 'equipment-rental' ? 'md' : 'xl' },
-    { key: 'val', header: 'Giá trị hiện hành', sortKey: 'currentValue', align: 'right', cell: r => <div className="whitespace-nowrap text-right tabular-nums">{fmtMoney(r.currentValue, r.currencyCode)}{r.approvedVariationValue !== 0 && <p className="text-xs text-ink-muted">PS {fmtMoney(r.approvedVariationValue, r.currencyCode)}</p>}</div> },
+    { key: 'val', header: 'Giá trị hiện hành', sortKey: 'currentValue', align: 'right', cell: r => <div className="whitespace-nowrap text-right tabular-nums">{r.isFramework ? <span className="text-ink-muted">Theo đơn hàng</span> : fmtMoney(r.currentValue, r.currencyCode)}{r.approvedVariationValue !== 0 && <p className="text-xs text-ink-muted">PS {fmtMoney(r.approvedVariationValue, r.currencyCode)}</p>}</div> },
     { key: 'st', header: 'Trạng thái', sortKey: 'status', cell: r => <LabelBadge map={contractStatus} status={r.status} dot /> },
   ];
   return (
@@ -113,6 +113,7 @@ export default function ContractListPage({ kind: kindKey }: { kind?: ContractKin
 
 // ------------------------------------------------------------------ form
 interface CLine { key: number; boqItemId: string; quantity: string; unitPrice: string }
+interface PriceLine { key: number; materialId: number | null; label: string | null; uom: string; unitPrice: string; vatRate: string; maxQuantity: string; note: string }
 interface Term { key: number; description: string; termType: string; mode: 'percent' | 'amount'; value: string; dueDays: string }
 let seq = 0;
 
@@ -126,9 +127,10 @@ export function ContractFormDialog({ open, onClose, contract, projectId, onSaved
   const [f, setF] = useState({
     contractType: types?.[0] ?? 'SUBCONTRACT', projectId: null as number | null, projectLabel: null as string | null, partnerId: null as number | null, partnerLabel: null as string | null,
     contractName: '', contractNo: '', signedDate: '', effectiveDate: '', expiryDate: '', pricingType: 'LUMP_SUM', originalValue: '', vatRate: '8', advancePercent: '0',
-    retentionPercent: '5', warrantyMonths: '12', note: '',
+    retentionPercent: '5', warrantyMonths: '12', note: '', isFramework: false, ceiling: '',
   });
   const [lines, setLines] = useState<CLine[]>([]);
+  const [prices, setPrices] = useState<PriceLine[]>([]);
   const [terms, setTerms] = useState<Term[]>([]);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -143,18 +145,21 @@ export function ContractFormDialog({ open, onClose, contract, projectId, onSaved
         contractName: c.contractName, contractNo: c.contractNo, signedDate: c.signedDate ?? '', effectiveDate: c.effectiveDate ?? '', expiryDate: c.expiryDate ?? '',
         pricingType: c.pricingType, originalValue: String(c.originalValue), vatRate: String(c.vatRate), advancePercent: String(c.advancePercent),
         retentionPercent: String(c.retentionPercent), warrantyMonths: String(c.warrantyMonths), note: c.note ?? '',
+        isFramework: !!c.isFramework, ceiling: c.frameworkCeiling != null ? String(c.frameworkCeiling) : '',
       });
+      setPrices((c.priceItems ?? []).map(x => ({ key: ++seq, materialId: x.materialId, label: `${x.materialCode} – ${x.materialName}`, uom: x.uomCode, unitPrice: String(x.unitPrice), vatRate: String(x.vatRate), maxQuantity: x.maxQuantity != null ? String(x.maxQuantity) : '', note: x.note ?? '' })));
       setLines(c.lines.map(l => ({ key: ++seq, boqItemId: String(l.boqItemId), quantity: String(l.contractQuantity), unitPrice: String(l.unitPrice) })));
       setTerms(c.paymentTerms.map(t => ({ key: ++seq, description: t.description, termType: t.termType, mode: t.percent != null ? 'percent' : 'amount', value: String(t.percent ?? t.amount ?? ''), dueDays: t.dueDays != null ? String(t.dueDays) : '' })));
     } else {
       setF(s => ({ ...s, contractType: types?.[0] ?? s.contractType, projectId: projectId ?? null, projectLabel: preset?.projectLabel ?? null, partnerId: preset?.partnerId ?? null,
         partnerLabel: preset?.partnerLabel ?? null, contractName: preset?.contractName ?? '', contractNo: '', signedDate: '', effectiveDate: '', expiryDate: '',
-        originalValue: preset?.originalValue != null ? String(preset.originalValue) : '', note: '' }));
-      setLines([]); setTerms([{ key: ++seq, description: 'Thanh toán theo khối lượng nghiệm thu', termType: 'PROGRESS', mode: 'percent', value: '95', dueDays: '30' }]);
+        originalValue: preset?.originalValue != null ? String(preset.originalValue) : '', note: '', isFramework: false, ceiling: '' }));
+      setLines([]); setPrices([]); setTerms([{ key: ++seq, description: 'Thanh toán theo khối lượng nghiệm thu', termType: 'PROGRESS', mode: 'percent', value: '95', dueDays: '30' }]);
     }
   }, [open, contract, projectId, types, preset]);
   const linesTotal = lines.reduce((s, l) => s + (parseNumber(l.quantity) ?? 0) * (parseNumber(l.unitPrice) ?? 0), 0);
-  const byLines = f.pricingType === 'UNIT_PRICE' && lines.length > 0;
+  const fw = f.contractType === 'SUPPLY' && f.isFramework;
+  const byLines = !fw && f.pricingType === 'UNIT_PRICE' && lines.length > 0;
   const fromAward = !!contract?.rfqAwardId;
 
   const save = async () => {
@@ -162,19 +167,23 @@ export function ContractFormDialog({ open, onClose, contract, projectId, onSaved
     if (!f.projectId) fe.projectId = 'Chọn dự án.';
     if (!f.partnerId) fe.partnerId = 'Chọn đối tác.';
     if (!f.contractName.trim()) fe.contractName = 'Nhập tên hợp đồng.';
-    if (!byLines && parseNumber(f.originalValue) == null) fe.originalValue = 'Nhập giá trị hợp đồng.';
-    lines.forEach((l, i) => { if (!l.boqItemId) fe[`lines[${i}].boqItemId`] = 'Chọn hạng mục'; });
+    if (!fw && !byLines && parseNumber(f.originalValue) == null) fe.originalValue = 'Nhập giá trị hợp đồng.';
+    if (fw && prices.length === 0) fe.priceItems = 'Thêm ít nhất một vật tư vào bảng giá.';
+    prices.forEach((x, i) => { if (!x.materialId) fe[`priceItems[${i}].materialId`] = 'Chọn vật tư'; if (parseNumber(x.unitPrice) == null) fe[`priceItems[${i}].unitPrice`] = 'Nhập đơn giá'; });
+    if (!fw) lines.forEach((l, i) => { if (!l.boqItemId) fe[`lines[${i}].boqItemId`] = 'Chọn hạng mục'; });
     setErrs(fe); if (Object.keys(fe).length) return;
     setBusy(true);
     try {
       const body = {
         contractType: f.contractType, projectId: f.projectId!, partnerId: f.partnerId!, contractName: f.contractName.trim(), contractNo: f.contractNo.trim() || null,
         signedDate: f.signedDate || null, effectiveDate: f.effectiveDate || null, expiryDate: f.expiryDate || null, currencyCode: contract?.currencyCode ?? 'VND',
-        originalValue: byLines ? linesTotal : parseNumber(f.originalValue) ?? 0, vatRate: parseNumber(f.vatRate) ?? 0, advancePercent: parseNumber(f.advancePercent) ?? 0,
-        retentionPercent: parseNumber(f.retentionPercent) ?? 0, warrantyMonths: parseNumber(f.warrantyMonths) ?? 0, pricingType: f.pricingType,
-        boqId: contract?.boqId ?? null, rfqAwardId: contract?.rfqAwardId ?? null, workPackageId: contract?.workPackageId ?? null, tenderPackageId: contract?.tenderPackageId ?? preset?.tenderPackageId ?? null,
+        originalValue: fw ? 0 : byLines ? linesTotal : parseNumber(f.originalValue) ?? 0, vatRate: parseNumber(f.vatRate) ?? 0, advancePercent: parseNumber(f.advancePercent) ?? 0,
+        retentionPercent: parseNumber(f.retentionPercent) ?? 0, warrantyMonths: parseNumber(f.warrantyMonths) ?? 0, pricingType: fw ? 'UNIT_PRICE' : f.pricingType,
+        boqId: fw ? null : contract?.boqId ?? null, rfqAwardId: contract?.rfqAwardId ?? null, workPackageId: contract?.workPackageId ?? null, tenderPackageId: contract?.tenderPackageId ?? preset?.tenderPackageId ?? null,
         ownerUserId: contract?.ownerUserId ?? null, note: f.note.trim() || null, rowVersion: contract?.rowVersion ?? null,
-        lines: lines.map(l => ({ boqItemId: Number(l.boqItemId), quantity: parseNumber(l.quantity) ?? 0, unitPrice: parseNumber(l.unitPrice) ?? 0 })),
+        isFramework: fw, frameworkCeiling: fw ? parseNumber(f.ceiling) : null,
+        priceItems: fw ? prices.map(x => ({ materialId: x.materialId!, unitPrice: parseNumber(x.unitPrice) ?? 0, vatRate: parseNumber(x.vatRate) ?? 0, maxQuantity: parseNumber(x.maxQuantity), note: x.note.trim() || null })) : null,
+        lines: fw ? [] : lines.map(l => ({ boqItemId: Number(l.boqItemId), quantity: parseNumber(l.quantity) ?? 0, unitPrice: parseNumber(l.unitPrice) ?? 0 })),
         paymentTerms: terms.map(t => ({
           description: t.description.trim(), termType: t.termType, percent: t.mode === 'percent' ? parseNumber(t.value) : null, amount: t.mode === 'amount' ? parseNumber(t.value) : null,
           dueDays: t.dueDays ? parseNumber(t.dueDays) : null, plannedDate: null,
@@ -206,16 +215,53 @@ export function ContractFormDialog({ open, onClose, contract, projectId, onSaved
         <Field label="Ngày ký" className="sm:col-span-2" error={errs.signedDate} hint="Bắt buộc khi trình duyệt"><Input type="date" value={f.signedDate} onChange={e => set({ signedDate: e.target.value })} /></Field>
         <Field label="Hiệu lực từ" className="sm:col-span-2" error={errs.effectiveDate}><Input type="date" value={f.effectiveDate} onChange={e => set({ effectiveDate: e.target.value })} /></Field>
         <Field label="Hết hạn" className="sm:col-span-2" error={errs.expiryDate}><Input type="date" value={f.expiryDate} onChange={e => set({ expiryDate: e.target.value })} /></Field>
+        {f.contractType === 'SUPPLY' && (
+          <div className="sm:col-span-6">
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-0.5 h-4 w-4" checked={f.isFramework} disabled={!!contract} onChange={e => set({ isFramework: e.target.checked })} />
+              <span><span className="font-medium">Hợp đồng nguyên tắc (khung giá)</span><span className="block text-ink-muted">Ký bảng đơn giá trước; mỗi lần mua lập đơn hàng tham chiếu hợp đồng và lấy đúng giá đã ký. Hợp đồng không có giá trị riêng – chi phí cam kết ghi theo từng đơn hàng.</span></span>
+            </label>
+          </div>
+        )}
+        {fw ? (
+          <Field label="Hạn mức giá trị (chưa VAT)" className="sm:col-span-4" error={errs.frameworkCeiling} hint="Tổng các đơn hàng theo hợp đồng không vượt hạn mức. Bỏ trống nếu không giới hạn.">
+            <Input inputMode="decimal" value={f.ceiling} onChange={e => set({ ceiling: e.target.value })} />
+          </Field>
+        ) : <>
         <Field label="Hình thức giá" className="sm:col-span-2" error={errs.pricingType}><Select value={f.pricingType} onChange={e => set({ pricingType: e.target.value })}>{Object.entries(pricingType).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
         <Field label="Giá trị (chưa VAT)" required={!byLines} className="sm:col-span-2" error={errs.originalValue} hint={byLines ? 'Tính từ các dòng đơn giá' : undefined}>
           <Input inputMode="decimal" value={byLines ? String(linesTotal) : f.originalValue} disabled={byLines} onChange={e => set({ originalValue: e.target.value })} />
         </Field>
+        </>}
         <Field label="VAT (%)" className="sm:col-span-2" error={errs.vatRate}><Input inputMode="decimal" value={f.vatRate} onChange={e => set({ vatRate: e.target.value })} /></Field>
         <Field label="Tạm ứng (%)" className="sm:col-span-2" error={errs.advancePercent}><Input inputMode="decimal" value={f.advancePercent} onChange={e => set({ advancePercent: e.target.value })} /></Field>
         <Field label="Giữ lại bảo hành (%)" className="sm:col-span-2" error={errs.retentionPercent}><Input inputMode="decimal" value={f.retentionPercent} onChange={e => set({ retentionPercent: e.target.value })} /></Field>
         <Field label="Bảo hành (tháng)" className="sm:col-span-2" error={errs.warrantyMonths}><Input inputMode="numeric" value={f.warrantyMonths} onChange={e => set({ warrantyMonths: e.target.value })} /></Field>
       </div>
 
+      {fw ? (
+        <section className="mt-5">
+          <div className="mb-2 flex items-center justify-between"><h3 className="text-sm font-semibold">Bảng đơn giá ({prices.length})</h3>
+            <Button size="sm" variant="secondary" icon={<Plus className="h-4 w-4" />} onClick={() => setPrices(ps => [...ps, { key: ++seq, materialId: null, label: null, uom: '', unitPrice: '', vatRate: f.vatRate, maxQuantity: '', note: '' }])}>Thêm vật tư</Button></div>
+          {errs.priceItems && <Alert tone="danger" className="mb-2">{errs.priceItems}</Alert>}
+          {prices.length === 0 ? <p className="text-sm text-ink-muted">Chưa có vật tư. Mỗi vật tư một đơn giá; khối lượng tối đa (nếu có) giới hạn tổng đặt hàng theo hợp đồng.</p> : (
+            <ol className="space-y-2">{prices.map((x, i) => {
+              const upd = (p: Partial<PriceLine>) => setPrices(ps => ps.map(y => (y.key === x.key ? { ...y, ...p } : y)));
+              return (
+                <li key={x.key} className="grid gap-2 rounded-lg border border-line p-2 sm:grid-cols-12">
+                  <Field label={`Vật tư ${i + 1}`} className="sm:col-span-4" error={errs[`priceItems[${i}].materialId`]}>
+                    <MaterialPicker value={x.materialId} valueLabel={x.label} onChange={(id, l, it) => upd({ materialId: id, label: l, uom: (it?.extra as { baseUomCode?: string } | undefined)?.baseUomCode ?? '' })} />
+                  </Field>
+                  <Field label={`Đơn giá${x.uom ? ` / ${x.uom}` : ''}`} className="sm:col-span-2" error={errs[`priceItems[${i}].unitPrice`]}><Input inputMode="decimal" value={x.unitPrice} onChange={e => upd({ unitPrice: e.target.value })} /></Field>
+                  <Field label="VAT (%)" className="sm:col-span-1" error={errs[`priceItems[${i}].vatRate`]}><Input inputMode="decimal" value={x.vatRate} onChange={e => upd({ vatRate: e.target.value })} /></Field>
+                  <Field label="KL tối đa" className="sm:col-span-2" error={errs[`priceItems[${i}].maxQuantity`]}><Input inputMode="decimal" value={x.maxQuantity} onChange={e => upd({ maxQuantity: e.target.value })} /></Field>
+                  <Field label="Ghi chú" className="sm:col-span-2" error={errs[`priceItems[${i}].note`]}><Input value={x.note} maxLength={500} onChange={e => upd({ note: e.target.value })} /></Field>
+                  <div className="flex items-end sm:col-span-1"><IconButton label={`Xóa vật tư ${i + 1}`} onClick={() => setPrices(ps => ps.filter(y => y.key !== x.key))}><Trash2 className="h-4 w-4" /></IconButton></div>
+                </li>);
+            })}</ol>
+          )}
+        </section>
+      ) : (
       <section className="mt-5">
         <div className="mb-2 flex items-center justify-between"><h3 className="text-sm font-semibold">Hạng mục theo BOQ đã duyệt ({lines.length})</h3>
           <Button size="sm" variant="secondary" icon={<Plus className="h-4 w-4" />} disabled={!f.projectId} onClick={() => setLines(ls => [...ls, { key: ++seq, boqItemId: '', quantity: '', unitPrice: '' }])}>Thêm hạng mục</Button></div>
@@ -235,6 +281,7 @@ export function ContractFormDialog({ open, onClose, contract, projectId, onSaved
             </li>))}</ol>
         )}
       </section>
+      )}
 
       <section className="mt-5">
         <div className="mb-2 flex items-center justify-between"><h3 className="text-sm font-semibold">Đợt thanh toán ({terms.length})</h3>
@@ -453,20 +500,26 @@ export function ContractDetailPage() {
   const reload = () => { qc.invalidateQueries({ queryKey: ['contract', id] }); qc.invalidateQueries({ queryKey: ['wf-doc'] }); };
   const transitions = (contractTransitions[c.status] ?? []).filter(s => s !== 'TERMINATED' || canApprove);
   const inForce = ['ACTIVE', 'SUSPENDED', 'COMPLETED', 'LIQUIDATED'].includes(c.status);
+  const fw = !!c.isFramework;
   return (
     <>
       <PageHeader title={c.contractName}
-        meta={<><Badge>{c.contractNo}</Badge><LabelBadge map={contractStatus} status={c.status} dot /><Badge tone={c.direction === 'REVENUE' ? 'success' : 'neutral'}>{contractKind[c.contractType]} · {contractDirection[c.direction]}</Badge></>}
+        meta={<><Badge>{c.contractNo}</Badge>{fw && <Badge tone="info">HĐ nguyên tắc</Badge>}<LabelBadge map={contractStatus} status={c.status} dot /><Badge tone={c.direction === 'REVENUE' ? 'success' : 'neutral'}>{contractKind[c.contractType]} · {contractDirection[c.direction]}</Badge></>}
         subtitle={<>{kind && <><Link to={kind.path} className="font-medium text-primary hover:underline">{kind.label}</Link> · </>}{kind?.partnerLabel ?? 'Đối tác'} <span className="font-medium">{c.partnerName}</span>{c.partnerTaxCode && ` (MST ${c.partnerTaxCode})`} · Dự án <Link to={`/projects/${c.projectId}`} className="font-medium text-primary hover:underline">{c.projectCode}</Link></>}
         actions={canManage && <>
           {c.status === 'DRAFT' && <><Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setDlg('edit')}>Sửa</Button><Button icon={<Send className="h-4 w-4" />} onClick={() => setDlg('submit')}>Trình duyệt</Button></>}
-          {c.status === 'ACTIVE' && <Button icon={<FilePlus2 className="h-4 w-4" />} onClick={() => setDlg('variation')}>Lập phát sinh</Button>}
+          {c.status === 'ACTIVE' && !fw && <Button icon={<FilePlus2 className="h-4 w-4" />} onClick={() => setDlg('variation')}>Lập phát sinh</Button>}
           {transitions.length > 0 && (
             <Select aria-label="Chuyển trạng thái hợp đồng" value="" onChange={e => e.target.value && setStatusTo(e.target.value)} className="w-auto">
               <option value="">Chuyển trạng thái…</option>{transitions.map(s => <option key={s} value={s}>{contractStatus[s]?.label ?? s}</option>)}
             </Select>)}
         </>} />
-      {inForce && c.status !== 'TERMINATED' && (
+      {fw && (
+        <Alert tone="info" className="mb-4">
+          Hợp đồng nguyên tắc không ghi sổ cam kết; chi phí được ghi theo từng đơn hàng tham chiếu hợp đồng (mở phiếu yêu cầu vật tư đã duyệt → Lập đơn mua → chọn hợp đồng này). Đã đặt {fmtMoney(c.frameworkOrdered ?? 0, c.currencyCode)}
+          {c.frameworkCeiling != null && <> / hạn mức {fmtMoney(c.frameworkCeiling, c.currencyCode)} (còn {fmtMoney(c.frameworkCeiling - (c.frameworkOrdered ?? 0), c.currencyCode)})</>}.
+        </Alert>)}
+      {!fw && inForce && c.status !== 'TERMINATED' && (
         <Alert tone={c.ledgerCommitted === c.currentValue ? 'success' : 'danger'} className="mb-4">
           Sổ cam kết {c.direction === 'REVENUE' ? 'doanh thu' : 'chi phí'}: {fmtMoney(c.ledgerCommitted, c.currencyCode)} {c.ledgerCommitted === c.currentValue ? '— khớp giá trị hiện hành.' : `— KHÔNG khớp giá trị hiện hành ${fmtMoney(c.currentValue, c.currencyCode)}.`}
         </Alert>)}
@@ -488,11 +541,27 @@ export function ContractDetailPage() {
         {c.note && <p className="mt-4 whitespace-pre-line border-t border-line pt-3 text-sm">{c.note}</p>}
       </CardBody></Card>
       <Tabs idPrefix="ctr" value={tab} onChange={k => setSp(s => { s.set('tab', k); return s; }, { replace: true })}
-        items={[{ key: 'lines', label: 'Hạng mục', count: c.lines.length }, { key: 'terms', label: 'Thanh toán', count: c.paymentTerms.length }, { key: 'guarantees', label: 'Bảo lãnh', count: c.guarantees.length },
-          { key: 'variations', label: 'Phát sinh', count: c.variations.length }, { key: 'appendices', label: 'Phụ lục', count: c.appendices.length }, ...(inForce ? [{ key: 'finance', label: 'Thanh toán & quyết toán' }] : []),
+        items={[fw ? { key: 'lines', label: 'Bảng giá', count: c.priceItems?.length ?? 0 } : { key: 'lines', label: 'Hạng mục', count: c.lines.length }, { key: 'terms', label: 'Thanh toán', count: c.paymentTerms.length }, { key: 'guarantees', label: 'Bảo lãnh', count: c.guarantees.length },
+          ...(fw ? [] : [{ key: 'variations', label: 'Phát sinh', count: c.variations.length }]), { key: 'appendices', label: 'Phụ lục', count: c.appendices.length }, ...(inForce && !fw ? [{ key: 'finance', label: 'Thanh toán & quyết toán' }] : []),
           { key: 'clauses', label: 'Điều khoản (AI)' }, { key: 'obligations', label: 'Nghĩa vụ & mốc' }, { key: 'claims', label: 'Sự kiện & khiếu nại' }, { key: 'approval', label: 'Phê duyệt' }]} />
       <div role="tabpanel" id={`ctr-panel-${tab}`} aria-labelledby={`ctr-${tab}`} className="mt-4">
-        {tab === 'lines' && (
+        {tab === 'lines' && fw && (
+          <Card>{!c.priceItems?.length ? <EmptyState title="Chưa có bảng giá" /> : (
+            <div className="overflow-x-auto"><table className="w-full text-left text-sm">
+              <caption className="sr-only">Bảng đơn giá hợp đồng nguyên tắc</caption>
+              <thead className="bg-slate-50 text-xs uppercase text-ink-muted"><tr><th className="px-4 py-2">#</th><th className="px-4 py-2">Vật tư</th><th className="px-4 py-2 text-right">Đơn giá</th>
+                <th className="px-4 py-2 text-right">VAT</th><th className="px-4 py-2 text-right">KL tối đa</th><th className="px-4 py-2 text-right">Đã đặt</th><th className="px-4 py-2">Ghi chú</th></tr></thead>
+              <tbody className="divide-y divide-line">{c.priceItems.map(x => (
+                <tr key={x.id}><td className="px-4 py-2">{x.lineNo}</td>
+                  <td className="px-4 py-2"><Link to={`/materials/${x.materialId}`} className="hover:text-primary"><span className="font-mono text-xs">{x.materialCode}</span> {x.materialName}</Link></td>
+                  <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{fmtMoney(x.unitPrice, c.currencyCode)} / {x.uomCode}</td>
+                  <td className="px-4 py-2 text-right tabular-nums">{fmtNumber(x.vatRate)}%</td>
+                  <td className="px-4 py-2 text-right tabular-nums">{x.maxQuantity != null ? fmtNumber(x.maxQuantity) : '—'}</td>
+                  <td className="px-4 py-2 text-right tabular-nums">{fmtNumber(x.orderedQuantity)}</td>
+                  <td className="px-4 py-2 text-xs">{x.note}</td></tr>))}</tbody>
+            </table></div>)}</Card>
+        )}
+        {tab === 'lines' && !fw && (
           <Card>{c.lines.length === 0 ? <EmptyState title="Hợp đồng trọn gói, không chi tiết hạng mục" /> : (
             <div className="overflow-x-auto"><table className="w-full text-left text-sm">
               <caption className="sr-only">Hạng mục hợp đồng</caption>

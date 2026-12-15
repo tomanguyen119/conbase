@@ -9,6 +9,12 @@ export interface MinLevelDto { id: number; materialId: number; materialCode: str
 export interface WarehouseDetail extends WarehouseListItem { rowVersion: string; minLevels: MinLevelDto[] }
 export interface WarehouseInput { warehouseCode: string | null; warehouseName: string; warehouseType: string; projectId: number | null; address: string | null; keeperUserId: number | null; rowVersion?: string | null }
 
+/** Approved / sent purchase order still awaiting goods at a warehouse (storekeeper inbox). */
+export interface PendingReceiptItem {
+  poId: number; poNo: string; projectId: number; projectCode: string; projectName: string; supplierPartnerId: number; supplierName: string;
+  orderDate: string; expectedDeliveryDate: string | null; deliveryWarehouseId: number | null; deliveryWarehouseName: string | null; keeperName: string | null;
+  status: string; openLines: number; openValue: number; currencyCode: string; isOverdue: boolean; draftReceiptNo: string | null; draftReceiptId: number | null;
+}
 export interface StockDocListItem {
   id: number; docNo: string; docType: string; docDate: string; warehouseId: number; warehouseName: string; counterWarehouseName: string | null; projectId: number | null;
   projectCode: string | null; poNo: string | null; partnerName: string | null; lines: number; totalAmount: number; status: string;

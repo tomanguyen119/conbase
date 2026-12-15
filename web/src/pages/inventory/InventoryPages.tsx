@@ -501,13 +501,13 @@ export function StockDocFormDialog({ open, onClose, doc, defaults, onSaved }: { 
 }
 
 /** "Nhập kho theo đơn": the server builds a draft receipt with every PO line's remaining quantity; the keeper then adjusts and posts it. */
-export function ReceiveFromPoDialog({ poId, poNo, open, onClose }: { poId: number; poNo: string; open: boolean; onClose: () => void }) {
+export function ReceiveFromPoDialog({ poId, poNo, warehouseId, open, onClose }: { poId: number; poNo: string; warehouseId?: number | null; open: boolean; onClose: () => void }) {
   const nav = useNavigate();
   const whs = useQuery({ queryKey: ['warehouses', 'pick'], queryFn: () => warehouseApi.list({ pageSize: 200, status: 'ACTIVE' }), enabled: open });
   const [f, setF] = useState({ warehouseId: '', date: '' });
   const [err, setErr] = useState<string>();
   const [busy, setBusy] = useState(false);
-  useLayoutEffect(() => { if (open) { setF({ warehouseId: '', date: today() }); setErr(undefined); } }, [open]);
+  useLayoutEffect(() => { if (open) { setF({ warehouseId: warehouseId ? String(warehouseId) : '', date: today() }); setErr(undefined); } }, [open, warehouseId]);
   const go = async () => {
     if (!f.warehouseId) { setErr('Chọn kho nhận.'); return; }
     setBusy(true); setErr(undefined);

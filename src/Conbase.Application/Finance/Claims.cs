@@ -234,6 +234,8 @@ public sealed class ClaimService(IClaimRepository repo, IAcceptanceRepository co
         await authz.EnsureProjectAccessAsync(c.ProjectId, permission);
         if (c.Status is not (ContractStatus.Active or ContractStatus.Completed))
             throw new BusinessRuleException("CONTRACT_NOT_ACTIVE", "Chỉ lập hồ sơ thanh toán cho hợp đồng đang hiệu lực / đã hoàn thành.");
+        if (c.IsFramework)
+            throw new BusinessRuleException("FRAMEWORK_CONTRACT", "Hợp đồng nguyên tắc không có giá trị riêng – thanh toán theo hóa đơn của từng đơn hàng.");
         return c;
     }
 

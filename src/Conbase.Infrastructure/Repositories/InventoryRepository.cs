@@ -187,6 +187,42 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
         ["docNo"] = "d.DocNo", ["docDate"] = "d.DocDate", ["docType"] = "d.DocType", ["status"] = "d.Status", ["warehouseName"] = "w.WarehouseName",
     };
 
+    public async Task<PagedResult<PendingReceiptItem>> PendingReceiptsAsync(long tenantId, long companyId, PendingReceiptQuery q, ProjectScope scope, long userId,
+        DateOnly today)
+    {
+        var where = $"""
+            po.TenantId = @tenantId AND po.CompanyId = @companyId AND po.IsDeleted = 0 AND p.IsDeleted = 0
+            AND po.Status IN (N'APPROVED', N'SENT', N'PARTIALLY_RECEIVED') AND {ScopeSql.ProjectPredicate}
+            AND EXISTS (SELECT 1 FROM pur.PurchaseOrderLine l WHERE l.PoId = po.Id AND l.Quantity > l.ReceivedQuantity - l.ReturnedQuantity)
+            AND (@warehouseId IS NULL OR po.DeliveryWarehouseId = @warehouseId) AND (@projectId IS NULL OR po.ProjectId = @projectId)
+            AND (@mine = 0 OR w.KeeperUserId = @userId)
+            AND (@search IS NULL OR po.PoNo LIKE @search OR sp.PartnerName LIKE @search OR p.ProjectCode LIKE @search OR p.ProjectName LIKE @search)
+            """;
+        const string from = """
+            FROM pur.PurchaseOrder po JOIN prj.Project p ON p.Id = po.ProjectId JOIN core.Partner sp ON sp.Id = po.SupplierPartnerId
+            JOIN core.Currency cu ON cu.Id = po.CurrencyId LEFT JOIN inv.Warehouse w ON w.Id = po.DeliveryWarehouseId LEFT JOIN core.AppUser k ON k.Id = w.KeeperUserId
+            """;
+        var p = ScopeSql.Params(scope, userId, new { tenantId, companyId, warehouseId = q.WarehouseId, projectId = q.ProjectId, mine = q.Mine, userId, today,
+            search = Like(q.Search), q.Offset, q.PageSize });
+        var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) {from} WHERE {where}", p);
+        var items = await QueryAsync<PendingReceiptItem>($"""
+            SELECT po.Id AS PoId, po.PoNo, po.ProjectId, p.ProjectCode, p.ProjectName, po.SupplierPartnerId, sp.PartnerName AS SupplierName, po.OrderDate,
+                   po.ExpectedDeliveryDate, po.DeliveryWarehouseId, w.WarehouseName AS DeliveryWarehouseName, k.FullName AS KeeperName, po.Status,
+                   (SELECT COUNT(*) FROM pur.PurchaseOrderLine l WHERE l.PoId = po.Id AND l.Quantity > l.ReceivedQuantity - l.ReturnedQuantity) AS OpenLines,
+                   ISNULL((SELECT SUM(CAST((l.Quantity - (l.ReceivedQuantity - l.ReturnedQuantity)) * l.UnitPrice AS decimal(19,4)))
+                           FROM pur.PurchaseOrderLine l WHERE l.PoId = po.Id AND l.Quantity > l.ReceivedQuantity - l.ReturnedQuantity), 0) AS OpenValue,
+                   cu.CurrencyCode, CAST(CASE WHEN po.ExpectedDeliveryDate < @today THEN 1 ELSE 0 END AS bit) AS IsOverdue,
+                   dr.DocNo AS DraftReceiptNo, dr.Id AS DraftReceiptId
+            {from}
+            OUTER APPLY (SELECT TOP 1 d.Id, d.DocNo FROM inv.StockDocument d WHERE d.PoId = po.Id AND d.DocType = N'RECEIPT' AND d.Status = N'DRAFT' AND d.IsDeleted = 0
+                         ORDER BY d.Id DESC) dr
+            WHERE {where}
+            ORDER BY CASE WHEN po.ExpectedDeliveryDate IS NULL THEN 1 ELSE 0 END, po.ExpectedDeliveryDate, po.Id
+            OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
+            """, p);
+        return new PagedResult<PendingReceiptItem>(items.ToList(), q.Page, q.PageSize, total);
+    }
+
     public async Task<PagedResult<StockDocListItem>> ListDocsAsync(long tenantId, long companyId, StockDocQuery q, ProjectScope scope, long userId)
     {
         var where = $"""

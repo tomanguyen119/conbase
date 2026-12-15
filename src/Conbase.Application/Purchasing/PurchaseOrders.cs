@@ -24,18 +24,36 @@ public sealed record PoLineDto(long Id, int LineNo, long MaterialId, string Mate
 public sealed record PoDetail(long Id, string PoNo, long ProjectId, string ProjectCode, string ProjectName, long SupplierPartnerId, string SupplierName,
     string? SupplierTaxCode, long? RfqAwardId, long? RfqId, string? RfqNo, DateOnly OrderDate, DateOnly? ExpectedDeliveryDate, string CurrencyCode,
     string? PaymentTerms, decimal SubtotalAmount, decimal VatAmount, decimal TotalAmount, long? WorkflowInstanceId, string Status, string RowVersion,
-    DateTime CreatedAt, long? CreatedBy, string? CreatedByName, decimal LedgerCommitted, IReadOnlyList<PoLineDto> Lines);
+    DateTime CreatedAt, long? CreatedBy, string? CreatedByName, decimal LedgerCommitted, IReadOnlyList<PoLineDto> Lines, long? ContractId = null,
+    string? ContractNo = null, long? DeliveryWarehouseId = null, string? DeliveryWarehouseName = null);
 
 public sealed record PoLineInput(long MaterialId, string? Description, decimal Quantity, decimal UnitPrice, decimal VatRate, long? PrLineId, long? AwardLineId,
     long? BoqItemId, long? CostCodeId);
 public sealed record PoInput(long ProjectId, long SupplierPartnerId, long? RfqAwardId, DateOnly? OrderDate, DateOnly? ExpectedDeliveryDate, string CurrencyCode,
-    string? PaymentTerms, IReadOnlyList<PoLineInput> Lines, string? RowVersion = null);
-public sealed record PoFromAwardInput(DateOnly? OrderDate, DateOnly? ExpectedDeliveryDate, string? PaymentTerms);
-/// <summary>VatRate applies to every generated line (editable per line while the order is a draft).</summary>
-public sealed record PoFromPrInput(long SupplierPartnerId, DateOnly? OrderDate, DateOnly? ExpectedDeliveryDate, string CurrencyCode, string? PaymentTerms, decimal VatRate);
+    string? PaymentTerms, IReadOnlyList<PoLineInput> Lines, string? RowVersion = null, long? ContractId = null, long? DeliveryWarehouseId = null);
+public sealed record PoFromAwardInput(DateOnly? OrderDate, DateOnly? ExpectedDeliveryDate, string? PaymentTerms, long? DeliveryWarehouseId = null);
+/// <summary>
+/// VatRate applies to every generated line (editable per line while the order is a draft). With ContractId (a framework contract of the supplier)
+/// only the request lines whose material is in the contract's price list are ordered, at the contract's prices and VAT.
+/// </summary>
+public sealed record PoFromPrInput(long SupplierPartnerId, DateOnly? OrderDate, DateOnly? ExpectedDeliveryDate, string CurrencyCode, string? PaymentTerms, decimal VatRate,
+    long? ContractId = null, long? DeliveryWarehouseId = null);
+
+// framework contracts (price lists) usable by purchase orders
+public sealed record FrameworkRef(long Id, string ContractNo, long CompanyId, long PartnerId, long CurrencyId, string CurrencyCode, string Status, bool IsFramework,
+    DateOnly? EffectiveDate, DateOnly? ExpiryDate, decimal? FrameworkCeiling, decimal Ordered);
+public sealed record FrameworkItem(long MaterialId, decimal UnitPrice, decimal VatRate, decimal? MaxQuantity, decimal Ordered);
+public sealed record FrameworkPriceOption(long MaterialId, string MaterialCode, string MaterialName, string UomCode, decimal UnitPrice, decimal VatRate,
+    decimal? MaxQuantity, decimal OrderedQuantity);
+public sealed record FrameworkContractOption(long Id, string ContractNo, string ContractName, long PartnerId, string PartnerName, string ProjectCode,
+    DateOnly? EffectiveDate, DateOnly? ExpiryDate, string CurrencyCode, decimal? FrameworkCeiling, decimal Ordered)
+{
+    public IReadOnlyList<FrameworkPriceOption> Items { get; init; } = [];
+}
+public sealed record DeliveryWarehouseRef(long Id, string WarehouseCode, string WarehouseName, string WarehouseType, long? ProjectId, string Status, long? KeeperUserId);
 
 public sealed record PoHeadRow(long Id, long TenantId, long CompanyId, string PoNo, long ProjectId, long SupplierPartnerId, long? RfqAwardId,
-    decimal TotalAmount, string Status, long? CreatedBy);
+    decimal TotalAmount, string Status, long? CreatedBy, long? ContractId = null, long? DeliveryWarehouseId = null, DateOnly? ExpectedDeliveryDate = null);
 public sealed record PoLineRow(long Id, long MaterialId, decimal Quantity, decimal Amount, long? PrLineId, long? CostCodeId, decimal ReceivedQuantity, string Description);
 public sealed record AwardLineRemaining(long Id, long AwardId, long RfqLineId, long? MaterialId, string Description, long UomId, decimal Quantity, decimal UnitPrice,
     decimal VatRate, decimal Reserved, long? PrLineId, long? BoqItemId);
@@ -72,6 +90,13 @@ public interface IPurchaseOrderRepository
     Task QueueEmailAsync(long tenantId, string recipient, string subject, string body);
     Task<PagedResult<PortalPoListItem>> PortalListAsync(long tenantId, long partnerId, ListQuery q);
     Task<PortalPoDetail?> PortalGetAsync(long tenantId, long partnerId, long id);
+    // framework contracts & delivery warehouse
+    Task<FrameworkRef?> FrameworkAsync(long tenantId, long contractId, long? excludePoId, bool forUpdate = false);
+    Task<IReadOnlyList<FrameworkItem>> FrameworkItemsAsync(long contractId, long? excludePoId);
+    Task<IReadOnlyList<FrameworkContractOption>> FrameworkContractsAsync(long tenantId, long companyId, long? supplierPartnerId, DateOnly onDate);
+    Task<DeliveryWarehouseRef?> WarehouseAsync(long tenantId, long companyId, long warehouseId);
+    /// <summary>The project's only active site warehouse (null when there is none or more than one).</summary>
+    Task<long?> SoleSiteWarehouseAsync(long tenantId, long companyId, long projectId);
 }
 
 public sealed record CleanPoLine(long MaterialId, string Description, long UomId, decimal Quantity, decimal UnitPrice, decimal VatRate, long? PrLineId,
@@ -129,7 +154,8 @@ public sealed class PurchaseOrderService(
             throw new BusinessRuleException("AWARD_LINE_NO_MATERIAL", "Có dòng dịch vụ không gắn vật tư – đơn mua hàng chỉ gồm vật tư trong danh mục.");
         return await CreateAsync(new PoInput(award.ProjectId, award.PartnerId, award.Id, input.OrderDate, input.ExpectedDeliveryDate, award.CurrencyCode,
             input.PaymentTerms ?? award.PaymentTerms,
-            remaining.Select(l => new PoLineInput(l.MaterialId!.Value, l.Description, l.Quantity - l.Reserved, l.UnitPrice, l.VatRate, l.PrLineId, l.Id, l.BoqItemId, null)).ToList()));
+            remaining.Select(l => new PoLineInput(l.MaterialId!.Value, l.Description, l.Quantity - l.Reserved, l.UnitPrice, l.VatRate, l.PrLineId, l.Id, l.BoqItemId, null)).ToList(),
+            DeliveryWarehouseId: input.DeliveryWarehouseId));
     }
 
     /// <summary>Direct purchase (no RFQ) for the remaining quantities of an approved request, priced at the request's estimate (editable while draft).</summary>
@@ -142,16 +168,37 @@ public sealed class PurchaseOrderService(
         var detail = (await prs.GetAsync(me.TenantId, prId))!;
         var lines = detail.Lines.Where(l => l.RemainingQuantity > 0).ToList();
         if (lines.Count == 0) throw new BusinessRuleException("PR_NOTHING_TO_SOURCE", "Không còn khối lượng nào cần mua.");
-        return await CreateAsync(new PoInput(pr.ProjectId, input.SupplierPartnerId, null, input.OrderDate, input.ExpectedDeliveryDate, input.CurrencyCode, input.PaymentTerms,
-            lines.Select(l => new PoLineInput(l.MaterialId, l.Description, l.RemainingQuantity, l.EstimatedUnitPrice, input.VatRate, l.Id, null, l.BoqItemId, l.CostCodeId)).ToList()));
+        var currency = input.CurrencyCode;
+        if (input.ContractId is { } cid)
+        {
+            var fw = await repo.FrameworkAsync(me.TenantId, cid, null);
+            if (fw is null || fw.CompanyId != me.CompanyId || !fw.IsFramework) throw ValidationException.For("contractId", "Hợp đồng nguyên tắc không tồn tại.");
+            var listed = (await repo.FrameworkItemsAsync(cid, null)).Select(x => x.MaterialId).ToHashSet();
+            lines = lines.Where(l => listed.Contains(l.MaterialId)).ToList();
+            if (lines.Count == 0)
+                throw new BusinessRuleException("FRAMEWORK_NO_MATCH", "Không vật tư nào của đề nghị có trong bảng giá của hợp đồng nguyên tắc này.");
+            currency = fw.CurrencyCode;
+        }
+        // prices of framework lines are replaced by the contract's prices during validation
+        return await CreateAsync(new PoInput(pr.ProjectId, input.SupplierPartnerId, null, input.OrderDate, input.ExpectedDeliveryDate, currency, input.PaymentTerms,
+            lines.Select(l => new PoLineInput(l.MaterialId, l.Description, l.RemainingQuantity, l.EstimatedUnitPrice, input.VatRate, l.Id, null, l.BoqItemId, l.CostCodeId)).ToList(),
+            ContractId: input.ContractId, DeliveryWarehouseId: input.DeliveryWarehouseId));
+    }
+
+    /// <summary>Active framework contracts (price lists) valid on the date, optionally of one supplier, with the ordered quantities so far.</summary>
+    public async Task<IReadOnlyList<FrameworkContractOption>> FrameworkContractsAsync(long? supplierPartnerId, DateOnly? onDate)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Purchase.OrderManage);
+        return await repo.FrameworkContractsAsync(me.TenantId, me.CompanyId, supplierPartnerId, onDate ?? clock.Today);
     }
 
     public async Task<PoDetail> UpdateAsync(long id, PoInput input)
     {
         var head = await HeadAsync(id, Permissions.Purchase.OrderManage);
         if (head.Status != PoStatus.Draft) throw new BusinessRuleException("INVALID_STATUS", "Chỉ sửa đơn hàng ở trạng thái Nháp.");
-        if (input.ProjectId != head.ProjectId || input.SupplierPartnerId != head.SupplierPartnerId || input.RfqAwardId != head.RfqAwardId)
-            throw ValidationException.For("projectId", "Không được đổi dự án, nhà cung cấp hoặc kết quả chọn thầu của đơn hàng.");
+        if (input.ProjectId != head.ProjectId || input.SupplierPartnerId != head.SupplierPartnerId || input.RfqAwardId != head.RfqAwardId
+            || input.ContractId != head.ContractId)
+            throw ValidationException.For("projectId", "Không được đổi dự án, nhà cung cấp, kết quả chọn thầu hoặc hợp đồng nguyên tắc của đơn hàng.");
         var rv = Partners.PartnerService.ParseRowVersion(input.RowVersion);
         await db.InTransactionAsync(async () =>
         {
@@ -196,6 +243,8 @@ public sealed class PurchaseOrderService(
             if (await repo.SupplierEmailAsync(me.TenantId, head.SupplierPartnerId) is { } email)
                 await repo.QueueEmailAsync(me.TenantId, email, $"[CONBASE] Đơn đặt hàng {head.PoNo}",
                     $"Kính gửi Quý đối tác,\n\nQuý đối tác nhận được đơn đặt hàng số {head.PoNo}.\nVui lòng đăng nhập cổng nhà cung cấp để xem chi tiết.\n\nTrân trọng.");
+            await PurchaseOrderHandler.NotifyKeeperAsync(repo, notifications, me.TenantId, me.CompanyId, head,
+                $"Đơn {head.PoNo} đã gửi nhà cung cấp", head.ExpectedDeliveryDate is { } d ? $"Ngày giao dự kiến {d:dd/MM/yyyy}." : "Chuẩn bị nhận hàng tại kho.");
         });
         return (await repo.GetAsync(me.TenantId, id))!;
     }
@@ -243,7 +292,7 @@ public sealed class PurchaseOrderService(
 
     private static PoInput ToInput(PoDetail d) => new(d.ProjectId, d.SupplierPartnerId, d.RfqAwardId, d.OrderDate, d.ExpectedDeliveryDate, d.CurrencyCode, d.PaymentTerms,
         d.Lines.Select(l => new PoLineInput(l.MaterialId, l.Description, l.Quantity, l.UnitPrice, l.VatRate, l.PrLineId, l.AwardLineId, l.BoqItemId, l.CostCodeId)).ToList(),
-        d.RowVersion);
+        d.RowVersion, d.ContractId, d.DeliveryWarehouseId);
 
     private static IReadOnlyList<CleanPoLine> Lines(PoInput clean) => clean.Lines.Select(l =>
         new CleanPoLine(l.MaterialId, l.Description!, 0, l.Quantity, l.UnitPrice, l.VatRate, l.PrLineId, l.AwardLineId, l.BoqItemId, l.CostCodeId)).ToList();
@@ -273,6 +322,23 @@ public sealed class PurchaseOrderService(
             awardLines = await repo.AwardRemainingAsync(awardId, poId);
         }
 
+        FrameworkRef? framework = null;
+        Dictionary<long, FrameworkItem> priceList = [];
+        if (i.ContractId is { } contractId)
+        {
+            if (i.RfqAwardId is not null) throw ValidationException.For("contractId", "Đơn theo kết quả chọn thầu không đồng thời theo hợp đồng nguyên tắc.");
+            // the contract row is locked so that two drafts cannot both consume the remaining quantity / ceiling
+            framework = await repo.FrameworkAsync(me.TenantId, contractId, poId, forUpdate: true);
+            if (framework is null || framework.CompanyId != me.CompanyId || !framework.IsFramework)
+                throw ValidationException.For("contractId", "Hợp đồng nguyên tắc không tồn tại.");
+            if (framework.Status != "ACTIVE") throw new BusinessRuleException("FRAMEWORK_NOT_ACTIVE", $"Hợp đồng {framework.ContractNo} chưa hiệu lực hoặc đã kết thúc.");
+            if (framework.PartnerId != i.SupplierPartnerId) throw ValidationException.For("contractId", "Hợp đồng nguyên tắc phải ký với chính nhà cung cấp của đơn.");
+            if (framework.CurrencyId != currencyId) throw ValidationException.For("currencyCode", "Tiền tệ phải trùng với hợp đồng nguyên tắc.");
+            if (framework.EffectiveDate is { } from && orderDate < from || framework.ExpiryDate is { } to && orderDate > to)
+                throw new BusinessRuleException("FRAMEWORK_EXPIRED", $"Ngày đặt hàng nằm ngoài thời hạn của hợp đồng {framework.ContractNo}.");
+            priceList = (await repo.FrameworkItemsAsync(contractId, poId)).ToDictionary(x => x.MaterialId);
+        }
+
         var prLineCache = new Dictionary<long, IReadOnlyList<PrLineRemaining>>();
         var lines = new List<PoLineInput>();
         for (var n = 0; n < i.Lines.Count; n++)
@@ -298,6 +364,18 @@ public sealed class PurchaseOrderService(
             }
             else if (l.AwardLineId is not null) throw ValidationException.For($"lines[{n}].awardLineId", "Đơn hàng không gắn kết quả chọn thầu.");
 
+            if (framework is not null)
+            {
+                if (!priceList.TryGetValue(l.MaterialId, out var item))
+                    throw ValidationException.For($"lines[{n}].materialId", $"Vật tư '{m.Name}' không có trong bảng giá của hợp đồng {framework.ContractNo}.");
+                var used = lines.Where(x => x.MaterialId == l.MaterialId).Sum(x => x.Quantity);
+                if (item.MaxQuantity is { } max && item.Ordered + used + l.Quantity > max)
+                    throw new BusinessRuleException("FRAMEWORK_QTY_EXCEEDED",
+                        $"Dòng {n + 1}: vượt khối lượng tối đa của hợp đồng nguyên tắc (còn {Math.Max(0, max - item.Ordered - used):0.###}).");
+                // prices and VAT are those signed in the contract – never typed on the order
+                line = line with { UnitPrice = item.UnitPrice, VatRate = item.VatRate };
+            }
+
             if (line.PrLineId is { } plid)
             {
                 var prId = await PrIdOfLineAsync(plid, i.ProjectId, poId, prLineCache, n);
@@ -313,7 +391,23 @@ public sealed class PurchaseOrderService(
             if (line.CostCodeId is { } c && !await prs.CostCodeUsableAsync(me.TenantId, c)) throw ValidationException.For($"lines[{n}].costCodeId", "Mã chi phí không hợp lệ.");
             lines.Add(line);
         }
-        return (i with { PaymentTerms = AdminService.Optional(i.PaymentTerms, "paymentTerms", 1000), Lines = lines }, orderDate, currencyId);
+        if (framework?.FrameworkCeiling is { } ceiling)
+        {
+            var subtotal = lines.Sum(l => Math.Round(l.Quantity * l.UnitPrice, 4));
+            if (framework.Ordered + subtotal > ceiling)
+                throw new BusinessRuleException("FRAMEWORK_CEILING_EXCEEDED",
+                    $"Vượt hạn mức giá trị của hợp đồng {framework.ContractNo} (còn {Math.Max(0, ceiling - framework.Ordered):N0}).");
+        }
+
+        var warehouseId = i.DeliveryWarehouseId;
+        if (warehouseId is { } wid)
+        {
+            var w = await repo.WarehouseAsync(me.TenantId, me.CompanyId, wid) ?? throw ValidationException.For("deliveryWarehouseId", "Kho nhận hàng không tồn tại.");
+            if (w.Status != "ACTIVE") throw ValidationException.For("deliveryWarehouseId", $"Kho {w.WarehouseCode} đã đóng.");
+            if (w.WarehouseType == "SITE" && w.ProjectId != i.ProjectId) throw ValidationException.For("deliveryWarehouseId", "Kho công trình phải thuộc dự án của đơn hàng.");
+        }
+        else warehouseId = await repo.SoleSiteWarehouseAsync(me.TenantId, me.CompanyId, i.ProjectId);
+        return (i with { PaymentTerms = AdminService.Optional(i.PaymentTerms, "paymentTerms", 1000), Lines = lines, DeliveryWarehouseId = warehouseId }, orderDate, currencyId);
     }
 
     /// <summary>Resolves (and locks) the purchase request of a request line; the request must be approved and of the same project.</summary>
@@ -362,6 +456,19 @@ public sealed class PurchaseOrderHandler(IPurchaseOrderRepository repo, IPurchas
         if (po.CreatedBy is { } creator)
             await notifications.NotifyAsync(me.TenantId, [creator], "PURCHASE", $"Đơn mua hàng {po.PoNo} đã được duyệt", "Có thể gửi đơn cho nhà cung cấp.",
                 "pur.PurchaseOrder", po.Id);
+        await NotifyKeeperAsync(repo, notifications, po.TenantId, po.CompanyId, po, $"Đơn mua hàng {po.PoNo} đã duyệt – chờ nhận hàng",
+            po.ExpectedDeliveryDate is { } d ? $"Ngày giao dự kiến {d:dd/MM/yyyy}. Kiểm tra số lượng, chất lượng khi nhận và lập phiếu nhập kho theo đơn."
+                                             : "Kiểm tra số lượng, chất lượng khi nhận và lập phiếu nhập kho theo đơn.");
+    }
+
+    /// <summary>Tells the storekeeper of the order's delivery warehouse that goods are coming (no-op when the warehouse has no keeper).</summary>
+    public static async Task NotifyKeeperAsync(IPurchaseOrderRepository repo, INotificationService notifications, long tenantId, long companyId, PoHeadRow po,
+        string title, string body)
+    {
+        if (po.DeliveryWarehouseId is not { } wid) return;
+        var w = await repo.WarehouseAsync(tenantId, companyId, wid);
+        if (w?.KeeperUserId is { } keeper)
+            await notifications.NotifyAsync(tenantId, [keeper], "INVENTORY", title, $"Kho {w.WarehouseName}: {body}", "pur.PurchaseOrder", po.Id);
     }
 
     public Task OnRejectedAsync(InstanceRow instance) => BackToDraftAsync(instance, "REJECTED", "Đơn mua hàng {0} bị từ chối");

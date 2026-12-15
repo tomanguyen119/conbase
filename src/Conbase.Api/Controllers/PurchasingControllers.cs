@@ -26,10 +26,35 @@ public sealed class PurchaseOrdersController(PurchaseOrderService svc) : ApiCont
     [HttpPost] public async Task<ActionResult<ApiResponse<PoDetail>>> Create(PoInput input) => Created(await svc.CreateAsync(input));
     [HttpPost("from-award/{awardId:long}")] public async Task<ActionResult<ApiResponse<PoDetail>>> FromAward(long awardId, PoFromAwardInput input) => Created(await svc.CreateFromAwardAsync(awardId, input));
     [HttpPost("from-request/{prId:long}")] public async Task<ActionResult<ApiResponse<PoDetail>>> FromRequest(long prId, PoFromPrInput input) => Created(await svc.CreateFromPrAsync(prId, input));
+    [HttpGet("framework-contracts")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<FrameworkContractOption>>>> Frameworks([FromQuery] long? supplierPartnerId, [FromQuery] DateOnly? onDate) =>
+        Ok(await svc.FrameworkContractsAsync(supplierPartnerId, onDate));
     [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<PoDetail>>> Update(long id, PoInput input) => Ok(await svc.UpdateAsync(id, input));
     [HttpPost("{id:long}/submit")] public async Task<ActionResult<ApiResponse<PoDetail>>> Submit(long id) => Ok(await svc.SubmitAsync(id));
     [HttpPost("{id:long}/send")] public async Task<ActionResult<ApiResponse<PoDetail>>> Send(long id) => Ok(await svc.SendAsync(id));
     [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<PoDetail>>> Cancel(long id, ReasonInput input) => Ok(await svc.CancelAsync(id, input));
+}
+
+[Route("api/purchase-plans")]
+public sealed class PurchasePlansController(PurchasePlanService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<PurchasePlanListItem>>>> List([FromQuery] PurchasePlanQuery q) => Ok(await svc.ListAsync(q));
+    [HttpGet("candidates")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<PurchasePlanCandidate>>>> Candidates([FromQuery] long projectId, [FromQuery] long? excludePlanId) =>
+        Ok(await svc.CandidatesAsync(projectId, excludePlanId));
+    [HttpGet("my-tasks")] public async Task<ActionResult<ApiResponse<PagedResult<MyPurchaseTask>>>> MyTasks([FromQuery] MyTaskQuery q) => Ok(await svc.MyTasksAsync(q));
+    [HttpGet("buyers")] public async Task<ActionResult<ApiResponse<IReadOnlyList<BuyerOption>>>> Buyers([FromQuery] string? search) => Ok(await svc.BuyersAsync(search));
+    [HttpGet("buyer-rules")] public async Task<ActionResult<ApiResponse<IReadOnlyList<BuyerRuleDto>>>> Rules() => Ok(await svc.RulesAsync());
+    [HttpPut("buyer-rules")] public async Task<ActionResult<ApiResponse<IReadOnlyList<BuyerRuleDto>>>> SetRule(BuyerRuleInput input) => Ok(await svc.SetRuleAsync(input));
+    [HttpDelete("buyer-rules/{ruleId:long}")] public async Task<ActionResult<ApiResponse<IReadOnlyList<BuyerRuleDto>>>> DeleteRule(long ruleId) => Ok(await svc.DeleteRuleAsync(ruleId));
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<PurchasePlanDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPost] public async Task<ActionResult<ApiResponse<PurchasePlanDetail>>> Create(PurchasePlanInput input) => Created(await svc.CreateAsync(input));
+    [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<PurchasePlanDetail>>> Update(long id, PurchasePlanInput input) => Ok(await svc.UpdateAsync(id, input));
+    [HttpPost("{id:long}/issue")] public async Task<ActionResult<ApiResponse<PurchasePlanDetail>>> Issue(long id) => Ok(await svc.IssueAsync(id));
+    [HttpPut("{id:long}/lines/{lineId:long}")]
+    public async Task<ActionResult<ApiResponse<PurchasePlanDetail>>> Assign(long id, long lineId, PurchasePlanLineAssignInput input) => Ok(await svc.AssignLineAsync(id, lineId, input));
+    [HttpPost("{id:long}/close")] public async Task<ActionResult<ApiResponse<PurchasePlanDetail>>> Close(long id) => Ok(await svc.CloseAsync(id));
+    [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<PurchasePlanDetail>>> Cancel(long id, ReasonInput input) => Ok(await svc.CancelAsync(id, input));
 }
 
 [Route("api/projects/{projectId:long}")]

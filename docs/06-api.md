@@ -160,6 +160,26 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 | POST | `/api/purchase-orders`, `/from-award/{awardId}`, `/from-request/{prId}` | `pur.order.manage` |
 | PUT | `/api/purchase-orders/{id}` (Nháp) | `pur.order.manage` |
 | POST | `/{id}/submit` → workflow `PURCHASE_ORDER` (duyệt: `pur.order.approve`, ghi COMMITTED), `/{id}/send`, `/{id}/cancel` `{reason}` (đã duyệt → bút toán đảo) | `pur.order.manage` |
+| GET | `/api/purchase-orders/framework-contracts?supplierPartnerId=&onDate=` – HĐ nguyên tắc còn hiệu lực + bảng giá, KL đã đặt | `pur.order.manage` |
+
+Đơn hàng nhận thêm `contractId` (HĐ nguyên tắc: cùng NCC, cùng tiền tệ, đang hiệu lực vào ngày đặt; vật tư phải có trong bảng giá; đơn giá/VAT lấy từ hợp đồng; lỗi `FRAMEWORK_EXPIRED`, `FRAMEWORK_QTY_EXCEEDED`, `FRAMEWORK_CEILING_EXCEEDED`, `FRAMEWORK_NO_MATCH`) và `deliveryWarehouseId` (kho đang hoạt động; kho công trình phải của dự án; bỏ trống → kho công trình duy nhất của dự án). Khi đơn được duyệt và khi gửi NCC, thủ kho của kho nhận nhận thông báo (`INVENTORY`).
+
+## Kế hoạch mua hàng – `/api/purchase-plans`
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/purchase-plans[?projectId=&status=&search=]`, `/{id}` | `pur.order.view` (+ phạm vi dự án) |
+| GET | `/candidates?projectId=&excludePlanId=` – dòng phiếu yêu cầu đã duyệt còn phải mua, chưa nằm trong kế hoạch mở, kèm người mua gợi ý | `pur.order.manage` |
+| POST / PUT | `/api/purchase-plans`, `/{id}` (Nháp) | `pur.order.manage` |
+| POST | `/{id}/issue` (đủ người mua + cách mua → thông báo từng người), `/{id}/close`, `/{id}/cancel` `{reason}` | `pur.order.manage` |
+| PUT | `/{id}/lines/{lineId}` – đổi người mua / cách mua / HĐ / hạn (kế hoạch đã ban hành: báo người mua mới) | `pur.order.manage` |
+| GET | `/my-tasks[?openOnly=true]` – dòng được giao cho người đang đăng nhập | `pur.order.view` |
+| GET | `/buyers?search=` – người dùng nội bộ đang hoạt động (chỉ id, tên) | `pur.order.manage` |
+| GET / PUT / DELETE | `/buyer-rules`, `/buyer-rules/{ruleId}` – người mua mặc định theo nhóm vật tư | xem `pur.order.view`; sửa `pur.order.manage` |
+
+## Kho – đơn hàng chờ nhận
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/stock-documents/pending-receipts[?warehouseId=&projectId=&mine=&search=]` – đơn đã duyệt / đã gửi / nhận một phần còn hàng chưa nhập; `mine=true`: kho do người đang đăng nhập phụ trách; kèm phiếu nhập nháp mới nhất | `inv.stock.view` (+ phạm vi dự án) |
 
 ## Sổ chi phí dự án – `/api/projects/{projectId}`
 | Method | Đường dẫn | Quyền |

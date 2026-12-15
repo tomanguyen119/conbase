@@ -18,7 +18,7 @@ public sealed class ContractQuery : ListQuery
 
 public sealed record ContractListItem(long Id, string ContractNo, string ContractName, string ContractType, string Direction, long ProjectId, string ProjectCode,
     string ProjectName, long PartnerId, string PartnerName, DateOnly? SignedDate, DateOnly? ExpiryDate, decimal OriginalValue, decimal ApprovedVariationValue,
-    decimal CurrentValue, string CurrencyCode, string Status);
+    decimal CurrentValue, string CurrencyCode, string Status, bool IsFramework = false);
 
 public sealed record ContractLineDto(long Id, long BoqItemId, string ItemNo, string Description, string? UomCode, decimal ContractQuantity, decimal VariationQuantity,
     decimal UnitPrice, decimal Amount, decimal AcceptedQuantity);
@@ -37,14 +37,22 @@ public sealed record ContractDetail(long Id, string ContractNo, string ContractN
     long? RfqAwardId, string? RfqNo, long? TenderPackageId, string? TenderPackageCode, long? OwnerUserId, string? OwnerName, long? WorkflowInstanceId,
     string? Note, string Status, string RowVersion, DateTime CreatedAt, long? CreatedBy, decimal LedgerCommitted,
     IReadOnlyList<ContractLineDto> Lines, IReadOnlyList<PaymentTermDto> PaymentTerms, IReadOnlyList<GuaranteeDto> Guarantees,
-    IReadOnlyList<VariationSummaryDto> Variations, IReadOnlyList<AppendixDto> Appendices);
+    IReadOnlyList<VariationSummaryDto> Variations, IReadOnlyList<AppendixDto> Appendices, bool IsFramework = false, decimal? FrameworkCeiling = null,
+    decimal FrameworkOrdered = 0, IReadOnlyList<ContractPriceItemDto>? PriceItems = null);
+
+/// <summary>Price-list line of a framework supply contract. OrderedQuantity = on purchase orders that are not cancelled (drafts included).</summary>
+public sealed record ContractPriceItemDto(long Id, int LineNo, long MaterialId, string MaterialCode, string MaterialName, string UomCode, decimal UnitPrice,
+    decimal VatRate, decimal? MaxQuantity, decimal OrderedQuantity, string? Note);
+public sealed record ContractPriceItemInput(long MaterialId, decimal UnitPrice, decimal VatRate, decimal? MaxQuantity, string? Note);
+public sealed record CleanPriceItem(long MaterialId, long UomId, decimal UnitPrice, decimal VatRate, decimal? MaxQuantity, string? Note);
 
 public sealed record ContractLineInput(long BoqItemId, decimal Quantity, decimal UnitPrice);
 public sealed record PaymentTermInput(string Description, string TermType, decimal? Percent, decimal? Amount, int? DueDays, DateOnly? PlannedDate);
 public sealed record ContractInput(string ContractType, long ProjectId, long PartnerId, string ContractName, string? ContractNo, DateOnly? SignedDate,
     DateOnly? EffectiveDate, DateOnly? ExpiryDate, string CurrencyCode, decimal OriginalValue, decimal VatRate, decimal AdvancePercent, decimal RetentionPercent,
     int WarrantyMonths, string PricingType, long? BoqId, long? RfqAwardId, long? WorkPackageId, long? TenderPackageId, long? OwnerUserId, string? Note,
-    IReadOnlyList<ContractLineInput>? Lines, IReadOnlyList<PaymentTermInput>? PaymentTerms, string? RowVersion = null);
+    IReadOnlyList<ContractLineInput>? Lines, IReadOnlyList<PaymentTermInput>? PaymentTerms, string? RowVersion = null, bool IsFramework = false,
+    decimal? FrameworkCeiling = null, IReadOnlyList<ContractPriceItemInput>? PriceItems = null);
 public sealed record ContractFromAwardInput(string? ContractName, string? ContractNo, DateOnly? SignedDate, DateOnly? EffectiveDate, DateOnly? ExpiryDate);
 public sealed record ContractStatusInput(string Status, string? Reason);
 public sealed record GuaranteeInput(string GuaranteeType, string IssuingBank, string GuaranteeNo, decimal Amount, DateOnly IssueDate, DateOnly ExpiryDate);
@@ -61,7 +69,7 @@ public sealed record VariationInput(string Title, string VariationType, string? 
 // persistence rows
 public sealed record ContractHeadRow(long Id, long TenantId, long CompanyId, string ContractNo, string ContractType, string Direction, long ProjectId,
     long PartnerId, decimal OriginalValue, decimal ApprovedVariationValue, DateOnly? ExpiryDate, long? WorkPackageId, long? RfqAwardId, string Status,
-    long? CreatedBy);
+    long? CreatedBy, bool IsFramework = false);
 public sealed record ContractPartnerRef(long Id, string PartnerName, bool IsCustomer, bool IsInvestor, bool IsSupplier, bool IsSubcontractor, string Status);
 public sealed record BoqItemRef(long Id, string ItemNo, string Description, long? UomId, decimal Quantity, decimal UnitPrice, long BoqId);
 public sealed record ContractLineRow(long Id, long BoqItemId, decimal ContractQuantity, decimal VariationQuantity, decimal AcceptedQuantity);
@@ -102,6 +110,8 @@ public interface IContractRepository
     Task<bool> UpdateAsync(long id, string contractNo, ContractInput i, long currencyId, byte[] rowVersion, long userId);
     Task ReplaceLinesAsync(long tenantId, long contractId, IReadOnlyList<CleanContractLine> lines, long userId);
     Task ReplacePaymentTermsAsync(long tenantId, long contractId, IReadOnlyList<PaymentTermInput> terms, long userId);
+    Task ReplacePriceItemsAsync(long tenantId, long contractId, IReadOnlyList<CleanPriceItem> items, long userId);
+    Task<MaterialRef?> MaterialAsync(long tenantId, long materialId);
     Task SetStatusAsync(long id, string status, long userId);
     Task SetWorkflowAsync(long id, long instanceId, long userId);
     Task<long> InsertGuaranteeAsync(long tenantId, long contractId, GuaranteeInput g, long userId);
@@ -159,12 +169,13 @@ public sealed class ContractService(
         await authz.EnsureProjectAccessAsync(input.ProjectId, Permissions.Contract.Manage);
         var id = await db.InTransactionAsync(async () =>
         {
-            var (clean, lines, terms, currencyId) = await ValidateAsync(input, null);
+            var (clean, lines, terms, prices, currencyId) = await ValidateAsync(input, null);
             var no = clean.ContractNo ?? await numbering.NextAsync("CONTRACT", "HD");
             var newId = await repo.InsertAsync(me.TenantId, me.CompanyId, no, ContractTypes.DirectionOf(clean.ContractType), clean, currencyId, me.UserId);
             await repo.ReplaceLinesAsync(me.TenantId, newId, lines, me.UserId);
             await repo.ReplacePaymentTermsAsync(me.TenantId, newId, terms, me.UserId);
-            await audit.WriteAsync("CREATE", "ctr.Contract", newId, null, new { clean, lines, terms });
+            await repo.ReplacePriceItemsAsync(me.TenantId, newId, prices, me.UserId);
+            await audit.WriteAsync("CREATE", "ctr.Contract", newId, null, new { clean, lines, terms, prices });
             if (ContractTypes.Revenue.Contains(clean.ContractType) && await repo.LinkAsProjectInvestorContractAsync(newId, me.UserId))
                 await audit.WriteAsync("LINK_INVESTOR_CONTRACT", "prj.Project", clean.ProjectId, null, new { InvestorContractId = newId, auto = true });
             return newId;
@@ -208,15 +219,17 @@ public sealed class ContractService(
         if (head.Status != ContractStatus.Draft) throw new BusinessRuleException("INVALID_STATUS", "Chỉ sửa hợp đồng ở trạng thái Nháp.");
         if (input.ProjectId != head.ProjectId || input.ContractType != head.ContractType || input.RfqAwardId != head.RfqAwardId)
             throw ValidationException.For("contractType", "Không đổi dự án, loại hợp đồng hoặc kết quả chọn thầu của hợp đồng.");
+        if (input.IsFramework != head.IsFramework) throw ValidationException.For("isFramework", "Không đổi hình thức hợp đồng nguyên tắc / hợp đồng thường sau khi lập.");
         var rv = Partners.PartnerService.ParseRowVersion(input.RowVersion);
         await db.InTransactionAsync(async () =>
         {
-            var (clean, lines, terms, currencyId) = await ValidateAsync(input, id);
+            var (clean, lines, terms, prices, currencyId) = await ValidateAsync(input, id);
             if (!await repo.UpdateAsync(id, clean.ContractNo ?? head.ContractNo, clean, currencyId, rv, me.UserId))
                 throw new ConflictException("Hợp đồng đã được người khác cập nhật. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
             await repo.ReplaceLinesAsync(me.TenantId, id, lines, me.UserId);
             await repo.ReplacePaymentTermsAsync(me.TenantId, id, terms, me.UserId);
-            await audit.WriteAsync("UPDATE", "ctr.Contract", id, null, new { clean, lines, terms });
+            await repo.ReplacePriceItemsAsync(me.TenantId, id, prices, me.UserId);
+            await audit.WriteAsync("UPDATE", "ctr.Contract", id, null, new { clean, lines, terms, prices });
             await repo.SyncProjectContractValueAsync(id, me.UserId);
         });
         return (await repo.GetAsync(me.TenantId, id))!;
@@ -227,12 +240,17 @@ public sealed class ContractService(
         var head = await HeadAsync(id, Permissions.Contract.Manage);
         if (head.Status != ContractStatus.Draft) throw new BusinessRuleException("INVALID_STATUS", "Chỉ trình hợp đồng ở trạng thái Nháp.");
         var detail = (await repo.GetAsync(me.TenantId, id))!;
-        if (detail.OriginalValue <= 0) throw new BusinessRuleException("CONTRACT_NO_VALUE", "Hợp đồng chưa có giá trị.");
+        if (detail.IsFramework)
+        {
+            if (detail.PriceItems is not { Count: > 0 }) throw new BusinessRuleException("FRAMEWORK_NO_PRICES", "Hợp đồng nguyên tắc chưa có bảng giá.");
+        }
+        else if (detail.OriginalValue <= 0) throw new BusinessRuleException("CONTRACT_NO_VALUE", "Hợp đồng chưa có giá trị.");
         if (detail.SignedDate is null) throw ValidationException.For("signedDate", "Nhập ngày ký trước khi trình duyệt.");
         await db.InTransactionAsync(async () =>
         {
             var instanceId = await workflow.SubmitAsync(new SubmitRequest(DocumentTypes.Contract, id, head.ContractNo,
-                $"Hợp đồng {head.ContractNo} – {detail.PartnerName}", detail.OriginalValue, head.ProjectId, null));
+                $"{(detail.IsFramework ? "Hợp đồng nguyên tắc" : "Hợp đồng")} {head.ContractNo} – {detail.PartnerName}",
+                detail.IsFramework ? detail.FrameworkCeiling ?? 0 : detail.OriginalValue, head.ProjectId, null));
             await repo.SetWorkflowAsync(id, instanceId, me.UserId);
             await audit.WriteAsync("SUBMIT", "ctr.Contract", id, new { head.Status }, new { Status = ContractStatus.PendingApproval, instanceId });
         });
@@ -317,6 +335,8 @@ public sealed class ContractService(
     {
         var head = await HeadAsync(contractId, Permissions.Contract.Manage);
         if (head.Status != ContractStatus.Active) throw new BusinessRuleException("CONTRACT_NOT_ACTIVE", "Chỉ lập phát sinh cho hợp đồng đang hiệu lực.");
+        if (head.IsFramework)
+            throw new BusinessRuleException("FRAMEWORK_NO_VARIATION", "Hợp đồng nguyên tắc không có giá trị riêng – khối lượng phát sinh đặt bằng đơn hàng theo bảng giá.");
         var id = await db.InTransactionAsync(async () =>
         {
             var locked = (await repo.GetHeadAsync(me.TenantId, me.CompanyId, contractId, forUpdate: true))!;
@@ -427,8 +447,35 @@ public sealed class ContractService(
         return (clean, lines, amount);
     }
 
-    private async Task<(ContractInput, IReadOnlyList<CleanContractLine>, IReadOnlyList<PaymentTermInput>, long)> ValidateAsync(ContractInput i, long? id)
+    private async Task<(ContractInput, IReadOnlyList<CleanContractLine>, IReadOnlyList<PaymentTermInput>, IReadOnlyList<CleanPriceItem>, long)> ValidateAsync(
+        ContractInput i, long? id)
     {
+        var prices = new List<CleanPriceItem>();
+        if (i.IsFramework)
+        {
+            // a framework contract is a price list: no value of its own, no BOQ lines; purchase orders placed against it are the commitments
+            if (i.ContractType != "SUPPLY") throw ValidationException.For("isFramework", "Chỉ hợp đồng cung cấp vật tư được lập dạng hợp đồng nguyên tắc.");
+            if (i.RfqAwardId is not null || i.WorkPackageId is not null || i.TenderPackageId is not null)
+                throw ValidationException.For("isFramework", "Hợp đồng nguyên tắc không gắn kết quả chọn thầu, gói thầu phụ hoặc gói thầu.");
+            if (i.Lines is { Count: > 0 }) throw ValidationException.For("lines", "Hợp đồng nguyên tắc dùng bảng giá vật tư, không dùng dòng khối lượng BOQ.");
+            if (i.FrameworkCeiling is <= 0) throw ValidationException.For("frameworkCeiling", "Hạn mức giá trị phải > 0 (bỏ trống nếu không giới hạn).");
+            if (i.PriceItems is null || i.PriceItems.Count == 0) throw ValidationException.For("priceItems", "Cần ít nhất một dòng bảng giá.");
+            if (i.PriceItems.Count > 500) throw ValidationException.For("priceItems", "Tối đa 500 dòng bảng giá.");
+            for (var n = 0; n < i.PriceItems.Count; n++)
+            {
+                var pi = i.PriceItems[n];
+                if (pi.UnitPrice < 0) throw ValidationException.For($"priceItems[{n}].unitPrice", "Đơn giá không được âm.");
+                if (pi.VatRate is < 0 or > 100) throw ValidationException.For($"priceItems[{n}].vatRate", "Thuế suất từ 0 đến 100%.");
+                if (pi.MaxQuantity is <= 0) throw ValidationException.For($"priceItems[{n}].maxQuantity", "Khối lượng tối đa phải > 0 (bỏ trống nếu không giới hạn).");
+                var m = await repo.MaterialAsync(me.TenantId, pi.MaterialId) ?? throw ValidationException.For($"priceItems[{n}].materialId", "Vật tư không tồn tại.");
+                if (m.Status != MaterialStatus.Active) throw ValidationException.For($"priceItems[{n}].materialId", $"Vật tư '{m.Name}' chưa được kích hoạt.");
+                prices.Add(new CleanPriceItem(m.Id, m.BaseUomId, pi.UnitPrice, pi.VatRate, pi.MaxQuantity, AdminService.Optional(pi.Note, $"priceItems[{n}].note", 500)));
+            }
+            if (prices.Select(x => x.MaterialId).Distinct().Count() != prices.Count) throw ValidationException.For("priceItems", "Mỗi vật tư chỉ có một đơn giá trong bảng giá.");
+            i = i with { PricingType = "UNIT_PRICE", OriginalValue = 0, BoqId = null };
+        }
+        else if (i.PriceItems is { Count: > 0 } || i.FrameworkCeiling is not null)
+            throw ValidationException.For("priceItems", "Bảng giá và hạn mức chỉ dùng cho hợp đồng nguyên tắc.");
         if (!ContractTypes.All.Contains(i.ContractType)) throw ValidationException.For("contractType", "Loại hợp đồng không hợp lệ.");
         if (!PricingTypes.Contains(i.PricingType)) throw ValidationException.For("pricingType", "Hình thức giá không hợp lệ.");
         var projectStatus = await repo.ProjectStatusAsync(me.TenantId, me.CompanyId, i.ProjectId) ?? throw new NotFoundException("Dự án", i.ProjectId);
@@ -509,7 +556,7 @@ public sealed class ContractService(
             ContractNo = no, ContractName = AdminService.Required(i.ContractName, "contractName"), OriginalValue = value,
             Note = AdminService.Optional(i.Note, "note", 8000),
         };
-        return (clean, lines, terms, currencyId);
+        return (clean, lines, terms, prices, currencyId);
     }
 }
 
@@ -531,8 +578,10 @@ public sealed class ContractHandler(IContractRepository repo, LedgerPoster ledge
     {
         var c = await repo.GetHeadByIdAsync(me.TenantId, instance.DocumentId) ?? throw new NotFoundException("Hợp đồng", instance.DocumentId);
         var category = c.Direction == "REVENUE" ? Ledger.Revenue : Ledger.Cost;
-        await ledger.PostAsync(c.TenantId, c.CompanyId,
-            [new LedgerPosting(c.ProjectId, category, Ledger.Committed, null, c.PartnerId, c.OriginalValue, Ledger.SourceContract, c.Id, 0, $"Hợp đồng {c.ContractNo}")]);
+        // a framework contract commits nothing by itself: each purchase order placed against it posts its own commitment
+        if (!c.IsFramework)
+            await ledger.PostAsync(c.TenantId, c.CompanyId,
+                [new LedgerPosting(c.ProjectId, category, Ledger.Committed, null, c.PartnerId, c.OriginalValue, Ledger.SourceContract, c.Id, 0, $"Hợp đồng {c.ContractNo}")]);
         await repo.SetStatusAsync(c.Id, ContractStatus.Active, me.UserId);
         if (c.WorkPackageId is { } wp) await repo.SetWorkPackageContractAsync(wp, c.Id, me.UserId);
         await audit.WriteAsync("APPROVE", "ctr.Contract", c.Id, new { c.Status }, new { Status = ContractStatus.Active, c.OriginalValue, WorkflowInstanceId = instance.Id });

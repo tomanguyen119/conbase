@@ -23,6 +23,18 @@ public sealed class StockDocQuery : ListQuery
     public long? PoId { get; set; }
 }
 
+/// <summary>Approved purchase orders still to be received. Mine = orders delivered to a warehouse the caller keeps.</summary>
+public sealed class PendingReceiptQuery : ListQuery
+{
+    public long? WarehouseId { get; set; }
+    public long? ProjectId { get; set; }
+    public bool Mine { get; set; }
+}
+
+public sealed record PendingReceiptItem(long PoId, string PoNo, long ProjectId, string ProjectCode, string ProjectName, long SupplierPartnerId, string SupplierName,
+    DateOnly OrderDate, DateOnly? ExpectedDeliveryDate, long? DeliveryWarehouseId, string? DeliveryWarehouseName, string? KeeperName, string Status,
+    int OpenLines, decimal OpenValue, string CurrencyCode, bool IsOverdue, string? DraftReceiptNo, long? DraftReceiptId);
+
 public sealed class StockCountQuery : ListQuery
 {
     public long? WarehouseId { get; set; }
@@ -126,6 +138,7 @@ public interface IInventoryRepository
     Task<string?> ProjectStatusAsync(long tenantId, long companyId, long projectId);
     Task<MaterialRef?> MaterialAsync(long tenantId, long materialId);
     Task<bool> InternalUserAsync(long tenantId, long userId);
+    Task<PagedResult<PendingReceiptItem>> PendingReceiptsAsync(long tenantId, long companyId, PendingReceiptQuery q, ProjectScope scope, long userId, DateOnly today);
     Task<bool> BoqItemOfProjectAsync(long tenantId, long projectId, long boqItemId);
     Task<bool> CostCodeExistsAsync(long tenantId, long costCodeId);
     Task<bool> WbsItemOfProjectAsync(long projectId, long wbsItemId);
@@ -312,6 +325,14 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
         if (q.DocType is not null && !StockDocType.All.Contains(q.DocType)) throw ValidationException.For("docType", "Loại chứng từ không hợp lệ.");
         var scope = await authz.GetProjectScopeAsync(Permissions.Inventory.StockView);
         return await repo.ListDocsAsync(me.TenantId, me.CompanyId, q, scope, me.UserId);
+    }
+
+    /// <summary>Approved / sent / partially received purchase orders with quantity still to receive – the storekeeper's inbox.</summary>
+    public async Task<PagedResult<PendingReceiptItem>> PendingReceiptsAsync(PendingReceiptQuery q)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Inventory.StockView);
+        var scope = await authz.GetProjectScopeAsync(Permissions.Inventory.StockView);
+        return await repo.PendingReceiptsAsync(me.TenantId, me.CompanyId, q, scope, me.UserId, clock.Today);
     }
 
     public async Task<StockDocDetail> GetDocAsync(long id)

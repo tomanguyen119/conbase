@@ -99,12 +99,13 @@ function PoEditDialog({ po, open, onClose, onSaved }: { po: PoDetail; open: bool
     setLines(po.lines.map(l => ({ id: l.id, quantity: String(l.quantity), unitPrice: String(l.unitPrice), vatRate: String(l.vatRate) })));
   }, [open, po]);
   const fromAward = po.rfqAwardId != null;
+  const fixedPrice = fromAward || po.contractId != null;
   const save = async () => {
     setBusy(true); setErrs({});
     try {
       const saved = await poApi.update(po.id, {
         projectId: po.projectId, supplierPartnerId: po.supplierPartnerId, rfqAwardId: po.rfqAwardId, orderDate: f.orderDate || null, expectedDeliveryDate: f.delivery || null,
-        currencyCode: po.currencyCode, paymentTerms: f.terms.trim() || null, rowVersion: po.rowVersion,
+        currencyCode: po.currencyCode, paymentTerms: f.terms.trim() || null, rowVersion: po.rowVersion, contractId: po.contractId, deliveryWarehouseId: po.deliveryWarehouseId,
         lines: po.lines.map((l, i) => ({
           materialId: l.materialId, description: l.description, quantity: parseNumber(lines[i]!.quantity) ?? 0, unitPrice: parseNumber(lines[i]!.unitPrice) ?? 0,
           vatRate: parseNumber(lines[i]!.vatRate) ?? 0, prLineId: l.prLineId, awardLineId: l.awardLineId, boqItemId: l.boqItemId, costCodeId: l.costCodeId,
@@ -114,7 +115,7 @@ function PoEditDialog({ po, open, onClose, onSaved }: { po: PoDetail; open: bool
     } catch (e) { if (e instanceof HttpError) setErrs({ ...e.fieldErrors, _: e.message }); else toast.error(e); } finally { setBusy(false); }
   };
   return (
-    <Modal open={open} onClose={onClose} size="xl" title={`Sửa ${po.poNo}`} description={fromAward ? 'Đơn từ kết quả chọn: đơn giá và VAT cố định theo kết quả, chỉ giảm được khối lượng.' : 'Khối lượng không vượt phần còn lại của đề nghị mua.'}
+    <Modal open={open} onClose={onClose} size="xl" title={`Sửa ${po.poNo}`} description={fromAward ? 'Đơn từ kết quả chọn: đơn giá và VAT cố định theo kết quả, chỉ giảm được khối lượng.' : fixedPrice ? 'Đơn theo hợp đồng nguyên tắc: đơn giá và VAT lấy theo bảng giá đã ký.' : 'Khối lượng không vượt phần còn lại của đề nghị mua.'}
       footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={busy} onClick={save}>Lưu</Button></>}>
       {errs._ && <Alert tone="danger" className="mb-3">{errs._}</Alert>}
       <div className="grid gap-4 sm:grid-cols-3">
@@ -126,8 +127,8 @@ function PoEditDialog({ po, open, onClose, onSaved }: { po: PoDetail; open: bool
         <li key={l.id} className="grid gap-3 rounded-lg border border-line p-3 sm:grid-cols-12">
           <p className="text-sm sm:col-span-12"><span className="font-mono text-xs">{l.materialCode}</span> {l.materialName} <span className="text-ink-muted">({l.uomCode})</span></p>
           <Field label="Số lượng" className="sm:col-span-4" error={errs[`lines[${i}].quantity`]}><Input inputMode="decimal" value={lines[i]!.quantity} onChange={e => setLines(ls => ls.map((x, j) => (j === i ? { ...x, quantity: e.target.value } : x)))} /></Field>
-          <Field label="Đơn giá" className="sm:col-span-4" error={errs[`lines[${i}].unitPrice`]}><Input inputMode="decimal" disabled={fromAward} value={lines[i]!.unitPrice} onChange={e => setLines(ls => ls.map((x, j) => (j === i ? { ...x, unitPrice: e.target.value } : x)))} /></Field>
-          <Field label="VAT (%)" className="sm:col-span-4" error={errs[`lines[${i}].vatRate`]}><Input inputMode="decimal" disabled={fromAward} value={lines[i]!.vatRate} onChange={e => setLines(ls => ls.map((x, j) => (j === i ? { ...x, vatRate: e.target.value } : x)))} /></Field>
+          <Field label="Đơn giá" className="sm:col-span-4" error={errs[`lines[${i}].unitPrice`]}><Input inputMode="decimal" disabled={fixedPrice} value={lines[i]!.unitPrice} onChange={e => setLines(ls => ls.map((x, j) => (j === i ? { ...x, unitPrice: e.target.value } : x)))} /></Field>
+          <Field label="VAT (%)" className="sm:col-span-4" error={errs[`lines[${i}].vatRate`]}><Input inputMode="decimal" disabled={fixedPrice} value={lines[i]!.vatRate} onChange={e => setLines(ls => ls.map((x, j) => (j === i ? { ...x, vatRate: e.target.value } : x)))} /></Field>
         </li>))}</ol>
     </Modal>
   );
@@ -177,7 +178,8 @@ export function PoDetailPage() {
           <Info label="VAT"><span className="tabular-nums">{fmtMoney(po.vatAmount, po.currencyCode)}</span></Info>
           <Info label="Tổng cộng"><span className="tabular-nums">{fmtMoney(po.totalAmount, po.currencyCode)}</span></Info>
           <Info label="Giao dự kiến">{fmtDate(po.expectedDeliveryDate)}</Info>
-          <Info label="Nguồn">{po.rfqId ? <Link to={`/rfqs/${po.rfqId}`} className="text-primary hover:underline">{po.rfqNo}</Link> : 'Đề nghị mua trực tiếp'}</Info>
+          <Info label="Nguồn">{po.rfqId ? <Link to={`/rfqs/${po.rfqId}`} className="text-primary hover:underline">{po.rfqNo}</Link> : po.contractId ? <>HĐ nguyên tắc <Link to={`/contracts/${po.contractId}`} className="text-primary hover:underline">{po.contractNo}</Link></> : 'Đề nghị mua trực tiếp'}</Info>
+          <Info label="Kho nhận">{po.deliveryWarehouseId ? <Link to={`/warehouses/${po.deliveryWarehouseId}`} className="text-primary hover:underline">{po.deliveryWarehouseName}</Link> : null}</Info>
           <Info label="Thanh toán">{po.paymentTerms}</Info>
           <Info label="MST nhà cung cấp">{po.supplierTaxCode}</Info>
           <Info label="Người lập">{po.createdByName}</Info>
@@ -204,7 +206,7 @@ export function PoDetailPage() {
         {tab === 'approval' && <ApprovalCard type="PURCHASE_ORDER" id={po.id} title="Phê duyệt đơn mua hàng" />}
       </div>
       <PoEditDialog po={po} open={dlg === 'edit'} onClose={() => setDlg(null)} onSaved={set} />
-      <ReceiveFromPoDialog poId={po.id} poNo={po.poNo} open={dlg === 'receive'} onClose={() => setDlg(null)} />
+      <ReceiveFromPoDialog poId={po.id} poNo={po.poNo} warehouseId={po.deliveryWarehouseId} open={dlg === 'receive'} onClose={() => setDlg(null)} />
       <StockDocFormDialog open={dlg === 'return'} onClose={() => setDlg(null)} onSaved={d => nav(`/stock-documents/${d.id}`)}
         defaults={{ docType: 'RETURN_TO_SUPPLIER', poId: po.id, poNo: po.poNo, lines: po.lines.filter(l => l.receivedQuantity > 0).map(l => ({ ...blank(), materialId: l.materialId, label: `${l.materialCode} – ${l.materialName}`, uom: l.uomCode, poLineId: l.id, boqItemId: l.boqItemId, costCodeId: l.costCodeId })) }} />
       <ConfirmDialog open={dlg === 'submit'} onClose={() => setDlg(null)} title="Trình duyệt đơn mua hàng" confirmLabel="Trình duyệt"

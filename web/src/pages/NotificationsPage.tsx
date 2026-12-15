@@ -15,7 +15,12 @@ const entityLink = (n: NotificationItem) => {
   if (n.entityName === 'PROJECT_ACTIVATION' || n.entityName === 'prj.Project') return `/projects/${n.entityId}`;
   if (n.entityName === 'rpt.ExportJob') return `/studio/exports?job=${n.entityId}`;
   if (n.entityName === 'rpt.ReportSchedule') return '/studio/schedules';
-  return null;
+  // storekeeper notices about an approved / sent order open the receiving inbox (keepers may not see purchase orders)
+  if (n.entityName === 'pur.PurchaseOrder') return n.category === 'INVENTORY' ? '/pending-receipts' : `/purchase-orders/${n.entityId}`;
+  const routes: Record<string, string> = {
+    'pur.PurchasePlan': '/purchase-plans', 'pur.PurchaseRequest': '/purchase-requests', 'ctr.Contract': '/contracts', 'acp.Acceptance': '/acceptances', 'acp.PaymentClaim': '/payment-claims',
+  };
+  return routes[n.entityName] ? `${routes[n.entityName]}/${n.entityId}` : null;
 };
 
 export default function NotificationsPage() {

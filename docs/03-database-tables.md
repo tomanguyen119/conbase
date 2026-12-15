@@ -504,6 +504,17 @@ Rollback: `database/rollback/V030__user_preferences.down.sql` (xóa bảng – m
 Cột mới của `prj.Project`: `bigint NULL` → `ctr.Contract` (FK, chỉ mục lọc `IX_prj_Project_InvestorContractId`). HĐ doanh thu được chọn làm **HĐ chủ đầu tư của dự án**; khi có, `ContractValue` của dự án = `CurrentValue` của HĐ (cập nhật khi sửa HĐ nháp, duyệt phát sinh). Mọi dự án sẵn có để NULL – script không đổi dữ liệu.
 Rollback: `database/rollback/V031__project_investor_contract.down.sql` (bỏ cột liên kết; giá trị đã chép vào `ContractValue` giữ nguyên).
 
+### Kế hoạch mua hàng, hợp đồng nguyên tắc (V032)
+- `pur.PurchasePlan` thêm `Title`, `Note`, `IssuedAt`, `IssuedBy` (FK `core.AppUser`); trạng thái `DRAFT` / `APPROVED` (đã ban hành) / `CLOSED` / `CANCELLED`.
+- `pur.PurchasePlanLine` thêm `LineNo`, `PrLineId` (FK dòng phiếu yêu cầu), `BuyerUserId` (người mua được giao), `Method` (`RFQ` / `FRAMEWORK` / `DIRECT`), `ContractId` (HĐ nguyên tắc), `Note`. Một dòng phiếu yêu cầu chỉ nằm trong một kế hoạch đang mở (kiểm tra ở máy chủ, khóa phiếu khi lưu). Tiến độ dòng (chưa mua / đang mua / đã đặt hàng) **tính từ dữ liệu**, không lưu.
+- Bảng mới `pur.BuyerRule` (TenantId, CompanyId, CategoryId → `mat.Category`, BuyerUserId; UNIQUE (CompanyId, CategoryId)): người mua mặc định theo nhóm vật tư.
+- `ctr.Contract` thêm `IsFramework bit NOT NULL DEFAULT 0`, `FrameworkCeiling decimal(19,4) NULL`; CHECK: HĐ nguyên tắc chỉ là `SUPPLY` với `OriginalValue = 0` (không ghi sổ cam kết – chi phí ghi theo từng đơn hàng, tránh tính hai lần).
+- Bảng mới `ctr.ContractPriceItem` (ContractId, LineNo, MaterialId, UomId, UnitPrice ≥ 0, VatRate 0–100, MaxQuantity > 0 hoặc NULL, Note; UNIQUE (ContractId, MaterialId)): bảng giá của HĐ nguyên tắc.
+- Cột có sẵn từ V003 nay được dùng: `pur.PurchaseOrder.ContractId` (đơn theo HĐ nguyên tắc: giá/VAT lấy từ bảng giá, kiểm soát KL tối đa và hạn mức lũy kế), `pur.PurchaseOrder.DeliveryWarehouseId` (kho nhận; thủ kho được thông báo).
+- Mọi cột khóa ngoại mới đều có chỉ mục. Không đổi dữ liệu hiện có.
+
+Rollback: `database/rollback/V032__procurement_plan_framework.down.sql` (xóa 2 bảng mới và các cột mới; kế hoạch `CANCELLED` chuyển `CLOSED`; đơn hàng giữ `ContractId`/`DeliveryWarehouseId`). HĐ nguyên tắc trở thành HĐ cung cấp giá trị 0 – rà soát trước khi chạy, sao lưu trước.
+
 ### `core.NotificationTemplate` <sub>ten</sub>
 Mẫu thông báo Email/SMS/In-app
 

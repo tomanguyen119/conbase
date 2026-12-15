@@ -2,7 +2,7 @@ import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
 import type {
   BalanceItem, DiaryDetail, DiaryInput, DiaryListItem, EquipmentDetail, EquipmentInput, EquipmentListItem, IncidentDto, InspectionDto, MovementSummaryRow, NcrDto,
-  ProgressEntryDto, ProgressInput, ProjectProgress, SafetyDto, StockCard, StockCountDetail, StockCountListItem, StockDocDetail, StockDocInput, StockDocListItem,
+  PendingReceiptItem, ProgressEntryDto, ProgressInput, ProjectProgress, SafetyDto, StockCard, StockCountDetail, StockCountListItem, StockDocDetail, StockDocInput, StockDocListItem,
   StockReconciliation, WarehouseDetail, WarehouseInput, WarehouseListItem, WbsInput,
 } from '../types/operations';
 
@@ -20,6 +20,7 @@ export const stockDocApi = {
   list: (p: ListParams) => http.get<PagedResult<StockDocListItem>>('/api/stock-documents', p),
   get: (id: number) => http.get<StockDocDetail>(`/api/stock-documents/${id}`),
   create: (i: StockDocInput) => http.post<StockDocDetail>('/api/stock-documents', i),
+  pendingReceipts: (p: ListParams) => http.get<PagedResult<PendingReceiptItem>>('/api/stock-documents/pending-receipts', p),
   fromPo: (poId: number, i: { warehouseId: number; docDate: string | null }) => http.post<StockDocDetail>(`/api/stock-documents/from-po/${poId}`, i),
   update: (id: number, i: StockDocInput) => http.put<StockDocDetail>(`/api/stock-documents/${id}`, i),
   post: (id: number) => http.post<StockDocDetail>(`/api/stock-documents/${id}/post`),

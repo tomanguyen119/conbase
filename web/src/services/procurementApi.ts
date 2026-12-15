@@ -2,7 +2,8 @@ import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
 import type { RfqDetail } from '../types/commercial';
 import type {
-  ContractDetail, ContractInput, ContractListItem, GuaranteeInput, LedgerEntryDto, PoDetail, PoInput, PoListItem, PortalFileDto, PortalPoDetail, PortalPoListItem,
+  BuyerRuleDto, ContractDetail, ContractInput, ContractListItem, FrameworkContractOption, GuaranteeInput, MyPurchaseTask, PlanLineAssignInput,
+  PurchasePlanCandidate, PurchasePlanDetail, PurchasePlanInput, PurchasePlanListItem, LedgerEntryDto, PoDetail, PoInput, PoListItem, PortalFileDto, PortalPoDetail, PortalPoListItem,
   PrDetail, PrInput, PrListItem, ProjectCostSummary, VariationDetail, VariationInput, WorkPackageDetail, WorkPackageInput, WorkPackageListItem, WorkPackageSources,
 } from '../types/procurement';
 
@@ -22,14 +23,35 @@ export const poApi = {
   list: (p: ListParams) => http.get<PagedResult<PoListItem>>('/api/purchase-orders', p),
   get: (id: number) => http.get<PoDetail>(`/api/purchase-orders/${id}`),
   create: (i: PoInput) => http.post<PoDetail>('/api/purchase-orders', i),
-  fromAward: (awardId: number, i: { orderDate: string | null; expectedDeliveryDate: string | null; paymentTerms: string | null }) =>
+  fromAward: (awardId: number, i: { orderDate: string | null; expectedDeliveryDate: string | null; paymentTerms: string | null; deliveryWarehouseId?: number | null }) =>
     http.post<PoDetail>(`/api/purchase-orders/from-award/${awardId}`, i),
-  fromRequest: (prId: number, i: { supplierPartnerId: number; orderDate: string | null; expectedDeliveryDate: string | null; currencyCode: string; paymentTerms: string | null; vatRate: number }) =>
+  fromRequest: (prId: number, i: { supplierPartnerId: number; orderDate: string | null; expectedDeliveryDate: string | null; currencyCode: string; paymentTerms: string | null; vatRate: number;
+    contractId?: number | null; deliveryWarehouseId?: number | null }) =>
     http.post<PoDetail>(`/api/purchase-orders/from-request/${prId}`, i),
+  frameworkContracts: (supplierPartnerId?: number | null, onDate?: string | null) =>
+    http.get<FrameworkContractOption[]>('/api/purchase-orders/framework-contracts', { supplierPartnerId: supplierPartnerId ?? undefined, onDate: onDate ?? undefined }),
   update: (id: number, i: PoInput) => http.put<PoDetail>(`/api/purchase-orders/${id}`, i),
   submit: (id: number) => http.post<PoDetail>(`/api/purchase-orders/${id}/submit`),
   send: (id: number) => http.post<PoDetail>(`/api/purchase-orders/${id}/send`),
   cancel: (id: number, reason: string) => http.post<PoDetail>(`/api/purchase-orders/${id}/cancel`, { reason }),
+};
+
+export const planApi = {
+  list: (p: ListParams) => http.get<PagedResult<PurchasePlanListItem>>('/api/purchase-plans', p),
+  get: (id: number) => http.get<PurchasePlanDetail>(`/api/purchase-plans/${id}`),
+  candidates: (projectId: number, excludePlanId?: number | null) =>
+    http.get<PurchasePlanCandidate[]>('/api/purchase-plans/candidates', { projectId, excludePlanId: excludePlanId ?? undefined }),
+  create: (i: PurchasePlanInput) => http.post<PurchasePlanDetail>('/api/purchase-plans', i),
+  update: (id: number, i: PurchasePlanInput) => http.put<PurchasePlanDetail>(`/api/purchase-plans/${id}`, i),
+  issue: (id: number) => http.post<PurchasePlanDetail>(`/api/purchase-plans/${id}/issue`),
+  assign: (id: number, lineId: number, i: PlanLineAssignInput) => http.put<PurchasePlanDetail>(`/api/purchase-plans/${id}/lines/${lineId}`, i),
+  close: (id: number) => http.post<PurchasePlanDetail>(`/api/purchase-plans/${id}/close`),
+  cancel: (id: number, reason: string) => http.post<PurchasePlanDetail>(`/api/purchase-plans/${id}/cancel`, { reason }),
+  myTasks: (p: ListParams) => http.get<PagedResult<MyPurchaseTask>>('/api/purchase-plans/my-tasks', p),
+  buyers: (search: string) => http.get<{ id: number; fullName: string; username: string }[]>('/api/purchase-plans/buyers', { search }),
+  rules: () => http.get<BuyerRuleDto[]>('/api/purchase-plans/buyer-rules'),
+  setRule: (i: { categoryId: number; buyerUserId: number }) => http.put<BuyerRuleDto[]>('/api/purchase-plans/buyer-rules', i),
+  deleteRule: (ruleId: number) => http.del<BuyerRuleDto[]>(`/api/purchase-plans/buyer-rules/${ruleId}`),
 };
 
 export const ledgerApi = {

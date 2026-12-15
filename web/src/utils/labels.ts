@@ -277,3 +277,10 @@ export const syncTrigger: Record<string, string> = { MANUAL: 'Thủ công', SCHE
 export const hrEmployeeStatus: Record<string, { label: string; tone: Tone }> = {
   ACTIVE: { label: 'Đang làm việc', tone: 'success' }, ON_LEAVE: { label: 'Tạm nghỉ', tone: 'warning' }, TERMINATED: { label: 'Đã nghỉ việc', tone: 'danger' },
 };
+export const purchasePlanStatus: L = {
+  DRAFT: { label: 'Nháp', tone: 'neutral' }, APPROVED: { label: 'Đã ban hành', tone: 'info' }, CLOSED: { label: 'Đã đóng', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
+};
+export const planMethod: Record<string, string> = { RFQ: 'Mời báo giá', FRAMEWORK: 'Theo HĐ nguyên tắc', DIRECT: 'Mua trực tiếp' };
+export const planProgress: L = {
+  NOT_STARTED: { label: 'Chưa thực hiện', tone: 'neutral' }, IN_PROGRESS: { label: 'Đang mua', tone: 'warning' }, DONE: { label: 'Đã đặt hàng', tone: 'success' },
+};

@@ -32,12 +32,49 @@ export interface PoDetail {
   rfqAwardId: number | null; rfqId: number | null; rfqNo: string | null; orderDate: string; expectedDeliveryDate: string | null; currencyCode: string;
   paymentTerms: string | null; subtotalAmount: number; vatAmount: number; totalAmount: number; workflowInstanceId: number | null; status: string; rowVersion: string;
   createdAt: string; createdBy: number | null; createdByName: string | null; ledgerCommitted: number; lines: PoLineDto[];
+  contractId: number | null; contractNo: string | null; deliveryWarehouseId: number | null; deliveryWarehouseName: string | null;
 }
 export interface PoLineInput { materialId: number; description: string | null; quantity: number; unitPrice: number; vatRate: number; prLineId: number | null; awardLineId: number | null; boqItemId: number | null; costCodeId: number | null }
 export interface PoInput {
   projectId: number; supplierPartnerId: number; rfqAwardId: number | null; orderDate: string | null; expectedDeliveryDate: string | null; currencyCode: string;
-  paymentTerms: string | null; lines: PoLineInput[]; rowVersion?: string | null;
+  paymentTerms: string | null; lines: PoLineInput[]; rowVersion?: string | null; contractId?: number | null; deliveryWarehouseId?: number | null;
 }
+
+/** Framework (price-list) supply contract usable by a purchase order. */
+export interface FrameworkPriceOption { materialId: number; materialCode: string; materialName: string; uomCode: string; unitPrice: number; vatRate: number; maxQuantity: number | null; orderedQuantity: number }
+export interface FrameworkContractOption {
+  id: number; contractNo: string; contractName: string; partnerId: number; partnerName: string; projectCode: string; effectiveDate: string | null; expiryDate: string | null;
+  currencyCode: string; frameworkCeiling: number | null; ordered: number; items: FrameworkPriceOption[];
+}
+
+// purchase plan
+export interface PurchasePlanListItem {
+  id: number; planNo: string; title: string | null; projectId: number; projectCode: string; projectName: string; periodFrom: string; periodTo: string;
+  lines: number; buyers: number; doneLines: number; status: string; createdAt: string; createdByName: string | null;
+}
+export interface PurchasePlanLineDto {
+  id: number; lineNo: number; prLineId: number | null; prId: number | null; prNo: string | null; materialId: number; materialCode: string; materialName: string;
+  categoryName: string | null; uomCode: string; quantity: number; plannedDate: string | null; buyerUserId: number | null; buyerName: string | null; method: string | null;
+  contractId: number | null; contractNo: string | null; note: string | null; reservedQuantity: number; orderedQuantity: number; hasRfq: boolean; progress: string;
+}
+export interface PurchasePlanDetail {
+  id: number; planNo: string; title: string | null; projectId: number; projectCode: string; projectName: string; periodFrom: string; periodTo: string; note: string | null;
+  status: string; issuedAt: string | null; issuedByName: string | null; rowVersion: string; createdAt: string; createdBy: number | null; createdByName: string | null;
+  lines: PurchasePlanLineDto[];
+}
+export interface PurchasePlanCandidate {
+  prLineId: number; prId: number; prNo: string; materialId: number; materialCode: string; materialName: string; categoryId: number | null; categoryName: string | null;
+  uomCode: string; remainingQuantity: number; requiredDate: string | null; suggestedBuyerUserId: number | null; suggestedBuyerName: string | null;
+}
+export interface PurchasePlanLineInput { prLineId: number; buyerUserId: number | null; method: string | null; contractId: number | null; plannedDate: string | null; note: string | null }
+export interface PurchasePlanInput { projectId: number; title: string | null; periodFrom: string | null; periodTo: string | null; note: string | null; lines: PurchasePlanLineInput[]; rowVersion?: string | null }
+export interface PlanLineAssignInput { buyerUserId: number | null; method: string | null; contractId: number | null; plannedDate: string | null; note: string | null }
+export interface MyPurchaseTask {
+  planLineId: number; planId: number; planNo: string; projectId: number; projectCode: string; projectName: string; prId: number | null; prNo: string | null;
+  materialId: number; materialCode: string; materialName: string; uomCode: string; quantity: number; reservedQuantity: number; orderedQuantity: number;
+  plannedDate: string | null; method: string | null; contractId: number | null; contractNo: string | null; note: string | null; hasRfq: boolean; progress: string; isOverdue: boolean;
+}
+export interface BuyerRuleDto { id: number; categoryId: number; categoryCode: string; categoryName: string; buyerUserId: number; buyerName: string }
 
 export interface LedgerSourceTotal { category: string; stage: string; sourceType: string; amount: number; entries: number }
 export interface ProjectCostSummary {
@@ -54,7 +91,7 @@ export interface LedgerEntryDto {
 export interface ContractListItem {
   id: number; contractNo: string; contractName: string; contractType: string; direction: string; projectId: number; projectCode: string; projectName: string;
   partnerId: number; partnerName: string; signedDate: string | null; expiryDate: string | null; originalValue: number; approvedVariationValue: number;
-  currentValue: number; currencyCode: string; status: string;
+  currentValue: number; currencyCode: string; status: string; isFramework?: boolean;
 }
 export interface ContractLineDto { id: number; boqItemId: number; itemNo: string; description: string; uomCode: string | null; contractQuantity: number; variationQuantity: number; unitPrice: number; amount: number; acceptedQuantity: number }
 export interface PaymentTermDto { id: number; termNo: number; description: string; termType: string; percent: number | null; amount: number | null; dueDays: number | null; plannedDate: string | null }
@@ -69,7 +106,13 @@ export interface ContractDetail {
   rfqAwardId: number | null; rfqNo: string | null; tenderPackageId: number | null; tenderPackageCode: string | null; ownerUserId: number | null; ownerName: string | null;
   workflowInstanceId: number | null; note: string | null; status: string; rowVersion: string; createdAt: string; createdBy: number | null; ledgerCommitted: number;
   lines: ContractLineDto[]; paymentTerms: PaymentTermDto[]; guarantees: GuaranteeDto[]; variations: VariationSummaryDto[]; appendices: AppendixDto[];
+  isFramework?: boolean; frameworkCeiling?: number | null; frameworkOrdered?: number; priceItems?: ContractPriceItemDto[] | null;
 }
+export interface ContractPriceItemDto {
+  id: number; lineNo: number; materialId: number; materialCode: string; materialName: string; uomCode: string; unitPrice: number; vatRate: number;
+  maxQuantity: number | null; orderedQuantity: number; note: string | null;
+}
+export interface ContractPriceItemInput { materialId: number; unitPrice: number; vatRate: number; maxQuantity: number | null; note: string | null }
 export interface ContractLineInput { boqItemId: number; quantity: number; unitPrice: number }
 export interface PaymentTermInput { description: string; termType: string; percent: number | null; amount: number | null; dueDays: number | null; plannedDate: string | null }
 export interface ContractInput {
@@ -77,6 +120,7 @@ export interface ContractInput {
   expiryDate: string | null; currencyCode: string; originalValue: number; vatRate: number; advancePercent: number; retentionPercent: number; warrantyMonths: number;
   pricingType: string; boqId: number | null; rfqAwardId: number | null; workPackageId: number | null; tenderPackageId: number | null; ownerUserId: number | null;
   note: string | null; lines: ContractLineInput[] | null; paymentTerms: PaymentTermInput[] | null; rowVersion?: string | null;
+  isFramework?: boolean; frameworkCeiling?: number | null; priceItems?: ContractPriceItemInput[] | null;
 }
 export interface GuaranteeInput { guaranteeType: string; issuingBank: string; guaranteeNo: string; amount: number; issueDate: string; expiryDate: string }
 

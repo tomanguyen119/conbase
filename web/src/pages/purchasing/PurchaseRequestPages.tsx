@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, Edit3, FileSearch, Lock, Plus, Send, ShoppingCart, Trash2 } from 'lucide-react';
+import { Ban, CalendarRange, Edit3, FileSearch, Lock, Plus, Send, ShoppingCart, Trash2 } from 'lucide-react';
 import { Alert, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, IconButton, Input, Modal, PageLoader, Select, Tabs, toast } from '../../design-system';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
@@ -16,6 +16,7 @@ import { useListState } from '../../hooks/useListState';
 import { ApprovalCard, Info, today, useApprovedBoqItems } from '../../modules/purchasing/shared';
 import { boqApi } from '../../services/commercialApi';
 import { poApi, prApi } from '../../services/procurementApi';
+import { warehouseApi } from '../../services/operationsApi';
 import { HttpError } from '../../services/http';
 import { useAuth } from '../../stores/authStore';
 import { useCrumb } from '../../stores/breadcrumbStore';
@@ -204,30 +205,55 @@ function RfqFromPrDialog({ pr, open, onClose }: { pr: PrDetail; open: boolean; o
   );
 }
 
+/** Delivery-warehouse choices for a project: its own site warehouses and the company's shared (non-site) warehouses. */
+function useDeliveryWarehouses(projectId: number | null, enabled: boolean) {
+  const q = useQuery({ queryKey: ['warehouses', 'pick'], queryFn: () => warehouseApi.list({ pageSize: 200, status: 'ACTIVE' }), enabled });
+  return (q.data?.items ?? []).filter(w => w.warehouseType !== 'SITE' || w.projectId === projectId);
+}
+
 function PoFromPrDialog({ pr, open, onClose }: { pr: PrDetail; open: boolean; onClose: () => void }) {
   const nav = useNavigate();
-  const [f, setF] = useState({ supplierId: null as number | null, supplierLabel: null as string | null, orderDate: today(), delivery: '', terms: '', vat: '10' });
+  const [f, setF] = useState({ supplierId: null as number | null, supplierLabel: null as string | null, orderDate: today(), delivery: '', terms: '', vat: '10', contractId: '', warehouseId: '' });
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const frameworks = useQuery({ queryKey: ['framework-contracts', f.supplierId, f.orderDate], queryFn: () => poApi.frameworkContracts(f.supplierId, f.orderDate || null), enabled: open && !!f.supplierId });
+  const whs = useDeliveryWarehouses(pr.projectId, open);
+  const contract = frameworks.data?.find(c => c.id === Number(f.contractId));
+  const prMaterials = new Set(pr.lines.filter(l => l.quantity - l.reservedQuantity > 0).map(l => l.materialId));
+  const covered = contract ? contract.items.filter(i => prMaterials.has(i.materialId)).length : 0;
   const save = async () => {
     if (!f.supplierId) { setErrs({ supplierPartnerId: 'Chọn nhà cung cấp.' }); return; }
     setBusy(true); setErrs({});
     try {
-      const po = await poApi.fromRequest(pr.id, { supplierPartnerId: f.supplierId, orderDate: f.orderDate || null, expectedDeliveryDate: f.delivery || null, currencyCode: 'VND', paymentTerms: f.terms.trim() || null, vatRate: parseNumber(f.vat) ?? 0 });
+      const po = await poApi.fromRequest(pr.id, {
+        supplierPartnerId: f.supplierId, orderDate: f.orderDate || null, expectedDeliveryDate: f.delivery || null, currencyCode: contract?.currencyCode ?? 'VND',
+        paymentTerms: f.terms.trim() || null, vatRate: parseNumber(f.vat) ?? 0, contractId: contract?.id ?? null, deliveryWarehouseId: f.warehouseId ? Number(f.warehouseId) : null,
+      });
       toast.success(`Đã tạo ${po.poNo} (nháp).`); nav(`/purchase-orders/${po.id}`);
     } catch (e) { if (e instanceof HttpError) setErrs({ ...e.fieldErrors, _: e.message }); else toast.error(e); } finally { setBusy(false); }
   };
   return (
-    <Modal open={open} onClose={onClose} size="md" title="Lập đơn mua hàng trực tiếp" description="Dùng khi không cần mời báo giá. Đơn giá lấy theo giá dự kiến, sửa được khi đơn còn nháp. Nhà cung cấp phải có hồ sơ đã duyệt."
+    <Modal open={open} onClose={onClose} size="md" title="Lập đơn mua hàng" description="Dùng khi không cần mời báo giá: mua lẻ số lượng ít, hoặc mua theo hợp đồng nguyên tắc đã ký (lấy đúng giá trong bảng giá). Nhà cung cấp phải có hồ sơ đã duyệt."
       footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={busy} onClick={save}>Tạo đơn nháp</Button></>}>
       {errs._ && <Alert tone="danger" className="mb-3">{errs._}</Alert>}
       <div className="space-y-4">
-        <Field label="Nhà cung cấp" required error={errs.supplierPartnerId}><PartnerPicker role="SUPPLIER" value={f.supplierId} valueLabel={f.supplierLabel} onChange={(id, l) => setF({ ...f, supplierId: id, supplierLabel: l })} /></Field>
+        <Field label="Nhà cung cấp" required error={errs.supplierPartnerId}><PartnerPicker role="SUPPLIER" value={f.supplierId} valueLabel={f.supplierLabel} onChange={(id, l) => setF({ ...f, supplierId: id, supplierLabel: l, contractId: '' })} /></Field>
+        <Field label="Hợp đồng nguyên tắc" error={errs.contractId}
+          hint={!f.supplierId ? 'Chọn nhà cung cấp trước' : frameworks.data?.length === 0 ? 'Nhà cung cấp chưa có hợp đồng nguyên tắc còn hiệu lực' : contract ? `Lấy ${covered} vật tư có trong bảng giá; vật tư khác lập đơn riêng.` : 'Bỏ trống: mua lẻ, đơn giá theo giá dự kiến'}>
+          <Select value={f.contractId} disabled={!f.supplierId || !frameworks.data?.length} onChange={e => setF({ ...f, contractId: e.target.value })}>
+            <option value="">— Không theo hợp đồng —</option>
+            {frameworks.data?.map(c => <option key={c.id} value={c.id}>{c.contractNo} – {c.contractName}{c.expiryDate ? ` (đến ${fmtDate(c.expiryDate)})` : ''}</option>)}
+          </Select>
+        </Field>
+        {contract && covered === 0 && <Alert tone="warning">Bảng giá của hợp đồng không có vật tư nào còn lại trong phiếu này.</Alert>}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Ngày đặt" error={errs.orderDate}><Input type="date" value={f.orderDate} onChange={e => setF({ ...f, orderDate: e.target.value })} /></Field>
           <Field label="Ngày giao dự kiến" error={errs.expectedDeliveryDate}><Input type="date" value={f.delivery} onChange={e => setF({ ...f, delivery: e.target.value })} /></Field>
-          <Field label="Thuế GTGT (%)" error={errs.vatRate}><Input inputMode="decimal" value={f.vat} onChange={e => setF({ ...f, vat: e.target.value })} /></Field>
-          <Field label="Điều khoản thanh toán" error={errs.paymentTerms}><Input value={f.terms} onChange={e => setF({ ...f, terms: e.target.value })} /></Field>
+          <Field label="Kho nhận hàng" error={errs.deliveryWarehouseId} hint="Thủ kho nhận thông báo khi đơn được duyệt. Bỏ trống: kho công trình duy nhất của dự án.">
+            <Select value={f.warehouseId} onChange={e => setF({ ...f, warehouseId: e.target.value })}><option value="">— Mặc định —</option>{whs.map(w => <option key={w.id} value={w.id}>{w.warehouseCode} – {w.warehouseName}</option>)}</Select>
+          </Field>
+          {!contract && <Field label="Thuế GTGT (%)" error={errs.vatRate}><Input inputMode="decimal" value={f.vat} onChange={e => setF({ ...f, vat: e.target.value })} /></Field>}
+          <Field label="Điều khoản thanh toán" error={errs.paymentTerms} className={contract ? '' : 'sm:col-span-2'}><Input value={f.terms} onChange={e => setF({ ...f, terms: e.target.value })} /></Field>
         </div>
       </div>
     </Modal>
@@ -246,6 +272,7 @@ export function PrDetailPage() {
   const canRfq = useCan(P.rfq.manage);
   const canOrder = useCan(P.pur.orderManage);
   const [dlg, setDlg] = useState<null | 'edit' | 'submit' | 'cancel' | 'close' | 'rfq' | 'po'>(null);
+  const nav = useNavigate();
   useCrumb(`/purchase-requests/${id}`, q.data?.prNo);
   if (q.isLoading) return <PageLoader />;
   if (q.error || !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
@@ -261,6 +288,7 @@ export function PrDetailPage() {
           {editable && <><Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setDlg('edit')}>Sửa</Button>
             <Button icon={<Send className="h-4 w-4" />} onClick={() => setDlg('submit')}>Trình duyệt</Button></>}
           {orderable(pr.status) && hasRemaining && canRfq && <Button variant="secondary" icon={<FileSearch className="h-4 w-4" />} onClick={() => setDlg('rfq')}>Mời báo giá</Button>}
+          {orderable(pr.status) && hasRemaining && canOrder && <Button variant="secondary" icon={<CalendarRange className="h-4 w-4" />} onClick={() => nav(`/purchase-plans/new?projectId=${pr.projectId}&prId=${pr.id}`)}>Lập kế hoạch mua</Button>}
           {orderable(pr.status) && hasRemaining && canOrder && <Button icon={<ShoppingCart className="h-4 w-4" />} onClick={() => setDlg('po')}>Lập đơn mua</Button>}
           {orderable(pr.status) && canCreate && <Button variant="ghost" icon={<Lock className="h-4 w-4" />} onClick={() => setDlg('close')}>Đóng</Button>}
           {['DRAFT', 'REJECTED', 'APPROVED'].includes(pr.status) && canCreate && <Button variant="ghost" icon={<Ban className="h-4 w-4" />} onClick={() => setDlg('cancel')}>Hủy</Button>}

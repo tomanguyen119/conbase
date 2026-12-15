@@ -41,6 +41,8 @@ export const navGroups: NavGroup[] = [
     { to: '/purchase-requests', label: 'Phiếu yêu cầu vật tư', icon: ClipboardList, perms: [P.pur.requestView], keywords: 'de nghi mua hang pr yeu cau vat tu' },
   ] },
   { key: 'supply', label: 'Mua hàng', icon: ShoppingCart, items: [
+    { to: '/purchase-plans', label: 'Kế hoạch mua hàng', icon: CalendarRange, perms: [P.pur.orderView], end: true, keywords: 'phan bo phan cong nhan vien mua hang' },
+    { to: '/purchase-plans/my-tasks', label: 'Việc mua hàng của tôi', icon: CheckSquare, perms: [P.pur.orderView], keywords: 'viec duoc giao mua' },
     { to: '/rfqs', label: 'Yêu cầu báo giá', icon: FileSearch, perms: [P.rfq.view], keywords: 'rfq bao gia so sanh' },
     { to: '/contracts/supply', label: 'Hợp đồng nhà cung cấp', icon: Package, perms: [P.ctr.view], keywords: 'hop dong mua hang nguyen tac cung cap vat tu' },
     { to: '/contracts/service', label: 'Hợp đồng dịch vụ', icon: Wrench, perms: [P.ctr.view], keywords: 'tu van thiet ke giam sat thi nghiem van chuyen' },
@@ -52,6 +54,7 @@ export const navGroups: NavGroup[] = [
   ] },
   { key: 'stock', label: 'Kho công trình', icon: Warehouse, items: [
     { to: '/warehouses', label: 'Danh sách kho', icon: Warehouse, perms: [P.inv.stockView], keywords: 'ton kho bao cao ton' },
+    { to: '/pending-receipts', label: 'Đơn hàng chờ nhận', icon: Truck, perms: [P.inv.stockView], keywords: 'thong bao nhap kho thu kho don da duyet' },
     { to: '/stock-documents', label: 'Chứng từ kho', icon: ArrowLeftRight, perms: [P.inv.stockView], keywords: 'phieu nhap xuat chuyen kho' },
     { to: '/stock-counts', label: 'Kiểm kê', icon: ClipboardCheck, perms: [P.inv.stockView] },
   ] },
@@ -120,7 +123,7 @@ export function groupOfPath(pathname: string, groups: NavGroup[] = navGroups): s
 export const routeTitles: Record<string, string> = {
   '': 'Bảng điều khiển', intelligence: 'Điều hành tổng hợp', apps: 'Ứng dụng', benchmark: 'Benchmark', sustainability: 'Phát triển bền vững', projects: 'Dự án', bim: 'BIM', models: 'Mô hình', partners: 'Chủ đầu tư & đối tác', approvals: 'Phê duyệt', documents: 'Tài liệu', notifications: 'Thông báo',
   materials: 'Vật tư', vendors: 'Nhà cung cấp', rfqs: 'Yêu cầu báo giá', crm: 'Cơ hội kinh doanh', tenders: 'Gói thầu', boqs: 'Dự toán công trình',
-  'purchase-requests': 'Phiếu yêu cầu vật tư', 'purchase-orders': 'Đơn hàng NCC', contracts: 'Hợp đồng', revenue: 'HĐ chủ đầu tư', subcontract: 'HĐ thầu phụ', supply: 'HĐ nhà cung cấp', service: 'HĐ dịch vụ', 'equipment-rental': 'HĐ thuê thiết bị', variations: 'Phát sinh hợp đồng', 'work-packages': 'Gói thầu phụ',
+  'purchase-requests': 'Phiếu yêu cầu vật tư', 'purchase-orders': 'Đơn hàng NCC', 'purchase-plans': 'Kế hoạch mua hàng', 'my-tasks': 'Việc của tôi', 'pending-receipts': 'Đơn hàng chờ nhận', contracts: 'Hợp đồng', revenue: 'HĐ chủ đầu tư', subcontract: 'HĐ thầu phụ', supply: 'HĐ nhà cung cấp', service: 'HĐ dịch vụ', 'equipment-rental': 'HĐ thuê thiết bị', variations: 'Phát sinh hợp đồng', 'work-packages': 'Gói thầu phụ',
   warehouses: 'Danh sách kho', 'stock-documents': 'Chứng từ kho', 'stock-counts': 'Kiểm kê', equipment: 'Tài sản',
   acceptances: 'Nghiệm thu', 'payment-claims': 'Hồ sơ thanh toán', payables: 'Công nợ phải trả', cashflow: 'Dòng tiền', receivables: 'Công nợ phải thu', 'ap-invoices': 'Hóa đơn mua vào',
   'payment-plans': 'Kế hoạch chi', 'payment-orders': 'Lệnh chi', 'bank-accounts': 'Tài khoản ngân hàng',

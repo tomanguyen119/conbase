@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { WorkPackageFormDialog } from '../pages/subcontracts/WorkPackageForm';
-import { itemsBody, newRow, rowFromEstimate, rowsFromPackage, rowsTotal, validateRows } from '../modules/subcontracts/workPackageRows';
+import { itemsBody, newRow, rowFromEstimate, rowsFromPackage, rowsTotal, validateRows, type FormRow } from '../modules/subcontracts/workPackageRows';
 import { navGroups, groupOfPath, routeTitles } from '../layouts/navigation';
 import { workPackageApi } from '../services/procurementApi';
 import { useAuth } from '../stores/authStore';
@@ -42,7 +42,7 @@ describe('work package rows', () => {
     const blank = newRow();
     const e = validateRows([blank], () => undefined);
     expect(Object.keys(e).sort()).toEqual(['items[0].description', 'items[0].quantity', 'items[0].unitPrice', 'items[0].uomId']);
-    const a = { ...newRow(), itemNo: 'X', description: 'a', uomId: '1', unitPrice: '1', quantity: '1' };
+    const a = { ...(newRow() as Extract<FormRow, { kind: 'new' }>), itemNo: 'X', description: 'a', uomId: '1', unitPrice: '1', quantity: '1' };
     const b = { ...a, key: a.key + 1000, itemNo: 'x' };
     expect(validateRows([a, b], () => undefined)['items[1].itemNo']).toBeTruthy();
   });

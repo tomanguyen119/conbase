@@ -38,7 +38,7 @@ public sealed record CleanAcceptanceLine(long BoqItemId, long? ContractLineId, d
 /// <summary>Commercial terms of a contract needed by acceptance, claims and settlement.</summary>
 public sealed record ContractRef(long Id, long TenantId, long CompanyId, string ContractNo, string ContractType, string Direction, long ProjectId, long PartnerId,
     string PartnerName, string Status, decimal OriginalValue, decimal ApprovedVariationValue, decimal AdvancePercent, decimal RetentionPercent, decimal VatRate,
-    int WarrantyMonths)
+    int WarrantyMonths, bool IsFramework = false)
 {
     public decimal CurrentValue => OriginalValue + ApprovedVariationValue;
 }
@@ -256,6 +256,8 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
                 throw ValidationException.For("contractId", "Hợp đồng không thuộc dự án.");
             if (contract.Status is not (ContractStatus.Active or ContractStatus.Completed))
                 throw new BusinessRuleException("CONTRACT_NOT_ACTIVE", "Chỉ nghiệm thu theo hợp đồng đang hiệu lực.");
+            if (contract.IsFramework)
+                throw new BusinessRuleException("FRAMEWORK_CONTRACT", "Hợp đồng nguyên tắc được thực hiện qua đơn hàng – nhận hàng bằng phiếu nhập kho theo đơn.");
             var typeOk = i.AcceptanceType switch
             {
                 "INVESTOR" => contract.Direction == "REVENUE",

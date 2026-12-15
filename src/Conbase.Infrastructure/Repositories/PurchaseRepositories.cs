@@ -221,7 +221,8 @@ public sealed class PurchaseOrderRepository(IDbSession db) : RepositoryBase(db),
     }
 
     private const string HeadSelect = """
-        SELECT po.Id, po.TenantId, po.CompanyId, po.PoNo, po.ProjectId, po.SupplierPartnerId, po.RfqAwardId, po.TotalAmount, po.Status, po.CreatedBy
+        SELECT po.Id, po.TenantId, po.CompanyId, po.PoNo, po.ProjectId, po.SupplierPartnerId, po.RfqAwardId, po.TotalAmount, po.Status, po.CreatedBy,
+               po.ContractId, po.DeliveryWarehouseId, po.ExpectedDeliveryDate
         FROM pur.PurchaseOrder po
         """;
 
@@ -237,7 +238,8 @@ public sealed class PurchaseOrderRepository(IDbSession db) : RepositoryBase(db),
     private sealed record DetailRow(long Id, string PoNo, long ProjectId, string ProjectCode, string ProjectName, long SupplierPartnerId, string SupplierName,
         string? SupplierTaxCode, long? RfqAwardId, long? RfqId, string? RfqNo, DateOnly OrderDate, DateOnly? ExpectedDeliveryDate, string CurrencyCode,
         string? PaymentTerms, decimal SubtotalAmount, decimal VatAmount, decimal TotalAmount, long? WorkflowInstanceId, string Status, string RowVersion,
-        DateTime CreatedAt, long? CreatedBy, string? CreatedByName, decimal LedgerCommitted);
+        DateTime CreatedAt, long? CreatedBy, string? CreatedByName, decimal LedgerCommitted, long? ContractId, string? ContractNo, long? DeliveryWarehouseId,
+        string? DeliveryWarehouseName);
 
     public async Task<PoDetail?> GetAsync(long tenantId, long id)
     {
@@ -247,10 +249,12 @@ public sealed class PurchaseOrderRepository(IDbSession db) : RepositoryBase(db),
                    po.TotalAmount, po.WorkflowInstanceId, po.Status, {RowVersionB64("po.RowVersion")} AS RowVersion, po.CreatedAt, po.CreatedBy,
                    cb.FullName AS CreatedByName,
                    ISNULL((SELECT SUM(e.Amount) FROM fin.ProjectLedger e WHERE e.TenantId = po.TenantId AND e.SourceType = N'PO' AND e.SourceId = po.Id
-                           AND e.Stage = N'COMMITTED'), 0) AS LedgerCommitted
+                           AND e.Stage = N'COMMITTED'), 0) AS LedgerCommitted,
+                   po.ContractId, ct.ContractNo, po.DeliveryWarehouseId, wh.WarehouseName AS DeliveryWarehouseName
             FROM pur.PurchaseOrder po JOIN prj.Project p ON p.Id = po.ProjectId JOIN core.Partner sp ON sp.Id = po.SupplierPartnerId
             JOIN core.Currency cu ON cu.Id = po.CurrencyId LEFT JOIN pur.RfqAward a ON a.Id = po.RfqAwardId LEFT JOIN pur.Rfq r ON r.Id = a.RfqId
-            LEFT JOIN core.AppUser cb ON cb.Id = po.CreatedBy
+            LEFT JOIN core.AppUser cb ON cb.Id = po.CreatedBy LEFT JOIN ctr.Contract ct ON ct.Id = po.ContractId
+            LEFT JOIN inv.Warehouse wh ON wh.Id = po.DeliveryWarehouseId
             WHERE po.TenantId = @tenantId AND po.Id = @id AND po.IsDeleted = 0;
 
             SELECT l.Id, l.[LineNo], l.MaterialId, m.MaterialCode, m.MaterialName, l.Description, l.UomId, u.UomCode, l.Quantity, l.UnitPrice, l.VatRate, l.Amount,
@@ -265,7 +269,8 @@ public sealed class PurchaseOrderRepository(IDbSession db) : RepositoryBase(db),
         var lines = (await g.ReadAsync<PoLineDto>()).ToList();
         return new PoDetail(r.Id, r.PoNo, r.ProjectId, r.ProjectCode, r.ProjectName, r.SupplierPartnerId, r.SupplierName, r.SupplierTaxCode, r.RfqAwardId, r.RfqId,
             r.RfqNo, r.OrderDate, r.ExpectedDeliveryDate, r.CurrencyCode, r.PaymentTerms, r.SubtotalAmount, r.VatAmount, r.TotalAmount, r.WorkflowInstanceId,
-            r.Status, r.RowVersion, r.CreatedAt, r.CreatedBy, r.CreatedByName, r.LedgerCommitted, lines);
+            r.Status, r.RowVersion, r.CreatedAt, r.CreatedBy, r.CreatedByName, r.LedgerCommitted, lines, r.ContractId, r.ContractNo, r.DeliveryWarehouseId,
+            r.DeliveryWarehouseName);
     }
 
     public async Task<IReadOnlyList<PoLineRow>> LinesAsync(long poId) =>
@@ -306,19 +311,20 @@ public sealed class PurchaseOrderRepository(IDbSession db) : RepositoryBase(db),
 
     public Task<long> InsertAsync(long tenantId, long companyId, string poNo, PoInput i, DateOnly orderDate, long currencyId, long userId) =>
         ScalarAsync<long>("""
-            INSERT pur.PurchaseOrder(TenantId, CompanyId, PoNo, ProjectId, SupplierPartnerId, RfqAwardId, OrderDate, ExpectedDeliveryDate, CurrencyId, PaymentTerms,
-                Status, CreatedBy)
+            INSERT pur.PurchaseOrder(TenantId, CompanyId, PoNo, ProjectId, SupplierPartnerId, RfqAwardId, ContractId, OrderDate, ExpectedDeliveryDate,
+                DeliveryWarehouseId, CurrencyId, PaymentTerms, Status, CreatedBy)
             OUTPUT inserted.Id
-            VALUES (@tenantId, @companyId, @poNo, @ProjectId, @SupplierPartnerId, @RfqAwardId, @orderDate, @ExpectedDeliveryDate, @currencyId, @PaymentTerms,
-                N'DRAFT', @userId)
-            """, new { tenantId, companyId, poNo, i.ProjectId, i.SupplierPartnerId, i.RfqAwardId, orderDate, i.ExpectedDeliveryDate, currencyId, i.PaymentTerms, userId });
+            VALUES (@tenantId, @companyId, @poNo, @ProjectId, @SupplierPartnerId, @RfqAwardId, @ContractId, @orderDate, @ExpectedDeliveryDate,
+                @DeliveryWarehouseId, @currencyId, @PaymentTerms, N'DRAFT', @userId)
+            """, new { tenantId, companyId, poNo, i.ProjectId, i.SupplierPartnerId, i.RfqAwardId, i.ContractId, orderDate, i.ExpectedDeliveryDate,
+            i.DeliveryWarehouseId, currencyId, i.PaymentTerms, userId });
 
     public async Task<bool> UpdateAsync(long id, PoInput i, DateOnly orderDate, long currencyId, byte[] rowVersion, long userId) =>
         await ExecAsync("""
             UPDATE pur.PurchaseOrder SET OrderDate = @orderDate, ExpectedDeliveryDate = @ExpectedDeliveryDate, CurrencyId = @currencyId, PaymentTerms = @PaymentTerms,
-                UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+                DeliveryWarehouseId = @DeliveryWarehouseId, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
             WHERE Id = @id AND RowVersion = @rowVersion AND Status = N'DRAFT' AND IsDeleted = 0
-            """, new { id, orderDate, i.ExpectedDeliveryDate, currencyId, i.PaymentTerms, rowVersion, userId }) == 1;
+            """, new { id, orderDate, i.ExpectedDeliveryDate, currencyId, i.PaymentTerms, i.DeliveryWarehouseId, rowVersion, userId }) == 1;
 
     /// <summary>Lines are replaced and the header totals re-derived from the persisted line amounts (so the ledger always equals SubtotalAmount).</summary>
     public async Task ReplaceLinesAsync(long tenantId, long poId, IReadOnlyList<CleanPoLine> lines, long userId)
@@ -400,6 +406,73 @@ public sealed class PurchaseOrderRepository(IDbSession db) : RepositoryBase(db),
         var lines = (await g.ReadAsync<PortalPoLine>()).ToList();
         return new PortalPoDetail(h.Id, h.PoNo, h.CompanyName, h.ProjectName, h.ProjectAddress, h.OrderDate, h.ExpectedDeliveryDate, h.CurrencyCode, h.PaymentTerms,
             h.SubtotalAmount, h.VatAmount, h.TotalAmount, h.Status, lines);
+    }
+
+    // ---- framework contracts & delivery warehouse ------------------------------------------------------------------------
+    /// <summary>Orders (not cancelled, other than @excludePoId) placed against framework contract c.</summary>
+    private const string FrameworkOrders = "po.ContractId = c.Id AND po.Status <> N'CANCELLED' AND po.IsDeleted = 0 AND (@excludePoId IS NULL OR po.Id <> @excludePoId)";
+
+    public Task<FrameworkRef?> FrameworkAsync(long tenantId, long contractId, long? excludePoId, bool forUpdate = false) =>
+        FirstAsync<FrameworkRef?>($"""
+            SELECT c.Id, c.ContractNo, c.CompanyId, c.PartnerId, c.CurrencyId, cu.CurrencyCode, c.Status, c.IsFramework, c.EffectiveDate, c.ExpiryDate,
+                   c.FrameworkCeiling, ISNULL((SELECT SUM(po.SubtotalAmount) FROM pur.PurchaseOrder po WHERE {FrameworkOrders}), 0) AS Ordered
+            FROM ctr.Contract c {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} JOIN core.Currency cu ON cu.Id = c.CurrencyId
+            WHERE c.TenantId = @tenantId AND c.Id = @contractId AND c.IsDeleted = 0
+            """, new { tenantId, contractId, excludePoId });
+
+    public async Task<IReadOnlyList<FrameworkItem>> FrameworkItemsAsync(long contractId, long? excludePoId) =>
+        (await QueryAsync<FrameworkItem>("""
+            SELECT pi.MaterialId, pi.UnitPrice, pi.VatRate, pi.MaxQuantity,
+                   ISNULL((SELECT SUM(pol.Quantity) FROM pur.PurchaseOrderLine pol JOIN pur.PurchaseOrder po ON po.Id = pol.PoId
+                           WHERE po.ContractId = pi.ContractId AND pol.MaterialId = pi.MaterialId AND po.Status <> N'CANCELLED' AND po.IsDeleted = 0
+                             AND (@excludePoId IS NULL OR po.Id <> @excludePoId)), 0) AS Ordered
+            FROM ctr.ContractPriceItem pi WHERE pi.ContractId = @contractId ORDER BY pi.[LineNo]
+            """, new { contractId, excludePoId })).ToList();
+
+    public async Task<IReadOnlyList<FrameworkContractOption>> FrameworkContractsAsync(long tenantId, long companyId, long? supplierPartnerId, DateOnly onDate)
+    {
+        using var g = await MultiAsync($"""
+            SELECT c.Id, c.ContractNo, c.ContractName, c.PartnerId, pt.PartnerName, p.ProjectCode, c.EffectiveDate, c.ExpiryDate, cu.CurrencyCode,
+                   c.FrameworkCeiling, ISNULL((SELECT SUM(po.SubtotalAmount) FROM pur.PurchaseOrder po WHERE {FrameworkOrders}), 0) AS Ordered
+            FROM ctr.Contract c JOIN core.Partner pt ON pt.Id = c.PartnerId JOIN prj.Project p ON p.Id = c.ProjectId JOIN core.Currency cu ON cu.Id = c.CurrencyId
+            WHERE c.TenantId = @tenantId AND c.CompanyId = @companyId AND c.IsDeleted = 0 AND c.IsFramework = 1 AND c.Status = N'ACTIVE'
+              AND (@supplierPartnerId IS NULL OR c.PartnerId = @supplierPartnerId)
+              AND (c.EffectiveDate IS NULL OR c.EffectiveDate <= @onDate) AND (c.ExpiryDate IS NULL OR c.ExpiryDate >= @onDate)
+            ORDER BY pt.PartnerName, c.ContractNo;
+
+            SELECT pi.ContractId, pi.MaterialId, m.MaterialCode, m.MaterialName, u.UomCode, pi.UnitPrice, pi.VatRate, pi.MaxQuantity,
+                   ISNULL((SELECT SUM(pol.Quantity) FROM pur.PurchaseOrderLine pol JOIN pur.PurchaseOrder po ON po.Id = pol.PoId
+                           WHERE po.ContractId = pi.ContractId AND pol.MaterialId = pi.MaterialId AND po.Status <> N'CANCELLED' AND po.IsDeleted = 0), 0) AS OrderedQuantity
+            FROM ctr.ContractPriceItem pi JOIN ctr.Contract c ON c.Id = pi.ContractId JOIN mat.Material m ON m.Id = pi.MaterialId JOIN mat.Uom u ON u.Id = pi.UomId
+            WHERE c.TenantId = @tenantId AND c.CompanyId = @companyId AND c.IsDeleted = 0 AND c.IsFramework = 1 AND c.Status = N'ACTIVE'
+              AND (@supplierPartnerId IS NULL OR c.PartnerId = @supplierPartnerId)
+            ORDER BY pi.ContractId, pi.[LineNo];
+            """, new { tenantId, companyId, supplierPartnerId, onDate, excludePoId = (long?)null });
+        var heads = (await g.ReadAsync<FrameworkContractOption>()).ToList();
+        var items = (await g.ReadAsync<FrameworkPriceRow>()).ToList();
+        return heads.Select(h => h with
+        {
+            Items = items.Where(x => x.ContractId == h.Id).Select(x => new FrameworkPriceOption(x.MaterialId, x.MaterialCode, x.MaterialName, x.UomCode,
+                x.UnitPrice, x.VatRate, x.MaxQuantity, x.OrderedQuantity)).ToList(),
+        }).ToList();
+    }
+
+    private sealed record FrameworkPriceRow(long ContractId, long MaterialId, string MaterialCode, string MaterialName, string UomCode, decimal UnitPrice,
+        decimal VatRate, decimal? MaxQuantity, decimal OrderedQuantity);
+
+    public Task<DeliveryWarehouseRef?> WarehouseAsync(long tenantId, long companyId, long warehouseId) =>
+        FirstAsync<DeliveryWarehouseRef?>("""
+            SELECT Id, WarehouseCode, WarehouseName, WarehouseType, ProjectId, Status, KeeperUserId
+            FROM inv.Warehouse WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @warehouseId AND IsDeleted = 0
+            """, new { tenantId, companyId, warehouseId });
+
+    public async Task<long?> SoleSiteWarehouseAsync(long tenantId, long companyId, long projectId)
+    {
+        var ids = (await QueryAsync<long>("""
+            SELECT TOP 2 Id FROM inv.Warehouse
+            WHERE TenantId = @tenantId AND CompanyId = @companyId AND ProjectId = @projectId AND WarehouseType = N'SITE' AND Status = N'ACTIVE' AND IsDeleted = 0
+            """, new { tenantId, companyId, projectId })).ToList();
+        return ids.Count == 1 ? ids[0] : null;
     }
 }
 

@@ -40,9 +40,9 @@ Nguyên tắc chung (áp dụng mọi luồng):
 | **Kinh doanh** | Chủ đầu tư & đối tác · Cơ hội kinh doanh · Gói thầu · Hợp đồng chủ đầu tư · Xác nhận giá trị hoàn thành · Đề nghị thanh toán chủ đầu tư |
 | **Thi công** | Dự án · Dự toán thi công & BOQ · Gói thầu phụ · Hợp đồng thầu phụ · Nghiệm thu khối lượng thầu phụ · Đề nghị thanh toán thầu phụ · Tài liệu |
 | **Phiếu yêu cầu** | Phiếu yêu cầu vật tư |
-| **Mua hàng** | Yêu cầu báo giá · Hợp đồng nhà cung cấp · Hợp đồng dịch vụ · Đơn hàng nhà cung cấp |
+| **Mua hàng** | Kế hoạch mua hàng · Việc mua hàng của tôi · Yêu cầu báo giá · Hợp đồng nhà cung cấp · Hợp đồng dịch vụ · Đơn hàng nhà cung cấp |
 | **Tài sản** | Danh sách tài sản · Hợp đồng thuê thiết bị |
-| **Kho công trình** | Danh sách kho · Chứng từ kho · Kiểm kê |
+| **Kho công trình** | Danh sách kho · Đơn hàng chờ nhận · Chứng từ kho · Kiểm kê |
 | **Kế toán & tài chính** | Hồ sơ thanh toán · Kế hoạch chi · Lệnh chi · Công nợ phải trả · Công nợ phải thu · Hóa đơn mua vào · Tài khoản ngân hàng · Dòng tiền · Kỳ kế toán · Tất cả hợp đồng |
 | **Phân tích & AI** | Điều hành tổng hợp · Report Studio · Bảng điều khiển động · Báo cáo · Benchmark dự án · Phát triển bền vững · Trợ lý AI · Đề xuất AI · Điều hành AI |
 | **Danh mục** | Nhà cung cấp & thầu phụ · Danh mục vật tư |
@@ -139,11 +139,11 @@ Luồng chuẩn:
 | Bước | TT | Hiện có | Còn thiếu |
 |---|---|---|---|
 | Phiếu yêu cầu vật tư + duyệt | ✅ | `pur.PurchaseRequest` (quy trình PURCHASE_REQUEST) | Chưa kiểm tra tồn kho công trình trước khi mua |
-| Kế hoạch mua hàng, phân công người mua | ⛔ | Có sẵn bảng `pur.PurchasePlan*` (chưa dùng) | Toàn bộ service / API / màn hình; phân công theo nhóm vật tư |
+| Kế hoạch mua hàng, phân công người mua | ✅ | Kế hoạch từ dòng phiếu đã duyệt (V032), người mua gợi ý theo nhóm vật tư, ban hành → thông báo, "Việc mua hàng của tôi", tiến độ tự tính | – |
 | Mời báo giá, so sánh, duyệt nhà cung cấp | ✅ | RFQ MATERIAL (niêm phong giá), cổng NCC, `RfqAward` | – |
-| Hợp đồng nguyên tắc → đơn hàng lấy giá hợp đồng | ⛔ | Cột `pur.PurchaseOrder.ContractId` có nhưng chưa dùng | Loại "hợp đồng nguyên tắc" có bảng giá; đơn hàng chọn hợp đồng, giá lấy từ hợp đồng, kiểm soát giá trị lũy kế |
+| Hợp đồng nguyên tắc → đơn hàng lấy giá hợp đồng | ✅ | HĐ cung cấp "nguyên tắc" có bảng giá + hạn mức (V032); đơn hàng chọn HĐ, giá/VAT lấy từ HĐ; kiểm soát KL tối đa từng vật tư và hạn mức lũy kế; HĐ không ghi sổ (đơn hàng ghi) | Phụ lục điều chỉnh giá của HĐ nguyên tắc |
 | Duyệt đơn hàng → sổ cam kết | ✅ | Quy trình PURCHASE_ORDER, ghi chi phí cam kết | – |
-| Thông báo thủ kho công trình | ⛔ | Kho có `KeeperUserId` | Khi đơn hàng được duyệt, gửi thông báo cho thủ kho của kho nhận hàng (`DeliveryWarehouseId`) |
+| Thông báo thủ kho công trình | ✅ | Đơn hàng có kho nhận (mặc định kho công trình của dự án); duyệt đơn và gửi NCC → thông báo thủ kho; màn hình "Đơn hàng chờ nhận" | – |
 | Theo dõi giao hàng | ⛔ | Có sẵn bảng `pur.Delivery` (chưa dùng) | Lịch / đợt giao hàng |
 | Đề nghị thanh toán nhà cung cấp | 🟡 | Hóa đơn mua vào theo đơn hàng → công nợ phải trả | Đề nghị tạm ứng / thanh toán / quyết toán NCC theo đơn hàng hoặc hợp đồng, đưa vào Hồ sơ thanh toán |
 
@@ -224,7 +224,7 @@ Mỗi giai đoạn không phá chức năng đang chạy.
 
 | GĐ | Nội dung | Vì sao trước |
 |---|---|---|
-| **A. Mua hàng ↔ kho** | Kế hoạch mua hàng + phân công người mua; hợp đồng nguyên tắc → đơn hàng lấy giá; thông báo thủ kho khi duyệt đơn; theo dõi giao hàng; biên bản sai lệch khi nhập; đối chiếu đơn hàng – nhập – hóa đơn | Luồng chạy hằng ngày, nhiều người dùng nhất; đúng 3/7 sơ đồ |
+| **A. Mua hàng ↔ kho** | ~~Kế hoạch mua hàng + phân công người mua; hợp đồng nguyên tắc → đơn hàng lấy giá; thông báo thủ kho khi duyệt đơn~~ (xong, V032); theo dõi giao hàng; biên bản sai lệch khi nhập; đối chiếu đơn hàng – nhập – hóa đơn | Luồng chạy hằng ngày, nhiều người dùng nhất; đúng 3/7 sơ đồ |
 | **B. Thanh toán tập trung** | Đề nghị tạm ứng / thanh toán / quyết toán NCC; phiếu yêu cầu thanh toán chi phí nhỏ lẻ; bộ hồ sơ thanh toán có checklist + đối chiếu 3 bên; lệnh thu / phiếu khác; hóa đơn bán ra; danh sách chứng thư bảo lãnh + cảnh báo hết hạn | Mọi khoản chi đi đúng một đường, kiểm soát được |
 | **C. Tài sản** | Kho tài sản (tài sản ở kho / công trình nào); phiếu nhập / xuất / điều chuyển tài sản; HĐ mua thiết bị, liên kết HĐ thuê; phiếu yêu cầu tài sản; biên bản thanh lý; kiểm kê tài sản | Phân hệ mới, ít phụ thuộc |
 | **D. Hoàn thiện liên kết** | ~~Dự án ↔ HĐ CĐT~~ (xong, V031); lịch sử kết quả đấu thầu; duyệt tạm ứng; biên bản thanh lý hợp đồng; *Danh mục chung* (ĐVT, mã chi phí, loại tài sản…) | Chuẩn hóa dữ liệu gốc |
@@ -243,3 +243,10 @@ Mỗi giai đoạn không phá chức năng đang chạy.
   - "Kế hoạch chi", "Danh sách kho", "Danh sách tài sản", "Chủ đầu tư & đối tác";
   - "Quy trình duyệt", "Đề xuất AI".
 - Không đổi cơ sở dữ liệu.
+
+## 10. Đợt Mua hàng (V032)
+
+- **Kế hoạch mua hàng**: sau khi phiếu yêu cầu vật tư được duyệt, người phụ trách mua hàng lập kế hoạch từ các dòng còn phải mua, giao từng dòng cho nhân viên phòng vật tư (gợi ý theo nhóm vật tư) và chọn cách mua: mời báo giá / theo HĐ nguyên tắc / mua trực tiếp. Ban hành → mỗi người được thông báo và thấy việc của mình. Tiến độ dòng tự tính từ RFQ / đơn hàng, không nhập tay.
+- **Hợp đồng nguyên tắc**: HĐ nhà cung cấp có bảng đơn giá (và hạn mức nếu cần). Đơn hàng tham chiếu HĐ lấy đúng giá đã ký; vượt KL tối đa hoặc hạn mức, quá hạn hiệu lực, khác NCC/tiền tệ đều bị chặn ở máy chủ. HĐ nguyên tắc không ghi sổ cam kết và không nghiệm thu / thanh toán theo HĐ – chi phí đi theo từng đơn hàng, nên không bị tính hai lần. Mua ít thì vẫn lên đơn trực tiếp, không cần HĐ.
+- **Thủ kho**: đơn hàng có kho nhận; khi duyệt và khi gửi NCC, thủ kho của kho đó được thông báo; màn hình "Đơn hàng chờ nhận" là nơi bắt đầu phiếu nhập.
+- Chưa làm (đợt sau): biên bản sai lệch giao nhận (thiếu / thừa / lỗi); đề nghị tạm ứng / thanh toán / quyết toán NCC; phụ lục điều chỉnh giá HĐ nguyên tắc; theo dõi đợt giao hàng.

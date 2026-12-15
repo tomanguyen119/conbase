@@ -59,6 +59,7 @@ public static class DependencyInjection
         services.AddScoped<LedgerPoster>();
         services.AddScoped<PurchaseRequestService>();
         services.AddScoped<PurchaseOrderService>();
+        services.AddScoped<PurchasePlanService>();
         services.AddScoped<PortalPoService>();
         services.AddScoped<IWorkflowDocumentHandler, PurchaseRequestHandler>();
         services.AddScoped<IWorkflowDocumentHandler, PurchaseOrderHandler>();

@@ -23,6 +23,7 @@ public sealed class StockDocumentsController(InventoryService svc) : ApiControll
     [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<StockDocListItem>>>> List([FromQuery] StockDocQuery q) => Ok(await svc.ListDocsAsync(q));
     [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<StockDocDetail>>> Get(long id) => Ok(await svc.GetDocAsync(id));
     [HttpPost] public async Task<ActionResult<ApiResponse<StockDocDetail>>> Create(StockDocInput input) => Created(await svc.CreateDocAsync(input));
+    [HttpGet("pending-receipts")] public async Task<ActionResult<ApiResponse<PagedResult<PendingReceiptItem>>>> Pending([FromQuery] PendingReceiptQuery q) => Ok(await svc.PendingReceiptsAsync(q));
     [HttpPost("from-po/{poId:long}")] public async Task<ActionResult<ApiResponse<StockDocDetail>>> FromPo(long poId, ReceiptFromPoInput input) => Created(await svc.CreateReceiptFromPoAsync(poId, input));
     [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<StockDocDetail>>> Update(long id, StockDocInput input) => Ok(await svc.UpdateDocAsync(id, input));
     [HttpPost("{id:long}/post")] public async Task<ActionResult<ApiResponse<StockDocDetail>>> Post(long id) => Ok(await svc.PostDocAsync(id));
