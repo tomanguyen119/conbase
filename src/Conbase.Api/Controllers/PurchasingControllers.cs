@@ -6,8 +6,11 @@ using Microsoft.AspNetCore.Mvc;
 namespace Conbase.Api.Controllers;
 
 [Route("api/purchase-requests")]
-public sealed class PurchaseRequestsController(PurchaseRequestService svc) : ApiControllerBase
+public sealed class PurchaseRequestsController(PurchaseRequestService svc, PrStockCheckService stock) : ApiControllerBase
 {
+    /// <summary>Stock already there or coming for materials of a request being written (informative, never blocks).</summary>
+    [HttpGet("stock-check")] public async Task<ActionResult<ApiResponse<PrStockCheck>>> StockCheck([FromQuery] PrStockCheckQuery q) => Ok(await stock.CheckAsync(q));
+    [HttpGet("{id:long}/stock-check")] public async Task<ActionResult<ApiResponse<PrStockCheck>>> RequestStockCheck(long id) => Ok(await stock.CheckRequestAsync(id));
     [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<PrListItem>>>> List([FromQuery] PrQuery q) => Ok(await svc.ListAsync(q));
     [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<PrDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
     [HttpPost] public async Task<ActionResult<ApiResponse<PrDetail>>> Create(PrInput input) => Created(await svc.CreateAsync(input));

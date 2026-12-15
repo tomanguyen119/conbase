@@ -138,7 +138,7 @@ Luồng chuẩn:
 
 | Bước | TT | Hiện có | Còn thiếu |
 |---|---|---|---|
-| Phiếu yêu cầu vật tư + duyệt | ✅ | `pur.PurchaseRequest` (quy trình PURCHASE_REQUEST) | Chưa kiểm tra tồn kho công trình trước khi mua |
+| Phiếu yêu cầu vật tư + duyệt | ✅ | `pur.PurchaseRequest` (quy trình PURCHASE_REQUEST) | Kiểm tra tồn kho & hàng đang về khi lập và duyệt (mục 15) |
 | Kế hoạch mua hàng, phân công người mua | ✅ | Kế hoạch từ dòng phiếu đã duyệt (V032), người mua gợi ý theo nhóm vật tư, ban hành → thông báo, "Việc mua hàng của tôi", tiến độ tự tính | – |
 | Mời báo giá, so sánh, duyệt nhà cung cấp | ✅ | RFQ MATERIAL (niêm phong giá), cổng NCC, `RfqAward` | – |
 | Hợp đồng nguyên tắc → đơn hàng lấy giá hợp đồng | ✅ | HĐ cung cấp "nguyên tắc" có bảng giá + hạn mức (V032); đơn hàng chọn HĐ, giá/VAT lấy từ HĐ; kiểm soát KL tối đa từng vật tư và hạn mức lũy kế; HĐ không ghi sổ (đơn hàng ghi) | ~~Phụ lục điều chỉnh giá~~ (xong, V034) |
@@ -286,3 +286,13 @@ Hóa đơn của nhà cung cấp hiếm khi giống bên mua: tên hàng khác, 
 - **Đối chiếu 3 bên theo mặt hàng**: từ dòng hóa đơn đã ghi sổ, mỗi dòng đơn hàng có *Hóa đơn ghép* (số lượng, tiền) và cảnh báo *Vượt thực nhận* khi số lượng ghép > thực nhận ròng; phần tiền hàng chưa ghép (hóa đơn chỉ ghi tổng, vận chuyển, chiết khấu) hiện riêng để không lẫn với sai lệch hàng hóa. Trạng thái đối chiếu của đơn vẫn tính theo giá trị như mục 13.
 - Sửa hóa đơn nháp thay toàn bộ dòng (giữ phần ghép đã có của từng dòng; đổi đơn hàng thì bỏ ghép). Nhật ký: `CREATE` / `UPDATE` (kèm dòng), `MATCH`.
 
+## 15. Kiểm tra tồn kho trước khi mua (không có migration)
+
+Khi lập, sửa hoặc duyệt phiếu yêu cầu vật tư, mỗi vật tư hiện (theo đơn vị tồn kho của vật tư):
+
+- **Tồn kho công trình**: tồn trong các kho đang hoạt động của dự án.
+- **Kho khác**: tồn trong các kho đang hoạt động khác của công ty (kho tổng, chi nhánh, công trình khác) – để cân nhắc điều chuyển thay vì mua.
+- **Đang về**: phần chưa nhận ròng (đặt − (nhận − trả)) trên các đơn hàng còn mở của dự án (Nháp → Nhận một phần).
+- **Đề nghị khác**: phần chưa giữ chỗ trên đơn hàng của các phiếu khác của dự án đang chờ duyệt / đã duyệt / đặt một phần (không tính chính phiếu đang xem).
+
+Cảnh báo *Đã đủ* khi tồn kho công trình + đang về + đề nghị khác ≥ số lượng đề nghị (tồn ở kho khác không tính, chỉ gợi ý). **Chỉ tham khảo, không chặn** trình duyệt hay phê duyệt. Quyền `pur.request.view` kèm phạm vi dự án; danh sách theo từng kho (tối đa 10, kho của dự án trước) chỉ hiện cho người có `inv.stock.view`. Chỉ đọc, không ghi dữ liệu, không đổi schema.

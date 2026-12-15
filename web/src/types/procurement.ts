@@ -265,3 +265,14 @@ export interface PoMatchDetail {
   discrepancies: { id: number; discrepancyNo: string; recordDate: string; status: string; discountAmount: number }[];
   unmatchedInvoicedAmount: number;
 }
+
+// ---- stock check before buying -----------------------------------------------------------------------------------------------
+export interface StockAtWarehouse {
+  warehouseId: number; warehouseCode: string; warehouseName: string; warehouseType: string; projectId: number | null; projectCode: string | null; materialId: number; quantity: number;
+}
+/** All in the material's base unit: site stock of the project, stock elsewhere, still to deliver on the project's orders, on other open requests. */
+export interface PrStockCheckItem {
+  materialId: number; materialCode: string; materialName: string; uomCode: string; siteStock: number; otherStock: number; onOrder: number; requested: number; covered: number;
+  warehouses: StockAtWarehouse[] | null;
+}
+export interface PrStockCheck { projectId: number; canViewWarehouses: boolean; items: PrStockCheckItem[] }

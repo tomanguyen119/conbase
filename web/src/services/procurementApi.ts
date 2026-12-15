@@ -4,7 +4,7 @@ import type { RfqDetail } from '../types/commercial';
 import type {
   BuyerRuleDto, ContractDetail, ContractInput, ContractListItem, FrameworkContractOption, GuaranteeInput, MyPurchaseTask, PlanLineAssignInput,
   PurchasePlanCandidate, PurchasePlanDetail, PurchasePlanInput, PurchasePlanListItem, LedgerEntryDto, PoDetail, PoInput, PoListItem, PoMatchDetail, PoMatchPage, PortalDeliveryDto, PortalFileDto, PortalPoDetail, PortalPoListItem,
-  PoPaymentPosition, PrDetail, PrInput, PrListItem, ProjectCostSummary, SupplierRequestDetail, SupplierRequestInput, SupplierRequestListItem, VariationDetail, VariationInput, PriceAppendixDetail, PriceAppendixInput, DeliveryDto, DeliveryInput, WorkPackageDetail, WorkPackageInput, WorkPackageListItem, WorkPackageSources,
+  PoPaymentPosition, PrDetail, PrStockCheck, PrInput, PrListItem, ProjectCostSummary, SupplierRequestDetail, SupplierRequestInput, SupplierRequestListItem, VariationDetail, VariationInput, PriceAppendixDetail, PriceAppendixInput, DeliveryDto, DeliveryInput, WorkPackageDetail, WorkPackageInput, WorkPackageListItem, WorkPackageSources,
 } from '../types/procurement';
 
 export const prApi = {
@@ -15,6 +15,10 @@ export const prApi = {
   submit: (id: number) => http.post<PrDetail>(`/api/purchase-requests/${id}/submit`),
   cancel: (id: number, reason: string) => http.post<PrDetail>(`/api/purchase-requests/${id}/cancel`, { reason }),
   close: (id: number) => http.post<PrDetail>(`/api/purchase-requests/${id}/close`),
+  stockCheck: (id: number) => http.get<PrStockCheck>(`/api/purchase-requests/${id}/stock-check`),
+  /** Materials of a request being written; excludePrId = the request being edited. */
+  stockCheckFor: (projectId: number, materialIds: number[], excludePrId?: number) =>
+    http.get<PrStockCheck>(`/api/purchase-requests/stock-check?projectId=${projectId}${materialIds.map(m => `&materialIds=${m}`).join('')}${excludePrId ? `&excludePrId=${excludePrId}` : ''}`),
   createRfq: (id: number, i: { title: string; deadlineAt: string; currencyCode: string; deliveryLocation: string | null; terms: string | null; lineIds: number[] | null }) =>
     http.post<RfqDetail>(`/api/purchase-requests/${id}/rfq`, i),
 };

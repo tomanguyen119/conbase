@@ -14,6 +14,8 @@ import { Can } from '../../components/Can';
 import { useCan } from '../../hooks/usePermission';
 import { useListState } from '../../hooks/useListState';
 import { ApprovalCard, Info, today, useApprovedBoqItems } from '../../modules/purchasing/shared';
+import { StockCheckCard, StockHint } from '../../modules/purchasing/StockCheck';
+import { qtyByMaterial } from '../../modules/purchasing/stockCoverage';
 import { boqApi } from '../../services/commercialApi';
 import { poApi, prApi } from '../../services/procurementApi';
 import { warehouseApi } from '../../services/operationsApi';
@@ -26,6 +28,15 @@ import { fmtDate, fmtMoney, fmtNumber, parseNumber } from '../../utils/format';
 import { poStatus, prStatus, rfqStatus } from '../../utils/labels';
 
 const orderable = (s: string) => s === 'APPROVED' || s === 'PARTIALLY_ORDERED';
+/** Stock check matters while the request can still turn into orders. */
+const stockOpen = (s: string) => ['DRAFT', 'REJECTED', 'PENDING_APPROVAL', 'APPROVED', 'PARTIALLY_ORDERED'].includes(s);
+
+function PrStockSection({ pr }: { pr: PrDetail }) {
+  const q = useQuery({ queryKey: ['pr-stock-check', 'pr', pr.id], queryFn: () => prApi.stockCheck(pr.id), staleTime: 30_000 });
+  if (q.isLoading) return null;
+  if (q.error || !q.data) return <Alert tone="warning" className="mt-4">Không tải được tồn kho &amp; hàng đang về.</Alert>;
+  return <StockCheckCard check={q.data} quantities={qtyByMaterial(pr.lines.map(l => ({ materialId: l.materialId, quantity: l.quantity })))} />;
+}
 
 // ------------------------------------------------------------------ form
 interface Line { key: number; materialId: number | null; materialLabel: string | null; description: string; quantity: string; price: string; boqItemId: string; costCodeId: string; requiredDate: string }
@@ -52,6 +63,15 @@ export function PrFormDialog({ open, onClose, pr, projectId, onSaved }: { open: 
     } else { setF({ projectId: projectId ?? null, projectLabel: null, requiredDate: '', purpose: '' }); setLines([blank()]); }
   }, [open, pr, projectId]);
   const setLine = (key: number, patch: Partial<Line>) => setLines(ls => ls.map(l => (l.key === key ? { ...l, ...patch } : l)));
+  // what the project already has or is getting for these materials – informative, refreshed as materials are picked
+  const materialIds = [...new Set(lines.map(l => l.materialId).filter((m): m is number => !!m))].sort((a, b) => a - b);
+  const stock = useQuery({
+    queryKey: ['pr-stock-check', f.projectId, materialIds.join(','), pr?.id ?? null],
+    queryFn: () => prApi.stockCheckFor(f.projectId!, materialIds, pr?.id),
+    enabled: open && !!f.projectId && materialIds.length > 0, placeholderData: keepPreviousData, staleTime: 30_000,
+  });
+  const stockItem = (materialId: number | null) => (materialId && stock.data?.projectId === f.projectId ? stock.data.items.find(i => i.materialId === materialId) : undefined);
+  const totals = qtyByMaterial(lines.map(l => ({ materialId: l.materialId, quantity: parseNumber(l.quantity) })));
   const total = lines.reduce((s, l) => s + (parseNumber(l.quantity) ?? 0) * (parseNumber(l.price) ?? 0), 0);
 
   const save = async () => {
@@ -113,6 +133,7 @@ export function PrFormDialog({ open, onClose, pr, projectId, onSaved }: { open: 
               <Field label="Cần ngày" className="sm:col-span-3" error={errs[`lines[${i}].requiredDate`]}><Input type="date" value={l.requiredDate} onChange={e => setLine(l.key, { requiredDate: e.target.value })} /></Field>
               <div className="flex items-end sm:col-span-1"><IconButton label={`Xóa dòng ${i + 1}`} disabled={lines.length === 1} onClick={() => setLines(ls => ls.filter(x => x.key !== l.key))}><Trash2 className="h-4 w-4" /></IconButton></div>
               <Field label="Ghi chú dòng" className="sm:col-span-12" error={errs[`lines[${i}].description`]}><Input value={l.description} onChange={e => setLine(l.key, { description: e.target.value })} /></Field>
+              {l.materialId && <div className="sm:col-span-12"><StockHint item={stockItem(l.materialId)} quantity={totals.get(l.materialId) ?? 0} /></div>}
             </div>
           </li>))}</ol>
       </div>
@@ -320,6 +341,7 @@ export function PrDetailPage() {
                 <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{fmtMoney(l.estimatedAmount)}</td></tr>))}</tbody>
           </table></div></Card>
         )}
+        {tab === 'lines' && stockOpen(pr.status) && <PrStockSection pr={pr} />}
         {tab === 'links' && (
           <div className="grid gap-4 lg:grid-cols-2">
             <Card><CardHeader title="Yêu cầu báo giá" />{pr.rfqs.length === 0 ? <EmptyState title="Chưa có" /> : (

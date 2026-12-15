@@ -161,6 +161,7 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 | POST / PUT | `/api/purchase-requests`, `/{id}` (Nháp/Từ chối) | `pur.request.create` |
 | POST | `/{id}/submit` → workflow `PURCHASE_REQUEST` (duyệt: `pur.request.approve`), `/{id}/cancel` `{reason}`, `/{id}/close` | `pur.request.create` |
 | POST | `/api/purchase-requests/{id}/rfq` – RFQ từ PR đã duyệt | `pur.rfq.manage` |
+| GET | `/api/purchase-requests/stock-check?projectId=&materialIds=…[&excludePrId=]` (khi lập/sửa phiếu, tối đa 200 vật tư), `/{id}/stock-check` – tồn kho công trình, kho khác, đang về (đơn hàng dự án còn mở), đề nghị khác chưa đặt; danh sách theo kho chỉ khi có `inv.stock.view`. Chỉ tham khảo, không chặn | `pur.request.view` |
 | GET | `/api/purchase-orders[?projectId=&supplierPartnerId=]`, `/{id}` (kèm `ledgerCommitted`) | `pur.order.view` |
 | POST | `/api/purchase-orders`, `/from-award/{awardId}`, `/from-request/{prId}` | `pur.order.manage` |
 | PUT | `/api/purchase-orders/{id}` (Nháp) | `pur.order.manage` |
