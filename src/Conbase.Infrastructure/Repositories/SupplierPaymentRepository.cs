@@ -80,10 +80,9 @@ public sealed class SupplierPaymentRepository(IDbSession db) : RepositoryBase(db
         FirstAsync<PoPaymentPosition?>($"""
             SELECT po.Id AS PoId, po.PoNo, po.Status AS PoStatus, po.CompanyId, po.ProjectId, po.SupplierPartnerId AS PartnerId, pt.PartnerName, po.ContractId,
                    ct.ContractNo, po.SubtotalAmount AS OrderedSubtotal, po.TotalAmount AS OrderedTotal,
-                   ISNULL((SELECT SUM((l.ReceivedQuantity - l.ReturnedQuantity) * l.UnitPrice) FROM pur.PurchaseOrderLine l WHERE l.PoId = po.Id), 0) AS ReceivedSubtotal,
-                   ISNULL((SELECT SUM(dl.DiscountAmount) FROM inv.ReceiptDiscrepancyLine dl JOIN inv.ReceiptDiscrepancy d ON d.Id = dl.DiscrepancyId
-                           WHERE d.PoId = po.Id AND d.IsDeleted = 0 AND d.Status = N'RESOLVED'), 0) AS DiscountValue,
-                   ISNULL((SELECT SUM(i.SubtotalAmount) FROM fin.ApInvoice i WHERE i.PoId = po.Id AND i.IsDeleted = 0 AND i.Status = N'POSTED'), 0) AS InvoicedSubtotal,
+                   {PoMoneySql.ReceivedSubtotal} AS ReceivedSubtotal,
+                   {PoMoneySql.DiscountValue} AS DiscountValue,
+                   {PoMoneySql.InvoicedSubtotal} AS InvoicedSubtotal,
                    ISNULL((SELECT SUM(i.TotalAmount) FROM fin.ApInvoice i WHERE i.PoId = po.Id AND i.IsDeleted = 0 AND i.Status = N'POSTED'), 0) AS InvoicedTotal,
                    ISNULL((SELECT SUM(r.GrossAmount) FROM fin.SupplierPaymentRequest r WHERE r.PoId = po.Id AND r.IsDeleted = 0 AND r.RequestType = N'ADVANCE'
                            AND (r.Status IN ({Live}) OR (r.Status = N'APPROVED' AND NOT EXISTS (SELECT 1 FROM fin.Payable x WHERE x.Id = r.PayableId AND x.Status = N'CANCELLED')))
@@ -102,7 +101,7 @@ public sealed class SupplierPaymentRepository(IDbSession db) : RepositoryBase(db
                            WHERE i.PoId = po.Id AND x.IsDeleted = 0 AND x.Status <> N'CANCELLED'), 0) AS InvoiceOpen,
                    CAST(CASE WHEN EXISTS (SELECT 1 FROM fin.SupplierPaymentRequest r WHERE r.PoId = po.Id AND r.IsDeleted = 0 AND r.RequestType = N'SETTLEMENT'
                            AND r.Status = N'APPROVED') THEN 1 ELSE 0 END AS bit) AS Settled,
-                   (SELECT COUNT(*) FROM inv.ReceiptDiscrepancy d WHERE d.PoId = po.Id AND d.IsDeleted = 0 AND d.Status IN (N'DRAFT', N'CONFIRMED')) AS OpenDiscrepancies,
+                   {PoMoneySql.OpenDiscrepancies} AS OpenDiscrepancies,
                    (SELECT COUNT(*) FROM fin.SupplierPaymentRequest r WHERE r.PoId = po.Id AND r.IsDeleted = 0 AND r.Status IN ({Live})
                            AND (@excludeRequestId IS NULL OR r.Id <> @excludeRequestId)) AS LiveRequests
             FROM pur.PurchaseOrder po {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} JOIN core.Partner pt ON pt.Id = po.SupplierPartnerId

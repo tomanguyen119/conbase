@@ -34,6 +34,11 @@ export const deliveryStatus: Record<string, { label: string; tone: Tone }> = {
   SCHEDULED: { label: 'Đã lên lịch', tone: 'info' }, DELAYED: { label: 'Giao chậm', tone: 'warning' }, IN_TRANSIT: { label: 'Đang vận chuyển', tone: 'info' },
   DELIVERED: { label: 'Đã nhận', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
 };
+/** Three-way match result of a purchase order. */
+export const poMatchStatus: Record<string, { label: string; tone: Tone }> = {
+  OVER_INVOICED: { label: 'Hóa đơn vượt hàng nhận', tone: 'danger' }, UNINVOICED: { label: 'Hàng về chưa đủ hóa đơn', tone: 'warning' },
+  WAITING_GOODS: { label: 'Chờ giao hàng', tone: 'info' }, MATCHED: { label: 'Đã khớp', tone: 'success' },
+};
 export const projectRoles: Record<string, string> = {
   DIRECTOR: 'Giám đốc dự án', PROJECT_MANAGER: 'Quản lý dự án', SITE_COMMANDER: 'Chỉ huy trưởng', QS: 'QS / Khối lượng', ENGINEER: 'Kỹ sư',
   QA_QC: 'QA/QC', SAFETY: 'An toàn', ACCOUNTANT: 'Kế toán', PROCUREMENT: 'Mua hàng', VIEWER: 'Xem',

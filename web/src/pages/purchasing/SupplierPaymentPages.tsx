@@ -314,6 +314,7 @@ export function PoPaymentsTab({ poId }: { poId: number }) {
       {!p.settled && p.settlementBlockers.length > 0 && (
         <Alert tone="info"><p className="font-medium">Điều kiện quyết toán chưa đủ:</p><ul className="mt-1 list-disc pl-5">{p.settlementBlockers.map(b => <li key={b}>{b}</li>)}</ul></Alert>)}
       <PoPositionCard pos={p} />
+      <p className="text-sm"><Link to={`/po-matching/${poId}`} className="font-medium text-primary hover:underline">Xem đối chiếu từng phiếu nhập và hóa đơn của đơn này</Link></p>
       <Card>
         <CardHeader title="Các đề nghị của đơn hàng" />
         {reqs.isLoading ? <PageLoader /> : reqs.error ? <ErrorState error={reqs.error} onRetry={() => reqs.refetch()} /> : !reqs.data?.items.length ? <EmptyState title="Chưa có đề nghị" /> : (

@@ -3,7 +3,7 @@ import type { ListParams, PagedResult } from '../types/api';
 import type { RfqDetail } from '../types/commercial';
 import type {
   BuyerRuleDto, ContractDetail, ContractInput, ContractListItem, FrameworkContractOption, GuaranteeInput, MyPurchaseTask, PlanLineAssignInput,
-  PurchasePlanCandidate, PurchasePlanDetail, PurchasePlanInput, PurchasePlanListItem, LedgerEntryDto, PoDetail, PoInput, PoListItem, PortalDeliveryDto, PortalFileDto, PortalPoDetail, PortalPoListItem,
+  PurchasePlanCandidate, PurchasePlanDetail, PurchasePlanInput, PurchasePlanListItem, LedgerEntryDto, PoDetail, PoInput, PoListItem, PoMatchDetail, PoMatchPage, PortalDeliveryDto, PortalFileDto, PortalPoDetail, PortalPoListItem,
   PoPaymentPosition, PrDetail, PrInput, PrListItem, ProjectCostSummary, SupplierRequestDetail, SupplierRequestInput, SupplierRequestListItem, VariationDetail, VariationInput, PriceAppendixDetail, PriceAppendixInput, DeliveryDto, DeliveryInput, WorkPackageDetail, WorkPackageInput, WorkPackageListItem, WorkPackageSources,
 } from '../types/procurement';
 
@@ -126,4 +126,10 @@ export const deliveryApi = {
   reschedule: (id: number, i: { expectedDate: string; reason: string; rowVersion: string }) => http.post<DeliveryDto>(`/api/deliveries/${id}/reschedule`, i),
   dispatch: (id: number, i: { carrier: string | null; vehicleNo: string | null; rowVersion: string }) => http.post<DeliveryDto>(`/api/deliveries/${id}/dispatch`, i),
   cancel: (id: number, reason: string) => http.post<DeliveryDto>(`/api/deliveries/${id}/cancel`, { reason }),
+};
+
+/** Three-way match: ordered – received – invoiced (read-only). */
+export const poMatchApi = {
+  list: (p: ListParams) => http.get<PoMatchPage>('/api/po-matching', p),
+  get: (poId: number) => http.get<PoMatchDetail>(`/api/po-matching/${poId}`),
 };

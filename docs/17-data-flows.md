@@ -83,7 +83,7 @@ Luồng chuẩn:
 | Cơ hội / gói thầu, Bid–No-Bid | ✅ | `crm.Opportunity`; `tnd.TenderPackage`; `tnd.BidEvaluation` (BID/NO_BID) | – |
 | Kết quả, lịch sử đấu thầu | 🟡 | `/api/tenders/{id}/result` (trúng / trượt, ghi chú) | Bảng lịch sử kết quả |
 | Hợp đồng chủ đầu tư | ✅ | `ctr.Contract` INVESTOR/MAIN_CONTRACTOR, liên kết gói thầu | – |
-| Chuyển sang thi công: dự án chọn CĐT + HĐ CĐT | ✅ | Gói thầu trúng → *Khởi tạo dự án* (CĐT, cơ hội lấy từ gói thầu; giá trị gợi ý = giá dự thầu đã duyệt) → *Lập HĐ chủ đầu tư* (gắn gói thầu, bên ký = bên mời thầu) → HĐ đầu tiên tự thành **HĐ chủ đầu tư của dự án** (`prj.Project.InvestorContractId`, V031); đổi / bỏ liên kết ở thẻ *Hợp đồng chủ đầu tư* trong dự án. Giá trị hợp đồng của dự án **lấy theo HĐ** (gồm phát sinh đã duyệt), không nhập tay khi đã liên kết | – |
+| Chuyển sang thi công: dự án chọn CĐT + HĐ CĐT | ✅ | Gói thầu trúng → *Khởi tạo dự án* (CĐT, cơ hội lấy từ gói thầu; giá trị gợi ý = giá dự thầu đã duyệt) → *Lập HĐ chủ đầu tư* (gắn gói thầu, bên ký = bên mời thầu) → HĐ đầu tiên tự thành **HĐ chủ đầu tư của dự án** (`prj.Project.InvestorContractId`, V031) – **kể cả khi HĐ còn nháp / chưa duyệt** (quy tắc đã được xác nhận, giữ nguyên); đổi / bỏ liên kết ở thẻ *Hợp đồng chủ đầu tư* trong dự án. Giá trị hợp đồng của dự án **lấy theo HĐ** (gồm phát sinh đã duyệt), không nhập tay khi đã liên kết | – |
 | Xác nhận giá trị hoàn thành (lũy kế) | ✅ | `acp.Acceptance` INVESTOR, dòng có kỳ trước / kỳ này / lũy kế | – |
 | Đề nghị tạm ứng / thanh toán / quyết toán | ✅ | Tạm ứng trong hợp đồng; `acp.PaymentClaim` RECEIVABLE (gửi, CĐT xác nhận / từ chối); `acp.FinalSettlement` | Tạm ứng CĐT chưa qua quy trình duyệt |
 | Theo dõi thu tiền | ✅ | `fin.Receivable` + ghi nhận thu → giao dịch ngân hàng | Chưa có chứng từ *Lệnh thu / phiếu thu* riêng |
@@ -167,7 +167,7 @@ Luồng chuẩn:
 | Phiếu nhập theo đơn hàng, không vượt số đặt | ✅ | `/api/stock-documents/from-po/{poId}`, QC đạt / không đạt từng dòng | – |
 | Ghi nhận thiếu / thừa / lỗi + biên bản xử lý | ✅ | Biên bản sai lệch giao nhận (V033): số đặt / theo phiếu giao / thực nhận / đạt, loại sai lệch; thủ kho xác nhận → phòng vật tư chốt trả lại / giao bù / giảm giá / chấp nhận; giảm giá trừ vào giá trị xuất hóa đơn | Trả hàng hỏng vẫn lập bằng phiếu trả hàng NCC (có sẵn) |
 | Cập nhật tồn kho | ✅ | `inv.StockLedger` bất biến | – |
-| Đối chiếu đơn hàng – nhập kho – hóa đơn | 🟡 | Số đã nhận / đã trả / đã xuất hóa đơn trên dòng đơn hàng; hóa đơn không vượt đơn hàng | Màn hình đối chiếu 3 bên |
+| Đối chiếu đơn hàng – nhập kho – hóa đơn | ✅ | Màn hình **Đối chiếu đơn hàng – hóa đơn** (`/po-matching`): mỗi đơn đã duyệt so giá trị đặt – thực nhận ròng (trừ hàng trả lại, giảm giá theo biên bản sai lệch đã xử lý) – hóa đơn đã ghi sổ, chưa VAT, sai số 1 đồng; kết quả *Hóa đơn vượt hàng nhận* / *Hàng về chưa đủ hóa đơn* / *Chờ giao hàng* / *Đã khớp*, thẻ tổng có tổng giá trị chênh; chi tiết từng dòng, phiếu nhập / trả, hóa đơn, biên bản. Cùng công thức với tình hình thanh toán đơn hàng (quyết toán NCC) | Hóa đơn mua vào chỉ ghi theo tổng tiền (không theo dòng) nên đối chiếu ở mức giá trị đơn hàng |
 | Xuất kho cho thi công → chi phí dự án | ✅ | Xuất kho có hạng mục WBS → chi phí thực hiện | – |
 
 ## 6. Luồng Thanh toán tập trung (Kế toán & tài chính)
@@ -269,4 +269,10 @@ Mỗi giai đoạn không phá chức năng đang chạy.
   - Tỷ lệ giao đúng hạn của NCC (benchmark) so ngày thực nhận với ngày hẹn ban đầu, không phải ngày đã dời.
 - Không trùng chức năng: dùng lại `ctr.Appendix` (phụ lục) và `pur.Delivery` / `inv.StockDocument.DeliveryId` có sẵn; nhập kho vẫn qua chứng từ kho như trước (đơn giao một lần không bắt buộc lập đợt).
 - **NCC tự cập nhật trên cổng nhà cung cấp** (không cần migration): khi đơn đã gửi, NCC thấy lịch giao trong chi tiết đơn, xác nhận xuất hàng (bắt buộc biển số xe) hoặc báo ngày giao mới kèm lý do; thủ kho và người lập đơn được thông báo. Dùng lại `pur.Delivery` và cùng quy tắc trạng thái với màn hình nội bộ (sau hẹn ban đầu → Giao chậm; tỷ lệ đúng hạn vẫn theo hẹn ban đầu). NCC chỉ thấy đợt của đơn của mình.
+
+## 13. Đối chiếu 3 bên (không có migration)
+
+- Màn hình **Đối chiếu đơn hàng – hóa đơn** trong nhóm Mua hàng (quyền xem đơn hàng **hoặc** xem công nợ phải trả, trong phạm vi dự án). Chỉ đọc: sai lệch được sửa ở nơi phát sinh (hóa đơn mua vào, phiếu nhập / trả hàng, biên bản sai lệch).
+- Công thức dùng chung với *Tình hình thanh toán đơn hàng* (V033): thực nhận ròng = (đã nhận − đã trả) × đơn giá; giá trị được xuất hóa đơn = thực nhận ròng − giảm giá theo biên bản đã xử lý; chênh lệch = hóa đơn đã ghi sổ − giá trị được xuất hóa đơn.
+- Thứ tự mặc định: hóa đơn vượt trước, rồi hàng về chưa đủ hóa đơn, chênh lệch lớn lên đầu. Lối vào thêm: tab *Thanh toán NCC* của đơn hàng.
 

@@ -218,6 +218,14 @@ Kiểm tra ở máy chủ: tạm ứng ≤ giá trị đơn − tạm ứng đã
 
 Kiểm tra ở máy chủ: đơn phải đã duyệt / đã gửi / nhận một phần (`PO_NOT_DELIVERABLE`); số giao mỗi dòng ≤ đặt − đã nhận ròng − đã xếp ở đợt mở khác; ngày giao không trước hôm nay; không hủy đợt đã có phiếu nhập (`DELIVERY_HAS_RECEIPT`). Thủ kho của kho nhận được thông báo khi lập, xuất hàng, đổi ngày, hủy. `POST /api/stock-documents/from-po/{poId}` nhận thêm `deliveryId`: phiếu nháp lấy số của đợt (không vượt phần còn lại), một phiếu nháp mỗi đợt; ghi sổ phiếu → đợt `DELIVERED`, ngày thực nhận = ngày phiếu. Đợt mở không còn gì để giao (đã nhận đủ qua phiếu khác) tự đóng. Danh sách chờ nhận trả thêm `nextDeliveryId/No/Date/Status`. Tỷ lệ giao đúng hạn (benchmark) so ngày thực nhận với **ngày hẹn ban đầu**.
 
+## Đối chiếu 3 bên – `/api/po-matching`
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/po-matching?search&status&projectId&partnerId&sort&desc&page&pageSize` → `{summary:{total, overInvoiced, overInvoicedValue, uninvoiced, uninvoicedValue, waitingGoods, matched}, page}` – `status` ∈ `OVER_INVOICED`, `UNINVOICED`, `WAITING_GOODS`, `MATCHED`; summary tính trên toàn bộ bộ lọc (bỏ qua `status`) | `pur.order.view` hoặc `fin.payable.view` (+ phạm vi dự án) |
+| GET | `/api/po-matching/{poId}` – đầu đơn + dòng (đặt / nhận / trả / còn phải giao), phiếu nhập & trả hàng (giá trị theo đơn giá, trả hàng âm), hóa đơn (đã trả), biên bản sai lệch | như trên |
+
+Chỉ đơn đã duyệt trở đi (không nháp / chờ duyệt / hủy). Giá trị chưa VAT; |chênh| ≤ 1 đồng coi là khớp.
+
 ## Sổ chi phí dự án – `/api/projects/{projectId}`
 | Method | Đường dẫn | Quyền |
 |---|---|---|

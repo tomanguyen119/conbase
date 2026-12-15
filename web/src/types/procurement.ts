@@ -1,4 +1,5 @@
 // Phase 3 contracts (purchasing, ledger, contracts, subcontract packages). Mirror of the C# DTOs (camelCase JSON).
+import type { PagedResult } from './api';
 export interface LinkedDocument { id: number; no: string; title: string; status: string; amount: number | null }
 
 export interface PrListItem {
@@ -240,4 +241,23 @@ export interface PoPaymentPosition {
 export interface SupplierRequestInput {
   requestType: string; poId: number; requestDate?: string | null; dueDate?: string | null; description?: string | null; amount?: number | null;
   payableIds?: number[]; advanceRecovery?: number | null; rowVersion?: string;
+}
+
+/** Three-way match of a purchase order (values before VAT). difference = invoiced − (received − discount): > 0 over-invoiced, < 0 not invoiced yet. */
+export interface PoMatchListItem {
+  poId: number; poNo: string; poStatus: string; orderDate: string; projectId: number; projectCode: string; projectName: string; partnerId: number; partnerName: string;
+  currencyCode: string; orderedSubtotal: number; receivedSubtotal: number; discountValue: number; invoicedSubtotal: number; settledSubtotal: number; difference: number;
+  matchStatus: string; lastReceiptDate: string | null; lastInvoiceDate: string | null; openDiscrepancies: number;
+}
+export interface PoMatchSummary { total: number; overInvoiced: number; overInvoicedValue: number; uninvoiced: number; uninvoicedValue: number; waitingGoods: number; matched: number }
+export interface PoMatchPage { summary: PoMatchSummary; page: PagedResult<PoMatchListItem> }
+export interface PoMatchLine {
+  lineNo: number; materialCode: string; materialName: string; uomCode: string; quantity: number; receivedQuantity: number; returnedQuantity: number; unitPrice: number;
+  orderedAmount: number; netQuantity: number; receivedAmount: number; remainingQuantity: number;
+}
+export interface PoMatchDetail {
+  head: PoMatchListItem; lines: PoMatchLine[];
+  stockDocuments: { id: number; docNo: string; docType: string; docDate: string; status: string; value: number }[];
+  invoices: { id: number; invoiceLabel: string; invoiceDate: string; status: string; subtotalAmount: number; vatAmount: number; totalAmount: number; paidAmount: number }[];
+  discrepancies: { id: number; discrepancyNo: string; recordDate: string; status: string; discountAmount: number }[];
 }

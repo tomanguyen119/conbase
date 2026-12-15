@@ -66,6 +66,14 @@ public sealed class ProjectLedgerController(LedgerService svc) : ApiControllerBa
     [HttpGet("ledger")] public async Task<ActionResult<ApiResponse<PagedResult<LedgerEntryDto>>>> Ledger(long projectId, [FromQuery] LedgerQuery q) => Ok(await svc.ListAsync(projectId, q));
 }
 
+/// <summary>Three-way match of purchase orders: ordered – received – invoiced (read-only).</summary>
+[Route("api/po-matching")]
+public sealed class PoMatchingController(PoMatchService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<PoMatchPage>>> List([FromQuery] PoMatchQuery q) => Ok(await svc.ListAsync(q));
+    [HttpGet("{poId:long}")] public async Task<ActionResult<ApiResponse<PoMatchDetail>>> Get(long poId) => Ok(await svc.GetAsync(poId));
+}
+
 /// <summary>Scheduled deliveries (shipments) of purchase orders.</summary>
 [Route("api/deliveries")]
 public sealed class DeliveriesController(DeliveryService svc) : ApiControllerBase
