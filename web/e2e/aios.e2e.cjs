@@ -337,7 +337,7 @@ const server = http.createServer((req, res) => {
     [`/ai/os/agents/${procurement.id}`, 'p8-m3-agent', 'Danh tính của agent'], ['/ai/os?tab=workflows', 'p8-m4-workflows', 'Bổ sung vật tư dưới định mức']]) {
     await m.goto(BASE + url);
     await m.getByText(text).locator('visible=true').first().waitFor();
-    const overflow = await m.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    const overflow = (await m.evaluate(() => document.documentElement.scrollWidth)) - m.viewportSize().width;
     assert(overflow <= 1, `${url}: no horizontal overflow on mobile (got ${overflow}px)`);
     await shot(m, name);
   }

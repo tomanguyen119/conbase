@@ -317,7 +317,7 @@ const server = http.createServer((req, res) => {
     ['/admin/workflows', 'p7-m3-workflows', 'Quy trình duyệt'], ['/delegations', 'p7-m4-delegations', 'Ủy quyền phê duyệt'], ['/admin/hronline', 'p7-m5-hronline', 'Lịch sử đồng bộ']]) {
     await m.goto(BASE + url);
     await m.getByText(text).locator('visible=true').first().waitFor();
-    const overflow = await m.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    const overflow = (await m.evaluate(() => document.documentElement.scrollWidth)) - m.viewportSize().width;
     assert(overflow <= 1, `${url}: no horizontal overflow on mobile (got ${overflow}px)`);
     await shot(m, name);
   }

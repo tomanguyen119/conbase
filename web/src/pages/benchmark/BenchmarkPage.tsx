@@ -388,7 +388,7 @@ function ConsentCard({ c, canEdit }: { c: ConsentDto; canEdit: boolean }) {
           <div className="space-y-1"><p className="whitespace-pre-line">{c.policyText}</p>
             <p className="text-ink-muted">Kết quả ngành chỉ hiển thị khi một nhóm có ít nhất {c.minEnterprises} doanh nghiệp và {c.minProjects} dự án.</p></div>
         </div>
-        <table className="w-full text-sm">
+        <div className="overflow-x-auto"><table className="w-full text-sm">
           <caption className="sr-only">Trạng thái đồng ý theo loại dữ liệu</caption>
           <thead className="bg-slate-50 text-xs uppercase text-ink-muted"><tr>
             {['Loại dữ liệu', 'Trạng thái', 'Đang chia sẻ', 'Quyết định gần nhất', canEdit ? 'Chia sẻ' : ''].map((h, i) => <th key={i} scope="col" className="px-3 py-2 text-left">{h}</th>)}
@@ -401,7 +401,7 @@ function ConsentCard({ c, canEdit }: { c: ConsentDto; canEdit: boolean }) {
               <td className="px-3 py-2 text-ink-muted">{x.decidedAt ? `${x.decidedByName ?? '—'} · ${fmtDateTime(x.decidedAt)} · v${x.policyVersion}` : '—'}</td>
               <td className="px-3 py-2">{canEdit && <Checkbox label={`Chia sẻ ${x.name}`} checked={!!draft[x.category]} onChange={v => setDraft({ ...draft, [x.category]: v })} disabled={!c.poolEnabled} />}</td>
             </tr>))}</tbody>
-        </table>
+        </table></div>
         {canEdit && changed.length > 0 && (
           <div className="space-y-3 rounded-lg border border-line p-3">
             {changed.some(x => draft[x.category]) && <Checkbox label="Tôi đã đọc và đồng ý chính sách chia sẻ dữ liệu ẩn danh ở trên" checked={accepted} onChange={setAccepted} />}

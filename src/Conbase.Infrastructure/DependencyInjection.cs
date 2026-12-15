@@ -98,6 +98,8 @@ public static class DependencyInjection
         services.AddScoped<IRfqRepository, RfqRepository>();
         services.AddScoped<ICrmRepository, CrmRepository>();
         services.AddScoped<ITenderRepository, TenderRepository>();
+        services.AddScoped<ITenderResultRepository, TenderResultRepository>();
+        services.AddScoped<Conbase.Application.Finance.ILiquidationRepository, LiquidationRepository>();
         services.AddScoped<IEstimateRepository, EstimateRepository>();
         services.AddScoped<Conbase.Application.Purchasing.IPurchaseRequestRepository, PurchaseRequestRepository>();
         services.AddScoped<Conbase.Application.Purchasing.IPurchaseOrderRepository, PurchaseOrderRepository>();
@@ -125,6 +127,7 @@ public static class DependencyInjection
         services.AddScoped<Conbase.Application.Inventory.IInventoryRepository, InventoryRepository>();
         services.AddScoped<Conbase.Application.Construction.IConstructionRepository, ConstructionRepository>();
         services.AddScoped<Conbase.Application.Equipment.IEquipmentRepository, EquipmentRepository>();
+        services.AddScoped<Conbase.Application.Equipment.IAssetCountRepository, AssetCountRepository>();
         services.AddScoped<Conbase.Application.Finance.IAcceptanceRepository, AcceptanceRepository>();
         services.AddScoped<Conbase.Application.Finance.IClaimRepository, ClaimRepository>();
         services.AddScoped<Conbase.Application.Finance.IFinanceRepository, FinanceRepository>();

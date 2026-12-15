@@ -59,7 +59,7 @@ async function pick(scope, label, text) {
   await scope.page().getByRole('option', { name: new RegExp(text) }).first().click();
 }
 const noOverflow = async (p, what) => {
-  const o = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const o = (await p.evaluate(() => document.documentElement.scrollWidth)) - p.viewportSize().width;
   assert(o <= 1, `mobile ${what}: no horizontal overflow (got ${o}px)`);
 };
 

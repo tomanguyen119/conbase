@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, Check, Edit3, FilePlus2, Flag, FolderPlus, Gavel, Plus, Send, Trophy, X } from 'lucide-react';
+import { Ban, Check, Edit3, FilePlus2, Flag, FolderPlus, Gavel, History, Plus, Send, Trophy, X } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Checkbox, EmptyState, ErrorState, Field, IconButton, Input, Modal, PageLoader, ProgressBar, Select, Tabs, Textarea, toast } from '../../design-system';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
@@ -22,6 +22,7 @@ import { today } from '../../modules/purchasing/shared';
 import { InstanceTimeline } from '../../modules/workflow/InstanceTimeline';
 import { ContractFormDialog, type ContractPreset } from '../contracts/ContractPages';
 import { BidTab, PricingTab, RequirementsTab } from '../../modules/tenderintel/TenderIntelTabs';
+import { TenderHistoryCard } from './TenderResultsPage';
 import { fmtCompactMoney, fmtDate, fmtDateTime, fmtMoney, fmtNumber, parseNumber } from '../../utils/format';
 import { awardStatus, contractType, taskStatus, tenderStatus } from '../../utils/labels';
 
@@ -102,7 +103,9 @@ export function TenderListPage() {
   return (
     <>
       <PageHeader title="Gói thầu" subtitle="Chuẩn bị hồ sơ, BOQ dự thầu, trình duyệt giá và ghi nhận kết quả đấu thầu."
-        actions={<Can perm={P.tnd.manage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Thêm gói thầu</Button></Can>} />
+        actions={<><Link to="/tenders/results" className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-sm font-medium text-primary hover:bg-surface-muted">
+          <History className="h-4 w-4" aria-hidden />Lịch sử kết quả</Link>
+          <Can perm={P.tnd.manage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Thêm gói thầu</Button></Can></>} />
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:items-center">
           <SearchBox value={(params.search as string) ?? ''} onChange={v => update({ search: v })} placeholder="Tìm theo mã, tên, bên mời thầu…" label="Tìm gói thầu" />
@@ -247,7 +250,7 @@ export function TenderDetailPage() {
   if (q.isLoading) return <PageLoader />;
   if (q.error || !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const t = q.data;
-  const set = (d: TenderDetail) => { qc.setQueryData(['tender', id], d); qc.invalidateQueries({ queryKey: ['tenders'] }); };
+  const set = (d: TenderDetail) => { qc.setQueryData(['tender', id], d); qc.invalidateQueries({ queryKey: ['tenders'] }); qc.invalidateQueries({ queryKey: ['tender', id, 'history'] }); };
   const close = () => setDlg(null);
   const preparing = t.status === 'PREPARING' || t.status === 'PRICE_APPROVAL';
   const latest = t.revisions[0];
@@ -284,7 +287,7 @@ export function TenderDetailPage() {
       {tab === 'requirements' && <RequirementsTab tenderId={t.id} />}
       {tab === 'bid' && <BidTab tenderId={t.id} />}
       {tab === 'pricing' && canPricing && <PricingTab tenderId={t.id} preparing={t.status === 'PREPARING'} onProposed={() => qc.invalidateQueries({ queryKey: ['tender', id] })} />}
-      {tab === 'overview' && <div className="grid gap-4 xl:grid-cols-3">
+      {tab === 'overview' && <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
         <Card className="xl:col-span-2">
           <CardHeader title="Thông tin gói thầu" />
           <CardBody><dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -320,10 +323,10 @@ export function TenderDetailPage() {
           )}
           {latest?.workflowInstanceId && <CardBody className="border-t border-line"><RevisionTimeline instanceId={latest.workflowInstanceId} /></CardBody>}
         </Card>
-        <Card className="xl:col-span-3">
+        <Card className="xl:col-span-2">
           <CardHeader title="Đối thủ & kết quả mở thầu" actions={canManage && t.status !== 'CANCELLED' && <Button size="sm" variant="secondary" icon={<Plus className="h-4 w-4" />} onClick={() => setDlg('competitor')}>Thêm</Button>} />
           {t.competitors.length === 0 ? <EmptyState title="Chưa có thông tin đối thủ" /> : (
-            <div className="overflow-x-auto"><table className="w-full text-left text-sm">
+            <div className="relative overflow-x-auto"><table className="w-full text-left text-sm">
               <caption className="sr-only">Đối thủ</caption>
               <thead className="bg-slate-50 text-xs uppercase text-ink-muted"><tr><th className="px-4 py-2">Hạng</th><th className="px-4 py-2">Đơn vị</th><th className="px-4 py-2 text-right">Giá dự thầu</th><th className="px-4 py-2 text-right">Điểm KT</th><th className="px-4 py-2">Ghi chú</th><th className="px-4 py-2"><span className="sr-only">Thao tác</span></th></tr></thead>
               <tbody className="divide-y divide-line">{t.competitors.map(c => (
@@ -333,6 +336,7 @@ export function TenderDetailPage() {
             </table></div>
           )}
         </Card>
+        <TenderHistoryCard tenderId={t.id} />
       </div>}
       </div>
       <TenderForm open={dlg === 'edit'} onClose={close} t={t} onSaved={set} />

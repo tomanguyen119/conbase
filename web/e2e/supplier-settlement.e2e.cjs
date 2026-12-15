@@ -203,7 +203,7 @@ const idFrom = (page, seg) => Number(new URL(page.url()).pathname.split(`/${seg}
   for (const [url, name] of [[`/supplier-payments/${stId}`, 'qt-m1-settlement'], [`/receipt-discrepancies/${discId}`, 'qt-m2-discrepancy'], [`/purchase-orders/${po.id}?tab=payments`, 'qt-m3-po-payments'], ['/supplier-payments', 'qt-m4-list']]) {
     await mp.goto(BASE + url);
     await mp.waitForLoadState('networkidle');
-    const over = await mp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    const over = (await mp.evaluate(() => document.documentElement.scrollWidth)) - mp.viewportSize().width;
     if (over > 1) problems.push(`[mobile] horizontal overflow ${over}px on ${url}`);
     await shot(mp, name, true);
   }

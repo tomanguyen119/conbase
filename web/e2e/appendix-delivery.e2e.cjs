@@ -239,7 +239,7 @@ const idFrom = (page, seg) => Number(new URL(page.url()).pathname.split(`/${seg}
   await login(msp, supplier.user, NEW_PASS, true);
   await msp.goto(`${BASE}/portal/orders/${po.id}`);
   await msp.getByRole('heading', { name: 'Lịch giao hàng' }).waitFor();
-  const sover = await msp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const sover = (await msp.evaluate(() => document.documentElement.scrollWidth)) - msp.viewportSize().width;
   if (sover > 1) problems.push(`[mobile-supplier] horizontal overflow ${sover}px on portal order`);
   await shot(msp, 'gh-m0-portal-deliveries', true);
   const mp = await mctx.newPage(); watch(mp, 'mobile');
@@ -247,7 +247,7 @@ const idFrom = (page, seg) => Number(new URL(page.url()).pathname.split(`/${seg}
   for (const [url, name] of [[`/purchase-orders/${po.id}?tab=deliveries`, 'gh-m1-deliveries'], [`/contracts/${contract.id}?tab=appendices&appendix=${apxId}`, 'gh-m2-appendix'], ['/pending-receipts', 'gh-m3-pending']]) {
     await mp.goto(BASE + url);
     await mp.waitForLoadState('networkidle');
-    const over = await mp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    const over = (await mp.evaluate(() => document.documentElement.scrollWidth)) - mp.viewportSize().width;
     if (over > 1) problems.push(`[mobile] horizontal overflow ${over}px on ${url}`);
     await shot(mp, name, true);
   }

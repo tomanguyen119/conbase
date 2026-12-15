@@ -150,7 +150,7 @@ async function approve(phone, desk) {
     await menu.getByRole('link', { name: 'Chứng từ kho', exact: true }).click();
     await phone.getByRole('heading', { name: 'Chứng từ kho', level: 1 }).waitFor();
     assert(await phone.getByRole('dialog').count() === 0, 'menu closes after choosing a function');
-    const overflow = await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    const overflow = (await phone.evaluate(() => document.documentElement.scrollWidth)) - phone.viewportSize().width;
     assert(overflow <= 1, `phone horizontal overflow ${overflow}px`);
     step('phone: Menu offers every function, search and navigate');
 

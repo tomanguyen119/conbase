@@ -307,7 +307,7 @@ const isoDate = d => d.toISOString().slice(0, 10);
     [`/payment-claims/${claimId}`, 'p5-m3-claim', 'Giá trị thanh toán'], [`/bank-accounts/${bankId}`, 'p5-m4-bank', ref]]) {
     await m.goto(BASE + url);
     await m.getByText(text).locator('visible=true').first().waitFor();
-    const overflow = await m.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    const overflow = (await m.evaluate(() => document.documentElement.scrollWidth)) - m.viewportSize().width;
     assert(overflow <= 1, `${url}: no horizontal overflow on mobile (got ${overflow}px)`);
     await shot(m, name);
   }

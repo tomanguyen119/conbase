@@ -4,7 +4,7 @@ import type {
   ActivityDto, ActivityInput, ApproveRegistrationResult, BoqDetail, BoqItemInput, BoqListItem, BrandDto, CategoryDto, ComparisonDto, CostCodeDto, DuplicateCandidate,
   EstimateDto, EvaluationInput, ExpiringDocumentDto, GroupDto, LegalDocumentInput, ManualPriceInput, ManufacturerDto, MaterialCatalog, MaterialCodeInput, MaterialDetail,
   MaterialInput, MaterialListItem, OpportunityDetail, OpportunityInput, OpportunityListItem, PipelineStage, PortalRfqDetail, PortalRfqListItem, PriceDto, QuotationInput,
-  RfqDetail, RfqInput, RfqListItem, TenderDetail, TenderInput, TenderListItem, VendorDetail, VendorListItem, VendorProfileInput, VendorRegistrationDto, VendorRegistrationInput,
+  RfqDetail, RfqInput, RfqListItem, TenderDetail, TenderHistoryDto, TenderInput, TenderListItem, TenderResultsReport, VendorDetail, VendorListItem, VendorProfileInput, VendorRegistrationDto, VendorRegistrationInput,
   VendorRegistrationReceipt,
 } from '../types/commercial';
 
@@ -105,6 +105,8 @@ export const tenderApi = {
   addCompetitor: (id: number, i: { partnerId: number | null; competitorName: string | null; bidPrice: number | null; technicalScore: number | null; rank: number | null; isWinner: boolean; note: string | null }) =>
     http.post<TenderDetail>(`/api/tenders/${id}/competitors`, i),
   removeCompetitor: (id: number, competitorId: number) => http.del<TenderDetail>(`/api/tenders/${id}/competitors/${competitorId}`),
+  history: (id: number) => http.get<TenderHistoryDto[]>(`/api/tenders/${id}/history`),
+  results: (p: { from?: string; to?: string; investorPartnerId?: number }) => http.get<TenderResultsReport>('/api/tenders/results', p),
 };
 
 export const boqApi = {

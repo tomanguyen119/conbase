@@ -396,3 +396,9 @@ Còn thiếu: phân bổ tự động theo tỷ lệ (doanh thu / dư nợ vay t
 
 **Đối chiếu:** hợp đồng → *Thanh toán & quyết toán* → *Đối chiếu HĐ – nghiệm thu – hóa đơn*: một màn hình so giá trị hợp đồng ↔ nghiệm thu đã duyệt ↔ hồ sơ (đề nghị, xác nhận) ↔ hóa đơn (trước thuế, VAT) ↔ đã thu / trả. Chênh lệch được liệt kê: nghiệm thu vượt hợp đồng, hóa đơn vượt nghiệm thu, hóa đơn gắn hồ sơ đã hủy (sai lệch); hóa đơn khác giá trị / VAT hồ sơ, hồ sơ đã xác nhận chưa có hóa đơn, nghiệm thu đã duyệt chưa vào hồ sơ (cần xử lý); hóa đơn chưa gắn hồ sơ, nghiệm thu chờ duyệt (lưu ý). Chỉ đọc, không thay đổi số liệu.
 
+## 25. Biên bản thanh lý hợp đồng, lịch sử kết quả đấu thầu (V046)
+
+**Thanh lý:** hợp đồng → lập quyết toán (nháp) → *Biên bản thanh lý*: bổ sung địa điểm, đại diện hai bên, thỏa thuận khác → lưu lần đầu cấp số BBTL → *In biên bản thanh lý* (ghi *dự thảo* khi quyết toán chưa duyệt). Quyết toán được duyệt → thanh lý APPROVED, hợp đồng LIQUIDATED, số BBTL được cấp nếu chưa có; số liệu biên bản lấy từ quyết toán (giá trị nghiệm thu, đã thanh toán, giữ lại bảo hành) và công nợ hoàn trả bảo hành. Bên A là bên giao việc: công ty với hợp đồng chi phí (thầu phụ, cung cấp, dịch vụ, thuê thiết bị), chủ đầu tư với hợp đồng doanh thu.
+
+**Đấu thầu:** mỗi lần gói thầu đổi trạng thái (tạo, trình giá, duyệt giá, nộp, mở thầu, kết quả, hủy) máy chủ ghi một dòng `tnd.TenderStatusHistory` trong cùng câu lệnh → khung *Diễn biến gói thầu*. *Lịch sử kết quả* đọc các gói đã kết thúc trong kỳ (theo ngày kết quả) cùng đối thủ đã ghi nhận → tỷ lệ trúng, chênh lệch giá với đơn vị trúng, thống kê theo chủ đầu tư và đối thủ. Không thay đổi luồng duyệt giá dự thầu hiện có.
+

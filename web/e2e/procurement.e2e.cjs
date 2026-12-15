@@ -277,7 +277,7 @@ const idFrom = (page, seg) => Number(new URL(page.url()).pathname.split(`/${seg}
   await mp.waitForURL(`${BASE}/portal`);
   await mp.goto(`${BASE}/portal/orders`); await mp.getByText(po.poNo).locator('visible=true').first().waitFor();
   await shot(mp, 'p3-m1-portal-orders');
-  let overflow = await mp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  let overflow = (await mp.evaluate(() => document.documentElement.scrollWidth)) - mp.viewportSize().width;
   if (overflow > 1) problems.push(`portal orders mobile horizontal overflow ${overflow}px`);
   const mi = await browser.newContext({ ...devices['iPhone 13'], locale: 'vi-VN' });
   const ip = await mi.newPage(); watch(ip, 'mobile-internal');
@@ -286,7 +286,7 @@ const idFrom = (page, seg) => Number(new URL(page.url()).pathname.split(`/${seg}
   for (const [url, name, text] of [[`/contracts/${ctrId}`, 'p3-m2-contract', ctr.contractNo], [`/purchase-orders/${poId}`, 'p3-m3-po', po.poNo], [`/projects/${project.id}?tab=cost`, 'p3-m4-project-cost', 'Chi phí dự án']]) {
     await ip.goto(BASE + url); await ip.getByText(text).locator('visible=true').first().waitFor(); await ip.waitForLoadState('networkidle');
     await shot(ip, name, true);
-    overflow = await ip.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    overflow = (await ip.evaluate(() => document.documentElement.scrollWidth)) - ip.viewportSize().width;
     if (overflow > 1) problems.push(`${url} mobile horizontal overflow ${overflow}px`);
   }
   step('mobile screens captured');

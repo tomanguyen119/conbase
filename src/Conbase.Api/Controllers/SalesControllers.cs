@@ -20,8 +20,10 @@ public sealed class CrmController(CrmService svc) : ApiControllerBase
 }
 
 [Route("api/tenders")]
-public sealed class TendersController(TenderService svc) : ApiControllerBase
+public sealed class TendersController(TenderService svc, TenderResultService results) : ApiControllerBase
 {
+    [HttpGet("results")] public async Task<ActionResult<ApiResponse<TenderResultsReport>>> Results([FromQuery] TenderResultQuery q) => Ok(await results.ReportAsync(q));
+    [HttpGet("{id:long}/history")] public async Task<ActionResult<ApiResponse<IReadOnlyList<TenderHistoryDto>>>> History(long id) => Ok(await results.HistoryAsync(id));
     [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<TenderListItem>>>> List([FromQuery] TenderQuery q) => Ok(await svc.ListAsync(q));
     [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<TenderDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
     [HttpPost] public async Task<ActionResult<ApiResponse<TenderDetail>>> Create(TenderInput input) => Created(await svc.CreateAsync(input));

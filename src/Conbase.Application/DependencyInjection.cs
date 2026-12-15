@@ -53,6 +53,8 @@ public static class DependencyInjection
         services.AddScoped<IWorkflowDocumentHandler, QuoteAwardHandler>();
         services.AddScoped<CrmService>();
         services.AddScoped<TenderService>();
+        services.AddScoped<TenderResultService>();
+        services.AddScoped<Finance.LiquidationService>();
         services.AddScoped<EstimateService>();
         services.AddScoped<IWorkflowDocumentHandler, TenderPriceHandler>();
         services.AddScoped<LedgerService>();
@@ -84,6 +86,7 @@ public static class DependencyInjection
         services.AddScoped<Construction.ConstructionService>();
         services.AddScoped<Construction.FieldIssueService>();
         services.AddScoped<Equipment.EquipmentService>();
+        services.AddScoped<Equipment.AssetCountService>();
         services.AddScoped<Documents.PortalFileService>();
         services.AddScoped<Finance.FinanceAccess>();
         services.AddScoped<Finance.AcceptanceService>();

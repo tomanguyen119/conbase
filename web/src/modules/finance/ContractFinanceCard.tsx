@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { FileCheck2, HandCoins, RefreshCw, Scale, Send } from 'lucide-react';
+import { FileCheck2, FileSignature, HandCoins, Printer, RefreshCw, Scale, Send } from 'lucide-react';
 import { Alert, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, Input, Modal, PageLoader, Textarea } from '../../design-system';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { LabelBadge } from '../../components/StatusBadge';
@@ -13,6 +13,7 @@ import { claimApi, payableApi, receivableApi, settlementApi } from '../../servic
 import type { ContractDetail } from '../../types/procurement';
 import { P } from '../../types/permissions';
 import { fmtDate, parseNumber } from '../../utils/format';
+import { LiquidationDialog } from '../../pages/finance/LiquidationPages';
 import { claimStatus, payableStatus, receivableStatus, settlementStatus } from '../../utils/labels';
 
 function AdvanceDialog({ c, open, onClose }: { c: ContractDetail; open: boolean; onClose: () => void }) {
@@ -54,7 +55,7 @@ export function ContractFinanceCard({ c }: { c: ContractDetail }) {
       ? (await payableApi.list({ contractId: c.id, pageSize: 100 })).items.map(d => ({ id: d.id, no: d.payableNo, sourceType: d.sourceType, description: d.description, openAmount: d.openAmount, status: d.status }))
       : (await receivableApi.list({ contractId: c.id, pageSize: 100 })).items.map(d => ({ id: d.id, no: d.receivableNo, sourceType: d.sourceType, description: d.description, openAmount: d.openAmount, status: d.status })) });
   const settlement = useQuery({ queryKey: ['settlement', c.id], queryFn: () => settlementApi.byContract(c.id) });
-  const [dlg, setDlg] = useState<null | 'advance' | 'prepare' | 'submit'>(null);
+  const [dlg, setDlg] = useState<null | 'advance' | 'prepare' | 'submit' | 'liquidation'>(null);
   const act = useFinAction();
   const s = settlement.data;
   const hasAdvance = (debts.data ?? []).some(d => d.sourceType === 'ADVANCE' && d.status !== 'CANCELLED');
@@ -106,6 +107,10 @@ export function ContractFinanceCard({ c }: { c: ContractDetail }) {
                   { label: cost ? 'Đã thanh toán' : 'Đã thu', value: s.paidValue },
                   { label: 'Giữ lại bảo hành', value: s.retentionValue },
                 ]} />
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {canSettle && <Button size="sm" variant="secondary" icon={<FileSignature className="h-4 w-4" />} onClick={() => setDlg('liquidation')}>Biên bản thanh lý</Button>}
+                  <Button size="sm" variant="secondary" icon={<Printer className="h-4 w-4" />} onClick={() => window.open(`/print/settlements/${s.id}/liquidation`, '_blank', 'noopener')}>In biên bản thanh lý</Button>
+                </div>
                 {s.status === 'APPROVED' && <Alert tone="success" className="mt-3">Hợp đồng đã thanh lý. Sổ cam kết được điều chỉnh về giá trị quyết toán.
                   {s.retentionDebtId && <> Khoản giữ lại: <Link to={`/${cost ? 'payables' : 'receivables'}/${s.retentionDebtId}`} className="font-medium text-primary hover:underline">{s.retentionDebtNo}</Link> (đến hạn sau bảo hành).</>}</Alert>}
               </>)}
@@ -114,6 +119,7 @@ export function ContractFinanceCard({ c }: { c: ContractDetail }) {
         {s?.workflowInstanceId && <ApprovalCard type="FINAL_SETTLEMENT" id={s.id} title="Phê duyệt quyết toán" />}
       </div>
       <AdvanceDialog c={c} open={dlg === 'advance'} onClose={() => setDlg(null)} />
+      {s && <LiquidationDialog settlementId={s.id} open={dlg === 'liquidation'} onClose={() => setDlg(null)} />}
       <ConfirmDialog open={dlg === 'prepare'} title={s ? 'Cập nhật số liệu quyết toán' : 'Lập quyết toán hợp đồng'} confirmLabel={s ? 'Cập nhật' : 'Lập'} onClose={() => setDlg(null)}
         message="Số liệu được lấy từ biên bản nghiệm thu, hồ sơ thanh toán và công nợ đã ghi nhận – không nhập tay."
         onConfirm={() => settlementApi.prepare(c.id, { settlementDate: null, note: null }).then(() => act.run(async () => null, 'Đã cập nhật quyết toán.'))} />

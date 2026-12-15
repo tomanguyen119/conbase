@@ -148,6 +148,8 @@ const CashVoucherDetailPage = lazy(() => import('./pages/finance/CashVoucherPage
 const CashVoucherPrintPage = lazy(() => import('./pages/finance/CashVoucherPages').then(m => ({ default: m.CashVoucherPrintPage })));
 const CashCountListPage = lazy(() => import('./pages/finance/CashCountPages'));
 const CashCountDetailPage = lazy(() => import('./pages/finance/CashCountPages').then(m => ({ default: m.CashCountDetailPage })));
+const LiquidationPrintPage = lazy(() => import('./pages/finance/LiquidationPages').then(m => ({ default: m.LiquidationPrintPage })));
+const TenderResultsPage = lazy(() => import('./pages/tenders/TenderResultsPage').then(m => ({ default: m.TenderResultsPage })));
 const CashCountPrintPage = lazy(() => import('./pages/finance/CashCountPages').then(m => ({ default: m.CashCountPrintPage })));
 const BankBookPage = lazy(() => import('./pages/finance/BankBookPages').then(m => ({ default: m.BankBookPage })));
 const BankBookPrintPage = lazy(() => import('./pages/finance/BankBookPages').then(m => ({ default: m.BankBookPrintPage })));
@@ -228,6 +230,7 @@ const router = createBrowserRouter([
       // printable documents: no application layout (internal accounts with the permission; the API enforces both)
       { path: 'print/receipt-vouchers/:id', element: S(<PrintOnly perm={P.fin.receivableView}><ReceiptVoucherPrintPage /></PrintOnly>) },
       { path: 'print/cash-vouchers/:id', element: S(<PrintOnly perm={P.pay.bankView}><CashVoucherPrintPage /></PrintOnly>) },
+      { path: 'print/settlements/:id/liquidation', element: S(<PrintOnly perm={P.ctr.view}><LiquidationPrintPage /></PrintOnly>) },
       { path: 'print/cash-counts/:id', element: S(<PrintOnly perm={P.pay.bankView}><CashCountPrintPage /></PrintOnly>) },
       { path: 'print/bank-accounts/:id/book', element: S(<PrintOnly perm={P.pay.bankView}><BankBookPrintPage /></PrintOnly>) }, {
       path: 'portal',
@@ -276,6 +279,7 @@ const router = createBrowserRouter([
         { path: 'crm', element: S(<Gate perm={P.crm.view}><OpportunityListPage /></Gate>) },
         { path: 'crm/:id', element: S(<Gate perm={P.crm.view}><OpportunityDetailPage /></Gate>) },
         { path: 'tenders', element: S(<Gate perm={P.tnd.view}><TenderListPage /></Gate>) },
+        { path: 'tenders/results', element: S(<Gate perm={P.tnd.view}><TenderResultsPage /></Gate>) },
         { path: 'tenders/:id', element: S(<Gate perm={P.tnd.view}><TenderDetailPage /></Gate>) },
         { path: 'purchase-requests', element: S(<Gate perm={P.pur.requestView}><PrListPage /></Gate>) },
         { path: 'purchase-requests/:id', element: S(<Gate perm={P.pur.requestView}><PrDetailPage /></Gate>) },

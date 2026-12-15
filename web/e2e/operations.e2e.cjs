@@ -269,7 +269,7 @@ const confirm = async (page, name) => { await page.getByRole('dialog').getByRole
   for (const [url, name, text] of [[`/projects/${project.id}?tab=progress`, 'p4-m1-progress', 'Báo cáo tiến độ'], [`/warehouses/${site.id}`, 'p4-m2-site-warehouse', 'Tồn kho hiện thời'], [`/equipment/${eqId}`, 'p4-m3-equipment', 'Lịch sử điều động']]) {
     await m.goto(BASE + url);
     await m.getByText(text).locator('visible=true').first().waitFor();
-    const overflow = await m.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    const overflow = (await m.evaluate(() => document.documentElement.scrollWidth)) - m.viewportSize().width;
     assert(overflow <= 1, `${url}: no horizontal overflow on mobile (got ${overflow}px)`);
     await shot(m, name);
   }

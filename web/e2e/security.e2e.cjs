@@ -195,14 +195,23 @@ const dashboard = page => page.getByRole('heading', { name: 'Bảng điều khi�
   // 8. QR sign-in on a new desktop: wrong number rejects, then the right number signs in
   const deskCtx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'vi-VN' });
   const desk = await deskCtx.newPage(); watch(desk, 'qr-desktop');
+  // React StrictMode (dev server) mounts the panel twice: the first code is cancelled and the
+  // second one is shown. Collect every start response and use the last one once the image is up.
+  const qrStarts = [];
+  desk.on('response', r => { if (r.url().endsWith('/api/auth/qr/start') && r.status() === 200) qrStarts.push(r.json().then(j => j.data)); });
   const startQr = async () => {
-    const res = desk.waitForResponse(r => r.url().endsWith('/api/auth/qr/start') && r.status() === 200);
-    return (await (await res).json()).data;
+    const before = qrStarts.length;
+    return async () => {
+      await desk.getByRole('img', { name: /Mã QR đăng nhập/ }).waitFor();
+      while (qrStarts.length === before) await desk.waitForTimeout(100);
+      await desk.waitForTimeout(300);
+      return qrStarts[qrStarts.length - 1];
+    };
   };
   await desk.goto(`${BASE}/login`);
-  let qrStart = startQr();
+  let qrStart = await startQr();
   await desk.getByRole('tab', { name: 'Mã QR' }).click();
-  let qr = await qrStart;
+  let qr = await qrStart();
   await desk.getByRole('img', { name: /Mã QR đăng nhập/ }).waitFor();
   await desk.screenshot({ path: `${OUT}/sec-07-login-qr.png` });
   await phone.goto(`${BASE}/qr#c=${qr.code}`);
@@ -214,9 +223,9 @@ const dashboard = page => page.getByRole('heading', { name: 'Bảng điều khi�
   await phone.getByRole('alert').filter({ hasText: /số|từ chối|không/i }).first().waitFor();
   await desk.getByText('Yêu cầu đã bị từ chối trên điện thoại.').waitFor({ timeout: 15000 });
   step('QR: a wrong number rejects the request');
-  qrStart = startQr();
+  qrStart = await startQr();
   await desk.getByRole('button', { name: 'Tạo mã mới' }).click();
-  qr = await qrStart;
+  qr = await qrStart();
   await phone.goto(`${BASE}/qr#c=${qr.code}`);
   await phone.getByRole('button', { name: `Số ${qr.matchNumber}` }).click();
   await phone.getByText(/Đã xác nhận/).waitFor();

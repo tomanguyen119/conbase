@@ -97,7 +97,7 @@ async function pickOption(select, text) {
   await select.selectOption(value);
 }
 async function noOverflow(p, where) {
-  const overflow = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const overflow = (await p.evaluate(() => document.documentElement.scrollWidth)) - p.viewportSize().width;
   assert(overflow <= 1, `${where}: no horizontal overflow on mobile (got ${overflow}px)`);
 }
 

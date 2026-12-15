@@ -53,8 +53,11 @@ public sealed class ContractFinanceController(SettlementService settlements, Deb
 }
 
 [Route("api/settlements")]
-public sealed class SettlementsController(SettlementService svc) : ApiControllerBase
+public sealed class SettlementsController(SettlementService svc, LiquidationService liquidation) : ApiControllerBase
 {
+    [HttpGet("{id:long}/liquidation")] public async Task<ActionResult<ApiResponse<LiquidationDto>>> Liquidation(long id) => Ok(await liquidation.GetAsync(id));
+    [HttpPut("{id:long}/liquidation")] public async Task<ActionResult<ApiResponse<LiquidationDto>>> SaveLiquidation(long id, LiquidationInput input) =>
+        Ok(await liquidation.UpdateAsync(id, input));
     [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<SettlementDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
     [HttpPost("{id:long}/submit")] public async Task<ActionResult<ApiResponse<SettlementDetail>>> Submit(long id) => Ok(await svc.SubmitAsync(id));
 }

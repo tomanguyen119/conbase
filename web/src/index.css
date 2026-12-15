@@ -15,3 +15,6 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+/* Screen-reader-only text keeps its static horizontal position by default; inside a horizontally scrolled table that position can lie past the
+   viewport and widen the page on phones. Pin it to the left edge of its containing block (still clipped to 1px, still read aloud). */
+.sr-only:not(:focus):not(:focus-within) { left: 0; }

@@ -349,3 +349,16 @@ export interface CashVoucherInput {
   partnerId: number | null; personName: string | null; reference: string | null; description: string; originalDocs: string | null;
   statementLineId?: number | null;
 }
+
+/** Contract liquidation minutes (V046): figures from the final settlement, parties from the company and the contract's partner. */
+export interface LiquidationDto {
+  settlementId: number; settlementStatus: string; settlementDate: string; liquidationId: number; liquidationNo: string | null; liquidationStatus: string;
+  place: string | null; ownerRepName: string | null; ownerRepTitle: string | null; partnerRepName: string | null; partnerRepTitle: string | null; note: string | null;
+  contractId: number; contractNo: string; contractName: string; contractType: string; direction: string; signedDate: string | null; warrantyMonths: number;
+  projectId: number; projectCode: string; projectName: string;
+  contractValue: number; variationValue: number; acceptedValue: number; paidValue: number; retentionValue: number; vatRate: number;
+  companyName: string; companyAddress: string | null; companyTaxCode: string | null; companyPhone: string | null;
+  partnerName: string; partnerAddress: string | null; partnerTaxCode: string | null; partnerLegalRepresentative: string | null;
+  retentionDebtNo: string | null; retentionDueDate: string | null; remaining: number; companyIsPartyA: boolean;
+}
+export interface LiquidationInput { place: string | null; ownerRepName: string | null; ownerRepTitle: string | null; partnerRepName: string | null; partnerRepTitle: string | null; note: string | null }

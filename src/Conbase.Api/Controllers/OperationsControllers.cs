@@ -60,6 +60,17 @@ public sealed class QualitySafetyController(ConstructionService svc) : ApiContro
     [HttpPost("incidents/{id:long}/status")] public async Task<ActionResult<ApiResponse<IncidentDto>>> IncidentStatus(long id, IncidentStatusInput input) => Ok(await svc.SetIncidentStatusAsync(id, input));
 }
 
+[Route("api/asset-counts")]
+public sealed class AssetCountsController(AssetCountService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<AssetCountListItem>>>> List([FromQuery] AssetCountQuery q) => Ok(await svc.ListAsync(q));
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<AssetCountDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPost] public async Task<ActionResult<ApiResponse<AssetCountDetail>>> Create(AssetCountInput input) => Created(await svc.CreateAsync(input));
+    [HttpPut("{id:long}/lines/{lineId:long}")] public async Task<ActionResult<ApiResponse<AssetCountDetail>>> Line(long id, long lineId, AssetCountLineInput input) => Ok(await svc.UpdateLineAsync(id, lineId, input));
+    [HttpPost("{id:long}/complete")] public async Task<ActionResult<ApiResponse<AssetCountDetail>>> Complete(long id, CompleteCountInput input) => Ok(await svc.CompleteAsync(id, input));
+    [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<AssetCountDetail>>> Cancel(long id, Conbase.Application.Rfqs.ReasonInput input) => Ok(await svc.CancelAsync(id, input));
+}
+
 [Route("api/equipment")]
 public sealed class EquipmentController(EquipmentService svc) : ApiControllerBase
 {
@@ -68,7 +79,9 @@ public sealed class EquipmentController(EquipmentService svc) : ApiControllerBas
     [HttpPost] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> Create(EquipmentInput input) => Created(await svc.CreateAsync(input));
     [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> Update(long id, EquipmentInput input) => Ok(await svc.UpdateAsync(id, input));
     [HttpPost("{id:long}/condition")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> Condition(long id, ConditionInput input) => Ok(await svc.SetConditionAsync(id, input));
-    [HttpPost("{id:long}/dispose")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> Dispose(long id, ReasonInput input) => Ok(await svc.DisposeAsync(id, input));
+    [HttpPost("{id:long}/dispose")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> Dispose(long id, DisposeInput input) => Ok(await svc.DisposeAsync(id, input));
+    [HttpGet("{id:long}/disposal")] public async Task<ActionResult<ApiResponse<DisposalPrintDto>>> Disposal(long id) => Ok(await svc.DisposalPrintAsync(id));
+    [HttpPost("{id:long}/transfer")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> Transfer(long id, TransferInput input) => Ok(await svc.TransferAsync(id, input));
     [HttpPost("{id:long}/assign")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> Assign(long id, AssignInput input) => Ok(await svc.AssignAsync(id, input));
     [HttpPost("{id:long}/return")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> Return(long id, ReturnInput input) => Ok(await svc.ReturnAsync(id, input));
     [HttpPost("{id:long}/usage")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> Usage(long id, UsageInput input) => Created(await svc.LogUsageAsync(id, input));

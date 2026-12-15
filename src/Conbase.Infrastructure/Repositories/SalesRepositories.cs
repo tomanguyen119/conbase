@@ -247,9 +247,11 @@ public sealed class TenderRepository(IDbSession db) : RepositoryBase(db), ITende
         ScalarAsync<long>("""
             INSERT tnd.TenderPackage(TenantId, CompanyId, PackageCode, PackageName, ProjectId, OpportunityId, InvestorPartnerId, EstimatedValue, PlannedBudget,
                 BidSecurityAmount, IssueDate, SubmissionDeadline, OpeningDate, OwnerUserId, ContractType, CreatedBy)
-            OUTPUT inserted.Id
             VALUES (@tenantId, @companyId, @PackageCode, @PackageName, @ProjectId, @OpportunityId, @InvestorPartnerId, @EstimatedValue, @PlannedBudget,
-                @BidSecurityAmount, @IssueDate, @SubmissionDeadline, @OpeningDate, @ownerId, @ContractType, @userId)
+                @BidSecurityAmount, @IssueDate, @SubmissionDeadline, @OpeningDate, @ownerId, @ContractType, @userId);
+            DECLARE @id bigint = SCOPE_IDENTITY();
+            INSERT tnd.TenderStatusHistory(TenantId, TenderPackageId, FromStatus, ToStatus, CreatedBy) VALUES (@tenantId, @id, NULL, N'PREPARING', @userId);
+            SELECT @id;
             """, new { tenantId, companyId, i.PackageCode, i.PackageName, i.ProjectId, i.OpportunityId, i.InvestorPartnerId, i.EstimatedValue, i.PlannedBudget,
                 i.BidSecurityAmount, i.IssueDate, i.SubmissionDeadline, i.OpeningDate, ownerId, i.ContractType, userId });
 
@@ -263,22 +265,29 @@ public sealed class TenderRepository(IDbSession db) : RepositoryBase(db), ITende
             """, new { tenantId, companyId, id, rowVersion, i.PackageCode, i.PackageName, i.ProjectId, i.OpportunityId, i.InvestorPartnerId, i.EstimatedValue,
                 i.PlannedBudget, i.BidSecurityAmount, i.IssueDate, i.SubmissionDeadline, i.OpeningDate, ownerId, i.ContractType, userId }) == 1;
 
+    // Every status change also writes tnd.TenderStatusHistory (V046) from the row as it is before the update, in the caller's transaction.
+    private const string History = """
+        INSERT tnd.TenderStatusHistory(TenantId, TenderPackageId, FromStatus, ToStatus, ResultDate, BidPrice, Note, CreatedBy)
+        SELECT TenantId, Id, Status, @status, @resultDate, COALESCE(@price, BidPrice), @note, @userId FROM tnd.TenderPackage WHERE Id = @id AND Status <> @status;
+        """;
+
     public Task SetStatusAsync(long id, string status, long userId) =>
-        ExecAsync("UPDATE tnd.TenderPackage SET Status = @status, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id", new { id, status, userId });
+        ExecAsync(History + "UPDATE tnd.TenderPackage SET Status = @status, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id",
+            new { id, status, userId, resultDate = (DateOnly?)null, price = (decimal?)null, note = (string?)null });
 
     public async Task<bool> AttachProjectAsync(long id, long projectId, long userId) =>
         await ExecAsync("UPDATE tnd.TenderPackage SET ProjectId = @projectId, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id AND ProjectId IS NULL",
             new { id, projectId, userId }) == 1;
 
     public Task SetResultAsync(long id, string status, DateOnly resultDate, string? note, long userId) =>
-        ExecAsync("UPDATE tnd.TenderPackage SET Status = @status, ResultDate = @resultDate, ResultNote = @note, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id",
-            new { id, status, resultDate, note, userId });
+        ExecAsync(History + "UPDATE tnd.TenderPackage SET Status = @status, ResultDate = @resultDate, ResultNote = @note, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id",
+            new { id, status, resultDate = (DateOnly?)resultDate, note, userId, price = (decimal?)null });
 
     public Task SetApprovedPriceAsync(long id, decimal price, DateTime approvedAt, long userId) =>
-        ExecAsync("""
+        ExecAsync(History + """
             UPDATE tnd.TenderPackage SET BidPrice = @price, BidPriceApprovedAt = @approvedAt, Status = N'PREPARING', UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
             WHERE Id = @id
-            """, new { id, price, approvedAt, userId });
+            """, new { id, price = (decimal?)price, approvedAt, userId, status = "PREPARING", resultDate = (DateOnly?)null, note = "Giá dự thầu được duyệt" });
 
     public async Task<bool> OpportunityInCompanyAsync(long tenantId, long companyId, long id) =>
         await ScalarAsync<int>("SELECT COUNT(*) FROM crm.Opportunity WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @id AND IsDeleted = 0",
@@ -331,4 +340,33 @@ public sealed class TenderRepository(IDbSession db) : RepositoryBase(db), ITende
 
     public async Task<bool> DeleteCompetitorAsync(long packageId, long id) =>
         await ExecAsync("DELETE FROM tnd.Competitor WHERE TenderPackageId = @packageId AND Id = @id", new { packageId, id }) == 1;
+}
+
+/// <summary>Tender status history and finished-package results (V046).</summary>
+public sealed class TenderResultRepository(IDbSession db) : RepositoryBase(db), ITenderResultRepository
+{
+    public async Task<IReadOnlyList<TenderHistoryDto>> HistoryAsync(long packageId) =>
+        (await QueryAsync<TenderHistoryDto>("""
+            SELECT h.Id, h.FromStatus, h.ToStatus, h.ResultDate, h.BidPrice, h.Note, h.IsBackfill, h.CreatedAt, u.FullName AS CreatedByName
+            FROM tnd.TenderStatusHistory h LEFT JOIN core.AppUser u ON u.Id = h.CreatedBy
+            WHERE h.TenderPackageId = @packageId ORDER BY h.Id
+            """, new { packageId })).ToList();
+
+    public async Task<IReadOnlyList<TenderResultRow>> FinishedAsync(long tenantId, long companyId, DateOnly? from, DateOnly? to, long? investorId, int max) =>
+        (await QueryAsync<TenderResultRow>("""
+            SELECT TOP (@max) t.Id, t.PackageCode, t.PackageName, t.InvestorPartnerId, i.PartnerName AS InvestorName, t.EstimatedValue, t.BidPrice, t.ResultDate,
+                   t.Status, t.ResultNote, t.ProjectId, p.ProjectCode
+            FROM tnd.TenderPackage t JOIN core.Partner i ON i.Id = t.InvestorPartnerId LEFT JOIN prj.Project p ON p.Id = t.ProjectId
+            WHERE t.TenantId = @tenantId AND t.CompanyId = @companyId AND t.IsDeleted = 0 AND t.Status IN (N'WON', N'LOST', N'CANCELLED')
+              AND (@from IS NULL OR t.ResultDate >= @from) AND (@to IS NULL OR t.ResultDate <= @to)
+              AND (@investorId IS NULL OR t.InvestorPartnerId = @investorId)
+            ORDER BY t.ResultDate DESC, t.Id DESC
+            """, new { tenantId, companyId, from, to, investorId, max })).ToList();
+
+    public async Task<IReadOnlyList<TenderCompetitorRow>> CompetitorsAsync(IReadOnlyCollection<long> packageIds) =>
+        (await QueryAsync<TenderCompetitorRow>("""
+            SELECT c.TenderPackageId, c.PartnerId, COALESCE(pt.PartnerName, c.CompetitorName) AS CompetitorName, c.BidPrice, c.IsWinner
+            FROM tnd.Competitor c LEFT JOIN core.Partner pt ON pt.Id = c.PartnerId
+            WHERE c.TenderPackageId IN (SELECT CAST(value AS bigint) FROM STRING_SPLIT(@ids, ','))
+            """, new { ids = string.Join(',', packageIds) })).ToList();
 }

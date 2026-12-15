@@ -218,6 +218,15 @@ public class PaymentFlowTests(ConbaseFactory f)
         // the contract cannot be settled while the claim is unpaid
         var draft = await admin.OkAsync(admin.PostAsync<SettlementDetail>($"/api/contracts/{contract.Id}/settlement", new { }));
         Assert.Equal("CLAIM_UNPAID", (await admin.PostAsync<SettlementDetail>($"/api/settlements/{draft.Id}/submit", null)).Error!.Code);
+        // liquidation minutes (V046): numbered on the first save, everything editable while the settlement is a draft
+        var minutes = await admin.OkAsync(admin.PutAsync<LiquidationDto>($"/api/settlements/{draft.Id}/liquidation", new
+        {
+            place = "Văn phòng công ty", ownerRepName = "Nguyễn Văn A", ownerRepTitle = "Giám đốc", partnerRepName = "Trần Văn B", partnerRepTitle = "Giám đốc", note = "Hai bên không còn khiếu nại",
+        }));
+        Assert.StartsWith("BBTL", minutes.LiquidationNo);
+        Assert.True(minutes.CompanyIsPartyA); // subcontract: the company orders the work
+        Assert.Equal(("Nguyễn Văn A", "Hai bên không còn khiếu nại"), (minutes.OwnerRepName, minutes.Note));
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsync<LiquidationDto>($"/api/settlements/{draft.Id}/liquidation", new { place = new string('x', 256) })).Status);
 
         // ---- second plan: a failed transfer frees the line for a new order; a bank reference is never recorded twice
         var plan2 = await Fin.ApprovedPlanAsync(admin, director, payable.Id, payable.Amount, bank.Id);
@@ -253,6 +262,18 @@ public class PaymentFlowTests(ConbaseFactory f)
         var retention = await admin.OkAsync(admin.GetAsync<PayableDetail>($"/api/payables/{settlement.RetentionDebtId}"));
         Assert.Equal(("RETENTION_RELEASE", 3_000_000m), (retention.SourceType, retention.Amount));
         Assert.Equal("LIQUIDATED", (await admin.OkAsync(admin.GetAsync<ContractDetail>($"/api/contracts/{contract.Id}"))).Status);
+        var printed = await admin.OkAsync(admin.GetAsync<LiquidationDto>($"/api/settlements/{settlement.Id}/liquidation"));
+        Assert.Equal((minutes.LiquidationNo, "APPROVED", 60_000_000m, 3_000_000m), (printed.LiquidationNo, printed.LiquidationStatus, printed.AcceptedValue, printed.RetentionValue));
+        Assert.Equal(printed.AcceptedValue - printed.PaidValue - printed.RetentionValue, printed.Remaining);
+        Assert.Equal((retention.PayableNo, retention.DueDate), (printed.RetentionDebtNo, printed.RetentionDueDate));
+        Assert.Equal("Quyết toán thầu phụ", printed.Note);
+        // approved: the agreed terms are frozen, representatives / place can still be completed for signing
+        Assert.Equal("INVALID_STATUS", (await admin.PutAsync<LiquidationDto>($"/api/settlements/{settlement.Id}/liquidation", new { note = "Sửa sau khi duyệt" })).Error!.Code);
+        printed = await admin.OkAsync(admin.PutAsync<LiquidationDto>($"/api/settlements/{settlement.Id}/liquidation", new
+        {
+            place = "Công trường", ownerRepName = "Nguyễn Văn C", ownerRepTitle = "Phó giám đốc", partnerRepName = "Trần Văn B", partnerRepTitle = "Giám đốc", note = "Quyết toán thầu phụ",
+        }));
+        Assert.Equal(("Công trường", "Nguyễn Văn C", minutes.LiquidationNo), (printed.Place, printed.OwnerRepName, printed.LiquidationNo));
         summary = await Procurement.SummaryAsync(admin, project.Id);
         Assert.Equal(60_000_000m, summary.CommittedCost);
         Assert.True(summary.ContractReconciled);

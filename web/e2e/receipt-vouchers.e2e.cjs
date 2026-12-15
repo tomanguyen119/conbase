@@ -254,7 +254,7 @@ async function pick(scope, label, text) {
     await mp.goto(BASE + url);
     await mp.getByRole('heading', { level: 1 }).first().waitFor();
     await mp.waitForLoadState('networkidle');
-    const overflow = await mp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    const overflow = (await mp.evaluate(() => document.documentElement.scrollWidth)) - mp.viewportSize().width;
     assert(overflow <= 1, `mobile ${url}: no horizontal overflow (got ${overflow}px)`);
   }
   await mp.goto(`${BASE}/receipt-vouchers`);
@@ -262,7 +262,7 @@ async function pick(scope, label, text) {
   const md = mp.getByRole('dialog', { name: 'Lập phiếu thu' });
   await pick(md, 'Khách hàng / chủ đầu tư', customer);
   await md.getByLabel(`Số tiền thu cho ${c.receivableNo}`).waitFor();
-  const dOverflow = await mp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const dOverflow = (await mp.evaluate(() => document.documentElement.scrollWidth)) - mp.viewportSize().width;
   assert(dOverflow <= 1, `mobile form: no horizontal overflow (got ${dOverflow}px)`);
   await shot(mp, 'rv-05-mobile-form');
   step('mobile: list, detail and form without page overflow');

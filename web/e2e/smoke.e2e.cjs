@@ -239,7 +239,7 @@ async function toastText(page, text) { await page.getByRole('status').filter({ h
   await mp.screenshot({ path: `${OUT}/m4-approvals.png` });
   await mp.goto(`${BASE}/login`); // already authenticated → redirected
   await mp.getByRole('heading', { name: 'Bảng điều khiển' }).waitFor();
-  const overflow = await mp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const overflow = (await mp.evaluate(() => document.documentElement.scrollWidth)) - mp.viewportSize().width;
   if (overflow > 1) problems.push(`mobile horizontal overflow ${overflow}px`);
   step('mobile screens');
   const lm = await browser.newContext({ ...devices['iPhone 13'], locale: 'vi-VN' });

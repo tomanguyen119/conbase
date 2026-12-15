@@ -4,7 +4,7 @@ import type {
 import type {
   AcceptanceDetail, AcceptanceInput, ArInvoiceDetail, ArInvoiceInput, ArInvoiceListItem, ArInvoiceSummary, UninvoicedClaim, AcceptanceListItem, ApInvoiceDetail, ApInvoiceInput, ApInvoiceListItem, ApInvoiceMatchesInput, PoLineForInvoice,
   BankAccountDto, BankAccountInput, BankBook, BankTxnDto, BankTxnInput,
-  BudgetDetail, BudgetLineInput, ExpenseRequestDetail, ExpenseRequestInput, ExpenseRequestListItem, BudgetListItem, ClaimDetail, ClaimInput, ContractReconciliation, ClaimListItem, ClaimPreview, CostReport, ForecastDto, LaborImportDto, PayableDetail,
+  BudgetDetail, BudgetLineInput, ExpenseRequestDetail, ExpenseRequestInput, ExpenseRequestListItem, BudgetListItem, ClaimDetail, ClaimInput, ContractReconciliation, LiquidationDto, LiquidationInput, ClaimListItem, ClaimPreview, CostReport, ForecastDto, LaborImportDto, PayableDetail,
   PayableListItem, PaymentOrderDto, PlanDetail, PlanLineInput, PlanListItem, ReceivableDetail, ReceivableListItem, SettlementDetail,
   ReceiptVoucherDetail, ReceiptVoucherInput, ReceiptVoucherListItem, ReceiptVoucherSummary,
   BankStatementDetail, BankStatementListItem, StatementColumnMap, StatementLineCandidates, StatementLineDto, StatementPreview,
@@ -43,6 +43,8 @@ export const settlementApi = {
   prepare: (contractId: number, i: { settlementDate: string | null; note: string | null }) => http.post<SettlementDetail>(`/api/contracts/${contractId}/settlement`, i),
   get: (id: number) => http.get<SettlementDetail>(`/api/settlements/${id}`),
   submit: (id: number) => http.post<SettlementDetail>(`/api/settlements/${id}/submit`),
+  liquidation: (id: number) => http.get<LiquidationDto>(`/api/settlements/${id}/liquidation`),
+  saveLiquidation: (id: number, i: LiquidationInput) => http.put<LiquidationDto>(`/api/settlements/${id}/liquidation`, i),
   advance: (contractId: number, i: { amount: number | null; dueDate: string | null; description: string | null }) => http.post<unknown>(`/api/contracts/${contractId}/advance`, i),
 };
 

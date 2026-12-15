@@ -162,7 +162,7 @@ const URL_PREF = '/api/me/preferences/nav.layout';
   await mp.waitForURL(`${BASE}/settings/menu`);
   await mp.getByRole('heading', { name: 'Tùy chỉnh menu' }).waitFor(); await mp.waitForLoadState('networkidle');
   await shot(mp, 'menu-5-mobile-editor', true);
-  const overflow = await mp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const overflow = (await mp.evaluate(() => document.documentElement.scrollWidth)) - mp.viewportSize().width;
   if (overflow > 1) problems.push(`/settings/menu mobile horizontal overflow ${overflow}px`);
   step('phone (fresh storage) loads the same layout from the server; editor usable on mobile');
 

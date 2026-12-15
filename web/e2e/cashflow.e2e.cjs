@@ -68,7 +68,7 @@ async function login(page, user, pass, companyId) {
 }
 async function toastText(page, text) { await page.getByRole('status').filter({ hasText: text }).first().waitFor({ timeout: 15000 }); }
 async function noOverflow(p, where) {
-  const overflow = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const overflow = (await p.evaluate(() => document.documentElement.scrollWidth)) - p.viewportSize().width;
   assert(overflow <= 1, `${where}: no horizontal overflow on mobile (got ${overflow}px)`);
 }
 const tab = (p, name) => p.getByRole('tab', { name: new RegExp(`^${name}`) }).click();

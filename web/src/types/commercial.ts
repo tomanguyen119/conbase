@@ -213,3 +213,17 @@ export interface BoqItemInput {
   unitPrice: number; materialId: number | null; costCodeId: number | null; sortOrder: number;
 }
 export interface CostCodeDto { id: number; costCode: string; costName: string; parentId: number | null; costElement: string; isActive: boolean }
+
+/** A status change of a tender package (V046). */
+export interface TenderHistoryDto { id: number; fromStatus: string | null; toStatus: string; resultDate: string | null; bidPrice: number | null; note: string | null; isBackfill: boolean; createdAt: string; createdByName: string | null }
+export interface TenderResultRow {
+  id: number; packageCode: string; packageName: string; investorPartnerId: number; investorName: string; estimatedValue: number; bidPrice: number | null; resultDate: string | null;
+  status: string; resultNote: string | null; projectId: number | null; projectCode: string | null; winnerName: string | null; winnerPrice: number | null; competitorCount: number; gapPct: number | null;
+}
+export interface TenderResultsReport {
+  from: string | null; to: string | null; truncated: boolean;
+  summary: { finished: number; won: number; lost: number; cancelled: number; winRate: number | null; wonValue: number; lostValue: number; avgGapLostPct: number | null };
+  packages: TenderResultRow[];
+  investors: { investorPartnerId: number; investorName: string; won: number; lost: number; cancelled: number; winRate: number | null; wonValue: number }[];
+  competitors: { partnerId: number | null; competitorName: string; met: number; wins: number; winsAgainstUs: number; avgPriceVsOursPct: number | null }[];
+}

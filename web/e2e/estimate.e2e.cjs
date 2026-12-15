@@ -191,7 +191,7 @@ const idFrom = (page, seg) => Number(new URL(page.url()).pathname.split(`/${seg}
   for (const [url, name, text] of [['/boqs', 'est-m1-boq-list', 'Dự toán công trình'], [`/work-packages/${wpId}`, 'est-m2-package', 'Chống thấm sàn tầng hầm']]) {
     await mp.goto(BASE + url); await mp.getByText(text).locator('visible=true').first().waitFor(); await mp.waitForLoadState('networkidle');
     await shot(mp, name, true);
-    const overflow = await mp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    const overflow = (await mp.evaluate(() => document.documentElement.scrollWidth)) - mp.viewportSize().width;
     if (overflow > 1) problems.push(`${url} mobile horizontal overflow ${overflow}px`);
   }
   // the mobile menu has it under "Thi công" too

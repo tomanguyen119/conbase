@@ -273,6 +273,15 @@ Mã lỗi: 400 (thiếu kỳ, đến ngày trước từ ngày, quá 366 ngày, 
 
 Mọi lệnh ghi trả lại chi tiết hồ sơ. `POST /api/payment-claims/{id}/submit` trả 422 `CLAIM_DOCS_MISSING` (kèm tên chứng từ) khi còn chứng từ bắt buộc chưa có. Mã lỗi khác: 400, 403, 404, 409, 422 `INVALID_STATUS`, `CHECKLIST_LOCKED`.
 
+## Biên bản thanh lý hợp đồng, lịch sử kết quả đấu thầu (V046)
+
+| Phương thức | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/settlements/{id}/liquidation` – dữ liệu in biên bản: số, trạng thái, hợp đồng (số, tên, loại, ngày ký, chiều), dự án, công ty và đối tác (địa chỉ, MST, người đại diện theo pháp luật), giá trị hợp đồng / phát sinh / quyết toán / đã thanh toán / giữ lại bảo hành / còn phải thanh toán, công nợ hoàn trả bảo hành (số, hạn), `companyIsPartyA` | `ctr.contract.view` + phạm vi dự án |
+| PUT | `/api/settlements/{id}/liquidation` `{place, ownerRepName, ownerRepTitle, partnerRepName, partnerRepTitle, note}` – cấp số BBTL ở lần lưu đầu; `note` chỉ đổi khi quyết toán Nháp | `ctr.contract.manage` + phạm vi dự án |
+| GET | `/api/tenders/results?from=&to=&investorPartnerId=` – gói có kết quả (trúng / trượt / hủy) trong kỳ theo ngày kết quả: tổng hợp (tỷ lệ trúng = trúng / (trúng + trượt)), từng gói (đơn vị trúng, giá trúng, chênh lệch %), theo chủ đầu tư, theo đối thủ; tối đa 2000 gói (`truncated`); `from > to` → 400 | `tnd.view` |
+| GET | `/api/tenders/{id}/history` – diễn biến trạng thái của gói (cũ → mới) | `tnd.view` |
+
 ## Phân bổ phiếu chi khác cho dự án, kiểm kê quỹ (V044)
 
 | Phương thức | Đường dẫn | Quyền |
@@ -411,6 +420,7 @@ Chỉ đơn đã duyệt trở đi (không nháp / chờ duyệt / hủy). Giá 
 | POST | `/api/payment-claims/preview` (cùng công thức với lúc lưu), `/`, `PUT /{id}`, `/{id}/submit`, `/{id}/cancel` | `acp.claim.manage` |
 | POST | `/api/payment-claims/{id}/certify` `{certifiedAmount, certifiedDate}`, `/{id}/investor-reject` `{reason}` | `acp.claim.certify` |
 | POST / PUT / DELETE | `/api/payment-claims/{id}/documents[/init\|/{itemId}]`; GET `/api/contracts/{id}/reconciliation` (V045) | `acp.claim.manage`; đối chiếu `acp.claim.view` + quyền công nợ |
+| GET / PUT | `/api/settlements/{id}/liquidation`; GET `/api/tenders/results`, `/api/tenders/{id}/history` (V046) | thanh lý `ctr.contract.view` / `ctr.contract.manage` + phạm vi dự án; đấu thầu `tnd.view` |
 | POST | `/api/contracts/{id}/advance` `{amount?}` (một lần mỗi HĐ) | `fin.payable.manage` / `fin.receivable.manage` |
 | GET / POST | `/api/contracts/{id}/settlement` (lấy / lập nháp); `/api/settlements/{id}`, `/{id}/submit` | `ctr.contract.view` / `ctr.contract.manage` |
 

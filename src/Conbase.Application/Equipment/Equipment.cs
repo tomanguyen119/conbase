@@ -12,10 +12,13 @@ public sealed class EquipmentQuery : ListQuery
     public string? EquipmentType { get; set; }
     public string? Condition { get; set; }
     public long? ProjectId { get; set; }
+    public long? WarehouseId { get; set; }
+    public long? ContractId { get; set; }
 }
 
 public sealed record EquipmentListItem(long Id, string EquipmentCode, string EquipmentName, string EquipmentType, string? Model, string? PlateNo,
-    string OwnershipType, string? OwnerName, long? CurrentProjectId, string? CurrentProjectCode, string? CurrentProjectName, string Condition, string Status);
+    string OwnershipType, string? OwnerName, long? CurrentProjectId, string? CurrentProjectCode, string? CurrentProjectName, string Condition, string Status,
+    long? CurrentWarehouseId, string? CurrentWarehouseName, string? ContractNo);
 public sealed record AssignmentDto(long Id, long ProjectId, string ProjectCode, string ProjectName, DateOnly FromDate, DateOnly? ToDate, decimal DailyRate,
     long? ResponsibleUserId, string? ResponsibleName, string Status);
 public sealed record MaintenanceDto(long Id, string MaintenanceType, DateOnly? PlannedDate, DateOnly? PerformedDate, long? VendorPartnerId, string? VendorName,
@@ -27,19 +30,41 @@ public sealed record EquipmentDetail(long Id, string EquipmentCode, string Equip
     string OwnershipType, long? OwnerPartnerId, string? OwnerName, DateOnly? PurchaseDate, decimal PurchaseCost, int? UsefulLifeMonths, decimal ResidualValue,
     long? CurrentProjectId, string? CurrentProjectCode, string? CurrentProjectName, string Condition, string Status, string RowVersion, decimal TotalHours,
     decimal TotalOperatingCost, IReadOnlyList<AssignmentDto> Assignments, IReadOnlyList<MaintenanceDto> Maintenance, IReadOnlyList<UsageDto> Usage,
-    IReadOnlyList<OperatingCostDto> Costs);
+    IReadOnlyList<OperatingCostDto> Costs, long? CurrentWarehouseId, string? CurrentWarehouseCode, string? CurrentWarehouseName, long? ContractId,
+    string? ContractNo, string? ContractName, string? ContractType, IReadOnlyList<TransferDto> Transfers, DisposalDto? Disposal)
+{
+    /// <summary>Straight-line depreciation to today (V047; set by the service): (cost − residual) × months used / useful life, 0 when not owned
+    /// or without a purchase date / useful life.</summary>
+    public decimal AccumulatedDepreciation { get; init; }
+    public decimal BookValue { get; init; }
+}
+public sealed record TransferDto(long Id, string TransferType, long? FromWarehouseId, string? FromWarehouseName, long ToWarehouseId, string ToWarehouseName,
+    long? FromProjectId, string? FromProjectCode, DateOnly TransferDate, string? Note, DateTime CreatedAt, string? CreatedByName);
+public sealed record DisposalDto(long Id, string DisposalNo, DateOnly DisposalDate, string Method, long? BuyerPartnerId, string? BuyerName, decimal Proceeds,
+    decimal DisposalCost, decimal OriginalCost, decimal AccumulatedDepreciation, decimal BookValue, decimal GainLoss, string Reason, string? Members,
+    DateTime CreatedAt, string? CreatedByName);
+/// <summary>Disposal print data (biên bản thanh lý TSCĐ, mẫu 02-TSCĐ).</summary>
+public sealed record DisposalPrintDto(string CompanyName, string? CompanyAddress, string? CompanyTaxCode, string EquipmentCode, string EquipmentName,
+    string EquipmentType, string? Model, string? SerialNo, string? PlateNo, DateOnly? PurchaseDate, int? UsefulLifeMonths, string? ContractNo, DisposalDto Disposal);
 public sealed record EquipmentInput(string? EquipmentCode, string EquipmentName, string EquipmentType, string? Model, string? SerialNo, string? PlateNo,
     string OwnershipType, long? OwnerPartnerId, DateOnly? PurchaseDate, decimal? PurchaseCost, int? UsefulLifeMonths, decimal? ResidualValue,
-    string? RowVersion = null);
+    string? RowVersion = null, long? ContractId = null, long? WarehouseId = null);
 public sealed record AssignInput(long ProjectId, DateOnly? FromDate, decimal? DailyRate, long? ResponsibleUserId);
-public sealed record ReturnInput(DateOnly? ToDate, string? Condition);
+public sealed record ReturnInput(DateOnly? ToDate, string? Condition, long? WarehouseId = null);
+public sealed record TransferInput(long WarehouseId, DateOnly? TransferDate, string? Note);
+/// <summary>Disposal (V047). Only <c>reason</c> is required: the method defaults to SCRAP for an owned asset and RETURN_OWNER for a rented one.</summary>
+public sealed record DisposeInput(string? Reason, DateOnly? DisposalDate = null, string? Method = null, long? BuyerPartnerId = null, decimal? Proceeds = null,
+    decimal? DisposalCost = null, string? Members = null);
 public sealed record ConditionInput(string Condition);
 public sealed record UsageInput(DateOnly? UsageDate, decimal Hours, decimal? FuelLiters, string? OperatorName, string? Note);
 public sealed record MaintenanceInput(string MaintenanceType, DateOnly? PlannedDate, long? VendorPartnerId, decimal? Cost, string? Description);
 public sealed record CompleteMaintenanceInput(DateOnly? PerformedDate, decimal? Cost, decimal? MeterReading, string? Description);
 public sealed record OperatingCostInput(long? ProjectId, DateOnly? CostDate, string CostType, decimal Amount, string? Description);
 
-public sealed record EquipmentRow(long Id, string EquipmentCode, string Condition, string Status, long? CurrentProjectId, string OwnershipType);
+public sealed record EquipmentRow(long Id, string EquipmentCode, string Condition, string Status, long? CurrentProjectId, string OwnershipType,
+    long? CurrentWarehouseId, DateOnly? PurchaseDate, decimal PurchaseCost, int? UsefulLifeMonths, decimal ResidualValue, long? OwnerPartnerId);
+public sealed record ContractRef(long Id, string ContractType, long PartnerId, long ProjectId, string Status);
+public sealed record WarehouseRef(long Id, string Status, long? ProjectId);
 public sealed record ActiveAssignment(long Id, long ProjectId, DateOnly FromDate);
 public sealed record CostRow(long Id, long EquipmentId, long ProjectId, decimal Amount, bool Reversed);
 
@@ -51,6 +76,20 @@ public static class EquipmentValues
     public static readonly string[] ManualConditions = ["AVAILABLE", "MAINTENANCE", "BROKEN"];
     public static readonly string[] MaintenanceTypes = ["PREVENTIVE", "REPAIR", "INSPECTION"];
     public static readonly string[] CostTypes = ["FUEL", "RENTAL", "REPAIR", "OPERATOR", "TRANSPORT", "OTHER"];
+    /// <summary>Disposal methods of an owned asset (sale, scrap, transfer out, loss); a rented / leased one can only go back to its owner.</summary>
+    public static readonly string[] OwnedDisposal = ["SALE", "SCRAP", "TRANSFER", "LOSS"];
+
+    /// <summary>
+    /// Straight-line accumulated depreciation at <paramref name="asOf"/>: (cost − residual) × full months since the purchase date / useful life,
+    /// capped at cost − residual. 0 without a purchase date or useful life, before the purchase date, or when cost ≤ residual.
+    /// </summary>
+    public static decimal Depreciation(decimal cost, decimal residual, int? lifeMonths, DateOnly? purchaseDate, DateOnly asOf)
+    {
+        if (purchaseDate is not { } from || lifeMonths is not > 0 || cost <= residual || asOf <= from) return 0;
+        var months = (asOf.Year - from.Year) * 12 + asOf.Month - from.Month - (asOf.Day < from.Day ? 1 : 0);
+        if (months <= 0) return 0;
+        return months >= lifeMonths ? cost - residual : Math.Round((cost - residual) * months / lifeMonths.Value, 0, MidpointRounding.AwayFromZero);
+    }
 }
 
 public interface IEquipmentRepository
@@ -78,6 +117,15 @@ public interface IEquipmentRepository
     Task<bool> SetMaintenanceAsync(long id, string to, DateOnly? performed, decimal? cost, decimal? meter, string? description, long userId);
     Task<long> InsertCostAsync(long tenantId, long equipmentId, long projectId, DateOnly date, OperatingCostInput i, long userId);
     Task<CostRow?> CostAsync(long tenantId, long id);
+    Task<ContractRef?> ContractAsync(long tenantId, long companyId, long id);
+    Task<WarehouseRef?> WarehouseAsync(long tenantId, long companyId, long id);
+    Task SetWarehouseAsync(long id, long? warehouseId, long userId);
+    Task SetContractAsync(long id, long? contractId, long userId);
+    Task InsertTransferAsync(long tenantId, long equipmentId, string type, long? fromWarehouseId, long toWarehouseId, long? fromProjectId, DateOnly date, string? note, long userId);
+    Task<DateOnly?> LastMoveDateAsync(long equipmentId);
+    Task<long> InsertDisposalAsync(long tenantId, long companyId, long equipmentId, string no, DateOnly date, string method, long? buyerId, decimal proceeds,
+        decimal cost, decimal originalCost, decimal accumulated, decimal bookValue, string reason, string? members, long userId);
+    Task<DisposalPrintDto?> DisposalPrintAsync(long tenantId, long companyId, long equipmentId);
 }
 
 /// <summary>
@@ -85,8 +133,17 @@ public interface IEquipmentRepository
 /// project cost (INCURRED, source EQUIPMENT) and are immutable – a wrong entry is reversed in the ledger, never edited or deleted.
 /// </summary>
 public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit,
-    LedgerPoster ledger, IClock clock)
+    LedgerPoster ledger, IClock clock, INumberingService numbering)
 {
+    /// <summary>Detail with the straight-line depreciation to today (0 for a disposed asset: its book value is frozen on the disposal).</summary>
+    private async Task<EquipmentDetail> LoadAsync(long id)
+    {
+        var d = (await repo.GetAsync(me.TenantId, id))!;
+        if (d.OwnershipType != "OWNED" || d.Status != "ACTIVE") return d;
+        var acc = EquipmentValues.Depreciation(d.PurchaseCost, d.ResidualValue, d.UsefulLifeMonths, d.PurchaseDate, clock.Today);
+        return d with { AccumulatedDepreciation = acc, BookValue = d.PurchaseCost - acc };
+    }
+
     public async Task<PagedResult<EquipmentListItem>> ListAsync(EquipmentQuery q)
     {
         await authz.EnsurePermissionAsync(Permissions.Equipment.View);
@@ -97,22 +154,35 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
     {
         await authz.EnsurePermissionAsync(Permissions.Equipment.View);
         _ = await repo.RowAsync(me.TenantId, me.CompanyId, id) ?? throw new NotFoundException("Thiết bị", id);
-        return (await repo.GetAsync(me.TenantId, id))!;
+        return await LoadAsync(id);
+    }
+
+    public async Task<DisposalPrintDto> DisposalPrintAsync(long id)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Equipment.View);
+        return await repo.DisposalPrintAsync(me.TenantId, me.CompanyId, id) ?? throw new NotFoundException("Biên bản thanh lý tài sản", id);
     }
 
     public async Task<EquipmentDetail> CreateAsync(EquipmentInput input)
     {
         await authz.EnsurePermissionAsync(Permissions.Equipment.Manage);
         var clean = await ValidateAsync(input);
+        if (clean.WarehouseId is { } w) await WarehouseCheckAsync(w);
         var id = await db.InTransactionAsync(async () =>
         {
             var code = clean.EquipmentCode ?? await repo.NextCodeAsync(me.CompanyId);
             if (await repo.CodeExistsAsync(me.CompanyId, code, null)) throw new ConflictException($"Mã thiết bị {code} đã tồn tại.", "DUPLICATE_CODE");
             var newId = await repo.InsertAsync(me.TenantId, me.CompanyId, code, clean, me.UserId);
+            if (clean.ContractId is { } c) await repo.SetContractAsync(newId, c, me.UserId);
+            if (clean.WarehouseId is { } wh)
+            {
+                await repo.SetWarehouseAsync(newId, wh, me.UserId);
+                await repo.InsertTransferAsync(me.TenantId, newId, "RECEIVE", null, wh, null, clean.PurchaseDate ?? clock.Today, "Nhập tài sản vào kho", me.UserId);
+            }
             await audit.WriteAsync("CREATE", "eqp.Equipment", newId, null, clean with { EquipmentCode = code });
             return newId;
         });
-        return (await repo.GetAsync(me.TenantId, id))!;
+        return await LoadAsync(id);
     }
 
     public async Task<EquipmentDetail> UpdateAsync(long id, EquipmentInput input)
@@ -126,9 +196,10 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
             if (await repo.CodeExistsAsync(me.CompanyId, code, id)) throw new ConflictException($"Mã thiết bị {code} đã tồn tại.", "DUPLICATE_CODE");
             if (!await repo.UpdateAsync(id, clean with { EquipmentCode = code }, rv, me.UserId))
                 throw new ConflictException("Thiết bị đã được người khác cập nhật. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
+            await repo.SetContractAsync(id, clean.ContractId, me.UserId);
             await audit.WriteAsync("UPDATE", "eqp.Equipment", id, row, clean);
         });
-        return (await repo.GetAsync(me.TenantId, id))!;
+        return await LoadAsync(id);
     }
 
     public async Task<EquipmentDetail> SetConditionAsync(long id, ConditionInput input)
@@ -141,21 +212,74 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
             await repo.SetStateAsync(id, input.Condition, row.Status, null, me.UserId);
             await audit.WriteAsync("CONDITION", "eqp.Equipment", id, new { row.Condition }, new { input.Condition });
         });
-        return (await repo.GetAsync(me.TenantId, id))!;
+        return await LoadAsync(id);
     }
 
-    /// <summary>Disposal keeps the record and its history; only an unassigned item can be disposed.</summary>
-    public async Task<EquipmentDetail> DisposeAsync(long id, ReasonInput input)
+    /// <summary>
+    /// Disposal (biên bản thanh lý, V047) keeps the record and its history; only an unassigned item can be disposed. Records the method, buyer,
+    /// proceeds (giá trị thu hồi) and disposal cost with a snapshot of cost, straight-line accumulated depreciation and book value at the disposal
+    /// date; gain / loss = proceeds − disposal cost − book value. No accounting entry is posted (the accountant books it from the minutes).
+    /// </summary>
+    public async Task<EquipmentDetail> DisposeAsync(long id, DisposeInput input)
     {
         var row = await ManageAsync(id);
         var reason = AdminService.Required(input.Reason, "reason", 1000);
         if (row.Condition == "IN_USE") throw new BusinessRuleException("EQUIPMENT_IN_USE", "Thiết bị đang điều động – thu hồi trước khi thanh lý.");
+        var owned = row.OwnershipType == "OWNED";
+        var method = input.Method ?? (owned ? "SCRAP" : "RETURN_OWNER");
+        if (owned ? !EquipmentValues.OwnedDisposal.Contains(method) : method != "RETURN_OWNER")
+            throw ValidationException.For("method", owned ? "Hình thức thanh lý không hợp lệ." : "Thiết bị thuê chỉ trả lại bên cho thuê.");
+        var date = input.DisposalDate ?? clock.Today;
+        if (date > clock.Today) throw ValidationException.For("disposalDate", "Ngày thanh lý không được ở tương lai.");
+        if (row.PurchaseDate is { } pd && date < pd) throw ValidationException.For("disposalDate", "Ngày thanh lý trước ngày mua / nhận.");
+        var proceeds = input.Proceeds ?? 0;
+        var cost = input.DisposalCost ?? 0;
+        if (proceeds < 0) throw ValidationException.For("proceeds", "Giá trị thu hồi không được âm.");
+        if (cost < 0) throw ValidationException.For("disposalCost", "Chi phí thanh lý không được âm.");
+        if (!owned && proceeds > 0) throw ValidationException.For("proceeds", "Thiết bị thuê không có giá trị thu hồi.");
+        if (method == "SALE" && input.BuyerPartnerId is null) throw ValidationException.For("buyerPartnerId", "Bán thanh lý phải có bên mua.");
+        if (input.BuyerPartnerId is { } b && !await repo.PartnerExistsAsync(me.TenantId, b)) throw ValidationException.For("buyerPartnerId", "Bên mua không tồn tại.");
+        var members = AdminService.Optional(input.Members, "members", 1000);
+        var original = owned ? row.PurchaseCost : 0;
+        var acc = owned ? EquipmentValues.Depreciation(row.PurchaseCost, row.ResidualValue, row.UsefulLifeMonths, row.PurchaseDate, date) : 0;
         await db.InTransactionAsync(async () =>
         {
+            var locked = (await repo.RowAsync(me.TenantId, me.CompanyId, id, forUpdate: true))!;
+            if (locked.Status != "ACTIVE") throw new BusinessRuleException("EQUIPMENT_DISPOSED", "Thiết bị đã thanh lý.");
+            if (locked.Condition == "IN_USE") throw new BusinessRuleException("EQUIPMENT_IN_USE", "Thiết bị đang điều động – thu hồi trước khi thanh lý.");
+            var no = await numbering.NextAsync("EQUIPMENT_DISPOSAL", "TLTS");
+            var did = await repo.InsertDisposalAsync(me.TenantId, me.CompanyId, id, no, date, method, input.BuyerPartnerId, proceeds, cost, original, acc,
+                original - acc, reason, members, me.UserId);
             await repo.SetStateAsync(id, "DISPOSED", "DISPOSED", null, me.UserId);
-            await audit.WriteAsync("DISPOSE", "eqp.Equipment", id, new { row.Status }, new { Status = "DISPOSED", reason });
+            await repo.SetWarehouseAsync(id, null, me.UserId);
+            await audit.WriteAsync("DISPOSE", "eqp.Equipment", id, new { row.Status, row.CurrentWarehouseId },
+                new { Status = "DISPOSED", disposalId = did, no, method, date, proceeds, cost, bookValue = original - acc, reason });
         });
-        return (await repo.GetAsync(me.TenantId, id))!;
+        return await LoadAsync(id);
+    }
+
+    /// <summary>Moves an asset that is not on a project into a warehouse (or from one warehouse to another).</summary>
+    public async Task<EquipmentDetail> TransferAsync(long id, TransferInput input)
+    {
+        var row = await ManageAsync(id);
+        if (row.Condition == "IN_USE") throw new BusinessRuleException("EQUIPMENT_IN_USE", "Thiết bị đang điều động – thu hồi về kho thay vì chuyển kho.");
+        await WarehouseCheckAsync(input.WarehouseId);
+        if (row.CurrentWarehouseId == input.WarehouseId) throw ValidationException.For("warehouseId", "Thiết bị đang ở kho này.");
+        var date = input.TransferDate ?? clock.Today;
+        if (date > clock.Today) throw ValidationException.For("transferDate", "Ngày chuyển không được ở tương lai.");
+        var note = AdminService.Optional(input.Note, "note", 500);
+        await db.InTransactionAsync(async () =>
+        {
+            var locked = (await repo.RowAsync(me.TenantId, me.CompanyId, id, forUpdate: true))!;
+            if (locked.Condition == "IN_USE") throw new BusinessRuleException("EQUIPMENT_IN_USE", "Thiết bị đang điều động.");
+            if (await repo.LastMoveDateAsync(id) is { } last && date < last)
+                throw ValidationException.For("transferDate", $"Ngày chuyển phải từ {last:dd/MM/yyyy} (lần di chuyển gần nhất).");
+            await repo.InsertTransferAsync(me.TenantId, id, locked.CurrentWarehouseId is null ? "RECEIVE" : "TRANSFER", locked.CurrentWarehouseId, input.WarehouseId,
+                null, date, note, me.UserId);
+            await repo.SetWarehouseAsync(id, input.WarehouseId, me.UserId);
+            await audit.WriteAsync("TRANSFER", "eqp.Equipment", id, new { locked.CurrentWarehouseId }, new { input.WarehouseId, date, note });
+        });
+        return await LoadAsync(id);
     }
 
     public async Task<EquipmentDetail> AssignAsync(long id, AssignInput input)
@@ -174,9 +298,10 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
                 throw ValidationException.For("fromDate", $"Ngày điều động phải từ {last:dd/MM/yyyy} (lần thu hồi gần nhất).");
             var aid = await repo.InsertAssignmentAsync(me.TenantId, id, input, from, me.UserId);
             await repo.SetStateAsync(id, "IN_USE", locked.Status, input.ProjectId, me.UserId);
+            await repo.SetWarehouseAsync(id, null, me.UserId);
             await audit.WriteAsync("ASSIGN", "eqp.Equipment", id, new { locked.Condition }, new { assignmentId = aid, input.ProjectId, from });
         });
-        return (await repo.GetAsync(me.TenantId, id))!;
+        return await LoadAsync(id);
     }
 
     public async Task<EquipmentDetail> ReturnAsync(long id, ReturnInput input)
@@ -189,14 +314,20 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
         if (to > clock.Today) throw ValidationException.For("toDate", "Ngày thu hồi không được ở tương lai.");
         var condition = input.Condition ?? "AVAILABLE";
         if (!EquipmentValues.ManualConditions.Contains(condition)) throw ValidationException.For("condition", "Tình trạng không hợp lệ.");
+        if (input.WarehouseId is { } w) await WarehouseCheckAsync(w);
         await db.InTransactionAsync(async () =>
         {
             await repo.RowAsync(me.TenantId, me.CompanyId, id, forUpdate: true);
             await repo.ReturnAssignmentAsync(a.Id, to, me.UserId);
             await repo.SetStateAsync(id, condition, row.Status, null, me.UserId);
+            if (input.WarehouseId is { } wh)
+            {
+                await repo.SetWarehouseAsync(id, wh, me.UserId);
+                await repo.InsertTransferAsync(me.TenantId, id, "RETURN", null, wh, a.ProjectId, to, null, me.UserId);
+            }
             await audit.WriteAsync("RETURN", "eqp.Equipment", id, new { row.Condition, a.ProjectId }, new { condition, to });
         });
-        return (await repo.GetAsync(me.TenantId, id))!;
+        return await LoadAsync(id);
     }
 
     public async Task<EquipmentDetail> LogUsageAsync(long id, UsageInput input)
@@ -215,7 +346,7 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
             await repo.InsertUsageAsync(me.TenantId, id, a.ProjectId, date, clean, me.UserId);
             await audit.WriteAsync("USAGE", "eqp.Equipment", id, null, clean with { UsageDate = date });
         });
-        return (await repo.GetAsync(me.TenantId, id))!;
+        return await LoadAsync(id);
     }
 
     public async Task<EquipmentDetail> PlanMaintenanceAsync(long id, MaintenanceInput input)
@@ -231,7 +362,7 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
             var mid = await repo.InsertMaintenanceAsync(me.TenantId, id, row.CurrentProjectId, clean, me.UserId);
             await audit.WriteAsync("PLAN_MAINTENANCE", "eqp.Maintenance", mid, null, clean);
         });
-        return (await repo.GetAsync(me.TenantId, id))!;
+        return await LoadAsync(id);
     }
 
     public async Task<EquipmentDetail> CompleteMaintenanceAsync(long maintenanceId, CompleteMaintenanceInput input)
@@ -250,7 +381,7 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
                 throw new ConflictException("Lịch bảo dưỡng vừa thay đổi.", "CONCURRENCY_CONFLICT");
             await audit.WriteAsync("COMPLETE", "eqp.Maintenance", maintenanceId, new { m.Status }, input);
         });
-        return (await repo.GetAsync(me.TenantId, m.EquipmentId))!;
+        return await LoadAsync(m.EquipmentId);
     }
 
     public async Task<EquipmentDetail> CancelMaintenanceAsync(long maintenanceId)
@@ -265,7 +396,7 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
                 throw new ConflictException("Lịch bảo dưỡng vừa thay đổi.", "CONCURRENCY_CONFLICT");
             await audit.WriteAsync("CANCEL", "eqp.Maintenance", maintenanceId, new { m.Status }, new { Status = "CANCELLED" });
         });
-        return (await repo.GetAsync(me.TenantId, m.EquipmentId))!;
+        return await LoadAsync(m.EquipmentId);
     }
 
     /// <summary>Operating cost of a project the equipment worked on (assigned on that date); posted to the project ledger as INCURRED.</summary>
@@ -288,7 +419,7 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
                 Ledger.SourceEquipment, cid, cid, $"{row.EquipmentCode}: {input.CostType}{(clean.Description is null ? "" : " – " + clean.Description)}")]);
             await audit.WriteAsync("ADD_COST", "eqp.OperatingCost", cid, null, clean);
         });
-        return (await repo.GetAsync(me.TenantId, id))!;
+        return await LoadAsync(id);
     }
 
     public async Task<EquipmentDetail> ReverseCostAsync(long costId, ReasonInput input)
@@ -305,7 +436,7 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
                 throw new ConflictException("Chi phí đã được đảo.", "ALREADY_REVERSED");
             await audit.WriteAsync("REVERSE", "eqp.OperatingCost", costId, null, new { reason });
         });
-        return (await repo.GetAsync(me.TenantId, c.EquipmentId))!;
+        return await LoadAsync(c.EquipmentId);
     }
 
     private async Task<EquipmentRow> ManageAsync(long id)
@@ -325,6 +456,13 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
             throw new BusinessRuleException("PROJECT_NOT_OPEN", "Dự án không ở trạng thái nhận thiết bị.");
     }
 
+    private async Task WarehouseCheckAsync(long warehouseId)
+    {
+        var w = await repo.WarehouseAsync(me.TenantId, me.CompanyId, warehouseId) ?? throw ValidationException.For("warehouseId", "Kho không tồn tại.");
+        if (w.Status != "ACTIVE") throw ValidationException.For("warehouseId", "Kho đã đóng.");
+        if (w.ProjectId is { } p) await authz.EnsureProjectAccessAsync(p, Permissions.Equipment.Manage);
+    }
+
     private async Task<EquipmentInput> ValidateAsync(EquipmentInput i)
     {
         if (!EquipmentValues.Types.Contains(i.EquipmentType)) throw ValidationException.For("equipmentType", "Loại thiết bị không hợp lệ.");
@@ -336,6 +474,17 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
         if (i.ResidualValue > (i.PurchaseCost ?? 0) && i.PurchaseCost is not null) throw ValidationException.For("residualValue", "Giá trị thu hồi không vượt nguyên giá.");
         if (i.UsefulLifeMonths is <= 0 or > 1200) throw ValidationException.For("usefulLifeMonths", "Thời gian sử dụng không hợp lệ.");
         if (i.PurchaseDate is { } d && d > clock.Today) throw ValidationException.For("purchaseDate", "Ngày mua không được ở tương lai.");
+        if (i.ContractId is { } cid)
+        {
+            await authz.EnsurePermissionAsync(Permissions.Contract.View);
+            var c = await repo.ContractAsync(me.TenantId, me.CompanyId, cid) ?? throw ValidationException.For("contractId", "Hợp đồng không tồn tại.");
+            await authz.EnsureProjectAccessAsync(c.ProjectId, Permissions.Contract.View);
+            if (c.Status == ContractStatus.Cancelled) throw ValidationException.For("contractId", "Hợp đồng đã hủy.");
+            if (i.OwnershipType == "OWNED" && c.ContractType != "SUPPLY")
+                throw ValidationException.For("contractId", "Tài sản tự có gắn với hợp đồng cung cấp (mua thiết bị).");
+            if (i.OwnershipType != "OWNED" && (c.ContractType != "EQUIPMENT_RENTAL" || c.PartnerId != i.OwnerPartnerId))
+                throw ValidationException.For("contractId", "Thiết bị thuê gắn với hợp đồng thuê thiết bị của chính bên cho thuê.");
+        }
         var code = AdminService.Optional(i.EquipmentCode, "equipmentCode", 50)?.ToUpperInvariant();
         if (code is not null && !System.Text.RegularExpressions.Regex.IsMatch(code, "^[A-Z0-9][A-Z0-9._-]*$"))
             throw ValidationException.For("equipmentCode", "Mã thiết bị chỉ gồm chữ, số, dấu chấm, gạch.");

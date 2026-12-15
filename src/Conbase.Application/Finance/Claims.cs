@@ -460,7 +460,8 @@ public sealed class SettlementService(IClaimRepository repo, IAcceptanceReposito
 }
 
 public sealed class SettlementHandler(IClaimRepository repo, IAcceptanceRepository contracts, IContractRepository contractRepo, IFinanceRepository finance,
-    LedgerPoster ledger, IAuditService audit, ICurrentUser me, IAuthorizationService authz, INumberingService numbering) : IWorkflowDocumentHandler
+    LedgerPoster ledger, IAuditService audit, ICurrentUser me, IAuthorizationService authz, INumberingService numbering, ILiquidationRepository liquidations)
+    : IWorkflowDocumentHandler
 {
     public string DocumentType => DocumentTypes.FinalSettlement;
 
@@ -498,6 +499,8 @@ public sealed class SettlementHandler(IClaimRepository repo, IAcceptanceReposito
         }
         await repo.UpsertLiquidationAsync(s.TenantId, c.Id, s.SettlementDate, f.AcceptedValue, f.Settled, f.RetentionHeld,
             await repo.LiquidationNoteAsync(c.Id), "APPROVED", me.UserId);
+        if (await liquidations.RowAsync(c.Id) is { LiquidationNo: null } liq)
+            await liquidations.SetNumberIfMissingAsync(liq.Id, await numbering.NextAsync("LIQUIDATION", "BBTL"), me.UserId);
         await repo.SetSettlementStatusAsync(s.Id, "APPROVED", me.UserId);
         await contractRepo.SetStatusAsync(c.Id, ContractStatus.Liquidated, me.UserId);
         await audit.WriteAsync("APPROVE", "acp.FinalSettlement", s.Id, new { s.Status },

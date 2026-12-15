@@ -342,14 +342,14 @@ async function pick(page, label, text, option) {
   await shot(mp, 'p2-m1-portal');
   await mp.getByRole('list', { name: 'Yêu cầu báo giá được mời' }).getByText(`Thép móng khu A ${run}`).click();
   await mp.getByText('Báo giá đã gửi').waitFor(); await shot(mp, 'p2-m2-portal-rfq', true);
-  const overflow = await mp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const overflow = (await mp.evaluate(() => document.documentElement.scrollWidth)) - mp.viewportSize().width;
   if (overflow > 1) problems.push(`portal mobile horizontal overflow ${overflow}px`);
   const mi = await browser.newContext({ ...devices['iPhone 13'], locale: 'vi-VN' });
   const mip = await mi.newPage(); watch(mip, 'mobile-internal');
   await login(mip, ADMIN, ADMIN_PASS); await mip.getByRole('heading', { name: 'Bảng điều khiển' }).waitFor();
   await mip.goto(rfqUrl); await mip.getByText('Đã chọn NCC').first().waitFor(); await shot(mip, 'p2-m3-rfq', true);
   await mip.goto(`${BASE}/materials`); await mip.waitForLoadState('networkidle'); await shot(mip, 'p2-m4-materials');
-  const o2 = await mip.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const o2 = (await mip.evaluate(() => document.documentElement.scrollWidth)) - mip.viewportSize().width;
   if (o2 > 1) problems.push(`internal mobile horizontal overflow ${o2}px`);
   step('mobile screens');
 

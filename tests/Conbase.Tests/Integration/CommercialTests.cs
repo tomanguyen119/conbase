@@ -424,6 +424,19 @@ public class TenderAndEstimateTests(ConbaseFactory f)
         Assert.Equal("WON", (await admin.OkAsync(admin.GetAsync<OpportunityDetail>($"/api/crm/opportunities/{opp.Id}"))).Stage);
         var pipeline = await admin.OkAsync(admin.GetAsync<List<PipelineStage>>("/api/crm/pipeline"));
         Assert.Contains(pipeline, s => s.Stage == "WON" && s.Count >= 1);
+
+        // V046: every status change is in the package history; the result appears in the results history
+        var history = await admin.OkAsync(admin.GetAsync<List<TenderHistoryDto>>($"/api/tenders/{tender.Id}/history"));
+        Assert.Equal(["PREPARING", "PRICE_APPROVAL", "PREPARING", "SUBMITTED", "WON"], history.Select(h => h.ToStatus));
+        Assert.Equal(266_000_000m, history.Single(h => h.ToStatus == "SUBMITTED").BidPrice);
+        Assert.Equal(new DateOnly(2026, 12, 1), history.Last().ResultDate);
+        Assert.All(history, h => Assert.False(h.IsBackfill));
+        var report = await admin.OkAsync(admin.GetAsync<TenderResultsReport>($"/api/tenders/results?from=2026-12-01&to=2026-12-01&investorPartnerId={customer.Id}"));
+        var row = Assert.Single(report.Packages);
+        Assert.Equal((tender.Id, "WON", 1), (row.Id, row.Status, row.CompetitorCount));
+        Assert.Equal((1, 1, 0, 100m), (report.Summary.Finished, report.Summary.Won, report.Summary.Lost, report.Summary.WinRate));
+        Assert.Equal("Nhà thầu X", Assert.Single(report.Competitors).CompetitorName);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.GetAsync<TenderResultsReport>("/api/tenders/results?from=2026-12-02&to=2026-12-01")).Status);
     }
 
     [Fact]

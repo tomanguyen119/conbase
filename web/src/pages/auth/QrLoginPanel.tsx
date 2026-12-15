@@ -28,17 +28,20 @@ export function QrLoginPanel({ tenantCode, onDone, onError }: { tenantCode?: str
   finish.current = onDone;
   const active = status === 'PENDING' || status === 'SCANNED';
 
-  const start = useCallback(async () => {
+  /** A code that arrives after its panel was torn down (React StrictMode re-mount, tenant changed mid-request) is cancelled, never shown. */
+  const start = useCallback(async (disposed?: () => boolean) => {
     onError(undefined); setStatus('STARTING'); setQr(null);
     try {
       const r = await signInApi.qrStart(tenantCode);
+      if (disposed?.()) { void signInApi.qrCancel(r.pollSecret).catch(() => undefined); return; }
       live.current = r.pollSecret; setQr(r); setStatus('PENDING'); setLeft(r.expiresInSeconds);
     } catch (e) { onError(e instanceof HttpError ? e.message : 'Không tạo được mã QR.'); setStatus('EXPIRED'); }
   }, [tenantCode, onError]);
 
   useEffect(() => {
-    void start();
-    return () => { const s = live.current; live.current = null; if (s) void signInApi.qrCancel(s).catch(() => undefined); };
+    let disposed = false;
+    void start(() => disposed);
+    return () => { disposed = true; const s = live.current; live.current = null; if (s) void signInApi.qrCancel(s).catch(() => undefined); };
   }, [start]);
 
   useEffect(() => {
@@ -76,7 +79,7 @@ export function QrLoginPanel({ tenantCode, onDone, onError }: { tenantCode?: str
           : ended || !qr ? (
             <>
               <Alert tone="info" className="w-full">{ended ?? 'Không tạo được mã QR.'}</Alert>
-              <Button variant="secondary" icon={<RefreshCw className="h-4 w-4" />} onClick={start}>Tạo mã mới</Button>
+              <Button variant="secondary" icon={<RefreshCw className="h-4 w-4" />} onClick={() => void start()}>Tạo mã mới</Button>
             </>
           ) : (
             <>

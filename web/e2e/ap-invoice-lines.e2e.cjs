@@ -202,7 +202,7 @@ const idFrom = (page, seg) => Number(new URL(page.url()).pathname.split(`/${seg}
   for (const [url, name] of [[`/ap-invoices/${invId}`, 'hd-m1-detail'], [`/po-matching/${po.id}`, 'hd-m2-po-matching']]) {
     await mp.goto(BASE + url);
     await mp.waitForLoadState('networkidle');
-    const over = await mp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    const over = (await mp.evaluate(() => document.documentElement.scrollWidth)) - mp.viewportSize().width;
     if (over > 1) problems.push(`[mobile] horizontal overflow ${over}px on ${url}`);
     await shot(mp, name, true);
   }
