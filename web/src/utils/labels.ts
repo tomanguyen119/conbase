@@ -172,7 +172,7 @@ export const ledgerCategory: Record<string, string> = { COST: 'Chi phí', REVENU
 export const ledgerSource: Record<string, string> = {
   PO: 'Đơn mua hàng', CONTRACT: 'Hợp đồng', VARIATION: 'Phát sinh', STOCK: 'Chứng từ kho', EQUIPMENT: 'Thiết bị', ACCEPTANCE: 'Nghiệm thu',
   PAYMENT: 'Lệnh chi', RECEIPT: 'Thu tiền', RECEIPT_VOUCHER: 'Phiếu thu', LABOR: 'Chi phí nhân công', SETTLEMENT: 'Quyết toán',
-  AP_INVOICE: 'Hóa đơn mua vào', EXPENSE: 'Phiếu chi phí', AR_INVOICE: 'Hóa đơn bán ra',
+  AP_INVOICE: 'Hóa đơn mua vào', EXPENSE: 'Phiếu chi phí', AR_INVOICE: 'Hóa đơn bán ra', CASH_VOUCHER: 'Phiếu chi khác',
 };
 
 // ---- phase 4: warehouse, construction, equipment ----
@@ -258,6 +258,9 @@ export const cashVoucherCategoryOut: Record<string, string> = {
   OTHER_OUT: 'Chi khác', TRANSFER: 'Chuyển tiền nội bộ',
 };
 export const cashVoucherCategory: Record<string, string> = { ...cashVoucherCategoryIn, ...cashVoucherCategoryOut };
+/** Other payments whose cost can be charged to projects (V044) – same list as the server. */
+export const allocatableCategories = ['BANK_FEE', 'LOAN_REPAY', 'TAX', 'SALARY', 'OTHER_OUT'];
+export const cashCountStatus: L = { RECORDED: { label: 'Đã lập', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' } };
 export const statementLineStatus: L = { UNMATCHED: { label: 'Chưa ghép', tone: 'warning' }, MATCHED: { label: 'Đã ghép', tone: 'success' }, IGNORED: { label: 'Bỏ qua', tone: 'neutral' } };
 export const statementMatchMethod: Record<string, string> = { REF: 'tự ghép theo số tham chiếu', DATE_AMT: 'tự ghép theo ngày và số tiền', MANUAL: 'ghép tay', CREATED: 'ghi từ dòng sao kê' };
 export const planStatus: L = {

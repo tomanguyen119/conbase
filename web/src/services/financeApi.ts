@@ -1,6 +1,6 @@
 import { http } from './http';
 import type {
-  CashVoucherDetail, CashVoucherInput, CashVoucherListItem, CashVoucherSummary, ListParams, PagedResult } from '../types/api';
+  CashCountDetail, CashCountInput, CashCountListItem, CashVoucherAllocationLine, CashVoucherDetail, CashVoucherInput, CashVoucherListItem, CashVoucherSummary, ListParams, PagedResult } from '../types/api';
 import type {
   AcceptanceDetail, AcceptanceInput, ArInvoiceDetail, ArInvoiceInput, ArInvoiceListItem, ArInvoiceSummary, UninvoicedClaim, AcceptanceListItem, ApInvoiceDetail, ApInvoiceInput, ApInvoiceListItem, ApInvoiceMatchesInput, PoLineForInvoice,
   BankAccountDto, BankAccountInput, BankBook, BankTxnDto, BankTxnInput,
@@ -187,4 +187,12 @@ export const cashVoucherApi = {
   get: (id: number) => http.get<CashVoucherDetail>(`/api/cash-vouchers/${id}`),
   create: (i: CashVoucherInput) => http.post<CashVoucherDetail>('/api/cash-vouchers', i),
   cancel: (id: number, reason: string) => http.post<CashVoucherDetail>(`/api/cash-vouchers/${id}/cancel`, { reason }),
+  allocate: (id: number, lines: CashVoucherAllocationLine[]) => http.put<CashVoucherDetail>(`/api/cash-vouchers/${id}/allocations`, { lines }),
+};
+
+export const cashCountApi = {
+  list: (p: ListParams) => http.get<PagedResult<CashCountListItem>>('/api/cash-counts', p),
+  get: (id: number) => http.get<CashCountDetail>(`/api/cash-counts/${id}`),
+  create: (i: CashCountInput) => http.post<CashCountDetail>('/api/cash-counts', i),
+  cancel: (id: number, reason: string) => http.post<CashCountDetail>(`/api/cash-counts/${id}/cancel`, { reason }),
 };

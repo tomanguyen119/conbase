@@ -111,4 +111,23 @@ public sealed class CashVoucherRepository(IDbSession db) : RepositoryBase(db), I
                    UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
             WHERE Id = @id AND Status = N'POSTED' AND IsDeleted = 0
             """, new { id, reason, userId }) == 1;
+
+    public async Task<IReadOnlyList<CashVoucherAllocationDto>> AllocationsAsync(long voucherId) =>
+        (await QueryAsync<CashVoucherAllocationDto>("""
+            SELECT a.Id, a.ProjectId, p.ProjectCode, p.ProjectName, a.CostCodeId, c.CostCode, c.CostName, a.Amount, a.Note
+            FROM pay.CashVoucherAllocation a JOIN prj.Project p ON p.Id = a.ProjectId LEFT JOIN est.CostCode c ON c.Id = a.CostCodeId
+            WHERE a.VoucherId = @voucherId ORDER BY a.Id
+            """, new { voucherId })).ToList();
+
+    public async Task<IReadOnlyList<long>> ReplaceAllocationsAsync(long voucherId, IReadOnlyList<CashVoucherAllocationLine> lines, long userId)
+    {
+        await ExecAsync("DELETE FROM pay.CashVoucherAllocation WHERE VoucherId = @voucherId", new { voucherId });
+        var ids = new List<long>(lines.Count);
+        foreach (var l in lines)
+            ids.Add(await ScalarAsync<long>("""
+                INSERT pay.CashVoucherAllocation(VoucherId, ProjectId, CostCodeId, Amount, Note, CreatedBy) OUTPUT inserted.Id
+                VALUES (@voucherId, @ProjectId, @CostCodeId, @Amount, @Note, @userId)
+                """, new { voucherId, l.ProjectId, l.CostCodeId, l.Amount, l.Note, userId }));
+        return ids;
+    }
 }

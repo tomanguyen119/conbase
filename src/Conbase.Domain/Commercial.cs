@@ -209,4 +209,6 @@ public static class Ledger
     public const string SourceArInvoice = "AR_INVOICE";
     /// <summary>Receipt voucher (phiếu thu): money received, one SETTLED revenue line per receivable it settles (source line = the allocation).</summary>
     public const string SourceReceiptVoucher = "RECEIPT_VOUCHER";
+    /// <summary>Other payment (phiếu chi khác: bank fee, loan interest, tax…) charged to a project: COST INCURRED + SETTLED (source line = the allocation).</summary>
+    public const string SourceCashVoucher = "CASH_VOUCHER";
 }

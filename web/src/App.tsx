@@ -145,6 +145,9 @@ const BankAccountDetailPage = lazy(() => import('./pages/finance/BankPages').the
 const CashVoucherListPage = lazy(() => import('./pages/finance/CashVoucherPages'));
 const CashVoucherDetailPage = lazy(() => import('./pages/finance/CashVoucherPages').then(m => ({ default: m.CashVoucherDetailPage })));
 const CashVoucherPrintPage = lazy(() => import('./pages/finance/CashVoucherPages').then(m => ({ default: m.CashVoucherPrintPage })));
+const CashCountListPage = lazy(() => import('./pages/finance/CashCountPages'));
+const CashCountDetailPage = lazy(() => import('./pages/finance/CashCountPages').then(m => ({ default: m.CashCountDetailPage })));
+const CashCountPrintPage = lazy(() => import('./pages/finance/CashCountPages').then(m => ({ default: m.CashCountPrintPage })));
 const BankBookPage = lazy(() => import('./pages/finance/BankBookPages').then(m => ({ default: m.BankBookPage })));
 const BankBookPrintPage = lazy(() => import('./pages/finance/BankBookPages').then(m => ({ default: m.BankBookPrintPage })));
 const BankStatementListPage = lazy(() => import('./pages/finance/BankStatementPages').then(m => ({ default: m.BankStatementListPage })));
@@ -224,6 +227,7 @@ const router = createBrowserRouter([
       // printable documents: no application layout (internal accounts with the permission; the API enforces both)
       { path: 'print/receipt-vouchers/:id', element: S(<PrintOnly perm={P.fin.receivableView}><ReceiptVoucherPrintPage /></PrintOnly>) },
       { path: 'print/cash-vouchers/:id', element: S(<PrintOnly perm={P.pay.bankView}><CashVoucherPrintPage /></PrintOnly>) },
+      { path: 'print/cash-counts/:id', element: S(<PrintOnly perm={P.pay.bankView}><CashCountPrintPage /></PrintOnly>) },
       { path: 'print/bank-accounts/:id/book', element: S(<PrintOnly perm={P.pay.bankView}><BankBookPrintPage /></PrintOnly>) }, {
       path: 'portal',
       element: <PortalOnly />,
@@ -330,6 +334,8 @@ const router = createBrowserRouter([
         { path: 'bank-accounts/:id/book', element: S(<Gate perm={P.pay.bankView}><BankBookPage /></Gate>) },
         { path: 'cash-vouchers', element: S(<Gate perm={P.pay.bankView}><CashVoucherListPage /></Gate>) },
         { path: 'cash-vouchers/:id', element: S(<Gate perm={P.pay.bankView}><CashVoucherDetailPage /></Gate>) },
+        { path: 'cash-counts', element: S(<Gate perm={P.pay.bankView}><CashCountListPage /></Gate>) },
+        { path: 'cash-counts/:id', element: S(<Gate perm={P.pay.bankView}><CashCountDetailPage /></Gate>) },
         { path: 'bank-statements', element: S(<Gate perm={P.pay.bankView}><BankStatementListPage /></Gate>) },
         { path: 'bank-statements/:id', element: S(<Gate perm={P.pay.bankView}><BankStatementDetailPage /></Gate>) },
         { path: 'payment-plans', element: S(<Gate perm={P.pay.planView}><PaymentPlanListPage /></Gate>) },

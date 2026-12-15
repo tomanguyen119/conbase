@@ -1,6 +1,7 @@
 using Conbase.Application.Abstractions;
 using Conbase.Application.Admin;
 using Conbase.Application.Contracts;
+using Conbase.Application.Purchasing;
 using Conbase.Domain;
 using Conbase.Shared;
 
@@ -20,6 +21,8 @@ public static class CashVoucherCategory
     public static readonly string[] In = ["INTEREST", "LOAN_IN", "CAPITAL", "DEPOSIT_RETURN", "TAX_REFUND", "ASSET_SALE", "OTHER_IN"];
     public static readonly string[] Out = ["BANK_FEE", "LOAN_REPAY", "TAX", "SALARY", "DEPOSIT", "OTHER_OUT", Transfer];
     public static bool Valid(string direction, string category) => (direction == "IN" ? In : Out).Contains(category);
+    /// <summary>Payments whose cost may be charged to projects (bank fees, loan interest, taxes and fees, salaries, other).</summary>
+    public static readonly string[] Allocatable = ["BANK_FEE", "LOAN_REPAY", "TAX", "SALARY", "OTHER_OUT"];
 }
 
 public sealed class CashVoucherQuery : ListQuery
@@ -51,15 +54,31 @@ public sealed record CashVoucherDetail(long Id, string VoucherNo, DateOnly Vouch
     string CurrencyCode)
 {
     public IReadOnlyList<CashVoucherTxnDto> Transactions { get; init; } = [];
+    /// <summary>Parts of the payment charged to projects (V044); the rest is a company-level cost.</summary>
+    public IReadOnlyList<CashVoucherAllocationDto> Allocations { get; init; } = [];
+    /// <summary>The cash count (biên bản kiểm kê quỹ) whose difference this voucher settles.</summary>
+    public long? CashCountId { get; init; }
+    public string? CashCountNo { get; init; }
     public bool CanManage { get; init; }
+    public bool CanAllocate => Status == CashVoucherStatus.Posted && Direction == "OUT" && CashVoucherCategory.Allocatable.Contains(Category);
 }
+
+public sealed record CashVoucherAllocationDto(long Id, long ProjectId, string ProjectCode, string ProjectName, long? CostCodeId, string? CostCode,
+    string? CostName, decimal Amount, string? Note);
+public sealed record CashVoucherAllocationLine(long ProjectId, long? CostCodeId, decimal Amount, string? Note);
+/// <summary>The new allocation of the voucher (replaces the earlier one); empty = the whole payment stays a company-level cost.</summary>
+public sealed record CashVoucherAllocationInput(IReadOnlyList<CashVoucherAllocationLine>? Lines);
 
 /// <summary>
 /// An other receipt / payment. <c>TargetAccountId</c> only for category TRANSFER (OUT): the money goes into that own account. <c>StatementLineId</c>:
 /// the bank statement line the money comes from – date, amount and account must equal the line's.
 /// </summary>
 public sealed record CashVoucherInput(string Direction, string Category, long BankAccountId, long? TargetAccountId, DateOnly? VoucherDate, decimal Amount,
-    long? PartnerId, string? PersonName, string? Reference, string? Description, string? OriginalDocs, long? StatementLineId = null);
+    long? PartnerId, string? PersonName, string? Reference, string? Description, string? OriginalDocs, long? StatementLineId = null)
+{
+    /// <summary>The cash count whose difference the voucher settles (V044): OTHER_IN for a surplus, OTHER_OUT for a shortage, amount = the difference.</summary>
+    public long? CashCountId { get; init; }
+}
 
 // persistence
 public sealed record CashVoucherRow(long Id, long CompanyId, string VoucherNo, string Direction, string Category, long BankAccountId, long? TargetAccountId,
@@ -77,6 +96,9 @@ public interface ICashVoucherRepository
     Task<long> InsertAsync(long tenantId, long companyId, string no, CashVoucherNew v, long userId);
     Task<IReadOnlyList<CashVoucherTxnRow>> TransactionsAsync(long voucherId);
     Task<bool> SetCancelledAsync(long id, string reason, long userId);
+    Task<IReadOnlyList<CashVoucherAllocationDto>> AllocationsAsync(long voucherId);
+    /// <summary>Deletes the voucher's allocation rows and inserts the new ones; returns the new ids in input order.</summary>
+    Task<IReadOnlyList<long>> ReplaceAllocationsAsync(long voucherId, IReadOnlyList<CashVoucherAllocationLine> lines, long userId);
 }
 
 /// <summary>
@@ -88,8 +110,10 @@ public interface ICashVoucherRepository
 /// </summary>
 public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepository finance, IContractRepository contracts, ICurrentUser me,
     IAuthorizationService authz, IDbSession db, IAuditService audit, INumberingService numbering, IAdminRepository admin, IClock clock,
-    StatementLineLink statementLines)
+    StatementLineLink statementLines, ICashCountRepository counts, IBudgetRepository budgets, LedgerPoster ledger)
 {
+    public const int MaxAllocationLines = 50;
+
     public async Task<PagedResult<CashVoucherListItem>> ListAsync(CashVoucherQuery q)
     {
         await ValidateQueryAsync(q);
@@ -157,6 +181,23 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
             if (direction == "OUT" && source.Balance - input.Amount < 0)
                 throw new BusinessRuleException("INSUFFICIENT_BALANCE", $"Số dư tài khoản {source.AccountCode} ({source.Balance:N0}) không đủ để chi.");
 
+            CashCountRow? count = null;
+            if (input.CashCountId is { } countId)
+            {
+                count = await counts.RowAsync(me.TenantId, countId, forUpdate: true);
+                if (count is null || count.CompanyId != me.CompanyId) throw ValidationException.For("cashCountId", "Biên bản kiểm kê không tồn tại.");
+                if (count.Status != CashCountStatus.Recorded || count.SettlementVoucherId is not null)
+                    throw new BusinessRuleException("CASH_COUNT_SETTLED", $"Biên bản {count.CountNo} đã hủy hoặc đã xử lý chênh lệch.");
+                if (count.BankAccountId != source.Id || target is not null)
+                    throw ValidationException.For("bankAccountId", "Phiếu xử lý chênh lệch phải ghi vào đúng quỹ đã kiểm kê.");
+                if (count.Difference == 0) throw new BusinessRuleException("CASH_COUNT_NO_DIFFERENCE", "Biên bản không có chênh lệch.");
+                var (dir, cat) = count.Difference > 0 ? ("IN", "OTHER_IN") : ("OUT", "OTHER_OUT");
+                if (direction != dir || category != cat || input.Amount != Math.Abs(count.Difference))
+                    throw ValidationException.For("amount", count.Difference > 0
+                        ? $"Thừa quỹ: lập phiếu thu khác (thu khác) đúng {count.Difference:N0}."
+                        : $"Thiếu quỹ: lập phiếu chi khác (chi khác) đúng {-count.Difference:N0}.");
+            }
+
             var sides = new List<(long, string)> { (source.Id, direction) };
             if (target is not null) sides.Add((target.Id, "IN"));
             var line = input.StatementLineId is { } lineId ? await statementLines.LockAsync(lineId, sides, input.Amount, date, "voucherDate") : null;
@@ -179,9 +220,10 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
                     $"{no} – {description}", $"Chuyển từ {source.AccountCode}", reference ?? no, reference,
                     line is not null && line.BankAccountId == target.Id ? "STATEMENT_IMPORT" : "MANUAL", null, null) { CashVoucherId = voucherId }, me.UserId);
             if (line is not null) await statementLines.LinkAsync(line, line.BankAccountId == source.Id ? txnId : targetTxnId!.Value);
+            if (count is not null) await counts.SetSettlementAsync(count.Id, voucherId, me.UserId);
             await audit.WriteAsync("CREATE", "pay.CashVoucher", voucherId, null,
                 new { no, direction, category, account = source.AccountCode, target = target?.AccountCode, date, input.Amount, input.PartnerId, reference,
-                      txnId, targetTxnId, statementLineId = line?.Id });
+                      txnId, targetTxnId, statementLineId = line?.Id, cashCountId = count?.Id });
             return voucherId;
         });
         return await DetailAsync(id);
@@ -213,8 +255,62 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
             foreach (var t in txns) await finance.VoidTransactionAsync(t.Id, me.UserId);
             if (!await repo.SetCancelledAsync(id, why, me.UserId))
                 throw new ConflictException("Chứng từ vừa thay đổi trạng thái. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
+            var reversed = (await repo.AllocationsAsync(id)).Count > 0
+                ? await ledger.ReverseAsync(v.CompanyId, Ledger.SourceCashVoucher, id, $"Hủy {v.VoucherNo}: {why}") : 0;
+            var countId = await counts.ClearSettlementAsync(id, me.UserId);
             await audit.WriteAsync("CANCEL", "pay.CashVoucher", id, new { v.Status },
-                new { Status = CashVoucherStatus.Cancelled, reason = why, voided = txns.Select(t => t.Id).ToList() });
+                new { Status = CashVoucherStatus.Cancelled, reason = why, voided = txns.Select(t => t.Id).ToList(), ledgerReversed = reversed, cashCountId = countId });
+        });
+        return await DetailAsync(id);
+    }
+
+    /// <summary>
+    /// Charges parts of a posted payment (bank fee, loan interest, tax, salary, other) to projects: each part is posted to the project ledger as COST
+    /// INCURRED and SETTLED (the money is already paid). A new allocation replaces the earlier one – its postings are reversed first, so the ledger
+    /// keeps the full history. The total may be less than the voucher (the rest stays a company-level cost), never more.
+    /// </summary>
+    public async Task<CashVoucherDetail> AllocateAsync(long id, CashVoucherAllocationInput input)
+    {
+        var row = await LoadAsync(id, Permissions.Payment.BankManage);
+        var lines = input.Lines ?? [];
+        if (row.Status != CashVoucherStatus.Posted) throw new BusinessRuleException("INVALID_STATUS", "Chứng từ đã hủy.");
+        if (row.Direction != "OUT" || !CashVoucherCategory.Allocatable.Contains(row.Category))
+            throw new BusinessRuleException("NOT_ALLOCATABLE", "Chỉ phân bổ phiếu chi phí ngân hàng, lãi vay, thuế / phí, lương hoặc chi khác cho dự án.");
+        if (lines.Count > MaxAllocationLines) throw ValidationException.For("lines", $"Tối đa {MaxAllocationLines} dòng phân bổ.");
+        var seen = new HashSet<(long, long?)>();
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var l = lines[i];
+            if (l.Amount <= 0 || l.Amount != decimal.Round(l.Amount, 0)) throw ValidationException.For($"lines[{i}].amount", "Số tiền phải > 0 và là số nguyên đồng.");
+            if (!seen.Add((l.ProjectId, l.CostCodeId))) throw ValidationException.For($"lines[{i}].projectId", "Dự án và mã chi phí bị lặp.");
+            if (l.Note is { Length: > 500 }) throw ValidationException.For($"lines[{i}].note", "Ghi chú tối đa 500 ký tự.");
+            var status = await contracts.ProjectStatusAsync(me.TenantId, me.CompanyId, l.ProjectId)
+                ?? throw ValidationException.For($"lines[{i}].projectId", "Dự án không tồn tại.");
+            if (status is not (ProjectStatus.Active or ProjectStatus.Planning or ProjectStatus.OnHold or ProjectStatus.Completed))
+                throw new BusinessRuleException("PROJECT_NOT_OPEN", "Dự án đã đóng – không ghi nhận chi phí mới.");
+            await authz.EnsureProjectAccessAsync(l.ProjectId, Permissions.Payment.BankManage);
+            if (l.CostCodeId is { } cc && !await budgets.CostCodeUsableAsync(me.TenantId, me.CompanyId, cc))
+                throw ValidationException.For($"lines[{i}].costCodeId", "Mã chi phí không hợp lệ.");
+        }
+        var total = lines.Sum(l => l.Amount);
+        if (total > row.Amount) throw ValidationException.For("lines", $"Tổng phân bổ ({total:N0}) vượt số tiền phiếu ({row.Amount:N0}).");
+        var clean = lines.Select(l => l with { Note = string.IsNullOrWhiteSpace(l.Note) ? null : l.Note.Trim() }).ToList();
+
+        await db.InTransactionAsync(async () =>
+        {
+            var v = (await repo.RowAsync(me.TenantId, id, forUpdate: true))!;
+            if (v.Status != CashVoucherStatus.Posted) throw new ConflictException("Chứng từ vừa thay đổi trạng thái. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
+            var before = await repo.AllocationsAsync(id);
+            if (before.Count == 0 && clean.Count == 0) return;
+            var reversed = before.Count > 0 ? await ledger.ReverseAsync(v.CompanyId, Ledger.SourceCashVoucher, id, $"Phân bổ lại {v.VoucherNo}") : 0;
+            var ids = await repo.ReplaceAllocationsAsync(id, clean, me.UserId);
+            var postings = clean.SelectMany((l, i) => new[] { Ledger.Incurred, Ledger.Settled }.Select(stage =>
+                new LedgerPosting(l.ProjectId, Ledger.Cost, stage, l.CostCodeId, null, l.Amount, Ledger.SourceCashVoucher, id, ids[i],
+                    $"{v.VoucherNo}{(l.Note is null ? "" : $" – {l.Note}")}"))).ToList();
+            await ledger.PostAsync(me.TenantId, v.CompanyId, postings);
+            await audit.WriteAsync("ALLOCATE", "pay.CashVoucher", id,
+                new { allocations = before.Select(a => new { a.ProjectId, a.CostCodeId, a.Amount }) },
+                new { allocations = clean, ledgerReversed = reversed, ledgerPosted = postings.Count });
         });
         return await DetailAsync(id);
     }
@@ -240,6 +336,13 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
     private async Task<CashVoucherDetail> DetailAsync(long id)
     {
         var d = (await repo.GetAsync(me.TenantId, id))!;
-        return d with { CanManage = await authz.HasPermissionAsync(Permissions.Payment.BankManage) };
+        var count = await counts.BySettlementAsync(id);
+        return d with
+        {
+            Allocations = await repo.AllocationsAsync(id),
+            CashCountId = count?.Id,
+            CashCountNo = count?.CountNo,
+            CanManage = await authz.HasPermissionAsync(Permissions.Payment.BankManage),
+        };
     }
 }

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Ban, Landmark, Printer } from 'lucide-react';
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Ban, FolderKanban, Landmark, Plus, Printer, Trash2 } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, Input, Modal, PageLoader, Select, Textarea } from '../../design-system';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
@@ -10,6 +10,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { LabelBadge } from '../../components/StatusBadge';
 import { StatCard } from '../../components/StatCard';
 import { PartnerPicker } from '../../components/PartnerPicker';
+import { ProjectPicker } from '../../components/EntityPicker';
 import { Can } from '../../components/Can';
 import { useListState } from '../../hooks/useListState';
 import { Info, today } from '../../modules/purchasing/shared';
@@ -19,6 +20,8 @@ import { amountInWords } from '../../modules/finance/receiptVouchers';
 import {
   cashVoucherErrors, categoriesOf, counterpartyOf, isTransfer, payingAccountOf, toInput, type CashVoucherForm,
 } from '../../modules/finance/cashVouchers';
+import { allocationErrors, allocationTotal, toAllocationLines, type AllocationRow } from '../../modules/finance/cashCounts';
+import { boqApi } from '../../services/commercialApi';
 import { cashVoucherApi } from '../../services/financeApi';
 import { useCrumb } from '../../stores/breadcrumbStore';
 import type { BankAccountDto, CashVoucherDetail, CashVoucherListItem } from '../../types/finance';
@@ -29,10 +32,13 @@ import { cashVoucherCategory, cashVoucherStatus, txnDirection } from '../../util
 const accountLabel = (b: BankAccountDto) => (b.accountType === 'CASH' ? `${b.accountCode} – Quỹ tiền mặt` : `${b.accountCode} – ${b.bankName} ${b.accountNo}`);
 const kindOf = (v: { direction: string; category: string }) => (v.category === 'TRANSFER' ? 'Chuyển nội bộ' : v.direction === 'IN' ? 'Thu khác' : 'Chi khác');
 
-/** A voucher recorded from a bank statement line: account, direction, date and amount are the line's. */
+/**
+ * A voucher recorded from a bank statement line (account, direction, date and amount are the line's) or settling the difference of a cash count
+ * (also its category: other receipt of a surplus, other payment of a shortage).
+ */
 export interface CashVoucherPrefill {
-  statementLineId: number; bankAccountId: number; direction: 'IN' | 'OUT'; date: string; amount: number; reference: string | null;
-  description: string | null; counterpartyName: string | null;
+  statementLineId?: number; cashCountId?: number; cashCountNo?: string; category?: string; bankAccountId: number; direction: 'IN' | 'OUT'; date: string;
+  amount: number; reference: string | null; description: string | null; counterpartyName: string | null;
 }
 
 const emptyForm = (direction: 'IN' | 'OUT', bankAccountId = ''): CashVoucherForm => ({
@@ -49,12 +55,13 @@ export function CashVoucherFormDialog({ open, onClose, onSaved, direction = 'OUT
   const banks = useActiveBanks(open);
   useLayoutEffect(() => {
     if (!open) return;
-    setF(prefill ? { ...emptyForm(prefill.direction, String(prefill.bankAccountId)), date: prefill.date, amount: String(prefill.amount),
+    setF(prefill ? { ...emptyForm(prefill.direction, String(prefill.bankAccountId)), category: prefill.category ?? '', date: prefill.date, amount: String(prefill.amount),
       reference: prefill.reference ?? '', desc: prefill.description ?? '', person: prefill.counterpartyName ?? '' }
       : emptyForm(direction, accountId ? String(accountId) : ''));
     setPartner(null); setErrs({}); a.setErr(undefined);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const fromLine = !!prefill;
+  const fromCount = prefill?.cashCountId != null;
   const list = banks.data ?? [];
   const main = list.find(b => String(b.id) === f.bankAccountId);
   const paying = list.find(b => String(b.id) === payingAccountOf(f));
@@ -67,17 +74,21 @@ export function CashVoucherFormDialog({ open, onClose, onSaved, direction = 'OUT
     const fe = cashVoucherErrors(f, today(), paying?.balance);
     setErrs(fe);
     if (Object.keys(fe).length) return;
-    void a.run(() => cashVoucherApi.create({ ...toInput(f, parseNumber(f.amount)!), statementLineId: prefill?.statementLineId ?? null }),
+    void a.run(() => cashVoucherApi.create({ ...toInput(f, parseNumber(f.amount)!), statementLineId: prefill?.statementLineId ?? null,
+      cashCountId: prefill?.cashCountId ?? null }),
       f.direction === 'IN' && !transfer ? 'Đã lập phiếu thu khác.' : transfer ? 'Đã ghi chuyển tiền nội bộ.' : 'Đã lập phiếu chi khác.')
       .then(x => x && onSaved?.(x));
   };
   const isIn = f.direction === 'IN';
-  const title = fromLine ? 'Lập chứng từ từ dòng sao kê' : isIn ? 'Lập phiếu thu khác' : 'Lập phiếu chi khác';
+  const title = fromCount ? `Xử lý ${isIn ? 'thừa' : 'thiếu'} quỹ – biên bản ${prefill?.cashCountNo ?? ''}` : fromLine ? 'Lập chứng từ từ dòng sao kê'
+    : isIn ? 'Lập phiếu thu khác' : 'Lập phiếu chi khác';
   return (
     <Modal open={open} onClose={onClose} size="lg" title={title}
       description="Tiền vào / ra không gắn công nợ: phí và lãi ngân hàng, vay, góp vốn, thuế, lương, ký quỹ, chuyển tiền giữa các tài khoản và quỹ của công ty. Chi phí dự án đi qua phiếu yêu cầu thanh toán chi phí. Chứng từ ghi sổ ngay khi lưu; ghi nhầm thì hủy có lý do."
       footer={<><Button variant="secondary" onClick={onClose}>Hủy bỏ</Button><Button loading={a.busy} onClick={save}>Ghi sổ</Button></>}>
       {a.err && <Alert tone="danger" className="mb-3">{a.err}</Alert>}
+      {fromCount && <Alert tone="info" className="mb-3">{isIn ? 'Phiếu thu đưa số tiền thừa vào sổ quỹ' : 'Phiếu chi ghi giảm sổ quỹ số tiền thiếu'} để sổ khớp với tiền
+        thực tế. Mỗi biên bản chỉ xử lý bằng một phiếu; hủy phiếu thì biên bản trở lại chưa xử lý.</Alert>}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Loại chứng từ" required>
           <Select value={f.direction} disabled={fromLine} onChange={e => set({ direction: e.target.value as 'IN' | 'OUT', category: '', targetAccountId: '' }, ['category', 'targetAccountId', 'amount'])}>
@@ -85,7 +96,7 @@ export function CashVoucherFormDialog({ open, onClose, onSaved, direction = 'OUT
           </Select>
         </Field>
         <Field label="Nội dung" required error={errs.category}>
-          <Select value={f.category} invalid={!!errs.category} onChange={e => set({ category: e.target.value, targetAccountId: '' }, ['category', 'targetAccountId', 'amount'])}>
+          <Select value={f.category} disabled={fromCount} invalid={!!errs.category} onChange={e => set({ category: e.target.value, targetAccountId: '' }, ['category', 'targetAccountId', 'amount'])}>
             <option value="">Chọn nội dung…</option>{categoriesOf(f.direction).map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
           </Select>
         </Field>
@@ -245,6 +256,9 @@ export function CashVoucherDetailPage() {
         <Info label="Diễn giải">{v.description}</Info>
         <Info label="Người lập">{v.createdByName} · {fmtDateTime(v.createdAt)}</Info>
       </dl></CardBody></Card>
+      {v.cashCountId && <Alert tone="info" className="mt-4">Phiếu xử lý chênh lệch của biên bản kiểm kê quỹ{' '}
+        <Link to={`/cash-counts/${v.cashCountId}`} className="font-medium text-primary hover:underline">{v.cashCountNo}</Link>.</Alert>}
+      {(v.canAllocate || v.allocations.length > 0) && <AllocationCard v={v} />}
       <Card className="mt-4"><CardHeader title="Giao dịch" subtitle="Bút toán trên sổ tài khoản / quỹ. Đã đối chiếu = đã ghép với dòng sao kê ngân hàng." />
         <ul className="divide-y divide-line">{v.transactions.map(t => (
           <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm sm:px-6">
@@ -259,6 +273,96 @@ export function CashVoucherDetailPage() {
         message={`${transfer ? 'Hai giao dịch chuyển và nhận' : 'Giao dịch'} ${fmtMoney(v.amount)} bị hủy, số dư được trả lại; dòng sao kê đã ghép (nếu có) trở lại chưa ghép. Số phiếu không dùng lại.`}
         onConfirm={r => cashVoucherApi.cancel(v.id, r).then(() => act.run(async () => null, 'Đã hủy chứng từ.'))} />
     </>
+  );
+}
+
+// ------------------------------------------------------------------ allocation to projects (V044)
+function AllocationCard({ v }: { v: CashVoucherDetail }) {
+  const [editing, setEditing] = useState(false);
+  const total = v.allocations.reduce((s, x) => s + x.amount, 0);
+  return (
+    <Card className="mt-4">
+      <CardHeader title="Phân bổ chi phí cho dự án"
+        subtitle={v.allocations.length ? `Đã tính ${fmtMoney(total)} vào chi phí thực tế của ${new Set(v.allocations.map(x => x.projectId)).size} dự án; còn ${fmtMoney(v.amount - total)} là chi phí chung.`
+          : 'Chưa phân bổ – toàn bộ là chi phí chung của công ty. Phí ngân hàng, lãi vay, thuế, lương của dự án nào thì phân bổ để tính vào giá thành dự án đó.'}
+        actions={v.canManage && v.canAllocate ? <Button variant="secondary" icon={<FolderKanban className="h-4 w-4" />} onClick={() => setEditing(true)}>
+          {v.allocations.length ? 'Sửa phân bổ' : 'Phân bổ cho dự án'}</Button> : undefined} />
+      {v.allocations.length > 0 && (
+        <ul className="divide-y divide-line">{v.allocations.map(x => (
+          <li key={x.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm sm:px-6">
+            <div><p className="font-medium"><Link to={`/projects/${x.projectId}`} className="text-primary hover:underline">{x.projectCode}</Link> – {x.projectName}</p>
+              <p className="text-xs text-ink-muted">{x.costCode ? `${x.costCode} ${x.costName}` : 'Không mã chi phí'}{x.note ? ` · ${x.note}` : ''}</p></div>
+            <Money v={x.amount} />
+          </li>))}</ul>
+      )}
+      {v.status === 'CANCELLED' && v.allocations.length > 0 && <p className="px-4 pb-3 text-xs text-ink-muted sm:px-6">Phiếu đã hủy – chi phí đã ghi vào các dự án đã được đảo.</p>}
+      <AllocationDialog open={editing} v={v} onClose={() => setEditing(false)} />
+    </Card>
+  );
+}
+
+let rowSeq = 0;
+const newRow = (p: Partial<AllocationRow> = {}): AllocationRow => ({ key: `r${++rowSeq}`, projectId: null, projectLabel: null, costCodeId: '', amount: '', note: '', ...p });
+
+function AllocationDialog({ open, v, onClose }: { open: boolean; v: CashVoucherDetail; onClose: () => void }) {
+  const [rows, setRows] = useState<AllocationRow[]>([]);
+  const [errs, setErrs] = useState<Record<string, string>>({});
+  const a = useFinAction(onClose);
+  const costCodes = useQuery({ queryKey: ['cost-codes'], queryFn: boqApi.costCodes, staleTime: 300_000, enabled: open });
+  useLayoutEffect(() => {
+    if (!open) return;
+    setRows(v.allocations.length
+      ? v.allocations.map(x => newRow({ projectId: x.projectId, projectLabel: `${x.projectCode} – ${x.projectName}`, costCodeId: x.costCodeId ? String(x.costCodeId) : '', amount: String(x.amount), note: x.note ?? '' }))
+      : [newRow({ amount: String(v.amount) })]);
+    setErrs({}); a.setErr(undefined);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const set = (key: string, p: Partial<AllocationRow>) => {
+    setRows(rs => rs.map(r => (r.key === key ? { ...r, ...p } : r)));
+    setErrs(e => Object.fromEntries(Object.entries(e).filter(([k]) => !k.startsWith(`${key}.`) && k !== 'total')));
+  };
+  const total = allocationTotal(rows);
+  const save = () => {
+    const fe = allocationErrors(rows, v.amount);
+    setErrs(fe);
+    if (Object.keys(fe).length) return;
+    void a.run(() => cashVoucherApi.allocate(v.id, toAllocationLines(rows)), rows.length ? 'Đã phân bổ chi phí cho dự án.' : 'Đã bỏ phân bổ – toàn bộ là chi phí chung.');
+  };
+  return (
+    <Modal open={open} onClose={onClose} size="xl" title={`Phân bổ ${v.voucherNo} cho dự án`}
+      description={`Số tiền phiếu chi ${fmtMoney(v.amount)}. Mỗi dòng ghi vào chi phí thực tế (đã phát sinh và đã chi) của dự án. Lưu lại sẽ thay toàn bộ phân bổ cũ – bút toán cũ được đảo. Phần không phân bổ là chi phí chung.`}
+      footer={<><Button variant="secondary" onClick={onClose}>Hủy bỏ</Button><Button loading={a.busy} onClick={save}>Lưu phân bổ</Button></>}>
+      {a.err && <Alert tone="danger" className="mb-3">{a.err}</Alert>}
+      {errs.total && <Alert tone="danger" className="mb-3">{errs.total}</Alert>}
+      <div className="space-y-3">
+        {rows.map((r, i) => (
+          <fieldset key={r.key} className="grid gap-3 rounded-lg border border-line p-3 md:grid-cols-12">
+            <legend className="sr-only">Dòng phân bổ {i + 1}</legend>
+            <Field label="Dự án" required error={errs[`${r.key}.projectId`]} className="md:col-span-5">
+              <ProjectPicker openOnly value={r.projectId} valueLabel={r.projectLabel} invalid={!!errs[`${r.key}.projectId`]} onChange={(id, l) => set(r.key, { projectId: id, projectLabel: l })} />
+            </Field>
+            <Field label="Mã chi phí" className="md:col-span-4">
+              <Select value={r.costCodeId} onChange={e => set(r.key, { costCodeId: e.target.value })}>
+                <option value="">— Không chọn —</option>{costCodes.data?.filter(c => c.isActive || String(c.id) === r.costCodeId).map(c => <option key={c.id} value={c.id}>{c.costCode} {c.costName}</option>)}
+              </Select>
+            </Field>
+            <Field label="Số tiền" required error={errs[`${r.key}.amount`]} className="md:col-span-3">
+              <Input inputMode="numeric" value={r.amount} invalid={!!errs[`${r.key}.amount`]} onChange={e => set(r.key, { amount: e.target.value })} />
+            </Field>
+            <Field label="Ghi chú" className="md:col-span-10">
+              <Input value={r.note} maxLength={500} onChange={e => set(r.key, { note: e.target.value })} />
+            </Field>
+            <div className="flex items-end md:col-span-2">
+              <Button variant="ghost" icon={<Trash2 className="h-4 w-4" />} aria-label={`Xóa dòng phân bổ ${i + 1}`} onClick={() => setRows(rs => rs.filter(x => x.key !== r.key))}>Xóa</Button>
+            </div>
+          </fieldset>
+        ))}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Button variant="secondary" icon={<Plus className="h-4 w-4" />} disabled={rows.length >= 50} onClick={() => setRows(rs => [...rs, newRow()])}>Thêm dự án</Button>
+          <p className="text-sm" aria-live="polite">Đã phân bổ <strong>{fmtMoney(total)}</strong> · chi phí chung còn <strong>{fmtMoney(Math.max(v.amount - total, 0))}</strong></p>
+        </div>
+        {!rows.length && <Alert tone="warning">Không còn dòng nào – lưu sẽ bỏ toàn bộ phân bổ, chi phí đã ghi vào dự án được đảo.</Alert>}
+      </div>
+    </Modal>
   );
 }
 

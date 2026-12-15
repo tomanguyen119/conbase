@@ -370,7 +370,7 @@ Mỗi phiếu có số riêng (PTK / PCK), ghi sổ ngay khi lưu, in được t
 
 Ranh giới để không trùng chức năng: trả nhà cung cấp / thầu phụ đi qua **lệnh chi**; thu của khách hàng qua **phiếu thu** (§19); chi phí dự án qua **phiếu yêu cầu thanh toán chi phí**. Phiếu thu / chi khác không ghi vào sổ cái dự án.
 
-Còn thiếu: phân bổ phí ngân hàng / lãi vay cho dự án, kiểm kê quỹ (biên bản kiểm kê quỹ mẫu 08a-TT).
+Phân bổ cho dự án và kiểm kê quỹ: xem §23 (V044).
 
 ## 22. Sổ quỹ tiền mặt / sổ tiền gửi ngân hàng (V043)
 
@@ -382,3 +382,10 @@ Trang một tài khoản → **Sổ quỹ** (quỹ tiền mặt) hoặc **Sổ t
 
 Sổ chỉ đọc dữ liệu đã có – không thêm chức năng ghi tiền mới. Muốn sửa số liệu thì hủy / lập lại chứng từ gốc.
 
+## 23. Phân bổ phiếu chi khác cho dự án, kiểm kê quỹ (V044)
+
+**Phân bổ:** phiếu chi phí ngân hàng, trả nợ vay / lãi vay, thuế / phí, lương, chi khác (đã ghi sổ) → *Phân bổ cho dự án*: chia cho một hay nhiều dự án (tùy chọn mã chi phí). Mỗi dòng ghi vào chi phí thực tế dự án (sổ cái: đã phát sinh + đã chi, nguồn *Phiếu chi khác*, có liên kết về phiếu); phần không phân bổ là chi phí chung. Sửa phân bổ = đảo toàn bộ bút toán cũ rồi ghi lại; hủy phiếu chi cũng đảo. Tổng không vượt số tiền phiếu.
+
+**Kiểm kê quỹ:** trang quỹ tiền mặt → *Kiểm kê quỹ* → *Lập biên bản kiểm kê*: đếm theo mệnh giá → máy chủ chốt số dư sổ quỹ đến hết ngày kiểm kê, lưu chênh lệch (thực tế − sổ). Biên bản không đổi số dư. Có chênh lệch → *Lập phiếu thu xử lý thừa* (thu khác) / *Lập phiếu chi xử lý thiếu* (chi khác) đúng số tiền, đúng quỹ; sau đó số dư sổ = tiền thực tế. Một biên bản một phiếu; hủy phiếu thì biên bản trở lại *Chưa xử lý*; biên bản đã xử lý không hủy được. In theo mẫu 08a-TT.
+
+Còn thiếu: phân bổ tự động theo tỷ lệ (doanh thu / dư nợ vay theo dự án), kiểm kê quỹ ngoại tệ (mẫu 08b-TT), biên bản kiểm kê định kỳ bắt buộc (nhắc lịch).

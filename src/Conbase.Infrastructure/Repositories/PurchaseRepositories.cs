@@ -522,6 +522,7 @@ public sealed class LedgerRepository(IDbSession db) : RepositoryBase(db), ILedge
                           WHEN N'SETTLEMENT' THEN (SELECT c.ContractNo FROM acp.FinalSettlement s JOIN ctr.Contract c ON c.Id = s.ContractId WHERE s.Id = e.SourceId)
                           WHEN N'AP_INVOICE' THEN (SELECT ISNULL(InvoiceSeries + N'/', N'') + InvoiceNo FROM fin.ApInvoice WHERE Id = e.SourceId)
                           WHEN N'EXPENSE' THEN (SELECT RequestNo FROM fin.ExpenseRequest WHERE Id = e.SourceId)
+                          WHEN N'CASH_VOUCHER' THEN (SELECT VoucherNo FROM pay.CashVoucher WHERE Id = e.SourceId)
                           WHEN N'AR_INVOICE' THEN (SELECT ISNULL(InvoiceSeries + N'/', N'') + InvoiceNo FROM fin.ArInvoice WHERE Id = e.SourceId)
         END
         """;

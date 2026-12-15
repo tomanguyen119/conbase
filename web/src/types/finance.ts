@@ -135,7 +135,7 @@ export interface BankAccountInput {
 export interface BankTxnInput {
   txnDate: string | null; direction: string; amount: number; description: string | null; counterpartyName: string | null; reference: string | null;
   /** Bank statement line recorded by this transaction (date, direction, amount must be the line's). */
-  statementLineId?: number | null;
+  statementLineId?: number | null; cashCountId?: number | null;
 }
 export interface PlanLineInput { payableId: number; amount: number; priority: string | null; sourceBankAccountId: number | null; description: string | null }
 export interface BudgetLineInput { costCodeId: number; wbsItemId: number | null; description: string | null; amount: number }
@@ -299,7 +299,30 @@ export interface CashVoucherDetail {
   partnerAddress: string | null; personName: string | null; reference: string | null; description: string; originalDocs: string | null; status: string;
   cancelReason: string | null; cancelledAt: string | null; cancelledByName: string | null; createdAt: string; createdByName: string | null;
   companyName: string; companyTaxCode: string | null; companyAddress: string | null; currencyCode: string; transactions: CashVoucherTxn[];
-  canManage: boolean;
+  canManage: boolean; allocations: CashVoucherAllocationDto[]; cashCountId: number | null; cashCountNo: string | null; canAllocate: boolean;
+}
+/** Part of an other payment (bank fee, loan interest, tax, salary…) charged to a project: posted to the project's actual cost. */
+export interface CashVoucherAllocationDto {
+  id: number; projectId: number; projectCode: string; projectName: string; costCodeId: number | null; costCode: string | null; costName: string | null;
+  amount: number; note: string | null;
+}
+export interface CashVoucherAllocationLine { projectId: number; costCodeId: number | null; amount: number; note: string | null }
+export interface CashCountListItem {
+  id: number; countNo: string; bankAccountId: number; accountCode: string; accountName: string; countDate: string; bookBalance: number;
+  actualAmount: number; difference: number; settlementVoucherId: number | null; settlementVoucherNo: string | null; status: string;
+}
+export interface CashCountLineDto { denomination: number; quantity: number; amount: number }
+/** Biên bản kiểm kê quỹ (mẫu 08a-TT). */
+export interface CashCountDetail {
+  id: number; countNo: string; bankAccountId: number; accountCode: string; accountName: string; currencyCode: string; countDate: string;
+  bookBalance: number; actualAmount: number; difference: number; members: string | null; cashierName: string | null; reason: string | null;
+  conclusion: string | null; settlementVoucherId: number | null; settlementVoucherNo: string | null; status: string; cancelReason: string | null;
+  cancelledAt: string | null; cancelledByName: string | null; createdAt: string; createdByName: string | null; companyName: string;
+  companyTaxCode: string | null; companyAddress: string | null; lines: CashCountLineDto[]; canManage: boolean;
+}
+export interface CashCountInput {
+  bankAccountId: number; countDate: string | null; actualAmount: number | null; lines: { denomination: number; quantity: number }[];
+  members: string | null; cashierName: string | null; reason: string | null; conclusion: string | null;
 }
 export interface CashVoucherInput {
   direction: string; category: string; bankAccountId: number; targetAccountId: number | null; voucherDate: string | null; amount: number;

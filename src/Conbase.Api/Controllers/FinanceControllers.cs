@@ -117,6 +117,17 @@ public sealed class CashVouchersController(CashVoucherService svc) : ApiControll
     [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<CashVoucherDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
     [HttpPost] public async Task<ActionResult<ApiResponse<CashVoucherDetail>>> Create(CashVoucherInput input) => Created(await svc.CreateAsync(input));
     [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<CashVoucherDetail>>> Cancel(long id, ReasonInput input) => Ok(await svc.CancelAsync(id, input.Reason));
+    /// <summary>Replaces the project allocation of an other payment (bank fee, loan interest…); posts / reverses the project ledger.</summary>
+    [HttpPut("{id:long}/allocations")] public async Task<ActionResult<ApiResponse<CashVoucherDetail>>> Allocate(long id, CashVoucherAllocationInput input) => Ok(await svc.AllocateAsync(id, input));
+}
+
+[Route("api/cash-counts")]
+public sealed class CashCountsController(CashCountService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<CashCountListItem>>>> List([FromQuery] CashCountQuery q) => Ok(await svc.ListAsync(q));
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<CashCountDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPost] public async Task<ActionResult<ApiResponse<CashCountDetail>>> Create(CashCountInput input) => Created(await svc.CreateAsync(input));
+    [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<CashCountDetail>>> Cancel(long id, ReasonInput input) => Ok(await svc.CancelAsync(id, input.Reason));
 }
 
 [Route("api/bank-accounts")]
