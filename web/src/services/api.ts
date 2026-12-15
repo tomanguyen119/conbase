@@ -87,3 +87,10 @@ export const adminApi = {
   permissions: () => http.get<PermissionDto[]>('/api/admin/roles/permissions'),
   audit: (p: ListParams) => http.get<PagedResult<AuditLogDto>>('/api/admin/audit-logs', p),
 };
+
+/** The signed-in user's own preferences (the server takes tenant and user from the session). */
+export const preferenceApi = {
+  get: (key: string) => http.get<{ key: string; value: unknown; updatedAt: string | null }>(`/api/me/preferences/${encodeURIComponent(key)}`),
+  save: (key: string, value: unknown) => http.put<{ key: string; value: unknown; updatedAt: string | null }>(`/api/me/preferences/${encodeURIComponent(key)}`, value),
+  reset: (key: string) => http.del<boolean>(`/api/me/preferences/${encodeURIComponent(key)}`),
+};

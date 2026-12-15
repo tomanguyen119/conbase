@@ -1,11 +1,16 @@
 import { create } from 'zustand';
+import { parseLayout, type NavLayout } from '../layouts/navLayout';
+import { preferenceApi } from '../services/api';
 
 /**
- * Menu preferences kept on this device only (no server state, nothing sensitive): which groups are open and which
- * screens the user pinned. Pins are per account so a shared computer does not mix two people's shortcuts.
+ * Menu preferences (nothing sensitive). On this device: which groups are open and which screens the user pinned (per
+ * account so a shared computer does not mix two people's shortcuts). On the server, so it follows the user to every
+ * device: their own menu arrangement ("nav.layout"); a per-account copy is cached here so the menu does not jump on load.
  */
 const OPEN_KEY = 'conbase.nav.open';
 const favKey = (userId: number) => `conbase.nav.fav.${userId}`;
+const layoutKey = (userId: number) => `conbase.nav.layout.${userId}`;
+export const NAV_LAYOUT_PREF = 'nav.layout';
 const MAX_FAV = 8;
 
 function read<T>(key: string, fallback: T): T {
@@ -24,6 +29,11 @@ interface NavState {
   openGroup: (key: string) => void;
   loadFavorites: (userId: number) => void;
   toggleFavorite: (to: string) => void;
+  layout: NavLayout | null;
+  layoutUser: number | null;
+  loadLayout: (userId: number) => Promise<void>;
+  saveLayout: (layout: NavLayout) => Promise<void>;
+  resetLayout: () => Promise<void>;
 }
 
 export const useNav = create<NavState>((set, get) => ({
@@ -42,4 +52,30 @@ export const useNav = create<NavState>((set, get) => ({
     if (s.favUser != null) write(favKey(s.favUser), favorites);
     return { favorites };
   }),
+  layout: null,
+  layoutUser: null,
+  loadLayout: async userId => {
+    if (get().layoutUser === userId) return;
+    set({ layoutUser: userId, layout: parseLayout(read(layoutKey(userId), null)) });
+    try {
+      const res = await preferenceApi.get(NAV_LAYOUT_PREF);
+      if (get().layoutUser !== userId) return; // signed out / switched account meanwhile
+      const layout = parseLayout(res.value);
+      write(layoutKey(userId), layout);
+      set({ layout });
+    } catch { /* offline or server error: keep the cached (or default) menu */ }
+  },
+  saveLayout: async layout => {
+    const res = await preferenceApi.save(NAV_LAYOUT_PREF, layout);
+    const saved = parseLayout(res.value) ?? layout;
+    const u = get().layoutUser;
+    if (u != null) write(layoutKey(u), saved);
+    set({ layout: saved });
+  },
+  resetLayout: async () => {
+    await preferenceApi.reset(NAV_LAYOUT_PREF);
+    const u = get().layoutUser;
+    if (u != null) write(layoutKey(u), null);
+    set({ layout: null });
+  },
 }));

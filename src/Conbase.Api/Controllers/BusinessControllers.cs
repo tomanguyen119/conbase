@@ -169,6 +169,16 @@ public sealed class NotificationsController(NotificationQueryService svc) : ApiC
     [HttpPost("{id:long}/read")] public async Task<ActionResult<ApiResponse<int>>> MarkRead(long id) => Ok(await svc.MarkReadAsync(id));
 }
 
+/// <summary>The caller's own preferences. Tenant and user come from the token; the key is whitelisted by the service.</summary>
+[Route("api/me/preferences")]
+public sealed class MyPreferencesController(Conbase.Application.Preferences.UserPreferenceService svc) : ApiControllerBase
+{
+    [HttpGet("{key}")] public async Task<ActionResult<ApiResponse<Conbase.Application.Preferences.UserPreferenceDto>>> Get(string key) => Ok(await svc.GetAsync(key));
+    [HttpPut("{key}")][RequestSizeLimit(32_768)]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Preferences.UserPreferenceDto>>> Save(string key, [FromBody] System.Text.Json.JsonElement value) => Ok(await svc.SaveAsync(key, value));
+    [HttpDelete("{key}")] public async Task<ActionResult<ApiResponse<bool>>> Reset(string key) => Ok(await svc.ResetAsync(key));
+}
+
 internal static class Excel
 {
     public static FileContentResult File(string sheet, string[] headers, IEnumerable<object?[]> rows)

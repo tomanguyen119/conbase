@@ -33,6 +33,7 @@ const ApprovalsPage = lazy(() => import('./pages/approvals/ApprovalsPage'));
 const DocumentsPage = lazy(() => import('./pages/documents/DocumentsPage'));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
 const MePage = lazy(() => import('./pages/account/MePage'));
+const MenuSettingsPage = lazy(() => import('./pages/account/MenuSettingsPage'));
 const UsersPage = lazy(() => import('./pages/admin/UsersPage'));
 const RolesPage = lazy(() => import('./pages/admin/RolesPage'));
 const AuditPage = lazy(() => import('./pages/admin/AuditPage'));
@@ -302,6 +303,7 @@ const router = createBrowserRouter([
         { path: 'notifications', element: S(<NotificationsPage />) },
         { path: 'me', element: S(<MePage />) },
         { path: 'settings/security', element: S(<SecurityCenterPage />) },
+        { path: 'settings/menu', element: S(<MenuSettingsPage />) },
         { path: 'admin/security-policy', element: S(<Gate perm={[P.sec.policyManage, P.sec.incidentManage]}><SecurityPolicyPage /></Gate>) },
         { path: 'admin/security-monitor', element: S(<Gate perm={[P.sec.monitorView, P.sec.incidentManage]}><SecurityMonitorPage /></Gate>) },
         { path: 'admin/users', element: S(<Gate perm={P.core.userView}><UsersPage /></Gate>) },

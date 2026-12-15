@@ -42,6 +42,7 @@ public static class DependencyInjection
         services.AddScoped<ProjectService>();
         services.AddScoped<DashboardService>();
         services.AddScoped<NotificationQueryService>();
+        services.AddScoped<Preferences.UserPreferenceService>();
         services.AddScoped<MaterialService>();
         services.AddScoped<VendorService>();
         services.AddScoped<PortalContext>();

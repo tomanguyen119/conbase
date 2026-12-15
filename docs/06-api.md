@@ -87,6 +87,7 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 | GET | `/api/dashboard/summary` | đăng nhập (số liệu dự án theo phạm vi `prj.project.view`) |
 | GET | `/api/notifications?unreadOnly=` | đăng nhập (của chính mình) |
 | POST | `/api/notifications/read`, `/api/notifications/{id}/read` | đăng nhập |
+| GET · PUT · DELETE | `/api/me/preferences/{key}` | đăng nhập – chỉ đọc/ghi của chính mình (tenant và người dùng lấy từ phiên, không nhận từ client). Khóa hợp lệ: `nav.layout`. PUT kiểm tra ở máy chủ: `version = 1`, ≤ 20 nhóm, mã nhóm `[a-z0-9-]` ≤ 40, tên ≤ 60 ký tự, ≤ 60 chức năng/nhóm, đường dẫn dạng `/…` (≤ 100), không trùng giữa các nhóm, body ≤ 16 KB; trường lạ bị bỏ. DELETE = khôi phục menu mặc định. Cấu hình menu chỉ đổi cách hiển thị – không cấp quyền |
 | GET | `/health` | công khai – kiểm tra kết nối CSDL |
 
 Đường dẫn `/api/*` không tồn tại trả 404 JSON (không trả trang SPA).

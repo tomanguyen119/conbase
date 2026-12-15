@@ -18,7 +18,7 @@ Khả năng truy cập (WCAG 2.2 AA): tương phản màu theo bảng trên, vù
 
 ## Bố cục
 - **Desktop:** sidebar 248px (thu gọn 72px, nhớ lựa chọn) · header: breadcrumb, tìm kiếm toàn cục (Ctrl+K – dự án, đối tác), chọn công ty, Tạo mới, thông báo, tài khoản.
-- **Menu chức năng** (`layouts/navigation.ts`, dùng chung cho desktop và di động – `layouts/NavMenu.tsx`): 10 nhóm theo luồng công việc – *Tổng quan* (bảng điều khiển, phê duyệt, ủy quyền, thông báo, ứng dụng) · *Kinh doanh & đấu thầu* · *Dự toán công trình* (dự toán & BOQ) · *Dự án & thi công* (dự án, gói thầu phụ, HĐ thầu phụ, nghiệm thu, tài liệu) · *Mua hàng* (đề nghị mua, RFQ, đơn mua, HĐ cung cấp vật tư, HĐ dịch vụ, NCC, vật tư) · *Kho & thiết bị* · *Tài chính* · *Báo cáo & phân tích* · *Trợ lý AI* · *Quản trị hệ thống*.
+- **Menu chức năng** (`layouts/navigation.ts`, dùng chung cho desktop và di động – `layouts/NavMenu.tsx`): 9 nhóm mặc định theo luồng công việc – *Tổng quan* (bảng điều khiển, phê duyệt, ủy quyền, thông báo, ứng dụng) · *Kinh doanh & đấu thầu* · *Dự án & thi công* (dự án, dự toán & BOQ, gói thầu phụ, HĐ thầu phụ, nghiệm thu, tài liệu) · *Mua hàng* (đề nghị mua, RFQ, đơn mua, HĐ cung cấp vật tư, HĐ dịch vụ, NCC, vật tư) · *Kho & thiết bị* · *Tài chính* · *Báo cáo & phân tích* · *Trợ lý AI* · *Quản trị hệ thống*.
   - **Hợp đồng tách theo loại, nằm ở phân hệ nơi công việc diễn ra** (`modules/contracts/kinds.ts`):
 
     | Loại | Đường dẫn | Phân hệ | Lọc API |
@@ -38,6 +38,7 @@ Khả năng truy cập (WCAG 2.2 AA): tương phản màu theo bảng trên, vù
   - **Ghim ★ → Truy cập nhanh** đầu menu (tối đa 8, lưu theo tài khoản trên máy, không lưu lên máy chủ).
   - Thanh bên thu gọn: biểu tượng các mục đã ghim và của từng nhóm; bấm vào biểu tượng nhóm để mở rộng thanh bên với nhóm đó.
   - Mục và nhóm hiển thị theo quyền. Đây chỉ là UX: mọi route và API vẫn kiểm tra quyền ở máy chủ.
+  - **Tùy chỉnh menu** (`/settings/menu`; lối vào ở cuối menu, menu tài khoản trên header và menu di động): mỗi người tự sắp xếp menu của mình – đổi thứ tự nhóm, đổi tên nhóm, thêm/xóa nhóm riêng, chuyển chức năng sang nhóm khác, đổi thứ tự, ẩn/hiện chức năng; *Lưu menu* · *Hủy thay đổi* · *Khôi phục mặc định*. Lưu trên máy chủ theo tài khoản (`/api/me/preferences/nav.layout`) nên máy tính và điện thoại dùng chung; bản sao lưu đệm trên máy để menu hiện ngay khi mở. Chức năng mới ở bản cập nhật sau tự vào nhóm mặc định của nó; đường dẫn không còn tồn tại bị bỏ qua; xóa nhóm riêng thì các chức năng trong đó về nhóm mặc định. Ẩn ≠ cấm: trang ẩn vẫn mở được bằng địa chỉ nếu có quyền; đưa chức năng không có quyền vào nhóm cũng không hiển thị và API vẫn trả 403. Các điều khiển là nút/ô chọn có nhãn (dùng được bằng bàn phím, trình đọc màn hình), không cần kéo-thả.
 - **Di động:**
   - Header gọn: logo, breadcrumb, trợ lý, nút **quét QR**, thông báo.
   - **Thanh điều hướng đáy 5 mục:** Trang chủ · Dự án · Công việc (thông báo & nhắc việc) · Phê duyệt (badge số chờ duyệt) · **Menu**.
@@ -72,7 +73,8 @@ Khả năng truy cập (WCAG 2.2 AA): tương phản màu theo bảng trên, vù
 | `/rfqs`, `/rfqs/:id` | Yêu cầu báo giá: dòng vật tư, mời NCC, phát hành/đóng/mở niêm phong/hủy, báo giá (niêm phong), so sánh & chấm điểm, đề xuất chọn + tuyến phê duyệt | `pur.rfq.view` |
 | `/crm`, `/crm/:id` | Cơ hội: pipeline theo giai đoạn, chuyển giai đoạn, hoạt động, tạo gói thầu | `crm.opportunity.view` |
 | `/tenders`, `/tenders/:id` | Gói thầu: nhiệm vụ hồ sơ, đối thủ, giá dự thầu theo phiên bản (trình duyệt), nộp thầu, kết quả; BOQ của gói | `tnd.package.view` |
-| `/boqs` | **Dự toán công trình** (menu riêng): mọi BOQ/dự toán trong phạm vi – lọc dự án, nguồn (dự án / dự thầu), loại, trạng thái; tạo dự toán cho dự án | `est.boq.view` (tạo: `est.boq.manage`) |
+| `/settings/menu` | **Tùy chỉnh menu** của chính người dùng (xem phần Menu chức năng) | đăng nhập |
+| `/boqs` | **Dự toán công trình** (menu *Dự án & thi công* → *Dự toán & BOQ*): mọi BOQ/dự toán trong phạm vi – lọc dự án, nguồn (dự án / dự thầu), loại, trạng thái; tạo dự toán cho dự án | `est.boq.view` (tạo: `est.boq.manage`) |
 | `/boqs/:id` | BOQ dạng cây, đơn giá dự toán, duyệt/khóa, tạo phiên bản; **Nhập từ Excel** (S4: xem trước, chọn đơn vị cho dòng thiếu, bỏ qua dòng) và **Kiểm tra BOQ** (vấn đề dữ liệu, khoảng giá lịch sử) | `est.boq.view` |
 | `/projects/:id` (tab BOQ, RFQ) | BOQ và RFQ của dự án | `est.boq.view` / `pur.rfq.view` |
 | `/purchase-requests`, `/purchase-requests/:id` | Đề nghị mua: dòng vật tư (gắn BOQ/mã chi phí), trình duyệt, lập RFQ hoặc PO từ đề nghị, chứng từ liên quan | `pur.request.view` |

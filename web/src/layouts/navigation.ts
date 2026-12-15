@@ -23,11 +23,9 @@ export const navGroups: NavGroup[] = [
     { to: '/contracts/revenue', label: 'Hợp đồng chủ đầu tư', icon: HandCoins, perms: [P.ctr.view], keywords: 'hop dong doanh thu dau ra tong thau' },
     { to: '/partners', label: 'Đối tác', icon: Building2, perms: [P.core.partnerView], keywords: 'khach hang chu dau tu nha thau' },
   ] },
-  { key: 'estimate', label: 'Dự toán công trình', icon: Calculator, items: [
-    { to: '/boqs', label: 'Dự toán & BOQ', icon: Calculator, perms: [P.est.boqView], keywords: 'du toan boq khoi luong don gia tien luong cong trinh' },
-  ] },
   { key: 'projects', label: 'Dự án & thi công', icon: FolderKanban, items: [
     { to: '/projects', label: 'Dự án', icon: FolderKanban, perms: [P.prj.view], keywords: 'thi cong hien truong tien do bim' },
+    { to: '/boqs', label: 'Dự toán & BOQ', icon: Calculator, perms: [P.est.boqView], keywords: 'du toan boq khoi luong don gia tien luong cong trinh' },
     { to: '/work-packages', label: 'Gói thầu phụ', icon: Network, perms: [P.sub.packageView], keywords: 'thau phu' },
     { to: '/contracts/subcontract', label: 'Hợp đồng thầu phụ', icon: FileSignature, perms: [P.ctr.view], keywords: 'giao khoan' },
     { to: '/acceptances', label: 'Nghiệm thu', icon: ClipboardSignature, perms: [P.acp.view], keywords: 'khoi luong' },
@@ -93,9 +91,9 @@ export const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g
 export const allNavItems = (): NavItem[] => navGroups.flatMap(g => g.items);
 
 /** The group whose item owns the current path (longest matching prefix), so it opens by itself. */
-export function groupOfPath(pathname: string): string | undefined {
+export function groupOfPath(pathname: string, groups: NavGroup[] = navGroups): string | undefined {
   let best: { key: string; len: number } | undefined;
-  for (const g of navGroups) for (const i of g.items) {
+  for (const g of groups) for (const i of g.items) {
     const hit = i.to === '/' ? pathname === '/' : pathname === i.to || pathname.startsWith(i.to + '/');
     if (hit && (!best || i.to.length > best.len)) best = { key: g.key, len: i.to.length };
   }
@@ -112,5 +110,5 @@ export const routeTitles: Record<string, string> = {
   portal: 'Cổng NCC', orders: 'Đơn đặt hàng', files: 'Tài liệu', profile: 'Hồ sơ năng lực', account: 'Tài khoản',
   studio: 'Report Studio', model: 'Mô hình dữ liệu', explore: 'Khám phá số liệu', reports: 'Báo cáo', dashboards: 'Bảng điều khiển động', ai: 'Trợ lý AI', proposals: 'Đề xuất của AI', os: 'Điều hành AI', runs: 'Lượt chạy', agents: 'Agent',
   admin: 'Quản trị', users: 'Người dùng', roles: 'Vai trò & quyền', audit: 'Nhật ký hệ thống', org: 'Cơ cấu tổ chức', periods: 'Kỳ kế toán', workflows: 'Quy trình phê duyệt', hronline: 'Tích hợp HrOnline',
-  delegations: 'Ủy quyền phê duyệt', me: 'Cá nhân', settings: 'Cài đặt', security: 'Bảo mật', 'security-policy': 'Chính sách bảo mật', 'security-monitor': 'Giám sát bảo mật', new: 'Tạo mới', edit: 'Chỉnh sửa', qr: 'Đăng nhập QR', scan: 'Quét mã QR',
+  delegations: 'Ủy quyền phê duyệt', me: 'Cá nhân', settings: 'Cài đặt', security: 'Bảo mật', menu: 'Tùy chỉnh menu', 'security-policy': 'Chính sách bảo mật', 'security-monitor': 'Giám sát bảo mật', new: 'Tạo mới', edit: 'Chỉnh sửa', qr: 'Đăng nhập QR', scan: 'Quét mã QR',
 };

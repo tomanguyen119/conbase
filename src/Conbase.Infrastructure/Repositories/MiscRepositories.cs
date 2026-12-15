@@ -64,3 +64,22 @@ public sealed class NotificationRepository(IDbSession db) : RepositoryBase(db), 
         ExecAsync("UPDATE core.Notification SET IsRead = 1, ReadAt = @now WHERE TenantId = @tenantId AND UserId = @userId AND IsRead = 0 AND (@id IS NULL OR Id = @id)",
             new { tenantId, userId, id, now });
 }
+
+public sealed class UserPreferenceRepository(IDbSession db) : RepositoryBase(db), Conbase.Application.Preferences.IUserPreferenceRepository
+{
+    public Task<Conbase.Application.Preferences.StoredPreference?> GetAsync(long tenantId, long userId, string key) =>
+        FirstAsync<Conbase.Application.Preferences.StoredPreference>(
+            "SELECT PrefValue, COALESCE(UpdatedAt, CreatedAt) AS UpdatedAt FROM core.UserPreference WHERE TenantId = @tenantId AND UserId = @userId AND PrefKey = @key",
+            new { tenantId, userId, key });
+
+    public Task SaveAsync(long tenantId, long userId, string key, string json, DateTime now) =>
+        ExecAsync("""
+            UPDATE core.UserPreference WITH (UPDLOCK, SERIALIZABLE) SET PrefValue = @json, UpdatedAt = @now
+            WHERE TenantId = @tenantId AND UserId = @userId AND PrefKey = @key;
+            IF @@ROWCOUNT = 0
+                INSERT INTO core.UserPreference (TenantId, UserId, PrefKey, PrefValue, CreatedAt) VALUES (@tenantId, @userId, @key, @json, @now);
+            """, new { tenantId, userId, key, json, now });
+
+    public Task<int> DeleteAsync(long tenantId, long userId, string key) =>
+        ExecAsync("DELETE FROM core.UserPreference WHERE TenantId = @tenantId AND UserId = @userId AND PrefKey = @key", new { tenantId, userId, key });
+}

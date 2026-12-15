@@ -60,12 +60,13 @@ describe('work package rows', () => {
   });
 });
 
-describe('Dự toán công trình menu', () => {
-  it('is its own group with the BOQ list, gated by est.boq.view', () => {
-    const g = navGroups.find(x => x.key === 'estimate')!;
-    expect(g.label).toBe('Dự toán công trình');
-    expect(g.items.map(i => [i.to, i.perms])).toEqual([['/boqs', [P.est.boqView]]]);
-    expect(groupOfPath('/boqs/12')).toBe('estimate');
+describe('Dự toán & BOQ menu item', () => {
+  it('sits in "Dự án & thi công" right after Dự án, gated by est.boq.view', () => {
+    expect(navGroups.some(x => x.key === 'estimate')).toBe(false);
+    const g = navGroups.find(x => x.key === 'projects')!;
+    expect(g.label).toBe('Dự án & thi công');
+    expect(g.items.slice(0, 2).map(i => [i.to, i.perms])).toEqual([['/projects', [P.prj.view]], ['/boqs', [P.est.boqView]]]);
+    expect(groupOfPath('/boqs/12')).toBe('projects');
     expect(routeTitles.boqs).toBe('Dự toán công trình');
   });
 });

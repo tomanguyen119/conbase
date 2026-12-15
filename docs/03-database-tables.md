@@ -484,6 +484,22 @@ Thông báo trong ứng dụng
 | IsRead | bit |  | 0 |  |
 | ReadAt | datetime2(3) | ✓ |  |  |
 
+### `core.UserPreference` <sub>ten</sub>
+Tùy chọn cá nhân của người dùng (V030). Hiện chỉ có khóa `nav.layout` – menu do người dùng tự sắp xếp. Chỉ chứa mã nhóm, tên nhóm và đường dẫn chức năng; không chứa dữ liệu nhạy cảm.
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| UserId | bigint |  |  | → `core.AppUser` |
+| PrefKey | nvarchar(50) |  |  | UNIQUE (TenantId, UserId, PrefKey) |
+| PrefValue | nvarchar(max) |  |  | CHECK ISJSON và ≤ 32.000 ký tự (API giới hạn 16 KB và kiểm tra cấu trúc) |
+| CreatedAt | datetime2(3) |  | sysutcdatetime() |  |
+| UpdatedAt | datetime2(3) | ✓ |  |  |
+| RowVersion | rowversion |  |  |  |
+
+Rollback: `database/rollback/V030__user_preferences.down.sql` (xóa bảng – menu mọi người về mặc định).
+
 ### `core.NotificationTemplate` <sub>ten</sub>
 Mẫu thông báo Email/SMS/In-app
 

@@ -92,6 +92,7 @@ public static class DependencyInjection
         services.AddScoped<IProjectRepository, ProjectRepository>();
         services.AddScoped<IDashboardRepository, DashboardRepository>();
         services.AddScoped<INotificationRepository, NotificationRepository>();
+        services.AddScoped<Conbase.Application.Preferences.IUserPreferenceRepository, UserPreferenceRepository>();
         services.AddScoped<IMaterialRepository, MaterialRepository>();
         services.AddScoped<IVendorRepository, VendorRepository>();
         services.AddScoped<IRfqRepository, RfqRepository>();

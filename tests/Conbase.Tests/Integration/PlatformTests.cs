@@ -372,3 +372,67 @@ internal static class LoginProbe
         return (await api.PostAsync<Tokens>("/api/auth/login", new { tenantCode = "T1", userName = user, password = TestData.Password })).Status;
     }
 }
+
+/// <summary>Per-user menu layout: each user reads and writes only their own, and the server checks shape and limits.</summary>
+[Collection("api")]
+public class UserPreferenceTests(ConbaseFactory f)
+{
+    private sealed record Pref(string Key, JsonElement? Value, DateTime? UpdatedAt);
+
+    [Fact]
+    public async Task Menu_layout_is_saved_per_user_validated_on_the_server_and_reset_to_default()
+    {
+        var admin = await f.LoginAsync();
+        var other = await TestData.CreateUserAsync(f, admin, "nav", [("ACCOUNTANT", "COMPANY", null)]);
+        var user = await f.LoginAsync(other.UserName, TestData.Password);
+        const string url = "/api/me/preferences/nav.layout";
+
+        Assert.Null((await user.OkAsync(user.GetAsync<Pref>(url))).Value);
+
+        var layout = new
+        {
+            version = 1,
+            groups = new object[]
+            {
+                new { key = "projects", label = "  Công trường  ", items = new[] { "/boqs", "/projects" } },
+                new { key = "custom-hay-dung", label = "Hay dùng", items = new[] { "/work-packages" } },
+            },
+            hidden = new[] { "/documents", "/documents" },
+            tenantId = 999, // ignored: never trusted from the client
+        };
+        var saved = await user.OkAsync(user.PutAsync<Pref>(url, layout));
+        var v = saved.Value!.Value;
+        Assert.Equal("Công trường", v.GetProperty("groups")[0].GetProperty("label").GetString());
+        Assert.Equal(1, v.GetProperty("hidden").GetArrayLength());
+        Assert.False(v.TryGetProperty("tenantId", out _));
+
+        var read = await user.OkAsync(user.GetAsync<Pref>(url));
+        Assert.Equal("custom-hay-dung", read.Value!.Value.GetProperty("groups")[1].GetProperty("key").GetString());
+        // another user does not see it
+        Assert.Null((await admin.OkAsync(admin.GetAsync<Pref>(url))).Value);
+
+        // second save updates the same row
+        await user.OkAsync(user.PutAsync<Pref>(url, new { version = 1, groups = new[] { new { key = "home", items = new[] { "/" } } }, hidden = Array.Empty<string>() }));
+        await using (var db = f.OpenDb())
+            Assert.Equal(1, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM core.UserPreference WHERE UserId = @Id", new { other.Id }));
+
+        // validation
+        Assert.Equal(HttpStatusCode.BadRequest, (await user.PutAsync<Pref>("/api/me/preferences/theme", layout)).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await user.PutAsync<Pref>(url, new { version = 2, groups = Array.Empty<object>() })).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await user.PutAsync<Pref>(url, new { version = 1, groups = new[] { new { key = "Bad Key", items = Array.Empty<string>() } } })).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await user.PutAsync<Pref>(url, new { version = 1, groups = new[] { new { key = "a", items = new[] { "/x" } }, new { key = "a", items = Array.Empty<string>() } } })).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await user.PutAsync<Pref>(url, new { version = 1, groups = new[] { new { key = "a", items = new[] { "/x" } }, new { key = "b", items = new[] { "/x" } } } })).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await user.PutAsync<Pref>(url, new { version = 1, groups = new[] { new { key = "a", items = new[] { "https://evil.example" } } } })).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await user.PutAsync<Pref>(url, new { version = 1, groups = new[] { new { key = "a", label = new string('x', 61), items = Array.Empty<string>() } } })).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await user.PutAsync<Pref>(url, new { version = 1, groups = Enumerable.Range(0, 21).Select(i => new { key = $"g{i}", items = Array.Empty<string>() }) })).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await user.PutAsync<Pref>(url, new { version = 1, groups = "x" })).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await user.PutAsync<Pref>(url, new { version = 1, groups = new[] { new { key = "a", items = Enumerable.Range(0, 900).Select(i => $"/path-number-{i}") } } })).Status);
+
+        Assert.True(await user.OkAsync(user.DeleteAsync<bool>(url)));
+        Assert.Null((await user.OkAsync(user.GetAsync<Pref>(url))).Value);
+        Assert.False(await user.OkAsync(user.DeleteAsync<bool>(url)));
+
+        var anon = new ApiClient(f.CreateClient());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync<Pref>(url)).Status);
+    }
+}

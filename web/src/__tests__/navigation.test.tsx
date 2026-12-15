@@ -17,7 +17,7 @@ const me = (permissions: string[], userId = 1): Me => ({
 function Menu() { useNavSync(); return <NavMenu variant="light" />; }
 const show = (path = '/') => render(<MemoryRouter initialEntries={[path]}><Menu /></MemoryRouter>);
 
-beforeEach(() => { useNav.setState({ open: ['home'], favorites: [], favUser: null }); });
+beforeEach(() => { useNav.setState({ open: ['home'], favorites: [], favUser: null, layout: null, layoutUser: null }); });
 afterEach(() => { localStorage.clear(); useAuth.setState({ me: null }); });
 
 describe('menu structure', () => {
