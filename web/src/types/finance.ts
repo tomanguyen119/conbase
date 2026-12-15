@@ -185,6 +185,8 @@ export interface ArInvoiceListItem {
   id: number; invoiceSeries: string | null; invoiceNo: string; invoiceDate: string; partnerId: number; partnerName: string; projectId: number; projectCode: string;
   contractId: number | null; contractNo: string | null; paymentClaimId: number | null; claimNo: string | null; subtotalAmount: number; vatAmount: number;
   totalAmount: number; dueDate: string | null; status: string; receivableId: number | null; receivableNo: string | null;
+  /** ORIGINAL | ADJUSTMENT | REPLACEMENT */
+  invoiceKind: string; originalInvoiceId: number | null;
 }
 /** contractInvoiced / claimInvoiced: other posted invoices, before VAT (this one excluded). receivable*: other sales only. */
 export interface ArInvoiceDetail {
@@ -194,7 +196,29 @@ export interface ArInvoiceDetail {
   claimGross: number | null; claimInvoiced: number | null; subtotalAmount: number; vatAmount: number; totalAmount: number; dueDate: string | null;
   description: string | null; status: string; cancelReason: string | null; postedAt: string | null; postedByName: string | null; receivableId: number | null;
   receivableNo: string | null; receivableStatus: string | null; receivableReceived: number | null; rowVersion: string; createdAt: string;
-  createdByName: string | null; canManage: boolean;
+  createdByName: string | null; canManage: boolean; invoiceKind: string; originalInvoiceId: number | null; originalSeries: string | null;
+  originalNo: string | null; originalDate: string | null; adjustmentReason: string | null; agreementRef: string | null;
+  lines: ArInvoiceLineDto[]; related: ArInvoiceRelated[];
+}
+export interface ArInvoiceLineDto {
+  id: number; lineNo: number; description: string; uomName: string | null; quantity: number | null; unitPrice: number | null; amount: number;
+  vatRateCode: string; vatAmount: number;
+}
+export interface ArInvoiceRelated {
+  id: number; invoiceKind: string; invoiceSeries: string | null; invoiceNo: string; invoiceDate: string; subtotalAmount: number; vatAmount: number;
+  totalAmount: number; status: string; adjustmentReason: string | null;
+}
+export interface ArInvoiceLineInput {
+  description: string; uomName: string | null; quantity: number | null; unitPrice: number | null; amount: number; vatRateCode: string; vatAmount: number | null;
+}
+export interface ArVatRegisterRow {
+  vatRateCode: string; invoiceId: number; invoiceSeries: string | null; invoiceNo: string; invoiceDate: string; invoiceKind: string; originalSeries: string | null;
+  originalNo: string | null; partnerName: string; partnerTaxCode: string | null; projectCode: string; amount: number; vatAmount: number;
+}
+export interface ArVatRegisterGroup { vatRateCode: string; rows: ArVatRegisterRow[]; amount: number; vatAmount: number }
+export interface ArVatRegister {
+  from: string; to: string; groups: ArVatRegisterGroup[]; amount: number; vatAmount: number; invoices: number; companyName: string; companyTaxCode: string | null;
+  companyAddress: string | null;
 }
 export interface ArInvoiceSummary { drafts: number; posted: number; postedSubtotal: number; postedVat: number; uninvoicedClaims: number; uninvoicedAmount: number }
 export interface UninvoicedClaim {
@@ -204,6 +228,7 @@ export interface UninvoicedClaim {
 export interface ArInvoiceInput {
   projectId: number; partnerId: number; contractId: number | null; paymentClaimId: number | null; invoiceSeries: string | null; invoiceNo: string;
   invoiceDate: string | null; subtotalAmount: number; vatAmount: number; dueDate: string | null; description: string | null; rowVersion?: string | null;
+  lines?: ArInvoiceLineInput[]; adjustmentReason?: string | null; agreementRef?: string | null;
 }
 
 // ------------------------------------------------------------------ receipt vouchers (phiếu thu)

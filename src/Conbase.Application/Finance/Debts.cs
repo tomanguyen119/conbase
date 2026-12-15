@@ -152,6 +152,8 @@ public interface IFinanceRepository
     Task<long> InsertReceivableAsync(long tenantId, long companyId, string no, ReceivableNew r, long userId);
     Task<bool> AdjustReceivedAsync(long id, decimal delta, long userId);
     Task<bool> CancelReceivableAsync(long id, long userId);
+    /// <summary>Changes the amount owed by delta (an invoice adjustment); false when the result would be ≤ 0 or below what was received, or the receivable is cancelled.</summary>
+    Task<bool> ChangeReceivableAmountAsync(long id, decimal delta, long userId);
     Task<ReceivableRow?> ContractReceivableAsync(long contractId, string sourceType);
     Task<(long Id, int? DueDays)?> ContractTermAsync(long contractId, string termType);
     /// <summary>Advance actually paid (cost) / received (revenue) on the contract, and the part already recovered by claims that are not cancelled/rejected.</summary>

@@ -136,6 +136,8 @@ const ReceivableListPage = lazy(() => import('./pages/finance/DebtPages').then(m
 const ReceivableDetailPage = lazy(() => import('./pages/finance/DebtPages').then(m => ({ default: m.ReceivableDetailPage })));
 const ArInvoiceListPage = lazy(() => import('./pages/finance/ArInvoicePages'));
 const ArInvoiceDetailPage = lazy(() => import('./pages/finance/ArInvoicePages').then(m => ({ default: m.ArInvoiceDetailPage })));
+const ArVatRegisterPage = lazy(() => import('./pages/finance/ArVatRegisterPages'));
+const ArVatRegisterPrintPage = lazy(() => import('./pages/finance/ArVatRegisterPages').then(m => ({ default: m.ArVatRegisterPrintPage })));
 const ReceiptVoucherListPage = lazy(() => import('./pages/finance/ReceiptVoucherPages'));
 const ReceiptVoucherDetailPage = lazy(() => import('./pages/finance/ReceiptVoucherPages').then(m => ({ default: m.ReceiptVoucherDetailPage })));
 const ReceiptVoucherPrintPage = lazy(() => import('./pages/finance/ReceiptVoucherPages').then(m => ({ default: m.ReceiptVoucherPrintPage })));
@@ -232,6 +234,7 @@ const router = createBrowserRouter([
     element: <RequireAuth />,
     children: [{ path: 'qr', element: S(<QrApprovePage />) }, { path: 'qr/scan', element: S(<QrScanPage />) },
       // printable documents: no application layout (internal accounts with the permission; the API enforces both)
+      { path: 'print/ar-invoices/vat-register', element: S(<PrintOnly perm={P.fin.receivableView}><ArVatRegisterPrintPage /></PrintOnly>) },
       { path: 'print/receipt-vouchers/:id', element: S(<PrintOnly perm={P.fin.receivableView}><ReceiptVoucherPrintPage /></PrintOnly>) },
       { path: 'print/cash-vouchers/:id', element: S(<PrintOnly perm={P.pay.bankView}><CashVoucherPrintPage /></PrintOnly>) },
       { path: 'print/settlements/:id/liquidation', element: S(<PrintOnly perm={P.ctr.view}><LiquidationPrintPage /></PrintOnly>) },
@@ -337,6 +340,7 @@ const router = createBrowserRouter([
         { path: 'receivables', element: S(<Gate perm={P.fin.receivableView}><ReceivableListPage /></Gate>) },
         { path: 'receivables/:id', element: S(<Gate perm={P.fin.receivableView}><ReceivableDetailPage /></Gate>) },
         { path: 'ar-invoices', element: S(<Gate perm={P.fin.receivableView}><ArInvoiceListPage /></Gate>) },
+        { path: 'ar-invoices/vat-register', element: S(<Gate perm={P.fin.receivableView}><ArVatRegisterPage /></Gate>) },
         { path: 'ar-invoices/:id', element: S(<Gate perm={P.fin.receivableView}><ArInvoiceDetailPage /></Gate>) },
         { path: 'receipt-vouchers', element: S(<Gate perm={P.fin.receivableView}><ReceiptVoucherListPage /></Gate>) },
         { path: 'receipt-vouchers/:id', element: S(<Gate perm={P.fin.receivableView}><ReceiptVoucherDetailPage /></Gate>) },

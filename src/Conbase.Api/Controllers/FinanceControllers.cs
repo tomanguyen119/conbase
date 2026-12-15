@@ -106,8 +106,14 @@ public sealed class ArInvoicesController(ArInvoiceService svc) : ApiControllerBa
     [HttpGet("summary")] public async Task<ActionResult<ApiResponse<ArInvoiceSummary>>> Summary([FromQuery] ArInvoiceQuery q) => Ok(await svc.SummaryAsync(q));
     [HttpGet("uninvoiced-claims")] public async Task<ActionResult<ApiResponse<IReadOnlyList<UninvoicedClaim>>>> Uninvoiced([FromQuery] long? projectId) =>
         Ok(await svc.UninvoicedClaimsAsync(projectId));
+    [HttpGet("vat-register")] public async Task<ActionResult<ApiResponse<ArVatRegister>>> VatRegister([FromQuery] DateOnly? from, [FromQuery] DateOnly? to,
+        [FromQuery] long? projectId) => Ok(await svc.VatRegisterAsync(from, to, projectId));
     [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<ArInvoiceDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
     [HttpPost] public async Task<ActionResult<ApiResponse<ArInvoiceDetail>>> Create(ArInvoiceInput input) => Created(await svc.CreateAsync(input));
+    [HttpPost("{id:long}/adjustments")] public async Task<ActionResult<ApiResponse<ArInvoiceDetail>>> Adjust(long id, ArInvoiceInput input) =>
+        Created(await svc.CreateAdjustmentAsync(id, input));
+    [HttpPost("{id:long}/replacements")] public async Task<ActionResult<ApiResponse<ArInvoiceDetail>>> Replace(long id, ArInvoiceInput input) =>
+        Created(await svc.CreateReplacementAsync(id, input));
     [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<ArInvoiceDetail>>> Update(long id, ArInvoiceInput input) => Ok(await svc.UpdateAsync(id, input));
     [HttpPost("{id:long}/post")] public async Task<ActionResult<ApiResponse<ArInvoiceDetail>>> Post(long id) => Ok(await svc.PostAsync(id));
     [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<ArInvoiceDetail>>> Cancel(long id, ReasonInput input) => Ok(await svc.CancelAsync(id, input.Reason));

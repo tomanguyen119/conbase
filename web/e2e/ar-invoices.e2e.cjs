@@ -16,6 +16,7 @@ const ADMIN = process.env.ADMIN_USER || 'admin';
 const ADMIN_PASS = process.env.ADMIN_PASS || 'Admin@123456';
 const OUT = process.env.SHOTS || path.join(__dirname, 'screenshots');
 const run = Date.now().toString().slice(-6);
+const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 const NEW_PASS = 'Hoadon#E2E123456';
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -125,8 +126,10 @@ async function pick(scope, label, text) {
   await shot(page, 'ar-01-uninvoiced');
   await page.getByRole('button', { name: `Lập hóa đơn cho hồ sơ ${claim.claimNo}` }).click();
   let d = page.getByRole('dialog', { name: 'Lập hóa đơn bán ra' });
-  assert(await d.getByLabel('Tiền hàng (chưa VAT)').inputValue() === '30000000', 'prefilled with the uninvoiced value of work');
-  assert(await d.getByLabel('Tiền thuế GTGT').inputValue() === '3000000', 'VAT 10 % from the contract');
+  let l1 = d.getByRole('group', { name: 'Dòng 1' });
+  assert(await l1.getByLabel('Thành tiền').inputValue() === '30000000', 'prefilled with the uninvoiced value of work');
+  assert(await l1.getByLabel('Thuế suất').inputValue() === '10', 'rate 10 % from the contract');
+  assert(await l1.getByLabel('Tiền thuế').inputValue() === '3000000', 'VAT computed');
   assert(await d.getByLabel('Hồ sơ thanh toán').inputValue() === String(claim.id), 'claim preselected');
   await d.getByRole('button', { name: 'Lưu nháp' }).click();
   await d.getByText('Nhập số hóa đơn.').waitFor();                                   // client validation
@@ -160,9 +163,11 @@ async function pick(scope, label, text) {
   await d.getByRole('combobox', { name: /^Hợp đồng chủ đầu tư/ }).selectOption(String(contract.id));
   await d.getByLabel('Hồ sơ thanh toán').selectOption(String(claim.id));
   await d.getByLabel('Số hóa đơn').fill(`01${run}`);
-  await d.getByLabel('Tiền hàng (chưa VAT)').fill('1000000');
-  await d.getByLabel('Thuế suất').selectOption('10');
-  assert(await d.getByLabel('Tiền thuế GTGT').inputValue() === '100000', 'VAT computed from the rate');
+  l1 = d.getByRole('group', { name: 'Dòng 1' });
+  await l1.getByLabel('Tên hàng hóa, dịch vụ').fill('Khối lượng bổ sung');
+  await l1.getByLabel('Thành tiền').fill('1000000');
+  await l1.getByLabel('Thuế suất').selectOption('10');
+  assert(await l1.getByLabel('Tiền thuế').inputValue() === '100000', 'VAT computed from the rate');
   expected.push('POST /api/ar-invoices 422');
   await d.getByRole('button', { name: 'Lưu nháp' }).click();
   await d.getByText(/vượt giá trị khối lượng của hồ sơ/).waitFor();
@@ -178,9 +183,19 @@ async function pick(scope, label, text) {
   await pick(d, 'Khách hàng', `CĐT Hóa đơn E2E ${run}`);
   const no2 = `02${run}`;
   await d.getByLabel('Số hóa đơn').fill(no2);
-  await d.getByLabel('Tiền hàng (chưa VAT)').fill('5000000');
-  await d.getByLabel('Thuế suất').selectOption('8');
-  await d.getByText('5.400.000').first().waitFor();
+  l1 = d.getByRole('group', { name: 'Dòng 1' });
+  await l1.getByLabel('Tên hàng hóa, dịch vụ').fill('Thép D16 thừa sau thi công');
+  await l1.getByLabel('Đơn vị tính').fill('tấn');
+  await l1.getByLabel('Số lượng').fill('2');
+  await l1.getByLabel('Đơn giá').fill('2500000');
+  assert(await l1.getByLabel('Thành tiền').inputValue() === '5000000', 'amount = quantity × price');
+  await l1.getByLabel('Thuế suất').selectOption('8');
+  await d.getByRole('button', { name: 'Thêm dòng' }).click();
+  const l2 = d.getByRole('group', { name: 'Dòng 2' });
+  await l2.getByLabel('Tên hàng hóa, dịch vụ').fill('Dịch vụ hướng dẫn sử dụng');
+  await l2.getByLabel('Thành tiền').fill('500000');
+  await l2.getByLabel('Thuế suất').selectOption('KCT');
+  await d.getByText('5.900.000').first().waitFor();                                        // 5,000,000 + 400,000 + 500,000
   await d.getByLabel('Diễn giải').fill('Bán thép thừa sau thi công');
   await d.getByRole('button', { name: 'Lưu nháp' }).click();
   await page.waitForURL(/\/ar-invoices\/\d+$/);
@@ -189,7 +204,70 @@ async function pick(scope, label, text) {
   await page.getByRole('dialog', { name: 'Ghi sổ hóa đơn bán ra' }).getByRole('button', { name: 'Ghi sổ' }).click();
   await page.getByText('Đã ghi sổ hóa đơn.').waitFor();
   let sale = await api(token, 'GET', `/api/ar-invoices/${inv2}`);
-  assert(sale.receivableId && sale.receivableStatus === 'OPEN' && sale.totalAmount === 5_400_000, 'other sale posted with its own receivable 5,400,000');
+  assert(sale.receivableId && sale.receivableStatus === 'OPEN' && sale.totalAmount === 5_900_000 && sale.lines.length === 2,
+    'other sale posted with two lines and its own receivable 5,900,000');
+  await page.getByRole('table', { name: 'Dòng hàng của hóa đơn' }).getByText('Dịch vụ hướng dẫn sử dụng').waitFor();
+
+  // ---- 3b. adjustment: −1,000,000 at 8 % lowers the receivable to 4,820,000 -------------------------------------------------
+  await page.getByRole('button', { name: 'Lập HĐ điều chỉnh' }).click();
+  d = page.getByRole('dialog', { name: `Lập hóa đơn điều chỉnh cho ${no2}` });
+  await d.getByText('Điều chỉnh cho hóa đơn').waitFor();
+  const noAdj = `03${run}`;
+  await d.getByLabel('Số hóa đơn').fill(noAdj);
+  l1 = d.getByRole('group', { name: 'Dòng 1' });
+  await l1.getByLabel('Tên hàng hóa, dịch vụ').fill('Giảm giá thép D16 do giao thiếu');
+  await l1.getByLabel('Thành tiền').fill('-1000000');
+  await l1.getByLabel('Thuế suất').selectOption('8');
+  await d.getByRole('button', { name: 'Lưu nháp' }).click();
+  await d.getByText('Nhập lý do điều chỉnh.').waitFor();
+  await d.getByLabel('Lý do điều chỉnh').fill('Giao thiếu 0,4 tấn');
+  await d.getByLabel('Văn bản thỏa thuận với người mua').fill('BB-01 ngày hôm nay');
+  await shot(page, 'ar-05a-adjust-form');
+  await d.getByRole('button', { name: 'Lưu nháp' }).click();
+  await page.getByRole('heading', { name: `Hóa đơn điều chỉnh ${noAdj}` }).waitFor();
+  const adjId = Number(new URL(page.url()).pathname.split('/').pop());
+  await page.getByText(`Điều chỉnh cho hóa đơn ${no2}`, { exact: false }).waitFor();
+  await page.getByRole('button', { name: 'Ghi sổ' }).click();
+  await page.getByRole('dialog', { name: 'Ghi sổ hóa đơn bán ra' }).getByText(/Giảm công nợ của hóa đơn/).waitFor();
+  await page.getByRole('dialog', { name: 'Ghi sổ hóa đơn bán ra' }).getByRole('button', { name: 'Ghi sổ' }).click();
+  await page.getByText('Đã ghi sổ hóa đơn.').waitFor();
+  const rcv = await api(token, 'GET', `/api/receivables/${sale.receivableId}`);
+  assert(rcv.amount === 4_820_000, `receivable lowered to 4,820,000 (got ${rcv.amount})`);
+  await shot(page, 'ar-05b-adjustment', true);
+  // the original now lists its adjustment and can no longer be cancelled or replaced
+  await page.goto(`${BASE}/ar-invoices/${inv2}`);
+  await page.getByText(/Sau 1 hóa đơn điều chỉnh đã ghi sổ/).waitFor();
+  assert(await page.getByRole('button', { name: 'Hủy hóa đơn' }).count() === 0, 'no cancel while an adjustment is posted');
+  assert(await page.getByRole('button', { name: 'Lập HĐ thay thế' }).count() === 0, 'no replacement while an adjustment is posted');
+  step(`adjustment ${noAdj}: −1,080,000, receivable ${sale.receivableNo} lowered to 4,820,000`);
+
+  // ---- 3c. output VAT register: groups KCT / 8 %, the adjustment signed with its note; print ---------------------------------
+  await page.goto(`${BASE}/ar-invoices?projectId=${project.id}`);
+  await page.getByRole('button', { name: 'Bảng kê thuế GTGT đầu ra' }).click();
+  await page.getByRole('heading', { name: 'Bảng kê thuế GTGT đầu ra', level: 1 }).waitFor();
+  await page.goto(`${BASE}/ar-invoices/vat-register?projectId=${project.id}`);
+  const reg = page.getByRole('table', { name: /Bảng kê hóa đơn bán ra/ });
+  await reg.getByText('Hàng hóa, dịch vụ không chịu thuế GTGT', { exact: false }).waitFor();
+  await reg.getByText('Hàng hóa, dịch vụ chịu thuế suất thuế GTGT 8%', { exact: false }).waitFor();
+  await reg.getByText(`Điều chỉnh HĐ ${no2}`, { exact: false }).waitFor();
+  const regApi = await api(token, 'GET', `/api/ar-invoices/vat-register?from=${today}&to=${today}&projectId=${project.id}`);
+  const g8 = regApi.groups.find(g => g.vatRateCode === '8');
+  assert(g8 && g8.amount === 4_000_000 && g8.vatAmount === 320_000, `8 % group nets the adjustment (got ${g8 && g8.amount})`);
+  assert(regApi.groups.find(g => g.vatRateCode === '10').amount === 30_000_000, 'contract invoice in the 10 % group');
+  await shot(page, 'ar-05c-vat-register', true);
+  const pp = await ctx.newPage(); watch(pp, 'print');
+  await pp.goto(`${BASE}/print/ar-invoices/vat-register?from=${today}&to=${today}&projectId=${project.id}`);
+  await pp.getByRole('heading', { name: 'Bảng kê hóa đơn, chứng từ hàng hóa, dịch vụ bán ra' }).waitFor();
+  await pp.getByText('Tổng doanh thu hàng hóa, dịch vụ bán ra').waitFor();
+  await shot(pp, 'ar-05d-vat-register-print', true);
+  await pp.close();
+  step('VAT register: KCT / 8 % / 10 % groups, adjustment signed with its note, print page');
+
+  // cancel the adjustment (receivable restored), then the original can be cancelled again
+  await api(token, 'POST', `/api/ar-invoices/${adjId}/cancel`, { reason: 'Đã giao đủ' });
+  assert((await api(token, 'GET', `/api/receivables/${sale.receivableId}`)).amount === 5_900_000, 'receivable restored to 5,900,000');
+  await page.goto(`${BASE}/ar-invoices/${inv2}`);
+  await page.getByRole('heading', { name: `Hóa đơn bán ra ${no2}` }).waitFor();
   await page.getByRole('link', { name: sale.receivableNo }).click();
   await page.getByRole('heading', { name: `Công nợ phải thu ${sale.receivableNo}` }).waitFor();
   await page.getByRole('link', { name: no2 }).waitFor();                                  // receivable links back to its invoice
@@ -206,13 +284,38 @@ async function pick(scope, label, text) {
   sale = await api(token, 'GET', `/api/ar-invoices/${inv2}`);
   assert(sale.status === 'CANCELLED' && sale.receivableStatus === 'CANCELLED', 'invoice and receivable cancelled');
   await shot(page, 'ar-05-cancelled', true);
-  step(`other sale ${no2}: VAT 8 %, posted with receivable ${sale.receivableNo}, cancelled with a reason → receivable cancelled`);
+  step(`other sale ${no2}: two lines (8 % + KCT), posted with receivable ${sale.receivableNo}, cancelled with a reason → receivable cancelled`);
+
+  // ---- 4. replacement of the contract invoice: lines copied, original becomes REPLACED ---------------------------------------
+  await page.goto(`${BASE}/ar-invoices/${inv1}`);
+  await page.getByRole('button', { name: 'Lập HĐ thay thế' }).click();
+  d = page.getByRole('dialog', { name: `Lập hóa đơn thay thế cho 1C26TAA/${no1}` });
+  assert(await d.getByRole('group', { name: 'Dòng 1' }).getByLabel('Thành tiền').inputValue() === '30000000', 'replacement starts from the original lines');
+  const noRep = `04${run}`;
+  await d.getByLabel('Số hóa đơn').fill(noRep);
+  await d.getByLabel('Lý do thay thế').fill('Sai tên công trình');
+  await d.getByRole('group', { name: 'Dòng 1' }).getByLabel('Tên hàng hóa, dịch vụ').fill(`Khối lượng hoàn thành đợt 1 – công trình ${project.projectCode}`);
+  await d.getByRole('button', { name: 'Lưu nháp' }).click();
+  await page.getByRole('heading', { name: `Hóa đơn thay thế 1C26TAA/${noRep}` }).waitFor();
+  const repId = Number(new URL(page.url()).pathname.split('/').pop());
+  await page.getByRole('button', { name: 'Ghi sổ' }).click();
+  await page.getByRole('dialog', { name: 'Ghi sổ hóa đơn bán ra' }).getByText(/chuyển sang "Đã bị thay thế"/).waitFor();
+  await page.getByRole('dialog', { name: 'Ghi sổ hóa đơn bán ra' }).getByRole('button', { name: 'Ghi sổ' }).click();
+  await page.getByText('Đã ghi sổ hóa đơn.').waitFor();
+  await page.getByRole('button', { name: 'Lập HĐ điều chỉnh' }).waitFor();                     // reloaded as posted
+  assert(await page.getByRole('button', { name: 'Hủy hóa đơn' }).count() === 0, 'a posted replacement cannot be cancelled');
+  await page.goto(`${BASE}/ar-invoices/${inv1}`);
+  await page.getByText(/Hóa đơn đã bị thay thế bởi/).waitFor();
+  assert((await api(token, 'GET', `/api/ar-invoices/${inv1}`)).status === 'REPLACED', 'original REPLACED');
+  assert((await api(token, 'GET', `/api/ar-invoices/${repId}`)).contractInvoiced === 0, 'the replaced invoice no longer counts against the contract');
+  await shot(page, 'ar-07-replaced', true);
+  step(`replacement 1C26TAA/${noRep} posted: 1C26TAA/${no1} replaced, contract caps count only the replacement`);
 
   // ---- mobile --------------------------------------------------------------------------------------------------------------
   const mctx = await browser.newContext({ ...devices['iPhone 13'], locale: 'vi-VN' });
   const mp = await mctx.newPage(); watch(mp, 'mobile');
   await login(mp);
-  for (const url of [`/ar-invoices?projectId=${project.id}`, `/ar-invoices/${inv1}`]) {
+  for (const url of [`/ar-invoices?projectId=${project.id}`, `/ar-invoices/${inv1}`, `/ar-invoices/${adjId}`, `/ar-invoices/vat-register?projectId=${project.id}`]) {
     await mp.goto(BASE + url);
     await mp.getByRole('heading', { level: 1 }).first().waitFor();
     await mp.waitForLoadState('networkidle');

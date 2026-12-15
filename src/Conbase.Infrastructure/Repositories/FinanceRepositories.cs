@@ -230,6 +230,14 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
             WHERE Id = @id AND IsDeleted = 0 AND Status <> N'CANCELLED' AND ReceivedAmount + @delta BETWEEN 0 AND Amount
             """, new { id, delta, userId }) == 1;
 
+    public async Task<bool> ChangeReceivableAmountAsync(long id, decimal delta, long userId) =>
+        await ExecAsync("""
+            UPDATE fin.Receivable SET Amount = Amount + @delta,
+                   Status = CASE WHEN ReceivedAmount >= Amount + @delta THEN N'RECEIVED' WHEN ReceivedAmount > 0 THEN N'PARTIALLY_RECEIVED' ELSE N'OPEN' END,
+                   UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            WHERE Id = @id AND IsDeleted = 0 AND Status <> N'CANCELLED' AND Amount + @delta > 0 AND Amount + @delta >= ReceivedAmount
+            """, new { id, delta, userId }) == 1;
+
     public async Task<bool> CancelReceivableAsync(long id, long userId) =>
         await ExecAsync("""
             UPDATE fin.Receivable SET Status = N'CANCELLED', UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id AND Status = N'OPEN' AND ReceivedAmount = 0

@@ -249,6 +249,14 @@ export const debtSource: Record<string, string> = {
 /** Sales invoice: for an investor contract (receivable already exists) or another sale (creates its receivable). */
 export const arInvoiceKind: Record<string, string> = { CONTRACT: 'Theo hợp đồng chủ đầu tư', OTHER: 'Bán hàng, dịch vụ khác' };
 export const invoiceStatus: L = { DRAFT: { label: 'Nháp', tone: 'neutral' }, POSTED: { label: 'Đã ghi sổ', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' } };
+/** Sales invoice status: the purchase invoice statuses plus REPLACED (V048). */
+export const arInvoiceStatus: L = { ...invoiceStatus, REPLACED: { label: 'Đã bị thay thế', tone: 'warning' } };
+/** Sales invoice document kind (V048). */
+export const arInvoiceDocKind: Record<string, string> = { ORIGINAL: 'Hóa đơn gốc', ADJUSTMENT: 'Hóa đơn điều chỉnh', REPLACEMENT: 'Hóa đơn thay thế' };
+/** VAT rate codes of a sales invoice line, in the order of the output VAT register. */
+export const vatRateCode: Record<string, string> = {
+  KCT: 'Không chịu thuế (KCT)', KKKNT: 'Không kê khai, tính nộp thuế (KKKNT)', '0': '0%', '5': '5%', '8': '8%', '10': '10%', KHAC: 'Khác (nhập tiền thuế)',
+};
 export const receiptVoucherStatus: L = { POSTED: { label: 'Đã ghi sổ', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' } };
 export const bankStatus: L = { ACTIVE: { label: 'Đang dùng', tone: 'success' }, CLOSED: { label: 'Đã đóng', tone: 'neutral' } };
 export const txnDirection: L = { IN: { label: 'Thu', tone: 'success' }, OUT: { label: 'Chi', tone: 'danger' } };

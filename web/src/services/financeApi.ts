@@ -2,7 +2,7 @@ import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
 import type {
   CashCountDetail, CashCountInput, CashCountListItem, CashVoucherAllocationLine, CashVoucherDetail, CashVoucherInput, CashVoucherListItem, CashVoucherSummary,
-  AcceptanceDetail, AcceptanceInput, ArInvoiceDetail, ArInvoiceInput, ArInvoiceListItem, ArInvoiceSummary, UninvoicedClaim, AcceptanceListItem, ApInvoiceDetail, ApInvoiceInput, ApInvoiceListItem, ApInvoiceMatchesInput, PoLineForInvoice,
+  AcceptanceDetail, AcceptanceInput, ArInvoiceDetail, ArInvoiceInput, ArInvoiceListItem, ArInvoiceSummary, ArVatRegister, UninvoicedClaim, AcceptanceListItem, ApInvoiceDetail, ApInvoiceInput, ApInvoiceListItem, ApInvoiceMatchesInput, PoLineForInvoice,
   BankAccountDto, BankAccountInput, BankBook, BankTxnDto, BankTxnInput,
   BudgetDetail, BudgetLineInput, ExpenseRequestDetail, ExpenseRequestInput, ExpenseRequestListItem, BudgetListItem, ClaimDetail, ClaimInput, ContractReconciliation, LiquidationDto, LiquidationInput, ClaimListItem, ClaimPreview, CostReport, ForecastDto, LaborImportDto, PayableDetail,
   PayableListItem, PaymentOrderDto, PlanDetail, PlanLineInput, PlanListItem, ReceivableDetail, ReceivableListItem, SettlementDetail,
@@ -148,6 +148,9 @@ export const arInvoiceApi = {
   update: (id: number, i: ArInvoiceInput) => http.put<ArInvoiceDetail>(`/api/ar-invoices/${id}`, i),
   post: (id: number) => http.post<ArInvoiceDetail>(`/api/ar-invoices/${id}/post`),
   cancel: (id: number, reason: string) => http.post<ArInvoiceDetail>(`/api/ar-invoices/${id}/cancel`, { reason }),
+  adjust: (id: number, i: ArInvoiceInput) => http.post<ArInvoiceDetail>(`/api/ar-invoices/${id}/adjustments`, i),
+  replace: (id: number, i: ArInvoiceInput) => http.post<ArInvoiceDetail>(`/api/ar-invoices/${id}/replacements`, i),
+  vatRegister: (p: { from: string; to: string; projectId?: number }) => http.get<ArVatRegister>('/api/ar-invoices/vat-register', p),
 };
 
 export const receiptVoucherApi = {

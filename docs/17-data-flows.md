@@ -402,6 +402,19 @@ Còn thiếu: phân bổ tự động theo tỷ lệ (doanh thu / dư nợ vay t
 
 **Đấu thầu:** mỗi lần gói thầu đổi trạng thái (tạo, trình giá, duyệt giá, nộp, mở thầu, kết quả, hủy) máy chủ ghi một dòng `tnd.TenderStatusHistory` trong cùng câu lệnh → khung *Diễn biến gói thầu*. *Lịch sử kết quả* đọc các gói đã kết thúc trong kỳ (theo ngày kết quả) cùng đối thủ đã ghi nhận → tỷ lệ trúng, chênh lệch giá với đơn vị trúng, thống kê theo chủ đầu tư và đối thủ. Không thay đổi luồng duyệt giá dự thầu hiện có.
 
+## 27. Hóa đơn bán ra: dòng hàng, điều chỉnh / thay thế, bảng kê thuế GTGT đầu ra (V048)
+
+**Dòng hàng:** người dùng nhập từng dòng → máy chủ tính thuế từng dòng (5 / 8 / 10 %: làm tròn đến đồng, nửa đồng làm tròn ra xa 0; 0 / KCT / KKKNT: 0; *Khác*: số nhập) → tiền hàng, thuế ở đầu hóa đơn = tổng dòng. Hóa đơn cũ (trước V048) có một dòng tạo khi nâng cấp.
+
+**Điều chỉnh** (hóa đơn gốc đã ghi sổ) → nháp với khách hàng / dự án / hợp đồng / hồ sơ của gốc, số chênh lệch có dấu, lý do bắt buộc → ghi sổ:
+- *Theo hợp đồng chủ đầu tư:* không đổi công nợ (công nợ theo hồ sơ thanh toán); tăng bị chặn bởi giá trị hồ sơ / hợp đồng; giảm làm tăng phần còn được xuất.
+- *Bán khác:* tăng → công nợ mới `AR_INVOICE` + doanh thu tăng; giảm → giảm số tiền công nợ của hóa đơn gốc (không thấp hơn số đã thu – nếu đã thu nhiều hơn thì lập phiếu hoàn trả trước) + doanh thu âm.
+- Tổng gốc + các điều chỉnh đã ghi sổ không âm. Hủy điều chỉnh đã ghi sổ đảo lại đúng các bút toán đó (giảm: trả lại công nợ gốc).
+
+**Thay thế** (gốc đã ghi sổ, chưa có điều chỉnh ghi sổ, chưa có hóa đơn thay thế khác) → nháp chép dòng của gốc → ghi sổ trong một giao dịch: gốc → *Đã bị thay thế*; bán khác: hủy công nợ gốc (từ chối nếu đã thu tiền – khi đó dùng điều chỉnh), đảo doanh thu gốc, tạo công nợ + doanh thu theo hóa đơn thay thế; hợp đồng: giới hạn chỉ tính hóa đơn thay thế. Hóa đơn thay thế đã ghi sổ không hủy được (sửa tiếp bằng điều chỉnh hoặc thay thế khác).
+
+**Bảng kê thuế GTGT đầu ra:** chọn kỳ (≤ 1 năm) → hóa đơn trạng thái *Đã ghi sổ* có ngày hóa đơn trong kỳ, trong phạm vi dự án của người dùng → nhóm theo thuế suất, cộng nhóm và tổng; hóa đơn điều chỉnh ghi số có dấu với ghi chú hóa đơn gốc; hóa đơn hủy và hóa đơn đã bị thay thế không đưa vào. Dùng đối chiếu khi lập tờ khai 01/GTGT; việc phát hành / điều chỉnh hóa đơn điện tử với cơ quan thuế thực hiện ngoài hệ thống.
+
 ## 26. Tài sản: vị trí kho, hợp đồng, thanh lý, kiểm kê (V047)
 
 **Vòng đời:** thêm tài sản (gắn hợp đồng mua / thuê, chọn kho nhận) → `RECEIVE` vào kho → *Chuyển kho* (`TRANSFER`) khi không điều động → *Điều động* tới dự án: rời kho (`CurrentWarehouseId` = NULL) → *Thu hồi* chọn kho nhận (`RETURN`) hoặc không về kho. Ngày nhập / chuyển không được trước lần di chuyển gần nhất.

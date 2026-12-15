@@ -216,13 +216,16 @@ Kiểm tra ở máy chủ: tạm ứng ≤ giá trị đơn − tạm ứng đã
 | GET | `/api/ar-invoices[?projectId=&partnerId=&contractId=&paymentClaimId=&kind=CONTRACT\|OTHER&status=&from=&to=&search=&sort=&page=&pageSize=]` | `fin.receivable.view` (+ phạm vi dự án) |
 | GET | `/summary` – số nháp, số đã ghi sổ, tiền hàng / VAT đã ghi sổ, số hồ sơ đã xác nhận chưa xuất đủ và giá trị còn lại | như trên |
 | GET | `/uninvoiced-claims[?projectId=]` – hồ sơ thanh toán chủ đầu tư đã xác nhận còn giá trị chưa xuất hóa đơn (tối đa 200) | như trên |
-| GET | `/{id}` – kèm `canManage`, công nợ liên quan, phần còn được xuất của hợp đồng / hồ sơ | như trên |
-| POST | `{projectId, partnerId, contractId?, paymentClaimId?, invoiceSeries?, invoiceNo, invoiceDate, dueDate?, subtotalAmount, vatAmount, description?}` – tạo nháp | `fin.receivable.manage` |
+| GET | `/{id}` – kèm `canManage`, công nợ liên quan, phần còn được xuất của hợp đồng / hồ sơ; V048: `invoiceKind`, hóa đơn gốc (`originalInvoiceId`, ký hiệu, số, ngày), `adjustmentReason`, `agreementRef`, `lines`, `related` (hóa đơn điều chỉnh / thay thế của hóa đơn này) | như trên |
+| GET | `/vat-register?from=&to=&projectId=` (V048) – bảng kê thuế GTGT đầu ra: hóa đơn đã ghi sổ trong kỳ, nhóm theo thuế suất (KCT, KKKNT, 0, 5, 8, 10, KHAC), mỗi hóa đơn một dòng mỗi thuế suất; hóa đơn điều chỉnh mang số có dấu và số hóa đơn gốc; hóa đơn hủy / đã bị thay thế không đưa vào; kèm tên, MST, địa chỉ công ty. Thiếu ngày, đến < từ hoặc quá 1 năm → 400 | như trên |
+| POST | `{projectId, partnerId, contractId?, paymentClaimId?, invoiceSeries?, invoiceNo, invoiceDate, dueDate?, subtotalAmount, vatAmount, description?, lines?}` – tạo nháp. `lines` (V048, tối đa 200): `{description, uomName?, quantity?, unitPrice?, amount, vatRateCode, vatAmount?}`; có dòng thì tiền hàng / thuế = tổng dòng (bỏ qua `subtotalAmount`, `vatAmount`); thuế dòng 5 / 8 / 10 % do máy chủ tính (làm tròn đến đồng), `0` / `KCT` / `KKKNT` = 0, `KHAC` lấy `vatAmount` gửi lên; có cả số lượng và đơn giá thì thành tiền phải bằng tích. Không gửi dòng: máy chủ tạo một dòng từ tiền hàng / thuế (tương thích cũ) | `fin.receivable.manage` |
+| POST | `/{id}/adjustments` (V048) – nháp hóa đơn điều chỉnh cho hóa đơn đã ghi sổ (không phải hóa đơn điều chỉnh), cùng thân như trên + `adjustmentReason` (bắt buộc), `agreementRef?`; số có dấu; tổng hóa đơn gốc + điều chỉnh đã ghi sổ không âm (422 `ADJUSTMENT_BELOW_ZERO`) | như trên |
+| POST | `/{id}/replacements` (V048) – nháp hóa đơn thay thế; 422 `HAS_ADJUSTMENTS` khi gốc đã có điều chỉnh ghi sổ, 409 `REPLACEMENT_EXISTS` khi đã có hóa đơn thay thế chưa hủy | như trên |
 | PUT | `/{id}` (+ `rowVersion`) – chỉ khi nháp; lệch phiên bản → 409 | như trên |
-| POST | `/{id}/post` – ghi sổ; bán khác sinh công nợ `AR_INVOICE` (hạn = hạn thanh toán hoặc +30 ngày) và doanh thu `INCURRED` | như trên |
-| POST | `/{id}/cancel` `{reason}` – hủy; bán khác đã ghi sổ thì hủy công nợ và đảo bút toán | như trên |
+| POST | `/{id}/post` – ghi sổ; bán khác sinh công nợ `AR_INVOICE` (hạn = hạn thanh toán hoặc +30 ngày) và doanh thu `INCURRED`. V048: điều chỉnh tăng của bán khác tạo công nợ riêng; điều chỉnh giảm giảm công nợ của hóa đơn gốc (không dưới số đã thu, không về 0 – 422 `RECEIVABLE_BELOW_RECEIVED`); doanh thu ghi theo số có dấu. Thay thế: hóa đơn gốc → `REPLACED`; bán khác thì hủy công nợ gốc (422 `RECEIVABLE_IN_USE` khi đã thu tiền), đảo doanh thu gốc rồi ghi như hóa đơn mới. Giới hạn hợp đồng / hồ sơ tính theo tổng có dấu, không tính hóa đơn đã bị thay thế | như trên |
+| POST | `/{id}/cancel` `{reason}` – hủy; bán khác đã ghi sổ thì hủy công nợ và đảo bút toán (điều chỉnh giảm: khôi phục công nợ gốc). Không hủy được: hóa đơn đã bị thay thế, hóa đơn thay thế đã ghi sổ (`INVALID_STATUS`), hóa đơn có điều chỉnh đã ghi sổ (`HAS_ADJUSTMENTS`) | như trên |
 
-Mã lỗi 422: `PROJECT_NOT_OPEN`, `CONTRACT_NOT_INVOICEABLE`, `CLAIM_NOT_SUBMITTED`, `INVOICE_EXCEEDS_CLAIM`, `INVOICE_EXCEEDS_CONTRACT`, `PERIOD_CLOSED`, `RECEIVABLE_IN_USE`; 409 `DUPLICATE_INVOICE`, `CONCURRENCY_CONFLICT`. Mọi thay đổi ghi nhật ký (`fin.ArInvoice`: CREATE / UPDATE / POST / CANCEL).
+Mã lỗi 422: `PROJECT_NOT_OPEN`, `CONTRACT_NOT_INVOICEABLE`, `CLAIM_NOT_SUBMITTED`, `INVOICE_EXCEEDS_CLAIM`, `INVOICE_EXCEEDS_CONTRACT`, `PERIOD_CLOSED`, `RECEIVABLE_IN_USE`, (V048) `ORIGINAL_NOT_POSTED`, `ORIGINAL_IS_ADJUSTMENT`, `HAS_ADJUSTMENTS`, `ADJUSTMENT_BELOW_ZERO`, `RECEIVABLE_BELOW_RECEIVED`; 409 `DUPLICATE_INVOICE`, `CONCURRENCY_CONFLICT`, `REPLACEMENT_EXISTS`. Mọi thay đổi ghi nhật ký (`fin.ArInvoice`: CREATE / UPDATE / POST / CANCEL / REPLACE).
 
 ## Phiếu thu – `/api/receipt-vouchers`
 
@@ -439,6 +442,7 @@ Chỉ đơn đã duyệt trở đi (không nháp / chờ duyệt / hủy). Giá 
 | POST | `/api/payment-claims/{id}/certify` `{certifiedAmount, certifiedDate}`, `/{id}/investor-reject` `{reason}` | `acp.claim.certify` |
 | POST / PUT / DELETE | `/api/payment-claims/{id}/documents[/init\|/{itemId}]`; GET `/api/contracts/{id}/reconciliation` (V045) | `acp.claim.manage`; đối chiếu `acp.claim.view` + quyền công nợ |
 | GET / PUT | `/api/settlements/{id}/liquidation`; GET `/api/tenders/results`, `/api/tenders/{id}/history` (V046) | thanh lý `ctr.contract.view` / `ctr.contract.manage` + phạm vi dự án; đấu thầu `tnd.view` |
+| GET / POST | `/api/ar-invoices/vat-register`, `/{id}/adjustments`, `/{id}/replacements` (V048) | bảng kê `fin.receivable.view`; lập `fin.receivable.manage` + phạm vi dự án |
 | GET / POST / PUT | `/api/equipment/{id}/transfer`, `/dispose`, `/disposal`; `/api/asset-counts` (V047) | xem `eqp.equipment.view`; ghi `eqp.equipment.manage` |
 | POST | `/api/contracts/{id}/advance` `{amount?}` (một lần mỗi HĐ) | `fin.payable.manage` / `fin.receivable.manage` |
 | GET / POST | `/api/contracts/{id}/settlement` (lấy / lập nháp); `/api/settlements/{id}`, `/{id}/submit` | `ctr.contract.view` / `ctr.contract.manage` |

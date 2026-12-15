@@ -46,7 +46,8 @@ public sealed class ArInvoiceRepository(IDbSession db) : RepositoryBase(db), IAr
         var order = q.Sort is null || !Sorts.ContainsKey(q.Sort) ? "i.InvoiceDate DESC" : q.ResolveSort(Sorts, "i.Id");
         var items = await QueryAsync<ArInvoiceListItem>($"""
             SELECT i.Id, i.InvoiceSeries, i.InvoiceNo, i.InvoiceDate, i.PartnerId, pt.PartnerName, i.ProjectId, p.ProjectCode, i.ContractId, c.ContractNo,
-                   i.PaymentClaimId, pc.ClaimNo, i.SubtotalAmount, i.VatAmount, i.TotalAmount, i.DueDate, i.Status, rc.Id AS ReceivableId, rc.ReceivableNo
+                   i.PaymentClaimId, pc.ClaimNo, i.SubtotalAmount, i.VatAmount, i.TotalAmount, i.DueDate, i.Status, rc.Id AS ReceivableId, rc.ReceivableNo,
+                   i.InvoiceKind, i.OriginalInvoiceId
             {From} WHERE {where} ORDER BY {order}, i.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
             """, p);
         return new PagedResult<ArInvoiceListItem>(items.ToList(), q.Page, q.PageSize, total);
@@ -90,7 +91,7 @@ public sealed class ArInvoiceRepository(IDbSession db) : RepositoryBase(db), IAr
     public Task<ArInvoiceRow?> RowAsync(long tenantId, long id, bool forUpdate = false) =>
         FirstAsync<ArInvoiceRow?>($"""
             SELECT i.Id, i.CompanyId, i.InvoiceSeries, i.InvoiceNo, i.InvoiceDate, i.PartnerId, i.ProjectId, i.ContractId, i.PaymentClaimId, i.SubtotalAmount,
-                   i.VatAmount, i.TotalAmount, i.DueDate, i.Status, i.Description, i.CreatedBy
+                   i.VatAmount, i.TotalAmount, i.DueDate, i.Status, i.Description, i.CreatedBy, i.InvoiceKind, i.OriginalInvoiceId
             FROM fin.ArInvoice i {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} WHERE i.TenantId = @tenantId AND i.Id = @id AND i.IsDeleted = 0
             """, new { tenantId, id });
 
@@ -105,8 +106,11 @@ public sealed class ArInvoiceRepository(IDbSession db) : RepositoryBase(db), IAr
                         WHERE o.PaymentClaimId = i.PaymentClaimId AND o.Id <> i.Id AND o.Status = N'POSTED' AND o.IsDeleted = 0), 0) END AS ClaimInvoiced,
                    i.SubtotalAmount, i.VatAmount, i.TotalAmount, i.DueDate, i.Description, i.Status, i.CancelReason, i.PostedAt, pb.FullName AS PostedByName,
                    rc.Id AS ReceivableId, rc.ReceivableNo, rc.Status AS ReceivableStatus, rc.ReceivedAmount AS ReceivableReceived,
-                   {RowVersionB64("i.RowVersion")} AS RowVersion, i.CreatedAt, cb.FullName AS CreatedByName
+                   {RowVersionB64("i.RowVersion")} AS RowVersion, i.CreatedAt, cb.FullName AS CreatedByName,
+                   i.InvoiceKind, i.OriginalInvoiceId, oi.InvoiceSeries AS OriginalSeries, oi.InvoiceNo AS OriginalNo, oi.InvoiceDate AS OriginalDate,
+                   i.AdjustmentReason, i.AgreementRef
             {From} LEFT JOIN core.AppUser cb ON cb.Id = i.CreatedBy LEFT JOIN core.AppUser pb ON pb.Id = i.PostedBy
+            LEFT JOIN fin.ArInvoice oi ON oi.Id = i.OriginalInvoiceId
             WHERE i.TenantId = @tenantId AND i.Id = @id AND i.IsDeleted = 0
             """, new { tenantId, id });
 
@@ -136,21 +140,22 @@ public sealed class ArInvoiceRepository(IDbSession db) : RepositoryBase(db), IAr
     public Task<long> InsertAsync(long tenantId, long companyId, CleanArInvoice i, long userId) =>
         ScalarAsync<long>("""
             INSERT fin.ArInvoice(TenantId, CompanyId, InvoiceNo, InvoiceSeries, InvoiceDate, PartnerId, ProjectId, ContractId, PaymentClaimId, SubtotalAmount,
-                                 VatAmount, DueDate, Description, Status, CreatedBy)
+                                 VatAmount, DueDate, Description, Status, CreatedBy, InvoiceKind, OriginalInvoiceId, AdjustmentReason, AgreementRef)
             OUTPUT inserted.Id
             VALUES (@tenantId, @companyId, @InvoiceNo, @InvoiceSeries, @InvoiceDate, @PartnerId, @ProjectId, @ContractId, @PaymentClaimId, @SubtotalAmount,
-                    @VatAmount, @DueDate, @Description, N'DRAFT', @userId)
+                    @VatAmount, @DueDate, @Description, N'DRAFT', @userId, @InvoiceKind, @OriginalInvoiceId, @AdjustmentReason, @AgreementRef)
             """, new { tenantId, companyId, i.InvoiceNo, i.InvoiceSeries, i.InvoiceDate, i.PartnerId, i.ProjectId, i.ContractId, i.PaymentClaimId,
-                i.SubtotalAmount, i.VatAmount, i.DueDate, i.Description, userId });
+                i.SubtotalAmount, i.VatAmount, i.DueDate, i.Description, userId, i.InvoiceKind, i.OriginalInvoiceId, i.AdjustmentReason, i.AgreementRef });
 
     public async Task<bool> UpdateAsync(long id, CleanArInvoice i, byte[] rowVersion, long userId) =>
         await ExecAsync("""
             UPDATE fin.ArInvoice SET InvoiceNo = @InvoiceNo, InvoiceSeries = @InvoiceSeries, InvoiceDate = @InvoiceDate, PartnerId = @PartnerId,
                    ProjectId = @ProjectId, ContractId = @ContractId, PaymentClaimId = @PaymentClaimId, SubtotalAmount = @SubtotalAmount, VatAmount = @VatAmount,
-                   DueDate = @DueDate, Description = @Description, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+                   DueDate = @DueDate, Description = @Description, AdjustmentReason = @AdjustmentReason, AgreementRef = @AgreementRef,
+                   UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
             WHERE Id = @id AND RowVersion = @rowVersion AND Status = N'DRAFT' AND IsDeleted = 0
             """, new { id, i.InvoiceNo, i.InvoiceSeries, i.InvoiceDate, i.PartnerId, i.ProjectId, i.ContractId, i.PaymentClaimId, i.SubtotalAmount, i.VatAmount,
-                i.DueDate, i.Description, rowVersion, userId }) == 1;
+                i.DueDate, i.Description, i.AdjustmentReason, i.AgreementRef, rowVersion, userId }) == 1;
 
     public async Task<bool> SetPostedAsync(long id, long userId) =>
         await ExecAsync("""
@@ -168,4 +173,67 @@ public sealed class ArInvoiceRepository(IDbSession db) : RepositoryBase(db), IAr
         FirstAsync<long?>("""
             SELECT Id FROM fin.Receivable WITH (UPDLOCK, ROWLOCK) WHERE ArInvoiceId = @invoiceId AND IsDeleted = 0 AND Status <> N'CANCELLED'
             """, new { invoiceId });
+
+    public async Task<IReadOnlyList<ArInvoiceLineDto>> LinesAsync(long invoiceId) =>
+        (await QueryAsync<ArInvoiceLineDto>("""
+            SELECT Id, LineNumber AS [LineNo], Description, UomName, Quantity, UnitPrice, Amount, VatRateCode, VatAmount FROM fin.ArInvoiceLine
+            WHERE InvoiceId = @invoiceId ORDER BY LineNumber
+            """, new { invoiceId })).ToList();
+
+    public async Task<IReadOnlyList<ArInvoiceRelated>> RelatedAsync(long invoiceId) =>
+        (await QueryAsync<ArInvoiceRelated>("""
+            SELECT Id, InvoiceKind, InvoiceSeries, InvoiceNo, InvoiceDate, SubtotalAmount, VatAmount, TotalAmount, Status, AdjustmentReason
+            FROM fin.ArInvoice WHERE OriginalInvoiceId = @invoiceId AND IsDeleted = 0 ORDER BY InvoiceDate, Id
+            """, new { invoiceId })).ToList();
+
+    public async Task ReplaceLinesAsync(long tenantId, long invoiceId, IReadOnlyList<CleanArLine> lines)
+    {
+        await ExecAsync("DELETE FROM fin.ArInvoiceLine WHERE InvoiceId = @invoiceId", new { invoiceId });
+        foreach (var l in lines)
+            await ExecAsync("""
+                INSERT fin.ArInvoiceLine(TenantId, InvoiceId, LineNumber, Description, UomName, Quantity, UnitPrice, Amount, VatRateCode, VatAmount)
+                VALUES (@tenantId, @invoiceId, @LineNo, @Description, @UomName, @Quantity, @UnitPrice, @Amount, @VatRateCode, @VatAmount)
+                """, new { tenantId, invoiceId, l.LineNo, l.Description, l.UomName, l.Quantity, l.UnitPrice, l.Amount, l.VatRateCode, l.VatAmount });
+    }
+
+    private sealed record AdjRow(decimal Subtotal, decimal Vat, int Count);
+
+    public async Task<(decimal Subtotal, decimal Vat, int Count)> PostedAdjustmentsAsync(long originalId, long? excludeId)
+    {
+        var r = (await FirstAsync<AdjRow>("""
+            SELECT ISNULL(SUM(SubtotalAmount), 0) AS Subtotal, ISNULL(SUM(VatAmount), 0) AS Vat, COUNT(*) AS Count FROM fin.ArInvoice
+            WHERE OriginalInvoiceId = @originalId AND InvoiceKind = N'ADJUSTMENT' AND Status = N'POSTED' AND IsDeleted = 0
+              AND (@excludeId IS NULL OR Id <> @excludeId)
+            """, new { originalId, excludeId }))!;
+        return (r.Subtotal, r.Vat, r.Count);
+    }
+
+    public Task<long?> OpenReplacementAsync(long originalId, long? excludeId) =>
+        FirstAsync<long?>("""
+            SELECT TOP 1 Id FROM fin.ArInvoice
+            WHERE OriginalInvoiceId = @originalId AND InvoiceKind = N'REPLACEMENT' AND Status <> N'CANCELLED' AND IsDeleted = 0
+              AND (@excludeId IS NULL OR Id <> @excludeId)
+            """, new { originalId, excludeId });
+
+    public async Task<bool> SetReplacedAsync(long id, long userId) =>
+        await ExecAsync("""
+            UPDATE fin.ArInvoice SET Status = N'REPLACED', UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id AND Status = N'POSTED' AND IsDeleted = 0
+            """, new { id, userId }) == 1;
+
+    public async Task<ArCompanyRef> CompanyAsync(long companyId) =>
+        (await FirstAsync<ArCompanyRef>("SELECT CompanyName, TaxCode, Address FROM core.Company WHERE Id = @companyId", new { companyId }))!;
+
+    public async Task<IReadOnlyList<ArVatRegisterRow>> VatRegisterAsync(long tenantId, long companyId, DateOnly from, DateOnly to, long? projectId,
+        ProjectScope scope, long userId) =>
+        (await QueryAsync<ArVatRegisterRow>($"""
+            SELECT l.VatRateCode, i.Id AS InvoiceId, i.InvoiceSeries, i.InvoiceNo, i.InvoiceDate, i.InvoiceKind, oi.InvoiceSeries AS OriginalSeries,
+                   oi.InvoiceNo AS OriginalNo, pt.PartnerName, pt.TaxCode AS PartnerTaxCode, p.ProjectCode, SUM(l.Amount) AS Amount, SUM(l.VatAmount) AS VatAmount
+            FROM fin.ArInvoice i JOIN fin.ArInvoiceLine l ON l.InvoiceId = i.Id JOIN core.Partner pt ON pt.Id = i.PartnerId JOIN prj.Project p ON p.Id = i.ProjectId
+            LEFT JOIN fin.ArInvoice oi ON oi.Id = i.OriginalInvoiceId
+            WHERE i.TenantId = @tenantId AND i.CompanyId = @companyId AND i.IsDeleted = 0 AND i.Status = N'POSTED'
+              AND i.InvoiceDate BETWEEN @from AND @to AND (@projectId IS NULL OR i.ProjectId = @projectId) AND {ScopeSql.ProjectPredicate}
+            GROUP BY l.VatRateCode, i.Id, i.InvoiceSeries, i.InvoiceNo, i.InvoiceDate, i.InvoiceKind, oi.InvoiceSeries, oi.InvoiceNo, pt.PartnerName, pt.TaxCode,
+                     p.ProjectCode
+            ORDER BY i.InvoiceDate, i.InvoiceSeries, i.InvoiceNo, i.Id
+            """, ScopeSql.Params(scope, userId, new { tenantId, companyId, from, to, projectId }))).ToList();
 }
