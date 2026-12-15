@@ -76,6 +76,7 @@ public static class DependencyInjection
         services.AddScoped<Ai.DocumentAiReader>();
         services.AddScoped<Contracts.ContractReaderService>();
         services.AddScoped<Contracts.ContractObligationService>();
+        services.AddScoped<Contracts.GuaranteeService>();
         services.AddScoped<Contracts.ContractClaimService>();
         services.AddScoped<IWorkflowDocumentHandler, Contracts.ContractClaimHandler>();
         services.AddScoped<Subcontracts.WorkPackageService>();

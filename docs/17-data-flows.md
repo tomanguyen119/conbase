@@ -193,7 +193,7 @@ Luồng chuẩn:
 | Kế hoạch chi (duyệt) → lệnh chi → ngân hàng → công nợ | ✅ | `pay.PaymentPlan` (PAYMENT_PLAN), `pay.PaymentOrder`, `pay.BankTransaction`; không chi trùng | – |
 | Lệnh thu / phiếu khác | 🟡 | Thu công nợ → giao dịch ngân hàng | Chứng từ thu, phiếu thu / chi khác |
 | Hóa đơn bán ra | ⛔ | Có sẵn bảng `fin.ArInvoice` (chưa dùng) | Toàn bộ |
-| Chứng thư bảo lãnh (CĐT, NCC, nhà thầu) | 🟡 | `ctr.Guarantee` trong từng hợp đồng | Danh sách tập trung, cảnh báo sắp hết hạn |
+| Chứng thư bảo lãnh (CĐT, NCC, nhà thầu) | ✅ | `/guarantees` (V037): sổ tập trung cả bảo lãnh công ty phát hành và nhận từ đối tác, nhắc 30 / 7 ngày và quá hạn, gia hạn có lịch sử, giải tỏa / yêu cầu thanh toán – mục 17 | Bảo lãnh dự thầu gắn gói thầu (chưa có chỗ ghi); phí bảo lãnh, hạn mức ngân hàng |
 | Phiếu yêu cầu thanh toán chi phí (điện, nước…) | ✅ | `/expense-requests` (V036): phiếu → quy trình `EXPENSE_REQUEST` → công nợ `EXPENSE` + sổ chi phí dự án; chặn trùng hóa đơn với hóa đơn mua vào – mục 16 | Đính kèm ảnh hóa đơn |
 
 ## 7. Luồng Tài sản & thiết bị
@@ -225,7 +225,7 @@ Mỗi giai đoạn không phá chức năng đang chạy.
 | GĐ | Nội dung | Vì sao trước |
 |---|---|---|
 | **A. Mua hàng ↔ kho** | ~~Kế hoạch mua hàng + phân công người mua; hợp đồng nguyên tắc → đơn hàng lấy giá; thông báo thủ kho khi duyệt đơn~~ (xong, V032); ~~biên bản sai lệch khi nhập~~ (xong, V033); ~~theo dõi giao hàng, phụ lục điều chỉnh giá~~ (xong, V034); đối chiếu đơn hàng – nhập – hóa đơn | Luồng chạy hằng ngày, nhiều người dùng nhất; đúng 3/7 sơ đồ |
-| **B. Thanh toán tập trung** | ~~Đề nghị tạm ứng / thanh toán / quyết toán NCC~~ (xong, V033); ~~phiếu yêu cầu thanh toán chi phí nhỏ lẻ~~ (xong, V036); bộ hồ sơ thanh toán có checklist + đối chiếu 3 bên; lệnh thu / phiếu khác; hóa đơn bán ra; danh sách chứng thư bảo lãnh + cảnh báo hết hạn | Mọi khoản chi đi đúng một đường, kiểm soát được |
+| **B. Thanh toán tập trung** | ~~Đề nghị tạm ứng / thanh toán / quyết toán NCC~~ (xong, V033); ~~phiếu yêu cầu thanh toán chi phí nhỏ lẻ~~ (xong, V036); bộ hồ sơ thanh toán có checklist + đối chiếu 3 bên; lệnh thu / phiếu khác; hóa đơn bán ra; ~~danh sách chứng thư bảo lãnh + cảnh báo hết hạn~~ (xong, V037) | Mọi khoản chi đi đúng một đường, kiểm soát được |
 | **C. Tài sản** | Kho tài sản (tài sản ở kho / công trình nào); phiếu nhập / xuất / điều chuyển tài sản; HĐ mua thiết bị, liên kết HĐ thuê; phiếu yêu cầu tài sản; biên bản thanh lý; kiểm kê tài sản | Phân hệ mới, ít phụ thuộc |
 | **D. Hoàn thiện liên kết** | ~~Dự án ↔ HĐ CĐT~~ (xong, V031); lịch sử kết quả đấu thầu; duyệt tạm ứng; biên bản thanh lý hợp đồng; *Danh mục chung* (ĐVT, mã chi phí, loại tài sản…) | Chuẩn hóa dữ liệu gốc |
 
@@ -307,3 +307,14 @@ Chi phí không đi qua đơn hàng (điện, nước, viễn thông, thuê mặ
 4. Hủy phiếu đã duyệt (kế toán, `fin.payable.manage`): chỉ khi công nợ chưa lên kế hoạch / chưa chi; công nợ bị hủy, bút toán được đảo. Bị từ chối là kết thúc – lập phiếu mới nếu cần.
 
 Còn thiếu: đính kèm ảnh / bản scan hóa đơn trên phiếu; định mức chi phí theo loại.
+
+## 17. Sổ chứng thư bảo lãnh (V037)
+
+Bảo lãnh vẫn được ghi trong hợp đồng (tab **Bảo lãnh**). Menu **Kinh doanh → Chứng thư bảo lãnh** gom mọi bảo lãnh trong phạm vi người xem:
+
+- **Công ty phát hành** (trên hợp đồng chủ đầu tư / tổng thầu): bảo lãnh thực hiện, tạm ứng, bảo hành mà công ty nộp cho chủ đầu tư – theo dõi để đòi lại thư và giải tỏa, giảm phí và hạn mức ngân hàng.
+- **Nhận từ đối tác** (trên hợp đồng NCC, thầu phụ, dịch vụ, thuê thiết bị): theo dõi để yêu cầu gia hạn, hoặc yêu cầu ngân hàng thanh toán **trước ngày hết hạn** khi đối tác vi phạm.
+
+Nhắc hạn: còn 30 ngày, còn 7 ngày và khi đã quá hạn mà chưa đóng – mỗi mốc một thông báo cho người phụ trách hợp đồng và người ghi bảo lãnh. Gia hạn / đổi giá trị theo văn bản sửa đổi của ngân hàng (ví dụ bảo lãnh tạm ứng giảm dần theo phần đã thu hồi) được lưu lịch sử và bắt đầu lại việc nhắc. Bảo lãnh quá hạn không gia hạn hay yêu cầu thanh toán được nữa – chỉ giải tỏa hoặc đánh dấu hết hạn. Hệ thống **không tự đổi trạng thái** khi quá hạn; người có quyền quyết định.
+
+Còn thiếu: bảo lãnh dự thầu gắn trực tiếp gói thầu (chưa có màn hình ghi), phí bảo lãnh và hạn mức tín dụng tại ngân hàng, đính kèm bản scan thư bảo lãnh.

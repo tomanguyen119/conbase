@@ -157,7 +157,7 @@ export const contractDirection: Record<string, string> = { REVENUE: 'Doanh thu',
 export const pricingType = contractType;
 export const termType: Record<string, string> = { ADVANCE: 'Tạm ứng', PROGRESS: 'Theo khối lượng', MILESTONE: 'Theo mốc', FINAL: 'Quyết toán', RETENTION_RELEASE: 'Hoàn giữ lại' };
 export const guaranteeType: Record<string, string> = { BID: 'Dự thầu', PERFORMANCE: 'Thực hiện HĐ', ADVANCE: 'Tạm ứng', WARRANTY: 'Bảo hành' };
-export const guaranteeStatus: L = { ACTIVE: { label: 'Hiệu lực', tone: 'success' }, RELEASED: { label: 'Đã giải tỏa', tone: 'neutral' }, EXPIRED: { label: 'Hết hạn', tone: 'danger' }, CLAIMED: { label: 'Đã thực hiện', tone: 'danger' } };
+export const guaranteeStatus: L = { ACTIVE: { label: 'Hiệu lực', tone: 'success' }, RELEASED: { label: 'Đã giải tỏa', tone: 'neutral' }, EXPIRED: { label: 'Hết hạn', tone: 'danger' }, CLAIMED: { label: 'Đã yêu cầu thanh toán', tone: 'danger' } };
 export const variationStatus: L = {
   DRAFT: { label: 'Nháp', tone: 'neutral' }, PENDING_APPROVAL: { label: 'Chờ duyệt', tone: 'warning' }, APPROVED: { label: 'Đã duyệt', tone: 'success' },
   REJECTED: { label: 'Từ chối', tone: 'danger' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' },

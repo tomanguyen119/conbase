@@ -2,7 +2,7 @@ import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
 import type { RfqDetail } from '../types/commercial';
 import type {
-  BuyerRuleDto, ContractDetail, ContractInput, ContractListItem, FrameworkContractOption, GuaranteeInput, MyPurchaseTask, PlanLineAssignInput,
+  BuyerRuleDto, ContractDetail, ContractInput, ContractListItem, FrameworkContractOption, GuaranteeDetail, GuaranteeExtendInput, GuaranteeInput, GuaranteeListItem, GuaranteeSummary, MyPurchaseTask, PlanLineAssignInput,
   PurchasePlanCandidate, PurchasePlanDetail, PurchasePlanInput, PurchasePlanListItem, LedgerEntryDto, PoDetail, PoInput, PoListItem, PoMatchDetail, PoMatchPage, PortalDeliveryDto, PortalFileDto, PortalPoDetail, PortalPoListItem,
   PoPaymentPosition, PrDetail, PrStockCheck, PrInput, PrListItem, ProjectCostSummary, SupplierRequestDetail, SupplierRequestInput, SupplierRequestListItem, VariationDetail, VariationInput, PriceAppendixDetail, PriceAppendixInput, DeliveryDto, DeliveryInput, WorkPackageDetail, WorkPackageInput, WorkPackageListItem, WorkPackageSources,
 } from '../types/procurement';
@@ -136,4 +136,15 @@ export const deliveryApi = {
 export const poMatchApi = {
   list: (p: ListParams) => http.get<PoMatchPage>('/api/po-matching', p),
   get: (poId: number) => http.get<PoMatchDetail>(`/api/po-matching/${poId}`),
+};
+
+/** Central register of bank guarantees on contracts. */
+export const guaranteeApi = {
+  list: (p: ListParams) => http.get<PagedResult<GuaranteeListItem>>('/api/guarantees', p),
+  summary: () => http.get<GuaranteeSummary>('/api/guarantees/summary'),
+  get: (id: number) => http.get<GuaranteeDetail>(`/api/guarantees/${id}`),
+  release: (id: number, note: string | null) => http.post<GuaranteeDetail>(`/api/guarantees/${id}/release`, { note }),
+  claim: (id: number, note: string) => http.post<GuaranteeDetail>(`/api/guarantees/${id}/claim`, { note }),
+  expire: (id: number, note: string | null) => http.post<GuaranteeDetail>(`/api/guarantees/${id}/expire`, { note }),
+  extend: (id: number, i: GuaranteeExtendInput) => http.post<GuaranteeDetail>(`/api/guarantees/${id}/extend`, i),
 };

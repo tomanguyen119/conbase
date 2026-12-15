@@ -23,6 +23,7 @@ export const navGroups: NavGroup[] = [
     { to: '/crm', label: 'Cơ hội kinh doanh', icon: Target, perms: [P.crm.view], keywords: 'crm khach hang' },
     { to: '/tenders', label: 'Gói thầu', icon: Gavel, perms: [P.tnd.view], keywords: 'dau thau ho so moi thau bid no-bid' },
     { to: '/contracts/revenue', label: 'Hợp đồng chủ đầu tư', icon: HandCoins, perms: [P.ctr.view], keywords: 'hop dong doanh thu dau ra tong thau' },
+    { to: '/guarantees', label: 'Chứng thư bảo lãnh', icon: ShieldCheck, perms: [P.ctr.view], keywords: 'bao lanh du thau thuc hien hop dong tam ung bao hanh ngan hang het han gia han giai toa' },
     { to: '/acceptances/investor', label: 'Xác nhận giá trị hoàn thành', icon: ClipboardSignature, perms: [P.acp.view], keywords: 'nghiem thu chu dau tu khoi luong luy ke' },
     { to: '/payment-claims/investor', label: 'Đề nghị thanh toán chủ đầu tư', icon: Receipt, perms: [P.acp.claimView], keywords: 'tam ung thanh toan quyet toan thu tien' },
   ] },
@@ -127,7 +128,7 @@ export function groupOfPath(pathname: string, groups: NavGroup[] = navGroups): s
 export const routeTitles: Record<string, string> = {
   '': 'Bảng điều khiển', intelligence: 'Điều hành tổng hợp', apps: 'Ứng dụng', benchmark: 'Benchmark', sustainability: 'Phát triển bền vững', projects: 'Dự án', bim: 'BIM', models: 'Mô hình', partners: 'Chủ đầu tư & đối tác', approvals: 'Phê duyệt', documents: 'Tài liệu', notifications: 'Thông báo',
   materials: 'Vật tư', vendors: 'Nhà cung cấp', rfqs: 'Yêu cầu báo giá', crm: 'Cơ hội kinh doanh', tenders: 'Gói thầu', boqs: 'Dự toán công trình',
-  'purchase-requests': 'Phiếu yêu cầu vật tư', 'expense-requests': 'Phiếu chi phí', 'purchase-orders': 'Đơn hàng NCC', 'purchase-plans': 'Kế hoạch mua hàng', 'my-tasks': 'Việc của tôi', 'pending-receipts': 'Đơn hàng chờ nhận', 'receipt-discrepancies': 'Biên bản sai lệch', 'supplier-payments': 'Đề nghị thanh toán NCC', 'po-matching': 'Đối chiếu đơn hàng – hóa đơn', contracts: 'Hợp đồng', revenue: 'HĐ chủ đầu tư', subcontract: 'HĐ thầu phụ', supply: 'HĐ nhà cung cấp', service: 'HĐ dịch vụ', 'equipment-rental': 'HĐ thuê thiết bị', variations: 'Phát sinh hợp đồng', 'work-packages': 'Gói thầu phụ',
+  'purchase-requests': 'Phiếu yêu cầu vật tư', 'expense-requests': 'Phiếu chi phí', guarantees: 'Chứng thư bảo lãnh', 'purchase-orders': 'Đơn hàng NCC', 'purchase-plans': 'Kế hoạch mua hàng', 'my-tasks': 'Việc của tôi', 'pending-receipts': 'Đơn hàng chờ nhận', 'receipt-discrepancies': 'Biên bản sai lệch', 'supplier-payments': 'Đề nghị thanh toán NCC', 'po-matching': 'Đối chiếu đơn hàng – hóa đơn', contracts: 'Hợp đồng', revenue: 'HĐ chủ đầu tư', subcontract: 'HĐ thầu phụ', supply: 'HĐ nhà cung cấp', service: 'HĐ dịch vụ', 'equipment-rental': 'HĐ thuê thiết bị', variations: 'Phát sinh hợp đồng', 'work-packages': 'Gói thầu phụ',
   warehouses: 'Danh sách kho', 'stock-documents': 'Chứng từ kho', 'stock-counts': 'Kiểm kê', equipment: 'Tài sản',
   acceptances: 'Nghiệm thu', 'payment-claims': 'Hồ sơ thanh toán', payables: 'Công nợ phải trả', cashflow: 'Dòng tiền', receivables: 'Công nợ phải thu', 'ap-invoices': 'Hóa đơn mua vào',
   'payment-plans': 'Kế hoạch chi', 'payment-orders': 'Lệnh chi', 'bank-accounts': 'Tài khoản ngân hàng',

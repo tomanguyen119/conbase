@@ -209,6 +209,16 @@ Giảm giá đã chốt làm giảm giá trị được xuất hóa đơn của 
 
 Kiểm tra ở máy chủ: tạm ứng ≤ giá trị đơn − tạm ứng đã đề nghị; thanh toán chỉ gồm hóa đơn mua của đơn, còn phần chưa lên kế hoạch chi, không nằm trong đề nghị khác (`PAYABLE_IN_REQUEST`); thu hồi ≤ tạm ứng còn lại và ≤ số đề nghị; quyết toán bị chặn (`SETTLEMENT_BLOCKED`) khi còn biên bản chưa xử lý, còn đề nghị khác đang mở, còn thiếu hàng chưa lập biên bản, hóa đơn không khớp giá trị nhận sau giảm giá, tạm ứng đã duyệt chưa chi, hoặc tạm ứng còn lại lớn hơn số còn phải trả. Khi duyệt: tạm ứng → khoản phải trả `ADVANCE`; thanh toán / quyết toán → bù trừ thu hồi vào hóa đơn (không phát sinh tiền); quyết toán → đơn `CLOSED`. Tiền chi vẫn qua kế hoạch thanh toán → lệnh chi.
 
+## Sổ chứng thư bảo lãnh – `/api/guarantees`
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/guarantees[?projectId=&partnerId=&contractId=&direction=REVENUE\|COST&guaranteeType=&status=&attention=true&search=&sort=]` – mặc định bảo lãnh còn hiệu lực trước, gần hết hạn trước; `attention` = còn hiệu lực và hết hạn trong 30 ngày hoặc đã quá hạn | `ctr.contract.view` (+ phạm vi dự án) |
+| GET | `/summary` (số đang hiệu lực, tổng công ty phát hành / nhận từ đối tác, số sắp hết hạn / quá hạn), `/{id}` (kèm lịch sử sửa đổi, `canManage`) | như trên |
+| POST | `/{id}/release` `{note?, date?}`; `/{id}/claim` `{note (bắt buộc), date?}` – chỉ trong thời hạn; `/{id}/expire` `{note?}` – chỉ khi đã quá ngày hết hạn | `ctr.contract.manage` (+ phạm vi) |
+| POST | `/{id}/extend` `{amendmentNo?, amendmentDate?, newExpiryDate?, newAmount?, note?}` – hết hạn không lùi, giá trị > 0 nguyên đồng, phải có thay đổi; bảo lãnh đã hết hạn hoặc hợp đồng đã hủy → 422 | như trên |
+
+Chỉ thao tác trên bảo lãnh còn hiệu lực (`GUARANTEE_CLOSED`). Dự án ngoài phạm vi → 404. Mọi thay đổi ghi nhật ký (`ctr.Guarantee`: RELEASE / CLAIM / EXPIRE / EXTEND). Nhắc hạn: tác vụ hệ thống 12 giờ một lần (cùng tác vụ nhắc nghĩa vụ hợp đồng) gửi thông báo cho người phụ trách hợp đồng (không có thì người lập) và người ghi bảo lãnh, mỗi mốc một lần: còn 30 ngày, còn 7 ngày, quá hạn chưa đóng.
+
 ## Phiếu yêu cầu thanh toán chi phí – `/api/expense-requests`
 | Method | Đường dẫn | Quyền |
 |---|---|---|
@@ -251,7 +261,7 @@ Chỉ đơn đã duyệt trở đi (không nháp / chờ duyệt / hủy). Giá 
 | GET / PUT | `/api/price-appendices/{id}` (sửa khi Nháp); POST `/{id}/submit` (quy trình `CONTRACT_APPENDIX`), `/{id}/cancel` `{reason}` | `ctr.contract.view` / `ctr.contract.manage` |
 | POST | `/{id}/submit` → workflow `CONTRACT` (duyệt: `ctr.contract.approve`) | `ctr.contract.manage` |
 | POST | `/{id}/status` `{status, reason}` – TERMINATED cần `ctr.contract.approve` | `ctr.contract.manage` |
-| POST | `/{id}/guarantees`, `/{id}/guarantees/{gid}/release` | `ctr.contract.manage` |
+| POST | `/{id}/guarantees`, `/{id}/guarantees/{gid}/release` (giải tỏa đi qua cùng quy tắc của `/api/guarantees`) | `ctr.contract.manage` |
 | POST | `/{id}/variations` (HĐ đang hiệu lực) | `ctr.contract.manage` |
 | GET / PUT | `/api/variations/{id}` | `ctr.contract.view` / `manage` |
 | POST | `/api/variations/{id}/submit` → workflow `VARIATION` (duyệt: `ctr.variation.approve`), `/{id}/cancel` | `ctr.contract.manage` |

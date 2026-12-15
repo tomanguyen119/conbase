@@ -283,12 +283,6 @@ public sealed class ContractRepository(IDbSession db, IClock clock) : Repository
             VALUES (@tenantId, @contractId, @GuaranteeType, @IssuingBank, @GuaranteeNo, @Amount, @IssueDate, @ExpiryDate, N'ACTIVE', @userId)
             """, new { tenantId, contractId, g.GuaranteeType, g.IssuingBank, g.GuaranteeNo, g.Amount, g.IssueDate, g.ExpiryDate, userId });
 
-    public async Task<bool> SetGuaranteeStatusAsync(long contractId, long guaranteeId, string status, long userId) =>
-        await ExecAsync("""
-            UPDATE ctr.Guarantee SET Status = @status, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
-            WHERE Id = @guaranteeId AND ContractId = @contractId AND Status = N'ACTIVE'
-            """, new { contractId, guaranteeId, status, userId }) == 1;
-
     public async Task<IReadOnlyList<ContractLineRow>> LineRowsAsync(long contractId) =>
         (await QueryAsync<ContractLineRow>("""
             SELECT Id, BoqItemId, ContractQuantity, VariationQuantity, AcceptedQuantity FROM ctr.ContractLine WHERE ContractId = @contractId

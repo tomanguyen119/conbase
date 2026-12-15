@@ -542,6 +542,13 @@ Rollback: `database/rollback/V034__price_appendix_deliveries.down.sql` (xóa hà
 
 Rollback: `database/rollback/V035__ap_invoice_lines.down.sql` (xóa 2 bảng mới). Hóa đơn, công nợ, bút toán giữ nguyên – chỉ mất chi tiết dòng và phần ghép. Sao lưu trước, chạy bằng tài khoản migration, rồi xóa dòng V035 trong `dbo.SchemaVersion`.
 
+### Sổ chứng thư bảo lãnh (V037)
+- `ctr.Guarantee` thêm cột (đều NULL): `StatusDate`, `StatusNote` (ngày và lý do giải tỏa / yêu cầu thanh toán / đánh dấu hết hạn), `LastReminderStage` (`D30` / `D7` / `EXPIRED` – mỗi mốc nhắc một lần, gia hạn thì xóa), `RemindedOn`; chỉ mục `IX_ctr_Guarantee_Register` (TenantId, Status, ExpiryDate).
+- Bảng mới `ctr.GuaranteeExtension` (GuaranteeId → `ctr.Guarantee`, AmendmentNo, AmendmentDate, OldExpiryDate → NewExpiryDate (không lùi), OldAmount → NewAmount (> 0), Note, CreatedBy): lịch sử sửa đổi theo văn bản ngân hàng, có ít nhất một thay đổi, không sửa / xóa.
+- Bảo lãnh của hợp đồng doanh thu là bảo lãnh công ty phát hành; của hợp đồng chi phí là bảo lãnh nhận từ đối tác (suy từ `ctr.Contract.Direction`, không thêm cột). Không sửa dữ liệu hiện có.
+
+Rollback: `database/rollback/V037__guarantee_register.down.sql` (xóa bảng lịch sử, chỉ mục, ràng buộc và 4 cột mới). Ngày hết hạn / giá trị / trạng thái hiện tại giữ nguyên. Sao lưu trước, chạy bằng tài khoản migration, rồi xóa dòng V037 trong `dbo.SchemaVersion`.
+
 ### Phiếu yêu cầu thanh toán chi phí (V036)
 - Bảng mới `fin.ExpenseRequest` (CompanyId, RequestNo duy nhất theo tenant, ProjectId NULL = chi phí chung của công ty, PartnerId = đơn vị nhận tiền, Category `ELECTRICITY` / `WATER` / `TELECOM` / `RENT` / `FUEL` / `TRANSPORT` / `OFFICE` / `REPAIR` / `FEE` / `OTHER`, CostCodeId NULL → `est.CostCode`, RequestDate, ExpenseDate, PeriodFrom/To (kỳ sử dụng, Từ ≤ Đến), DueDate, InvoiceSeries / InvoiceNo / InvoiceDate (ký hiệu và ngày chỉ có khi có số), Description, SubtotalAmount > 0, 0 ≤ VatAmount ≤ Subtotal, TotalAmount tính sẵn, Status `DRAFT` / `PENDING_APPROVAL` / `APPROVED` / `REJECTED` / `CANCELLED`, WorkflowInstanceId, PayableId (bắt buộc khi `APPROVED`), ApprovedAt, CancelReason, cột kiểm toán, RowVersion).
 - `fin.Payable` thêm cột `ExpenseRequestId` (FK, chỉ mục duy nhất có lọc) – mỗi phiếu tối đa một khoản phải trả loại `EXPENSE`.

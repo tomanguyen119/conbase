@@ -205,7 +205,8 @@ public sealed class HrOnlineSyncScheduler(IServiceScopeFactory scopes, JobOption
 /// scope as the anonymous system actor, so a failure in one tenant never stops the others and no user permission is borrowed.
 /// </summary>
 /// <summary>
-/// S2: daily contract reminders – open obligations entering their 7-day window or overdue, and contract events whose notice deadline is near or passed.
+/// S2: daily contract reminders – open obligations entering their 7-day window or overdue, contract events whose notice deadline is near or passed,
+/// and bank guarantees 30 / 7 days before expiry or past expiry while still open (GuaranteeService).
 /// Runs once per company under the system identity of that company; each reminder is sent at most twice (before the deadline, once overdue).
 /// </summary>
 public sealed class ContractReminderScheduler(IServiceScopeFactory scopes, JobOptions job, ILogger<ContractReminderScheduler> logger) : BackgroundService
@@ -244,7 +245,8 @@ public sealed class ContractReminderScheduler(IServiceScopeFactory scopes, JobOp
                 var db = scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.IDbSession>();
                 var svc = scope.ServiceProvider.GetRequiredService<Conbase.Application.Contracts.ContractObligationService>();
                 var (o, n) = await db.InTransactionAsync(() => svc.RunRemindersAsync());
-                sent += o + n;
+                var guarantees = scope.ServiceProvider.GetRequiredService<Conbase.Application.Contracts.GuaranteeService>();
+                sent += o + n + await db.InTransactionAsync(() => guarantees.RunRemindersAsync());
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

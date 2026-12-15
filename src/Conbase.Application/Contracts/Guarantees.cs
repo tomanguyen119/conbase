@@ -1,0 +1,221 @@
+using Conbase.Application.Abstractions;
+using Conbase.Application.Admin;
+using Conbase.Domain;
+using Conbase.Shared;
+
+namespace Conbase.Application.Contracts;
+
+/// <summary>
+/// Register query. Direction REVENUE = guarantees the company issued to the investor; COST = guarantees received from suppliers / subcontractors.
+/// Attention = still active and expiring within <see cref="GuaranteeService.WarnDays"/> days or already past expiry.
+/// </summary>
+public sealed class GuaranteeQuery : ListQuery
+{
+    public long? ProjectId { get; set; }
+    public long? PartnerId { get; set; }
+    public long? ContractId { get; set; }
+    public string? Direction { get; set; }
+    public string? GuaranteeType { get; set; }
+    public bool Attention { get; set; }
+}
+
+public sealed record GuaranteeListItem(long Id, long ContractId, string ContractNo, string ContractName, string ContractType, string Direction,
+    string ContractStatus, long ProjectId, string ProjectCode, string ProjectName, long PartnerId, string PartnerName, string GuaranteeType,
+    string IssuingBank, string GuaranteeNo, decimal Amount, DateOnly IssueDate, DateOnly ExpiryDate, string Status, int DaysToExpiry,
+    int ExtensionCount, DateOnly? StatusDate, string? StatusNote);
+
+public sealed record GuaranteeExtensionDto(long Id, string? AmendmentNo, DateOnly AmendmentDate, DateOnly OldExpiryDate, DateOnly NewExpiryDate,
+    decimal OldAmount, decimal NewAmount, string? Note, DateTime CreatedAt, string? CreatedByName);
+
+public sealed record GuaranteeDetail(GuaranteeListItem Guarantee, IReadOnlyList<GuaranteeExtensionDto> Extensions, bool CanManage);
+
+/// <summary>Active guarantees in the caller's scope: amounts by direction, how many expire within 30 days, how many are past expiry but still open.</summary>
+public sealed record GuaranteeSummary(int ActiveCount, decimal IssuedAmount, decimal ReceivedAmount, int ExpiringCount, int OverdueCount);
+
+public sealed record GuaranteeStatusInput(string? Note, DateOnly? Date);
+public sealed record GuaranteeExtendInput(string? AmendmentNo, DateOnly? AmendmentDate, DateOnly? NewExpiryDate, decimal? NewAmount, string? Note);
+
+public sealed record GuaranteeHeadRow(long Id, long TenantId, long CompanyId, long ContractId, long ProjectId, string ContractStatus, string Status,
+    DateOnly IssueDate, DateOnly ExpiryDate, decimal Amount);
+
+public sealed record GuaranteeReminderRow(long Id, long TenantId, long ContractId, string ContractNo, string Direction, string PartnerName,
+    string GuaranteeType, string GuaranteeNo, string IssuingBank, decimal Amount, DateOnly ExpiryDate, string? LastReminderStage,
+    long? OwnerUserId, long? ContractCreatedBy, long? GuaranteeCreatedBy);
+
+public interface IGuaranteeRepository
+{
+    Task<PagedResult<GuaranteeListItem>> ListAsync(long tenantId, long companyId, GuaranteeQuery q, DateOnly today, int warnDays, ProjectScope scope, long userId);
+    Task<GuaranteeSummary> SummaryAsync(long tenantId, long companyId, DateOnly today, int warnDays, ProjectScope scope, long userId);
+    Task<GuaranteeListItem?> GetAsync(long tenantId, long id, DateOnly today);
+    Task<IReadOnlyList<GuaranteeExtensionDto>> ExtensionsAsync(long guaranteeId);
+    Task<GuaranteeHeadRow?> HeadAsync(long tenantId, long companyId, long id, bool forUpdate);
+    /// <summary>ACTIVE → status; false when it is no longer ACTIVE.</summary>
+    Task<bool> SetStatusAsync(long id, string status, DateOnly date, string? note, long userId);
+    Task<bool> ExtendAsync(long tenantId, long id, GuaranteeHeadRow old, DateOnly newExpiry, decimal newAmount, string? amendmentNo, DateOnly amendmentDate,
+        string? note, long userId);
+    Task<IReadOnlyList<GuaranteeReminderRow>> DueRemindersAsync(long tenantId, long companyId, DateOnly until);
+    Task MarkRemindedAsync(long id, string stage, DateOnly today);
+}
+
+/// <summary>
+/// Central register of bank guarantees on contracts. Guarantees are still added from the contract (<see cref="ContractService.AddGuaranteeAsync"/>);
+/// here they are listed across contracts, released, claimed (the bank was asked to pay), marked expired, or amended by the bank
+/// (new expiry and / or amount, kept as history). Reading needs ctr.contract.view, changes ctr.contract.manage – both within the project scope.
+/// Nothing is deleted; every change is audited.
+/// </summary>
+public sealed class GuaranteeService(IGuaranteeRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit,
+    IClock clock, INotificationService notifications, SystemActor system)
+{
+    public const int WarnDays = 30;
+    public const int UrgentDays = 7;
+    internal const string Entity = "ctr.Guarantee";
+    public static readonly string[] Statuses = ["ACTIVE", "RELEASED", "EXPIRED", "CLAIMED"];
+
+    public async Task<PagedResult<GuaranteeListItem>> ListAsync(GuaranteeQuery q)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Contract.View);
+        if (q.Status is not null && !Statuses.Contains(q.Status)) throw ValidationException.For("status", "Trạng thái không hợp lệ.");
+        if (q.Direction is not null && q.Direction is not ("REVENUE" or "COST")) throw ValidationException.For("direction", "Chiều bảo lãnh không hợp lệ.");
+        if (q.GuaranteeType is not null && !ContractService.GuaranteeTypes.Contains(q.GuaranteeType)) throw ValidationException.For("guaranteeType", "Loại bảo lãnh không hợp lệ.");
+        var scope = await authz.GetProjectScopeAsync(Permissions.Contract.View);
+        return await repo.ListAsync(me.TenantId, me.CompanyId, q, clock.Today, WarnDays, scope, me.UserId);
+    }
+
+    public async Task<GuaranteeSummary> SummaryAsync()
+    {
+        await authz.EnsurePermissionAsync(Permissions.Contract.View);
+        var scope = await authz.GetProjectScopeAsync(Permissions.Contract.View);
+        return await repo.SummaryAsync(me.TenantId, me.CompanyId, clock.Today, WarnDays, scope, me.UserId);
+    }
+
+    public async Task<GuaranteeDetail> GetAsync(long id)
+    {
+        var head = await HeadAsync(id, Permissions.Contract.View, false);
+        return await DetailAsync(head);
+    }
+
+    private async Task<GuaranteeDetail> DetailAsync(GuaranteeHeadRow head)
+    {
+        var g = (await repo.GetAsync(me.TenantId, head.Id, clock.Today))!;
+        var canManage = await authz.HasPermissionAsync(Permissions.Contract.Manage);
+        if (canManage)
+            try { await authz.EnsureProjectAccessAsync(head.ProjectId, Permissions.Contract.Manage); }
+            catch (NotFoundException) { canManage = false; }
+        return new GuaranteeDetail(g, await repo.ExtensionsAsync(head.Id), canManage);
+    }
+
+    /// <summary>Returned to the applicant / released by the beneficiary. <paramref name="contractId"/> pins it to a contract (contract screen).</summary>
+    public Task<GuaranteeDetail> ReleaseAsync(long id, GuaranteeStatusInput input, long? contractId = null) =>
+        ChangeStatusAsync(id, "RELEASED", "RELEASE", input, noteRequired: false, contractId);
+
+    /// <summary>The beneficiary asked the bank to pay (supplier failed, or the investor called our guarantee). The reason is required.</summary>
+    public Task<GuaranteeDetail> ClaimAsync(long id, GuaranteeStatusInput input) => ChangeStatusAsync(id, "CLAIMED", "CLAIM", input, noteRequired: true, null);
+
+    /// <summary>Closes a guarantee whose expiry date has passed without release or claim.</summary>
+    public Task<GuaranteeDetail> ExpireAsync(long id, GuaranteeStatusInput input) => ChangeStatusAsync(id, "EXPIRED", "EXPIRE", input, noteRequired: false, null);
+
+    private async Task<GuaranteeDetail> ChangeStatusAsync(long id, string to, string action, GuaranteeStatusInput input, bool noteRequired, long? contractId)
+    {
+        var note = noteRequired ? AdminService.Required(input.Note, "note", 500) : Optional(input.Note, "note", 500);
+        var today = clock.Today;
+        var date = input.Date ?? today;
+        var head = await db.InTransactionAsync(async () =>
+        {
+            var h = await HeadAsync(id, Permissions.Contract.Manage, true);
+            if (contractId is { } cid && h.ContractId != cid) throw new NotFoundException("Bảo lãnh", id);
+            if (h.Status != "ACTIVE") throw new BusinessRuleException("GUARANTEE_CLOSED", "Bảo lãnh không còn hiệu lực (đã giải tỏa, đã thực hiện hoặc đã hết hạn).");
+            if (date > today) throw ValidationException.For("date", "Ngày không được ở tương lai.");
+            if (date < h.IssueDate) throw ValidationException.For("date", "Ngày không được trước ngày phát hành bảo lãnh.");
+            if (to == "EXPIRED" && h.ExpiryDate >= today)
+                throw new BusinessRuleException("GUARANTEE_NOT_EXPIRED", $"Bảo lãnh còn hiệu lực đến {h.ExpiryDate:dd/MM/yyyy}: giải tỏa nếu đã trả lại.");
+            if (to == "CLAIMED" && date > h.ExpiryDate)
+                throw ValidationException.For("date", $"Bảo lãnh hết hạn ngày {h.ExpiryDate:dd/MM/yyyy}: ngân hàng chỉ thanh toán khi yêu cầu gửi trong thời hạn.");
+            if (!await repo.SetStatusAsync(id, to, date, note, me.UserId)) throw new ConflictException("Bảo lãnh vừa được người khác cập nhật. Tải lại để xem.");
+            await audit.WriteAsync(action, Entity, id, new { h.Status }, new { Status = to, date, note, h.ContractId });
+            return h;
+        });
+        return await DetailAsync(head);
+    }
+
+    /// <summary>Bank amendment: a later expiry date and / or a new amount (e.g. an advance guarantee reduced as the advance is recovered).</summary>
+    public async Task<GuaranteeDetail> ExtendAsync(long id, GuaranteeExtendInput input)
+    {
+        var today = clock.Today;
+        var amendmentNo = Optional(input.AmendmentNo, "amendmentNo", 100);
+        var note = Optional(input.Note, "note", 500);
+        var amendmentDate = input.AmendmentDate ?? today;
+        if (amendmentDate > today) throw ValidationException.For("amendmentDate", "Ngày sửa đổi không được ở tương lai.");
+        if (input.NewAmount is { } a && (a <= 0 || a != decimal.Round(a, 0))) throw ValidationException.For("newAmount", "Giá trị mới phải > 0 và tính bằng đồng.");
+        var head = await db.InTransactionAsync(async () =>
+        {
+            var h = await HeadAsync(id, Permissions.Contract.Manage, true);
+            if (h.Status != "ACTIVE") throw new BusinessRuleException("GUARANTEE_CLOSED", "Bảo lãnh không còn hiệu lực (đã giải tỏa, đã thực hiện hoặc đã hết hạn).");
+            if (h.ContractStatus is ContractStatus.Cancelled) throw new BusinessRuleException("INVALID_STATUS", "Hợp đồng đã hủy: chỉ giải tỏa bảo lãnh.");
+            if (h.ExpiryDate < amendmentDate)
+                throw new BusinessRuleException("GUARANTEE_EXPIRED", $"Bảo lãnh đã hết hạn ngày {h.ExpiryDate:dd/MM/yyyy} trước ngày sửa đổi: không gia hạn được, cần phát hành bảo lãnh mới.");
+            if (amendmentDate < h.IssueDate) throw ValidationException.For("amendmentDate", "Ngày sửa đổi không được trước ngày phát hành.");
+            var newExpiry = input.NewExpiryDate ?? h.ExpiryDate;
+            var newAmount = input.NewAmount ?? h.Amount;
+            if (newExpiry < h.ExpiryDate) throw ValidationException.For("newExpiryDate", $"Ngày hết hạn mới phải từ {h.ExpiryDate:dd/MM/yyyy} trở đi.");
+            if (newExpiry == h.ExpiryDate && newAmount == h.Amount) throw ValidationException.For("newExpiryDate", "Nhập ngày hết hạn mới hoặc giá trị mới.");
+            if (!await repo.ExtendAsync(me.TenantId, id, h, newExpiry, newAmount, amendmentNo, amendmentDate, note, me.UserId))
+                throw new ConflictException("Bảo lãnh vừa được người khác cập nhật. Tải lại để xem.");
+            await audit.WriteAsync("EXTEND", Entity, id, new { h.ExpiryDate, h.Amount }, new { ExpiryDate = newExpiry, Amount = newAmount, amendmentNo, amendmentDate, note });
+            return h;
+        });
+        return await DetailAsync(head);
+    }
+
+    private async Task<GuaranteeHeadRow> HeadAsync(long id, string permission, bool forUpdate)
+    {
+        await authz.EnsurePermissionAsync(permission);
+        var h = await repo.HeadAsync(me.TenantId, me.CompanyId, id, forUpdate) ?? throw new NotFoundException("Bảo lãnh", id);
+        await authz.EnsureProjectAccessAsync(h.ProjectId, permission);
+        return h;
+    }
+
+    private static string? Optional(string? v, string field, int max)
+    {
+        var t = string.IsNullOrWhiteSpace(v) ? null : v.Trim();
+        if (t is not null && t.Length > max) throw ValidationException.For(field, $"Tối đa {max} ký tự.");
+        return t;
+    }
+
+    // ---- reminders (system job) -----------------------------------------------------------------------------------------------------
+    /// <summary>Stage a guarantee is in today: D30 (≤ 30 days left), D7 (≤ 7 days), EXPIRED (past expiry, still active); null when further out.</summary>
+    public static string? StageOf(DateOnly expiry, DateOnly today)
+    {
+        var days = expiry.DayNumber - today.DayNumber;
+        return days < 0 ? "EXPIRED" : days <= UrgentDays ? "D7" : days <= WarnDays ? "D30" : null;
+    }
+
+    private static int Rank(string? stage) => stage switch { "D30" => 1, "D7" => 2, "EXPIRED" => 3, _ => 0 };
+
+    /// <summary>
+    /// Notifies the contract owner (or its author) and whoever recorded the guarantee once per stage: 30 days before expiry, 7 days before,
+    /// and once when it is past expiry but still open. An amendment clears the stage. Runs only under the system identity.
+    /// </summary>
+    public async Task<int> RunRemindersAsync()
+    {
+        if (!system.Active || system.UserId != 0 || system.TenantId != me.TenantId) throw new ForbiddenException("Chỉ tác vụ hệ thống được gửi nhắc hạn bảo lãnh.");
+        var today = clock.Today;
+        var sent = 0;
+        foreach (var g in await repo.DueRemindersAsync(me.TenantId, me.CompanyId, today.AddDays(WarnDays)))
+        {
+            var stage = StageOf(g.ExpiryDate, today);
+            if (stage is null || Rank(stage) <= Rank(g.LastReminderStage)) continue;
+            var users = new[] { g.OwnerUserId ?? g.ContractCreatedBy, g.GuaranteeCreatedBy }.OfType<long>().Distinct().ToArray();
+            var days = g.ExpiryDate.DayNumber - today.DayNumber;
+            var title = stage == "EXPIRED"
+                ? $"Bảo lãnh {g.GuaranteeNo} (HĐ {g.ContractNo}) đã hết hạn {g.ExpiryDate:dd/MM/yyyy}, chưa đóng"
+                : $"Bảo lãnh {g.GuaranteeNo} (HĐ {g.ContractNo}) còn {days} ngày hết hạn";
+            var body = g.Direction == "REVENUE"
+                ? $"Bảo lãnh của công ty tại {g.IssuingBank}, {g.Amount:#,0} đ. Liên hệ chủ đầu tư để giải tỏa, hoặc ngân hàng để gia hạn nếu hợp đồng yêu cầu."
+                : $"Bảo lãnh của {g.PartnerName} tại {g.IssuingBank}, {g.Amount:#,0} đ. Yêu cầu đối tác gia hạn; nếu cần yêu cầu ngân hàng thanh toán thì phải gửi trước ngày hết hạn.";
+            if (users.Length > 0) await notifications.NotifyAsync(g.TenantId, users, "CONTRACT", title.Length > 255 ? title[..255] : title, body, Entity, g.Id);
+            await repo.MarkRemindedAsync(g.Id, stage, today);
+            sent++;
+        }
+        return sent;
+    }
+}

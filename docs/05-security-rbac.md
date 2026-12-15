@@ -171,6 +171,8 @@ Quyền mới: `ai.agent.view`, `ai.agent.manage`, `ai.run.control`, `ai.automat
 
 Quyền mới: `fin.cashflow.view`, `fin.cashflow.manage`.
 
+Sổ chứng thư bảo lãnh (V037) không thêm quyền: xem cần `ctr.contract.view`, giải tỏa / gia hạn / yêu cầu thanh toán / đánh dấu hết hạn cần `ctr.contract.manage`, đều trong phạm vi dự án (ngoài phạm vi → 404). Nhắc hạn chỉ chạy dưới danh tính hệ thống (người dùng gọi → 403).
+
 Quyền mới (V036): `fin.expense.view`, `fin.expense.create` – phiếu yêu cầu thanh toán chi phí. Cấp tự động khi khởi động cho vai trò mẫu Kế toán (`fin.*`), Giám đốc dự án và Kỹ sư công trường (xem + lập); Ban lãnh đạo và Người xem có `.view`; `AI_AGENT_FINANCE` không có. Kiểm tra ở máy chủ: dự án ngoài phạm vi → 404; lập chi phí chung của công ty cần phạm vi tenant/công ty (không thì 403); sửa / trình nháp chỉ người lập, quản trị tenant hoặc người có `fin.payable.manage`; hủy phiếu đã duyệt cần `fin.payable.manage` và công nợ chưa lên kế hoạch / chưa chi (`PAYABLE_IN_USE`). Phê duyệt qua quy trình `EXPENSE_REQUEST` (mặc định một bước Ban lãnh đạo, tạo tự động cho mỗi tenant).
 
 Quyền mới: `ops.issue.report`, `ops.issue.manage`, `ops.issue.verify`, `fin.profit.view`, `fin.anomaly.manage`.

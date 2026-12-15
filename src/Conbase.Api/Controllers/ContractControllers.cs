@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Conbase.Api.Controllers;
 
 [Route("api/contracts")]
-public sealed class ContractsController(ContractService svc) : ApiControllerBase
+public sealed class ContractsController(ContractService svc, GuaranteeService guarantees) : ApiControllerBase
 {
     [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<ContractListItem>>>> List([FromQuery] ContractQuery q) => Ok(await svc.ListAsync(q));
     [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<ContractDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
@@ -17,8 +17,25 @@ public sealed class ContractsController(ContractService svc) : ApiControllerBase
     [HttpPost("{id:long}/submit")] public async Task<ActionResult<ApiResponse<ContractDetail>>> Submit(long id) => Ok(await svc.SubmitAsync(id));
     [HttpPost("{id:long}/status")] public async Task<ActionResult<ApiResponse<ContractDetail>>> Status(long id, ContractStatusInput input) => Ok(await svc.ChangeStatusAsync(id, input));
     [HttpPost("{id:long}/guarantees")] public async Task<ActionResult<ApiResponse<ContractDetail>>> AddGuarantee(long id, GuaranteeInput input) => Created(await svc.AddGuaranteeAsync(id, input));
-    [HttpPost("{id:long}/guarantees/{guaranteeId:long}/release")] public async Task<ActionResult<ApiResponse<ContractDetail>>> ReleaseGuarantee(long id, long guaranteeId) => Ok(await svc.ReleaseGuaranteeAsync(id, guaranteeId));
+    [HttpPost("{id:long}/guarantees/{guaranteeId:long}/release")] public async Task<ActionResult<ApiResponse<ContractDetail>>> ReleaseGuarantee(long id, long guaranteeId)
+    {
+        await guarantees.ReleaseAsync(guaranteeId, new GuaranteeStatusInput(null, null), id);
+        return Ok(await svc.GetAsync(id));
+    }
     [HttpPost("{id:long}/variations")] public async Task<ActionResult<ApiResponse<VariationDetail>>> CreateVariation(long id, VariationInput input) => Created(await svc.CreateVariationAsync(id, input));
+}
+
+/// <summary>Register of bank guarantees across contracts: list, summary, release, claim, mark expired, bank amendment (extension).</summary>
+[Route("api/guarantees")]
+public sealed class GuaranteesController(GuaranteeService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<GuaranteeListItem>>>> List([FromQuery] GuaranteeQuery q) => Ok(await svc.ListAsync(q));
+    [HttpGet("summary")] public async Task<ActionResult<ApiResponse<GuaranteeSummary>>> Summary() => Ok(await svc.SummaryAsync());
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<GuaranteeDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPost("{id:long}/release")] public async Task<ActionResult<ApiResponse<GuaranteeDetail>>> Release(long id, GuaranteeStatusInput input) => Ok(await svc.ReleaseAsync(id, input));
+    [HttpPost("{id:long}/claim")] public async Task<ActionResult<ApiResponse<GuaranteeDetail>>> Claim(long id, GuaranteeStatusInput input) => Ok(await svc.ClaimAsync(id, input));
+    [HttpPost("{id:long}/expire")] public async Task<ActionResult<ApiResponse<GuaranteeDetail>>> Expire(long id, GuaranteeStatusInput input) => Ok(await svc.ExpireAsync(id, input));
+    [HttpPost("{id:long}/extend")] public async Task<ActionResult<ApiResponse<GuaranteeDetail>>> Extend(long id, GuaranteeExtendInput input) => Ok(await svc.ExtendAsync(id, input));
 }
 
 /// <summary>Price-adjustment appendices of framework contracts (approval CONTRACT_APPENDIX).</summary>

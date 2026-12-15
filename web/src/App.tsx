@@ -111,6 +111,8 @@ const SupplierPaymentDetailPage = lazy(() => import('./pages/purchasing/Supplier
 const ContractListPage = lazy(() => import('./pages/contracts/ContractPages'));
 const ContractDetailPage = lazy(() => import('./pages/contracts/ContractPages').then(m => ({ default: m.ContractDetailPage })));
 const ContractAppendixRedirect = lazy(() => import('./pages/contracts/ContractPages').then(m => ({ default: m.ContractAppendixRedirect })));
+const GuaranteeListPage = lazy(() => import('./pages/contracts/GuaranteePages'));
+const GuaranteeDetailPage = lazy(() => import('./pages/contracts/GuaranteePages').then(m => ({ default: m.GuaranteeDetailPage })));
 const VariationPage = lazy(() => import('./pages/contracts/ContractPages').then(m => ({ default: m.VariationPage })));
 const WorkPackageListPage = lazy(() => import('./pages/subcontracts/WorkPackagePages'));
 const WorkPackageDetailPage = lazy(() => import('./pages/subcontracts/WorkPackagePages').then(m => ({ default: m.WorkPackageDetailPage })));
@@ -307,6 +309,8 @@ const router = createBrowserRouter([
         { path: 'contracts/:id', element: S(<Gate perm={P.ctr.view}><ContractDetailPage /></Gate>) },
         { path: 'contract-appendices/:id', element: S(<Gate perm={P.ctr.view}><ContractAppendixRedirect /></Gate>) },
         { path: 'variations/:id', element: S(<Gate perm={P.ctr.view}><VariationPage /></Gate>) },
+        { path: 'guarantees', element: S(<Gate perm={P.ctr.view}><GuaranteeListPage /></Gate>) },
+        { path: 'guarantees/:id', element: S(<Gate perm={P.ctr.view}><GuaranteeDetailPage /></Gate>) },
         { path: 'work-packages', element: S(<Gate perm={P.sub.packageView}><WorkPackageListPage /></Gate>) },
         { path: 'work-packages/:id', element: S(<Gate perm={P.sub.packageView}><WorkPackageDetailPage /></Gate>) },
         { path: 'boqs', element: S(<Gate perm={P.est.boqView}><BoqListPage /></Gate>) },

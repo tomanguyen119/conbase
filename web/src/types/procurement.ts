@@ -276,3 +276,18 @@ export interface PrStockCheckItem {
   warehouses: StockAtWarehouse[] | null;
 }
 export interface PrStockCheck { projectId: number; canViewWarehouses: boolean; items: PrStockCheckItem[] }
+
+// ---- guarantee register (/api/guarantees)
+export interface GuaranteeListItem {
+  id: number; contractId: number; contractNo: string; contractName: string; contractType: string; direction: 'REVENUE' | 'COST'; contractStatus: string;
+  projectId: number; projectCode: string; projectName: string; partnerId: number; partnerName: string; guaranteeType: string; issuingBank: string;
+  guaranteeNo: string; amount: number; issueDate: string; expiryDate: string; status: string; daysToExpiry: number; extensionCount: number;
+  statusDate: string | null; statusNote: string | null;
+}
+export interface GuaranteeExtensionDto {
+  id: number; amendmentNo: string | null; amendmentDate: string; oldExpiryDate: string; newExpiryDate: string; oldAmount: number; newAmount: number;
+  note: string | null; createdAt: string; createdByName: string | null;
+}
+export interface GuaranteeDetail { guarantee: GuaranteeListItem; extensions: GuaranteeExtensionDto[]; canManage: boolean }
+export interface GuaranteeSummary { activeCount: number; issuedAmount: number; receivedAmount: number; expiringCount: number; overdueCount: number }
+export interface GuaranteeExtendInput { amendmentNo: string | null; amendmentDate: string | null; newExpiryDate: string | null; newAmount: number | null; note: string | null }

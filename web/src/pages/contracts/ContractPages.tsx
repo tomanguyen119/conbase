@@ -591,11 +591,11 @@ export function ContractDetailPage() {
         )}
         {tab === 'guarantees' && (
           <Card>
-            <CardHeader title="Bảo lãnh" subtitle="Bảo lãnh sắp hết hạn được cảnh báo trên dòng." actions={canManage && !['CANCELLED', 'LIQUIDATED'].includes(c.status) && <Button size="sm" variant="secondary" icon={<ShieldCheck className="h-4 w-4" />} onClick={() => setDlg('guarantee')}>Thêm bảo lãnh</Button>} />
+            <CardHeader title="Bảo lãnh" subtitle="Bảo lãnh sắp hết hạn được cảnh báo trên dòng. Gia hạn, yêu cầu thanh toán và lịch sử sửa đổi: bấm số bảo lãnh." actions={canManage && !['CANCELLED', 'LIQUIDATED'].includes(c.status) && <Button size="sm" variant="secondary" icon={<ShieldCheck className="h-4 w-4" />} onClick={() => setDlg('guarantee')}>Thêm bảo lãnh</Button>} />
             {c.guarantees.length === 0 ? <EmptyState title="Chưa có bảo lãnh" /> : (
               <ul className="divide-y divide-line">{c.guarantees.map(g => (
                 <li key={g.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
-                  <div className="min-w-0 flex-1"><p className="font-medium">{guaranteeType[g.guaranteeType]} · {g.guaranteeNo}</p><p className="text-xs text-ink-muted">{g.issuingBank} · {fmtDate(g.issueDate)} – {fmtDate(g.expiryDate)}</p></div>
+                  <div className="min-w-0 flex-1"><p className="font-medium">{guaranteeType[g.guaranteeType]} · <Link to={`/guarantees/${g.id}`} className="text-primary underline">{g.guaranteeNo}</Link></p><p className="text-xs text-ink-muted">{g.issuingBank} · {fmtDate(g.issueDate)} – {fmtDate(g.expiryDate)}</p></div>
                   <span className="tabular-nums">{fmtMoney(g.amount, c.currencyCode)}</span>
                   {g.status === 'ACTIVE' && (g.isExpired ? <Badge tone="danger">Đã quá hạn</Badge> : g.daysToExpiry <= 30 ? <Badge tone="warning">Còn {g.daysToExpiry} ngày</Badge> : null)}
                   <LabelBadge map={guaranteeStatus} status={g.status} />

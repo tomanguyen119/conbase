@@ -118,7 +118,6 @@ public interface IContractRepository
     Task SetStatusAsync(long id, string status, long userId);
     Task SetWorkflowAsync(long id, long instanceId, long userId);
     Task<long> InsertGuaranteeAsync(long tenantId, long contractId, GuaranteeInput g, long userId);
-    Task<bool> SetGuaranteeStatusAsync(long contractId, long guaranteeId, string status, long userId);
     Task<IReadOnlyList<ContractLineRow>> LineRowsAsync(long contractId);
     Task SetWorkPackageContractAsync(long workPackageId, long contractId, long userId);
     // variations
@@ -311,17 +310,6 @@ public sealed class ContractService(
         {
             var gid = await repo.InsertGuaranteeAsync(me.TenantId, id, clean, me.UserId);
             await audit.WriteAsync("ADD_GUARANTEE", "ctr.Contract", id, null, new { gid, clean });
-        });
-        return (await repo.GetAsync(me.TenantId, id))!;
-    }
-
-    public async Task<ContractDetail> ReleaseGuaranteeAsync(long id, long guaranteeId)
-    {
-        await HeadAsync(id, Permissions.Contract.Manage);
-        await db.InTransactionAsync(async () =>
-        {
-            if (!await repo.SetGuaranteeStatusAsync(id, guaranteeId, "RELEASED", me.UserId)) throw new NotFoundException("Bảo lãnh", guaranteeId);
-            await audit.WriteAsync("RELEASE_GUARANTEE", "ctr.Contract", id, null, new { guaranteeId });
         });
         return (await repo.GetAsync(me.TenantId, id))!;
     }
