@@ -542,6 +542,14 @@ Rollback: `database/rollback/V034__price_appendix_deliveries.down.sql` (xóa hà
 
 Rollback: `database/rollback/V035__ap_invoice_lines.down.sql` (xóa 2 bảng mới). Hóa đơn, công nợ, bút toán giữ nguyên – chỉ mất chi tiết dòng và phần ghép. Sao lưu trước, chạy bằng tài khoản migration, rồi xóa dòng V035 trong `dbo.SchemaVersion`.
 
+### Phiếu thu (V039)
+- Bảng mới `pay.ReceiptVoucher`: một khoản tiền khách hàng / chủ đầu tư chuyển về theo sao kê (CompanyId, VoucherNo `PT-YYYY-nnnnn` duy nhất theo công ty, PartnerId, BankAccountId, ReceiptDate, Amount > 0, BankReference bắt buộc, Description, Status `POSTED` / `CANCELLED`, CancelReason + CancelledAt + CancelledBy bắt buộc khi hủy – `CK_pay_ReceiptVoucher_Cancel`). Chỉ mục danh sách (TenantId, CompanyId, ReceiptDate) và chỉ mục cho mọi khóa ngoại.
+- Bảng mới `pay.ReceiptAllocation` (VoucherId → phiếu, ReceivableId → `fin.Receivable`, Amount > 0): phân bổ cho từng công nợ, có thể ở nhiều dự án; duy nhất (VoucherId, ReceivableId).
+- `pay.BankTransaction` thêm `ReceiptVoucherId` (NULL, → phiếu, duy nhất có lọc): giao dịch IN của phiếu. `CK_pay_BankTransaction_OneSource`: một giao dịch không vừa trỏ công nợ (cách ghi cũ) vừa trỏ phiếu thu.
+- Không sửa dữ liệu hiện có: các khoản thu trước V039 giữ `BankTransaction.ReceivableId`; báo cáo, dòng tiền, so sánh chuẩn đọc cả hai cách qua truy vấn dùng chung `ReceiptSql.Flows`.
+
+Rollback: `database/rollback/V039__receipt_voucher.down.sql` – gỡ ràng buộc / khóa ngoại, gán lại `BankTransaction.ReceivableId` cho phiếu chỉ có một dòng phân bổ (giữ liên kết), xóa cột `ReceiptVoucherId` và 2 bảng mới. Phiếu nhiều dòng sẽ mất chi tiết phân bổ (giao dịch ngân hàng, số đã thu của công nợ và bút toán giữ nguyên) – xuất danh sách phiếu thu trước khi rollback. Sao lưu trước, chạy bằng tài khoản migration, rồi xóa dòng V039 trong `dbo.SchemaVersion`; cần quay lại bản ứng dụng trước V039 cùng lúc.
+
 ### Hóa đơn bán ra (V038)
 - `fin.ArInvoice` (bảng có sẵn, trước đây chưa dùng) thêm cột (đều NULL): `Description`, `CancelReason`, `PostedAt`, `PostedBy` (→ `core.[User]`, chỉ mục có lọc).
 - Ràng buộc: tiền hàng > 0, 0 ≤ VAT ≤ tiền hàng (`CK_fin_ArInvoice_Amounts`); có hồ sơ thanh toán thì phải có hợp đồng (`CK_fin_ArInvoice_ClaimNeedsContract`); hạn thanh toán ≥ ngày hóa đơn (`CK_fin_ArInvoice_DueDate`). Chỉ mục danh sách `IX_fin_ArInvoice_List` (TenantId, CompanyId, InvoiceDate).

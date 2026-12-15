@@ -195,7 +195,7 @@ public static class Ledger
     public const string SourceAcceptance = "ACCEPTANCE";
     /// <summary>Money actually paid out, confirmed by the user / bank (SETTLED cost, cash amount).</summary>
     public const string SourcePayment = "PAYMENT";
-    /// <summary>Money actually received on a bank account (SETTLED revenue, cash amount).</summary>
+    /// <summary>Money received on a bank account before receipt vouchers existed (SETTLED revenue, cash amount; source = the bank transaction).</summary>
     public const string SourceReceipt = "RECEIPT";
     /// <summary>Labour cost imported from HrOnline (INCURRED cost).</summary>
     public const string SourceLabor = "LABOR";
@@ -207,4 +207,6 @@ public static class Ledger
     public const string SourceExpense = "EXPENSE";
     /// <summary>Sales invoice outside any investor contract (other sale): INCURRED revenue, before VAT.</summary>
     public const string SourceArInvoice = "AR_INVOICE";
+    /// <summary>Receipt voucher (phiếu thu): money received, one SETTLED revenue line per receivable it settles (source line = the allocation).</summary>
+    public const string SourceReceiptVoucher = "RECEIPT_VOUCHER";
 }

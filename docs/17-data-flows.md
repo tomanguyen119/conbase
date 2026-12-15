@@ -191,7 +191,7 @@ Luồng chuẩn:
 | Hồ sơ tập trung từ các phân hệ | 🟡 | `/payment-claims` gom thầu phụ + CĐT; `fin.Payable` là điểm hội tụ (AP_INVOICE, PAYMENT_CLAIM, ADVANCE, RETENTION_RELEASE…) | Nguồn: NCC theo đơn hàng, thiết bị, chi phí nhỏ lẻ; *bộ hồ sơ* có danh mục chứng từ |
 | Kiểm tra chứng từ, đối chiếu 3 bên | 🟡 | Hồ sơ ↔ biên bản nghiệm thu; hóa đơn ↔ đơn hàng | Checklist chứng từ; đối chiếu hợp đồng–nghiệm thu–hóa đơn trên một màn hình |
 | Kế hoạch chi (duyệt) → lệnh chi → ngân hàng → công nợ | ✅ | `pay.PaymentPlan` (PAYMENT_PLAN), `pay.PaymentOrder`, `pay.BankTransaction`; không chi trùng | – |
-| Lệnh thu / phiếu khác | 🟡 | Thu công nợ → giao dịch ngân hàng | Chứng từ thu, phiếu thu / chi khác |
+| Lệnh thu / phiếu khác | 🟡 | **Phiếu thu** (V039, §19): một khoản tiền về phân bổ cho nhiều công nợ, nhiều dự án; hủy có lý do | Tiền thu chưa xác định / thu thừa, quỹ tiền mặt, nhập sao kê tự ghép, phiếu chi khác |
 | Hóa đơn bán ra | ✅ | Kinh doanh → Hóa đơn bán ra (V038, §18) | Xuất hóa đơn điện tử qua nhà cung cấp HĐĐT |
 | Chứng thư bảo lãnh (CĐT, NCC, nhà thầu) | ✅ | `/guarantees` (V037): sổ tập trung cả bảo lãnh công ty phát hành và nhận từ đối tác, nhắc 30 / 7 ngày và quá hạn, gia hạn có lịch sử, giải tỏa / yêu cầu thanh toán – mục 17 | Bảo lãnh dự thầu gắn gói thầu (chưa có chỗ ghi); phí bảo lãnh, hạn mức ngân hàng |
 | Phiếu yêu cầu thanh toán chi phí (điện, nước…) | ✅ | `/expense-requests` (V036): phiếu → quy trình `EXPENSE_REQUEST` → công nợ `EXPENSE` + sổ chi phí dự án; chặn trùng hóa đơn với hóa đơn mua vào – mục 16 | Đính kèm ảnh hóa đơn |
@@ -225,7 +225,7 @@ Mỗi giai đoạn không phá chức năng đang chạy.
 | GĐ | Nội dung | Vì sao trước |
 |---|---|---|
 | **A. Mua hàng ↔ kho** | ~~Kế hoạch mua hàng + phân công người mua; hợp đồng nguyên tắc → đơn hàng lấy giá; thông báo thủ kho khi duyệt đơn~~ (xong, V032); ~~biên bản sai lệch khi nhập~~ (xong, V033); ~~theo dõi giao hàng, phụ lục điều chỉnh giá~~ (xong, V034); đối chiếu đơn hàng – nhập – hóa đơn | Luồng chạy hằng ngày, nhiều người dùng nhất; đúng 3/7 sơ đồ |
-| **B. Thanh toán tập trung** | ~~Đề nghị tạm ứng / thanh toán / quyết toán NCC~~ (xong, V033); ~~phiếu yêu cầu thanh toán chi phí nhỏ lẻ~~ (xong, V036); bộ hồ sơ thanh toán có checklist + đối chiếu 3 bên; lệnh thu / phiếu khác; ~~hóa đơn bán ra~~ (xong, V038); ~~danh sách chứng thư bảo lãnh + cảnh báo hết hạn~~ (xong, V037) | Mọi khoản chi đi đúng một đường, kiểm soát được |
+| **B. Thanh toán tập trung** | ~~Đề nghị tạm ứng / thanh toán / quyết toán NCC~~ (xong, V033); ~~phiếu yêu cầu thanh toán chi phí nhỏ lẻ~~ (xong, V036); bộ hồ sơ thanh toán có checklist + đối chiếu 3 bên; ~~phiếu thu phân bổ nhiều công nợ~~ (xong, V039), phiếu chi khác; ~~hóa đơn bán ra~~ (xong, V038); ~~danh sách chứng thư bảo lãnh + cảnh báo hết hạn~~ (xong, V037) | Mọi khoản chi đi đúng một đường, kiểm soát được |
 | **C. Tài sản** | Kho tài sản (tài sản ở kho / công trình nào); phiếu nhập / xuất / điều chuyển tài sản; HĐ mua thiết bị, liên kết HĐ thuê; phiếu yêu cầu tài sản; biên bản thanh lý; kiểm kê tài sản | Phân hệ mới, ít phụ thuộc |
 | **D. Hoàn thiện liên kết** | ~~Dự án ↔ HĐ CĐT~~ (xong, V031); lịch sử kết quả đấu thầu; duyệt tạm ứng; biên bản thanh lý hợp đồng; *Danh mục chung* (ĐVT, mã chi phí, loại tài sản…) | Chuẩn hóa dữ liệu gốc |
 
@@ -329,3 +329,13 @@ Menu **Kinh doanh → Hóa đơn bán ra** ghi hóa đơn GTGT công ty đã xu�
 Hủy hóa đơn bắt buộc lý do; hóa đơn bán khác đã thu tiền không hủy được. Số hóa đơn đã dùng (kể cả đã hủy) không dùng lại. Kỳ kế toán đã khóa thì không ghi sổ / hủy.
 
 Còn thiếu: kết nối nhà cung cấp hóa đơn điện tử để phát hành trực tiếp, hóa đơn điều chỉnh / thay thế, nhiều dòng hàng trên một hóa đơn, báo cáo bảng kê thuế GTGT đầu ra.
+
+## 19. Phiếu thu (V039)
+
+Menu **Kinh doanh → Phiếu thu**. Kế toán ghi theo sao kê / giấy báo có: một khoản tiền khách hàng hoặc chủ đầu tư chuyển về một tài khoản, kèm số tham chiếu ngân hàng → chọn các công nợ phải thu đang mở của khách hàng đó (có thể ở nhiều dự án: hồ sơ thanh toán, tạm ứng, hóa đơn bán khác…) → nhập số tiền từng dòng hoặc **Phân bổ** tự động (hạn sớm trước) → ghi sổ. Một lần ghi sổ tạo: giao dịch ngân hàng IN, số đã thu của từng công nợ (Đã thu đủ / Thu một phần), doanh thu `SETTLED` theo từng dự án trong sổ chi phí – doanh thu.
+
+- Tổng phân bổ bằng đúng số tiền về (chưa có khoản thu chưa phân bổ); không thu vượt số còn lại; một số tham chiếu chỉ ghi một lần trên một tài khoản.
+- Không sửa phiếu; ghi nhầm thì **hủy** (bắt buộc lý do): hủy giao dịch, trả lại công nợ, đảo bút toán. Không hủy được khi kỳ đã khóa, số dư không đủ, hoặc tạm ứng đã được hồ sơ thanh toán thu hồi.
+- Nút *Ghi nhận thu tiền* trên trang công nợ phải thu vẫn dùng được và tạo phiếu thu một dòng – một đường ghi nhận duy nhất. Khoản thu trước V039 giữ nguyên (hiển thị "Thu trước khi có phiếu thu").
+
+Còn thiếu: khoản tiền về chưa xác định khách hàng / thu thừa (treo chờ phân bổ), quỹ tiền mặt, nhập sao kê ngân hàng và tự ghép theo số tham chiếu, in phiếu thu theo mẫu, phiếu thu / chi khác không gắn công nợ.

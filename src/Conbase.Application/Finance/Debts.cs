@@ -34,7 +34,10 @@ public sealed record PayableDetail(long Id, string PayableNo, long PartnerId, st
 public sealed record ReceivableListItem(long Id, string ReceivableNo, long PartnerId, string PartnerName, long ProjectId, string ProjectCode, long? ContractId,
     string? ContractNo, string SourceType, string? SourceNo, string Description, decimal Amount, decimal ReceivedAmount, decimal OpenAmount, DateOnly DueDate,
     int OverdueDays, string Status);
-public sealed record ReceiptDto(long Id, DateOnly TxnDate, decimal Amount, string BankAccountCode, string? Reference, string? Description, string Status);
+/// <summary>Money received on the receivable: Amount is the part of the receipt voucher allocated to it (the whole bank transaction for receipts
+/// recorded before receipt vouchers existed, which have no voucher).</summary>
+public sealed record ReceiptDto(long Id, DateOnly TxnDate, decimal Amount, string BankAccountCode, string? Reference, string? Description, string Status,
+    long? VoucherId, string? VoucherNo);
 public sealed record ReceivableDetail(long Id, string ReceivableNo, long PartnerId, string PartnerName, long ProjectId, string ProjectCode, string ProjectName,
     long? ContractId, string? ContractNo, string SourceType, long? PaymentClaimId, string? ClaimNo, string Description, decimal Amount, decimal ReceivedAmount,
     decimal OpenAmount, DateOnly DueDate, string Status, DateTime CreatedAt, IReadOnlyList<ReceiptDto> Receipts)
@@ -107,12 +110,17 @@ public sealed class BankTxnQuery : ListQuery
     public string? Direction { get; set; }
 }
 public sealed record BankTxnDto(long Id, DateOnly TxnDate, string Direction, decimal Amount, string? Description, string? CounterpartyName, string? Reference,
-    string Source, long? PaymentVoucherId, string? VoucherNo, long? ReceivableId, string? ReceivableNo, string Status, DateTime CreatedAt, string? CreatedByName);
+    string Source, long? PaymentVoucherId, string? VoucherNo, long? ReceivableId, string? ReceivableNo, string Status, DateTime CreatedAt, string? CreatedByName,
+    long? ReceiptVoucherId, string? ReceiptVoucherNo);
 public sealed record BankTxnInput(DateOnly? TxnDate, string Direction, decimal Amount, string? Description, string? CounterpartyName, string? Reference);
 public sealed record BankTxnNew(long BankAccountId, DateOnly TxnDate, string Direction, decimal Amount, string? Description, string? CounterpartyName,
-    string? Reference, string? ExternalRef, string Source, long? PaymentVoucherId, long? ReceivableId);
+    string? Reference, string? ExternalRef, string Source, long? PaymentVoucherId, long? ReceivableId)
+{
+    /// <summary>The receipt voucher the transaction belongs to (receipts recorded from V039 on).</summary>
+    public long? ReceiptVoucherId { get; init; }
+}
 public sealed record BankTxnRow(long Id, long CompanyId, long BankAccountId, DateOnly TxnDate, string Direction, decimal Amount, string Source,
-    long? PaymentVoucherId, long? ReceivableId, string Status);
+    long? PaymentVoucherId, long? ReceivableId, string Status, long? ReceiptVoucherId);
 
 public interface IFinanceRepository
 {
@@ -181,7 +189,7 @@ public sealed class FinanceAccess(IAuthorizationService authz, ICurrentUser me)
 
 /// <summary>
 /// Payables (công nợ phải trả), receivables (phải thu), supplier invoices, contract advances and receipts. Amounts move only through documents:
-/// a certified claim, a posted invoice, an advance request, a confirmed payment order or a recorded receipt. Nothing is ever deleted.
+/// a certified claim, a posted invoice, an advance request, a confirmed payment order or a receipt voucher (ReceiptVoucherService). Nothing is ever deleted.
 /// </summary>
 public sealed class DebtService(IFinanceRepository repo, IAcceptanceRepository contracts, IContractRepository contractRepo, ICurrentUser me,
     IAuthorizationService authz, FinanceAccess access, IDbSession db, IAuditService audit, INumberingService numbering, LedgerPoster ledger,
@@ -300,43 +308,6 @@ public sealed class DebtService(IFinanceRepository repo, IAcceptanceRepository c
             await audit.WriteAsync("CANCEL", "fin.Receivable", id, new { r.Status }, new { Status = ReceivableStatus.Cancelled, reason = why });
         });
         return (await repo.GetReceivableAsync(me.TenantId, id))!;
-    }
-
-    /// <summary>
-    /// Records money actually received on one of our bank accounts (from the bank statement): a bank transaction IN, the receivable's received amount and
-    /// a SETTLED revenue posting. The same bank reference can never be recorded twice on an account.
-    /// </summary>
-    public async Task<ReceivableDetail> RecordReceiptAsync(long receivableId, ReceiptInput input)
-    {
-        var r = await repo.ReceivableAsync(me.TenantId, receivableId);
-        if (r is null || r.CompanyId != me.CompanyId) throw new NotFoundException("Công nợ phải thu", receivableId);
-        await access.EnsureAsync(r.ProjectId, Permissions.Finance.ReceivableManage, "Công nợ phải thu", receivableId);
-        if (input.Amount <= 0) throw ValidationException.For("amount", "Số tiền thu phải > 0.");
-        var date = input.TxnDate ?? clock.Today;
-        if (date > clock.Today) throw ValidationException.For("txnDate", "Ngày thu không được ở tương lai.");
-        var reference = AdminService.Required(input.Reference, "reference", 100);
-        var description = AdminService.Optional(input.Description, "description", 1000);
-        await db.InTransactionAsync(async () =>
-        {
-            var locked = (await repo.ReceivableAsync(me.TenantId, receivableId, forUpdate: true))!;
-            if (locked.Status is ReceivableStatus.Cancelled or ReceivableStatus.Received)
-                throw new BusinessRuleException("RECEIVABLE_CLOSED", "Công nợ đã thu đủ hoặc đã hủy.");
-            if (input.Amount > locked.Amount - locked.ReceivedAmount)
-                throw new BusinessRuleException("RECEIPT_EXCEEDS_OPEN", $"Số tiền thu vượt số còn phải thu ({locked.Amount - locked.ReceivedAmount:N0}).");
-            var account = await OpenAccountAsync(input.BankAccountId, date);
-            if (await repo.ExternalRefExistsAsync(account.Id, reference))
-                throw new ConflictException($"Số tham chiếu ngân hàng '{reference}' đã được ghi nhận trên tài khoản này.", "DUPLICATE_BANK_REFERENCE");
-            var partner = await contractRepo.PartnerAsync(me.TenantId, locked.PartnerId);
-            var txnId = await repo.InsertTransactionAsync(me.TenantId, me.CompanyId, new BankTxnNew(account.Id, date, "IN", input.Amount,
-                description ?? $"Thu tiền {locked.ReceivableNo}", partner?.PartnerName, reference, reference, "MANUAL", null, receivableId), me.UserId);
-            if (!await repo.AdjustReceivedAsync(receivableId, input.Amount, me.UserId))
-                throw new ConflictException("Công nợ vừa thay đổi. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
-            await ledger.PostAtAsync(me.TenantId, me.CompanyId, date, [new LedgerPosting(locked.ProjectId, Ledger.Revenue, Ledger.Settled, null, locked.PartnerId,
-                input.Amount, Ledger.SourceReceipt, txnId, 0, $"Thu tiền {locked.ReceivableNo} ({reference})")]);
-            await audit.WriteAsync("RECEIPT", "fin.Receivable", receivableId, new { locked.ReceivedAmount },
-                new { ReceivedAmount = locked.ReceivedAmount + input.Amount, txnId, account.AccountCode, reference, date });
-        });
-        return (await repo.GetReceivableAsync(me.TenantId, receivableId))!;
     }
 
     // ------------------------------------------------------------ supplier invoices
@@ -521,17 +492,6 @@ public sealed class DebtService(IFinanceRepository repo, IAcceptanceRepository c
         }
         return i with { InvoiceNo = no, InvoiceSeries = series, Description = AdminService.Optional(i.Description, "description", 1000) };
     }
-
-    private async Task<BankAccountRow> OpenAccountAsync(long accountId, DateOnly date)
-    {
-        var a = await repo.BankAccountAsync(me.TenantId, accountId, forUpdate: true);
-        if (a is null || a.CompanyId != me.CompanyId) throw ValidationException.For("bankAccountId", "Tài khoản ngân hàng không tồn tại.");
-        if (a.Status != "ACTIVE") throw new BusinessRuleException("BANK_ACCOUNT_CLOSED", "Tài khoản ngân hàng đã đóng.");
-        if (date < a.OpeningDate) throw ValidationException.For("txnDate", "Ngày giao dịch trước ngày mở số dư của tài khoản.");
-        if (await admin.IsDateInClosedPeriodAsync(me.TenantId, me.CompanyId, date))
-            throw new BusinessRuleException("PERIOD_CLOSED", $"Ngày {date:dd/MM/yyyy} thuộc kỳ kế toán đã khóa sổ.");
-        return a;
-    }
 }
 
 /// <summary>
@@ -642,7 +602,7 @@ public sealed class BankService(IFinanceRepository repo, IContractRepository con
             var t = await repo.TransactionAsync(me.TenantId, txnId, forUpdate: true);
             if (t is null || t.BankAccountId != id) throw new NotFoundException("Giao dịch ngân hàng", txnId);
             if (t.Status != "POSTED") throw new BusinessRuleException("INVALID_STATUS", "Giao dịch đã hủy.");
-            if (t.PaymentVoucherId is not null || t.ReceivableId is not null)
+            if (t.PaymentVoucherId is not null || t.ReceivableId is not null || t.ReceiptVoucherId is not null)
                 throw new BusinessRuleException("TXN_LINKED", "Giao dịch gắn với phiếu chi / khoản thu – điều chỉnh qua chứng từ gốc.");
             if (await admin.IsDateInClosedPeriodAsync(me.TenantId, me.CompanyId, t.TxnDate))
                 throw new BusinessRuleException("PERIOD_CLOSED", "Giao dịch thuộc kỳ kế toán đã khóa sổ.");

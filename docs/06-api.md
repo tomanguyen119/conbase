@@ -224,6 +224,18 @@ Kiểm tra ở máy chủ: tạm ứng ≤ giá trị đơn − tạm ứng đã
 
 Mã lỗi 422: `PROJECT_NOT_OPEN`, `CONTRACT_NOT_INVOICEABLE`, `CLAIM_NOT_SUBMITTED`, `INVOICE_EXCEEDS_CLAIM`, `INVOICE_EXCEEDS_CONTRACT`, `PERIOD_CLOSED`, `RECEIVABLE_IN_USE`; 409 `DUPLICATE_INVOICE`, `CONCURRENCY_CONFLICT`. Mọi thay đổi ghi nhật ký (`fin.ArInvoice`: CREATE / UPDATE / POST / CANCEL).
 
+## Phiếu thu – `/api/receipt-vouchers`
+
+| Phương thức | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/receipt-vouchers[?partnerId=&projectId=&bankAccountId=&receivableId=&status=&from=&to=&search=&sort=voucherNo\|receiptDate\|amount\|partnerName\|status&page=&pageSize=]` | `fin.receivable.view` (+ phạm vi: mọi dự án của phiếu) |
+| GET | `/summary[?…cùng bộ lọc]` – số phiếu / tiền đã thu, số phiếu hủy, công nợ còn mở và quá hạn trong phạm vi | như trên |
+| GET | `/{id}` – kèm `canManage`, các dòng phân bổ và tình trạng hiện tại của từng công nợ | như trên |
+| POST | `{partnerId, bankAccountId, receiptDate?, bankReference, description?, allocations:[{receivableId, amount}]}` – ghi sổ ngay: giao dịch ngân hàng IN, số đã thu của công nợ, doanh thu `SETTLED` theo dự án | `fin.receivable.manage` |
+| POST | `/{id}/cancel` `{reason}` – hủy giao dịch, trả lại công nợ, đảo bút toán; số phiếu và số tham chiếu không dùng lại | như trên |
+
+Mã lỗi: 400 (thiếu / sai trường, ngày tương lai, trùng công nợ, tiền lẻ); 409 `DUPLICATE_BANK_REFERENCE`, `CONCURRENCY_CONFLICT` (đổi trạng thái đồng thời); 422 `RECEIVABLE_OTHER_PARTNER`, `RECEIVABLE_CLOSED`, `RECEIPT_EXCEEDS_OPEN`, `BANK_ACCOUNT_CLOSED`, `PERIOD_CLOSED`, `INVALID_STATUS`, `INSUFFICIENT_BALANCE`, `ADVANCE_ALREADY_RECOVERED`. Chi tiết công nợ phải thu (`receipts[]`) và giao dịch ngân hàng có thêm `voucherId` / `voucherNo` (`receiptVoucherId` / `receiptVoucherNo`).
+
 ## Sổ chứng thư bảo lãnh – `/api/guarantees`
 | Method | Đường dẫn | Quyền |
 |---|---|---|
@@ -342,7 +354,7 @@ Chỉ đơn đã duyệt trở đi (không nháp / chờ duyệt / hủy). Giá 
 |---|---|---|
 | GET | `/api/payables[?projectId=&partnerId=&contractId=&sourceType=&openOnly=&schedulable=&dueTo=]`, `/{id}`; `/api/receivables…` | `fin.payable.view` / `fin.receivable.view` |
 | POST | `/api/payables/{id}/cancel`, `/api/receivables/{id}/cancel` `{reason}` | `.manage` |
-| POST | `/api/receivables/{id}/receipts` `{bankAccountId, amount, txnDate?, reference, description?}` | `fin.receivable.manage` |
+| POST | `/api/receivables/{id}/receipts` `{bankAccountId, amount, txnDate?, reference, description?}` – từ V039 lập một **phiếu thu một dòng** (cùng quy tắc với `/api/receipt-vouchers`) | `fin.receivable.manage` |
 | GET / POST / PUT | `/api/ap-invoices`, `/{id}`; `/{id}/post`, `/{id}/cancel` – thân POST/PUT có thêm `lines` (không bắt buộc): `[{description, uomText, quantity, unitPrice, vatRate, amount, vatAmount, matches:[{poLineId, quantity, amount}]}]`; `vatAmount` trống = tính từ `vatRate` (làm tròn đồng); PUT thay toàn bộ dòng (`lines` trống = chỉ ghi tổng). Chi tiết trả `lines[]` kèm `matches[]` | `fin.payable.view` / `fin.payable.manage` |
 | PUT | `/api/ap-invoices/{id}/matches` `{rowVersion, lines:[{lineId, matches:[…]}]}` – ghép dòng hóa đơn (nháp hoặc đã ghi sổ, không với hóa đơn đã hủy) với dòng đơn hàng; dòng không gửi giữ nguyên, `matches: []` xóa ghép. Lỗi: 400 (dòng chiết khấu, vượt thành tiền dòng, dòng đơn hàng khác đơn), 422 `NO_INVOICE_LINES`, `MATCH_EXCEEDS_ORDER` (tổng ghép trên các hóa đơn chưa hủy > số lượng đặt), 409 rowVersion | `fin.payable.manage` (+ phạm vi dự án) |
 | GET | `/api/ap-invoices/po-lines/{poId}?invoiceId` – dòng đơn hàng để ghép: đặt, thực nhận ròng, đã ghép ở hóa đơn khác | `fin.payable.view` (+ phạm vi dự án) |

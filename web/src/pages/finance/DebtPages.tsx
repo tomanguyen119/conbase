@@ -166,18 +166,18 @@ function ReceiptDialog({ r, open, onClose }: { r: ReceivableDetail; open: boolea
   const submit = () => {
     const v = parseNumber(f.amount);
     if (!f.bank) return a.setErr('Chọn tài khoản nhận tiền.');
-    if (v == null || v <= 0 || v > r.openAmount) return a.setErr('Số tiền phải > 0 và không vượt số còn phải thu.');
+    if (v == null || v <= 0 || !Number.isInteger(v) || v > r.openAmount) return a.setErr('Số tiền phải > 0, tính bằng đồng và không vượt số còn phải thu.');
     if (!f.ref.trim()) return a.setErr('Nhập số tham chiếu giao dịch trên sao kê ngân hàng.');
-    void a.run(() => receivableApi.receipt(r.id, { bankAccountId: Number(f.bank), txnDate: f.date || null, amount: v, reference: f.ref.trim(), description: f.desc.trim() || null }), 'Đã ghi nhận tiền về.');
+    void a.run(() => receivableApi.receipt(r.id, { bankAccountId: Number(f.bank), txnDate: f.date || null, amount: v, reference: f.ref.trim(), description: f.desc.trim() || null }), 'Đã lập phiếu thu.');
   };
   return (
-    <Modal open={open} onClose={onClose} size="md" title={`Ghi nhận tiền về – ${r.receivableNo}`} description="Ghi theo sao kê/giấy báo có của ngân hàng. Số tham chiếu chỉ được ghi nhận một lần."
+    <Modal open={open} onClose={onClose} size="md" title={`Ghi nhận tiền về – ${r.receivableNo}`} description="Ghi theo sao kê / giấy báo có của ngân hàng – hệ thống lập phiếu thu cho riêng công nợ này. Một khoản tiền trả cho nhiều công nợ: lập ở màn hình Phiếu thu. Số tham chiếu chỉ được ghi nhận một lần."
       footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={a.busy} onClick={submit}>Ghi nhận</Button></>}>
       {a.err && <Alert tone="danger" className="mb-3">{a.err}</Alert>}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Tài khoản nhận" required className="sm:col-span-2"><Select value={f.bank} onChange={e => setF({ ...f, bank: e.target.value })}>
           <option value="">Chọn tài khoản…</option>{(banks.data ?? []).map(b => <option key={b.id} value={b.id}>{b.accountCode} – {b.bankName} {b.accountNo}</option>)}</Select></Field>
-        <Field label="Số tiền" required hint={`Còn phải thu ${new Intl.NumberFormat('vi-VN').format(r.openAmount)}`}><Input inputMode="decimal" value={f.amount} onChange={e => setF({ ...f, amount: e.target.value })} /></Field>
+        <Field label="Số tiền" required hint={`Còn phải thu ${new Intl.NumberFormat('vi-VN').format(r.openAmount)}`}><Input inputMode="numeric" value={f.amount} onChange={e => setF({ ...f, amount: e.target.value })} /></Field>
         <Field label="Ngày tiền về"><Input type="date" max={today()} value={f.date} onChange={e => setF({ ...f, date: e.target.value })} /></Field>
         <Field label="Số tham chiếu ngân hàng" required className="sm:col-span-2"><Input value={f.ref} maxLength={100} onChange={e => setF({ ...f, ref: e.target.value })} /></Field>
         <Field label="Diễn giải" className="sm:col-span-2"><Textarea value={f.desc} onChange={e => setF({ ...f, desc: e.target.value })} /></Field>
@@ -223,7 +223,9 @@ export function ReceivableDetailPage() {
         {r.receipts.length === 0 ? <EmptyState title="Chưa thu tiền" /> : (
           <ul className="divide-y divide-line">{r.receipts.map(x => (
             <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
-              <span>{fmtDate(x.txnDate)} · {x.bankAccountCode} · TC <span className="font-medium">{x.reference}</span></span>
+              <span>{fmtDate(x.txnDate)} · {x.voucherId
+                ? <Link to={`/receipt-vouchers/${x.voucherId}`} className="font-medium text-primary hover:underline">{x.voucherNo}</Link>
+                : 'Thu trước khi có phiếu thu'} · {x.bankAccountCode} · TC <span className="font-medium">{x.reference}</span></span>
               <span className="flex items-center gap-2"><Money v={x.amount} />{x.status === 'VOID' && <Badge tone="neutral">Đã hủy</Badge>}</span>
             </li>))}</ul>)}
       </Card>

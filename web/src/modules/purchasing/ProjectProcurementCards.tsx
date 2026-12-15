@@ -16,7 +16,10 @@ import { ContractFormDialog } from '../../pages/contracts/ContractPages';
 import { WorkPackageFormDialog } from '../../pages/subcontracts/WorkPackageForm';
 
 // EQUIPMENT entries point at an operating-cost line (no page of its own); the equipment code is shown instead.
-const ledgerRoutes: Record<string, string> = { PO: '/purchase-orders', CONTRACT: '/contracts', VARIATION: '/variations', STOCK: '/stock-documents' };
+const ledgerRoutes: Record<string, string> = {
+  PO: '/purchase-orders', CONTRACT: '/contracts', VARIATION: '/variations', STOCK: '/stock-documents', ACCEPTANCE: '/acceptances', AP_INVOICE: '/ap-invoices',
+  EXPENSE: '/expense-requests', AR_INVOICE: '/ar-invoices', RECEIPT_VOUCHER: '/receipt-vouchers',
+};
 
 interface Row { id: number; to: string; title: ReactNode; sub: ReactNode; amount: number; badge: ReactNode }
 

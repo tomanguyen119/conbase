@@ -66,7 +66,7 @@ public sealed class BenchmarkRepository(IDbSession db) : RepositoryBase(db), IBe
 
     public async Task<IReadOnlyList<ProjectFacts>> ProjectFactsAsync(long tenantId, long companyId, DateOnly asOf)
     {
-        using var g = await MultiAsync("""
+        using var g = await MultiAsync($"""
             SELECT p.Id AS ProjectId, p.Status, lv.ValueCode AS ProjectTypeCode, p.GrossFloorArea, p.Region, p.DeliveryMethod,
                    CAST(p.StartDate AS datetime2) AS StartDate, CAST(p.PlannedEndDate AS datetime2) AS PlannedEndDate, CAST(p.ActualEndDate AS datetime2) AS ActualEndDate,
                    ISNULL(p.ContractValue, 0) AS ContractValue, p.BenchmarkExcluded, p.BenchmarkExcludedReason,
@@ -148,9 +148,8 @@ public sealed class BenchmarkRepository(IDbSession db) : RepositoryBase(db), IBe
             SELECT r.ProjectId,
                    SUM(bt.Amount * CASE WHEN DATEDIFF(day, CAST(r.CreatedAt AS date), bt.TxnDate) > 0 THEN DATEDIFF(day, CAST(r.CreatedAt AS date), bt.TxnDate) ELSE 0 END) AS Weighted,
                    SUM(bt.Amount) AS Amount, COUNT(*) AS N
-            FROM pay.BankTransaction bt JOIN fin.Receivable r ON r.Id = bt.ReceivableId
-            WHERE r.TenantId = @tenantId AND r.CompanyId = @companyId AND r.ProjectId IS NOT NULL AND r.IsDeleted = 0
-              AND bt.IsDeleted = 0 AND bt.Status = N'POSTED' AND bt.Direction = N'IN' AND bt.TxnDate <= @asOf
+            FROM ({ReceiptSql.Flows}) bt JOIN fin.Receivable r ON r.Id = bt.ReceivableId
+            WHERE r.TenantId = @tenantId AND r.CompanyId = @companyId AND r.ProjectId IS NOT NULL AND r.IsDeleted = 0 AND bt.TxnDate <= @asOf
             GROUP BY r.ProjectId;
 
             WITH paid AS (
@@ -165,9 +164,8 @@ public sealed class BenchmarkRepository(IDbSession db) : RepositoryBase(db), IBe
 
             WITH flows AS (
                 SELECT r.ProjectId, bt.TxnDate AS D, bt.Amount AS A
-                FROM pay.BankTransaction bt JOIN fin.Receivable r ON r.Id = bt.ReceivableId
+                FROM ({ReceiptSql.Flows}) bt JOIN fin.Receivable r ON r.Id = bt.ReceivableId
                 WHERE r.TenantId = @tenantId AND r.CompanyId = @companyId AND r.ProjectId IS NOT NULL AND r.IsDeleted = 0
-                  AND bt.IsDeleted = 0 AND bt.Status = N'POSTED' AND bt.Direction = N'IN'
                 UNION ALL
                 SELECT f.ProjectId, CAST(po.ConfirmedAt AS date), -po.Amount
                 FROM pay.PaymentOrder po JOIN fin.Payable f ON f.Id = po.PayableId

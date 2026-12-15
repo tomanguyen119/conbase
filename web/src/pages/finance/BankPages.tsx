@@ -135,10 +135,10 @@ export function BankAccountDetailPage() {
   const columns: Column<BankTxnDto>[] = [
     { key: 'date', header: 'Ngày', cell: r => fmtDate(r.txnDate) },
     { key: 'desc', header: 'Diễn giải', cell: r => <div><p className={r.status === 'VOID' ? 'line-through text-ink-muted' : ''}>{r.description ?? '—'}</p>
-      <p className="text-xs text-ink-muted">{[r.counterpartyName, r.reference && `TC ${r.reference}`, r.voucherNo && `PC ${r.voucherNo}`, r.receivableNo && `Thu ${r.receivableNo}`].filter(Boolean).join(' · ')}</p></div> },
+      <p className="text-xs text-ink-muted">{[r.counterpartyName, r.reference && `TC ${r.reference}`, r.voucherNo && `PC ${r.voucherNo}`, r.receivableNo && `Thu ${r.receivableNo}`, r.receiptVoucherNo && `Phiếu thu ${r.receiptVoucherNo}`].filter(Boolean).join(' · ')}</p></div> },
     { key: 'src', header: 'Nguồn', cell: r => txnSource[r.source] ?? r.source, hideBelow: 'lg' },
     { key: 'amt', header: 'Số tiền', align: 'right', cell: r => <span className={r.direction === 'IN' ? 'text-success' : 'text-danger'}><LabelBadge map={txnDirection} status={r.direction} /> <Money v={r.amount} /></span> },
-    { key: 'act', header: '', cell: r => canManage && r.status === 'POSTED' && !r.paymentVoucherId && !r.receivableId
+    { key: 'act', header: '', cell: r => canManage && r.status === 'POSTED' && !r.paymentVoucherId && !r.receivableId && !r.receiptVoucherId
       ? <Button size="sm" variant="ghost" onClick={e => { e.stopPropagation(); setVoiding(r); }}>Hủy</Button> : r.status === 'VOID' ? <Badge tone="neutral">Đã hủy</Badge> : null },
   ];
   return (

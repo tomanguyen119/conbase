@@ -5,6 +5,7 @@ import type {
   BankAccountDto, BankAccountInput, BankTxnDto, BankTxnInput,
   BudgetDetail, BudgetLineInput, ExpenseRequestDetail, ExpenseRequestInput, ExpenseRequestListItem, BudgetListItem, ClaimDetail, ClaimInput, ClaimListItem, ClaimPreview, CostReport, ForecastDto, LaborImportDto, PayableDetail,
   PayableListItem, PaymentOrderDto, PlanDetail, PlanLineInput, PlanListItem, ReceivableDetail, ReceivableListItem, SettlementDetail,
+  ReceiptVoucherDetail, ReceiptVoucherInput, ReceiptVoucherListItem, ReceiptVoucherSummary,
 } from '../types/finance';
 
 export const acceptanceApi = {
@@ -136,4 +137,12 @@ export const arInvoiceApi = {
   update: (id: number, i: ArInvoiceInput) => http.put<ArInvoiceDetail>(`/api/ar-invoices/${id}`, i),
   post: (id: number) => http.post<ArInvoiceDetail>(`/api/ar-invoices/${id}/post`),
   cancel: (id: number, reason: string) => http.post<ArInvoiceDetail>(`/api/ar-invoices/${id}/cancel`, { reason }),
+};
+
+export const receiptVoucherApi = {
+  list: (p: ListParams) => http.get<PagedResult<ReceiptVoucherListItem>>('/api/receipt-vouchers', p),
+  summary: (p: ListParams) => http.get<ReceiptVoucherSummary>('/api/receipt-vouchers/summary', p),
+  get: (id: number) => http.get<ReceiptVoucherDetail>(`/api/receipt-vouchers/${id}`),
+  create: (i: ReceiptVoucherInput) => http.post<ReceiptVoucherDetail>('/api/receipt-vouchers', i),
+  cancel: (id: number, reason: string) => http.post<ReceiptVoucherDetail>(`/api/receipt-vouchers/${id}/cancel`, { reason }),
 };

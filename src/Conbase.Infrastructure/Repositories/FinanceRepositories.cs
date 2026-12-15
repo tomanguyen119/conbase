@@ -193,8 +193,16 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
             LEFT JOIN acp.PaymentClaim pc ON pc.Id = x.PaymentClaimId LEFT JOIN fin.ArInvoice ai ON ai.Id = x.ArInvoiceId
             WHERE x.TenantId = @tenantId AND x.Id = @id AND x.IsDeleted = 0;
 
-            SELECT t.Id, t.TxnDate, t.Amount, b.AccountCode AS BankAccountCode, t.Reference, t.Description, t.Status
-            FROM pay.BankTransaction t JOIN pay.BankAccount b ON b.Id = t.BankAccountId WHERE t.ReceivableId = @id AND t.IsDeleted = 0 ORDER BY t.TxnDate, t.Id;
+            SELECT x.Id, x.TxnDate, x.Amount, x.BankAccountCode, x.Reference, x.Description, x.Status, x.VoucherId, x.VoucherNo
+            FROM (SELECT t.Id, t.TxnDate, t.Amount, b.AccountCode AS BankAccountCode, t.Reference, t.Description, t.Status,
+                         CAST(NULL AS bigint) AS VoucherId, CAST(NULL AS nvarchar(50)) AS VoucherNo
+                  FROM pay.BankTransaction t JOIN pay.BankAccount b ON b.Id = t.BankAccountId WHERE t.ReceivableId = @id AND t.IsDeleted = 0
+                  UNION ALL
+                  SELECT t.Id, v.ReceiptDate, a.Amount, b.AccountCode, v.BankReference, v.Description, t.Status, v.Id, v.VoucherNo
+                  FROM pay.ReceiptAllocation a JOIN pay.ReceiptVoucher v ON v.Id = a.VoucherId JOIN pay.BankAccount b ON b.Id = v.BankAccountId
+                  JOIN pay.BankTransaction t ON t.ReceiptVoucherId = v.Id
+                  WHERE a.ReceivableId = @id AND v.IsDeleted = 0) x
+            ORDER BY x.TxnDate, x.Id;
             """, new { tenantId, id });
         var h = await g.ReadFirstOrDefaultAsync<ReceivableHead>();
         if (h is null) return null;
@@ -429,8 +437,9 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
         var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) FROM pay.BankTransaction t WHERE {where}", p);
         var items = await QueryAsync<BankTxnDto>($"""
             SELECT t.Id, t.TxnDate, t.Direction, t.Amount, t.Description, t.CounterpartyName, t.Reference, t.Source, t.PaymentVoucherId, v.VoucherNo,
-                   t.ReceivableId, r.ReceivableNo, t.Status, t.CreatedAt, u.FullName AS CreatedByName
+                   t.ReceivableId, r.ReceivableNo, t.Status, t.CreatedAt, u.FullName AS CreatedByName, t.ReceiptVoucherId, rv.VoucherNo AS ReceiptVoucherNo
             FROM pay.BankTransaction t LEFT JOIN pay.PaymentVoucher v ON v.Id = t.PaymentVoucherId LEFT JOIN fin.Receivable r ON r.Id = t.ReceivableId
+            LEFT JOIN pay.ReceiptVoucher rv ON rv.Id = t.ReceiptVoucherId
             LEFT JOIN core.AppUser u ON u.Id = t.CreatedBy
             WHERE {where} ORDER BY t.TxnDate DESC, t.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
             """, p);
@@ -439,7 +448,8 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
 
     public Task<BankTxnRow?> TransactionAsync(long tenantId, long id, bool forUpdate = false) =>
         FirstAsync<BankTxnRow?>($"""
-            SELECT t.Id, t.CompanyId, t.BankAccountId, t.TxnDate, t.Direction, t.Amount, t.Source, t.PaymentVoucherId, t.ReceivableId, t.Status
+            SELECT t.Id, t.CompanyId, t.BankAccountId, t.TxnDate, t.Direction, t.Amount, t.Source, t.PaymentVoucherId, t.ReceivableId, t.Status,
+                   t.ReceiptVoucherId
             FROM pay.BankTransaction t {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} WHERE t.TenantId = @tenantId AND t.Id = @id AND t.IsDeleted = 0
             """, new { tenantId, id });
 
@@ -450,12 +460,12 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
     public Task<long> InsertTransactionAsync(long tenantId, long companyId, BankTxnNew t, long userId) =>
         ScalarAsync<long>("""
             INSERT pay.BankTransaction(TenantId, CompanyId, BankAccountId, TxnDate, Direction, Amount, Description, CounterpartyName, Reference, ExternalRef,
-                                       Source, PaymentVoucherId, ReceivableId, Status, CreatedBy)
+                                       Source, PaymentVoucherId, ReceivableId, ReceiptVoucherId, Status, CreatedBy)
             OUTPUT inserted.Id
             VALUES (@tenantId, @companyId, @BankAccountId, @TxnDate, @Direction, @Amount, @Description, @CounterpartyName, @Reference, @ExternalRef, @Source,
-                    @PaymentVoucherId, @ReceivableId, N'POSTED', @userId)
+                    @PaymentVoucherId, @ReceivableId, @ReceiptVoucherId, N'POSTED', @userId)
             """, new { tenantId, companyId, t.BankAccountId, t.TxnDate, t.Direction, t.Amount, t.Description, t.CounterpartyName, t.Reference, t.ExternalRef,
-                t.Source, t.PaymentVoucherId, t.ReceivableId, userId });
+                t.Source, t.PaymentVoucherId, t.ReceivableId, t.ReceiptVoucherId, userId });
 
     public Task VoidTransactionAsync(long id, long userId) =>
         ExecAsync("UPDATE pay.BankTransaction SET Status = N'VOID', UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id", new { id, userId });

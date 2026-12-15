@@ -135,6 +135,8 @@ const ReceivableListPage = lazy(() => import('./pages/finance/DebtPages').then(m
 const ReceivableDetailPage = lazy(() => import('./pages/finance/DebtPages').then(m => ({ default: m.ReceivableDetailPage })));
 const ArInvoiceListPage = lazy(() => import('./pages/finance/ArInvoicePages'));
 const ArInvoiceDetailPage = lazy(() => import('./pages/finance/ArInvoicePages').then(m => ({ default: m.ArInvoiceDetailPage })));
+const ReceiptVoucherListPage = lazy(() => import('./pages/finance/ReceiptVoucherPages'));
+const ReceiptVoucherDetailPage = lazy(() => import('./pages/finance/ReceiptVoucherPages').then(m => ({ default: m.ReceiptVoucherDetailPage })));
 const ApInvoiceListPage = lazy(() => import('./pages/finance/DebtPages').then(m => ({ default: m.ApInvoiceListPage })));
 const ApInvoiceDetailPage = lazy(() => import('./pages/finance/DebtPages').then(m => ({ default: m.ApInvoiceDetailPage })));
 const BankAccountListPage = lazy(() => import('./pages/finance/BankPages').then(m => ({ default: m.BankAccountListPage })));
@@ -301,6 +303,8 @@ const router = createBrowserRouter([
         { path: 'receivables/:id', element: S(<Gate perm={P.fin.receivableView}><ReceivableDetailPage /></Gate>) },
         { path: 'ar-invoices', element: S(<Gate perm={P.fin.receivableView}><ArInvoiceListPage /></Gate>) },
         { path: 'ar-invoices/:id', element: S(<Gate perm={P.fin.receivableView}><ArInvoiceDetailPage /></Gate>) },
+        { path: 'receipt-vouchers', element: S(<Gate perm={P.fin.receivableView}><ReceiptVoucherListPage /></Gate>) },
+        { path: 'receipt-vouchers/:id', element: S(<Gate perm={P.fin.receivableView}><ReceiptVoucherDetailPage /></Gate>) },
         { path: 'ap-invoices', element: S(<Gate perm={P.fin.payableView}><ApInvoiceListPage /></Gate>) },
         { path: 'ap-invoices/:id', element: S(<Gate perm={P.fin.payableView}><ApInvoiceDetailPage /></Gate>) },
         { path: 'bank-accounts', element: S(<Gate perm={P.pay.bankView}><BankAccountListPage /></Gate>) },

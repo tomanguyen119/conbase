@@ -230,10 +230,10 @@ public sealed class CashflowRepository(IDbSession db) : RepositoryBase(db), ICas
             """, new { tenantId, companyId, projectId, today })).ToList();
 
     // ------------------------------------------------------------------ project cash position (what has actually moved through the bank)
-    private const string ProjectMoves = """
+    private const string ProjectMoves = $"""
         SELECT r.ProjectId, t.TxnDate AS MoveDate, t.Amount AS CashIn, CAST(0 AS decimal(19,4)) AS CashOut
-        FROM pay.BankTransaction t JOIN fin.Receivable r ON r.Id = t.ReceivableId
-        WHERE t.TenantId = @tenantId AND t.CompanyId = @companyId AND t.Status = N'POSTED' AND t.Direction = N'IN'
+        FROM ({ReceiptSql.Flows}) t JOIN fin.Receivable r ON r.Id = t.ReceivableId
+        WHERE t.TenantId = @tenantId AND t.CompanyId = @companyId
         UNION ALL
         SELECT x.ProjectId, v.VoucherDate, 0, v.Amount
         FROM pay.PaymentVoucher v JOIN pay.PaymentOrder o ON o.Id = v.PaymentOrderId JOIN fin.Payable x ON x.Id = o.PayableId

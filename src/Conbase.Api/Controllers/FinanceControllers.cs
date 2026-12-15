@@ -55,11 +55,17 @@ public sealed class PayablesController(DebtService svc) : ApiControllerBase
 }
 
 [Route("api/receivables")]
-public sealed class ReceivablesController(DebtService svc) : ApiControllerBase
+public sealed class ReceivablesController(DebtService svc, ReceiptVoucherService receipts) : ApiControllerBase
 {
     [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<ReceivableListItem>>>> List([FromQuery] DebtQuery q) => Ok(await svc.ListReceivablesAsync(q));
     [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<ReceivableDetail>>> Get(long id) => Ok(await svc.GetReceivableAsync(id));
-    [HttpPost("{id:long}/receipts")] public async Task<ActionResult<ApiResponse<ReceivableDetail>>> Receipt(long id, ReceiptInput input) => Created(await svc.RecordReceiptAsync(id, input));
+    /// <summary>Money received for this receivable only: recorded as a receipt voucher with one line.</summary>
+    [HttpPost("{id:long}/receipts")]
+    public async Task<ActionResult<ApiResponse<ReceivableDetail>>> Receipt(long id, ReceiptInput input)
+    {
+        await receipts.CreateForReceivableAsync(id, input);
+        return Created(await svc.GetReceivableAsync(id));
+    }
     [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<ReceivableDetail>>> Cancel(long id, ReasonInput input) => Ok(await svc.CancelReceivableAsync(id, input.Reason));
 }
 
@@ -89,6 +95,16 @@ public sealed class ArInvoicesController(ArInvoiceService svc) : ApiControllerBa
     [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<ArInvoiceDetail>>> Update(long id, ArInvoiceInput input) => Ok(await svc.UpdateAsync(id, input));
     [HttpPost("{id:long}/post")] public async Task<ActionResult<ApiResponse<ArInvoiceDetail>>> Post(long id) => Ok(await svc.PostAsync(id));
     [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<ArInvoiceDetail>>> Cancel(long id, ReasonInput input) => Ok(await svc.CancelAsync(id, input.Reason));
+}
+
+[Route("api/receipt-vouchers")]
+public sealed class ReceiptVouchersController(ReceiptVoucherService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<ReceiptVoucherListItem>>>> List([FromQuery] ReceiptVoucherQuery q) => Ok(await svc.ListAsync(q));
+    [HttpGet("summary")] public async Task<ActionResult<ApiResponse<ReceiptVoucherSummary>>> Summary([FromQuery] ReceiptVoucherQuery q) => Ok(await svc.SummaryAsync(q));
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<ReceiptVoucherDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPost] public async Task<ActionResult<ApiResponse<ReceiptVoucherDetail>>> Create(ReceiptVoucherInput input) => Created(await svc.CreateAsync(input));
+    [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<ReceiptVoucherDetail>>> Cancel(long id, ReasonInput input) => Ok(await svc.CancelAsync(id, input.Reason));
 }
 
 [Route("api/bank-accounts")]

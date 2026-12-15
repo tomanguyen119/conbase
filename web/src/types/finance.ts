@@ -38,6 +38,8 @@ export interface ReceivableListItem {
 }
 export interface ReceiptDto {
   id: number; txnDate: string; amount: number; bankAccountCode: string; reference: string | null; description: string | null; status: string;
+  /** Receipt voucher of the money (null for receipts recorded before vouchers existed). */
+  voucherId: number | null; voucherNo: string | null;
 }
 export interface ReceivableDetail {
   id: number; receivableNo: string; partnerId: number; partnerName: string; projectId: number; projectCode: string; projectName: string; contractId: number | null; contractNo: string | null; sourceType: string; paymentClaimId: number | null; claimNo: string | null; description: string; amount: number; receivedAmount: number; openAmount: number; dueDate: string; status: string; createdAt: string; receipts: ReceiptDto[];
@@ -67,6 +69,7 @@ export interface BankAccountDto {
 }
 export interface BankTxnDto {
   id: number; txnDate: string; direction: string; amount: number; description: string | null; counterpartyName: string | null; reference: string | null; source: string; paymentVoucherId: number | null; voucherNo: string | null; receivableId: number | null; receivableNo: string | null; status: string; createdAt: string; createdByName: string | null;
+  receiptVoucherId: number | null; receiptVoucherNo: string | null;
 }
 export interface PlanListItem {
   id: number; planNo: string; weekYear: number; weekNo: number; weekStart: string; weekEnd: string; totalProposed: number; totalApproved: number; paidAmount: number; lineCount: number; status: string; createdAt: string; createdByName: string | null;
@@ -171,4 +174,26 @@ export interface UninvoicedClaim {
 export interface ArInvoiceInput {
   projectId: number; partnerId: number; contractId: number | null; paymentClaimId: number | null; invoiceSeries: string | null; invoiceNo: string;
   invoiceDate: string | null; subtotalAmount: number; vatAmount: number; dueDate: string | null; description: string | null; rowVersion?: string | null;
+}
+
+// ------------------------------------------------------------------ receipt vouchers (phiếu thu)
+export interface ReceiptVoucherListItem {
+  id: number; voucherNo: string; receiptDate: string; partnerId: number; partnerName: string; bankAccountId: number; bankAccountCode: string;
+  bankReference: string; amount: number; allocations: number; projects: string | null; description: string | null; status: string;
+}
+export interface ReceiptAllocationDto {
+  id: number; receivableId: number; receivableNo: string; sourceType: string; sourceNo: string | null; projectId: number; projectCode: string;
+  contractId: number | null; contractNo: string | null; description: string; receivableAmount: number; receivableReceived: number; dueDate: string;
+  receivableStatus: string; amount: number;
+}
+export interface ReceiptVoucherDetail {
+  id: number; voucherNo: string; receiptDate: string; partnerId: number; partnerName: string; partnerTaxCode: string | null; bankAccountId: number;
+  bankAccountCode: string; bankName: string; bankAccountNo: string; bankReference: string; amount: number; description: string | null; status: string;
+  cancelReason: string | null; cancelledAt: string | null; cancelledByName: string | null; bankTransactionId: number | null; createdAt: string;
+  createdByName: string | null; allocations: ReceiptAllocationDto[]; canManage: boolean;
+}
+export interface ReceiptVoucherSummary { posted: number; postedAmount: number; cancelled: number; openReceivables: number; overdueReceivables: number }
+export interface ReceiptVoucherInput {
+  partnerId: number; bankAccountId: number; receiptDate: string | null; bankReference: string; description: string | null;
+  allocations: { receivableId: number; amount: number }[];
 }
