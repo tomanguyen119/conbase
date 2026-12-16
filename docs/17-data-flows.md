@@ -65,7 +65,7 @@ Ghi chú về menu:
 Luồng chuẩn:
 
 1. Danh sách chủ đầu tư.
-2. Cơ hội kinh doanh hoặc gói thầu.
+2. Cơ hội kinh doanh hoặc gói thầu. Màn hình cơ hội có 2 kiểu hiển thị: danh sách và Kanban theo giai đoạn (kéo-thả hoặc chọn giai đoạn trên thẻ; chuyển sang Trúng thầu/Không trúng phải xác nhận, Không trúng/Hủy bắt buộc lý do; mỗi cột hiện tối đa 50 cơ hội có doanh thu kỳ vọng lớn nhất).
 3. Đánh giá Bid / No-Bid. Nếu **No-Bid**: đóng cơ hội.
 4. Tham gia đấu thầu.
 5. Kết quả. Nếu **không trúng**: lưu lịch sử đấu thầu.

@@ -1,7 +1,8 @@
 import { useLayoutEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarPlus, Check, Edit3, Plus } from 'lucide-react';
+import { CalendarPlus, Check, Columns3, Edit3, List, Plus } from 'lucide-react';
+import { OpportunityKanban } from './OpportunityKanban';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, Input, Modal, PageLoader, Select, Skeleton, Textarea, toast } from '../../design-system';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
@@ -92,10 +93,18 @@ function Pipeline() {
   );
 }
 
+const VIEW_KEY = 'conbase.crm.view';
+
 export function OpportunityListPage() {
   const nav = useNavigate();
   const { params, update, toggleSort } = useListState();
-  const q = useQuery({ queryKey: ['opportunities', params], queryFn: () => crmApi.list(params), placeholderData: keepPreviousData });
+  const canManage = useCan(P.crm.manage);
+  // View: ?view=kanban, else the last one chosen on this device (list by default).
+  const view = (params.view as string) ?? localStorage.getItem(VIEW_KEY) ?? 'list';
+  const kanban = view === 'kanban';
+  const setView = (v: 'list' | 'kanban') => { localStorage.setItem(VIEW_KEY, v); update({ view: v === 'kanban' ? 'kanban' : null }); };
+  const listParams = { ...params, view: undefined };
+  const q = useQuery({ queryKey: ['opportunities', listParams], queryFn: () => crmApi.list(listParams), placeholderData: keepPreviousData, enabled: !kanban });
   const [open, setOpen] = useState(false);
   const columns: Column<OpportunityListItem>[] = [
     { key: 'code', header: 'Mã', sortKey: 'opportunityCode', cell: r => <span className="font-medium text-primary">{r.opportunityCode}</span> },
@@ -114,12 +123,24 @@ export function OpportunityListPage() {
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:items-center">
           <SearchBox value={(params.search as string) ?? ''} onChange={v => update({ search: v })} placeholder="Tìm theo mã, tên, khách hàng…" label="Tìm cơ hội" />
-          <Select aria-label="Lọc theo giai đoạn" value={(params.stage as string) ?? ''} onChange={e => update({ stage: e.target.value })} className="md:w-48">
+          {!kanban && <Select aria-label="Lọc theo giai đoạn" value={(params.stage as string) ?? ''} onChange={e => update({ stage: e.target.value })} className="md:w-48">
             <option value="">Mọi giai đoạn</option>{Object.entries(opportunityStage).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-          </Select>
-          {q.data && <p className="text-sm text-ink-muted md:ml-auto">{q.data.total.toLocaleString('vi-VN')} cơ hội</p>}
+          </Select>}
+          {!kanban && q.data && <p className="text-sm text-ink-muted md:ml-auto">{q.data.total.toLocaleString('vi-VN')} cơ hội</p>}
+          <div role="group" aria-label="Kiểu hiển thị" className={`inline-flex shrink-0 rounded-lg border border-line p-0.5 ${kanban ? 'md:ml-auto' : ''}`}>
+            {([['list', 'Danh sách', List], ['kanban', 'Kanban', Columns3]] as const).map(([v, label, Icon]) => (
+              <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${view === v ? 'bg-primary text-white' : 'text-ink-muted hover:bg-slate-100'}`}>
+                <Icon className="h-4 w-4" aria-hidden="true" />{label}
+              </button>))}
+          </div>
         </div>
-        <DataTable caption="Danh sách cơ hội" columns={columns} data={q.data} loading={q.isFetching} error={q.error} onRetry={() => q.refetch()} rowKey={r => r.id}
+        {kanban ? (
+          <div className="p-4">
+            {canManage && <p className="mb-3 text-sm text-ink-muted">Kéo thẻ sang cột khác (hoặc dùng ô “Chuyển giai đoạn…” trên thẻ) để chuyển giai đoạn. Chuyển sang Thắng / Thua cần xác nhận và không mở lại được.</p>}
+            <OpportunityKanban search={(params.search as string) ?? ''} canManage={canManage} />
+          </div>
+        ) : <DataTable caption="Danh sách cơ hội" columns={columns} data={q.data} loading={q.isFetching} error={q.error} onRetry={() => q.refetch()} rowKey={r => r.id}
           onRowClick={r => nav(`/crm/${r.id}`)} sort={params.sort as string} desc={params.desc as boolean} onSort={toggleSort}
           onPage={p => update({ page: p }, false)} onPageSize={s => update({ pageSize: s })}
           mobileCard={r => (
@@ -128,7 +149,7 @@ export function OpportunityListPage() {
               <p className="text-xs text-ink-muted">{r.opportunityCode} · {r.customerName}</p>
               <p className="mt-1 text-sm tabular-nums">{fmtCompactMoney(r.estimatedValue)} <span className="text-xs text-ink-muted">· {fmtPercent(r.winProbability)}</span></p>
             </div>
-          )} />
+          )} />}
       </Card>
       <OpportunityForm open={open} onClose={() => setOpen(false)} onSaved={d => nav(`/crm/${d.id}`)} />
     </>
