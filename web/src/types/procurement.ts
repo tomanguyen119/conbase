@@ -27,6 +27,8 @@ export interface PoLineDto {
   id: number; lineNo: number; materialId: number; materialCode: string; materialName: string; description: string | null; uomId: number; uomCode: string;
   quantity: number; unitPrice: number; vatRate: number; amount: number; prLineId: number | null; prNo: string | null; awardLineId: number | null;
   boqItemId: number | null; boqItemNo: string | null; costCodeId: number | null; costCode: string | null; receivedQuantity: number;
+  /** V070: base units in one order unit when the line is ordered in another unit of the material (null = base unit). */
+  baseFactor?: number | null; baseUomCode?: string | null;
 }
 export interface DeliveryLineDto {
   id: number; poLineId: number; poLineNo: number; materialId: number; materialCode: string; materialName: string; uomCode: string; orderedQuantity: number;
@@ -50,7 +52,7 @@ export interface PoDetail {
   createdAt: string; createdBy: number | null; createdByName: string | null; ledgerCommitted: number; lines: PoLineDto[];
   contractId: number | null; contractNo: string | null; deliveryWarehouseId: number | null; deliveryWarehouseName: string | null;
 }
-export interface PoLineInput { materialId: number; description: string | null; quantity: number; unitPrice: number; vatRate: number; prLineId: number | null; awardLineId: number | null; boqItemId: number | null; costCodeId: number | null }
+export interface PoLineInput { materialId: number; description: string | null; quantity: number; unitPrice: number; vatRate: number; prLineId: number | null; awardLineId: number | null; boqItemId: number | null; costCodeId: number | null; uomId?: number | null }
 export interface PoInput {
   projectId: number; supplierPartnerId: number; rfqAwardId: number | null; orderDate: string | null; expectedDeliveryDate: string | null; currencyCode: string;
   paymentTerms: string | null; lines: PoLineInput[]; rowVersion?: string | null; contractId?: number | null; deliveryWarehouseId?: number | null;
@@ -120,6 +122,8 @@ export interface AppendixDto {
   effectiveDate?: string | null; newCeiling?: number | null;
 }
 export interface ContractDetail {
+  /** V072: value accepted (approved) on a contract without BOQ lines. */
+  lumpSumAccepted?: number;
   id: number; contractNo: string; contractName: string; contractType: string; direction: string; projectId: number; projectCode: string; projectName: string;
   partnerId: number; partnerName: string; partnerTaxCode: string | null; signedDate: string | null; effectiveDate: string | null; expiryDate: string | null;
   currencyCode: string; originalValue: number; approvedVariationValue: number; currentValue: number; vatRate: number; advancePercent: number; retentionPercent: number;

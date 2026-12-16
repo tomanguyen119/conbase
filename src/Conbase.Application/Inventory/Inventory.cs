@@ -41,6 +41,18 @@ public sealed class StockCountQuery : ListQuery
     public long? WarehouseId { get; set; }
 }
 
+/// <summary>V071: units of serial-managed materials. Status IN_STOCK / ISSUED / RETURNED / DAMAGED.</summary>
+public sealed class SerialQuery : ListQuery
+{
+    public long? SerialId { get; set; }
+    public long? MaterialId { get; set; }
+    public long? WarehouseId { get; set; }
+}
+public sealed record SerialItem(long Id, long MaterialId, string MaterialCode, string MaterialName, string SerialNo, string Status, long? WarehouseId,
+    string? WarehouseCode, long? ProjectId, string? ProjectCode, long? LastDocumentId, string? LastDocNo, DateTime CreatedAt);
+public sealed record SerialMove(long DocumentId, string DocNo, string DocType, DateOnly DocDate, string Status, string? WarehouseCode, string? ProjectCode);
+public sealed record SerialRow(long Id, string SerialNo, string Status, long? WarehouseId, long? ProjectId);
+
 public sealed class BalanceQuery : ListQuery
 {
     public long? WarehouseId { get; set; }
@@ -64,14 +76,19 @@ public sealed record StockDocListItem(long Id, string DocNo, string DocType, Dat
     string? CounterWarehouseName, long? ProjectId, string? ProjectCode, string? PoNo, string? PartnerName, int Lines, decimal TotalAmount, string Status);
 public sealed record StockLineDto(long Id, int LineNo, long MaterialId, string MaterialCode, string MaterialName, string UomCode, decimal Quantity,
     decimal UnitCost, decimal Amount, long? LotId, string? LotNo, DateOnly? LotExpiryDate, long? PoLineId, long? BoqItemId, string? BoqItemNo,
-    long? CostCodeId, string? CostCode, string QcStatus, string? Note);
+    long? CostCodeId, string? CostCode, string QcStatus, string? Note, string? EntryUomCode = null, decimal? EntryQuantity = null,
+    decimal? ConversionFactor = null, [property: System.Text.Json.Serialization.JsonIgnore] string? SerialText = null)
+{
+    /// <summary>V071: the serial numbers of the line (serial-managed materials).</summary>
+    public IReadOnlyList<string>? SerialNos { get; init; } = StockSerials.Split(SerialText);
+}
 public sealed record StockDocDetail(long Id, string DocNo, string DocType, DateOnly DocDate, long WarehouseId, string WarehouseCode, string WarehouseName,
     long? WarehouseProjectId, long? CounterWarehouseId, string? CounterWarehouseName, long? TransferPairId, string? TransferPairNo, long? ProjectId,
     string? ProjectCode, string? ProjectName, long? PoId, string? PoNo, long? PartnerId, string? PartnerName, long? WbsItemId, string? WbsCode,
     long? StockCountId, string? CountNo, string? Reason, DateTime? PostedAt, string? PostedByName, string Status, string RowVersion, DateTime CreatedAt,
     string? CreatedByName, decimal TotalAmount, IReadOnlyList<StockLineDto> Lines);
 public sealed record StockLineInput(long MaterialId, decimal Quantity, decimal? UnitCost, long? LotId, string? LotNo, DateOnly? LotExpiryDate,
-    long? PoLineId, long? BoqItemId, long? CostCodeId, string? Note);
+    long? PoLineId, long? BoqItemId, long? CostCodeId, string? Note, IReadOnlyList<string>? SerialNos = null);
 public sealed record StockDocInput(string DocType, long WarehouseId, long? CounterWarehouseId, long? ProjectId, long? PoId, long? WbsItemId,
     DateOnly? DocDate, string? Reason, IReadOnlyList<StockLineInput> Lines, string? RowVersion = null);
 /// <summary>DeliveryId: receive one scheduled delivery of the order (its planned quantities); without it, everything still open.</summary>
@@ -106,17 +123,28 @@ public sealed record StockReconciliation(int Checked, bool Reconciled, IReadOnly
 
 public sealed record WarehouseRow(long Id, long CompanyId, string WarehouseCode, string WarehouseName, string WarehouseType, long? ProjectId, string Status,
     bool IsCounting);
-public sealed record MaterialRef(long Id, string MaterialCode, string MaterialName, long BaseUomId, string Status);
+public sealed record MaterialRef(long Id, string MaterialCode, string MaterialName, long BaseUomId, string Status, bool TrackSerial = false);
 public sealed record StockDocHead(long Id, long TenantId, long CompanyId, string DocNo, string DocType, long WarehouseId, long? CounterWarehouseId,
     long? ProjectId, long? PoId, long? PartnerId, long? WbsItemId, long? StockCountId, DateOnly DocDate, string? Reason, string Status);
+/// <summary>Quantity is in the material's base unit; EntryQuantity / EntryUomId: the order's unit the line was entered in (V070), null = base unit.</summary>
 public sealed record StockLineRow(long Id, int LineNo, long MaterialId, long? LotId, long UomId, decimal Quantity, decimal UnitCost, long? PoLineId,
-    long? BoqItemId, long? CostCodeId, string? Note);
+    long? BoqItemId, long? CostCodeId, string? Note, long? EntryUomId = null, decimal? EntryQuantity = null, decimal? ConversionFactor = null,
+    string? SerialText = null);
 public sealed record CleanStockLine(long MaterialId, long UomId, decimal Quantity, decimal UnitCost, long? LotId, long? PoLineId, long? BoqItemId,
-    long? CostCodeId, string QcStatus, string? Note);
+    long? CostCodeId, string QcStatus, string? Note, long? EntryUomId = null, decimal? EntryQuantity = null, decimal? ConversionFactor = null,
+    IReadOnlyList<string>? SerialNos = null);
+
+/// <summary>Serial numbers travel as one text column (newline-separated) between the database and the line rows.</summary>
+public static class StockSerials
+{
+    public const string InStock = "IN_STOCK", Issued = "ISSUED", Returned = "RETURNED", Damaged = "DAMAGED";
+    public static readonly string[] All = [InStock, Issued, Returned, Damaged];
+    public static IReadOnlyList<string>? Split(string? text) => string.IsNullOrEmpty(text) ? null : text.Split('\n');
+}
 /// <summary>FxCurrencyId / FxCurrencyCode: the order's currency when it is not the company's base currency (its prices are converted to VND on receipt).</summary>
 public sealed record PoRef(long Id, string PoNo, long ProjectId, long SupplierPartnerId, string Status, long? FxCurrencyId = null, string? FxCurrencyCode = null);
 public sealed record PoLineRef(long Id, int LineNo, long MaterialId, long UomId, decimal Quantity, decimal UnitPrice, decimal ReceivedQuantity,
-    decimal ReturnedQuantity, long? BoqItemId, long? CostCodeId, string? Description);
+    decimal ReturnedQuantity, long? BoqItemId, long? CostCodeId, string? Description, decimal? BaseFactor = null);
 public sealed record BalanceRow(long Id, decimal Quantity, decimal AvgUnitCost, decimal TotalValue);
 public sealed record StockMovement(long TenantId, long CompanyId, long WarehouseId, long MaterialId, long? LotId, long DocumentLineId, long? ProjectId,
     DateOnly MovementDate, decimal QtyIn, decimal QtyOut, decimal UnitCost, decimal ValueIn, decimal ValueOut, decimal BalanceQty);
@@ -156,6 +184,17 @@ public interface IInventoryRepository
     Task<bool> UpdateDocAsync(long id, long? counterWarehouseId, long? projectId, long? wbsItemId, DateOnly docDate, string? reason, byte[] rowVersion, long userId);
     Task ReplaceLinesAsync(long tenantId, long docId, IReadOnlyList<CleanStockLine> lines, long userId);
     Task<IReadOnlyList<StockLineRow>> DocLinesAsync(long docId);
+    // serials (V071)
+    Task<IReadOnlyList<SerialRow>> SerialsAsync(long tenantId, long materialId, IReadOnlyList<string> serialNos);
+    Task<int> InStockSerialCountAsync(long warehouseId, long materialId);
+    /// <summary>Guarded move: only a unit in <paramref name="fromStatus"/> (and at the warehouse / project given) moves; null when none did.</summary>
+    Task<long?> MoveSerialAsync(long tenantId, long materialId, string serialNo, string fromStatus, long? fromWarehouseId, long? fromProjectId,
+        string toStatus, long? toWarehouseId, long? toProjectId, long docId, long userId);
+    /// <summary>A new unit, or one returned to the supplier earlier, comes into the warehouse; null when the serial is elsewhere.</summary>
+    Task<long?> ReceiveSerialAsync(long tenantId, long materialId, string serialNo, long warehouseId, long docId, long userId);
+    Task LinkLineSerialAsync(long lineId, string serialNo, long serialId);
+    Task<PagedResult<SerialItem>> ListSerialsAsync(long tenantId, long companyId, SerialQuery q, ProjectScope scope, long userId);
+    Task<IReadOnlyList<SerialMove>> SerialHistoryAsync(long tenantId, long serialId);
     Task SetLineCostAsync(long lineId, decimal unitCost);
     Task<bool> SetDocStatusAsync(long id, string from, string to, long userId, bool posted = false);
     Task SetTransferPairAsync(long outId, long inId);
@@ -196,7 +235,7 @@ public interface IInventoryRepository
 /// </summary>
 public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit,
     INumberingService numbering, LedgerPoster ledger, IAdminRepository admin, IClock clock, Purchasing.IDeliveryRepository deliveries,
-    Accounting.IExchangeRates rates)
+    Accounting.IExchangeRates rates, Materials.UomConverter converter)
 {
     // ---- warehouses ----------------------------------------------------------------------------------------------------
 
@@ -499,12 +538,14 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
             await repo.InsertMovementAsync(new StockMovement(me.TenantId, me.CompanyId, d.WarehouseId, l.MaterialId, l.LotId, l.Id, d.ProjectId, d.DocDate,
                 inbound ? qty : 0, inbound ? 0 : qty, unitCost, valueIn, valueOut, onHand));
             if (unitCost != l.UnitCost) await repo.SetLineCostAsync(l.Id, unitCost);
+            await ApplySerialsAsync(d, l);
 
             if (l.PoLineId is { } plId)
             {
-                if (d.DocType == StockDocType.Receipt && !await repo.AddPoReceivedAsync(plId, qty, me.UserId))
+                var poQty = Math.Abs(l.EntryQuantity ?? l.Quantity); // the order counts in its own unit
+                if (d.DocType == StockDocType.Receipt && !await repo.AddPoReceivedAsync(plId, poQty, me.UserId))
                     throw new BusinessRuleException("QTY_EXCEEDS_PO", $"Dòng {l.LineNo}: số lượng nhập vượt số lượng còn lại của đơn mua hàng.");
-                if (d.DocType == StockDocType.ReturnToSupplier && !await repo.AddPoReturnedAsync(plId, qty, me.UserId))
+                if (d.DocType == StockDocType.ReturnToSupplier && !await repo.AddPoReturnedAsync(plId, poQty, me.UserId))
                     throw new BusinessRuleException("QTY_EXCEEDS_RECEIVED", $"Dòng {l.LineNo}: số lượng trả vượt số lượng đã nhận của đơn mua hàng.");
             }
 
@@ -532,7 +573,7 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
         var inId = await repo.InsertDocAsync(me.TenantId, me.CompanyId, no, StockDocType.TransferIn, dest, outDoc.WarehouseId, destWh.ProjectId, null, null, null,
             null, outDoc.DocDate, $"Nhận chuyển kho từ {outDoc.DocNo}", me.UserId);
         await repo.ReplaceLinesAsync(me.TenantId, inId, lines.Select(l => new CleanStockLine(l.MaterialId, l.UomId, l.Quantity, l.UnitCost, l.LotId, null,
-            l.BoqItemId, l.CostCodeId, "NA", l.Note)).ToList(), me.UserId);
+            l.BoqItemId, l.CostCodeId, "NA", l.Note, SerialNos: StockSerials.Split(l.SerialText))).ToList(), me.UserId);
         await repo.SetTransferPairAsync(outDoc.Id, inId);
         var inHead = (await repo.DocHeadAsync(me.TenantId, me.CompanyId, inId, forUpdate: true))!;
         await PostLinesAsync(inHead);
@@ -554,7 +595,8 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
 
     private static StockDocInput ToInput(StockDocHead h, IReadOnlyList<StockLineRow> lines) =>
         new(h.DocType, h.WarehouseId, h.CounterWarehouseId, h.ProjectId, h.PoId, h.WbsItemId, h.DocDate, h.Reason,
-            lines.Select(l => new StockLineInput(l.MaterialId, l.Quantity, l.UnitCost, l.LotId, null, null, l.PoLineId, l.BoqItemId, l.CostCodeId, l.Note)).ToList());
+            lines.Select(l => new StockLineInput(l.MaterialId, l.EntryQuantity ?? l.Quantity, l.UnitCost, l.LotId, null, null, l.PoLineId, l.BoqItemId, l.CostCodeId, l.Note,
+                StockSerials.Split(l.SerialText))).ToList());
 
     private async Task<ValidDoc> ValidateDocAsync(StockDocInput i, StockDocHead? current, bool posting = false)
     {
@@ -635,6 +677,8 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
         if (i.Lines.Count > 300) throw ValidationException.For("lines", "Tối đa 300 dòng.");
         var lines = new List<CleanStockLine>();
         var outNeeds = new Dictionary<(long, long?), decimal>();
+        var docSerials = new HashSet<(long, string)>();
+        var untracked = new Dictionary<long, decimal>(); // outbound units of serial-managed materials given without serials
         for (var n = 0; n < i.Lines.Count; n++)
         {
             var x = i.Lines[n];
@@ -643,18 +687,26 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
             if (x.Quantity <= 0 && !(generated && i.DocType == StockDocType.Adjustment && x.Quantity != 0))
                 throw ValidationException.For($"{f}.quantity", "Số lượng phải > 0.");
             decimal cost = 0;
-            long? poLineId = null, boq = x.BoqItemId, costCode = x.CostCodeId;
+            decimal? factor = null;
+            long? poLineId = null, boq = x.BoqItemId, costCode = x.CostCodeId, entryUom = null;
             if (poId is not null)
             {
                 if (x.PoLineId is not { } pl || !poLines.TryGetValue(pl, out var pol)) throw ValidationException.For($"{f}.poLineId", "Dòng phải thuộc đơn mua hàng.");
                 if (pol.MaterialId != m.Id) throw ValidationException.For($"{f}.materialId", "Vật tư khác với dòng đơn mua hàng.");
-                if (pol.UomId != m.BaseUomId) throw new BusinessRuleException("UOM_NOT_BASE", $"Dòng đơn {pol.LineNo} không dùng đơn vị tính cơ sở của vật tư – chưa hỗ trợ quy đổi.");
+                if (pol.UomId != m.BaseUomId)
+                {
+                    // the line is entered in the order's unit (what the supplier delivers); stock is kept in the base unit
+                    factor = pol.BaseFactor ?? await converter.FactorAsync(me.TenantId, m.Id, pol.UomId, m.BaseUomId) ?? throw new BusinessRuleException("UOM_NO_CONVERSION",
+                        $"Dòng đơn {pol.LineNo}: chưa khai báo quy đổi từ đơn vị của đơn hàng sang đơn vị cơ sở của vật tư {m.MaterialCode} – khai báo ở Danh mục vật tư → Quy đổi đơn vị.");
+                    entryUom = pol.UomId;
+                }
                 var net = pol.ReceivedQuantity - pol.ReturnedQuantity;
                 if (i.DocType == StockDocType.Receipt && x.Quantity > pol.Quantity - net)
                     throw new BusinessRuleException("QTY_EXCEEDS_PO", $"Dòng {n + 1}: nhập {x.Quantity:0.###} vượt số lượng còn lại {pol.Quantity - net:0.###} của đơn.");
                 if (i.DocType == StockDocType.ReturnToSupplier && x.Quantity > net)
                     throw new BusinessRuleException("QTY_EXCEEDS_RECEIVED", $"Dòng {n + 1}: trả {x.Quantity:0.###} vượt số lượng đã nhận {net:0.###}.");
                 poLineId = pol.Id; cost = !foreignPo ? pol.UnitPrice : fxRate is { } fr ? Math.Round(pol.UnitPrice * fr, 4, MidpointRounding.AwayFromZero) : 0; boq ??= pol.BoqItemId; costCode ??= pol.CostCodeId;
+                if (factor is { } k) cost = Math.Round(cost / k, 4, MidpointRounding.AwayFromZero); // price per base unit
             }
             else if (x.PoLineId is not null) throw ValidationException.For($"{f}.poLineId", "Chứng từ không theo đơn mua hàng.");
             else if (i.DocType == StockDocType.Receipt)
@@ -683,14 +735,28 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
                 throw ValidationException.For($"{f}.boqItemId", "Hạng mục BOQ phải thuộc BOQ đã duyệt của dự án.");
             if (costCode is { } cc && !await repo.CostCodeExistsAsync(me.TenantId, cc)) throw ValidationException.For($"{f}.costCodeId", "Mã chi phí không tồn tại.");
 
+            var baseQty = factor is { } kq ? Math.Round(x.Quantity * kq, 6, MidpointRounding.AwayFromZero) : x.Quantity;
+            if (baseQty == 0) throw ValidationException.For($"{f}.quantity", "Số lượng sau quy đổi về đơn vị cơ sở bằng 0.");
             var outbound = !StockDocType.Inbound.Contains(i.DocType) && !(i.DocType == StockDocType.Adjustment && x.Quantity > 0);
+            var serials = await ValidateSerialsAsync(i, x, m, f, baseQty, outbound, generated, lotId, projectId, docSerials, untracked);
             if (outbound)
             {
                 var key = (m.Id, lotId);
-                outNeeds[key] = outNeeds.GetValueOrDefault(key) + Math.Abs(x.Quantity);
+                outNeeds[key] = outNeeds.GetValueOrDefault(key) + Math.Abs(baseQty);
             }
-            lines.Add(new CleanStockLine(m.Id, m.BaseUomId, x.Quantity, cost, lotId, poLineId, boq, costCode,
-                i.DocType == StockDocType.Receipt ? "PENDING" : "NA", AdminService.Optional(x.Note, $"{f}.note", 500)));
+            lines.Add(new CleanStockLine(m.Id, m.BaseUomId, baseQty, cost, lotId, poLineId, boq, costCode,
+                i.DocType == StockDocType.Receipt ? "PENDING" : "NA", AdminService.Optional(x.Note, $"{f}.note", 500),
+                entryUom, entryUom is null ? null : x.Quantity, factor, serials));
+        }
+        // units given without serials must come from stock that has none (received before serials were recorded)
+        foreach (var (mat, need) in untracked)
+        {
+            var free = await repo.AvailableAsync(i.WarehouseId, mat, null) - await repo.InStockSerialCountAsync(i.WarehouseId, mat);
+            if (need > free)
+            {
+                var m = (await repo.MaterialAsync(me.TenantId, mat))!;
+                throw new BusinessRuleException("SERIAL_REQUIRED", $"{m.MaterialCode} quản lý theo serial: kho chỉ còn {Math.Max(0, free):0.###} đơn vị chưa có serial – nhập số serial của các đơn vị xuất.");
+            }
         }
         // early feedback for drafts; the authoritative check runs under lock while posting
         if (!posting)
@@ -704,6 +770,110 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
                 }
             }
         return new ValidDoc(counter, projectId, poId, partnerId, date, reason, lines);
+    }
+
+    /// <summary>
+    /// V071: serial numbers of a line. Receipts of a serial-managed material need one new serial per unit; issues, returns, damage and transfers name units
+    /// that are in stock in the warehouse (or issued to the project, for a return from site). Units without serials may leave only from stock that has
+    /// none (received before V071). Generated documents (transfer-in, count adjustment) carry what their source gave.
+    /// </summary>
+    private async Task<IReadOnlyList<string>?> ValidateSerialsAsync(StockDocInput i, StockLineInput x, MaterialRef m, string f, decimal baseQty, bool outbound,
+        bool generated, long? lotId, long? projectId, HashSet<(long, string)> docSerials, Dictionary<long, decimal> untracked)
+    {
+        List<string>? serials = null;
+        if (x.SerialNos is { Count: > 0 } given)
+        {
+            serials = [];
+            foreach (var raw in given)
+            {
+                var sn = (raw ?? "").Trim();
+                if (sn.Length == 0) continue;
+                if (sn.Length > 100 || sn.Any(char.IsControl)) throw ValidationException.For($"{f}.serialNos", $"Số serial '{(sn.Length > 20 ? sn[..20] + "…" : sn)}' không hợp lệ (tối đa 100 ký tự).");
+                if (!docSerials.Add((m.Id, sn.ToUpperInvariant()))) throw ValidationException.For($"{f}.serialNos", $"Số serial {sn} lặp lại trong chứng từ.");
+                serials.Add(sn);
+            }
+            if (serials.Count == 0) serials = null;
+        }
+        if (!m.TrackSerial)
+        {
+            if (serials is not null) throw ValidationException.For($"{f}.serialNos", $"Vật tư {m.MaterialCode} không quản lý theo serial.");
+            return null;
+        }
+        if (generated) return serials;
+        var units = Math.Abs(baseQty);
+        if (serials is null)
+        {
+            if (i.DocType == StockDocType.Receipt)
+                throw ValidationException.For($"{f}.serialNos", $"Vật tư {m.MaterialCode} quản lý theo serial: nhập {units:0.###} số serial (mỗi đơn vị một số).");
+            if (outbound) untracked[m.Id] = untracked.GetValueOrDefault(m.Id) + units;
+            return null;
+        }
+        if (units != decimal.Truncate(units)) throw ValidationException.For($"{f}.quantity", "Vật tư quản lý theo serial: số lượng phải là số nguyên.");
+        if (serials.Count != units) throw ValidationException.For($"{f}.serialNos", $"Số serial ({serials.Count}) phải bằng số lượng ({units:0}).");
+        if (lotId is not null) throw ValidationException.For($"{f}.lotId", "Vật tư quản lý theo serial không chọn lô.");
+        var known = (await repo.SerialsAsync(me.TenantId, m.Id, serials)).ToDictionary(r => r.SerialNo, StringComparer.OrdinalIgnoreCase);
+        foreach (var sn in serials)
+        {
+            var row = known.GetValueOrDefault(sn);
+            var problem = i.DocType switch
+            {
+                StockDocType.Receipt when row is not null && row.Status != StockSerials.Returned => $"đã có trong hệ thống ({SerialStatusName(row.Status)})",
+                StockDocType.ReturnFromSite when row is null || row.Status != StockSerials.Issued || row.ProjectId != projectId => "chưa được xuất cho dự án này",
+                _ when outbound && (row is null || row.Status != StockSerials.InStock || row.WarehouseId != i.WarehouseId) => "không đang tồn ở kho này",
+                _ => null,
+            };
+            if (problem is not null) throw new BusinessRuleException("SERIAL_STATE", $"Serial {sn} của {m.MaterialCode} {problem}.");
+        }
+        return serials;
+    }
+
+    private static string SerialStatusName(string s) => s switch
+    {
+        StockSerials.InStock => "đang tồn kho", StockSerials.Issued => "đã xuất cho dự án", StockSerials.Returned => "đã trả nhà cung cấp", StockSerials.Damaged => "đã hỏng/hủy", _ => s,
+    };
+
+    /// <summary>Posting moves every named unit; each move is guarded so two documents cannot both take the same unit.</summary>
+    private async Task ApplySerialsAsync(StockDocHead d, StockLineRow l)
+    {
+        if (StockSerials.Split(l.SerialText) is not { } serials) return;
+        foreach (var sn in serials)
+        {
+            var id = d.DocType switch
+            {
+                StockDocType.Receipt => await repo.ReceiveSerialAsync(me.TenantId, l.MaterialId, sn, d.WarehouseId, d.Id, me.UserId),
+                StockDocType.ReturnFromSite => await repo.MoveSerialAsync(me.TenantId, l.MaterialId, sn, StockSerials.Issued, null, d.ProjectId, StockSerials.InStock, d.WarehouseId, null, d.Id, me.UserId),
+                StockDocType.TransferIn => await repo.MoveSerialAsync(me.TenantId, l.MaterialId, sn, StockSerials.InStock, d.CounterWarehouseId, null, StockSerials.InStock, d.WarehouseId, null, d.Id, me.UserId),
+                // the transfer-in posted in the same transaction moves the unit to the destination
+                StockDocType.TransferOut => await repo.MoveSerialAsync(me.TenantId, l.MaterialId, sn, StockSerials.InStock, d.WarehouseId, null, StockSerials.InStock, d.WarehouseId, null, d.Id, me.UserId),
+                StockDocType.Issue => await repo.MoveSerialAsync(me.TenantId, l.MaterialId, sn, StockSerials.InStock, d.WarehouseId, null, StockSerials.Issued, null, d.ProjectId, d.Id, me.UserId),
+                StockDocType.ReturnToSupplier => await repo.MoveSerialAsync(me.TenantId, l.MaterialId, sn, StockSerials.InStock, d.WarehouseId, null, StockSerials.Returned, null, null, d.Id, me.UserId),
+                StockDocType.Damage => await repo.MoveSerialAsync(me.TenantId, l.MaterialId, sn, StockSerials.InStock, d.WarehouseId, null, StockSerials.Damaged, null, null, d.Id, me.UserId),
+                _ => l.Quantity > 0
+                    ? await repo.MoveSerialAsync(me.TenantId, l.MaterialId, sn, StockSerials.Damaged, null, null, StockSerials.InStock, d.WarehouseId, null, d.Id, me.UserId)
+                    : await repo.MoveSerialAsync(me.TenantId, l.MaterialId, sn, StockSerials.InStock, d.WarehouseId, null, StockSerials.Damaged, null, null, d.Id, me.UserId),
+            };
+            if (id is not { } serialId)
+                throw new BusinessRuleException("SERIAL_STATE", $"Dòng {l.LineNo}: serial {sn} vừa được chứng từ khác sử dụng hoặc không còn ở trạng thái phù hợp.");
+            await repo.LinkLineSerialAsync(l.Id, sn, serialId);
+        }
+    }
+
+    public async Task<PagedResult<SerialItem>> SerialsAsync(SerialQuery q)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Inventory.StockView);
+        if (q.Status is not null && !StockSerials.All.Contains(q.Status)) throw ValidationException.For("status", "Trạng thái không hợp lệ.");
+        var scope = await authz.GetProjectScopeAsync(Permissions.Inventory.StockView);
+        return await repo.ListSerialsAsync(me.TenantId, me.CompanyId, q, scope, me.UserId);
+    }
+
+    public async Task<IReadOnlyList<SerialMove>> SerialHistoryAsync(long serialId)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Inventory.StockView);
+        var scope = await authz.GetProjectScopeAsync(Permissions.Inventory.StockView);
+        // the unit must be visible in the list (same tenant / company, warehouse in scope) before its history is shown
+        var visible = await repo.ListSerialsAsync(me.TenantId, me.CompanyId, new SerialQuery { SerialId = serialId, PageSize = 1 }, scope, me.UserId);
+        if (visible.Items.Count == 0) throw new NotFoundException("Serial", serialId);
+        return await repo.SerialHistoryAsync(me.TenantId, serialId);
     }
 
     private async Task<StockDocHead> DocAccessAsync(long id, string permission)

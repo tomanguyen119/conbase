@@ -16,6 +16,7 @@ import { P } from '../../types/permissions';
 import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, parseNumber } from '../../utils/format';
 import { materialCodeType, materialStatus, priceSource } from '../../utils/labels';
 import { MaterialFormDialog } from './MaterialFormDialog';
+import { UomConversionCard } from './UomConversionCard';
 
 function CodeDialog({ m, open, onClose }: { m: MaterialDetail; open: boolean; onClose: () => void }) {
   const qc = useQueryClient();
@@ -178,6 +179,7 @@ export default function MaterialDetailPage() {
             </table></div>
           )}
         </Card>
+        <UomConversionCard m={m} canManage={canManage} />
         <Card className="xl:col-span-3">
           <CardHeader title="Lịch sử giá" subtitle="Giá trúng chọn từ báo giá được ghi tự động khi phê duyệt; giá thị trường nhập tay để tham khảo."
             actions={canManage && <Button size="sm" variant="secondary" icon={<Plus className="h-4 w-4" />} onClick={() => setPriceOpen(true)}>Ghi giá</Button>} />

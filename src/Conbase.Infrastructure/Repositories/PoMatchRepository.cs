@@ -87,7 +87,7 @@ public sealed class PoMatchRepository(IDbSession db) : RepositoryBase(db), IPoMa
             WHERE l.PoId = @poId ORDER BY l.[LineNo];
 
             SELECT d.Id, d.DocNo, d.DocType, d.DocDate, d.Status,
-                   CAST(ISNULL((SELECT SUM(x.Quantity * pl.UnitPrice) FROM inv.StockDocumentLine x JOIN pur.PurchaseOrderLine pl ON pl.Id = x.PoLineId
+                   CAST(ISNULL((SELECT SUM(ISNULL(x.EntryQuantity, x.Quantity) * pl.UnitPrice) FROM inv.StockDocumentLine x JOIN pur.PurchaseOrderLine pl ON pl.Id = x.PoLineId
                                 WHERE x.DocumentId = d.Id), 0) * CASE WHEN d.DocType = N'RETURN_TO_SUPPLIER' THEN -1 ELSE 1 END AS decimal(19,4)) AS Value
             FROM inv.StockDocument d
             WHERE d.TenantId = @tenantId AND d.PoId = @poId AND d.IsDeleted = 0 AND d.DocType IN (N'RECEIPT', N'RETURN_TO_SUPPLIER') AND d.Status <> N'CANCELLED'

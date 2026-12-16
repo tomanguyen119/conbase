@@ -6,7 +6,7 @@ import type {
   EstimateDto, EvaluationInput, ExpiringDocumentDto, GroupDto, LegalDocumentInput, ManualPriceInput, ManufacturerDto, MaterialCatalog, MaterialCodeInput, MaterialDetail,
   MaterialInput, MaterialListItem, OpportunityDetail, OpportunityInput, OpportunityListItem, PipelineStage, PortalRfqDetail, PortalRfqListItem, PriceDto, QuotationInput,
   RfqDetail, RfqInput, RfqListItem, TenderDetail, TenderHistoryDto, TenderInput, TenderListItem, TenderResultsReport, VendorDetail, VendorListItem, VendorProfileInput, VendorRegistrationDto, VendorRegistrationInput,
-  VendorRegistrationReceipt, BoqMappingDetail, BoqMappingInput, BoqMappingOverview, ChangeOrderRow, Profitability,
+  VendorRegistrationReceipt, UomConversionDto, BoqMappingDetail, BoqMappingInput, BoqMappingOverview, ChangeOrderRow, Profitability,
 } from '../types/commercial';
 
 export const materialApi = {
@@ -24,6 +24,9 @@ export const materialApi = {
   removeCode: (id: number, codeId: number) => http.del<MaterialDetail>(`/api/materials/${id}/codes/${codeId}`),
   prices: (id: number) => http.get<PriceDto[]>(`/api/materials/${id}/prices`),
   addPrice: (id: number, i: ManualPriceInput) => http.post<MaterialDetail>(`/api/materials/${id}/prices`, i),
+  conversions: (materialId: number) => http.get<UomConversionDto[]>('/api/materials/uom-conversions', { materialId }),
+  createConversion: (i: { materialId: number | null; fromUomId: number; toUomId: number; factor: number }) => http.post<UomConversionDto>('/api/materials/uom-conversions', i),
+  removeConversion: (id: number) => http.del<boolean>(`/api/materials/uom-conversions/${id}`),
   createCategory: (i: { categoryCode: string; categoryName: string; englishName: string | null; sortOrder: number }) => http.post<CategoryDto>('/api/materials/categories', i),
   createGroup: (i: { categoryId: number; groupCode: string; groupName: string; englishName: string | null }) => http.post<GroupDto>('/api/materials/groups', i),
   createBrand: (i: { brandName: string; manufacturerId: number | null }) => http.post<BrandDto>('/api/materials/brands', i),

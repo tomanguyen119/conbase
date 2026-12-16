@@ -263,6 +263,31 @@ public sealed class CarbonRepository(IDbSession db) : RepositoryBase(db), ICarbo
             ORDER BY d.DocDate, l.Id
             """, new { tenantId, companyId, projectId })).ToList();
 
+    public async Task<IReadOnlyList<DirectSourceRow>> DirectSourcesAsync(long tenantId, long companyId, long? projectId) =>
+        (await QueryAsync<DirectSourceRow>("""
+            SELECT x.Id AS MatchId, i.ProjectId, i.InvoiceNo, i.InvoiceDate, pol.MaterialId, m.MaterialName,
+                   CAST(x.Quantity * ISNULL(pol.BaseFactor, 1) AS decimal(19,6)) AS BaseQuantity, u.UomCode AS BaseUom,
+                   CAST(CASE WHEN EXISTS (SELECT 1 FROM inv.StockDocumentLine sl JOIN inv.StockDocument sd ON sd.Id = sl.DocumentId
+                                          WHERE sl.PoLineId = pol.Id AND sd.DocType = N'RECEIPT' AND sd.Status = N'POSTED' AND sd.IsDeleted = 0)
+                             THEN 1 ELSE 0 END AS bit) AS Stocked
+            FROM fin.ApInvoiceLineMatch x
+            JOIN fin.ApInvoiceLine il ON il.Id = x.InvoiceLineId
+            JOIN fin.ApInvoice i ON i.Id = il.ApInvoiceId
+            JOIN pur.PurchaseOrderLine pol ON pol.Id = x.PoLineId
+            JOIN mat.Material m ON m.Id = pol.MaterialId
+            JOIN mat.Uom u ON u.Id = m.BaseUomId
+            WHERE i.TenantId = @tenantId AND i.CompanyId = @companyId AND i.IsDeleted = 0 AND i.Status = N'POSTED'
+              AND (@projectId IS NULL OR i.ProjectId = @projectId)
+            ORDER BY i.InvoiceDate, x.Id
+            """, new { tenantId, companyId, projectId })).ToList();
+
+    public Task ReactivateSourceActivityAsync(long id, decimal quantity, DateOnly date) =>
+        ExecAsync("""
+            UPDATE esg.ActivityRecord SET Status = N'ACTIVE', VoidReason = NULL, VoidedBy = NULL, VoidedAt = NULL, Quantity = @quantity, ActivityDate = @date,
+                   CalcStatus = N'PENDING', EmissionKg = NULL, UpdatedAt = sysutcdatetime()
+            WHERE Id = @id AND Status = N'VOID'
+            """, new { id, quantity, date });
+
     public async Task<IReadOnlyList<UsageSourceRow>> UsageSourcesAsync(long tenantId, long companyId, long? projectId) =>
         (await QueryAsync<UsageSourceRow>("""
             SELECT g.Id AS LogId, g.ProjectId, g.EquipmentId, e.EquipmentCode, e.OwnershipType, e.FuelType, g.UsageDate, g.FuelLiters, ISNULL(g.Hours, 0) AS Hours

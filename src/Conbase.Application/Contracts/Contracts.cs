@@ -38,7 +38,9 @@ public sealed record ContractDetail(long Id, string ContractNo, string ContractN
     string? Note, string Status, string RowVersion, DateTime CreatedAt, long? CreatedBy, decimal LedgerCommitted,
     IReadOnlyList<ContractLineDto> Lines, IReadOnlyList<PaymentTermDto> PaymentTerms, IReadOnlyList<GuaranteeDto> Guarantees,
     IReadOnlyList<VariationSummaryDto> Variations, IReadOnlyList<AppendixDto> Appendices, bool IsFramework = false, decimal? FrameworkCeiling = null,
-    decimal FrameworkOrdered = 0, IReadOnlyList<ContractPriceItemDto>? PriceItems = null);
+    decimal FrameworkOrdered = 0, IReadOnlyList<ContractPriceItemDto>? PriceItems = null,
+    /// <summary>V072: value accepted (approved) on a contract without BOQ lines.</summary>
+    decimal LumpSumAccepted = 0);
 
 /// <summary>
 /// Price-list line of a framework supply contract in force today: the signed price or the latest approved price appendix already effective
@@ -281,7 +283,7 @@ public sealed class ContractService(
             {
                 if ((await repo.GetAsync(me.TenantId, id))!.Variations.Any(v => v.Status == "PENDING_APPROVAL"))
                     throw new BusinessRuleException("VARIATION_PENDING", "Còn phát sinh đang chờ duyệt – xử lý trước khi chấm dứt hợp đồng.");
-                if ((await repo.LineRowsAsync(id)).Any(l => l.AcceptedQuantity > 0))
+                if ((await repo.LineRowsAsync(id)).Any(l => l.AcceptedQuantity > 0) || (await repo.GetAsync(me.TenantId, id))!.LumpSumAccepted > 0)
                     throw new BusinessRuleException("CONTRACT_HAS_ACCEPTANCE", "Hợp đồng đã có khối lượng nghiệm thu – thực hiện thanh lý thay vì chấm dứt.");
                 reversed += await ledger.ReverseAsync(head.CompanyId, Ledger.SourceContract, id, $"Chấm dứt hợp đồng {head.ContractNo}: {reason}");
                 foreach (var vid in await repo.VariationIdsAsync(id))

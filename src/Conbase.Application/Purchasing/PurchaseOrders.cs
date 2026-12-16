@@ -19,7 +19,7 @@ public sealed record PoListItem(long Id, string PoNo, long ProjectId, string Pro
 
 public sealed record PoLineDto(long Id, int LineNo, long MaterialId, string MaterialCode, string MaterialName, string? Description, long UomId, string UomCode,
     decimal Quantity, decimal UnitPrice, decimal VatRate, decimal Amount, long? PrLineId, string? PrNo, long? AwardLineId, long? BoqItemId, string? BoqItemNo,
-    long? CostCodeId, string? CostCode, decimal ReceivedQuantity);
+    long? CostCodeId, string? CostCode, decimal ReceivedQuantity, decimal? BaseFactor = null, string? BaseUomCode = null);
 
 public sealed record PoDetail(long Id, string PoNo, long ProjectId, string ProjectCode, string ProjectName, long SupplierPartnerId, string SupplierName,
     string? SupplierTaxCode, long? RfqAwardId, long? RfqId, string? RfqNo, DateOnly OrderDate, DateOnly? ExpectedDeliveryDate, string CurrencyCode,
@@ -27,8 +27,10 @@ public sealed record PoDetail(long Id, string PoNo, long ProjectId, string Proje
     DateTime CreatedAt, long? CreatedBy, string? CreatedByName, decimal LedgerCommitted, IReadOnlyList<PoLineDto> Lines, long? ContractId = null,
     string? ContractNo = null, long? DeliveryWarehouseId = null, string? DeliveryWarehouseName = null);
 
+/// <summary>UomId: the unit ordered (default the material's base unit; another unit only on a free line with a declared conversion). BaseFactor is
+/// computed by the server.</summary>
 public sealed record PoLineInput(long MaterialId, string? Description, decimal Quantity, decimal UnitPrice, decimal VatRate, long? PrLineId, long? AwardLineId,
-    long? BoqItemId, long? CostCodeId);
+    long? BoqItemId, long? CostCodeId, long? UomId = null, decimal? BaseFactor = null);
 public sealed record PoInput(long ProjectId, long SupplierPartnerId, long? RfqAwardId, DateOnly? OrderDate, DateOnly? ExpectedDeliveryDate, string CurrencyCode,
     string? PaymentTerms, IReadOnlyList<PoLineInput> Lines, string? RowVersion = null, long? ContractId = null, long? DeliveryWarehouseId = null);
 public sealed record PoFromAwardInput(DateOnly? OrderDate, DateOnly? ExpectedDeliveryDate, string? PaymentTerms, long? DeliveryWarehouseId = null);
@@ -100,7 +102,7 @@ public interface IPurchaseOrderRepository
 }
 
 public sealed record CleanPoLine(long MaterialId, string Description, long UomId, decimal Quantity, decimal UnitPrice, decimal VatRate, long? PrLineId,
-    long? AwardLineId, long? BoqItemId, long? CostCodeId);
+    long? AwardLineId, long? BoqItemId, long? CostCodeId, decimal? BaseFactor = null);
 
 /// <summary>
 /// Purchase orders. A PO commits cost only once approved (workflow PURCHASE_ORDER): approval posts one COMMITTED ledger entry per line (excl. VAT).
@@ -108,7 +110,8 @@ public sealed record CleanPoLine(long MaterialId, string Description, long UomId
 /// </summary>
 public sealed class PurchaseOrderService(
     IPurchaseOrderRepository repo, IPurchaseRequestRepository prs, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit,
-    INumberingService numbering, WorkflowService workflow, LedgerPoster ledger, INotificationService notifications, IClock clock)
+    INumberingService numbering, WorkflowService workflow, LedgerPoster ledger, INotificationService notifications, IClock clock,
+    Materials.UomConverter converter)
 {
     public async Task<PagedResult<PoListItem>> ListAsync(PoQuery q)
     {
@@ -291,11 +294,12 @@ public sealed class PurchaseOrderService(
     }
 
     private static PoInput ToInput(PoDetail d) => new(d.ProjectId, d.SupplierPartnerId, d.RfqAwardId, d.OrderDate, d.ExpectedDeliveryDate, d.CurrencyCode, d.PaymentTerms,
-        d.Lines.Select(l => new PoLineInput(l.MaterialId, l.Description, l.Quantity, l.UnitPrice, l.VatRate, l.PrLineId, l.AwardLineId, l.BoqItemId, l.CostCodeId)).ToList(),
+        d.Lines.Select(l => new PoLineInput(l.MaterialId, l.Description, l.Quantity, l.UnitPrice, l.VatRate, l.PrLineId, l.AwardLineId, l.BoqItemId, l.CostCodeId, l.UomId)).ToList(),
         d.RowVersion, d.ContractId, d.DeliveryWarehouseId);
 
     private static IReadOnlyList<CleanPoLine> Lines(PoInput clean) => clean.Lines.Select(l =>
-        new CleanPoLine(l.MaterialId, l.Description!, 0, l.Quantity, l.UnitPrice, l.VatRate, l.PrLineId, l.AwardLineId, l.BoqItemId, l.CostCodeId)).ToList();
+        new CleanPoLine(l.MaterialId, l.Description!, l.UomId ?? 0, l.Quantity, l.UnitPrice, l.VatRate, l.PrLineId, l.AwardLineId, l.BoqItemId, l.CostCodeId,
+            l.BaseFactor)).ToList();
 
     /// <summary>Runs inside the write transaction: locks the upstream award/request rows so two drafts cannot both consume the same quantity.</summary>
     private async Task<(PoInput, DateOnly, long)> ValidateAsync(PoInput i, long? poId)
@@ -350,6 +354,7 @@ public sealed class PurchaseOrderService(
             var m = await prs.MaterialAsync(me.TenantId, l.MaterialId) ?? throw ValidationException.For($"lines[{n}].materialId", "Vật tư không tồn tại.");
             if (m.Status != MaterialStatus.Active) throw ValidationException.For($"lines[{n}].materialId", $"Vật tư '{m.Name}' chưa được kích hoạt.");
             var line = l with { Description = AdminService.Optional(l.Description, $"lines[{n}].description", 1000) ?? m.Name };
+            long? awardUom = null;
 
             if (i.RfqAwardId is not null)
             {
@@ -361,6 +366,7 @@ public sealed class PurchaseOrderService(
                     throw new BusinessRuleException("QTY_EXCEEDS_AWARD", $"Dòng {n + 1}: vượt khối lượng trúng thầu còn lại ({al.Quantity - al.Reserved:0.###}).");
                 // price and VAT are those that were approved – never edited on the order
                 line = line with { UnitPrice = al.UnitPrice, VatRate = al.VatRate, PrLineId = al.PrLineId, BoqItemId = al.BoqItemId ?? l.BoqItemId };
+                awardUom = al.UomId; // quoted and priced in the RFQ line's unit
             }
             else if (l.AwardLineId is not null) throw ValidationException.For($"lines[{n}].awardLineId", "Đơn hàng không gắn kết quả chọn thầu.");
 
@@ -385,6 +391,19 @@ public sealed class PurchaseOrderService(
                 if (l.Quantity + used > pl.Quantity - pl.Reserved)
                     throw new BusinessRuleException("QTY_EXCEEDS_REQUEST", $"Dòng {n + 1}: vượt khối lượng đề nghị còn lại ({pl.Quantity - pl.Reserved:0.###}).");
                 line = line with { CostCodeId = line.CostCodeId ?? pl.CostCodeId, BoqItemId = line.BoqItemId ?? pl.BoqItemId };
+            }
+            // the unit ordered: the base unit, or another one of a free line with a declared conversion (fixed on the line for receipts)
+            line = line with { UomId = m.BaseUomId, BaseFactor = null };
+            if ((awardUom ?? l.UomId) is { } uom && uom != m.BaseUomId)
+            {
+                if (awardUom is not null && line.PrLineId is not null)
+                    throw new BusinessRuleException("UOM_NOT_BASE", $"Dòng {n + 1}: dòng trúng thầu theo đề nghị mua nhưng báo giá theo đơn vị khác đơn vị cơ sở của '{m.Name}' – lập lại phiên hỏi giá theo đơn vị cơ sở.");
+                if (framework is not null || line.PrLineId is not null)
+                    throw ValidationException.For($"lines[{n}].uomId", "Dòng theo đề nghị mua / hợp đồng nguyên tắc dùng đơn vị cơ sở của vật tư.");
+                if (!await converter.UsableAsync(me.TenantId, uom)) throw ValidationException.For($"lines[{n}].uomId", "Đơn vị tính không hợp lệ.");
+                var k = await converter.FactorAsync(me.TenantId, m.Id, uom, m.BaseUomId) ?? throw new BusinessRuleException("UOM_NO_CONVERSION",
+                    $"Dòng {n + 1}: chưa khai báo quy đổi giữa đơn vị đã chọn và đơn vị cơ sở của '{m.Name}' – khai báo ở Danh mục vật tư → Quy đổi đơn vị.");
+                line = line with { UomId = uom, BaseFactor = k };
             }
             if (line.BoqItemId is { } b && !await prs.BoqItemUsableAsync(me.TenantId, i.ProjectId, b))
                 throw ValidationException.For($"lines[{n}].boqItemId", "Hạng mục BOQ phải thuộc BOQ đã duyệt của dự án.");

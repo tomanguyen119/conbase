@@ -110,7 +110,7 @@ function PoEditDialog({ po, open, onClose, onSaved }: { po: PoDetail; open: bool
         currencyCode: po.currencyCode, paymentTerms: f.terms.trim() || null, rowVersion: po.rowVersion, contractId: po.contractId, deliveryWarehouseId: po.deliveryWarehouseId,
         lines: po.lines.map((l, i) => ({
           materialId: l.materialId, description: l.description, quantity: parseNumber(lines[i]!.quantity) ?? 0, unitPrice: parseNumber(lines[i]!.unitPrice) ?? 0,
-          vatRate: parseNumber(lines[i]!.vatRate) ?? 0, prLineId: l.prLineId, awardLineId: l.awardLineId, boqItemId: l.boqItemId, costCodeId: l.costCodeId,
+          vatRate: parseNumber(lines[i]!.vatRate) ?? 0, prLineId: l.prLineId, awardLineId: l.awardLineId, boqItemId: l.boqItemId, costCodeId: l.costCodeId, uomId: l.uomId,
         })),
       });
       toast.success('Đã cập nhật đơn hàng.'); onSaved(saved); onClose();
@@ -205,7 +205,8 @@ export function PoDetailPage() {
               <tr key={l.id}><td className="px-4 py-2">{l.lineNo}</td>
                 <td className="px-4 py-2"><Link to={`/materials/${l.materialId}`} className="hover:text-primary"><span className="font-mono text-xs">{l.materialCode}</span> {l.materialName}</Link></td>
                 <td className="px-4 py-2 text-xs">{[l.prNo, l.boqItemNo, l.costCode].filter(Boolean).join(' · ') || '—'}</td>
-                <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{fmtNumber(l.quantity)} {l.uomCode}</td>
+                <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{fmtNumber(l.quantity)} {l.uomCode}
+                  {l.baseFactor != null && <span className="block text-xs text-ink-muted">= {fmtNumber(l.quantity * l.baseFactor)} {l.baseUomCode} (1 {l.uomCode} = {fmtNumber(l.baseFactor)} {l.baseUomCode})</span>}</td>
                 <td className="px-4 py-2 text-right tabular-nums">{fmtNumber(l.receivedQuantity)}</td>
                 <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{fmtMoney(l.unitPrice, po.currencyCode)}</td>
                 <td className="px-4 py-2 text-right tabular-nums">{fmtNumber(l.vatRate)}%</td>

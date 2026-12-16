@@ -1,7 +1,7 @@
 import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
 import type {
-  BalanceItem, DiaryDetail, DiscrepancyDetail, DiscrepancyInput, DiscrepancyListItem, DiscrepancyPoInfo, DiscrepancyResolveInput, DiaryInput, DiaryListItem, EquipmentDetail, EquipmentInput, EquipmentListItem, IncidentDto, InspectionDto, MovementSummaryRow, NcrDto,
+  BalanceItem, SerialItem, SerialMove, DiaryDetail, DiscrepancyDetail, DiscrepancyInput, DiscrepancyListItem, DiscrepancyPoInfo, DiscrepancyResolveInput, DiaryInput, DiaryListItem, EquipmentDetail, EquipmentInput, EquipmentListItem, IncidentDto, InspectionDto, MovementSummaryRow, NcrDto,
   PendingReceiptItem, ProgressEntryDto, ProgressInput, ProjectProgress, SafetyDto, StockCard, StockCountDetail, StockCountListItem, StockDocDetail, StockDocInput, StockDocListItem,
   StockReconciliation, WarehouseDetail, WarehouseInput, WarehouseListItem, WbsInput, WbsBaselineDto, WbsBuildResult, WbsCompareResult, WbsCopyInput, WbsFromBoqInput,
   WbsImportResult, WbsMoveItem, WbsSettingDto, WbsTemplateDetail, WbsTemplateDto, AssetCountDetail, AssetCountInput, AssetCountLineInput, AssetCountListItem,
@@ -40,6 +40,8 @@ export const stockCountApi = {
 
 export const inventoryApi = {
   balances: (p: ListParams) => http.get<PagedResult<BalanceItem>>('/api/inventory/balances', p),
+  serials: (p: ListParams) => http.get<PagedResult<SerialItem>>('/api/inventory/serials', p),
+  serialHistory: (id: number) => http.get<SerialMove[]>(`/api/inventory/serials/${id}/history`),
   stockCard: (p: { warehouseId: number; materialId: number; from?: string; to?: string }) => http.get<StockCard>('/api/inventory/stock-card', p),
   movementSummary: (p: { warehouseId: number; from?: string; to?: string }) => http.get<MovementSummaryRow[]>('/api/inventory/movement-summary', p),
   reconciliation: () => http.get<StockReconciliation>('/api/inventory/reconciliation'),

@@ -4,7 +4,8 @@ export interface AcceptanceListItem {
   id: number; acceptanceNo: string; acceptanceType: string; projectId: number; projectCode: string; projectName: string; contractId: number | null; contractNo: string | null; direction: string | null; partnerName: string | null; acceptanceDate: string; periodFrom: string | null; periodTo: string | null; isInternal: boolean; totalAmount: number; status: string; claimId: number | null; claimNo: string | null;
 }
 export interface AcceptanceLineDto {
-  id: number; boqItemId: number; itemNo: string; description: string; uomCode: string | null; contractLineId: number | null; contractQuantity: number; previousQuantity: number; currentQuantity: number; cumulativeQuantity: number; unitPrice: number; amount: number; note: string | null;
+  /** boqItemId / itemNo are null on a lump-sum stage (V072: contract without BOQ lines; quantities are values). */
+  id: number; boqItemId: number | null; itemNo: string | null; description: string; uomCode: string | null; contractLineId: number | null; contractQuantity: number; previousQuantity: number; currentQuantity: number; cumulativeQuantity: number; unitPrice: number; amount: number; note: string | null;
 }
 export interface AcceptanceDetail {
   id: number; acceptanceNo: string; acceptanceType: string; projectId: number; projectCode: string; projectName: string; contractId: number | null; contractNo: string | null; contractName: string | null; direction: string | null; partnerId: number | null; partnerName: string | null; wbsItemId: number | null; wbsName: string | null; periodFrom: string | null; periodTo: string | null; acceptanceDate: string; isInternal: boolean; totalAmount: number; workflowInstanceId: number | null; approvedAt: string | null; status: string; rowVersion: string; createdAt: string; createdBy: number | null; createdByName: string | null; claimId: number | null; claimNo: string | null; ledgerIncurred: number; lines: AcceptanceLineDto[];
@@ -187,7 +188,7 @@ export interface LaborImportDto {
 }
 
 // ---- inputs ----------------------------------------------------------------------------------------------------------------
-export interface AcceptanceLineInput { boqItemId: number; quantity: number; note: string | null }
+export interface AcceptanceLineInput { boqItemId: number | null; quantity: number; note: string | null; description?: string | null }
 export interface AcceptanceInput {
   acceptanceType: string; projectId: number; contractId: number | null; wbsItemId: number | null; periodFrom: string | null; periodTo: string | null;
   acceptanceDate: string | null; lines: AcceptanceLineInput[]; rowVersion?: string | null;

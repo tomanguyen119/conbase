@@ -18,7 +18,7 @@ public sealed class PrStockCheckRepository(IDbSession db) : RepositoryBase(db), 
                          FROM inv.StockBalance b JOIN inv.Warehouse w ON w.Id = b.WarehouseId
                          WHERE b.MaterialId = m.Id AND w.CompanyId = @companyId AND w.IsDeleted = 0 AND w.Status = N'ACTIVE' AND b.Quantity > 0) st
             OUTER APPLY (SELECT SUM(CASE WHEN pol.Quantity - (pol.ReceivedQuantity - pol.ReturnedQuantity) > 0
-                                         THEN pol.Quantity - (pol.ReceivedQuantity - pol.ReturnedQuantity) ELSE 0 END) AS Qty
+                                         THEN (pol.Quantity - (pol.ReceivedQuantity - pol.ReturnedQuantity)) * ISNULL(pol.BaseFactor, 1) ELSE 0 END) AS Qty
                          FROM pur.PurchaseOrderLine pol JOIN pur.PurchaseOrder po ON po.Id = pol.PoId
                          WHERE pol.MaterialId = m.Id AND po.ProjectId = @projectId AND po.CompanyId = @companyId AND po.IsDeleted = 0
                            AND po.Status IN (N'DRAFT', N'PENDING_APPROVAL', N'APPROVED', N'SENT', N'PARTIALLY_RECEIVED')) oo

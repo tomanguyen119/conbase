@@ -39,6 +39,9 @@ public sealed class MaterialsController(MaterialService svc) : ApiControllerBase
     [HttpPost("brands")] public async Task<ActionResult<ApiResponse<BrandDto>>> CreateBrand(BrandInput input) => Created(await svc.CreateBrandAsync(input));
     [HttpPost("manufacturers")] public async Task<ActionResult<ApiResponse<ManufacturerDto>>> CreateManufacturer(ManufacturerInput input) => Created(await svc.CreateManufacturerAsync(input));
     [HttpPost("uoms")] public async Task<ActionResult<ApiResponse<UomDto>>> CreateUom(UomInput input) => Created(await svc.CreateUomAsync(input));
+    [HttpGet("uom-conversions")] public async Task<ActionResult<ApiResponse<IReadOnlyList<UomConversionDto>>>> Conversions([FromQuery] long? materialId) => Ok(await svc.ConversionsAsync(materialId));
+    [HttpPost("uom-conversions")] public async Task<ActionResult<ApiResponse<UomConversionDto>>> CreateConversion(UomConversionInput input) => Created(await svc.CreateConversionAsync(input));
+    [HttpDelete("uom-conversions/{id:long}")] public async Task<ActionResult<ApiResponse<bool>>> DeleteConversion(long id) { await svc.DeleteConversionAsync(id); return Ok(true); }
 }
 
 /// <summary>Anonymous self-registration for suppliers/subcontractors (rate-limited like login).</summary>

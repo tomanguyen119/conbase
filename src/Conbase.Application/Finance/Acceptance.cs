@@ -19,22 +19,26 @@ public sealed class AcceptanceQuery : ListQuery
 public sealed record AcceptanceListItem(long Id, string AcceptanceNo, string AcceptanceType, long ProjectId, string ProjectCode, string ProjectName,
     long? ContractId, string? ContractNo, string? Direction, string? PartnerName, DateOnly AcceptanceDate, DateOnly? PeriodFrom, DateOnly? PeriodTo,
     bool IsInternal, decimal TotalAmount, string Status, long? ClaimId, string? ClaimNo);
-public sealed record AcceptanceLineDto(long Id, long BoqItemId, string ItemNo, string Description, string? UomCode, long? ContractLineId,
+public sealed record AcceptanceLineDto(long Id, long? BoqItemId, string? ItemNo, string Description, string? UomCode, long? ContractLineId,
     decimal ContractQuantity, decimal PreviousQuantity, decimal CurrentQuantity, decimal CumulativeQuantity, decimal UnitPrice, decimal Amount, string? Note);
 public sealed record AcceptanceDetail(long Id, string AcceptanceNo, string AcceptanceType, long ProjectId, string ProjectCode, string ProjectName,
     long? ContractId, string? ContractNo, string? ContractName, string? Direction, long? PartnerId, string? PartnerName, long? WbsItemId, string? WbsName,
     DateOnly? PeriodFrom, DateOnly? PeriodTo, DateOnly AcceptanceDate, bool IsInternal, decimal TotalAmount, long? WorkflowInstanceId, DateTime? ApprovedAt,
     string Status, string RowVersion, DateTime CreatedAt, long? CreatedBy, string? CreatedByName, long? ClaimId, string? ClaimNo, decimal LedgerIncurred,
     IReadOnlyList<AcceptanceLineDto> Lines);
-public sealed record AcceptanceLineInput(long BoqItemId, decimal Quantity, string? Note);
+/// <summary>
+/// A line of an acceptance. With BOQ lines: <paramref name="BoqItemId"/> and the quantity. V072 – contract without BOQ lines (lump sum): no BOQ item,
+/// <paramref name="Description"/> names the stage accepted and <paramref name="Quantity"/> is the value accepted this time (contract currency, before VAT).
+/// </summary>
+public sealed record AcceptanceLineInput(long? BoqItemId, decimal Quantity, string? Note, string? Description = null);
 public sealed record AcceptanceInput(string AcceptanceType, long ProjectId, long? ContractId, long? WbsItemId, DateOnly? PeriodFrom, DateOnly? PeriodTo,
     DateOnly? AcceptanceDate, IReadOnlyList<AcceptanceLineInput> Lines, string? RowVersion = null);
 
 public sealed record AcceptanceRow(long Id, long TenantId, long CompanyId, string AcceptanceNo, string AcceptanceType, long ProjectId, long? ContractId,
     long? PartnerId, DateOnly AcceptanceDate, bool IsInternal, decimal TotalAmount, string Status, long? CreatedBy, long? WbsItemId);
-public sealed record AcceptanceLineRow(long Id, long BoqItemId, long? ContractLineId, decimal CurrentQuantity, decimal UnitPrice, decimal Amount);
-public sealed record CleanAcceptanceLine(long BoqItemId, long? ContractLineId, decimal ContractQuantity, decimal PreviousQuantity, decimal CurrentQuantity,
-    decimal UnitPrice, string? Note);
+public sealed record AcceptanceLineRow(long Id, long? BoqItemId, long? ContractLineId, decimal CurrentQuantity, decimal UnitPrice, decimal Amount);
+public sealed record CleanAcceptanceLine(long? BoqItemId, long? ContractLineId, decimal ContractQuantity, decimal PreviousQuantity, decimal CurrentQuantity,
+    decimal UnitPrice, string? Note, string? Description = null);
 /// <summary>Commercial terms of a contract needed by acceptance, claims and settlement.</summary>
 public sealed record ContractRef(long Id, long TenantId, long CompanyId, string ContractNo, string ContractType, string Direction, long ProjectId, long PartnerId,
     string PartnerName, string Status, decimal OriginalValue, decimal ApprovedVariationValue, decimal AdvancePercent, decimal RetentionPercent, decimal VatRate,
@@ -58,6 +62,9 @@ public interface IAcceptanceRepository
     Task<decimal> InternalAcceptedAsync(long projectId, long boqItemId, long? excludeAcceptanceId);
     /// <summary>Quantities of other acceptances of the contract that are waiting for approval, per contract line.</summary>
     Task<IReadOnlyDictionary<long, decimal>> PendingByContractLineAsync(long contractId, long? excludeAcceptanceId);
+    /// <summary>V072: value of lump-sum lines (no BOQ item) of the contract's other acceptances – approved, and waiting for approval.</summary>
+    Task<(decimal Approved, decimal Pending)> LumpSumAcceptedAsync(long contractId, long? excludeAcceptanceId);
+    Task SetPreviousQuantityAsync(long acceptanceLineId, decimal previousQuantity, long userId);
 
     Task<PagedResult<AcceptanceListItem>> ListAsync(long tenantId, long companyId, AcceptanceQuery q, ProjectScope scope, long userId);
     Task<AcceptanceRow?> RowAsync(long tenantId, long id, bool forUpdate = false);
@@ -144,7 +151,7 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
                 var contract = (await repo.ContractAsync(me.TenantId, cid, forUpdate: true))!;
                 if (contract.Status is not (ContractStatus.Active or ContractStatus.Completed))
                     throw new BusinessRuleException("CONTRACT_NOT_ACTIVE", "Hợp đồng không còn hiệu lực – không thể trình nghiệm thu.");
-                await EnsureWithinContractAsync(cid, lines, id);
+                await EnsureWithinContractAsync(contract, lines, id);
             }
             var title = $"Nghiệm thu {row.AcceptanceNo}" + (row.IsInternal ? " (nội bộ)" : "");
             var instanceId = await workflow.SubmitAsync(new SubmitRequest(DocumentTypes.Acceptance, id, row.AcceptanceNo, title, row.TotalAmount, row.ProjectId, null));
@@ -185,7 +192,7 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
             {
                 var contract = (await repo.ContractAsync(me.TenantId, cid, forUpdate: true))!;
                 var contractLines = (await repo.ContractLinesAsync(cid, forUpdate: true)).ToDictionary(l => l.Id);
-                foreach (var l in await repo.LinesAsync(id))
+                foreach (var l in (await repo.LinesAsync(id)).Where(l => l.ContractLineId is not null))
                 {
                     var cl = contractLines[l.ContractLineId!.Value];
                     if (cl.AcceptedQuantity < l.CurrentQuantity)
@@ -217,11 +224,22 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
         return row;
     }
 
-    private async Task EnsureWithinContractAsync(long contractId, IReadOnlyList<AcceptanceLineRow> lines, long acceptanceId)
+    private async Task EnsureWithinContractAsync(ContractRef contract, IReadOnlyList<AcceptanceLineRow> lines, long acceptanceId)
     {
+        var contractId = contract.Id;
+        if (lines.Any(l => l.ContractLineId is null))
+        {
+            var (done, waitingLump) = await repo.LumpSumAcceptedAsync(contractId, acceptanceId);
+            var current = lines.Where(l => l.ContractLineId is null).Sum(l => l.CurrentQuantity);
+            if (done + waitingLump + current > contract.CurrentValue)
+                throw new BusinessRuleException("ACCEPTANCE_EXCEEDS_CONTRACT",
+                    $"Giá trị nghiệm thu lũy kế vượt giá trị hợp đồng (đã nghiệm thu {done:#,0.##}, đang chờ duyệt {waitingLump:#,0.##}, đợt này {current:#,0.##}, " +
+                    $"hợp đồng + phát sinh {contract.CurrentValue:#,0.##}).");
+            if (lines.All(l => l.ContractLineId is null)) return;
+        }
         var contractLines = (await repo.ContractLinesAsync(contractId)).ToDictionary(l => l.Id);
         var pending = await repo.PendingByContractLineAsync(contractId, acceptanceId);
-        foreach (var l in lines)
+        foreach (var l in lines.Where(l => l.ContractLineId is not null))
         {
             var cl = contractLines.GetValueOrDefault(l.ContractLineId ?? 0)
                      ?? throw new BusinessRuleException("LINE_NOT_IN_CONTRACT", "Hạng mục không còn thuộc hợp đồng.");
@@ -245,7 +263,8 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
         if (i.PeriodTo is { } end && end > date) throw ValidationException.For("periodTo", "Kỳ nghiệm thu không được kết thúc sau ngày nghiệm thu.");
         if (i.WbsItemId is { } wbs && !await repo.WbsItemExistsAsync(i.ProjectId, wbs)) throw ValidationException.For("wbsItemId", "Hạng mục WBS không thuộc dự án hoặc đang ngừng sử dụng.");
         if (i.Lines is null || i.Lines.Count == 0) throw ValidationException.For("lines", "Cần ít nhất một dòng khối lượng.");
-        if (i.Lines.Select(l => l.BoqItemId).Distinct().Count() != i.Lines.Count) throw ValidationException.For("lines", "Mỗi hạng mục chỉ xuất hiện một lần.");
+        var boqIds = i.Lines.Where(l => l.BoqItemId is not null).Select(l => l.BoqItemId).ToList();
+        if (boqIds.Distinct().Count() != boqIds.Count) throw ValidationException.For("lines", "Mỗi hạng mục chỉ xuất hiện một lần.");
 
         ContractRef? contract = null;
         var lines = new List<CleanAcceptanceLine>();
@@ -266,15 +285,17 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
             };
             if (!typeOk) throw ValidationException.For("acceptanceType", "Loại nghiệm thu không phù hợp với hợp đồng (chủ đầu tư ↔ HĐ doanh thu, thầu phụ ↔ HĐ thầu phụ).");
             var contractLines = (await repo.ContractLinesAsync(cid)).ToDictionary(l => l.BoqItemId);
+            if (contractLines.Count == 0) return (contract, date, await LumpSumLinesAsync(contract, i, id));
             for (var n = 0; n < i.Lines.Count; n++)
             {
                 var l = i.Lines[n];
-                var cl = contractLines.GetValueOrDefault(l.BoqItemId) ?? throw ValidationException.For($"lines[{n}].boqItemId", "Hạng mục không thuộc hợp đồng.");
+                if (l.BoqItemId is not { } boqItemId) throw ValidationException.For($"lines[{n}].boqItemId", "Hợp đồng có bảng khối lượng – nghiệm thu theo hạng mục của hợp đồng.");
+                var cl = contractLines.GetValueOrDefault(boqItemId) ?? throw ValidationException.For($"lines[{n}].boqItemId", "Hạng mục không thuộc hợp đồng.");
                 if (l.Quantity <= 0) throw ValidationException.For($"lines[{n}].quantity", "Khối lượng nghiệm thu đợt này phải > 0.");
                 if (cl.AcceptedQuantity + l.Quantity > cl.TotalQuantity)
                     throw new BusinessRuleException("ACCEPTANCE_EXCEEDS_CONTRACT",
                         $"Dòng {n + 1}: lũy kế {cl.AcceptedQuantity + l.Quantity:0.###} vượt khối lượng hợp đồng + phát sinh {cl.TotalQuantity:0.###}.");
-                lines.Add(new CleanAcceptanceLine(l.BoqItemId, cl.Id, cl.TotalQuantity, cl.AcceptedQuantity, l.Quantity, cl.UnitPrice,
+                lines.Add(new CleanAcceptanceLine(boqItemId, cl.Id, cl.TotalQuantity, cl.AcceptedQuantity, l.Quantity, cl.UnitPrice,
                     AdminService.Optional(l.Note, $"lines[{n}].note", 500)));
             }
         }
@@ -285,16 +306,43 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
             for (var n = 0; n < i.Lines.Count; n++)
             {
                 var l = i.Lines[n];
-                var item = await repo.ApprovedBoqItemAsync(me.TenantId, i.ProjectId, l.BoqItemId)
+                if (l.BoqItemId is not { } boqItemId) throw ValidationException.For($"lines[{n}].boqItemId", "Nghiệm thu nội bộ theo hạng mục của BOQ đã duyệt.");
+                var item = await repo.ApprovedBoqItemAsync(me.TenantId, i.ProjectId, boqItemId)
                            ?? throw ValidationException.For($"lines[{n}].boqItemId", "Hạng mục phải thuộc BOQ đã duyệt của dự án.");
                 if (l.Quantity <= 0) throw ValidationException.For($"lines[{n}].quantity", "Khối lượng nghiệm thu đợt này phải > 0.");
-                var previous = await repo.InternalAcceptedAsync(i.ProjectId, l.BoqItemId, id);
+                var previous = await repo.InternalAcceptedAsync(i.ProjectId, boqItemId, id);
                 if (previous + l.Quantity > item.Quantity)
                     throw new BusinessRuleException("ACCEPTANCE_EXCEEDS_BOQ", $"Dòng {n + 1}: lũy kế {previous + l.Quantity:0.###} vượt khối lượng BOQ {item.Quantity:0.###}.");
-                lines.Add(new CleanAcceptanceLine(l.BoqItemId, null, item.Quantity, previous, l.Quantity, 0, AdminService.Optional(l.Note, $"lines[{n}].note", 500)));
+                lines.Add(new CleanAcceptanceLine(boqItemId, null, item.Quantity, previous, l.Quantity, 0, AdminService.Optional(l.Note, $"lines[{n}].note", 500)));
             }
         }
         return (contract, date, lines);
+    }
+
+    /// <summary>
+    /// V072: a contract without BOQ lines (lump sum) is accepted by value: each line names the stage and the value accepted this time. Values already
+    /// approved plus those waiting for approval plus this acceptance can never exceed the contract's current value (original + approved variations).
+    /// </summary>
+    private async Task<IReadOnlyList<CleanAcceptanceLine>> LumpSumLinesAsync(ContractRef contract, AcceptanceInput i, long? id)
+    {
+        var (approved, pending) = await repo.LumpSumAcceptedAsync(contract.Id, id);
+        var lines = new List<CleanAcceptanceLine>();
+        for (var n = 0; n < i.Lines.Count; n++)
+        {
+            var l = i.Lines[n];
+            if (l.BoqItemId is not null) throw ValidationException.For($"lines[{n}].boqItemId", "Hợp đồng không có bảng khối lượng – nghiệm thu theo giá trị từng giai đoạn.");
+            var what = AdminService.Required(l.Description, $"lines[{n}].description", 500);
+            if (l.Quantity <= 0) throw ValidationException.For($"lines[{n}].quantity", "Giá trị nghiệm thu đợt này phải > 0.");
+            if (decimal.Round(l.Quantity, 4) != l.Quantity) throw ValidationException.For($"lines[{n}].quantity", "Giá trị tối đa 4 chữ số thập phân.");
+            lines.Add(new CleanAcceptanceLine(null, null, contract.CurrentValue, approved + lines.Sum(x => x.CurrentQuantity), l.Quantity, 1m,
+                AdminService.Optional(l.Note, $"lines[{n}].note", 500), what));
+        }
+        var total = lines.Sum(x => x.CurrentQuantity);
+        if (approved + pending + total > contract.CurrentValue)
+            throw new BusinessRuleException("ACCEPTANCE_EXCEEDS_CONTRACT",
+                $"Giá trị nghiệm thu lũy kế vượt giá trị hợp đồng (đã nghiệm thu {approved:#,0.##}, đang chờ duyệt {pending:#,0.##}, đợt này {total:#,0.##}, " +
+                $"hợp đồng + phát sinh {contract.CurrentValue:#,0.##}).");
+        return lines;
     }
 }
 
@@ -324,8 +372,23 @@ public sealed class AcceptanceHandler(IAcceptanceRepository repo, LedgerPoster l
                 throw new BusinessRuleException("CONTRACT_NOT_ACTIVE", "Hợp đồng không còn hiệu lực – không thể duyệt nghiệm thu.");
             var contractLines = (await repo.ContractLinesAsync(cid, forUpdate: true)).ToDictionary(l => l.Id);
             var postings = new List<LedgerPosting>();
+            // V072: lump-sum lines (no contract line) are capped by the contract value; their "previous" is frozen at approval
+            var (lumpApproved, _) = await repo.LumpSumAcceptedAsync(cid, a.Id);
+            var lumpNow = lines.Where(l => l.ContractLineId is null).Sum(l => l.CurrentQuantity);
+            if (lumpNow > 0 && lumpApproved + lumpNow > c.CurrentValue)
+                throw new BusinessRuleException("ACCEPTANCE_EXCEEDS_CONTRACT",
+                    $"Giá trị nghiệm thu lũy kế vượt giá trị hợp đồng ({lumpApproved + lumpNow:#,0.##} > {c.CurrentValue:#,0.##}) – biên bản khác đã được duyệt trước.");
             foreach (var l in lines)
             {
+                if (l.ContractLineId is null)
+                {
+                    await repo.SetPreviousQuantityAsync(l.Id, lumpApproved, me.UserId);
+                    lumpApproved += l.CurrentQuantity;
+                    if (l.Amount != 0)
+                        postings.Add(new LedgerPosting(a.ProjectId, c.Direction == "REVENUE" ? Ledger.Revenue : Ledger.Cost, Ledger.Incurred, null, c.PartnerId, l.Amount,
+                            Ledger.SourceAcceptance, a.Id, l.Id, $"Nghiệm thu {a.AcceptanceNo} – HĐ {c.ContractNo}", WbsItemId: a.WbsItemId));
+                    continue;
+                }
                 var cl = contractLines.GetValueOrDefault(l.ContractLineId ?? 0) ?? throw new BusinessRuleException("LINE_NOT_IN_CONTRACT", "Hạng mục không còn thuộc hợp đồng.");
                 if (cl.AcceptedQuantity + l.CurrentQuantity > cl.TotalQuantity)
                     throw new BusinessRuleException("ACCEPTANCE_EXCEEDS_CONTRACT",

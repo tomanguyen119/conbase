@@ -61,7 +61,7 @@ public sealed class ContractRepository(IDbSession db, IClock clock) : Repository
         decimal RetentionPercent, int WarrantyMonths, string PricingType, long? BoqId, string? BoqNo, long? WorkPackageId, string? WorkPackageCode,
         long? RfqAwardId, string? RfqNo, long? TenderPackageId, string? TenderPackageCode, long? OwnerUserId, string? OwnerName, long? WorkflowInstanceId,
         string? Note, string Status, string RowVersion, DateTime CreatedAt, long? CreatedBy, decimal LedgerCommitted, bool IsFramework,
-        decimal? FrameworkCeiling, decimal FrameworkOrdered);
+        decimal? FrameworkCeiling, decimal FrameworkOrdered, decimal LumpSumAccepted);
 
     /// <summary>Purchase orders (not cancelled) placed against a framework contract.</summary>
     internal const string FrameworkPoFilter = "po.ContractId = c.Id AND po.Status <> N'CANCELLED' AND po.IsDeleted = 0";
@@ -78,7 +78,9 @@ public sealed class ContractRepository(IDbSession db, IClock clock) : Repository
                            AND ((e.SourceType = N'CONTRACT' AND e.SourceId = c.Id)
                                 OR (e.SourceType = N'VARIATION' AND e.SourceId IN (SELECT v.Id FROM ctr.Variation v WHERE v.ContractId = c.Id)))), 0) AS LedgerCommitted,
                    c.IsFramework, c.FrameworkCeiling,
-                   ISNULL((SELECT SUM(po.SubtotalAmount) FROM pur.PurchaseOrder po WHERE {FrameworkPoFilter}), 0) AS FrameworkOrdered
+                   ISNULL((SELECT SUM(po.SubtotalAmount) FROM pur.PurchaseOrder po WHERE {FrameworkPoFilter}), 0) AS FrameworkOrdered,
+                   ISNULL((SELECT SUM(al.CurrentQuantity) FROM acp.AcceptanceLine al JOIN acp.Acceptance aa ON aa.Id = al.AcceptanceId
+                           WHERE aa.ContractId = c.Id AND aa.IsDeleted = 0 AND aa.Status = N'APPROVED' AND al.BoqItemId IS NULL), 0) AS LumpSumAccepted
             FROM ctr.Contract c JOIN prj.Project p ON p.Id = c.ProjectId JOIN core.Partner pt ON pt.Id = c.PartnerId JOIN core.Currency cu ON cu.Id = c.CurrencyId
             LEFT JOIN est.Boq b ON b.Id = c.BoqId LEFT JOIN sub.WorkPackage wp ON wp.Id = c.WorkPackageId
             LEFT JOIN pur.RfqAward a ON a.Id = c.RfqAwardId LEFT JOIN pur.Rfq r ON r.Id = a.RfqId
@@ -126,7 +128,7 @@ public sealed class ContractRepository(IDbSession db, IClock clock) : Repository
             r.CurrentValue, r.VatRate, r.AdvancePercent, r.RetentionPercent, r.WarrantyMonths, r.PricingType, r.BoqId, r.BoqNo, r.WorkPackageId,
             r.WorkPackageCode, r.RfqAwardId, r.RfqNo, r.TenderPackageId, r.TenderPackageCode, r.OwnerUserId, r.OwnerName, r.WorkflowInstanceId, r.Note,
             r.Status, r.RowVersion, r.CreatedAt, r.CreatedBy, r.LedgerCommitted, lines, terms, guarantees, variations, appendices, r.IsFramework,
-            r.FrameworkCeiling, r.FrameworkOrdered, prices);
+            r.FrameworkCeiling, r.FrameworkOrdered, prices, r.LumpSumAccepted);
     }
 
     public Task<ContractPartnerRef?> PartnerAsync(long tenantId, long partnerId) =>

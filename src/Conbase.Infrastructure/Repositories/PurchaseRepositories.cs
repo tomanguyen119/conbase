@@ -258,8 +258,9 @@ public sealed class PurchaseOrderRepository(IDbSession db) : RepositoryBase(db),
             WHERE po.TenantId = @tenantId AND po.Id = @id AND po.IsDeleted = 0;
 
             SELECT l.Id, l.[LineNo], l.MaterialId, m.MaterialCode, m.MaterialName, l.Description, l.UomId, u.UomCode, l.Quantity, l.UnitPrice, l.VatRate, l.Amount,
-                   l.PrLineId, pr.PrNo, l.AwardLineId, l.BoqItemId, bi.ItemNo AS BoqItemNo, l.CostCodeId, cc.CostCode, l.ReceivedQuantity
-            FROM pur.PurchaseOrderLine l JOIN mat.Material m ON m.Id = l.MaterialId JOIN mat.Uom u ON u.Id = l.UomId
+                   l.PrLineId, pr.PrNo, l.AwardLineId, l.BoqItemId, bi.ItemNo AS BoqItemNo, l.CostCodeId, cc.CostCode, l.ReceivedQuantity,
+                   l.BaseFactor, CASE WHEN l.BaseFactor IS NOT NULL THEN bu.UomCode END AS BaseUomCode
+            FROM pur.PurchaseOrderLine l JOIN mat.Material m ON m.Id = l.MaterialId JOIN mat.Uom u ON u.Id = l.UomId JOIN mat.Uom bu ON bu.Id = m.BaseUomId
             LEFT JOIN pur.PurchaseRequestLine prl ON prl.Id = l.PrLineId LEFT JOIN pur.PurchaseRequest pr ON pr.Id = prl.PrId
             LEFT JOIN est.BoqItem bi ON bi.Id = l.BoqItemId LEFT JOIN est.CostCode cc ON cc.Id = l.CostCodeId
             WHERE l.PoId = @id ORDER BY l.[LineNo];
@@ -335,11 +336,12 @@ public sealed class PurchaseOrderRepository(IDbSession db) : RepositoryBase(db),
             var l = lines[n];
             await ExecAsync("""
                 INSERT pur.PurchaseOrderLine(TenantId, PoId, [LineNo], MaterialId, Description, UomId, Quantity, UnitPrice, VatRate, PrLineId, AwardLineId, BoqItemId,
-                    CostCodeId, CreatedBy)
-                SELECT @tenantId, @poId, @lineNo, m.Id, @Description, m.BaseUomId, @Quantity, @UnitPrice, @VatRate, @PrLineId, @AwardLineId, @BoqItemId, @CostCodeId, @userId
+                    CostCodeId, BaseFactor, CreatedBy)
+                SELECT @tenantId, @poId, @lineNo, m.Id, @Description, CASE WHEN @BaseFactor IS NULL THEN m.BaseUomId ELSE @UomId END, @Quantity, @UnitPrice, @VatRate,
+                    @PrLineId, @AwardLineId, @BoqItemId, @CostCodeId, @BaseFactor, @userId
                 FROM mat.Material m WHERE m.Id = @MaterialId
-                """, new { tenantId, poId, lineNo = n + 1, l.MaterialId, l.Description, l.Quantity, l.UnitPrice, l.VatRate, l.PrLineId, l.AwardLineId, l.BoqItemId,
-                l.CostCodeId, userId });
+                """, new { tenantId, poId, lineNo = n + 1, l.MaterialId, l.Description, l.UomId, l.Quantity, l.UnitPrice, l.VatRate, l.PrLineId, l.AwardLineId, l.BoqItemId,
+                l.CostCodeId, l.BaseFactor, userId });
         }
         await ExecAsync("""
             UPDATE po SET SubtotalAmount = t.Subtotal, VatAmount = t.Vat, TotalAmount = t.Subtotal + t.Vat, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId

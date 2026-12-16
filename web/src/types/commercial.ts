@@ -2,6 +2,8 @@
 // DateOnly → 'yyyy-MM-dd' string, DateTime → ISO string, long/decimal → number.
 
 // ---- Material master -------------------------------------------------------------------------------------------
+/** V070: 1 fromUom = factor toUom; materialId null = shared by every material. */
+export interface UomConversionDto { id: number; materialId: number | null; materialCode: string | null; materialName: string | null; fromUomId: number; fromUomCode: string; toUomId: number; toUomCode: string; factor: number }
 export interface UomDto { id: number; uomCode: string; uomName: string; uomType: string; isSystem: boolean }
 export interface CategoryDto { id: number; categoryCode: string; categoryName: string; englishName: string | null; sortOrder: number; materialCount: number }
 export interface GroupDto { id: number; categoryId: number; groupCode: string; groupName: string; englishName: string | null }
@@ -15,7 +17,7 @@ export interface MaterialCatalog {
 }
 export interface MaterialListItem {
   id: number; materialCode: string; materialName: string; specification: string | null; categoryId: number; categoryName: string; groupName: string | null;
-  brandName: string | null; baseUomCode: string; status: string; internationalCodes: number; verifiedCodes: number; lastPrice: number | null; lastPriceDate: string | null;
+  brandName: string | null; baseUomCode: string; status: string; internationalCodes: number; verifiedCodes: number; lastPrice: number | null; lastPriceDate: string | null; trackSerial?: boolean;
 }
 export interface MaterialCodeDto {
   id: number; codeType: string; code: string; companyId: number | null; companyName: string | null; partnerId: number | null; partnerName: string | null;

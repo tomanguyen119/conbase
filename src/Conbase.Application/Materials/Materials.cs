@@ -29,7 +29,7 @@ public sealed class MaterialQuery : ListQuery
 }
 
 public sealed record MaterialListItem(long Id, string MaterialCode, string MaterialName, string? Specification, long CategoryId, string CategoryName,
-    string? GroupName, string? BrandName, string BaseUomCode, string Status, int InternationalCodes, int VerifiedCodes, decimal? LastPrice, DateOnly? LastPriceDate);
+    string? GroupName, string? BrandName, string BaseUomCode, string Status, int InternationalCodes, int VerifiedCodes, decimal? LastPrice, DateOnly? LastPriceDate, bool TrackSerial = false);
 
 public sealed record MaterialCodeDto(long Id, string CodeType, string Code, long? CompanyId, string? CompanyName, long? PartnerId, string? PartnerName,
     long? ManufacturerId, string? ManufacturerName, long? ClassificationSystemId, string? SystemCode, string? SystemName, bool IsVerified,
@@ -60,6 +60,10 @@ public sealed record GroupInput(long CategoryId, string GroupCode, string GroupN
 public sealed record BrandInput(string BrandName, long? ManufacturerId);
 public sealed record ManufacturerInput(string ManufacturerName, long? CountryId, long? PartnerId, string? Website);
 public sealed record UomInput(string UomCode, string UomName, string UomType);
+/// <summary>1 FromUom = Factor ToUom; MaterialId null = for every material of the tenant (a material's own row wins). V070.</summary>
+public sealed record UomConversionDto(long Id, long? MaterialId, string? MaterialCode, string? MaterialName, long FromUomId, string FromUomCode,
+    long ToUomId, string ToUomCode, decimal Factor);
+public sealed record UomConversionInput(long? MaterialId, long FromUomId, long ToUomId, decimal Factor);
 
 public interface IMaterialRepository
 {
@@ -99,6 +103,10 @@ public interface IMaterialRepository
     Task<long> InsertBrandAsync(long tenantId, BrandInput input, long userId);
     Task<long> InsertManufacturerAsync(long tenantId, ManufacturerInput input, long userId);
     Task<long> InsertUomAsync(long tenantId, UomInput input);
+    Task<IReadOnlyList<UomConversionDto>> ConversionsAsync(long tenantId, long? materialId);
+    Task<long> InsertConversionAsync(long tenantId, UomConversionInput input, long userId);
+    Task<bool> DeleteConversionAsync(long tenantId, long id);
+    Task<bool> MaterialExistsAsync(long tenantId, long id);
 }
 
 public sealed class MaterialService(
@@ -382,6 +390,47 @@ public sealed class MaterialService(
             return newId;
         });
         return (await repo.CatalogAsync(me.TenantId)).Uoms.Single(u => u.Id == id);
+    }
+
+    // ------------------------------------------------------------ unit conversions (V070)
+    public async Task<IReadOnlyList<UomConversionDto>> ConversionsAsync(long? materialId)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Material.View);
+        return await repo.ConversionsAsync(me.TenantId, materialId);
+    }
+
+    public async Task<UomConversionDto> CreateConversionAsync(UomConversionInput input)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Material.Manage);
+        if (input.MaterialId is { } mid && !await repo.MaterialExistsAsync(me.TenantId, mid)) throw ValidationException.For("materialId", "Vật tư không tồn tại.");
+        if (!await repo.UomUsableAsync(me.TenantId, input.FromUomId)) throw ValidationException.For("fromUomId", "Đơn vị tính không hợp lệ.");
+        if (!await repo.UomUsableAsync(me.TenantId, input.ToUomId)) throw ValidationException.For("toUomId", "Đơn vị tính không hợp lệ.");
+        if (input.FromUomId == input.ToUomId) throw ValidationException.For("toUomId", "Hai đơn vị phải khác nhau.");
+        if (input.Factor <= 0 || input.Factor > 1_000_000_000m) throw ValidationException.For("factor", "Hệ số quy đổi phải > 0 và ≤ 1.000.000.000.");
+        if (decimal.Round(input.Factor, 6) != input.Factor) throw ValidationException.For("factor", "Hệ số quy đổi tối đa 6 chữ số thập phân.");
+        // one declaration per pair and scope, in either direction (the inverse is derived)
+        var existing = await repo.ConversionsAsync(me.TenantId, input.MaterialId);
+        if (existing.Any(c => c.MaterialId == input.MaterialId && (c.FromUomId == input.FromUomId && c.ToUomId == input.ToUomId
+                                                                   || c.FromUomId == input.ToUomId && c.ToUomId == input.FromUomId)))
+            throw new ConflictException("Đã khai báo quy đổi giữa hai đơn vị này (theo một chiều là đủ) – xóa dòng cũ nếu cần đổi hệ số.", "DUPLICATE_CONVERSION");
+        var id = await db.InTransactionAsync(async () =>
+        {
+            var newId = await repo.InsertConversionAsync(me.TenantId, input, me.UserId);
+            await audit.WriteAsync("CREATE", "mat.UomConversion", newId, null, input);
+            return newId;
+        });
+        return (await repo.ConversionsAsync(me.TenantId, input.MaterialId)).Single(c => c.Id == id);
+    }
+
+    /// <summary>Stock lines keep the factor they were posted with, so removing a conversion changes nothing already entered.</summary>
+    public async Task DeleteConversionAsync(long id)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Material.Manage);
+        await db.InTransactionAsync(async () =>
+        {
+            if (!await repo.DeleteConversionAsync(me.TenantId, id)) throw new NotFoundException("Quy đổi đơn vị", id);
+            await audit.WriteAsync("DELETE", "mat.UomConversion", id, null, null);
+        });
     }
 
     // ------------------------------------------------------------ helpers

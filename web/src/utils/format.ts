@@ -1,8 +1,10 @@
 const vnd = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 });
 const pct = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
+/** Quantities and factors keep their decimals (0,5 tấn; 1 bao = 0,025 tấn) – only money is shown in whole đồng. */
+const qty = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 6 });
 
 export const fmtMoney = (v: number | null | undefined, currency = 'VND') => (v == null ? '—' : `${vnd.format(v)} ${currency === 'VND' ? '₫' : currency}`);
-export const fmtNumber = (v: number | null | undefined) => (v == null ? '—' : vnd.format(v));
+export const fmtNumber = (v: number | null | undefined) => (v == null ? '—' : qty.format(v));
 export const fmtPercent = (v: number | null | undefined) => (v == null ? '—' : `${pct.format(v)}%`);
 
 /** Compact money for KPI tiles: 12,5 tỷ / 850 tr. */

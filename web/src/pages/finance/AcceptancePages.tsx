@@ -23,6 +23,7 @@ import { P } from '../../types/permissions';
 import { fmtDate, fmtNumber, parseNumber } from '../../utils/format';
 import { acceptanceStatus, acceptanceType } from '../../utils/labels';
 import type { AcceptanceView } from '../../modules/finance/views';
+import { LumpSumStages, type Stage, stageLines, toStages } from './LumpSumStages';
 
 const NEEDS_CONTRACT = ['SUBCONTRACTOR', 'INVESTOR'];
 
@@ -32,6 +33,7 @@ interface Row { boqItemId: number; itemNo: string; description: string; uomCode:
 export function AcceptanceFormDialog({ open, onClose, initial, onSaved, defaultType = 'SUBCONTRACTOR' }: { open: boolean; onClose: () => void; initial?: AcceptanceDetail; onSaved?: (a: AcceptanceDetail) => void; defaultType?: string }) {
   const [f, setF] = useState({ projectId: null as number | null, projectLabel: null as string | null, type: defaultType, contractId: '' as string, date: today(), from: '', to: '' });
   const [qty, setQty] = useState<Record<number, string>>({});
+  const [stages, setStages] = useState<Stage[]>([]);
   const a = useFinAction(onClose);
   useLayoutEffect(() => {
     if (!open) return;
@@ -39,8 +41,9 @@ export function AcceptanceFormDialog({ open, onClose, initial, onSaved, defaultT
     if (initial) {
       setF({ projectId: initial.projectId, projectLabel: `${initial.projectCode} – ${initial.projectName}`, type: initial.acceptanceType, contractId: initial.contractId ? String(initial.contractId) : '',
         date: initial.acceptanceDate, from: initial.periodFrom ?? '', to: initial.periodTo ?? '' });
-      setQty(Object.fromEntries(initial.lines.map(l => [l.boqItemId, String(l.currentQuantity)])));
-    } else { setF({ projectId: null, projectLabel: null, type: defaultType, contractId: '', date: today(), from: '', to: '' }); setQty({}); }
+      setQty(Object.fromEntries(initial.lines.filter(l => l.boqItemId != null).map(l => [l.boqItemId!, String(l.currentQuantity)])));
+      setStages(toStages(initial.lines.filter(l => l.boqItemId == null)));
+    } else { setF({ projectId: null, projectLabel: null, type: defaultType, contractId: '', date: today(), from: '', to: '' }); setQty({}); setStages(toStages([])); }
   }, [open, initial]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const needsContract = NEEDS_CONTRACT.includes(f.type);
@@ -53,6 +56,8 @@ export function AcceptanceFormDialog({ open, onClose, initial, onSaved, defaultT
   const contract = useQuery({ queryKey: ['contract', Number(f.contractId)], enabled: open && !!f.contractId, queryFn: () => contractApi.get(Number(f.contractId)) });
   const boqItems = useApprovedBoqItems(open && !f.contractId ? f.projectId : null);
   const editingQty = (id: number) => initial?.status === 'DRAFT' ? initial.lines.find(l => l.boqItemId === id)?.currentQuantity ?? 0 : 0;
+  /** V072: a contract without BOQ lines is accepted by stage value. */
+  const lumpSum = !!f.contractId && !!contract.data && contract.data.lines.length === 0;
 
   const rows: Row[] = useMemo(() => {
     if (f.contractId) return (contract.data?.lines ?? []).map(l => ({
@@ -66,6 +71,16 @@ export function AcceptanceFormDialog({ open, onClose, initial, onSaved, defaultT
   const save = () => {
     if (!f.projectId) return a.setErr('Chọn dự án.');
     if (needsContract && !f.contractId) return a.setErr('Nghiệm thu với chủ đầu tư / thầu phụ phải chọn hợp đồng.');
+    if (lumpSum) {
+      const sl = stageLines(stages);
+      if (typeof sl === 'string') return a.setErr(sl);
+      const left = contract.data!.currentValue - (contract.data!.lumpSumAccepted ?? 0);
+      if (sl.reduce((s, l) => s + l.quantity, 0) > left + 1e-6) return a.setErr(`Giá trị đợt này vượt giá trị hợp đồng còn lại (${fmtNumber(left)}).`);
+      const body = { acceptanceType: f.type, projectId: f.projectId, contractId: Number(f.contractId), wbsItemId: null, periodFrom: f.from || null, periodTo: f.to || null,
+        acceptanceDate: f.date || null, lines: sl, rowVersion: initial?.rowVersion ?? null };
+      void a.run(() => initial ? acceptanceApi.update(initial.id, body) : acceptanceApi.create(body), initial ? 'Đã cập nhật biên bản.' : 'Đã lập biên bản nghiệm thu.').then(r => r && onSaved?.(r));
+      return;
+    }
     const lines = rows.map(r => ({ boqItemId: r.boqItemId, quantity: parseNumber(r.qty) ?? 0, note: null })).filter(l => l.quantity !== 0);
     if (lines.some(l => l.quantity < 0)) return a.setErr('Khối lượng không được âm.');
     if (lines.length === 0) return a.setErr('Nhập khối lượng nghiệm thu cho ít nhất một hạng mục.');
@@ -94,7 +109,7 @@ export function AcceptanceFormDialog({ open, onClose, initial, onSaved, defaultT
         <Field label="Kỳ từ ngày"><Input type="date" value={f.from} onChange={e => setF({ ...f, from: e.target.value })} /></Field>
         <Field label="Đến ngày"><Input type="date" value={f.to} onChange={e => setF({ ...f, to: e.target.value })} /></Field>
       </div>
-      <div className="mt-4 overflow-x-auto rounded-lg border border-line">
+      {lumpSum ? <LumpSumStages contract={contract.data!} stages={stages} onChange={setStages} /> : <div className="mt-4 overflow-x-auto rounded-lg border border-line">
         <table className="w-full text-sm">
           <caption className="sr-only">Khối lượng nghiệm thu đợt này</caption>
           <thead className="bg-slate-50 text-left text-ink-muted"><tr>
@@ -117,7 +132,7 @@ export function AcceptanceFormDialog({ open, onClose, initial, onSaved, defaultT
           </tbody>
           {f.contractId && <tfoot><tr className="border-t border-line font-semibold"><td colSpan={4} className="px-3 py-2 text-right">Giá trị đợt này (chưa VAT)</td><td className="px-3 py-2 text-right"><Money v={total} /></td></tr></tfoot>}
         </table>
-      </div>
+      </div>}
     </Modal>
   );
 }
@@ -206,7 +221,7 @@ export function AcceptanceDetailPage() {
             <div className="overflow-x-auto"><table className="w-full text-sm">
               <caption className="sr-only">Khối lượng nghiệm thu</caption>
               <thead className="bg-slate-50 text-left text-ink-muted"><tr>
-                <th scope="col" className="px-3 py-2">Hạng mục</th><th scope="col" className="px-3 py-2 text-right">KL HĐ/BOQ</th><th scope="col" className="px-3 py-2 text-right">Trước</th>
+                <th scope="col" className="px-3 py-2">{a.lines.every(l => l.boqItemId == null) ? 'Giai đoạn' : 'Hạng mục'}</th><th scope="col" className="px-3 py-2 text-right">{a.lines.every(l => l.boqItemId == null) ? 'Giá trị HĐ' : 'KL HĐ/BOQ'}</th><th scope="col" className="px-3 py-2 text-right">Trước</th>
                 <th scope="col" className="px-3 py-2 text-right">Đợt này</th><th scope="col" className="px-3 py-2 text-right">Lũy kế</th><th scope="col" className="px-3 py-2 text-right">Thành tiền</th>
               </tr></thead>
               <tbody>{a.lines.map(l => (

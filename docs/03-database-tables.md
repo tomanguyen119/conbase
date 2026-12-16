@@ -3508,3 +3508,26 @@ Nhật ký sử dụng AI
 - Bảng mới `prj.WbsSetting` (CompanyId PK/FK, TenantId FK, CodePattern nvarchar(100) NULL, UpdatedAt, UpdatedBy FK, RowVersion) – mẫu mã WBS theo công ty.
 
 Rollback: `database/rollback/V069__cost_allocation_lines.down.sql` – **từ chối** (THROW 50069) khi có phân bổ theo dòng (`SourceLineId IS NOT NULL`, mọi trạng thái). Nếu không: khôi phục hàm V063, tạo lại hai chỉ mục không có SourceLineId, bỏ cột, bỏ `IsCostBearing` và `prj.WbsSetting` (mất cờ *không nhận chi phí* và mẫu mã). Sao lưu trước, chạy bằng tài khoản migration, xóa dòng V069 trong `dbo.SchemaVersion`, quay lại bản ứng dụng trước V069. Đã thử trên dev.
+
+### Quy đổi đơn vị tính khi mua / nhập kho (V070)
+- `inv.StockDocumentLine`: thêm `EntryUomId` (FK `mat.Uom`, chỉ mục lọc), `EntryQuantity decimal(18,4)`, `ConversionFactor decimal(18,6)`; CHECK `CK_inv_StockDocumentLine_Entry` (ba cột cùng có hoặc cùng trống, số > 0). `Quantity` / `UomId` vẫn theo ĐVT cơ sở – tồn kho không đổi cách tính.
+- `pur.PurchaseOrderLine.BaseFactor decimal(18,6) NULL` (CHECK > 0) – hệ số của ĐVT đặt hàng so với ĐVT cơ sở, chốt lúc lưu đơn.
+- `mat.UomConversion`: khóa duy nhất `UX_mat_UomConversion_1` thành (TenantId, MaterialId, FromUomId, ToUomId); chỉ mục `IX_mat_UomConversion_MaterialId`.
+
+Rollback: `database/rollback/V070__uom_conversion_receipt.down.sql` – **từ chối** (THROW 50070) khi có dòng phiếu kho nhập theo ĐVT khác, dòng đơn hàng có `BaseFactor`, hoặc hai tenant khai cùng một quy đổi. Nếu không: bỏ cột, ràng buộc, chỉ mục mới; khôi phục khóa cũ. Sao lưu trước, chạy bằng tài khoản migration, xóa dòng V070 trong `dbo.SchemaVersion`, quay lại bản ứng dụng trước V070. Đã thử trên dev (xuống → lên).
+
+### Theo dõi số serial (V071)
+- `inv.Serial`: thêm `ProjectId` (FK, công trình khi đã xuất), `LastDocumentId` (FK `inv.StockDocument`) – chỉ mục lọc; chỉ mục `IX_inv_Serial_Stock`.
+- Bảng mới `inv.StockDocumentLineSerial` (Id, TenantId FK, DocumentLineId FK CASCADE, SerialNo nvarchar(100), SerialId FK NULL, CreatedAt) – duy nhất (DocumentLineId, SerialNo). Lịch sử serial = các dòng phiếu đã ghi sổ chứa serial.
+
+Rollback: `database/rollback/V071__stock_serials.down.sql` – **từ chối** (THROW 50071) khi đã có serial (`inv.Serial` hoặc dòng serial). Nếu không: xóa bảng, cột, chỉ mục mới (số lượng / giá trị tồn kho không bị ảnh hưởng). Đã thử trên dev: xuống → lên (1 migration) → chạy lại (0).
+
+### Nghiệm thu hợp đồng trọn gói theo giai đoạn (V072)
+- `acp.AcceptanceLine`: thêm `Description nvarchar(500) NULL`; `BoqItemId` cho phép NULL; khóa duy nhất `UX_acp_AcceptanceLine_1` lọc `WHERE BoqItemId IS NOT NULL`; CHECK `CK_acp_AcceptanceLine_LumpSum` – dòng không có hạng mục phải có mô tả, không gắn dòng hợp đồng, đơn giá = 1 (khối lượng = giá trị giai đoạn).
+
+Rollback: `database/rollback/V072__lump_sum_acceptance.down.sql` – **từ chối** (THROW 50072) khi còn dòng nghiệm thu trọn gói. Nếu không: khôi phục NOT NULL và chỉ mục cũ, bỏ cột. Đã thử chạy xuống / lên trên dev.
+
+### Phát thải vật tư giao thẳng công trình (V073)
+- `esg.ActivityRecord`: CHECK `CK_esg_ActivityRecord_SourceType` thêm `DIRECT_DELIVERY` (nguồn = ghép dòng hóa đơn mua ↔ dòng đơn hàng chưa nhập kho).
+
+Rollback: `database/rollback/V073__carbon_direct_delivery.down.sql` – **từ chối** (THROW 50073) khi còn bản ghi `DIRECT_DELIVERY`. Nếu không: khôi phục CHECK cũ. Đã thử chạy xuống / lên trên dev.

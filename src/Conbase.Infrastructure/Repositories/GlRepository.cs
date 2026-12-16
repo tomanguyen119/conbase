@@ -212,7 +212,7 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
         CROSS APPLY (SELECT ISNULL(SUM(sl.ValueIn - sl.ValueOut), 0) AS Value FROM inv.StockDocumentLine dl JOIN inv.StockLedger sl ON sl.DocumentLineId = dl.Id
                      WHERE dl.DocumentId = d.Id) val
         CROSS APPLY (SELECT CASE WHEN po.CurrencyId <> @baseCurrencyId AND d.DocType IN (N'RECEIPT', N'RETURN_TO_SUPPLIER') THEN po.CurrencyId END AS CurrencyId,
-                     (SELECT ROUND(ISNULL(SUM(ABS(dl.Quantity) * pl.UnitPrice), 0), 4) FROM inv.StockDocumentLine dl
+                     (SELECT ROUND(ISNULL(SUM(ABS(ISNULL(dl.EntryQuantity, dl.Quantity)) * pl.UnitPrice), 0), 4) FROM inv.StockDocumentLine dl
                       JOIN pur.PurchaseOrderLine pl ON pl.Id = dl.PoLineId WHERE dl.DocumentId = d.Id) AS Amount,
                      CASE WHEN EXISTS (SELECT 1 FROM inv.StockDocument rd JOIN inv.StockDocumentLine rl ON rl.DocumentId = rd.Id
                           JOIN pur.PurchaseOrderLine pl ON pl.Id = rl.PoLineId WHERE rd.PoId = d.PoId AND rd.DocType = N'RECEIPT' AND rd.Status = N'POSTED'

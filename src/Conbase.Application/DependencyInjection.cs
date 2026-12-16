@@ -44,6 +44,7 @@ public static class DependencyInjection
         services.AddScoped<NotificationQueryService>();
         services.AddScoped<Preferences.UserPreferenceService>();
         services.AddScoped<MaterialService>();
+        services.AddScoped<UomConverter>();
         services.AddScoped<VendorService>();
         services.AddScoped<PortalContext>();
         services.AddScoped<VendorPortalService>();

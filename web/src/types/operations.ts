@@ -24,6 +24,10 @@ export interface StockLineDto {
   id: number; lineNo: number; materialId: number; materialCode: string; materialName: string; uomCode: string; quantity: number; unitCost: number; amount: number;
   lotId: number | null; lotNo: string | null; lotExpiryDate: string | null; poLineId: number | null; boqItemId: number | null; boqItemNo: string | null;
   costCodeId: number | null; costCode: string | null; qcStatus: string; note: string | null;
+  /** V070: the order's unit the line was entered in (quantity above is in the base unit). */
+  entryUomCode?: string | null; entryQuantity?: number | null; conversionFactor?: number | null;
+  /** V071: serial numbers of the units on the line (serial-managed materials). */
+  serialNos?: string[] | null;
 }
 export interface StockDocDetail {
   id: number; docNo: string; docType: string; docDate: string; warehouseId: number; warehouseCode: string; warehouseName: string; warehouseProjectId: number | null;
@@ -34,8 +38,13 @@ export interface StockDocDetail {
 }
 export interface StockLineInput {
   materialId: number; quantity: number; unitCost: number | null; lotId: number | null; lotNo: string | null; lotExpiryDate: string | null; poLineId: number | null;
-  boqItemId: number | null; costCodeId: number | null; note: string | null;
+  boqItemId: number | null; costCodeId: number | null; note: string | null; serialNos?: string[] | null;
 }
+export interface SerialItem {
+  id: number; materialId: number; materialCode: string; materialName: string; serialNo: string; status: string; warehouseId: number | null; warehouseCode: string | null;
+  projectId: number | null; projectCode: string | null; lastDocumentId: number | null; lastDocNo: string | null; createdAt: string;
+}
+export interface SerialMove { documentId: number; docNo: string; docType: string; docDate: string; status: string; warehouseCode: string | null; projectCode: string | null }
 export interface StockDocInput {
   docType: string; warehouseId: number; counterWarehouseId: number | null; projectId: number | null; poId: number | null; wbsItemId: number | null; docDate: string | null;
   reason: string | null; lines: StockLineInput[]; rowVersion?: string | null;

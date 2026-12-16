@@ -205,6 +205,8 @@ export const missingWbsRule: Record<string, string> = {
 // ---- phase 4: warehouse, construction, equipment ----
 export const warehouseType: Record<string, string> = { CENTRAL: 'Kho tổng', SITE: 'Kho công trình', BRANCH: 'Kho chi nhánh' };
 export const warehouseStatus: L = { ACTIVE: { label: 'Đang dùng', tone: 'success' }, CLOSED: { label: 'Đã đóng', tone: 'neutral' } };
+/** V071: where a serial-numbered unit is. */
+export const serialStatus: L = { IN_STOCK: { label: 'Đang tồn kho', tone: 'success' }, ISSUED: { label: 'Đã xuất cho dự án', tone: 'info' }, RETURNED: { label: 'Đã trả NCC', tone: 'neutral' }, DAMAGED: { label: 'Hỏng / hủy', tone: 'danger' } };
 export const stockDocType: Record<string, string> = {
   RECEIPT: 'Nhập kho', ISSUE: 'Xuất cho công trình', TRANSFER_OUT: 'Chuyển kho (xuất)', TRANSFER_IN: 'Chuyển kho (nhận)', ADJUSTMENT: 'Điều chỉnh kiểm kê',
   RETURN_TO_SUPPLIER: 'Trả nhà cung cấp', RETURN_FROM_SITE: 'Công trình trả lại', DAMAGE: 'Hao hụt / hỏng',

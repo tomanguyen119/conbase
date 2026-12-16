@@ -15,7 +15,7 @@ export const activityTypeLabel: Record<string, string> = {
 };
 
 export const sourceTypeLabel: Record<string, string> = {
-  MANUAL: 'Nhập tay', STOCK_ISSUE: 'Phiếu xuất kho', STOCK_RETURN: 'Phiếu trả lại kho', EQUIPMENT_USAGE: 'Nhật ký thiết bị',
+  MANUAL: 'Nhập tay', STOCK_ISSUE: 'Phiếu xuất kho', STOCK_RETURN: 'Phiếu trả lại kho', EQUIPMENT_USAGE: 'Nhật ký thiết bị', DIRECT_DELIVERY: 'Giao thẳng công trình (hóa đơn theo đơn hàng)',
 };
 
 export const scopeHints: Record<string, { code: string; name: string }[]> = {

@@ -408,12 +408,14 @@ public sealed class RfqService(
             if (l.Quantity <= 0) throw ValidationException.For($"lines[{n}].quantity", "Số lượng phải > 0.");
             var desc = AdminService.Optional(l.Description, $"lines[{n}].description", 1000);
             var uom = l.UomId;
+            long? baseUom = null;
             if (l.MaterialId is { } mid)
             {
                 var m = await repo.MaterialAsync(me.TenantId, mid) ?? throw ValidationException.For($"lines[{n}].materialId", "Vật tư không tồn tại.");
                 if (m.Status != MaterialStatus.Active) throw ValidationException.For($"lines[{n}].materialId", $"Vật tư '{m.Name}' chưa được kích hoạt.");
                 desc ??= m.Name;
                 uom ??= m.BaseUomId;
+                baseUom = m.BaseUomId;
             }
             if (desc is null) throw ValidationException.For($"lines[{n}].description", "Nhập mô tả hoặc chọn vật tư.");
             if (uom is not { } u || !await repo.UomUsableAsync(me.TenantId, u)) throw ValidationException.For($"lines[{n}].uomId", "Đơn vị tính không hợp lệ.");
@@ -421,6 +423,8 @@ public sealed class RfqService(
             {
                 var pl = prLines.FirstOrDefault(x => x.Id == plid) ?? throw ValidationException.For($"lines[{n}].prLineId", "Dòng không thuộc đề nghị mua của phiên.");
                 if (l.MaterialId != pl.MaterialId) throw ValidationException.For($"lines[{n}].materialId", "Vật tư phải trùng với dòng đề nghị mua.");
+                // the request counts in the material's base unit; a line in another unit could not be set against it (V070)
+                if (baseUom is { } bu && uom != bu) throw ValidationException.For($"lines[{n}].uomId", "Dòng theo đề nghị mua dùng đơn vị cơ sở của vật tư.");
                 if (l.Quantity > pl.Quantity - pl.Reserved) throw ValidationException.For($"lines[{n}].quantity", $"Vượt khối lượng còn phải mua của đề nghị ({pl.Quantity - pl.Reserved:0.###}).");
             }
             if (l.BoqItemId is { } bid && !await prs.BoqItemUsableAsync(me.TenantId, i.ProjectId, bid))

@@ -60,6 +60,8 @@ public static class CarbonValues
 
     public const string Pending = "PENDING", Calculated = "CALCULATED", MissingFactor = "MISSING_FACTOR", UnitMismatch = "UNIT_MISMATCH", MissingData = "MISSING_DATA";
     public const string Manual = "MANUAL", StockIssue = "STOCK_ISSUE", StockReturn = "STOCK_RETURN", EquipmentUsage = "EQUIPMENT_USAGE";
+    /// <summary>V073: invoiced purchase-order line never received into a warehouse – material delivered straight to site.</summary>
+    public const string DirectDelivery = "DIRECT_DELIVERY";
     public const string Unverified = "UNVERIFIED", Verified = "VERIFIED";
 
     /// <summary>Statement attached to every dashboard and report – the system never claims certification or audit-readiness.</summary>
@@ -205,6 +207,9 @@ public sealed record EquipmentFuelDto(long Id, string EquipmentCode, string Equi
 /// <summary>Rows the synchronisation reads from ERP documents.</summary>
 public sealed record StockSourceRow(long LineId, long ProjectId, string DocNo, string DocType, string DocStatus, DateOnly DocDate, long MaterialId,
     string MaterialName, decimal BaseQuantity, string BaseUom);
+/// <summary>V073: an invoice line matched to an order line; Stocked = the order line has a posted warehouse receipt.</summary>
+public sealed record DirectSourceRow(long MatchId, long ProjectId, string InvoiceNo, DateOnly InvoiceDate, long MaterialId, string MaterialName,
+    decimal BaseQuantity, string BaseUom, bool Stocked);
 public sealed record UsageSourceRow(long LogId, long ProjectId, long EquipmentId, string EquipmentCode, string OwnershipType, string? FuelType,
     DateOnly UsageDate, decimal FuelLiters, decimal Hours);
 public sealed record ExistingSourceRow(long Id, string SourceType, long SourceId, long ProjectId, decimal Quantity, string? FuelType, byte Scope,
@@ -243,6 +248,9 @@ public interface ICarbonRepository
 
     // ERP sources
     Task<IReadOnlyList<StockSourceRow>> StockSourcesAsync(long tenantId, long companyId, long? projectId);
+    Task<IReadOnlyList<DirectSourceRow>> DirectSourcesAsync(long tenantId, long companyId, long? projectId);
+    /// <summary>Brings a voided ERP-sourced record back (its source is valid again): active, not calculated, ready for recalculation.</summary>
+    Task ReactivateSourceActivityAsync(long id, decimal quantity, DateOnly date);
     Task<IReadOnlyList<UsageSourceRow>> UsageSourcesAsync(long tenantId, long companyId, long? projectId);
     Task<IReadOnlyList<ExistingSourceRow>> ExistingSourcesAsync(long tenantId, long companyId, long? projectId);
     Task UpdateSourceActivityAsync(long id, decimal quantity, decimal? hours, string? fuelType, byte scope, string category, DateOnly date);

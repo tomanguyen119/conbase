@@ -139,7 +139,7 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
             new { tenantId, companyId, projectId });
 
     public Task<MaterialRef?> MaterialAsync(long tenantId, long materialId) =>
-        FirstAsync<MaterialRef?>("SELECT Id, MaterialCode, MaterialName, BaseUomId, Status FROM mat.Material WHERE TenantId = @tenantId AND Id = @materialId AND IsDeleted = 0",
+        FirstAsync<MaterialRef?>("SELECT Id, MaterialCode, MaterialName, BaseUomId, Status, TrackSerial FROM mat.Material WHERE TenantId = @tenantId AND Id = @materialId AND IsDeleted = 0",
             new { tenantId, materialId });
 
     public async Task<bool> InternalUserAsync(long tenantId, long userId) =>
@@ -285,8 +285,11 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
             WHERE d.TenantId = @tenantId AND d.Id = @id AND d.IsDeleted = 0;
 
             SELECT l.Id, l.[LineNo], l.MaterialId, m.MaterialCode, m.MaterialName, u.UomCode, l.Quantity, l.UnitCost, l.Amount, l.LotId, lo.LotNo,
-                   lo.ExpiryDate AS LotExpiryDate, l.PoLineId, l.BoqItemId, bi.ItemNo AS BoqItemNo, l.CostCodeId, cc.CostCode, l.QcStatus, l.Note
+                   lo.ExpiryDate AS LotExpiryDate, l.PoLineId, l.BoqItemId, bi.ItemNo AS BoqItemNo, l.CostCodeId, cc.CostCode, l.QcStatus, l.Note,
+                   eu.UomCode AS EntryUomCode, l.EntryQuantity, l.ConversionFactor,
+                   (SELECT STRING_AGG(CAST(ls.SerialNo AS nvarchar(max)), CHAR(10)) WITHIN GROUP (ORDER BY ls.Id) FROM inv.StockDocumentLineSerial ls WHERE ls.DocumentLineId = l.Id) AS SerialText
             FROM inv.StockDocumentLine l JOIN mat.Material m ON m.Id = l.MaterialId JOIN mat.Uom u ON u.Id = l.UomId LEFT JOIN inv.Lot lo ON lo.Id = l.LotId
+            LEFT JOIN mat.Uom eu ON eu.Id = l.EntryUomId
             LEFT JOIN est.BoqItem bi ON bi.Id = l.BoqItemId LEFT JOIN est.CostCode cc ON cc.Id = l.CostCodeId
             WHERE l.DocumentId = @id ORDER BY l.[LineNo];
             """, new { tenantId, id });
@@ -319,22 +322,103 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
 
     public async Task ReplaceLinesAsync(long tenantId, long docId, IReadOnlyList<CleanStockLine> lines, long userId)
     {
-        await ExecAsync("DELETE inv.StockDocumentLine WHERE DocumentId = @docId", new { docId });
+        await ExecAsync("DELETE inv.StockDocumentLine WHERE DocumentId = @docId", new { docId }); // line serials go with their lines (cascade)
         var n = 0;
         foreach (var l in lines)
-            await ExecAsync("""
+        {
+            var lineId = await ScalarAsync<long>("""
                 INSERT inv.StockDocumentLine(TenantId, DocumentId, [LineNo], MaterialId, LotId, UomId, Quantity, BaseQuantity, UnitCost, PoLineId, BoqItemId,
-                    CostCodeId, QcStatus, Note, CreatedBy)
+                    CostCodeId, QcStatus, Note, EntryUomId, EntryQuantity, ConversionFactor, CreatedBy)
+                OUTPUT inserted.Id
                 VALUES (@tenantId, @docId, @lineNo, @MaterialId, @LotId, @UomId, @Quantity, @Quantity, @UnitCost, @PoLineId, @BoqItemId, @CostCodeId,
-                    @QcStatus, @Note, @userId)
+                    @QcStatus, @Note, @EntryUomId, @EntryQuantity, @ConversionFactor, @userId)
                 """, new { tenantId, docId, lineNo = ++n, l.MaterialId, l.LotId, l.UomId, l.Quantity, l.UnitCost, l.PoLineId, l.BoqItemId, l.CostCodeId,
-                l.QcStatus, l.Note, userId });
+                l.QcStatus, l.Note, l.EntryUomId, l.EntryQuantity, l.ConversionFactor, userId });
+            foreach (var sn in l.SerialNos ?? [])
+                await ExecAsync("INSERT inv.StockDocumentLineSerial(TenantId, DocumentLineId, SerialNo) VALUES (@tenantId, @lineId, @sn)", new { tenantId, lineId, sn });
+        }
     }
+
+    // ---- serials (V071) -----------------------------------------------------------------------------------------------------
+
+    public async Task<IReadOnlyList<SerialRow>> SerialsAsync(long tenantId, long materialId, IReadOnlyList<string> serialNos) =>
+        serialNos.Count == 0 ? [] : (await QueryAsync<SerialRow>("""
+            SELECT Id, SerialNo, Status, WarehouseId, ProjectId FROM inv.Serial WHERE TenantId = @tenantId AND MaterialId = @materialId AND SerialNo IN @serialNos
+            """, new { tenantId, materialId, serialNos })).ToList();
+
+    public Task<int> InStockSerialCountAsync(long warehouseId, long materialId) =>
+        ScalarAsync<int>("SELECT COUNT(*) FROM inv.Serial WHERE WarehouseId = @warehouseId AND MaterialId = @materialId AND Status = N'IN_STOCK'",
+            new { warehouseId, materialId });
+
+    public Task<long?> MoveSerialAsync(long tenantId, long materialId, string serialNo, string fromStatus, long? fromWarehouseId, long? fromProjectId,
+        string toStatus, long? toWarehouseId, long? toProjectId, long docId, long userId) =>
+        FirstAsync<long?>("""
+            UPDATE inv.Serial SET Status = @toStatus, WarehouseId = @toWarehouseId, ProjectId = @toProjectId, LastDocumentId = @docId,
+                   UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+            OUTPUT inserted.Id
+            WHERE TenantId = @tenantId AND MaterialId = @materialId AND SerialNo = @serialNo AND Status = @fromStatus
+              AND (@fromWarehouseId IS NULL OR WarehouseId = @fromWarehouseId) AND (@fromProjectId IS NULL OR ProjectId = @fromProjectId)
+            """, new { tenantId, materialId, serialNo, fromStatus, fromWarehouseId, fromProjectId, toStatus, toWarehouseId, toProjectId, docId, userId });
+
+    public async Task<long?> ReceiveSerialAsync(long tenantId, long materialId, string serialNo, long warehouseId, long docId, long userId)
+    {
+        // a unit returned to the supplier earlier may come back; any other existing unit is elsewhere
+        var back = await MoveSerialAsync(tenantId, materialId, serialNo, "RETURNED", null, null, "IN_STOCK", warehouseId, null, docId, userId);
+        if (back is not null) return back;
+        return await FirstAsync<long?>("""
+            INSERT inv.Serial(TenantId, MaterialId, SerialNo, WarehouseId, Status, LastDocumentId, CreatedBy)
+            OUTPUT inserted.Id
+            SELECT @tenantId, @materialId, @serialNo, @warehouseId, N'IN_STOCK', @docId, @userId
+            WHERE NOT EXISTS (SELECT 1 FROM inv.Serial WITH (UPDLOCK, HOLDLOCK) WHERE TenantId = @tenantId AND MaterialId = @materialId AND SerialNo = @serialNo)
+            """, new { tenantId, materialId, serialNo, warehouseId, docId, userId });
+    }
+
+    public Task LinkLineSerialAsync(long lineId, string serialNo, long serialId) =>
+        ExecAsync("UPDATE inv.StockDocumentLineSerial SET SerialId = @serialId WHERE DocumentLineId = @lineId AND SerialNo = @serialNo", new { lineId, serialNo, serialId });
+
+    public async Task<PagedResult<SerialItem>> ListSerialsAsync(long tenantId, long companyId, SerialQuery q, ProjectScope scope, long userId)
+    {
+        // a unit is visible when its warehouse (or, once issued, its project) belongs to the company and is in the user's scope;
+        // a unit returned / written off is shown through the warehouse of its last document
+        const string from = """
+            FROM inv.Serial s JOIN mat.Material m ON m.Id = s.MaterialId
+            LEFT JOIN inv.StockDocument ld ON ld.Id = s.LastDocumentId
+            LEFT JOIN inv.Warehouse w ON w.Id = COALESCE(s.WarehouseId, ld.WarehouseId)
+            LEFT JOIN prj.Project p ON p.Id = COALESCE(s.ProjectId, w.ProjectId)
+            LEFT JOIN inv.Warehouse cw ON cw.Id = s.WarehouseId LEFT JOIN prj.Project sp ON sp.Id = s.ProjectId
+            """;
+        var where = $"""
+            s.TenantId = @tenantId AND w.CompanyId = @companyId AND (p.Id IS NULL OR {ScopeSql.ProjectPredicate})
+            AND (@serialId IS NULL OR s.Id = @serialId) AND (@materialId IS NULL OR s.MaterialId = @materialId)
+            AND (@warehouseId IS NULL OR s.WarehouseId = @warehouseId) AND (@status IS NULL OR s.Status = @status)
+            AND (@search IS NULL OR s.SerialNo LIKE @search OR m.MaterialCode LIKE @search OR m.MaterialName LIKE @search)
+            """;
+        var p = ScopeSql.Params(scope, userId, new { tenantId, companyId, serialId = q.SerialId, materialId = q.MaterialId, warehouseId = q.WarehouseId,
+            status = q.Status, search = Like(q.Search), q.Offset, q.PageSize });
+        var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) {from} WHERE {where}", p);
+        var items = await QueryAsync<SerialItem>($"""
+            SELECT s.Id, s.MaterialId, m.MaterialCode, m.MaterialName, s.SerialNo, s.Status, s.WarehouseId, cw.WarehouseCode, s.ProjectId, sp.ProjectCode,
+                   s.LastDocumentId, ld.DocNo AS LastDocNo, s.CreatedAt
+            {from} WHERE {where} ORDER BY m.MaterialCode, s.SerialNo, s.Id OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
+            """, p);
+        return new PagedResult<SerialItem>(items.ToList(), q.Page, q.PageSize, total);
+    }
+
+    public async Task<IReadOnlyList<SerialMove>> SerialHistoryAsync(long tenantId, long serialId) =>
+        (await QueryAsync<SerialMove>("""
+            SELECT d.Id AS DocumentId, d.DocNo, d.DocType, d.DocDate, d.Status, w.WarehouseCode, p.ProjectCode
+            FROM inv.StockDocumentLineSerial ls JOIN inv.StockDocumentLine l ON l.Id = ls.DocumentLineId JOIN inv.StockDocument d ON d.Id = l.DocumentId
+            JOIN inv.Warehouse w ON w.Id = d.WarehouseId LEFT JOIN prj.Project p ON p.Id = d.ProjectId
+            WHERE ls.TenantId = @tenantId AND ls.SerialId = @serialId AND d.Status = N'POSTED'
+            ORDER BY d.PostedAt, d.Id
+            """, new { tenantId, serialId })).ToList();
 
     public async Task<IReadOnlyList<StockLineRow>> DocLinesAsync(long docId) =>
         (await QueryAsync<StockLineRow>("""
-            SELECT Id, [LineNo], MaterialId, LotId, UomId, Quantity, UnitCost, PoLineId, BoqItemId, CostCodeId, Note
-            FROM inv.StockDocumentLine WHERE DocumentId = @docId ORDER BY [LineNo]
+            SELECT l.Id, l.[LineNo], l.MaterialId, l.LotId, l.UomId, l.Quantity, l.UnitCost, l.PoLineId, l.BoqItemId, l.CostCodeId, l.Note, l.EntryUomId,
+                   l.EntryQuantity, l.ConversionFactor,
+                   (SELECT STRING_AGG(CAST(ls.SerialNo AS nvarchar(max)), CHAR(10)) WITHIN GROUP (ORDER BY ls.Id) FROM inv.StockDocumentLineSerial ls WHERE ls.DocumentLineId = l.Id) AS SerialText
+            FROM inv.StockDocumentLine l WHERE l.DocumentId = @docId ORDER BY l.[LineNo]
             """, new { docId })).ToList();
 
     public Task SetLineCostAsync(long lineId, decimal unitCost) =>
@@ -370,7 +454,7 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
 
     public async Task<IReadOnlyList<PoLineRef>> PoLinesAsync(long poId, bool forUpdate = false) =>
         (await QueryAsync<PoLineRef>($"""
-            SELECT Id, [LineNo], MaterialId, UomId, Quantity, UnitPrice, ReceivedQuantity, ReturnedQuantity, BoqItemId, CostCodeId, Description
+            SELECT Id, [LineNo], MaterialId, UomId, Quantity, UnitPrice, ReceivedQuantity, ReturnedQuantity, BoqItemId, CostCodeId, Description, BaseFactor
             FROM pur.PurchaseOrderLine {(forUpdate ? "WITH (UPDLOCK, HOLDLOCK)" : "")} WHERE PoId = @poId ORDER BY [LineNo]
             """, new { poId })).ToList();
 

@@ -5,7 +5,7 @@ using Conbase.Shared;
 
 namespace Conbase.Infrastructure.Repositories;
 
-public sealed class MaterialRepository(IDbSession db) : RepositoryBase(db), IMaterialRepository
+public sealed class MaterialRepository(IDbSession db) : RepositoryBase(db), IMaterialRepository, IUomConversionReader
 {
     private static readonly Dictionary<string, string> Sorts = new()
     {
@@ -67,7 +67,7 @@ public sealed class MaterialRepository(IDbSession db) : RepositoryBase(db), IMat
             SELECT m.Id, m.MaterialCode, m.MaterialName, m.Specification, m.CategoryId, c.CategoryName, g.GroupName, b.BrandName, u.UomCode AS BaseUomCode, m.Status,
                    (SELECT COUNT(*) FROM mat.MaterialCode mc WHERE mc.MaterialId = m.Id AND mc.CodeType = N'INTERNATIONAL') AS InternationalCodes,
                    (SELECT COUNT(*) FROM mat.MaterialCode mc WHERE mc.MaterialId = m.Id AND mc.CodeType = N'INTERNATIONAL' AND mc.IsVerified = 1) AS VerifiedCodes,
-                   lp.UnitPrice AS LastPrice, lp.PriceDate AS LastPriceDate
+                   lp.UnitPrice AS LastPrice, lp.PriceDate AS LastPriceDate, m.TrackSerial
             {from} WHERE {where} ORDER BY {order}, m.Id OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
             """, p);
         return new PagedResult<MaterialListItem>(items.ToList(), q.Page, q.PageSize, total);
@@ -285,4 +285,36 @@ public sealed class MaterialRepository(IDbSession db) : RepositoryBase(db), IMat
     public Task<long> InsertUomAsync(long tenantId, UomInput i) =>
         ScalarAsync<long>("INSERT mat.Uom(TenantId, UomCode, UomName, UomType) OUTPUT inserted.Id VALUES (@tenantId, @UomCode, @UomName, @UomType)",
             new { tenantId, i.UomCode, i.UomName, i.UomType });
+
+    public async Task<IReadOnlyList<UomConversionDto>> ConversionsAsync(long tenantId, long? materialId) =>
+        (await QueryAsync<UomConversionDto>("""
+            SELECT c.Id, c.MaterialId, m.MaterialCode, m.MaterialName, c.FromUomId, f.UomCode AS FromUomCode, c.ToUomId, t.UomCode AS ToUomCode, c.Factor
+            FROM mat.UomConversion c JOIN mat.Uom f ON f.Id = c.FromUomId JOIN mat.Uom t ON t.Id = c.ToUomId LEFT JOIN mat.Material m ON m.Id = c.MaterialId
+            WHERE c.TenantId = @tenantId AND (@materialId IS NULL OR c.MaterialId = @materialId OR c.MaterialId IS NULL)
+            ORDER BY CASE WHEN c.MaterialId IS NULL THEN 0 ELSE 1 END, m.MaterialCode, f.UomCode, t.UomCode
+            """, new { tenantId, materialId })).ToList();
+
+    public Task<long> InsertConversionAsync(long tenantId, UomConversionInput i, long userId) =>
+        ScalarAsync<long>("""
+            INSERT mat.UomConversion(TenantId, MaterialId, FromUomId, ToUomId, Factor, CreatedBy) OUTPUT inserted.Id
+            VALUES (@tenantId, @MaterialId, @FromUomId, @ToUomId, @Factor, @userId)
+            """, new { tenantId, i.MaterialId, i.FromUomId, i.ToUomId, i.Factor, userId });
+
+    public async Task<bool> DeleteConversionAsync(long tenantId, long id) =>
+        await ExecAsync("DELETE mat.UomConversion WHERE Id = @id AND TenantId = @tenantId", new { tenantId, id }) == 1;
+
+    public async Task<bool> MaterialExistsAsync(long tenantId, long id) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM mat.Material WHERE Id = @id AND TenantId = @tenantId AND IsDeleted = 0", new { tenantId, id }) > 0;
+
+    public async Task<(string From, string To)?> UomCodesAsync(long fromUomId, long toUomId) =>
+        await FirstAsync<(string, string)?>("""
+            SELECT f.UomCode, t.UomCode FROM mat.Uom f CROSS JOIN mat.Uom t WHERE f.Id = @fromUomId AND t.Id = @toUomId
+            """, new { fromUomId, toUomId });
+
+    public async Task<IReadOnlyList<Conbase.Application.Carbon.UomConversionRow>> MaterialConversionsAsync(long tenantId, long materialId) =>
+        (await QueryAsync<Conbase.Application.Carbon.UomConversionRow>("""
+            SELECT c.MaterialId, f.UomCode AS FromUom, t.UomCode AS ToUom, CAST(c.Factor AS decimal(28,10)) AS Factor
+            FROM mat.UomConversion c JOIN mat.Uom f ON f.Id = c.FromUomId JOIN mat.Uom t ON t.Id = c.ToUomId
+            WHERE c.TenantId = @tenantId AND (c.MaterialId = @materialId OR c.MaterialId IS NULL) AND c.Factor > 0
+            """, new { tenantId, materialId })).ToList();
 }

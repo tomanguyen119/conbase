@@ -51,6 +51,19 @@ public sealed class AcceptanceRepository(IDbSession db) : RepositoryBase(db), IA
             GROUP BY l.ContractLineId
             """, new { contractId, excludeAcceptanceId })).ToDictionary(x => x.ContractLineId, x => x.Qty);
 
+    public async Task<(decimal Approved, decimal Pending)> LumpSumAcceptedAsync(long contractId, long? excludeAcceptanceId) =>
+        await FirstAsync<(decimal Approved, decimal Pending)>("""
+            SELECT ISNULL(SUM(CASE WHEN a.Status = N'APPROVED' THEN l.CurrentQuantity END), 0) AS Approved,
+                   ISNULL(SUM(CASE WHEN a.Status = N'PENDING_APPROVAL' THEN l.CurrentQuantity END), 0) AS Pending
+            FROM acp.AcceptanceLine l JOIN acp.Acceptance a ON a.Id = l.AcceptanceId
+            WHERE a.ContractId = @contractId AND a.IsDeleted = 0 AND l.BoqItemId IS NULL AND a.Status IN (N'APPROVED', N'PENDING_APPROVAL')
+              AND (@excludeAcceptanceId IS NULL OR a.Id <> @excludeAcceptanceId)
+            """, new { contractId, excludeAcceptanceId });
+
+    public Task SetPreviousQuantityAsync(long acceptanceLineId, decimal previousQuantity, long userId) =>
+        ExecAsync("UPDATE acp.AcceptanceLine SET PreviousQuantity = @previousQuantity, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @acceptanceLineId",
+            new { acceptanceLineId, previousQuantity, userId });
+
     private static readonly Dictionary<string, string> Sorts = new()
     {
         ["acceptanceNo"] = "a.AcceptanceNo", ["acceptanceDate"] = "a.AcceptanceDate", ["totalAmount"] = "a.TotalAmount", ["status"] = "a.Status",
@@ -115,9 +128,9 @@ public sealed class AcceptanceRepository(IDbSession db) : RepositoryBase(db), IA
             {ClaimLink}
             WHERE a.TenantId = @tenantId AND a.Id = @id AND a.IsDeleted = 0;
 
-            SELECT l.Id, l.BoqItemId, bi.ItemNo, bi.Description, u.UomCode, l.ContractLineId, l.ContractQuantity, l.PreviousQuantity, l.CurrentQuantity,
+            SELECT l.Id, l.BoqItemId, bi.ItemNo, ISNULL(bi.Description, l.Description) AS Description, u.UomCode, l.ContractLineId, l.ContractQuantity, l.PreviousQuantity, l.CurrentQuantity,
                    l.CumulativeQuantity, l.UnitPrice, l.Amount, l.Note
-            FROM acp.AcceptanceLine l JOIN est.BoqItem bi ON bi.Id = l.BoqItemId LEFT JOIN mat.Uom u ON u.Id = bi.UomId
+            FROM acp.AcceptanceLine l LEFT JOIN est.BoqItem bi ON bi.Id = l.BoqItemId LEFT JOIN mat.Uom u ON u.Id = bi.UomId
             WHERE l.AcceptanceId = @id ORDER BY bi.SortOrder, bi.ItemNo, l.Id;
             """, new { tenantId, id });
         var r = await g.ReadFirstOrDefaultAsync<DetailRow>();
@@ -149,9 +162,9 @@ public sealed class AcceptanceRepository(IDbSession db) : RepositoryBase(db), IA
         await ExecAsync("DELETE acp.AcceptanceLine WHERE AcceptanceId = @acceptanceId", new { acceptanceId });
         foreach (var l in lines)
             await ExecAsync("""
-                INSERT acp.AcceptanceLine(TenantId, AcceptanceId, BoqItemId, ContractLineId, ContractQuantity, PreviousQuantity, CurrentQuantity, UnitPrice, Note, CreatedBy)
-                VALUES (@tenantId, @acceptanceId, @BoqItemId, @ContractLineId, @ContractQuantity, @PreviousQuantity, @CurrentQuantity, @UnitPrice, @Note, @userId)
-                """, new { tenantId, acceptanceId, l.BoqItemId, l.ContractLineId, l.ContractQuantity, l.PreviousQuantity, l.CurrentQuantity, l.UnitPrice, l.Note, userId });
+                INSERT acp.AcceptanceLine(TenantId, AcceptanceId, BoqItemId, ContractLineId, ContractQuantity, PreviousQuantity, CurrentQuantity, UnitPrice, Note, Description, CreatedBy)
+                VALUES (@tenantId, @acceptanceId, @BoqItemId, @ContractLineId, @ContractQuantity, @PreviousQuantity, @CurrentQuantity, @UnitPrice, @Note, @Description, @userId)
+                """, new { tenantId, acceptanceId, l.BoqItemId, l.ContractLineId, l.ContractQuantity, l.PreviousQuantity, l.CurrentQuantity, l.UnitPrice, l.Note, l.Description, userId });
         await ExecAsync("""
             UPDATE acp.Acceptance SET TotalAmount = ISNULL((SELECT SUM(Amount) FROM acp.AcceptanceLine WHERE AcceptanceId = @acceptanceId), 0)
             WHERE Id = @acceptanceId

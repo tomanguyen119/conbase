@@ -408,6 +408,43 @@ public sealed partial class CarbonService(ICarbonRepository repo, ICurrentUser m
             }
         }
 
+        // V073: material invoiced against an order line that never went through a warehouse = delivered straight to site.
+        // Once the order line is received into a warehouse the record is voided (the stock issue counts it instead); back if the receipt goes away.
+        var seenDirect = new HashSet<long>();
+        foreach (var s in await repo.DirectSourcesAsync(me.TenantId, me.CompanyId, projectId))
+        {
+            if (s.Stocked || s.BaseQuantity <= 0) continue;
+            seenDirect.Add(s.MatchId);
+            existing.TryGetValue((CarbonValues.DirectDelivery, s.MatchId), out var e);
+            if (e is null)
+            {
+                var no = await numbering.NextAsync("ESG_ACTIVITY", "CA");
+                var input = new ActivityInput(CarbonValues.Material, null, s.InvoiceDate, null, null, s.BaseQuantity, s.BaseUom, null, null, null, null, null, null, null,
+                    $"Giao thẳng công trình {s.MaterialName} (hóa đơn {s.InvoiceNo})", null, "INVOICED");
+                var (scope, cat) = CarbonValues.Classify(CarbonValues.Material, null);
+                touched.Add(await repo.InsertActivityAsync(me.TenantId, me.CompanyId, s.ProjectId, no, input, scope, cat, CarbonValues.DirectDelivery, s.MatchId,
+                    s.InvoiceNo, s.MaterialId, null));
+                added++;
+            }
+            else if (e.Status != "ACTIVE")
+            {
+                await repo.ReactivateSourceActivityAsync(e.Id, s.BaseQuantity, s.InvoiceDate);
+                touched.Add(e.Id);
+                updated++;
+            }
+            else if (e.Quantity != s.BaseQuantity || e.ActivityDate != s.InvoiceDate)
+            {
+                await repo.UpdateSourceActivityAsync(e.Id, s.BaseQuantity, null, null, e.Scope, e.ScopeCategory, s.InvoiceDate);
+                touched.Add(e.Id);
+                updated++;
+            }
+        }
+        foreach (var e in existing.Values.Where(e => e.SourceType == CarbonValues.DirectDelivery && e.Status == "ACTIVE" && !seenDirect.Contains(e.SourceId)))
+        {
+            await repo.VoidActivityAsync(e.Id, "Hóa đơn đã hủy / bỏ ghép, hoặc dòng đơn hàng đã nhập kho (tính khi xuất kho)", userId);
+            voided++;
+        }
+
         var seenLogs = new HashSet<long>();
         foreach (var u in await repo.UsageSourcesAsync(me.TenantId, me.CompanyId, projectId))
         {
@@ -538,7 +575,7 @@ public sealed partial class CarbonService(ICarbonRepository repo, ICurrentUser m
         {
             "Phát thải = Dữ liệu hoạt động × Hệ số phát thải do doanh nghiệp cấu hình (kg CO2e); mỗi bản ghi dùng hệ số còn hiệu lực tại ngày phát sinh.",
             "Bản ghi chưa có hệ số, sai đơn vị hoặc thiếu dữ liệu KHÔNG được tính (không tính bằng 0) và được liệt kê riêng – tổng phát thải là tổng của phần đã tính.",
-            "Vật liệu lấy từ phiếu xuất kho công trình đã ghi sổ (trừ phiếu trả lại kho); nhiên liệu máy lấy từ nhật ký thiết bị. Vật tư mua giao thẳng không qua kho chưa được tính.",
+            "Vật liệu lấy từ phiếu xuất kho công trình đã ghi sổ (trừ phiếu trả lại kho) và từ vật tư giao thẳng công trình (dòng hóa đơn mua vào đã ghép với dòng đơn hàng chưa từng nhập kho); nhiên liệu máy lấy từ nhật ký thiết bị. Vật tư mua không qua đơn hàng cần nhập tay kèm chứng từ.",
             "Nhiên liệu của thiết bị thuê (bên cho thuê vận hành) xếp vào Scope 3; thiết bị sở hữu / thuê tài chính xếp vào Scope 1.",
             "Cường độ phát thải trên m² dùng diện tích sàn xây dựng khai báo trong hồ sơ dự án; dự án chưa khai báo diện tích không tính cường độ.",
         };
@@ -768,7 +805,7 @@ public sealed partial class CarbonService(ICarbonRepository repo, ICurrentUser m
         foreach (var (code, name) in CarbonValues.ScopeCategories)
             if (!types.Contains(code)) notIncluded.Add($"{name}: chưa có dữ liệu đã tính trong kỳ.");
         notIncluded.Add("Đi lại của nhân viên, phát thải từ hoạt động trụ sở ngoài dự án và vòng đời sử dụng công trình: hệ thống chưa thu thập.");
-        notIncluded.Add("Vật tư mua giao thẳng công trình không qua kho: chưa được ghi nhận vào phát thải vật liệu.");
+        notIncluded.Add("Vật tư mua không qua đơn hàng (hóa đơn không ghép với dòng đơn hàng): chỉ được tính khi nhập tay kèm chứng từ.");
 
         var content = new ReportContent("BẢN NHÁP – chưa được kiểm toán / xác minh độc lập", CarbonValues.Disclaimer, figures, factors,
             figures.Assumptions, gaps, notIncluded, DateTime.UtcNow);

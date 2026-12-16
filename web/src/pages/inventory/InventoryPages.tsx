@@ -18,7 +18,8 @@ import { HttpError } from '../../services/http';
 import { deliveryApi } from '../../services/procurementApi';
 import { useCrumb } from '../../stores/breadcrumbStore';
 import type { ListParams } from '../../types/api';
-import { blank, type Line } from './stockLines';
+import { blank, splitSerials, type Line } from './stockLines';
+import { SerialsTab } from './SerialsTab';
 import type { BalanceItem, StockCountListItem, StockDocDetail, StockDocInput, StockDocListItem, StockLineInput, WarehouseDetail, WarehouseListItem } from '../../types/operations';
 import { P } from '../../types/permissions';
 import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, parseNumber } from '../../utils/format';
@@ -369,13 +370,14 @@ export function WarehouseDetailPage() {
       </CardBody></Card>
       <div className="mb-4">
         <Tabs idPrefix="wh" value={tab} onChange={k => setSp(s => { s.set('tab', k); return s; }, { replace: true })}
-          items={[{ key: 'balances', label: 'Tồn kho' }, { key: 'movement', label: 'Nhập – Xuất – Tồn' }, { key: 'docs', label: 'Chứng từ' }, { key: 'counts', label: 'Kiểm kê' }, { key: 'min', label: 'Định mức', count: w.minLevels.length }]} />
+          items={[{ key: 'balances', label: 'Tồn kho' }, { key: 'movement', label: 'Nhập – Xuất – Tồn' }, { key: 'docs', label: 'Chứng từ' }, { key: 'counts', label: 'Kiểm kê' }, { key: 'serials', label: 'Serial' }, { key: 'min', label: 'Định mức', count: w.minLevels.length }]} />
       </div>
       <div role="tabpanel" id={`wh-panel-${tab}`} aria-labelledby={`wh-${tab}`}>
         {tab === 'balances' && <BalancesTab w={w} />}
         {tab === 'movement' && <MovementTab w={w} />}
         {tab === 'docs' && <Card><StockDocTable params={{ warehouseId: w.id }} showWarehouse={false} /></Card>}
         {tab === 'counts' && <Card><StockCountTable params={{ warehouseId: w.id }} /></Card>}
+        {tab === 'serials' && <SerialsTab warehouseId={w.id} />}
         {tab === 'min' && <MinLevelTab w={w} />}
       </div>
       <WarehouseFormDialog open={edit} onClose={() => setEdit(false)} wh={w} onSaved={() => undefined} />
@@ -417,7 +419,7 @@ export function StockDocFormDialog({ open, onClose, doc, defaults, onSaved }: { 
     setErrs({});
     if (doc) {
       setF({ docType: doc.docType, warehouseId: String(doc.warehouseId), counterId: doc.counterWarehouseId ? String(doc.counterWarehouseId) : '', projectId: doc.projectId, projectLabel: doc.projectCode ? `${doc.projectCode} – ${doc.projectName}` : null, poId: doc.poId, docDate: doc.docDate, reason: doc.reason ?? '' });
-      setLines(doc.lines.map(l => ({ key: blank().key, materialId: l.materialId, label: `${l.materialCode} – ${l.materialName}`, uom: l.uomCode, quantity: String(l.quantity), unitCost: l.unitCost ? String(l.unitCost) : '', lotId: l.lotId ? String(l.lotId) : '', lotNo: '', expiry: '', poLineId: l.poLineId, boqItemId: l.boqItemId, costCodeId: l.costCodeId, note: l.note ?? '' })));
+      setLines(doc.lines.map(l => ({ key: blank().key, materialId: l.materialId, label: `${l.materialCode} – ${l.materialName}`, uom: l.entryUomCode ?? l.uomCode, quantity: String(l.entryQuantity ?? l.quantity), unitCost: l.unitCost ? String(l.unitCost) : '', lotId: l.lotId ? String(l.lotId) : '', lotNo: '', expiry: '', poLineId: l.poLineId, boqItemId: l.boqItemId, costCodeId: l.costCodeId, note: l.note ?? '', trackSerial: !!l.serialNos?.length, serials: (l.serialNos ?? []).join('\n') })));
     } else {
       setF({ docType: defaults?.docType ?? 'ISSUE', warehouseId: defaults?.warehouseId ? String(defaults.warehouseId) : '', counterId: '', projectId: defaults?.projectId ?? null, projectLabel: null, poId: defaults?.poId ?? null, docDate: today(), reason: '' });
       setLines(defaults?.lines ?? [blank()]);
@@ -440,6 +442,9 @@ export function StockDocFormDialog({ open, onClose, doc, defaults, onSaved }: { 
       if (!l.materialId) fe[`lines[${n}].materialId`] = 'Chọn vật tư';
       if (!(parseNumber(l.quantity)! > 0)) fe[`lines[${n}].quantity`] = 'Số lượng > 0';
       if (manualReceipt && parseNumber(l.unitCost) == null) fe[`lines[${n}].unitCost`] = 'Nhập đơn giá';
+      const sn = splitSerials(l.serials);
+      if (l.trackSerial && sn.length > 0 && sn.length !== parseNumber(l.quantity)) fe[`lines[${n}].serialNos`] = `Có ${sn.length} số serial cho số lượng ${l.quantity}`;
+      if (l.trackSerial && f.docType === 'RECEIPT' && sn.length === 0) fe[`lines[${n}].serialNos`] = 'Nhập số serial (mỗi đơn vị một số)';
     });
     setErrs(fe); if (Object.keys(fe).length) return;
     setBusy(true);
@@ -451,6 +456,7 @@ export function StockDocFormDialog({ open, onClose, doc, defaults, onSaved }: { 
           materialId: l.materialId!, quantity: parseNumber(l.quantity)!, unitCost: manualReceipt || f.docType === 'RETURN_FROM_SITE' ? parseNumber(l.unitCost) : null,
           lotId: l.lotId ? Number(l.lotId) : null, lotNo: inbound && !l.lotId ? l.lotNo.trim() || null : null, lotExpiryDate: inbound && l.expiry ? l.expiry : null,
           poLineId: l.poLineId, boqItemId: l.boqItemId, costCodeId: l.costCodeId, note: l.note.trim() || null,
+          serialNos: splitSerials(l.serials).length ? splitSerials(l.serials) : null,
         })),
       };
       const saved = doc ? await stockDocApi.update(doc.id, body) : await stockDocApi.create(body);
@@ -485,7 +491,7 @@ export function StockDocFormDialog({ open, onClose, doc, defaults, onSaved }: { 
       <ol className="space-y-2">{lines.map((l, n) => (
         <li key={l.key} className="grid gap-2 rounded-lg border border-line p-2 sm:grid-cols-12">
           <Field label={`Vật tư dòng ${n + 1}`} className="sm:col-span-4" error={errs[`lines[${n}].materialId`]}>
-            {byPo ? <Input value={l.label ?? ''} disabled /> : <MaterialPicker value={l.materialId} valueLabel={l.label} onChange={(id, lab, item) => upd(l.key, { materialId: id, label: lab, uom: (item?.extra as { baseUomCode?: string } | undefined)?.baseUomCode ?? '', lotId: '' })} />}
+            {byPo ? <Input value={l.label ?? ''} disabled /> : <MaterialPicker value={l.materialId} valueLabel={l.label} onChange={(id, lab, item) => upd(l.key, { materialId: id, label: lab, uom: (item?.extra as { baseUomCode?: string } | undefined)?.baseUomCode ?? '', lotId: '', trackSerial: !!(item?.extra as { trackSerial?: boolean } | undefined)?.trackSerial })} />}
           </Field>
           <Field label={`Số lượng${l.uom ? ` (${l.uom})` : ''}`} className="sm:col-span-2" error={errs[`lines[${n}].quantity`]}><Input inputMode="decimal" value={l.quantity} onChange={e => upd(l.key, { quantity: e.target.value })} /></Field>
           {(manualReceipt || f.docType === 'RETURN_FROM_SITE') && <Field label="Đơn giá" hint={f.docType === 'RETURN_FROM_SITE' ? 'Trống: giá bình quân' : undefined} className="sm:col-span-2" error={errs[`lines[${n}].unitCost`]}><Input inputMode="decimal" value={l.unitCost} onChange={e => upd(l.key, { unitCost: e.target.value })} /></Field>}
@@ -495,6 +501,9 @@ export function StockDocFormDialog({ open, onClose, doc, defaults, onSaved }: { 
           </>) : (
             <Field label="Lô" className="sm:col-span-3"><LotSelect label={`Lô dòng ${n + 1}`} warehouseId={f.warehouseId ? Number(f.warehouseId) : null} materialId={l.materialId} value={l.lotId} onChange={v => upd(l.key, { lotId: v })} /></Field>
           )}
+          {(l.trackSerial || !!l.serials || !!errs[`lines[${n}].serialNos`]) && <Field label={`Số serial dòng ${n + 1}`} hint="Mỗi dòng một số; số lượng serial phải bằng số lượng." className="sm:col-span-12" error={errs[`lines[${n}].serialNos`]}>
+            <Textarea rows={Math.min(6, Math.max(2, splitSerials(l.serials).length + 1))} value={l.serials ?? ''} onChange={e => upd(l.key, { serials: e.target.value })} />
+          </Field>}
           <div className="flex items-end sm:col-span-1">{<IconButton label={`Xóa dòng ${n + 1}`} disabled={lines.length === 1} onClick={() => setLines(ls => ls.filter(x => x.key !== l.key))}><Trash2 className="h-4 w-4" /></IconButton>}</div>
         </li>))}</ol>
     </Modal>
@@ -596,8 +605,9 @@ export function StockDocDetailPage() {
           <li key={l.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
             <span className="w-6 text-sm text-ink-muted">{l.lineNo}</span>
             <div className="min-w-0 flex-1"><p className="text-sm font-medium">{l.materialCode} · {l.materialName}</p>
-              <p className="text-xs text-ink-muted">{[l.lotNo && `Lô ${l.lotNo}`, l.lotExpiryDate && `HSD ${fmtDate(l.lotExpiryDate)}`, l.boqItemNo && `BOQ ${l.boqItemNo}`, l.costCode, l.note].filter(Boolean).join(' · ')}</p></div>
-            <span className="whitespace-nowrap text-sm tabular-nums">{fmtNumber(l.quantity)} {l.uomCode} × {fmtNumber(l.unitCost)}</span>
+              <p className="text-xs text-ink-muted">{[l.serialNos?.length && `Serial: ${l.serialNos.join(', ')}`, l.lotNo && `Lô ${l.lotNo}`, l.lotExpiryDate && `HSD ${fmtDate(l.lotExpiryDate)}`, l.boqItemNo && `BOQ ${l.boqItemNo}`, l.costCode, l.note].filter(Boolean).join(' · ')}</p></div>
+            <span className="whitespace-nowrap text-right text-sm tabular-nums">{fmtNumber(l.quantity)} {l.uomCode} × {fmtNumber(l.unitCost)}
+              {l.entryUomCode && l.entryQuantity != null && <span className="block text-xs text-ink-muted">Theo đơn: {fmtNumber(l.entryQuantity)} {l.entryUomCode} (1 {l.entryUomCode} = {fmtNumber(l.conversionFactor ?? 0)} {l.uomCode})</span>}</span>
             <span className="w-36 whitespace-nowrap text-right text-sm font-medium tabular-nums">{fmtMoney(Math.abs(l.amount))}</span>
             {l.qcStatus !== 'NA' && <LabelBadge map={qcStatus} status={l.qcStatus} />}
           </li>))}</ul>

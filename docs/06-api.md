@@ -102,6 +102,7 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 | POST | `/{id}/codes/{codeId}/verify` | `mat.code.verify` – không phải người tạo mã |
 | POST | `/{id}/prices` | `mat.material.manage` |
 | POST / PUT | `/categories[/{id}]`, `/groups`, `/brands`, `/manufacturers`, `/uoms` | `mat.material.manage` |
+| GET / POST / DELETE | V070 `/uom-conversions[?materialId=]`, `POST {materialId?, fromUomId, toUomId, factor}` (1 ĐVT `from` = `factor` ĐVT `to`; `materialId` trống = dùng chung; trùng → 409), `DELETE /uom-conversions/{id}` | xem `mat.material.view`, sửa `mat.material.manage` |
 
 ## Nhà cung cấp – `/api/public`, `/api/vendors`
 | Method | Đường dẫn | Quyền |
@@ -544,6 +545,9 @@ Chỉ đơn đã duyệt trở đi (không nháp / chờ duyệt / hủy). Giá 
 | GET / POST | `/api/stock-counts[?warehouseId=]`, `/{id}`; `POST /api/stock-counts` (mở phiên) | `inv.stock.view` / `inv.count.manage` |
 | PUT / POST | `/api/stock-counts/{id}/lines`, `/{id}/complete` (lập + ghi sổ điều chỉnh) | `inv.count.manage` |
 | GET | `/api/inventory/balances`, `/stock-card?warehouseId=&materialId=&from=&to=`, `/movement-summary`, `/reconciliation` | `inv.stock.view` |
+| GET | V071 `/api/inventory/serials?materialId=&warehouseId=&status=&search=&page=&pageSize=` (status ∈ IN_STOCK, ISSUED, DAMAGED…; sai → 400), `/api/inventory/serials/{id}/history` (RECEIPT, TRANSFER_OUT/IN, ISSUE, RETURN_FROM_SITE, DAMAGE…) | `inv.stock.view` |
+
+V070/V071 – dòng phiếu kho: chi tiết trả thêm `entryUomCode`, `entryQuantity` (ĐVT đơn hàng khi khác ĐVT cơ sở; `quantity` luôn theo ĐVT cơ sở) và `serialNos`. Thân dòng có `serialNos: string[]` – bắt buộc khi vật tư theo dõi serial (nhập kho: đủ số lượng, số lượng nguyên, không trùng; xuất / chuyển / trả lại / hỏng: serial phải đang ở kho đó) → 400 `lines[n].serialNos`, 422 `SERIAL_STATE`, `SERIAL_REQUIRED`. Dòng đơn hàng (V070): `uomId`, `baseFactor` – ĐVT khác ĐVT cơ sở cần quy đổi (422 `UOM_NO_CONVERSION`, `UOM_NOT_BASE`).
 
 ## Thi công – `/api/projects/{projectId}/…` và tài nguyên con
 | Method | Đường dẫn | Quyền (+ phạm vi dự án; ghi cần dự án Lập kế hoạch/Đang thực hiện) |
@@ -580,6 +584,8 @@ Chỉ đơn đã duyệt trở đi (không nháp / chờ duyệt / hủy). Giá 
 | GET | `/api/acceptances[?projectId=&contractId=&acceptanceType=&status=&unclaimed=]`, `/{id}` | `acp.acceptance.view` (+ phạm vi dự án) |
 | POST / PUT | `/api/acceptances`, `/{id}`; `/{id}/submit`, `/{id}/cancel` | `acp.acceptance.manage` |
 | POST | `/api/acceptances/{id}/revoke` `{reason}` (đảo bút toán) | `acp.acceptance.approve` |
+
+V072 – hợp đồng **không có dòng** (trọn gói): dòng nghiệm thu `{boqItemId: null, description, quantity: giá trị giai đoạn, note}` (mô tả bắt buộc; giá trị > 0, ≤ 4 chữ số thập phân); tổng đã duyệt + chờ duyệt + phiếu này ≤ giá trị hợp đồng hiện hành → 422 `ACCEPTANCE_EXCEEDS_CONTRACT`. Hợp đồng có dòng hoặc nghiệm thu nội bộ vẫn bắt buộc `boqItemId` (400). Chi tiết hợp đồng trả thêm `lumpSumAccepted`.
 | GET | `/api/payment-claims[?projectId=&contractId=&direction=RECEIVABLE|PAYABLE&contractType=&status=&partnerId=]` (V060: `partnerId` lọc theo đối tác – form hóa đơn mua vào dùng để chọn hồ sơ) (`contractType` ∈ INVESTOR, MAIN_CONTRACTOR, SUBCONTRACT, SUPPLY, SERVICE, EQUIPMENT_RENTAL; giá trị khác → 400), `/{id}` | `acp.claim.view` |
 | POST | `/api/payment-claims/preview` (cùng công thức với lúc lưu), `/`, `PUT /{id}`, `/{id}/submit`, `/{id}/cancel` | `acp.claim.manage` |
 | POST | `/api/payment-claims/{id}/certify` `{certifiedAmount, certifiedDate}`, `/{id}/investor-reject` `{reason}` | `acp.claim.certify` |

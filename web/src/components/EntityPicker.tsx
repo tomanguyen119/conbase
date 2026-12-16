@@ -67,14 +67,14 @@ export function EntityPicker({ value, valueLabel, onChange, queryKey, search, pl
   );
 }
 
-export interface MaterialPick { id: number; materialCode: string; materialName: string; baseUomCode: string; specification: string | null }
+export interface MaterialPick { id: number; materialCode: string; materialName: string; baseUomCode: string; specification: string | null; trackSerial?: boolean }
 
 /** Only ACTIVE materials can be used in RFQs, BOQs and vendor catalogues. */
 export function MaterialPicker(p: Omit<Props, 'queryKey' | 'search'>) {
   return <EntityPicker {...p} queryKey="material" placeholder={p.placeholder ?? 'Tìm vật tư theo mã, tên, quy cách…'} emptyText="Không có vật tư đang dùng phù hợp"
     search={async q => (await materialApi.list({ search: q || undefined, status: 'ACTIVE', pageSize: 20, sort: 'materialName' })).items.map(m => ({
       id: m.id, label: `${m.materialCode} – ${m.materialName}`, sub: [m.specification, m.brandName, m.baseUomCode].filter(Boolean).join(' · '),
-      extra: { id: m.id, materialCode: m.materialCode, materialName: m.materialName, baseUomCode: m.baseUomCode, specification: m.specification } satisfies MaterialPick,
+      extra: { id: m.id, materialCode: m.materialCode, materialName: m.materialName, baseUomCode: m.baseUomCode, specification: m.specification, trackSerial: m.trackSerial } satisfies MaterialPick,
     }))} />;
 }
 

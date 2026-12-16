@@ -44,6 +44,8 @@ public sealed class StockCountsController(InventoryService svc) : ApiControllerB
 public sealed class InventoryReportsController(InventoryService svc) : ApiControllerBase
 {
     [HttpGet("balances")] public async Task<ActionResult<ApiResponse<PagedResult<BalanceItem>>>> Balances([FromQuery] BalanceQuery q) => Ok(await svc.BalancesAsync(q));
+    [HttpGet("serials")] public async Task<ActionResult<ApiResponse<PagedResult<SerialItem>>>> Serials([FromQuery] SerialQuery q) => Ok(await svc.SerialsAsync(q));
+    [HttpGet("serials/{id:long}/history")] public async Task<ActionResult<ApiResponse<IReadOnlyList<SerialMove>>>> SerialHistory(long id) => Ok(await svc.SerialHistoryAsync(id));
     [HttpGet("stock-card")] public async Task<ActionResult<ApiResponse<StockCard>>> Card([FromQuery] long warehouseId, [FromQuery] long materialId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to) =>
         Ok(await svc.StockCardAsync(warehouseId, materialId, from, to));
     [HttpGet("movement-summary")] public async Task<ActionResult<ApiResponse<IReadOnlyList<MovementSummaryRow>>>> Summary([FromQuery] long warehouseId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to) =>
