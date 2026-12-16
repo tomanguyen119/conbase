@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { ProjectProgressCard } from '../modules/construction/ProjectConstructionCards';
-import { WbsBaselinesDialog, WbsImportDialog, moveTargets, reorderBatch, subtreeDepth } from '../modules/construction/WbsBuilder';
+import { WbsBaselinesDialog, WbsImportDialog, WbsSettingsDialog, dropBatch, moveTargets, patternExample, reorderBatch, subtreeDepth } from '../modules/construction/WbsBuilder';
 import { useAuth } from '../stores/authStore';
 import type { Me } from '../types/api';
 import type { ProjectProgress, WbsCompareResult, WbsItemDto } from '../types/operations';
@@ -54,6 +54,25 @@ describe('WBS Builder helpers', () => {
   });
 });
 
+describe('V069 helpers', () => {
+  it('drops an item as the last child of the target, or at the top level, and refuses its own branch, stopped items and items with progress', () => {
+    const dig = items[1];
+    expect(dropBatch(items, dig, null)).toEqual([{ id: 2, parentId: null, sortOrder: 30 }]);
+    expect(dropBatch(items, dig, 1)).toBeNull();                       // already there
+    expect(dropBatch(items, items[0], 2)).toBeNull();                  // under its own child
+    expect(dropBatch(items, dig, 4)).toBeNull();                       // stopped
+    expect(dropBatch(items, dig, 3)).toBeNull();                       // has progress reports
+    const extra = [...items, item({ id: 6, wbsCode: '03', wbsName: 'Hoàn thiện', sortOrder: 30 })];
+    expect(dropBatch(extra, dig, 6)).toEqual([{ id: 2, parentId: 6, sortOrder: 10 }]);
+  });
+
+  it('shows what a code pattern gives for the first items of each level', () => {
+    expect(patternExample('{PROJECT}-GD{L1:00}-{L2:00}-{L3:000}')).toEqual(['DA001-GD01', 'DA001-GD01-01', 'DA001-GD01-01-001']);
+    expect(patternExample('HM{L1:0}.{L2}')).toEqual(['HM1', 'HM1.01']);
+    expect(patternExample('ABC')).toEqual([]);
+  });
+});
+
 describe('WBS Builder screens', () => {
   beforeEach(() => useAuth.setState({ me: me(['prj.wbs.manage', 'est.boq.view']), status: 'authenticated' }));
   afterEach(() => vi.restoreAllMocks());
@@ -76,6 +95,27 @@ describe('WBS Builder screens', () => {
     expect(screen.queryByRole('button', { name: 'Thêm hạng mục con của 02' })).not.toBeInTheDocument();
     const toolbar = screen.getByRole('toolbar', { name: 'Công cụ lập WBS' });
     for (const name of ['Sao chép', 'Từ BOQ', 'Nhập Excel', 'Xuất Excel', 'Lưu thành mẫu', 'Phiên bản']) expect(toolbar).toHaveTextContent(name);
+  });
+
+  it('marks a group that receives no cost and toggles it', async () => {
+    const withGroup = { ...progress, items: progress.items.map(x => (x.id === 1 ? { ...x, isCostBearing: false } : x)) };
+    const spy = mockApi({ '/api/projects/7/wbs/1/cost-bearing': withGroup, '/api/projects/7/wbs': withGroup, '/api/projects/7/progress': paged([]) });
+    mount(<ProjectProgressCard projectId={7} editable />);
+    expect(await screen.findByText('Không nhận chi phí')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cho 01 nhận chi phí' }));
+    await waitFor(() => expect(spy.mock.calls.some(([i, init]) => String(i).includes('/wbs/1/cost-bearing') && init?.body === JSON.stringify({ isCostBearing: true }))).toBe(true));
+    expect(screen.getByRole('button', { name: 'Đặt 01.01 không nhận chi phí (nhóm)' })).toBeInTheDocument();
+  });
+
+  it('edits the company code pattern with a live example', async () => {
+    const spy = mockApi({ '/api/wbs-templates/settings': { codePattern: null, updatedAt: null, updatedByName: null, rowVersion: null } });
+    mount(<WbsSettingsDialog onClose={() => {}} />);
+    const input = await screen.findByLabelText('Mẫu mã');
+    fireEvent.change(input, { target: { value: '{PROJECT}-{L1}' } });
+    expect(screen.getByText('DA001-01')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(spy.mock.calls.some(([i, init]) => String(i).includes('/wbs-templates/settings') && init?.method === 'PUT'
+      && init.body === JSON.stringify({ codePattern: '{PROJECT}-{L1}', rowVersion: null }))).toBe(true));
   });
 
   it('shows only the read-only tools without the WBS permission', async () => {

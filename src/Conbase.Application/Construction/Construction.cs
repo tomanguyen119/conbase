@@ -10,7 +10,8 @@ namespace Conbase.Application.Construction;
 
 public sealed record WbsItemDto(long Id, long? ParentId, string WbsCode, string WbsName, int Level, int SortOrder, DateOnly? PlannedStart, DateOnly? PlannedEnd,
     DateOnly? ActualStart, DateOnly? ActualEnd, decimal Weight, decimal ProgressPercent, long? ResponsibleUserId, string? ResponsibleName, bool IsMilestone,
-    bool IsLeaf, int PendingEntries, int VerifiedEntries, string? NodeType = null, string Status = "ACTIVE", string? Description = null);
+    bool IsLeaf, int PendingEntries, int VerifiedEntries, string? NodeType = null, string Status = "ACTIVE", string? Description = null,
+    bool IsCostBearing = true);
 /// <summary>
 /// Project schedule progress. Leaf WBS items take the percentage of their latest verified progress entry; parents and the project are the
 /// weight-weighted average of their children. <see cref="Reconciled"/> proves the stored figures equal that computation (phase-4 condition).

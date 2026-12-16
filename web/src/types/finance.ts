@@ -512,7 +512,7 @@ export interface LiquidationInput { place: string | null; ownerRepName: string |
 // ---- V063 cost allocation to WBS / CBS ----------------------------------------------------------------------------------------------------------------------
 export type AllocationMethod = 'VALUE' | 'RATIO' | 'QUANTITY' | 'TIME' | 'FACTOR';
 /** OWN: own split · DOCUMENT: WBS on the document · CONTRACT: the contract's split · NONE: not allocated · MIXED: lines split differently. */
-export type AllocationBasis = 'OWN' | 'DOCUMENT' | 'CONTRACT' | 'NONE' | 'MIXED';
+export type AllocationBasis = 'OWN' | 'LINE' | 'DOCUMENT' | 'CONTRACT' | 'NONE' | 'MIXED';
 export interface CostSourceDto {
   sourceType: string; sourceId: number; sourceNo: string | null; description: string | null; partnerName: string | null; posted: boolean;
   committed: number; incurred: number; unallocatedCommitted: number; unallocatedIncurred: number; basis: AllocationBasis; activeVersionNo: number | null;
@@ -525,12 +525,29 @@ export interface CostAllocationLineDto {
 export interface CostAllocationDto {
   id: number; versionNo: number; method: AllocationMethod; status: 'ACTIVE' | 'SUPERSEDED' | 'CANCELLED'; reason: string | null; createdAt: string;
   createdByName: string | null; closedAt: string | null; closedByName: string | null; lines: CostAllocationLineDto[];
+  /** V069: the document line this split is for (null = the whole document). */
+  sourceLineId?: number | null;
 }
 export interface CostSplitRow {
   stage: string; wbsItemId: number | null; wbsCode: string | null; wbsName: string | null; costCodeId: number | null; costCode: string | null; costName: string | null;
   basis: AllocationBasis; amount: number;
 }
-export interface CostSourceDetail { source: CostSourceDto; versions: CostAllocationDto[]; split: CostSplitRow[] }
+/** V069: a posted line of a cost source – what a line split can target. */
+export interface CostSourceLineDto { sourceLineId: number; description: string | null; costCode: string | null; committed: number; incurred: number; activeVersionNo: number | null }
+export interface CostSourceDetail { source: CostSourceDto; versions: CostAllocationDto[]; split: CostSplitRow[]; lines?: CostSourceLineDto[] }
+/** V069: spread cost not allocated to any WBS item (overheads) over the WBS by budget or direct cost. */
+export type CostSpreadBasis = 'BUDGET' | 'DIRECT_COST';
+export interface CostSpreadInput {
+  basis: CostSpreadBasis; sourceTypes: string[] | null; onlyIndirect: boolean; fromDate: string | null; toDate: string | null; wbsItemIds: number[] | null;
+  reason: string | null; apply: boolean;
+}
+export interface CostSpreadTarget { wbsItemId: number; wbsCode: string; wbsName: string; weight: number; percent: number }
+export interface CostSpreadSource {
+  sourceType: string; sourceId: number; sourceNo: string | null; description: string | null; amount: number; result: 'PREVIEW' | 'ALLOCATED' | 'SKIPPED'; message: string | null;
+}
+export interface CostSpreadResult {
+  applied: boolean; basis: CostSpreadBasis; targets: CostSpreadTarget[]; sources: CostSpreadSource[]; allocated: number; skipped: number; notes: string[];
+}
 export interface CostBreakdownRow {
   wbsItemId: number | null; wbsCode: string | null; wbsName: string | null; costCodeId: number | null; costCode: string | null; costName: string | null;
   committed: number; incurred: number;
@@ -548,4 +565,6 @@ export interface ProjectCostPolicyInput { missingWbsRule: MissingWbsRule; rowVer
 export interface CostAllocationLineInput { wbsItemId: number | null; costCodeId: number | null; basisValue: number; note: string | null }
 export interface CostAllocationInput {
   sourceType: string; sourceId: number; method: AllocationMethod; lines: CostAllocationLineInput[]; reason: string | null; expectedVersionNo: number | null;
+  /** V069: split one posted line only (overrides the document split for that line). */
+  sourceLineId?: number | null;
 }

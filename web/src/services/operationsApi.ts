@@ -4,7 +4,7 @@ import type {
   BalanceItem, DiaryDetail, DiscrepancyDetail, DiscrepancyInput, DiscrepancyListItem, DiscrepancyPoInfo, DiscrepancyResolveInput, DiaryInput, DiaryListItem, EquipmentDetail, EquipmentInput, EquipmentListItem, IncidentDto, InspectionDto, MovementSummaryRow, NcrDto,
   PendingReceiptItem, ProgressEntryDto, ProgressInput, ProjectProgress, SafetyDto, StockCard, StockCountDetail, StockCountListItem, StockDocDetail, StockDocInput, StockDocListItem,
   StockReconciliation, WarehouseDetail, WarehouseInput, WarehouseListItem, WbsInput, WbsBaselineDto, WbsBuildResult, WbsCompareResult, WbsCopyInput, WbsFromBoqInput,
-  WbsImportResult, WbsMoveItem, WbsTemplateDetail, WbsTemplateDto, AssetCountDetail, AssetCountInput, AssetCountLineInput, AssetCountListItem,
+  WbsImportResult, WbsMoveItem, WbsSettingDto, WbsTemplateDetail, WbsTemplateDto, AssetCountDetail, AssetCountInput, AssetCountLineInput, AssetCountListItem,
   DisposalPrintDto, DisposeInput, ResolveCountLineInput, DepreciationPreview, DepreciationRunDetail, DepreciationRunInput, DepreciationRunListItem,
 } from '../types/operations';
 
@@ -66,6 +66,11 @@ export const wbsApi = {
   templates: () => http.get<WbsTemplateDto[]>('/api/wbs-templates'),
   template: (id: number) => http.get<WbsTemplateDetail>(`/api/wbs-templates/${id}`),
   deleteTemplate: (id: number) => http.del<boolean>(`/api/wbs-templates/${id}`),
+  /** V069: the company's WBS code pattern (null = "parent code + .NN"). */
+  settings: () => http.get<WbsSettingDto>('/api/wbs-templates/settings'),
+  saveSettings: (i: { codePattern: string | null; rowVersion: string | null }) => http.put<WbsSettingDto>('/api/wbs-templates/settings', i),
+  /** V069: false = a group that does not receive cost. */
+  setCostBearing: (projectId: number, id: number, isCostBearing: boolean) => http.post<ProjectProgress>(`/api/projects/${projectId}/wbs/${id}/cost-bearing`, { isCostBearing }),
 };
 
 export const constructionApi = {

@@ -39,9 +39,10 @@ public static class CostAllocationRules
 
 public sealed record CostAllocationLineInput(long? WbsItemId, long? CostCodeId, decimal BasisValue, string? Note);
 /// <summary><c>ExpectedVersionNo</c>: the version in force the user started from (null when there was none) – a concurrent change is refused.</summary>
+/// <summary>V069 <c>SourceLineId</c>: split one line of the source only (its ledger entries); null = the whole document.</summary>
 public sealed record CostAllocationInput(string SourceType, long SourceId, string Method, IReadOnlyList<CostAllocationLineInput> Lines, string? Reason,
-    int? ExpectedVersionNo);
-public sealed record CostAllocationCancelInput(string SourceType, long SourceId, string Reason, int ExpectedVersionNo);
+    int? ExpectedVersionNo, long? SourceLineId = null);
+public sealed record CostAllocationCancelInput(string SourceType, long SourceId, string Reason, int ExpectedVersionNo, long? SourceLineId = null);
 
 public sealed record CostAllocationLineDto(long Id, long? WbsItemId, string? WbsCode, string? WbsName, long? CostCodeId, string? CostCode, string? CostName,
     decimal BasisValue, string? Note, int SortOrder);
@@ -49,6 +50,8 @@ public sealed record CostAllocationDto(long Id, int VersionNo, string Method, st
     DateTime? ClosedAt, string? ClosedByName)
 {
     public IReadOnlyList<CostAllocationLineDto> Lines { get; init; } = [];
+    /// <summary>V069: the source line this version splits (null = the whole document).</summary>
+    public long? SourceLineId { get; init; }
 }
 
 /// <summary>
@@ -60,7 +63,29 @@ public sealed record CostSourceDto(string SourceType, long SourceId, string? Sou
 
 public sealed record CostSplitRow(string Stage, long? WbsItemId, string? WbsCode, string? WbsName, long? CostCodeId, string? CostCode, string? CostName,
     string Basis, decimal Amount);
-public sealed record CostSourceDetail(CostSourceDto Source, IReadOnlyList<CostAllocationDto> Versions, IReadOnlyList<CostSplitRow> Split);
+public sealed record CostSourceDetail(CostSourceDto Source, IReadOnlyList<CostAllocationDto> Versions, IReadOnlyList<CostSplitRow> Split)
+{
+    /// <summary>V069: the posted lines of the source (what a line split can target), with the version of their own split in force.</summary>
+    public IReadOnlyList<CostSourceLineDto> Lines { get; init; } = [];
+}
+
+/// <summary>A posted line of a cost source (ledger entries grouped by source line). Amounts in the project currency.</summary>
+public sealed record CostSourceLineDto(long SourceLineId, string? Description, string? CostCode, decimal Committed, decimal Incurred, int? ActiveVersionNo);
+
+/// <summary>
+/// V069 "spread unallocated cost": every posted source of the project whose cost is entirely not allocated (optionally only of the given types, only of
+/// indirect cost codes, only posted in a date range) gets a FACTOR split over the target WBS items weighted by <c>Basis</c>: BUDGET (current budget of
+/// each item) or DIRECT_COST (incurred cost already on each item, indirect cost codes excluded). <c>Apply</c> false = preview only.
+/// </summary>
+public sealed record CostSpreadInput(string Basis, IReadOnlyList<string>? SourceTypes, bool OnlyIndirect, DateOnly? FromDate, DateOnly? ToDate,
+    IReadOnlyList<long>? WbsItemIds, string? Reason, bool Apply);
+public sealed record CostSpreadTarget(long WbsItemId, string WbsCode, string WbsName, decimal Weight, decimal Percent);
+public sealed record CostSpreadSource(string SourceType, long SourceId, string? SourceNo, string? Description, decimal Amount, string Result, string? Message);
+public sealed record CostSpreadResult(bool Applied, string Basis, IReadOnlyList<CostSpreadTarget> Targets, IReadOnlyList<CostSpreadSource> Sources,
+    int Allocated, int Skipped, IReadOnlyList<string> Notes);
+/// <summary>A source whose posted cost is entirely not allocated (candidate for spreading).</summary>
+public sealed record UnallocatedSource(string SourceType, long SourceId, string? SourceNo, string? Description, decimal Amount, bool AllIndirect,
+    DateOnly LastEntryDate);
 
 public sealed record CostBreakdownRow(long? WbsItemId, string? WbsCode, string? WbsName, long? CostCodeId, string? CostCode, string? CostName,
     decimal Committed, decimal Incurred);
@@ -85,14 +110,29 @@ public sealed class CostSourceQuery
 
 public sealed record ActiveAllocation(long Id, int VersionNo, string Method);
 
+public static class CostSpreadBases
+{
+    public const string Budget = "BUDGET", DirectCost = "DIRECT_COST";
+    public static readonly string[] All = [Budget, DirectCost];
+    public const int MaxSources = 500;
+}
+
 public interface ICostAllocationRepository
 {
     Task<IReadOnlyList<CostSourceDto>> SourcesAsync(long tenantId, long projectId, CostSourceQuery q);
     Task<CostSourceDto?> SourceAsync(long tenantId, long projectId, string sourceType, long sourceId);
     Task<IReadOnlyList<CostAllocationDto>> VersionsAsync(long projectId, string sourceType, long sourceId);
     Task<IReadOnlyList<CostSplitRow>> SplitAsync(long tenantId, long projectId, string sourceType, long sourceId);
-    Task<ActiveAllocation?> ActiveAsync(long projectId, string sourceType, long sourceId, bool forUpdate);
-    Task<int> MaxVersionAsync(long projectId, string sourceType, long sourceId);
+    /// <summary>V069: posted lines of a source (ledger entries grouped by SourceLineId) with the version of their line split in force.</summary>
+    Task<IReadOnlyList<CostSourceLineDto>> SourceLinesAsync(long tenantId, long projectId, string sourceType, long sourceId);
+    Task<ActiveAllocation?> ActiveAsync(long projectId, string sourceType, long sourceId, long? sourceLineId, bool forUpdate);
+    Task<int> MaxVersionAsync(long projectId, string sourceType, long sourceId, long? sourceLineId);
+    /// <summary>V069: posted sources whose cost (committed + incurred) is entirely not allocated to a WBS item.</summary>
+    Task<IReadOnlyList<UnallocatedSource>> UnallocatedSourcesAsync(long tenantId, long projectId);
+    /// <summary>V069: weight of each active, cost-bearing WBS item of the project for spreading – BUDGET or DIRECT_COST.</summary>
+    Task<IReadOnlyList<CostSpreadTarget>> SpreadWeightsAsync(long tenantId, long projectId, string basis);
+    /// <summary>V069: the ids among <paramref name="ids"/> that are WBS items set not to receive cost.</summary>
+    Task<IReadOnlyList<(long Id, string WbsCode)>> NonCostBearingAsync(IReadOnlyCollection<long> ids);
     Task<long> InsertAsync(long tenantId, long companyId, long projectId, CostAllocationInput input, int versionNo, long userId);
     Task InsertLineAsync(long allocationId, CostAllocationLineInput line, int sortOrder);
     Task CloseAsync(long allocationId, string status, long userId);
@@ -147,7 +187,10 @@ public sealed class CostAllocationService(ICostAllocationRepository repo, ICurre
         await ViewAsync(projectId);
         CheckType(sourceType);
         var s = await repo.SourceAsync(me.TenantId, projectId, sourceType, sourceId) ?? throw new NotFoundException("Chứng từ chi phí", sourceId);
-        return new CostSourceDetail(s, await repo.VersionsAsync(projectId, sourceType, sourceId), await repo.SplitAsync(me.TenantId, projectId, sourceType, sourceId));
+        return new CostSourceDetail(s, await repo.VersionsAsync(projectId, sourceType, sourceId), await repo.SplitAsync(me.TenantId, projectId, sourceType, sourceId))
+        {
+            Lines = await repo.SourceLinesAsync(me.TenantId, projectId, sourceType, sourceId),
+        };
     }
 
     public async Task<CostBreakdown> BreakdownAsync(long projectId)
@@ -172,6 +215,14 @@ public sealed class CostAllocationService(ICostAllocationRepository repo, ICurre
         if (reason is { Length: > 500 }) throw ValidationException.For("reason", "Lý do tối đa 500 ký tự.");
         var source = await repo.SourceAsync(me.TenantId, projectId, input.SourceType, input.SourceId)
             ?? throw ValidationException.For("sourceId", "Chứng từ không phải chi phí của dự án.");
+        CostSourceLineDto? sourceLine = null;
+        if (input.SourceLineId is { } lineId)
+        {
+            if (input.SourceType == Ledger.SourceContract)
+                throw ValidationException.For("sourceLineId", "Hợp đồng chỉ phân bổ theo cả chứng từ (nghiệm thu, phát sinh, quyết toán kế thừa phân bổ này).");
+            sourceLine = (await repo.SourceLinesAsync(me.TenantId, projectId, input.SourceType, input.SourceId)).FirstOrDefault(l => l.SourceLineId == lineId)
+                ?? throw ValidationException.For("sourceLineId", "Dòng không thuộc chứng từ hoặc chưa ghi sổ – chỉ phân bổ theo dòng sau khi chứng từ đã ghi sổ.");
+        }
 
         var lines = input.Lines.Select(l => l with { Note = string.IsNullOrWhiteSpace(l.Note) ? null : l.Note.Trim() }).ToList();
         for (var i = 0; i < lines.Count; i++)
@@ -187,7 +238,7 @@ public sealed class CostAllocationService(ICostAllocationRepository repo, ICurre
         var wbsIds = lines.Where(l => l.WbsItemId is not null).Select(l => l.WbsItemId!.Value).Distinct().ToList();
         var okWbs = (await repo.ActiveWbsOfProjectAsync(projectId, wbsIds)).ToHashSet();
         if (wbsIds.FirstOrDefault(id => !okWbs.Contains(id)) is var badWbs and > 0)
-            throw ValidationException.For("lines", $"Hạng mục WBS {badWbs} không thuộc dự án hoặc đang ngừng sử dụng.");
+            throw ValidationException.For("lines", $"Hạng mục WBS {badWbs} không thuộc dự án, đang ngừng sử dụng hoặc được đặt không nhận chi phí.");
         var codeIds = lines.Where(l => l.CostCodeId is not null).Select(l => l.CostCodeId!.Value).Distinct().ToList();
         var okCodes = (await repo.ActiveCostCodesAsync(me.TenantId, codeIds)).ToHashSet();
         if (codeIds.FirstOrDefault(id => !okCodes.Contains(id)) is var badCode and > 0)
@@ -197,26 +248,27 @@ public sealed class CostAllocationService(ICostAllocationRepository repo, ICurre
         if (input.Method == "RATIO" && total != 100m) throw ValidationException.For("lines", $"Tổng tỷ lệ phải bằng 100% (đang là {total:0.####}%).");
         if (input.Method == "VALUE")
         {
-            var amount = SourceAmount(source);
+            var amount = sourceLine is null ? SourceAmount(source) : sourceLine.Incurred != 0 ? sourceLine.Incurred : sourceLine.Committed;
             if (amount <= 0) throw ValidationException.For("method", "Chứng từ chưa có giá trị (hoặc đã hủy) – phân bổ theo tỷ lệ, khối lượng hoặc hệ số.");
-            if (total != amount) throw ValidationException.For("lines", $"Tổng giá trị phân bổ ({total:N0}) phải bằng giá trị chứng từ ({amount:N0}).");
+            if (total != amount)
+                throw ValidationException.For("lines", $"Tổng giá trị phân bổ ({total:N0}) phải bằng giá trị {(sourceLine is null ? "chứng từ" : "dòng")} ({amount:N0}).");
         }
 
         await EnsureNotSettledAsync(projectId, input.SourceType, input.SourceId, lines.Select(l => l.WbsItemId));
         var companyId = await repo.ProjectCompanyAsync(me.TenantId, projectId);
         await db.InTransactionAsync(async () =>
         {
-            var active = await repo.ActiveAsync(projectId, input.SourceType, input.SourceId, forUpdate: true);
+            var active = await repo.ActiveAsync(projectId, input.SourceType, input.SourceId, input.SourceLineId, forUpdate: true);
             if (active?.VersionNo != input.ExpectedVersionNo)
                 throw new ConflictException("Phân bổ của chứng từ vừa được người khác thay đổi. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
             if (active is not null && reason is null) throw ValidationException.For("reason", "Nhập lý do thay đổi phân bổ.");
             if (active is not null) await repo.CloseAsync(active.Id, "SUPERSEDED", me.UserId);
-            var version = await repo.MaxVersionAsync(projectId, input.SourceType, input.SourceId) + 1;
+            var version = await repo.MaxVersionAsync(projectId, input.SourceType, input.SourceId, input.SourceLineId) + 1;
             var id = await repo.InsertAsync(me.TenantId, companyId, projectId, input with { Reason = reason }, version, me.UserId);
             for (var i = 0; i < lines.Count; i++) await repo.InsertLineAsync(id, lines[i], i + 1);
             await audit.WriteAsync(active is null ? "CREATE" : "REALLOCATE", "fin.CostAllocation", id,
                 active is null ? null : new { active.Id, active.VersionNo, active.Method },
-                new { projectId, input.SourceType, input.SourceId, version, input.Method, reason, lines = lines.Select(l => new { l.WbsItemId, l.CostCodeId, l.BasisValue }) });
+                new { projectId, input.SourceType, input.SourceId, input.SourceLineId, version, input.Method, reason, lines = lines.Select(l => new { l.WbsItemId, l.CostCodeId, l.BasisValue }) });
         });
         return await SourceAsync(projectId, input.SourceType, input.SourceId);
     }
@@ -231,14 +283,84 @@ public sealed class CostAllocationService(ICostAllocationRepository repo, ICurre
         await EnsureNotSettledAsync(projectId, input.SourceType, input.SourceId, []);
         await db.InTransactionAsync(async () =>
         {
-            var active = await repo.ActiveAsync(projectId, input.SourceType, input.SourceId, forUpdate: true)
-                ?? throw new BusinessRuleException("NO_ALLOCATION", "Chứng từ không có phân bổ đang áp dụng.");
+            var active = await repo.ActiveAsync(projectId, input.SourceType, input.SourceId, input.SourceLineId, forUpdate: true)
+                ?? throw new BusinessRuleException("NO_ALLOCATION", input.SourceLineId is null ? "Chứng từ không có phân bổ đang áp dụng." : "Dòng không có phân bổ riêng đang áp dụng.");
             if (active.VersionNo != input.ExpectedVersionNo)
                 throw new ConflictException("Phân bổ của chứng từ vừa được người khác thay đổi. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
             await repo.CloseAsync(active.Id, "CANCELLED", me.UserId);
-            await audit.WriteAsync("CANCEL", "fin.CostAllocation", active.Id, new { active.VersionNo, active.Method }, new { reason });
+            await audit.WriteAsync("CANCEL", "fin.CostAllocation", active.Id, new { active.VersionNo, active.Method, input.SourceLineId }, new { reason });
         });
         return await SourceAsync(projectId, input.SourceType, input.SourceId);
+    }
+
+    /// <summary>
+    /// V069: spreads cost that is entirely not allocated (overheads, indirect cost, cost recorded without a WBS) over the project's WBS items in proportion
+    /// to their budget or their direct cost – one FACTOR split per source, made by the same rules as a split entered by hand (history, audit, settled
+    /// scopes refused). Sources already (partly) allocated are left alone. Preview first (<c>Apply</c> false); applying needs a reason.
+    /// </summary>
+    public async Task<CostSpreadResult> SpreadAsync(long projectId, CostSpreadInput input)
+    {
+        await ManageAsync(projectId);
+        if (!CostSpreadBases.All.Contains(input.Basis)) throw ValidationException.For("basis", "Cơ sở phân bổ chỉ BUDGET hoặc DIRECT_COST.");
+        foreach (var t in input.SourceTypes ?? []) CheckType(t);
+        if (input.FromDate is { } f && input.ToDate is { } t2 && t2 < f) throw ValidationException.For("toDate", "Đến ngày phải sau từ ngày.");
+        var reason = string.IsNullOrWhiteSpace(input.Reason) ? null : input.Reason.Trim();
+        if (reason is { Length: > 500 }) throw ValidationException.For("reason", "Lý do tối đa 500 ký tự.");
+        if (input.Apply && reason is null) throw ValidationException.For("reason", "Nhập lý do phân bổ chi phí chung.");
+
+        var notes = new List<string>();
+        var weights = (await repo.SpreadWeightsAsync(me.TenantId, projectId, input.Basis)).ToList();
+        if (input.WbsItemIds is { Count: > 0 } only)
+        {
+            var unknown = only.Where(id => weights.All(w => w.WbsItemId != id)).ToList();
+            if (unknown.Count > 0) notes.Add($"{unknown.Count} hạng mục được chọn không có {(input.Basis == CostSpreadBases.Budget ? "ngân sách" : "chi phí trực tiếp")} hoặc không nhận chi phí – bỏ qua.");
+            weights = weights.Where(w => only.Contains(w.WbsItemId)).ToList();
+        }
+        var scopes = await repo.SettledScopesAsync(projectId);
+        if (scopes.Any(s => s.ScopeWbsItemId is null)) throw new BusinessRuleException("WBS_SETTLED", "Chi phí dự án đã quyết toán – không phân bổ thêm.");
+        var covered = scopes.Where(s => s.CoveredWbsItemId is not null).Select(s => s.CoveredWbsItemId!.Value).ToHashSet();
+        if (weights.RemoveAll(w => covered.Contains(w.WbsItemId)) > 0) notes.Add("Hạng mục đã quyết toán chi phí không nhận phân bổ.");
+        weights = weights.Where(w => w.Weight > 0).ToList();
+        if (weights.Count == 0)
+            throw new BusinessRuleException("NO_SPREAD_TARGET", input.Basis == CostSpreadBases.Budget
+                ? "Không có hạng mục WBS nào có ngân sách hiện hành để làm cơ sở phân bổ."
+                : "Không có hạng mục WBS nào có chi phí trực tiếp để làm cơ sở phân bổ.");
+        if (weights.Count > CostAllocationRules.MaxLines) throw ValidationException.For("wbsItemIds", $"Tối đa {CostAllocationRules.MaxLines} hạng mục nhận phân bổ.");
+        var sum = weights.Sum(w => w.Weight);
+        var targets = weights.OrderBy(w => w.WbsCode, StringComparer.Ordinal)
+            .Select(w => w with { Weight = Math.Round(w.Weight, 4), Percent = Math.Round(w.Weight * 100m / sum, 2) }).ToList();
+
+        var types = input.SourceTypes is { Count: > 0 } ts ? ts.ToHashSet() : null;
+        var sources = (await repo.UnallocatedSourcesAsync(me.TenantId, projectId))
+            .Where(x => types is null || types.Contains(x.SourceType))
+            .Where(x => !input.OnlyIndirect || x.AllIndirect)
+            .Where(x => (input.FromDate is null || x.LastEntryDate >= input.FromDate) && (input.ToDate is null || x.LastEntryDate <= input.ToDate))
+            .ToList();
+        if (sources.Count > CostSpreadBases.MaxSources)
+            throw ValidationException.For("sourceTypes", $"Có {sources.Count} chứng từ – tối đa {CostSpreadBases.MaxSources} mỗi lần. Thu hẹp theo loại chứng từ hoặc khoảng ngày.");
+
+        var results = new List<CostSpreadSource>();
+        var allocated = 0;
+        foreach (var src in sources)
+        {
+            if (!input.Apply) { results.Add(new CostSpreadSource(src.SourceType, src.SourceId, src.SourceNo, src.Description, src.Amount, "PREVIEW", null)); continue; }
+            try
+            {
+                await SaveAsync(projectId, new CostAllocationInput(src.SourceType, src.SourceId, "FACTOR",
+                    targets.Select(t => new CostAllocationLineInput(t.WbsItemId, null, t.Weight, null)).ToList(),
+                    $"Phân bổ chi phí chung theo {(input.Basis == CostSpreadBases.Budget ? "ngân sách" : "chi phí trực tiếp")}: {reason}", null));
+                allocated++;
+                results.Add(new CostSpreadSource(src.SourceType, src.SourceId, src.SourceNo, src.Description, src.Amount, "ALLOCATED", null));
+            }
+            catch (Exception ex) when (ex is BusinessRuleException or ConflictException or ValidationException)
+            {
+                results.Add(new CostSpreadSource(src.SourceType, src.SourceId, src.SourceNo, src.Description, src.Amount, "SKIPPED", ex.Message));
+            }
+        }
+        if (input.Apply)
+            await audit.WriteAsync("SPREAD", "fin.CostAllocation", projectId, null,
+                new { projectId, input.Basis, input.SourceTypes, input.OnlyIndirect, input.FromDate, input.ToDate, reason, allocated, targets = targets.Count });
+        return new CostSpreadResult(input.Apply, input.Basis, targets, results, allocated, results.Count(r => r.Result == "SKIPPED"), notes);
     }
 
     /// <summary>
@@ -303,6 +425,7 @@ public sealed class CostPolicyGate(ICostAllocationRepository repo)
 {
     public async Task EnsureAsync(IReadOnlyList<LedgerPosting> postings)
     {
+        await EnsureCostBearingAsync(postings);
         await EnsureWbsAsync(postings);
         await EnsureSettlementAsync(postings);
         await EnsureBudgetAsync(postings);
@@ -364,6 +487,16 @@ public sealed class CostPolicyGate(ICostAllocationRepository repo)
                     $"Vượt tổng ngân sách dự án: ngân sách {h.Budget:N0}, đã cam kết {h.Committed:N0}, chứng từ này {total:N0}. "
                     + "Điều chỉnh ngân sách (phiên bản mới) hoặc đổi quy tắc vượt ngân sách của dự án, rồi duyệt lại.");
         }
+    }
+
+    /// <summary>V069: new cost may not be written on a WBS item set not to receive cost (a summary / heading item). Reversals pass.</summary>
+    private async Task EnsureCostBearingAsync(IReadOnlyList<LedgerPosting> postings)
+    {
+        var ids = postings.Where(p => p.Category == Ledger.Cost && p.Amount > 0 && p.WbsItemId is not null).Select(p => p.WbsItemId!.Value).Distinct().ToList();
+        if (ids.Count == 0) return;
+        if ((await repo.NonCostBearingAsync(ids)).FirstOrDefault() is { Id: > 0 } bad)
+            throw new BusinessRuleException("WBS_NOT_COST_BEARING",
+                $"Hạng mục WBS {bad.WbsCode} được đặt không nhận chi phí (hạng mục tổng hợp) – chọn hạng mục con, hoặc bật “Nhận chi phí” ở WBS Builder.");
     }
 
     private async Task<string> CodeNameAsync(long costCodeId) => await repo.CostCodeNameAsync(costCodeId) ?? costCodeId.ToString(System.Globalization.CultureInfo.InvariantCulture);

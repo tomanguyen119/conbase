@@ -72,7 +72,11 @@ export interface WbsItemDto {
   isMilestone: boolean; isLeaf: boolean; pendingEntries: number; verifiedEntries: number;
   /** V062: free label (Giai đoạn / Hạng mục / Công việc…), ACTIVE | INACTIVE, description. */
   nodeType: string | null; status: string; description: string | null;
+  /** V069: false = a group that does not receive cost (allocation and postings refused). */
+  isCostBearing?: boolean;
 }
+/** V069 company WBS settings. */
+export interface WbsSettingDto { codePattern: string | null; updatedAt: string | null; updatedByName: string | null; rowVersion: string | null }
 export interface ProjectProgress { projectId: number; progressPercent: number; computedPercent: number; reconciled: boolean; leafCount: number; verifiedEntries: number; items: WbsItemDto[] }
 export interface WbsInput { parentId: number | null; wbsCode: string; wbsName: string; sortOrder: number | null; plannedStart: string | null; plannedEnd: string | null; weight: number; responsibleUserId: number | null; isMilestone: boolean; nodeType?: string | null; description?: string | null }
 export interface ProgressEntryDto {

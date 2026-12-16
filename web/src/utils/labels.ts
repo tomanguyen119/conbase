@@ -189,7 +189,7 @@ export const ledgerSource: Record<string, string> = {
 
 // ---- V063: cost allocation to WBS / CBS ----
 export const allocationBasis: L = {
-  OWN: { label: 'Đã phân bổ', tone: 'success' }, DOCUMENT: { label: 'WBS trên chứng từ', tone: 'info' }, CONTRACT: { label: 'Theo hợp đồng', tone: 'info' },
+  OWN: { label: 'Đã phân bổ', tone: 'success' }, LINE: { label: 'Phân bổ theo dòng', tone: 'success' }, DOCUMENT: { label: 'WBS trên chứng từ', tone: 'info' }, CONTRACT: { label: 'Theo hợp đồng', tone: 'info' },
   NONE: { label: 'Chưa phân bổ', tone: 'warning' }, MIXED: { label: 'Một phần', tone: 'warning' },
 };
 export const allocationMethod: Record<string, string> = {

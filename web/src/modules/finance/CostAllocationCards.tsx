@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Plus, Split, Trash2 } from 'lucide-react';
+import { Plus, Shuffle, Split, Trash2 } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, IconButton, Input, Modal, PageLoader, Select, Textarea } from '../../design-system';
 import { LabelBadge } from '../../components/StatusBadge';
 import { useCan } from '../../hooks/usePermission';
@@ -8,7 +8,7 @@ import { Money } from './shared';
 import { useFinAction } from './hooks';
 import { costAllocationApi, financeLookupApi } from '../../services/financeApi';
 import { constructionApi } from '../../services/operationsApi';
-import type { AllocationMethod, CostSourceDetail, CostSourceDto, MissingWbsRule } from '../../types/finance';
+import type { AllocationMethod, CostSourceDetail, CostSourceDto, CostSpreadBasis, CostSpreadResult, MissingWbsRule } from '../../types/finance';
 import { P } from '../../types/permissions';
 import { fmtDateTime, fmtMoney, parseNumber } from '../../utils/format';
 import { allocationBasis, allocationMethod, allocationStatus, ledgerSource, missingWbsRule } from '../../utils/labels';
@@ -67,8 +67,14 @@ function AllocationDialog({ projectId, source, onClose }: { projectId: number; s
   const [method, setMethod] = useState<AllocationMethod>('RATIO');
   const [rows, setRows] = useState<AllocationRow[]>([]);
   const [reason, setReason] = useState('');
+  // V069: '' = the whole document; else the id of one posted line whose own split overrides the document split
+  const [lineId, setLineId] = useState('');
   const d: CostSourceDetail | undefined = detail.data;
-  const active = d?.versions.find(v => v.status === 'ACTIVE');
+  const target = lineId ? Number(lineId) : null;
+  const line = target == null ? undefined : d?.lines?.find(l => l.sourceLineId === target);
+  const active = d?.versions.find(v => v.status === 'ACTIVE' && (v.sourceLineId ?? null) === target);
+  const canSplitLines = !!d && d.source.sourceType !== 'CONTRACT' && (d.lines?.length ?? 0) > 1;
+  useLayoutEffect(() => { setLineId(''); }, [source?.sourceType, source?.sourceId]);
   useLayoutEffect(() => {
     if (!open || !d) return;
     a.setErr(undefined);
@@ -76,10 +82,10 @@ function AllocationDialog({ projectId, source, onClose }: { projectId: number; s
     setMethod(active?.method ?? 'RATIO');
     setRows(active ? active.lines.map(l => ({ wbsItemId: l.wbsItemId ? String(l.wbsItemId) : '', costCodeId: l.costCodeId ? String(l.costCodeId) : '', basis: String(l.basisValue), note: l.note ?? '' }))
       : [{ wbsItemId: '', costCodeId: '', basis: '', note: '' }]);
-  }, [open, d?.versions.length, active?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const amount = d ? sourceAmount(d.source) : 0;
+  }, [open, d?.versions.length, active?.id, lineId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const amount = !d ? 0 : line ? (line.incurred !== 0 ? line.incurred : line.committed) : sourceAmount(d.source);
   const shares = useMemo(() => allocationPreview(amount, rows.map(r => parseNumber(r.basis) ?? 0)), [amount, rows]);
-  const wbsItems = (wbs.data?.items ?? []).filter(i => i.status === 'ACTIVE');
+  const wbsItems = (wbs.data?.items ?? []).filter(i => i.status === 'ACTIVE' && i.isCostBearing !== false);
   const upd = (i: number, p: Partial<AllocationRow>) => setRows(rows.map((x, j) => (j === i ? { ...x, ...p } : x)));
 
   const save = () => {
@@ -88,14 +94,14 @@ function AllocationDialog({ projectId, source, onClose }: { projectId: number; s
     if (err) return a.setErr(err);
     if (active && !reason.trim()) return a.setErr('Nhập lý do thay đổi phân bổ.');
     void a.run(() => costAllocationApi.save(projectId, {
-      sourceType: d.source.sourceType, sourceId: d.source.sourceId, method, reason: reason.trim() || null, expectedVersionNo: active?.versionNo ?? null,
+      sourceType: d.source.sourceType, sourceId: d.source.sourceId, sourceLineId: target, method, reason: reason.trim() || null, expectedVersionNo: active?.versionNo ?? null,
       lines: rows.map(r => ({ wbsItemId: r.wbsItemId ? Number(r.wbsItemId) : null, costCodeId: r.costCodeId ? Number(r.costCodeId) : null, basisValue: parseNumber(r.basis) ?? 0, note: r.note.trim() || null })),
     }), active ? 'Đã lưu phiên bản phân bổ mới.' : 'Đã phân bổ chi phí.');
   };
   const cancel = () => {
     if (!d || !active) return;
     if (!reason.trim()) return a.setErr('Nhập lý do hủy phân bổ.');
-    void a.run(() => costAllocationApi.cancel(projectId, { sourceType: d.source.sourceType, sourceId: d.source.sourceId, reason: reason.trim(), expectedVersionNo: active.versionNo }),
+    void a.run(() => costAllocationApi.cancel(projectId, { sourceType: d.source.sourceType, sourceId: d.source.sourceId, sourceLineId: target, reason: reason.trim(), expectedVersionNo: active.versionNo }),
       'Đã hủy phân bổ.');
   };
 
@@ -133,6 +139,13 @@ function AllocationDialog({ projectId, source, onClose }: { projectId: number; s
           {canManage && (
             <fieldset className="space-y-2 rounded-lg border border-line p-3">
               <legend className="px-1 text-sm font-medium">{active ? `Phân bổ mới (thay phiên bản ${active.versionNo})` : 'Phân bổ'}</legend>
+              {canSplitLines && (
+                <Field label="Áp dụng cho" hint="Phân bổ riêng một dòng sẽ thay phân bổ chung của chứng từ cho dòng đó; các dòng khác vẫn theo phân bổ chung.">
+                  <Select value={lineId} onChange={e => setLineId(e.target.value)}>
+                    <option value="">Cả chứng từ</option>
+                    {d.lines!.map(l => <option key={l.sourceLineId} value={l.sourceLineId}>
+                      {`Dòng: ${l.description ?? `#${l.sourceLineId}`} – ${fmtMoney(l.incurred !== 0 ? l.incurred : l.committed)}${l.activeVersionNo ? ` (đã phân bổ riêng v${l.activeVersionNo})` : ''}`}</option>)}
+                  </Select></Field>)}
               <Field label="Phương pháp"><Select value={method} onChange={e => setMethod(e.target.value as AllocationMethod)}>
                 {Object.entries(allocationMethod).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
               <div className="hidden gap-2 text-sm font-medium text-ink-muted md:grid md:grid-cols-[1fr_1fr_9rem_9rem_2.5rem]">
@@ -159,6 +172,7 @@ function AllocationDialog({ projectId, source, onClose }: { projectId: number; s
               <ul className="divide-y divide-line rounded-lg border border-line text-sm">{d.versions.map(v => (
                 <li key={v.id} className="px-3 py-2">
                   <div className="flex flex-wrap items-center gap-2"><span className="font-medium">Phiên bản {v.versionNo}</span><LabelBadge map={allocationStatus} status={v.status} />
+                    {v.sourceLineId != null && <Badge>{`Dòng: ${d.lines?.find(l => l.sourceLineId === v.sourceLineId)?.description ?? `#${v.sourceLineId}`}`}</Badge>}
                     <span className="text-ink-muted">{allocationMethod[v.method]} · {fmtDateTime(v.createdAt)}{v.createdByName ? ` · ${v.createdByName}` : ''}</span></div>
                   {v.reason && <p className="text-ink-muted">Lý do: {v.reason}</p>}
                   <p className="text-ink-muted">{v.lines.map(l => `${l.wbsCode ?? '—'}${l.costCode ? ` / ${l.costCode}` : ''}: ${l.basisValue}`).join(' · ')}</p>
@@ -169,11 +183,89 @@ function AllocationDialog({ projectId, source, onClose }: { projectId: number; s
   );
 }
 
+const spreadResult: Record<string, string> = { PREVIEW: 'Sẽ phân bổ', ALLOCATED: 'Đã phân bổ', SKIPPED: 'Bỏ qua' };
+
+/**
+ * V069: spreads cost not allocated to any WBS item (overheads, indirect cost, cost recorded without WBS) over the WBS items in proportion to their
+ * current budget or their direct cost. Always a preview first; applying writes one FACTOR split per document (history kept, can be changed later).
+ */
+export function CostSpreadDialog({ projectId, open, onClose }: { projectId: number; open: boolean; onClose: () => void }) {
+  const a = useFinAction();
+  const [basis, setBasis] = useState<CostSpreadBasis>('BUDGET');
+  const [onlyIndirect, setOnlyIndirect] = useState(false);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [reason, setReason] = useState('');
+  const [result, setResult] = useState<CostSpreadResult | null>(null);
+  useLayoutEffect(() => { if (open) { setResult(null); setReason(''); a.setErr(undefined); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const input = (apply: boolean) => ({ basis, sourceTypes: null, onlyIndirect, fromDate: from || null, toDate: to || null, wbsItemIds: null, reason: reason.trim() || null, apply });
+  const preview = async () => {
+    a.setErr(undefined);
+    try { setResult(await costAllocationApi.spread(projectId, input(false))); } catch (e) { a.setErr(e instanceof Error ? e.message : String(e)); setResult(null); }
+  };
+  const apply = async () => {
+    if (!reason.trim()) return a.setErr('Nhập lý do phân bổ chi phí chung.');
+    const r = await a.run(() => costAllocationApi.spread(projectId, input(true)), 'Đã phân bổ chi phí chung.');
+    if (r) setResult(r);
+  };
+  const changed = () => setResult(null);
+  return (
+    <Modal open={open} onClose={onClose} size="xl" title="Phân bổ chi phí chung"
+      description="Chia chi phí chưa phân bổ WBS (chi phí chung, gián tiếp, chi phí ghi nhận không có WBS) cho các hạng mục theo ngân sách hoặc chi phí trực tiếp. Chỉ các chứng từ chưa phân bổ phần nào; mỗi chứng từ được lưu thành một phiên bản phân bổ có thể sửa / hủy sau."
+      footer={<>
+        <Button variant="secondary" onClick={onClose}>Đóng</Button>
+        <Button variant="secondary" loading={a.busy} onClick={() => void preview()}>Xem trước</Button>
+        <Button loading={a.busy} disabled={!result || result.applied || result.sources.length === 0} onClick={() => void apply()}>Phân bổ</Button></>}>
+      <div className="space-y-4">
+        {a.err && <Alert tone="danger">{a.err}</Alert>}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Cơ sở phân bổ"><Select value={basis} onChange={e => { setBasis(e.target.value as CostSpreadBasis); changed(); }}>
+            <option value="BUDGET">Theo ngân sách hiện hành của hạng mục</option><option value="DIRECT_COST">Theo chi phí trực tiếp đã thực hiện</option></Select></Field>
+          <label className="flex items-center gap-2 self-end pb-2 text-sm">
+            <input type="checkbox" className="h-4 w-4" checked={onlyIndirect} onChange={e => { setOnlyIndirect(e.target.checked); changed(); }} />Chỉ chứng từ có mã chi phí gián tiếp</label>
+          <Field label="Ghi sổ từ ngày"><Input type="date" value={from} onChange={e => { setFrom(e.target.value); changed(); }} /></Field>
+          <Field label="Đến ngày"><Input type="date" value={to} onChange={e => { setTo(e.target.value); changed(); }} /></Field>
+        </div>
+        <Field label="Lý do" required hint="Bắt buộc khi phân bổ; ghi vào lịch sử phân bổ của từng chứng từ.">
+          <Textarea value={reason} maxLength={500} onChange={e => setReason(e.target.value)} /></Field>
+        {result && (
+          <div className="space-y-3">
+            {result.notes.map((n, i) => <Alert key={i} tone="info">{n}</Alert>)}
+            {result.applied && <Alert tone="success">{`Đã phân bổ ${result.allocated} chứng từ${result.skipped ? `, bỏ qua ${result.skipped}` : ''}.`}</Alert>}
+            <div className="overflow-x-auto"><table className="w-full text-sm">
+              <caption className="mb-1 text-left font-medium">Hạng mục nhận phân bổ</caption>
+              <thead className="bg-slate-50 text-left text-ink-muted"><tr><th scope="col" className="px-3 py-2">Hạng mục WBS</th>
+                <th scope="col" className="px-3 py-2 text-right">{basis === 'BUDGET' ? 'Ngân sách' : 'Chi phí trực tiếp'}</th><th scope="col" className="px-3 py-2 text-right">Tỷ lệ</th></tr></thead>
+              <tbody>{result.targets.map(t => (
+                <tr key={t.wbsItemId} className="border-t border-line"><td className="px-3 py-2">{t.wbsCode} – {t.wbsName}</td>
+                  <td className="px-3 py-2 text-right"><Money v={t.weight} /></td><td className="px-3 py-2 text-right tabular-nums">{t.percent.toLocaleString('vi-VN')}%</td></tr>))}</tbody>
+            </table></div>
+            {result.sources.length === 0 ? <EmptyState title="Không có chứng từ chi phí chưa phân bổ phù hợp điều kiện" /> : (
+              <div className="overflow-x-auto"><table className="w-full text-sm">
+                <caption className="mb-1 text-left font-medium">Chứng từ ({result.sources.length})</caption>
+                <thead className="bg-slate-50 text-left text-ink-muted"><tr><th scope="col" className="px-3 py-2">Chứng từ</th>
+                  <th scope="col" className="px-3 py-2 text-right">Số tiền</th><th scope="col" className="px-3 py-2">Kết quả</th></tr></thead>
+                <tbody>{result.sources.map(x => (
+                  <tr key={`${x.sourceType}-${x.sourceId}`} className="border-t border-line">
+                    <td className="px-3 py-2"><span className="font-medium">{`${ledgerSource[x.sourceType] ?? x.sourceType} ${x.sourceNo ?? `#${x.sourceId}`}`}</span>
+                      {x.description && <span className="block text-xs text-ink-muted">{x.description}</span>}</td>
+                    <td className="px-3 py-2 text-right"><Money v={x.amount} /></td>
+                    <td className="px-3 py-2"><Badge tone={x.result === 'SKIPPED' ? 'warning' : x.result === 'ALLOCATED' ? 'success' : 'info'}>{spreadResult[x.result]}</Badge>
+                      {x.message && <span className="block text-xs text-ink-muted">{x.message}</span>}</td>
+                  </tr>))}</tbody>
+              </table></div>)}
+          </div>)}
+      </div>
+    </Modal>
+  );
+}
+
 /** Cost documents of the project and how each is split over WBS items (own split, WBS on the document, the contract's split, or none). */
 export function ProjectCostAllocationCard({ projectId }: { projectId: number }) {
   const canManage = useCan(P.fin.budgetManage);
   const [onlyUnallocated, setOnlyUnallocated] = useState(false);
   const [open, setOpen] = useState<CostSourceDto | null>(null);
+  const [spread, setSpread] = useState(false);
   const list = useQuery({ queryKey: ['cost-sources', projectId, onlyUnallocated], queryFn: () => costAllocationApi.sources(projectId, onlyUnallocated) });
   const policy = useQuery({ queryKey: ['cost-policy', projectId], queryFn: () => costAllocationApi.policy(projectId) });
   const pol = useFinAction();
@@ -182,8 +274,10 @@ export function ProjectCostAllocationCard({ projectId }: { projectId: number }) 
   const rule = policy.data?.missingWbsRule ?? 'WARN';
   return (
     <Card>
-      <CardHeader title="Phân bổ chi phí theo WBS" actions={<label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" className="h-4 w-4" checked={onlyUnallocated} onChange={e => setOnlyUnallocated(e.target.checked)} />Chỉ chứng từ chưa phân bổ</label>} />
+      <CardHeader title="Phân bổ chi phí theo WBS" actions={<div className="flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" className="h-4 w-4" checked={onlyUnallocated} onChange={e => setOnlyUnallocated(e.target.checked)} />Chỉ chứng từ chưa phân bổ</label>
+        {canManage && <Button size="sm" variant="secondary" icon={<Shuffle className="h-4 w-4" />} onClick={() => setSpread(true)}>Phân bổ chi phí chung</Button>}</div>} />
       <CardBody className="space-y-3">
         {pol.err && <Alert tone="danger">{pol.err}</Alert>}
         <Field label="Khi chi phí chưa có WBS" hint={rule === 'BLOCK' ? 'Đơn hàng, hợp đồng, nghiệm thu, hóa đơn, phiếu chi phí, phiếu kho phải có WBS (trên chứng từ hoặc phân bổ) trước khi duyệt / ghi sổ.' : undefined}>
@@ -214,6 +308,7 @@ export function ProjectCostAllocationCard({ projectId }: { projectId: number }) 
               </tr>))}</tbody>
           </table></div>)}
       <AllocationDialog projectId={projectId} source={open} onClose={() => setOpen(null)} />
+      {canManage && <CostSpreadDialog projectId={projectId} open={spread} onClose={() => setSpread(false)} />}
     </Card>
   );
 }

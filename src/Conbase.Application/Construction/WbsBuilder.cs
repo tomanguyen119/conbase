@@ -19,6 +19,10 @@ public sealed record WbsMoveItem(long Id, long? ParentId, int SortOrder);
 public sealed record WbsMoveInput(IReadOnlyList<WbsMoveItem> Items);
 public sealed record WbsStatusInput(string Status);
 public sealed record WbsNextCode(string Code);
+/// <summary>V069: company WBS settings – <c>CodePattern</c> null = suggestion "parent code + .NN".</summary>
+public sealed record WbsSettingDto(string? CodePattern, DateTime? UpdatedAt, string? UpdatedByName, string? RowVersion);
+public sealed record WbsSettingInput(string? CodePattern, string? RowVersion);
+public sealed record WbsCostBearingInput(bool IsCostBearing);
 
 /// <summary>Copy a tree into the project: from another project (SourceProjectId) or from a company template (TemplateId); CodePrefix is put in front of every
 /// copied code; TargetParentId = the item the tree goes under (null = top level).</summary>
@@ -51,6 +55,12 @@ public interface IWbsBuilderRepository
     Task SetStatusAsync(long projectId, IReadOnlyCollection<long> ids, string status, long userId);
     Task MoveAsync(long id, long? parentId, int sortOrder, long userId);
     Task UpdateAttributesAsync(long id, WbsNode n, long userId);
+    Task SetCostBearingAsync(long projectId, long id, bool isCostBearing, long userId);
+    Task<bool?> CostBearingAsync(long projectId, long id);
+    /// <summary>Code of the project and the WBS code pattern of the company that owns it (null when none is set).</summary>
+    Task<(string ProjectCode, string? CodePattern)> ProjectPatternAsync(long projectId);
+    Task<WbsSettingDto> SettingAsync(long tenantId, long companyId);
+    Task<bool> SaveSettingAsync(long tenantId, long companyId, string? pattern, byte[]? rowVersion, long userId);
 
     Task<(long ProjectId, long CompanyId, string Status)?> BoqAsync(long tenantId, long boqId);
     Task<IReadOnlyList<BoqLineForWbs>> BoqLinesAsync(long boqId);
@@ -93,7 +103,57 @@ public sealed class WbsBuilderService(ConstructionService construction, IConstru
     {
         await construction.ProjectAccessAsync(projectId, Permissions.Project.View);
         var nodes = await wbs.NodesAsync(projectId);
+        // the pattern of the company that owns the project (not of the company the user is working in)
+        var (projectCode, pattern) = await wbs.ProjectPatternAsync(projectId);
+        if (pattern is not null && WbsCodePattern.Suggest(pattern, projectCode ?? "", nodes, parentId) is { } byPattern)
+            return new WbsNextCode(byPattern);
         return new WbsNextCode(SuggestCode(nodes, parentId));
+    }
+
+    // ------------------------------------------------------------------ V069 settings and "receives cost"
+    public async Task<WbsSettingDto> SettingAsync()
+    {
+        await authz.EnsurePermissionAsync(Permissions.Construction.WbsManage);
+        return await wbs.SettingAsync(me.TenantId, me.CompanyId);
+    }
+
+    /// <summary>Saves the company's WBS code pattern (null / empty = back to "parent code + .NN"). Existing codes are never renamed.</summary>
+    public async Task<WbsSettingDto> SaveSettingAsync(WbsSettingInput input)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Construction.WbsManage);
+        var pattern = string.IsNullOrWhiteSpace(input.CodePattern) ? null : input.CodePattern.Trim();
+        if (pattern is not null && WbsCodePattern.Validate(pattern) is { } err) throw ValidationException.For("codePattern", err);
+        byte[]? rv = null;
+        if (!string.IsNullOrEmpty(input.RowVersion))
+        {
+            try { rv = Convert.FromBase64String(input.RowVersion); }
+            catch (FormatException) { throw ValidationException.For("rowVersion", "Phiên bản dữ liệu không hợp lệ."); }
+        }
+        var before = await wbs.SettingAsync(me.TenantId, me.CompanyId);
+        await db.InTransactionAsync(async () =>
+        {
+            if (!await wbs.SaveSettingAsync(me.TenantId, me.CompanyId, pattern, rv, me.UserId))
+                throw new ConflictException("Thiết lập WBS vừa được người khác cập nhật. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
+            await audit.WriteAsync("UPDATE", "prj.WbsSetting", me.CompanyId, new { before.CodePattern }, new { CodePattern = pattern });
+        });
+        return await wbs.SettingAsync(me.TenantId, me.CompanyId);
+    }
+
+    /// <summary>
+    /// Sets whether an item receives cost. Off = a summary / heading item: cost allocations and documents may no longer put cost on it (cost already
+    /// recorded on it stays and still shows; move it with a new allocation if needed).
+    /// </summary>
+    public async Task<ProjectProgress> SetCostBearingAsync(long projectId, long id, WbsCostBearingInput input)
+    {
+        await OpenAsync(projectId);
+        var current = await wbs.CostBearingAsync(projectId, id) ?? throw new NotFoundException("Hạng mục WBS", id);
+        if (current != input.IsCostBearing)
+            await db.InTransactionAsync(async () =>
+            {
+                await wbs.SetCostBearingAsync(projectId, id, input.IsCostBearing, me.UserId);
+                await audit.WriteAsync("UPDATE", "prj.WbsItem", id, new { IsCostBearing = current }, new { input.IsCostBearing });
+            });
+        return await construction.BuildProgressAsync(projectId);
     }
 
     internal static string SuggestCode(IReadOnlyList<WbsNode> nodes, long? parentId)

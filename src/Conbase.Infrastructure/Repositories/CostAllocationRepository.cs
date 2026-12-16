@@ -86,7 +86,9 @@ public sealed class CostAllocationRepository(IDbSession db) : RepositoryBase(db)
             LEFT JOIN fa ON fa.SourceType = s.SourceType AND fa.SourceId = s.SourceId
             LEFT JOIN cand ON cand.SourceType = s.SourceType AND cand.SourceId = s.SourceId
             LEFT JOIN fin.CostAllocation act ON act.ProjectId = @projectId AND act.SourceType = s.SourceType AND act.SourceId = s.SourceId AND act.Status = N'ACTIVE'
+                                              AND act.SourceLineId IS NULL
             LEFT JOIN fin.CostAllocation inh ON inh.ProjectId = @projectId AND inh.SourceType = N'CONTRACT' AND inh.SourceId = cand.ContractId AND inh.Status = N'ACTIVE'
+                                              AND inh.SourceLineId IS NULL
             WHERE led.SourceId IS NULL OR led.Committed <> 0 OR led.Incurred <> 0 OR act.Id IS NOT NULL
         )
         SELECT e.SourceType, e.SourceId, {LedgerRepository.SourceNo} AS SourceNo, e.Description, pa.PartnerName, e.Posted, e.Committed, e.Incurred,
@@ -115,17 +117,18 @@ public sealed class CostAllocationRepository(IDbSession db) : RepositoryBase(db)
             new { tenantId, projectId, types = CostAllocationRules.SourceTypes, sourceType, sourceId });
 
     private sealed record VersionRow(long Id, int VersionNo, string Method, string Status, string? Reason, DateTime CreatedAt, string? CreatedByName,
-        DateTime? ClosedAt, string? ClosedByName);
+        DateTime? ClosedAt, string? ClosedByName, long? SourceLineId);
     private sealed record LineRow(long AllocationId, long Id, long? WbsItemId, string? WbsCode, string? WbsName, long? CostCodeId, string? CostCode,
         string? CostName, decimal BasisValue, string? Note, int SortOrder);
 
     public async Task<IReadOnlyList<CostAllocationDto>> VersionsAsync(long projectId, string sourceType, long sourceId)
     {
         using var grid = await MultiAsync("""
-            SELECT a.Id, a.VersionNo, a.Method, a.Status, a.Reason, a.CreatedAt, cu.FullName AS CreatedByName, a.ClosedAt, xu.FullName AS ClosedByName
+            SELECT a.Id, a.VersionNo, a.Method, a.Status, a.Reason, a.CreatedAt, cu.FullName AS CreatedByName, a.ClosedAt, xu.FullName AS ClosedByName,
+                   a.SourceLineId
             FROM fin.CostAllocation a LEFT JOIN core.AppUser cu ON cu.Id = a.CreatedBy LEFT JOIN core.AppUser xu ON xu.Id = a.ClosedBy
             WHERE a.ProjectId = @projectId AND a.SourceType = @sourceType AND a.SourceId = @sourceId
-            ORDER BY a.VersionNo DESC;
+            ORDER BY CASE WHEN a.SourceLineId IS NULL THEN 0 ELSE 1 END, a.SourceLineId, a.VersionNo DESC;
             SELECT l.AllocationId, l.Id, l.WbsItemId, w.WbsCode, w.WbsName, l.CostCodeId, cc.CostCode, cc.CostName, l.BasisValue, l.Note, l.SortOrder
             FROM fin.CostAllocationLine l JOIN fin.CostAllocation a ON a.Id = l.AllocationId
             LEFT JOIN prj.WbsItem w ON w.Id = l.WbsItemId LEFT JOIN est.CostCode cc ON cc.Id = l.CostCodeId
@@ -138,6 +141,7 @@ public sealed class CostAllocationRepository(IDbSession db) : RepositoryBase(db)
         {
             Lines = lines[v.Id].Select(l => new CostAllocationLineDto(l.Id, l.WbsItemId, l.WbsCode, l.WbsName, l.CostCodeId, l.CostCode, l.CostName,
                 l.BasisValue, l.Note, l.SortOrder)).ToList(),
+            SourceLineId = v.SourceLineId,
         }).ToList();
     }
 
@@ -153,24 +157,83 @@ public sealed class CostAllocationRepository(IDbSession db) : RepositoryBase(db)
             ORDER BY f.Stage, w.WbsCode, cc.CostCode
             """, new { tenantId, projectId, sourceType, sourceId })).ToList();
 
-    public Task<ActiveAllocation?> ActiveAsync(long projectId, string sourceType, long sourceId, bool forUpdate) =>
+    public Task<ActiveAllocation?> ActiveAsync(long projectId, string sourceType, long sourceId, long? sourceLineId, bool forUpdate) =>
         FirstAsync<ActiveAllocation?>($"""
             SELECT a.Id, a.VersionNo, a.Method FROM fin.CostAllocation a {(forUpdate ? "WITH (UPDLOCK, HOLDLOCK)" : "")}
             WHERE a.ProjectId = @projectId AND a.SourceType = @sourceType AND a.SourceId = @sourceId AND a.Status = N'ACTIVE'
-            """, new { projectId, sourceType, sourceId });
+              AND EXISTS (SELECT a.SourceLineId INTERSECT SELECT @sourceLineId)
+            """, new { projectId, sourceType, sourceId, sourceLineId });
 
-    public Task<int> MaxVersionAsync(long projectId, string sourceType, long sourceId) =>
+    public Task<int> MaxVersionAsync(long projectId, string sourceType, long sourceId, long? sourceLineId) =>
         ScalarAsync<int>("""
             SELECT ISNULL(MAX(VersionNo), 0) FROM fin.CostAllocation WITH (UPDLOCK, HOLDLOCK)
             WHERE ProjectId = @projectId AND SourceType = @sourceType AND SourceId = @sourceId
-            """, new { projectId, sourceType, sourceId });
+              AND EXISTS (SELECT SourceLineId INTERSECT SELECT @sourceLineId)
+            """, new { projectId, sourceType, sourceId, sourceLineId });
+
+    public async Task<IReadOnlyList<CostSourceLineDto>> SourceLinesAsync(long tenantId, long projectId, string sourceType, long sourceId) =>
+        (await QueryAsync<CostSourceLineDto>("""
+            SELECT l.SourceLineId, MIN(l.Description) AS Description, MIN(cc.CostCode) AS CostCode,
+                   SUM(CASE WHEN l.Stage = N'COMMITTED' THEN l.Amount ELSE 0 END) AS Committed,
+                   SUM(CASE WHEN l.Stage = N'INCURRED' THEN l.Amount ELSE 0 END) AS Incurred,
+                   (SELECT a.VersionNo FROM fin.CostAllocation a WHERE a.ProjectId = @projectId AND a.SourceType = @sourceType AND a.SourceId = @sourceId
+                      AND a.SourceLineId = l.SourceLineId AND a.Status = N'ACTIVE') AS ActiveVersionNo
+            FROM fin.ProjectLedger l LEFT JOIN est.CostCode cc ON cc.Id = l.CostCodeId
+            WHERE l.TenantId = @tenantId AND l.ProjectId = @projectId AND l.SourceType = @sourceType AND l.SourceId = @sourceId
+              AND l.Category = N'COST' AND l.Stage IN (N'COMMITTED', N'INCURRED') AND l.SourceLineId IS NOT NULL
+            GROUP BY l.SourceLineId
+            HAVING SUM(l.Amount) <> 0
+            ORDER BY l.SourceLineId
+            """, new { tenantId, projectId, sourceType, sourceId })).ToList();
+
+    public async Task<IReadOnlyList<UnallocatedSource>> UnallocatedSourcesAsync(long tenantId, long projectId) =>
+        (await QueryAsync<UnallocatedSource>($"""
+            {Decimals}
+            WITH f AS (
+                SELECT f.SourceType, f.SourceId, MIN(f.SourceLineId) AS SourceLineId, SUM(f.Amount) AS Amount, MAX(f.EntryDate) AS LastEntryDate,
+                       SUM(CASE WHEN f.WbsItemId IS NULL THEN f.Amount ELSE 0 END) AS Unallocated,
+                       MIN(CASE WHEN cc.CostBehavior = N'INDIRECT' THEN 1 ELSE 0 END) AS AllIndirect,
+                       SUM(CASE WHEN f.Basis = N'NONE' THEN 0 ELSE 1 END) AS Split
+                FROM fin.fn_ProjectCostAllocated(@tenantId, @projectId, @dec) f LEFT JOIN est.CostCode cc ON cc.Id = f.CostCodeId
+                WHERE f.SourceType IN @types
+                GROUP BY f.SourceType, f.SourceId)
+            SELECT e.SourceType, e.SourceId, {LedgerRepository.SourceNo} AS SourceNo,
+                   (SELECT TOP 1 l.Description FROM fin.ProjectLedger l WHERE l.ProjectId = @projectId AND l.SourceType = e.SourceType AND l.SourceId = e.SourceId
+                    ORDER BY l.Id) AS Description,
+                   e.Amount, CAST(e.AllIndirect AS bit) AS AllIndirect, e.LastEntryDate
+            FROM f e
+            WHERE e.Split = 0 AND e.Amount <> 0 AND e.Unallocated = e.Amount
+            ORDER BY e.LastEntryDate, e.SourceType, e.SourceId
+            """, new { tenantId, projectId, types = CostAllocationRules.SourceTypes })).ToList();
+
+    public async Task<IReadOnlyList<CostSpreadTarget>> SpreadWeightsAsync(long tenantId, long projectId, string basis) =>
+        (await QueryAsync<CostSpreadTarget>(basis == CostSpreadBases.Budget ? """
+            SELECT w.Id AS WbsItemId, w.WbsCode, w.WbsName, SUM(l.Amount) AS Weight, CAST(0 AS decimal(9,2)) AS [Percent]
+            FROM fin.BudgetLine l JOIN fin.Budget b ON b.Id = l.BudgetId JOIN prj.WbsItem w ON w.Id = l.WbsItemId
+            WHERE b.TenantId = @tenantId AND b.ProjectId = @projectId AND b.IsCurrent = 1 AND b.IsDeleted = 0
+              AND w.ProjectId = @projectId AND w.Status = N'ACTIVE' AND w.IsCostBearing = 1
+            GROUP BY w.Id, w.WbsCode, w.WbsName
+            HAVING SUM(l.Amount) > 0
+            """ : $"""
+            {Decimals}
+            SELECT w.Id AS WbsItemId, w.WbsCode, w.WbsName, SUM(f.Amount) AS Weight, CAST(0 AS decimal(9,2)) AS [Percent]
+            FROM fin.fn_ProjectCostAllocated(@tenantId, @projectId, @dec) f JOIN prj.WbsItem w ON w.Id = f.WbsItemId
+            LEFT JOIN est.CostCode cc ON cc.Id = f.CostCodeId
+            WHERE f.Stage = N'INCURRED' AND ISNULL(cc.CostBehavior, N'DIRECT') <> N'INDIRECT' AND w.Status = N'ACTIVE' AND w.IsCostBearing = 1
+            GROUP BY w.Id, w.WbsCode, w.WbsName
+            HAVING SUM(f.Amount) > 0
+            """, new { tenantId, projectId })).ToList();
+
+    public async Task<IReadOnlyList<(long Id, string WbsCode)>> NonCostBearingAsync(IReadOnlyCollection<long> ids) =>
+        ids.Count == 0 ? [] : (await QueryAsync<(long Id, string WbsCode)>("SELECT Id, WbsCode FROM prj.WbsItem WHERE IsCostBearing = 0 AND Id IN @ids",
+            new { ids })).ToList();
 
     public Task<long> InsertAsync(long tenantId, long companyId, long projectId, CostAllocationInput input, int versionNo, long userId) =>
         ScalarAsync<long>("""
-            INSERT fin.CostAllocation(TenantId, CompanyId, ProjectId, SourceType, SourceId, VersionNo, Method, Reason, CreatedBy)
+            INSERT fin.CostAllocation(TenantId, CompanyId, ProjectId, SourceType, SourceId, SourceLineId, VersionNo, Method, Reason, CreatedBy)
             OUTPUT INSERTED.Id
-            VALUES (@tenantId, @companyId, @projectId, @SourceType, @SourceId, @versionNo, @Method, @Reason, @userId)
-            """, new { tenantId, companyId, projectId, input.SourceType, input.SourceId, versionNo, input.Method, input.Reason, userId });
+            VALUES (@tenantId, @companyId, @projectId, @SourceType, @SourceId, @SourceLineId, @versionNo, @Method, @Reason, @userId)
+            """, new { tenantId, companyId, projectId, input.SourceType, input.SourceId, input.SourceLineId, versionNo, input.Method, input.Reason, userId });
 
     public Task InsertLineAsync(long allocationId, CostAllocationLineInput line, int sortOrder) =>
         ExecAsync("""
@@ -184,7 +247,7 @@ public sealed class CostAllocationRepository(IDbSession db) : RepositoryBase(db)
             """, new { allocationId, status, userId });
 
     public async Task<IReadOnlyList<long>> ActiveWbsOfProjectAsync(long projectId, IReadOnlyCollection<long> ids) =>
-        ids.Count == 0 ? [] : (await QueryAsync<long>("SELECT Id FROM prj.WbsItem WHERE ProjectId = @projectId AND Status = N'ACTIVE' AND Id IN @ids",
+        ids.Count == 0 ? [] : (await QueryAsync<long>("SELECT Id FROM prj.WbsItem WHERE ProjectId = @projectId AND Status = N'ACTIVE' AND IsCostBearing = 1 AND Id IN @ids",
             new { projectId, ids })).ToList();
 
     public async Task<IReadOnlyList<long>> ActiveCostCodesAsync(long tenantId, IReadOnlyCollection<long> ids) =>
@@ -287,9 +350,9 @@ public sealed class CostAllocationRepository(IDbSession db) : RepositoryBase(db)
                 WHEN N'VARIATION' THEN (SELECT ContractId FROM ctr.Variation WHERE Id = @sourceId)
                 WHEN N'SETTLEMENT' THEN (SELECT ContractId FROM acp.FinalSettlement WHERE Id = @sourceId) END;
             DECLARE @own bigint = (SELECT Id FROM fin.CostAllocation WHERE ProjectId = @projectId AND SourceType = @sourceType AND SourceId = @sourceId
-                                    AND Status = N'ACTIVE');
+                                    AND Status = N'ACTIVE' AND SourceLineId IS NULL);
             DECLARE @use bigint = ISNULL(@own, (SELECT Id FROM fin.CostAllocation WHERE @contractId IS NOT NULL AND ProjectId = @projectId
-                                                  AND SourceType = N'CONTRACT' AND SourceId = @contractId AND Status = N'ACTIVE'));
+                                                  AND SourceType = N'CONTRACT' AND SourceId = @contractId AND Status = N'ACTIVE' AND SourceLineId IS NULL));
             SELECT CASE WHEN @use IS NOT NULL AND NOT EXISTS (SELECT 1 FROM fin.CostAllocationLine WHERE AllocationId = @use AND WbsItemId IS NULL)
                         THEN 1 ELSE 0 END;
             """, new { projectId, sourceType, sourceId }) == 1;
@@ -317,10 +380,12 @@ public sealed class CostAllocationRepository(IDbSession db) : RepositoryBase(db)
                 WHEN N'ACCEPTANCE' THEN (SELECT ContractId FROM acp.Acceptance WHERE Id = @sourceId)
                 WHEN N'VARIATION' THEN (SELECT ContractId FROM ctr.Variation WHERE Id = @sourceId)
                 WHEN N'SETTLEMENT' THEN (SELECT ContractId FROM acp.FinalSettlement WHERE Id = @sourceId) END;
-            SELECT N'OWN' AS Kind, l.WbsItemId FROM fin.CostAllocation a JOIN fin.CostAllocationLine l ON l.AllocationId = a.Id
+            SELECT CASE WHEN a.SourceLineId IS NULL THEN N'OWN' ELSE N'LINE' END AS Kind, l.WbsItemId
+            FROM fin.CostAllocation a JOIN fin.CostAllocationLine l ON l.AllocationId = a.Id
             WHERE a.ProjectId = @projectId AND a.SourceType = @sourceType AND a.SourceId = @sourceId AND a.Status = N'ACTIVE'
             UNION ALL
             SELECT N'CONTRACT', l.WbsItemId FROM fin.CostAllocation a JOIN fin.CostAllocationLine l ON l.AllocationId = a.Id
-            WHERE @contractId IS NOT NULL AND a.ProjectId = @projectId AND a.SourceType = N'CONTRACT' AND a.SourceId = @contractId AND a.Status = N'ACTIVE';
+            WHERE @contractId IS NOT NULL AND a.ProjectId = @projectId AND a.SourceType = N'CONTRACT' AND a.SourceId = @contractId AND a.Status = N'ACTIVE'
+              AND a.SourceLineId IS NULL;
             """, new { projectId, sourceType, sourceId })).ToList();
 }

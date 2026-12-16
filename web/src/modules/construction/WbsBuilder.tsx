@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, Download, FileSpreadsheet, GitCompare, History, ListTree, Save, Trash2, Upload } from 'lucide-react';
+import { Copy, Download, FileSpreadsheet, GitCompare, Hash, History, ListTree, Save, Trash2, Upload } from 'lucide-react';
 import { Alert, Badge, Button, EmptyState, ErrorState, Field, IconButton, Input, Modal, Select, Skeleton, Textarea, toast } from '../../design-system';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { useCan } from '../../hooks/usePermission';
@@ -47,6 +47,33 @@ export function moveTargets(items: WbsItemDto[], item: WbsItemDto): WbsItemDto[]
   const banned = subtreeIds(items, item.id);
   const depth = subtreeDepth(items, item.id);
   return items.filter(x => !banned.has(x.id) && x.status === 'ACTIVE' && x.verifiedEntries === 0 && x.pendingEntries === 0 && x.level + 1 + depth <= MAX_WBS_LEVELS);
+}
+
+/**
+ * Drag and drop (V069): dropping an item on another makes it the last child of that item; dropping on the root zone (null) makes it a top-level item.
+ * Returns the move batch, or null when the drop is not allowed (onto itself / its own branch, a stopped item, an item with progress, too deep, no change).
+ */
+export function dropBatch(items: WbsItemDto[], dragged: WbsItemDto, targetId: number | null): WbsMoveItem[] | null {
+  if (targetId === dragged.parentId) return null;
+  if (targetId != null && !moveTargets(items, dragged).some(t => t.id === targetId)) return null;
+  const last = Math.max(0, ...items.filter(x => x.parentId === targetId).map(x => x.sortOrder));
+  return [{ id: dragged.id, parentId: targetId, sortOrder: last + 10 }];
+}
+
+/** The code a pattern gives to the first items of levels 1–3 (preview in the settings dialog; the server suggests the real next code). */
+export function patternExample(pattern: string, projectCode = 'DA001'): string[] {
+  const tokens = [...pattern.matchAll(/\{(PROJECT|L(\d+)(?::(0+))?)\}/g)];
+  const out: string[] = [];
+  let code = '';
+  let cursor = 0;
+  for (const t of tokens) {
+    const literal = pattern.slice(cursor, t.index);
+    cursor = (t.index ?? 0) + t[0].length;
+    if (t[1] === 'PROJECT') { code += literal + projectCode; continue; }
+    code += literal + '1'.padStart(t[3]?.length ?? 2, '0');
+    out.push(code);
+  }
+  return out.slice(0, 3);
 }
 
 function useRefresh(projectId: number) {
@@ -318,9 +345,41 @@ export function WbsBaselinesDialog({ projectId, canManage, onClose }: { projectI
   );
 }
 
+// ---- company code pattern (V069) ----------------------------------------------------------------------------------------------
+
+export function WbsSettingsDialog({ onClose }: { onClose: () => void }) {
+  const q = useQuery({ queryKey: ['wbs-settings'], queryFn: () => wbsApi.settings() });
+  const [pattern, setPattern] = useState<string | null>(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const value = pattern ?? q.data?.codePattern ?? '';
+  const save = async () => {
+    setBusy(true); setErr('');
+    try {
+      await wbsApi.saveSettings({ codePattern: value.trim() || null, rowVersion: q.data?.rowVersion ?? null });
+      toast.success(value.trim() ? 'Đã lưu mẫu mã WBS.' : 'Đã bỏ mẫu mã – dùng mã cha + .NN.'); await q.refetch(); onClose();
+    } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
+  };
+  const example = value.trim() ? patternExample(value.trim()) : [];
+  return (
+    <Modal open onClose={onClose} title="Mẫu mã WBS của công ty" size="lg"
+      description="Dùng để gợi ý mã khi thêm hạng mục ở mọi dự án của công ty. Mã đã có không bị đổi; người dùng vẫn gõ được mã khác."
+      footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={busy} disabled={q.isLoading} onClick={save}>Lưu</Button></>}>
+      {err && <Alert tone="danger" className="mb-3">{err}</Alert>}
+      {q.error ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : (
+        <div className="space-y-3">
+          <Field label="Mẫu mã" hint="{PROJECT} = mã dự án (chỉ trước {L1}); {L1}…{L10} = số thứ tự từng cấp, :000 = số chữ số. Giữa các cấp cần ký tự phân cách (. - _ /). Để trống = mã cha + .NN.">
+            <Input value={value} maxLength={100} placeholder="{PROJECT}-GD{L1:00}-{L2:00}-{L3:000}" onChange={e => setPattern(e.target.value)} /></Field>
+          {example.length > 0 && <p className="text-sm" aria-live="polite">Ví dụ: {example.map((c, i) => <span key={i}>{i > 0 && ' → '}<code className="rounded bg-surface-muted px-1">{c}</code></span>)}</p>}
+          {q.data?.updatedAt && <p className="text-xs text-ink-muted">Cập nhật {fmtDateTime(q.data.updatedAt)}{q.data.updatedByName ? ` · ${q.data.updatedByName}` : ''}</p>}
+        </div>)}
+    </Modal>
+  );
+}
+
 // ---- toolbar -------------------------------------------------------------------------------------------------------------------
 
-type Tool = 'copy' | 'boq' | 'import' | 'template' | 'baselines';
+type Tool = 'copy' | 'boq' | 'import' | 'template' | 'baselines' | 'settings';
 
 /** The WBS Builder buttons shown above the WBS tree. */
 export function WbsBuilderToolbar({ projectId, items, editable }: { projectId: number; items: WbsItemDto[]; editable: boolean }) {
@@ -338,11 +397,13 @@ export function WbsBuilderToolbar({ projectId, items, editable }: { projectId: n
       {items.length > 0 && <Button size="sm" variant="ghost" loading={exporting} icon={<Download className="h-4 w-4" />} onClick={exportExcel}>Xuất Excel</Button>}
       {canWbs && items.length > 0 && <Button size="sm" variant="ghost" icon={<FileSpreadsheet className="h-4 w-4" />} onClick={() => setTool('template')}>Lưu thành mẫu</Button>}
       <Button size="sm" variant="ghost" icon={<History className="h-4 w-4" />} onClick={() => setTool('baselines')}>Phiên bản</Button>
+      {canWbs && <Button size="sm" variant="ghost" icon={<Hash className="h-4 w-4" />} onClick={() => setTool('settings')}>Mẫu mã</Button>}
       {tool === 'copy' && <WbsCopyDialog projectId={projectId} items={items} onClose={close} />}
       {tool === 'boq' && <WbsFromBoqDialog projectId={projectId} items={items} onClose={close} />}
       {tool === 'import' && <WbsImportDialog projectId={projectId} onClose={close} />}
       {tool === 'template' && <WbsSaveTemplateDialog projectId={projectId} onClose={close} />}
       {tool === 'baselines' && <WbsBaselinesDialog projectId={projectId} canManage={canWbs} onClose={close} />}
+      {tool === 'settings' && <WbsSettingsDialog onClose={close} />}
     </div>
   );
 }

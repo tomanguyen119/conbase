@@ -111,6 +111,7 @@ public sealed class WbsBuilderController(WbsBuilderService svc) : ApiControllerB
     [HttpGet("next-code")] public async Task<ActionResult<ApiResponse<WbsNextCode>>> NextCode(long projectId, [FromQuery] long? parentId) => Ok(await svc.NextCodeAsync(projectId, parentId));
     [HttpPost("move")] public async Task<ActionResult<ApiResponse<ProjectProgress>>> Move(long projectId, WbsMoveInput input) => Ok(await svc.MoveAsync(projectId, input));
     [HttpPost("{id:long}/status")] public async Task<ActionResult<ApiResponse<ProjectProgress>>> Status(long projectId, long id, WbsStatusInput input) => Ok(await svc.SetStatusAsync(projectId, id, input.Status));
+    [HttpPost("{id:long}/cost-bearing")] public async Task<ActionResult<ApiResponse<ProjectProgress>>> CostBearing(long projectId, long id, WbsCostBearingInput input) => Ok(await svc.SetCostBearingAsync(projectId, id, input));
     [HttpPost("copy")] public async Task<ActionResult<ApiResponse<WbsBuildResult>>> Copy(long projectId, WbsCopyInput input) => Ok(await svc.CopyAsync(projectId, input));
     [HttpPost("from-boq")] public async Task<ActionResult<ApiResponse<WbsBuildResult>>> FromBoq(long projectId, WbsFromBoqInput input) => Ok(await svc.FromBoqAsync(projectId, input));
     [HttpPost("save-template")] public async Task<ActionResult<ApiResponse<WbsTemplateDetail>>> SaveTemplate(long projectId, WbsTemplateInput input) => Created(await svc.SaveTemplateAsync(projectId, input));
@@ -143,6 +144,8 @@ public sealed class WbsBuilderController(WbsBuilderService svc) : ApiControllerB
 public sealed class WbsTemplatesController(WbsBuilderService svc) : ApiControllerBase
 {
     [HttpGet] public async Task<ActionResult<ApiResponse<IReadOnlyList<WbsTemplateDto>>>> List() => Ok(await svc.TemplatesAsync());
+    [HttpGet("settings")] public async Task<ActionResult<ApiResponse<WbsSettingDto>>> Settings() => Ok(await svc.SettingAsync());
+    [HttpPut("settings")] public async Task<ActionResult<ApiResponse<WbsSettingDto>>> SaveSettings(WbsSettingInput input) => Ok(await svc.SaveSettingAsync(input));
     [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<WbsTemplateDetail>>> Get(long id) => Ok(await svc.TemplateAsync(id));
     [HttpDelete("{id:long}")] public async Task<ActionResult<ApiResponse<bool>>> Delete(long id) { await svc.DeleteTemplateAsync(id); return Ok(true); }
 }

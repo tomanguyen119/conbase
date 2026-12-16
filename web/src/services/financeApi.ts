@@ -1,7 +1,7 @@
 import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
 import type {
-  CostAllocationInput, CostBreakdown, CostSourceDetail, CostSourceDto, ProjectCostPolicyDto, ProjectCostPolicyInput,
+  CostAllocationInput, CostBreakdown, CostSourceDetail, CostSpreadInput, CostSpreadResult, CostSourceDto, ProjectCostPolicyDto, ProjectCostPolicyInput,
   BudgetEstimateOption, BudgetImportResult, CostControl, CostControlEntry, ForecastInput, CostSettlementDetail, CostSettlementInput, CostSettlementOverview, DelayScenario,
   BankConnectionDto, BankConnectionInput, BankConnectionRunDto, BankProviderDto, BankWebhookEventDto, WebhookKeyIssued,
   CashCountDetail, CashCountInput, CashCountListItem, CashVoucherAllocationInput, AllocationProposal, AllocationProposalInput, CashCountScheduleDto, CashCountScheduleInput, CashVoucherDetail, CashVoucherInput, CashVoucherListItem, CashVoucherSummary,
@@ -245,8 +245,9 @@ export const costAllocationApi = {
     http.get<CostSourceDto[]>(`/api/projects/${projectId}/cost-allocation/sources${unallocated ? '?unallocated=true' : ''}`),
   source: (projectId: number, type: string, id: number) => http.get<CostSourceDetail>(`/api/projects/${projectId}/cost-allocation/sources/${type}/${id}`),
   save: (projectId: number, i: CostAllocationInput) => http.post<CostSourceDetail>(`/api/projects/${projectId}/cost-allocation`, i),
-  cancel: (projectId: number, i: { sourceType: string; sourceId: number; reason: string; expectedVersionNo: number }) =>
+  cancel: (projectId: number, i: { sourceType: string; sourceId: number; reason: string; expectedVersionNo: number; sourceLineId?: number | null }) =>
     http.post<CostSourceDetail>(`/api/projects/${projectId}/cost-allocation/cancel`, i),
+  spread: (projectId: number, i: CostSpreadInput) => http.post<CostSpreadResult>(`/api/projects/${projectId}/cost-allocation/spread`, i),
   breakdown: (projectId: number) => http.get<CostBreakdown>(`/api/projects/${projectId}/cost-allocation/breakdown`),
   policy: (projectId: number) => http.get<ProjectCostPolicyDto>(`/api/projects/${projectId}/cost-allocation/policy`),
   savePolicy: (projectId: number, i: ProjectCostPolicyInput) => http.put<ProjectCostPolicyDto>(`/api/projects/${projectId}/cost-allocation/policy`, i),

@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { ProjectCostAllocationCard, ProjectWbsCostCard, allocationPreview, sourceAmount, validateAllocation } from '../modules/finance/CostAllocationCards';
 import { useAuth } from '../stores/authStore';
 import type { Me } from '../types/api';
-import type { CostBreakdown, CostSourceDetail, CostSourceDto } from '../types/finance';
+import type { CostBreakdown, CostSourceDetail, CostSourceDto, CostSpreadResult } from '../types/finance';
 import type { ProjectProgress, WbsItemDto } from '../types/operations';
 
 const me = (permissions: string[]): Me => ({ userId: 9, tenantId: 1, tenantCode: 'T', userName: 'u', fullName: 'U', email: 'u@x.vn', userType: 'INTERNAL', isTenantAdmin: false, mustChangePassword: false, companies: [], permissions });
@@ -105,7 +105,7 @@ describe('cost allocation screens', () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu phân bổ' }));
       await waitFor(async () => expect(await bodyOf(spy, 'POST', '/cost-allocation')).toBeDefined());
       expect(await bodyOf(spy, 'POST', '/cost-allocation')).toEqual({
-        sourceType: 'CONTRACT', sourceId: 5, method: 'RATIO', reason: null, expectedVersionNo: null,
+        sourceType: 'CONTRACT', sourceId: 5, sourceLineId: null, method: 'RATIO', reason: null, expectedVersionNo: null,
         lines: [{ wbsItemId: 11, costCodeId: null, basisValue: 60, note: null }, { wbsItemId: 12, costCodeId: null, basisValue: 40, note: null }],
       });
     });
@@ -127,7 +127,60 @@ describe('cost allocation screens', () => {
       fireEvent.change(within(dialog).getByLabelText(/Lý do thay đổi/), { target: { value: 'Đổi thiết kế' } });
       fireEvent.click(within(dialog).getByRole('button', { name: 'Hủy phân bổ' }));
       await waitFor(async () => expect(await bodyOf(spy, 'POST', '/cost-allocation/cancel')).toEqual(
-        { sourceType: 'CONTRACT', sourceId: 5, reason: 'Đổi thiết kế', expectedVersionNo: 2 }));
+        { sourceType: 'CONTRACT', sourceId: 5, sourceLineId: null, reason: 'Đổi thiết kế', expectedVersionNo: 2 }));
+    });
+
+    it('splits one posted line of an order on its own (VALUE = the line amount) and keeps the document split for the others', async () => {
+      const po = src({ sourceType: 'PO', sourceId: 9, sourceNo: 'PO-009', committed: 7_000_000, unallocatedCommitted: 0, basis: 'OWN', activeVersionNo: 1 });
+      const poDetail: CostSourceDetail = { source: po, split: [], versions: [{
+        id: 40, versionNo: 1, method: 'RATIO', status: 'ACTIVE', reason: null, createdAt: '2026-12-01T03:00:00Z', createdByName: 'Kế toán', closedAt: null, closedByName: null,
+        sourceLineId: null, lines: [{ id: 1, wbsItemId: 11, wbsCode: '01', wbsName: 'Móng', costCodeId: null, costCode: null, costName: null, basisValue: 100, note: null, sortOrder: 1 }] }],
+        lines: [{ sourceLineId: 101, description: 'PO-009: Thép', costCode: null, committed: 5_000_000, incurred: 0, activeVersionNo: null },
+          { sourceLineId: 102, description: 'PO-009: Xi măng', costCode: null, committed: 2_000_000, incurred: 0, activeVersionNo: null }] };
+      const spy = mockApi([
+        ['/cost-allocation/sources/PO/9', poDetail], ['/cost-allocation/policy', { projectId: 7, missingWbsRule: 'WARN', updatedAt: null, updatedByName: null, rowVersion: null }],
+        ['/cost-allocation/sources', [po]], ['/cost-allocation', poDetail], ['/wbs', progress], ['/cost-codes', []],
+      ]);
+      mount(<ProjectCostAllocationCard projectId={7} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Phân bổ Đơn mua hàng PO-009' }));
+      const dialog = await screen.findByRole('dialog');
+      fireEvent.change(await within(dialog).findByLabelText('Áp dụng cho'), { target: { value: '102' } });
+      // the line has no split of its own yet: a first version, no reason needed
+      expect(within(dialog).getByRole('button', { name: 'Lưu phân bổ' })).toBeInTheDocument();
+      fireEvent.change(within(dialog).getByLabelText('Phương pháp'), { target: { value: 'VALUE' } });
+      await within(dialog).findByRole('option', { name: '02 – Khung' });
+      fireEvent.change(within(dialog).getByLabelText('Hạng mục WBS dòng 1'), { target: { value: '12' } });
+      fireEvent.change(within(dialog).getByLabelText('Giá trị dòng 1'), { target: { value: '5000000' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu phân bổ' }));
+      expect(await within(dialog).findByText(/phải bằng giá trị chứng từ \(2\.000\.000/)).toBeInTheDocument();
+      fireEvent.change(within(dialog).getByLabelText('Giá trị dòng 1'), { target: { value: '2000000' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu phân bổ' }));
+      await waitFor(async () => expect(await bodyOf(spy, 'POST', '/cost-allocation')).toMatchObject(
+        { sourceType: 'PO', sourceId: 9, sourceLineId: 102, method: 'VALUE', expectedVersionNo: null, lines: [{ wbsItemId: 12, basisValue: 2_000_000 }] }));
+    });
+
+    it('previews the spread of overheads by budget and applies it only with a reason', async () => {
+      const preview: CostSpreadResult = { applied: false, basis: 'BUDGET', notes: [], allocated: 0, skipped: 0,
+        targets: [{ wbsItemId: 11, wbsCode: '01', wbsName: 'Móng', weight: 75_000_000, percent: 75 }, { wbsItemId: 12, wbsCode: '02', wbsName: 'Khung', weight: 25_000_000, percent: 25 }],
+        sources: [{ sourceType: 'AP_INVOICE', sourceId: 3, sourceNo: 'HD-9', description: 'Điện nước lán trại', amount: 1_000_000, result: 'PREVIEW', message: null }] };
+      const spy = mockApi([
+        ['/cost-allocation/spread', preview], ['/cost-allocation/policy', { projectId: 7, missingWbsRule: 'WARN', updatedAt: null, updatedByName: null, rowVersion: null }],
+        ['/cost-allocation/sources', [contract]],
+      ]);
+      mount(<ProjectCostAllocationCard projectId={7} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Phân bổ chi phí chung' }));
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByRole('button', { name: 'Phân bổ' })).toBeDisabled();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Xem trước' }));
+      expect(await within(dialog).findByText('01 – Móng')).toBeInTheDocument();
+      expect(within(dialog).getByText('75%')).toBeInTheDocument();
+      expect(within(dialog).getByText('Sẽ phân bổ')).toBeInTheDocument();
+      expect(await bodyOf(spy, 'POST', '/cost-allocation/spread')).toMatchObject({ basis: 'BUDGET', apply: false });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Phân bổ' }));
+      expect(await within(dialog).findByText('Nhập lý do phân bổ chi phí chung.')).toBeInTheDocument();
+      fireEvent.change(within(dialog).getByLabelText(/Lý do/), { target: { value: 'Chi phí chung tháng 12' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Phân bổ' }));
+      await waitFor(() => expect(spy.mock.calls.filter(([i]) => String(i instanceof Request ? i.url : i).includes('/spread')).length).toBe(2));
     });
   });
 

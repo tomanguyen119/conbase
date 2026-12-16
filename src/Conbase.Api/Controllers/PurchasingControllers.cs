@@ -85,6 +85,10 @@ public sealed class CostAllocationController(Conbase.Application.Finance.CostAll
     [HttpPost("cancel")]
     public async Task<ActionResult<ApiResponse<Conbase.Application.Finance.CostSourceDetail>>> Cancel(long projectId, Conbase.Application.Finance.CostAllocationCancelInput input) =>
         Ok(await svc.CancelAsync(projectId, input));
+    /// <summary>V069: spread cost not allocated to any WBS item over the project's items by budget or direct cost (preview unless <c>apply</c>).</summary>
+    [HttpPost("spread")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Finance.CostSpreadResult>>> Spread(long projectId, Conbase.Application.Finance.CostSpreadInput input) =>
+        Ok(await svc.SpreadAsync(projectId, input));
     [HttpGet("breakdown")]
     public async Task<ActionResult<ApiResponse<Conbase.Application.Finance.CostBreakdown>>> Breakdown(long projectId) => Ok(await svc.BreakdownAsync(projectId));
     [HttpGet("policy")]

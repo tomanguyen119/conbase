@@ -3500,3 +3500,11 @@ Nhật ký sử dụng AI
 | Status | nvarchar(30) |  | 'PROPOSED' | PROPOSED · CONFIRMED · REJECTED · EXECUTED · EXPIRED |
 
 **Check:** `Status NOT IN ('CONFIRMED','EXECUTED') OR ConfirmedBy IS NOT NULL`
+
+### Phân bổ theo dòng, hạng mục không nhận chi phí, mẫu mã WBS (V069)
+- `fin.CostAllocation.SourceLineId bigint NULL` – dòng chứng từ (cùng nghĩa `fin.ProjectLedger.SourceLineId`); NULL = cả chứng từ. Chỉ mục duy nhất `UX_fin_CostAllocation_Version` (ProjectId, SourceType, SourceId, SourceLineId, VersionNo) và `UX_fin_CostAllocation_Active` (… , SourceLineId) WHERE Status = 'ACTIVE'.
+- `fin.fn_ProjectCostAllocated` (CREATE OR ALTER, cột như V063): với mỗi bút toán, phân bổ đang áp dụng của **dòng** được ưu tiên hơn của chứng từ; kế thừa hợp đồng chỉ dùng phân bổ cấp chứng từ; `Basis` thêm `LINE`.
+- `prj.WbsItem.IsCostBearing bit NOT NULL DEFAULT 1` (`DF_prj_WbsItem_IsCostBearing`).
+- Bảng mới `prj.WbsSetting` (CompanyId PK/FK, TenantId FK, CodePattern nvarchar(100) NULL, UpdatedAt, UpdatedBy FK, RowVersion) – mẫu mã WBS theo công ty.
+
+Rollback: `database/rollback/V069__cost_allocation_lines.down.sql` – **từ chối** (THROW 50069) khi có phân bổ theo dòng (`SourceLineId IS NOT NULL`, mọi trạng thái). Nếu không: khôi phục hàm V063, tạo lại hai chỉ mục không có SourceLineId, bỏ cột, bỏ `IsCostBearing` và `prj.WbsSetting` (mất cờ *không nhận chi phí* và mẫu mã). Sao lưu trước, chạy bằng tài khoản migration, xóa dòng V069 trong `dbo.SchemaVersion`, quay lại bản ứng dụng trước V069. Đã thử trên dev.

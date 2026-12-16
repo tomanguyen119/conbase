@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, CheckCircle2, CornerDownRight, Edit3, Flag, Pause, Play, Plus, Send, ShieldAlert, Trash2, Undo2, Wand2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, CheckCircle2, CircleDollarSign, CornerDownRight, Edit3, Flag, Pause, Play, Plus, Send, ShieldAlert, Trash2, Undo2, Wand2, X } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, IconButton, Input, Modal, ProgressBar, Select, Skeleton, Textarea, toast } from '../../design-system';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { LabelBadge } from '../../components/StatusBadge';
@@ -10,7 +10,7 @@ import { useCan } from '../../hooks/usePermission';
 import { useAuth } from '../../stores/authStore';
 import { boqApi } from '../../services/commercialApi';
 import { constructionApi, warehouseApi, wbsApi } from '../../services/operationsApi';
-import { WbsBuilderToolbar, WbsMoveDialog, reorderBatch } from './WbsBuilder';
+import { WbsBuilderToolbar, WbsMoveDialog, dropBatch, reorderBatch } from './WbsBuilder';
 import { HttpError } from '../../services/http';
 import { StockDocTable, WarehouseFormDialog } from '../../pages/inventory/InventoryPages';
 import { today } from '../purchasing/shared';
@@ -156,6 +156,9 @@ export function ProjectProgressCard({ projectId, editable }: { projectId: number
   const [showInactive, setShowInactive] = useState(false);
   const [moving, setMoving] = useState<WbsItemDto>();
   const [stop, setStop] = useState<WbsItemDto>();
+  // V069 drag and drop: the item being dragged and the drop target under the pointer ('root' = top level)
+  const [drag, setDrag] = useState<WbsItemDto>();
+  const [over, setOver] = useState<number | 'root'>();
   const refresh = () => { qc.invalidateQueries({ queryKey: ['progress', projectId] }); qc.invalidateQueries({ queryKey: ['progress-entries', projectId] }); qc.invalidateQueries({ queryKey: ['project', projectId] }); };
   const act = async (fn: () => Promise<unknown>, ok: string) => { try { await fn(); toast.success(ok); refresh(); } catch (e) { toast.error(errMsg(e)); } };
   if (q.isLoading) return <Skeleton className="h-48 w-full" />;
@@ -165,6 +168,12 @@ export function ProjectProgressCard({ projectId, editable }: { projectId: number
   const inactiveCount = pr.items.length - pr.items.filter(x => x.status === 'ACTIVE').length;
   const manage = canWbs && editable;
   const reorder = (x: WbsItemDto, dir: -1 | 1) => { const b = reorderBatch(pr.items, x, dir); if (b) act(() => wbsApi.move(projectId, b), 'Đã đổi thứ tự.'); };
+  const dropTo = (targetId: number | null) => {
+    const b = drag ? dropBatch(pr.items, drag, targetId) : null;
+    if (b && drag) act(() => wbsApi.move(projectId, b), `Đã chuyển ${drag.wbsCode}${targetId == null ? ' lên cấp gốc' : ` vào ${pr.items.find(i => i.id === targetId)?.wbsCode ?? ''}`}.`);
+    setDrag(undefined); setOver(undefined);
+  };
+  const canDrop = (targetId: number | null) => !!drag && dropBatch(pr.items, drag, targetId) != null;
   return (
     <div className="space-y-4">
       <Card><CardBody>
@@ -187,10 +196,18 @@ export function ProjectProgressCard({ projectId, editable }: { projectId: number
         <WbsBuilderToolbar projectId={projectId} items={pr.items} editable={editable} />
         {inactiveCount > 0 && <label className="flex items-center gap-2 border-b border-line px-4 py-2 text-sm"><input type="checkbox" className="h-4 w-4 rounded border-line" checked={showInactive} onChange={e => setShowInactive(e.target.checked)} />Hiện {inactiveCount} hạng mục ngừng sử dụng</label>}
         {pr.items.length === 0 ? <EmptyState title="Chưa có WBS" description="Lập cấu trúc công việc, sao chép từ dự án / mẫu, tạo từ BOQ hoặc nhập Excel để theo dõi tiến độ dự án từ báo cáo thực tế." /> : (
-          <ul className="divide-y divide-line">{shown.map(x => (
-            <li key={x.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5" style={{ paddingLeft: `${1 + (x.level - 1) * 1.25}rem` }}>
+          <><ul className="divide-y divide-line">{shown.map(x => (
+            <li key={x.id} className={`flex flex-wrap items-center gap-3 px-4 py-2.5 ${over === x.id ? 'bg-primary-soft ring-2 ring-inset ring-primary' : ''} ${drag?.id === x.id ? 'opacity-50' : ''}`}
+              style={{ paddingLeft: `${1 + (x.level - 1) * 1.25}rem` }}
+              draggable={manage && x.status === 'ACTIVE'}
+              title={manage && x.status === 'ACTIVE' ? 'Kéo thả vào hạng mục khác để chuyển cả nhánh (hoặc dùng nút Chuyển)' : undefined}
+              onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(x.id)); setDrag(x); }}
+              onDragEnd={() => { setDrag(undefined); setOver(undefined); }}
+              onDragOver={e => { if (canDrop(x.id)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setOver(x.id); } }}
+              onDragLeave={() => setOver(o => (o === x.id ? undefined : o))}
+              onDrop={e => { e.preventDefault(); dropTo(x.id); }}>
               <div className="min-w-0 flex-1">
-                <p className={`text-sm ${x.isLeaf ? '' : 'font-semibold'} ${x.status === 'ACTIVE' ? '' : 'text-ink-muted line-through decoration-ink-muted/50'}`}>{x.wbsCode} · {x.wbsName}{x.nodeType && <Badge className="ml-2">{x.nodeType}</Badge>}{x.status !== 'ACTIVE' && <Badge tone="danger" className="ml-2">Ngừng sử dụng</Badge>}{x.isMilestone && <Badge tone="info" className="ml-2">Mốc</Badge>}{x.pendingEntries > 0 && <Badge tone="warning" className="ml-2">{x.pendingEntries} chờ xác nhận</Badge>}</p>
+                <p className={`text-sm ${x.isLeaf ? '' : 'font-semibold'} ${x.status === 'ACTIVE' ? '' : 'text-ink-muted line-through decoration-ink-muted/50'}`}>{x.wbsCode} · {x.wbsName}{x.nodeType && <Badge className="ml-2">{x.nodeType}</Badge>}{x.status !== 'ACTIVE' && <Badge tone="danger" className="ml-2">Ngừng sử dụng</Badge>}{x.isMilestone && <Badge tone="info" className="ml-2">Mốc</Badge>}{x.isCostBearing === false && <Badge tone="warning" className="ml-2">Không nhận chi phí</Badge>}{x.pendingEntries > 0 && <Badge tone="warning" className="ml-2">{x.pendingEntries} chờ xác nhận</Badge>}</p>
                 <p className="text-xs text-ink-muted">{[x.plannedStart && `${fmtDate(x.plannedStart)} → ${fmtDate(x.plannedEnd)}`, `trọng số ${fmtNumber(x.weight)}`, x.actualStart && `thực tế từ ${fmtDate(x.actualStart)}`].filter(Boolean).join(' · ')}</p>
               </div>
               <div className="flex w-40 items-center gap-2"><div className="flex-1"><ProgressBar value={x.progressPercent} /></div><span className="w-14 text-right text-sm tabular-nums">{fmtPercent(x.progressPercent)}</span></div>
@@ -202,13 +219,22 @@ export function ProjectProgressCard({ projectId, editable }: { projectId: number
                   <IconButton label={`Chuyển ${x.wbsCode} sang hạng mục cha khác`} onClick={() => setMoving(x)}><CornerDownRight className="h-4 w-4" /></IconButton>
                   {x.status === 'ACTIVE' && x.verifiedEntries === 0 && x.pendingEntries === 0 && <IconButton label={`Thêm hạng mục con của ${x.wbsCode}`} onClick={() => setWbs({ parent: x })}><Plus className="h-4 w-4" /></IconButton>}
                   <IconButton label={`Sửa ${x.wbsCode}`} onClick={() => setWbs({ item: x })}><Edit3 className="h-4 w-4" /></IconButton>
+                  <IconButton label={x.isCostBearing === false ? `Cho ${x.wbsCode} nhận chi phí` : `Đặt ${x.wbsCode} không nhận chi phí (nhóm)`}
+                    onClick={() => act(() => wbsApi.setCostBearing(projectId, x.id, x.isCostBearing === false),
+                      x.isCostBearing === false ? `${x.wbsCode} nhận chi phí trở lại.` : `${x.wbsCode} không nhận chi phí – phân bổ và ghi sổ vào hạng mục này sẽ bị từ chối.`)}>
+                    <CircleDollarSign className={`h-4 w-4 ${x.isCostBearing === false ? 'text-ink-muted' : ''}`} /></IconButton>
                   {x.status === 'ACTIVE'
                     ? <IconButton label={`Ngừng sử dụng ${x.wbsCode}`} onClick={() => setStop(x)}><Pause className="h-4 w-4" /></IconButton>
                     : <IconButton label={`Dùng lại ${x.wbsCode}`} onClick={() => act(() => wbsApi.setStatus(projectId, x.id, 'ACTIVE'), `Đã dùng lại ${x.wbsCode}.`)}><Play className="h-4 w-4" /></IconButton>}
                   {x.isLeaf && x.verifiedEntries === 0 && x.pendingEntries === 0 && <IconButton label={`Xóa ${x.wbsCode}`} onClick={() => setDel(x)}><Trash2 className="h-4 w-4" /></IconButton>}
                 </>}
               </div>
-            </li>))}</ul>)}
+            </li>))}</ul>
+          {manage && drag && drag.parentId != null && (
+            <div className={`mx-4 my-2 rounded-lg border-2 border-dashed px-3 py-2 text-center text-sm ${over === 'root' ? 'border-primary bg-primary-soft' : 'border-line text-ink-muted'}`}
+              onDragOver={e => { if (canDrop(null)) { e.preventDefault(); setOver('root'); } }} onDragLeave={() => setOver(undefined)} onDrop={e => { e.preventDefault(); dropTo(null); }}>
+              Thả vào đây để đưa {drag.wbsCode} lên cấp gốc</div>)}
+          </>)}
       </Card>
 
       <Card>

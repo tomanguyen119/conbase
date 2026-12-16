@@ -14,6 +14,42 @@ public sealed class WbsBuilderRepository(IDbSession db) : RepositoryBase(db), IW
     public async Task<IReadOnlyList<WbsNode>> NodesAsync(long projectId) =>
         (await QueryAsync<WbsNode>($"SELECT {NodeColumns} FROM prj.WbsItem WHERE ProjectId = @projectId ORDER BY Level, SortOrder, WbsCode", new { projectId })).ToList();
 
+    public Task SetCostBearingAsync(long projectId, long id, bool isCostBearing, long userId) =>
+        ExecAsync("""
+            UPDATE prj.WbsItem SET IsCostBearing = @isCostBearing, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId WHERE ProjectId = @projectId AND Id = @id
+            """, new { projectId, id, isCostBearing, userId });
+
+    public Task<bool?> CostBearingAsync(long projectId, long id) =>
+        ScalarAsync<bool?>("SELECT IsCostBearing FROM prj.WbsItem WHERE ProjectId = @projectId AND Id = @id", new { projectId, id });
+
+    public async Task<(string ProjectCode, string? CodePattern)> ProjectPatternAsync(long projectId) =>
+        await FirstAsync<(string, string?)>("""
+            SELECT p.ProjectCode, s.CodePattern FROM prj.Project p
+            LEFT JOIN prj.WbsSetting s ON s.CompanyId = p.CompanyId AND s.TenantId = p.TenantId
+            WHERE p.Id = @projectId
+            """, new { projectId });
+
+    public async Task<WbsSettingDto> SettingAsync(long tenantId, long companyId) =>
+        await FirstAsync<WbsSettingDto?>($"""
+            SELECT s.CodePattern, s.UpdatedAt, u.FullName AS UpdatedByName, {RowVersionB64("s.RowVersion")} AS RowVersion
+            FROM prj.WbsSetting s LEFT JOIN core.AppUser u ON u.Id = s.UpdatedBy WHERE s.TenantId = @tenantId AND s.CompanyId = @companyId
+            """, new { tenantId, companyId })
+        ?? new WbsSettingDto(null, null, null, null);
+
+    public async Task<bool> SaveSettingAsync(long tenantId, long companyId, string? pattern, byte[]? rowVersion, long userId)
+    {
+        if (rowVersion is null)
+            return await ExecAsync("""
+                INSERT prj.WbsSetting(CompanyId, TenantId, CodePattern, UpdatedBy)
+                SELECT @companyId, @tenantId, @pattern, @userId
+                WHERE NOT EXISTS (SELECT 1 FROM prj.WbsSetting WITH (UPDLOCK, HOLDLOCK) WHERE CompanyId = @companyId)
+                """, new { tenantId, companyId, pattern, userId }) == 1;
+        return await ExecAsync("""
+            UPDATE prj.WbsSetting SET CodePattern = @pattern, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+            WHERE CompanyId = @companyId AND TenantId = @tenantId AND RowVersion = @rowVersion
+            """, new { tenantId, companyId, pattern, userId, rowVersion }) == 1;
+    }
+
     public Task SetStatusAsync(long projectId, IReadOnlyCollection<long> ids, string status, long userId) =>
         ExecAsync("""
             UPDATE prj.WbsItem SET Status = @status, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId

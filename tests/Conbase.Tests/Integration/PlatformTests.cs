@@ -23,7 +23,13 @@ public class PlatformTests(ConbaseFactory f)
     public async Task Fiscal_year_is_generated_and_periods_close_and_reopen_in_order_with_a_reason()
     {
         var admin = await f.LoginAsync();
-        var year = 2030 + Random.Shared.Next(0, 60);
+        // a year this test database has never generated (runs accumulate in the shared dev database)
+        int year;
+        await using (var check = f.OpenDb())
+        {
+            var used = (await check.QueryAsync<int>("SELECT DISTINCT YEAR(StartDate) FROM core.FiscalPeriod")).ToHashSet();
+            year = Enumerable.Range(2030, 71).Where(y => !used.Contains(y)).OrderBy(_ => Random.Shared.Next()).First();
+        }
         var created = await admin.OkAsync(admin.PostAsync<List<FiscalPeriodDto>>("/api/admin/fiscal-periods/generate", new { year }));
         Assert.Equal(12, created.Count);
         Assert.Equal($"{year}-02", created[1].PeriodCode);

@@ -93,6 +93,23 @@ public class AuthorizationAndScopeTests(ConbaseFactory f)
 public class PartnerTests(ConbaseFactory f)
 {
     [Fact]
+    public async Task Automatic_partner_codes_do_not_clash_when_a_second_company_starts_its_own_counter()
+    {
+        var admin = await f.LoginAsync();
+        var first = await TestData.CreateInvestorAsync(admin);                     // company 1 has used DT-yyyy-00001 and more
+        var other = await admin.OkAsync(admin.PostAsync<CompanyDto>("/api/admin/companies", new { companyCode = TestData.Unique("PC"), companyName = "Công ty mã đối tác", baseCurrencyCode = "VND" }));
+        admin.UseCompany(other.Id);                                              // a fresh counter that would start at 00001 again
+        var codes = new HashSet<string>();
+        for (var i = 0; i < 3; i++)
+        {
+            var p = await admin.OkAsync(admin.PostAsync<PartnerDetail>("/api/partners", new { partnerName = $"Đối tác công ty 2 #{i}", partnerType = "ORGANIZATION", isSupplier = true }));
+            Assert.StartsWith("DT-", p.PartnerCode);
+            Assert.NotEqual(first.PartnerCode, p.PartnerCode);
+            Assert.True(codes.Add(p.PartnerCode));
+        }
+    }
+
+    [Fact]
     public async Task Duplicate_tax_code_is_blocked_with_guidance()
     {
         var admin = await f.LoginAsync();
