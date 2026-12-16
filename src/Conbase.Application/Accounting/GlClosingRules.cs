@@ -6,7 +6,24 @@ public sealed record GlUnit(long AccountId, string Code, long? PartnerId, long? 
 public sealed record GlCogsInput(long ProjectId, decimal Amount);
 
 public sealed record GlClosingInput(DateOnly? From, DateOnly? To, IReadOnlyList<GlCogsInput>? Cogs, bool VatOffset = true, decimal? CitAmount = null,
-    bool CarryForward = false, string? Note = null, bool Confirm = false, bool Revalue = true);
+    bool CarryForward = false, string? Note = null, bool Confirm = false, bool Revalue = true, string? CogsBasis = null);
+
+/// <summary>E21: how the closing suggests a project's cost of sales.</summary>
+public static class GlCogsBasis
+{
+    /// <summary>The whole work in progress of a project that recognised revenue in the period (default, unchanged).</summary>
+    public const string Wip = "WIP";
+    /// <summary>Revenue of the period (khối lượng nghiệm thu đã ghi doanh thu) × planned cost ratio (ngân sách chi phí / giá trị hợp đồng), at most the work in progress.</summary>
+    public const string Ratio = "RATIO";
+    public static readonly string[] All = [Wip, Ratio];
+
+    public static decimal? Suggest(decimal revenue, decimal wip, decimal budget, decimal contractValue)
+    {
+        if (revenue <= 0 || wip <= 0) return 0;
+        if (budget <= 0 || contractValue <= 0) return null;
+        return Math.Min(wip, decimal.Round(revenue * budget / contractValue, 0, MidpointRounding.AwayFromZero));
+    }
+}
 
 public sealed record GlClosingPlan(List<GlDraft> Drafts, decimal Cogs, decimal VatIn, decimal VatOut, decimal VatOffset, decimal ProfitBeforeTax,
     decimal SuggestedCit, decimal Cit, decimal NetProfit)
@@ -26,14 +43,16 @@ public sealed record GlFxRevaluation(IReadOnlyList<GlFxUnit> Units, IReadOnlyDic
 /// </summary>
 public static class GlClosingRules
 {
-    public const string StepFx = "FX", StepProduction = "PROD", StepCogs = "COGS", StepVat = "VAT", StepCit = "CIT", StepPl = "PL", StepResult = "RESULT", StepCarry = "CARRY";
+    public const string StepFx = "FX", StepProduction = "PROD", StepCogs = "COGS", StepVat = "VAT", StepCit = "CIT", StepPl = "PL", StepResult = "RESULT", StepCarry = "CARRY",
+        StepWipEnd = "WIPEND";
 
     /// <summary>Production cost accounts (TT200-style 621/622/623/627, 631): balances there belong in 154 before closing, never in 911.</summary>
     public static readonly string[] ProductionPrefixes = ["621", "622", "623", "627", "631"];
 
     public static bool IsProduction(string code) => ProductionPrefixes.Any(p => code.StartsWith(p, StringComparison.Ordinal));
 
-    /// <summary>621/622/623/627 (kê khai thường xuyên) are moved to 154 by the closing itself; 631 (kiểm kê định kỳ) is not – it needs the accountant.</summary>
+    /// <summary>621/622/623/627 are moved by the closing itself (to 154, or to 631 under the periodic method – E18); 631 is closed by the closing only when the
+    /// company uses the periodic method and maps the PERIODIC_COST role to it.</summary>
     public static bool IsAutoProduction(string code) => IsProduction(code) && !code.StartsWith("631", StringComparison.Ordinal);
 
     /// <summary>Revenue, expense and income-tax accounts (classes 5–8) closed to 911.</summary>
@@ -57,7 +76,7 @@ public static class GlClosingRules
 
     public static GlClosingPlan Build(DateOnly to, string sourceNo, IReadOnlyList<GlUnit> units, IReadOnlyDictionary<string, GlAccountRef> roles,
         IReadOnlySet<long> wipAccountIds, IReadOnlyList<GlCogsInput> cogs, bool vatOffset, decimal? citAmount, bool carryForward, GlAccountRef? wipTarget = null,
-        GlFxRevaluation? fx = null)
+        GlFxRevaluation? fx = null, GlAccountRef? periodic = null, string? yearLabel = null)
     {
         var bal = new Dictionary<(long Acc, string Code, long? Partner, long? Project), decimal>();
         foreach (var u in units) bal[(u.AccountId, u.Code, u.PartnerId, u.ProjectId)] = bal.GetValueOrDefault((u.AccountId, u.Code, u.PartnerId, u.ProjectId)) + u.Net;
@@ -107,8 +126,27 @@ public static class GlClosingRules
                 Post(StepFx, to, "Đánh giá lại số dư có gốc ngoại tệ cuối kỳ (chênh lệch tỷ giá)", lines);
         }
 
+        // ---- 0'. E18 periodic inventory method (kiểm kê định kỳ): opening work in progress (154x) and 621/622/623/627 → 631 of the same project /
+        // partner; the cost of sales then comes out of 631 and what is left in 631 goes back to 154 as the closing work in progress (step WIPEND).
+        if (periodic is not null && wipTarget is not null)
+        {
+            var moved = bal.Where(b => b.Value != 0 && b.Key.Acc != periodic.Id
+                                       && (IsAutoProduction(b.Key.Code) || (wipAccountIds.Contains(b.Key.Acc) && b.Key.Code.StartsWith("154", StringComparison.Ordinal))))
+                .OrderBy(b => b.Key.Code, StringComparer.Ordinal).ThenBy(b => b.Key.Project).ThenBy(b => b.Key.Partner).ToList();
+            if (moved.Count > 0)
+            {
+                var lines = new List<GlDraftLine>();
+                foreach (var b in moved)
+                {
+                    lines.Add(Reverse(b.Key, b.Value, $"Kết chuyển {b.Key.Code}"));
+                    lines.Add(b.Value > 0 ? Dr(periodic, b.Value, b.Key.Partner, b.Key.Project, $"Từ {b.Key.Code}")
+                        : Cr(periodic, -b.Value, b.Key.Partner, b.Key.Project, $"Từ {b.Key.Code}"));
+                }
+                Post(StepProduction, to, $"Kết chuyển chi phí dở dang đầu kỳ và chi phí sản xuất (621, 622, 623, 627) sang giá thành sản xuất ({periodic.Code})", lines);
+            }
+        }
         // ---- 0. production cost accounts 621/622/623/627 → 154 of the same project / partner (kết chuyển chi phí sản xuất)
-        if (wipTarget is not null)
+        else if (wipTarget is not null)
         {
             var prod = bal.Where(b => IsAutoProduction(b.Key.Code) && b.Key.Acc != wipTarget.Id && b.Value != 0)
                 .OrderBy(b => b.Key.Code, StringComparer.Ordinal).ThenBy(b => b.Key.Project).ThenBy(b => b.Key.Partner).ToList();
@@ -142,6 +180,23 @@ public static class GlClosingRules
                 cogsTotal += c.Amount;
             }
             Post(StepCogs, to, "Kết chuyển chi phí sản xuất kinh doanh dở dang sang giá vốn", lines);
+        }
+
+        // ---- 1'. periodic method: what is left in 631 is the closing work in progress → 154 (chi phí dở dang cuối kỳ)
+        if (periodic is not null && wipTarget is not null)
+        {
+            var left = bal.Where(b => b.Key.Acc == periodic.Id && b.Value != 0).OrderBy(b => b.Key.Project).ThenBy(b => b.Key.Partner).ToList();
+            if (left.Count > 0)
+            {
+                var lines = new List<GlDraftLine>();
+                foreach (var b in left)
+                {
+                    lines.Add(Reverse(b.Key, b.Value, "Chi phí dở dang cuối kỳ"));
+                    lines.Add(b.Value > 0 ? Dr(wipTarget, b.Value, b.Key.Partner, b.Key.Project, $"Từ {periodic.Code}")
+                        : Cr(wipTarget, -b.Value, b.Key.Partner, b.Key.Project, $"Từ {periodic.Code}"));
+                }
+                Post(StepWipEnd, to, $"Kết chuyển chi phí sản xuất kinh doanh dở dang cuối kỳ ({periodic.Code} → {wipTarget.Code})", lines);
+            }
         }
 
         // ---- 2. input VAT against output VAT
@@ -191,7 +246,7 @@ public static class GlClosingRules
             {
                 var lines = cur.Select(b => Reverse(b.Key, b.Value, null)).ToList();
                 lines.Add(net < 0 ? Cr(prior, -net) : Dr(prior, net));
-                Post(StepCarry, to.AddDays(1), $"Kết chuyển lợi nhuận sau thuế năm {to.Year} sang lũy kế", lines);
+                Post(StepCarry, to.AddDays(1), $"Kết chuyển lợi nhuận sau thuế năm {yearLabel ?? to.Year.ToString()} sang lũy kế", lines);
             }
         }
 

@@ -35,7 +35,8 @@ public sealed record DepreciationRunDetail(DepreciationRunListItem Run, IReadOnl
 // persistence
 /// <summary>An owned asset to depreciate in a period: <c>OpeningAccumulated</c> = depreciation already posted for earlier periods.</summary>
 public sealed record DepreciationAsset(long EquipmentId, string EquipmentCode, string EquipmentName, DateOnly PurchaseDate, decimal PurchaseCost,
-    decimal ResidualValue, int UsefulLifeMonths, DateOnly? DisposalDate, decimal OpeningAccumulated);
+    decimal ResidualValue, int UsefulLifeMonths, DateOnly? DisposalDate, decimal OpeningAccumulated, string DepreciationMethod = "STRAIGHT_LINE",
+    decimal? TotalUnits = null, decimal UsedUnits = 0);
 public sealed record AssignmentSpan(long EquipmentId, long ProjectId, string ProjectCode, string? ProjectName, DateOnly FromDate, DateOnly? ToDate);
 public sealed record DepreciationRunRow(long Id, long CompanyId, long FiscalPeriodId, string Status, DateOnly StartDate, DateOnly EndDate, bool PostToProjects);
 
@@ -73,7 +74,8 @@ public static class DepreciationCalc
     {
         var asOf = a.DisposalDate is { } d && d < end ? d : end;
         if (asOf < start) return null;
-        var accumulated = EquipmentValues.Depreciation(a.PurchaseCost, a.ResidualValue, a.UsefulLifeMonths, a.PurchaseDate, asOf);
+        var accumulated = EquipmentValues.Depreciation(a.DepreciationMethod, a.PurchaseCost, a.ResidualValue, a.UsefulLifeMonths, a.PurchaseDate, asOf,
+            a.TotalUnits, a.UsedUnits);
         var amount = accumulated - a.OpeningAccumulated;
         if (amount <= 0) return null;
         var shares = new List<DepreciationShareDto>();

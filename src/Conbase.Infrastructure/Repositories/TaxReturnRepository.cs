@@ -56,6 +56,19 @@ public sealed class TaxReturnRepository(IDbSession db) : RepositoryBase(db), ITa
             SELECT ISNULL(SUM(PayableAmount), 0), COUNT(*) FROM x WHERE rn = 1
             """, new { tenantId, companyId, year, beforeQuarter })).First();
 
+    public async Task<IReadOnlyList<CitYearResult>> CitYearResultsAsync(long tenantId, long companyId, int year) =>
+        (await QueryAsync<CitYearResult>("""
+            WITH x AS (
+                SELECT Id, PeriodYear, ROW_NUMBER() OVER (PARTITION BY PeriodYear ORDER BY SupplementNo DESC, Id DESC) AS rn
+                FROM gl.TaxReturn
+                WHERE TenantId = @tenantId AND CompanyId = @companyId AND FormCode = N'03/TNDN' AND Status = N'FINAL' AND PeriodYear < @year)
+            SELECT x.PeriodYear AS Year,
+                   ISNULL((SELECT l.Amount FROM gl.TaxReturnLine l WHERE l.ReturnId = x.Id AND l.Code = N'C1'), 0) AS C1,
+                   ISNULL((SELECT l.Amount FROM gl.TaxReturnLine l WHERE l.ReturnId = x.Id AND l.Code = N'C2'), 0) AS C2,
+                   ISNULL((SELECT l.Amount FROM gl.TaxReturnLine l WHERE l.ReturnId = x.Id AND l.Code = N'C3a'), 0) AS C3a
+            FROM x WHERE x.rn = 1 ORDER BY x.PeriodYear
+            """, new { tenantId, companyId, year })).ToList();
+
     public async Task<long> InsertAsync(long tenantId, long companyId, string form, string kind, int year, int no, DateOnly from, DateOnly to, int supplementNo,
         decimal? rate, decimal payable, decimal carry, string? note, long userId) =>
         (await ScalarAsync<long?>("""

@@ -24,14 +24,23 @@ export function depreciation(cost: number, residual: number, lifeMonths: number 
   return Math.sign(v) * Math.round(Math.abs(v)); // away from zero, like MidpointRounding.AwayFromZero
 }
 
+/** E19: depreciation methods (TT45/2013 – đường thẳng, số dư giảm dần có điều chỉnh, theo số lượng / khối lượng sản phẩm). */
+export const depreciationMethod: Record<string, string> = {
+  STRAIGHT_LINE: 'Đường thẳng', DECLINING: 'Số dư giảm dần có điều chỉnh', UNITS: 'Theo sản lượng (giờ máy)',
+};
+
 export interface DisposalPreview { originalCost: number; accumulated: number; bookValue: number; gainLoss: number }
 
 /** Book value and gain / loss shown before the disposal is saved (the server snapshots the same figures). */
-export function disposalPreview(eq: { ownershipType: string; purchaseCost: number; residualValue: number; usefulLifeMonths: number | null; purchaseDate: string | null },
+export function disposalPreview(eq: { ownershipType: string; purchaseCost: number; residualValue: number; usefulLifeMonths: number | null; purchaseDate: string | null;
+  depreciationMethod?: string; accumulatedDepreciation?: number },
   date: string, proceeds: number, cost: number): DisposalPreview {
   const owned = eq.ownershipType === 'OWNED';
   const originalCost = owned ? eq.purchaseCost : 0;
-  const accumulated = owned ? depreciation(eq.purchaseCost, eq.residualValue, eq.usefulLifeMonths, eq.purchaseDate, date) : 0;
+  // E19: declining-balance / units-of-production schedules are computed by the server: show its figure as of today (the disposal snapshots its own).
+  const serverSide = (eq.depreciationMethod ?? 'STRAIGHT_LINE') !== 'STRAIGHT_LINE';
+  const accumulated = !owned ? 0 : serverSide ? eq.accumulatedDepreciation ?? 0
+    : depreciation(eq.purchaseCost, eq.residualValue, eq.usefulLifeMonths, eq.purchaseDate, date);
   const bookValue = originalCost - accumulated;
   return { originalCost, accumulated, bookValue, gainLoss: proceeds - cost - bookValue };
 }

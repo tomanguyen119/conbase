@@ -36,6 +36,9 @@ public sealed record EquipmentDetail(long Id, string EquipmentCode, string Equip
     /// <summary>Straight-line depreciation to today (V047; set by the service): (cost − residual) × months used / useful life, 0 when not owned
     /// or without a purchase date / useful life.</summary>
     public decimal AccumulatedDepreciation { get; init; }
+    /// <summary>E19: STRAIGHT_LINE, DECLINING (số dư giảm dần có điều chỉnh) or UNITS (theo sản lượng – machine hours against <see cref="TotalUnits"/>).</summary>
+    public string DepreciationMethod { get; init; } = "STRAIGHT_LINE";
+    public decimal? TotalUnits { get; init; }
     public decimal BookValue { get; init; }
     /// <summary>Depreciation posted by period (V051, posted runs only), newest first.</summary>
     public IReadOnlyList<EquipmentDepreciationDto> Depreciations { get; init; } = [];
@@ -83,7 +86,7 @@ public sealed record DisposalPrintDto(string CompanyName, string? CompanyAddress
     string EquipmentType, string? Model, string? SerialNo, string? PlateNo, DateOnly? PurchaseDate, int? UsefulLifeMonths, string? ContractNo, DisposalDto Disposal);
 public sealed record EquipmentInput(string? EquipmentCode, string EquipmentName, string EquipmentType, string? Model, string? SerialNo, string? PlateNo,
     string OwnershipType, long? OwnerPartnerId, DateOnly? PurchaseDate, decimal? PurchaseCost, int? UsefulLifeMonths, decimal? ResidualValue,
-    string? RowVersion = null, long? ContractId = null, long? WarehouseId = null);
+    string? RowVersion = null, long? ContractId = null, long? WarehouseId = null, string? DepreciationMethod = null, decimal? TotalUnits = null);
 public sealed record AssignInput(long ProjectId, DateOnly? FromDate, decimal? DailyRate, long? ResponsibleUserId);
 public sealed record ReturnInput(DateOnly? ToDate, string? Condition, long? WarehouseId = null);
 public sealed record TransferInput(long WarehouseId, DateOnly? TransferDate, string? Note);
@@ -97,7 +100,8 @@ public sealed record CompleteMaintenanceInput(DateOnly? PerformedDate, decimal? 
 public sealed record OperatingCostInput(long? ProjectId, DateOnly? CostDate, string CostType, decimal Amount, string? Description);
 
 public sealed record EquipmentRow(long Id, string EquipmentCode, string Condition, string Status, long? CurrentProjectId, string OwnershipType,
-    long? CurrentWarehouseId, DateOnly? PurchaseDate, decimal PurchaseCost, int? UsefulLifeMonths, decimal ResidualValue, long? OwnerPartnerId);
+    long? CurrentWarehouseId, DateOnly? PurchaseDate, decimal PurchaseCost, int? UsefulLifeMonths, decimal ResidualValue, long? OwnerPartnerId,
+    string DepreciationMethod = "STRAIGHT_LINE", decimal? TotalUnits = null, decimal UsedUnits = 0);
 public sealed record ContractRef(long Id, string ContractType, long PartnerId, long ProjectId, string Status);
 public sealed record WarehouseRef(long Id, string Status, long? ProjectId);
 public sealed record ActiveAssignment(long Id, long ProjectId, DateOnly FromDate);
@@ -118,6 +122,53 @@ public static class EquipmentValues
     /// Straight-line accumulated depreciation at <paramref name="asOf"/>: (cost − residual) × full months since the purchase date / useful life,
     /// capped at cost − residual. 0 without a purchase date or useful life, before the purchase date, or when cost ≤ residual.
     /// </summary>
+    public static readonly string[] DepreciationMethods = ["STRAIGHT_LINE", "DECLINING", "UNITS"];
+
+    /// <summary>
+    /// Accumulated depreciation at <paramref name="asOf"/> by the asset's method (E19, TT45/2013 Phụ lục 2 – to be confirmed by the chief accountant):
+    /// STRAIGHT_LINE as <see cref="Depreciation(decimal, decimal, int?, DateOnly?, DateOnly)"/>; DECLINING – số dư giảm dần có điều chỉnh: each 12-month
+    /// year from the purchase date depreciates the net book value at its start × (1 / years of life × coefficient 1.5 up to 4 years, 2 up to 6, 2.5
+    /// beyond), switching to net book value / remaining years once that is larger, spread evenly over the months of the year; UNITS – theo sản lượng:
+    /// (cost − residual) × units used (machine hours of the usage log up to the date) / total units. Always capped at cost − residual, whole đồng.
+    /// </summary>
+    public static decimal Depreciation(string? method, decimal cost, decimal residual, int? lifeMonths, DateOnly? purchaseDate, DateOnly asOf,
+        decimal? totalUnits, decimal usedUnits)
+    {
+        switch (method)
+        {
+            case "UNITS":
+                if (purchaseDate is not { } p || asOf <= p || totalUnits is not > 0 || cost <= residual || usedUnits <= 0) return 0;
+                return usedUnits >= totalUnits ? cost - residual : Math.Round((cost - residual) * usedUnits / totalUnits.Value, 0, MidpointRounding.AwayFromZero);
+            case "DECLINING":
+                return Declining(cost, residual, lifeMonths, purchaseDate, asOf);
+            default:
+                return Depreciation(cost, residual, lifeMonths, purchaseDate, asOf);
+        }
+    }
+
+    /// <summary>Coefficient of the declining-balance method by useful life (TT45/2013): ≤ 4 years 1.5; ≤ 6 years 2.0; longer 2.5.</summary>
+    public static decimal DecliningCoefficient(int lifeMonths) => lifeMonths <= 48 ? 1.5m : lifeMonths <= 72 ? 2.0m : 2.5m;
+
+    private static decimal Declining(decimal cost, decimal residual, int? lifeMonths, DateOnly? purchaseDate, DateOnly asOf)
+    {
+        if (purchaseDate is not { } from || lifeMonths is not > 0 || cost <= residual || asOf <= from) return 0;
+        var months = (asOf.Year - from.Year) * 12 + asOf.Month - from.Month - (asOf.Day < from.Day ? 1 : 0);
+        if (months <= 0) return 0;
+        var life = lifeMonths.Value;
+        if (months >= life) return cost - residual;
+        var rate = DecliningCoefficient(life) * 12m / life;
+        var acc = 0m;
+        for (var start = 0; start < months; start += 12)
+        {
+            var nbv = cost - acc;
+            var remainingYears = (life - start) / 12m;
+            var annual = Math.Max(nbv * rate, nbv / remainingYears);
+            var take = Math.Min(12, months - start);
+            acc += annual / 12m * take;
+        }
+        return Math.Min(cost - residual, Math.Round(acc, 0, MidpointRounding.AwayFromZero));
+    }
+
     public static decimal Depreciation(decimal cost, decimal residual, int? lifeMonths, DateOnly? purchaseDate, DateOnly asOf)
     {
         if (purchaseDate is not { } from || lifeMonths is not > 0 || cost <= residual || asOf <= from) return 0;
@@ -184,7 +235,8 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
         var d = (await repo.GetAsync(me.TenantId, id))!;
         if (d.OwnershipType == "OWNED") d = d with { Depreciations = await repo.DepreciationsAsync(id) };
         if (d.OwnershipType != "OWNED" || d.Status != "ACTIVE") return d;
-        var acc = EquipmentValues.Depreciation(d.PurchaseCost, d.ResidualValue, d.UsefulLifeMonths, d.PurchaseDate, clock.Today);
+        var acc = EquipmentValues.Depreciation(d.DepreciationMethod, d.PurchaseCost, d.ResidualValue, d.UsefulLifeMonths, d.PurchaseDate, clock.Today,
+            d.TotalUnits, d.TotalHours);
         return d with { AccumulatedDepreciation = acc, BookValue = d.PurchaseCost - acc };
     }
 
@@ -234,6 +286,11 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
         var row = await ManageAsync(id);
         var clean = await ValidateAsync(input);
         var rv = Partners.PartnerService.ParseRowVersion(input.RowVersion);
+        // E19: the method (and the units it is based on) cannot change once depreciation has been posted – the earlier periods would no longer match.
+        if (clean.DepreciationMethod is { } method && (method != row.DepreciationMethod || (method == "UNITS" && clean.TotalUnits != row.TotalUnits))
+            && (await repo.DepreciationsAsync(id)).Count > 0)
+            throw new BusinessRuleException("DEPRECIATION_METHOD_LOCKED",
+                "Thiết bị đã trích khấu hao theo kỳ – không đổi phương pháp / tổng sản lượng. Hủy các lần trích trước hoặc giữ phương pháp hiện tại.");
         await db.InTransactionAsync(async () =>
         {
             var code = clean.EquipmentCode ?? row.EquipmentCode;
@@ -288,7 +345,8 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
         if (input.BuyerPartnerId is { } b && !await repo.PartnerExistsAsync(me.TenantId, b)) throw ValidationException.For("buyerPartnerId", "Bên mua không tồn tại.");
         var members = AdminService.Optional(input.Members, "members", 1000);
         var original = owned ? row.PurchaseCost : 0;
-        var acc = owned ? EquipmentValues.Depreciation(row.PurchaseCost, row.ResidualValue, row.UsefulLifeMonths, row.PurchaseDate, date) : 0;
+        var acc = owned ? EquipmentValues.Depreciation(row.DepreciationMethod, row.PurchaseCost, row.ResidualValue, row.UsefulLifeMonths, row.PurchaseDate, date,
+            row.TotalUnits, row.UsedUnits) : 0;
         await db.InTransactionAsync(async () =>
         {
             var locked = (await repo.RowAsync(me.TenantId, me.CompanyId, id, forUpdate: true))!;
@@ -521,6 +579,16 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
         if (i.ResidualValue > (i.PurchaseCost ?? 0) && i.PurchaseCost is not null) throw ValidationException.For("residualValue", "Giá trị thu hồi không vượt nguyên giá.");
         if (i.UsefulLifeMonths is <= 0 or > 1200) throw ValidationException.For("usefulLifeMonths", "Thời gian sử dụng không hợp lệ.");
         if (i.PurchaseDate is { } d && d > clock.Today) throw ValidationException.For("purchaseDate", "Ngày mua không được ở tương lai.");
+        if (i.DepreciationMethod is { } dm)
+        {
+            if (!EquipmentValues.DepreciationMethods.Contains(dm)) throw ValidationException.For("depreciationMethod", "Phương pháp khấu hao không hợp lệ.");
+            if (dm == "UNITS" && i.TotalUnits is not > 0)
+                throw ValidationException.For("totalUnits", "Khấu hao theo sản lượng cần tổng sản lượng (giờ máy) theo thiết kế lớn hơn 0.");
+            if (i.TotalUnits is { } tu && (tu <= 0 || tu > 10_000_000m || decimal.Round(tu, 2) != tu))
+                throw ValidationException.For("totalUnits", "Tổng sản lượng không hợp lệ.");
+            if (dm != "UNITS" && i.TotalUnits is not null) i = i with { TotalUnits = null };
+        }
+        else if (i.TotalUnits is not null) throw ValidationException.For("depreciationMethod", "Chọn phương pháp khấu hao theo sản lượng khi nhập tổng sản lượng.");
         if (i.ContractId is { } cid)
         {
             await authz.EnsurePermissionAsync(Permissions.Contract.View);

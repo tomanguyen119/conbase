@@ -16,6 +16,7 @@ public interface IGlRepository
     Task EnsureSettingAsync(long tenantId, long companyId);
     Task LockAsync(long companyId);
     Task<int> SetEnabledAsync(long tenantId, long companyId, bool enabled, DateOnly? start, long userId);
+    Task<int> SetOptionsAsync(long tenantId, long companyId, string inventoryMethod, int fiscalYearStartMonth, byte[]? rowVersion, long userId);
     Task TouchRunAsync(long companyId);
     Task<bool> HasAutoEntriesAsync(long companyId);
     Task<IReadOnlyList<GlEnabledCompany>> EnabledCompaniesAsync();
@@ -72,6 +73,8 @@ public interface IGlRepository
     Task<GlCompanyInfo> CompanyInfoAsync(long companyId);
     Task<IReadOnlyDictionary<long, decimal>> RevenueByProjectAsync(long tenantId, long companyId, DateOnly from, DateOnly to);
     Task<IReadOnlyDictionary<long, (string Code, string Name)>> ProjectNamesAsync(long tenantId, long companyId, IReadOnlyCollection<long> ids);
+    /// <summary>E21: planned cost (current budget, prj.Project.BudgetAmount) and contract value of projects.</summary>
+    Task<IReadOnlyDictionary<long, (decimal Budget, decimal ContractValue)>> ProjectCostPlansAsync(long tenantId, long companyId, IReadOnlyCollection<long> ids);
     Task<IReadOnlyList<GlClosingDto>> ClosingsAsync(long tenantId, long companyId);
     Task<GlClosingDto?> ClosingAsync(long tenantId, long companyId, long id);
     Task<DateOnly?> LatestClosingToAsync(long tenantId, long companyId);
@@ -127,6 +130,42 @@ public sealed partial class GlService(IGlRepository repo, IAuthorizationService 
             CanManage = await authz.HasPermissionAsync(Permissions.Finance.GlManage),
             CanSetup = await authz.HasPermissionAsync(Permissions.Finance.GlSetup),
         };
+    }
+
+    /// <summary>
+    /// E18/E20: inventory method (kê khai thường xuyên / kiểm kê định kỳ – TK 631) and the month the fiscal year starts. Changed only before the first
+    /// closing or right after a year-end closing, so one fiscal year never mixes two methods or two year definitions.
+    /// </summary>
+    public async Task<GlSettingDto> SetOptionsAsync(GlOptionsInput input)
+    {
+        await EnsureAsync(Permissions.Finance.GlSetup);
+        var method = (input.InventoryMethod ?? "").Trim().ToUpperInvariant();
+        if (!GlOptions.Methods.Contains(method)) throw ValidationException.For("inventoryMethod", "Phương pháp kế toán hàng tồn kho không hợp lệ.");
+        var month = input.FiscalYearStartMonth ?? 0;
+        if (month is < 1 or > 12) throw ValidationException.For("fiscalYearStartMonth", "Tháng bắt đầu năm tài chính phải từ 1 đến 12.");
+        byte[]? rv = null;
+        if (!string.IsNullOrEmpty(input.RowVersion))
+        {
+            if (!Convert.TryFromBase64String(input.RowVersion, new byte[8], out _)) throw ValidationException.For("rowVersion", "Phiên bản dữ liệu không hợp lệ.");
+            rv = Convert.FromBase64String(input.RowVersion);
+        }
+        await db.InTransactionAsync(async () =>
+        {
+            await repo.EnsureSettingAsync(me.TenantId, me.CompanyId);
+            await repo.LockAsync(me.CompanyId);
+            var before = (await repo.SettingAsync(me.TenantId, me.CompanyId))!;
+            if (rv is not null && before.RowVersion is not null && before.RowVersion != input.RowVersion)
+                throw new ConflictException("Thiết lập sổ cái vừa được người khác thay đổi – tải lại trang.", "CONCURRENCY_CONFLICT");
+            if (before.InventoryMethod == method && before.FiscalYearStartMonth == month) return;
+            var last = await repo.LatestClosingToAsync(me.TenantId, me.CompanyId);
+            if (last is { } l && !GlFiscalYear.IsYearEnd(l, before.FiscalYearStartMonth))
+                throw new BusinessRuleException("OPTIONS_MID_YEAR",
+                    $"Đã khóa sổ đến {l:dd/MM/yyyy}, giữa năm tài chính: chỉ đổi phương pháp hàng tồn kho / năm tài chính khi chưa khóa sổ kỳ nào hoặc ngay sau khi khóa sổ cuối năm.");
+            await repo.SetOptionsAsync(me.TenantId, me.CompanyId, method, month, null, me.UserId);
+            await audit.WriteAsync("SET_OPTIONS", "gl.Setting", me.CompanyId, new { before.InventoryMethod, before.FiscalYearStartMonth },
+                new { InventoryMethod = method, FiscalYearStartMonth = month });
+        });
+        return await SettingAsync();
     }
 
     // ---------- chart of accounts ----------

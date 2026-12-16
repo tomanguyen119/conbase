@@ -63,6 +63,17 @@ public sealed partial class GlRepository
             GROUP BY l.ProjectId
             """, new { tenantId, companyId, from, to })).ToDictionary(r => r.ProjectId, r => r.Amount);
 
+    public async Task<IReadOnlyDictionary<long, (decimal Budget, decimal ContractValue)>> ProjectCostPlansAsync(long tenantId, long companyId, IReadOnlyCollection<long> ids)
+    {
+        var result = new Dictionary<long, (decimal Budget, decimal ContractValue)>();
+        foreach (var chunk in ids.Chunk(1000))
+            foreach (var r in await QueryAsync<(long Id, decimal Budget, decimal ContractValue)>(
+                         "SELECT Id, BudgetAmount, ContractValue FROM prj.Project WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id IN @ids",
+                         new { tenantId, companyId, ids = chunk }))
+                result[r.Id] = (r.Budget, r.ContractValue);
+        return result;
+    }
+
     public async Task<IReadOnlyDictionary<long, (string Code, string Name)>> ProjectNamesAsync(long tenantId, long companyId, IReadOnlyCollection<long> ids)
     {
         var result = new Dictionary<long, (string Code, string Name)>();

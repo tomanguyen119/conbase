@@ -3,7 +3,12 @@ export interface GlSettingDto {
   companyId: number; regime: string; enabled: boolean; startDate: string | null; enabledAt: string | null; enabledByName: string | null; lastRunAt: string | null;
   accountCount: number; mappedRoles: number; totalRoles: number; entryCount: number; issueCount: number; rowVersion: string | null;
   canView: boolean; canManage: boolean; canSetup: boolean;
+  /** E18: PERPETUAL (kê khai thường xuyên) or PERIODIC (kiểm kê định kỳ – TK 631 at the closing). */
+  inventoryMethod: 'PERPETUAL' | 'PERIODIC';
+  /** E20: month the fiscal year starts (1 = calendar year). */
+  fiscalYearStartMonth: number;
 }
+export interface GlOptionsInput { inventoryMethod: string; fiscalYearStartMonth: number; rowVersion?: string | null }
 export interface GlAccountDto {
   id: number; code: string; name: string; parentCode: string | null; nature: string; isPostable: boolean; isActive: boolean; isSystem: boolean;
   trackPartner: boolean; trackProject: boolean; note: string | null; used: boolean; rowVersion: string | null;
@@ -69,6 +74,8 @@ export interface GlClosingInput {
   confirm?: boolean;
   /** V057: revalue foreign-currency balances at the closing-date rate (default true). */
   revalue?: boolean;
+  /** E21: WIP (whole work in progress, default) or RATIO (revenue × planned cost ratio). */
+  cogsBasis?: 'WIP' | 'RATIO';
 }
 export interface GlClosingDto {
   id: number; periodFrom: string; periodTo: string; cogsAmount: number; vatOffsetAmount: number; citAmount: number; profitBeforeTax: number; netProfit: number;
@@ -77,7 +84,9 @@ export interface GlClosingDto {
   /** V057: net exchange difference posted (gain > 0, loss < 0). */
   fxDiffAmount: number;
 }
-export interface GlClosingProject { projectId: number; projectCode: string; projectName: string; wipBalance: number; revenueInPeriod: number; suggested: number; amount: number }
+export interface GlClosingProject { projectId: number; projectCode: string; projectName: string; wipBalance: number; revenueInPeriod: number; suggested: number; amount: number;
+  /** E21: planned cost / contract value, when known. */
+  costRatio?: number | null }
 export interface GlDraftLineView { accountCode: string; accountName: string; debit: number; credit: number; projectCode: string | null; description: string | null }
 export interface GlDraftView { step: string; entryDate: string; description: string; total: number; lines: GlDraftLineView[] }
 export interface GlClosingPreview {

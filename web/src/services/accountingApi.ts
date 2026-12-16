@@ -2,13 +2,14 @@ import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
 import type {
   GlAccountDto, GlAccountInput, GlAccountLedger, GlEntryDetail, GlEntryInput, GlEntryListItem, GlIssueDto, GlOpeningSuggestion, GlPreview, GlReconItem,
-  GlClosingDto, GlClosingInput, GlClosingPreview, GlFxView, GlRateDto, GlRateInput, GlRoleDto, GlRoleInput, GlRunDto, GlSettingDto, GlReclassInput, GlReclassView, GlStatement, GlTrialBalance, TaxReturnCreateInput,
+  GlClosingDto, GlClosingInput, GlOptionsInput, GlClosingPreview, GlFxView, GlRateDto, GlRateInput, GlRoleDto, GlRoleInput, GlRunDto, GlSettingDto, GlReclassInput, GlReclassView, GlStatement, GlTrialBalance, TaxReturnCreateInput,
   TaxReturnDetail, TaxReturnDto, TaxReturnUpdateInput,
 } from '../types/accounting';
 
 /** General ledger (V053). Every call is authorised again on the server (fin.gl.view / fin.gl.manage / fin.gl.setup). */
 export const glApi = {
   setting: () => http.get<GlSettingDto>('/api/gl/setting'),
+  setOptions: (i: GlOptionsInput) => http.put<GlSettingDto>('/api/gl/setting/options', i),
   accounts: () => http.get<GlAccountDto[]>('/api/gl/accounts'),
   seed: () => http.post<number>('/api/gl/accounts/seed', {}),
   createAccount: (i: GlAccountInput) => http.post<GlAccountDto>('/api/gl/accounts', i),

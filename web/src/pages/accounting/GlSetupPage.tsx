@@ -71,6 +71,46 @@ function IssueList({ issues }: { issues: GlIssue[] }) {
   );
 }
 
+// ------------------------------------------------------------------ E18 / E20: inventory method and fiscal year
+const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
+
+function OptionsCard({ s }: { s: GlSettingDto }) {
+  const qc = useQueryClient();
+  const [method, setMethod] = useState<string>(s.inventoryMethod);
+  const [month, setMonth] = useState(s.fiscalYearStartMonth);
+  const [err, setErr] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const changed = method !== s.inventoryMethod || month !== s.fiscalYearStartMonth;
+  const save = async () => {
+    setBusy(true); setErr(undefined);
+    try {
+      await glApi.setOptions({ inventoryMethod: method, fiscalYearStartMonth: month, rowVersion: s.rowVersion });
+      toast.success('Đã lưu phương pháp kế toán.');
+      qc.invalidateQueries({ queryKey: ['gl-setting'] });
+    } catch (x) { setErr(errText(x)); } finally { setBusy(false); }
+  };
+  return (
+    <Card><CardHeader title="Phương pháp kế toán" subtitle="Chỉ đổi khi chưa kết chuyển kỳ nào hoặc ngay sau khi kết chuyển cuối năm tài chính." />
+      <CardBody>
+        {err && <Alert tone="danger">{err}</Alert>}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <Field label="Hàng tồn kho, chi phí sản xuất" hint={method === 'PERIODIC' ? 'Khi kết chuyển: dở dang đầu kỳ và 621–627 → 631, giá vốn lấy từ 631, phần còn lại về 154.' : 'Khi kết chuyển: 621–627 → 154, giá vốn lấy từ 154.'}>
+            <Select value={method} disabled={!s.canSetup} onChange={e => setMethod(e.target.value)}>
+              <option value="PERPETUAL">Kê khai thường xuyên</option>
+              <option value="PERIODIC">Kiểm kê định kỳ (TK 631)</option>
+            </Select>
+          </Field>
+          <Field label="Năm tài chính bắt đầu từ" hint="Kết chuyển lợi nhuận sang lũy kế, cột “số đầu năm” của B01 và tờ khai TNDN theo năm tài chính này; tờ khai GTGT vẫn theo tháng/quý dương lịch.">
+            <Select value={String(month)} disabled={!s.canSetup} onChange={e => setMonth(Number(e.target.value))}>
+              {MONTHS.map(m => <option key={m} value={m}>Tháng {m}{m === 1 ? ' (năm dương lịch)' : ''}</option>)}
+            </Select>
+          </Field>
+          {s.canSetup && <Button icon={<Save className="h-4 w-4" />} loading={busy} disabled={!changed} onClick={save}>Lưu</Button>}
+        </div>
+      </CardBody></Card>
+  );
+}
+
 // ------------------------------------------------------------------ overview: preview & enable
 function Overview({ s }: { s: GlSettingDto }) {
   const qc = useQueryClient();
@@ -95,6 +135,7 @@ function Overview({ s }: { s: GlSettingDto }) {
         <Info label="Bút toán">{s.entryCount.toLocaleString('vi-VN')}</Info>
         <Info label="Chứng từ chưa định khoản được">{s.issueCount.toLocaleString('vi-VN')}</Info>
       </dl>
+      <OptionsCard s={s} />
       {s.accountCount === 0 && <Alert tone="info">Bước 1: nạp hệ thống tài khoản TT99 ở thẻ “Hệ thống tài khoản”. Bước 2: kiểm tra tài khoản định khoản. Bước 3: xem trước và bật.</Alert>}
       {s.canSetup && !s.enabled && (
         <Card><CardHeader title="Định khoản lại toàn bộ lịch sử" subtitle="Xem trước không ghi gì vào sổ. Khi bật, mọi chứng từ từ ngày bắt đầu được định khoản một lần theo ngày của chứng từ (kể cả kỳ đã khóa), sau đó hệ thống tự định khoản chứng từ mới khoảng 5 phút một lần." />

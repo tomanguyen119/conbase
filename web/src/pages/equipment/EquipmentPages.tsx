@@ -15,7 +15,7 @@ import { useCan } from '../../hooks/usePermission';
 import { useListState } from '../../hooks/useListState';
 import { Info, today } from '../../modules/purchasing/shared';
 import { AssetContractSelect, WarehouseSelect } from '../../modules/equipment/AssetPickers';
-import { assetLocation, disposalErrors, disposalMethods, disposalPreview } from '../../modules/equipment/assets';
+import { assetLocation, disposalErrors, disposalMethods, depreciationMethod, disposalPreview } from '../../modules/equipment/assets';
 import { CashVoucherFormDialog, type CashVoucherPrefill } from '../finance/CashVoucherPages';
 import { equipmentApi } from '../../services/operationsApi';
 import { HttpError } from '../../services/http';
@@ -45,7 +45,7 @@ function useAction(id: number, onClose: () => void) {
 
 function EquipmentFormDialog({ open, onClose, eq, onSaved }: { open: boolean; onClose: () => void; eq?: EquipmentDetail; onSaved: (e: EquipmentDetail) => void }) {
   const qc = useQueryClient();
-  const empty = { code: '', name: '', type: 'MACHINE', model: '', serial: '', plate: '', ownership: 'OWNED', ownerId: null as number | null, ownerName: null as string | null, purchaseDate: '', purchaseCost: '', life: '', residual: '', contractId: '', warehouseId: '' };
+  const empty = { code: '', name: '', type: 'MACHINE', model: '', serial: '', plate: '', ownership: 'OWNED', ownerId: null as number | null, ownerName: null as string | null, purchaseDate: '', purchaseCost: '', life: '', residual: '', contractId: '', warehouseId: '', method: 'STRAIGHT_LINE', units: '' };
   const [f, setF] = useState(empty);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -57,6 +57,7 @@ function EquipmentFormDialog({ open, onClose, eq, onSaved }: { open: boolean; on
       ownerId: eq.ownerPartnerId, ownerName: eq.ownerName, purchaseDate: eq.purchaseDate ?? '', purchaseCost: eq.purchaseCost ? String(eq.purchaseCost) : '',
       life: eq.usefulLifeMonths ? String(eq.usefulLifeMonths) : '', residual: eq.residualValue ? String(eq.residualValue) : '',
       contractId: eq.contractId ? String(eq.contractId) : '', warehouseId: '',
+      method: eq.depreciationMethod ?? 'STRAIGHT_LINE', units: eq.totalUnits ? String(eq.totalUnits) : '',
     } : empty);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, eq]);
@@ -72,6 +73,7 @@ function EquipmentFormDialog({ open, onClose, eq, onSaved }: { open: boolean; on
         ownershipType: f.ownership, ownerPartnerId: f.ownership === 'OWNED' ? null : f.ownerId, purchaseDate: f.purchaseDate || null, purchaseCost: parseNumber(f.purchaseCost),
         usefulLifeMonths: parseNumber(f.life), residualValue: parseNumber(f.residual), rowVersion: eq?.rowVersion ?? null,
         contractId: f.contractId ? Number(f.contractId) : null, warehouseId: !eq && f.warehouseId ? Number(f.warehouseId) : null,
+        depreciationMethod: f.ownership === 'OWNED' ? f.method : null, totalUnits: f.ownership === 'OWNED' && f.method === 'UNITS' ? parseNumber(f.units) : null,
       };
       const saved = eq ? await equipmentApi.update(eq.id, body) : await equipmentApi.create(body);
       qc.invalidateQueries({ queryKey: ['equipment'] }); qc.invalidateQueries({ queryKey: ['equipment-item', saved.id] });
@@ -95,6 +97,14 @@ function EquipmentFormDialog({ open, onClose, eq, onSaved }: { open: boolean; on
         <Field label="Nguyên giá" error={errs.purchaseCost}><Input inputMode="decimal" value={f.purchaseCost} onChange={e => setF({ ...f, purchaseCost: e.target.value })} /></Field>
         <Field label="Thời gian sử dụng (tháng)" error={errs.usefulLifeMonths}><Input inputMode="numeric" value={f.life} onChange={e => setF({ ...f, life: e.target.value })} /></Field>
         <Field label="Giá trị thu hồi ước tính" hint="Giá trị còn lại dự kiến khi hết thời gian sử dụng" error={errs.residualValue}><Input inputMode="decimal" value={f.residual} onChange={e => setF({ ...f, residual: e.target.value })} /></Field>
+        {f.ownership === 'OWNED' && <>
+          <Field label="Phương pháp khấu hao" error={errs.depreciationMethod}
+            hint={f.method === 'DECLINING' ? 'Hệ số 1,5 (≤ 4 năm), 2,0 (≤ 6 năm), 2,5 (> 6 năm); những năm cuối chuyển sang chia đều.' : f.method === 'UNITS' ? 'Khấu hao theo số giờ máy đã ghi nhật trình.' : undefined}>
+            <Select value={f.method} onChange={e => setF({ ...f, method: e.target.value })}>{Object.entries(depreciationMethod).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
+          </Field>
+          {f.method === 'UNITS' && <Field label="Tổng sản lượng theo thiết kế (giờ máy)" required error={errs.totalUnits}>
+            <Input inputMode="decimal" value={f.units} onChange={e => setF({ ...f, units: e.target.value })} /></Field>}
+        </>}
         <Field label={f.ownership === 'OWNED' ? 'Hợp đồng mua' : 'Hợp đồng thuê'} error={errs.contractId} className="sm:col-span-2"
           hint={f.ownership === 'OWNED' ? 'Hợp đồng nhà cung cấp đã mua thiết bị' : 'Hợp đồng thuê thiết bị với bên cho thuê ở trên'}>
           <AssetContractSelect ownershipType={f.ownership} partnerId={f.ownerId} value={f.contractId} onChange={v => setF({ ...f, contractId: v })} invalid={!!errs.contractId} />
@@ -398,7 +408,8 @@ export function EquipmentDetailPage() {
             ? <Link className="text-primary hover:underline" to={`/contracts/${e.contractId}`}>{e.contractNo} – {e.contractName}</Link> : `${e.contractNo} – ${e.contractName}`) : null}</Info>
           {e.ownershipType === 'OWNED' && active && <>
             <Info label="Hao mòn lũy kế đến nay"><span className="tabular-nums">{fmtMoney(e.accumulatedDepreciation)}</span>
-              <span className="block text-xs font-normal text-ink-muted">{e.usefulLifeMonths ? `Đường thẳng, ${e.usefulLifeMonths} tháng` : 'Chưa nhập thời gian sử dụng'}</span></Info>
+              <span className="block text-xs font-normal text-ink-muted">{e.depreciationMethod === 'UNITS' ? `${depreciationMethod.UNITS}, ${fmtNumber(e.totalUnits ?? 0)} giờ`
+                : e.usefulLifeMonths ? `${depreciationMethod[e.depreciationMethod ?? 'STRAIGHT_LINE'] ?? 'Đường thẳng'}, ${e.usefulLifeMonths} tháng` : 'Chưa nhập thời gian sử dụng'}</span></Info>
             <Info label="Giá trị còn lại"><span className="tabular-nums">{fmtMoney(e.bookValue)}</span></Info>
           </>}
         </dl>

@@ -10,7 +10,7 @@ public sealed record TaxReturnDto(long Id, string FormCode, string PeriodKind, i
     string? CreatedByName, DateTime? UpdatedAt, DateTime? FinalizedAt, string? FinalizedByName, DateTime? CancelledAt, string? CancelledByName,
     string? CancelReason, string? RowVersion)
 {
-    public string PeriodLabel => TaxForm.PeriodLabel(PeriodKind, PeriodYear, PeriodNo);
+    public string PeriodLabel => TaxForm.PeriodLabel(PeriodKind, PeriodYear, PeriodNo, PeriodFrom, PeriodTo);
     public string Title => TaxForm.Title(FormCode);
 }
 
@@ -51,6 +51,8 @@ public interface ITaxReturnRepository
     Task<decimal?> VatCarryInAsync(long tenantId, long companyId, DateOnly from);
     /// <summary>Payable of the latest finalized provisional CIT sheet of each quarter of the year before quarter <paramref name="beforeQuarter"/>.</summary>
     Task<(decimal Amount, int Quarters)> CitPaidAsync(long tenantId, long companyId, int year, int beforeQuarter);
+    /// <summary>E22: C1, C2, C3a of the latest finalized annual CIT return of each year before <paramref name="year"/>.</summary>
+    Task<IReadOnlyList<CitYearResult>> CitYearResultsAsync(long tenantId, long companyId, int year);
     Task<long> InsertAsync(long tenantId, long companyId, string form, string kind, int year, int no, DateOnly from, DateOnly to, int supplementNo,
         decimal? rate, decimal payable, decimal carry, string? note, long userId);
     Task<int> UpdateAsync(long tenantId, long companyId, long id, decimal? rate, decimal payable, decimal carry, string? note, byte[]? rowVersion, long userId);
@@ -142,7 +144,7 @@ public sealed class TaxReturnService(ITaxReturnRepository repo, IGlRepository gl
             ? await repo.ReliefAsync(me.TenantId, me.CompanyId, r.PeriodFrom, r.PeriodTo, MaxInputRows)
             : ([], false);
         var c = await gl.CompanyInfoAsync(me.CompanyId);
-        return new TaxReturnDetail(r, TaxForm.Title(r.FormCode), TaxForm.PeriodLabel(r.PeriodKind, r.PeriodYear, r.PeriodNo), lines, checks, warnings,
+        return new TaxReturnDetail(r, TaxForm.Title(r.FormCode), TaxForm.PeriodLabel(r.PeriodKind, r.PeriodYear, r.PeriodNo, r.PeriodFrom, r.PeriodTo), lines, checks, warnings,
             w.Inputs, w.InputsTruncated, w.Outputs, c.CompanyName, c.TaxCode, c.Address,
             canManage && r.Status == "DRAFT", canManage && r.Status == "DRAFT" && r.PeriodTo <= clock.Today,
             canManage && r.Status != "CANCELLED" && latest?.Id == r.Id,
@@ -165,7 +167,8 @@ public sealed class TaxReturnService(ITaxReturnRepository repo, IGlRepository gl
         if (year is < 2000 or > 2200) throw ValidationException.For("year", "Năm không hợp lệ.");
         var no = kind == "Y" ? 1 : input.PeriodNo ?? 0;
         if (!TaxForm.PeriodNoOk(kind, no)) throw ValidationException.For("periodNo", kind == "M" ? "Chọn tháng." : "Chọn quý.");
-        var (from, to) = TaxForm.Period(kind, year, no);
+        var fiscalStart = form == TaxForm.Vat ? 1 : (await gl.SettingAsync(me.TenantId, me.CompanyId))?.FiscalYearStartMonth ?? 1;
+        var (from, to) = TaxForm.Period(kind, year, no, fiscalStart);
         if (from > clock.Today) throw ValidationException.For("periodNo", "Kỳ tính thuế chưa bắt đầu.");
         var rate = CheckRate(form, input.TaxRate ?? (form == TaxForm.Vat ? null : 20m));
         var manual = CheckValues(form, input.Values);
@@ -312,7 +315,9 @@ public sealed class TaxReturnService(ITaxReturnRepository repo, IGlRepository gl
             warnings.Add($"Thuế suất {r.ToString("0.##", Vi)}%: kiểm tra căn cứ áp dụng (ưu đãi thuế…).");
         warnings.Add("Thuế suất phổ thông 20%; doanh nghiệp có tổng doanh thu năm nhỏ áp dụng 15% hoặc 17% theo Luật Thuế TNDN 2025 – kế toán chọn theo điều kiện thực tế.");
         var profitTo = to;
-        var statement = await ledger.IncomeStatementAsync(new DateOnly(year, 1, 1), profitTo);
+        // Profit from the first day of the (fiscal) year: the year's own start, or the start of the quarter's year (quarters are 3 months from it).
+        var yearFrom = form == TaxForm.CitQuarter ? from.AddMonths(-3 * (no - 1)) : from;
+        var statement = await ledger.IncomeStatementAsync(yearFrom, profitTo);
         var profit = statement.Lines.First(l => l.Code == "50").Current;
         if (form == TaxForm.CitQuarter)
         {
@@ -326,6 +331,14 @@ public sealed class TaxReturnService(ITaxReturnRepository repo, IGlRepository gl
         var (provisional, q) = await repo.CitPaidAsync(me.TenantId, me.CompanyId, year, 5);
         if (q < 4) warnings.Add($"Mới có {q}/4 quý có bảng tính tạm nộp đã chốt: số đã tạm nộp (X5) lấy từ các bảng đã chốt – nhập tay theo chứng từ nộp tiền nếu khác.");
         var c = TaxForms.CitYear(profit, r, provisional, manual);
+        var losses = CitLossCarry.Available(year, await repo.CitYearResultsAsync(me.TenantId, me.CompanyId, year));
+        if (losses.Count > 0)
+        {
+            var room = Math.Max(0, c.Lines.First(l => l.Code == "C1").Amount - c.Lines.First(l => l.Code == "C2").Amount);
+            var total = losses.Sum(l => l.Amount);
+            warnings.Add($"Lỗ các năm trước còn được chuyển (theo tờ khai 03/TNDN đã chốt): {string.Join("; ", losses.Select(l => $"năm {l.LossYear}: {Vnd(l.Amount)}"))}. "
+                         + $"Gợi ý C3a = {Vnd(Math.Min(total, room))} (lỗ năm trước chuyển trước, tối đa {CitLossCarry.MaxYears} năm) – kế toán trưởng xác nhận rồi nhập tay.");
+        }
         if (c.Lines.First(l => l.Code == "B14").Amount != 0)
             warnings.Add("Thu nhập từ chuyển nhượng bất động sản (B14) kê khai trên phụ lục riêng của 03/TNDN.");
         if (c.Lines.First(l => l.Code == "X8").Amount > 0)

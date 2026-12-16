@@ -64,12 +64,14 @@ public static class GlRoles
     ];
 
     /// <summary>Accounts the period-end closing (V054) uses. Not needed for automatic posting, so a company can post before mapping them.</summary>
+    public const string PeriodicCost = "PERIODIC_COST";
     public const string Cogs = "COGS", PlResult = "PL_RESULT", RetainedCurrent = "RETAINED_CURRENT", RetainedPrior = "RETAINED_PRIOR",
         CitExpense = "CIT_EXPENSE", CitPayable = "CIT_PAYABLE", InterestExpense = "INTEREST_EXPENSE", FxGain = "FX_GAIN", FxLoss = "FX_LOSS";
 
     public static readonly IReadOnlyList<Def> Closing =
     [
         new(Cogs, "Giá vốn công trình / hàng bán (kết chuyển từ chi phí dở dang)", "632"),
+        new(PeriodicCost, "Giá thành sản xuất – phương pháp kiểm kê định kỳ (chỉ dùng khi chọn phương pháp này)", "631"),
         new(CitExpense, "Chi phí thuế TNDN hiện hành", "8211"),
         new(CitPayable, "Thuế TNDN phải nộp", "3334"),
         new(PlResult, "Xác định kết quả kinh doanh", "911"),
@@ -147,6 +149,7 @@ public static class GlChart
         new("622", "Chi phí nhân công trực tiếp", D, TrackProject: true),
         new("623", "Chi phí sử dụng máy thi công", D, TrackProject: true),
         new("627", "Chi phí sản xuất chung", D, TrackProject: true),
+        new("631", "Giá thành sản xuất", D, TrackProject: true),
         new("632", "Giá vốn hàng bán", D, TrackProject: true),
         new("635", "Chi phí tài chính", D), new("6351", "Chi phí lãi vay", D), new("6352", "Lỗ chênh lệch tỷ giá", D), new("6358", "Chi phí tài chính khác", D),
         new("641", "Chi phí bán hàng", D),
@@ -358,11 +361,42 @@ public static class GlPostingRules
 // ---------- DTOs ----------
 
 public sealed record GlSettingDto(long CompanyId, string Regime, bool Enabled, DateOnly? StartDate, DateTime? EnabledAt, string? EnabledByName, DateTime? LastRunAt,
-    int AccountCount, int MappedRoles, int TotalRoles, int EntryCount, int IssueCount, string? RowVersion)
+    int AccountCount, int MappedRoles, int TotalRoles, int EntryCount, int IssueCount, string? RowVersion, string InventoryMethod = GlOptions.Perpetual,
+    int FiscalYearStartMonth = 1)
 {
     public bool CanView { get; init; }
     public bool CanManage { get; init; }
     public bool CanSetup { get; init; }
+}
+
+/// <summary>E18 / E20: inventory method (PERPETUAL / PERIODIC) and the first month of the fiscal year.</summary>
+public sealed record GlOptionsInput(string? InventoryMethod, int? FiscalYearStartMonth, string? RowVersion);
+
+public static class GlOptions
+{
+    public const string Perpetual = "PERPETUAL", Periodic = "PERIODIC";
+    public static readonly string[] Methods = [Perpetual, Periodic];
+}
+
+/// <summary>E20: the fiscal year (năm tài chính) containing a date, for a company whose year starts in <c>startMonth</c> (1 = calendar year).</summary>
+public static class GlFiscalYear
+{
+    public static DateOnly Start(DateOnly d, int startMonth)
+    {
+        var m = startMonth is >= 1 and <= 12 ? startMonth : 1;
+        return new DateOnly(d.Month >= m ? d.Year : d.Year - 1, m, 1);
+    }
+
+    public static DateOnly End(DateOnly d, int startMonth) => Start(d, startMonth).AddYears(1).AddDays(-1);
+
+    public static bool IsYearEnd(DateOnly d, int startMonth) => d == End(d, startMonth);
+
+    /// <summary>The fiscal year named <paramref name="year"/> (the calendar year it starts in): its first and last day.</summary>
+    public static (DateOnly From, DateOnly To) OfYear(int year, int startMonth)
+    {
+        var from = new DateOnly(year, startMonth is >= 1 and <= 12 ? startMonth : 1, 1);
+        return (from, from.AddYears(1).AddDays(-1));
+    }
 }
 
 public sealed record GlAccountDto(long Id, string Code, string Name, string? ParentCode, string Nature, bool IsPostable, bool IsActive, bool IsSystem,

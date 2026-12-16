@@ -25,7 +25,9 @@ public sealed class DepreciationRepository(IDbSession db) : RepositoryBase(db), 
                    d.DisposalDate,
                    ISNULL((SELECT SUM(x.Amount) FROM eqp.Depreciation x JOIN eqp.DepreciationRun r ON r.Id = x.RunId
                            JOIN core.FiscalPeriod fp ON fp.Id = r.FiscalPeriodId
-                           WHERE x.EquipmentId = e.Id AND r.Status = N'POSTED' AND fp.StartDate < @start), 0) AS OpeningAccumulated
+                           WHERE x.EquipmentId = e.Id AND r.Status = N'POSTED' AND fp.StartDate < @start), 0) AS OpeningAccumulated,
+                   e.DepreciationMethod, e.TotalUnits,
+                   ISNULL((SELECT SUM(u.Hours) FROM eqp.UsageLog u WHERE u.EquipmentId = e.Id AND u.UsageDate <= ISNULL(d.DisposalDate, @end)), 0) AS UsedUnits
             FROM eqp.Equipment e LEFT JOIN eqp.Disposal d ON d.EquipmentId = e.Id
             WHERE e.TenantId = @tenantId AND e.CompanyId = @companyId AND e.IsDeleted = 0 AND e.OwnershipType = N'OWNED'
               AND e.PurchaseDate IS NOT NULL AND e.PurchaseDate <= @end AND e.UsefulLifeMonths > 0 AND e.PurchaseCost > e.ResidualValue

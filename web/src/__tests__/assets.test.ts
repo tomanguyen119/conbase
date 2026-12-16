@@ -30,6 +30,8 @@ describe('disposal', () => {
   it('previews book value and gain / loss', () => {
     expect(disposalPreview(owned, '2025-01-15', 100_000_000, 2_000_000)).toEqual({ originalCost: 120_000_000, accumulated: 24_000_000, bookValue: 96_000_000, gainLoss: 2_000_000 });
     expect(disposalPreview(rented, '2025-01-15', 0, 500_000)).toEqual({ originalCost: 0, accumulated: 0, bookValue: 0, gainLoss: -500_000 });
+    // E19: declining-balance / units schedules come from the server (accumulated as of today)
+    expect(disposalPreview({ ...owned, depreciationMethod: 'DECLINING', accumulatedDepreciation: 48_000_000 }, '2025-01-15', 100_000_000, 0).accumulated).toBe(48_000_000);
   });
   it('validates like the server', () => {
     const ok = { method: 'SCRAP', date: '2025-01-15', buyerId: null, proceeds: null, cost: null, reason: 'Hỏng' };

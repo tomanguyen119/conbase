@@ -336,7 +336,8 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
                    {GlRoles.All.Count} AS TotalRoles,
                    (SELECT COUNT(*) FROM gl.JournalEntry e WHERE e.CompanyId = @companyId) AS EntryCount,
                    (SELECT COUNT(*) FROM gl.PostingIssue i WHERE i.CompanyId = @companyId) AS IssueCount,
-                   {RowVersionB64("s.RowVersion")} AS RowVersion
+                   {RowVersionB64("s.RowVersion")} AS RowVersion,
+                   ISNULL(s.InventoryMethod, N'PERPETUAL') AS InventoryMethod, CAST(ISNULL(s.FiscalYearStartMonth, 1) AS int) AS FiscalYearStartMonth
             FROM (SELECT 1 AS One) one LEFT JOIN gl.Setting s ON s.CompanyId = @companyId AND s.TenantId = @tenantId LEFT JOIN core.AppUser u ON u.Id = s.EnabledBy
             """, new { tenantId, companyId, roles = GlRoles.All.Select(r => r.Code).ToArray() });
 
@@ -357,6 +358,12 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
                    EnabledBy = CASE WHEN @enabled = 1 THEN NULLIF(@userId, 0) ELSE EnabledBy END, UpdatedAt = sysutcdatetime(), UpdatedBy = NULLIF(@userId, 0)
             WHERE CompanyId = @companyId AND TenantId = @tenantId
             """, new { tenantId, companyId, enabled, start, userId });
+
+    public Task<int> SetOptionsAsync(long tenantId, long companyId, string inventoryMethod, int fiscalYearStartMonth, byte[]? rowVersion, long userId) =>
+        ExecAsync("""
+            UPDATE gl.Setting SET InventoryMethod = @inventoryMethod, FiscalYearStartMonth = @fiscalYearStartMonth, UpdatedAt = sysutcdatetime(), UpdatedBy = NULLIF(@userId, 0)
+            WHERE CompanyId = @companyId AND TenantId = @tenantId AND (@rowVersion IS NULL OR RowVersion = @rowVersion)
+            """, new { tenantId, companyId, inventoryMethod, fiscalYearStartMonth = (byte)fiscalYearStartMonth, rowVersion, userId });
 
     public Task TouchRunAsync(long companyId) => ExecAsync("UPDATE gl.Setting SET LastRunAt = sysutcdatetime() WHERE CompanyId = @companyId", new { companyId });
 

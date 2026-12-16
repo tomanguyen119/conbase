@@ -29,6 +29,21 @@ public static class TaxForm
         _ => (new DateOnly(year, 1, 1), new DateOnly(year, 12, 31)),
     };
 
+    /// <summary>
+    /// E20: CIT periods follow the company's fiscal year (năm tài chính bắt đầu tháng <paramref name="startMonth"/>): year <paramref name="year"/> is the
+    /// fiscal year starting in that calendar year and quarters count from its first month. VAT periods stay calendar months / quarters.
+    /// </summary>
+    public static (DateOnly From, DateOnly To) Period(string kind, int year, int no, int startMonth)
+    {
+        if (kind == "M" || startMonth is < 2 or > 12) return Period(kind, year, no);
+        var start = new DateOnly(year, startMonth, 1);
+        return kind == "Q" ? (start.AddMonths((no - 1) * 3), start.AddMonths(no * 3).AddDays(-1)) : (start, start.AddYears(1).AddDays(-1));
+    }
+
+    /// <summary>The label, with the dates when a quarter / year does not follow the calendar (fiscal year not starting in January).</summary>
+    public static string PeriodLabel(string kind, int year, int no, DateOnly from, DateOnly to) =>
+        kind != "M" && (from, to) != Period(kind, year, no) ? $"{PeriodLabel(kind, year, no)} ({from:dd/MM/yyyy}–{to:dd/MM/yyyy})" : PeriodLabel(kind, year, no);
+
     public static bool PeriodNoOk(string kind, int no) => kind switch { "M" => no is >= 1 and <= 12, "Q" => no is >= 1 and <= 4, _ => no == 1 };
 
     public static string PeriodLabel(string kind, int year, int no) => kind switch
@@ -274,6 +289,42 @@ public static class TaxForms
             ["X5"] = "Tổng T10 của các bảng tính tạm nộp quý đã chốt trong năm",
         };
         return Build(CitYearDefs, v, manual, sources, v["X6"], v["X7"], errors);
+    }
+}
+
+/// <summary>One finalized 03/TNDN of an earlier year: taxable income (C1), exempt income (C2) and the loss carried into it (C3a).</summary>
+public sealed record CitYearResult(int Year, decimal C1, decimal C2, decimal C3a);
+
+/// <summary>A loss of an earlier year still available to carry forward.</summary>
+public sealed record CitLossLeft(int LossYear, decimal Amount);
+
+/// <summary>
+/// E22: losses that can still be carried into <c>year</c> (chuyển lỗ – Luật Thuế TNDN: tối đa 5 năm liên tục kể từ năm sau năm phát sinh lỗ), from the
+/// finalized annual returns: a year's loss is −(C1 − C2) when negative; the C3a of each later year uses the oldest loss first; a loss older than 5 years
+/// lapses. A suggestion for the accountant only – flagged for confirmation by the chief accountant.
+/// </summary>
+public static class CitLossCarry
+{
+    public const int MaxYears = 5;
+
+    public static IReadOnlyList<CitLossLeft> Available(int year, IEnumerable<CitYearResult> prior)
+    {
+        var queue = new List<(int Year, decimal Left)>();
+        foreach (var r in prior.Where(r => r.Year < year).OrderBy(r => r.Year))
+        {
+            queue.RemoveAll(q => r.Year - q.Year > MaxYears);
+            var used = r.C3a;
+            for (var i = 0; i < queue.Count && used > 0; i++)
+            {
+                var take = Math.Min(queue[i].Left, used);
+                queue[i] = (queue[i].Year, queue[i].Left - take);
+                used -= take;
+            }
+            queue.RemoveAll(q => q.Left <= 0);
+            var income = r.C1 - r.C2;
+            if (income < 0) queue.Add((r.Year, -income));
+        }
+        return queue.Where(q => year - q.Year <= MaxYears && q.Left > 0).Select(q => new CitLossLeft(q.Year, q.Left)).ToList();
     }
 }
 

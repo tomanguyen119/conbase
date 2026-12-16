@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { periodPresets, statementAmount, statementCsv, statementFileName } from '../modules/accounting/statements';
-import { glSource, glSourcePath } from '../modules/accounting/labels';
+import { glSource, glSourcePath, isFiscalYearEnd } from '../modules/accounting/labels';
 import type { GlStatement } from '../types/accounting';
 
 const b02: GlStatement = {
@@ -45,5 +45,16 @@ describe('financial statements', () => {
     expect(glSource.GL_CLOSING).toBe('Kết chuyển cuối kỳ');
     expect(glSourcePath('GL_CLOSING', 5)).toBe('/gl/closing');
     expect(glSourcePath('AR_INVOICE', 5)).toBe('/ar-invoices/5');
+  });
+});
+
+describe('fiscal year end (E20)', () => {
+  it('is 31/12 for a calendar year and the last day of the month before the start month otherwise', () => {
+    expect(isFiscalYearEnd('2026-12-31')).toBe(true);
+    expect(isFiscalYearEnd('2026-06-30')).toBe(false);
+    expect(isFiscalYearEnd('2026-03-31', 4)).toBe(true);
+    expect(isFiscalYearEnd('2026-12-31', 4)).toBe(false);
+    expect(isFiscalYearEnd('2028-02-29', 3)).toBe(true);
+    expect(isFiscalYearEnd('2027-02-28', 3)).toBe(true);
   });
 });

@@ -287,6 +287,7 @@ Mọi lệnh ghi trả lại chi tiết hồ sơ. `POST /api/payment-claims/{id}
 |---|---|---|
 | GET | `/api/equipment?warehouseId=&contractId=` – thêm bộ lọc; dòng có `currentWarehouseId`, `currentWarehouseName`, `contractNo` | `eqp.equipment.view` |
 | GET | `/api/equipment/{id}` – thêm kho hiện tại, hợp đồng (số, tên, loại), `transfers`, `disposal`, `accumulatedDepreciation`, `bookValue` (đến hôm nay, tài sản sở hữu đang dùng) | `eqp.equipment.view` |
+| POST / PUT | `/api/equipment` nhận thêm (V074 – E19) `depreciationMethod` `STRAIGHT_LINE` / `DECLINING` / `UNITS` và `totalUnits` (bắt buộc > 0 với `UNITS`; bỏ qua với phương pháp khác); 422 `DEPRECIATION_METHOD_LOCKED` khi đổi phương pháp / sản lượng sau khi đã trích khấu hao; `GET /api/equipment/{id}` trả thêm hai trường này | `eqp.equipment.manage` |
 | POST / PUT | `/api/equipment` nhận thêm `contractId` (sở hữu → HĐ nhà cung cấp; thuê → HĐ thuê thiết bị cùng bên cho thuê; không nhận HĐ đã hủy; PUT không gửi = bỏ liên kết) và `warehouseId` (chỉ khi tạo: nhập kho ngay) | `eqp.equipment.manage` (+ `ctr.contract.view` khi gắn HĐ) |
 | POST | `/api/equipment/{id}/transfer` `{warehouseId, transferDate?, note?}` – nhập / chuyển kho; 422 `EQUIPMENT_IN_USE` khi đang điều động, 400 khi cùng kho hoặc ngày trước lần di chuyển gần nhất / ở tương lai | `eqp.equipment.manage` |
 | POST | `/api/equipment/{id}/return` nhận thêm `warehouseId?` – thu hồi về kho (ghi `RETURN`) | `eqp.equipment.manage` |
@@ -380,7 +381,8 @@ Mã lỗi: 422 `NOT_ALLOCATABLE`, `NO_ALLOCATION_BASIS` (không dự án nào c�
 ## Sổ cái kế toán TT99 – `/api/gl` (V053)
 | Method | Đường dẫn | Quyền |
 |---|---|---|
-| GET | `/api/gl/setting` – trạng thái sổ cái của công ty (`enabled`, `startDate`, `enabledAt`, `lastRunAt`, `accountCount`, `mappedRoles` / `totalRoles`, `entryCount`, `issueCount`, `canView` / `canManage` / `canSetup`) | `fin.gl.view` |
+| GET | `/api/gl/setting` – trạng thái sổ cái của công ty (`enabled`, `startDate`, `enabledAt`, `lastRunAt`, `accountCount`, `mappedRoles` / `totalRoles`, `entryCount`, `issueCount`, `canView` / `canManage` / `canSetup`; V074: `inventoryMethod` `PERPETUAL`/`PERIODIC`, `fiscalYearStartMonth` 1–12) | `fin.gl.view` |
+| PUT | `/api/gl/setting/options` `{inventoryMethod, fiscalYearStartMonth, rowVersion?}` (V074 – E18/E20) – phương pháp hàng tồn kho và tháng bắt đầu năm tài chính; 400 khi giá trị sai, 409 khi `rowVersion` cũ, 422 `OPTIONS_MID_YEAR` khi lần kết chuyển gần nhất không phải ngày cuối năm tài chính; ghi nhật ký `SET_OPTIONS` | `fin.gl.setup` |
 | GET | `/api/gl/accounts` | `fin.gl.view` |
 | POST | `/api/gl/accounts/seed` – nạp hệ thống tài khoản TT99 (bỏ qua mã đã có) → số tài khoản thêm | `fin.gl.setup` |
 | POST / PUT | `/api/gl/accounts`, `/api/gl/accounts/{id}` `{code, name, nature, isActive, trackPartner, trackProject, note?, rowVersion}` (tài khoản cha suy ra từ mã; sửa không đổi mã) | `fin.gl.setup` |
@@ -424,6 +426,7 @@ Thay đổi ở API có sẵn (không đổi đường dẫn): `GET /api/gl/stat
 
 | Method | Đường dẫn | Quyền |
 |---|---|---|
+| | Nhóm E (V074): tờ khai TNDN tạm tính quý / 03-TNDN tính kỳ theo năm tài chính (`fiscalYearStartMonth`; năm = năm dương lịch bắt đầu năm tài chính, quý tính từ tháng đầu năm tài chính, nhãn kỳ kèm ngày khi khác dương lịch); 01/GTGT vẫn theo tháng / quý dương lịch. 03/TNDN thêm cảnh báo gợi ý C3a = lỗ các năm trước còn được chuyển (từ C1 − C2 âm của các 03/TNDN đã chốt, lỗ năm trước dùng trước, tối đa 5 năm) – không tự điền | |
 | GET | `/api/gl/tax-returns?year=` – danh sách (tối đa 500): loại, kỳ, lần bổ sung, trạng thái, thuế suất, số phải nộp, chuyển kỳ sau / nộp thừa, người chốt / hủy | `fin.gl.view` |
 | GET | `/api/gl/tax-returns/{id}` – chi tiết: `lines[{code, label, level, bold, editable, isManual, amount, formula, isRate, memo, source}]`, `checks`, `warnings`, `inputs` (chứng từ có thuế đầu vào, tối đa 3000 + `inputsTruncated`), `outputs` (bán ra theo thuế suất), tên / MST / địa chỉ công ty, `canManage` / `canFinalize` / `canCancel` / `canSupplement`, `live` (bản nháp: tính lại theo dữ liệu hiện tại mỗi lần đọc; đã chốt: số đã lưu + cảnh báo nếu dữ liệu đổi sau khi chốt) | `fin.gl.view` |
 | POST | `/api/gl/tax-returns` `{formCode: '01/GTGT'|'TNDN_Q'|'03/TNDN', periodKind?: 'M'|'Q', year, periodNo?, supplement?, taxRate?, values?: {mã: số|null}, note?}` – lập bản nháp (định khoản chứng từ mới trước khi tính nếu sổ cái đang bật). `supplement: true` chỉ khi tờ khai gần nhất của kỳ đã chốt; bản bổ sung lấy lại các số nhập tay của bản trước | `fin.gl.manage` |
@@ -439,6 +442,7 @@ Chỉ tiêu nhập tay: 01/GTGT `22` (mặc định = [43] tờ khai kỳ trư�
 |---|---|---|
 | GET | `/api/gl/closings` – các lần kết chuyển (kỳ, giá vốn, GTGT khấu trừ, thuế TNDN, LN trước / sau thuế, số bút toán, trạng thái, người ghi / hủy, `canCancel` = lần mới nhất và có quyền) | `fin.gl.view` |
 | POST | `/api/gl/closings/preview` `{to, from?, cogs?:[{projectId, amount}], vatOffset, citAmount?, carryForward, note?}` – **chỉ tính, không ghi**: kỳ (từ mặc định = sau lần kết chuyển trước hoặc 01/01), dự án (dở dang 154, doanh thu trong kỳ, giá vốn gợi ý = toàn bộ dở dang của dự án có doanh thu; `cogs` bỏ trống = theo gợi ý), số GTGT, LN trước thuế, thuế gợi ý 20% (`citAmount` bỏ trống = theo gợi ý, 0 = không ghi), các bút toán sẽ ghi, `warnings`, `blockers` | `fin.gl.manage` |
+| | Nhóm E (V074): thêm `cogsBasis` `WIP` (mặc định – như trên) / `RATIO` (giá vốn gợi ý = doanh thu trong kỳ × ngân sách chi phí ÷ giá trị hợp đồng của dự án, tối đa bằng dở dang; dự án thiếu số liệu → toàn bộ dở dang + cảnh báo); dòng dự án thêm `costRatio`. Từ ngày mặc định = ngày đầu năm tài chính; `carryForward` chỉ khi ngày kết chuyển là ngày cuối năm tài chính (`canCarryForward`). Công ty dùng kiểm kê định kỳ: bước `PROD` chuyển dở dang 154x đầu kỳ và 621–627 → 631 (vai trò `PERIODIC_COST`), giá vốn lấy từ 631, bước mới `WIPEND` chuyển phần còn lại 631 → 154 | |
 | POST | `/api/gl/closings` (cùng nội dung + `confirm: true`) – định khoản chứng từ mới trước (khi đang bật), rồi tính lại và ghi trong một giao dịch | `fin.gl.manage` |
 | POST | `/api/gl/closings/{id}/cancel` `{reason}` – bút toán đảo cùng ngày cho lần kết chuyển mới nhất | `fin.gl.manage` |
 | GET | `/api/gl/statements/b01?asOf=` – B01-DN tại ngày; cột so sánh = đầu năm (31/12 năm trước + bút toán số dư đầu kỳ ngày 01/01); `lines[{code, name, level, bold, current, previous, source}]`, `checks` (270 = 440 cuối kỳ và đầu năm), `warnings`, `basis`, tên / MST / địa chỉ công ty | `fin.gl.view` |

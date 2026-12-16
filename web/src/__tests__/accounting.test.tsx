@@ -21,7 +21,7 @@ afterEach(() => { vi.restoreAllMocks(); });
 
 const setting = (o: Partial<GlSettingDto> = {}): GlSettingDto => ({
   companyId: 1, regime: 'TT99', enabled: false, startDate: null, enabledAt: null, enabledByName: null, lastRunAt: null, accountCount: 95, mappedRoles: 37,
-  totalRoles: 37, entryCount: 0, issueCount: 0, rowVersion: null, canView: true, canManage: true, canSetup: true, ...o,
+  totalRoles: 37, entryCount: 0, issueCount: 0, rowVersion: null, canView: true, canManage: true, canSetup: true, inventoryMethod: 'PERPETUAL', fiscalYearStartMonth: 1, ...o,
 });
 const acc = (id: number, code: string, name: string, o: Partial<GlAccountDto> = {}): GlAccountDto => ({
   id, code, name, parentCode: null, nature: 'DEBIT', isPostable: true, isActive: true, isSystem: true, trackPartner: false, trackProject: false, note: null,
@@ -93,6 +93,19 @@ describe('setup page', () => {
     const dialogButtons = screen.getAllByRole('button', { name: 'Bật và định khoản' });
     fireEvent.click(dialogButtons[dialogButtons.length - 1]);
     await waitFor(() => expect(en).toHaveBeenCalledTimes(1));
+  });
+
+  it('saves the inventory method and fiscal year start month (E18 / E20)', async () => {
+    vi.spyOn(glApi, 'setting').mockResolvedValue(setting({ rowVersion: 'AAAAAAAAB9E=' }));
+    const so = vi.spyOn(glApi, 'setOptions').mockResolvedValue(setting({ inventoryMethod: 'PERIODIC', fiscalYearStartMonth: 4 }));
+    mount(<GlSetupPage />, '/gl/setup');
+    const save = await screen.findByRole('button', { name: 'Lưu' });
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Hàng tồn kho, chi phí sản xuất'), { target: { value: 'PERIODIC' } });
+    fireEvent.change(screen.getByLabelText('Năm tài chính bắt đầu từ'), { target: { value: '4' } });
+    expect(screen.getByText(/dở dang đầu kỳ và 621–627 → 631/)).toBeInTheDocument();
+    fireEvent.click(save);
+    await waitFor(() => expect(so).toHaveBeenCalledWith({ inventoryMethod: 'PERIODIC', fiscalYearStartMonth: 4, rowVersion: 'AAAAAAAAB9E=' }));
   });
 
   it('asks to load the TT99 chart before anything else', async () => {

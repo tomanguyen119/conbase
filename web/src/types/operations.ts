@@ -140,6 +140,8 @@ export interface EquipmentDetail extends EquipmentListItem {
   transfers: TransferDto[]; disposal: DisposalDto | null; accumulatedDepreciation: number; bookValue: number;
   /** Depreciation posted by period (V051), newest first. */
   depreciations: EquipmentDepreciationDto[];
+  /** E19: STRAIGHT_LINE, DECLINING (số dư giảm dần có điều chỉnh) or UNITS (theo số giờ máy / sản lượng). */
+  depreciationMethod?: string; totalUnits?: number | null;
 }
 export interface EquipmentDepreciationDto { runId: number; periodCode: string; startDate: string; endDate: string; amount: number; accumulatedAmount: number; projectAmount: number }
 export interface TransferDto {
@@ -185,6 +187,7 @@ export interface EquipmentInput {
   equipmentCode: string | null; equipmentName: string; equipmentType: string; model: string | null; serialNo: string | null; plateNo: string | null; ownershipType: string;
   ownerPartnerId: number | null; purchaseDate: string | null; purchaseCost: number | null; usefulLifeMonths: number | null; residualValue: number | null; rowVersion?: string | null;
   contractId?: number | null; warehouseId?: number | null;
+  depreciationMethod?: string | null; totalUnits?: number | null;
 }
 
 // ---- receipt discrepancy record (biên bản sai lệch giao nhận) ----------------------------------------------------------------

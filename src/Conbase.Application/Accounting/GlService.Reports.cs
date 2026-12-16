@@ -13,7 +13,7 @@ public sealed record GlClosingDto(long Id, DateOnly PeriodFrom, DateOnly PeriodT
 }
 
 public sealed record GlClosingProject(long ProjectId, string ProjectCode, string ProjectName, decimal WipBalance, decimal RevenueInPeriod, decimal Suggested,
-    decimal Amount);
+    decimal Amount, decimal? CostRatio = null);
 
 public sealed record GlDraftLineView(string AccountCode, string AccountName, decimal Debit, decimal Credit, string? ProjectCode, string? Description);
 
@@ -53,12 +53,15 @@ public sealed partial class GlService
     {
         var to = input.To ?? throw ValidationException.For("to", "Chọn ngày kết chuyển (ngày cuối kỳ).");
         var last = await repo.LatestClosingToAsync(me.TenantId, me.CompanyId);
-        var from = input.From ?? (last is { } l && l < to ? l.AddDays(1) : new DateOnly(to.Year, 1, 1));
+        var setting = (await repo.SettingAsync(me.TenantId, me.CompanyId))!;
+        var fyStart = setting.FiscalYearStartMonth;
+        var from = input.From ?? (last is { } l && l < to ? l.AddDays(1) : GlFiscalYear.Start(to, fyStart));
         if (from > to) throw ValidationException.For("from", "Từ ngày phải trước ngày kết chuyển.");
         if (to > clock.Today) throw ValidationException.For("to", "Không kết chuyển cho kỳ chưa kết thúc (ngày ở tương lai).");
         if (to.Year < 2000) throw ValidationException.For("to", "Ngày không hợp lệ.");
-        if (input.CarryForward && !(to.Month == 12 && to.Day == 31))
-            throw ValidationException.For("carryForward", "Chỉ kết chuyển lợi nhuận sang lũy kế khi kết chuyển ngày 31/12.");
+        if (input.CarryForward && !GlFiscalYear.IsYearEnd(to, fyStart))
+            throw ValidationException.For("carryForward",
+                $"Chỉ kết chuyển lợi nhuận sang lũy kế khi kết chuyển ngày cuối năm tài chính ({GlFiscalYear.End(to, fyStart):dd/MM/yyyy}).");
         if (input.CitAmount is { } cit && (cit < 0 || decimal.Round(cit, 0) != cit || cit > 999_999_999_999_999m))
             throw ValidationException.For("citAmount", "Thuế TNDN là số đồng nguyên không âm.");
         var cogsIn = input.Cogs?.Where(c => c.Amount != 0).ToList();
@@ -84,6 +87,10 @@ public sealed partial class GlService
             .Concat(accounts.Values.OrderBy(a => a.Code, StringComparer.Ordinal).Select(a => new GlAccountRef(a.Id, a.Code, a.Name, a.IsPostable, a.IsActive, false, true)))
             .FirstOrDefault(a => a.Code.StartsWith("154", StringComparison.Ordinal) && a.IsPostable && a.IsActive);
         if (wipTarget is not null) wip.Add(wipTarget.Id);
+        // E18: periodic inventory method – production costs and work in progress pass through 631 (PERIODIC_COST role) at the closing.
+        var periodicMethod = setting.InventoryMethod == GlOptions.Periodic;
+        var periodic = periodicMethod && roles.TryGetValue(GlRoles.PeriodicCost, out var pc) && pc.IsActive && pc.IsPostable ? pc : null;
+        if (periodic is not null) wip.Add(periodic.Id);
         var revenue = await repo.RevenueByProjectAsync(me.TenantId, me.CompanyId, from, to);
         bool WipOrMoved(GlUnit u) => wip.Contains(u.AccountId) || (wipTarget is not null && GlClosingRules.IsAutoProduction(u.Code));
         var wipByProject = units.Where(u => WipOrMoved(u) && u.ProjectId is not null).GroupBy(u => u.ProjectId!.Value)
@@ -91,13 +98,26 @@ public sealed partial class GlService
         var projectIds = wipByProject.Where(w => w.Value > 0).Select(w => w.Key).Union(revenue.Where(r => r.Value != 0).Select(r => r.Key))
             .Union(cogsIn?.Select(c => c.ProjectId) ?? []).ToList();
         var names = await repo.ProjectNamesAsync(me.TenantId, me.CompanyId, projectIds);
-        // Suggestion: the whole work in progress of a project that recognised revenue in the period. The accountant adjusts it to the cost that
-        // matches the revenue (giá vốn tương ứng khối lượng đã nghiệm thu) – the work still in progress stays in 154.
-        decimal Suggest(long p) => revenue.GetValueOrDefault(p) > 0 ? wipByProject.GetValueOrDefault(p) : 0;
+        var basis = (input.CogsBasis ?? GlCogsBasis.Wip).Trim().ToUpperInvariant();
+        if (!GlCogsBasis.All.Contains(basis)) throw ValidationException.For("cogsBasis", "Cách gợi ý giá vốn không hợp lệ.");
+        var plans = basis == GlCogsBasis.Ratio ? await repo.ProjectCostPlansAsync(me.TenantId, me.CompanyId, projectIds) : new Dictionary<long, (decimal, decimal)>();
+        decimal? Ratio(long p) => plans.TryGetValue(p, out var x) && x.Budget > 0 && x.ContractValue > 0 ? decimal.Round(x.Budget / x.ContractValue, 4) : null;
+        var noPlan = new List<string>();
+        // Suggestion: the whole work in progress of a project that recognised revenue in the period (WIP), or (E21, RATIO) the revenue of the period × the
+        // planned cost ratio – cost of the accepted work; the accountant adjusts it. The work still in progress stays in 154.
+        decimal Suggest(long p)
+        {
+            var rev = revenue.GetValueOrDefault(p);
+            var w = wipByProject.GetValueOrDefault(p);
+            if (rev <= 0) return 0;
+            if (basis != GlCogsBasis.Ratio) return w;
+            var (b, cv) = plans.GetValueOrDefault(p);
+            return GlCogsBasis.Suggest(rev, w, b, cv) ?? w;
+        }
         var cogs = cogsIn ?? projectIds.Select(p => new GlCogsInput(p, Suggest(p))).Where(c => c.Amount > 0).ToList();
         var projects = projectIds
             .Select(p => new GlClosingProject(p, names.GetValueOrDefault(p).Code ?? "", names.GetValueOrDefault(p).Name ?? "", wipByProject.GetValueOrDefault(p),
-                revenue.GetValueOrDefault(p), Suggest(p), cogs.FirstOrDefault(c => c.ProjectId == p)?.Amount ?? 0))
+                revenue.GetValueOrDefault(p), Suggest(p), cogs.FirstOrDefault(c => c.ProjectId == p)?.Amount ?? 0, Ratio(p)))
             .OrderBy(p => p.ProjectCode, StringComparer.Ordinal).ToList();
 
         var blockers = new List<string>();
@@ -123,6 +143,7 @@ public sealed partial class GlService
         if (input.VatOffset) needed.AddRange([GlRoles.VatIn, GlRoles.VatOut]);
         if (input.CitAmount is null or > 0) needed.AddRange([GlRoles.CitExpense, GlRoles.CitPayable]);
         if (input.CarryForward) needed.Add(GlRoles.RetainedPrior);
+        if (periodicMethod) needed.Add(GlRoles.PeriodicCost);
         var missing = needed.Distinct().Where(r => !roles.TryGetValue(r, out var a) || !a.IsActive || !a.IsPostable).ToList();
         if (missing.Count > 0)
         {
@@ -130,18 +151,21 @@ public sealed partial class GlService
             throw new BusinessRuleException("CLOSING_ROLES_MISSING",
                 "Chưa gán tài khoản chi tiết cho vai trò kết chuyển: " + string.Join("; ", labels) + ". Bấm “Nạp hệ thống tài khoản TT99” hoặc gán ở Thiết lập kế toán → Tài khoản định khoản.");
         }
-        var production = units.Where(u => GlClosingRules.IsProduction(u.Code) && (wipTarget is null || !GlClosingRules.IsAutoProduction(u.Code)))
+        var production = units.Where(u => GlClosingRules.IsProduction(u.Code) && (wipTarget is null || !GlClosingRules.IsAutoProduction(u.Code))
+                                           && !(periodic is not null && wipTarget is not null && u.AccountId == periodic.Id))
             .GroupBy(u => u.Code).Where(g => g.Sum(u => u.Net) != 0).Select(g => g.Key).ToList();
         if (production.Count > 0)
             blockers.Add(wipTarget is null
                 ? $"Tài khoản chi phí sản xuất {string.Join(", ", production)} còn số dư nhưng chưa có tài khoản 154 chi tiết đang dùng để kết chuyển sang: mở tài khoản 154 hoặc gán vai trò chi phí dở dang."
-                : $"Tài khoản {string.Join(", ", production)} (phương pháp kiểm kê định kỳ) còn số dư: kết chuyển bằng bút toán thủ công trước khi kết chuyển cuối kỳ.");
+                : $"Tài khoản {string.Join(", ", production)} (giá thành – kiểm kê định kỳ) còn số dư nhưng công ty đang dùng phương pháp kê khai thường xuyên (hoặc tài khoản này "
+                  + "không phải tài khoản gán vai trò giá thành sản xuất): kết chuyển bằng bút toán thủ công, hoặc chọn phương pháp kiểm kê định kỳ ở Thiết lập kế toán.");
 
         if (fxNeedsRoles) fxPlan = new GlFxRevaluation(fxUnits, fxRates, roles[GlRoles.FxGain], roles[GlRoles.FxLoss]);
         GlClosingPlan plan;
         try
         {
-            plan = GlClosingRules.Build(to, $"KC {to:dd/MM/yyyy}", units, roles, wip, cogs, input.VatOffset, input.CitAmount, input.CarryForward, wipTarget, fxPlan);
+            plan = GlClosingRules.Build(to, $"KC {to:dd/MM/yyyy}", units, roles, wip, cogs, input.VatOffset, input.CitAmount, input.CarryForward, wipTarget, fxPlan, periodic,
+                fyStart == 1 ? to.Year.ToString() : $"tài chính {GlFiscalYear.Start(to, fyStart):MM/yyyy}–{to:MM/yyyy}");
         }
         catch (ClosingAmountException ex)
         {
@@ -151,7 +175,12 @@ public sealed partial class GlService
         }
 
         var warnings = new List<string>();
-        var setting = (await repo.SettingAsync(me.TenantId, me.CompanyId))!;
+        if (basis == GlCogsBasis.Ratio)
+        {
+            noPlan.AddRange(projects.Where(p => p.RevenueInPeriod > 0 && p.CostRatio is null).Select(p => p.ProjectCode));
+            if (noPlan.Count > 0)
+                warnings.Add($"Dự án {string.Join(", ", noPlan.Take(10))}{(noPlan.Count > 10 ? "…" : "")} chưa có ngân sách chi phí hoặc giá trị hợp đồng: giá vốn gợi ý = toàn bộ chi phí dở dang.");
+        }
         if (!setting.Enabled) warnings.Add("Định khoản tự động đang tắt: chứng từ mới chưa vào sổ cái, số kết chuyển có thể thiếu.");
         if (setting.IssueCount > 0) warnings.Add($"Còn {setting.IssueCount} chứng từ chưa định khoản được (xem Thiết lập kế toán → Chứng từ chưa định khoản).");
         if (last is { } lt && lt >= to) warnings.Add($"Đã có lần kết chuyển đến {lt:dd/MM/yyyy}: lần này chỉ kết chuyển phần phát sinh thêm sau đó.");
@@ -179,7 +208,7 @@ public sealed partial class GlService
                 .Select(l => l.ProjectId!.Value).Distinct().ToList());
         var p = w.Plan;
         return new GlClosingPreview(w.From, w.To, await repo.LatestClosingToAsync(me.TenantId, me.CompanyId), w.Projects, p.Cogs, p.VatIn, p.VatOut, p.VatOffset,
-            p.ProfitBeforeTax, p.SuggestedCit, p.Cit, p.NetProfit, w.To.Month == 12 && w.To.Day == 31,
+            p.ProfitBeforeTax, p.SuggestedCit, p.Cit, p.NetProfit, GlFiscalYear.IsYearEnd(w.To, (await repo.SettingAsync(me.TenantId, me.CompanyId))!.FiscalYearStartMonth),
             p.Drafts.Select(d => View(d, w.Accounts, names)).ToList(), w.Warnings, w.Blockers) { FxDifference = p.FxDifference };
     }
 
@@ -242,6 +271,9 @@ public sealed partial class GlService
 
     // ---------- financial statements ----------
 
+    /// <summary>E20: the month the company's fiscal year starts (1 = calendar year).</summary>
+    private async Task<int> FiscalStartAsync() => (await repo.SettingAsync(me.TenantId, me.CompanyId))?.FiscalYearStartMonth ?? 1;
+
     private async Task<GlStatement> WithCompanyAsync(GlStatement s)
     {
         var c = await repo.CompanyInfoAsync(me.CompanyId);
@@ -253,7 +285,7 @@ public sealed partial class GlService
     {
         await EnsureAsync(Permissions.Finance.GlView);
         if (asOf.Year is < 2000 or > 2200) throw ValidationException.For("asOf", "Ngày không hợp lệ.");
-        var prev = new DateOnly(asOf.Year, 1, 1).AddDays(-1);
+        var prev = GlFiscalYear.Start(asOf, await FiscalStartAsync()).AddDays(-1);
         var s = GlStatements.B01(asOf, prev, await repo.UnitsAsync(me.TenantId, me.CompanyId, asOf), await repo.UnitsAsync(me.TenantId, me.CompanyId, prev, prev.AddDays(1)),
             await ReclassMapAsync(asOf), await ReclassMapAsync(prev));
         return await WithCompanyAsync(s);
@@ -269,7 +301,7 @@ public sealed partial class GlService
         if (asOf.Year is < 2000 or > 2200) throw ValidationException.For("asOf", "Ngày không hợp lệ.");
         var rows = await repo.ReclassAsync(me.TenantId, me.CompanyId, asOf);
         var (values, _) = GlStatements.B01Values(await repo.UnitsAsync(me.TenantId, me.CompanyId, asOf,
-            asOf.Month == 12 && asOf.Day == 31 ? asOf.AddDays(1) : null));
+            GlFiscalYear.IsYearEnd(asOf, await FiscalStartAsync()) ? asOf.AddDays(1) : null));
         var lines = GlStatements.LongTermOf.Select(kv =>
         {
             var r = rows.FirstOrDefault(x => x.LineCode == kv.Key);

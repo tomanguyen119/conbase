@@ -43,7 +43,9 @@ public sealed class EquipmentRepository(IDbSession db) : RepositoryBase(db), IEq
     public Task<EquipmentRow?> RowAsync(long tenantId, long companyId, long id, bool forUpdate = false) =>
         FirstAsync<EquipmentRow?>($"""
             SELECT Id, EquipmentCode, Condition, Status, CurrentProjectId, OwnershipType, CurrentWarehouseId, PurchaseDate, PurchaseCost, UsefulLifeMonths,
-                   ResidualValue, OwnerPartnerId FROM eqp.Equipment {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")}
+                   ResidualValue, OwnerPartnerId, DepreciationMethod, TotalUnits,
+                   ISNULL((SELECT SUM(u.Hours) FROM eqp.UsageLog u WHERE u.EquipmentId = eqp.Equipment.Id), 0) AS UsedUnits
+            FROM eqp.Equipment {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")}
             WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @id AND IsDeleted = 0
             """, new { tenantId, companyId, id });
 
@@ -51,7 +53,7 @@ public sealed class EquipmentRepository(IDbSession db) : RepositoryBase(db), IEq
         string OwnershipType, long? OwnerPartnerId, string? OwnerName, DateOnly? PurchaseDate, decimal PurchaseCost, int? UsefulLifeMonths, decimal ResidualValue,
         long? CurrentProjectId, string? CurrentProjectCode, string? CurrentProjectName, string Condition, string Status, string RowVersion, decimal TotalHours,
         decimal TotalOperatingCost, long? CurrentWarehouseId, string? CurrentWarehouseCode, string? CurrentWarehouseName, long? ContractId, string? ContractNo,
-        string? ContractName, string? ContractType);
+        string? ContractName, string? ContractType, string DepreciationMethod, decimal? TotalUnits);
 
     public async Task<EquipmentDetail?> GetAsync(long tenantId, long id)
     {
@@ -62,7 +64,7 @@ public sealed class EquipmentRepository(IDbSession db) : RepositoryBase(db), IEq
                    ISNULL((SELECT SUM(u.Hours) FROM eqp.UsageLog u WHERE u.EquipmentId = e.Id), 0) AS TotalHours,
                    ISNULL((SELECT SUM(c.Amount) FROM eqp.OperatingCost c WHERE c.EquipmentId = e.Id AND {Reversed} = 0), 0) AS TotalOperatingCost,
                    e.CurrentWarehouseId, w.WarehouseCode AS CurrentWarehouseCode, w.WarehouseName AS CurrentWarehouseName, e.ContractId, ct.ContractNo,
-                   ct.ContractName, ct.ContractType
+                   ct.ContractName, ct.ContractType, e.DepreciationMethod, e.TotalUnits
             FROM eqp.Equipment e LEFT JOIN core.Partner pa ON pa.Id = e.OwnerPartnerId LEFT JOIN prj.Project p ON p.Id = e.CurrentProjectId
                  LEFT JOIN inv.Warehouse w ON w.Id = e.CurrentWarehouseId LEFT JOIN ctr.Contract ct ON ct.Id = e.ContractId
             WHERE e.TenantId = @tenantId AND e.Id = @id AND e.IsDeleted = 0;
@@ -98,7 +100,8 @@ public sealed class EquipmentRepository(IDbSession db) : RepositoryBase(db), IEq
         return new EquipmentDetail(h.Id, h.EquipmentCode, h.EquipmentName, h.EquipmentType, h.Model, h.SerialNo, h.PlateNo, h.OwnershipType, h.OwnerPartnerId,
             h.OwnerName, h.PurchaseDate, h.PurchaseCost, h.UsefulLifeMonths, h.ResidualValue, h.CurrentProjectId, h.CurrentProjectCode, h.CurrentProjectName,
             h.Condition, h.Status, h.RowVersion, h.TotalHours, h.TotalOperatingCost, assignments, maintenance, usage, costs, h.CurrentWarehouseId,
-            h.CurrentWarehouseCode, h.CurrentWarehouseName, h.ContractId, h.ContractNo, h.ContractName, h.ContractType, transfers, disposal);
+            h.CurrentWarehouseCode, h.CurrentWarehouseName, h.ContractId, h.ContractNo, h.ContractName, h.ContractType, transfers, disposal)
+            { DepreciationMethod = h.DepreciationMethod, TotalUnits = h.TotalUnits };
     }
 
     private const string TransferSelect = """
@@ -217,22 +220,24 @@ public sealed class EquipmentRepository(IDbSession db) : RepositoryBase(db), IEq
     public Task<long> InsertAsync(long tenantId, long companyId, string code, EquipmentInput i, long userId) =>
         ScalarAsync<long>("""
             INSERT eqp.Equipment(TenantId, CompanyId, EquipmentCode, EquipmentName, EquipmentType, Model, SerialNo, PlateNo, OwnershipType, OwnerPartnerId,
-                PurchaseDate, PurchaseCost, UsefulLifeMonths, ResidualValue, Condition, Status, CreatedBy)
+                PurchaseDate, PurchaseCost, UsefulLifeMonths, ResidualValue, Condition, Status, CreatedBy, DepreciationMethod, TotalUnits)
             OUTPUT inserted.Id
             VALUES (@tenantId, @companyId, @code, @EquipmentName, @EquipmentType, @Model, @SerialNo, @PlateNo, @OwnershipType, @OwnerPartnerId, @PurchaseDate,
-                ISNULL(@PurchaseCost, 0), @UsefulLifeMonths, ISNULL(@ResidualValue, 0), N'AVAILABLE', N'ACTIVE', @userId)
+                ISNULL(@PurchaseCost, 0), @UsefulLifeMonths, ISNULL(@ResidualValue, 0), N'AVAILABLE', N'ACTIVE', @userId,
+                ISNULL(@DepreciationMethod, N'STRAIGHT_LINE'), @TotalUnits)
             """, new { tenantId, companyId, code, i.EquipmentName, i.EquipmentType, i.Model, i.SerialNo, i.PlateNo, i.OwnershipType, i.OwnerPartnerId,
-            i.PurchaseDate, i.PurchaseCost, i.UsefulLifeMonths, i.ResidualValue, userId });
+            i.PurchaseDate, i.PurchaseCost, i.UsefulLifeMonths, i.ResidualValue, userId, i.DepreciationMethod, i.TotalUnits });
 
     public async Task<bool> UpdateAsync(long id, EquipmentInput i, byte[] rowVersion, long userId) =>
         await ExecAsync("""
             UPDATE eqp.Equipment SET EquipmentCode = @EquipmentCode, EquipmentName = @EquipmentName, EquipmentType = @EquipmentType, Model = @Model,
                    SerialNo = @SerialNo, PlateNo = @PlateNo, OwnershipType = @OwnershipType, OwnerPartnerId = @OwnerPartnerId, PurchaseDate = @PurchaseDate,
                    PurchaseCost = ISNULL(@PurchaseCost, 0), UsefulLifeMonths = @UsefulLifeMonths, ResidualValue = ISNULL(@ResidualValue, 0),
+                   DepreciationMethod = ISNULL(@DepreciationMethod, DepreciationMethod), TotalUnits = CASE WHEN @DepreciationMethod IS NULL THEN TotalUnits ELSE @TotalUnits END,
                    UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
             WHERE Id = @id AND RowVersion = @rowVersion
             """, new { id, i.EquipmentCode, i.EquipmentName, i.EquipmentType, i.Model, i.SerialNo, i.PlateNo, i.OwnershipType, i.OwnerPartnerId,
-            i.PurchaseDate, i.PurchaseCost, i.UsefulLifeMonths, i.ResidualValue, rowVersion, userId }) == 1;
+            i.PurchaseDate, i.PurchaseCost, i.UsefulLifeMonths, i.ResidualValue, rowVersion, userId, i.DepreciationMethod, i.TotalUnits }) == 1;
 
     public Task SetStateAsync(long id, string condition, string status, long? currentProjectId, long userId) =>
         ExecAsync("""

@@ -3531,3 +3531,11 @@ Rollback: `database/rollback/V072__lump_sum_acceptance.down.sql` – **từ ch�
 - `esg.ActivityRecord`: CHECK `CK_esg_ActivityRecord_SourceType` thêm `DIRECT_DELIVERY` (nguồn = ghép dòng hóa đơn mua ↔ dòng đơn hàng chưa nhập kho).
 
 Rollback: `database/rollback/V073__carbon_direct_delivery.down.sql` – **từ chối** (THROW 50073) khi còn bản ghi `DIRECT_DELIVERY`. Nếu không: khôi phục CHECK cũ. Đã thử chạy xuống / lên trên dev.
+
+### Tùy chọn kế toán và phương pháp khấu hao (V074 – nhóm E)
+- `gl.Setting`: thêm `InventoryMethod nvarchar(10) NOT NULL DEFAULT 'PERPETUAL'` (CHECK `PERPETUAL` / `PERIODIC` – kê khai thường xuyên / kiểm kê định kỳ, TK 631) và `FiscalYearStartMonth tinyint NOT NULL DEFAULT 1` (CHECK 1–12 – tháng bắt đầu năm tài chính).
+- `eqp.Equipment`: thêm `DepreciationMethod nvarchar(20) NOT NULL DEFAULT 'STRAIGHT_LINE'` và `TotalUnits decimal(18,2) NULL`; CHECK `CK_eqp_Equipment_DepreciationMethod` – phương pháp thuộc `STRAIGHT_LINE` / `DECLINING` (số dư giảm dần có điều chỉnh) / `UNITS` (theo sản lượng – giờ máy), `TotalUnits` NULL hoặc > 0, `UNITS` bắt buộc có `TotalUnits`.
+- Không thêm bảng / khóa ngoại. Dữ liệu cũ nhận giá trị mặc định = hành vi trước V074.
+
+Rollback: `database/rollback/V074__accounting_options.down.sql` – **từ chối** (THROW 50074) khi có công ty dùng kiểm kê định kỳ / năm tài chính không bắt đầu tháng 1, hoặc thiết bị dùng phương pháp khấu hao khác đường thẳng / có `TotalUnits`. Nếu không: bỏ ràng buộc, mặc định, cột. Đã thử trên dev (xuống → lên → chạy lại 0).
+

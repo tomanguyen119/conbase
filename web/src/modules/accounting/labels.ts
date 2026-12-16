@@ -30,10 +30,17 @@ export function glSourcePath(sourceType: string | null, sourceId: number | null)
 }
 
 export const glClosingStep: Record<string, string> = {
-  FX: 'Đánh giá lại số dư ngoại tệ', PROD: 'Kết chuyển chi phí sản xuất sang 154', COGS: 'Giá vốn công trình', VAT: 'Khấu trừ thuế GTGT', CIT: 'Thuế TNDN', PL: 'Kết chuyển doanh thu, chi phí', RESULT: 'Kết chuyển lãi / lỗ',
+  FX: 'Đánh giá lại số dư ngoại tệ', PROD: 'Kết chuyển chi phí sản xuất (sang 154 / 631)', WIPEND: 'Chi phí dở dang cuối kỳ (631 → 154)', COGS: 'Giá vốn công trình', VAT: 'Khấu trừ thuế GTGT', CIT: 'Thuế TNDN', PL: 'Kết chuyển doanh thu, chi phí', RESULT: 'Kết chuyển lãi / lỗ',
   CARRY: 'Chuyển lợi nhuận sang lũy kế',
 };
 export const glClosingStatus: L = { POSTED: { label: 'Đã ghi sổ', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' } };
+
+/** E20: is the date the last day of a fiscal year starting in month `startMonth` (1 = calendar year)? */
+export const isFiscalYearEnd = (d: string, startMonth = 1) => {
+  const end = startMonth === 1 ? 12 : startMonth - 1;
+  const [y, m, day] = d.split('-').map(Number);
+  return m === end && day === new Date(Date.UTC(y, m, 0)).getUTCDate();
+};
 
 /** Today in Vietnam (yyyy-mm-dd), the business date the server uses. */
 export const vnToday = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);

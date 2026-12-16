@@ -8,7 +8,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { LabelBadge } from '../../components/StatusBadge';
 import { useCan } from '../../hooks/usePermission';
-import { glClosingStatus, glClosingStep, vnToday } from '../../modules/accounting/labels';
+import { glClosingStatus, glClosingStep, isFiscalYearEnd, vnToday } from '../../modules/accounting/labels';
 import { glApi } from '../../services/accountingApi';
 import { HttpError } from '../../services/http';
 import type { GlClosingDto, GlClosingInput, GlClosingPreview } from '../../types/accounting';
@@ -19,9 +19,8 @@ const errText = (e: unknown) => (e instanceof HttpError ? e.message : String(e))
 const paged = <T,>(items: T[]) => ({ items, page: 1, pageSize: Math.max(items.length, 1), total: items.length });
 /** The last day of the previous month: the usual closing date. */
 const lastMonthEnd = () => { const t = vnToday(); return new Date(Date.UTC(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 1, 0)).toISOString().slice(0, 10); };
-const isYearEnd = (d: string) => d.slice(5) === '12-31';
 
-interface Form { from: string; to: string; vatOffset: boolean; revalue: boolean; citMode: 'suggest' | 'manual'; cit: string; carryForward: boolean; note: string }
+interface Form { from: string; to: string; cogsBasis: 'WIP' | 'RATIO'; vatOffset: boolean; revalue: boolean; citMode: 'suggest' | 'manual'; cit: string; carryForward: boolean; note: string }
 
 function History({ items, onCancel }: { items: GlClosingDto[]; onCancel: (c: GlClosingDto) => void }) {
   const columns: Column<GlClosingDto>[] = [
@@ -59,7 +58,7 @@ function PreviewView({ p, cogs, setCogs }: { p: GlClosingPreview; cogs: Record<n
       {p.projects.length > 0 && (
         <div>
           <h3 className="mb-1 font-semibold">Giá vốn công trình theo dự án</h3>
-          <p className="mb-2 text-sm text-ink-muted">Gợi ý = toàn bộ chi phí dở dang (154) của dự án có doanh thu trong kỳ. Nhập giá vốn tương ứng khối lượng đã nghiệm thu; phần còn lại giữ ở 154. Đổi số rồi bấm “Xem trước” lại.</p>
+          <p className="mb-2 text-sm text-ink-muted">Gợi ý theo cách đã chọn ở trên. Nhập giá vốn tương ứng khối lượng đã nghiệm thu; phần còn lại giữ ở 154. Đổi số rồi bấm “Xem trước” lại.</p>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[720px] text-sm">
               <caption className="sr-only">Giá vốn công trình theo dự án</caption>
@@ -74,7 +73,8 @@ function PreviewView({ p, cogs, setCogs }: { p: GlClosingPreview; cogs: Record<n
                       <span className="ml-2 text-ink-muted">{r.projectName}</span></th>
                     <td className="px-3 py-1.5 text-right tabular-nums">{fmtNumber(r.wipBalance)}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{fmtNumber(r.revenueInPeriod)}</td>
-                    <td className="px-3 py-1.5 text-right tabular-nums">{fmtNumber(r.suggested)}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{fmtNumber(r.suggested)}
+                      {r.costRatio != null && <span className="block text-xs text-ink-muted">tỷ lệ {(r.costRatio * 100).toLocaleString('vi-VN', { maximumFractionDigits: 2 })}%</span>}</td>
                     <td className="px-3 py-1.5"><Input aria-label={`Giá vốn kết chuyển của ${r.projectCode}`} inputMode="numeric" className="text-right"
                       value={cogs[r.projectId] ?? String(r.amount)} onChange={e => setCogs(r.projectId, e.target.value)} /></td>
                   </tr>
@@ -119,7 +119,10 @@ export default function GlClosingPage() {
   const qc = useQueryClient();
   const canManage = useCan(P.fin.glManage);
   const list = useQuery({ queryKey: ['gl-closings'], queryFn: glApi.closings });
-  const [f, setF] = useState<Form>({ from: '', to: lastMonthEnd(), vatOffset: true, revalue: true, citMode: 'suggest', cit: '', carryForward: false, note: '' });
+  const setting = useQuery({ queryKey: ['gl-setting'], queryFn: glApi.setting });
+  const fyStart = setting.data?.fiscalYearStartMonth ?? 1;
+  const isYearEnd = (d: string) => isFiscalYearEnd(d, fyStart);
+  const [f, setF] = useState<Form>({ from: '', to: lastMonthEnd(), cogsBasis: 'WIP', vatOffset: true, revalue: true, citMode: 'suggest', cit: '', carryForward: false, note: '' });
   const [cogs, setCogsState] = useState<Record<number, string>>({});
   const [preview, setPreview] = useState<GlClosingPreview>();
   const [err, setErr] = useState<string>();
@@ -145,7 +148,7 @@ export default function GlClosingPage() {
     const shown = preview?.projects ?? [];
     for (const p of shown) if (!(p.projectId in cogs)) rows.push({ projectId: p.projectId, amount: p.amount });
     return {
-      from: f.from || null, to: f.to, vatOffset: f.vatOffset, revalue: f.revalue, citAmount: cit, carryForward: f.carryForward && isYearEnd(f.to), note: f.note.trim() || null,
+      from: f.from || null, to: f.to, cogsBasis: f.cogsBasis, vatOffset: f.vatOffset, revalue: f.revalue, citAmount: cit, carryForward: f.carryForward && isYearEnd(f.to), note: f.note.trim() || null,
       cogs: entries.length > 0 || shown.length > 0 ? rows.filter(r => r.amount > 0) : null,
     };
   };
@@ -169,9 +172,14 @@ export default function GlClosingPage() {
         <Card className="mb-4">
           <CardHeader title="Lập kết chuyển" />
           <CardBody>
-            <div className="grid gap-3 md:grid-cols-4">
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
               <Field label="Ngày kết chuyển (cuối kỳ)" required><Input type="date" value={f.to} max={vnToday()} onChange={e => e.target.value && set({ to: e.target.value })} /></Field>
-              <Field label="Từ ngày" hint="Để trống: tiếp sau lần kết chuyển trước, hoặc 01/01."><Input type="date" value={f.from} max={f.to} onChange={e => set({ from: e.target.value })} /></Field>
+              <Field label="Từ ngày" hint="Để trống: tiếp sau lần kết chuyển trước, hoặc ngày đầu năm tài chính."><Input type="date" value={f.from} max={f.to} onChange={e => set({ from: e.target.value })} /></Field>
+              <Field label="Gợi ý giá vốn" hint={f.cogsBasis === 'RATIO' ? 'Doanh thu trong kỳ × (ngân sách chi phí ÷ giá trị hợp đồng), tối đa bằng chi phí dở dang.' : 'Toàn bộ chi phí dở dang của dự án có doanh thu trong kỳ.'}>
+                <Select value={f.cogsBasis} onChange={e => { setCogsState({}); set({ cogsBasis: e.target.value as Form['cogsBasis'] }); }}>
+                  <option value="WIP">Toàn bộ chi phí dở dang</option><option value="RATIO">Theo khối lượng nghiệm thu (tỷ lệ chi phí kế hoạch)</option>
+                </Select>
+              </Field>
               <Field label="Thuế TNDN">
                 <div className="flex gap-2">
                   <Select aria-label="Cách tính thuế TNDN" className="w-36 shrink-0" value={f.citMode} onChange={e => set({ citMode: e.target.value as Form['citMode'] })}>
@@ -183,7 +191,7 @@ export default function GlClosingPage() {
               <div className="flex flex-col justify-end gap-2 pb-1">
                 <Checkbox label="Khấu trừ thuế GTGT đầu vào với đầu ra" checked={f.vatOffset} onChange={v => set({ vatOffset: v })} />
                 <Checkbox label="Đánh giá lại số dư ngoại tệ theo tỷ giá ngày kết chuyển" checked={f.revalue} onChange={v => set({ revalue: v })} />
-                <Checkbox label="Chuyển lợi nhuận năm nay sang lũy kế (01/01 năm sau)" checked={f.carryForward && isYearEnd(f.to)} disabled={!isYearEnd(f.to)}
+                <Checkbox label="Chuyển lợi nhuận năm nay sang lũy kế (ngày đầu năm tài chính sau)" checked={f.carryForward && isYearEnd(f.to)} disabled={!isYearEnd(f.to)}
                   onChange={v => set({ carryForward: v })} />
               </div>
             </div>

@@ -13,6 +13,7 @@ public sealed record GlPreviewInput(DateOnly? StartDate);
 public sealed class GlController(GlService svc) : ApiControllerBase
 {
     [HttpGet("setting")] public async Task<ActionResult<ApiResponse<GlSettingDto>>> Setting() => Ok(await svc.SettingAsync());
+    [HttpPut("setting/options")] public async Task<ActionResult<ApiResponse<GlSettingDto>>> SetOptions(GlOptionsInput input) => Ok(await svc.SetOptionsAsync(input));
 
     [HttpGet("accounts")] public async Task<ActionResult<ApiResponse<IReadOnlyList<GlAccountDto>>>> Accounts() => Ok(await svc.AccountsAsync());
     /// <summary>Adds the default TT99 accounts that are missing and maps unmapped posting roles to their default account. Existing accounts are kept.</summary>

@@ -507,9 +507,9 @@ Chứng từ ngoại tệ quy đổi theo tỷ giá ngày chứng từ (V057); c
 3. **CIT** – thuế TNDN: Nợ 8211 / Có 3334; gợi ý 20% lợi nhuận kế toán trước thuế dương, kế toán nhập số khác hoặc 0.
 4. **PL** – kết chuyển doanh thu, thu nhập, chi phí (loại 5–8, trừ 621/622/623/627/631) sang 911, từng đối tượng / dự án.
 5. **RESULT** – 911 sang 4212 (lãi bên Có, lỗ bên Nợ).
-6. **CARRY** – chỉ khi ngày 31/12 và được chọn: 4212 sang 4211, ghi ngày 01/01 năm sau.
+6. **CARRY** – chỉ khi ngày cuối năm tài chính (mặc định 31/12; V074 cho chọn tháng bắt đầu năm tài chính) và được chọn: 4212 sang 4211, ghi ngày đầu năm tài chính sau.
 
-Điều kiện chặn: 621–631 còn số dư, không có gì để kết chuyển, bút toán rơi vào kỳ đã khóa, đã có lần kết chuyển ngày sau. *Ghi kết chuyển* (`confirm: true`) định khoản chứng từ mới trước, rồi khóa công ty, tính lại và ghi `gl.Closing` + các bút toán trong một giao dịch. Hủy: chỉ lần mới nhất, bắt buộc lý do, bút toán đảo cùng ngày từng bút toán; kết chuyển lại sau đó bình thường.
+Điều kiện chặn: 621–631 còn số dư (trừ 631 khi công ty dùng kiểm kê định kỳ), không có gì để kết chuyển, bút toán rơi vào kỳ đã khóa, đã có lần kết chuyển ngày sau. *Ghi kết chuyển* (`confirm: true`) định khoản chứng từ mới trước, rồi khóa công ty, tính lại và ghi `gl.Closing` + các bút toán trong một giao dịch. Hủy: chỉ lần mới nhất, bắt buộc lý do, bút toán đảo cùng ngày từng bút toán; kết chuyển lại sau đó bình thường.
 
 **Báo cáo (`fin.gl.view`):** *Báo cáo tài chính*:
 - **B01-DN** tại ngày: số dư từng tài khoản (tài khoản lưỡng tính 131 / 331 tách theo đối tượng) xếp vào chỉ tiêu theo tiền tố dài nhất; loại 5–9 chưa kết chuyển tạm vào 421b kèm cảnh báo, nên 270 = 440 luôn kiểm tra được. Cột đầu năm = 31/12 năm trước + bút toán số dư đầu kỳ ngày 01/01.
@@ -536,7 +536,11 @@ Mỗi báo cáo có *Kiểm tra số liệu*, cảnh báo, cột cách lấy s�
 
 ## 35. Hoàn thiện cuối kỳ: kết chuyển 621–627, lãi vay, phân loại dài hạn, 01/KHBS, phụ lục giảm thuế (V056)
 
-**Kết chuyển:** nếu công ty hạch toán chi phí vào 621/622/623/627, lần kết chuyển cuối kỳ tự thêm bước đầu tiên *Kết chuyển chi phí sản xuất sang 154*: số dư từng tài khoản theo dự án / đối tượng chuyển sang tài khoản 154 (tài khoản chi phí dở dang đang gán, hoặc tài khoản 154 đầu tiên) – sau đó bước giá vốn thấy đủ chi phí của dự án. 631 vẫn phải kết chuyển thủ công.
+**Kết chuyển:** nếu công ty hạch toán chi phí vào 621/622/623/627, lần kết chuyển cuối kỳ tự thêm bước đầu tiên *Kết chuyển chi phí sản xuất sang 154*: số dư từng tài khoản theo dự án / đối tượng chuyển sang tài khoản 154 (tài khoản chi phí dở dang đang gán, hoặc tài khoản 154 đầu tiên) – sau đó bước giá vốn thấy đủ chi phí của dự án. Công ty chọn **kiểm kê định kỳ** (V074 – E18): bước này chuyển dở dang đầu kỳ 154x và 621–627 sang 631 (vai trò `PERIODIC_COST`), giá vốn lấy từ 631, bước `WIPEND` đưa phần còn lại 631 về 154 (dở dang cuối kỳ). Công ty kê khai thường xuyên mà 631 có số dư vẫn bị chặn – kết chuyển thủ công.
+
+**Năm tài chính (V074 – E20):** `gl.Setting.FiscalYearStartMonth` quyết định ngày bắt đầu mặc định của kết chuyển (đầu năm tài chính), ngày được phép kết chuyển lợi nhuận sang lũy kế (cuối năm tài chính), cột số đầu năm của B01 và kỳ tờ khai TNDN (quý tính từ tháng đầu năm tài chính). Tờ khai GTGT vẫn theo tháng / quý dương lịch.
+
+**Giá vốn (V074 – E21):** `cogsBasis = RATIO` gợi ý giá vốn = doanh thu ghi nhận trong kỳ (theo khối lượng nghiệm thu đã xuất hóa đơn) × ngân sách chi phí ÷ giá trị hợp đồng (`prj.Project.BudgetAmount` / `ContractValue`), tối đa bằng dở dang.
 
 **B02 chỉ tiêu 23:** *Nạp hệ thống tài khoản TT99* thêm 6351 *Chi phí lãi vay*, 6358 *Chi phí tài chính khác* và gán vai trò *Chi phí lãi vay* cho 6351. Chỉ tiêu 23 = phát sinh Nợ − Có tài khoản đó trong kỳ (không gồm kết chuyển). Chưa gán → cảnh báo.
 
