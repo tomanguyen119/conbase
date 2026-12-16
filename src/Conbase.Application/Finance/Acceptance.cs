@@ -243,7 +243,7 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
         if (date > clock.Today) throw ValidationException.For("acceptanceDate", "Ngày nghiệm thu không được ở tương lai.");
         if (i.PeriodFrom is { } pf && i.PeriodTo is { } pt && pt < pf) throw ValidationException.For("periodTo", "Kỳ nghiệm thu: đến ngày phải sau từ ngày.");
         if (i.PeriodTo is { } end && end > date) throw ValidationException.For("periodTo", "Kỳ nghiệm thu không được kết thúc sau ngày nghiệm thu.");
-        if (i.WbsItemId is { } wbs && !await repo.WbsItemExistsAsync(i.ProjectId, wbs)) throw ValidationException.For("wbsItemId", "Hạng mục WBS không thuộc dự án.");
+        if (i.WbsItemId is { } wbs && !await repo.WbsItemExistsAsync(i.ProjectId, wbs)) throw ValidationException.For("wbsItemId", "Hạng mục WBS không thuộc dự án hoặc đang ngừng sử dụng.");
         if (i.Lines is null || i.Lines.Count == 0) throw ValidationException.For("lines", "Cần ít nhất một dòng khối lượng.");
         if (i.Lines.Select(l => l.BoqItemId).Distinct().Count() != i.Lines.Count) throw ValidationException.For("lines", "Mỗi hạng mục chỉ xuất hiện một lần.");
 

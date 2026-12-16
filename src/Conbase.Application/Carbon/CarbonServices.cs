@@ -338,7 +338,7 @@ public sealed partial class CarbonService(ICarbonRepository repo, ICurrentUser m
             throw ValidationException.For("equipmentId", "Thiết bị không tồn tại.");
         if (input.PartnerId is { } pid && !await repo.PartnerExistsAsync(me.TenantId, pid)) throw ValidationException.For("partnerId", "Đối tác không tồn tại.");
         if (type == CarbonValues.Subcontract && input.PartnerId is null) throw ValidationException.For("partnerId", "Cần chọn nhà thầu phụ.");
-        if (input.WbsItemId is { } wid && !await repo.WbsInProjectAsync(projectId, wid)) throw ValidationException.For("wbsItemId", "Hạng mục không thuộc dự án.");
+        if (input.WbsItemId is { } wid && !await repo.WbsInProjectAsync(projectId, wid)) throw ValidationException.For("wbsItemId", "Hạng mục không thuộc dự án hoặc đang ngừng sử dụng.");
         if (input.DocumentId is { } did && !await repo.DocumentVisibleAsync(me.TenantId, me.CompanyId, did, projectId))
             throw ValidationException.For("documentId", "Chứng từ không tồn tại hoặc không thuộc dự án.");
         var quality = Upper(input.DataQuality) ?? "ESTIMATED";

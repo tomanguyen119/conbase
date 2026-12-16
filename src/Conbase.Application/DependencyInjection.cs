@@ -84,6 +84,7 @@ public static class DependencyInjection
         services.AddScoped<Subcontracts.WorkPackageService>();
         services.AddScoped<Inventory.InventoryService>();
         services.AddScoped<Construction.ConstructionService>();
+        services.AddScoped<Construction.WbsBuilderService>();
         services.AddScoped<Construction.FieldIssueService>();
         services.AddScoped<Equipment.EquipmentService>();
         services.AddScoped<Equipment.AssetCountService>();

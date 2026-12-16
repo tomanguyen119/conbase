@@ -619,6 +619,16 @@ Rollback: `database/rollback/V060__ap_invoice_claim_link.down.sql` – xóa CHEC
 Quy tắc ở máy chủ: không chọn chính mã hoặc mã con làm mã cha; ngừng dùng một mã thì ngừng cả nhánh (chứng từ cũ giữ nguyên, chứng từ mới không chọn được); dùng lại cần mã cha đang dùng; xóa (xóa mềm) chỉ khi không còn mã con và **không bảng nào tham chiếu** – danh sách bảng lấy từ `sys.foreign_keys` nên bảng thêm sau tự được kiểm (thông báo nêu nơi dùng, ví dụ *1 dòng ngân sách*); đổi **mã** chỉ khi chưa dùng (tên và thuộc tính sửa được).
 Rollback: `database/rollback/V061__cbs.down.sql` – xóa chỉ mục, CHECK, FK, ràng buộc mặc định và 7 cột. Giữ mọi mã (kể cả mã nạp mặc định) và chứng từ; **mất** mô tả, tính chất, đơn vị, quy tắc phân bổ, cờ theo thời gian, thứ tự. Sao lưu trước, chạy bằng tài khoản migration, xóa dòng V061 trong `dbo.SchemaVersion`, quay lại bản ứng dụng trước V061. Đã thử trên dev: lên → xuống → lên → chạy lại (0 migration).
 
+### WBS Builder (V062)
+`prj.WbsItem` thêm `NodeType nvarchar(30) NULL` (nhãn tự do: Giai đoạn / Hạng mục / Công việc…), `Status nvarchar(20) NOT NULL DEFAULT 'ACTIVE'` (CHECK ACTIVE / INACTIVE), `Description nvarchar(1000) NULL`. Bốn bảng mới (321 bảng, đếm cả `dbo`):
+- `prj.WbsTemplate` – mẫu WBS cấp công ty: `TemplateCode`, `TemplateName`, `Description`, `ItemCount`, `IsDeleted` (xóa mềm), người / giờ tạo, sửa, `RowVersion`; UNIQUE (`CompanyId`, `TemplateCode`) WHERE `IsDeleted = 0`.
+- `prj.WbsTemplateItem` – cây của mẫu: `TemplateId`, `ParentItemId` (tự tham chiếu), `WbsCode`, `WbsName`, `NodeType`, `Description`, `Level` (CHECK 1–10), `SortOrder`, `Weight`, `IsMilestone`; UNIQUE (`TemplateId`, `WbsCode`).
+- `prj.WbsBaseline` – phiên bản (ảnh chụp) WBS của dự án: `BaselineNo` (UNIQUE theo dự án, cấp trong giao dịch có khóa), `BaselineName`, `Note`, `ItemCount`, `ProgressPercent`, người / giờ tạo. Không sửa, không xóa.
+- `prj.WbsBaselineItem` – dòng của phiên bản: chép mã, tên, loại nút, cha, cấp, thứ tự, ngày kế hoạch, trọng số, tiến độ, trạng thái, mốc tại thời điểm chốt. `WbsItemId` / `ParentWbsItemId` là **giá trị**, không có FK – hạng mục bị xóa sau đó vẫn còn trong phiên bản cũ (để so sánh *Đã xóa*). UNIQUE (`BaselineId`, `WbsItemId`).
+Mọi khóa ngoại có chỉ mục. Migration không ghi dữ liệu: hạng mục cũ nhận `Status = ACTIVE`.
+Quy tắc ở máy chủ: ngừng sử dụng một hạng mục thì ngừng cả nhánh – không báo cáo tiến độ, không thêm hạng mục con, không gắn chứng từ mới (nghiệm thu, phiếu kiểm tra, sự cố hiện trường, hoạt động phát thải); số liệu và chứng từ cũ giữ nguyên; dùng lại cần hạng mục cha đang dùng. Chuyển nhánh: không tạo vòng, tối đa 10 cấp, cha mới đang dùng và chưa có báo cáo tiến độ; cấp được tính lại bằng CTE đệ quy. Xóa chỉ khi không còn con, không có báo cáo tiến độ và **không bảng nào tham chiếu** (đọc từ `sys.foreign_keys`, thông báo nêu nơi dùng). Đã sửa lỗi có sẵn: kiểm tra WBS của sự cố hiện trường dùng cột `IsDeleted` không tồn tại trên `prj.WbsItem`.
+Rollback: `database/rollback/V062__wbs_builder.down.sql` – xóa 4 bảng, CHECK, ràng buộc mặc định và 3 cột. Giữ mọi hạng mục WBS, tiến độ, chứng từ; **mất** mẫu WBS, phiên bản WBS, loại nút, mô tả và trạng thái ngừng sử dụng (hạng mục đã ngừng trở lại dùng được). Sao lưu trước, chạy bằng tài khoản migration, xóa dòng V062 trong `dbo.SchemaVersion`, quay lại bản ứng dụng trước V062. Đã thử trên dev: lên → xuống (còn `prj.WbsItem`, `prj.WbsDependency`; 3 cột đã xóa) → lên → chạy lại (0 migration).
+
 ### Phân loại dài hạn trên B01 (V056)
 - `gl.StatementReclass` – phần dài hạn của chỉ tiêu ngắn hạn tại một ngày lập B01-DN: `AsOfDate`, `LineCode` (CHECK chỉ các chỉ tiêu 131, 132, 135, 136, 141, 151, 311, 312, 315, 318, 319, 320, 321), `Amount` (CHECK > 0, đồng nguyên), `Note`, người / giờ cập nhật. UNIQUE (`CompanyId`, `AsOfDate`, `LineCode`); mọi khóa ngoại có chỉ mục. B01 chuyển số này từ chỉ tiêu ngắn hạn sang chỉ tiêu dài hạn tương ứng (131→211, 132→212, 135→215, 136→216, 141→241, 151→261, 311→331, 312→332, 315→333, 318→336, 319→337, 320→338, 321→342). **Chỉ thay đổi cách trình bày, không tạo bút toán, không đổi số dư sổ cái.**
 - 1 bảng mới (316 bảng nghiệp vụ, không tính `dbo`). Migration không ghi dữ liệu. V056 không thêm cột / bảng nào khác; hệ thống tài khoản mặc định thêm 6351 *Chi phí lãi vay*, 6358 *Chi phí tài chính khác* (chỉ khi kế toán bấm *Nạp hệ thống tài khoản*; không thêm tài khoản con dưới tài khoản đã có phát sinh hoặc đã gán định khoản).
@@ -1159,6 +1169,9 @@ Cấu trúc phân chia công việc (WBS) – nền Gantt & tiến độ
 | ProgressPercent | decimal(9,4) |  | 0 |  |
 | ResponsibleUserId | bigint | ✓ |  | → `core.AppUser` |
 | IsMilestone | bit |  | 0 |  |
+| NodeType | nvarchar(30) | ✓ |  | V062 – nhãn tự do |
+| Status | nvarchar(20) |  | 'ACTIVE' | ACTIVE · INACTIVE (V062) |
+| Description | nvarchar(1000) | ✓ |  | V062 |
 
 **Unique:** (ProjectId, WbsCode)
 

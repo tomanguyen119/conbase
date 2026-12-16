@@ -3,7 +3,8 @@ import type { ListParams, PagedResult } from '../types/api';
 import type {
   BalanceItem, DiaryDetail, DiscrepancyDetail, DiscrepancyInput, DiscrepancyListItem, DiscrepancyPoInfo, DiscrepancyResolveInput, DiaryInput, DiaryListItem, EquipmentDetail, EquipmentInput, EquipmentListItem, IncidentDto, InspectionDto, MovementSummaryRow, NcrDto,
   PendingReceiptItem, ProgressEntryDto, ProgressInput, ProjectProgress, SafetyDto, StockCard, StockCountDetail, StockCountListItem, StockDocDetail, StockDocInput, StockDocListItem,
-  StockReconciliation, WarehouseDetail, WarehouseInput, WarehouseListItem, WbsInput, AssetCountDetail, AssetCountInput, AssetCountLineInput, AssetCountListItem,
+  StockReconciliation, WarehouseDetail, WarehouseInput, WarehouseListItem, WbsInput, WbsBaselineDto, WbsBuildResult, WbsCompareResult, WbsCopyInput, WbsFromBoqInput,
+  WbsImportResult, WbsMoveItem, WbsTemplateDetail, WbsTemplateDto, AssetCountDetail, AssetCountInput, AssetCountLineInput, AssetCountListItem,
   DisposalPrintDto, DisposeInput, ResolveCountLineInput, DepreciationPreview, DepreciationRunDetail, DepreciationRunInput, DepreciationRunListItem,
 } from '../types/operations';
 
@@ -42,6 +43,29 @@ export const inventoryApi = {
   stockCard: (p: { warehouseId: number; materialId: number; from?: string; to?: string }) => http.get<StockCard>('/api/inventory/stock-card', p),
   movementSummary: (p: { warehouseId: number; from?: string; to?: string }) => http.get<MovementSummaryRow[]>('/api/inventory/movement-summary', p),
   reconciliation: () => http.get<StockReconciliation>('/api/inventory/reconciliation'),
+};
+
+/** WBS Builder (V062): codes, moves, stop / resume, copy, BOQ, Excel, templates, baselines. */
+export const wbsApi = {
+  nextCode: (projectId: number, parentId: number | null) => http.get<{ code: string }>(`/api/projects/${projectId}/wbs/next-code`, parentId ? { parentId } : undefined),
+  move: (projectId: number, items: WbsMoveItem[]) => http.post<ProjectProgress>(`/api/projects/${projectId}/wbs/move`, { items }),
+  setStatus: (projectId: number, id: number, status: 'ACTIVE' | 'INACTIVE') => http.post<ProjectProgress>(`/api/projects/${projectId}/wbs/${id}/status`, { status }),
+  copy: (projectId: number, i: WbsCopyInput) => http.post<WbsBuildResult>(`/api/projects/${projectId}/wbs/copy`, i),
+  fromBoq: (projectId: number, i: WbsFromBoqInput) => http.post<WbsBuildResult>(`/api/projects/${projectId}/wbs/from-boq`, i),
+  saveTemplate: (projectId: number, i: { templateCode: string; templateName: string; description: string | null }) => http.post<WbsTemplateDetail>(`/api/projects/${projectId}/wbs/save-template`, i),
+  exportExcel: (projectId: number) => http.download(`/api/projects/${projectId}/wbs/export`, undefined, 'WBS.xlsx'),
+  importExcel: (projectId: number, file: File, apply: boolean) => {
+    const f = new FormData();
+    f.append('file', file);
+    f.append('apply', apply ? 'true' : 'false');
+    return http.post<WbsImportResult>(`/api/projects/${projectId}/wbs/import`, f);
+  },
+  baselines: (projectId: number) => http.get<WbsBaselineDto[]>(`/api/projects/${projectId}/wbs/baselines`),
+  createBaseline: (projectId: number, i: { baselineName: string; note: string | null }) => http.post<WbsBaselineDto>(`/api/projects/${projectId}/wbs/baselines`, i),
+  compare: (projectId: number, baselineId: number) => http.get<WbsCompareResult>(`/api/projects/${projectId}/wbs/baselines/${baselineId}/compare`),
+  templates: () => http.get<WbsTemplateDto[]>('/api/wbs-templates'),
+  template: (id: number) => http.get<WbsTemplateDetail>(`/api/wbs-templates/${id}`),
+  deleteTemplate: (id: number) => http.del<boolean>(`/api/wbs-templates/${id}`),
 };
 
 export const constructionApi = {

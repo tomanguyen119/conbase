@@ -419,7 +419,7 @@ public sealed class CarbonRepository(IDbSession db) : RepositoryBase(db), ICarbo
         await ScalarAsync<int>("SELECT COUNT(*) FROM core.Partner WHERE Id = @partnerId AND TenantId = @tenantId AND IsDeleted = 0", new { tenantId, partnerId }) > 0;
 
     public async Task<bool> WbsInProjectAsync(long projectId, long wbsItemId) =>
-        await ScalarAsync<int>("SELECT COUNT(*) FROM prj.WbsItem WHERE Id = @wbsItemId AND ProjectId = @projectId", new { projectId, wbsItemId }) > 0;
+        await ScalarAsync<int>("SELECT COUNT(*) FROM prj.WbsItem WHERE Id = @wbsItemId AND ProjectId = @projectId AND Status = N'ACTIVE'", new { projectId, wbsItemId }) > 0;
 
     public async Task<(string Code, string Status, decimal? Gfa)?> ProjectInfoAsync(long tenantId, long companyId, long projectId)
     {

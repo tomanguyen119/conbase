@@ -546,7 +546,10 @@ Chỉ đơn đã duyệt trở đi (không nháp / chờ duyệt / hủy). Giá 
 | Method | Đường dẫn | Quyền (+ phạm vi dự án; ghi cần dự án Lập kế hoạch/Đang thực hiện) |
 |---|---|---|
 | GET | `/wbs` (cây + tiến độ tính toán, `reconciled`), `/progress`, `/diaries`, `/inspections`, `/ncrs`, `/safety`, `/incidents` | `prj.project.view` |
-| POST / PUT / DELETE | `/wbs`, `/wbs/{id}` | `prj.wbs.manage` |
+| POST / PUT / DELETE | `/wbs`, `/wbs/{id}` (thân thêm `nodeType`, `description` – không bắt buộc; DELETE: 422 `WBS_HAS_CHILDREN`, `WBS_HAS_PROGRESS`, `WBS_IN_USE` nêu nơi dùng) | `prj.wbs.manage` |
+| GET | V062 `/wbs/next-code?parentId=` → `{code}` (mã cha + `.NN`, cấp gốc `NN`); `/wbs/export` (Excel: Mã WBS, Mã cha, Tên, Loại nút, Mô tả, Thứ tự, Trọng số, Bắt đầu / Kết thúc KH, Mốc, Trạng thái, Tiến độ %); `/wbs/baselines`; `/wbs/baselines/{baselineId}/compare` → dòng `ADDED` / `REMOVED` / `CHANGED` (`fields`) / `SAME` | `prj.project.view` |
+| POST | V062 `/wbs/move` `{items: [{id, parentId, sortOrder}]}` (một giao dịch; 400 vòng lặp, > 10 cấp, cha ngừng dùng / đã có báo cáo); `/wbs/{id}/status` `{status: ACTIVE\|INACTIVE}` (ngừng cả nhánh; 422 `PARENT_INACTIVE`); `/wbs/copy` `{sourceProjectId \| templateId, codePrefix, targetParentId}` (409 `DUPLICATE_CODE`, 422 `WBS_TOO_DEEP`, `NOTHING_TO_COPY`); `/wbs/from-boq` `{boqId, codePrefix, targetParentId}` (+ `est.boq.view`; BOQ phải của dự án); `/wbs/import` multipart `file` (.xlsx/.xls/.csv ≤ 3.000 dòng, 10 MB), `apply` (false = kiểm tra) → `{applied, created, updated, unchanged, errors: [{row, message}]}` – có lỗi thì không ghi; `/wbs/save-template` `{templateCode, templateName, description}`; `/wbs/baselines` `{baselineName, note}` | `prj.wbs.manage` |
+| GET / DELETE | V062 `/api/wbs-templates`, `/api/wbs-templates/{id}` (xóa mềm; dự án đã chép không ảnh hưởng) | `prj.wbs.manage` |
 | POST | `/progress`; `PUT/DELETE /api/progress-entries/{id}`; `POST /api/progress-entries/{id}/submit` | `ops.diary.manage` |
 | POST | `/api/progress-entries/{id}/verify`, `/reject` `{reason}` (không phải người báo cáo) | `ops.progress.verify` |
 | POST / GET / PUT | `/diaries`; `/api/site-diaries/{id}`; `/api/site-diaries/{id}/submit` | `ops.diary.manage` |

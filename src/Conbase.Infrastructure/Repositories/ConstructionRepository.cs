@@ -34,13 +34,15 @@ public sealed class ConstructionRepository(IDbSession db) : RepositoryBase(db), 
             SELECT w.Id, w.ParentId, w.WbsCode, w.WbsName, CAST(w.Level AS int) AS Level, w.SortOrder, w.PlannedStart, w.PlannedEnd, w.ActualStart, w.ActualEnd,
                    w.Weight, w.ProgressPercent, w.ResponsibleUserId, u.FullName AS ResponsibleName, w.IsMilestone, {IsLeaf} AS IsLeaf,
                    (SELECT COUNT(*) FROM ops.ProgressEntry e WHERE e.WbsItemId = w.Id AND e.IsDeleted = 0 AND e.Status IN (N'DRAFT', N'SUBMITTED')) AS PendingEntries,
-                   (SELECT COUNT(*) FROM ops.ProgressEntry e WHERE e.WbsItemId = w.Id AND e.IsDeleted = 0 AND e.Status = N'VERIFIED') AS VerifiedEntries
+                   (SELECT COUNT(*) FROM ops.ProgressEntry e WHERE e.WbsItemId = w.Id AND e.IsDeleted = 0 AND e.Status = N'VERIFIED') AS VerifiedEntries,
+                   w.NodeType, w.Status, w.Description
             FROM prj.WbsItem w LEFT JOIN core.AppUser u ON u.Id = w.ResponsibleUserId
             WHERE w.ProjectId = @projectId ORDER BY w.SortOrder, w.WbsCode
             """, new { projectId })).ToList();
 
     private const string RowSelect = $"""
-        SELECT w.Id, w.ProjectId, w.ParentId, w.WbsCode, CAST(w.Level AS int) AS Level, w.Weight, w.ProgressPercent, w.ActualStart, w.ActualEnd, {IsLeaf} AS IsLeaf
+        SELECT w.Id, w.ProjectId, w.ParentId, w.WbsCode, CAST(w.Level AS int) AS Level, w.Weight, w.ProgressPercent, w.ActualStart, w.ActualEnd, {IsLeaf} AS IsLeaf,
+               w.Status
         FROM prj.WbsItem w
         """;
 
@@ -49,7 +51,8 @@ public sealed class ConstructionRepository(IDbSession db) : RepositoryBase(db), 
 
     public async Task<IReadOnlyList<WbsRow>> WbsRowsAsync(long projectId, bool forUpdate = false) =>
         (await QueryAsync<WbsRow>($"""
-            SELECT w.Id, w.ProjectId, w.ParentId, w.WbsCode, CAST(w.Level AS int) AS Level, w.Weight, w.ProgressPercent, w.ActualStart, w.ActualEnd, {IsLeaf} AS IsLeaf
+            SELECT w.Id, w.ProjectId, w.ParentId, w.WbsCode, CAST(w.Level AS int) AS Level, w.Weight, w.ProgressPercent, w.ActualStart, w.ActualEnd, {IsLeaf} AS IsLeaf,
+                   w.Status
             FROM prj.WbsItem w {(forUpdate ? "WITH (UPDLOCK, HOLDLOCK)" : "")} WHERE w.ProjectId = @projectId ORDER BY w.Id
             """, new { projectId })).ToList();
 
@@ -72,21 +75,36 @@ public sealed class ConstructionRepository(IDbSession db) : RepositoryBase(db), 
 
     public Task<long> InsertWbsAsync(long tenantId, long projectId, int level, WbsInput i, long userId) =>
         ScalarAsync<long>("""
-            INSERT prj.WbsItem(TenantId, ProjectId, ParentId, WbsCode, WbsName, Level, SortOrder, PlannedStart, PlannedEnd, Weight, ResponsibleUserId, IsMilestone, CreatedBy)
+            INSERT prj.WbsItem(TenantId, ProjectId, ParentId, WbsCode, WbsName, Level, SortOrder, PlannedStart, PlannedEnd, Weight, ResponsibleUserId, IsMilestone,
+                NodeType, Description, CreatedBy)
             OUTPUT inserted.Id
-            VALUES (@tenantId, @projectId, @ParentId, @WbsCode, @WbsName, @level, @SortOrder, @PlannedStart, @PlannedEnd, @Weight, @ResponsibleUserId, @IsMilestone, @userId)
+            VALUES (@tenantId, @projectId, @ParentId, @WbsCode, @WbsName, @level, @SortOrder, @PlannedStart, @PlannedEnd, @Weight, @ResponsibleUserId, @IsMilestone,
+                @NodeType, @Description, @userId)
             """, new { tenantId, projectId, level, i.ParentId, i.WbsCode, i.WbsName, i.SortOrder, i.PlannedStart, i.PlannedEnd, i.Weight, i.ResponsibleUserId,
-            i.IsMilestone, userId });
+            i.IsMilestone, i.NodeType, i.Description, userId });
 
     public Task UpdateWbsAsync(long id, int level, WbsInput i, long userId) =>
         ExecAsync("""
             UPDATE prj.WbsItem SET ParentId = @ParentId, WbsCode = @WbsCode, WbsName = @WbsName, Level = @level, SortOrder = @SortOrder, PlannedStart = @PlannedStart,
-                   PlannedEnd = @PlannedEnd, Weight = @Weight, ResponsibleUserId = @ResponsibleUserId, IsMilestone = @IsMilestone, UpdatedAt = SYSUTCDATETIME(),
-                   UpdatedBy = @userId
+                   PlannedEnd = @PlannedEnd, Weight = @Weight, ResponsibleUserId = @ResponsibleUserId, IsMilestone = @IsMilestone, NodeType = @NodeType,
+                   Description = @Description, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
             WHERE Id = @id
-            """, new { id, level, i.ParentId, i.WbsCode, i.WbsName, i.SortOrder, i.PlannedStart, i.PlannedEnd, i.Weight, i.ResponsibleUserId, i.IsMilestone, userId });
+            """, new { id, level, i.ParentId, i.WbsCode, i.WbsName, i.SortOrder, i.PlannedStart, i.PlannedEnd, i.Weight, i.ResponsibleUserId, i.IsMilestone,
+                i.NodeType, i.Description, userId });
 
     public Task DeleteWbsAsync(long id) => ExecAsync("DELETE prj.WbsItem WHERE Id = @id", new { id });
+
+    public Task RelevelWbsAsync(long projectId) =>
+        ExecAsync("""
+            WITH t AS (
+                SELECT Id, CAST(1 AS smallint) AS Lvl FROM prj.WbsItem WHERE ProjectId = @projectId AND ParentId IS NULL
+                UNION ALL
+                SELECT c.Id, CAST(t.Lvl + 1 AS smallint) FROM prj.WbsItem c JOIN t ON c.ParentId = t.Id WHERE c.ProjectId = @projectId)
+            UPDATE w SET Level = t.Lvl FROM prj.WbsItem w JOIN t ON t.Id = w.Id WHERE w.Level <> t.Lvl
+            OPTION (MAXRECURSION 20)
+            """, new { projectId });
+
+    public Task<IReadOnlyList<ReferenceCount>> WbsReferencesAsync(long wbsItemId) => ReferencesAsync("prj.WbsItem", wbsItemId);
 
     public Task SetWbsProgressAsync(long id, decimal percent) =>
         ExecAsync("UPDATE prj.WbsItem SET ProgressPercent = @percent, UpdatedAt = SYSUTCDATETIME() WHERE Id = @id", new { id, percent });

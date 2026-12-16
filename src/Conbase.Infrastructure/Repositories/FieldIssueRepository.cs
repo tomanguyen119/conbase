@@ -80,7 +80,7 @@ public sealed class FieldIssueRepository(IDbSession db) : RepositoryBase(db), IF
         FirstAsync<long?>("SELECT Id FROM ops.FieldIssue WHERE TenantId = @tenantId AND ClientRequestId = @clientRequestId", new { tenantId, clientRequestId });
 
     public async Task<bool> WbsInProjectAsync(long projectId, long wbsItemId) =>
-        await ScalarAsync<int>("SELECT COUNT(*) FROM prj.WbsItem WHERE Id = @wbsItemId AND ProjectId = @projectId AND IsDeleted = 0", new { projectId, wbsItemId }) > 0;
+        await ScalarAsync<int>("SELECT COUNT(*) FROM prj.WbsItem WHERE Id = @wbsItemId AND ProjectId = @projectId AND Status = N'ACTIVE'", new { projectId, wbsItemId }) > 0;
 
     public async Task<bool> DiaryInProjectAsync(long projectId, long diaryId) =>
         await ScalarAsync<int>("SELECT COUNT(*) FROM ops.SiteDiary WHERE Id = @diaryId AND ProjectId = @projectId AND IsDeleted = 0", new { projectId, diaryId }) > 0;

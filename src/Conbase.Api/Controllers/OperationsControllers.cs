@@ -103,3 +103,46 @@ public sealed class EquipmentController(EquipmentService svc) : ApiControllerBas
     [HttpPost("{id:long}/costs")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> AddCost(long id, OperatingCostInput input) => Created(await svc.AddCostAsync(id, input));
     [HttpPost("costs/{costId:long}/reverse")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> ReverseCost(long costId, ReasonInput input) => Ok(await svc.ReverseCostAsync(costId, input));
 }
+
+/// <summary>V062 WBS Builder of a project: next code, move, stop / resume, copy, from BOQ, Excel, templates, versions (baselines).</summary>
+[Route("api/projects/{projectId:long}/wbs")]
+public sealed class WbsBuilderController(WbsBuilderService svc) : ApiControllerBase
+{
+    [HttpGet("next-code")] public async Task<ActionResult<ApiResponse<WbsNextCode>>> NextCode(long projectId, [FromQuery] long? parentId) => Ok(await svc.NextCodeAsync(projectId, parentId));
+    [HttpPost("move")] public async Task<ActionResult<ApiResponse<ProjectProgress>>> Move(long projectId, WbsMoveInput input) => Ok(await svc.MoveAsync(projectId, input));
+    [HttpPost("{id:long}/status")] public async Task<ActionResult<ApiResponse<ProjectProgress>>> Status(long projectId, long id, WbsStatusInput input) => Ok(await svc.SetStatusAsync(projectId, id, input.Status));
+    [HttpPost("copy")] public async Task<ActionResult<ApiResponse<WbsBuildResult>>> Copy(long projectId, WbsCopyInput input) => Ok(await svc.CopyAsync(projectId, input));
+    [HttpPost("from-boq")] public async Task<ActionResult<ApiResponse<WbsBuildResult>>> FromBoq(long projectId, WbsFromBoqInput input) => Ok(await svc.FromBoqAsync(projectId, input));
+    [HttpPost("save-template")] public async Task<ActionResult<ApiResponse<WbsTemplateDetail>>> SaveTemplate(long projectId, WbsTemplateInput input) => Created(await svc.SaveTemplateAsync(projectId, input));
+
+    [HttpGet("export")]
+    public async Task<IActionResult> Export(long projectId) => Excel.File("WBS", WbsBuilderService.ExcelHeaders, await svc.ExportRowsAsync(projectId));
+
+    /// <summary>Checks (apply=false) or imports (apply=true) an Excel / CSV file with the export's columns. Nothing is written when a row has an error.</summary>
+    [HttpPost("import")][RequestSizeLimit(10_000_000)]
+    public async Task<ActionResult<ApiResponse<WbsImportResult>>> Import(long projectId, [FromForm] ImportForm form)
+    {
+        if (form.File is null || form.File.Length == 0) throw ValidationException.For("file", "Chọn tệp Excel.");
+        await using var stream = form.File.OpenReadStream();
+        return Ok(await svc.ImportAsync(projectId, stream, form.File.FileName, form.Apply));
+    }
+
+    [HttpGet("baselines")] public async Task<ActionResult<ApiResponse<IReadOnlyList<WbsBaselineDto>>>> Baselines(long projectId) => Ok(await svc.BaselinesAsync(projectId));
+    [HttpPost("baselines")] public async Task<ActionResult<ApiResponse<WbsBaselineDto>>> CreateBaseline(long projectId, WbsBaselineInput input) => Created(await svc.CreateBaselineAsync(projectId, input));
+    [HttpGet("baselines/{baselineId:long}/compare")] public async Task<ActionResult<ApiResponse<WbsCompareResult>>> Compare(long projectId, long baselineId) => Ok(await svc.CompareAsync(projectId, baselineId));
+
+    public sealed class ImportForm
+    {
+        public IFormFile? File { get; set; }
+        public bool Apply { get; set; }
+    }
+}
+
+/// <summary>Company WBS templates (saved from a project, applied with POST /api/projects/{id}/wbs/copy).</summary>
+[Route("api/wbs-templates")]
+public sealed class WbsTemplatesController(WbsBuilderService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<IReadOnlyList<WbsTemplateDto>>>> List() => Ok(await svc.TemplatesAsync());
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<WbsTemplateDetail>>> Get(long id) => Ok(await svc.TemplateAsync(id));
+    [HttpDelete("{id:long}")] public async Task<ActionResult<ApiResponse<bool>>> Delete(long id) { await svc.DeleteTemplateAsync(id); return Ok(true); }
+}

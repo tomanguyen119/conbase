@@ -10,17 +10,18 @@ namespace Conbase.Application.Construction;
 
 public sealed record WbsItemDto(long Id, long? ParentId, string WbsCode, string WbsName, int Level, int SortOrder, DateOnly? PlannedStart, DateOnly? PlannedEnd,
     DateOnly? ActualStart, DateOnly? ActualEnd, decimal Weight, decimal ProgressPercent, long? ResponsibleUserId, string? ResponsibleName, bool IsMilestone,
-    bool IsLeaf, int PendingEntries, int VerifiedEntries);
+    bool IsLeaf, int PendingEntries, int VerifiedEntries, string? NodeType = null, string Status = "ACTIVE", string? Description = null);
 /// <summary>
 /// Project schedule progress. Leaf WBS items take the percentage of their latest verified progress entry; parents and the project are the
 /// weight-weighted average of their children. <see cref="Reconciled"/> proves the stored figures equal that computation (phase-4 condition).
 /// </summary>
 public sealed record ProjectProgress(long ProjectId, decimal ProgressPercent, decimal ComputedPercent, bool Reconciled, int LeafCount, int VerifiedEntries,
     IReadOnlyList<WbsItemDto> Items);
+/// <summary>WBS item input. NodeType (free label: Giai đoạn / Hạng mục / Công việc…) and Description come with V062 and are optional.</summary>
 public sealed record WbsInput(long? ParentId, string WbsCode, string WbsName, int? SortOrder, DateOnly? PlannedStart, DateOnly? PlannedEnd, decimal Weight,
-    long? ResponsibleUserId, bool IsMilestone);
+    long? ResponsibleUserId, bool IsMilestone, string? NodeType = null, string? Description = null);
 public sealed record WbsRow(long Id, long ProjectId, long? ParentId, string WbsCode, int Level, decimal Weight, decimal ProgressPercent, DateOnly? ActualStart,
-    DateOnly? ActualEnd, bool IsLeaf);
+    DateOnly? ActualEnd, bool IsLeaf, string Status = "ACTIVE");
 public sealed record LatestProgress(long WbsItemId, decimal ProgressPercent, int Entries);
 
 public sealed class ProgressQuery : ListQuery
@@ -118,6 +119,9 @@ public interface IConstructionRepository
     Task<long> InsertWbsAsync(long tenantId, long projectId, int level, WbsInput i, long userId);
     Task UpdateWbsAsync(long id, int level, WbsInput i, long userId);
     Task DeleteWbsAsync(long id);
+    /// <summary>Recomputes Level of every item of the project from its ParentId chain (after a branch moved).</summary>
+    Task RelevelWbsAsync(long projectId);
+    Task<IReadOnlyList<ReferenceCount>> WbsReferencesAsync(long wbsItemId);
     Task SetWbsProgressAsync(long id, decimal percent);
     Task SetWbsActualsAsync(long id, DateOnly? actualStart, DateOnly? actualEnd);
     Task SetProjectProgressAsync(long projectId, decimal percent, long userId);
@@ -179,7 +183,7 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
 {
     private static readonly string[] Open = [ProjectStatus.Planning, ProjectStatus.Active];
 
-    private async Task<(string Status, long? ManagerUserId)> ProjectAccessAsync(long projectId, string permission, bool requireOpen = false)
+    internal async Task<(string Status, long? ManagerUserId)> ProjectAccessAsync(long projectId, string permission, bool requireOpen = false)
     {
         await authz.EnsurePermissionAsync(permission);
         var p = await repo.ProjectAsync(me.TenantId, me.CompanyId, projectId) ?? throw new NotFoundException("Dự án", projectId);
@@ -203,7 +207,7 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
         return await BuildProgressAsync(projectId);
     }
 
-    private async Task<ProjectProgress> BuildProgressAsync(long projectId)
+    internal async Task<ProjectProgress> BuildProgressAsync(long projectId)
     {
         var items = await repo.WbsAsync(projectId);
         var (computed, leafPct) = Compute(items.Select(x => new WbsRow(x.Id, projectId, x.ParentId, x.WbsCode, x.Level, x.Weight, x.ProgressPercent, x.ActualStart,
@@ -240,7 +244,7 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
         return (new Computed(project, result), leaf);
     }
 
-    private async Task RecomputeAsync(long projectId)
+    internal async Task RecomputeAsync(long projectId)
     {
         var rows = await repo.WbsRowsAsync(projectId, forUpdate: true);
         var (computed, _) = Compute(rows, await repo.LatestVerifiedAsync(projectId));
@@ -272,13 +276,17 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
         {
             if (await repo.WbsCodeExistsAsync(projectId, clean.WbsCode, id)) throw new ConflictException($"Mã WBS {clean.WbsCode} đã tồn tại.", "DUPLICATE_CODE");
             await repo.UpdateWbsAsync(id, level, clean, me.UserId);
+            if (current.ParentId != clean.ParentId) await repo.RelevelWbsAsync(projectId);
             await RecomputeAsync(projectId);
             await audit.WriteAsync("UPDATE", "prj.WbsItem", id, current, clean);
         });
         return await BuildProgressAsync(projectId);
     }
 
-    /// <summary>Only an item without children and without any progress entry can be removed – reported progress is never lost.</summary>
+    /// <summary>
+    /// Only an item without children that nothing refers to can be removed – reported progress is never lost, and an item used by an acceptance,
+    /// budget line, stock document, BOQ line, task… is refused with the list of uses (stop using it instead: <see cref="WbsBuilderService"/>).
+    /// </summary>
     public async Task<ProjectProgress> DeleteWbsAsync(long projectId, long id)
     {
         await ProjectAccessAsync(projectId, Permissions.Construction.WbsManage, requireOpen: true);
@@ -287,6 +295,10 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
         await db.InTransactionAsync(async () =>
         {
             if (await repo.WbsEntryCountAsync(id) > 0) throw new BusinessRuleException("WBS_HAS_PROGRESS", "Hạng mục đã có báo cáo tiến độ – không xóa được.");
+            var refs = await repo.WbsReferencesAsync(id);
+            if (refs.Count > 0)
+                throw new BusinessRuleException("WBS_IN_USE",
+                    $"Không xóa được {current.WbsCode} vì đã dùng trong {Estimates.EstimateService.DescribeReferences(refs)}. Có thể chuyển sang ngừng sử dụng.");
             await repo.DeleteWbsAsync(id);
             await RecomputeAsync(projectId);
             await audit.WriteAsync("DELETE", "prj.WbsItem", id, current, null);
@@ -298,6 +310,11 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
     {
         var code = AdminService.Required(i.WbsCode, "wbsCode", 50).ToUpperInvariant();
         var name = AdminService.Required(i.WbsName, "wbsName");
+        if (name.Length > 255) throw ValidationException.For("wbsName", "Tên hạng mục tối đa 255 ký tự.");
+        var nodeType = string.IsNullOrWhiteSpace(i.NodeType) ? null : i.NodeType.Trim();
+        if (nodeType is { Length: > 30 }) throw ValidationException.For("nodeType", "Loại nút tối đa 30 ký tự.");
+        var description = string.IsNullOrWhiteSpace(i.Description) ? null : i.Description.Trim();
+        if (description is { Length: > 1000 }) throw ValidationException.For("description", "Mô tả tối đa 1000 ký tự.");
         if (i.Weight is < 0 or > 100000) throw ValidationException.For("weight", "Trọng số phải từ 0 đến 100.000.");
         if (i.PlannedStart is { } s && i.PlannedEnd is { } e && e < s) throw ValidationException.For("plannedEnd", "Ngày kết thúc phải sau ngày bắt đầu.");
         if (i.ResponsibleUserId is { } u && !await repo.InternalUserAsync(me.TenantId, u)) throw ValidationException.For("responsibleUserId", "Người phụ trách không hợp lệ.");
@@ -305,6 +322,8 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
         if (i.ParentId is { } pid)
         {
             var parent = await repo.WbsItemAsync(projectId, pid) ?? throw ValidationException.For("parentId", "Hạng mục cha không thuộc dự án.");
+            if (parent.Status != "ACTIVE" && (current is null || current.ParentId != pid))
+                throw ValidationException.For("parentId", "Hạng mục cha đang ngừng sử dụng.");
             if (current is not null)
             {
                 // no cycles: the new parent must not be the item itself or one of its descendants
@@ -316,9 +335,13 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
             level = parent.Level + 1;
             if (level > 10) throw ValidationException.For("parentId", "WBS tối đa 10 cấp.");
         }
+        // moving a branch: the deepest descendant must stay within 10 levels
         if (current is not null && current.ParentId != i.ParentId && !current.IsLeaf)
-            throw ValidationException.For("parentId", "Chỉ đổi cấp cha cho hạng mục không có hạng mục con.");
-        return (i with { WbsCode = code, WbsName = name, SortOrder = i.SortOrder ?? 0 }, level);
+        {
+            var rows = await repo.WbsRowsAsync(projectId);
+            if (level + WbsBuilderService.SubtreeDepth(rows, current.Id) > 10) throw ValidationException.For("parentId", "WBS tối đa 10 cấp (tính cả các hạng mục con).");
+        }
+        return (i with { WbsCode = code, WbsName = name, SortOrder = i.SortOrder ?? 0, NodeType = nodeType, Description = description }, level);
     }
 
     // ---- progress entries ----------------------------------------------------------------------------------------------------
@@ -434,6 +457,7 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
     {
         var wbs = await repo.WbsItemAsync(projectId, i.WbsItemId) ?? throw ValidationException.For("wbsItemId", "Hạng mục WBS không thuộc dự án.");
         if (!wbs.IsLeaf) throw ValidationException.For("wbsItemId", "Chỉ báo cáo tiến độ cho hạng mục WBS cấp cuối.");
+        if (wbs.Status != "ACTIVE" && current is null) throw ValidationException.For("wbsItemId", "Hạng mục WBS đang ngừng sử dụng.");
         if (current is not null && current.WbsItemId != i.WbsItemId) throw ValidationException.For("wbsItemId", "Không đổi hạng mục của báo cáo.");
         if (i.ProgressPercent is < 0 or > 100) throw ValidationException.For("progressPercent", "Tiến độ lũy kế phải từ 0 đến 100%.");
         var date = NotFuture(i.EntryDate, "entryDate");
@@ -610,7 +634,7 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
         var date = NotFuture(input.InspectionDate, "inspectionDate");
         var inspector = input.InspectorUserId ?? me.UserId;
         if (!await repo.InternalUserAsync(me.TenantId, inspector)) throw ValidationException.For("inspectorUserId", "Người kiểm tra không hợp lệ.");
-        if (input.WbsItemId is { } w && await repo.WbsItemAsync(projectId, w) is null) throw ValidationException.For("wbsItemId", "Hạng mục WBS không thuộc dự án.");
+        if (input.WbsItemId is { } w && await repo.WbsItemAsync(projectId, w) is not { Status: "ACTIVE" }) throw ValidationException.For("wbsItemId", "Hạng mục WBS không thuộc dự án hoặc đang ngừng sử dụng.");
         if (input.StockDocumentId is { } sd)
         {
             if (input.InspectionType != "MATERIAL_INCOMING") throw ValidationException.For("stockDocumentId", "Chỉ kiểm tra vật liệu đầu vào gắn phiếu nhập.");

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Edit3, Flag, Plus, Send, ShieldAlert, Trash2, Undo2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, CheckCircle2, CornerDownRight, Edit3, Flag, Pause, Play, Plus, Send, ShieldAlert, Trash2, Undo2, Wand2, X } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, IconButton, Input, Modal, ProgressBar, Select, Skeleton, Textarea, toast } from '../../design-system';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { LabelBadge } from '../../components/StatusBadge';
@@ -9,7 +9,8 @@ import { PartnerPicker } from '../../components/PartnerPicker';
 import { useCan } from '../../hooks/usePermission';
 import { useAuth } from '../../stores/authStore';
 import { boqApi } from '../../services/commercialApi';
-import { constructionApi, warehouseApi } from '../../services/operationsApi';
+import { constructionApi, warehouseApi, wbsApi } from '../../services/operationsApi';
+import { WbsBuilderToolbar, WbsMoveDialog, reorderBatch } from './WbsBuilder';
 import { HttpError } from '../../services/http';
 import { StockDocTable, WarehouseFormDialog } from '../../pages/inventory/InventoryPages';
 import { today } from '../purchasing/shared';
@@ -40,8 +41,13 @@ function WbsDialog({ projectId, open, onClose, item, parent, items }: { projectI
   const qc = useQueryClient();
   // Mounted only while open (see caller), so the form starts from the props with no stale state from a previous opening.
   const [f, setF] = useState(() => item
-    ? { parentId: item.parentId ? String(item.parentId) : '', code: item.wbsCode, name: item.wbsName, start: item.plannedStart ?? '', end: item.plannedEnd ?? '', weight: String(item.weight), milestone: item.isMilestone, sort: String(item.sortOrder) }
-    : { parentId: parent ? String(parent.id) : '', code: '', name: '', start: '', end: '', weight: '1', milestone: false, sort: '' });
+    ? { parentId: item.parentId ? String(item.parentId) : '', code: item.wbsCode, name: item.wbsName, start: item.plannedStart ?? '', end: item.plannedEnd ?? '', weight: String(item.weight), milestone: item.isMilestone, sort: String(item.sortOrder), nodeType: item.nodeType ?? '', description: item.description ?? '' }
+    : { parentId: parent ? String(parent.id) : '', code: '', name: '', start: '', end: '', weight: '1', milestone: false, sort: '', nodeType: '', description: '' });
+  const [suggesting, setSuggesting] = useState(false);
+  const suggest = async () => {
+    setSuggesting(true);
+    try { const r = await wbsApi.nextCode(projectId, f.parentId ? Number(f.parentId) : null); setF(x => ({ ...x, code: r.code })); } catch (e) { toast.error(errMsg(e)); } finally { setSuggesting(false); }
+  };
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const save = async () => {
@@ -53,13 +59,14 @@ function WbsDialog({ projectId, open, onClose, item, parent, items }: { projectI
     setErrs(fe); if (Object.keys(fe).length) return;
     setBusy(true);
     try {
-      const body = { parentId: f.parentId ? Number(f.parentId) : null, wbsCode: f.code.trim(), wbsName: f.name.trim(), sortOrder: parseNumber(f.sort), plannedStart: f.start || null, plannedEnd: f.end || null, weight: w!, responsibleUserId: item?.responsibleUserId ?? null, isMilestone: f.milestone };
+      const body = { parentId: f.parentId ? Number(f.parentId) : null, wbsCode: f.code.trim(), wbsName: f.name.trim(), sortOrder: parseNumber(f.sort), plannedStart: f.start || null, plannedEnd: f.end || null, weight: w!, responsibleUserId: item?.responsibleUserId ?? null, isMilestone: f.milestone, nodeType: f.nodeType.trim() || null, description: f.description.trim() || null };
       if (item) await constructionApi.updateWbs(projectId, item.id, body); else await constructionApi.createWbs(projectId, body);
       qc.invalidateQueries({ queryKey: ['progress', projectId] }); qc.invalidateQueries({ queryKey: ['project', projectId] });
       toast.success(item ? 'Đã cập nhật hạng mục.' : 'Đã thêm hạng mục.'); onClose();
     } catch (e) { if (e instanceof HttpError) setErrs({ ...e.fieldErrors, _: e.message }); else toast.error(e); } finally { setBusy(false); }
   };
-  const parents = items.filter(x => x.id !== item?.id);
+  // a new parent must be active (the current one stays listed so an edit does not move the item)
+  const parents = items.filter(x => x.id !== item?.id && (x.status === 'ACTIVE' || x.id === item?.parentId));
   return (
     <Modal open={open} onClose={onClose} title={item ? `Sửa ${item.wbsCode}` : 'Thêm hạng mục WBS'} size="lg"
       description="Tiến độ hạng mục cha được tính theo trọng số các hạng mục con; chỉ hạng mục lá được báo cáo tiến độ."
@@ -68,13 +75,17 @@ function WbsDialog({ projectId, open, onClose, item, parent, items }: { projectI
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Hạng mục cha" error={errs.parentId} className="sm:col-span-2"><Select value={f.parentId} onChange={e => setF({ ...f, parentId: e.target.value })}>
           <option value="">— Gốc dự án —</option>{parents.map(x => <option key={x.id} value={x.id}>{' '.repeat((x.level - 1) * 3)}{x.wbsCode} – {x.wbsName}</option>)}</Select></Field>
-        <Field label="Mã WBS" required error={errs.wbsCode}><Input value={f.code} onChange={e => setF({ ...f, code: e.target.value })} maxLength={50} /></Field>
+        <Field label="Mã WBS" required error={errs.wbsCode}><div className="flex gap-2"><Input value={f.code} onChange={e => setF({ ...f, code: e.target.value })} maxLength={50} />
+          <Button variant="secondary" loading={suggesting} icon={<Wand2 className="h-4 w-4" />} onClick={suggest} aria-label="Gợi ý mã tiếp theo">Gợi ý</Button></div></Field>
         <Field label="Trọng số" required error={errs.weight} hint="Tỷ trọng trong hạng mục cha"><Input inputMode="decimal" value={f.weight} onChange={e => setF({ ...f, weight: e.target.value })} /></Field>
-        <Field label="Tên hạng mục" required error={errs.wbsName} className="sm:col-span-2"><Input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} maxLength={500} /></Field>
+        <Field label="Tên hạng mục" required error={errs.wbsName} className="sm:col-span-2"><Input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} maxLength={255} /></Field>
+        <Field label="Loại nút" error={errs.nodeType} hint="vd. Giai đoạn, Hạng mục, Công việc"><Input value={f.nodeType} list="wbs-node-types" onChange={e => setF({ ...f, nodeType: e.target.value })} maxLength={30} />
+          <datalist id="wbs-node-types"><option value="Giai đoạn" /><option value="Hạng mục" /><option value="Công việc" /><option value="Gói thầu" /></datalist></Field>
         <Field label="Bắt đầu kế hoạch" error={errs.plannedStart}><Input type="date" value={f.start} onChange={e => setF({ ...f, start: e.target.value })} /></Field>
         <Field label="Kết thúc kế hoạch" error={errs.plannedEnd}><Input type="date" value={f.end} onChange={e => setF({ ...f, end: e.target.value })} /></Field>
         <Field label="Thứ tự" error={errs.sortOrder}><Input inputMode="numeric" value={f.sort} onChange={e => setF({ ...f, sort: e.target.value })} /></Field>
         <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" className="h-4 w-4 rounded border-line" checked={f.milestone} onChange={e => setF({ ...f, milestone: e.target.checked })} />Mốc quan trọng</label>
+        <Field label="Mô tả" error={errs.description} className="sm:col-span-2"><Textarea value={f.description} maxLength={1000} onChange={e => setF({ ...f, description: e.target.value })} /></Field>
       </div>
     </Modal>
   );
@@ -141,12 +152,19 @@ export function ProjectProgressCard({ projectId, editable }: { projectId: number
   const [rep, setRep] = useState<{ entry?: ProgressEntryDto; leaf?: WbsItemDto } | null>(null);
   const [reject, setReject] = useState<ProgressEntryDto>();
   const [delEntry, setDelEntry] = useState<ProgressEntryDto>();
-  const leaves = useMemo(() => (q.data?.items ?? []).filter(x => x.isLeaf), [q.data]);
+  const leaves = useMemo(() => (q.data?.items ?? []).filter(x => x.isLeaf && x.status === 'ACTIVE'), [q.data]);
+  const [showInactive, setShowInactive] = useState(false);
+  const [moving, setMoving] = useState<WbsItemDto>();
+  const [stop, setStop] = useState<WbsItemDto>();
   const refresh = () => { qc.invalidateQueries({ queryKey: ['progress', projectId] }); qc.invalidateQueries({ queryKey: ['progress-entries', projectId] }); qc.invalidateQueries({ queryKey: ['project', projectId] }); };
   const act = async (fn: () => Promise<unknown>, ok: string) => { try { await fn(); toast.success(ok); refresh(); } catch (e) { toast.error(errMsg(e)); } };
   if (q.isLoading) return <Skeleton className="h-48 w-full" />;
   if (q.error || !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const pr = q.data;
+  const shown = showInactive ? pr.items : pr.items.filter(x => x.status === 'ACTIVE');
+  const inactiveCount = pr.items.length - pr.items.filter(x => x.status === 'ACTIVE').length;
+  const manage = canWbs && editable;
+  const reorder = (x: WbsItemDto, dir: -1 | 1) => { const b = reorderBatch(pr.items, x, dir); if (b) act(() => wbsApi.move(projectId, b), 'Đã đổi thứ tự.'); };
   return (
     <div className="space-y-4">
       <Card><CardBody>
@@ -166,19 +184,27 @@ export function ProjectProgressCard({ projectId, editable }: { projectId: number
             {canReport && editable && leaves.length > 0 && <Button size="sm" variant="secondary" icon={<Flag className="h-4 w-4" />} onClick={() => setRep({})}>Báo cáo tiến độ</Button>}
             {canWbs && editable && <Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={() => setWbs({ parent: null })}>Thêm hạng mục</Button>}
           </>} />
-        {pr.items.length === 0 ? <EmptyState title="Chưa có WBS" description="Lập cấu trúc công việc để theo dõi tiến độ dự án từ báo cáo thực tế." /> : (
-          <ul className="divide-y divide-line">{pr.items.map(x => (
+        <WbsBuilderToolbar projectId={projectId} items={pr.items} editable={editable} />
+        {inactiveCount > 0 && <label className="flex items-center gap-2 border-b border-line px-4 py-2 text-sm"><input type="checkbox" className="h-4 w-4 rounded border-line" checked={showInactive} onChange={e => setShowInactive(e.target.checked)} />Hiện {inactiveCount} hạng mục ngừng sử dụng</label>}
+        {pr.items.length === 0 ? <EmptyState title="Chưa có WBS" description="Lập cấu trúc công việc, sao chép từ dự án / mẫu, tạo từ BOQ hoặc nhập Excel để theo dõi tiến độ dự án từ báo cáo thực tế." /> : (
+          <ul className="divide-y divide-line">{shown.map(x => (
             <li key={x.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5" style={{ paddingLeft: `${1 + (x.level - 1) * 1.25}rem` }}>
               <div className="min-w-0 flex-1">
-                <p className={`text-sm ${x.isLeaf ? '' : 'font-semibold'}`}>{x.wbsCode} · {x.wbsName}{x.isMilestone && <Badge tone="info" className="ml-2">Mốc</Badge>}{x.pendingEntries > 0 && <Badge tone="warning" className="ml-2">{x.pendingEntries} chờ xác nhận</Badge>}</p>
+                <p className={`text-sm ${x.isLeaf ? '' : 'font-semibold'} ${x.status === 'ACTIVE' ? '' : 'text-ink-muted line-through decoration-ink-muted/50'}`}>{x.wbsCode} · {x.wbsName}{x.nodeType && <Badge className="ml-2">{x.nodeType}</Badge>}{x.status !== 'ACTIVE' && <Badge tone="danger" className="ml-2">Ngừng sử dụng</Badge>}{x.isMilestone && <Badge tone="info" className="ml-2">Mốc</Badge>}{x.pendingEntries > 0 && <Badge tone="warning" className="ml-2">{x.pendingEntries} chờ xác nhận</Badge>}</p>
                 <p className="text-xs text-ink-muted">{[x.plannedStart && `${fmtDate(x.plannedStart)} → ${fmtDate(x.plannedEnd)}`, `trọng số ${fmtNumber(x.weight)}`, x.actualStart && `thực tế từ ${fmtDate(x.actualStart)}`].filter(Boolean).join(' · ')}</p>
               </div>
               <div className="flex w-40 items-center gap-2"><div className="flex-1"><ProgressBar value={x.progressPercent} /></div><span className="w-14 text-right text-sm tabular-nums">{fmtPercent(x.progressPercent)}</span></div>
               <div className="flex gap-1">
-                {canReport && editable && x.isLeaf && <IconButton label={`Báo cáo tiến độ ${x.wbsCode}`} onClick={() => setRep({ leaf: x })}><Flag className="h-4 w-4" /></IconButton>}
-                {canWbs && editable && <>
-                  <IconButton label={`Thêm hạng mục con của ${x.wbsCode}`} onClick={() => setWbs({ parent: x })}><Plus className="h-4 w-4" /></IconButton>
+                {canReport && editable && x.isLeaf && x.status === 'ACTIVE' && <IconButton label={`Báo cáo tiến độ ${x.wbsCode}`} onClick={() => setRep({ leaf: x })}><Flag className="h-4 w-4" /></IconButton>}
+                {manage && <>
+                  <IconButton label={`Đưa ${x.wbsCode} lên trên`} onClick={() => reorder(x, -1)}><ArrowUp className="h-4 w-4" /></IconButton>
+                  <IconButton label={`Đưa ${x.wbsCode} xuống dưới`} onClick={() => reorder(x, 1)}><ArrowDown className="h-4 w-4" /></IconButton>
+                  <IconButton label={`Chuyển ${x.wbsCode} sang hạng mục cha khác`} onClick={() => setMoving(x)}><CornerDownRight className="h-4 w-4" /></IconButton>
+                  {x.status === 'ACTIVE' && x.verifiedEntries === 0 && x.pendingEntries === 0 && <IconButton label={`Thêm hạng mục con của ${x.wbsCode}`} onClick={() => setWbs({ parent: x })}><Plus className="h-4 w-4" /></IconButton>}
                   <IconButton label={`Sửa ${x.wbsCode}`} onClick={() => setWbs({ item: x })}><Edit3 className="h-4 w-4" /></IconButton>
+                  {x.status === 'ACTIVE'
+                    ? <IconButton label={`Ngừng sử dụng ${x.wbsCode}`} onClick={() => setStop(x)}><Pause className="h-4 w-4" /></IconButton>
+                    : <IconButton label={`Dùng lại ${x.wbsCode}`} onClick={() => act(() => wbsApi.setStatus(projectId, x.id, 'ACTIVE'), `Đã dùng lại ${x.wbsCode}.`)}><Play className="h-4 w-4" /></IconButton>}
                   {x.isLeaf && x.verifiedEntries === 0 && x.pendingEntries === 0 && <IconButton label={`Xóa ${x.wbsCode}`} onClick={() => setDel(x)}><Trash2 className="h-4 w-4" /></IconButton>}
                 </>}
               </div>
@@ -215,7 +241,11 @@ export function ProjectProgressCard({ projectId, editable }: { projectId: number
 
       {wbs && <WbsDialog projectId={projectId} open onClose={() => setWbs(null)} item={wbs.item} parent={wbs.parent} items={pr.items} />}
       {rep && <ProgressDialog projectId={projectId} open onClose={() => setRep(null)} entry={rep.entry} leaf={rep.leaf} leaves={leaves} />}
-      <ConfirmDialog open={!!del} onClose={() => setDel(undefined)} title={`Xóa ${del?.wbsCode ?? ''}`} tone="danger" confirmLabel="Xóa" message="Chỉ xóa được hạng mục lá chưa có báo cáo tiến độ."
+      {moving && <WbsMoveDialog projectId={projectId} item={moving} items={pr.items} onClose={() => setMoving(undefined)} />}
+      <ConfirmDialog open={!!stop} onClose={() => setStop(undefined)} title={`Ngừng sử dụng ${stop?.wbsCode ?? ''}`} confirmLabel="Ngừng sử dụng"
+        message="Cả nhánh con cũng ngừng: không báo cáo tiến độ, không gắn chứng từ mới. Số liệu và chứng từ cũ giữ nguyên; có thể dùng lại sau."
+        onConfirm={async () => { await wbsApi.setStatus(projectId, stop!.id, 'INACTIVE'); toast.success(`Đã ngừng sử dụng ${stop!.wbsCode}.`); refresh(); }} />
+      <ConfirmDialog open={!!del} onClose={() => setDel(undefined)} title={`Xóa ${del?.wbsCode ?? ''}`} tone="danger" confirmLabel="Xóa" message="Chỉ xóa được hạng mục lá chưa có báo cáo tiến độ và chưa gắn chứng từ nào (nếu đã dùng, hãy ngừng sử dụng)."
         onConfirm={async () => { await constructionApi.deleteWbs(projectId, del!.id); toast.success('Đã xóa hạng mục.'); refresh(); }} />
       <ConfirmDialog open={!!delEntry} onClose={() => setDelEntry(undefined)} title="Xóa báo cáo nháp" tone="danger" confirmLabel="Xóa" message="Báo cáo nháp chưa ảnh hưởng tiến độ."
         onConfirm={async () => { await constructionApi.deleteEntry(delEntry!.id); toast.success('Đã xóa.'); refresh(); }} />
@@ -431,7 +461,7 @@ export function ProjectQualityCard({ projectId, editable }: { projectId: number;
   const qc = useQueryClient();
   const canManage = useCan(P.ops.qualityManage);
   const progress = useQuery({ queryKey: ['progress', projectId], queryFn: () => constructionApi.progress(projectId) });
-  const leaves = (progress.data?.items ?? []).filter(x => x.isLeaf);
+  const leaves = (progress.data?.items ?? []).filter(x => x.isLeaf && x.status === 'ACTIVE');
   const insp = usePaged<InspectionDto>(['inspections', projectId], p => constructionApi.inspections(projectId, p));
   const ncrs = usePaged<NcrDto>(['ncrs', projectId], p => constructionApi.ncrs(projectId, p));
   const [newInsp, setNewInsp] = useState(false);

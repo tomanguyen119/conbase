@@ -72,7 +72,10 @@ Quy tắc chống trùng đã có: hóa đơn theo đơn hàng **không** ghi IN
 
 ## 3. Thiết kế dữ liệu (migration dự kiến)
 
-### V062 – WBS nâng cao
+### V062 – WBS nâng cao (đã làm)
+- **Đã làm**: `NodeType`, `Status`, `Description`; mẫu (`prj.WbsTemplate` / `Item`); phiên bản (`prj.WbsBaseline` / `Item`) + so sánh; chuyển nhánh theo lô (thay kéo thả bằng nút lên / xuống / chuyển – dùng được bằng bàn phím); sao chép từ dự án / mẫu; tạo từ BOQ; nhập / xuất Excel; ngừng sử dụng cả nhánh; xóa kiểm tra mọi bảng tham chiếu. Sửa thêm lỗi có sẵn: kiểm tra WBS của sự cố hiện trường dùng cột không tồn tại.
+- **Để sau**: `IsCostBearing` (đi cùng V063 – phân bổ chi phí theo WBS), thiết lập `WBS_CODE_PATTERN` (hiện gợi ý *mã cha + .NN*).
+- Thiết kế ban đầu:
 - `prj.WbsItem` thêm: `NodeType nvarchar(30) NULL` (nhãn tự do theo cấu hình: Giai đoạn / Hạng mục / Công việc…, không cố định), `Status` (ACTIVE / INACTIVE), `Description`, `IsCostBearing bit` (cho phép ghi chi phí – mặc định lá).
 - `prj.WbsTemplate`, `prj.WbsTemplateItem` (cây mẫu cấp công ty: mã tương đối, tên, NodeType, thứ tự).
 - `prj.WbsBaseline` (+ `WbsBaselineItem`): ảnh chụp cây WBS khi duyệt ngân sách / theo yêu cầu = “phiên bản WBS”; lịch sử từng thao tác vẫn ở `core.AuditLog`.
@@ -158,7 +161,7 @@ Vượt ngân sách theo chính sách dự án; ngân sách duyệt chỉ sửa 
 
 | Bước | Nội dung | Ảnh hưởng nghiệp vụ hiện tại |
 |---|---|---|
-| 1 | V060 sửa A1, V061 CBS mở rộng (đã làm), V062: WBS Builder (trạng thái, kéo thả, mẫu, sao chép, Excel, baseline) | Thấp; A1 thay đổi cách ghi chi phí hóa đơn thầu phụ từ bản này trở đi |
+| 1 | V060 sửa A1, V061 CBS mở rộng, V062 WBS Builder (trạng thái, chuyển / sắp xếp, mẫu, sao chép, BOQ, Excel, baseline) – **đã làm** | Thấp; A1 thay đổi cách ghi chi phí hóa đơn thầu phụ từ bản này trở đi |
 | 2 | V063: phân bổ đa chiều, WBS trên sổ, chính sách dự án | Trung bình – thêm bước chọn WBS / CBS trên chứng từ (mặc định cảnh báo, không chặn) |
 | 3 | V064–V065: ngân sách phân kỳ / nhập Excel / từ dự toán, dự báo theo WBS, EAC, màn hình Cost Control | Thấp |
 | 4 | V066: BOQ thi công, mapping, lợi nhuận hai cấu trúc, Change Order | Thấp – BOQ / dự toán cũ giữ nguyên |

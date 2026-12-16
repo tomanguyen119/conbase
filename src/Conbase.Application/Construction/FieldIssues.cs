@@ -151,7 +151,7 @@ public sealed class FieldIssueService(IFieldIssueRepository repo, IConstructionR
         if ((input.Latitude is null) != (input.Longitude is null)) throw ValidationException.For("latitude", "Cần cả vĩ độ và kinh độ (hoặc bỏ trống cả hai).");
         if (input.Latitude is < -90 or > 90 || input.Longitude is < -180 or > 180) throw ValidationException.For("latitude", "Tọa độ không hợp lệ.");
         if (input.DueDate is { } due && due < clock.Today.AddYears(-1)) throw ValidationException.For("dueDate", "Hạn xử lý không hợp lệ.");
-        if (input.WbsItemId is { } w && !await repo.WbsInProjectAsync(projectId, w)) throw ValidationException.For("wbsItemId", "Hạng mục WBS không thuộc dự án.");
+        if (input.WbsItemId is { } w && !await repo.WbsInProjectAsync(projectId, w)) throw ValidationException.For("wbsItemId", "Hạng mục WBS không thuộc dự án hoặc đang ngừng sử dụng.");
         if (input.SiteDiaryId is { } d && !await repo.DiaryInProjectAsync(projectId, d)) throw ValidationException.For("siteDiaryId", "Nhật ký không thuộc dự án.");
         if (input.NcrId is { } n && !await repo.NcrInProjectAsync(projectId, n)) throw ValidationException.For("ncrId", "NCR không thuộc dự án.");
         if (input.IncidentId is { } inc && !await repo.IncidentInProjectAsync(projectId, inc)) throw ValidationException.For("incidentId", "Sự cố không thuộc dự án.");
@@ -347,7 +347,7 @@ public sealed class FieldIssueService(IFieldIssueRepository repo, IConstructionR
     {
         await ProjectAsync(projectId, Permissions.Construction.IssueReport);
         if (meta.SiteDiaryId is { } d && !await repo.DiaryInProjectAsync(projectId, d)) throw ValidationException.For("siteDiaryId", "Nhật ký không thuộc dự án.");
-        if (meta.WbsItemId is { } w && !await repo.WbsInProjectAsync(projectId, w)) throw ValidationException.For("wbsItemId", "Hạng mục WBS không thuộc dự án.");
+        if (meta.WbsItemId is { } w && !await repo.WbsInProjectAsync(projectId, w)) throw ValidationException.For("wbsItemId", "Hạng mục WBS không thuộc dự án hoặc đang ngừng sử dụng.");
         return await StorePhotoAsync(projectId, null, null, meta, "GENERAL", file);
     }
 

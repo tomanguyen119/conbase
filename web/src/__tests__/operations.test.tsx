@@ -68,7 +68,7 @@ describe('ProjectProgressCard', () => {
   afterEach(() => vi.restoreAllMocks());
   const item = (o: Partial<WbsItemDto>): WbsItemDto => ({
     id: 1, parentId: null, wbsCode: '1', wbsName: 'Phần móng', level: 1, sortOrder: 1, plannedStart: null, plannedEnd: null, actualStart: null, actualEnd: null, weight: 1,
-    progressPercent: 0, responsibleUserId: null, responsibleName: null, isMilestone: false, isLeaf: true, pendingEntries: 0, verifiedEntries: 0, ...o,
+    progressPercent: 0, responsibleUserId: null, responsibleName: null, isMilestone: false, isLeaf: true, pendingEntries: 0, verifiedEntries: 0, nodeType: null, status: 'ACTIVE', description: null, ...o,
   });
   const progress: ProjectProgress = {
     projectId: 7, progressPercent: 63.33, computedPercent: 63.33, reconciled: true, leafCount: 2, verifiedEntries: 2,

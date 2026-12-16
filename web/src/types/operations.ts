@@ -70,9 +70,11 @@ export interface WbsItemDto {
   id: number; parentId: number | null; wbsCode: string; wbsName: string; level: number; sortOrder: number; plannedStart: string | null; plannedEnd: string | null;
   actualStart: string | null; actualEnd: string | null; weight: number; progressPercent: number; responsibleUserId: number | null; responsibleName: string | null;
   isMilestone: boolean; isLeaf: boolean; pendingEntries: number; verifiedEntries: number;
+  /** V062: free label (Giai đoạn / Hạng mục / Công việc…), ACTIVE | INACTIVE, description. */
+  nodeType: string | null; status: string; description: string | null;
 }
 export interface ProjectProgress { projectId: number; progressPercent: number; computedPercent: number; reconciled: boolean; leafCount: number; verifiedEntries: number; items: WbsItemDto[] }
-export interface WbsInput { parentId: number | null; wbsCode: string; wbsName: string; sortOrder: number | null; plannedStart: string | null; plannedEnd: string | null; weight: number; responsibleUserId: number | null; isMilestone: boolean }
+export interface WbsInput { parentId: number | null; wbsCode: string; wbsName: string; sortOrder: number | null; plannedStart: string | null; plannedEnd: string | null; weight: number; responsibleUserId: number | null; isMilestone: boolean; nodeType?: string | null; description?: string | null }
 export interface ProgressEntryDto {
   id: number; entryDate: string; wbsItemId: number; wbsCode: string; wbsName: string; boqItemId: number | null; boqItemNo: string | null; uomCode: string | null;
   quantity: number; progressPercent: number; siteDiaryId: number | null; reportedBy: number; reportedByName: string; verifiedBy: number | null;
@@ -221,3 +223,21 @@ export interface DepreciationRunListItem {
 }
 export interface DepreciationRunDetail { run: DepreciationRunListItem; lines: DepreciationLineDto[]; canCancel: boolean }
 export interface DepreciationRunInput { fiscalPeriodId: number; postToProjects: boolean; note: string | null }
+
+// ---- WBS Builder (V062) ----
+export interface WbsNode {
+  id: number; parentId: number | null; wbsCode: string; wbsName: string; nodeType: string | null; description: string | null; level: number; sortOrder: number;
+  plannedStart: string | null; plannedEnd: string | null; weight: number; progressPercent: number; status: string; isMilestone: boolean;
+}
+export interface WbsMoveItem { id: number; parentId: number | null; sortOrder: number }
+export interface WbsCopyInput { sourceProjectId: number | null; templateId: number | null; codePrefix: string | null; targetParentId: number | null }
+export interface WbsFromBoqInput { boqId: number; codePrefix: string | null; targetParentId: number | null }
+export interface WbsBuildResult { created: number; progress: ProjectProgress }
+export interface WbsImportError { row: number; message: string }
+export interface WbsImportResult { applied: boolean; created: number; updated: number; unchanged: number; errors: WbsImportError[]; progress: ProjectProgress | null }
+export interface WbsTemplateDto { id: number; templateCode: string; templateName: string; description: string | null; itemCount: number; createdAt: string; createdByName: string | null }
+export interface WbsTemplateItemDto { id: number; parentItemId: number | null; wbsCode: string; wbsName: string; nodeType: string | null; description: string | null; level: number; sortOrder: number; weight: number; isMilestone: boolean }
+export interface WbsTemplateDetail { template: WbsTemplateDto; items: WbsTemplateItemDto[] }
+export interface WbsBaselineDto { id: number; baselineNo: number; baselineName: string; note: string | null; itemCount: number; progressPercent: number; createdAt: string; createdByName: string | null }
+export interface WbsCompareLine { wbsItemId: number; wbsCode: string; wbsName: string; change: 'ADDED' | 'REMOVED' | 'CHANGED' | 'SAME'; fields: string[]; baseline: WbsNode | null; current: WbsNode | null }
+export interface WbsCompareResult { baseline: WbsBaselineDto; added: number; removed: number; changed: number; lines: WbsCompareLine[] }

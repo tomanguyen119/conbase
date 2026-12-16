@@ -27,7 +27,7 @@ public sealed class AcceptanceRepository(IDbSession db) : RepositoryBase(db), IA
             new { tenantId, companyId, projectId });
 
     public async Task<bool> WbsItemExistsAsync(long projectId, long wbsItemId) =>
-        await ScalarAsync<int>("SELECT COUNT(*) FROM prj.WbsItem WHERE Id = @wbsItemId AND ProjectId = @projectId", new { projectId, wbsItemId }) > 0;
+        await ScalarAsync<int>("SELECT COUNT(*) FROM prj.WbsItem WHERE Id = @wbsItemId AND ProjectId = @projectId AND Status = N'ACTIVE'", new { projectId, wbsItemId }) > 0;
 
     public Task<BoqItemQty?> ApprovedBoqItemAsync(long tenantId, long projectId, long boqItemId) =>
         FirstAsync<BoqItemQty?>("""
