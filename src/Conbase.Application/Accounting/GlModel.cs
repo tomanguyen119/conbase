@@ -34,11 +34,11 @@ public static class GlRoles
         new(Shortage, "Tài sản thiếu chờ xử lý (thiếu quỹ, hao hụt kho)", "1381"),
         new(SuspenseOut, "Tiền ra chưa phân loại (giao dịch ngân hàng nhập tay)", "1388"),
         new(Material, "Nguyên liệu, vật liệu trong kho", "152"),
-        new(WipMaterial, "Chi phí dở dang – vật tư xuất cho dự án", "154"),
-        new(WipLabor, "Chi phí dở dang – nhân công", "154"),
-        new(WipMachine, "Chi phí dở dang – máy thi công (vận hành, khấu hao)", "154"),
-        new(WipSubcontract, "Chi phí dở dang – nghiệm thu thầu phụ", "154"),
-        new(WipOther, "Chi phí dở dang – chi phí khác của dự án", "154"),
+        new(WipMaterial, "Chi phí dở dang – vật tư xuất cho dự án", "1541"),
+        new(WipLabor, "Chi phí dở dang – nhân công", "1542"),
+        new(WipMachine, "Chi phí dở dang – máy thi công (vận hành, khấu hao)", "1543"),
+        new(WipSubcontract, "Chi phí dở dang – nghiệm thu thầu phụ", "1544"),
+        new(WipOther, "Chi phí dở dang – chi phí khác của dự án", "1548"),
         new(AccumDepr, "Hao mòn TSCĐ hữu hình", "2141"),
         new(Deposit, "Ký quỹ, ký cược", "244"),
         new(Ap, "Phải trả người bán / thầu phụ", "331"),
@@ -110,6 +110,10 @@ public static class GlChart
         new("152", "Nguyên liệu, vật liệu", D),
         new("153", "Công cụ, dụng cụ", D),
         new("154", "Chi phí sản xuất, kinh doanh dở dang", D, TrackProject: true),
+        // E17 – chi tiết 154 theo khoản mục (mặc định đề xuất, kế toán trưởng rà soát; TT99 không quy định tài khoản cấp 2 của 154)
+        new("1541", "Chi phí nguyên vật liệu trực tiếp (xây lắp)", D, TrackProject: true), new("1542", "Chi phí nhân công trực tiếp", D, TrackProject: true),
+        new("1543", "Chi phí sử dụng máy thi công", D, TrackProject: true), new("1544", "Chi phí thầu phụ", D, TrackProject: true),
+        new("1548", "Chi phí sản xuất chung và chi phí khác", D, TrackProject: true),
         new("155", "Sản phẩm", D),
         new("156", "Hàng hóa", D),
         new("211", "Tài sản cố định hữu hình", D), new("2111", "Nhà cửa, vật kiến trúc", D), new("2112", "Máy móc, thiết bị", D),
@@ -207,9 +211,13 @@ public static class GlIssueCode
 /// <see cref="CurrencyId"/> (V057): the document's currency when it is not the base currency – the amount is then in that currency and is converted
 /// at the company's rate. <see cref="Foreign"/>: a foreign-currency document the rules cannot convert (stock valued in a foreign currency, a transfer
 /// between accounts in different currencies) – reported, never posted.
+/// <see cref="RateCurrencyId"/> (E16): the amounts are in that currency and every line is converted at its rate, while each monetary line keeps its own
+/// original amount (<see cref="CurrencyId"/> / <see cref="FxAmount"/>) – a transfer between two foreign-currency accounts (USD → EUR) is valued at the
+/// rate of the currency sent.
 /// </summary>
 public sealed record GlSourceLine(string SourceType, long SourceId, string SourceKey, DateOnly EntryDate, string? SourceNo, string Description, string Role,
-    decimal Amount, long? PartnerId, long? ProjectId, long? BankAccountId, bool Foreign, long? CurrencyId = null, decimal? FxAmount = null);
+    decimal Amount, long? PartnerId, long? ProjectId, long? BankAccountId, bool Foreign, long? CurrencyId = null, decimal? FxAmount = null,
+    long? RateCurrencyId = null);
 
 /// <summary>An automatic entry whose document was cancelled / voided / replaced afterwards and that has no reversal yet.</summary>
 public sealed record GlReversible(long EntryId, string SourceType, long SourceId, string SourceKey, DateOnly EntryDate, string? SourceNo, string Description,
@@ -256,7 +264,8 @@ public static class GlPostingRules
             if (lines.Any(l => l.Foreign))
             {
                 issues.Add(Issue(GlIssueCode.Foreign, "Chứng từ ngoại tệ không quy đổi tự động được (phiếu nhập kho theo đơn mua ngoại tệ ghi sổ trước khi có quy đổi giá nhập, "
-                    + "chuyển tiền giữa hai tài khoản ngoại tệ khác nhau) – kế toán hạch toán thủ công bằng bút toán quy đổi VND."));
+                    + "phiếu chi / thu mà loại tiền của công nợ khác loại tiền của tài khoản, chuyển tiền khác loại tiền chưa ghi số tiền nhận) – "
+                    + "kế toán hạch toán thủ công bằng bút toán quy đổi VND."));
                 continue;
             }
             if (lines.Sum(l => l.Amount) != 0)
@@ -266,7 +275,31 @@ public static class GlPostingRules
             }
             // Foreign-currency document: every amount × the rate of the document date; the monetary lines keep the original amount.
             var fxAmounts = new Dictionary<object, decimal>(ReferenceEqualityComparer.Instance);
-            if (lines.Any(l => l.FxAmount is not null))
+            if (lines.FirstOrDefault(l => l.RateCurrencyId is not null)?.RateCurrencyId is { } valued)
+            {
+                if (lines.Any(l => l.RateCurrencyId is { } c && c != valued))
+                {
+                    issues.Add(Issue(GlIssueCode.Foreign, "Chứng từ có nhiều loại ngoại tệ – kế toán hạch toán thủ công."));
+                    continue;
+                }
+                var rate = fx?.Rate(valued, head.EntryDate);
+                if (rate is null)
+                {
+                    issues.Add(Issue(GlIssueCode.RateMissing, $"Chưa có tỷ giá {fx?.Code(valued) ?? "ngoại tệ"} trong {GlFxRates.MaxAgeDays} ngày đến "
+                        + $"{head.EntryDate:dd/MM/yyyy} – nhập ở Sổ cái → Tỷ giá rồi định khoản lại."));
+                    continue;
+                }
+                var converted = GlFxRates.Convert(lines.Select(l => l.Amount).ToList(), rate.Value, lines.Select(l => l.FxAmount is not null).ToList());
+                for (var i = 0; i < lines.Count; i++)
+                {
+                    var vnd = lines[i] with { Amount = converted[i] };
+                    if (lines[i].FxAmount is { } own && lines[i].CurrencyId is not null) fxAmounts[vnd] = own;
+                    lines[i] = vnd;
+                }
+                lines = lines.Where(l => l.Amount != 0).ToList();
+                if (lines.Count == 0) continue;
+            }
+            else if (lines.Any(l => l.FxAmount is not null))
             {
                 // Already valued in VND by the source (stock received on a foreign order): keep the original amount given on the monetary lines.
                 foreach (var l in lines.Where(l => l.FxAmount is not null && l.CurrencyId is not null)) fxAmounts[l] = l.FxAmount!.Value;

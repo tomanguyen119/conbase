@@ -181,4 +181,24 @@ public class GlFxTests
         Assert.Equal(6_300_000m, s.Lines.Single(l => l.Code == "70").Current);
         Assert.All(s.Checks.Take(1), c => Assert.True(c.Ok));
     }
+    [Fact]
+    public void Document_valued_in_one_currency_converts_every_line_and_keeps_each_accounts_own_amount()
+    {
+        // 400 USD sent, 370 EUR received: both sides at the USD rate, the EUR line keeps 370 EUR, the USD line −400 USD
+        var fx = Rates(new GlRate(Usd, new(2026, 3, 1), 25_500.5m));
+        GlSourceLine T(string role, decimal amount, long cur, decimal own) =>
+            new("CASH_VOUCHER", 9, "POST", Day, "PC9", "Đổi USD sang EUR", role, amount, null, null, 1, false, cur, own, Usd);
+        var (drafts, issues) = GlPostingRules.Build([T(GlRoles.BankFx, 400.01m, Eur, 370m), T(GlRoles.BankFx, -400.01m, Usd, -400.01m)], Roles, fx);
+        Assert.Empty(issues);
+        var d = Assert.Single(drafts);
+        Assert.Equal(d.Lines.Sum(l => l.Debit), d.Lines.Sum(l => l.Credit));
+        var eur = d.Lines.Single(l => l.CurrencyId == Eur);
+        Assert.Equal((GlFxRates.Vnd(400.01m, 25_500.5m), 370m), (eur.Debit, eur.FxAmount!.Value));
+        Assert.Equal(-400.01m, d.Lines.Single(l => l.CurrencyId == Usd).FxAmount!.Value);
+
+        // no USD rate → waits for it
+        var (none, missing) = GlPostingRules.Build([T(GlRoles.BankFx, 400m, Eur, 370m), T(GlRoles.BankFx, -400m, Usd, -400m)], Roles, Rates());
+        Assert.Empty(none);
+        Assert.Equal(GlIssueCode.RateMissing, Assert.Single(missing).Code);
+    }
 }

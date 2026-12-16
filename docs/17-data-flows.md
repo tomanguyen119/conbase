@@ -489,7 +489,7 @@ Còn thiếu: phân bổ tự động theo tỷ lệ (doanh thu / dư nợ vay t
 | Lần trích khấu hao | 154 (phần dự án), 6424 | 2141 |
 | Chi phí máy, nhân công, phiếu chi khác phân bổ dự án (sổ chi phí dự án) | 154 | 335 / 334 / tài khoản của phiếu |
 
-Chứng từ ngoại tệ không tự định khoản (ghi *Chứng từ chưa định khoản*).
+Chứng từ ngoại tệ quy đổi theo tỷ giá ngày chứng từ (V057); chuyển tiền khác loại tiền (V058, E16). Không tự định khoản (ghi *Chứng từ chưa định khoản*): chứng từ nhiều loại tiền, phiếu chi / thu có loại tiền công nợ khác loại tiền tài khoản, phiếu nhập kho ngoại tệ ghi sổ trước V057. Công ty nạp hệ thống tài khoản sau E17: chi phí dở dang theo khoản mục 1541–1548 thay vì 154.
 
 **Đối chiếu:** *Đối chiếu* so số dư sổ cái với số dư nghiệp vụ (tiền từng tài khoản, phải thu, phải trả, tồn kho). Chênh lệch được tách thành các phần đã biết – số dư đầu khai báo trên tài khoản, giao dịch trước ngày bắt đầu, bút toán số dư đầu kỳ / thủ công; với phải thu: giữ lại bảo hành chưa thu, tạm ứng chưa thu hồi, VAT hồ sơ thanh toán chưa xuất hóa đơn, tiền khách trả chưa phân bổ, công nợ khác nhập tay; phải trả: bảo hành, tạm ứng, công nợ khác – và phần **chưa giải thích**. Số liệu chỉ dùng được khi phần chưa giải thích = 0 (dữ liệu thử: 538 bút toán + 48 đảo, Nợ = Có, không vấn đề, chưa giải thích = 0 trừ quỹ ngoại tệ).
 

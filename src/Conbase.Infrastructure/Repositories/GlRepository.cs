@@ -26,9 +26,22 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
 
     /// <summary>"Not convertible" flag (0) and the document currency when it is foreign (V057: converted at the company's rate).</summary>
     private static string Cur(string currencyExpr) =>
-        $"CAST(0 AS bit), CAST(CASE WHEN {currencyExpr} IS NOT NULL AND {currencyExpr} <> @baseCurrencyId THEN {currencyExpr} END AS bigint), CAST(NULL AS decimal(19,4))";
+        $"CAST(0 AS bit), CAST(CASE WHEN {currencyExpr} IS NOT NULL AND {currencyExpr} <> @baseCurrencyId THEN {currencyExpr} END AS bigint), CAST(NULL AS decimal(19,4)), CAST(NULL AS bigint)";
 
-    private const string NoCur = "CAST(0 AS bit), CAST(NULL AS bigint), CAST(NULL AS decimal(19,4))";
+    /// <summary>Same as <see cref="Cur"/> for a settlement through a bank / cash account, flagged "not convertible" when the debt is in another currency
+    /// than the account (the voucher amount is in the debt's currency, the bank book in the account's: the ledger would mix them).</summary>
+    private static string Settle(string bankCurrency, string debtCurrency) =>
+        $"CAST(CASE WHEN ISNULL({debtCurrency}, @baseCurrencyId) <> {bankCurrency} THEN 1 ELSE 0 END AS bit), " +
+        $"CAST(CASE WHEN {bankCurrency} <> @baseCurrencyId THEN {bankCurrency} END AS bigint), CAST(NULL AS decimal(19,4)), CAST(NULL AS bigint)";
+
+    /// <summary>Currency of a payable: its supplier invoice's order, else its contract (NULL = base currency).</summary>
+    private const string PayableCur = "COALESCE((SELECT o.CurrencyId FROM fin.ApInvoice ai JOIN pur.PurchaseOrder o ON o.Id = ai.PoId WHERE ai.Id = p.ApInvoiceId), " +
+        "(SELECT c.CurrencyId FROM ctr.Contract c WHERE c.Id = p.ContractId))";
+
+    /// <summary>Currency of a receivable: its contract (NULL = base currency).</summary>
+    private static string ReceivableCur(string r) => $"(SELECT c.CurrencyId FROM ctr.Contract c WHERE c.Id = {r}.ContractId)";
+
+    private const string NoCur = "CAST(0 AS bit), CAST(NULL AS bigint), CAST(NULL AS decimal(19,4)), CAST(NULL AS bigint)";
 
     private const string CashCountOf = "EXISTS (SELECT 1 FROM pay.CashCount cc WHERE cc.SettlementVoucherId = v.Id AND cc.IsDeleted = 0)";
 
@@ -43,7 +56,7 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
              WHEN N'DEPOSIT' THEN N'DEPOSIT' ELSE CASE WHEN {CashCountOf} THEN N'SHORTAGE' ELSE N'OTHER_EXPENSE' END END
         """;
 
-    private const string Cols = "SourceType, SourceId, SourceKey, EntryDate, SourceNo, Description, Role, Amount, PartnerId, ProjectId, BankAccountId, [Foreign], CurrencyId, FxAmount";
+    private const string Cols = "SourceType, SourceId, SourceKey, EntryDate, SourceNo, Description, Role, Amount, PartnerId, ProjectId, BankAccountId, [Foreign], CurrencyId, FxAmount, RateCurrencyId";
 
     private static string SourcesSql() => $"""
         -- Sales invoices: other sales → receivable, revenue, output VAT; contract invoices → output VAT only (the claim carries the work value).
@@ -114,7 +127,7 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
         UNION ALL
         -- Payment vouchers (confirmed payment orders): the payable is settled from the bank / cash account.
         SELECT N'PAYMENT_VOUCHER', pv.Id, N'POST', pv.VoucherDate, pv.VoucherNo, LEFT(N'Phiếu chi ' + pv.VoucherNo + ISNULL(N' – ' + pt.PartnerName, N''), 500),
-               x.Role, x.Amount, p.PartnerId, x.ProjectId, x.BankId, {Cur("b.CurrencyId")}
+               x.Role, x.Amount, p.PartnerId, x.ProjectId, x.BankId, {Settle("b.CurrencyId", PayableCur)}
         FROM pay.PaymentVoucher pv JOIN pay.PaymentOrder po ON po.Id = pv.PaymentOrderId JOIN fin.Payable p ON p.Id = po.PayableId
         JOIN pay.BankAccount b ON b.Id = po.BankAccountId LEFT JOIN core.Partner pt ON pt.Id = p.PartnerId
         CROSS APPLY (VALUES (N'AP', pv.Amount, p.ProjectId, CAST(NULL AS bigint)), ({BankRole("b")}, -pv.Amount, CAST(NULL AS bigint), b.Id)) x(Role, Amount, ProjectId, BankId)
@@ -123,8 +136,11 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
         UNION ALL
         -- Receipts: money in; receivables settled at creation; the rest is the customer's advance (or "unknown payer" without a customer).
         SELECT N'RECEIPT_VOUCHER', rv.Id, N'POST', rv.ReceiptDate, rv.VoucherNo, LEFT(N'Phiếu thu ' + rv.VoucherNo + ISNULL(N' – ' + pt.PartnerName, N''), 500),
-               x.Role, x.Amount, x.PartnerId, x.ProjectId, x.BankId, {Cur("b.CurrencyId")}
+               x.Role, x.Amount, x.PartnerId, x.ProjectId, x.BankId, {Settle("b.CurrencyId", "rc.CurrencyId")}
         FROM pay.ReceiptVoucher rv JOIN pay.BankAccount b ON b.Id = rv.BankAccountId LEFT JOIN core.Partner pt ON pt.Id = rv.PartnerId
+        CROSS APPLY (SELECT ISNULL((SELECT TOP (1) ISNULL({ReceivableCur("r")}, @baseCurrencyId) FROM pay.ReceiptAllocation a
+                     JOIN fin.Receivable r ON r.Id = a.ReceivableId WHERE a.VoucherId = rv.Id
+                     AND ISNULL({ReceivableCur("r")}, @baseCurrencyId) <> b.CurrencyId), b.CurrencyId) AS CurrencyId) rc
         CROSS APPLY (SELECT ISNULL(SUM(a.Amount), 0) AS Initial FROM pay.ReceiptAllocation a WHERE a.VoucherId = rv.Id AND a.AllocatedAt IS NULL) ia
         CROSS APPLY (
             SELECT {BankRole("b")} AS Role, rv.Amount AS Amount, CAST(NULL AS bigint) AS PartnerId, CAST(NULL AS bigint) AS ProjectId, b.Id AS BankId
@@ -140,7 +156,7 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
         -- Later allocation of a receipt to another customer's receivable / from "unknown payer" (same customer: no ledger effect, no entry).
         SELECT N'RECEIPT_VOUCHER', rv.Id, N'AL' + CAST(a.Id AS nvarchar(18)), {Vn("a.AllocatedAt")}, rv.VoucherNo,
                LEFT(N'Phân bổ phiếu thu ' + rv.VoucherNo + N' cho ' + r.ReceivableNo, 500), x.Role, x.Amount, x.PartnerId, x.ProjectId, CAST(NULL AS bigint),
-               {Cur("b.CurrencyId")}
+               {Settle("b.CurrencyId", ReceivableCur("r"))}
         FROM pay.ReceiptAllocation a JOIN pay.ReceiptVoucher rv ON rv.Id = a.VoucherId JOIN fin.Receivable r ON r.Id = a.ReceivableId
         JOIN pay.BankAccount b ON b.Id = rv.BankAccountId
         CROSS APPLY (VALUES (CASE WHEN rv.PartnerId IS NULL THEN N'UNIDENTIFIED_RECEIPT' ELSE N'AR' END, a.Amount, rv.PartnerId, CAST(NULL AS bigint)),
@@ -161,16 +177,18 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
         UNION ALL
         -- Other receipts / payments by category; a transfer moves money between two own accounts.
         -- A transfer between a VND and a foreign-currency account (V058) is valued by its VND side; the foreign account keeps its original amount
-        -- (the closing revaluation settles the difference). Two foreign currencies (or no amount received recorded) stay "not convertible".
+        -- (the closing revaluation settles the difference). Between two foreign currencies (E16) it is valued at the rate of the currency sent and each
+        -- account keeps its own original amount. Without the amount received recorded (vouchers before V058) it stays "not convertible".
         SELECT N'CASH_VOUCHER', v.Id, N'POST', v.VoucherDate, v.VoucherNo, LEFT(v.VoucherNo + N' – ' + v.Description, 500),
                x.Role, x.Amount, v.PartnerId, CAST(NULL AS bigint), x.BankId,
                CAST(CASE WHEN k.IsCross = 1 AND k.Conv = 0 THEN 1 ELSE 0 END AS bit),
-               CAST(CASE WHEN k.Conv = 1 THEN x.CurId WHEN b.CurrencyId <> @baseCurrencyId THEN b.CurrencyId END AS bigint),
-               CAST(CASE WHEN k.Conv = 1 THEN x.Fx END AS decimal(19,4))
+               CAST(CASE WHEN k.Conv IN (1, 2) THEN x.CurId WHEN b.CurrencyId <> @baseCurrencyId THEN b.CurrencyId END AS bigint),
+               CAST(CASE WHEN k.Conv IN (1, 2) THEN x.Fx END AS decimal(19,4)), CAST(CASE WHEN k.Conv = 2 THEN b.CurrencyId END AS bigint)
         FROM pay.CashVoucher v JOIN pay.BankAccount b ON b.Id = v.BankAccountId LEFT JOIN pay.BankAccount tb ON tb.Id = v.TargetAccountId
         CROSS APPLY (SELECT CASE WHEN tb.Id IS NOT NULL AND tb.CurrencyId <> b.CurrencyId THEN 1 ELSE 0 END AS IsCross,
                             CASE WHEN tb.Id IS NOT NULL AND tb.CurrencyId <> b.CurrencyId AND v.TargetAmount IS NOT NULL
-                                  AND (b.CurrencyId = @baseCurrencyId OR tb.CurrencyId = @baseCurrencyId) THEN 1 ELSE 0 END AS Conv,
+                                  AND (b.CurrencyId = @baseCurrencyId OR tb.CurrencyId = @baseCurrencyId) THEN 1
+                                 WHEN tb.Id IS NOT NULL AND tb.CurrencyId <> b.CurrencyId AND v.TargetAmount IS NOT NULL THEN 2 ELSE 0 END AS Conv,
                             CASE WHEN b.CurrencyId = @baseCurrencyId THEN v.Amount ELSE v.TargetAmount END AS Vnd) k
         CROSS APPLY (SELECT * FROM (VALUES
               (CASE WHEN v.Direction = N'IN' THEN 1 END, {BankRole("b")}, v.Amount, b.Id, CAST(NULL AS bigint), CAST(NULL AS decimal(19,4))),
@@ -207,7 +225,7 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
         -- Receipts posted before that (stock valued at the raw order price) stay "not convertible".
         SELECT N'STOCK_DOC', d.Id, N'POST', d.DocDate, d.DocNo, LEFT(N'Phiếu kho ' + d.DocNo, 500), x.Role, x.Amount, x.PartnerId, x.ProjectId,
                CAST(NULL AS bigint), CAST(CASE WHEN fx.CurrencyId IS NOT NULL AND fx.Legacy = 1 THEN 1 ELSE 0 END AS bit),
-               CASE WHEN x.Role = N'GRNI' THEN fx.CurrencyId END, CASE WHEN x.Role = N'GRNI' AND fx.CurrencyId IS NOT NULL THEN x.Fx END
+               CASE WHEN x.Role = N'GRNI' THEN fx.CurrencyId END, CASE WHEN x.Role = N'GRNI' AND fx.CurrencyId IS NOT NULL THEN x.Fx END, CAST(NULL AS bigint)
         FROM inv.StockDocument d LEFT JOIN pur.PurchaseOrder po ON po.Id = d.PoId
         CROSS APPLY (SELECT ISNULL(SUM(sl.ValueIn - sl.ValueOut), 0) AS Value FROM inv.StockDocumentLine dl JOIN inv.StockLedger sl ON sl.DocumentLineId = dl.Id
                      WHERE dl.DocumentId = d.Id) val

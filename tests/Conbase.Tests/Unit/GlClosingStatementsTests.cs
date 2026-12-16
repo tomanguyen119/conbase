@@ -142,6 +142,46 @@ public class GlClosingStatementsTests
     }
 
     [Fact]
+    public void Production_accounts_go_to_the_154_sub_account_of_their_cost_item_when_154_is_split()
+    {
+        var split = new Dictionary<string, GlAccountRef>(Roles)
+        {
+            [GlRoles.WipMaterial] = new(41, "1541", "NVL", true, true, false, true),
+            [GlRoles.WipLabor] = new(42, "1542", "NC", true, true, false, true),
+            [GlRoles.WipMachine] = new(43, "1543", "MTC", true, true, false, true),
+            [GlRoles.WipOther] = new(48, "1548", "SXC", true, true, false, true),
+        };
+        List<GlUnit> units =
+        [
+            U(1, "1121", -800),
+            U(20, "6211", 500, project: 7), U(21, "6221", 200, project: 7), U(23, "6231", 60, project: 7), U(22, "6271", 40, project: 7),
+        ];
+        var wip = new HashSet<long> { 41, 42, 43, 48 };
+        var plan = GlClosingRules.Build(YearEnd, "KC", units, split, wip, [], true, 0, false, split[GlRoles.WipMaterial]);
+        AllBalanced(plan);
+        var after = Apply(units, plan);
+        Assert.Equal((500m, 200m, 60m, 40m), (after.Single(u => u.Code == "1541").Net, after.Single(u => u.Code == "1542").Net,
+            after.Single(u => u.Code == "1543").Net, after.Single(u => u.Code == "1548").Net));
+        Assert.DoesNotContain(after, u => u.Code.StartsWith("62", StringComparison.Ordinal));
+
+        // a role mapped outside 154 (e.g. to 621 itself) is ignored: that cost item goes to the single target
+        var odd = new Dictionary<string, GlAccountRef>(split) { [GlRoles.WipLabor] = new(21, "6221", "NC", true, true, false, true) };
+        Assert.Equal("1541", GlClosingRules.ProductionTarget("6221", odd, split[GlRoles.WipMaterial]).Code);
+        Assert.Equal("1543", GlClosingRules.ProductionTarget("6231", odd, split[GlRoles.WipMaterial]).Code);
+    }
+
+    [Fact]
+    public void Default_chart_splits_154_by_cost_item_and_maps_the_work_in_progress_roles_to_it()
+    {
+        var codes = GlChart.Default.Select(a => a.Code).ToHashSet();
+        Assert.Superset(new HashSet<string> { "154", "1541", "1542", "1543", "1544", "1548" }, codes);
+        var roles = GlRoles.All.ToDictionary(r => r.Code, r => r.DefaultAccount);
+        Assert.Equal(("1541", "1542", "1543", "1544", "1548"), (roles[GlRoles.WipMaterial], roles[GlRoles.WipLabor], roles[GlRoles.WipMachine],
+            roles[GlRoles.WipSubcontract], roles[GlRoles.WipOther]));
+        Assert.All(GlChart.Default.Where(a => a.Code.StartsWith("154", StringComparison.Ordinal)), a => Assert.True(a.TrackProject));
+    }
+
+    [Fact]
     public void Account_631_is_never_moved_automatically()
     {
         Assert.True(GlClosingRules.IsAutoProduction("6271"));

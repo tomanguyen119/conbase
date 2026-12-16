@@ -41,6 +41,20 @@ public static class GlClosingRules
 
     public const decimal CitRate = 0.20m;
 
+    /// <summary>
+    /// E17: where a production cost account goes when 154 is split by cost item (1541…1548): 621 → the account of the material work-in-progress role,
+    /// 622 → labour, 623 → machine, 627 → other – when that role is mapped to a postable 154x account; otherwise the single work-in-progress target.
+    /// </summary>
+    public static GlAccountRef ProductionTarget(string code, IReadOnlyDictionary<string, GlAccountRef> roles, GlAccountRef fallback)
+    {
+        var role = code.StartsWith("621", StringComparison.Ordinal) ? GlRoles.WipMaterial
+            : code.StartsWith("622", StringComparison.Ordinal) ? GlRoles.WipLabor
+            : code.StartsWith("623", StringComparison.Ordinal) ? GlRoles.WipMachine
+            : code.StartsWith("627", StringComparison.Ordinal) ? GlRoles.WipOther : null;
+        return role is not null && roles.TryGetValue(role, out var a) && a.IsPostable && a.IsActive && a.Code.StartsWith("154", StringComparison.Ordinal)
+            ? a : fallback;
+    }
+
     public static GlClosingPlan Build(DateOnly to, string sourceNo, IReadOnlyList<GlUnit> units, IReadOnlyDictionary<string, GlAccountRef> roles,
         IReadOnlySet<long> wipAccountIds, IReadOnlyList<GlCogsInput> cogs, bool vatOffset, decimal? citAmount, bool carryForward, GlAccountRef? wipTarget = null,
         GlFxRevaluation? fx = null)
@@ -103,8 +117,9 @@ public static class GlClosingRules
                 var lines = new List<GlDraftLine>();
                 foreach (var b in prod)
                 {
+                    var target = ProductionTarget(b.Key.Code, roles, wipTarget);
                     lines.Add(Reverse(b.Key, b.Value, $"Kết chuyển {b.Key.Code}"));
-                    lines.Add(b.Value > 0 ? Dr(wipTarget, b.Value, b.Key.Partner, b.Key.Project, $"Từ {b.Key.Code}") : Cr(wipTarget, -b.Value, b.Key.Partner, b.Key.Project, $"Từ {b.Key.Code}"));
+                    lines.Add(b.Value > 0 ? Dr(target, b.Value, b.Key.Partner, b.Key.Project, $"Từ {b.Key.Code}") : Cr(target, -b.Value, b.Key.Partner, b.Key.Project, $"Từ {b.Key.Code}"));
                 }
                 Post(StepProduction, to, "Kết chuyển chi phí sản xuất (621, 622, 623, 627) sang chi phí sản xuất kinh doanh dở dang", lines);
             }
