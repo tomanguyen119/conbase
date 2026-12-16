@@ -7,7 +7,7 @@ import { useDebounce } from '../hooks/useDebounce';
 
 interface Props {
   value: number | null; valueLabel?: string | null; onChange: (id: number | null, label: string | null) => void;
-  role?: 'INVESTOR' | 'CUSTOMER' | 'SUPPLIER' | 'SUBCONTRACTOR' | 'COMPETITOR'; invalid?: boolean; id?: string; placeholder?: string;
+  role?: 'INVESTOR' | 'CUSTOMER' | 'SUPPLIER' | 'SUBCONTRACTOR' | 'COMPETITOR' | 'VENDOR'; invalid?: boolean; id?: string; placeholder?: string;
   'aria-describedby'?: string;
 }
 

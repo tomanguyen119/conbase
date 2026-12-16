@@ -124,6 +124,15 @@ export const boqStatus: L = {
   DRAFT: { label: 'Nháp', tone: 'neutral' }, APPROVED: { label: 'Đã duyệt', tone: 'success' }, LOCKED: { label: 'Đã khóa', tone: 'primary' }, SUPERSEDED: { label: 'Đã thay thế', tone: 'neutral' },
 };
 export const boqType: Record<string, string> = { TENDER: 'Dự thầu', CONTRACT: 'Hợp đồng', BASELINE: 'Gốc (baseline)', VARIATION: 'Phát sinh' };
+/** CBS attributes (V061). */
+export const costElement: Record<string, string> = {
+  MATERIAL: 'Vật tư', LABOR: 'Nhân công', EQUIPMENT: 'Máy thi công', SUBCONTRACT: 'Thầu phụ', OVERHEAD: 'Chi phí chung', OTHER: 'Khác',
+};
+export const costBehavior: Record<string, string> = { DIRECT: 'Trực tiếp', INDIRECT: 'Gián tiếp' };
+export const costVariability: Record<string, string> = { FIXED: 'Cố định', VARIABLE: 'Biến đổi' };
+export const allocationRule: Record<string, string> = {
+  NONE: 'Không phân bổ', VALUE: 'Theo giá trị', RATIO: 'Theo tỷ lệ', QUANTITY: 'Theo khối lượng', TIME: 'Theo thời gian', FACTOR: 'Theo hệ số',
+};
 export const boqItemType: Record<string, string> = {
   SECTION: 'Hạng mục', WORK: 'Công tác', MATERIAL: 'Vật tư', LABOR: 'Nhân công', EQUIPMENT: 'Máy thi công', PROVISIONAL: 'Tạm tính',
 };

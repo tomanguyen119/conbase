@@ -19,7 +19,8 @@ public sealed class PartnerRepository(IDbSession db) : RepositoryBase(db), IPart
             AND (@search IS NULL OR PartnerCode LIKE @search OR PartnerName LIKE @search OR ShortName LIKE @search OR TaxCode LIKE @search)
             AND (@status IS NULL OR Status = @status)
             AND (@role IS NULL OR (@role = 'CUSTOMER' AND IsCustomer = 1) OR (@role = 'INVESTOR' AND IsInvestor = 1) OR (@role = 'SUPPLIER' AND IsSupplier = 1)
-                 OR (@role = 'SUBCONTRACTOR' AND IsSubcontractor = 1) OR (@role = 'COMPETITOR' AND IsCompetitor = 1))
+                 OR (@role = 'SUBCONTRACTOR' AND IsSubcontractor = 1) OR (@role = 'COMPETITOR' AND IsCompetitor = 1)
+                 OR (@role = 'VENDOR' AND (IsSupplier = 1 OR IsSubcontractor = 1)))
             """;
         var p = new { tenantId, search = Like(q.Search), status = q.Status, role = q.Role?.ToUpperInvariant(), q.Offset, q.PageSize };
         var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) FROM core.Partner WHERE {where}", p);

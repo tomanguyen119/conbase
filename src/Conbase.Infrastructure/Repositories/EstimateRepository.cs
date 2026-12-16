@@ -167,9 +167,19 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
     public async Task<bool> UomUsableAsync(long tenantId, long uomId) =>
         await ScalarAsync<int>("SELECT COUNT(*) FROM mat.Uom WHERE Id = @uomId AND (TenantId IS NULL OR TenantId = @tenantId)", new { tenantId, uomId }) > 0;
 
+    private static readonly string CostCodeColumns = """
+        SELECT c.Id, c.CostCode, c.CostName, c.ParentId, c.CostElement, c.IsActive, c.Description, c.CostBehavior, c.Variability, c.DefaultUomId,
+               u.UomCode AS DefaultUomCode, c.AllocationRule, c.IsTimeRelated, c.SortOrder, RowVersion = 
+        """ + RowVersionB64("c.RowVersion") + """
+
+        FROM est.CostCode c LEFT JOIN mat.Uom u ON u.Id = c.DefaultUomId
+        WHERE c.TenantId = @tenantId AND c.IsDeleted = 0
+        """;
+
     public async Task<IReadOnlyList<CostCodeDto>> CostCodesAsync(long tenantId) =>
-        (await QueryAsync<CostCodeDto>("SELECT Id, CostCode, CostName, ParentId, CostElement, IsActive FROM est.CostCode WHERE TenantId = @tenantId AND IsDeleted = 0 ORDER BY CostCode",
-            new { tenantId })).ToList();
+        (await QueryAsync<CostCodeDto>(CostCodeColumns + " ORDER BY c.SortOrder, c.CostCode", new { tenantId })).ToList();
+
+    public Task<CostCodeDto?> CostCodeAsync(long tenantId, long id) => FirstAsync<CostCodeDto?>(CostCodeColumns + " AND c.Id = @id", new { tenantId, id });
 
     public async Task<bool> CostCodeExistsAsync(long tenantId, long id) =>
         await ScalarAsync<int>("SELECT COUNT(*) FROM est.CostCode WHERE TenantId = @tenantId AND Id = @id AND IsDeleted = 0 AND IsActive = 1", new { tenantId, id }) > 0;
@@ -178,8 +188,46 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
         await ScalarAsync<int>("SELECT COUNT(*) FROM est.CostCode WHERE TenantId = @tenantId AND CostCode = @code AND IsDeleted = 0", new { tenantId, code }) > 0;
 
     public Task<long> InsertCostCodeAsync(long tenantId, CostCodeInput i, long userId) =>
-        ScalarAsync<long>("INSERT est.CostCode(TenantId, CostCode, CostName, ParentId, CostElement, CreatedBy) OUTPUT inserted.Id VALUES (@tenantId, @CostCode, @CostName, @ParentId, @CostElement, @userId)",
-            new { tenantId, i.CostCode, i.CostName, i.ParentId, i.CostElement, userId });
+        ScalarAsync<long>("""
+            INSERT est.CostCode(TenantId, CostCode, CostName, ParentId, CostElement, Description, CostBehavior, Variability, DefaultUomId, AllocationRule,
+                IsTimeRelated, SortOrder, CreatedBy)
+            OUTPUT inserted.Id
+            VALUES (@tenantId, @CostCode, @CostName, @ParentId, @CostElement, @Description, @behavior, @variability, @DefaultUomId, @rule, @IsTimeRelated,
+                @SortOrder, @userId)
+            """, new { tenantId, i.CostCode, i.CostName, i.ParentId, i.CostElement, i.Description, behavior = i.CostBehavior ?? "DIRECT",
+                variability = i.Variability ?? "VARIABLE", i.DefaultUomId, rule = i.AllocationRule ?? "NONE", i.IsTimeRelated, i.SortOrder, userId });
+
+    public async Task<bool> UpdateCostCodeAsync(long tenantId, long id, CostCodeInput i, byte[] rowVersion, long userId) =>
+        await ExecAsync("""
+            UPDATE est.CostCode SET CostCode = @CostCode, CostName = @CostName, ParentId = @ParentId, CostElement = @CostElement, Description = @Description,
+                CostBehavior = @behavior, Variability = @variability, DefaultUomId = @DefaultUomId, AllocationRule = @rule, IsTimeRelated = @IsTimeRelated,
+                SortOrder = @SortOrder, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+            WHERE TenantId = @tenantId AND Id = @id AND IsDeleted = 0 AND RowVersion = @rowVersion
+            """, new { tenantId, id, i.CostCode, i.CostName, i.ParentId, i.CostElement, i.Description, behavior = i.CostBehavior ?? "DIRECT",
+                variability = i.Variability ?? "VARIABLE", i.DefaultUomId, rule = i.AllocationRule ?? "NONE", i.IsTimeRelated, i.SortOrder, rowVersion, userId }) == 1;
+
+    public async Task<IReadOnlyList<long>> CostCodeSubtreeAsync(long tenantId, long id) =>
+        (await QueryAsync<long>("""
+            WITH t AS (
+                SELECT Id FROM est.CostCode WHERE TenantId = @tenantId AND Id = @id AND IsDeleted = 0
+                UNION ALL
+                SELECT c.Id FROM est.CostCode c JOIN t ON c.ParentId = t.Id WHERE c.TenantId = @tenantId AND c.IsDeleted = 0)
+            SELECT Id FROM t OPTION (MAXRECURSION 100)
+            """, new { tenantId, id })).ToList();
+
+    public Task SetCostCodesActiveAsync(long tenantId, IReadOnlyCollection<long> ids, bool active, long userId) =>
+        ExecAsync("""
+            UPDATE est.CostCode SET IsActive = @active, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+            WHERE TenantId = @tenantId AND Id IN @ids AND IsDeleted = 0
+            """, new { tenantId, ids, active, userId });
+
+    public Task<IReadOnlyList<ReferenceCount>> CostCodeReferencesAsync(long id) => ReferencesAsync("est.CostCode", id);
+
+    public Task SoftDeleteCostCodeAsync(long tenantId, long id, long userId) =>
+        ExecAsync("""
+            UPDATE est.CostCode SET IsDeleted = 1, IsActive = 0, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+            WHERE TenantId = @tenantId AND Id = @id AND IsDeleted = 0
+            """, new { tenantId, id, userId });
 
     public Task<long> InsertEstimateAsync(long tenantId, long companyId, string estimateNo, BoqHead boq, EstimateInput i, decimal total, long userId) =>
         ScalarAsync<long>("""

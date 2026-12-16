@@ -12,7 +12,7 @@ Trạng thái: **Giai đoạn 1 (audit) và Giai đoạn 2 (thiết kế) – ch
 |---|---|---|
 | WBS từng dự án | `prj.WbsItem` (ParentId, Level ≤ 10, WbsCode duy nhất trong dự án, SortOrder, Weight, ProgressPercent, kế hoạch / thực tế, PhaseId) | Đã là cây riêng của từng dự án, không có bộ giai đoạn cứng. API `/api/projects/{id}/wbs` thêm / sửa / xóa, chống vòng lặp, tiến độ tính từ lá. |
 | Giai đoạn | `prj.Phase` (PhaseCode, PhaseName, ngày) + `prj.WbsItem.PhaseId` | Song song với cây WBS – nguồn trùng lặp tiềm ẩn (xem 1.3). |
-| CBS | `est.CostCode` (ParentId – phân cấp, CostElement: MATERIAL / LABOR / EQUIPMENT / SUBCONTRACT / OVERHEAD / OTHER, IsActive) | Dùng chung toàn tenant; API `/api/cost-codes`. Thiếu: mô tả, trực tiếp / gián tiếp, cố định / biến đổi, đơn vị tính, quy tắc phân bổ. |
+| CBS | `est.CostCode` (ParentId – phân cấp, CostElement: MATERIAL / LABOR / EQUIPMENT / SUBCONTRACT / OVERHEAD / OTHER, IsActive) | Dùng chung toàn tenant; API `/api/boqs/cost-codes`. Thiếu: mô tả, trực tiếp / gián tiếp, cố định / biến đổi, đơn vị tính, quy tắc phân bổ. |
 | BOQ | `est.Boq` (BoqType TENDER / CONTRACT / BASELINE / VARIATION, VersionNo, SourceBoqId, IsLocked), `est.BoqItem` (cây, WbsItemId, CostCodeId, SourceItemId) | Một loại cấu trúc dùng cho cả thương mại và thi công. |
 | Dự toán thi công | `est.Estimate` (TENDER / BUDGET / REVISED, version, quy trình duyệt), `est.EstimateLine` (BoqItemId, CostElement, NormQuantity – định mức, UnitCost, CostCodeId) | Định mức vật tư / nhân công / máy đã có, nhưng dòng dự toán **bám vào dòng BOQ** chứ không vào WBS. |
 | Ngân sách | `fin.Budget` (ORIGINAL / REVISED, VersionNo, IsCurrent, EstimateId, quy trình duyệt), `fin.BudgetLine` (CostCodeId × WbsItemId) | Đã có ma trận WBS × CBS và phiên bản không ghi đè (bản mới chép bản hiện hành, duyệt xong mới thành hiện hành). Thiếu: phân kỳ thời gian, nhập Excel, lập từ dự toán theo WBS. |
@@ -49,7 +49,7 @@ Quy tắc chống trùng đã có: hóa đơn theo đơn hàng **không** ghi IN
 
 | # | Mức | Phát hiện | Hậu quả |
 |---|---|---|---|
-| A1 | **Cao – dữ liệu tài chính** | Hóa đơn mua vào của **thầu phụ** nhập như “hóa đơn không theo đơn hàng” (`ApInvoiceInput` không có ContractId) ghi INCURRED, trong khi nghiệm thu thầu phụ của cùng hợp đồng cũng ghi INCURRED. Không có quy tắc chặn. | Chi phí thực tế thầu phụ có thể bị **tính hai lần** (nghiệm thu + hóa đơn). |
+| A1 (đã sửa ở V060) | **Cao – dữ liệu tài chính** | Hóa đơn mua vào của **thầu phụ** nhập như “hóa đơn không theo đơn hàng” (`ApInvoiceInput` không có ContractId) ghi INCURRED, trong khi nghiệm thu thầu phụ của cùng hợp đồng cũng ghi INCURRED. Không có quy tắc chặn. | Chi phí thực tế thầu phụ có thể bị **tính hai lần** (nghiệm thu + hóa đơn). |
 | A2 | Cao | Cột `fin.ProjectLedger.WbsItemId` có nhưng **không chứng từ nào ghi**; hợp đồng, nghiệm thu, hóa đơn, nhân công, thiết bị không ghi mã chi phí. | Không tổng hợp được chi phí theo WBS; theo CBS chỉ đúng một phần. |
 | A3 | Trung bình | Đơn hàng / hợp đồng không phân bổ được cho nhiều WBS / CBS (một hợp đồng = một dòng sổ). | Không đáp ứng “một hợp đồng cho nhiều công việc”. |
 | A4 | Trung bình | Dự toán thi công bám dòng BOQ (cấu trúc thương mại); không có BOQ thi công độc lập và không có bảng liên kết thương mại ↔ thi công. | Không tính được lợi nhuận theo hạng mục thương mại / công việc thi công. |
@@ -72,7 +72,7 @@ Quy tắc chống trùng đã có: hóa đơn theo đơn hàng **không** ghi IN
 
 ## 3. Thiết kế dữ liệu (migration dự kiến)
 
-### V060 – WBS nâng cao
+### V062 – WBS nâng cao
 - `prj.WbsItem` thêm: `NodeType nvarchar(30) NULL` (nhãn tự do theo cấu hình: Giai đoạn / Hạng mục / Công việc…, không cố định), `Status` (ACTIVE / INACTIVE), `Description`, `IsCostBearing bit` (cho phép ghi chi phí – mặc định lá).
 - `prj.WbsTemplate`, `prj.WbsTemplateItem` (cây mẫu cấp công ty: mã tương đối, tên, NodeType, thứ tự).
 - `prj.WbsBaseline` (+ `WbsBaselineItem`): ảnh chụp cây WBS khi duyệt ngân sách / theo yêu cầu = “phiên bản WBS”; lịch sử từng thao tác vẫn ở `core.AuditLog`.
@@ -80,33 +80,36 @@ Quy tắc chống trùng đã có: hóa đơn theo đơn hàng **không** ghi IN
 - `prj.Phase`: giữ nguyên cho dữ liệu cũ; giai đoạn mới khai báo là nút cấp 1 của cây WBS (không bắt buộc dùng `prj.Phase`).
 - Chức năng: kéo thả (đổi ParentId / SortOrder theo lô, trong một giao dịch), sao chép từ dự án khác / từ mẫu, khởi tạo từ BOQ, nhập / xuất Excel, ngừng sử dụng; xóa chỉ khi chưa có chứng từ (kiểm tra rõ ràng mọi bảng tham chiếu).
 
-### V061 – CBS
+### V060 – Sửa A1 (đã làm)
+- `fin.ApInvoice.OutsideContract` + CHECK không cùng đơn hàng và hồ sơ. Hóa đơn thầu phụ gắn hồ sơ thanh toán đã xác nhận: không công nợ / chi phí / bút toán thứ hai, tổng hóa đơn ≤ hồ sơ. Không đơn hàng / hồ sơ mà đối tác có hợp đồng chi phí đã ký trên dự án → phải đánh dấu *ngoài hợp đồng*. Dữ liệu cũ không sửa; rà soát chỉ đọc bằng `database/checks/V060_a1_subcontract_invoice_review.sql`.
+
+### V061 – CBS (đã làm)
 - `est.CostCode` thêm: `Description`, `CostBehavior` (DIRECT / INDIRECT), `Variability` (FIXED / VARIABLE), `DefaultUomId`, `AllocationRule` (NONE / VALUE / RATIO / QUANTITY / TIME / FACTOR), `IsTimeRelated bit` (dùng cho kịch bản trễ tiến độ), `SortOrder`.
 - Nút **Nạp CBS mặc định** (11 nhóm trong yêu cầu) – chỉ thêm khi doanh nghiệp bấm, không ghi đè mã đã có (giống *Nạp hệ thống tài khoản* của sổ cái).
 
-### V062 – Phân bổ đa chiều và WBS trên sổ chi phí
+### V063 – Phân bổ đa chiều và WBS trên sổ chi phí
 - `fin.CostAllocation`: `SourceType`, `SourceId`, `SourceLineId`, `ProjectId`, `WbsItemId NULL`, `CostCodeId NULL`, `Method` (VALUE / RATIO / QUANTITY / TIME / FACTOR / MANUAL), `Ratio`, `Quantity`, `Factor`, `Amount`, `VersionNo`, `Status` (DRAFT / ACTIVE / SUPERSEDED), người / giờ. UNIQUE (nguồn, dòng, WBS, CBS, phiên bản). Kiểm tra: tổng = giá trị nguồn (dư đồng cuối dồn dòng cuối), không âm, không vượt nguồn.
 - `LedgerPosting` thêm `WbsItemId`; bộ ghi sổ tách một dòng nguồn thành nhiều dòng sổ theo phân bổ ACTIVE. Đổi phân bổ = phiên bản mới → đảo dòng cũ + ghi dòng mới (cùng ngày ghi sổ, kiểm tra kỳ khóa).
 - Chính sách dự án `fin.ProjectCostPolicy`: thiếu WBS / CBS khi ghi chính thức (ALLOW / WARN / BLOCK), vượt ngân sách (NONE / WARN / REQUIRE_APPROVAL – đưa vào điều kiện quy trình duyệt hiện có), phương pháp EAC mặc định.
 - Bổ sung WBS / CBS vào: dòng đơn hàng (đã có CostCodeId), dòng hợp đồng chi phí, nghiệm thu (đã có WbsItemId cấp phiếu), hóa đơn mua không theo đơn, phiếu chi phí, chi phí thiết bị, nhân công (phân bổ theo WBS), xuất kho (đã có CostCodeId).
 
-### V063 – Ngân sách
+### V064 – Ngân sách
 - `fin.BudgetLinePeriod` (BudgetLineId, PeriodStart tháng, Amount) – phân kỳ tùy chọn, tổng ≤ dòng.
 - Lập ngân sách từ dự toán thi công, từ BOQ thi công, nhập Excel, phân bổ thủ công – đều tạo **bản nháp mới**, bản đã duyệt không sửa.
 - Bốn trạng thái yêu cầu ánh xạ vào mô hình sẵn có: ban đầu = ORIGINAL; điều chỉnh = REVISED; được duyệt = Status APPROVED; hiện hành = IsCurrent.
 
-### V064 – Dự báo và EAC
+### V065 – Dự báo và EAC
 - `fin.CostForecast` thêm `WbsItemId`, `Method` (MANUAL / REMAINING_QTY / BUDGET_REMAINING / CPI), `RemainingQuantity`, `UnitCost`; khóa (dự án, WBS, CBS, ngày).
 - EAC = Actual (INCURRED) + ETC; ETC mặc định theo phương pháp dự án: BUDGET_REMAINING = max(Budget − Actual, Committed − Actual, 0); CPI = (Budget − EV) / CPI; REMAINING_QTY = khối lượng còn lại × đơn giá dự kiến; MANUAL = số nhập. Variance = Budget duyệt − EAC.
 
-### V065 – Tách cấu trúc thương mại / thi công + Mapping
+### V066 – Tách cấu trúc thương mại / thi công + Mapping
 - Thương mại: BOQ `CONTRACT` gắn hợp đồng doanh thu (đã có) + `ctr.VariationLine` đã duyệt + nghiệm thu chủ đầu tư + doanh thu.
 - Thi công: thêm `BoqType = 'CONSTRUCTION'` (BOQ thi công, dòng gắn `WbsItemId` – cột đã có); dự toán thi công (`est.Estimate` BUDGET / REVISED) lập trên BOQ thi công; hai cấu trúc không cần cùng số cấp hay mã.
 - `est.BoqMapping`: `CommercialBoqItemId`, `ConstructionBoqItemId NULL`, `WbsItemId NULL` (một trong hai), `Method` (VALUE / RATIO / QUANTITY / MANUAL), `Rate`, `Value`, `Quantity`, `VersionNo`, `Status` (DRAFT / APPROVED / SUPERSEDED), `EffectiveDate`, `WorkflowInstanceId`. Nhiều – nhiều; tổng tỷ lệ của một dòng thương mại ≤ 100 % (giá trị ≤ giá trị dòng); không ghi đè dữ liệu nguồn.
 - Thay đổi: phát sinh / phụ lục hợp đồng chủ đầu tư được duyệt → **không** sửa dự toán; tạo cảnh báo “mapping bị ảnh hưởng” liệt kê WBS liên quan; người có quyền duyệt phiên bản mapping mới. Đổi dự toán thi công → cập nhật ngân sách / EAC / cảnh báo lợi nhuận, **không** đổi giá trị hợp đồng.
 - Lợi nhuận: Contract Revenue, Approved Variation, Allocated Revenue, Construction Budget, Committed, Actual, ETC, EAC, Forecast Profit, Margin – theo dự án / hợp đồng / hạng mục thương mại / giai đoạn / công việc. Chi phí chung, gián tiếp, dự phòng chưa phân bổ hiện thành dòng riêng; công việc thi công chưa có doanh thu được cảnh báo.
 
-### V066 – Quyết toán chi phí theo WBS
+### V067 – Quyết toán chi phí theo WBS
 - `fin.CostSettlement` (+ dòng): quyết toán công việc / hạng mục / giai đoạn / toàn dự án – chốt số Budget / Committed / Actual tại ngày, liên kết nghiệm thu, hợp đồng, hóa đơn, bút toán sổ cái; quy trình duyệt hiện có; sau quyết toán WBS đó không nhận chi phí mới trừ khi mở lại có duyệt.
 
 ### Report Studio / AI
@@ -141,7 +144,7 @@ Vượt ngân sách theo chính sách dự án; ngân sách duyệt chỉ sửa 
 |---|---|
 | Project Overview (chi phí) | Thẻ *Chi phí* hiện có, thêm EAC / lợi nhuận dự kiến / cảnh báo |
 | WBS Builder | *Thi công → Tiến độ* nâng thành cây kéo thả + cột ngân sách / chi phí / vượt |
-| CBS Management | Trang mới *Danh mục → Mã chi phí* dạng cây (hiện chỉ có API `/api/cost-codes` và ô chọn trong BOQ / phiếu chi phí / đề nghị mua) |
+| CBS Management | Trang mới *Danh mục → Mã chi phí* dạng cây (hiện chỉ có API `/api/boqs/cost-codes` và ô chọn trong BOQ / phiếu chi phí / đề nghị mua) |
 | Ma trận ngân sách | *Tài chính → Ngân sách* (WBS hàng × CBS cột) |
 | Cost Control | *Tài chính → Kiểm soát chi phí* (drill-down tới chứng từ) |
 | Phân bổ chi phí | Ngay trên chứng từ nguồn + danh sách *Chưa phân bổ* |
@@ -155,10 +158,10 @@ Vượt ngân sách theo chính sách dự án; ngân sách duyệt chỉ sửa 
 
 | Bước | Nội dung | Ảnh hưởng nghiệp vụ hiện tại |
 |---|---|---|
-| 1 | V060–V061: WBS Builder (trạng thái, kéo thả, mẫu, sao chép, Excel, baseline), CBS mở rộng + **sửa A1** | Thấp; A1 thay đổi cách ghi chi phí hóa đơn thầu phụ từ bản này trở đi |
-| 2 | V062: phân bổ đa chiều, WBS trên sổ, chính sách dự án | Trung bình – thêm bước chọn WBS / CBS trên chứng từ (mặc định cảnh báo, không chặn) |
-| 3 | V063–V064: ngân sách phân kỳ / nhập Excel / từ dự toán, dự báo theo WBS, EAC, màn hình Cost Control | Thấp |
-| 4 | V065: BOQ thi công, mapping, lợi nhuận hai cấu trúc, Change Order | Thấp – BOQ / dự toán cũ giữ nguyên |
-| 5 | V066 + Report Studio + AI + dashboard + bộ kiểm thử nghiệm thu (mục 11 và mục 6 của yêu cầu) | Thấp |
+| 1 | V060 sửa A1, V061 CBS mở rộng (đã làm), V062: WBS Builder (trạng thái, kéo thả, mẫu, sao chép, Excel, baseline) | Thấp; A1 thay đổi cách ghi chi phí hóa đơn thầu phụ từ bản này trở đi |
+| 2 | V063: phân bổ đa chiều, WBS trên sổ, chính sách dự án | Trung bình – thêm bước chọn WBS / CBS trên chứng từ (mặc định cảnh báo, không chặn) |
+| 3 | V064–V065: ngân sách phân kỳ / nhập Excel / từ dự toán, dự báo theo WBS, EAC, màn hình Cost Control | Thấp |
+| 4 | V066: BOQ thi công, mapping, lợi nhuận hai cấu trúc, Change Order | Thấp – BOQ / dự toán cũ giữ nguyên |
+| 5 | V067 + Report Studio + AI + dashboard + bộ kiểm thử nghiệm thu (mục 11 và mục 6 của yêu cầu) | Thấp |
 
 Kịch bản kiểm thử bắt buộc của yêu cầu (hai dự án hai cây WBS khác nhau; mẫu WBS; ngân sách WBS × CBS; một hợp đồng → nhiều công việc; nhiều hợp đồng → một công việc; nhập / xuất kho đúng thời điểm; nghiệm thu nhiều đợt; nhân công; điều chỉnh ngân sách; EAC; chống trùng; phân quyền / nhật ký; Commercial BOQ 5 dòng ↔ WBS 20 dòng; 1 → 4; 2 → 1; công việc chưa mapping; chi phí chung chưa phân bổ; phụ lục tăng giá trị; đổi dự toán không đổi hợp đồng) được viết thành kiểm thử tích hợp ở bước tương ứng.

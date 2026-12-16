@@ -203,7 +203,7 @@ public sealed class ClaimRepository(IDbSession db) : RepositoryBase(db), IClaimR
             pc.TenantId = @tenantId AND pc.CompanyId = @companyId AND pc.IsDeleted = 0 AND p.IsDeleted = 0
             AND (@projectId IS NULL OR pc.ProjectId = @projectId) AND (@contractId IS NULL OR pc.ContractId = @contractId)
             AND (@status IS NULL OR pc.Status = @status) AND (@direction IS NULL OR pc.Direction = @direction)
-            AND (@contractType IS NULL OR c.ContractType = @contractType)
+            AND (@contractType IS NULL OR c.ContractType = @contractType) AND (@partnerId IS NULL OR c.PartnerId = @partnerId)
             AND (@search IS NULL OR pc.ClaimNo LIKE @search OR c.ContractNo LIKE @search OR pt.PartnerName LIKE @search OR p.ProjectCode LIKE @search)
             AND {ScopeSql.ProjectPredicate}
             """;
@@ -212,7 +212,7 @@ public sealed class ClaimRepository(IDbSession db) : RepositoryBase(db), IClaimR
             """;
         var p = ScopeSql.Params(scope, userId, new
         {
-            tenantId, companyId, projectId = q.ProjectId, contractId = q.ContractId, status = q.Status, direction = q.Direction, contractType = q.ContractType, search = Like(q.Search),
+            tenantId, companyId, projectId = q.ProjectId, contractId = q.ContractId, status = q.Status, direction = q.Direction, contractType = q.ContractType, partnerId = q.PartnerId, search = Like(q.Search),
             q.Offset, q.PageSize,
         });
         var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) {from} WHERE {where}", p);

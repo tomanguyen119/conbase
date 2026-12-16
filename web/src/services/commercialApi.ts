@@ -2,7 +2,7 @@ import { http } from './http';
 import type { ListParams, PagedResult, ProjectDetail, ProjectInput } from '../types/api';
 import type { BidBondInput, GuaranteeDetail } from '../types/procurement';
 import type {
-  ActivityDto, ActivityInput, ApproveRegistrationResult, BoqDetail, BoqItemInput, BoqListItem, BrandDto, CategoryDto, ComparisonDto, CostCodeDto, DuplicateCandidate,
+  ActivityDto, ActivityInput, ApproveRegistrationResult, BoqDetail, BoqItemInput, BoqListItem, BrandDto, CategoryDto, ComparisonDto, CostCodeDefaultsResult, CostCodeDto, CostCodeInput, DuplicateCandidate,
   EstimateDto, EvaluationInput, ExpiringDocumentDto, GroupDto, LegalDocumentInput, ManualPriceInput, ManufacturerDto, MaterialCatalog, MaterialCodeInput, MaterialDetail,
   MaterialInput, MaterialListItem, OpportunityDetail, OpportunityInput, OpportunityListItem, PipelineStage, PortalRfqDetail, PortalRfqListItem, PriceDto, QuotationInput,
   RfqDetail, RfqInput, RfqListItem, TenderDetail, TenderHistoryDto, TenderInput, TenderListItem, TenderResultsReport, VendorDetail, VendorListItem, VendorProfileInput, VendorRegistrationDto, VendorRegistrationInput,
@@ -123,6 +123,11 @@ export const boqApi = {
   lock: (id: number) => http.post<BoqDetail>(`/api/boqs/${id}/lock`),
   newVersion: (id: number, boqType: string | null) => http.post<BoqDetail>(`/api/boqs/${id}/versions`, { boqType }),
   costCodes: () => http.get<CostCodeDto[]>('/api/boqs/cost-codes'),
+  createCostCode: (i: CostCodeInput) => http.post<CostCodeDto>('/api/boqs/cost-codes', i),
+  updateCostCode: (id: number, i: CostCodeInput) => http.put<CostCodeDto>(`/api/boqs/cost-codes/${id}`, i),
+  setCostCodeActive: (id: number, isActive: boolean) => http.post<CostCodeDto[]>(`/api/boqs/cost-codes/${id}/active`, { isActive }),
+  removeCostCode: (id: number) => http.del<boolean>(`/api/boqs/cost-codes/${id}`),
+  loadDefaultCostCodes: () => http.post<CostCodeDefaultsResult>('/api/boqs/cost-codes/defaults'),
 };
 
 export const estimateApi = {

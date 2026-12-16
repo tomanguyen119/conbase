@@ -1,4 +1,4 @@
-import { BookOpenCheck, Coins, FileBarChart, Library, Repeat, Settings2, ClipboardX, Zap, BookOpen, SlidersHorizontal, Calculator, Forklift, Package, Wrench, Compass, Radar, AppWindow, Activity, Scale, Leaf, Building, CalendarCheck, GitBranch, UserCheck, UsersRound, BarChart3, Bot, BotMessageSquare, Cpu, LayoutGrid, Sparkles, Banknote, CalendarRange, ClipboardSignature, HandCoins, Landmark, Receipt, Wallet, Bell, Boxes, ClipboardCheck, ArrowLeftRight, Warehouse, Tractor, Building2, CheckSquare, FileSearch, FileSignature, FileText, ClipboardList, ShoppingCart, Network, FolderKanban, Gavel, LayoutDashboard, ScrollText, Shield, ShieldCheck, Target, Truck, Users, type LucideIcon , ShieldAlert } from 'lucide-react';
+import { BookOpenCheck, Coins, FileBarChart, Library, Repeat, Settings2, ClipboardX, Zap, BookOpen, SlidersHorizontal, Calculator, Forklift, Package, Wrench, Compass, Radar, AppWindow, Activity, Scale, Leaf, Building, CalendarCheck, GitBranch, UserCheck, UsersRound, BarChart3, Bot, BotMessageSquare, Cpu, LayoutGrid, Sparkles, Banknote, CalendarRange, ClipboardSignature, HandCoins, Landmark, Receipt, Wallet, Bell, Boxes, ClipboardCheck, ArrowLeftRight, Warehouse, Tractor, Building2, CheckSquare, FileSearch, FileSignature, FileText, ClipboardList, ShoppingCart, Network, FolderKanban, Gavel, LayoutDashboard, ScrollText, Shield, ShieldCheck, Target, Truck, Users, type LucideIcon, ShieldAlert, ListTree } from 'lucide-react';
 import { P } from '../types/permissions';
 
 export interface NavItem { to: string; label: string; icon: LucideIcon; perms?: string[]; end?: boolean; keywords?: string }
@@ -103,6 +103,7 @@ export const navGroups: NavGroup[] = [
   { key: 'catalog', label: 'Danh mục', icon: BookOpen, items: [
     { to: '/vendors', label: 'Nhà cung cấp & thầu phụ', icon: Truck, perms: [P.sup.view], keywords: 'ncc thau phu nang luc' },
     { to: '/materials', label: 'Danh mục vật tư', icon: Boxes, perms: [P.mat.view], keywords: 'vat lieu' },
+    { to: '/cost-codes', label: 'Mã chi phí (CBS)', icon: ListTree, perms: [P.est.boqView], keywords: 'cbs ma chi phi khoan muc phan bo truc tiep gian tiep' },
   ] },
   { key: 'admin', label: 'Hệ thống', icon: Shield, items: [
     { to: '/admin/org', label: 'Cơ cấu tổ chức', icon: Building, perms: [P.core.companyView], keywords: 'cong ty phong ban' },

@@ -18,7 +18,7 @@ import { useListState } from '../../hooks/useListState';
 import { Info, today } from '../../modules/purchasing/shared';
 import { Figures, Money } from '../../modules/finance/shared';
 import { useActiveBanks, useFinAction } from '../../modules/finance/hooks';
-import { apInvoiceApi, payableApi, receivableApi } from '../../services/financeApi';
+import { apInvoiceApi, claimApi, payableApi, receivableApi } from '../../services/financeApi';
 import { poApi } from '../../services/procurementApi';
 import { useCrumb } from '../../stores/breadcrumbStore';
 import type { ApInvoiceDetail, ApInvoiceListItem, PayableListItem, ReceivableDetail, ReceivableListItem } from '../../types/finance';
@@ -238,8 +238,8 @@ export function ReceivableDetailPage() {
 
 // ---- AP invoices ----------------------------------------------------------------------------------------------------------
 function InvoiceFormDialog({ open, onClose, initial, onSaved }: { open: boolean; onClose: () => void; initial?: ApInvoiceDetail; onSaved?: (x: ApInvoiceDetail) => void }) {
-  const empty = { partnerId: null as number | null, partner: null as string | null, projectId: null as number | null, project: null as string | null, poId: '', series: '', no: '',
-    date: today(), subtotal: '', vat: '', due: '', desc: '' };
+  const empty = { partnerId: null as number | null, partner: null as string | null, projectId: null as number | null, project: null as string | null, poId: '', claimId: '', outside: false,
+    series: '', no: '', date: today(), subtotal: '', vat: '', due: '', desc: '' };
   const [f, setF] = useState(empty);
   const [lines, setLines] = useState<LineDraft[]>([]);
   const a = useFinAction(onClose);
@@ -248,7 +248,7 @@ function InvoiceFormDialog({ open, onClose, initial, onSaved }: { open: boolean;
     a.setErr(undefined);
     setLines(initial ? toDrafts(initial.lines) : []);
     setF(initial ? { partnerId: initial.partnerId, partner: initial.partnerName, projectId: initial.projectId, project: `${initial.projectCode} – ${initial.projectName}`,
-      poId: initial.poId ? String(initial.poId) : '', series: initial.invoiceSeries ?? '', no: initial.invoiceNo, date: initial.invoiceDate, subtotal: String(initial.subtotalAmount),
+      poId: initial.poId ? String(initial.poId) : '', claimId: initial.paymentClaimId ? String(initial.paymentClaimId) : '', outside: !!initial.outsideContract, series: initial.invoiceSeries ?? '', no: initial.invoiceNo, date: initial.invoiceDate, subtotal: String(initial.subtotalAmount),
       vat: String(initial.vatAmount), due: initial.dueDate ?? '', desc: initial.description ?? '' } : empty);
   }, [open, initial]); // eslint-disable-line react-hooks/exhaustive-deps
   const pos = useQuery({
@@ -256,6 +256,11 @@ function InvoiceFormDialog({ open, onClose, initial, onSaved }: { open: boolean;
     queryFn: () => poApi.list({ projectId: f.projectId!, supplierPartnerId: f.partnerId!, pageSize: 100 }),
   });
   const usable = (pos.data?.items ?? []).filter(p => ['APPROVED', 'SENT', 'PARTIALLY_RECEIVED', 'RECEIVED', 'CLOSED'].includes(p.status));
+  // V060: a subcontractor's invoice bills one of its certified payment claims (the claim already carries the payable, VAT and – via acceptance – the cost)
+  const claims = useQuery({
+    queryKey: ['claims', 'for-invoice', f.projectId, f.partnerId], enabled: open && !!f.projectId && !!f.partnerId,
+    queryFn: () => claimApi.list({ projectId: f.projectId!, partnerId: f.partnerId!, direction: 'PAYABLE', status: 'CERTIFIED', pageSize: 100 }),
+  });
   const save = () => {
     const sub = parseNumber(f.subtotal), vat = parseNumber(f.vat) ?? 0;
     if (!f.partnerId || !f.projectId) return a.setErr('Chọn nhà cung cấp và dự án.');
@@ -263,22 +268,28 @@ function InvoiceFormDialog({ open, onClose, initial, onSaved }: { open: boolean;
     if (sub == null || sub <= 0 || vat < 0) return a.setErr('Tiền hàng phải > 0, VAT không âm.');
     const built = buildLines(lines);
     if (typeof built === 'string') return a.setErr(built);
-    const body = { partnerId: f.partnerId, projectId: f.projectId, poId: f.poId ? Number(f.poId) : null, invoiceSeries: f.series.trim() || null, invoiceNo: f.no.trim(), invoiceDate: f.date,
+    const body = { partnerId: f.partnerId, projectId: f.projectId, poId: f.poId ? Number(f.poId) : null, paymentClaimId: f.claimId ? Number(f.claimId) : null,
+      outsideContract: !f.poId && !f.claimId && f.outside, invoiceSeries: f.series.trim() || null, invoiceNo: f.no.trim(), invoiceDate: f.date,
       subtotalAmount: sub, vatAmount: vat, dueDate: f.due || null, description: f.desc.trim() || null, rowVersion: initial?.rowVersion ?? null,
       lines: built.length > 0 ? built : null };
     void a.run(() => initial ? apInvoiceApi.update(initial.id, body) : apInvoiceApi.create(body), initial ? 'Đã cập nhật hóa đơn.' : 'Đã nhập hóa đơn.').then(x => x && onSaved?.(x));
   };
   return (
     <Modal open={open} onClose={onClose} size="xl" title={initial ? `Sửa hóa đơn ${initial.invoiceNo}` : 'Nhập hóa đơn mua vào'}
-      description="Hóa đơn theo đơn mua hàng không được vượt giá trị đơn hàng; mỗi số hóa đơn của một nhà cung cấp chỉ ghi nhận một lần."
+      description="Hóa đơn theo đơn mua hàng không được vượt giá trị đơn hàng; hóa đơn của thầu phụ gắn với hồ sơ thanh toán đã duyệt; mỗi số hóa đơn của một đối tác chỉ ghi nhận một lần."
       footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={a.busy} onClick={save}>Lưu</Button></>}>
       {a.err && <Alert tone="danger" className="mb-3">{a.err}</Alert>}
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Nhà cung cấp" required><PartnerPicker role="SUPPLIER" value={f.partnerId} valueLabel={f.partner} onChange={(id, l) => setF({ ...f, partnerId: id, partner: l, poId: '' })} /></Field>
-        <Field label="Dự án" required><ProjectPicker value={f.projectId} valueLabel={f.project} onChange={(id, l) => setF({ ...f, projectId: id, project: l, poId: '' })} /></Field>
-        <Field label="Đơn mua hàng" hint="Bỏ trống: chi phí trực tiếp (ghi vào chi phí thực hiện khi ghi sổ)" className="sm:col-span-2">
-          <Select value={f.poId} disabled={!f.projectId || !f.partnerId} onChange={e => { setF({ ...f, poId: e.target.value }); setLines(ls => ls.map(l => ({ ...l, matches: [] }))); }}>
+        <Field label="Nhà cung cấp" required><PartnerPicker role="VENDOR" value={f.partnerId} valueLabel={f.partner} onChange={(id, l) => setF({ ...f, partnerId: id, partner: l, poId: '', claimId: '' })} /></Field>
+        <Field label="Dự án" required><ProjectPicker value={f.projectId} valueLabel={f.project} onChange={(id, l) => setF({ ...f, projectId: id, project: l, poId: '', claimId: '' })} /></Field>
+        <Field label="Đơn mua hàng" hint="Bỏ trống cả đơn hàng và hồ sơ: chi phí trực tiếp (ghi vào chi phí thực hiện khi ghi sổ)">
+          <Select value={f.poId} disabled={!f.projectId || !f.partnerId || !!f.claimId} onChange={e => { setF({ ...f, poId: e.target.value }); setLines(ls => ls.map(l => ({ ...l, matches: [] }))); }}>
             <option value="">— Không theo đơn hàng —</option>{usable.map(p => <option key={p.id} value={p.id}>{p.poNo} – {new Intl.NumberFormat('vi-VN').format(p.subtotalAmount)} (chưa VAT)</option>)}</Select></Field>
+        <Field label="Hồ sơ thanh toán (hợp đồng)" hint="Hóa đơn của thầu phụ / hợp đồng: chỉ là chứng từ thuế của hồ sơ – không tạo thêm công nợ, không ghi chi phí lần nữa">
+          <Select value={f.claimId} disabled={!f.projectId || !f.partnerId || !!f.poId} onChange={e => setF({ ...f, claimId: e.target.value })}>
+            <option value="">— Không theo hồ sơ —</option>{(claims.data?.items ?? []).map(c => <option key={c.id} value={c.id}>{c.claimNo} · HĐ {c.contractNo} – {new Intl.NumberFormat('vi-VN').format(c.grossAmount - c.deductions)} (chưa VAT)</option>)}</Select></Field>
+        {!f.poId && !f.claimId && <label className="flex items-start gap-2 text-sm sm:col-span-2"><input type="checkbox" className="mt-0.5 h-4 w-4" checked={f.outside} onChange={e => setF({ ...f, outside: e.target.checked })} />
+          <span>Hàng hóa / dịch vụ <strong>ngoài hợp đồng</strong> – bắt buộc khi đối tác có hợp đồng chi phí trên dự án này (nếu hóa đơn thuộc hợp đồng, chọn hồ sơ thanh toán để không tính chi phí hai lần).</span></label>}
         <Field label="Ký hiệu"><Input value={f.series} maxLength={20} onChange={e => setF({ ...f, series: e.target.value })} /></Field>
         <Field label="Số hóa đơn" required><Input value={f.no} maxLength={50} onChange={e => setF({ ...f, no: e.target.value })} /></Field>
         <Field label="Ngày hóa đơn" required><Input type="date" max={today()} value={f.date} onChange={e => setF({ ...f, date: e.target.value })} /></Field>
@@ -300,7 +311,7 @@ export function ApInvoiceListPage() {
   const [open, setOpen] = useState(false);
   const columns: Column<ApInvoiceListItem>[] = [
     { key: 'no', header: 'Hóa đơn', sortKey: 'invoiceNo', cell: r => <span className="font-medium text-primary">{r.invoiceSeries ? `${r.invoiceSeries}/` : ''}{r.invoiceNo}</span> },
-    { key: 'partner', header: 'Nhà cung cấp', sortKey: 'partnerName', cell: r => <div><p>{r.partnerName}</p><p className="text-xs text-ink-muted">{r.projectCode}{r.poNo ? ` · ${r.poNo}` : ''}</p></div> },
+    { key: 'partner', header: 'Nhà cung cấp', sortKey: 'partnerName', cell: r => <div><p>{r.partnerName}</p><p className="text-xs text-ink-muted">{r.projectCode}{r.poNo ? ` · ${r.poNo}` : ''}{r.claimNo ? ` · ${r.claimNo}` : ''}</p></div> },
     { key: 'date', header: 'Ngày', sortKey: 'invoiceDate', cell: r => fmtDate(r.invoiceDate), hideBelow: 'md' },
     { key: 'total', header: 'Tổng tiền', sortKey: 'totalAmount', align: 'right', cell: r => <Money v={r.totalAmount} /> },
     { key: 'pay', header: 'Công nợ', cell: r => r.payableNo ?? '—', hideBelow: 'lg' },
@@ -342,7 +353,10 @@ export function ApInvoiceDetailPage() {
     <>
       <PageHeader title={`Hóa đơn ${i.invoiceSeries ? `${i.invoiceSeries}/` : ''}${i.invoiceNo}`} meta={<LabelBadge map={invoiceStatus} status={i.status} dot />}
         subtitle={<>{i.partnerName} · Dự án <Link to={`/projects/${i.projectId}`} className="text-primary hover:underline">{i.projectCode}</Link>
-          {i.poId && <> · Đơn hàng <Link to={`/purchase-orders/${i.poId}`} className="text-primary hover:underline">{i.poNo}</Link></>}</>}
+          {i.poId && <> · Đơn hàng <Link to={`/purchase-orders/${i.poId}`} className="text-primary hover:underline">{i.poNo}</Link></>}
+          {i.paymentClaimId && <> · Hồ sơ thanh toán <Link to={`/payment-claims/${i.paymentClaimId}`} className="text-primary hover:underline">{i.claimNo}</Link>
+            {i.contractId && <> (HĐ <Link to={`/contracts/${i.contractId}`} className="text-primary hover:underline">{i.contractNo}</Link>)</>}</>}
+          {i.outsideContract && <> · Ngoài hợp đồng</>}</>}
         actions={canManage && <>
           {i.status === 'DRAFT' && <><Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setDlg('edit')}>Sửa</Button>
             <Button icon={<BookCheck className="h-4 w-4" />} onClick={() => setDlg('post')}>Ghi sổ</Button></>}
@@ -358,13 +372,15 @@ export function ApInvoiceDetailPage() {
           <Info label="Ngày hóa đơn">{fmtDate(i.invoiceDate)}</Info>
           <Info label="Hạn thanh toán">{fmtDate(i.dueDate)}</Info>
           <Info label="Diễn giải">{i.description}</Info>
-          <Info label="Công nợ phải trả">{i.payableId ? <Link to={`/payables/${i.payableId}`} className="text-primary hover:underline">{i.payableNo}</Link> : null}</Info>
+          <Info label="Công nợ phải trả">{i.payableId ? <Link to={`/payables/${i.payableId}`} className="text-primary hover:underline">{i.payableNo}</Link>
+            : i.paymentClaimId ? `Theo hồ sơ thanh toán ${i.claimNo}` : null}</Info>
         </dl></CardBody></Card>
       </div>
       <InvoiceLinesCard invoice={i} canMatch={canManage} />
       <InvoiceFormDialog open={dlg === 'edit'} onClose={() => setDlg(null)} initial={i} />
       <ConfirmDialog open={dlg === 'post'} title="Ghi sổ hóa đơn" confirmLabel="Ghi sổ" onClose={() => setDlg(null)}
-        message={i.poId ? 'Tạo công nợ phải trả. Tổng hóa đơn của đơn hàng không được vượt giá trị đơn hàng.' : 'Tạo công nợ phải trả và ghi chi phí thực hiện cho dự án.'}
+        message={i.paymentClaimId ? `Hóa đơn là chứng từ thuế của hồ sơ ${i.claimNo}: không tạo công nợ và không ghi chi phí (đã ghi khi nghiệm thu và duyệt hồ sơ).`
+          : i.poId ? 'Tạo công nợ phải trả. Tổng hóa đơn của đơn hàng không được vượt giá trị đơn hàng.' : 'Tạo công nợ phải trả và ghi chi phí thực hiện cho dự án.'}
         onConfirm={() => apInvoiceApi.post(i.id).then(() => act.run(async () => null, 'Đã ghi sổ hóa đơn.'))} />
       <ConfirmDialog open={dlg === 'cancel'} title="Hủy hóa đơn" tone="danger" confirmLabel="Hủy hóa đơn" requireReason onClose={() => setDlg(null)}
         message="Hóa đơn đã ghi sổ chỉ hủy được khi công nợ chưa chi; bút toán chi phí sẽ được đảo." onConfirm={r => apInvoiceApi.cancel(i.id, r).then(() => act.run(async () => null, 'Đã hủy hóa đơn.'))} />

@@ -212,7 +212,17 @@ export interface BoqItemInput {
   parentItemId: number | null; itemNo: string; itemType: string; description: string; specification: string | null; uomId: number | null; quantity: number;
   unitPrice: number; materialId: number | null; costCodeId: number | null; sortOrder: number;
 }
-export interface CostCodeDto { id: number; costCode: string; costName: string; parentId: number | null; costElement: string; isActive: boolean }
+/** A CBS node (est.CostCode, shared by the tenant's companies). The attributes after isActive come with V061. */
+export interface CostCodeDto {
+  id: number; costCode: string; costName: string; parentId: number | null; costElement: string; isActive: boolean;
+  description?: string | null; costBehavior?: string; variability?: string; defaultUomId?: number | null; defaultUomCode?: string | null;
+  allocationRule?: string; isTimeRelated?: boolean; sortOrder?: number; rowVersion?: string | null;
+}
+export interface CostCodeInput {
+  costCode: string; costName: string; parentId: number | null; costElement: string; description: string | null; costBehavior: string; variability: string;
+  defaultUomId: number | null; allocationRule: string; isTimeRelated: boolean; sortOrder: number; rowVersion?: string | null;
+}
+export interface CostCodeDefaultsResult { added: number; skipped: number; items: CostCodeDto[] }
 
 /** A status change of a tender package (V046). */
 export interface TenderHistoryDto { id: number; fromStatus: string | null; toStatus: string; resultDate: string | null; bidPrice: number | null; note: string | null; isBackfill: boolean; createdAt: string; createdByName: string | null }

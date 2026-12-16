@@ -1,4 +1,5 @@
 using System.Data;
+using Conbase.Shared;
 using Conbase.Application.Abstractions;
 using Dapper;
 using Microsoft.Data.SqlClient;
@@ -92,6 +93,32 @@ public abstract class RepositoryBase(IDbSession db)
     /// <summary>Converts rowversion to base64 inside SQL so DTOs can carry it as a string.</summary>
     protected static string RowVersionB64(string column) =>
         $"CAST(N'' AS XML).value('xs:base64Binary(sql:column(\"{column}\"))', 'varchar(20)')";
+
+    /// <summary>
+    /// Counts, per table, the rows that refer to <paramref name="id"/> of <paramref name="table"/> through a foreign key (self references, e.g. ParentId, are
+    /// left out: callers check children themselves). The table list comes from sys.foreign_keys, so a table added by a later migration is covered without code
+    /// changes; <paramref name="table"/> must be a constant from the caller, never user input. Soft-deleted referring rows are counted too (conservative).
+    /// </summary>
+    protected async Task<IReadOnlyList<ReferenceCount>> ReferencesAsync(string table, long id)
+    {
+        const string sql = """
+            DECLARE @q nvarchar(max);
+            SELECT @q = STRING_AGG(CAST(N'SELECT N''' + s.name + N'.' + t.name + N''' AS TableName, COUNT_BIG(*) AS Cnt FROM ' + QUOTENAME(s.name) + N'.'
+                    + QUOTENAME(t.name) + N' WHERE ' + QUOTENAME(c.name) + N' = @id' AS nvarchar(max)), N' UNION ALL ')
+            FROM sys.foreign_key_columns fkc
+            JOIN sys.tables t ON t.object_id = fkc.parent_object_id
+            JOIN sys.schemas s ON s.schema_id = t.schema_id
+            JOIN sys.columns c ON c.object_id = fkc.parent_object_id AND c.column_id = fkc.parent_column_id
+            WHERE fkc.referenced_object_id = OBJECT_ID(@table) AND fkc.parent_object_id <> fkc.referenced_object_id;
+            IF @q IS NULL SELECT CAST(N'' AS nvarchar(300)) AS TableName, CAST(0 AS bigint) AS [Count] WHERE 1 = 0;
+            ELSE
+            BEGIN
+                SET @q = N'SELECT TableName, SUM(Cnt) AS [Count] FROM (' + @q + N') x GROUP BY TableName HAVING SUM(Cnt) > 0 ORDER BY TableName';
+                EXEC sp_executesql @q, N'@id bigint', @id = @id;
+            END
+            """;
+        return (await QueryAsync<ReferenceCount>(sql, new { table, id })).ToList();
+    }
 
     protected static string? Like(string? search) =>
         string.IsNullOrWhiteSpace(search) ? null : "%" + search.Trim().Replace("[", "[[]").Replace("%", "[%]").Replace("_", "[_]") + "%";

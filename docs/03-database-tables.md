@@ -610,6 +610,15 @@ Rollback: `database/rollback/V058__fx_transfer.down.sql` – **từ chối** khi
 `fin.ProjectLedger` thêm `FxCurrencyId` (FK `core.Currency`), `FxAmount decimal(19,4)`, `FxRate decimal(19,6)` – NULL với bút toán VND. Khi chứng từ nguồn (đơn hàng, hợp đồng, phát sinh, quyết toán, nghiệm thu, hóa đơn mua / bán, phiếu chi / thu theo tài khoản ngoại tệ) có loại tiền khác VND và dự án tính bằng VND: `Amount` = số nguyên tệ × tỷ giá (làm tròn đồng), `FxAmount` = số nguyên tệ, `FxRate` = tỷ giá đã dùng (tỷ giá gần nhất ≤ ngày ghi sổ, không cũ quá 31 ngày, bảng `gl.ExchangeRate`). Bút toán đảo chép tỷ giá gốc và đổi dấu cả `Amount` lẫn `FxAmount` – đảo luôn khớp số đã ghi dù tỷ giá đã đổi. CHECK `CK_fin_ProjectLedger_Fx`: ba cột cùng NULL hoặc cùng có giá trị, `FxRate > 0`. Chỉ mục lọc `IX_fin_ProjectLedger_FxCurrencyId`. Migration không ghi dữ liệu: bút toán ghi trước V059 giữ nguyên (cột mới NULL).
 Rollback: `database/rollback/V059__project_ledger_fx.down.sql` – xóa chỉ mục, CHECK, FK và ba cột. Giữ mọi bút toán và số VND; **mất** số nguyên tệ và tỷ giá của bút toán đã quy đổi – ứng dụng trước V059 sẽ so sổ (VND) với đơn hàng / hợp đồng (nguyên tệ) và báo lệch cho chứng từ ngoại tệ. Sao lưu trước, chạy bằng tài khoản migration, xóa dòng V059 trong `dbo.SchemaVersion`, quay lại bản ứng dụng trước V059. Đã thử trên cơ sở dữ liệu dev: lên → xuống (cột bị xóa) → lên → chạy lại (0 migration), không lỗi.
 
+### Hóa đơn thầu phụ gắn hồ sơ thanh toán (V060 – sửa phát hiện A1 của tài liệu 18)
+`fin.ApInvoice` thêm `OutsideContract bit NOT NULL DEFAULT 0` (người nhập xác nhận hóa đơn **ngoài** hợp đồng chi phí của đối tác trên dự án) và CHECK `CK_fin_ApInvoice_Source`: `PoId` và `PaymentClaimId` không cùng có giá trị. Cột `PaymentClaimId` / `ContractId` (có từ V002, đã có FK và chỉ mục) nay được dùng: hóa đơn gắn hồ sơ thanh toán **PAYABLE đã xác nhận (CERTIFIED)** cùng công ty, dự án, đối tác; `ContractId` lấy theo hồ sơ (máy chủ gán). Hóa đơn gắn hồ sơ khi ghi sổ **không** tạo công nợ, **không** ghi sổ chi phí dự án, **không** định khoản (chi phí đã ghi ở nghiệm thu, công nợ và VAT đầu vào ở hồ sơ) – chỉ là chứng từ thuế của hồ sơ; tổng tiền hàng / VAT các hóa đơn chưa hủy của một hồ sơ không vượt giá trị trước thuế / VAT của hồ sơ. Migration không ghi dữ liệu: hóa đơn cũ có `OutsideContract = 0` và giữ nguyên công nợ, sổ chi phí, bút toán.
+Rollback: `database/rollback/V060__ap_invoice_claim_link.down.sql` – xóa CHECK, ràng buộc mặc định và cột `OutsideContract`. Giữ mọi hóa đơn và liên kết hồ sơ (`PaymentClaimId` là cột cũ); **mất** đánh dấu *ngoài hợp đồng*. Ứng dụng trước V060 coi hóa đơn gắn hồ sơ như hóa đơn thường (không có công nợ riêng – không tự tạo lại). Sao lưu trước, chạy bằng tài khoản migration, xóa dòng V060 trong `dbo.SchemaVersion`, quay lại bản ứng dụng trước V060. Đã thử trên cơ sở dữ liệu dev: lên → xuống → lên → chạy lại (0 migration), không lỗi.
+
+### CBS mở rộng (V061)
+`est.CostCode` (dùng chung toàn tenant) thêm: `Description nvarchar(1000) NULL`; `CostBehavior` DIRECT / INDIRECT (mặc định DIRECT); `Variability` FIXED / VARIABLE (mặc định VARIABLE); `DefaultUomId` → `mat.Uom` (chỉ mục lọc `IX_est_CostCode_DefaultUomId`); `AllocationRule` NONE / VALUE / RATIO / QUANTITY / TIME / FACTOR (mặc định NONE – quy tắc phân bổ mặc định, dùng từ bước phân bổ); `IsTimeRelated bit` (chi phí tăng theo thời gian thi công – dùng cho kịch bản trễ tiến độ); `SortOrder int` (thứ tự hiển thị). CHECK cho ba cột mã. Mã cũ nhận giá trị mặc định; migration **không** thêm mã nào – *Nạp CBS mặc định* (11 nhóm VT, NC, MTB, TP, VC, QLCT, ATLD, DN, TVTK, QLDN, KHAC) chỉ chạy khi người dùng bấm, bỏ qua mã đã có, không ghi đè.
+Quy tắc ở máy chủ: không chọn chính mã hoặc mã con làm mã cha; ngừng dùng một mã thì ngừng cả nhánh (chứng từ cũ giữ nguyên, chứng từ mới không chọn được); dùng lại cần mã cha đang dùng; xóa (xóa mềm) chỉ khi không còn mã con và **không bảng nào tham chiếu** – danh sách bảng lấy từ `sys.foreign_keys` nên bảng thêm sau tự được kiểm (thông báo nêu nơi dùng, ví dụ *1 dòng ngân sách*); đổi **mã** chỉ khi chưa dùng (tên và thuộc tính sửa được).
+Rollback: `database/rollback/V061__cbs.down.sql` – xóa chỉ mục, CHECK, FK, ràng buộc mặc định và 7 cột. Giữ mọi mã (kể cả mã nạp mặc định) và chứng từ; **mất** mô tả, tính chất, đơn vị, quy tắc phân bổ, cờ theo thời gian, thứ tự. Sao lưu trước, chạy bằng tài khoản migration, xóa dòng V061 trong `dbo.SchemaVersion`, quay lại bản ứng dụng trước V061. Đã thử trên dev: lên → xuống → lên → chạy lại (0 migration).
+
 ### Phân loại dài hạn trên B01 (V056)
 - `gl.StatementReclass` – phần dài hạn của chỉ tiêu ngắn hạn tại một ngày lập B01-DN: `AsOfDate`, `LineCode` (CHECK chỉ các chỉ tiêu 131, 132, 135, 136, 141, 151, 311, 312, 315, 318, 319, 320, 321), `Amount` (CHECK > 0, đồng nguyên), `Note`, người / giờ cập nhật. UNIQUE (`CompanyId`, `AsOfDate`, `LineCode`); mọi khóa ngoại có chỉ mục. B01 chuyển số này từ chỉ tiêu ngắn hạn sang chỉ tiêu dài hạn tương ứng (131→211, 132→212, 135→215, 136→216, 141→241, 151→261, 311→331, 312→332, 315→333, 318→336, 319→337, 320→338, 321→342). **Chỉ thay đổi cách trình bày, không tạo bút toán, không đổi số dư sổ cái.**
 - 1 bảng mới (316 bảng nghiệp vụ, không tính `dbo`). Migration không ghi dữ liệu. V056 không thêm cột / bảng nào khác; hệ thống tài khoản mặc định thêm 6351 *Chi phí lãi vay*, 6358 *Chi phí tài chính khác* (chỉ khi kế toán bấm *Nạp hệ thống tài khoản*; không thêm tài khoản con dưới tài khoản đã có phát sinh hoặc đã gán định khoản).
@@ -1241,6 +1250,13 @@ Mã khoản mục chi phí (Cost Breakdown Structure)
 | ParentId | bigint | ✓ |  | → `est.CostCode` |
 | CostElement | nvarchar(30) |  |  | MATERIAL · LABOR · EQUIPMENT · SUBCONTRACT · OVERHEAD · OTHER |
 | IsActive | bit |  | 1 |  |
+| Description | nvarchar(1000) | ✓ |  | V061 |
+| CostBehavior | nvarchar(20) |  | 'DIRECT' | DIRECT · INDIRECT (V061) |
+| Variability | nvarchar(20) |  | 'VARIABLE' | FIXED · VARIABLE (V061) |
+| DefaultUomId | bigint | ✓ |  | → `mat.Uom` (V061) |
+| AllocationRule | nvarchar(20) |  | 'NONE' | NONE · VALUE · RATIO · QUANTITY · TIME · FACTOR (V061) |
+| IsTimeRelated | bit |  | 0 | V061 |
+| SortOrder | int |  | 0 | V061 |
 
 **Unique:** (TenantId, CostCode)
 
@@ -2924,7 +2940,8 @@ Hóa đơn đầu vào (NCC, thầu phụ, dịch vụ)
 | ProjectId | bigint |  |  | → `prj.Project` |
 | ContractId | bigint | ✓ |  | → `ctr.Contract` |
 | PoId | bigint | ✓ |  | → `pur.PurchaseOrder` |
-| PaymentClaimId | bigint | ✓ |  | → `acp.PaymentClaim` |
+| PaymentClaimId | bigint | ✓ |  | → `acp.PaymentClaim` (V060: hồ sơ PAYABLE đã xác nhận; CHECK không cùng `PoId`) |
+| OutsideContract | bit |  | 0 | V060: xác nhận hóa đơn ngoài hợp đồng chi phí |
 | SubtotalAmount | decimal(19,4) |  |  |  |
 | VatAmount | decimal(19,4) |  | 0 |  |
 | DueDate | date | ✓ |  |  |

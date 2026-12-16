@@ -40,7 +40,7 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 ## Đối tác – `/api/partners`
 | Method | Đường dẫn | Quyền |
 |---|---|---|
-| GET | `/api/partners` (`role=INVESTOR|CUSTOMER|SUPPLIER|SUBCONTRACTOR|COMPETITOR`), `/{id}`, `/export` (Excel) | `core.partner.view` |
+| GET | `/api/partners` (`role=INVESTOR|CUSTOMER|SUPPLIER|SUBCONTRACTOR|COMPETITOR|VENDOR` – V060: `VENDOR` = nhà cung cấp hoặc thầu phụ), `/{id}`, `/export` (Excel) | `core.partner.view` |
 | POST / PUT | `/api/partners`, `/{id}` | `core.partner.manage` – chặn trùng MST |
 | POST / DELETE | `/{id}/contacts`, `/{id}/contacts/{contactId}` | `core.partner.manage` |
 | POST | `/{id}/bank-accounts` | `core.partner.manage` |
@@ -151,6 +151,10 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 | POST | `/api/tenders/{id}/project` (thân như tạo dự án) – **khởi tạo dự án từ gói thầu đã trúng** chưa có dự án; CĐT và cơ hội lấy theo gói thầu (giá trị gửi lên bị bỏ qua); gói thầu trỏ tới dự án mới; 409 `TENDER_HAS_PROJECT` nếu đã có. HĐ có `tenderPackageId` phải thuộc dự án của gói thầu và ký với bên mời thầu | `tnd.package.manage` + `prj.project.create` |
 | GET | `/api/boqs?projectId=&tenderPackageId=&owner=PROJECT\|TENDER&boqType=&status=&search=`, `/{id}`, `/cost-codes` | `est.boq.view` (+ phạm vi; BOQ dự thầu cần thêm `tnd.package.view`) |
 | POST / PUT / DELETE | `/api/boqs`, `/{id}/items[/{itemId}]`, `/{id}/lock`, `/{id}/versions`, `/cost-codes` | `est.boq.manage` |
+| POST / PUT | V061 CBS: `/api/boqs/cost-codes` và `/cost-codes/{codeId}` thân `{costCode, costName, parentId, costElement, description, costBehavior: DIRECT\|INDIRECT, variability: FIXED\|VARIABLE, defaultUomId, allocationRule: NONE\|VALUE\|RATIO\|QUANTITY\|TIME\|FACTOR, isTimeRelated, sortOrder, rowVersion (PUT)}` – trường sau `costElement` không bắt buộc (client cũ vẫn chạy). Lỗi: 400 mã cha là chính mã / mã con, mã cha ngừng dùng, giá trị sai; 409 rowVersion; 422 `COST_CODE_IN_USE` khi đổi **mã** đã dùng. GET trả thêm các thuộc tính, `defaultUomCode`, `rowVersion`, sắp theo `sortOrder`, mã | `est.boq.manage` |
+| POST | `/api/boqs/cost-codes/{codeId}/active` `{isActive}` – ngừng dùng cả nhánh / dùng lại một mã (422 `PARENT_INACTIVE` khi mã cha đang ngừng); trả cả danh sách | `est.boq.manage` |
+| DELETE | `/api/boqs/cost-codes/{codeId}` – xóa mềm; 422 `COST_CODE_HAS_CHILDREN`, `COST_CODE_IN_USE` (thông báo nêu nơi dùng, đếm theo mọi khóa ngoại trỏ tới mã) | `est.boq.manage` |
+| POST | `/api/boqs/cost-codes/defaults` – nạp 11 nhóm CBS mặc định còn thiếu, không ghi đè; trả `{added, skipped, items}` | `est.boq.manage` |
 | POST | `/api/boqs/{id}/approve` | `est.estimate.approve` |
 | POST | `/api/estimates`, `/{id}/approve`, `/{id}/reject` | `est.estimate.manage` / `est.estimate.approve` |
 
@@ -568,7 +572,7 @@ Chỉ đơn đã duyệt trở đi (không nháp / chờ duyệt / hủy). Giá 
 | GET | `/api/acceptances[?projectId=&contractId=&acceptanceType=&status=&unclaimed=]`, `/{id}` | `acp.acceptance.view` (+ phạm vi dự án) |
 | POST / PUT | `/api/acceptances`, `/{id}`; `/{id}/submit`, `/{id}/cancel` | `acp.acceptance.manage` |
 | POST | `/api/acceptances/{id}/revoke` `{reason}` (đảo bút toán) | `acp.acceptance.approve` |
-| GET | `/api/payment-claims[?projectId=&contractId=&direction=RECEIVABLE|PAYABLE&contractType=&status=]` (`contractType` ∈ INVESTOR, MAIN_CONTRACTOR, SUBCONTRACT, SUPPLY, SERVICE, EQUIPMENT_RENTAL; giá trị khác → 400), `/{id}` | `acp.claim.view` |
+| GET | `/api/payment-claims[?projectId=&contractId=&direction=RECEIVABLE|PAYABLE&contractType=&status=&partnerId=]` (V060: `partnerId` lọc theo đối tác – form hóa đơn mua vào dùng để chọn hồ sơ) (`contractType` ∈ INVESTOR, MAIN_CONTRACTOR, SUBCONTRACT, SUPPLY, SERVICE, EQUIPMENT_RENTAL; giá trị khác → 400), `/{id}` | `acp.claim.view` |
 | POST | `/api/payment-claims/preview` (cùng công thức với lúc lưu), `/`, `PUT /{id}`, `/{id}/submit`, `/{id}/cancel` | `acp.claim.manage` |
 | POST | `/api/payment-claims/{id}/certify` `{certifiedAmount, certifiedDate}`, `/{id}/investor-reject` `{reason}` | `acp.claim.certify` |
 | POST / PUT / DELETE | `/api/payment-claims/{id}/documents[/init\|/{itemId}]`; GET `/api/contracts/{id}/reconciliation` (V045) | `acp.claim.manage`; đối chiếu `acp.claim.view` + quyền công nợ |
@@ -584,7 +588,7 @@ Chỉ đơn đã duyệt trở đi (không nháp / chờ duyệt / hủy). Giá 
 | GET | `/api/payables[?projectId=&partnerId=&contractId=&sourceType=&openOnly=&schedulable=&dueTo=]`, `/{id}`; `/api/receivables…` | `fin.payable.view` / `fin.receivable.view` |
 | POST | `/api/payables/{id}/cancel`, `/api/receivables/{id}/cancel` `{reason}` | `.manage` |
 | POST | `/api/receivables/{id}/receipts` `{bankAccountId, amount, txnDate?, reference, description?}` – từ V039 lập một **phiếu thu một dòng** (cùng quy tắc với `/api/receipt-vouchers`) | `fin.receivable.manage` |
-| GET / POST / PUT | `/api/ap-invoices`, `/{id}`; `/{id}/post`, `/{id}/cancel` – thân POST/PUT có thêm `lines` (không bắt buộc): `[{description, uomText, quantity, unitPrice, vatRate, amount, vatAmount, matches:[{poLineId, quantity, amount}]}]`; `vatAmount` trống = tính từ `vatRate` (làm tròn đồng); PUT thay toàn bộ dòng (`lines` trống = chỉ ghi tổng). Chi tiết trả `lines[]` kèm `matches[]` | `fin.payable.view` / `fin.payable.manage` |
+| GET / POST / PUT | `/api/ap-invoices`, `/{id}`; `/{id}/post`, `/{id}/cancel` – V060: thân có `paymentClaimId` (hồ sơ thanh toán PAYABLE đã xác nhận cùng dự án / đối tác; không cùng `poId` → 400; 422 `CLAIM_NOT_CERTIFIED`, `INVOICE_EXCEEDS_CLAIM`) và `outsideContract` (bắt buộc `true` khi không có đơn hàng / hồ sơ mà đối tác có hợp đồng chi phí đã ký trên dự án, nếu không 422 `INVOICE_UNDER_CONTRACT` kèm số hợp đồng); hóa đơn gắn hồ sơ ghi sổ không tạo công nợ / sổ chi phí / bút toán. Danh sách trả thêm `paymentClaimId`, `claimNo`; chi tiết thêm `contractId`, `contractNo`, `outsideContract`. Thân POST/PUT có thêm `lines` (không bắt buộc): `[{description, uomText, quantity, unitPrice, vatRate, amount, vatAmount, matches:[{poLineId, quantity, amount}]}]`; `vatAmount` trống = tính từ `vatRate` (làm tròn đồng); PUT thay toàn bộ dòng (`lines` trống = chỉ ghi tổng). Chi tiết trả `lines[]` kèm `matches[]` | `fin.payable.view` / `fin.payable.manage` |
 | PUT | `/api/ap-invoices/{id}/matches` `{rowVersion, lines:[{lineId, matches:[…]}]}` – ghép dòng hóa đơn (nháp hoặc đã ghi sổ, không với hóa đơn đã hủy) với dòng đơn hàng; dòng không gửi giữ nguyên, `matches: []` xóa ghép. Lỗi: 400 (dòng chiết khấu, vượt thành tiền dòng, dòng đơn hàng khác đơn), 422 `NO_INVOICE_LINES`, `MATCH_EXCEEDS_ORDER` (tổng ghép trên các hóa đơn chưa hủy > số lượng đặt), 409 rowVersion | `fin.payable.manage` (+ phạm vi dự án) |
 | GET | `/api/ap-invoices/po-lines/{poId}?invoiceId` – dòng đơn hàng để ghép: đặt, thực nhận ròng, đã ghép ở hóa đơn khác | `fin.payable.view` (+ phạm vi dự án) |
 | GET | `/api/bank-accounts[?activeOnly=]`, `/{id}`, `/{id}/transactions`, `/{id}/book?from=&to=` (V043) | `pay.bank.view` |

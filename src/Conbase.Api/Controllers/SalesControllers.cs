@@ -60,6 +60,10 @@ public sealed class BoqsController(EstimateService svc) : ApiControllerBase
     [HttpPost("{id:long}/versions")] public async Task<ActionResult<ApiResponse<BoqDetail>>> NewVersion(long id, [FromBody] NewVersionInput? input) => Ok(await svc.NewVersionAsync(id, input?.BoqType));
     [HttpGet("cost-codes")] public async Task<ActionResult<ApiResponse<IReadOnlyList<CostCodeDto>>>> CostCodes() => Ok(await svc.CostCodesAsync());
     [HttpPost("cost-codes")] public async Task<ActionResult<ApiResponse<CostCodeDto>>> CreateCostCode(CostCodeInput input) => Created(await svc.CreateCostCodeAsync(input));
+    [HttpPut("cost-codes/{codeId:long}")] public async Task<ActionResult<ApiResponse<CostCodeDto>>> UpdateCostCode(long codeId, CostCodeInput input) => Ok(await svc.UpdateCostCodeAsync(codeId, input));
+    [HttpPost("cost-codes/{codeId:long}/active")] public async Task<ActionResult<ApiResponse<IReadOnlyList<CostCodeDto>>>> SetCostCodeActive(long codeId, CostCodeActiveInput input) => Ok(await svc.SetCostCodeActiveAsync(codeId, input.IsActive));
+    [HttpDelete("cost-codes/{codeId:long}")] public async Task<ActionResult<ApiResponse<bool>>> DeleteCostCode(long codeId) { await svc.DeleteCostCodeAsync(codeId); return Ok(true); }
+    [HttpPost("cost-codes/defaults")] public async Task<ActionResult<ApiResponse<CostCodeDefaultsResult>>> LoadDefaultCostCodes() => Ok(await svc.LoadDefaultCostCodesAsync());
 
     public sealed record NewVersionInput(string? BoqType);
 }

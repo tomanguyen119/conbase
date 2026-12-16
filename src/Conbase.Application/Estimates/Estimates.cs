@@ -1,5 +1,6 @@
 using Conbase.Application.Abstractions;
 using Conbase.Application.Admin;
+using Conbase.Application.Partners;
 using Conbase.Domain;
 using Conbase.Shared;
 
@@ -32,8 +33,15 @@ public sealed record BoqDetail(long Id, string BoqNo, string BoqName, string Boq
 public sealed record BoqInput(string BoqName, string BoqType, long? ProjectId, long? TenderPackageId, string CurrencyCode);
 public sealed record BoqItemInput(long? ParentItemId, string ItemNo, string ItemType, string Description, string? Specification, long? UomId, decimal Quantity,
     decimal UnitPrice, long? MaterialId, long? CostCodeId, int SortOrder);
-public sealed record CostCodeDto(long Id, string CostCode, string CostName, long? ParentId, string CostElement, bool IsActive);
-public sealed record CostCodeInput(string CostCode, string CostName, long? ParentId, string CostElement);
+public sealed record CostCodeDto(long Id, string CostCode, string CostName, long? ParentId, string CostElement, bool IsActive,
+    string? Description = null, string CostBehavior = "DIRECT", string Variability = "VARIABLE", long? DefaultUomId = null, string? DefaultUomCode = null,
+    string AllocationRule = "NONE", bool IsTimeRelated = false, int SortOrder = 0, string? RowVersion = null);
+/// <summary>CBS node input. The attributes after CostElement are optional so older clients (code, name, parent, element) keep working.</summary>
+public sealed record CostCodeInput(string CostCode, string CostName, long? ParentId, string CostElement, string? Description = null,
+    string? CostBehavior = null, string? Variability = null, long? DefaultUomId = null, string? AllocationRule = null, bool IsTimeRelated = false,
+    int SortOrder = 0, string? RowVersion = null);
+public sealed record CostCodeActiveInput(bool IsActive);
+public sealed record CostCodeDefaultsResult(int Added, int Skipped, IReadOnlyList<CostCodeDto> Items);
 public sealed record EstimateInput(long BoqId, string EstimateType, decimal OverheadPct, decimal ProfitPct, decimal VatPct);
 
 public sealed record BoqHead(long Id, string BoqNo, string BoqType, long? ProjectId, long? TenderPackageId, int VersionNo, long CurrencyId, bool IsLocked,
@@ -67,6 +75,13 @@ public interface IEstimateRepository
     Task<bool> CostCodeExistsAsync(long tenantId, long id);
     Task<bool> CostCodeTakenAsync(long tenantId, string code);
     Task<long> InsertCostCodeAsync(long tenantId, CostCodeInput input, long userId);
+    Task<CostCodeDto?> CostCodeAsync(long tenantId, long id);
+    Task<bool> UpdateCostCodeAsync(long tenantId, long id, CostCodeInput input, byte[] rowVersion, long userId);
+    /// <summary>Ids of the code and every descendant (any depth), deleted rows excluded.</summary>
+    Task<IReadOnlyList<long>> CostCodeSubtreeAsync(long tenantId, long id);
+    Task SetCostCodesActiveAsync(long tenantId, IReadOnlyCollection<long> ids, bool active, long userId);
+    Task<IReadOnlyList<ReferenceCount>> CostCodeReferencesAsync(long id);
+    Task SoftDeleteCostCodeAsync(long tenantId, long id, long userId);
 
     Task<long> InsertEstimateAsync(long tenantId, long companyId, string estimateNo, BoqHead boq, EstimateInput input, decimal total, long userId);
     Task<EstimateRow?> GetEstimateAsync(long tenantId, long companyId, long id);
@@ -253,19 +268,76 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
         return (await repo.GetAsync(me.TenantId, me.CompanyId, id))!;
     }
 
-    // ------------------------------------------------------------ cost codes
+    // ------------------------------------------------------------ cost codes (CBS)
+    private static readonly string[] CostBehaviors = ["DIRECT", "INDIRECT"];
+    private static readonly string[] Variabilities = ["FIXED", "VARIABLE"];
+    private static readonly string[] AllocationRules = ["NONE", "VALUE", "RATIO", "QUANTITY", "TIME", "FACTOR"];
+
+    /// <summary>Default CBS (the 11 groups of the project cost specification). Loaded only on request; existing codes are never changed.</summary>
+    internal static readonly (string Code, string Name, string Element, string Behavior, string Variability, string Rule, bool TimeRelated)[] DefaultCbs =
+    [
+        ("VT", "Vật tư", "MATERIAL", "DIRECT", "VARIABLE", "QUANTITY", false),
+        ("NC", "Nhân công", "LABOR", "DIRECT", "VARIABLE", "TIME", false),
+        ("MTB", "Máy thi công và thiết bị", "EQUIPMENT", "DIRECT", "VARIABLE", "TIME", false),
+        ("TP", "Thầu phụ", "SUBCONTRACT", "DIRECT", "VARIABLE", "VALUE", false),
+        ("VC", "Vận chuyển", "OTHER", "DIRECT", "VARIABLE", "QUANTITY", false),
+        ("QLCT", "Quản lý công trường", "OVERHEAD", "INDIRECT", "FIXED", "TIME", true),
+        ("ATLD", "An toàn lao động", "OVERHEAD", "INDIRECT", "FIXED", "TIME", true),
+        ("DN", "Điện nước", "OVERHEAD", "INDIRECT", "VARIABLE", "TIME", true),
+        ("TVTK", "Tư vấn và thiết kế", "OTHER", "INDIRECT", "FIXED", "VALUE", false),
+        ("QLDN", "Chi phí quản lý doanh nghiệp phân bổ", "OVERHEAD", "INDIRECT", "FIXED", "RATIO", false),
+        ("KHAC", "Chi phí khác", "OTHER", "INDIRECT", "VARIABLE", "VALUE", false),
+    ];
+
+    /// <summary>Vietnamese names of the tables that can refer to a cost code or a WBS item (delete refusal messages).</summary>
+    internal static readonly Dictionary<string, string> ReferenceLabels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["est.BoqItem"] = "dòng BOQ", ["est.EstimateLine"] = "dòng dự toán", ["fin.BudgetLine"] = "dòng ngân sách", ["fin.CostForecast"] = "dự báo chi phí",
+        ["fin.ExpenseRequest"] = "phiếu chi phí", ["fin.ProjectLedger"] = "sổ chi phí dự án", ["inv.StockDocumentLine"] = "dòng phiếu kho",
+        ["inv.StockDocument"] = "phiếu kho", ["pay.CashVoucherAllocation"] = "phân bổ phiếu chi", ["pur.PurchaseOrderLine"] = "dòng đơn hàng",
+        ["pur.PurchaseRequestLine"] = "dòng đề nghị mua", ["acp.Acceptance"] = "biên bản nghiệm thu", ["esg.ActivityRecord"] = "số liệu phát thải",
+        ["ops.FieldIssue"] = "sự cố hiện trường", ["ops.ProgressEntry"] = "cập nhật tiến độ", ["ops.QualityInspection"] = "phiếu kiểm tra chất lượng",
+        ["ops.SitePhoto"] = "ảnh hiện trường", ["prj.Milestone"] = "mốc tiến độ", ["prj.ProjectTask"] = "công việc", ["prj.WbsDependency"] = "liên kết tiến độ",
+    };
+
+    internal static string DescribeReferences(IEnumerable<ReferenceCount> refs) =>
+        string.Join(", ", refs.Select(r => $"{r.Count:N0} {(ReferenceLabels.TryGetValue(r.TableName, out var l) ? l : r.TableName)}"));
+
     public async Task<IReadOnlyList<CostCodeDto>> CostCodesAsync()
     {
         await authz.EnsurePermissionAsync(Permissions.Estimate.BoqView);
         return await repo.CostCodesAsync(me.TenantId);
     }
 
+    private async Task<CostCodeInput> CleanCostCodeAsync(CostCodeInput input, long? selfId)
+    {
+        var clean = input with
+        {
+            CostCode = AdminService.NormalizeCode(input.CostCode, "costCode"), CostName = AdminService.Required(input.CostName, "costName"),
+            Description = string.IsNullOrWhiteSpace(input.Description) ? null : input.Description.Trim(),
+            CostBehavior = input.CostBehavior ?? "DIRECT", Variability = input.Variability ?? "VARIABLE", AllocationRule = input.AllocationRule ?? "NONE",
+        };
+        if (clean.CostName.Length > 255) throw ValidationException.For("costName", "Tên mã chi phí tối đa 255 ký tự.");
+        if (clean.Description is { Length: > 1000 }) throw ValidationException.For("description", "Mô tả tối đa 1000 ký tự.");
+        if (!CostElements.Contains(clean.CostElement)) throw ValidationException.For("costElement", "Yếu tố chi phí không hợp lệ.");
+        if (!CostBehaviors.Contains(clean.CostBehavior)) throw ValidationException.For("costBehavior", "Chỉ chọn trực tiếp hoặc gián tiếp.");
+        if (!Variabilities.Contains(clean.Variability)) throw ValidationException.For("variability", "Chỉ chọn cố định hoặc biến đổi.");
+        if (!AllocationRules.Contains(clean.AllocationRule)) throw ValidationException.For("allocationRule", "Quy tắc phân bổ không hợp lệ.");
+        if (clean.SortOrder is < 0 or > 1_000_000) throw ValidationException.For("sortOrder", "Thứ tự không hợp lệ.");
+        if (clean.DefaultUomId is { } u && !await repo.UomUsableAsync(me.TenantId, u)) throw ValidationException.For("defaultUomId", "Đơn vị tính không hợp lệ.");
+        if (clean.ParentId is { } p)
+        {
+            if (!await repo.CostCodeExistsAsync(me.TenantId, p)) throw ValidationException.For("parentId", "Mã cha không hợp lệ hoặc đã ngừng dùng.");
+            if (selfId is { } self && (await repo.CostCodeSubtreeAsync(me.TenantId, self)).Contains(p))
+                throw ValidationException.For("parentId", "Không chọn chính mã này hoặc mã con của nó làm mã cha.");
+        }
+        return clean;
+    }
+
     public async Task<CostCodeDto> CreateCostCodeAsync(CostCodeInput input)
     {
         await authz.EnsurePermissionAsync(Permissions.Estimate.BoqManage);
-        var clean = input with { CostCode = AdminService.NormalizeCode(input.CostCode, "costCode"), CostName = AdminService.Required(input.CostName, "costName") };
-        if (!CostElements.Contains(clean.CostElement)) throw ValidationException.For("costElement", "Yếu tố chi phí không hợp lệ.");
-        if (clean.ParentId is { } p && !await repo.CostCodeExistsAsync(me.TenantId, p)) throw ValidationException.For("parentId", "Mã cha không hợp lệ.");
+        var clean = await CleanCostCodeAsync(input, null);
         if (await repo.CostCodeTakenAsync(me.TenantId, clean.CostCode)) throw ValidationException.For("costCode", "Mã chi phí đã tồn tại.");
         var id = await db.InTransactionAsync(async () =>
         {
@@ -273,7 +345,84 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
             await audit.WriteAsync("CREATE", "est.CostCode", newId, null, clean);
             return newId;
         });
-        return (await repo.CostCodesAsync(me.TenantId)).Single(c => c.Id == id);
+        return (await repo.CostCodeAsync(me.TenantId, id))!;
+    }
+
+    /// <summary>Edits a CBS node. The code itself can change only while nothing refers to it (documents keep the id, reports show the code).</summary>
+    public async Task<CostCodeDto> UpdateCostCodeAsync(long id, CostCodeInput input)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Estimate.BoqManage);
+        var before = await repo.CostCodeAsync(me.TenantId, id) ?? throw new NotFoundException("Mã chi phí", id);
+        var rv = PartnerService.ParseRowVersion(input.RowVersion);
+        var clean = await CleanCostCodeAsync(input, id);
+        if (!string.Equals(clean.CostCode, before.CostCode, StringComparison.Ordinal))
+        {
+            if (await repo.CostCodeTakenAsync(me.TenantId, clean.CostCode)) throw ValidationException.For("costCode", "Mã chi phí đã tồn tại.");
+            var refs = await repo.CostCodeReferencesAsync(id);
+            if (refs.Count > 0)
+                throw new BusinessRuleException("COST_CODE_IN_USE", $"Không đổi được mã {before.CostCode} vì đã dùng trong {DescribeReferences(refs)}. Chỉ sửa được tên và thuộc tính.");
+        }
+        await db.InTransactionAsync(async () =>
+        {
+            if (!await repo.UpdateCostCodeAsync(me.TenantId, id, clean, rv, me.UserId)) throw new ConflictException("Mã chi phí đã được người khác cập nhật. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
+            await audit.WriteAsync("UPDATE", "est.CostCode", id, before, clean);
+        });
+        return (await repo.CostCodeAsync(me.TenantId, id))!;
+    }
+
+    /// <summary>Stops (or resumes) a code. Stopping cascades to every descendant; resuming needs an active parent. Stopped codes stay on old documents but
+    /// cannot be picked on new ones.</summary>
+    public async Task<IReadOnlyList<CostCodeDto>> SetCostCodeActiveAsync(long id, bool active)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Estimate.BoqManage);
+        var code = await repo.CostCodeAsync(me.TenantId, id) ?? throw new NotFoundException("Mã chi phí", id);
+        if (active && code.ParentId is { } p && !await repo.CostCodeExistsAsync(me.TenantId, p))
+            throw new BusinessRuleException("PARENT_INACTIVE", "Mã cha đang ngừng dùng – bật lại mã cha trước.");
+        IReadOnlyList<long> ids = active ? [id] : await repo.CostCodeSubtreeAsync(me.TenantId, id);
+        await db.InTransactionAsync(async () =>
+        {
+            await repo.SetCostCodesActiveAsync(me.TenantId, ids, active, me.UserId);
+            await audit.WriteAsync(active ? "ACTIVATE" : "DEACTIVATE", "est.CostCode", id, new { code.IsActive }, new { isActive = active, ids });
+        });
+        return await repo.CostCodesAsync(me.TenantId);
+    }
+
+    /// <summary>Deletes a code that has no child and that no document, budget, forecast or ledger row refers to; otherwise explains where it is used.</summary>
+    public async Task DeleteCostCodeAsync(long id)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Estimate.BoqManage);
+        var code = await repo.CostCodeAsync(me.TenantId, id) ?? throw new NotFoundException("Mã chi phí", id);
+        if ((await repo.CostCodeSubtreeAsync(me.TenantId, id)).Count > 1)
+            throw new BusinessRuleException("COST_CODE_HAS_CHILDREN", $"Mã {code.CostCode} còn mã con – xóa hoặc chuyển mã con trước.");
+        var refs = await repo.CostCodeReferencesAsync(id);
+        if (refs.Count > 0)
+            throw new BusinessRuleException("COST_CODE_IN_USE", $"Không xóa được mã {code.CostCode} vì đã dùng trong {DescribeReferences(refs)}. Có thể chuyển sang ngừng dùng.");
+        await db.InTransactionAsync(async () =>
+        {
+            await repo.SoftDeleteCostCodeAsync(me.TenantId, id, me.UserId);
+            await audit.WriteAsync("DELETE", "est.CostCode", id, code, null);
+        });
+    }
+
+    /// <summary>Adds the default CBS groups that the tenant does not have yet (matched on code, deleted codes ignored). Never changes an existing code.</summary>
+    public async Task<CostCodeDefaultsResult> LoadDefaultCostCodesAsync()
+    {
+        await authz.EnsurePermissionAsync(Permissions.Estimate.BoqManage);
+        var (added, skipped) = await db.InTransactionAsync(async () =>
+        {
+            int a = 0, k = 0, order = 0;
+            foreach (var d in DefaultCbs)
+            {
+                order += 10;
+                if (await repo.CostCodeTakenAsync(me.TenantId, d.Code)) { k++; continue; }
+                var input = new CostCodeInput(d.Code, d.Name, null, d.Element, null, d.Behavior, d.Variability, null, d.Rule, d.TimeRelated, order);
+                await repo.InsertCostCodeAsync(me.TenantId, input, me.UserId);
+                a++;
+            }
+            await audit.WriteAsync("LOAD_DEFAULTS", "est.CostCode", 0, null, new { added = a, skipped = k });
+            return (a, k);
+        });
+        return new CostCodeDefaultsResult(added, skipped, await repo.CostCodesAsync(me.TenantId));
     }
 
     // ------------------------------------------------------------ estimates

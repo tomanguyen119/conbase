@@ -19,6 +19,7 @@ import { contractKinds } from './modules/contracts/kinds';
 import { acceptanceViews, claimViews } from './modules/finance/views';
 
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const CostCodePage = lazy(() => import('./pages/catalog/CostCodePage'));
 const ProjectListPage = lazy(() => import('./pages/projects/ProjectListPage'));
 const BimModelPage = lazy(() => import('./pages/bim/BimModelPage'));
 const BenchmarkPage = lazy(() => import('./pages/benchmark/BenchmarkPage'));
@@ -295,6 +296,7 @@ const router = createBrowserRouter([
         { path: 'partners/:id', element: S(<Gate perm={P.core.partnerView}><PartnerDetailPage /></Gate>) },
         { path: 'partners/:id/edit', element: S(<Gate perm={P.core.partnerManage}><PartnerFormPage /></Gate>) },
         { path: 'materials', element: S(<Gate perm={P.mat.view}><MaterialListPage /></Gate>) },
+        { path: 'cost-codes', element: S(<Gate perm={P.est.boqView}><CostCodePage /></Gate>) },
         { path: 'materials/:id', element: S(<Gate perm={P.mat.view}><MaterialDetailPage /></Gate>) },
         { path: 'vendors', element: S(<Gate perm={P.sup.view}><VendorListPage /></Gate>) },
         { path: 'vendors/:id', element: S(<Gate perm={P.sup.view}><VendorDetailPage /></Gate>) },

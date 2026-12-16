@@ -285,7 +285,7 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
             """;
         const string from = """
             FROM fin.ApInvoice i JOIN core.Partner pt ON pt.Id = i.PartnerId JOIN prj.Project p ON p.Id = i.ProjectId LEFT JOIN pur.PurchaseOrder po ON po.Id = i.PoId
-            LEFT JOIN fin.Payable py ON py.ApInvoiceId = i.Id AND py.IsDeleted = 0
+            LEFT JOIN fin.Payable py ON py.ApInvoiceId = i.Id AND py.IsDeleted = 0 LEFT JOIN acp.PaymentClaim pc ON pc.Id = i.PaymentClaimId
             """;
         var p = ScopeSql.Params(scope, userId, new
         {
@@ -295,7 +295,7 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
         var order = q.Sort is null || !InvoiceSorts.ContainsKey(q.Sort) ? "i.InvoiceDate DESC" : q.ResolveSort(InvoiceSorts, "i.Id");
         var items = await QueryAsync<ApInvoiceListItem>($"""
             SELECT i.Id, i.InvoiceSeries, i.InvoiceNo, i.InvoiceDate, i.PartnerId, pt.PartnerName, i.ProjectId, p.ProjectCode, i.PoId, po.PoNo, i.SubtotalAmount,
-                   i.VatAmount, i.TotalAmount, i.DueDate, i.Status, py.Id AS PayableId, py.PayableNo
+                   i.VatAmount, i.TotalAmount, i.DueDate, i.Status, py.Id AS PayableId, py.PayableNo, i.PaymentClaimId, pc.ClaimNo
             {from} WHERE {where} ORDER BY {order}, i.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
             """, p);
         return new PagedResult<ApInvoiceListItem>(items.ToList(), q.Page, q.PageSize, total);
@@ -304,7 +304,7 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
     public Task<ApInvoiceRow?> ApInvoiceAsync(long tenantId, long id, bool forUpdate = false) =>
         FirstAsync<ApInvoiceRow?>($"""
             SELECT i.Id, i.CompanyId, i.InvoiceSeries, i.InvoiceNo, i.InvoiceDate, i.PartnerId, i.ProjectId, i.PoId, i.SubtotalAmount, i.VatAmount, i.TotalAmount,
-                   i.DueDate, i.Status
+                   i.DueDate, i.Status, i.PaymentClaimId, i.ContractId, i.OutsideContract
             FROM fin.ApInvoice i {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} WHERE i.TenantId = @tenantId AND i.Id = @id AND i.IsDeleted = 0
             """, new { tenantId, id });
 
@@ -312,9 +312,11 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
         FirstAsync<ApInvoiceDetail?>($"""
             SELECT i.Id, i.InvoiceSeries, i.InvoiceNo, i.InvoiceDate, i.PartnerId, pt.PartnerName, i.ProjectId, p.ProjectCode, p.ProjectName, i.PoId, po.PoNo,
                    po.SubtotalAmount AS PoSubtotal, i.SubtotalAmount, i.VatAmount, i.TotalAmount, i.DueDate, i.Description, i.Status,
-                   {RowVersionB64("i.RowVersion")} AS RowVersion, i.CreatedAt, py.Id AS PayableId, py.PayableNo, py.PaidAmount AS PayablePaid, py.Status AS PayableStatus
+                   {RowVersionB64("i.RowVersion")} AS RowVersion, i.CreatedAt, py.Id AS PayableId, py.PayableNo, py.PaidAmount AS PayablePaid, py.Status AS PayableStatus,
+                   i.PaymentClaimId, pc.ClaimNo, i.ContractId, c.ContractNo, i.OutsideContract
             FROM fin.ApInvoice i JOIN core.Partner pt ON pt.Id = i.PartnerId JOIN prj.Project p ON p.Id = i.ProjectId LEFT JOIN pur.PurchaseOrder po ON po.Id = i.PoId
             LEFT JOIN fin.Payable py ON py.ApInvoiceId = i.Id AND py.IsDeleted = 0
+            LEFT JOIN acp.PaymentClaim pc ON pc.Id = i.PaymentClaimId LEFT JOIN ctr.Contract c ON c.Id = i.ContractId
             WHERE i.TenantId = @tenantId AND i.Id = @id AND i.IsDeleted = 0
             """, new { tenantId, id });
 
@@ -332,21 +334,42 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
     public Task<long> InsertApInvoiceAsync(long tenantId, long companyId, ApInvoiceInput i, long userId) =>
         ScalarAsync<long>("""
             INSERT fin.ApInvoice(TenantId, CompanyId, InvoiceNo, InvoiceSeries, InvoiceDate, PartnerId, ProjectId, PoId, SubtotalAmount, VatAmount, DueDate,
-                                 Description, Status, CreatedBy)
+                                 Description, Status, CreatedBy, PaymentClaimId, ContractId, OutsideContract)
             OUTPUT inserted.Id
             VALUES (@tenantId, @companyId, @InvoiceNo, @InvoiceSeries, @InvoiceDate, @PartnerId, @ProjectId, @PoId, @SubtotalAmount, @VatAmount, @DueDate,
-                    @Description, N'DRAFT', @userId)
+                    @Description, N'DRAFT', @userId, @PaymentClaimId, @ContractId, @OutsideContract)
             """, new { tenantId, companyId, i.InvoiceNo, i.InvoiceSeries, i.InvoiceDate, i.PartnerId, i.ProjectId, i.PoId, i.SubtotalAmount, i.VatAmount, i.DueDate,
-                i.Description, userId });
+                i.Description, userId, i.PaymentClaimId, i.ContractId, i.OutsideContract });
 
     public async Task<bool> UpdateApInvoiceAsync(long id, ApInvoiceInput i, byte[] rowVersion, long userId) =>
         await ExecAsync("""
             UPDATE fin.ApInvoice SET InvoiceNo = @InvoiceNo, InvoiceSeries = @InvoiceSeries, InvoiceDate = @InvoiceDate, PartnerId = @PartnerId, PoId = @PoId,
                    SubtotalAmount = @SubtotalAmount, VatAmount = @VatAmount, DueDate = @DueDate, Description = @Description,
+                   PaymentClaimId = @PaymentClaimId, ContractId = @ContractId, OutsideContract = @OutsideContract,
                    UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
             WHERE Id = @id AND RowVersion = @rowVersion AND Status = N'DRAFT'
             """, new { id, i.InvoiceNo, i.InvoiceSeries, i.InvoiceDate, i.PartnerId, i.PoId, i.SubtotalAmount, i.VatAmount, i.DueDate, i.Description, rowVersion,
-                userId }) == 1;
+                userId, i.PaymentClaimId, i.ContractId, i.OutsideContract }) == 1;
+
+    public Task<ClaimInvoiceRef?> ClaimForInvoiceAsync(long tenantId, long claimId, long? excludeInvoiceId, bool forUpdate = false) =>
+        FirstAsync<ClaimInvoiceRef?>($"""
+            SELECT pc.Id, pc.CompanyId, pc.ClaimNo, pc.ContractId, c.ContractNo, pc.ProjectId, c.PartnerId, pc.Direction, pc.Status,
+                   pc.GrossAmount - pc.Deductions AS ValueBeforeVat, pc.VatAmount,
+                   ISNULL(x.Subtotal, 0) AS InvoicedSubtotal, ISNULL(x.Vat, 0) AS InvoicedVat
+            FROM acp.PaymentClaim pc {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} JOIN ctr.Contract c ON c.Id = pc.ContractId
+            OUTER APPLY (SELECT SUM(i.SubtotalAmount) AS Subtotal, SUM(i.VatAmount) AS Vat FROM fin.ApInvoice i
+                         WHERE i.PaymentClaimId = pc.Id AND i.IsDeleted = 0 AND i.Status <> N'CANCELLED'
+                           AND (@excludeInvoiceId IS NULL OR i.Id <> @excludeInvoiceId)) x
+            WHERE pc.TenantId = @tenantId AND pc.Id = @claimId AND pc.IsDeleted = 0
+            """, new { tenantId, claimId, excludeInvoiceId });
+
+    public async Task<IReadOnlyList<string>> CostContractsOfPartnerAsync(long tenantId, long companyId, long projectId, long partnerId) =>
+        (await QueryAsync<string>("""
+            SELECT ContractNo FROM ctr.Contract
+            WHERE TenantId = @tenantId AND CompanyId = @companyId AND ProjectId = @projectId AND PartnerId = @partnerId AND Direction = N'COST'
+              AND IsFramework = 0 AND IsDeleted = 0 AND Status NOT IN (N'DRAFT', N'PENDING_APPROVAL', N'CANCELLED')
+            ORDER BY ContractNo
+            """, new { tenantId, companyId, projectId, partnerId })).ToList();
 
     public Task SetApInvoiceStatusAsync(long id, string status, long userId) =>
         ExecAsync("UPDATE fin.ApInvoice SET Status = @status, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id", new { id, status, userId });

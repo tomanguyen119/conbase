@@ -71,20 +71,30 @@ public sealed class ApInvoiceQuery : ListQuery
 }
 public sealed record ApInvoiceListItem(long Id, string? InvoiceSeries, string InvoiceNo, DateOnly InvoiceDate, long PartnerId, string PartnerName, long ProjectId,
     string ProjectCode, long? PoId, string? PoNo, decimal SubtotalAmount, decimal VatAmount, decimal TotalAmount, DateOnly? DueDate, string Status,
-    long? PayableId, string? PayableNo);
+    long? PayableId, string? PayableNo, long? PaymentClaimId = null, string? ClaimNo = null);
 public sealed record ApInvoiceDetail(long Id, string? InvoiceSeries, string InvoiceNo, DateOnly InvoiceDate, long PartnerId, string PartnerName, long ProjectId,
     string ProjectCode, string ProjectName, long? PoId, string? PoNo, decimal? PoSubtotal, decimal SubtotalAmount, decimal VatAmount, decimal TotalAmount,
     DateOnly? DueDate, string? Description, string Status, string RowVersion, DateTime CreatedAt, long? PayableId, string? PayableNo, decimal? PayablePaid,
-    string? PayableStatus)
+    string? PayableStatus, long? PaymentClaimId = null, string? ClaimNo = null, long? ContractId = null, string? ContractNo = null, bool OutsideContract = false)
 {
     /// <summary>Lines as printed on the invoice (empty when the invoice was recorded with totals only).</summary>
     public IReadOnlyList<ApInvoiceLineDto> Lines { get; init; } = [];
 }
-/// <summary>Lines: optional; when given they replace the invoice's lines and must add up to the header. Null or empty = an invoice recorded with totals only.</summary>
+/// <summary>
+/// Lines: optional; when given they replace the invoice's lines and must add up to the header. Null or empty = an invoice recorded with totals only.
+/// PaymentClaimId (V060): the certified subcontractor payment claim this invoice bills – the invoice is then only the claim's tax document (no payable,
+/// no cost of its own). OutsideContract: confirms that an invoice without order or claim, from a partner holding a cost contract on the project, is
+/// for goods / services outside that contract. ContractId is set by the server (from the claim) – any value sent is ignored.
+/// </summary>
 public sealed record ApInvoiceInput(long PartnerId, long ProjectId, long? PoId, string? InvoiceSeries, string InvoiceNo, DateOnly InvoiceDate,
-    decimal SubtotalAmount, decimal VatAmount, DateOnly? DueDate, string? Description, string? RowVersion = null, IReadOnlyList<ApInvoiceLineInput>? Lines = null);
+    decimal SubtotalAmount, decimal VatAmount, DateOnly? DueDate, string? Description, string? RowVersion = null, IReadOnlyList<ApInvoiceLineInput>? Lines = null,
+    long? PaymentClaimId = null, bool OutsideContract = false, long? ContractId = null);
 public sealed record ApInvoiceRow(long Id, long CompanyId, string? InvoiceSeries, string InvoiceNo, DateOnly InvoiceDate, long PartnerId, long ProjectId,
-    long? PoId, decimal SubtotalAmount, decimal VatAmount, decimal TotalAmount, DateOnly? DueDate, string Status);
+    long? PoId, decimal SubtotalAmount, decimal VatAmount, decimal TotalAmount, DateOnly? DueDate, string Status, long? PaymentClaimId, long? ContractId,
+    bool OutsideContract);
+/// <summary>A payment claim as seen by the supplier invoices attached to it. Invoiced*: other invoices of the claim that are not cancelled.</summary>
+public sealed record ClaimInvoiceRef(long Id, long CompanyId, string ClaimNo, long ContractId, string ContractNo, long ProjectId, long PartnerId,
+    string Direction, string Status, decimal ValueBeforeVat, decimal VatAmount, decimal InvoicedSubtotal, decimal InvoicedVat);
 /// <summary>Order as seen by its supplier invoices. DiscountAmount: resolved receipt-discrepancy discounts, which lower what may be invoiced.</summary>
 public sealed record PoInvoiceRef(long Id, long CompanyId, string PoNo, long ProjectId, long PartnerId, string Status, decimal SubtotalAmount, decimal InvoicedSubtotal,
     decimal DiscountAmount)
@@ -166,6 +176,9 @@ public interface IFinanceRepository
     Task<long> InsertApInvoiceAsync(long tenantId, long companyId, ApInvoiceInput i, long userId);
     Task<bool> UpdateApInvoiceAsync(long id, ApInvoiceInput i, byte[] rowVersion, long userId);
     Task SetApInvoiceStatusAsync(long id, string status, long userId);
+    Task<ClaimInvoiceRef?> ClaimForInvoiceAsync(long tenantId, long claimId, long? excludeInvoiceId, bool forUpdate = false);
+    /// <summary>Numbers of the signed cost contracts (not price-list framework contracts) of a partner on a project.</summary>
+    Task<IReadOnlyList<string>> CostContractsOfPartnerAsync(long tenantId, long companyId, long projectId, long partnerId);
     Task<PoInvoiceRef?> PoForInvoiceAsync(long tenantId, long poId, long? excludeInvoiceId, bool forUpdate = false);
     Task<long?> PayableIdOfInvoiceAsync(long invoiceId);
 
@@ -380,6 +393,8 @@ public sealed class DebtService(IFinanceRepository repo, IAcceptanceRepository c
     /// <summary>
     /// Posts a supplier invoice: creates its payable (total incl. VAT). An invoice for a purchase order can never exceed what was ordered (sum of posted
     /// invoices ≤ PO value); its cost already reaches the ledger through stock. An invoice without a PO is a direct project expense and is posted INCURRED.
+    /// An invoice attached to a subcontractor payment claim (V060) creates neither payable nor cost: the acceptance carries the cost and the certified
+    /// claim the payable and input VAT – the invoice is the claim's tax document.
     /// </summary>
     public async Task<ApInvoiceDetail> PostApInvoiceAsync(long id)
     {
@@ -400,6 +415,15 @@ public sealed class DebtService(IFinanceRepository repo, IAcceptanceRepository c
                         $"Tổng hóa đơn ({po.InvoicedSubtotal + inv.SubtotalAmount:N0}) vượt giá trị đơn hàng {po.PoNo} ({po.InvoiceableSubtotal:N0}" +
                         (po.DiscountAmount > 0 ? $", đã trừ giảm giá {po.DiscountAmount:N0} theo biên bản sai lệch" : "") + ") – không thể thanh toán trùng.");
             }
+            if (inv.PaymentClaimId is { } claimId)
+            {
+                var claim = (await repo.ClaimForInvoiceAsync(me.TenantId, claimId, id, forUpdate: true))!;
+                CheckClaimInvoice(claim, inv.SubtotalAmount, inv.VatAmount);
+                await repo.SetApInvoiceStatusAsync(id, "POSTED", me.UserId);
+                await audit.WriteAsync("POST", "fin.ApInvoice", id, new { inv.Status }, new { Status = "POSTED", claimId, claim.ClaimNo });
+                return;
+            }
+            await CheckOutsideContractAsync(inv.ProjectId, inv.PartnerId, inv.PoId, inv.OutsideContract);
             var no = await numbering.NextAsync("PAYABLE", "CNPT");
             var invoiceLabel = string.IsNullOrEmpty(inv.InvoiceSeries) ? inv.InvoiceNo : $"{inv.InvoiceSeries}/{inv.InvoiceNo}";
             var payableId = await repo.InsertPayableAsync(me.TenantId, me.CompanyId, no, new PayableNew(inv.PartnerId, inv.ProjectId, null, "AP_INVOICE", inv.Id, null,
@@ -427,7 +451,7 @@ public sealed class DebtService(IFinanceRepository repo, IAcceptanceRepository c
                 var payableId = await repo.PayableIdOfInvoiceAsync(id);
                 if (payableId is { } pid && !await repo.CancelPayableAsync(pid, me.UserId))
                     throw new BusinessRuleException("PAYABLE_IN_USE", "Công nợ của hóa đơn đã được lên kế hoạch chi hoặc thanh toán – không thể hủy hóa đơn.");
-                if (inv.PoId is null) await ledger.ReverseAsync(me.CompanyId, Ledger.SourceInvoice, id, $"Hủy hóa đơn {inv.InvoiceNo}: {why}");
+                if (inv.PoId is null && inv.PaymentClaimId is null) await ledger.ReverseAsync(me.CompanyId, Ledger.SourceInvoice, id, $"Hủy hóa đơn {inv.InvoiceNo}: {why}");
             }
             await repo.SetApInvoiceStatusAsync(id, "CANCELLED", me.UserId);
             await audit.WriteAsync("CANCEL", "fin.ApInvoice", id, new { inv.Status }, new { Status = "CANCELLED", reason = why });
@@ -505,7 +529,55 @@ public sealed class DebtService(IFinanceRepository repo, IAcceptanceRepository c
                 throw new BusinessRuleException("INVOICE_EXCEEDS_PO", $"Tổng hóa đơn vượt giá trị đơn hàng {po.PoNo} ({po.InvoiceableSubtotal:N0}" +
                     (po.DiscountAmount > 0 ? $", đã trừ giảm giá {po.DiscountAmount:N0} theo biên bản sai lệch" : "") + ").");
         }
-        return i with { InvoiceNo = no, InvoiceSeries = series, Description = AdminService.Optional(i.Description, "description", 1000) };
+        long? contractId = null;
+        if (i.PaymentClaimId is { } claimId)
+        {
+            if (i.PoId is not null) throw ValidationException.For("paymentClaimId", "Hóa đơn chỉ gắn với đơn hàng hoặc hồ sơ thanh toán, không cả hai.");
+            var claim = await repo.ClaimForInvoiceAsync(me.TenantId, claimId, id);
+            if (claim is null || claim.CompanyId != me.CompanyId) throw ValidationException.For("paymentClaimId", "Hồ sơ thanh toán không tồn tại.");
+            if (claim.Direction != "PAYABLE") throw ValidationException.For("paymentClaimId", "Chỉ gắn hóa đơn mua vào với hồ sơ thanh toán cho thầu phụ / nhà cung cấp.");
+            if (claim.ProjectId != i.ProjectId || claim.PartnerId != i.PartnerId)
+                throw ValidationException.For("paymentClaimId", $"Hóa đơn phải cùng dự án và cùng đối tác với hồ sơ {claim.ClaimNo} (hợp đồng {claim.ContractNo}).");
+            CheckClaimInvoice(claim, i.SubtotalAmount, i.VatAmount);
+            contractId = claim.ContractId;
+        }
+        else if (i.PoId is null)
+            await CheckOutsideContractAsync(i.ProjectId, i.PartnerId, null, i.OutsideContract);
+        return i with
+        {
+            InvoiceNo = no, InvoiceSeries = series, Description = AdminService.Optional(i.Description, "description", 1000), ContractId = contractId,
+            OutsideContract = i.PoId is null && i.PaymentClaimId is null && i.OutsideContract,
+        };
+    }
+
+    /// <summary>
+    /// An invoice of a certified claim bills (part of) that claim: the claim is approved, and the invoices of the claim never exceed its value before VAT
+    /// (gross − deductions) nor its VAT – the claim already carries the payable and the input VAT.
+    /// </summary>
+    private static void CheckClaimInvoice(ClaimInvoiceRef claim, decimal subtotal, decimal vat)
+    {
+        if (claim.Status != "CERTIFIED")
+            throw new BusinessRuleException("CLAIM_NOT_CERTIFIED", $"Hồ sơ thanh toán {claim.ClaimNo} chưa được duyệt – chỉ gắn hóa đơn với hồ sơ đã duyệt.");
+        if (claim.InvoicedSubtotal + subtotal > claim.ValueBeforeVat)
+            throw new BusinessRuleException("INVOICE_EXCEEDS_CLAIM",
+                $"Tổng tiền hàng của các hóa đơn ({claim.InvoicedSubtotal + subtotal:N0}) vượt giá trị hồ sơ {claim.ClaimNo} trước thuế ({claim.ValueBeforeVat:N0}).");
+        if (claim.InvoicedVat + vat > claim.VatAmount)
+            throw new BusinessRuleException("INVOICE_EXCEEDS_CLAIM",
+                $"Tổng tiền thuế của các hóa đơn ({claim.InvoicedVat + vat:N0}) vượt tiền thuế của hồ sơ {claim.ClaimNo} ({claim.VatAmount:N0}).");
+    }
+
+    /// <summary>
+    /// An invoice without order or claim is a direct project cost. When its partner holds a cost contract on the project, the work of that contract is
+    /// already a cost through its acceptances: the invoice must either be attached to the contract's payment claim, or be confirmed as outside the contract.
+    /// </summary>
+    private async Task CheckOutsideContractAsync(long projectId, long partnerId, long? poId, bool outsideContract)
+    {
+        if (poId is not null || outsideContract) return;
+        var contractNos = await repo.CostContractsOfPartnerAsync(me.TenantId, me.CompanyId, projectId, partnerId);
+        if (contractNos.Count > 0)
+            throw new BusinessRuleException("INVOICE_UNDER_CONTRACT",
+                $"Đối tác có hợp đồng {string.Join(", ", contractNos)} trên dự án này. Hóa đơn của hợp đồng phải gắn với hồ sơ thanh toán để không tính chi phí hai lần; " +
+                "nếu hóa đơn là hàng hóa / dịch vụ ngoài hợp đồng, đánh dấu \"Ngoài hợp đồng\".");
     }
 }
 

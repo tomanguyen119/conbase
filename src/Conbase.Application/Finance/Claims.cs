@@ -15,6 +15,8 @@ public sealed class ClaimQuery : ListQuery
     public string? Direction { get; set; }
     /// <summary>INVESTOR, MAIN_CONTRACTOR, SUBCONTRACT, SUPPLY, SERVICE or EQUIPMENT_RENTAL: one module's claims (e.g. subcontractors only).</summary>
     public string? ContractType { get; set; }
+    /// <summary>Claims of one partner's contracts (e.g. the certified claims a supplier invoice can be attached to).</summary>
+    public long? PartnerId { get; set; }
 }
 
 public sealed record ClaimListItem(long Id, string ClaimNo, long ContractId, string ContractNo, long ProjectId, string ProjectCode, string PartnerName,
