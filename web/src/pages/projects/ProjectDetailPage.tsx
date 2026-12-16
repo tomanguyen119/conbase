@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarDays, Edit3, MapPin, Send, Trash2, UserPlus, Upload, X, Building2, UserRound } from 'lucide-react';
-import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, IconButton, Input, Modal, PageLoader, ProgressBar, Select, Tabs, toast } from '../../design-system';
+import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, IconButton, Input, Modal, PageLoader, ProgressBar, Select, GroupedTabs, groupedTabLabelId, toast } from '../../design-system';
 import { PageHeader } from '../../components/PageHeader';
 import { ProjectStatusBadge } from '../../components/StatusBadge';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -30,6 +30,7 @@ import { adminApi, projectApi, workflowApi } from '../../services/api';
 import { HttpError } from '../../services/http';
 import { useCrumb } from '../../stores/breadcrumbStore';
 import type { ProjectDetail } from '../../types/api';
+import { projectTabGroups } from '../../modules/projects/projectTabs';
 import { P } from '../../types/permissions';
 import { fmtDate, fmtDateTime, fmtMoney, fmtPercent } from '../../utils/format';
 import { projectRoles, projectStatus, projectTransitions } from '../../utils/labels';
@@ -178,7 +179,7 @@ export default function ProjectDetailPage() {
   const nav = useNavigate();
   const qc = useQueryClient();
   const [sp, setSp] = useSearchParams();
-  const tab = sp.get('tab') ?? 'overview';
+  const requestedTab = sp.get('tab') ?? 'overview';
   const q = useQuery({ queryKey: ['project', id], queryFn: () => projectApi.get(id), enabled: Number.isFinite(id) });
   const [submitOpen, setSubmitOpen] = useState(false);
   const [statusTo, setStatusTo] = useState<string | null>(null);
@@ -207,6 +208,9 @@ export default function ProjectDetailPage() {
   const refresh = () => { qc.invalidateQueries({ queryKey: ['project', id] }); qc.invalidateQueries({ queryKey: ['projects'] }); qc.invalidateQueries({ queryKey: ['dashboard'] }); qc.invalidateQueries({ queryKey: ['wf-doc'] }); };
   const transitions = projectTransitions[p.status] ?? [];
   const needsReason = (s: string) => s === 'CANCELLED' || s === 'ON_HOLD';
+  const groups = projectTabGroups(p, { canIntel, canBoq, canRfq, canPur, canCtr, canLedger, canFinance, canProfit, canCashflow, canStock, canBim, canBmk, canEsg, canCpt });
+  // A tab the user cannot open (old link, permission removed) falls back to the overview.
+  const tab = groups.some(g => g.items.some(t => t.key === requestedTab)) ? requestedTab : 'overview';
 
   return (
     <>
@@ -228,14 +232,9 @@ export default function ProjectDetailPage() {
         </>} />
 
       <div className="mb-4">
-        <Tabs idPrefix="prj" value={tab} onChange={k => setSp(s => { s.set('tab', k); return s; }, { replace: true })}
-          items={[{ key: 'overview', label: 'Tổng quan' }, ...(canIntel ? [{ key: 'intel', label: 'Tổng hợp 360' }] : []), { key: 'members', label: 'Thành viên', count: p.members.filter(m => m.isActive).length }, { key: 'documents', label: 'Tài liệu', count: p.links.documents },
-            ...(canBoq ? [{ key: 'boq', label: 'BOQ & dự toán' }] : []), ...(canRfq ? [{ key: 'rfq', label: 'Báo giá' }] : []),
-            ...(canPur ? [{ key: 'purchasing', label: 'Mua hàng' }] : []), ...(canCtr ? [{ key: 'contracts', label: 'Hợp đồng' }] : []), ...(canLedger ? [{ key: 'cost', label: 'Chi phí' }] : []), ...(canFinance ? [{ key: 'finance', label: 'Ngân sách & báo cáo' }] : []), ...(canProfit ? [{ key: 'profit', label: 'Lợi nhuận' }] : []), ...(canCashflow ? [{ key: 'cashflow', label: 'Dòng tiền' }] : []),
-            { key: 'field', label: 'Hiện trường' }, { key: 'progress', label: 'Tiến độ' }, { key: 'diary', label: 'Nhật ký' }, { key: 'quality', label: 'Chất lượng' }, { key: 'safety', label: 'An toàn' },
-            ...(canStock ? [{ key: 'warehouse', label: 'Kho' }] : []), ...(canBim ? [{ key: 'bim', label: 'BIM / Digital Twin' }] : []), ...(canBmk ? [{ key: 'benchmark', label: 'Benchmark' }] : []), ...(canEsg ? [{ key: 'carbon', label: 'Carbon' }] : []), ...(canCpt ? [{ key: 'client-portal', label: 'Cổng CĐT' }] : []), { key: 'approval', label: 'Phê duyệt' }]} />
+        <GroupedTabs idPrefix="prj" label="Các mục của dự án" groups={groups} value={tab} onChange={k => setSp(s => { s.set('tab', k); return s; }, { replace: true })} />
       </div>
-      <div role="tabpanel" id={`prj-panel-${tab}`} aria-labelledby={`prj-${tab}`}>
+      <div role="tabpanel" id={`prj-panel-${tab}`} aria-labelledby={groupedTabLabelId(groups, tab, 'prj')}>
         {tab === 'overview' && <Overview p={p} />}
         {tab === 'intel' && canIntel && <ProjectIntelTab projectId={p.id} />}
         {tab === 'members' && <Members p={p} />}

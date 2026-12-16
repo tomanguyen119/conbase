@@ -11,7 +11,7 @@
 | Font | Inter (variable, đóng gói cục bộ) |
 | Breakpoint | `<640` di động · `640–1023` tablet · `≥1024` desktop · `≥1440` màn hình rộng |
 
-Thành phần: Button, IconButton, Field (nhãn + gợi ý + lỗi gắn `aria-describedby`/`aria-invalid` qua context), Input, Select, Textarea, Checkbox, Badge, Card, Modal (bẫy focus, Esc, trả focus; dạng bottom-sheet trên di động), Tabs (WAI-ARIA, phím mũi tên), Toast, EmptyState/ErrorState, Skeleton, ProgressBar.
+Thành phần: Button, IconButton, Field (nhãn + gợi ý + lỗi gắn `aria-describedby`/`aria-invalid` qua context), Input, Select, Textarea, Checkbox, Badge, Card, Modal (bẫy focus, Esc, trả focus; dạng bottom-sheet trên di động), Tabs (WAI-ARIA, phím mũi tên / Home / End; khi không đủ chỗ – cả trên desktop – hiện nút cuộn ‹ › và làm mờ phía bị che, tự cuộn tới tab đang chọn), GroupedTabs (hai tầng: nhóm → mục, cho trang nhiều mục), Toast, EmptyState/ErrorState, Skeleton, ProgressBar.
 Thành phần nghiệp vụ: **DataTable** phân trang/sắp xếp phía server, tự chuyển thành **thẻ** dưới 1024px; PartnerPicker (combobox tìm kiếm server); ConfirmDialog (lý do bắt buộc); Can/useCan (ẩn hành động theo quyền).
 
 Khả năng truy cập (WCAG 2.2 AA): tương phản màu theo bảng trên, vùng chạm ≥ 40–44px, link “Bỏ qua tới nội dung”, focus ring rõ, `prefers-reduced-motion`, bảng có `caption`/`aria-sort`, biểu đồ có mô tả văn bản + bảng số liệu tương đương.
@@ -60,7 +60,7 @@ Khả năng truy cập (WCAG 2.2 AA): tương phản màu theo bảng trên, vù
 | `/` | Bảng điều khiển: chờ tôi duyệt (quá hạn SLA), dự án đang thi công, tổng giá trị HĐ/ngân sách, dự án chậm; biểu đồ theo trạng thái; danh sách cần chú ý | đăng nhập (phần dự án cần `prj.project.view`) |
 | `/projects` | Danh sách dự án + lọc + xuất Excel | `prj.project.view` |
 | `/projects/new`, `/projects/:id/edit` | Form dự án (chủ đầu tư, tiền tệ, ngân sách, ngày, chi nhánh, QLDA) | `prj.project.create` / `update` |
-| `/projects/:id` | Chi tiết: Tổng quan (giá trị, tiến độ, dữ liệu liên kết các phân hệ) · Thành viên · Tài liệu · Phê duyệt; trình kích hoạt, chuyển trạng thái, xóa | `prj.project.view` (+ hành động theo quyền) |
+| `/projects/:id` | Chi tiết, các mục xếp **hai tầng**: hàng nhóm *Chung* (Tổng quan, Tổng hợp 360, Thành viên, Tài liệu, Phê duyệt) · *Thương mại* (BOQ & dự toán, Báo giá, Mua hàng, Hợp đồng) · *Tài chính* (Chi phí, Ngân sách & báo cáo, Lợi nhuận, Dòng tiền) · *Thi công* (Hiện trường, Tiến độ, Nhật ký, Chất lượng, An toàn, Kho) · *Mở rộng* (BIM, Benchmark, Carbon, Cổng CĐT), dưới là các mục của nhóm đang chọn. Chỉ hiện mục và nhóm người dùng có quyền; đổi nhóm mở lại mục đã dùng gần nhất trong nhóm; đường dẫn `?tab=` giữ nguyên như trước, tab không được phép → Tổng quan. Trình kích hoạt, chuyển trạng thái, xóa | `prj.project.view` (+ hành động theo quyền) |
 | `/partners`, `/partners/new`, `/partners/:id[/edit]` | Đối tác: danh sách/lọc vai trò, form, người liên hệ, tài khoản ngân hàng | `core.partner.view` / `manage` |
 | `/approvals` | Hộp phê duyệt (chờ duyệt / đã xử lý), tuyến duyệt + lịch sử, Duyệt/Trả lại/Từ chối | đăng nhập |
 | `/documents` | Kho tài liệu, tải lên (kéo thả), phiên bản, tải xuống | `doc.document.view` |

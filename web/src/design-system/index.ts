@@ -7,6 +7,7 @@ export * from './Feedback';
 export * from './Modal';
 export * from './Spinner';
 export * from './Tabs';
+export * from './tabsModel';
 export * from './Toast';
 export * from './toastStore';
 export * from './cx';
