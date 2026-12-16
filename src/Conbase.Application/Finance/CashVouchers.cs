@@ -37,7 +37,7 @@ public sealed class CashVoucherQuery : ListQuery
 
 public sealed record CashVoucherListItem(long Id, string VoucherNo, DateOnly VoucherDate, string Direction, string Category, long BankAccountId,
     string BankAccountCode, long? TargetAccountId, string? TargetAccountCode, decimal Amount, long? PartnerId, string? PartnerName, string? PersonName,
-    string? Reference, string Description, string Status);
+    string? Reference, string Description, string Status, decimal? TargetAmount = null);
 
 /// <summary>Posted vouchers of the filter (cancelled ones excluded from the amounts). A transfer counts as money out of its source account only.</summary>
 public sealed record CashVoucherSummary(int InCount, decimal InAmount, int OutCount, decimal OutAmount, int TransferCount, decimal TransferAmount,
@@ -51,7 +51,7 @@ public sealed record CashVoucherDetail(long Id, string VoucherNo, DateOnly Vouch
     string? TargetBankName, string? TargetAccountType, decimal Amount, long? PartnerId, string? PartnerName, string? PartnerTaxCode, string? PartnerAddress,
     string? PersonName, string? Reference, string Description, string? OriginalDocs, string Status, string? CancelReason, DateTime? CancelledAt,
     string? CancelledByName, DateTime CreatedAt, string? CreatedByName, string CompanyName, string? CompanyTaxCode, string? CompanyAddress,
-    string CurrencyCode)
+    string CurrencyCode, decimal? TargetAmount = null, string? TargetCurrencyCode = null)
 {
     public IReadOnlyList<CashVoucherTxnDto> Transactions { get; init; } = [];
     /// <summary>Parts of the payment charged to projects (V044); the rest is a company-level cost.</summary>
@@ -102,13 +102,18 @@ public sealed record CashVoucherInput(string Direction, string Category, long Ba
     /// OTHER_OUT of its cost; the amount may not exceed what is still outstanding.
     /// </summary>
     public long? EquipmentDisposalId { get; init; }
+    /// <summary>
+    /// A transfer to an account of another currency (V058, mua / bán ngoại tệ): the amount received on the target account, in its currency (whole
+    /// đồng for VND, at most 2 decimals otherwise). Required then, refused otherwise.
+    /// </summary>
+    public decimal? TargetAmount { get; init; }
 }
 
 // persistence
 public sealed record CashVoucherRow(long Id, long CompanyId, string VoucherNo, string Direction, string Category, long BankAccountId, long? TargetAccountId,
     DateOnly VoucherDate, decimal Amount, string Status);
 public sealed record CashVoucherNew(string Direction, string Category, long BankAccountId, long? TargetAccountId, DateOnly VoucherDate, decimal Amount,
-    long? PartnerId, string? PersonName, string? Reference, string Description, string? OriginalDocs);
+    long? PartnerId, string? PersonName, string? Reference, string Description, string? OriginalDocs, decimal? TargetAmount = null);
 public sealed record CashVoucherTxnRow(long Id, long BankAccountId, string Direction, decimal Amount, string Status);
 
 public interface ICashVoucherRepository
@@ -149,6 +154,8 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
     Equipment.IEquipmentRepository equipment)
 {
     public const int MaxAllocationLines = 50;
+    /// <summary>The bookkeeping currency: amounts in it are whole đồng.</summary>
+    public const string BaseCurrencyCode = "VND";
 
     public async Task<PagedResult<CashVoucherListItem>> ListAsync(CashVoucherQuery q)
     {
@@ -210,8 +217,18 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
                 if (a.Status != "ACTIVE") throw new BusinessRuleException("BANK_ACCOUNT_CLOSED", $"Tài khoản {a.AccountCode} đã đóng.");
                 if (date < a.OpeningDate) throw ValidationException.For("voucherDate", $"Ngày trước ngày mở số dư của tài khoản {a.AccountCode}.");
             }
-            if (target is not null && target.CurrencyCode != source.CurrencyCode)
-                throw ValidationException.For("targetAccountId", "Chỉ chuyển giữa hai tài khoản cùng loại tiền.");
+            var cross = target is not null && target.CurrencyCode != source.CurrencyCode;
+            if (cross)
+            {
+                if (input.TargetAmount is not { } ta || ta <= 0)
+                    throw ValidationException.For("targetAmount", $"Nhập số tiền nhận được trên tài khoản {target!.AccountCode} ({target.CurrencyCode}).");
+                var places = target!.CurrencyCode == BaseCurrencyCode ? 0 : 2;
+                if (ta != decimal.Round(ta, places))
+                    throw ValidationException.For("targetAmount", places == 0 ? "Số tiền nhận là số nguyên đồng." : "Số tiền nhận tối đa 2 chữ số thập phân.");
+            }
+            else if (input.TargetAmount is not null)
+                throw ValidationException.For("targetAmount", "Chỉ chuyển giữa hai tài khoản khác loại tiền mới nhập số tiền nhận.");
+            var targetAmount = cross ? input.TargetAmount!.Value : input.Amount;
             if (await admin.IsDateInClosedPeriodAsync(me.TenantId, me.CompanyId, date))
                 throw new BusinessRuleException("PERIOD_CLOSED", $"Ngày {date:dd/MM/yyyy} thuộc kỳ kế toán đã khóa sổ.");
             if (direction == "OUT" && source.Balance - input.Amount < 0)
@@ -257,7 +274,9 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
 
             var sides = new List<(long, string)> { (source.Id, direction) };
             if (target is not null) sides.Add((target.Id, "IN"));
-            var line = input.StatementLineId is { } lineId ? await statementLines.LockAsync(lineId, sides, input.Amount, date, "voucherDate") : null;
+            var line = input.StatementLineId is { } lineId
+                ? await statementLines.LockAsync(lineId, sides, input.Amount, date, "voucherDate", target is null ? null : new Dictionary<long, decimal> { [target.Id] = targetAmount })
+                : null;
             if (line is not null) reference ??= line.Reference;
             if (reference is not null)
                 foreach (var a in accounts.Values)
@@ -266,21 +285,21 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
 
             var no = direction == "IN" ? await numbering.NextAsync("OTHER_RECEIPT", "PTK") : await numbering.NextAsync("OTHER_PAYMENT", "PCK");
             var voucherId = await repo.InsertAsync(me.TenantId, me.CompanyId, no, new CashVoucherNew(direction, category, source.Id, target?.Id, date,
-                input.Amount, partner is null ? null : input.PartnerId, person, reference, description, docs), me.UserId);
+                input.Amount, partner is null ? null : input.PartnerId, person, reference, description, docs, cross ? targetAmount : null), me.UserId);
             var counterparty = person ?? partner?.PartnerName;
             var txnId = await finance.InsertTransactionAsync(me.TenantId, me.CompanyId, new BankTxnNew(source.Id, date, direction, input.Amount,
                 $"{no} – {description}", target is null ? counterparty : $"Chuyển sang {target.AccountCode}", reference ?? no, reference,
                 line is not null && line.BankAccountId == source.Id ? "STATEMENT_IMPORT" : "MANUAL", null, null) { CashVoucherId = voucherId }, me.UserId);
             long? targetTxnId = null;
             if (target is not null)
-                targetTxnId = await finance.InsertTransactionAsync(me.TenantId, me.CompanyId, new BankTxnNew(target.Id, date, "IN", input.Amount,
+                targetTxnId = await finance.InsertTransactionAsync(me.TenantId, me.CompanyId, new BankTxnNew(target.Id, date, "IN", targetAmount,
                     $"{no} – {description}", $"Chuyển từ {source.AccountCode}", reference ?? no, reference,
                     line is not null && line.BankAccountId == target.Id ? "STATEMENT_IMPORT" : "MANUAL", null, null) { CashVoucherId = voucherId }, me.UserId);
             if (line is not null) await statementLines.LinkAsync(line, line.BankAccountId == source.Id ? txnId : targetTxnId!.Value);
             if (count is not null) await counts.SetSettlementAsync(count.Id, voucherId, me.UserId);
             if (disposal is not null) await repo.SetEquipmentDisposalAsync(voucherId, disposal.Id);
             await audit.WriteAsync("CREATE", "pay.CashVoucher", voucherId, null,
-                new { no, direction, category, account = source.AccountCode, target = target?.AccountCode, date, input.Amount, input.PartnerId, reference,
+                new { no, direction, category, account = source.AccountCode, target = target?.AccountCode, date, input.Amount, targetAmount = cross ? targetAmount : (decimal?)null, input.PartnerId, reference,
                       txnId, targetTxnId, statementLineId = line?.Id, cashCountId = count?.Id, equipmentDisposalId = disposal?.Id });
             return voucherId;
         });

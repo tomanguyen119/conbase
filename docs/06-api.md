@@ -394,6 +394,8 @@ Mã lỗi: 422 `NOT_ALLOCATABLE`, `NO_ALLOCATION_BASIS` (không dự án nào c�
 | GET | `/api/gl/reports/account-ledger?accountId=&from=&to=&partnerId=&projectId=` – sổ cái / sổ chi tiết tài khoản (số dư đầu, từng dòng, lũy kế) | `fin.gl.view` |
 
 
+**Chuyển tiền khác loại tiền (V058)**: `POST /api/cash-vouchers` nhận thêm `targetAmount` (số tiền nhận theo loại tiền của tài khoản đích) – bắt buộc khi `category = TRANSFER` và hai tài khoản khác loại tiền, từ chối (400) trong mọi trường hợp khác; danh sách và chi tiết phiếu trả `targetAmount`, chi tiết thêm `targetCurrencyCode`.
+
 **Ngoại tệ (V057)**
 
 | Method | Đường dẫn | Quyền |

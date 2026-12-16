@@ -43,7 +43,8 @@ public sealed class CashVoucherRepository(IDbSession db) : RepositoryBase(db), I
         var order = q.Sort is null || !Sorts.ContainsKey(q.Sort) ? "v.VoucherDate DESC" : q.ResolveSort(Sorts, "v.Id");
         var items = await QueryAsync<CashVoucherListItem>($"""
             SELECT v.Id, v.VoucherNo, v.VoucherDate, v.Direction, v.Category, v.BankAccountId, b.AccountCode AS BankAccountCode, v.TargetAccountId,
-                   tb.AccountCode AS TargetAccountCode, v.Amount, v.PartnerId, pt.PartnerName, v.PersonName, v.Reference, v.Description, v.Status
+                   tb.AccountCode AS TargetAccountCode, v.Amount, v.PartnerId, pt.PartnerName, v.PersonName, v.Reference, v.Description, v.Status,
+                   v.TargetAmount
             {From} WHERE {where} ORDER BY {order}, v.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
             """, p);
         return new PagedResult<CashVoucherListItem>(items.ToList(), q.Page, q.PageSize, total);
@@ -75,9 +76,9 @@ public sealed class CashVoucherRepository(IDbSession db) : RepositoryBase(db), I
                    tb.AccountType AS TargetAccountType, v.Amount, v.PartnerId, pt.PartnerName, pt.TaxCode AS PartnerTaxCode, pt.Address AS PartnerAddress,
                    v.PersonName, v.Reference, v.Description, v.OriginalDocs, v.Status, v.CancelReason, v.CancelledAt, cu.FullName AS CancelledByName,
                    v.CreatedAt, u.FullName AS CreatedByName, co.CompanyName, co.TaxCode AS CompanyTaxCode, co.Address AS CompanyAddress,
-                   cur.CurrencyCode
+                   cur.CurrencyCode, v.TargetAmount, tcur.CurrencyCode AS TargetCurrencyCode
             FROM pay.CashVoucher v JOIN pay.BankAccount b ON b.Id = v.BankAccountId LEFT JOIN pay.BankAccount tb ON tb.Id = v.TargetAccountId
-            JOIN core.Currency cur ON cur.Id = b.CurrencyId
+            JOIN core.Currency cur ON cur.Id = b.CurrencyId LEFT JOIN core.Currency tcur ON tcur.Id = tb.CurrencyId
             LEFT JOIN core.Partner pt ON pt.Id = v.PartnerId JOIN core.Company co ON co.Id = v.CompanyId
             LEFT JOIN core.AppUser u ON u.Id = v.CreatedBy LEFT JOIN core.AppUser cu ON cu.Id = v.CancelledBy
             WHERE v.TenantId = @tenantId AND v.Id = @id AND v.IsDeleted = 0;
@@ -94,12 +95,12 @@ public sealed class CashVoucherRepository(IDbSession db) : RepositoryBase(db), I
     public Task<long> InsertAsync(long tenantId, long companyId, string no, CashVoucherNew v, long userId) =>
         ScalarAsync<long>("""
             INSERT pay.CashVoucher(TenantId, CompanyId, VoucherNo, Direction, Category, BankAccountId, TargetAccountId, VoucherDate, Amount, PartnerId,
-                                   PersonName, Reference, Description, OriginalDocs, Status, CreatedBy)
+                                   PersonName, Reference, Description, OriginalDocs, Status, CreatedBy, TargetAmount)
             OUTPUT inserted.Id
             VALUES (@tenantId, @companyId, @no, @Direction, @Category, @BankAccountId, @TargetAccountId, @VoucherDate, @Amount, @PartnerId, @PersonName,
-                    @Reference, @Description, @OriginalDocs, N'POSTED', @userId)
+                    @Reference, @Description, @OriginalDocs, N'POSTED', @userId, @TargetAmount)
             """, new { tenantId, companyId, no, v.Direction, v.Category, v.BankAccountId, v.TargetAccountId, v.VoucherDate, v.Amount, v.PartnerId,
-                v.PersonName, v.Reference, v.Description, v.OriginalDocs, userId });
+                v.PersonName, v.Reference, v.Description, v.OriginalDocs, userId, v.TargetAmount });
 
     public async Task<IReadOnlyList<CashVoucherTxnRow>> TransactionsAsync(long voucherId) =>
         (await QueryAsync<CashVoucherTxnRow>("""

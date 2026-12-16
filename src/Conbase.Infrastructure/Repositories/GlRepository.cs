@@ -160,17 +160,28 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
           AND {NotPosted("RECEIPT_VOUCHER", "rv.Id", "N'RF' + CAST(f.Id AS nvarchar(18))")}
         UNION ALL
         -- Other receipts / payments by category; a transfer moves money between two own accounts.
+        -- A transfer between a VND and a foreign-currency account (V058) is valued by its VND side; the foreign account keeps its original amount
+        -- (the closing revaluation settles the difference). Two foreign currencies (or no amount received recorded) stay "not convertible".
         SELECT N'CASH_VOUCHER', v.Id, N'POST', v.VoucherDate, v.VoucherNo, LEFT(v.VoucherNo + N' – ' + v.Description, 500),
                x.Role, x.Amount, v.PartnerId, CAST(NULL AS bigint), x.BankId,
-               CAST(CASE WHEN tb.Id IS NOT NULL AND tb.CurrencyId <> b.CurrencyId THEN 1 ELSE 0 END AS bit),
-               CAST(CASE WHEN b.CurrencyId <> @baseCurrencyId THEN b.CurrencyId END AS bigint), CAST(NULL AS decimal(19,4))
+               CAST(CASE WHEN k.IsCross = 1 AND k.Conv = 0 THEN 1 ELSE 0 END AS bit),
+               CAST(CASE WHEN k.Conv = 1 THEN x.CurId WHEN b.CurrencyId <> @baseCurrencyId THEN b.CurrencyId END AS bigint),
+               CAST(CASE WHEN k.Conv = 1 THEN x.Fx END AS decimal(19,4))
         FROM pay.CashVoucher v JOIN pay.BankAccount b ON b.Id = v.BankAccountId LEFT JOIN pay.BankAccount tb ON tb.Id = v.TargetAccountId
+        CROSS APPLY (SELECT CASE WHEN tb.Id IS NOT NULL AND tb.CurrencyId <> b.CurrencyId THEN 1 ELSE 0 END AS IsCross,
+                            CASE WHEN tb.Id IS NOT NULL AND tb.CurrencyId <> b.CurrencyId AND v.TargetAmount IS NOT NULL
+                                  AND (b.CurrencyId = @baseCurrencyId OR tb.CurrencyId = @baseCurrencyId) THEN 1 ELSE 0 END AS Conv,
+                            CASE WHEN b.CurrencyId = @baseCurrencyId THEN v.Amount ELSE v.TargetAmount END AS Vnd) k
         CROSS APPLY (SELECT * FROM (VALUES
-              (CASE WHEN v.Direction = N'IN' THEN 1 END, {BankRole("b")}, v.Amount, b.Id),
-              (CASE WHEN v.Direction = N'IN' THEN 1 END, {InRole}, -v.Amount, CAST(NULL AS bigint)),
-              (CASE WHEN v.Direction = N'OUT' AND v.Category <> N'TRANSFER' THEN 1 END, {OutRole}, v.Amount, CAST(NULL AS bigint)),
-              (CASE WHEN v.Direction = N'OUT' AND v.Category = N'TRANSFER' THEN 1 END, {BankRole("tb")}, v.Amount, tb.Id),
-              (CASE WHEN v.Direction = N'OUT' THEN 1 END, {BankRole("b")}, -v.Amount, b.Id)) r(Ok, Role, Amount, BankId) WHERE r.Ok = 1) x
+              (CASE WHEN v.Direction = N'IN' THEN 1 END, {BankRole("b")}, v.Amount, b.Id, CAST(NULL AS bigint), CAST(NULL AS decimal(19,4))),
+              (CASE WHEN v.Direction = N'IN' THEN 1 END, {InRole}, -v.Amount, CAST(NULL AS bigint), CAST(NULL AS bigint), CAST(NULL AS decimal(19,4))),
+              (CASE WHEN v.Direction = N'OUT' AND v.Category <> N'TRANSFER' THEN 1 END, {OutRole}, v.Amount, CAST(NULL AS bigint), CAST(NULL AS bigint),
+               CAST(NULL AS decimal(19,4))),
+              (CASE WHEN v.Direction = N'OUT' AND v.Category = N'TRANSFER' THEN 1 END, {BankRole("tb")}, CASE WHEN k.Conv = 1 THEN k.Vnd ELSE v.Amount END,
+               tb.Id, CASE WHEN tb.CurrencyId <> @baseCurrencyId THEN tb.CurrencyId END, CASE WHEN tb.CurrencyId <> @baseCurrencyId THEN v.TargetAmount END),
+              (CASE WHEN v.Direction = N'OUT' THEN 1 END, {BankRole("b")}, -CASE WHEN k.Conv = 1 THEN k.Vnd ELSE v.Amount END, b.Id,
+               CASE WHEN b.CurrencyId <> @baseCurrencyId THEN b.CurrencyId END, CASE WHEN b.CurrencyId <> @baseCurrencyId THEN -v.Amount END))
+              r(Ok, Role, Amount, BankId, CurId, Fx) WHERE r.Ok = 1) x
         WHERE v.TenantId = @tenantId AND v.CompanyId = @companyId AND v.IsDeleted = 0 AND v.Status IN (N'POSTED', N'CANCELLED') AND v.VoucherDate >= @start
           AND {NotPosted("CASH_VOUCHER", "v.Id", "N'POST'")}
         UNION ALL

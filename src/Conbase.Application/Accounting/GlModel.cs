@@ -256,7 +256,7 @@ public static class GlPostingRules
             if (lines.Any(l => l.Foreign))
             {
                 issues.Add(Issue(GlIssueCode.Foreign, "Chứng từ ngoại tệ không quy đổi tự động được (phiếu nhập kho theo đơn mua ngoại tệ ghi sổ trước khi có quy đổi giá nhập, "
-                    + "chuyển tiền giữa hai tài khoản khác loại tiền) – kế toán hạch toán thủ công bằng bút toán quy đổi VND."));
+                    + "chuyển tiền giữa hai tài khoản ngoại tệ khác nhau) – kế toán hạch toán thủ công bằng bút toán quy đổi VND."));
                 continue;
             }
             if (lines.Sum(l => l.Amount) != 0)

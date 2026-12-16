@@ -18,7 +18,7 @@ import { Money } from '../../modules/finance/shared';
 import { useActiveBanks, useFinAction } from '../../modules/finance/hooks';
 import { amountInWords } from '../../modules/finance/receiptVouchers';
 import {
-  cashVoucherErrors, categoriesOf, counterpartyOf, isTransfer, payingAccountOf, toInput, type CashVoucherForm,
+  cashVoucherErrors, categoriesOf, counterpartyOf, isCrossCurrency, isTransfer, payingAccountOf, receivingAccountOf, toInput, type CashVoucherForm,
 } from '../../modules/finance/cashVouchers';
 import {
   ALLOCATION_BASES, allocationBasisLabel, allocationErrors, allocationTotal, basisHasPeriod, proposalErrors, ratioPercent, toAllocationLines,
@@ -47,6 +47,7 @@ export interface CashVoucherPrefill {
 
 const emptyForm = (direction: 'IN' | 'OUT', bankAccountId = ''): CashVoucherForm => ({
   direction, category: '', bankAccountId, targetAccountId: '', date: today(), amount: '', partnerId: null, person: '', reference: '', desc: '', docs: '',
+  targetAmount: '',
 });
 
 export function CashVoucherFormDialog({ open, onClose, onSaved, direction = 'OUT', accountId, prefill }: {
@@ -70,16 +71,21 @@ export function CashVoucherFormDialog({ open, onClose, onSaved, direction = 'OUT
   const list = banks.data ?? [];
   const main = list.find(b => String(b.id) === f.bankAccountId);
   const paying = list.find(b => String(b.id) === payingAccountOf(f));
+  const receiving = list.find(b => String(b.id) === receivingAccountOf(f));
   const transfer = isTransfer(f);
+  const currencies = { from: paying?.currencyCode, to: receiving?.currencyCode };
+  const cross = isCrossCurrency(f, currencies);
+  // A transfer received, recorded from the receiving account's statement line: across currencies the line is the amount received.
+  const lineOnReceiving = fromLine && transfer && f.direction === 'IN';
   const set = (p: Partial<CashVoucherForm>, keys: string[] = []) => {
     setF(x => ({ ...x, ...p }));
     setErrs(e => Object.fromEntries(Object.entries(e).filter(([k]) => !keys.includes(k))));
   };
   const save = () => {
-    const fe = cashVoucherErrors(f, today(), paying?.balance);
+    const fe = cashVoucherErrors(f, today(), paying?.balance, currencies);
     setErrs(fe);
     if (Object.keys(fe).length) return;
-    void a.run(() => cashVoucherApi.create({ ...toInput(f, parseNumber(f.amount)!), statementLineId: prefill?.statementLineId ?? null,
+    void a.run(() => cashVoucherApi.create({ ...toInput(f, parseNumber(f.amount)!, cross ? parseNumber(f.targetAmount ?? '') : null), statementLineId: prefill?.statementLineId ?? null,
       cashCountId: prefill?.cashCountId ?? null, equipmentDisposalId: prefill?.equipmentDisposalId ?? null }),
       f.direction === 'IN' && !transfer ? 'Đã lập phiếu thu khác.' : transfer ? 'Đã ghi chuyển tiền nội bộ.' : 'Đã lập phiếu chi khác.')
       .then(x => x && onSaved?.(x));
@@ -116,9 +122,15 @@ export function CashVoucherFormDialog({ open, onClose, onSaved, direction = 'OUT
         {transfer ? (
           <Field label={isIn ? 'Chuyển từ tài khoản / quỹ' : 'Chuyển đến tài khoản / quỹ'} required error={errs.targetAccountId}
             hint={isIn && paying ? `Số dư ${fmtMoney(paying.balance)}` : undefined}>
-            <Select value={f.targetAccountId} invalid={!!errs.targetAccountId} onChange={e => set({ targetAccountId: e.target.value }, ['targetAccountId', 'amount'])}>
+            <Select value={f.targetAccountId} invalid={!!errs.targetAccountId} onChange={e => {
+              const other = list.find(b => String(b.id) === e.target.value);
+              const nowCross = !!other && !!main && other.currencyCode !== main.currencyCode;
+              // recorded from the receiving account's line: the line amount is what was received when the currencies differ
+              const amounts = lineOnReceiving && prefill ? (nowCross ? { amount: '', targetAmount: String(prefill.amount) } : { amount: String(prefill.amount), targetAmount: '' }) : {};
+              set({ targetAccountId: e.target.value, ...amounts }, ['targetAccountId', 'amount', 'targetAmount']);
+            }}>
               <option value="">Chọn tài khoản…</option>
-              {list.filter(b => String(b.id) !== f.bankAccountId && (!main || b.currencyCode === main.currencyCode)).map(b => <option key={b.id} value={b.id}>{accountLabel(b)}</option>)}
+              {list.filter(b => String(b.id) !== f.bankAccountId).map(b => <option key={b.id} value={b.id}>{accountLabel(b)}{main && b.currencyCode !== main.currencyCode ? ` (${b.currencyCode})` : ''}</option>)}
             </Select>
           </Field>
         ) : (
@@ -129,9 +141,15 @@ export function CashVoucherFormDialog({ open, onClose, onSaved, direction = 'OUT
         <Field label="Ngày chứng từ" required error={errs.voucherDate}>
           <Input type="date" max={today()} value={f.date} disabled={fromLine} invalid={!!errs.voucherDate} onChange={e => set({ date: e.target.value }, ['voucherDate'])} />
         </Field>
-        <Field label="Số tiền" required error={errs.amount}>
-          <Input inputMode="numeric" value={f.amount} disabled={fromLine} invalid={!!errs.amount} onChange={e => set({ amount: e.target.value }, ['amount'])} />
+        <Field label={cross ? `Số tiền chuyển đi (${currencies.from})` : 'Số tiền'} required error={errs.amount}>
+          <Input inputMode="numeric" value={f.amount} disabled={fromLine && !(lineOnReceiving && cross)} invalid={!!errs.amount} onChange={e => set({ amount: e.target.value }, ['amount'])} />
         </Field>
+        {cross && (
+          <Field label={`Số tiền nhận (${currencies.to})`} required error={errs.targetAmount}
+            hint="Mua / bán ngoại tệ: sổ cái lấy giá trị theo phía VND; tài khoản ngoại tệ giữ số nguyên tệ, chênh lệch tỷ giá ghi khi kết chuyển cuối kỳ.">
+            <Input inputMode="decimal" value={f.targetAmount ?? ''} disabled={lineOnReceiving} invalid={!!errs.targetAmount} onChange={e => set({ targetAmount: e.target.value }, ['targetAmount'])} />
+          </Field>
+        )}
         {!transfer && (
           <Field label="Đối tác" hint="Không bắt buộc – ngân hàng cho vay, cơ quan thuế, nhà cung cấp nhận ký quỹ…" className="sm:col-span-2">
             <PartnerPicker value={f.partnerId} valueLabel={partner} onChange={(id, l) => { set({ partnerId: id }); setPartner(l); }} />
@@ -254,6 +272,7 @@ export function CashVoucherDetailPage() {
         <Info label="Ngày chứng từ">{fmtDate(v.voucherDate)}</Info>
         <Info label={transfer ? 'Chuyển từ' : v.direction === 'IN' ? 'Tài khoản / quỹ nhận' : 'Tài khoản / quỹ chi'}>
           <Link to={`/bank-accounts/${v.bankAccountId}`} className="text-primary hover:underline">{v.bankAccountCode}</Link>{v.accountType === 'CASH' ? ' · Quỹ tiền mặt' : ` · ${v.bankName} ${v.bankAccountNo}`}</Info>
+        {v.targetAmount != null && <Info label="Số tiền nhận"><Money v={v.targetAmount} currency={v.targetCurrencyCode ?? undefined} strong /></Info>}
         {transfer && v.targetAccountId && <Info label="Chuyển đến"><Link to={`/bank-accounts/${v.targetAccountId}`} className="text-primary hover:underline">{v.targetAccountCode}</Link>
           {v.targetAccountType === 'CASH' ? ' · Quỹ tiền mặt' : ` · ${v.targetBankName}`}</Info>}
         {!transfer && <Info label={v.direction === 'IN' ? 'Người nộp tiền' : 'Người nhận tiền'}>{v.personName ?? '—'}</Info>}

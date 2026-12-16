@@ -362,6 +362,8 @@ export interface CashVoucherListItem {
   id: number; voucherNo: string; voucherDate: string; direction: string; category: string; bankAccountId: number; bankAccountCode: string;
   targetAccountId: number | null; targetAccountCode: string | null; amount: number; partnerId: number | null; partnerName: string | null;
   personName: string | null; reference: string | null; description: string; status: string;
+  /** Amount received on the target account of a transfer across currencies (V058), in its currency. */
+  targetAmount?: number | null;
 }
 export interface CashVoucherSummary {
   inCount: number; inAmount: number; outCount: number; outAmount: number; transferCount: number; transferAmount: number; cancelled: number;
@@ -380,6 +382,8 @@ export interface CashVoucherDetail {
   equipmentDisposalId: number | null; equipmentDisposalNo: string | null; equipmentId: number | null; equipmentCode: string | null;
   /** How the allocation was worked out (V050): MANUAL / PERCENT / COST / REVENUE / CONTRACT_VALUE; null = not allocated or allocated before V050. */
   allocationBasis: string | null; allocationFrom: string | null; allocationTo: string | null;
+  /** Transfer across currencies (V058): the amount received on the target account and its currency. */
+  targetAmount?: number | null; targetCurrencyCode?: string | null;
 }
 /** Part of an other payment (bank fee, loan interest, tax, salary…) charged to a project: posted to the project's actual cost. */
 export interface CashVoucherAllocationDto {
@@ -433,6 +437,8 @@ export interface CashVoucherInput {
   statementLineId?: number | null; cashCountId?: number | null;
   /** Collects the proceeds (IN, ASSET_SALE) or pays the cost (OUT, OTHER_OUT) of this equipment disposal (V051). */
   equipmentDisposalId?: number | null;
+  /** Transfer to an account of another currency (V058): the amount received, in that account's currency. */
+  targetAmount?: number | null;
 }
 
 /** Contract liquidation minutes (V046): figures from the final settlement, parties from the company and the contract's partner. */

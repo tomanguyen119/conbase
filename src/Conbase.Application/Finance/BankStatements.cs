@@ -127,9 +127,11 @@ public sealed class StatementLineLink(IBankStatementRepository repo, ICurrentUse
     /// <summary>
     /// The line, locked; it must be UNMATCHED and belong to one of the (account, direction) <paramref name="sides"/> of the document – a transfer
     /// between own accounts may be recorded from the OUT line of the source account or from the IN line of the target account.
+    /// <paramref name="amountByAccount"/>: the amount on a given account when it differs from <paramref name="amount"/> (a transfer to an account of
+    /// another currency, V058).
     /// </summary>
     public async Task<StatementLineRow> LockAsync(long lineId, IReadOnlyList<(long AccountId, string Direction)> sides, decimal amount, DateOnly date,
-        string dateField)
+        string dateField, IReadOnlyDictionary<long, decimal>? amountByAccount = null)
     {
         var line = await repo.LineAsync(me.TenantId, lineId, forUpdate: true);
         if (line is null || line.CompanyId != me.CompanyId) throw new NotFoundException("Dòng sao kê", lineId);
@@ -137,6 +139,7 @@ public sealed class StatementLineLink(IBankStatementRepository repo, ICurrentUse
             throw new BusinessRuleException("STATEMENT_LINE_RESOLVED", "Dòng sao kê đã được ghép hoặc bỏ qua.");
         if (!sides.Any(x => x.AccountId == line.BankAccountId)) throw ValidationException.For("bankAccountId", "Tài khoản khác tài khoản của sao kê.");
         if (!sides.Contains((line.BankAccountId, line.Direction))) throw ValidationException.For("statementLineId", "Chiều tiền khác dòng sao kê.");
+        if (amountByAccount is not null && amountByAccount.TryGetValue(line.BankAccountId, out var own)) amount = own;
         if (line.Amount != amount) throw ValidationException.For("amount", $"Số tiền phải bằng số tiền trên sao kê ({line.Amount:N0}).");
         if (line.TxnDate != date) throw ValidationException.For(dateField, $"Ngày phải bằng ngày trên sao kê ({line.TxnDate:dd/MM/yyyy}).");
         return line;
