@@ -627,6 +627,12 @@ Tài khoản có `accountType` = `BANK` (mặc định) hoặc `CASH` (quỹ ti�
 | POST | `/api/projects/{id}/cost-forecasts` `{costCodeId, wbsItemId?, method: MANUAL\|REMAINING_QTY, estimateToComplete, remainingQuantity?, unitCost?, note}` (V065: WBS thuộc dự án, đang dùng; REMAINING_QTY: ETC = khối lượng × đơn giá, làm tròn theo loại tiền dự án) | `fin.budget.manage` |
 | POST | `/api/projects/{id}/labor-costs` (lô từ HrOnline) | `fin.cost.import` |
 | GET | V065 `/api/projects/{id}/cost-control` – kiểm soát chi phí theo WBS × mã chi phí: ngân sách hiện hành, cam kết, thực hiện (sau phân bổ V063), đã chi, ETC, EAC, chênh lệch, tiến độ WBS, EV, CPI, `eacBasis`, `overBudget`; tổng; `unphasedBudget`; `months[]` kế hoạch (phân kỳ) – thực hiện theo tháng và lũy kế | `fin.report.view` (+ phạm vi dự án) |
+| GET | V066 `/api/projects/{id}/boq-mapping` – liên kết BOQ thương mại – thi công: phiên bản áp dụng / đang mở / lịch sử, dòng thương mại (giá trị, phát sinh, đã / chưa phân bổ), dòng thi công (WBS), cảnh báo (tính khi đọc). Quyền `est.boq.view` + phạm vi dự án |
+| POST | V066 `/api/projects/{id}/boq-mapping` `{copyCurrent}` – phiên bản nháp mới (trống / chép bản hiện hành sang dòng BOQ mới nhất); 422 `MAPPING_OPEN` khi đã có nháp / chờ duyệt. `est.boq.manage` |
+| GET / PUT | V066 `/api/boq-mappings/{id}` – xem; sửa nháp `{effectiveDate, reason, lines:[{commercialBoqItemId, constructionBoqItemId \| wbsItemId, method: RATIO\|VALUE\|QUANTITY, rate\|value\|quantity, note}], rowVersion}` (≤ 2000 dòng; 400 với danh sách lỗi theo dòng; 409 khi bị sửa đồng thời) |
+| POST | V066 `/api/boq-mappings/{id}/submit` (quy trình BOQ_MAPPING; 422 `MAPPING_EMPTY`), `/cancel` (nháp → hủy) |
+| GET | V066 `/api/projects/{id}/profitability` – lợi nhuận theo WBS / dòng thương mại / hợp đồng doanh thu (doanh thu theo liên kết hiện hành, chi phí từ Kiểm soát chi phí), cảnh báo. `fin.profit.view` |
+| GET | V066 `/api/projects/{id}/change-orders` – phát sinh (cần `ctr.contract.view`), phiên bản BOQ, dự toán, ngân sách (cần `fin.budget.view`), phiên bản liên kết; mới nhất trước. `est.boq.view` |
 | GET | V065 `/api/projects/{id}/cost-control/entries?wbsItemId=&costCodeId=` (0 = không có) – bút toán chi phí sau phân bổ của một ô (≤ 500 dòng mới nhất): ngày, giai đoạn, chứng từ, đối tác, cách phân bổ, số tiền | `fin.ledger.view` |
 | GET | `/api/finance/fiscal-periods`, `/api/finance/cost-codes` (tra cứu cho người dùng tài chính) | `fin.*` tương ứng |
 

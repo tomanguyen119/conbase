@@ -6,7 +6,7 @@ import type {
   EstimateDto, EvaluationInput, ExpiringDocumentDto, GroupDto, LegalDocumentInput, ManualPriceInput, ManufacturerDto, MaterialCatalog, MaterialCodeInput, MaterialDetail,
   MaterialInput, MaterialListItem, OpportunityDetail, OpportunityInput, OpportunityListItem, PipelineStage, PortalRfqDetail, PortalRfqListItem, PriceDto, QuotationInput,
   RfqDetail, RfqInput, RfqListItem, TenderDetail, TenderHistoryDto, TenderInput, TenderListItem, TenderResultsReport, VendorDetail, VendorListItem, VendorProfileInput, VendorRegistrationDto, VendorRegistrationInput,
-  VendorRegistrationReceipt,
+  VendorRegistrationReceipt, BoqMappingDetail, BoqMappingInput, BoqMappingOverview, ChangeOrderRow, Profitability,
 } from '../types/commercial';
 
 export const materialApi = {
@@ -128,6 +128,18 @@ export const boqApi = {
   setCostCodeActive: (id: number, isActive: boolean) => http.post<CostCodeDto[]>(`/api/boqs/cost-codes/${id}/active`, { isActive }),
   removeCostCode: (id: number) => http.del<boolean>(`/api/boqs/cost-codes/${id}`),
   loadDefaultCostCodes: () => http.post<CostCodeDefaultsResult>('/api/boqs/cost-codes/defaults'),
+};
+
+/** V066: commercial ↔ construction BOQ mapping (versions approved by workflow), profit by WBS / commercial line / contract, change orders. */
+export const boqMappingApi = {
+  overview: (projectId: number) => http.get<BoqMappingOverview>(`/api/projects/${projectId}/boq-mapping`),
+  create: (projectId: number, copyCurrent: boolean) => http.post<BoqMappingDetail>(`/api/projects/${projectId}/boq-mapping`, { copyCurrent }),
+  get: (id: number) => http.get<BoqMappingDetail>(`/api/boq-mappings/${id}`),
+  update: (id: number, i: BoqMappingInput) => http.put<BoqMappingDetail>(`/api/boq-mappings/${id}`, i),
+  submit: (id: number) => http.post<BoqMappingDetail>(`/api/boq-mappings/${id}/submit`),
+  cancel: (id: number) => http.post<BoqMappingDetail>(`/api/boq-mappings/${id}/cancel`),
+  profitability: (projectId: number) => http.get<Profitability>(`/api/projects/${projectId}/profitability`),
+  changeOrders: (projectId: number) => http.get<ChangeOrderRow[]>(`/api/projects/${projectId}/change-orders`),
 };
 
 export const estimateApi = {

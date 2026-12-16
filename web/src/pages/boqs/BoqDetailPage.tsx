@@ -8,6 +8,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { MaterialPicker, type MaterialPick } from '../../components/EntityPicker';
 import { useCan } from '../../hooks/usePermission';
 import { boqApi, estimateApi, materialApi } from '../../services/commercialApi';
+import { constructionApi } from '../../services/operationsApi';
 import { HttpError } from '../../services/http';
 import { useAuth } from '../../stores/authStore';
 import { useCrumb } from '../../stores/breadcrumbStore';
@@ -39,11 +40,13 @@ function flatten(items: BoqItemDto[]): Row[] {
   return out;
 }
 
-const emptyItem = { parentItemId: '', itemNo: '', itemType: 'WORK', description: '', specification: '', uomId: '', quantity: '', unitPrice: '', materialId: null as number | null, materialLabel: null as string | null, costCodeId: '', sortOrder: '' };
+const emptyItem = { parentItemId: '', itemNo: '', itemType: 'WORK', description: '', specification: '', uomId: '', quantity: '', unitPrice: '', materialId: null as number | null, materialLabel: null as string | null, costCodeId: '', sortOrder: '', wbsItemId: '' };
 
 function ItemDialog({ boq, item, open, onClose, onSaved }: { boq: BoqDetail; item: BoqItemDto | null; open: boolean; onClose: () => void; onSaved: (b: BoqDetail) => void }) {
   const cat = useQuery({ queryKey: ['material-catalog'], queryFn: materialApi.catalog, staleTime: 300_000, enabled: open });
   const costs = useQuery({ queryKey: ['cost-codes'], queryFn: boqApi.costCodes, staleTime: 300_000, enabled: open });
+  // V066: a line of a project BOQ may carry its WBS item (construction BOQ: how the work is built and costed)
+  const wbs = useQuery({ queryKey: ['wbs-progress', boq.projectId], queryFn: () => constructionApi.progress(boq.projectId!), enabled: open && !!boq.projectId, staleTime: 60_000 });
   const [f, setF] = useState(emptyItem);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -56,6 +59,7 @@ function ItemDialog({ boq, item, open, onClose, onSaved }: { boq: BoqDetail; ite
         parentItemId: item.parentItemId?.toString() ?? '', itemNo: item.itemNo, itemType: item.itemType, description: item.description, specification: item.specification ?? '',
         uomId: item.uomId?.toString() ?? '', quantity: String(item.quantity), unitPrice: String(item.unitPrice), materialId: item.materialId,
         materialLabel: item.materialId ? `${item.materialCode}` : null, costCodeId: item.costCodeId?.toString() ?? '', sortOrder: String(item.sortOrder),
+        wbsItemId: item.wbsItemId?.toString() ?? '',
       } : { ...emptyItem, sortOrder: String((Math.max(0, ...boq.items.map(i => i.sortOrder)) + 10)) });
     }
   }
@@ -67,6 +71,7 @@ function ItemDialog({ boq, item, open, onClose, onSaved }: { boq: BoqDetail; ite
         parentItemId: f.parentItemId ? Number(f.parentItemId) : null, itemNo: f.itemNo.trim(), itemType: f.itemType, description: f.description.trim(), specification: f.specification.trim() || null,
         uomId: section ? null : f.uomId ? Number(f.uomId) : null, quantity: section ? 0 : parseNumber(f.quantity) ?? 0, unitPrice: section ? 0 : parseNumber(f.unitPrice) ?? 0,
         materialId: section ? null : f.materialId, costCodeId: f.costCodeId ? Number(f.costCodeId) : null, sortOrder: Number(f.sortOrder) || 0,
+        wbsItemId: boq.projectId && f.wbsItemId ? Number(f.wbsItemId) : null,
       };
       onSaved(item ? await boqApi.updateItem(boq.id, item.id, body) : await boqApi.addItem(boq.id, body));
       toast.success(item ? 'Đã cập nhật dòng.' : 'Đã thêm dòng.'); onClose();
@@ -101,6 +106,11 @@ function ItemDialog({ boq, item, open, onClose, onSaved }: { boq: BoqDetail; ite
         <Field label="Mã chi phí" className="sm:col-span-3" error={errs.costCodeId}>
           <Select value={f.costCodeId} onChange={e => setF({ ...f, costCodeId: e.target.value })}><option value="">—</option>{costs.data?.filter(c => c.isActive).map(c => <option key={c.id} value={c.id}>{c.costCode} – {c.costName}</option>)}</Select>
         </Field>
+        {boq.projectId && <Field label="Hạng mục WBS" className="sm:col-span-6" error={errs.wbsItemId}
+          hint={boq.boqType === 'CONSTRUCTION' ? 'BOQ thi công: gắn công việc với WBS để lập ngân sách, theo dõi chi phí và lợi nhuận theo công việc.' : undefined}>
+          <Select value={f.wbsItemId} onChange={e => setF({ ...f, wbsItemId: e.target.value })}><option value="">—</option>
+            {wbs.data?.items.filter(w => w.status === 'ACTIVE' || String(w.id) === f.wbsItemId).map(w => <option key={w.id} value={w.id}>{w.wbsCode} – {w.wbsName}</option>)}</Select>
+        </Field>}
         {!section && <p className="self-end text-right text-sm sm:col-span-3">Thành tiền: <b className="tabular-nums">{fmtMoney(q * p)}</b></p>}
       </div>
     </Modal>
@@ -158,6 +168,7 @@ export default function BoqDetailPage() {
   const b = q.data;
   const set = (d: BoqDetail) => { qc.setQueryData(['boq', d.id], d); qc.invalidateQueries({ queryKey: ['boqs'] }); };
   const editable = canManage && b.status === 'DRAFT' && !b.isLocked;
+  const showWbs = b.boqType === 'CONSTRUCTION' || b.items.some(i => i.wbsItemId);
   const decide = async (estId: number, approve: boolean) => {
     try { await (approve ? estimateApi.approve(estId) : estimateApi.reject(estId)); qc.invalidateQueries({ queryKey: ['boq', id] }); toast.success(approve ? 'Đã duyệt dự toán.' : 'Đã từ chối dự toán.'); }
     catch (e) { toast.error(e); }
@@ -192,7 +203,7 @@ export default function BoqDetailPage() {
               <caption className="sr-only">Bảng khối lượng</caption>
               <thead className="bg-slate-50 text-xs uppercase text-ink-muted"><tr>
                 <th className="px-3 py-2">Số hiệu</th><th className="px-3 py-2">Diễn giải</th><th className="px-3 py-2">ĐVT</th><th className="px-3 py-2 text-right">Khối lượng</th>
-                <th className="px-3 py-2 text-right">Đơn giá</th><th className="px-3 py-2 text-right">Thành tiền</th><th className="px-3 py-2">Mã CP</th>{editable && <th className="px-3 py-2"><span className="sr-only">Thao tác</span></th>}</tr></thead>
+                <th className="px-3 py-2 text-right">Đơn giá</th><th className="px-3 py-2 text-right">Thành tiền</th><th className="px-3 py-2">Mã CP</th>{showWbs && <th className="px-3 py-2">WBS</th>}{editable && <th className="px-3 py-2"><span className="sr-only">Thao tác</span></th>}</tr></thead>
               <tbody className="divide-y divide-line">{rows.map(({ item: i, depth, total }) => {
                 const sec = i.itemType === 'SECTION';
                 return (
@@ -206,12 +217,13 @@ export default function BoqDetailPage() {
                     <td className="px-3 py-2 text-right tabular-nums">{sec ? '' : fmtNumber(i.unitPrice)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{fmtNumber(total)}</td>
                     <td className="px-3 py-2 text-xs">{i.costCode ?? ''}</td>
+                    {showWbs && <td className="px-3 py-2 text-xs" title={i.wbsName ?? undefined}>{i.wbsCode ?? ''}</td>}
                     {editable && <td className="whitespace-nowrap px-3 py-2 text-right">
                       <IconButton label={`Sửa ${i.itemNo}`} onClick={() => setItemDlg({ open: true, item: i })}><Edit3 className="h-4 w-4" /></IconButton>
                       <IconButton label={`Xóa ${i.itemNo}`} onClick={() => setRemove(i)}><Trash2 className="h-4 w-4" /></IconButton></td>}
                   </tr>);
               })}</tbody>
-              <tfoot><tr className="border-t-2 border-line font-semibold"><td colSpan={5} className="px-3 py-2 text-right">Tổng chi phí trực tiếp</td><td className="px-3 py-2 text-right tabular-nums">{fmtNumber(b.totalAmount)}</td><td colSpan={editable ? 2 : 1} /></tr></tfoot>
+              <tfoot><tr className="border-t-2 border-line font-semibold"><td colSpan={5} className="px-3 py-2 text-right">Tổng chi phí trực tiếp</td><td className="px-3 py-2 text-right tabular-nums">{fmtNumber(b.totalAmount)}</td><td colSpan={(editable ? 2 : 1) + (showWbs ? 1 : 0)} /></tr></tfoot>
             </table></div>
           )}
         </Card>

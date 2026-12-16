@@ -73,8 +73,9 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
             WHERE b.TenantId = @tenantId AND b.CompanyId = @companyId AND b.Id = @id AND b.IsDeleted = 0;
 
             SELECT i.Id, i.ParentItemId, i.ItemNo, i.ItemType, i.Description, i.Specification, i.UomId, u.UomCode, i.Quantity, i.UnitPrice, i.Amount, i.MaterialId,
-                   m.MaterialCode, i.CostCodeId, cc.CostCode, i.SortOrder
+                   m.MaterialCode, i.CostCodeId, cc.CostCode, i.SortOrder, i.WbsItemId, w.WbsCode, w.WbsName
             FROM est.BoqItem i LEFT JOIN mat.Uom u ON u.Id = i.UomId LEFT JOIN mat.Material m ON m.Id = i.MaterialId LEFT JOIN est.CostCode cc ON cc.Id = i.CostCodeId
+            LEFT JOIN prj.WbsItem w ON w.Id = i.WbsItemId
             WHERE i.BoqId = @id ORDER BY i.SortOrder, i.ItemNo, i.Id;
 
             {EstimateSelect} WHERE e.BoqId = @id AND e.IsDeleted = 0 ORDER BY e.Id DESC;
@@ -136,19 +137,22 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
 
     public Task<long> InsertItemAsync(long tenantId, long boqId, BoqItemInput i, long userId) =>
         ScalarAsync<long>("""
-            INSERT est.BoqItem(TenantId, BoqId, ParentItemId, ItemNo, ItemType, Description, Specification, UomId, Quantity, UnitPrice, MaterialId, CostCodeId, SortOrder, CreatedBy)
+            INSERT est.BoqItem(TenantId, BoqId, ParentItemId, ItemNo, ItemType, Description, Specification, UomId, Quantity, UnitPrice, MaterialId, CostCodeId, SortOrder,
+                WbsItemId, CreatedBy)
             OUTPUT inserted.Id
-            VALUES (@tenantId, @boqId, @ParentItemId, @ItemNo, @ItemType, @Description, @Specification, @UomId, @Quantity, @UnitPrice, @MaterialId, @CostCodeId, @SortOrder, @userId)
+            VALUES (@tenantId, @boqId, @ParentItemId, @ItemNo, @ItemType, @Description, @Specification, @UomId, @Quantity, @UnitPrice, @MaterialId, @CostCodeId, @SortOrder,
+                @WbsItemId, @userId)
             """, new { tenantId, boqId, i.ParentItemId, i.ItemNo, i.ItemType, i.Description, i.Specification, i.UomId, i.Quantity, i.UnitPrice, i.MaterialId, i.CostCodeId,
-                i.SortOrder, userId });
+                i.SortOrder, i.WbsItemId, userId });
 
     public Task UpdateItemAsync(long itemId, BoqItemInput i, long userId) =>
         ExecAsync("""
             UPDATE est.BoqItem SET ParentItemId = @ParentItemId, ItemNo = @ItemNo, ItemType = @ItemType, Description = @Description, Specification = @Specification,
                 UomId = @UomId, Quantity = @Quantity, UnitPrice = @UnitPrice, MaterialId = @MaterialId, CostCodeId = @CostCodeId, SortOrder = @SortOrder,
-                UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+                WbsItemId = @WbsItemId, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
             WHERE Id = @itemId
-            """, new { itemId, i.ParentItemId, i.ItemNo, i.ItemType, i.Description, i.Specification, i.UomId, i.Quantity, i.UnitPrice, i.MaterialId, i.CostCodeId, i.SortOrder, userId });
+            """, new { itemId, i.ParentItemId, i.ItemNo, i.ItemType, i.Description, i.Specification, i.UomId, i.Quantity, i.UnitPrice, i.MaterialId, i.CostCodeId, i.SortOrder,
+                i.WbsItemId, userId });
 
     public async Task<bool> ItemHasChildrenOrUsageAsync(long itemId) =>
         await ScalarAsync<int>("""
@@ -156,6 +160,7 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
                 OR EXISTS (SELECT 1 FROM est.EstimateLine WHERE BoqItemId = @itemId) OR EXISTS (SELECT 1 FROM sub.WorkPackageItem WHERE BoqItemId = @itemId)
                 OR EXISTS (SELECT 1 FROM pur.PurchasePlanLine WHERE BoqItemId = @itemId) OR EXISTS (SELECT 1 FROM pur.PurchaseRequestLine WHERE BoqItemId = @itemId)
                 OR EXISTS (SELECT 1 FROM pur.RfqLine WHERE BoqItemId = @itemId) OR EXISTS (SELECT 1 FROM pur.PurchaseOrderLine WHERE BoqItemId = @itemId)
+                OR EXISTS (SELECT 1 FROM est.BoqMappingLine WHERE CommercialBoqItemId = @itemId OR ConstructionBoqItemId = @itemId)
             THEN 1 ELSE 0 END
             """, new { itemId }) == 1;
 
@@ -163,6 +168,10 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
 
     public Task<MaterialUom?> MaterialAsync(long tenantId, long materialId) =>
         FirstAsync<MaterialUom?>("SELECT BaseUomId, Status FROM mat.Material WHERE TenantId = @tenantId AND Id = @materialId AND IsDeleted = 0", new { tenantId, materialId });
+
+    public Task<string?> WbsStatusAsync(long tenantId, long projectId, long wbsItemId) =>
+        FirstAsync<string?>("SELECT Status FROM prj.WbsItem WHERE TenantId = @tenantId AND ProjectId = @projectId AND Id = @wbsItemId",
+            new { tenantId, projectId, wbsItemId });
 
     public async Task<bool> UomUsableAsync(long tenantId, long uomId) =>
         await ScalarAsync<int>("SELECT COUNT(*) FROM mat.Uom WHERE Id = @uomId AND (TenantId IS NULL OR TenantId = @tenantId)", new { tenantId, uomId }) > 0;

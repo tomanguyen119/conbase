@@ -86,10 +86,12 @@ public static class DocumentTypes
     public const string ContractAppendix = "CONTRACT_APPENDIX";
     /// <summary>Expense payment request: utilities, rent, fuel, small costs without an order or contract (fin.ExpenseRequest).</summary>
     public const string ExpenseRequest = "EXPENSE_REQUEST";
+    /// <summary>Version of the link commercial BOQ ↔ construction BOQ / WBS of a project (est.BoqMapping, V066).</summary>
+    public const string BoqMapping = "BOQ_MAPPING";
 
     public static readonly string[] All =
         [ProjectActivation, PurchaseRequest, PurchaseOrder, PaymentPlan, QuoteAward, Contract, Budget, Acceptance, Variation, EstimateAdjustment, TenderPrice,
-         PaymentClaim, FinalSettlement, ContractClaim, SupplierPayment, ContractAppendix, ExpenseRequest];
+         PaymentClaim, FinalSettlement, ContractClaim, SupplierPayment, ContractAppendix, ExpenseRequest, BoqMapping];
 }
 
 public static class DocumentCategories

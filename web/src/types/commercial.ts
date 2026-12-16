@@ -197,6 +197,8 @@ export interface BoqListItem {
 export interface BoqItemDto {
   id: number; parentItemId: number | null; itemNo: string; itemType: string; description: string; specification: string | null; uomId: number | null; uomCode: string | null;
   quantity: number; unitPrice: number; amount: number; materialId: number | null; materialCode: string | null; costCodeId: number | null; costCode: string | null; sortOrder: number;
+  /** V066: WBS item of the line (project BOQs – above all CONSTRUCTION BOQs). */
+  wbsItemId?: number | null; wbsCode?: string | null; wbsName?: string | null;
 }
 export interface EstimateDto {
   id: number; estimateNo: string; estimateType: string; projectId: number | null; tenderPackageId: number | null; boqId: number; boqNo: string; versionNo: number;
@@ -211,6 +213,8 @@ export interface BoqDetail {
 export interface BoqItemInput {
   parentItemId: number | null; itemNo: string; itemType: string; description: string; specification: string | null; uomId: number | null; quantity: number;
   unitPrice: number; materialId: number | null; costCodeId: number | null; sortOrder: number;
+  /** V066: omitted or null clears the link – the editor always sends the current value. */
+  wbsItemId?: number | null;
 }
 /** A CBS node (est.CostCode, shared by the tenant's companies). The attributes after isActive come with V061. */
 export interface CostCodeDto {
@@ -237,3 +241,50 @@ export interface TenderResultsReport {
   investors: { investorPartnerId: number; investorName: string; won: number; lost: number; cancelled: number; winRate: number | null; wonValue: number }[];
   competitors: { partnerId: number | null; competitorName: string; met: number; wins: number; winsAgainstUs: number; avgPriceVsOursPct: number | null }[];
 }
+
+// ---- V066: commercial ↔ construction BOQ mapping, profit by WBS, change orders ------------------------------------
+export interface BoqMappingHead {
+  id: number; projectId: number; versionNo: number; status: string; effectiveDate: string | null; reason: string | null; workflowInstanceId: number | null;
+  approvedAt: string | null; createdAt: string; createdBy: number | null; createdByName: string | null; lines: number; rowVersion: string;
+}
+export interface BoqMappingLineView {
+  id: number; commercialBoqItemId: number; commercialItemNo: string; commercialDescription: string; constructionBoqItemId: number | null;
+  constructionItemNo: string | null; constructionDescription: string | null; wbsItemId: number | null; resolvedWbsItemId: number | null; wbsCode: string | null;
+  wbsName: string | null; method: string; rate: number | null; value: number | null; quantity: number | null; allocated: number; note: string | null; sortOrder: number;
+}
+export interface BoqMappingDetail { head: BoqMappingHead; lines: BoqMappingLineView[]; allocated: number }
+export interface CommercialItemView {
+  id: number; boqId: number; boqNo: string; boqVersion: number; boqStatus: string; contractId: number | null; contractNo: string | null; itemNo: string;
+  description: string; uomCode: string | null; quantity: number; unitPrice: number; amount: number; variationAmount: number; allocated: number; unallocated: number;
+}
+export interface ConstructionItemRow {
+  id: number; boqId: number; boqNo: string; boqVersion: number; boqStatus: string; itemNo: string; description: string; uomCode: string | null; quantity: number;
+  amount: number; wbsItemId: number | null; wbsCode: string | null; wbsName: string | null; costCodeId: number | null; costCode: string | null;
+}
+export interface MappingAlert { code: string; severity: 'warning' | 'info'; message: string; wbsCodes: string[] }
+export interface BoqMappingOverview {
+  projectId: number; currencyCode: string; decimals: number; current: BoqMappingHead | null; open: BoqMappingHead | null; versions: BoqMappingHead[];
+  commercialItems: CommercialItemView[]; constructionItems: ConstructionItemRow[]; alerts: MappingAlert[];
+}
+export interface BoqMappingLineInput {
+  commercialBoqItemId: number; constructionBoqItemId: number | null; wbsItemId: number | null; method: string; rate: number | null; value: number | null;
+  quantity: number | null; note: string | null;
+}
+export interface BoqMappingInput { effectiveDate: string | null; reason: string | null; lines: BoqMappingLineInput[]; rowVersion: string }
+export interface ProfitWbsRow {
+  wbsItemId: number | null; parentId: number | null; level: number; wbsCode: string | null; wbsName: string | null; contractRevenue: number; variationRevenue: number;
+  revenue: number; budget: number; committed: number; actual: number; estimateToComplete: number; estimateAtCompletion: number; forecastProfit: number;
+  margin: number | null; noRevenue: boolean;
+}
+export interface ProfitCommercialRow {
+  itemId: number; contractId: number | null; contractNo: string | null; boqNo: string; itemNo: string; description: string; contractRevenue: number;
+  variationRevenue: number; revenue: number; mapped: number; estimateAtCompletion: number; forecastProfit: number; margin: number | null;
+}
+export interface ProfitContractRow { contractId: number | null; contractNo: string | null; revenue: number; estimateAtCompletion: number; forecastProfit: number; margin: number | null }
+export interface Profitability {
+  projectId: number; currencyCode: string; mappingVersion: number | null; contractRevenue: number; approvedVariation: number; ledgerRevenue: number; boqRevenue: number;
+  allocatedRevenue: number; unmappedRevenue: number; budget: number; committed: number; actual: number; estimateToComplete: number; estimateAtCompletion: number;
+  unallocatedCost: number; forecastProfit: number; margin: number | null; wbs: ProfitWbsRow[]; commercial: ProfitCommercialRow[]; contracts: ProfitContractRow[];
+  warnings: string[];
+}
+export interface ChangeOrderRow { kind: string; id: number; documentNo: string; title: string; status: string; amount: number | null; date: string; reference: string | null }

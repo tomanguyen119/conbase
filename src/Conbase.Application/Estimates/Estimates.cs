@@ -20,7 +20,8 @@ public sealed record BoqListItem(long Id, string BoqNo, string BoqName, string B
     string? PackageName = null, DateTime? CreatedAt = null);
 
 public sealed record BoqItemDto(long Id, long? ParentItemId, string ItemNo, string ItemType, string Description, string? Specification, long? UomId,
-    string? UomCode, decimal Quantity, decimal UnitPrice, decimal Amount, long? MaterialId, string? MaterialCode, long? CostCodeId, string? CostCode, int SortOrder);
+    string? UomCode, decimal Quantity, decimal UnitPrice, decimal Amount, long? MaterialId, string? MaterialCode, long? CostCodeId, string? CostCode, int SortOrder,
+    long? WbsItemId = null, string? WbsCode = null, string? WbsName = null);
 
 public sealed record EstimateDto(long Id, string EstimateNo, string EstimateType, long? ProjectId, long? TenderPackageId, long BoqId, string BoqNo, int VersionNo,
     decimal DirectCost, decimal OverheadPct, decimal ProfitPct, decimal VatPct, decimal OverheadAmount, decimal ProfitAmount, decimal VatAmount,
@@ -31,8 +32,9 @@ public sealed record BoqDetail(long Id, string BoqNo, string BoqName, string Boq
     string Status, string RowVersion, long? CreatedBy, DateTime CreatedAt, IReadOnlyList<BoqItemDto> Items, IReadOnlyList<EstimateDto> Estimates);
 
 public sealed record BoqInput(string BoqName, string BoqType, long? ProjectId, long? TenderPackageId, string CurrencyCode);
+/// <summary>A BOQ line. <c>WbsItemId</c> (V066) links a line of a project BOQ – above all a CONSTRUCTION BOQ – to a WBS item of the same project.</summary>
 public sealed record BoqItemInput(long? ParentItemId, string ItemNo, string ItemType, string Description, string? Specification, long? UomId, decimal Quantity,
-    decimal UnitPrice, long? MaterialId, long? CostCodeId, int SortOrder);
+    decimal UnitPrice, long? MaterialId, long? CostCodeId, int SortOrder, long? WbsItemId = null);
 public sealed record CostCodeDto(long Id, string CostCode, string CostName, long? ParentId, string CostElement, bool IsActive,
     string? Description = null, string CostBehavior = "DIRECT", string Variability = "VARIABLE", long? DefaultUomId = null, string? DefaultUomCode = null,
     string AllocationRule = "NONE", bool IsTimeRelated = false, int SortOrder = 0, string? RowVersion = null);
@@ -70,6 +72,8 @@ public interface IEstimateRepository
     Task DeleteItemAsync(long itemId);
     Task<MaterialUom?> MaterialAsync(long tenantId, long materialId);
     Task<bool> UomUsableAsync(long tenantId, long uomId);
+    /// <summary>Status of a WBS item of the project (ACTIVE / INACTIVE), null when it is not in the project.</summary>
+    Task<string?> WbsStatusAsync(long tenantId, long projectId, long wbsItemId);
 
     Task<IReadOnlyList<CostCodeDto>> CostCodesAsync(long tenantId);
     Task<bool> CostCodeExistsAsync(long tenantId, long id);
@@ -96,7 +100,8 @@ public interface IEstimateRepository
 public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit,
     INumberingService numbering, IClock clock)
 {
-    private static readonly string[] BoqTypes = ["TENDER", "CONTRACT", "BASELINE", "VARIATION"];
+    /// <summary>CONSTRUCTION (V066): the construction BOQ of a project (lines by WBS), separate from the commercial (contract) BOQ.</summary>
+    public static readonly string[] BoqTypes = ["TENDER", "CONTRACT", "BASELINE", "VARIATION", "CONSTRUCTION"];
     private static readonly string[] ItemTypes = ["SECTION", "WORK", "MATERIAL", "LABOR", "EQUIPMENT", "PROVISIONAL"];
     private static readonly string[] CostElements = ["MATERIAL", "LABOR", "EQUIPMENT", "SUBCONTRACT", "OVERHEAD", "OTHER"];
 
@@ -124,6 +129,7 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
         if (input.ProjectId is null == input.TenderPackageId is null) throw ValidationException.For("projectId", "BOQ thuộc đúng một dự án hoặc một gói thầu.");
         await EnsureOwnerAccessAsync(input.ProjectId, input.TenderPackageId, Permissions.Estimate.BoqManage);
         if (input.BoqType == "TENDER" && input.TenderPackageId is null) throw ValidationException.For("boqType", "BOQ dự thầu phải gắn với gói thầu.");
+        if (input.BoqType == "CONSTRUCTION" && input.ProjectId is null) throw ValidationException.For("boqType", "BOQ thi công phải thuộc một dự án.");
         var name = AdminService.Required(input.BoqName, "boqName");
         var currencyId = await repo.FindCurrencyIdAsync((input.CurrencyCode ?? "").ToUpperInvariant()) ?? throw ValidationException.For("currencyCode", "Tiền tệ không hợp lệ.");
         var id = await db.InTransactionAsync(async () =>
@@ -254,6 +260,8 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
         if (head.Status is not (BoqStatus.Approved or BoqStatus.Locked)) throw new BusinessRuleException("INVALID_STATUS", "Chỉ tạo phiên bản mới từ BOQ đã duyệt/khóa.");
         var type = boqType ?? head.BoqType;
         if (!BoqTypes.Contains(type)) throw ValidationException.For("boqType", "Loại BOQ không hợp lệ.");
+        if ((type == "CONSTRUCTION") != (head.BoqType == "CONSTRUCTION"))
+            throw ValidationException.For("boqType", "BOQ thi công và BOQ thương mại là hai cấu trúc riêng – không đổi loại giữa hai cấu trúc.");
         var detail = (await repo.GetAsync(me.TenantId, me.CompanyId, boqId))!;
         var id = await db.InTransactionAsync(async () =>
         {
@@ -515,6 +523,12 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
             if (parentId == itemId) throw ValidationException.For("parentItemId", "Dòng không thể là cha của chính nó.");
             var parent = await repo.GetItemAsync(head.Id, parentId) ?? throw ValidationException.For("parentItemId", "Hạng mục cha không thuộc BOQ.");
             if (parent.ItemType != "SECTION") throw ValidationException.For("parentItemId", "Dòng cha phải là hạng mục (SECTION).");
+        }
+        if (clean.WbsItemId is { } wbsId)
+        {
+            if (head.ProjectId is not { } projectId) throw ValidationException.For("wbsItemId", "Chỉ BOQ của dự án mới gắn được hạng mục WBS.");
+            var st = await repo.WbsStatusAsync(me.TenantId, projectId, wbsId) ?? throw ValidationException.For("wbsItemId", "Hạng mục WBS không thuộc dự án.");
+            if (st != "ACTIVE") throw ValidationException.For("wbsItemId", "Hạng mục WBS đã ngừng sử dụng.");
         }
         if (clean.ItemType == "SECTION")
             return clean with { UomId = null, Quantity = 0, UnitPrice = 0, MaterialId = null };

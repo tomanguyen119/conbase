@@ -10,6 +10,7 @@ import { HttpError } from '../../services/http';
 import type { CostAnomaly, CostIntelligence } from '../../types/intelligence';
 import { P } from '../../types/permissions';
 import { fmtDate, fmtDateTime, fmtMoney, fmtPercent } from '../../utils/format';
+import { ProfitByWbsCard } from '../estimates/ProfitByWbsCard';
 import { anomalyRules, anomalySeverity, anomalyStatus, revenueSource } from './labels';
 
 type Kind = 'actual' | 'plan' | 'forecast';
@@ -138,6 +139,8 @@ export function ProjectProfitTab({ projectId }: { projectId: number }) {
           { label: 'Biên lợi nhuận dự kiến', value: d.marginPct, percent: true }]} />
       </div>
       <EarnedValueCard d={d} />
+
+      <ProfitByWbsCard projectId={projectId} />
 
       <Card>
         <CardHeader title="Cảnh báo bất thường chi phí" subtitle={`${d.openAnomalies} đang mở · ${d.highAnomalies} mức cao. Phát hiện theo quy tắc có bằng chứng; hệ thống không tự sửa ngân sách hay chứng từ.`}

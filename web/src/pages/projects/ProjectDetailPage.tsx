@@ -13,6 +13,7 @@ import { DocumentTable } from '../../modules/documents/DocumentTable';
 import { DocumentDetailDialog } from '../../modules/documents/DocumentDrawer';
 import { UploadDialog } from '../../modules/documents/UploadDialog';
 import { BoqListCard } from '../../modules/estimates/BoqListCard';
+import { BoqMappingCard, ChangeOrdersCard } from '../../modules/estimates/BoqMappingCards';
 import { ProjectRfqCard } from '../../modules/rfqs/ProjectRfqCard';
 import { ProjectContractCard, ProjectCostCard, ProjectPurchasingCard } from '../../modules/purchasing/ProjectProcurementCards';
 import { ProjectFinanceTab } from '../../modules/finance/ProjectFinanceCards';
@@ -239,7 +240,11 @@ export default function ProjectDetailPage() {
         {tab === 'intel' && canIntel && <ProjectIntelTab projectId={p.id} />}
         {tab === 'members' && <Members p={p} />}
         {tab === 'documents' && <Documents p={p} />}
-        {tab === 'boq' && canBoq && <BoqListCard projectId={p.id} editable={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}
+        {tab === 'boq' && canBoq && <div className="space-y-4">
+          <BoqListCard projectId={p.id} editable={p.status === 'PLANNING' || p.status === 'ACTIVE'} />
+          <BoqMappingCard projectId={p.id} editable={p.status === 'PLANNING' || p.status === 'ACTIVE'} />
+          <ChangeOrdersCard projectId={p.id} />
+        </div>}
         {tab === 'rfq' && canRfq && <ProjectRfqCard projectId={p.id} canCreate={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}
         {tab === 'purchasing' && canPur && <ProjectPurchasingCard projectId={p.id} canCreate={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}
         {tab === 'contracts' && canCtr && <ProjectContractCard projectId={p.id} canCreate={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}

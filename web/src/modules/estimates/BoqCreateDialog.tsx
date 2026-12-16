@@ -14,7 +14,8 @@ import { boqType } from '../../utils/labels';
 export function BoqCreateDialog({ open, onClose, projectId, tenderPackageId }: { open: boolean; onClose: () => void; projectId?: number; tenderPackageId?: number }) {
   const nav = useNavigate();
   const qc = useQueryClient();
-  const types = tenderPackageId ? ['TENDER'] : ['CONTRACT', 'BASELINE', 'VARIATION'];
+  // CONSTRUCTION (V066): how the work is built and costed, by WBS – never a revenue BOQ
+  const types = tenderPackageId ? ['TENDER'] : ['CONTRACT', 'BASELINE', 'VARIATION', 'CONSTRUCTION'];
   const [f, setF] = useState({ boqName: '', boqType: types[0], projectId: null as number | null, projectLabel: null as string | null });
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);

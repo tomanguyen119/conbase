@@ -268,6 +268,31 @@ public sealed class CostControlController(CostControlService svc) : ApiControlle
     public async Task<ActionResult<ApiResponse<IReadOnlyList<CostControlEntry>>>> Entries(long projectId, [FromQuery] CostControlQuery q) => Ok(await svc.EntriesAsync(projectId, q));
 }
 
+/// <summary>V066 commercial ↔ construction BOQ mapping (versions approved by workflow), profit by WBS / commercial line / contract, change orders.</summary>
+[Route("api")]
+public sealed class BoqMappingController(Conbase.Application.Estimates.BoqMappingService svc) : ApiControllerBase
+{
+    [HttpGet("projects/{projectId:long}/boq-mapping")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Estimates.BoqMappingOverview>>> Overview(long projectId) => Ok(await svc.OverviewAsync(projectId));
+    [HttpPost("projects/{projectId:long}/boq-mapping")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Estimates.BoqMappingDetail>>> Create(long projectId, Conbase.Application.Estimates.BoqMappingCreateInput input) =>
+        Created(await svc.CreateAsync(projectId, input));
+    [HttpGet("boq-mappings/{id:long}")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Estimates.BoqMappingDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPut("boq-mappings/{id:long}")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Estimates.BoqMappingDetail>>> Update(long id, Conbase.Application.Estimates.BoqMappingInput input) =>
+        Ok(await svc.UpdateAsync(id, input));
+    [HttpPost("boq-mappings/{id:long}/submit")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Estimates.BoqMappingDetail>>> Submit(long id) => Ok(await svc.SubmitAsync(id));
+    [HttpPost("boq-mappings/{id:long}/cancel")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Estimates.BoqMappingDetail>>> Cancel(long id) => Ok(await svc.CancelAsync(id));
+    [HttpGet("projects/{projectId:long}/profitability")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Estimates.Profitability>>> Profitability(long projectId) => Ok(await svc.ProfitabilityAsync(projectId));
+    [HttpGet("projects/{projectId:long}/change-orders")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<Conbase.Application.Estimates.ChangeOrderRow>>>> ChangeOrders(long projectId) =>
+        Ok(await svc.ChangeOrdersAsync(projectId));
+}
+
 [Route("api/supplier-payment-requests")]
 public sealed class SupplierPaymentRequestsController(SupplierPaymentService svc) : ApiControllerBase
 {

@@ -76,6 +76,7 @@ const VendorDetailPage = lazy(() => import('./pages/vendors/VendorDetailPage'));
 const RfqListPage = lazy(() => import('./pages/rfqs/RfqListPage'));
 const RfqDetailPage = lazy(() => import('./pages/rfqs/RfqDetailPage'));
 const BoqDetailPage = lazy(() => import('./pages/boqs/BoqDetailPage'));
+const BoqMappingRedirect = lazy(() => import('./modules/estimates/BoqMappingCards').then(m => ({ default: m.BoqMappingRedirect })));
 const BoqListPage = lazy(() => import('./pages/boqs/BoqListPage'));
 const VendorRegisterPage = lazy(() => import('./pages/public/VendorRegisterPage'));
 const OpportunityListPage = lazy(() => import('./pages/crm/CrmPages').then(m => ({ default: m.OpportunityListPage })));
@@ -398,6 +399,7 @@ const router = createBrowserRouter([
         { path: 'work-packages/:id', element: S(<Gate perm={P.sub.packageView}><WorkPackageDetailPage /></Gate>) },
         { path: 'boqs', element: S(<Gate perm={P.est.boqView}><BoqListPage /></Gate>) },
         { path: 'boqs/:id', element: S(<Gate perm={P.est.boqView}><BoqDetailPage /></Gate>) },
+        { path: 'boq-mappings/:id', element: S(<Gate perm={P.est.boqView}><BoqMappingRedirect /></Gate>) },
         { path: 'studio', element: S(<Gate perm={[P.rpt.view, P.rpt.manage, P.rpt.dashboardManage, P.rpt.modelManage, P.rpt.dataSourceManage]}><StudioHomePage /></Gate>) },
         { path: 'studio/model', element: S(<Gate perm={[P.rpt.view, P.rpt.manage, P.rpt.dashboardManage, P.rpt.modelManage, P.rpt.dataSourceManage]}><StudioModelPage /></Gate>) },
         { path: 'studio/explore', element: S(<Gate perm={[P.rpt.view, P.rpt.manage, P.rpt.dashboardManage, P.rpt.modelManage, P.rpt.dataSourceManage]}><StudioExplorePage /></Gate>) },
