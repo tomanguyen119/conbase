@@ -8,6 +8,7 @@ import { useCan } from '../../hooks/usePermission';
 import { ApprovalCard, today } from '../purchasing/shared';
 import { Money } from './shared';
 import { useFinAction } from './hooks';
+import { ProjectCostAllocationCard, ProjectWbsCostCard } from './CostAllocationCards';
 import { budgetApi, financeLookupApi } from '../../services/financeApi';
 import type { BudgetDetail } from '../../types/finance';
 import { P } from '../../types/permissions';
@@ -221,9 +222,12 @@ export function ProjectLaborCard({ projectId }: { projectId: number }) {
 export function ProjectFinanceTab({ projectId }: { projectId: number }) {
   const canBudget = useCan(P.fin.budgetView);
   const canReport = useCan(P.fin.reportView);
-    return (
+  const canLedger = useCan(P.fin.ledgerView);
+  return (
     <div className="space-y-4">
       {canReport && <ProjectCostReportCard projectId={projectId} />}
+      {canLedger && <ProjectWbsCostCard projectId={projectId} />}
+      {canLedger && <ProjectCostAllocationCard projectId={projectId} />}
       {canBudget && <ProjectBudgetCard projectId={projectId} />}
       {canReport && <ProjectLaborCard projectId={projectId} />}
     </div>

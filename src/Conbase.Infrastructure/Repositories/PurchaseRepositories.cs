@@ -484,29 +484,30 @@ public sealed class LedgerRepository(IDbSession db) : RepositoryBase(db), ILedge
         foreach (var e in postings)
             await ExecAsync("""
                 INSERT fin.ProjectLedger(TenantId, CompanyId, ProjectId, Category, Stage, CostCodeId, PartnerId, EntryDate, Amount, SourceType, SourceId, SourceLineId,
-                    FiscalPeriodId, Description, FxCurrencyId, FxAmount, FxRate)
+                    FiscalPeriodId, Description, FxCurrencyId, FxAmount, FxRate, WbsItemId)
                 VALUES (@tenantId, @companyId, @ProjectId, @Category, @Stage, @CostCodeId, @PartnerId, @entryDate, @Amount, @SourceType, @SourceId, @SourceLineId,
                     (SELECT TOP 1 fp.Id FROM core.FiscalPeriod fp WHERE fp.TenantId = @tenantId AND fp.CompanyId = @companyId AND fp.IsDeleted = 0
                        AND @entryDate BETWEEN fp.StartDate AND fp.EndDate),
-                    LEFT(@Description, 500), @FxCurrencyId, @FxAmount, @FxRate)
+                    LEFT(@Description, 500), @FxCurrencyId, @FxAmount, @FxRate, @WbsItemId)
                 """, new { tenantId, companyId, entryDate, e.ProjectId, e.Category, e.Stage, e.CostCodeId, e.PartnerId, e.Amount, e.SourceType, e.SourceId,
-                e.SourceLineId, e.Description, e.FxCurrencyId, e.FxAmount, e.FxRate });
+                e.SourceLineId, e.Description, e.FxCurrencyId, e.FxAmount, e.FxRate, e.WbsItemId });
     }
 
     public Task<int> ReverseAsync(long tenantId, string sourceType, long sourceId, DateOnly entryDate, string description) =>
         ExecAsync("""
             INSERT fin.ProjectLedger(TenantId, CompanyId, ProjectId, Category, Stage, CostCodeId, PartnerId, EntryDate, Amount, SourceType, SourceId, SourceLineId,
-                FiscalPeriodId, ReversalOfId, Description, FxCurrencyId, FxAmount, FxRate)
+                FiscalPeriodId, ReversalOfId, Description, FxCurrencyId, FxAmount, FxRate, WbsItemId)
             SELECT e.TenantId, e.CompanyId, e.ProjectId, e.Category, e.Stage, e.CostCodeId, e.PartnerId, @entryDate, -e.Amount, e.SourceType, e.SourceId, e.SourceLineId,
                    (SELECT TOP 1 fp.Id FROM core.FiscalPeriod fp WHERE fp.TenantId = e.TenantId AND fp.CompanyId = e.CompanyId AND fp.IsDeleted = 0
                       AND @entryDate BETWEEN fp.StartDate AND fp.EndDate),
-                   e.Id, LEFT(@description, 500), e.FxCurrencyId, -e.FxAmount, e.FxRate
+                   e.Id, LEFT(@description, 500), e.FxCurrencyId, -e.FxAmount, e.FxRate, e.WbsItemId
             FROM fin.ProjectLedger e
             WHERE e.TenantId = @tenantId AND e.SourceType = @sourceType AND e.SourceId = @sourceId AND e.ReversalOfId IS NULL
               AND NOT EXISTS (SELECT 1 FROM fin.ProjectLedger x WHERE x.ReversalOfId = e.Id)
             """, new { tenantId, sourceType, sourceId, entryDate, description });
 
-    private const string SourceNo = """
+    /// <summary>Document number of a ledger row aliased <c>e</c> (SourceType, SourceId, SourceLineId) – also used by the cost allocation (V063).</summary>
+    internal const string SourceNo = """
         CASE e.SourceType WHEN N'PO' THEN (SELECT PoNo FROM pur.PurchaseOrder WHERE Id = e.SourceId)
                           WHEN N'CONTRACT' THEN (SELECT ContractNo FROM ctr.Contract WHERE Id = e.SourceId)
                           WHEN N'VARIATION' THEN (SELECT c.ContractNo + N' / ' + v.VariationNo FROM ctr.Variation v JOIN ctr.Contract c ON c.Id = v.ContractId WHERE v.Id = e.SourceId)

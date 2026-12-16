@@ -506,6 +506,9 @@ Chỉ đơn đã duyệt trở đi (không nháp / chờ duyệt / hủy). Giá 
 | Method | Đường dẫn | Quyền |
 |---|---|---|
 | GET | `/cost-summary` – ngân sách, cam kết, còn lại, doanh thu cam kết, đối chiếu sổ ↔ PO / HĐ (`poReconciled`, `contractReconciled`); V059: số tiền theo VND, đối chiếu với chứng từ theo số nguyên tệ (`bySource[].docAmount`) | `fin.ledger.view` (+ phạm vi) |
+| GET | V063 `/cost-allocation/sources?unallocated=&sourceType=&search=` – chứng từ chi phí của dự án (đã ghi sổ + đang chờ duyệt): cam kết, thực hiện, phần chưa phân bổ, `basis` OWN / DOCUMENT / CONTRACT / NONE / MIXED, `activeVersionNo`, `posted`, `documentAmount`; `/cost-allocation/sources/{type}/{id}` → `{source, versions[{lines}], split[{stage, wbs…, costCode…, basis, amount}]}`; `/cost-allocation/breakdown` → cam kết / thực hiện theo WBS × mã chi phí, dòng *chưa phân bổ*, `missingWbsRule`; `/cost-allocation/policy` | `fin.ledger.view` (+ phạm vi) |
+| POST | V063 `/cost-allocation` `{sourceType, sourceId, method, lines: [{wbsItemId, costCodeId, basisValue, note}], reason, expectedVersionNo}` – phiên bản mới, phiên bản cũ SUPERSEDED (400 dòng / tổng / WBS / mã không hợp lệ, thiếu lý do khi thay; 409 `CONCURRENCY_CONFLICT` khi phiên bản đang áp dụng ≠ `expectedVersionNo`); `/cost-allocation/cancel` `{sourceType, sourceId, reason, expectedVersionNo}` (422 `NO_ALLOCATION`) | `fin.budget.manage` (+ phạm vi) |
+| PUT | V063 `/cost-allocation/policy` `{missingWbsRule: ALLOW\|WARN\|BLOCK, rowVersion}` (lần đầu `rowVersion` null; 409 khi khác). BLOCK: ghi sổ chi phí không WBS bị từ chối 422 `WBS_REQUIRED` | `fin.budget.manage` |
 | GET | `/ledger?stage=&sourceType=` – bút toán (chỉ đọc); V059: `amount` luôn theo loại tiền dự án (VND), chứng từ ngoại tệ trả thêm `fxCurrencyCode`, `fxAmount`, `fxRate` (NULL với bút toán VND) | `fin.ledger.view` |
 
 ## Hợp đồng – `/api/contracts`, `/api/variations`

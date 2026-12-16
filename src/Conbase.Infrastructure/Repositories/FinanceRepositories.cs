@@ -864,7 +864,8 @@ public sealed class BudgetRepository(IDbSession db) : RepositoryBase(db), IBudge
 
     public async Task<CostReport> ReportAsync(long tenantId, long projectId)
     {
-        using var g = await MultiAsync("""
+        using var g = await MultiAsync($"""
+            {CostAllocationRepository.Decimals}
             SELECT cu.CurrencyCode, b.Id AS BudgetId, b.BudgetNo
             FROM prj.Project p JOIN core.Currency cu ON cu.Id = p.CurrencyId
             LEFT JOIN fin.Budget b ON b.ProjectId = p.Id AND b.IsCurrent = 1 AND b.IsDeleted = 0
@@ -873,11 +874,16 @@ public sealed class BudgetRepository(IDbSession db) : RepositoryBase(db), IBudge
             WITH bud AS (
                 SELECT l.CostCodeId, SUM(l.Amount) AS Amount FROM fin.BudgetLine l JOIN fin.Budget b ON b.Id = l.BudgetId
                 WHERE b.ProjectId = @projectId AND b.IsCurrent = 1 AND b.IsDeleted = 0 GROUP BY l.CostCodeId),
+            -- V063: committed / incurred by the cost code of the allocations in force; payments (SETTLED) stay on the code of the ledger entry
             led AS (
                 SELECT e.CostCodeId, SUM(CASE WHEN e.Stage = N'COMMITTED' THEN e.Amount ELSE 0 END) AS Committed,
                        SUM(CASE WHEN e.Stage = N'INCURRED' THEN e.Amount ELSE 0 END) AS Incurred,
                        SUM(CASE WHEN e.Stage = N'SETTLED' THEN e.Amount ELSE 0 END) AS Settled
-                FROM fin.ProjectLedger e WHERE e.TenantId = @tenantId AND e.ProjectId = @projectId AND e.Category = N'COST' GROUP BY e.CostCodeId),
+                FROM (SELECT f.CostCodeId, f.Stage, f.Amount FROM fin.fn_ProjectCostAllocated(@tenantId, @projectId, @dec) f
+                      UNION ALL
+                      SELECT g.CostCodeId, g.Stage, g.Amount FROM fin.ProjectLedger g
+                      WHERE g.TenantId = @tenantId AND g.ProjectId = @projectId AND g.Category = N'COST' AND g.Stage = N'SETTLED') e
+                GROUP BY e.CostCodeId),
             fc AS (
                 SELECT f.CostCodeId, f.EstimateToComplete, f.ForecastDate,
                        ROW_NUMBER() OVER (PARTITION BY f.CostCodeId ORDER BY f.ForecastDate DESC, f.Id DESC) AS rn

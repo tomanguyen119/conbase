@@ -74,7 +74,7 @@ Quy tắc chống trùng đã có: hóa đơn theo đơn hàng **không** ghi IN
 
 ### V062 – WBS nâng cao (đã làm)
 - **Đã làm**: `NodeType`, `Status`, `Description`; mẫu (`prj.WbsTemplate` / `Item`); phiên bản (`prj.WbsBaseline` / `Item`) + so sánh; chuyển nhánh theo lô (thay kéo thả bằng nút lên / xuống / chuyển – dùng được bằng bàn phím); sao chép từ dự án / mẫu; tạo từ BOQ; nhập / xuất Excel; ngừng sử dụng cả nhánh; xóa kiểm tra mọi bảng tham chiếu. Sửa thêm lỗi có sẵn: kiểm tra WBS của sự cố hiện trường dùng cột không tồn tại.
-- **Để sau**: `IsCostBearing` (đi cùng V063 – phân bổ chi phí theo WBS), thiết lập `WBS_CODE_PATTERN` (hiện gợi ý *mã cha + .NN*).
+- **Để sau**: `IsCostBearing` (chưa làm ở V063 – phân bổ hiện cho mọi hạng mục đang dùng), thiết lập `WBS_CODE_PATTERN` (hiện gợi ý *mã cha + .NN*).
 - Thiết kế ban đầu:
 - `prj.WbsItem` thêm: `NodeType nvarchar(30) NULL` (nhãn tự do theo cấu hình: Giai đoạn / Hạng mục / Công việc…, không cố định), `Status` (ACTIVE / INACTIVE), `Description`, `IsCostBearing bit` (cho phép ghi chi phí – mặc định lá).
 - `prj.WbsTemplate`, `prj.WbsTemplateItem` (cây mẫu cấp công ty: mã tương đối, tên, NodeType, thứ tự).
@@ -90,11 +90,16 @@ Quy tắc chống trùng đã có: hóa đơn theo đơn hàng **không** ghi IN
 - `est.CostCode` thêm: `Description`, `CostBehavior` (DIRECT / INDIRECT), `Variability` (FIXED / VARIABLE), `DefaultUomId`, `AllocationRule` (NONE / VALUE / RATIO / QUANTITY / TIME / FACTOR), `IsTimeRelated bit` (dùng cho kịch bản trễ tiến độ), `SortOrder`.
 - Nút **Nạp CBS mặc định** (11 nhóm trong yêu cầu) – chỉ thêm khi doanh nghiệp bấm, không ghi đè mã đã có (giống *Nạp hệ thống tài khoản* của sổ cái).
 
-### V063 – Phân bổ đa chiều và WBS trên sổ chi phí
-- `fin.CostAllocation`: `SourceType`, `SourceId`, `SourceLineId`, `ProjectId`, `WbsItemId NULL`, `CostCodeId NULL`, `Method` (VALUE / RATIO / QUANTITY / TIME / FACTOR / MANUAL), `Ratio`, `Quantity`, `Factor`, `Amount`, `VersionNo`, `Status` (DRAFT / ACTIVE / SUPERSEDED), người / giờ. UNIQUE (nguồn, dòng, WBS, CBS, phiên bản). Kiểm tra: tổng = giá trị nguồn (dư đồng cuối dồn dòng cuối), không âm, không vượt nguồn.
-- `LedgerPosting` thêm `WbsItemId`; bộ ghi sổ tách một dòng nguồn thành nhiều dòng sổ theo phân bổ ACTIVE. Đổi phân bổ = phiên bản mới → đảo dòng cũ + ghi dòng mới (cùng ngày ghi sổ, kiểm tra kỳ khóa).
-- Chính sách dự án `fin.ProjectCostPolicy`: thiếu WBS / CBS khi ghi chính thức (ALLOW / WARN / BLOCK), vượt ngân sách (NONE / WARN / REQUIRE_APPROVAL – đưa vào điều kiện quy trình duyệt hiện có), phương pháp EAC mặc định.
-- Bổ sung WBS / CBS vào: dòng đơn hàng (đã có CostCodeId), dòng hợp đồng chi phí, nghiệm thu (đã có WbsItemId cấp phiếu), hóa đơn mua không theo đơn, phiếu chi phí, chi phí thiết bị, nhân công (phân bổ theo WBS), xuất kho (đã có CostCodeId).
+### V063 – Phân bổ chi phí theo WBS / CBS và chính sách dự án (đã làm)
+- **Thay đổi so với thiết kế ban đầu (lý do kỹ thuật).** Thiết kế ban đầu là *tách một dòng nguồn thành nhiều dòng sổ; đổi phân bổ = đảo dòng cũ + ghi dòng mới*. Khi rà soát mã nguồn trước khi làm, cách này phá ba nghiệp vụ đang chạy: (1) chỉ mục duy nhất `UX_fin_ProjectLedger_1` cho phép **một** dòng sổ cho mỗi (nguồn, dòng nguồn, giai đoạn); (2) sổ cái TT99 định khoản **mọi** dòng `PROJECT_LEDGER` nghiệm thu / thiết bị / nhân công / phiếu chi khác (kể cả dòng đảo) – đảo + ghi lại sẽ sinh thêm bút toán kế toán chỉ vì đổi cách chia WBS; (3) chi phí thiết bị coi “có dòng đảo” là *đã hủy*. Vì vậy V063 **không ghi lại sổ**: phân bổ là bảng riêng có phiên bản, áp vào dòng sổ khi đọc (hàm `fin.fn_ProjectCostAllocated`). Sổ chi phí, sổ cái, đối chiếu chứng từ và tổng số không đổi.
+- **Bảng** `fin.CostAllocation` (một phiên bản phân bổ của một chứng từ: `SourceType`, `SourceId`, `VersionNo`, `Method` VALUE / RATIO / QUANTITY / TIME / FACTOR, `Status` ACTIVE / SUPERSEDED / CANCELLED, `Reason`, người / giờ tạo, đóng; tối đa một ACTIVE cho mỗi chứng từ) + `fin.CostAllocationLine` (`WbsItemId` và / hoặc `CostCodeId`, `BasisValue` > 0, thứ tự, ghi chú). `fin.ProjectCostPolicy` (`MissingWbsRule` ALLOW / WARN / BLOCK, mặc định WARN khi chưa có dòng).
+- **Cách chia khi đọc**: dòng sổ dùng (1) phân bổ ACTIVE của chính chứng từ, nếu không thì (2) WBS ghi trên dòng sổ (nghiệm thu, phiếu kho có chọn WBS), nếu không thì (3) phân bổ ACTIVE của **hợp đồng** (cho nghiệm thu, phát sinh, quyết toán của hợp đồng đó), nếu không là *Chưa phân bổ*. Phần chia = số tiền dòng × giá trị dòng phân bổ / tổng, làm tròn theo số lẻ của loại tiền dự án, dòng cuối nhận phần dư → tổng các phần luôn bằng dòng sổ. Mã chi phí trên dòng phân bổ thay mã của dòng sổ; để trống thì giữ mã của dòng sổ.
+- **Kiểm tra**: chứng từ phải là chi phí của dự án (đã ghi sổ, hoặc đang chờ duyệt: đơn hàng, hợp đồng chi phí, phát sinh, nghiệm thu thầu phụ, hóa đơn không đơn hàng / hồ sơ, phiếu chi phí nháp / chờ duyệt, phiếu xuất kho nháp); 1–200 dòng; WBS thuộc dự án và đang dùng; mã chi phí đang dùng; không trùng (WBS, mã); RATIO tổng 100; VALUE tổng = chi phí thực hiện, không có thì cam kết, chưa ghi sổ thì giá trị chứng từ. Thay phân bổ đang áp dụng cần lý do và số phiên bản đang xem (khác → 409). Mọi thao tác ghi nhật ký kiểm toán.
+- **WBS trên sổ**: `LedgerPosting` thêm `WbsItemId`; nghiệm thu ghi WBS của phiếu, phiếu kho ghi WBS của phiếu; dòng đảo chép WBS của dòng gốc. Dòng sổ cũ không sửa.
+- **Chính sách BLOCK**: trước khi ghi sổ (duyệt đơn hàng / hợp đồng / phát sinh / nghiệm thu / quyết toán, ghi sổ hóa đơn / phiếu chi phí / phiếu kho) chi phí dương không có WBS bị từ chối (*WBS_REQUIRED*) trừ khi chứng từ (hoặc hợp đồng của nó) có phân bổ đang áp dụng mà **mọi** dòng đều có WBS. Chi phí thiết bị, nhân công, phiếu chi khác, khấu hao không bị chặn (ghi theo phát sinh) – hiện ở danh sách *Chưa phân bổ*. WARN: cảnh báo trên thẻ, không chặn. ALLOW: không cảnh báo.
+- **Báo cáo đọc số đã phân bổ**: 5D BIM (theo WBS), báo cáo ngân sách – cam kết – thực hiện (theo mã chi phí; *đã chi* vẫn theo mã của dòng sổ), ngân sách còn lại của dự báo dòng tiền. Tổng không đổi.
+- **Quyền**: xem = `fin.ledger.view`, phân bổ / chính sách = `fin.budget.manage` (không thêm quyền mới), luôn kèm phạm vi dự án.
+- **Giới hạn / để sau**: phân bổ theo **chứng từ** (áp cho mọi dòng của chứng từ), chưa theo từng dòng; chưa có cờ `IsCostBearing`; chính sách vượt ngân sách → V064; phương pháp EAC mặc định → V065.
 
 ### V064 – Ngân sách
 - `fin.BudgetLinePeriod` (BudgetLineId, PeriodStart tháng, Amount) – phân kỳ tùy chọn, tổng ≤ dòng.
@@ -162,7 +167,7 @@ Vượt ngân sách theo chính sách dự án; ngân sách duyệt chỉ sửa 
 | Bước | Nội dung | Ảnh hưởng nghiệp vụ hiện tại |
 |---|---|---|
 | 1 | V060 sửa A1, V061 CBS mở rộng, V062 WBS Builder (trạng thái, chuyển / sắp xếp, mẫu, sao chép, BOQ, Excel, baseline) – **đã làm** | Thấp; A1 thay đổi cách ghi chi phí hóa đơn thầu phụ từ bản này trở đi |
-| 2 | V063: phân bổ đa chiều, WBS trên sổ, chính sách dự án | Trung bình – thêm bước chọn WBS / CBS trên chứng từ (mặc định cảnh báo, không chặn) |
+| 2 | V063: phân bổ chi phí theo WBS / CBS (có phiên bản, áp khi đọc), WBS trên sổ, chính sách thiếu WBS – **đã làm** | Thấp – sổ chi phí / sổ cái không đổi; mặc định chỉ cảnh báo, BLOCK do dự án tự bật |
 | 3 | V064–V065: ngân sách phân kỳ / nhập Excel / từ dự toán, dự báo theo WBS, EAC, màn hình Cost Control | Thấp |
 | 4 | V066: BOQ thi công, mapping, lợi nhuận hai cấu trúc, Change Order | Thấp – BOQ / dự toán cũ giữ nguyên |
 | 5 | V067 + Report Studio + AI + dashboard + bộ kiểm thử nghiệm thu (mục 11 và mục 6 của yêu cầu) | Thấp |

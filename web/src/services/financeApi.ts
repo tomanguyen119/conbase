@@ -1,6 +1,7 @@
 import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
 import type {
+  CostAllocationInput, CostBreakdown, CostSourceDetail, CostSourceDto, MissingWbsRule, ProjectCostPolicyDto,
   BankConnectionDto, BankConnectionInput, BankConnectionRunDto, BankProviderDto, BankWebhookEventDto, WebhookKeyIssued,
   CashCountDetail, CashCountInput, CashCountListItem, CashVoucherAllocationInput, AllocationProposal, AllocationProposalInput, CashCountScheduleDto, CashCountScheduleInput, CashVoucherDetail, CashVoucherInput, CashVoucherListItem, CashVoucherSummary,
   AcceptanceDetail, AcceptanceInput, ArInvoiceDetail, ArInvoiceInput, ArInvoiceListItem, ArInvoiceSummary, ArVatRegister, UninvoicedClaim, AcceptanceListItem, ApInvoiceDetail, ApInvoiceInput, ApInvoiceListItem, ApInvoiceMatchesInput, PoLineForInvoice,
@@ -225,4 +226,18 @@ export const cashCountApi = {
   schedules: () => http.get<CashCountScheduleDto[]>('/api/cash-counts/schedules'),
   saveSchedule: (bankAccountId: number, i: CashCountScheduleInput) => http.put<CashCountScheduleDto>(`/api/cash-counts/schedules/${bankAccountId}`, i),
   scheduleStaff: (search: string) => http.get<{ id: number; fullName: string; userName: string }[]>('/api/cash-counts/schedules/staff', { search }),
+};
+
+/** V063: split of the project's cost documents over WBS items / cost codes (versions), WBS breakdown and the project's "missing WBS" rule. */
+export const costAllocationApi = {
+  sources: (projectId: number, unallocated = false) =>
+    http.get<CostSourceDto[]>(`/api/projects/${projectId}/cost-allocation/sources${unallocated ? '?unallocated=true' : ''}`),
+  source: (projectId: number, type: string, id: number) => http.get<CostSourceDetail>(`/api/projects/${projectId}/cost-allocation/sources/${type}/${id}`),
+  save: (projectId: number, i: CostAllocationInput) => http.post<CostSourceDetail>(`/api/projects/${projectId}/cost-allocation`, i),
+  cancel: (projectId: number, i: { sourceType: string; sourceId: number; reason: string; expectedVersionNo: number }) =>
+    http.post<CostSourceDetail>(`/api/projects/${projectId}/cost-allocation/cancel`, i),
+  breakdown: (projectId: number) => http.get<CostBreakdown>(`/api/projects/${projectId}/cost-allocation/breakdown`),
+  policy: (projectId: number) => http.get<ProjectCostPolicyDto>(`/api/projects/${projectId}/cost-allocation/policy`),
+  savePolicy: (projectId: number, missingWbsRule: MissingWbsRule, rowVersion: string | null) =>
+    http.put<ProjectCostPolicyDto>(`/api/projects/${projectId}/cost-allocation/policy`, { missingWbsRule, rowVersion }),
 };

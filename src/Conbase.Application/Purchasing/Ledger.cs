@@ -10,9 +10,11 @@ namespace Conbase.Application.Purchasing;
 /// SETTLED amounts are the cash actually paid / received (confirmed payment orders, recorded receipts), i.e. including VAT and net of retention.
 /// <c>FxCurrencyId</c> / <c>FxAmount</c> / <c>FxRate</c> (V059) are set by <see cref="LedgerPoster"/> – never by the caller – when the source document is in a
 /// foreign currency: <c>Amount</c> is then the VND value at the rate of the posting date and <c>FxAmount</c> the document amount.
+/// <c>WbsItemId</c> (V063): the WBS item named on the source document (acceptance, stock document); null when the document names none.
 /// </summary>
 public sealed record LedgerPosting(long ProjectId, string Category, string Stage, long? CostCodeId, long? PartnerId, decimal Amount,
-    string SourceType, long SourceId, long SourceLineId, string? Description, long? FxCurrencyId = null, decimal? FxAmount = null, decimal? FxRate = null);
+    string SourceType, long SourceId, long SourceLineId, string? Description, long? FxCurrencyId = null, decimal? FxAmount = null, decimal? FxRate = null,
+    long? WbsItemId = null);
 
 /// <summary>
 /// Currencies around a posting (V059): the project's, the company's bookkeeping currency, and the source document's (null when the document has no
@@ -81,12 +83,14 @@ public sealed class LedgerService(ILedgerRepository repo, ICurrentUser me, IAuth
 
 /// <summary>Posting helper shared by purchase orders, contracts and variations: every posting date must be in an open fiscal period.</summary>
 /// The period is checked against the document's own company (not the approver's request context).
-public sealed class LedgerPoster(ILedgerRepository repo, IAdminRepository admin, ICurrentUser me, IClock clock, Accounting.IExchangeRates rates)
+public sealed class LedgerPoster(ILedgerRepository repo, IAdminRepository admin, ICurrentUser me, IClock clock, Accounting.IExchangeRates rates,
+    Finance.CostPolicyGate gate)
 {
     public async Task PostAsync(long tenantId, long companyId, IReadOnlyList<LedgerPosting> postings)
     {
         if (postings.Count == 0) return;
         await EnsureOpenAsync(tenantId, companyId);
+        await gate.EnsureAsync(postings);
         await repo.PostAsync(tenantId, companyId, clock.Today, await ConvertAsync(tenantId, companyId, clock.Today, postings));
     }
 
@@ -122,6 +126,7 @@ public sealed class LedgerPoster(ILedgerRepository repo, IAdminRepository admin,
         if (postings.Count == 0) return;
         if (await admin.IsDateInClosedPeriodAsync(tenantId, companyId, date))
             throw new BusinessRuleException("PERIOD_CLOSED", $"Ngày {date:dd/MM/yyyy} thuộc kỳ kế toán đã khóa sổ – không thể ghi sổ chi phí.");
+        await gate.EnsureAsync(postings);
         await repo.PostAsync(tenantId, companyId, date, await ConvertAsync(tenantId, companyId, date, postings));
     }
 

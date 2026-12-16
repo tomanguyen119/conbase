@@ -185,6 +185,21 @@ export const ledgerSource: Record<string, string> = {
   EQUIPMENT_DEPRECIATION: 'Khấu hao thiết bị',
 };
 
+// ---- V063: cost allocation to WBS / CBS ----
+export const allocationBasis: L = {
+  OWN: { label: 'Đã phân bổ', tone: 'success' }, DOCUMENT: { label: 'WBS trên chứng từ', tone: 'info' }, CONTRACT: { label: 'Theo hợp đồng', tone: 'info' },
+  NONE: { label: 'Chưa phân bổ', tone: 'warning' }, MIXED: { label: 'Một phần', tone: 'warning' },
+};
+export const allocationMethod: Record<string, string> = {
+  VALUE: 'Theo giá trị', RATIO: 'Theo tỷ lệ %', QUANTITY: 'Theo khối lượng', TIME: 'Theo thời gian', FACTOR: 'Theo hệ số',
+};
+export const allocationStatus: L = {
+  ACTIVE: { label: 'Đang áp dụng', tone: 'success' }, SUPERSEDED: { label: 'Đã thay thế', tone: 'neutral' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
+};
+export const missingWbsRule: Record<string, string> = {
+  ALLOW: 'Cho phép – không cảnh báo', WARN: 'Cảnh báo chi phí chưa phân bổ', BLOCK: 'Chặn ghi chi phí chưa có WBS',
+};
+
 // ---- phase 4: warehouse, construction, equipment ----
 export const warehouseType: Record<string, string> = { CENTRAL: 'Kho tổng', SITE: 'Kho công trình', BRANCH: 'Kho chi nhánh' };
 export const warehouseStatus: L = { ACTIVE: { label: 'Đang dùng', tone: 'success' }, CLOSED: { label: 'Đã đóng', tone: 'neutral' } };

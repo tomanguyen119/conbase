@@ -570,9 +570,10 @@ public sealed class BimRepository(IDbSession db) : RepositoryBase(db), IBimRepos
         WHERE b.TenantId = @tenantId AND b.ProjectId = @projectId AND b.IsCurrent = 1 AND b.IsDeleted = 0 AND b.Status = N'APPROVED'
         """, new { tenantId, projectId })).ToList();
 
-    public async Task<IReadOnlyList<LedgerSumRow>> LedgerSumsAsync(long tenantId, long projectId) => (await QueryAsync<LedgerSumRow>("""
-        SELECT WbsItemId, CostCodeId, Stage, SUM(Amount) AS Amount FROM fin.ProjectLedger
-        WHERE TenantId = @tenantId AND ProjectId = @projectId AND Category = N'COST' AND Stage IN (N'COMMITTED', N'INCURRED')
+    public async Task<IReadOnlyList<LedgerSumRow>> LedgerSumsAsync(long tenantId, long projectId) => (await QueryAsync<LedgerSumRow>($"""
+        {CostAllocationRepository.Decimals}
+        -- V063: cost split over WBS items / cost codes by the allocations in force (totals equal the ledger's)
+        SELECT WbsItemId, CostCodeId, Stage, SUM(Amount) AS Amount FROM fin.fn_ProjectCostAllocated(@tenantId, @projectId, @dec)
         GROUP BY WbsItemId, CostCodeId, Stage
         """, new { tenantId, projectId })).ToList();
 

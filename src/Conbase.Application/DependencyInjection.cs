@@ -59,6 +59,8 @@ public static class DependencyInjection
         services.AddScoped<IWorkflowDocumentHandler, TenderPriceHandler>();
         services.AddScoped<LedgerService>();
         services.AddScoped<LedgerPoster>();
+        services.AddScoped<Finance.CostAllocationService>();
+        services.AddScoped<Finance.CostPolicyGate>();
         services.AddScoped<PurchaseRequestService>();
         services.AddScoped<PurchaseOrderService>();
         services.AddScoped<PurchasePlanService>();

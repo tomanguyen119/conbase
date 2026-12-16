@@ -69,6 +69,31 @@ public sealed class ProjectLedgerController(LedgerService svc) : ApiControllerBa
     [HttpGet("ledger")] public async Task<ActionResult<ApiResponse<PagedResult<LedgerEntryDto>>>> Ledger(long projectId, [FromQuery] LedgerQuery q) => Ok(await svc.ListAsync(projectId, q));
 }
 
+/// <summary>V063 cost allocation of a project to WBS items / cost codes (versioned splits of the source documents) and the project's cost policy.</summary>
+[Route("api/projects/{projectId:long}/cost-allocation")]
+public sealed class CostAllocationController(Conbase.Application.Finance.CostAllocationService svc) : ApiControllerBase
+{
+    [HttpGet("sources")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<Conbase.Application.Finance.CostSourceDto>>>> Sources(long projectId,
+        [FromQuery] Conbase.Application.Finance.CostSourceQuery q) => Ok(await svc.SourcesAsync(projectId, q));
+    [HttpGet("sources/{sourceType}/{sourceId:long}")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Finance.CostSourceDetail>>> Source(long projectId, string sourceType, long sourceId) =>
+        Ok(await svc.SourceAsync(projectId, sourceType, sourceId));
+    [HttpPost]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Finance.CostSourceDetail>>> Save(long projectId, Conbase.Application.Finance.CostAllocationInput input) =>
+        Ok(await svc.SaveAsync(projectId, input));
+    [HttpPost("cancel")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Finance.CostSourceDetail>>> Cancel(long projectId, Conbase.Application.Finance.CostAllocationCancelInput input) =>
+        Ok(await svc.CancelAsync(projectId, input));
+    [HttpGet("breakdown")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Finance.CostBreakdown>>> Breakdown(long projectId) => Ok(await svc.BreakdownAsync(projectId));
+    [HttpGet("policy")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Finance.ProjectCostPolicyDto>>> Policy(long projectId) => Ok(await svc.PolicyAsync(projectId));
+    [HttpPut("policy")]
+    public async Task<ActionResult<ApiResponse<Conbase.Application.Finance.ProjectCostPolicyDto>>> SavePolicy(long projectId,
+        Conbase.Application.Finance.ProjectCostPolicyInput input) => Ok(await svc.SavePolicyAsync(projectId, input));
+}
+
 /// <summary>Three-way match of purchase orders: ordered – received – invoiced (read-only).</summary>
 [Route("api/po-matching")]
 public sealed class PoMatchingController(PoMatchService svc) : ApiControllerBase

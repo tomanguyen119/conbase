@@ -457,3 +457,40 @@ export interface LiquidationDto {
   retentionDebtNo: string | null; retentionDueDate: string | null; remaining: number; companyIsPartyA: boolean;
 }
 export interface LiquidationInput { place: string | null; ownerRepName: string | null; ownerRepTitle: string | null; partnerRepName: string | null; partnerRepTitle: string | null; note: string | null }
+
+// ---- V063 cost allocation to WBS / CBS ----------------------------------------------------------------------------------------------------------------------
+export type AllocationMethod = 'VALUE' | 'RATIO' | 'QUANTITY' | 'TIME' | 'FACTOR';
+/** OWN: own split · DOCUMENT: WBS on the document · CONTRACT: the contract's split · NONE: not allocated · MIXED: lines split differently. */
+export type AllocationBasis = 'OWN' | 'DOCUMENT' | 'CONTRACT' | 'NONE' | 'MIXED';
+export interface CostSourceDto {
+  sourceType: string; sourceId: number; sourceNo: string | null; description: string | null; partnerName: string | null; posted: boolean;
+  committed: number; incurred: number; unallocatedCommitted: number; unallocatedIncurred: number; basis: AllocationBasis; activeVersionNo: number | null;
+  documentAmount: number;
+}
+export interface CostAllocationLineDto {
+  id: number; wbsItemId: number | null; wbsCode: string | null; wbsName: string | null; costCodeId: number | null; costCode: string | null; costName: string | null;
+  basisValue: number; note: string | null; sortOrder: number;
+}
+export interface CostAllocationDto {
+  id: number; versionNo: number; method: AllocationMethod; status: 'ACTIVE' | 'SUPERSEDED' | 'CANCELLED'; reason: string | null; createdAt: string;
+  createdByName: string | null; closedAt: string | null; closedByName: string | null; lines: CostAllocationLineDto[];
+}
+export interface CostSplitRow {
+  stage: string; wbsItemId: number | null; wbsCode: string | null; wbsName: string | null; costCodeId: number | null; costCode: string | null; costName: string | null;
+  basis: AllocationBasis; amount: number;
+}
+export interface CostSourceDetail { source: CostSourceDto; versions: CostAllocationDto[]; split: CostSplitRow[] }
+export interface CostBreakdownRow {
+  wbsItemId: number | null; wbsCode: string | null; wbsName: string | null; costCodeId: number | null; costCode: string | null; costName: string | null;
+  committed: number; incurred: number;
+}
+export interface CostBreakdown {
+  projectId: number; currencyCode: string; missingWbsRule: MissingWbsRule; committed: number; incurred: number; unallocatedCommitted: number;
+  unallocatedIncurred: number; unallocatedSources: number; rows: CostBreakdownRow[];
+}
+export type MissingWbsRule = 'ALLOW' | 'WARN' | 'BLOCK';
+export interface ProjectCostPolicyDto { projectId: number; missingWbsRule: MissingWbsRule; updatedAt: string | null; updatedByName: string | null; rowVersion: string | null }
+export interface CostAllocationLineInput { wbsItemId: number | null; costCodeId: number | null; basisValue: number; note: string | null }
+export interface CostAllocationInput {
+  sourceType: string; sourceId: number; method: AllocationMethod; lines: CostAllocationLineInput[]; reason: string | null; expectedVersionNo: number | null;
+}

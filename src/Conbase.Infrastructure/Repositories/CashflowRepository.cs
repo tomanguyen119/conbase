@@ -115,7 +115,7 @@ public sealed class CashflowRepository(IDbSession db) : RepositoryBase(db), ICas
                          SUM(bl.Amount) - (SELECT CASE WHEN ISNULL(SUM(CASE WHEN g.Stage = N'COMMITTED' THEN g.Amount END), 0) > ISNULL(SUM(CASE WHEN g.Stage = N'INCURRED' THEN g.Amount END), 0)
                                                    THEN ISNULL(SUM(CASE WHEN g.Stage = N'COMMITTED' THEN g.Amount END), 0)
                                                    ELSE ISNULL(SUM(CASE WHEN g.Stage = N'INCURRED' THEN g.Amount END), 0) END
-                                           FROM fin.ProjectLedger g WHERE g.ProjectId = b.ProjectId AND g.CostCodeId = bl.CostCodeId AND g.Category = N'COST') AS Remaining
+                                           FROM fin.fn_ProjectCostAllocated(@tenantId, b.ProjectId, 4) g WHERE g.CostCodeId = bl.CostCodeId) AS Remaining
                   FROM fin.BudgetLine bl JOIN fin.Budget b ON b.Id = bl.BudgetId JOIN prj.Project p ON p.Id = b.ProjectId
                   WHERE b.TenantId = @tenantId AND b.CompanyId = @companyId AND b.IsCurrent = 1 AND b.IsDeleted = 0 AND b.Status = N'APPROVED'
                     AND p.Status = N'ACTIVE' AND p.IsDeleted = 0 AND (@projectId IS NULL OR b.ProjectId = @projectId)

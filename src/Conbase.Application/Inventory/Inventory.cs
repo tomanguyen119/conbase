@@ -513,7 +513,7 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
                 var amount = valueOut - valueIn;
                 if (amount != 0)
                     postings.Add(new LedgerPosting(pid, Ledger.Cost, Ledger.Incurred, l.CostCodeId, null, amount, Ledger.SourceStock, d.Id, l.Id,
-                        $"{d.DocNo}: vật tư {(amount > 0 ? "sử dụng" : "hoàn trả")} dòng {l.LineNo}"));
+                        $"{d.DocNo}: vật tư {(amount > 0 ? "sử dụng" : "hoàn trả")} dòng {l.LineNo}", WbsItemId: d.WbsItemId));
             }
         }
         if (d.PoId is { } po) await RefreshPoStatusAsync(po);

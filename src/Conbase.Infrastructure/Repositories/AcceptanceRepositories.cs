@@ -93,7 +93,7 @@ public sealed class AcceptanceRepository(IDbSession db) : RepositoryBase(db), IA
     public Task<AcceptanceRow?> RowAsync(long tenantId, long id, bool forUpdate = false) =>
         FirstAsync<AcceptanceRow?>($"""
             SELECT a.Id, a.TenantId, a.CompanyId, a.AcceptanceNo, a.AcceptanceType, a.ProjectId, a.ContractId, a.PartnerId, a.AcceptanceDate, a.IsInternal,
-                   a.TotalAmount, a.Status, a.CreatedBy
+                   a.TotalAmount, a.Status, a.CreatedBy, a.WbsItemId
             FROM acp.Acceptance a {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} WHERE a.TenantId = @tenantId AND a.Id = @id AND a.IsDeleted = 0
             """, new { tenantId, id });
 

@@ -31,7 +31,7 @@ public sealed record AcceptanceInput(string AcceptanceType, long ProjectId, long
     DateOnly? AcceptanceDate, IReadOnlyList<AcceptanceLineInput> Lines, string? RowVersion = null);
 
 public sealed record AcceptanceRow(long Id, long TenantId, long CompanyId, string AcceptanceNo, string AcceptanceType, long ProjectId, long? ContractId,
-    long? PartnerId, DateOnly AcceptanceDate, bool IsInternal, decimal TotalAmount, string Status, long? CreatedBy);
+    long? PartnerId, DateOnly AcceptanceDate, bool IsInternal, decimal TotalAmount, string Status, long? CreatedBy, long? WbsItemId);
 public sealed record AcceptanceLineRow(long Id, long BoqItemId, long? ContractLineId, decimal CurrentQuantity, decimal UnitPrice, decimal Amount);
 public sealed record CleanAcceptanceLine(long BoqItemId, long? ContractLineId, decimal ContractQuantity, decimal PreviousQuantity, decimal CurrentQuantity,
     decimal UnitPrice, string? Note);
@@ -333,7 +333,7 @@ public sealed class AcceptanceHandler(IAcceptanceRepository repo, LedgerPoster l
                 await repo.ApplyContractLineAsync(cl.Id, l.Id, cl.AcceptedQuantity, l.CurrentQuantity, me.UserId);
                 if (l.Amount != 0)
                     postings.Add(new LedgerPosting(a.ProjectId, c.Direction == "REVENUE" ? Ledger.Revenue : Ledger.Cost, Ledger.Incurred, null, c.PartnerId, l.Amount,
-                        Ledger.SourceAcceptance, a.Id, l.Id, $"Nghiệm thu {a.AcceptanceNo} – HĐ {c.ContractNo}"));
+                        Ledger.SourceAcceptance, a.Id, l.Id, $"Nghiệm thu {a.AcceptanceNo} – HĐ {c.ContractNo}", WbsItemId: a.WbsItemId));
             }
             await ledger.PostAsync(a.TenantId, a.CompanyId, postings);
         }
