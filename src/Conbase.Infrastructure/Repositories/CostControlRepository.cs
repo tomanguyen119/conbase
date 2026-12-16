@@ -1,0 +1,85 @@
+using Conbase.Application.Abstractions;
+using Conbase.Application.Finance;
+using Conbase.Infrastructure.Data;
+
+namespace Conbase.Infrastructure.Repositories;
+
+/// <summary>
+/// Cost control by WBS × CBS (V064 / V065): current budget lines and their monthly phasing, committed / incurred cost after allocation
+/// (fin.fn_ProjectCostAllocated), payments by the WBS / code of the ledger entry, and the latest forecast of each (cost code, WBS item).
+/// </summary>
+public sealed class CostControlRepository(IDbSession db) : RepositoryBase(db), ICostControlRepository
+{
+    private sealed record Head(string CurrencyCode, int Decimals, long? BudgetId, string? BudgetNo, string EacMethod, string BudgetOverrunRule,
+        decimal RevenueCommitted, decimal RevenueIncurred, decimal RevenueSettled);
+
+    public async Task<CostControlData?> DataAsync(long tenantId, long projectId)
+    {
+        using var g = await MultiAsync($"""
+            {CostAllocationRepository.Decimals}
+            SELECT cu.CurrencyCode, @dec AS Decimals, b.Id AS BudgetId, b.BudgetNo,
+                   ISNULL(pol.EacMethod, N'COMMITTED') AS EacMethod, ISNULL(pol.BudgetOverrunRule, N'NONE') AS BudgetOverrunRule,
+                   ISNULL(rev.Committed, 0) AS RevenueCommitted, ISNULL(rev.Incurred, 0) AS RevenueIncurred, ISNULL(rev.Settled, 0) AS RevenueSettled
+            FROM prj.Project p JOIN core.Currency cu ON cu.Id = p.CurrencyId
+            LEFT JOIN fin.Budget b ON b.ProjectId = p.Id AND b.IsCurrent = 1 AND b.IsDeleted = 0
+            LEFT JOIN fin.ProjectCostPolicy pol ON pol.ProjectId = p.Id
+            OUTER APPLY (SELECT SUM(CASE WHEN e.Stage = N'COMMITTED' THEN e.Amount ELSE 0 END) AS Committed,
+                                SUM(CASE WHEN e.Stage = N'INCURRED' THEN e.Amount ELSE 0 END) AS Incurred,
+                                SUM(CASE WHEN e.Stage = N'SETTLED' THEN e.Amount ELSE 0 END) AS Settled
+                         FROM fin.ProjectLedger e WHERE e.TenantId = @tenantId AND e.ProjectId = p.Id AND e.Category = N'REVENUE') rev
+            WHERE p.TenantId = @tenantId AND p.Id = @projectId;
+
+            WITH bud AS (
+                SELECT l.CostCodeId, l.WbsItemId, SUM(l.Amount) AS Amount FROM fin.BudgetLine l JOIN fin.Budget b ON b.Id = l.BudgetId
+                WHERE b.TenantId = @tenantId AND b.ProjectId = @projectId AND b.IsCurrent = 1 AND b.IsDeleted = 0 GROUP BY l.CostCodeId, l.WbsItemId),
+            alloc AS (
+                SELECT f.CostCodeId, f.WbsItemId, SUM(CASE WHEN f.Stage = N'COMMITTED' THEN f.Amount ELSE 0 END) AS Committed,
+                       SUM(CASE WHEN f.Stage = N'INCURRED' THEN f.Amount ELSE 0 END) AS Incurred
+                FROM fin.fn_ProjectCostAllocated(@tenantId, @projectId, @dec) f GROUP BY f.CostCodeId, f.WbsItemId),
+            st AS (
+                SELECT e.CostCodeId, e.WbsItemId, SUM(e.Amount) AS Settled FROM fin.ProjectLedger e
+                WHERE e.TenantId = @tenantId AND e.ProjectId = @projectId AND e.Category = N'COST' AND e.Stage = N'SETTLED' GROUP BY e.CostCodeId, e.WbsItemId),
+            fc AS (
+                SELECT f.CostCodeId, f.WbsItemId, f.EstimateToComplete, f.ForecastDate, f.Method,
+                       ROW_NUMBER() OVER (PARTITION BY f.CostCodeId, f.WbsItemId ORDER BY f.ForecastDate DESC, f.Id DESC) AS rn
+                FROM fin.CostForecast f WHERE f.TenantId = @tenantId AND f.ProjectId = @projectId),
+            k AS (SELECT CostCodeId, WbsItemId FROM bud UNION SELECT CostCodeId, WbsItemId FROM alloc UNION SELECT CostCodeId, WbsItemId FROM st
+                  UNION SELECT CostCodeId, WbsItemId FROM fc WHERE rn = 1)
+            SELECT k.WbsItemId, w.WbsCode, w.WbsName, w.ProgressPercent, k.CostCodeId, cc.CostCode, cc.CostName, ISNULL(bud.Amount, 0) AS Budget,
+                   ISNULL(alloc.Committed, 0) AS Committed, ISNULL(alloc.Incurred, 0) AS Incurred, ISNULL(st.Settled, 0) AS Settled,
+                   fc.EstimateToComplete AS ForecastEtc, fc.ForecastDate, fc.Method AS ForecastMethod
+            FROM k LEFT JOIN prj.WbsItem w ON w.Id = k.WbsItemId LEFT JOIN est.CostCode cc ON cc.Id = k.CostCodeId
+            LEFT JOIN bud ON EXISTS (SELECT bud.CostCodeId, bud.WbsItemId INTERSECT SELECT k.CostCodeId, k.WbsItemId)
+            LEFT JOIN alloc ON EXISTS (SELECT alloc.CostCodeId, alloc.WbsItemId INTERSECT SELECT k.CostCodeId, k.WbsItemId)
+            LEFT JOIN st ON EXISTS (SELECT st.CostCodeId, st.WbsItemId INTERSECT SELECT k.CostCodeId, k.WbsItemId)
+            LEFT JOIN fc ON fc.rn = 1 AND EXISTS (SELECT fc.CostCodeId, fc.WbsItemId INTERSECT SELECT k.CostCodeId, k.WbsItemId);
+
+            SELECT m.Month, SUM(m.Planned) AS Planned, SUM(m.Incurred) AS Incurred FROM (
+                SELECT bp.PeriodMonth AS Month, bp.Amount AS Planned, CAST(0 AS decimal(19,4)) AS Incurred
+                FROM fin.BudgetLinePeriod bp JOIN fin.BudgetLine l ON l.Id = bp.BudgetLineId JOIN fin.Budget b ON b.Id = l.BudgetId
+                WHERE b.TenantId = @tenantId AND b.ProjectId = @projectId AND b.IsCurrent = 1 AND b.IsDeleted = 0
+                UNION ALL
+                SELECT DATEFROMPARTS(YEAR(f.EntryDate), MONTH(f.EntryDate), 1), 0, f.Amount
+                FROM fin.fn_ProjectCostAllocated(@tenantId, @projectId, @dec) f WHERE f.Stage = N'INCURRED') m
+            GROUP BY m.Month HAVING SUM(m.Planned) <> 0 OR SUM(m.Incurred) <> 0 ORDER BY m.Month;
+            """, new { tenantId, projectId });
+        var h = await g.ReadFirstOrDefaultAsync<Head>();
+        if (h is null) return null;
+        var rows = (await g.ReadAsync<CostControlRawRow>()).ToList();
+        var months = (await g.ReadAsync<CostControlMonthRaw>()).ToList();
+        return new CostControlData(h.CurrencyCode, h.Decimals, h.BudgetId, h.BudgetNo, h.EacMethod, h.BudgetOverrunRule, h.RevenueCommitted, h.RevenueIncurred,
+            h.RevenueSettled, rows, months);
+    }
+
+    public async Task<IReadOnlyList<CostControlEntry>> EntriesAsync(long tenantId, long projectId, long? wbsItemId, long? costCodeId, int max) =>
+        (await QueryAsync<CostControlEntry>($"""
+            {CostAllocationRepository.Decimals}
+            SELECT TOP (@max) e.EntryId, e.EntryDate, e.Stage, e.SourceType, e.SourceId, {LedgerRepository.SourceNo} AS SourceNo, pt.PartnerName, e.Basis,
+                   e.Amount, l.Description
+            FROM fin.fn_ProjectCostAllocated(@tenantId, @projectId, @dec) e
+            JOIN fin.ProjectLedger l ON l.Id = e.EntryId
+            LEFT JOIN core.Partner pt ON pt.Id = e.PartnerId
+            WHERE EXISTS (SELECT e.WbsItemId, e.CostCodeId INTERSECT SELECT @wbsItemId, @costCodeId) AND e.Amount <> 0
+            ORDER BY e.EntryDate DESC, e.EntryId DESC
+            """, new { tenantId, projectId, wbsItemId, costCodeId, max })).ToList();
+}

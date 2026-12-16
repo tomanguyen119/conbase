@@ -90,8 +90,10 @@ public sealed class LedgerPoster(ILedgerRepository repo, IAdminRepository admin,
     {
         if (postings.Count == 0) return;
         await EnsureOpenAsync(tenantId, companyId);
-        await gate.EnsureAsync(postings);
-        await repo.PostAsync(tenantId, companyId, clock.Today, await ConvertAsync(tenantId, companyId, clock.Today, postings));
+        // checked after the conversion: the budget is in the project currency
+        var converted = await ConvertAsync(tenantId, companyId, clock.Today, postings);
+        await gate.EnsureAsync(converted);
+        await repo.PostAsync(tenantId, companyId, clock.Today, converted);
     }
 
     /// <summary>
@@ -126,8 +128,9 @@ public sealed class LedgerPoster(ILedgerRepository repo, IAdminRepository admin,
         if (postings.Count == 0) return;
         if (await admin.IsDateInClosedPeriodAsync(tenantId, companyId, date))
             throw new BusinessRuleException("PERIOD_CLOSED", $"Ngày {date:dd/MM/yyyy} thuộc kỳ kế toán đã khóa sổ – không thể ghi sổ chi phí.");
-        await gate.EnsureAsync(postings);
-        await repo.PostAsync(tenantId, companyId, date, await ConvertAsync(tenantId, companyId, date, postings));
+        var converted = await ConvertAsync(tenantId, companyId, date, postings);
+        await gate.EnsureAsync(converted);
+        await repo.PostAsync(tenantId, companyId, date, converted);
     }
 
     public async Task<int> ReverseAsync(long companyId, string sourceType, long sourceId, string description)

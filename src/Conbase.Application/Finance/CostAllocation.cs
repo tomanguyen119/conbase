@@ -67,8 +67,13 @@ public sealed record CostBreakdownRow(long? WbsItemId, string? WbsCode, string? 
 public sealed record CostBreakdown(long ProjectId, string CurrencyCode, string MissingWbsRule, decimal Committed, decimal Incurred,
     decimal UnallocatedCommitted, decimal UnallocatedIncurred, int UnallocatedSources, IReadOnlyList<CostBreakdownRow> Rows);
 
-public sealed record ProjectCostPolicyDto(long ProjectId, string MissingWbsRule, DateTime? UpdatedAt, string? UpdatedByName, string? RowVersion);
-public sealed record ProjectCostPolicyInput(string MissingWbsRule, string? RowVersion);
+/// <summary>V064 <c>BudgetOverrunRule</c> NONE / WARN / BLOCK; V065 <c>EacMethod</c> COMMITTED / BUDGET_REMAINING / CPI.</summary>
+public sealed record ProjectCostPolicyDto(long ProjectId, string MissingWbsRule, DateTime? UpdatedAt, string? UpdatedByName, string? RowVersion,
+    string BudgetOverrunRule = BudgetOverrunRules.None, string EacMethod = EacMethods.Committed);
+/// <summary><c>BudgetOverrunRule</c> / <c>EacMethod</c> null = keep the current value.</summary>
+public sealed record ProjectCostPolicyInput(string MissingWbsRule, string? RowVersion, string? BudgetOverrunRule = null, string? EacMethod = null);
+/// <summary>Current budget and commitment (after allocation) of a project, in total and per cost code – what a new commitment is checked against.</summary>
+public sealed record BudgetHeadroom(decimal Budget, decimal Committed, IReadOnlyDictionary<long, (string Code, decimal Budget, decimal Committed)> ByCode);
 
 public sealed class CostSourceQuery
 {
@@ -95,8 +100,12 @@ public interface ICostAllocationRepository
     Task<IReadOnlyList<long>> ActiveCostCodesAsync(long tenantId, IReadOnlyCollection<long> ids);
     Task<CostBreakdown> BreakdownAsync(long tenantId, long projectId);
     Task<ProjectCostPolicyDto> PolicyAsync(long projectId);
-    Task<bool> SavePolicyAsync(long tenantId, long projectId, string rule, byte[]? rowVersion, long userId);
+    Task<bool> SavePolicyAsync(long tenantId, long projectId, string rule, string overrunRule, string eacMethod, byte[]? rowVersion, long userId);
     Task<string> MissingWbsRuleAsync(long projectId);
+    Task<string> BudgetOverrunRuleAsync(long projectId);
+    /// <summary>Null when the project has no current (approved) budget.</summary>
+    Task<BudgetHeadroom?> BudgetHeadroomAsync(long projectId);
+    Task<string?> CostCodeNameAsync(long costCodeId);
     /// <summary>True when the source has an allocation in force (its own, or its contract's for an acceptance / variation / settlement) that puts every line on a WBS item.</summary>
     Task<bool> HasWbsAllocationAsync(long projectId, string sourceType, long sourceId);
     Task<long> ProjectCompanyAsync(long tenantId, long projectId);
@@ -239,6 +248,8 @@ public sealed class CostAllocationService(ICostAllocationRepository repo, ICurre
     {
         await ManageAsync(projectId);
         if (!CostAllocationRules.MissingWbsRules.Contains(input.MissingWbsRule)) throw ValidationException.For("missingWbsRule", "Chỉ ALLOW, WARN hoặc BLOCK.");
+        if (input.BudgetOverrunRule is { } o && !BudgetOverrunRules.All.Contains(o)) throw ValidationException.For("budgetOverrunRule", "Chỉ NONE, WARN hoặc BLOCK.");
+        if (input.EacMethod is { } m && !EacMethods.All.Contains(m)) throw ValidationException.For("eacMethod", "Chỉ COMMITTED, BUDGET_REMAINING hoặc CPI.");
         byte[]? rv = null;
         if (!string.IsNullOrEmpty(input.RowVersion))
         {
@@ -246,20 +257,60 @@ public sealed class CostAllocationService(ICostAllocationRepository repo, ICurre
             catch (FormatException) { throw ValidationException.For("rowVersion", "Phiên bản dữ liệu không hợp lệ."); }
         }
         var before = await repo.PolicyAsync(projectId);
+        var overrun = input.BudgetOverrunRule ?? before.BudgetOverrunRule;
+        var eac = input.EacMethod ?? before.EacMethod;
         await db.InTransactionAsync(async () =>
         {
-            if (!await repo.SavePolicyAsync(me.TenantId, projectId, input.MissingWbsRule, rv, me.UserId))
+            if (!await repo.SavePolicyAsync(me.TenantId, projectId, input.MissingWbsRule, overrun, eac, rv, me.UserId))
                 throw new ConflictException("Chính sách chi phí được người khác cập nhật. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
-            await audit.WriteAsync("UPDATE", "fin.ProjectCostPolicy", projectId, new { before.MissingWbsRule }, new { input.MissingWbsRule });
+            await audit.WriteAsync("UPDATE", "fin.ProjectCostPolicy", projectId, new { before.MissingWbsRule, before.BudgetOverrunRule, before.EacMethod },
+                new { input.MissingWbsRule, BudgetOverrunRule = overrun, EacMethod = eac });
         });
         return await repo.PolicyAsync(projectId);
     }
 }
 
-/// <summary>The "missing WBS" check run by <see cref="LedgerPoster"/> before a cost document posts (project rule BLOCK).</summary>
+/// <summary>
+/// The checks run by <see cref="LedgerPoster"/> before cost posts: "missing WBS" (project rule BLOCK) and, V064, "budget overrun" (project rule BLOCK):
+/// a commitment that would take the committed cost of its cost code, or of the project, above the current budget is refused. Projects without a current
+/// budget are not checked; reversals and other stages never are.
+/// </summary>
 public sealed class CostPolicyGate(ICostAllocationRepository repo)
 {
     public async Task EnsureAsync(IReadOnlyList<LedgerPosting> postings)
+    {
+        await EnsureWbsAsync(postings);
+        await EnsureBudgetAsync(postings);
+    }
+
+    private async Task EnsureBudgetAsync(IReadOnlyList<LedgerPosting> postings)
+    {
+        var commitments = postings.Where(p => p.Category == Ledger.Cost && p.Stage == Ledger.Committed && p.Amount > 0
+                                             && CostAllocationRules.Blockable.Contains(p.SourceType)).ToList();
+        foreach (var project in commitments.GroupBy(p => p.ProjectId))
+        {
+            if (await repo.BudgetOverrunRuleAsync(project.Key) != BudgetOverrunRules.Block) continue;
+            if (await repo.BudgetHeadroomAsync(project.Key) is not { } h) continue;
+            foreach (var code in project.Where(p => p.CostCodeId is not null).GroupBy(p => p.CostCodeId!.Value))
+            {
+                var add = code.Sum(p => p.Amount);
+                var (name, budget, committed) = h.ByCode.TryGetValue(code.Key, out var c) ? c : (await CodeNameAsync(code.Key), 0m, 0m);
+                if (committed + add > budget)
+                    throw new BusinessRuleException("BUDGET_EXCEEDED",
+                        $"Vượt ngân sách mã chi phí {name}: ngân sách {budget:N0}, đã cam kết {committed:N0}, chứng từ này {add:N0}. "
+                        + "Điều chỉnh ngân sách (phiên bản mới) hoặc đổi quy tắc vượt ngân sách của dự án, rồi duyệt lại.");
+            }
+            var total = project.Sum(p => p.Amount);
+            if (h.Committed + total > h.Budget)
+                throw new BusinessRuleException("BUDGET_EXCEEDED",
+                    $"Vượt tổng ngân sách dự án: ngân sách {h.Budget:N0}, đã cam kết {h.Committed:N0}, chứng từ này {total:N0}. "
+                    + "Điều chỉnh ngân sách (phiên bản mới) hoặc đổi quy tắc vượt ngân sách của dự án, rồi duyệt lại.");
+        }
+    }
+
+    private async Task<string> CodeNameAsync(long costCodeId) => await repo.CostCodeNameAsync(costCodeId) ?? costCodeId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private async Task EnsureWbsAsync(IReadOnlyList<LedgerPosting> postings)
     {
         var checkedRules = new Dictionary<long, string>();
         var sources = postings

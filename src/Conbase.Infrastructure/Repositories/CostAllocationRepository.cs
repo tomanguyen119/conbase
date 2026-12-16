@@ -221,28 +221,64 @@ public sealed class CostAllocationRepository(IDbSession db) : RepositoryBase(db)
 
     public async Task<ProjectCostPolicyDto> PolicyAsync(long projectId) =>
         await FirstAsync<ProjectCostPolicyDto?>($"""
-            SELECT pol.ProjectId, pol.MissingWbsRule, pol.UpdatedAt, u.FullName AS UpdatedByName, {RowVersionB64("pol.RowVersion")} AS RowVersion
+            SELECT pol.ProjectId, pol.MissingWbsRule, pol.UpdatedAt, u.FullName AS UpdatedByName, {RowVersionB64("pol.RowVersion")} AS RowVersion,
+                   pol.BudgetOverrunRule, pol.EacMethod
             FROM fin.ProjectCostPolicy pol LEFT JOIN core.AppUser u ON u.Id = pol.UpdatedBy WHERE pol.ProjectId = @projectId
             """, new { projectId })
         ?? new ProjectCostPolicyDto(projectId, CostAllocationRules.Warn, null, null, null);
 
     /// <summary>Creates the policy row on first save (no row version yet) or updates it when the row version still matches.</summary>
-    public async Task<bool> SavePolicyAsync(long tenantId, long projectId, string rule, byte[]? rowVersion, long userId)
+    public async Task<bool> SavePolicyAsync(long tenantId, long projectId, string rule, string overrunRule, string eacMethod, byte[]? rowVersion, long userId)
     {
         if (rowVersion is null)
             return await ExecAsync("""
-                INSERT fin.ProjectCostPolicy(TenantId, ProjectId, MissingWbsRule, UpdatedBy)
-                SELECT @tenantId, @projectId, @rule, @userId
+                INSERT fin.ProjectCostPolicy(TenantId, ProjectId, MissingWbsRule, BudgetOverrunRule, EacMethod, UpdatedBy)
+                SELECT @tenantId, @projectId, @rule, @overrunRule, @eacMethod, @userId
                 WHERE NOT EXISTS (SELECT 1 FROM fin.ProjectCostPolicy WITH (UPDLOCK, HOLDLOCK) WHERE ProjectId = @projectId)
-                """, new { tenantId, projectId, rule, userId }) == 1;
+                """, new { tenantId, projectId, rule, overrunRule, eacMethod, userId }) == 1;
         return await ExecAsync("""
-            UPDATE fin.ProjectCostPolicy SET MissingWbsRule = @rule, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+            UPDATE fin.ProjectCostPolicy SET MissingWbsRule = @rule, BudgetOverrunRule = @overrunRule, EacMethod = @eacMethod, UpdatedAt = SYSUTCDATETIME(),
+                   UpdatedBy = @userId
             WHERE ProjectId = @projectId AND TenantId = @tenantId AND RowVersion = @rowVersion
-            """, new { tenantId, projectId, rule, userId, rowVersion }) == 1;
+            """, new { tenantId, projectId, rule, overrunRule, eacMethod, userId, rowVersion }) == 1;
     }
 
     public async Task<string> MissingWbsRuleAsync(long projectId) =>
         await ScalarAsync<string?>("SELECT MissingWbsRule FROM fin.ProjectCostPolicy WHERE ProjectId = @projectId", new { projectId }) ?? CostAllocationRules.Warn;
+
+    public async Task<string> BudgetOverrunRuleAsync(long projectId) =>
+        await ScalarAsync<string?>("SELECT BudgetOverrunRule FROM fin.ProjectCostPolicy WHERE ProjectId = @projectId", new { projectId }) ?? BudgetOverrunRules.None;
+
+    private sealed record HeadroomRow(long? CostCodeId, string? CostCode, decimal Budget, decimal Committed);
+
+    public async Task<BudgetHeadroom?> BudgetHeadroomAsync(long projectId)
+    {
+        if (!await HasCurrentBudgetAsync(projectId)) return null;
+        var rows = (await QueryAsync<HeadroomRow>("""
+            DECLARE @tenantId bigint = (SELECT TenantId FROM prj.Project WHERE Id = @projectId);
+            DECLARE @dec int = ISNULL((SELECT CAST(cu.DecimalPlaces AS int) FROM prj.Project p JOIN core.Currency cu ON cu.Id = p.CurrencyId
+                                       WHERE p.Id = @projectId), 0);
+            WITH bud AS (
+                SELECT l.CostCodeId, SUM(l.Amount) AS Amount FROM fin.BudgetLine l JOIN fin.Budget b ON b.Id = l.BudgetId
+                WHERE b.ProjectId = @projectId AND b.IsCurrent = 1 AND b.IsDeleted = 0 GROUP BY l.CostCodeId),
+            com AS (
+                SELECT f.CostCodeId, SUM(f.Amount) AS Amount FROM fin.fn_ProjectCostAllocated(@tenantId, @projectId, @dec) f
+                WHERE f.Stage = N'COMMITTED' GROUP BY f.CostCodeId),
+            k AS (SELECT CostCodeId FROM bud UNION SELECT CostCodeId FROM com)
+            SELECT k.CostCodeId, cc.CostCode, ISNULL(bud.Amount, 0) AS Budget, ISNULL(com.Amount, 0) AS Committed
+            FROM k LEFT JOIN est.CostCode cc ON cc.Id = k.CostCodeId
+            LEFT JOIN bud ON EXISTS (SELECT bud.CostCodeId INTERSECT SELECT k.CostCodeId)
+            LEFT JOIN com ON EXISTS (SELECT com.CostCodeId INTERSECT SELECT k.CostCodeId);
+            """, new { projectId })).ToList();
+        return new BudgetHeadroom(rows.Sum(r => r.Budget), rows.Sum(r => r.Committed),
+            rows.Where(r => r.CostCodeId is not null).ToDictionary(r => r.CostCodeId!.Value, r => (r.CostCode ?? "", r.Budget, r.Committed)));
+    }
+
+    private async Task<bool> HasCurrentBudgetAsync(long projectId) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM fin.Budget WHERE ProjectId = @projectId AND IsCurrent = 1 AND IsDeleted = 0", new { projectId }) > 0;
+
+    public Task<string?> CostCodeNameAsync(long costCodeId) =>
+        ScalarAsync<string?>("SELECT CostCode FROM est.CostCode WHERE Id = @costCodeId", new { costCodeId });
 
     public async Task<bool> HasWbsAllocationAsync(long projectId, string sourceType, long sourceId) =>
         await ScalarAsync<int>("""

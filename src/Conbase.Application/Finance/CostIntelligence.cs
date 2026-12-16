@@ -101,7 +101,7 @@ public interface ICostIntelligenceRepository
 /// revenue contracts, verified progress) and never posts cost itself, so nothing can be counted twice. Anomalies come from explicit rules with
 /// evidence and a confidence; AI agents only explain them and propose actions.
 /// </summary>
-public sealed class CostIntelligenceService(ICostIntelligenceRepository repo, IBudgetRepository budgets, ICurrentUser me, IAuthorizationService authz,
+public sealed class CostIntelligenceService(ICostIntelligenceRepository repo, ICostControlRepository budgets, ICurrentUser me, IAuthorizationService authz,
     IDbSession db, IAuditService audit, IClock clock, IBusinessEvents events, SystemActor system)
 {
     public const decimal PriceThreshold = 0.15m, NormThreshold = 0.10m, AheadThresholdPts = 15m, MinWbsCoverage = 0.90m;

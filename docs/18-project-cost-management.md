@@ -101,14 +101,18 @@ Quy tắc chống trùng đã có: hóa đơn theo đơn hàng **không** ghi IN
 - **Quyền**: xem = `fin.ledger.view`, phân bổ / chính sách = `fin.budget.manage` (không thêm quyền mới), luôn kèm phạm vi dự án.
 - **Giới hạn / để sau**: phân bổ theo **chứng từ** (áp cho mọi dòng của chứng từ), chưa theo từng dòng; chưa có cờ `IsCostBearing`; chính sách vượt ngân sách → V064; phương pháp EAC mặc định → V065.
 
-### V064 – Ngân sách
-- `fin.BudgetLinePeriod` (BudgetLineId, PeriodStart tháng, Amount) – phân kỳ tùy chọn, tổng ≤ dòng.
-- Lập ngân sách từ dự toán thi công, từ BOQ thi công, nhập Excel, phân bổ thủ công – đều tạo **bản nháp mới**, bản đã duyệt không sửa.
-- Bốn trạng thái yêu cầu ánh xạ vào mô hình sẵn có: ban đầu = ORIGINAL; điều chỉnh = REVISED; được duyệt = Status APPROVED; hiện hành = IsCurrent.
+### V064 – Ngân sách WBS × CBS, phân kỳ, từ dự toán / Excel, chính sách vượt ngân sách (đã làm)
+- **Bảng** `fin.BudgetLinePeriod` (`BudgetLineId`, `PeriodMonth` ngày 1 của tháng, `Amount` ≥ 0) – phân kỳ tùy chọn, tổng ≤ dòng, phần còn lại = *chưa phân kỳ*. `fin.ProjectCostPolicy.BudgetOverrunRule` NONE / WARN / BLOCK (mặc định NONE = như trước).
+- **Dòng ngân sách** = (mã chi phí, hạng mục WBS hoặc *toàn dự án*), không trùng; giao diện cũ gửi `wbsItemId` null và không giữ phân kỳ – đã nâng cấp để không xóa WBS / phân kỳ khi sửa.
+- **Lập ngân sách**: thủ công; *từ dự toán đã duyệt* (chi phí trực tiếp; dòng dự toán nếu có, nếu không thì dòng BOQ của dự toán trừ SECTION – ứng dụng hiện chưa ghi `est.EstimateLine`; gộp theo mã chi phí × WBS của dòng BOQ; dòng chưa gắn mã cần mã mặc định); *nhập Excel* (kiểm tra cả tệp trước, có lỗi không ghi; mẫu = tệp xuất). Mọi cách chỉ ghi vào **bản nháp**; bản đã duyệt không sửa – điều chỉnh = bản REVISED chép dòng + phân kỳ của bản hiện hành. *Từ BOQ thi công* chờ V066 (BOQ thi công).
+- **Bốn trạng thái yêu cầu**: ban đầu = ORIGINAL; điều chỉnh = REVISED; được duyệt = APPROVED; hiện hành = IsCurrent (không đổi mô hình).
+- **Vượt ngân sách**: NONE không kiểm tra; WARN đánh dấu dòng (Kiểm soát chi phí) khi EAC > ngân sách hoặc cam kết > ngân sách; BLOCK thêm kiểm tra trước khi ghi **cam kết** (đơn hàng, hợp đồng, phát sinh): cam kết hiện có + mới của mã chi phí (sau phân bổ) hoặc của cả dự án > ngân sách hiện hành → 422 *BUDGET_EXCEEDED* (nêu mã chi phí). Số so đã quy đổi VND. Chưa có ngân sách duyệt → không kiểm tra. Chi phí thực hiện (nghiệm thu, kho, hóa đơn…) không bị chặn để không làm kẹt hiện trường; chúng hiện trên cảnh báo.
 
-### V065 – Dự báo và EAC
-- `fin.CostForecast` thêm `WbsItemId`, `Method` (MANUAL / REMAINING_QTY / BUDGET_REMAINING / CPI), `RemainingQuantity`, `UnitCost`; khóa (dự án, WBS, CBS, ngày).
-- EAC = Actual (INCURRED) + ETC; ETC mặc định theo phương pháp dự án: BUDGET_REMAINING = max(Budget − Actual, Committed − Actual, 0); CPI = (Budget − EV) / CPI; REMAINING_QTY = khối lượng còn lại × đơn giá dự kiến; MANUAL = số nhập. Variance = Budget duyệt − EAC.
+### V065 – Dự báo theo WBS, EAC, Kiểm soát chi phí (đã làm)
+- `fin.CostForecast` thêm `WbsItemId`, `Method` (MANUAL / REMAINING_QTY), `RemainingQuantity`, `UnitCost`; khóa (dự án, mã chi phí, WBS, ngày). `fin.ProjectCostPolicy.EacMethod` COMMITTED / BUDGET_REMAINING / CPI (mặc định COMMITTED – đúng cách tính cũ).
+- **EAC từng dòng (WBS × mã chi phí)**: có dự báo (bản mới nhất) → EAC = thực hiện + ETC; không thì theo phương pháp dự án: COMMITTED = max(cam kết, thực hiện); BUDGET_REMAINING = max(ngân sách, cam kết, thực hiện); CPI = max(ngân sách × thực hiện / EV, cam kết, thực hiện) với EV = ngân sách × % tiến độ WBS, CPI = EV / thực hiện – thiếu tiến độ / chưa có chi phí thì như BUDGET_REMAINING. ETC = EAC − thực hiện; chênh lệch = ngân sách − EAC. (Thiết kế ban đầu đặt BUDGET_REMAINING / CPI là phương pháp của *dự báo*; khi làm chuyển thành phương pháp *mặc định của dự án* để mọi dòng có EAC mà không phải nhập dự báo.)
+- **Kiểm soát chi phí** (`/cost-control`): ngân sách hiện hành, cam kết / thực hiện sau phân bổ V063, đã chi theo dòng sổ, dự báo, tiến độ WBS; bảng tháng kế hoạch (phân kỳ) – thực hiện; drill-down tới bút toán. Báo cáo chi phí cũ theo mã chi phí nay tính từ cùng dữ liệu (gộp các dòng) – số không đổi (có kiểm thử so sánh).
+- **Quyền**: xem = `fin.report.view`, bút toán = `fin.ledger.view`, ngân sách / dự báo / chính sách = `fin.budget.manage`; không thêm quyền.
 
 ### V066 – Tách cấu trúc thương mại / thi công + Mapping
 - Thương mại: BOQ `CONTRACT` gắn hợp đồng doanh thu (đã có) + `ctr.VariationLine` đã duyệt + nghiệm thu chủ đầu tư + doanh thu.
@@ -168,7 +172,7 @@ Vượt ngân sách theo chính sách dự án; ngân sách duyệt chỉ sửa 
 |---|---|---|
 | 1 | V060 sửa A1, V061 CBS mở rộng, V062 WBS Builder (trạng thái, chuyển / sắp xếp, mẫu, sao chép, BOQ, Excel, baseline) – **đã làm** | Thấp; A1 thay đổi cách ghi chi phí hóa đơn thầu phụ từ bản này trở đi |
 | 2 | V063: phân bổ chi phí theo WBS / CBS (có phiên bản, áp khi đọc), WBS trên sổ, chính sách thiếu WBS – **đã làm** | Thấp – sổ chi phí / sổ cái không đổi; mặc định chỉ cảnh báo, BLOCK do dự án tự bật |
-| 3 | V064–V065: ngân sách phân kỳ / nhập Excel / từ dự toán, dự báo theo WBS, EAC, màn hình Cost Control | Thấp |
+| 3 | V064–V065: ngân sách WBS × CBS phân kỳ / nhập Excel / từ dự toán, chính sách vượt ngân sách, dự báo theo WBS, EAC, màn hình Kiểm soát chi phí – **đã làm** | Thấp – mặc định NONE / COMMITTED giữ cách tính cũ |
 | 4 | V066: BOQ thi công, mapping, lợi nhuận hai cấu trúc, Change Order | Thấp – BOQ / dự toán cũ giữ nguyên |
 | 5 | V067 + Report Studio + AI + dashboard + bộ kiểm thử nghiệm thu (mục 11 và mục 6 của yêu cầu) | Thấp |
 

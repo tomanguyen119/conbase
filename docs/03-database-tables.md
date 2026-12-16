@@ -639,6 +639,21 @@ Ba bảng mới (324 bảng, đếm cả `dbo`), một hàm, một chỉ mục:
 Mọi khóa ngoại có chỉ mục. Migration không ghi dữ liệu. `fin.ProjectLedger.WbsItemId` (đã có) từ V063 được ghi bởi nghiệm thu và phiếu kho có chọn WBS; dòng cũ không sửa.
 Rollback: `database/rollback/V063__cost_allocation.down.sql` – xóa hàm, 3 bảng và chỉ mục. Giữ mọi dòng sổ chi phí (kể cả WBS đã ghi), chứng từ và bút toán sổ cái; **mất** mọi phân bổ WBS / CBS và lịch sử phiên bản, chính sách thiếu WBS của dự án (báo cáo theo WBS quay về WBS ghi trên dòng sổ). Sao lưu trước, chạy bằng tài khoản migration, xóa dòng V063 trong `dbo.SchemaVersion`, quay lại bản ứng dụng trước V063. Đã thử trên dev: lên → xuống → lên → chạy lại (0 migration).
 
+### Ngân sách phân kỳ và chính sách vượt ngân sách (V064)
+Một bảng mới (325 bảng, đếm cả `dbo`), một cột:
+- `fin.BudgetLinePeriod` – phân kỳ theo tháng (tùy chọn) của một dòng ngân sách: `TenantId`, `BudgetLineId` → `fin.BudgetLine`, `PeriodMonth date` (CHECK ngày 1 của tháng), `Amount decimal(19,4)` ≥ 0, `CreatedAt/By`. UNIQUE (`BudgetLineId`, `PeriodMonth`) INCLUDE `Amount`. Máy chủ kiểm tra: tháng 2000–2100, không trùng, tổng ≤ số tiền dòng (phần còn lại là *chưa phân kỳ*), tối đa 120 tháng / dòng. Sửa dòng ngân sách nháp thay cả phân kỳ; bản điều chỉnh (REVISED) chép phân kỳ của bản hiện hành.
+- `fin.ProjectCostPolicy.BudgetOverrunRule nvarchar(10)` (CHECK NONE / WARN / BLOCK, mặc định NONE).
+- `fin.Budget.EstimateId` (đã có từ V003, chỉ mục đã có) nay được ghi khi lập ngân sách *từ dự toán*.
+Mọi khóa ngoại có chỉ mục. Migration không ghi dữ liệu; dự án cũ giữ NONE (không kiểm tra vượt ngân sách như trước).
+Rollback: `database/rollback/V064__budget_phasing.down.sql` – xóa bảng phân kỳ, CHECK, ràng buộc mặc định và cột. Giữ mọi ngân sách, dòng ngân sách, `EstimateId`; **mất** phân kỳ theo tháng và chính sách vượt ngân sách. Chạy **sau** rollback V065. Sao lưu trước, chạy bằng tài khoản migration, xóa dòng V064 trong `dbo.SchemaVersion`, quay lại bản ứng dụng trước V064. Đã thử trên dev: lên → xuống → lên → chạy lại (0 migration).
+
+### Dự báo theo WBS và phương pháp EAC (V065)
+Không thêm bảng (325 bảng):
+- `fin.CostForecast` thêm `WbsItemId` NULL → `prj.WbsItem` (chỉ mục lọc), `Method nvarchar(20)` (MANUAL / REMAINING_QTY, mặc định MANUAL), `RemainingQuantity decimal(19,6)`, `UnitCost decimal(19,4)`; CHECK: MANUAL không có khối lượng / đơn giá, REMAINING_QTY có cả hai ≥ 0. Khóa duy nhất cũ (`ProjectId`, `CostCodeId`, `ForecastDate`) đổi thành `UX_fin_CostForecast_Key` (`ProjectId`, `CostCodeId`, `WbsItemId`, `ForecastDate`) – dự báo cũ (WBS NULL) giữ nguyên ý nghĩa.
+- `fin.ProjectCostPolicy.EacMethod nvarchar(20)` (CHECK COMMITTED / BUDGET_REMAINING / CPI, mặc định COMMITTED = cách tính EAC trước V065).
+Migration không ghi dữ liệu.
+Rollback: `database/rollback/V065__forecast_eac.down.sql` – **từ chối** (THROW 50065) khi còn dự báo theo WBS (khóa cũ không chứa được); cần xóa / gộp các dự báo đó trước (quyết định nghiệp vụ). Nếu không còn: khôi phục khóa cũ, xóa CHECK, ràng buộc mặc định và 5 cột; **mất** phương pháp EAC và cách dự báo (dự báo cũ giữ ETC). Chạy bằng `sqlcmd -b`. Đã thử trên dev: từ chối khi có dự báo WBS → xóa dữ liệu thử → xuống → lên → chạy lại (0 migration).
+
 ### Phân loại dài hạn trên B01 (V056)
 - `gl.StatementReclass` – phần dài hạn của chỉ tiêu ngắn hạn tại một ngày lập B01-DN: `AsOfDate`, `LineCode` (CHECK chỉ các chỉ tiêu 131, 132, 135, 136, 141, 151, 311, 312, 315, 318, 319, 320, 321), `Amount` (CHECK > 0, đồng nguyên), `Note`, người / giờ cập nhật. UNIQUE (`CompanyId`, `AsOfDate`, `LineCode`); mọi khóa ngoại có chỉ mục. B01 chuyển số này từ chỉ tiêu ngắn hạn sang chỉ tiêu dài hạn tương ứng (131→211, 132→212, 135→215, 136→216, 141→241, 151→261, 311→331, 312→332, 315→333, 318→336, 319→337, 320→338, 321→342). **Chỉ thay đổi cách trình bày, không tạo bút toán, không đổi số dư sổ cái.**
 - 1 bảng mới (316 bảng nghiệp vụ, không tính `dbo`). Migration không ghi dữ liệu. V056 không thêm cột / bảng nào khác; hệ thống tài khoản mặc định thêm 6351 *Chi phí lãi vay*, 6358 *Chi phí tài chính khác* (chỉ khi kế toán bấm *Nạp hệ thống tài khoản*; không thêm tài khoản con dưới tài khoản đã có phát sinh hoặc đã gán định khoản).

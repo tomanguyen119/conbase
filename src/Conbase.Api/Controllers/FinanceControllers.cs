@@ -227,8 +227,45 @@ public sealed class BudgetsController(BudgetService svc) : ApiControllerBase
     [HttpGet("projects/{projectId:long}/cost-report")] public async Task<ActionResult<ApiResponse<CostReport>>> Report(long projectId) => Ok(await svc.ReportAsync(projectId));
     [HttpGet("projects/{projectId:long}/cost-forecasts")] public async Task<ActionResult<ApiResponse<IReadOnlyList<ForecastDto>>>> Forecasts(long projectId) => Ok(await svc.ForecastsAsync(projectId));
     [HttpPost("projects/{projectId:long}/cost-forecasts")] public async Task<ActionResult<ApiResponse<IReadOnlyList<ForecastDto>>>> AddForecast(long projectId, ForecastInput input) => Created(await svc.AddForecastAsync(projectId, input));
+    [HttpGet("projects/{projectId:long}/budget-estimates")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<BudgetEstimateOption>>>> Estimates(long projectId) => Ok(await svc.EstimateOptionsAsync(projectId));
+    [HttpPost("budgets/{id:long}/from-estimate")]
+    public async Task<ActionResult<ApiResponse<BudgetDetail>>> FromEstimate(long id, BudgetFromEstimateInput input) => Ok(await svc.FromEstimateAsync(id, input));
+
+    [HttpGet("budgets/{id:long}/export")]
+    public async Task<IActionResult> Export(long id)
+    {
+        var (headers, rows, no) = await svc.ExportAsync(id);
+        return Excel.File("Ngân sách " + no, headers, rows);
+    }
+
+    /// <summary>Checks (apply=false) or loads (apply=true) an Excel / CSV file into a draft budget. Nothing is written when a row has an error.</summary>
+    [HttpPost("budgets/{id:long}/import")][RequestSizeLimit(10_000_000)]
+    public async Task<ActionResult<ApiResponse<BudgetImportResult>>> Import(long id, [FromForm] BudgetImportForm form)
+    {
+        if (form.File is null || form.File.Length == 0) throw ValidationException.For("file", "Chọn tệp Excel.");
+        await using var stream = form.File.OpenReadStream();
+        return Ok(await svc.ImportAsync(id, stream, form.File.FileName, form.RowVersion, form.Apply));
+    }
+
+    public sealed class BudgetImportForm
+    {
+        public IFormFile? File { get; set; }
+        public bool Apply { get; set; }
+        public string? RowVersion { get; set; }
+    }
+
     [HttpGet("projects/{projectId:long}/labor-costs")] public async Task<ActionResult<ApiResponse<IReadOnlyList<LaborImportDto>>>> Labor(long projectId) => Ok(await svc.LaborImportsAsync(projectId));
     [HttpPost("projects/{projectId:long}/labor-costs")] public async Task<ActionResult<ApiResponse<IReadOnlyList<LaborImportDto>>>> ImportLabor(long projectId, LaborImportInput input) => Created(await svc.ImportLaborAsync(projectId, input));
+}
+
+/// <summary>V064 / V065 cost control of a project: WBS × CBS budget, commitment, actual, forecast, EAC, and the cost entries behind a cell.</summary>
+[Route("api/projects/{projectId:long}/cost-control")]
+public sealed class CostControlController(CostControlService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<CostControl>>> Get(long projectId) => Ok(await svc.GetAsync(projectId));
+    [HttpGet("entries")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<CostControlEntry>>>> Entries(long projectId, [FromQuery] CostControlQuery q) => Ok(await svc.EntriesAsync(projectId, q));
 }
 
 [Route("api/supplier-payment-requests")]

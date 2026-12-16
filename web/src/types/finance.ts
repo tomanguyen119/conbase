@@ -116,20 +116,47 @@ export interface PaymentOrderDto {
 export interface BudgetListItem {
   id: number; budgetNo: string; versionNo: number; budgetType: string; totalAmount: number; isCurrent: boolean; status: string; approvedAt: string | null; createdAt: string; createdByName: string | null;
 }
+/** A month of a budget line's phasing: month "yyyy-MM". */
+export interface BudgetPeriod { month: string; amount: number }
 export interface BudgetLineDto {
   id: number; costCodeId: number; costCode: string; costName: string; wbsItemId: number | null; wbsName: string | null; description: string | null; amount: number;
+  wbsCode: string | null; periods: BudgetPeriod[];
 }
 export interface BudgetDetail {
   id: number; projectId: number; projectCode: string; projectName: string; budgetNo: string; versionNo: number; budgetType: string; totalAmount: number; isCurrent: boolean; workflowInstanceId: number | null; approvedAt: string | null; status: string; rowVersion: string; createdAt: string; createdBy: number | null; lines: BudgetLineDto[];
+  estimateId: number | null; estimateNo: string | null;
 }
+export interface BudgetEstimateOption { id: number; estimateNo: string; estimateType: string; versionNo: number; directCost: number; approvedAt: string | null }
+export interface BudgetImportResult { applied: boolean; lines: number; total: number; phasedLines: number; errors: { row: number; message: string }[]; budget: BudgetDetail | null }
 export interface CostReportLine {
   costCodeId: number | null; costCode: string; costName: string; budget: number; committed: number; incurred: number; settled: number; estimateToComplete: number | null; forecastDate: string | null; estimateAtCompletion: number; variance: number;
 }
 export interface CostReport {
   projectId: number; currencyCode: string; budgetId: number | null; budgetNo: string | null; budget: number; committed: number; incurred: number; settled: number; estimateAtCompletion: number; variance: number; revenueCommitted: number; revenueIncurred: number; revenueSettled: number; lines: CostReportLine[];
 }
+export type ForecastMethod = 'MANUAL' | 'REMAINING_QTY';
 export interface ForecastDto {
   id: number; costCodeId: number; costCode: string; costName: string; forecastDate: string; estimateToComplete: number; note: string | null; createdAt: string; createdByName: string | null;
+  wbsItemId: number | null; wbsCode: string | null; wbsName: string | null; method: ForecastMethod; remainingQuantity: number | null; unitCost: number | null;
+}
+export interface ForecastInput {
+  costCodeId: number; wbsItemId: number | null; estimateToComplete: number; note: string | null; method: ForecastMethod; remainingQuantity: number | null; unitCost: number | null;
+}
+export type EacMethod = 'COMMITTED' | 'BUDGET_REMAINING' | 'CPI';
+export type BudgetOverrunRule = 'NONE' | 'WARN' | 'BLOCK';
+export interface CostControlRow {
+  wbsItemId: number | null; wbsCode: string | null; wbsName: string | null; progressPercent: number | null; costCodeId: number | null; costCode: string | null; costName: string | null;
+  budget: number; committed: number; incurred: number; settled: number; estimateToComplete: number; estimateAtCompletion: number; variance: number;
+  earnedValue: number | null; cpi: number | null; eacBasis: EacMethod | 'FORECAST'; forecastDate: string | null; forecastMethod: ForecastMethod | null; overBudget: boolean;
+}
+export interface CostControlMonth { month: string; planned: number; incurred: number; cumulativePlanned: number; cumulativeIncurred: number }
+export interface CostControl {
+  projectId: number; currencyCode: string; budgetId: number | null; budgetNo: string | null; eacMethod: EacMethod; budgetOverrunRule: BudgetOverrunRule;
+  budget: number; committed: number; incurred: number; settled: number; estimateToComplete: number; estimateAtCompletion: number; variance: number;
+  unphasedBudget: number; overBudgetRows: number; rows: CostControlRow[]; months: CostControlMonth[];
+}
+export interface CostControlEntry {
+  entryId: number; entryDate: string; stage: string; sourceType: string; sourceId: number; sourceNo: string | null; partnerName: string | null; basis: string; amount: number; description: string | null;
 }
 export interface LaborImportDto {
   id: number; fiscalPeriodId: number; periodCode: string; hrOnlineBatchRef: string; employeeCount: number; amount: number; importedAt: string; importedByName: string | null;
@@ -162,7 +189,7 @@ export interface BankTxnInput {
   statementLineId?: number | null; cashCountId?: number | null;
 }
 export interface PlanLineInput { payableId: number; amount: number; priority: string | null; sourceBankAccountId: number | null; description: string | null }
-export interface BudgetLineInput { costCodeId: number; wbsItemId: number | null; description: string | null; amount: number }
+export interface BudgetLineInput { costCodeId: number; wbsItemId: number | null; description: string | null; amount: number; periods: BudgetPeriod[] }
 
 // ---- expense payment requests (fin.ExpenseRequest) ----------------------------------------------------------------------------------
 export interface ExpenseRequestListItem {
@@ -489,7 +516,11 @@ export interface CostBreakdown {
   unallocatedIncurred: number; unallocatedSources: number; rows: CostBreakdownRow[];
 }
 export type MissingWbsRule = 'ALLOW' | 'WARN' | 'BLOCK';
-export interface ProjectCostPolicyDto { projectId: number; missingWbsRule: MissingWbsRule; updatedAt: string | null; updatedByName: string | null; rowVersion: string | null }
+export interface ProjectCostPolicyDto {
+  projectId: number; missingWbsRule: MissingWbsRule; updatedAt: string | null; updatedByName: string | null; rowVersion: string | null;
+  budgetOverrunRule: BudgetOverrunRule; eacMethod: EacMethod;
+}
+export interface ProjectCostPolicyInput { missingWbsRule: MissingWbsRule; rowVersion: string | null; budgetOverrunRule?: BudgetOverrunRule; eacMethod?: EacMethod }
 export interface CostAllocationLineInput { wbsItemId: number | null; costCodeId: number | null; basisValue: number; note: string | null }
 export interface CostAllocationInput {
   sourceType: string; sourceId: number; method: AllocationMethod; lines: CostAllocationLineInput[]; reason: string | null; expectedVersionNo: number | null;

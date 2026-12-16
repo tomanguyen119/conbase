@@ -60,6 +60,7 @@ public static class DependencyInjection
         services.AddScoped<LedgerService>();
         services.AddScoped<LedgerPoster>();
         services.AddScoped<Finance.CostAllocationService>();
+        services.AddScoped<Finance.CostControlService>();
         services.AddScoped<Finance.CostPolicyGate>();
         services.AddScoped<PurchaseRequestService>();
         services.AddScoped<PurchaseOrderService>();

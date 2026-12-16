@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Ban, Copy, Edit3, Plus, Send, Trash2, Upload } from 'lucide-react';
-import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, IconButton, Input, Modal, PageLoader, Select, Textarea } from '../../design-system';
+import { Ban, CalendarRange, Calculator, Copy, Download, Edit3, FileSpreadsheet, Plus, Send, Upload } from 'lucide-react';
+import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, Input, Modal, PageLoader, Select } from '../../design-system';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { LabelBadge } from '../../components/StatusBadge';
 import { useCan } from '../../hooks/usePermission';
@@ -9,52 +9,11 @@ import { ApprovalCard, today } from '../purchasing/shared';
 import { Money } from './shared';
 import { useFinAction } from './hooks';
 import { ProjectCostAllocationCard, ProjectWbsCostCard } from './CostAllocationCards';
+import { BudgetEditor, BudgetFromEstimateDialog, BudgetImportDialog, ForecastDialog, ProjectCostControlCard } from './CostControlCards';
 import { budgetApi, financeLookupApi } from '../../services/financeApi';
-import type { BudgetDetail } from '../../types/finance';
 import { P } from '../../types/permissions';
 import { fmtDate, fmtDateTime, fmtMoney, parseNumber } from '../../utils/format';
 import { budgetStatus, budgetType } from '../../utils/labels';
-
-function useCostCodes(enabled: boolean) {
-  return useQuery({ queryKey: ['fin-cost-codes'], queryFn: financeLookupApi.costCodes, enabled, staleTime: 300_000 });
-}
-
-function BudgetEditor({ budget, open, onClose }: { budget: BudgetDetail; open: boolean; onClose: () => void }) {
-  const codes = useCostCodes(open);
-  const a = useFinAction(onClose);
-  const [rows, setRows] = useState<{ costCodeId: string; description: string; amount: string }[]>([]);
-  useLayoutEffect(() => {
-    if (!open) return;
-    a.setErr(undefined);
-    setRows(budget.lines.length ? budget.lines.map(l => ({ costCodeId: String(l.costCodeId), description: l.description ?? '', amount: String(l.amount) })) : [{ costCodeId: '', description: '', amount: '' }]);
-  }, [open, budget]); // eslint-disable-line react-hooks/exhaustive-deps
-  const total = rows.reduce((s, r) => s + (parseNumber(r.amount) ?? 0), 0);
-  const save = () => {
-    const lines = rows.filter(r => r.costCodeId || r.amount).map(r => ({ costCodeId: Number(r.costCodeId), wbsItemId: null, description: r.description.trim() || null, amount: parseNumber(r.amount) ?? -1 }));
-    if (lines.some(l => !l.costCodeId)) return a.setErr('Mỗi dòng phải chọn mã chi phí.');
-    if (lines.some(l => l.amount < 0)) return a.setErr('Số tiền phải là số không âm.');
-    if (new Set(lines.map(l => l.costCodeId)).size !== lines.length) return a.setErr('Mỗi mã chi phí chỉ xuất hiện một lần.');
-    void a.run(() => budgetApi.update(budget.id, lines, budget.rowVersion), 'Đã lưu ngân sách.');
-  };
-  return (
-    <Modal open={open} onClose={onClose} size="xl" title={`Ngân sách ${budget.budgetNo} (v${budget.versionNo})`} description="Ngân sách theo mã chi phí. Khi được duyệt, tổng ngân sách trở thành ngân sách của dự án."
-      footer={<><span className="mr-auto text-sm">Tổng: <Money v={total} strong /></span><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={a.busy} onClick={save}>Lưu</Button></>}>
-      {a.err && <Alert tone="danger" className="mb-3">{a.err}</Alert>}
-      <div className="space-y-2">
-        <div className="hidden gap-2 text-sm font-medium text-ink-muted sm:grid sm:grid-cols-[1fr_1fr_12rem_2.5rem]"><span>Mã chi phí</span><span>Diễn giải</span><span className="text-right">Số tiền</span><span /></div>
-        {rows.map((r, i) => (
-          <div key={i} className="grid gap-2 sm:grid-cols-[1fr_1fr_12rem_2.5rem] sm:items-center">
-            <Select aria-label={`Mã chi phí dòng ${i + 1}`} value={r.costCodeId} onChange={e => setRows(rows.map((x, j) => j === i ? { ...x, costCodeId: e.target.value } : x))}>
-              <option value="">Chọn mã chi phí…</option>{(codes.data ?? []).filter(c => c.isActive).map(c => <option key={c.id} value={c.id}>{c.costCode} – {c.costName}</option>)}</Select>
-            <Input aria-label={`Diễn giải dòng ${i + 1}`} placeholder="Diễn giải" value={r.description} maxLength={500} onChange={e => setRows(rows.map((x, j) => j === i ? { ...x, description: e.target.value } : x))} />
-            <Input aria-label={`Số tiền dòng ${i + 1}`} inputMode="decimal" className="text-right" value={r.amount} onChange={e => setRows(rows.map((x, j) => j === i ? { ...x, amount: e.target.value } : x))} />
-            <IconButton label={`Xóa dòng ${i + 1}`} onClick={() => setRows(rows.filter((_, j) => j !== i))}><Trash2 className="h-4 w-4" /></IconButton>
-          </div>))}
-        <Button variant="ghost" size="sm" icon={<Plus className="h-4 w-4" />} onClick={() => setRows([...rows, { costCodeId: '', description: '', amount: '' }])}>Thêm dòng</Button>
-      </div>
-    </Modal>
-  );
-}
 
 /** Budget versions: ORIGINAL, then REVISED copies of the current version. Only an approved version sets the project budget (single source). */
 export function ProjectBudgetCard({ projectId }: { projectId: number }) {
@@ -62,7 +21,7 @@ export function ProjectBudgetCard({ projectId }: { projectId: number }) {
   const [openId, setOpenId] = useState<number | null>(null);
   const detail = useQuery({ queryKey: ['budget', openId], queryFn: () => budgetApi.get(openId!), enabled: openId != null });
   const canManage = useCan(P.fin.budgetManage);
-  const [dlg, setDlg] = useState<null | 'edit' | 'submit' | 'cancel'>(null);
+  const [dlg, setDlg] = useState<null | 'edit' | 'submit' | 'cancel' | 'estimate' | 'import'>(null);
   const act = useFinAction();
   const items = list.data ?? [];
   const current = items.find(b => b.isCurrent);
@@ -87,20 +46,31 @@ export function ProjectBudgetCard({ projectId }: { projectId: number }) {
         {openId == null ? null : detail.isLoading ? <PageLoader /> : !b ? <ErrorState error={detail.error} onRetry={() => detail.refetch()} /> : (
           <>
             <Card>
-              <CardHeader title={`${b.budgetNo} · v${b.versionNo}`} actions={canManage && b.status === 'DRAFT' && <div className="flex gap-2">
-                <Button size="sm" variant="secondary" icon={<Ban className="h-4 w-4" />} onClick={() => setDlg('cancel')}>Hủy</Button>
-                <Button size="sm" variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setDlg('edit')}>Sửa dòng</Button>
-                <Button size="sm" icon={<Send className="h-4 w-4" />} disabled={b.lines.length === 0} onClick={() => setDlg('submit')}>Trình duyệt</Button></div>} />
+              <CardHeader title={`${b.budgetNo} · v${b.versionNo}${b.estimateNo ? ` · từ dự toán ${b.estimateNo}` : ''}`} actions={<div className="flex flex-wrap justify-end gap-2">
+                {b.lines.length > 0 && <Button size="sm" variant="ghost" icon={<Download className="h-4 w-4" />}
+                  onClick={() => void budgetApi.exportExcel(b.id, b.budgetNo).catch(e => act.setErr(e instanceof Error ? e.message : String(e)))}>Xuất Excel</Button>}
+                {canManage && b.status === 'DRAFT' && <>
+                  <Button size="sm" variant="secondary" icon={<Ban className="h-4 w-4" />} onClick={() => setDlg('cancel')}>Hủy</Button>
+                  <Button size="sm" variant="secondary" icon={<Calculator className="h-4 w-4" />} onClick={() => setDlg('estimate')}>Lấy từ dự toán</Button>
+                  <Button size="sm" variant="secondary" icon={<FileSpreadsheet className="h-4 w-4" />} onClick={() => setDlg('import')}>Nhập Excel</Button>
+                  <Button size="sm" variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setDlg('edit')}>Sửa dòng</Button>
+                  <Button size="sm" icon={<Send className="h-4 w-4" />} disabled={b.lines.length === 0} onClick={() => setDlg('submit')}>Trình duyệt</Button></>}</div>} />
               {b.lines.length === 0 ? <EmptyState title="Chưa có dòng ngân sách" /> : (
                 <div className="overflow-x-auto"><table className="w-full text-sm">
                   <caption className="sr-only">Dòng ngân sách</caption>
-                  <thead className="bg-slate-50 text-left text-ink-muted"><tr><th scope="col" className="px-3 py-2">Mã chi phí</th><th scope="col" className="px-3 py-2">Diễn giải</th><th scope="col" className="px-3 py-2 text-right">Số tiền</th></tr></thead>
-                  <tbody>{b.lines.map(l => <tr key={l.id} className="border-t border-line"><td className="px-3 py-2">{l.costCode} – {l.costName}</td><td className="px-3 py-2">{l.description ?? '—'}</td><td className="px-3 py-2 text-right"><Money v={l.amount} /></td></tr>)}</tbody>
-                  <tfoot><tr className="border-t border-line font-semibold"><td colSpan={2} className="px-3 py-2 text-right">Tổng</td><td className="px-3 py-2 text-right"><Money v={b.totalAmount} /></td></tr></tfoot>
+                  <thead className="bg-slate-50 text-left text-ink-muted"><tr><th scope="col" className="px-3 py-2">Mã chi phí</th><th scope="col" className="px-3 py-2">Hạng mục WBS</th><th scope="col" className="px-3 py-2">Diễn giải</th><th scope="col" className="px-3 py-2">Phân kỳ</th><th scope="col" className="px-3 py-2 text-right">Số tiền</th></tr></thead>
+                  <tbody>{b.lines.map(l => <tr key={l.id} className="border-t border-line"><td className="px-3 py-2">{l.costCode} – {l.costName}</td>
+                    <td className="px-3 py-2">{l.wbsItemId ? `${l.wbsCode ?? ''} – ${l.wbsName ?? ''}` : <span className="text-ink-muted">Toàn dự án</span>}</td>
+                    <td className="px-3 py-2">{l.description ?? '—'}</td>
+                    <td className="px-3 py-2">{l.periods.length ? <span className="inline-flex items-center gap-1"><CalendarRange className="h-4 w-4 text-primary" aria-hidden />{l.periods.length} tháng ({l.periods[0].month} → {l.periods[l.periods.length - 1].month})</span> : <span className="text-ink-muted">—</span>}</td>
+                    <td className="px-3 py-2 text-right"><Money v={l.amount} /></td></tr>)}</tbody>
+                  <tfoot><tr className="border-t border-line font-semibold"><td colSpan={4} className="px-3 py-2 text-right">Tổng</td><td className="px-3 py-2 text-right"><Money v={b.totalAmount} /></td></tr></tfoot>
                 </table></div>)}
             </Card>
             {b.workflowInstanceId && <ApprovalCard type="BUDGET" id={b.id} />}
             <BudgetEditor budget={b} open={dlg === 'edit'} onClose={() => setDlg(null)} />
+            <BudgetFromEstimateDialog budget={b} open={dlg === 'estimate'} onClose={() => setDlg(null)} />
+            <BudgetImportDialog budget={b} open={dlg === 'import'} onClose={() => setDlg(null)} />
             <ConfirmDialog open={dlg === 'submit'} title="Trình duyệt ngân sách" confirmLabel="Trình duyệt" onClose={() => setDlg(null)}
               message="Khi được duyệt, phiên bản này trở thành ngân sách hiện hành và thay thế phiên bản trước." onConfirm={() => budgetApi.submit(b.id).then(() => act.run(async () => null, 'Đã trình duyệt.'))} />
             <ConfirmDialog open={dlg === 'cancel'} title="Hủy bản nháp" tone="danger" confirmLabel="Hủy" onClose={() => setDlg(null)}
@@ -108,31 +78,6 @@ export function ProjectBudgetCard({ projectId }: { projectId: number }) {
           </>)}
       </div>
     </div>
-  );
-}
-
-function ForecastDialog({ projectId, open, onClose, costCodeId }: { projectId: number; open: boolean; onClose: () => void; costCodeId: number | null }) {
-  const codes = useCostCodes(open);
-  const a = useFinAction(onClose);
-  const [f, setF] = useState({ code: '', etc: '', note: '' });
-  useLayoutEffect(() => { if (open) { setF({ code: costCodeId ? String(costCodeId) : '', etc: '', note: '' }); a.setErr(undefined); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
-  const submit = () => {
-    const v = parseNumber(f.etc);
-    if (!f.code) return a.setErr('Chọn mã chi phí.');
-    if (v == null || v < 0) return a.setErr('Chi phí còn lại phải là số không âm.');
-    void a.run(() => budgetApi.addForecast(projectId, { costCodeId: Number(f.code), estimateToComplete: v, note: f.note.trim() || null }), 'Đã cập nhật dự báo.');
-  };
-  return (
-    <Modal open={open} onClose={onClose} size="sm" title="Dự báo chi phí còn lại" description="EAC = chi phí thực hiện + chi phí dự kiến còn lại. Mỗi ngày một giá trị cho mỗi mã chi phí."
-      footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={a.busy} onClick={submit}>Lưu</Button></>}>
-      {a.err && <Alert tone="danger" className="mb-3">{a.err}</Alert>}
-      <div className="space-y-4">
-        <Field label="Mã chi phí" required><Select value={f.code} onChange={e => setF({ ...f, code: e.target.value })}><option value="">Chọn…</option>
-          {(codes.data ?? []).filter(c => c.isActive).map(c => <option key={c.id} value={c.id}>{c.costCode} – {c.costName}</option>)}</Select></Field>
-        <Field label="Chi phí dự kiến còn lại (ETC)" required><Input inputMode="decimal" value={f.etc} onChange={e => setF({ ...f, etc: e.target.value })} /></Field>
-        <Field label="Ghi chú"><Textarea value={f.note} onChange={e => setF({ ...f, note: e.target.value })} /></Field>
-      </div>
-    </Modal>
   );
 }
 
@@ -226,6 +171,7 @@ export function ProjectFinanceTab({ projectId }: { projectId: number }) {
   return (
     <div className="space-y-4">
       {canReport && <ProjectCostReportCard projectId={projectId} />}
+      {canReport && <ProjectCostControlCard projectId={projectId} />}
       {canLedger && <ProjectWbsCostCard projectId={projectId} />}
       {canLedger && <ProjectCostAllocationCard projectId={projectId} />}
       {canBudget && <ProjectBudgetCard projectId={projectId} />}

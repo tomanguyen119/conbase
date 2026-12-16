@@ -188,7 +188,7 @@ export function ProjectCostAllocationCard({ projectId }: { projectId: number }) 
         {pol.err && <Alert tone="danger">{pol.err}</Alert>}
         <Field label="Khi chi phí chưa có WBS" hint={rule === 'BLOCK' ? 'Đơn hàng, hợp đồng, nghiệm thu, hóa đơn, phiếu chi phí, phiếu kho phải có WBS (trên chứng từ hoặc phân bổ) trước khi duyệt / ghi sổ.' : undefined}>
           <Select value={rule} disabled={!canManage || pol.busy || !policy.data}
-            onChange={e => void pol.run(() => costAllocationApi.savePolicy(projectId, e.target.value as MissingWbsRule, policy.data?.rowVersion ?? null), 'Đã cập nhật chính sách.')}>
+            onChange={e => void pol.run(() => costAllocationApi.savePolicy(projectId, { missingWbsRule: e.target.value as MissingWbsRule, rowVersion: policy.data?.rowVersion ?? null }), 'Đã cập nhật chính sách.')}>
             {Object.entries(missingWbsRule).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
         {rule !== 'ALLOW' && unallocated.length > 0 && !onlyUnallocated && (
           <Alert tone="warning">{unallocated.length} chứng từ có chi phí chưa phân bổ WBS – báo cáo theo WBS sẽ thiếu phần này.</Alert>)}

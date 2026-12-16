@@ -380,3 +380,17 @@ export const expenseCategory: Record<string, string> = {
   OFFICE: 'Văn phòng phẩm', REPAIR: 'Sửa chữa nhỏ', FEE: 'Phí – lệ phí', OTHER: 'Chi phí khác',
 };
 export const expenseStatus = supplierRequestStatus;
+
+// ---- V064 / V065: budget phasing, forecast, EAC, cost control ----
+export const eacMethod: Record<string, string> = {
+  COMMITTED: 'Theo cam kết (lớn hơn giữa cam kết và thực hiện)', BUDGET_REMAINING: 'Ít nhất bằng ngân sách (còn lại sẽ chi hết)',
+  CPI: 'Theo chỉ số hiệu quả chi phí (CPI) từ tiến độ WBS',
+};
+export const eacBasis: L = {
+  FORECAST: { label: 'Dự báo', tone: 'info' }, COMMITTED: { label: 'Cam kết', tone: 'neutral' }, BUDGET_REMAINING: { label: 'Ngân sách', tone: 'neutral' },
+  CPI: { label: 'CPI', tone: 'info' },
+};
+export const budgetOverrunRule: Record<string, string> = {
+  NONE: 'Không theo dõi', WARN: 'Cảnh báo dòng vượt ngân sách', BLOCK: 'Chặn duyệt cam kết vượt ngân sách',
+};
+export const forecastMethod: Record<string, string> = { MANUAL: 'Nhập số tiền còn lại', REMAINING_QTY: 'Khối lượng còn lại × đơn giá' };

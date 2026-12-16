@@ -1,7 +1,8 @@
 import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
 import type {
-  CostAllocationInput, CostBreakdown, CostSourceDetail, CostSourceDto, MissingWbsRule, ProjectCostPolicyDto,
+  CostAllocationInput, CostBreakdown, CostSourceDetail, CostSourceDto, ProjectCostPolicyDto, ProjectCostPolicyInput,
+  BudgetEstimateOption, BudgetImportResult, CostControl, CostControlEntry, ForecastInput,
   BankConnectionDto, BankConnectionInput, BankConnectionRunDto, BankProviderDto, BankWebhookEventDto, WebhookKeyIssued,
   CashCountDetail, CashCountInput, CashCountListItem, CashVoucherAllocationInput, AllocationProposal, AllocationProposalInput, CashCountScheduleDto, CashCountScheduleInput, CashVoucherDetail, CashVoucherInput, CashVoucherListItem, CashVoucherSummary,
   AcceptanceDetail, AcceptanceInput, ArInvoiceDetail, ArInvoiceInput, ArInvoiceListItem, ArInvoiceSummary, ArVatRegister, UninvoicedClaim, AcceptanceListItem, ApInvoiceDetail, ApInvoiceInput, ApInvoiceListItem, ApInvoiceMatchesInput, PoLineForInvoice,
@@ -126,7 +127,17 @@ export const budgetApi = {
   cancel: (id: number) => http.post<BudgetDetail>(`/api/budgets/${id}/cancel`),
   report: (projectId: number) => http.get<CostReport>(`/api/projects/${projectId}/cost-report`),
   forecasts: (projectId: number) => http.get<ForecastDto[]>(`/api/projects/${projectId}/cost-forecasts`),
-  addForecast: (projectId: number, i: { costCodeId: number; estimateToComplete: number; note: string | null }) => http.post<ForecastDto[]>(`/api/projects/${projectId}/cost-forecasts`, i),
+  addForecast: (projectId: number, i: ForecastInput) => http.post<ForecastDto[]>(`/api/projects/${projectId}/cost-forecasts`, i),
+  estimates: (projectId: number) => http.get<BudgetEstimateOption[]>(`/api/projects/${projectId}/budget-estimates`),
+  fromEstimate: (id: number, i: { estimateId: number; defaultCostCodeId: number | null; rowVersion: string }) => http.post<BudgetDetail>(`/api/budgets/${id}/from-estimate`, i),
+  exportExcel: (id: number, budgetNo: string) => http.download(`/api/budgets/${id}/export`, undefined, `Ngan-sach-${budgetNo}.xlsx`),
+  importExcel: (id: number, file: File, apply: boolean, rowVersion: string) => {
+    const f = new FormData();
+    f.append('file', file);
+    f.append('apply', apply ? 'true' : 'false');
+    f.append('rowVersion', rowVersion);
+    return http.post<BudgetImportResult>(`/api/budgets/${id}/import`, f);
+  },
   labor: (projectId: number) => http.get<LaborImportDto[]>(`/api/projects/${projectId}/labor-costs`),
   importLabor: (projectId: number, i: { fiscalPeriodId: number; hrOnlineBatchRef: string; employeeCount: number; amount: number }) =>
     http.post<LaborImportDto[]>(`/api/projects/${projectId}/labor-costs`, i),
@@ -238,6 +249,12 @@ export const costAllocationApi = {
     http.post<CostSourceDetail>(`/api/projects/${projectId}/cost-allocation/cancel`, i),
   breakdown: (projectId: number) => http.get<CostBreakdown>(`/api/projects/${projectId}/cost-allocation/breakdown`),
   policy: (projectId: number) => http.get<ProjectCostPolicyDto>(`/api/projects/${projectId}/cost-allocation/policy`),
-  savePolicy: (projectId: number, missingWbsRule: MissingWbsRule, rowVersion: string | null) =>
-    http.put<ProjectCostPolicyDto>(`/api/projects/${projectId}/cost-allocation/policy`, { missingWbsRule, rowVersion }),
+  savePolicy: (projectId: number, i: ProjectCostPolicyInput) => http.put<ProjectCostPolicyDto>(`/api/projects/${projectId}/cost-allocation/policy`, i),
+};
+
+/** V064 / V065 cost control: WBS × CBS rows with EAC, planned vs actual by month, and the cost entries behind a cell (0 = none). */
+export const costControlApi = {
+  get: (projectId: number) => http.get<CostControl>(`/api/projects/${projectId}/cost-control`),
+  entries: (projectId: number, wbsItemId: number | null, costCodeId: number | null) =>
+    http.get<CostControlEntry[]>(`/api/projects/${projectId}/cost-control/entries`, { wbsItemId: wbsItemId ?? 0, costCodeId: costCodeId ?? 0 }),
 };

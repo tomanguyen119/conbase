@@ -770,24 +770,38 @@ public sealed class BudgetRepository(IDbSession db) : RepositoryBase(db), IBudge
             """, new { tenantId, id });
 
     private sealed record Head(long Id, long ProjectId, string ProjectCode, string ProjectName, string BudgetNo, int VersionNo, string BudgetType,
-        decimal TotalAmount, bool IsCurrent, long? WorkflowInstanceId, DateTime? ApprovedAt, string Status, string RowVersion, DateTime CreatedAt, long? CreatedBy);
+        decimal TotalAmount, bool IsCurrent, long? WorkflowInstanceId, DateTime? ApprovedAt, string Status, string RowVersion, DateTime CreatedAt, long? CreatedBy,
+        long? EstimateId, string? EstimateNo);
+    private sealed record LineRow(long Id, long CostCodeId, string CostCode, string CostName, long? WbsItemId, string? WbsCode, string? WbsName,
+        string? Description, decimal Amount);
+    private sealed record PeriodRow2(long BudgetLineId, DateOnly PeriodMonth, decimal Amount);
 
     public async Task<BudgetDetail?> GetAsync(long tenantId, long id)
     {
         using var g = await MultiAsync($"""
             SELECT b.Id, b.ProjectId, p.ProjectCode, p.ProjectName, b.BudgetNo, b.VersionNo, b.BudgetType, b.TotalAmount, b.IsCurrent, b.WorkflowInstanceId,
-                   b.ApprovedAt, b.Status, {RowVersionB64("b.RowVersion")} AS RowVersion, b.CreatedAt, b.CreatedBy
-            FROM fin.Budget b JOIN prj.Project p ON p.Id = b.ProjectId WHERE b.TenantId = @tenantId AND b.Id = @id AND b.IsDeleted = 0;
+                   b.ApprovedAt, b.Status, {RowVersionB64("b.RowVersion")} AS RowVersion, b.CreatedAt, b.CreatedBy, b.EstimateId, e.EstimateNo
+            FROM fin.Budget b JOIN prj.Project p ON p.Id = b.ProjectId LEFT JOIN est.Estimate e ON e.Id = b.EstimateId
+            WHERE b.TenantId = @tenantId AND b.Id = @id AND b.IsDeleted = 0;
 
-            SELECT l.Id, l.CostCodeId, cc.CostCode, cc.CostName, l.WbsItemId, w.WbsName, l.Description, l.Amount
+            SELECT l.Id, l.CostCodeId, cc.CostCode, cc.CostName, l.WbsItemId, w.WbsCode, w.WbsName, l.Description, l.Amount
             FROM fin.BudgetLine l JOIN est.CostCode cc ON cc.Id = l.CostCodeId LEFT JOIN prj.WbsItem w ON w.Id = l.WbsItemId
             WHERE l.BudgetId = @id ORDER BY cc.CostCode, w.WbsCode;
+
+            SELECT bp.BudgetLineId, bp.PeriodMonth, bp.Amount FROM fin.BudgetLinePeriod bp JOIN fin.BudgetLine l ON l.Id = bp.BudgetLineId
+            WHERE l.BudgetId = @id ORDER BY bp.PeriodMonth;
             """, new { tenantId, id });
         var h = await g.ReadFirstOrDefaultAsync<Head>();
         if (h is null) return null;
-        var lines = (await g.ReadAsync<BudgetLineDto>()).ToList();
+        var rows = (await g.ReadAsync<LineRow>()).ToList();
+        var periods = (await g.ReadAsync<PeriodRow2>()).ToLookup(p => p.BudgetLineId);
+        var lines = rows.Select(r => new BudgetLineDto(r.Id, r.CostCodeId, r.CostCode, r.CostName, r.WbsItemId, r.WbsName, r.Description, r.Amount)
+        {
+            WbsCode = r.WbsCode,
+            Periods = periods[r.Id].Select(p => new BudgetPeriodInput(p.PeriodMonth.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture), p.Amount)).ToList(),
+        }).ToList();
         return new BudgetDetail(h.Id, h.ProjectId, h.ProjectCode, h.ProjectName, h.BudgetNo, h.VersionNo, h.BudgetType, h.TotalAmount, h.IsCurrent,
-            h.WorkflowInstanceId, h.ApprovedAt, h.Status, h.RowVersion, h.CreatedAt, h.CreatedBy, lines);
+            h.WorkflowInstanceId, h.ApprovedAt, h.Status, h.RowVersion, h.CreatedAt, h.CreatedBy, lines, h.EstimateId, h.EstimateNo);
     }
 
     public Task<BudgetRow?> CurrentAsync(long projectId) =>
@@ -816,18 +830,84 @@ public sealed class BudgetRepository(IDbSession db) : RepositoryBase(db), IBudge
 
     public async Task ReplaceLinesAsync(long tenantId, long budgetId, IReadOnlyList<BudgetLineInput> lines, long userId)
     {
-        await ExecAsync("DELETE fin.BudgetLine WHERE BudgetId = @budgetId", new { budgetId });
+        await ExecAsync("""
+            DELETE bp FROM fin.BudgetLinePeriod bp JOIN fin.BudgetLine l ON l.Id = bp.BudgetLineId WHERE l.BudgetId = @budgetId;
+            DELETE fin.BudgetLine WHERE BudgetId = @budgetId;
+            """, new { budgetId });
         foreach (var l in lines)
-            await ExecAsync("""
+        {
+            var lineId = await ScalarAsync<long>("""
                 INSERT fin.BudgetLine(TenantId, BudgetId, CostCodeId, WbsItemId, Description, Amount, CreatedBy)
-                VALUES (@tenantId, @budgetId, @CostCodeId, @WbsItemId, @Description, @Amount, @userId)
+                OUTPUT inserted.Id VALUES (@tenantId, @budgetId, @CostCodeId, @WbsItemId, @Description, @Amount, @userId)
                 """, new { tenantId, budgetId, l.CostCodeId, l.WbsItemId, l.Description, l.Amount, userId });
+            foreach (var p in l.Periods ?? [])
+                await ExecAsync("""
+                    INSERT fin.BudgetLinePeriod(TenantId, BudgetLineId, PeriodMonth, Amount, CreatedBy) VALUES (@tenantId, @lineId, @month, @Amount, @userId)
+                    """, new { tenantId, lineId, month = Conbase.Application.Finance.BudgetService.ParseMonth(p.Month)!.Value, p.Amount, userId });
+        }
         await ExecAsync("UPDATE fin.Budget SET TotalAmount = ISNULL((SELECT SUM(Amount) FROM fin.BudgetLine WHERE BudgetId = @budgetId), 0) WHERE Id = @budgetId",
             new { budgetId });
     }
 
-    public async Task<IReadOnlyList<BudgetLineInput>> LinesAsync(long budgetId) =>
-        (await QueryAsync<BudgetLineInput>("SELECT CostCodeId, WbsItemId, Description, Amount FROM fin.BudgetLine WHERE BudgetId = @budgetId", new { budgetId })).ToList();
+    private sealed record CopyLine(long Id, long CostCodeId, long? WbsItemId, string? Description, decimal Amount);
+
+    public async Task<IReadOnlyList<BudgetLineInput>> LinesAsync(long budgetId)
+    {
+        using var g = await MultiAsync("""
+            SELECT Id, CostCodeId, WbsItemId, Description, Amount FROM fin.BudgetLine WHERE BudgetId = @budgetId ORDER BY Id;
+            SELECT bp.BudgetLineId, bp.PeriodMonth, bp.Amount FROM fin.BudgetLinePeriod bp JOIN fin.BudgetLine l ON l.Id = bp.BudgetLineId WHERE l.BudgetId = @budgetId;
+            """, new { budgetId });
+        var lines = (await g.ReadAsync<CopyLine>()).ToList();
+        var periods = (await g.ReadAsync<PeriodRow2>()).ToLookup(p => p.BudgetLineId);
+        return lines.Select(l => new BudgetLineInput(l.CostCodeId, l.WbsItemId, l.Description, l.Amount,
+            periods[l.Id].OrderBy(p => p.PeriodMonth)
+                .Select(p => new BudgetPeriodInput(p.PeriodMonth.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture), p.Amount)).ToList())).ToList();
+    }
+
+    public Task SetEstimateAsync(long budgetId, long? estimateId, long userId) =>
+        ExecAsync("UPDATE fin.Budget SET EstimateId = @estimateId, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @budgetId",
+            new { budgetId, estimateId, userId });
+
+    public Task<int> ProjectDecimalsAsync(long tenantId, long projectId) =>
+        ScalarAsync<int>("""
+            SELECT ISNULL((SELECT CAST(cu.DecimalPlaces AS int) FROM prj.Project p JOIN core.Currency cu ON cu.Id = p.CurrencyId
+                           WHERE p.TenantId = @tenantId AND p.Id = @projectId), 0)
+            """, new { tenantId, projectId });
+
+    public async Task<IReadOnlyList<BudgetEstimateOption>> ApprovedEstimatesAsync(long tenantId, long projectId) =>
+        (await QueryAsync<BudgetEstimateOption>("""
+            SELECT e.Id, e.EstimateNo, e.EstimateType, e.VersionNo, e.DirectCost, e.ApprovedAt FROM est.Estimate e
+            WHERE e.TenantId = @tenantId AND e.ProjectId = @projectId AND e.Status = N'APPROVED' AND e.IsDeleted = 0
+            ORDER BY e.ApprovedAt DESC, e.Id DESC
+            """, new { tenantId, projectId })).ToList();
+
+    public Task<EstimateRef?> EstimateAsync(long tenantId, long estimateId) =>
+        FirstAsync<EstimateRef?>("""
+            SELECT e.Id, e.EstimateNo, e.ProjectId, e.Status FROM est.Estimate e WHERE e.TenantId = @tenantId AND e.Id = @estimateId AND e.IsDeleted = 0
+            """, new { tenantId, estimateId });
+
+    public async Task<IReadOnlyList<EstimateCostRow>> EstimateCostAsync(long estimateId) =>
+        (await QueryAsync<EstimateCostRow>("""
+            -- the estimate's own cost lines when it has any; otherwise its direct cost is its BOQ (as est.Estimate.DirectCost): the BOQ items but sections
+            IF EXISTS (SELECT 1 FROM est.EstimateLine WHERE EstimateId = @estimateId)
+                SELECT COALESCE(el.CostCodeId, bi.CostCodeId) AS CostCodeId, bi.WbsItemId, SUM(el.Amount) AS Amount
+                FROM est.EstimateLine el JOIN est.BoqItem bi ON bi.Id = el.BoqItemId
+                WHERE el.EstimateId = @estimateId GROUP BY COALESCE(el.CostCodeId, bi.CostCodeId), bi.WbsItemId;
+            ELSE
+                SELECT bi.CostCodeId, bi.WbsItemId, SUM(bi.Amount) AS Amount
+                FROM est.Estimate e JOIN est.BoqItem bi ON bi.BoqId = e.BoqId
+                WHERE e.Id = @estimateId AND bi.ItemType <> N'SECTION' GROUP BY bi.CostCodeId, bi.WbsItemId;
+            """, new { estimateId })).ToList();
+
+    public async Task<IReadOnlyList<CodeRef>> CostCodeRefsAsync(long tenantId) =>
+        (await QueryAsync<CodeRef>("SELECT Id, CostCode AS Code, CostName AS Name, IsActive FROM est.CostCode WHERE TenantId = @tenantId AND IsDeleted = 0",
+            new { tenantId })).ToList();
+
+    public async Task<IReadOnlyList<CodeRef>> WbsRefsAsync(long projectId) =>
+        (await QueryAsync<CodeRef>("""
+            SELECT Id, WbsCode AS Code, WbsName AS Name, CAST(CASE WHEN Status = N'ACTIVE' THEN 1 ELSE 0 END AS bit) AS IsActive
+            FROM prj.WbsItem WHERE ProjectId = @projectId
+            """, new { projectId })).ToList();
 
     public async Task<bool> CostCodeUsableAsync(long tenantId, long companyId, long costCodeId) =>
         await ScalarAsync<int>("SELECT COUNT(*) FROM est.CostCode WHERE TenantId = @tenantId AND Id = @costCodeId AND IsActive = 1 AND IsDeleted = 0",
@@ -857,80 +937,26 @@ public sealed class BudgetRepository(IDbSession db) : RepositoryBase(db), IBudge
             new { projectId, total, userId });
     }
 
-    private sealed record ReportHead(string CurrencyCode, long? BudgetId, string? BudgetNo);
-    private sealed record ReportRow(long? CostCodeId, string? CostCode, string? CostName, decimal Budget, decimal Committed, decimal Incurred, decimal Settled,
-        decimal? EstimateToComplete, DateOnly? ForecastDate);
-    private sealed record RevenueRow(decimal Committed, decimal Incurred, decimal Settled);
-
-    public async Task<CostReport> ReportAsync(long tenantId, long projectId)
-    {
-        using var g = await MultiAsync($"""
-            {CostAllocationRepository.Decimals}
-            SELECT cu.CurrencyCode, b.Id AS BudgetId, b.BudgetNo
-            FROM prj.Project p JOIN core.Currency cu ON cu.Id = p.CurrencyId
-            LEFT JOIN fin.Budget b ON b.ProjectId = p.Id AND b.IsCurrent = 1 AND b.IsDeleted = 0
-            WHERE p.TenantId = @tenantId AND p.Id = @projectId;
-
-            WITH bud AS (
-                SELECT l.CostCodeId, SUM(l.Amount) AS Amount FROM fin.BudgetLine l JOIN fin.Budget b ON b.Id = l.BudgetId
-                WHERE b.ProjectId = @projectId AND b.IsCurrent = 1 AND b.IsDeleted = 0 GROUP BY l.CostCodeId),
-            -- V063: committed / incurred by the cost code of the allocations in force; payments (SETTLED) stay on the code of the ledger entry
-            led AS (
-                SELECT e.CostCodeId, SUM(CASE WHEN e.Stage = N'COMMITTED' THEN e.Amount ELSE 0 END) AS Committed,
-                       SUM(CASE WHEN e.Stage = N'INCURRED' THEN e.Amount ELSE 0 END) AS Incurred,
-                       SUM(CASE WHEN e.Stage = N'SETTLED' THEN e.Amount ELSE 0 END) AS Settled
-                FROM (SELECT f.CostCodeId, f.Stage, f.Amount FROM fin.fn_ProjectCostAllocated(@tenantId, @projectId, @dec) f
-                      UNION ALL
-                      SELECT g.CostCodeId, g.Stage, g.Amount FROM fin.ProjectLedger g
-                      WHERE g.TenantId = @tenantId AND g.ProjectId = @projectId AND g.Category = N'COST' AND g.Stage = N'SETTLED') e
-                GROUP BY e.CostCodeId),
-            fc AS (
-                SELECT f.CostCodeId, f.EstimateToComplete, f.ForecastDate,
-                       ROW_NUMBER() OVER (PARTITION BY f.CostCodeId ORDER BY f.ForecastDate DESC, f.Id DESC) AS rn
-                FROM fin.CostForecast f WHERE f.ProjectId = @projectId),
-            codes AS (SELECT CostCodeId FROM bud UNION SELECT CostCodeId FROM led UNION SELECT CostCodeId FROM fc WHERE rn = 1)
-            SELECT c.CostCodeId, cc.CostCode, cc.CostName, ISNULL(bud.Amount, 0) AS Budget, ISNULL(led.Committed, 0) AS Committed,
-                   ISNULL(led.Incurred, 0) AS Incurred, ISNULL(led.Settled, 0) AS Settled, fc.EstimateToComplete, fc.ForecastDate
-            FROM codes c LEFT JOIN est.CostCode cc ON cc.Id = c.CostCodeId LEFT JOIN bud ON bud.CostCodeId = c.CostCodeId
-            LEFT JOIN led ON (led.CostCodeId = c.CostCodeId OR (led.CostCodeId IS NULL AND c.CostCodeId IS NULL))
-            LEFT JOIN fc ON fc.CostCodeId = c.CostCodeId AND fc.rn = 1
-            ORDER BY CASE WHEN c.CostCodeId IS NULL THEN 1 ELSE 0 END, cc.CostCode;
-
-            SELECT ISNULL(SUM(CASE WHEN e.Stage = N'COMMITTED' THEN e.Amount ELSE 0 END), 0) AS Committed,
-                   ISNULL(SUM(CASE WHEN e.Stage = N'INCURRED' THEN e.Amount ELSE 0 END), 0) AS Incurred,
-                   ISNULL(SUM(CASE WHEN e.Stage = N'SETTLED' THEN e.Amount ELSE 0 END), 0) AS Settled
-            FROM fin.ProjectLedger e WHERE e.TenantId = @tenantId AND e.ProjectId = @projectId AND e.Category = N'REVENUE';
-            """, new { tenantId, projectId });
-        var h = await g.ReadFirstAsync<ReportHead>();
-        var rows = (await g.ReadAsync<ReportRow>()).ToList();
-        var rev = await g.ReadFirstAsync<RevenueRow>();
-        var lines = rows.Select(r =>
-        {
-            // EAC: what has been incurred plus the latest estimate to complete; without a forecast, the larger of commitment and incurred cost.
-            var eac = r.EstimateToComplete is { } etc ? r.Incurred + etc : Math.Max(r.Committed, r.Incurred);
-            return new CostReportLine(r.CostCodeId, r.CostCode ?? "—", r.CostName ?? "Chưa phân mã chi phí", r.Budget, r.Committed, r.Incurred, r.Settled,
-                r.EstimateToComplete, r.ForecastDate, eac, r.Budget - eac);
-        }).ToList();
-        return new CostReport(projectId, h.CurrencyCode, h.BudgetId, h.BudgetNo, lines.Sum(l => l.Budget), lines.Sum(l => l.Committed), lines.Sum(l => l.Incurred),
-            lines.Sum(l => l.Settled), lines.Sum(l => l.EstimateAtCompletion), lines.Sum(l => l.Variance), rev.Committed, rev.Incurred, rev.Settled, lines);
-    }
-
     public async Task<IReadOnlyList<ForecastDto>> ForecastsAsync(long projectId) =>
         (await QueryAsync<ForecastDto>("""
-            SELECT TOP 200 f.Id, f.CostCodeId, cc.CostCode, cc.CostName, f.ForecastDate, f.EstimateToComplete, f.Note, f.CreatedAt, u.FullName AS CreatedByName
+            SELECT TOP 200 f.Id, f.CostCodeId, cc.CostCode, cc.CostName, f.ForecastDate, f.EstimateToComplete, f.Note, f.CreatedAt, u.FullName AS CreatedByName,
+                   f.WbsItemId, w.WbsCode, w.WbsName, f.Method, f.RemainingQuantity, f.UnitCost
             FROM fin.CostForecast f JOIN est.CostCode cc ON cc.Id = f.CostCodeId LEFT JOIN core.AppUser u ON u.Id = f.CreatedBy
-            WHERE f.ProjectId = @projectId ORDER BY f.ForecastDate DESC, cc.CostCode
+            LEFT JOIN prj.WbsItem w ON w.Id = f.WbsItemId
+            WHERE f.ProjectId = @projectId ORDER BY f.ForecastDate DESC, cc.CostCode, w.WbsCode
             """, new { projectId })).ToList();
 
-    public Task UpsertForecastAsync(long tenantId, long projectId, DateOnly date, ForecastInput i, long userId) =>
+    public Task UpsertForecastAsync(long tenantId, long projectId, DateOnly date, ForecastInput i, string method, long userId) =>
         ExecAsync("""
-            IF EXISTS (SELECT 1 FROM fin.CostForecast WITH (UPDLOCK, HOLDLOCK) WHERE ProjectId = @projectId AND CostCodeId = @CostCodeId AND ForecastDate = @date)
-                UPDATE fin.CostForecast SET EstimateToComplete = @EstimateToComplete, Note = @Note, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
-                WHERE ProjectId = @projectId AND CostCodeId = @CostCodeId AND ForecastDate = @date
+            IF EXISTS (SELECT 1 FROM fin.CostForecast WITH (UPDLOCK, HOLDLOCK) WHERE ProjectId = @projectId AND CostCodeId = @CostCodeId AND ForecastDate = @date
+                       AND EXISTS (SELECT WbsItemId INTERSECT SELECT @WbsItemId))
+                UPDATE fin.CostForecast SET EstimateToComplete = @EstimateToComplete, Note = @Note, Method = @method, RemainingQuantity = @RemainingQuantity,
+                       UnitCost = @UnitCost, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+                WHERE ProjectId = @projectId AND CostCodeId = @CostCodeId AND ForecastDate = @date AND EXISTS (SELECT WbsItemId INTERSECT SELECT @WbsItemId)
             ELSE
-                INSERT fin.CostForecast(TenantId, ProjectId, CostCodeId, ForecastDate, EstimateToComplete, Note, CreatedBy)
-                VALUES (@tenantId, @projectId, @CostCodeId, @date, @EstimateToComplete, @Note, @userId)
-            """, new { tenantId, projectId, date, i.CostCodeId, i.EstimateToComplete, i.Note, userId });
+                INSERT fin.CostForecast(TenantId, ProjectId, CostCodeId, WbsItemId, ForecastDate, EstimateToComplete, Note, Method, RemainingQuantity, UnitCost, CreatedBy)
+                VALUES (@tenantId, @projectId, @CostCodeId, @WbsItemId, @date, @EstimateToComplete, @Note, @method, @RemainingQuantity, @UnitCost, @userId)
+            """, new { tenantId, projectId, date, i.CostCodeId, i.WbsItemId, i.EstimateToComplete, i.Note, method, i.RemainingQuantity, i.UnitCost, userId });
 
     public async Task<IReadOnlyList<LaborImportDto>> LaborImportsAsync(long projectId) =>
         (await QueryAsync<LaborImportDto>("""
