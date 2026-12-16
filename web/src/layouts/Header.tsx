@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, Building, ChevronDown, FolderKanban, LogOut, Menu, Plus, ScanLine, Search, UserRound, KeyRound, ShieldCheck, SlidersHorizontal, Upload, Building2 } from 'lucide-react';
-import { cx, IconButton, Spinner } from '../design-system';
+import { Bell, Building, ChevronDown, ChevronRight, FolderKanban, LogOut, Menu, Plus, ScanLine, Search, UserRound, KeyRound, ShieldCheck, SlidersHorizontal, Upload, Building2 } from 'lucide-react';
+import { cx, IconButton, Modal, Spinner } from '../design-system';
 import { notificationApi, partnerApi, projectApi } from '../services/api';
 import { useAuth } from '../stores/authStore';
 import { useDebounce } from '../hooks/useDebounce';
@@ -157,10 +157,7 @@ export function CompanySwitcher({ inHeader }: { inHeader?: boolean }) {
   );
 }
 
-/**
- * Avatar at the top right (desktop and phone): profile, password, security, menu settings and logout; on phones also the QR
- * scanner that signs a computer in and, with several companies, the company switcher.
- */
+/** Desktop avatar menu: profile, password, security, menu settings and logout. */
 function UserMenu() {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -168,7 +165,7 @@ function UserMenu() {
   const { me, logout } = useAuth();
   const nav = useNavigate();
   if (!me) return null;
-  const item = 'flex min-h-[44px] items-center gap-3 px-4 py-2.5 text-sm hover:bg-slate-50 lg:min-h-0';
+  const item = 'flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-slate-50';
   const close = () => setOpen(false);
   return (
     <div ref={box} className="relative">
@@ -178,14 +175,12 @@ function UserMenu() {
         <span className="hidden max-w-[160px] text-left 2xl:block"><span className="block truncate whitespace-nowrap text-sm font-medium leading-tight">{me.fullName}</span><span className="block text-xs text-ink-muted">{me.userName}</span></span>
       </button>
       {open && (
-        <div className="absolute right-0 top-12 z-40 w-[min(88vw,280px)] rounded-lg border border-line bg-surface py-1 shadow-pop lg:w-60">
+        <div className="absolute right-0 top-12 z-40 w-60 rounded-lg border border-line bg-surface py-1 shadow-pop">
           <div className="border-b border-line px-4 py-3"><p className="truncate text-sm font-medium">{me.fullName}</p><p className="truncate text-xs text-ink-muted">{me.email || me.userName}</p></div>
-          {me.companies.length > 1 && <div className="border-b border-line px-4 py-3 lg:hidden [&_label]:w-full [&_select]:w-full [&_select]:max-w-none"><CompanySwitcher /></div>}
           <div role="menu" aria-label="Tài khoản">
             <Link role="menuitem" to="/me" onClick={close} className={item}><UserRound className="h-4 w-4" aria-hidden />Thông tin cá nhân</Link>
             <Link role="menuitem" to="/me?tab=password" onClick={close} className={item}><KeyRound className="h-4 w-4" aria-hidden />Đổi mật khẩu</Link>
             <Link role="menuitem" to="/settings/security" onClick={close} className={item}><ShieldCheck className="h-4 w-4" aria-hidden />Bảo mật &amp; đăng nhập</Link>
-            <Link role="menuitem" to="/qr/scan" onClick={close} className={cx(item, 'lg:hidden')}><ScanLine className="h-4 w-4" aria-hidden />Quét QR đăng nhập máy tính</Link>
             <Link role="menuitem" to="/settings/menu" onClick={close} className={item}><SlidersHorizontal className="h-4 w-4" aria-hidden />Tùy chỉnh menu</Link>
             <button role="menuitem" onClick={async () => { close(); await logout(); queryClient.clear(); nav('/login', { replace: true }); }}
               className={cx(item, 'w-full border-t border-line text-left text-danger hover:bg-danger-soft')}><LogOut className="h-4 w-4" aria-hidden />Đăng xuất</button>
@@ -193,6 +188,52 @@ function UserMenu() {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Phone avatar (top right): opens the account screen full-screen – profile, password, security, the QR scanner that signs a
+ * computer in, the company switcher (several companies), menu settings and logout. Shared dialog: focus trap, Esc, focus restore.
+ */
+function MobileAccount() {
+  const [open, setOpen] = useState(false);
+  const { me, logout } = useAuth();
+  const nav = useNavigate();
+  if (!me) return null;
+  const close = () => setOpen(false);
+  const row = 'flex min-h-[52px] items-center gap-4 px-4 text-[15px] text-ink hover:bg-slate-50';
+  const links = [
+    { to: '/me', label: 'Thông tin cá nhân', icon: UserRound },
+    { to: '/me?tab=password', label: 'Đổi mật khẩu', icon: KeyRound },
+    { to: '/settings/security', label: 'Bảo mật & đăng nhập', icon: ShieldCheck },
+    { to: '/qr/scan', label: 'Quét QR đăng nhập máy tính', icon: ScanLine },
+    { to: '/settings/menu', label: 'Tùy chỉnh menu', icon: SlidersHorizontal },
+  ];
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-expanded={open} aria-label="Tài khoản" title={me.fullName}
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg hover:bg-slate-100">
+        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-navy text-xs font-semibold text-white" aria-hidden>{initials(me.fullName)}</span>
+      </button>
+      <Modal open={open} onClose={close} placement="full" initialFocus="dialog" title="Tài khoản">
+        <div className="mx-auto max-w-lg space-y-5">
+          <div className="flex items-center gap-4">
+            <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-navy text-lg font-semibold text-white" aria-hidden>{initials(me.fullName)}</span>
+            <div className="min-w-0"><p className="truncate text-lg font-semibold text-ink">{me.fullName}</p><p className="truncate text-sm text-ink-muted">{me.email || me.userName}</p></div>
+          </div>
+          {me.companies.length > 1 && <div className="[&_label]:w-full [&_select]:w-full [&_select]:max-w-none"><CompanySwitcher /></div>}
+          <ul className="divide-y divide-line overflow-hidden rounded-card border border-line">
+            {links.map(l => (
+              <li key={l.to}><Link to={l.to} onClick={close} className={row}><l.icon className="h-5 w-5 shrink-0 text-ink-muted" aria-hidden /><span className="flex-1">{l.label}</span><ChevronRight className="h-4 w-4 text-slate-400" aria-hidden /></Link></li>
+            ))}
+          </ul>
+          <button type="button" onClick={async () => { close(); await logout(); queryClient.clear(); nav('/login', { replace: true }); }}
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-card border border-line text-[15px] font-medium text-danger hover:bg-danger-soft">
+            <LogOut className="h-5 w-5" aria-hidden />Đăng xuất
+          </button>
+        </div>
+      </Modal>
+    </>
   );
 }
 
@@ -216,7 +257,7 @@ export function Header() {
         <div className="ml-1 mr-1 min-w-0 flex-1"><Breadcrumb /></div>
         <CommandBox />
         <Notifications />
-        <UserMenu />
+        <MobileAccount />
       </div>
       <div className="hidden h-16 items-center gap-4 px-6 lg:flex">
         <div className="min-w-[180px] flex-1"><Breadcrumb /></div>

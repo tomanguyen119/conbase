@@ -3,14 +3,15 @@ import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cx } from './cx';
 
-interface ModalProps { open: boolean; onClose: () => void; title: ReactNode; description?: ReactNode; children: ReactNode; footer?: ReactNode; size?: 'sm' | 'md' | 'lg' | 'xl'; placement?: 'center' | 'left';
+interface ModalProps { open: boolean; onClose: () => void; title: ReactNode; description?: ReactNode; children: ReactNode; footer?: ReactNode; size?: 'sm' | 'md' | 'lg' | 'xl'; placement?: 'center' | 'left' | 'full';
   /** 'dialog' focuses the dialog itself on open (no phone keyboard popping up for a search box); default focuses the first field. */
   initialFocus?: 'field' | 'dialog' }
 const widths = { sm: 'sm:max-w-md', md: 'sm:max-w-xl', lg: 'sm:max-w-3xl', xl: 'sm:max-w-5xl' };
 
 /**
  * Accessible dialog: focus trap, Esc to close, restores focus. Renders as a bottom sheet on mobile; placement="left" renders a
- * full-height drawer that slides in from the left edge (used by the phone menu opened from the top-left button).
+ * full-height drawer that slides in from the left edge (the phone menu at the top left); placement="full" fills the whole screen
+ * (the phone account menu under the avatar).
  */
 export function Modal({ open, onClose, title, description, children, footer, size = 'md', placement = 'center', initialFocus = 'field' }: ModalProps) {
   const ref = useRef<HTMLDivElement>(null);
@@ -41,13 +42,13 @@ export function Modal({ open, onClose, title, description, children, footer, siz
   }, [open, initialFocus]);
 
   if (!open) return null;
-  const drawer = placement === 'left';
+  const drawer = placement === 'left', full = placement === 'full';
   return createPortal(
-    <div className={cx('fixed inset-0 z-50 flex', drawer ? 'justify-start' : 'items-end justify-center sm:items-center sm:p-4')}>
+    <div className={cx('fixed inset-0 z-50 flex', full ? '' : drawer ? 'justify-start' : 'items-end justify-center sm:items-center sm:p-4')}>
       <div className="absolute inset-0 bg-slate-900/50" onClick={onClose} aria-hidden />
       <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={description ? descId : undefined} tabIndex={-1}
         className={cx('relative flex flex-col bg-surface shadow-pop outline-none',
-          drawer ? 'h-full w-[min(88vw,380px)] animate-drawer-in rounded-r-2xl pt-[env(safe-area-inset-top)]' : cx('max-h-[92vh] w-full rounded-t-2xl sm:rounded-card', widths[size]))}>
+          full ? 'h-full w-full pt-[env(safe-area-inset-top)]' : drawer ? 'h-full w-[min(88vw,380px)] animate-drawer-in pt-[env(safe-area-inset-top)]' : cx('max-h-[92vh] w-full rounded-t-2xl sm:rounded-card', widths[size]))}>
         <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
           <div>
             <h2 id={titleId} className="text-lg font-semibold text-ink">{title}</h2>
@@ -55,7 +56,7 @@ export function Modal({ open, onClose, title, description, children, footer, siz
           </div>
           <button type="button" onClick={onClose} aria-label="Đóng" className="-m-2 rounded-lg p-2 text-ink-muted hover:bg-slate-100"><X className="h-5 w-5" /></button>
         </div>
-        <div className={cx('min-h-0 overflow-y-auto px-5 py-4', drawer && 'flex-1 pb-[max(1rem,env(safe-area-inset-bottom))]')}>{children}</div>
+        <div className={cx('min-h-0 overflow-y-auto px-5 py-4', (drawer || full) && 'flex-1 pb-[max(1rem,env(safe-area-inset-bottom))]')}>{children}</div>
         {footer && <div className="flex flex-col-reverse gap-2 border-t border-line px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end">{footer}</div>}
       </div>
     </div>,

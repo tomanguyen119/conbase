@@ -155,7 +155,7 @@ async function approve(phone, desk) {
 
     // ---- 3. QR from a photo ---------------------------------------------------------------------------------------------------
     await phone.getByRole('button', { name: 'Tài khoản' }).click();
-    await phone.getByRole('menu', { name: 'Tài khoản' }).getByRole('menuitem', { name: 'Quét QR đăng nhập máy tính' }).click();
+    await phone.getByRole('dialog', { name: 'Tài khoản' }).getByRole('link', { name: 'Quét QR đăng nhập máy tính' }).click();
     await phone.getByRole('heading', { name: 'Quét QR đăng nhập máy tính' }).waitFor();
     await phone.screenshot({ path: `${OUT}/nav-07-phone-scan-nocamera.png` });
     const d1 = await desktopQr(browser, 'qr-photo');
@@ -191,8 +191,8 @@ async function approve(phone, desk) {
       const cctx = await cam.newContext({ ...devices['Pixel 7'], locale: 'vi-VN', permissions: ['camera'] });
       const cp = await cctx.newPage(); watch(cp, 'phone-camera');
       await login(cp);
-      await cp.getByRole('button', { name: 'Tài khoản' }).click(); // avatar menu at the top right
-      await cp.getByRole('menuitem', { name: 'Quét QR đăng nhập máy tính' }).click();
+      await cp.getByRole('button', { name: 'Tài khoản' }).click(); // avatar at the top right opens the full-screen account menu
+      await cp.getByRole('dialog', { name: 'Tài khoản' }).getByRole('link', { name: 'Quét QR đăng nhập máy tính' }).click();
       await approve(cp, d2);
       await cp.screenshot({ path: `${OUT}/nav-08-phone-qr-approved.png` });
     } finally { await cam.close(); }
