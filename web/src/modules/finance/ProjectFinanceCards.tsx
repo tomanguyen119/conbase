@@ -30,7 +30,7 @@ export function ProjectBudgetCard({ projectId }: { projectId: number }) {
   useLayoutEffect(() => { if (openId == null && items.length) setOpenId((items.find(b => b.status === 'DRAFT') ?? current ?? items[0]).id); }, [items.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const b = detail.data;
   return (
-    <div className="grid gap-4 xl:grid-cols-3">
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
       <Card>
         <CardHeader title="Phiên bản ngân sách" actions={canManage && !hasDraft && <Button size="sm" icon={current ? <Copy className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
           onClick={() => void act.run(() => budgetApi.create(projectId), current ? 'Đã tạo bản điều chỉnh.' : 'Đã tạo ngân sách gốc.').then(x => x && setOpenId(x.id))}>{current ? 'Điều chỉnh' : 'Lập ngân sách'}</Button>} />

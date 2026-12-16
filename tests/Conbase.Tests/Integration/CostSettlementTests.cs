@@ -219,6 +219,31 @@ public class CostSettlementTests(ConbaseFactory f)
         var tools = await admin.OkAsync(admin.GetAsync<List<ToolDto>>("/api/ai/os/tools"));
         foreach (var t in new[] { "fin.cost_control_wbs", "fin.eac_delay_scenario", "fin.profit_by_wbs", "fin.cost_settlements" })
             Assert.Equal(RiskLevels.Read, Assert.Single(tools, x => x.ToolCode == t).RiskLevel);
+
+        // ---- V068: dashboard template "cost by WBS" built from the semantic measures, filtered to this project, reproduces cost control
+        const string Dash = "/api/studio/dashboards";
+        var templates = await admin.OkAsync(admin.GetAsync<List<Conbase.Application.Analytics.Semantic.DashboardTemplateDto>>($"{Dash}/templates"));
+        Assert.All(Assert.Single(templates, t => t.Code == "COST_WBS").Widgets, x => Assert.True(x.Available, x.Reason));
+        var made = await admin.OkAsync(admin.PostAsync<Conbase.Application.Analytics.Semantic.DashboardFromTemplateResult>($"{Dash}/from-template",
+            new { templateCode = "COST_WBS", dashboardName = "Chi phí WBS " + TestData.Unique("D") }));
+        Assert.Empty(made.Omitted);
+        var run = await admin.OkAsync(admin.PostAsync<Conbase.Application.Analytics.Semantic.StudioDashboardRun>($"{Dash}/{made.Dashboard.Id}/run",
+            new { filters = new Dictionary<string, object> { ["PROJECT"] = new { values = new[] { project.ProjectCode } } } }));
+        Assert.All(run.Widgets, x => Assert.True(x.Error is null, x.Id + ": " + x.Error));
+        var kpi = run.Widgets.Single(x => x.Id == "kpi").Result!;
+        object? Kpi(Conbase.Application.Analytics.Semantic.SemanticResult r, string key) => SemanticLayerTests.Cell(r, r.Rows.Single(), key);
+        Assert.Equal(300_000_000m, Kpi(kpi, "WBS_BUDGET"));
+        Assert.Equal(cc.Committed, Kpi(kpi, "WBS_COMMITTED"));
+        Assert.Equal(cc.Incurred, Kpi(kpi, "WBS_INCURRED") as decimal? ?? 0m);
+        var byWbs = run.Widgets.Single(x => x.Id == "by-wbs").Result!;
+        Assert.Equal(["01.01", "02"], byWbs.Rows.Select(r => SemanticLayerTests.Cell(byWbs, r, "WBS") as string).Order().ToArray());
+        // the only settlement left is REOPENED (and one cancelled draft): nothing counts as settled
+        var settled = run.Widgets.Single(x => x.Id == "settled").Result!;
+        Assert.Equal(0m, Convert.ToDecimal(Kpi(settled, "WBS_SETTLEMENT_COUNT") ?? 0));
+        var over = run.Widgets.Single(x => x.Id == "over").Result!;
+        var foundation = over.Rows.Single(r => SemanticLayerTests.Cell(over, r, "WBS") as string == "01.01");
+        Assert.Equal(cc.Rows.Single(r => r.WbsItemId == w11.Id).Committed - 100_000_000m, SemanticLayerTests.Cell(over, foundation, "WBS_OVER_BUDGET"));
+        await admin.OkAsync(admin.DeleteAsync<bool>($"{Dash}/{made.Dashboard.Id}"));
     }
 }
 

@@ -60,7 +60,7 @@ export function ContractFinanceCard({ c }: { c: ContractDetail }) {
   const s = settlement.data;
   const hasAdvance = (debts.data ?? []).some(d => d.sourceType === 'ADVANCE' && d.status !== 'CANCELLED');
   return (
-    <div className="grid gap-4 xl:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
       <div className="space-y-4">
         {act.err && <Alert tone="danger">{act.err}</Alert>}
         <Card>

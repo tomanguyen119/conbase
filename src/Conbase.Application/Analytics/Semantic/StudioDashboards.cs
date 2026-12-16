@@ -721,6 +721,22 @@ public static class DashboardTemplates
             ],
             [new ReportParameter("PROJECT", "Dự án", "PROJECT", FilterOps.In)])),
 
+        // V068 – project cost by WBS (docs/18 §5). Analyse one project at a time: a WBS code is unique inside its project only.
+        new("COST_WBS", "Kiểm soát chi phí theo WBS", "Ngân sách, cam kết, thực hiện theo hạng mục WBS và mã chi phí, kế hoạch – thực hiện theo tháng, quyết toán.",
+            "PROJECT_MANAGER", "Giám đốc dự án / kiểm soát chi phí",
+            new StudioDashboardDefinition(
+            [
+                new("kpi", "KPI", "Chi phí dự án", ["WBS_BUDGET", "WBS_COMMITTED", "WBS_INCURRED", "WBS_COMMITTED_PCT"], Span: 12),
+                new("by-wbs", "BAR", "Ngân sách, cam kết, thực hiện theo WBS", ["WBS_BUDGET", "WBS_COMMITTED", "WBS_INCURRED"], [D("WBS")],
+                    Sort: Desc("WBS_BUDGET"), Limit: 30, Span: 8, DrillPath: [D("COST_CODE")]),
+                new("settled", "KPI", "Quyết toán", ["WBS_SETTLED_COST", "WBS_SETTLEMENT_COUNT"], Span: 4),
+                new("monthly", "LINE", "Kế hoạch và thực hiện theo tháng", ["WBS_PLANNED_MONTH", "WBS_INCURRED_MONTH"], [Year], Span: 12,
+                    DrillPath: [Quarter, Month]),
+                new("over", "TABLE", "WBS × mã chi phí – vượt ngân sách trước", ["WBS_BUDGET", "WBS_COMMITTED", "WBS_INCURRED", "WBS_FORECAST_ETC", "WBS_OVER_BUDGET"],
+                    [D("WBS"), D("COST_CODE")], Sort: Desc("WBS_OVER_BUDGET"), Limit: 100, Span: 12),
+            ],
+            [new ReportParameter("PROJECT", "Dự án", "PROJECT", FilterOps.In)])),
+
         new("FINANCE", "Dòng tiền và công nợ", "Công nợ phải thu, phải trả, quá hạn và dòng tiền thu – chi.", "ACCOUNTANT", "Tài chính kế toán",
             new StudioDashboardDefinition(
             [

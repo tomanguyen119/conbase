@@ -1,6 +1,6 @@
 # 18. Quản lý chi phí dự án (WBS – CBS – Cost Control) và tách cấu trúc thương mại / thi công
 
-Trạng thái: **Giai đoạn 1 (audit) và Giai đoạn 2 (thiết kế) – chưa triển khai.** Tài liệu này là cơ sở để duyệt trước khi thay đổi cơ sở dữ liệu và nghiệp vụ. Mã nguồn đối chiếu: commit `ef7b5ed` (V001–V059).
+Trạng thái: **đã triển khai đủ 6 bước (V060–V068)** trong mã nguồn, có kiểm thử; **chưa triển khai lên production** (chờ duyệt). Phần audit / thiết kế ban đầu (đối chiếu commit `ef7b5ed`, V001–V059) giữ nguyên bên dưới làm cơ sở.
 
 ---
 
@@ -171,7 +171,7 @@ Vượt ngân sách theo chính sách dự án; ngân sách duyệt chỉ sửa 
 | Phân bổ chi phí | Ngay trên chứng từ nguồn + danh sách *Chưa phân bổ* |
 | Change Order | *Thương mại → Phát sinh & thay đổi* tổng hợp phát sinh hợp đồng, phiên bản dự toán / ngân sách / mapping |
 | Liên kết thương mại ↔ thi công | *Thương mại → BOQ* |
-| Dashboard chi phí | Report Studio – mẫu dashboard dựng từ view mới |
+| Dashboard chi phí | Report Studio – mẫu *Kiểm soát chi phí theo WBS* (`COST_WBS`, V068) dựng từ view V067 – **đã làm** |
 
 ---
 
@@ -184,5 +184,12 @@ Vượt ngân sách theo chính sách dự án; ngân sách duyệt chỉ sửa 
 | 3 | V064–V065: ngân sách WBS × CBS phân kỳ / nhập Excel / từ dự toán, chính sách vượt ngân sách, dự báo theo WBS, EAC, màn hình Kiểm soát chi phí – **đã làm** | Thấp – mặc định NONE / COMMITTED giữ cách tính cũ |
 | 4 | V066: BOQ thi công, mapping, lợi nhuận hai cấu trúc, Change Order – **đã làm** | Thấp – BOQ / dự toán / hợp đồng cũ giữ nguyên; liên kết chỉ đọc doanh thu |
 | 5 | V067: quyết toán chi phí WBS / dự án (khóa chi phí, mở lại có duyệt), 5 nguồn Report Studio, 4 công cụ AI, kịch bản chậm tiến độ – **đã làm** | Thấp – chưa có quyết toán thì không chặn gì; view chỉ đọc |
+| 6 | V068: chiều WBS + 13 chỉ số chi phí cho Report Studio, mẫu dashboard *Kiểm soát chi phí theo WBS*, kiểm thử nghiệm thu, E2E toàn luồng – **đã làm** | Không – chỉ thêm dữ liệu hệ thống của lớp ngữ nghĩa |
 
 Kịch bản kiểm thử bắt buộc của yêu cầu (hai dự án hai cây WBS khác nhau; mẫu WBS; ngân sách WBS × CBS; một hợp đồng → nhiều công việc; nhiều hợp đồng → một công việc; nhập / xuất kho đúng thời điểm; nghiệm thu nhiều đợt; nhân công; điều chỉnh ngân sách; EAC; chống trùng; phân quyền / nhật ký; Commercial BOQ 5 dòng ↔ WBS 20 dòng; 1 → 4; 2 → 1; công việc chưa mapping; chi phí chung chưa phân bổ; phụ lục tăng giá trị; đổi dự toán không đổi hợp đồng) được viết thành kiểm thử tích hợp ở bước tương ứng.
+
+**Đối chiếu kịch bản → kiểm thử (Conbase.Tests/Integration):**
+- Hai dự án hai cây WBS khác nhau; nhập kho không ghi chi phí, xuất kho ghi thực hiện **một lần** đúng WBS và đúng ngày phiếu; hoàn trả từ công trình giảm chi phí; WBS của dự án khác bị từ chối – `CostAcceptanceTests.Material_is_committed_at_the_order_and_incurred_once_at_the_issue_on_its_wbs_in_its_own_project`.
+- Nhân công nhập chưa có WBS rồi phân bổ 70 / 30 (tổng không đổi); hai hợp đồng thầu phụ → một WBS; nghiệm thu nhiều đợt; nhật ký kiểm toán phân bổ / nhập nhân công – `CostAcceptanceTests.Labour_is_split_after_import_and_several_contracts_add_up_on_one_wbs_with_an_audit_trail`.
+- Mẫu WBS, sao chép, Excel, ngừng dùng – `WbsBuilderTests`; CBS – `CostCodeTests`; phân bổ, chính sách thiếu WBS, một hợp đồng → nhiều công việc – `CostAllocationTests`; ngân sách WBS × CBS, điều chỉnh, phân kỳ, EAC, chống trùng – `CostControlTests`; BOQ 5 ↔ WBS 20, 1 → 4, 2 → 1, chưa liên kết, phụ lục tăng giá trị, đổi dự toán không đổi hợp đồng – `BoqMappingTests`; quyết toán, khóa, mở lại, dashboard `COST_WBS` – `CostSettlementTests`; quyền / phạm vi dự án có trong từng lớp.
+- Giao diện: E2E `web/e2e/project-cost.e2e.cjs` (lập → trình → duyệt quyết toán, đơn hàng vào WBS đã khóa bị từ chối, mở lại có lý do, kịch bản chậm tiến độ, dashboard mẫu, điện thoại không tràn ngang).

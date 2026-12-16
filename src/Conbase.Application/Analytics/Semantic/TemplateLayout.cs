@@ -256,6 +256,7 @@ public static partial class TemplateMapper
         ["PARTNER"] = ["nha cung cap", "ncc", "doi tac", "nha thau phu", "ten ncc", "ten nha cung cap"],
         ["MATERIAL"] = ["vat tu", "ten vat tu", "ma vat tu", "vat lieu"],
         ["MATERIAL_CATEGORY"] = ["nhom vat tu", "loai vat tu"],
+        ["WBS"] = ["wbs", "ma wbs", "hang muc wbs", "ten hang muc wbs", "hang muc cong viec", "ma cong viec"],
         ["INVESTOR"] = ["chu dau tu", "cdt"],
         ["PROJECT_MANAGER"] = ["giam doc du an", "gdda", "quan ly du an"],
         ["BRANCH"] = ["chi nhanh"],
