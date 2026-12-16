@@ -24,7 +24,14 @@ public sealed record TaxOutputRate(string VatRateCode, decimal Amount, decimal V
 
 public sealed record TaxReturnDetail(TaxReturnDto Return, string Title, string PeriodLabel, IReadOnlyList<TaxLine> Lines, IReadOnlyList<GlStatementCheck> Checks,
     IReadOnlyList<string> Warnings, IReadOnlyList<TaxInputRow> Inputs, bool InputsTruncated, IReadOnlyList<TaxOutputRate> Outputs, string CompanyName,
-    string? TaxCode, string? Address, bool CanManage, bool CanFinalize, bool CanCancel, bool CanSupplement, bool Live);
+    string? TaxCode, string? Address, bool CanManage, bool CanFinalize, bool CanCancel, bool CanSupplement, bool Live)
+{
+    /// <summary>Supplementary return: what changes against the last finalized return of the period (01/KHBS).</summary>
+    public TaxAmendment? Amendment { get; init; }
+    /// <summary>01/GTGT: sales invoice lines at the reduced 8 % rate (Phụ lục giảm thuế GTGT).</summary>
+    public IReadOnlyList<TaxReliefRow> Relief { get; init; } = [];
+    public bool ReliefTruncated { get; init; }
+}
 
 public sealed record TaxReturnCreateInput(string? FormCode, string? PeriodKind, int? Year, int? PeriodNo, bool Supplement, decimal? TaxRate,
     IReadOnlyDictionary<string, decimal?>? Values, string? Note);
@@ -56,6 +63,8 @@ public interface ITaxReturnRepository
         DateOnly to, int max);
     /// <summary>Net (debit − credit) of the accounts in the period, closing entries excluded; and how many document entries the sum covers.</summary>
     Task<decimal> MovementAsync(long tenantId, long companyId, IReadOnlyCollection<long> accountIds, DateOnly from, DateOnly to);
+    /// <summary>Lines of the period's issued sales invoices at the 8 % rate.</summary>
+    Task<(IReadOnlyList<TaxReliefRow> Rows, bool Truncated)> ReliefAsync(long tenantId, long companyId, DateOnly from, DateOnly to, int max);
 }
 
 /// <summary>
@@ -113,12 +122,36 @@ public sealed class TaxReturnService(ITaxReturnRepository repo, IGlRepository gl
                     + ". Cân nhắc lập tờ khai bổ sung.");
             checks = [];
         }
+        TaxAmendment? amendment = null;
+        if (r.SupplementNo > 0 && r.Status != "CANCELLED")
+        {
+            // The return this one supplements: the latest finalized one of the period before it.
+            var prior = active.Where(a => a.Status == "FINAL" && a.SupplementNo < r.SupplementNo).MaxBy(a => a.SupplementNo);
+            if (prior is not null)
+            {
+                var priorStored = (await repo.LinesAsync(me.TenantId, prior.Id)).ToDictionary(l => l.Code, l => l.Amount, StringComparer.Ordinal);
+                var declared = lines.Select(l => l with { Amount = priorStored.GetValueOrDefault(l.Code) }).ToList();
+                var payable = live ? w.Computation.Payable : r.PayableAmount;
+                var carry = live ? w.Computation.CarryForward : r.CarryForwardAmount;
+                var until = r.FinalizedAt is { } f ? DateOnly.FromDateTime(f.ToLocalTime()) : clock.Today;
+                amendment = TaxAmendments.Build(r.FormCode, r.PeriodKind, r.PeriodTo, prior.Id, prior.SupplementNo, declared, lines, prior.PayableAmount,
+                    prior.CarryForwardAmount, payable, carry, until);
+            }
+        }
+        var (relief, reliefTruncated) = r.FormCode == TaxForm.Vat
+            ? await repo.ReliefAsync(me.TenantId, me.CompanyId, r.PeriodFrom, r.PeriodTo, MaxInputRows)
+            : ([], false);
         var c = await gl.CompanyInfoAsync(me.CompanyId);
         return new TaxReturnDetail(r, TaxForm.Title(r.FormCode), TaxForm.PeriodLabel(r.PeriodKind, r.PeriodYear, r.PeriodNo), lines, checks, warnings,
             w.Inputs, w.InputsTruncated, w.Outputs, c.CompanyName, c.TaxCode, c.Address,
             canManage && r.Status == "DRAFT", canManage && r.Status == "DRAFT" && r.PeriodTo <= clock.Today,
             canManage && r.Status != "CANCELLED" && latest?.Id == r.Id,
-            canManage && r.Status == "FINAL" && latest?.Id == r.Id && r.SupplementNo < 99, live);
+            canManage && r.Status == "FINAL" && latest?.Id == r.Id && r.SupplementNo < 99, live)
+        {
+            Amendment = amendment,
+            Relief = relief,
+            ReliefTruncated = reliefTruncated,
+        };
     }
 
     public async Task<TaxReturnDetail> CreateAsync(TaxReturnCreateInput input)

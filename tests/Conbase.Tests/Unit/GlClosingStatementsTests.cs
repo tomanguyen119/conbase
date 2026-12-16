@@ -121,6 +121,37 @@ public class GlClosingStatementsTests
         Assert.Equal(expected.Select(e => (decimal)e), GlClosingRules.Spread(amount, weights.Select(w => (decimal)w).ToList()));
 
     [Fact]
+    public void Production_accounts_621_to_627_move_to_154_first_and_feed_cost_of_sales()
+    {
+        var wip154 = new GlAccountRef(2, "154", "Dở dang", true, true, false, true);
+        List<GlUnit> units =
+        [
+            U(1, "1121", 1000 - 500 - 200 - 100),
+            U(20, "6211", 500, partner: 1, project: 7), U(21, "6221", 200, project: 7), U(22, "6271", 100),
+            U(3, "5112", -1000, project: 7),
+        ];
+        var plan = GlClosingRules.Build(YearEnd, "KC", units, Roles, new HashSet<long> { 2 }, [new GlCogsInput(7, 700)], true, 0, false, wip154);
+        AllBalanced(plan);
+        Assert.Equal(GlClosingRules.StepProduction, plan.Drafts[0].SourceKey);
+        Assert.Equal(GlClosingRules.StepCogs, plan.Drafts[1].SourceKey);
+        var after = Apply(units, plan);
+        Assert.DoesNotContain(after, u => u.Code.StartsWith("62", StringComparison.Ordinal));
+        Assert.Equal(100m, after.Single(u => u.Code == "154").Net); // the overhead without a project stays in 154
+        Assert.Null(after.Single(u => u.Code == "154").ProjectId);
+        Assert.Equal(-300m, after.Single(u => u.Code == "4212").Net); // 1000 − 700: the overhead is still work in progress
+    }
+
+    [Fact]
+    public void Account_631_is_never_moved_automatically()
+    {
+        Assert.True(GlClosingRules.IsAutoProduction("6271"));
+        Assert.False(GlClosingRules.IsAutoProduction("631"));
+        var plan = GlClosingRules.Build(YearEnd, "KC", [U(1, "1121", -50), U(30, "631", 50)], Roles, new HashSet<long> { 2 }, [], false, 0, false,
+            new GlAccountRef(2, "154", "Dở dang", true, true, false, true));
+        Assert.DoesNotContain(plan.Drafts, d => d.SourceKey == GlClosingRules.StepProduction);
+    }
+
+    [Fact]
     public void Production_accounts_are_not_results_and_result_classes_are()
     {
         Assert.True(GlClosingRules.IsProduction("6211"));

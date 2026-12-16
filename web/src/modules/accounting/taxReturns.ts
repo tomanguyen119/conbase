@@ -75,6 +75,7 @@ export function taxCsv(d: TaxReturnDetail): string {
     [],
     ...d.checks.map(c => [c.label, c.ok ? 'Khớp' : 'Lệch', c.detail]),
     ...d.warnings.map(w => ['Lưu ý', w]),
+    ...(d.amendment ? amendmentRows(d.amendment) : []),
   ];
   return '﻿' + rows.map(x => x.map(csvCell).join(',')).join('\r\n');
 }
@@ -86,3 +87,32 @@ export const taxFileName = (d: TaxReturnDetail) =>
 export const taxSourceLabel: Record<string, string> = {
   AP_INVOICE: 'Hóa đơn mua vào', EXPENSE: 'Phiếu chi phí', PAYMENT_CLAIM: 'Hồ sơ thanh toán thầu phụ',
 };
+
+/** 01/KHBS part of the CSV: the indicators that changed and the tax difference. */
+function amendmentRows(a: NonNullable<TaxReturnDetail['amendment']>): (string | number | null)[][] {
+  return [
+    [],
+    [`Giải trình khai bổ sung (so với tờ khai ${a.previousSupplementNo ? `bổ sung lần ${a.previousSupplementNo}` : 'lần đầu'})`],
+    ['Chỉ tiêu', 'Mã', 'Số đã kê khai', 'Số điều chỉnh', 'Chênh lệch'],
+    ...a.lines.map(l => [l.label, l.code, l.declared, l.adjusted, l.difference]),
+    ['Số thuế phải nộp tăng', '', a.payableIncrease],
+    ['Số thuế phải nộp giảm', '', a.payableDecrease],
+    ['Tiền chậm nộp ước tính', '', a.lateInterestEstimate, `${a.lateDays} ngày`, a.note],
+  ];
+}
+
+/** Phụ lục giảm thuế GTGT: the 8 % sales lines of the period, with the VAT reduced (2 % of the value). */
+export function reliefCsv(d: TaxReturnDetail): string {
+  const rows: (string | number | null)[][] = [
+    [d.companyName, d.taxCode ? `MST ${d.taxCode}` : ''],
+    ['Phụ lục giảm thuế GTGT', d.periodLabel],
+    [],
+    ['STT', 'Ngày hóa đơn', 'Ký hiệu', 'Số hóa đơn', 'Người mua', 'Tên hàng hóa, dịch vụ', 'Giá trị chưa thuế', 'Thuế suất theo quy định', 'Thuế suất sau giảm', 'Thuế GTGT được giảm'],
+    ...d.relief.map((x, i) => [i + 1, x.invoiceDate, x.invoiceSeries, x.invoiceNo, x.partnerName, x.description, x.amount, '10%', '8%', x.reduced]),
+    ['Tổng cộng', '', '', '', '', '', reliefTotal(d).amount, '', '', reliefTotal(d).reduced],
+  ];
+  return '\uFEFF' + rows.map(x => x.map(csvCell).join(',')).join('\r\n');
+}
+
+export const reliefTotal = (d: TaxReturnDetail) =>
+  d.relief.reduce((t, x) => ({ amount: t.amount + x.amount, reduced: t.reduced + x.reduced }), { amount: 0, reduced: 0 });

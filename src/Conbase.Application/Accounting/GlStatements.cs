@@ -34,7 +34,14 @@ public static class GlStatements
 {
     public const string Basis =
         "Lập từ sổ cái Conbase theo bố cục mã số mẫu B01/B02/B03-DN; cách lấy số liệu từng chỉ tiêu ghi ở cột “Tài khoản”. Kế toán trưởng đối chiếu với mẫu "
-        + "và hướng dẫn của Thông tư 99/2025/TT-BTC trước khi ký, nộp. Không phân loại ngắn hạn / dài hạn tự động: số dư được xếp vào chỉ tiêu ngắn hạn.";
+        + "và hướng dẫn của Thông tư 99/2025/TT-BTC trước khi ký, nộp. Số dư xếp vào chỉ tiêu ngắn hạn; phần dài hạn do kế toán phân loại lại theo từng ngày lập (B01-DN).";
+
+    /// <summary>Short-term line → its long-term line (phân loại dài hạn, gl.StatementReclass).</summary>
+    public static readonly IReadOnlyDictionary<string, string> LongTermOf = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["131"] = "211", ["132"] = "212", ["135"] = "215", ["136"] = "216", ["141"] = "241", ["151"] = "261",
+        ["311"] = "331", ["312"] = "332", ["315"] = "333", ["318"] = "336", ["319"] = "337", ["320"] = "338", ["321"] = "342",
+    };
 
     private sealed record Def(string Code, string Name, int Level, string? Formula = null, bool Bold = false);
 
@@ -65,8 +72,9 @@ public static class GlStatements
         new("153", "3. Thuế và các khoản khác phải thu Nhà nước", 2), new("154", "4. Giao dịch mua bán lại trái phiếu Chính phủ", 2),
         new("155", "5. Tài sản ngắn hạn khác", 2),
         new("200", "B. TÀI SẢN DÀI HẠN", 0, "210+220+230+240+250+260", true),
-        new("210", "I. Các khoản phải thu dài hạn", 1, "216", true),
-        new("216", "Phải thu dài hạn khác", 2),
+        new("210", "I. Các khoản phải thu dài hạn", 1, "211+212+215+216", true),
+        new("211", "1. Phải thu dài hạn của khách hàng", 2), new("212", "2. Trả trước cho người bán dài hạn", 2),
+        new("215", "3. Phải thu về cho vay dài hạn", 2), new("216", "4. Phải thu dài hạn khác", 2),
         new("220", "II. Tài sản cố định", 1, "221+224+227", true),
         new("221", "1. Tài sản cố định hữu hình", 2, "222+223", true),
         new("222", "- Nguyên giá", 3), new("223", "- Giá trị hao mòn lũy kế (*)", 3),
@@ -94,9 +102,11 @@ public static class GlStatements
         new("319", "9. Phải trả ngắn hạn khác", 2), new("320", "10. Vay và nợ thuê tài chính ngắn hạn", 2),
         new("321", "11. Dự phòng phải trả ngắn hạn", 2), new("322", "12. Quỹ khen thưởng, phúc lợi", 2),
         new("323", "13. Quỹ bình ổn giá", 2), new("324", "14. Giao dịch mua bán lại trái phiếu Chính phủ", 2),
-        new("330", "II. Nợ dài hạn", 1, "337+338+341+342", true),
-        new("337", "Phải trả dài hạn khác", 2), new("338", "Vay và nợ thuê tài chính dài hạn", 2),
-        new("341", "Thuế thu nhập hoãn lại phải trả", 2), new("342", "Dự phòng phải trả dài hạn", 2),
+        new("330", "II. Nợ dài hạn", 1, "331+332+333+336+337+338+341+342", true),
+        new("331", "1. Phải trả người bán dài hạn", 2), new("332", "2. Người mua trả tiền trước dài hạn", 2),
+        new("333", "3. Chi phí phải trả dài hạn", 2), new("336", "4. Doanh thu chưa thực hiện dài hạn", 2),
+        new("337", "5. Phải trả dài hạn khác", 2), new("338", "6. Vay và nợ thuê tài chính dài hạn", 2),
+        new("341", "7. Thuế thu nhập hoãn lại phải trả", 2), new("342", "8. Dự phòng phải trả dài hạn", 2),
         new("400", "D. VỐN CHỦ SỞ HỮU", 0, "410+430", true),
         new("410", "I. Vốn chủ sở hữu", 1, "411+412+413+414+415+416+417+418+419+420+421+422", true),
         new("411", "1. Vốn góp của chủ sở hữu", 2), new("412", "2. Thặng dư vốn cổ phần", 2),
@@ -140,6 +150,9 @@ public static class GlStatements
         new("5", "421b", "421b"), new("6", "421b", "421b"), new("7", "421b", "421b"), new("8", "421b", "421b"), new("9", "421b", "421b"),
     ];
 
+    /// <summary>Line names of B01 (for the reclassification screen).</summary>
+    public static string B01Name(string code) => B01Lines.FirstOrDefault(d => d.Code == code)?.Name ?? code;
+
     private static Rule? RuleFor(Rule[] rules, string code) =>
         rules.Where(r => code.StartsWith(r.Prefix, StringComparison.Ordinal)).OrderByDescending(r => r.Prefix.Length).FirstOrDefault();
 
@@ -167,13 +180,39 @@ public static class GlStatements
         return (values, unmapped);
     }
 
-    public static GlStatement B01(DateOnly asOf, DateOnly previousAsOf, IReadOnlyList<GlUnit> current, IReadOnlyList<GlUnit> previous)
+    /// <summary>
+    /// Moves the long-term part of short-term lines (amount per short-term line code) to the long-term line. Never more than the short-term figure:
+    /// a larger amount (the balance went down after it was entered) is capped and reported.
+    /// </summary>
+    public static List<string> ApplyReclass(Dictionary<string, decimal> values, IReadOnlyDictionary<string, decimal>? reclass, string label)
+    {
+        var notes = new List<string>();
+        if (reclass is null) return notes;
+        foreach (var (line, amount) in reclass.OrderBy(r => r.Key, StringComparer.Ordinal))
+        {
+            if (!LongTermOf.TryGetValue(line, out var target) || amount <= 0) continue;
+            var available = Math.Max(0, values.GetValueOrDefault(line));
+            var moved = Math.Min(amount, available);
+            if (moved < amount)
+                notes.Add($"Phần dài hạn đã phân loại của chỉ tiêu {line} ({label}) lớn hơn số dư hiện có: chỉ chuyển {moved:N0} – kiểm tra lại phân loại dài hạn.");
+            if (moved == 0) continue;
+            values[line] = values.GetValueOrDefault(line) - moved;
+            values[target] = values.GetValueOrDefault(target) + moved;
+        }
+        return notes;
+    }
+
+    public static GlStatement B01(DateOnly asOf, DateOnly previousAsOf, IReadOnlyList<GlUnit> current, IReadOnlyList<GlUnit> previous,
+        IReadOnlyDictionary<string, decimal>? reclassCurrent = null, IReadOnlyDictionary<string, decimal>? reclassPrevious = null)
     {
         var (cur, unmappedCur) = B01Values(current);
         var (prev, unmappedPrev) = B01Values(previous);
-        var lines = Compose(B01Lines, cur, prev, code => Sources(B01Rules, code));
+        var warnings = ApplyReclass(cur, reclassCurrent, "số cuối kỳ");
+        warnings.AddRange(ApplyReclass(prev, reclassPrevious, "số đầu năm"));
+        var lines = Compose(B01Lines, cur, prev, code => LongTermOf.FirstOrDefault(kv => kv.Value == code).Key is { } shortLine
+            ? (Sources(B01Rules, code) is { Length: > 0 } own ? own + ", " : "") + $"phần dài hạn của chỉ tiêu {shortLine} do kế toán phân loại"
+            : Sources(B01Rules, code));
         var get = lines.ToDictionary(l => l.Code);
-        var warnings = new List<string>();
         foreach (var c in unmappedCur.Concat(unmappedPrev).Distinct().OrderBy(c => c, StringComparer.Ordinal))
             warnings.Add($"Tài khoản {c} có số dư nhưng chưa thuộc chỉ tiêu nào – bổ sung tài khoản vào bảng ánh xạ trước khi nộp.");
         if (current.Any(u => (u.Code[0] is '5' or '6' or '7' or '8' or '9') && u.Net != 0))
@@ -243,15 +282,31 @@ public static class GlStatements
         return (values, unmapped);
     }
 
-    public static GlStatement B02(DateOnly from, DateOnly to, DateOnly prevFrom, DateOnly prevTo, IReadOnlyList<GlTurnover> current, IReadOnlyList<GlTurnover> previous)
+    /// <summary>Line 23 (of which: interest): debit − credit of the account mapped to <see cref="GlRoles.InterestExpense"/> (a detail account of 635).</summary>
+    public static decimal Interest(IReadOnlyList<GlTurnover> turnover, string interestCode) =>
+        turnover.Where(t => t.Code.StartsWith(interestCode, StringComparison.Ordinal)).Sum(t => t.Debit - t.Credit);
+
+    public static GlStatement B02(DateOnly from, DateOnly to, DateOnly prevFrom, DateOnly prevTo, IReadOnlyList<GlTurnover> current, IReadOnlyList<GlTurnover> previous,
+        string? interestCode = null)
     {
         var (cur, u1) = B02Values(current);
         var (prev, u2) = B02Values(previous);
-        var lines = Compose(B02Lines, cur, prev, code => string.Join(", ", B02Rules.Where(r => r.Line == code)
+        var interestOk = interestCode is not null && interestCode.StartsWith("635", StringComparison.Ordinal);
+        if (interestOk)
+        {
+            cur["23"] = Interest(current, interestCode!);
+            prev["23"] = Interest(previous, interestCode!);
+        }
+        var lines = Compose(B02Lines, cur, prev, code => code == "23"
+            ? (interestOk ? $"PS Nợ − Có {interestCode} (tài khoản gán cho chi phí lãi vay)" : null)
+            : string.Join(", ", B02Rules.Where(r => r.Line == code)
             .Select(r => (r.Credit ? "PS Có − Nợ " : "PS Nợ − Có ") + r.Prefix)) is { Length: > 0 } s ? s + " (không gồm bút toán kết chuyển sang 911)" : null);
         var warnings = u1.Concat(u2).Distinct().OrderBy(c => c, StringComparer.Ordinal)
             .Select(c => $"Tài khoản {c} có phát sinh nhưng chưa thuộc chỉ tiêu nào của B02-DN.").ToList();
-        warnings.Add("Chỉ tiêu 23 (chi phí lãi vay) chưa tách tự động: mở tài khoản chi tiết 635 cho lãi vay và điền theo sổ chi tiết.");
+        if (!interestOk)
+            warnings.Add("Chỉ tiêu 23 (chi phí lãi vay) chưa tính: mở tài khoản chi tiết của 635 cho lãi vay (ví dụ 6351) và gán ở Thiết lập kế toán → Tài khoản định khoản → “Chi phí lãi vay”.");
+        else if (interestCode == "635")
+            warnings.Add("Chỉ tiêu 23 đang lấy toàn bộ phát sinh tài khoản 635: nếu 635 có cả lỗ tỷ giá, chiết khấu thanh toán… hãy mở tài khoản chi tiết cho lãi vay và gán lại.");
         return new GlStatement("B02-DN", "BÁO CÁO KẾT QUẢ HOẠT ĐỘNG KINH DOANH", from, to, prevFrom, prevTo, "Kỳ này", "Cùng kỳ năm trước", lines, [], warnings, Basis);
     }
 
@@ -409,3 +464,15 @@ public static class GlStatements
             .ToList();
     }
 }
+
+/// <summary>Long-term part of a short-term B01 line at a statement date (gl.StatementReclass).</summary>
+public sealed record GlReclassRow(string LineCode, decimal Amount, string? Note, DateTime UpdatedAt, string? UpdatedByName);
+
+public sealed record GlReclassInputLine(string LineCode, decimal Amount, string? Note);
+
+public sealed record GlReclassInput(DateOnly AsOf, IReadOnlyList<GlReclassInputLine>? Lines);
+
+/// <summary>The reclassification screen: each short-term line that can have a long-term part, its figure before reclassification and what is entered.</summary>
+public sealed record GlReclassLine(string LineCode, string Name, string LongTermCode, string LongTermName, decimal ShortTermBalance, decimal Amount, string? Note);
+
+public sealed record GlReclassView(DateOnly AsOf, IReadOnlyList<GlReclassLine> Lines, DateTime? UpdatedAt, string? UpdatedByName, bool CanManage);

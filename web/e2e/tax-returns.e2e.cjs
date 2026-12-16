@@ -135,6 +135,9 @@ const loginApi = async (user, pass) => (await api('', 'POST', '/api/auth/login',
     const sup = Number(page.url().split('/').pop());
     made.push(sup);
     assert((await api(token, 'GET', `/api/gl/tax-returns/${sup}`)).lines.find(l => l.code === '22').isManual, 'supplement keeps the typed figures');
+    await page.getByRole('heading', { name: 'Giải trình khai bổ sung (01/KHBS)' }).waitFor();
+    await page.getByText('Tiền chậm nộp ước tính', { exact: false }).first().waitFor();
+    await shot(page, 'tax-05-khbs', true);
     await page.getByRole('button', { name: 'Hủy bản nháp' }).click();
     let dlg = page.getByRole('dialog');
     await dlg.getByLabel(/Lý do hủy/).fill('Kiểm thử E2E');

@@ -11,7 +11,7 @@ import { cx } from '../../design-system/cx';
 import { useCan } from '../../hooks/usePermission';
 import { vnToday } from '../../modules/accounting/labels';
 import {
-  defaultPeriod, initialEdits, periodKinds, periodNumbers, taxAmount, taxCsv, taxFileName, taxFormLabel, taxForms, taxSourceLabel, taxStatus, typedValues,
+  defaultPeriod, initialEdits, periodKinds, periodNumbers, reliefCsv, reliefTotal, taxAmount, taxCsv, taxFileName, taxFormLabel, taxForms, taxSourceLabel, taxStatus, typedValues,
 } from '../../modules/accounting/taxReturns';
 import { saveCsv } from '../../modules/finance/bankBook';
 import { taxApi } from '../../services/accountingApi';
@@ -236,6 +236,79 @@ function Registers({ d }: { d: TaxReturnDetail }) {
   );
 }
 
+/** 01/KHBS: what the supplement changes against the return already filed. */
+function AmendmentTable({ d, print }: { d: TaxReturnDetail; print?: boolean }) {
+  const a = d.amendment;
+  if (!a) return null;
+  const cell = print ? 'border border-black px-2 py-0.5' : 'px-3 py-1';
+  return (
+    <div className="space-y-2">
+      <table className={cx('w-full text-sm', print && 'border-collapse text-[12px]')}>
+        <caption className={print ? 'mb-1 text-left font-semibold' : 'sr-only'}>Các chỉ tiêu điều chỉnh</caption>
+        <thead className={print ? '' : 'bg-slate-50 text-left text-xs text-ink-muted'}>
+          <tr><th scope="col" className={cx(cell, 'text-left')}>Chỉ tiêu điều chỉnh</th><th scope="col" className={cx(cell, 'w-14 text-center')}>Mã</th>
+            <th scope="col" className={cx(cell, 'text-right')}>Số đã kê khai</th><th scope="col" className={cx(cell, 'text-right')}>Số điều chỉnh</th>
+            <th scope="col" className={cx(cell, 'text-right')}>Chênh lệch</th></tr>
+        </thead>
+        <tbody>
+          {a.lines.length === 0 && <tr><td colSpan={5} className={cx(cell, 'text-center text-ink-muted')}>Không có chỉ tiêu nào thay đổi.</td></tr>}
+          {a.lines.map(l => (
+            <tr key={l.code} className={print ? '' : 'border-t border-line'}>
+              <th scope="row" className={cx(cell, 'text-left font-normal')}>{l.label}</th><td className={cx(cell, 'text-center')}>[{l.code}]</td>
+              <td className={cx(cell, 'text-right tabular-nums')}>{fmtNumber(l.declared)}</td><td className={cx(cell, 'text-right tabular-nums')}>{fmtNumber(l.adjusted)}</td>
+              <td className={cx(cell, 'text-right font-medium tabular-nums')}>{l.difference > 0 ? '+' : ''}{fmtNumber(l.difference)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+        <div className="flex justify-between gap-3"><dt>Số thuế phải nộp tăng</dt><dd className="font-semibold tabular-nums">{fmtMoney(a.payableIncrease)}</dd></div>
+        <div className="flex justify-between gap-3"><dt>Số thuế phải nộp giảm</dt><dd className="font-semibold tabular-nums">{fmtMoney(a.payableDecrease)}</dd></div>
+        {d.return.formCode === '01/GTGT' && <div className="flex justify-between gap-3"><dt>Thay đổi số chuyển kỳ sau [43]</dt><dd className="tabular-nums">{fmtMoney(a.carryForwardChange)}</dd></div>}
+        {a.deadline && <div className="flex justify-between gap-3"><dt>Hạn nộp tờ khai kỳ này</dt><dd>{fmtDate(a.deadline)}</dd></div>}
+        <div className="flex justify-between gap-3"><dt>Tiền chậm nộp ước tính ({a.lateDays} ngày, đến {fmtDate(a.interestUntil)})</dt>
+          <dd className="font-semibold tabular-nums">{fmtMoney(a.lateInterestEstimate)}</dd></div>
+      </dl>
+      <p className={cx('text-xs', print ? 'italic' : 'text-ink-muted')}>{a.note}</p>
+    </div>
+  );
+}
+
+/** Phụ lục giảm thuế GTGT: sales lines at 8 % (value, reduction = 2 % of the value). */
+function ReliefTable({ d }: { d: TaxReturnDetail }) {
+  if (d.return.formCode !== '01/GTGT' || d.relief.length === 0) return null;
+  const total = reliefTotal(d);
+  return (
+    <Card>
+      <CardHeader title={`Phụ lục giảm thuế GTGT (${d.relief.length}${d.reliefTruncated ? '+' : ''} dòng hóa đơn)`}
+        subtitle="Hóa đơn bán ra áp dụng thuế suất 8% (giảm từ 10%): thuế được giảm = 2% giá trị chưa thuế. Kế toán kiểm tra mặt hàng có thuộc diện được giảm theo nghị định đang áp dụng."
+        actions={<Button variant="secondary" size="sm" icon={<Download className="h-4 w-4" />} onClick={() => saveCsv(reliefCsv(d), `PL-giam-thue_${taxFileName(d)}`)}>Tải CSV</Button>} />
+      <div className="max-h-96 overflow-auto">
+        <table className="w-full min-w-[640px] text-sm">
+          <caption className="sr-only">Phụ lục giảm thuế GTGT</caption>
+          <thead className="sticky top-0 bg-slate-50 text-left text-xs text-ink-muted"><tr><th scope="col" className="px-3 py-2">Hóa đơn</th>
+            <th scope="col" className="px-3 py-2">Hàng hóa, dịch vụ</th><th scope="col" className="px-3 py-2 text-right">Giá trị chưa thuế</th>
+            <th scope="col" className="px-3 py-2 text-right">Thuế 8%</th><th scope="col" className="px-3 py-2 text-right">Thuế được giảm</th></tr></thead>
+          <tbody>
+            {d.relief.map((x, i) => (
+              <tr key={`${x.invoiceId}-${i}`} className="border-t border-line">
+                <td className="whitespace-nowrap px-3 py-1">{x.invoiceSeries ? `${x.invoiceSeries}-` : ''}{x.invoiceNo ?? '—'}<p className="text-xs text-ink-muted">{fmtDate(x.invoiceDate)}{x.partnerName ? ` · ${x.partnerName}` : ''}</p></td>
+                <td className="px-3 py-1">{x.description}</td>
+                <td className="px-3 py-1 text-right tabular-nums">{fmtNumber(x.amount)}</td>
+                <td className="px-3 py-1 text-right tabular-nums">{fmtNumber(x.vatAmount)}</td>
+                <td className="px-3 py-1 text-right tabular-nums">{fmtNumber(x.reduced)}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot><tr className="border-t border-line font-semibold"><th scope="row" colSpan={2} className="px-3 py-1 text-left">Tổng cộng</th>
+            <td className="px-3 py-1 text-right tabular-nums">{fmtNumber(total.amount)}</td><td />
+            <td className="px-3 py-1 text-right tabular-nums">{fmtNumber(total.reduced)}</td></tr></tfoot>
+        </table>
+      </div>
+    </Card>
+  );
+}
+
 export function TaxReturnDetailPage() {
   const id = Number(useParams().id);
   const nav = useNavigate();
@@ -352,7 +425,16 @@ export function TaxReturnDetailPage() {
           )}
         </Card>
 
+        {d.amendment && (
+          <Card>
+            <CardHeader title="Giải trình khai bổ sung (01/KHBS)"
+              subtitle={`So với tờ khai đã chốt ${d.amendment.previousSupplementNo ? `bổ sung lần ${d.amendment.previousSupplementNo}` : 'lần đầu'}${d.live ? ' – theo số liệu hiện tại của bản nháp' : ''}.`}
+              actions={<Link to={`/gl/tax-returns/${d.amendment.previousId}`} className="text-sm text-primary hover:underline">Xem tờ khai trước</Link>} />
+            <CardBody><AmendmentTable d={d} /></CardBody>
+          </Card>
+        )}
         <Registers d={d} />
+        <ReliefTable d={d} />
       </div>
       <ConfirmDialog open={finalizing} title="Chốt tờ khai" confirmLabel="Chốt tờ khai" tone="success"
         message={`Tính lại lần cuối theo dữ liệu hiện tại rồi giữ nguyên số liệu ${d.title} – ${d.periodLabel}. Sau khi chốt không sửa được; sai sót xử lý bằng tờ khai bổ sung.`}
@@ -403,6 +485,7 @@ export function TaxReturnPrintPage() {
       </div>
       <p className="mt-2 text-right text-xs italic">Đơn vị tiền: đồng Việt Nam</p>
       <div className="mt-1"><LinesTable lines={d.lines} print /></div>
+      {d.amendment && <div className="mt-4 break-inside-avoid"><p className="mb-1 font-semibold">GIẢI TRÌNH KHAI BỔ SUNG, ĐIỀU CHỈNH</p><AmendmentTable d={d} print /></div>}
       <p className="mt-3 text-xs italic">Bảng lập từ dữ liệu Conbase để kế toán nhập vào phần mềm HTKK / Thuế điện tử, ký số và nộp. Không phải tờ khai nộp trực tiếp cho cơ quan thuế.</p>
       <div className="mt-8 grid grid-cols-2 text-center">
         <div><p className="font-semibold">Người lập</p><p className="text-xs italic">(Ký, họ tên)</p></div>

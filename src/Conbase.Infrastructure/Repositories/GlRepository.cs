@@ -347,9 +347,16 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
         var existing = (await QueryAsync<string>("SELECT Code FROM gl.Account WITH (UPDLOCK, HOLDLOCK) WHERE CompanyId = @companyId", new { companyId }))
             .ToHashSet(StringComparer.Ordinal);
         var codes = GlChart.Default.Select(s => s.Code).ToList();
+        // Accounts already posted to or mapped to a role stay postable: a new default sub-account under one of them is not added (re-seeding
+        // after the chart grew must never turn a used account into a summary account).
+        var used = (await QueryAsync<string>("""
+            SELECT a.Code FROM gl.Account a WHERE a.CompanyId = @companyId
+              AND (EXISTS (SELECT 1 FROM gl.JournalLine l WHERE l.AccountId = a.Id) OR EXISTS (SELECT 1 FROM gl.AccountRole r WHERE r.AccountId = a.Id))
+            """, new { companyId })).ToHashSet(StringComparer.Ordinal);
         var inserted = 0;
         foreach (var s in GlChart.Default.Where(s => !existing.Contains(s.Code)))
         {
+            if (GlChart.ParentOf(s.Code, codes.Concat(existing)) is { } parentCode && used.Contains(parentCode)) continue;
             await ExecAsync("""
                 INSERT gl.Account(TenantId, CompanyId, Code, Name, ParentCode, Nature, IsSystem, TrackPartner, TrackProject, CreatedBy)
                 VALUES (@tenantId, @companyId, @Code, @Name, @parent, @Nature, 1, @TrackPartner, @TrackProject, NULLIF(@userId, 0))
@@ -738,4 +745,22 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
     public async Task<bool> BankAccountOkAsync(long tenantId, long companyId, long bankAccountId) =>
         await ScalarAsync<int>("SELECT COUNT(*) FROM pay.BankAccount WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @bankAccountId AND IsDeleted = 0",
             new { tenantId, companyId, bankAccountId }) > 0;
+
+    public async Task<IReadOnlyList<GlReclassRow>> ReclassAsync(long tenantId, long companyId, DateOnly asOf) =>
+        (await QueryAsync<GlReclassRow>("""
+            SELECT r.LineCode, r.Amount, r.Note, r.UpdatedAt, u.FullName AS UpdatedByName
+            FROM gl.StatementReclass r LEFT JOIN core.AppUser u ON u.Id = r.UpdatedBy
+            WHERE r.TenantId = @tenantId AND r.CompanyId = @companyId AND r.AsOfDate = @asOf ORDER BY r.LineCode
+            """, new { tenantId, companyId, asOf })).ToList();
+
+    public async Task ReplaceReclassAsync(long tenantId, long companyId, DateOnly asOf, IReadOnlyList<GlReclassInputLine> lines, long userId)
+    {
+        var d = asOf;
+        await ExecAsync("DELETE FROM gl.StatementReclass WHERE TenantId = @tenantId AND CompanyId = @companyId AND AsOfDate = @d", new { tenantId, companyId, d });
+        foreach (var l in lines)
+            await ExecAsync("""
+                INSERT gl.StatementReclass(TenantId, CompanyId, AsOfDate, LineCode, Amount, Note, UpdatedBy)
+                VALUES (@tenantId, @companyId, @d, @LineCode, @Amount, @Note, NULLIF(@userId, 0))
+                """, new { tenantId, companyId, d, l.LineCode, l.Amount, l.Note, userId });
+    }
 }

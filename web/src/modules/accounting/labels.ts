@@ -30,7 +30,7 @@ export function glSourcePath(sourceType: string | null, sourceId: number | null)
 }
 
 export const glClosingStep: Record<string, string> = {
-  COGS: 'Giá vốn công trình', VAT: 'Khấu trừ thuế GTGT', CIT: 'Thuế TNDN', PL: 'Kết chuyển doanh thu, chi phí', RESULT: 'Kết chuyển lãi / lỗ',
+  PROD: 'Kết chuyển chi phí sản xuất sang 154', COGS: 'Giá vốn công trình', VAT: 'Khấu trừ thuế GTGT', CIT: 'Thuế TNDN', PL: 'Kết chuyển doanh thu, chi phí', RESULT: 'Kết chuyển lãi / lỗ',
   CARRY: 'Chuyển lợi nhuận sang lũy kế',
 };
 export const glClosingStatus: L = { POSTED: { label: 'Đã ghi sổ', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' } };

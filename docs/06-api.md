@@ -394,6 +394,15 @@ Mã lỗi: 422 `NOT_ALLOCATABLE`, `NO_ALLOCATION_BASIS` (không dự án nào c�
 | GET | `/api/gl/reports/account-ledger?accountId=&from=&to=&partnerId=&projectId=` – sổ cái / sổ chi tiết tài khoản (số dư đầu, từng dòng, lũy kế) | `fin.gl.view` |
 
 
+**Hoàn thiện báo cáo và tờ khai (V056)**
+
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/gl/statements/b01/reclass?asOf=` – `lines[{lineCode, name, longTermCode, longTermName, shortTermBalance, amount, note}]`, `updatedAt`, `updatedByName`, `canManage` | `fin.gl.view` |
+| PUT | `/api/gl/statements/b01/reclass` `{asOf, lines:[{lineCode, amount, note?}]}` – thay toàn bộ phân loại của ngày (danh sách rỗng = bỏ phân loại). 400: chỉ tiêu không phân loại được, số âm / lẻ, vượt số dư chỉ tiêu ngắn hạn, trùng chỉ tiêu | `fin.gl.manage` |
+
+Thay đổi ở API có sẵn (không đổi đường dẫn): `GET /api/gl/statements/b01` thêm chỉ tiêu 211, 212, 215, 331, 332, 333, 336 và áp dụng phân loại dài hạn của ngày lập / ngày đầu năm (vượt số dư → chỉ chuyển phần có, kèm cảnh báo); `GET /api/gl/statements/b02` tính chỉ tiêu 23 từ tài khoản gán vai trò `INTEREST_EXPENSE` (tài khoản chi tiết của 635, mặc định 6351); `GET /api/gl/tax-returns/{id}` thêm `amendment` (tờ khai bổ sung: `previousId`, `lines[{code, label, declared, adjusted, difference}]`, `payableIncrease`, `payableDecrease`, `carryForwardChange`, `deadline`, `interestUntil`, `lateDays`, `lateInterestEstimate`, `note`) và `relief` / `reliefTruncated` (01/GTGT: dòng hóa đơn bán ra thuế suất 8%, tối đa 3000); bản xem trước / thực hiện kết chuyển có thêm bước `PROD` (621/622/623/627 → 154).
+
 **Tờ khai thuế (V055)**
 
 | Method | Đường dẫn | Quyền |

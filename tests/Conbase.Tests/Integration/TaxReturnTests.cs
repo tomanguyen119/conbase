@@ -65,6 +65,9 @@ public class TaxReturnTests(ConbaseFactory f)
         Assert.Equal((20 * M, 1 * M, 240 * M, 232 * M / 10, 260 * M, 242 * M / 10), (v["30"].Amount, v["31"].Amount, v["32"].Amount, v["33"].Amount, v["27"].Amount, v["28"].Amount));
         Assert.Equal((100 * M, true, 10 * M, 10 * M, 142 * M / 10, 0m, 142 * M / 10), (v["23"].Amount, v["23"].IsManual, v["24"].Amount, v["25"].Amount, v["36"].Amount, v["22"].Amount, v["40"].Amount));
         Assert.Equal((40 * M, 800_000m), (v["PL8"].Amount, v["PL8G"].Amount));
+        var relief = Assert.Single(vat.Relief); // Phụ lục giảm thuế GTGT: the 8 % line
+        Assert.Equal((40 * M, 32 * M / 10, 800_000m, "Hàng 8"), (relief.Amount, relief.VatAmount, relief.Reduced, relief.Description));
+        Assert.Null(vat.Amendment);
         Assert.All(vat.Checks, ch => Assert.True(ch.Ok, ch.Label + " " + ch.Detail));
         Assert.Contains(vat.Warnings, w => w.Contains("8%"));
         Assert.Contains(vat.Warnings, w => w.Contains("[22]"));
@@ -99,6 +102,12 @@ public class TaxReturnTests(ConbaseFactory f)
         Assert.Contains(frozen.Warnings, w => w.Contains("thay đổi sau khi chốt"));
         var sup = await api.OkAsync(api.PostAsync<TaxReturnDetail>(Url, new { formCode = "01/GTGT", periodKind = "Q", year = 2026, periodNo = 3, supplement = true }));
         Assert.Equal((1, 11 * M, 42 * M / 10, true), (sup.Return.SupplementNo, Lines(sup)["40"].Amount, Lines(sup)["39a"].Amount, Lines(sup)["39a"].IsManual));
+        // 01/KHBS: the indicators that changed, the tax increase and the late-payment interest estimate from the deadline (31/10 Saturday → 02/11)
+        var am = sup.Amendment!;
+        Assert.Equal((vat.Return.Id, 0, 1 * M, 0m, new DateOnly(2026, 11, 2)), (am.PreviousId, am.PreviousSupplementNo, am.PayableIncrease, am.PayableDecrease, am.Deadline));
+        Assert.Equal((10 * M, 1 * M), (am.Lines.Single(l => l.Code == "32").Difference, am.Lines.Single(l => l.Code == "40").Difference));
+        Assert.DoesNotContain(am.Lines, l => l.Code == "39a");
+        Assert.Equal(decimal.Round(1 * M * 0.0003m * am.LateDays, 0, MidpointRounding.AwayFromZero), am.LateInterestEstimate);
         Assert.Equal("TAX_SUPPLEMENT_EXISTS", (await api.PostAsync<TaxReturnDetail>($"{Url}/{vat.Return.Id}/cancel", new { reason = "Sai" })).Error!.Code);
         Assert.False((await api.OkAsync(api.GetAsync<TaxReturnDetail>($"{Url}/{vat.Return.Id}"))).CanCancel);
 

@@ -533,3 +533,15 @@ Mỗi báo cáo có *Kiểm tra số liệu*, cảnh báo, cột cách lấy s�
 **Lưu, chốt, bổ sung, hủy:** bản nháp tính lại theo dữ liệu mỗi lần mở; *Lưu và tính lại* ghi các số nhập tay (để trống = số tính). *Chốt* (kỳ đã kết thúc) tính lại lần cuối rồi lưu toàn bộ số liệu, không sửa được nữa; nếu sau đó dữ liệu thay đổi, trang tờ khai cảnh báo số tính lại. Sai sót → *Lập tờ khai bổ sung* (bổ sung lần 1, 2… lấy lại số nhập tay của bản trước, tính theo dữ liệu hiện tại). Hủy (bắt buộc lý do) dùng cho bản nháp hoặc tờ khai chốt nhầm chưa nộp, chỉ khi không có bản bổ sung sau nó; tờ khai đã hủy vẫn lưu.
 
 **Nộp:** *Tải CSV* / *In* → kế toán nhập số liệu vào HTKK / Thuế điện tử, ký số và nộp. Conbase không gửi dữ liệu cho cơ quan thuế.
+
+## 35. Hoàn thiện cuối kỳ: kết chuyển 621–627, lãi vay, phân loại dài hạn, 01/KHBS, phụ lục giảm thuế (V056)
+
+**Kết chuyển:** nếu công ty hạch toán chi phí vào 621/622/623/627, lần kết chuyển cuối kỳ tự thêm bước đầu tiên *Kết chuyển chi phí sản xuất sang 154*: số dư từng tài khoản theo dự án / đối tượng chuyển sang tài khoản 154 (tài khoản chi phí dở dang đang gán, hoặc tài khoản 154 đầu tiên) – sau đó bước giá vốn thấy đủ chi phí của dự án. 631 vẫn phải kết chuyển thủ công.
+
+**B02 chỉ tiêu 23:** *Nạp hệ thống tài khoản TT99* thêm 6351 *Chi phí lãi vay*, 6358 *Chi phí tài chính khác* và gán vai trò *Chi phí lãi vay* cho 6351. Chỉ tiêu 23 = phát sinh Nợ − Có tài khoản đó trong kỳ (không gồm kết chuyển). Chưa gán → cảnh báo.
+
+**B01 phân loại dài hạn (`fin.gl.manage`):** *Báo cáo tài chính* → B01 → *Phân loại dài hạn tại ngày …* → nhập phần còn thời hạn trên 12 tháng của từng chỉ tiêu ngắn hạn (không vượt số dư) → *Lưu phân loại*. B01 của ngày đó (và cột *Số đầu năm* của năm sau, nếu lưu cho ngày 31/12) chuyển số này sang chỉ tiêu dài hạn tương ứng. Số dư giảm sau khi lưu → B01 chỉ chuyển phần còn có và cảnh báo.
+
+**Tờ khai bổ sung:** khi lập *bổ sung lần n*, trang tờ khai so với tờ khai đã chốt gần nhất của kỳ: chỉ tiêu nào đổi (số đã kê khai → số điều chỉnh), số thuế phải nộp tăng / giảm, thay đổi [43]; hạn nộp kỳ đó (GTGT tháng: ngày 20 tháng sau; quý: ngày cuối tháng đầu quý sau; TNDN quý: ngày 30 tháng đầu quý sau; 03/TNDN: ngày cuối tháng thứ 3 sau năm – dời sang thứ Hai nếu rơi vào cuối tuần) và tiền chậm nộp ước tính = số thuế tăng × 0,03% × số ngày từ sau hạn nộp đến ngày chốt bản bổ sung (bản nháp: hôm nay). Kế toán kê khai 01/KHBS trên HTKK theo số này sau khi kiểm tra.
+
+**Phụ lục giảm thuế GTGT:** tờ khai 01/GTGT liệt kê từng dòng hóa đơn bán ra thuế suất 8% trong kỳ (hóa đơn, người mua, hàng hóa, giá trị, thuế 8%, thuế được giảm 2%) → *Tải CSV* để lập phụ lục trên HTKK.

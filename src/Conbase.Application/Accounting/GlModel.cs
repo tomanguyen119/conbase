@@ -65,7 +65,7 @@ public static class GlRoles
 
     /// <summary>Accounts the period-end closing (V054) uses. Not needed for automatic posting, so a company can post before mapping them.</summary>
     public const string Cogs = "COGS", PlResult = "PL_RESULT", RetainedCurrent = "RETAINED_CURRENT", RetainedPrior = "RETAINED_PRIOR",
-        CitExpense = "CIT_EXPENSE", CitPayable = "CIT_PAYABLE";
+        CitExpense = "CIT_EXPENSE", CitPayable = "CIT_PAYABLE", InterestExpense = "INTEREST_EXPENSE";
 
     public static readonly IReadOnlyList<Def> Closing =
     [
@@ -75,6 +75,7 @@ public static class GlRoles
         new(PlResult, "Xác định kết quả kinh doanh", "911"),
         new(RetainedCurrent, "Lợi nhuận sau thuế chưa phân phối năm nay", "4212"),
         new(RetainedPrior, "Lợi nhuận sau thuế chưa phân phối lũy kế đến cuối năm trước", "4211"),
+        new(InterestExpense, "Chi phí lãi vay (chỉ tiêu 23 của B02-DN) – tài khoản chi tiết của 635", "6351"),
     ];
 
     /// <summary>Posting roles then closing roles: everything the role mapping screen shows and accepts.</summary>
@@ -141,7 +142,7 @@ public static class GlChart
         new("623", "Chi phí sử dụng máy thi công", D, TrackProject: true),
         new("627", "Chi phí sản xuất chung", D, TrackProject: true),
         new("632", "Giá vốn hàng bán", D, TrackProject: true),
-        new("635", "Chi phí tài chính", D),
+        new("635", "Chi phí tài chính", D), new("6351", "Chi phí lãi vay", D), new("6358", "Chi phí tài chính khác", D),
         new("641", "Chi phí bán hàng", D),
         new("642", "Chi phí quản lý doanh nghiệp", D), new("6421", "Chi phí nhân viên quản lý", D), new("6422", "Chi phí vật liệu quản lý", D),
         new("6423", "Chi phí đồ dùng văn phòng", D), new("6424", "Chi phí khấu hao TSCĐ", D), new("6425", "Thuế, phí và lệ phí", D),

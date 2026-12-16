@@ -2,7 +2,7 @@ import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
 import type {
   GlAccountDto, GlAccountInput, GlAccountLedger, GlEntryDetail, GlEntryInput, GlEntryListItem, GlIssueDto, GlOpeningSuggestion, GlPreview, GlReconItem,
-  GlClosingDto, GlClosingInput, GlClosingPreview, GlRoleDto, GlRoleInput, GlRunDto, GlSettingDto, GlStatement, GlTrialBalance, TaxReturnCreateInput,
+  GlClosingDto, GlClosingInput, GlClosingPreview, GlRoleDto, GlRoleInput, GlRunDto, GlSettingDto, GlReclassInput, GlReclassView, GlStatement, GlTrialBalance, TaxReturnCreateInput,
   TaxReturnDetail, TaxReturnDto, TaxReturnUpdateInput,
 } from '../types/accounting';
 
@@ -36,6 +36,8 @@ export const glApi = {
   close: (i: GlClosingInput) => http.post<GlClosingDto>('/api/gl/closings', { ...i, confirm: true }),
   cancelClosing: (id: number, reason: string) => http.post<GlClosingDto>(`/api/gl/closings/${id}/cancel`, { reason }),
   balanceSheet: (asOf: string) => http.get<GlStatement>('/api/gl/statements/b01', { asOf }),
+  reclass: (asOf: string) => http.get<GlReclassView>('/api/gl/statements/b01/reclass', { asOf }),
+  saveReclass: (i: GlReclassInput) => http.put<GlReclassView>('/api/gl/statements/b01/reclass', i),
   incomeStatement: (from: string, to: string) => http.get<GlStatement>('/api/gl/statements/b02', { from, to }),
   cashFlow: (from: string, to: string) => http.get<GlStatement>('/api/gl/statements/b03', { from, to }),
 };

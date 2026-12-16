@@ -104,7 +104,25 @@ export interface TaxReturnDetail {
   return: TaxReturnDto; title: string; periodLabel: string; lines: TaxLine[]; checks: GlStatementCheck[]; warnings: string[]; inputs: TaxInputRow[];
   inputsTruncated: boolean; outputs: TaxOutputRate[]; companyName: string; taxCode: string | null; address: string | null; canManage: boolean;
   canFinalize: boolean; canCancel: boolean; canSupplement: boolean; live: boolean;
+  /** Supplementary return: changes against the last finalized one (01/KHBS). */
+  amendment: TaxAmendment | null;
+  /** 01/GTGT: sales lines at the reduced 8 % rate (Phụ lục giảm thuế GTGT). */
+  relief: TaxReliefRow[]; reliefTruncated: boolean;
 }
+export interface TaxAmendmentLine { code: string; label: string; declared: number; adjusted: number; difference: number }
+export interface TaxAmendment {
+  previousId: number; previousSupplementNo: number; lines: TaxAmendmentLine[]; payableIncrease: number; payableDecrease: number; carryForwardChange: number;
+  deadline: string | null; interestUntil: string; lateDays: number; lateInterestEstimate: number; note: string;
+}
+export interface TaxReliefRow {
+  invoiceId: number; invoiceSeries: string | null; invoiceNo: string | null; invoiceDate: string; partnerName: string | null; description: string;
+  amount: number; vatAmount: number; reduced: number;
+}
+
+// V056: long-term part of short-term B01 lines (presentation only)
+export interface GlReclassLine { lineCode: string; name: string; longTermCode: string; longTermName: string; shortTermBalance: number; amount: number; note: string | null }
+export interface GlReclassView { asOf: string; lines: GlReclassLine[]; updatedAt: string | null; updatedByName: string | null; canManage: boolean }
+export interface GlReclassInput { asOf: string; lines: { lineCode: string; amount: number; note?: string | null }[] }
 export interface TaxReturnCreateInput {
   formCode: TaxFormCode; periodKind?: 'M' | 'Q' | 'Y'; year: number; periodNo?: number; supplement?: boolean; taxRate?: number | null;
   values?: Record<string, number | null>; note?: string | null;

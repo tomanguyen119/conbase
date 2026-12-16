@@ -73,10 +73,16 @@ public sealed partial class GlService
         var roles = await repo.RoleMapAsync(me.TenantId, me.CompanyId);
         var accounts = (await repo.AccountsAsync(me.TenantId, me.CompanyId)).ToDictionary(a => a.Id);
         var units = await repo.UnitsAsync(me.TenantId, me.CompanyId, to);
-        var wip = new[] { GlRoles.WipMaterial, GlRoles.WipLabor, GlRoles.WipMachine, GlRoles.WipSubcontract, GlRoles.WipOther }
-            .Where(roles.ContainsKey).Select(r => roles[r].Id).ToHashSet();
+        var wipRoles = new[] { GlRoles.WipMaterial, GlRoles.WipLabor, GlRoles.WipMachine, GlRoles.WipSubcontract, GlRoles.WipOther };
+        var wip = wipRoles.Where(roles.ContainsKey).Select(r => roles[r].Id).ToHashSet();
+        // Where 621/622/623/627 balances go: the postable 154 account (the one the work-in-progress roles use first, else one named 154…).
+        var wipTarget = wipRoles.Where(roles.ContainsKey).Select(r => roles[r])
+            .Concat(accounts.Values.OrderBy(a => a.Code, StringComparer.Ordinal).Select(a => new GlAccountRef(a.Id, a.Code, a.Name, a.IsPostable, a.IsActive, false, true)))
+            .FirstOrDefault(a => a.Code.StartsWith("154", StringComparison.Ordinal) && a.IsPostable && a.IsActive);
+        if (wipTarget is not null) wip.Add(wipTarget.Id);
         var revenue = await repo.RevenueByProjectAsync(me.TenantId, me.CompanyId, from, to);
-        var wipByProject = units.Where(u => wip.Contains(u.AccountId) && u.ProjectId is not null).GroupBy(u => u.ProjectId!.Value)
+        bool WipOrMoved(GlUnit u) => wip.Contains(u.AccountId) || (wipTarget is not null && GlClosingRules.IsAutoProduction(u.Code));
+        var wipByProject = units.Where(u => WipOrMoved(u) && u.ProjectId is not null).GroupBy(u => u.ProjectId!.Value)
             .ToDictionary(g => g.Key, g => g.Where(u => u.Net > 0).Sum(u => u.Net));
         var projectIds = wipByProject.Where(w => w.Value > 0).Select(w => w.Key).Union(revenue.Where(r => r.Value != 0).Select(r => r.Key))
             .Union(cogsIn?.Select(c => c.ProjectId) ?? []).ToList();
@@ -103,14 +109,17 @@ public sealed partial class GlService
             throw new BusinessRuleException("CLOSING_ROLES_MISSING",
                 "Chưa gán tài khoản chi tiết cho vai trò kết chuyển: " + string.Join("; ", labels) + ". Bấm “Nạp hệ thống tài khoản TT99” hoặc gán ở Thiết lập kế toán → Tài khoản định khoản.");
         }
-        var production = units.Where(u => GlClosingRules.IsProduction(u.Code)).GroupBy(u => u.Code).Where(g => g.Sum(u => u.Net) != 0).Select(g => g.Key).ToList();
+        var production = units.Where(u => GlClosingRules.IsProduction(u.Code) && (wipTarget is null || !GlClosingRules.IsAutoProduction(u.Code)))
+            .GroupBy(u => u.Code).Where(g => g.Sum(u => u.Net) != 0).Select(g => g.Key).ToList();
         if (production.Count > 0)
-            blockers.Add($"Tài khoản chi phí sản xuất {string.Join(", ", production)} còn số dư: kết chuyển sang 154 (bút toán thủ công) trước khi kết chuyển cuối kỳ.");
+            blockers.Add(wipTarget is null
+                ? $"Tài khoản chi phí sản xuất {string.Join(", ", production)} còn số dư nhưng chưa có tài khoản 154 chi tiết đang dùng để kết chuyển sang: mở tài khoản 154 hoặc gán vai trò chi phí dở dang."
+                : $"Tài khoản {string.Join(", ", production)} (phương pháp kiểm kê định kỳ) còn số dư: kết chuyển bằng bút toán thủ công trước khi kết chuyển cuối kỳ.");
 
         GlClosingPlan plan;
         try
         {
-            plan = GlClosingRules.Build(to, $"KC {to:dd/MM/yyyy}", units, roles, wip, cogs, input.VatOffset, input.CitAmount, input.CarryForward);
+            plan = GlClosingRules.Build(to, $"KC {to:dd/MM/yyyy}", units, roles, wip, cogs, input.VatOffset, input.CitAmount, input.CarryForward, wipTarget);
         }
         catch (ClosingAmountException ex)
         {
@@ -222,8 +231,64 @@ public sealed partial class GlService
         await EnsureAsync(Permissions.Finance.GlView);
         if (asOf.Year is < 2000 or > 2200) throw ValidationException.For("asOf", "Ngày không hợp lệ.");
         var prev = new DateOnly(asOf.Year, 1, 1).AddDays(-1);
-        var s = GlStatements.B01(asOf, prev, await repo.UnitsAsync(me.TenantId, me.CompanyId, asOf), await repo.UnitsAsync(me.TenantId, me.CompanyId, prev, prev.AddDays(1)));
+        var s = GlStatements.B01(asOf, prev, await repo.UnitsAsync(me.TenantId, me.CompanyId, asOf), await repo.UnitsAsync(me.TenantId, me.CompanyId, prev, prev.AddDays(1)),
+            await ReclassMapAsync(asOf), await ReclassMapAsync(prev));
         return await WithCompanyAsync(s);
+    }
+
+    private async Task<Dictionary<string, decimal>> ReclassMapAsync(DateOnly asOf) =>
+        (await repo.ReclassAsync(me.TenantId, me.CompanyId, asOf)).ToDictionary(r => r.LineCode, r => r.Amount, StringComparer.Ordinal);
+
+    /// <summary>The long-term reclassification of B01 at a date, with each short-term line's figure before reclassification.</summary>
+    public async Task<GlReclassView> ReclassAsync(DateOnly asOf)
+    {
+        await EnsureAsync(Permissions.Finance.GlView);
+        if (asOf.Year is < 2000 or > 2200) throw ValidationException.For("asOf", "Ngày không hợp lệ.");
+        var rows = await repo.ReclassAsync(me.TenantId, me.CompanyId, asOf);
+        var (values, _) = GlStatements.B01Values(await repo.UnitsAsync(me.TenantId, me.CompanyId, asOf,
+            asOf.Month == 12 && asOf.Day == 31 ? asOf.AddDays(1) : null));
+        var lines = GlStatements.LongTermOf.Select(kv =>
+        {
+            var r = rows.FirstOrDefault(x => x.LineCode == kv.Key);
+            return new GlReclassLine(kv.Key, GlStatements.B01Name(kv.Key), kv.Value, GlStatements.B01Name(kv.Value), values.GetValueOrDefault(kv.Key), r?.Amount ?? 0, r?.Note);
+        }).ToList();
+        var last = rows.OrderByDescending(r => r.UpdatedAt).FirstOrDefault();
+        var canManage = await authz.HasPermissionAsync(Permissions.Finance.GlManage);
+        return new GlReclassView(asOf, lines, last?.UpdatedAt, last?.UpdatedByName, canManage);
+    }
+
+    /// <summary>Replaces the long-term amounts of a date (0 / missing = all short-term). Presentation only: no journal entry.</summary>
+    public async Task<GlReclassView> SaveReclassAsync(GlReclassInput input)
+    {
+        await EnsureAsync(Permissions.Finance.GlManage);
+        if (input.AsOf.Year is < 2000 or > 2200) throw ValidationException.For("asOf", "Ngày không hợp lệ.");
+        var lines = (input.Lines ?? []).Where(l => l.Amount != 0).ToList();
+        if (lines.Count > GlStatements.LongTermOf.Count) throw ValidationException.For("lines", "Quá nhiều dòng.");
+        if (lines.Select(l => l.LineCode).Distinct(StringComparer.Ordinal).Count() != lines.Count) throw ValidationException.For("lines", "Mỗi chỉ tiêu chỉ một dòng.");
+        var view = await ReclassAsync(input.AsOf);
+        var clean = new List<GlReclassInputLine>();
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var l = lines[i];
+            var row = view.Lines.FirstOrDefault(x => x.LineCode == l.LineCode)
+                ?? throw ValidationException.For($"lines[{i}].lineCode", "Chỉ tiêu không phân loại dài hạn được.");
+            if (l.Amount < 0 || decimal.Round(l.Amount, 0) != l.Amount || l.Amount > 999_999_999_999_999m)
+                throw ValidationException.For($"lines[{i}].amount", "Số tiền là số đồng nguyên dương.");
+            if (l.Amount > row.ShortTermBalance)
+                throw ValidationException.For($"lines[{i}].amount",
+                    $"Phần dài hạn không vượt số dư chỉ tiêu {row.LineCode} ({row.ShortTermBalance.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN"))}).");
+            clean.Add(new GlReclassInputLine(l.LineCode, l.Amount, Clean(l.Note, 300)));
+        }
+        var before = view.Lines.Where(x => x.Amount != 0).ToDictionary(x => x.LineCode, x => x.Amount);
+        await db.InTransactionAsync(async () =>
+        {
+            await repo.LockAsync(me.CompanyId);
+            await repo.ReplaceReclassAsync(me.TenantId, me.CompanyId, input.AsOf, clean, me.UserId);
+            await audit.WriteAsync("RECLASS", "gl.StatementReclass", me.CompanyId, before,
+                new { input.AsOf, lines = clean.ToDictionary(c => c.LineCode, c => c.Amount) });
+            return 0;
+        });
+        return await ReclassAsync(input.AsOf);
     }
 
     /// <summary>B02-DN for a period; comparative = the same dates one year earlier. The closing's transfers to 911 / 421 are left out; its cost of sales and income tax are kept.</summary>
@@ -232,7 +297,10 @@ public sealed partial class GlService
         await EnsureAsync(Permissions.Finance.GlView);
         CheckStatementRange(from, to);
         var (pf, pt) = (from.AddYears(-1), to.AddYears(-1));
-        var s = GlStatements.B02(from, to, pf, pt, await repo.TurnoverAsync(me.TenantId, me.CompanyId, from, to), await repo.TurnoverAsync(me.TenantId, me.CompanyId, pf, pt));
+        var roles = await repo.RoleMapAsync(me.TenantId, me.CompanyId);
+        var interest = roles.TryGetValue(GlRoles.InterestExpense, out var ia) ? ia.Code : null;
+        var s = GlStatements.B02(from, to, pf, pt, await repo.TurnoverAsync(me.TenantId, me.CompanyId, from, to), await repo.TurnoverAsync(me.TenantId, me.CompanyId, pf, pt),
+            interest);
         return await WithCompanyAsync(s);
     }
 

@@ -93,4 +93,50 @@ public class TaxFormsTests
         Assert.DoesNotContain("A1", TaxForms.Editable(TaxForm.CitYear));
         Assert.All(TaxForm.All, f => Assert.Equal(TaxForms.Defs(f).Length, TaxForms.Defs(f).Select(d => d.Code).Distinct().Count()));
     }
+
+    [Theory]
+    [InlineData("01/GTGT", "M", "2026-09-30", "2026-10-20")] // Tuesday
+    [InlineData("01/GTGT", "M", "2026-05-31", "2026-06-22")] // 20/06 Saturday → Monday
+    [InlineData("01/GTGT", "Q", "2026-09-30", "2026-11-02")] // 31/10 Saturday → Monday
+    [InlineData("TNDN_Q", "Q", "2026-12-31", "2027-02-01")] // 30/01/2027 Saturday → Monday
+    [InlineData("03/TNDN", "Y", "2026-12-31", "2027-03-31")]
+    public void Filing_deadlines_move_off_weekends(string form, string kind, string to, string expected) =>
+        Assert.Equal(DateOnly.Parse(expected), TaxAmendments.Deadline(form, kind, DateOnly.Parse(to)));
+
+    [Fact]
+    public void Supplement_lists_changed_indicators_and_estimates_late_interest()
+    {
+        static TaxLine T(string code, decimal amount, bool rate = false) => new(code, code, 0, false, false, false, amount, null, rate, false);
+        var declared = new List<TaxLine> { T("32", 100 * M), T("40", 10 * M), T("TS", 20, rate: true) };
+        var adjusted = new List<TaxLine> { T("32", 110 * M), T("40", 11 * M), T("TS", 25, rate: true) };
+        var a = TaxAmendments.Build(TaxForm.Vat, "Q", new DateOnly(2026, 9, 30), 7, 0, declared, adjusted, 10 * M, 0, 11 * M, 0, new DateOnly(2026, 12, 2));
+        Assert.Equal(["32", "40"], a.Lines.Select(l => l.Code));
+        Assert.Equal((1 * M, 0m, 30, 9_000m), (a.PayableIncrease, a.PayableDecrease, a.LateDays, a.LateInterestEstimate)); // 1 m × 0.03 % × 30 days
+        var before = TaxAmendments.Build(TaxForm.Vat, "Q", new DateOnly(2026, 9, 30), 7, 0, declared, adjusted, 10 * M, 0, 11 * M, 0, new DateOnly(2026, 11, 1));
+        Assert.Equal((0, 0m), (before.LateDays, before.LateInterestEstimate)); // still before the deadline
+        var down = TaxAmendments.Build(TaxForm.CitQuarter, "Q", new DateOnly(2026, 9, 30), 7, 0, adjusted, declared, 11 * M, 0, 10 * M, 0, new DateOnly(2027, 1, 1));
+        Assert.Equal((0m, 1 * M, 0m), (down.PayableIncrease, down.PayableDecrease, down.LateInterestEstimate));
+    }
+
+    [Fact]
+    public void Long_term_reclassification_moves_up_to_the_short_term_figure()
+    {
+        var values = new Dictionary<string, decimal> { ["320"] = 100 * M, ["131"] = 5 * M };
+        var notes = GlStatements.ApplyReclass(values, new Dictionary<string, decimal> { ["320"] = 60 * M, ["131"] = 8 * M, ["411"] = 1 * M }, "số cuối kỳ");
+        Assert.Equal((40 * M, 60 * M, 0m, 5 * M), (values["320"], values["338"], values["131"], values["211"]));
+        Assert.Contains(notes, n => n.Contains("131"));
+        Assert.False(values.ContainsKey("411"));
+    }
+
+    [Fact]
+    public void Interest_line_takes_the_mapped_635_detail_account()
+    {
+        List<GlTurnover> t = [new(1, "6351", 3 * M, 1 * M), new(2, "6358", 5 * M, 0), new(3, "511", 0, 100 * M)];
+        var s = GlStatements.B02(new DateOnly(2026, 1, 1), new DateOnly(2026, 6, 30), new DateOnly(2025, 1, 1), new DateOnly(2025, 6, 30), t, [], "6351");
+        var l = s.Lines.ToDictionary(x => x.Code);
+        Assert.Equal((7 * M, 2 * M), (l["22"].Current, l["23"].Current));
+        Assert.DoesNotContain(s.Warnings, w => w.Contains("Chỉ tiêu 23"));
+        Assert.Contains(GlStatements.B02(new DateOnly(2026, 1, 1), new DateOnly(2026, 6, 30), new DateOnly(2025, 1, 1), new DateOnly(2025, 6, 30), t, [], "642").Warnings,
+            w => w.Contains("Chỉ tiêu 23"));
+    }
 }

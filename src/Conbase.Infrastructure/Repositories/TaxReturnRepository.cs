@@ -139,4 +139,18 @@ public sealed class TaxReturnRepository(IDbSession db) : RepositoryBase(db), ITa
             FROM gl.JournalLine l JOIN gl.JournalEntry e ON e.Id = l.EntryId
             WHERE e.TenantId = @tenantId AND e.CompanyId = @companyId AND e.EntryDate BETWEEN @from AND @to AND {Countable} AND l.AccountId IN @ids
             """, new { tenantId, companyId, from, to, ids = accountIds }) ?? 0;
+
+    public async Task<(IReadOnlyList<TaxReliefRow> Rows, bool Truncated)> ReliefAsync(long tenantId, long companyId, DateOnly from, DateOnly to, int max)
+    {
+        var rows = (await QueryAsync<TaxReliefRow>("""
+            SELECT TOP (@take) i.Id AS InvoiceId, i.InvoiceSeries, i.InvoiceNo, i.InvoiceDate, pt.PartnerName, l.Description, l.Amount, l.VatAmount
+            FROM fin.ArInvoice i JOIN fin.ArInvoiceLine l ON l.InvoiceId = i.Id
+            LEFT JOIN core.Partner pt ON pt.Id = i.PartnerId
+            WHERE i.TenantId = @tenantId AND i.CompanyId = @companyId AND i.IsDeleted = 0 AND i.Status = N'POSTED' AND i.InvoiceDate BETWEEN @from AND @to
+              AND l.VatRateCode = N'8'
+            ORDER BY i.InvoiceDate, i.InvoiceNo, l.LineNumber
+            """, new { tenantId, companyId, from, to, take = max + 1 })).ToList();
+        var truncated = rows.Count > max;
+        return (truncated ? rows.Take(max).ToList() : rows, truncated);
+    }
 }

@@ -63,6 +63,9 @@ public sealed record VatSource(decimal Kct, decimal Zero, decimal Value5, decima
 /// </summary>
 public static class TaxForms
 {
+    /// <summary>VAT reduced on a sale at the 8 % rate instead of 10 %: 2 % of the value before VAT (whole đồng).</summary>
+    public static decimal Reduction(decimal value) => decimal.Round(value * 0.02m, 0, MidpointRounding.AwayFromZero);
+
     public const decimal MaxAmount = 999_999_999_999_999m;
 
     public static readonly TaxLineDef[] VatDefs =
@@ -204,7 +207,7 @@ public static class TaxForms
         v["42"] = M(manual, "42");
         v["43"] = v["41"] - v["42"];
         v["PL8"] = s.Value8;
-        v["PL8G"] = decimal.Round(s.Value8 * 0.02m, 0, MidpointRounding.AwayFromZero);
+        v["PL8G"] = Reduction(s.Value8);
 
         if (v["23a"] > v["23"]) errors.Add(("23a", "[23a] không lớn hơn [23]."));
         if (v["24a"] > v["24"]) errors.Add(("24a", "[24a] không lớn hơn [24]."));
@@ -271,5 +274,65 @@ public static class TaxForms
             ["X5"] = "Tổng T10 của các bảng tính tạm nộp quý đã chốt trong năm",
         };
         return Build(CitYearDefs, v, manual, sources, v["X6"], v["X7"], errors);
+    }
+}
+
+/// <summary>An indicator whose figure changed between the return already filed and the supplementary one (bản giải trình khai bổ sung 01/KHBS).</summary>
+public sealed record TaxAmendmentLine(string Code, string Label, decimal Declared, decimal Adjusted, decimal Difference);
+
+/// <summary>
+/// What a supplementary return changes against the last finalized one: the indicators that differ, the tax payable increase / decrease, the
+/// carry-forward change and an estimate of the late-payment interest on the increase (0.03 % a day from the day after the filing deadline).
+/// </summary>
+public sealed record TaxAmendment(long PreviousId, int PreviousSupplementNo, IReadOnlyList<TaxAmendmentLine> Lines, decimal PayableIncrease, decimal PayableDecrease,
+    decimal CarryForwardChange, DateOnly? Deadline, DateOnly InterestUntil, int LateDays, decimal LateInterestEstimate, string Note);
+
+/// <summary>A sales invoice line at the reduced 8 % rate (Phụ lục giảm thuế GTGT): value before VAT and the VAT reduced (20 % of the 10 % rate).</summary>
+public sealed record TaxReliefRow(long InvoiceId, string? InvoiceSeries, string? InvoiceNo, DateOnly InvoiceDate, string? PartnerName, string Description,
+    decimal Amount, decimal VatAmount)
+{
+    public decimal Reduced => TaxForms.Reduction(Amount);
+}
+
+public static class TaxAmendments
+{
+    /// <summary>Late-payment interest rate per day (Luật Quản lý thuế 2019, Điều 59) – an estimate: the accountant checks the rule in force.</summary>
+    public const decimal DailyRate = 0.0003m;
+
+    /// <summary>Filing / payment deadline of a period (moved to the next Monday when it falls on a weekend; public holidays not handled).</summary>
+    public static DateOnly? Deadline(string form, string kind, DateOnly periodTo)
+    {
+        var next = periodTo.AddDays(1);
+        DateOnly? d = form switch
+        {
+            TaxForm.Vat when kind == "M" => new DateOnly(next.Year, next.Month, 20),
+            TaxForm.Vat => new DateOnly(next.Year, next.Month, DateTime.DaysInMonth(next.Year, next.Month)),
+            TaxForm.CitQuarter => new DateOnly(next.Year, next.Month, 30),
+            TaxForm.CitYear => new DateOnly(next.AddMonths(2).Year, next.AddMonths(2).Month, DateTime.DaysInMonth(next.AddMonths(2).Year, next.AddMonths(2).Month)),
+            _ => null,
+        };
+        if (d is not { } x) return null;
+        while (x.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) x = x.AddDays(1);
+        return x;
+    }
+
+    public static TaxAmendment Build(string form, string kind, DateOnly periodTo, long previousId, int previousNo, IReadOnlyList<TaxLine> declared,
+        IReadOnlyList<TaxLine> adjusted, decimal prevPayable, decimal prevCarry, decimal payable, decimal carry, DateOnly until)
+    {
+        var before = declared.Where(l => !l.IsRate && !l.Memo).ToDictionary(l => l.Code, l => l.Amount, StringComparer.Ordinal);
+        var lines = adjusted.Where(l => !l.IsRate && !l.Memo)
+            .Select(l => new TaxAmendmentLine(l.Code, l.Label, before.GetValueOrDefault(l.Code), l.Amount, l.Amount - before.GetValueOrDefault(l.Code)))
+            .Where(l => l.Difference != 0).ToList();
+        var increase = Math.Max(0, payable - prevPayable);
+        var decrease = Math.Max(0, prevPayable - payable);
+        var deadline = Deadline(form, kind, periodTo);
+        var days = deadline is { } d && until > d ? until.DayNumber - d.DayNumber : 0;
+        // The quarterly CIT is a provisional payment: interest on it is settled with the annual 03/TNDN (80 % rule), not per quarter.
+        var interest = form == TaxForm.CitQuarter ? 0 : decimal.Round(increase * DailyRate * days, 0, MidpointRounding.AwayFromZero);
+        var note = form == TaxForm.CitQuarter
+            ? "Thuế TNDN tạm nộp quý: tiền chậm nộp xác định khi quyết toán năm (số tạm nộp 4 quý thấp hơn 80% số phải nộp)."
+            : $"Ước tính tiền chậm nộp = số thuế tăng × 0,03%/ngày × số ngày từ sau hạn nộp ({deadline:dd/MM/yyyy}) đến {until:dd/MM/yyyy}. "
+              + "Kế toán kiểm tra lại theo quy định hiện hành (ngày nghỉ lễ, số đã nộp, thời điểm nộp thực tế) trước khi kê khai 01/KHBS.";
+        return new TaxAmendment(previousId, previousNo, lines, increase, decrease, carry - prevCarry, deadline, until, days, interest, note);
     }
 }

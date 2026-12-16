@@ -62,6 +62,8 @@ public interface IGlRepository
     // ---- closing & statements (V054)
     /// <summary>Balances as of a date; opening-balance entries (Kind OPENING) dated up to <paramref name="openingsThrough"/> count as already there.</summary>
     Task<IReadOnlyList<GlUnit>> UnitsAsync(long tenantId, long companyId, DateOnly asOf, DateOnly? openingsThrough = null);
+    Task<IReadOnlyList<GlReclassRow>> ReclassAsync(long tenantId, long companyId, DateOnly asOf);
+    Task ReplaceReclassAsync(long tenantId, long companyId, DateOnly asOf, IReadOnlyList<GlReclassInputLine> lines, long userId);
     /// <summary>Turnover per account in the period, without the closing's transfers to 911 / 421 (cost of sales and income tax from the closing stay in).</summary>
     Task<IReadOnlyList<GlTurnover>> TurnoverAsync(long tenantId, long companyId, DateOnly from, DateOnly to);
     /// <summary>Lines of the entries that move cash in the period; opening-balance entries are balances, not flows, and are left out.</summary>

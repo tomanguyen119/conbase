@@ -87,6 +87,10 @@ const loginApi = async (user, pass) => (await api('', 'POST', '/api/auth/login',
     await page.getByRole('rowheader', { name: 'TỔNG CỘNG TÀI SẢN' }).waitFor();
     await page.getByRole('status').filter({ hasText: 'chưa kết chuyển' }).waitFor(); // the warning, not the 421b source column
     await shot(page, 'fs-01-b01', true);
+    const rc = page.locator('details').filter({ hasText: 'Phân loại dài hạn' });
+    if (!(await rc.evaluate(el => el.open))) await rc.locator('summary').click();
+    await rc.getByText(/Sổ cái không biết thời hạn/).waitFor();
+    step('B01 long-term reclassification panel shown');
     step('B01 balanced (270 = 440) with the unclosed-result warning');
 
     await page.getByRole('tab', { name: /B02-DN/ }).click();

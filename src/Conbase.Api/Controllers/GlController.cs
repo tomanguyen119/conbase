@@ -55,6 +55,9 @@ public sealed class GlController(GlService svc) : ApiControllerBase
 
     /// <summary>B01 balance sheet at a date, with the start of the year as comparative.</summary>
     [HttpGet("statements/b01")] public async Task<ActionResult<ApiResponse<GlStatement>>> BalanceSheet([FromQuery] DateOnly asOf) => Ok(await svc.BalanceSheetAsync(asOf));
+    /// <summary>Long-term part of short-term B01 lines at a date (presentation only, no journal entry).</summary>
+    [HttpGet("statements/b01/reclass")] public async Task<ActionResult<ApiResponse<GlReclassView>>> Reclass([FromQuery] DateOnly asOf) => Ok(await svc.ReclassAsync(asOf));
+    [HttpPut("statements/b01/reclass")] public async Task<ActionResult<ApiResponse<GlReclassView>>> SaveReclass(GlReclassInput input) => Ok(await svc.SaveReclassAsync(input));
     [HttpGet("statements/b02")]
     public async Task<ActionResult<ApiResponse<GlStatement>>> IncomeStatement([FromQuery] DateOnly from, [FromQuery] DateOnly to) => Ok(await svc.IncomeStatementAsync(from, to));
     [HttpGet("statements/b03")]

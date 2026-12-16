@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultPeriod, initialEdits, periodKinds, periodNumbers, taxAmount, taxCsv, taxFileName, typedValues } from '../modules/accounting/taxReturns';
+import { defaultPeriod, initialEdits, periodKinds, periodNumbers, reliefCsv, reliefTotal, taxAmount, taxCsv, taxFileName, typedValues } from '../modules/accounting/taxReturns';
 import type { TaxLine, TaxReturnDetail } from '../types/accounting';
 
 const line = (code: string, amount: number, o: Partial<TaxLine> = {}): TaxLine => ({
@@ -45,5 +45,27 @@ describe('tax return helpers', () => {
     expect(csv).toContain('Chỉ tiêu 39a,39a,4200000,Nhập tay,');
     expect(csv).toContain('"Lưu ý, có dấu phẩy"');
     expect(taxFileName(d)).toBe('01-GTGT_20260701-20260930_BS1.csv');
+  });
+
+  it('exports the 8 % relief appendix and the supplement explanation', () => {
+    const d = {
+      companyName: 'Cty A', taxCode: '0101', title: 'Tờ khai thuế GTGT', periodLabel: 'Quý 3/2026', checks: [], warnings: [], lines: [line('40', 11)],
+      return: { formCode: '01/GTGT', periodFrom: '2026-07-01', periodTo: '2026-09-30', supplementNo: 1, status: 'DRAFT' },
+      relief: [
+        { invoiceId: 1, invoiceSeries: '1C26TAA', invoiceNo: '5', invoiceDate: '2026-08-20', partnerName: 'CĐT', description: 'Thi công', amount: 40_000_000, vatAmount: 3_200_000, reduced: 800_000 },
+        { invoiceId: 2, invoiceSeries: null, invoiceNo: '6', invoiceDate: '2026-09-01', partnerName: null, description: 'Vật tư', amount: 10_000_000, vatAmount: 800_000, reduced: 200_000 },
+      ],
+      reliefTruncated: false,
+      amendment: { previousId: 9, previousSupplementNo: 0, lines: [{ code: '40', label: 'Thuế phải nộp', declared: 10, adjusted: 11, difference: 1 }],
+        payableIncrease: 1, payableDecrease: 0, carryForwardChange: 0, deadline: '2026-11-02', interestUntil: '2026-12-02', lateDays: 30, lateInterestEstimate: 0, note: 'Ước tính' },
+    } as unknown as TaxReturnDetail;
+    expect(reliefTotal(d)).toEqual({ amount: 50_000_000, reduced: 1_000_000 });
+    const csv = reliefCsv(d);
+    expect(csv).toContain('Phụ lục giảm thuế GTGT');
+    expect(csv).toContain('1C26TAA');
+    expect(csv.split('\r\n').at(-1)).toContain('1000000');
+    const main = taxCsv(d);
+    expect(main).toContain('Giải trình khai bổ sung (so với tờ khai lần đầu)');
+    expect(main).toContain('30 ngày');
   });
 });

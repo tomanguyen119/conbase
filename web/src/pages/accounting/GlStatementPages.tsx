@@ -1,16 +1,17 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { CheckCircle2, Download, Printer, XCircle } from 'lucide-react';
-import { Alert, Button, Card, CardBody, ErrorState, Field, Input, PageLoader, Select, Tabs } from '../../design-system';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { CheckCircle2, Download, Printer, Save, XCircle } from 'lucide-react';
+import { Alert, Button, Card, CardBody, ErrorState, Field, Input, PageLoader, Select, Tabs, toast } from '../../design-system';
 import { PageHeader } from '../../components/PageHeader';
 import { cx } from '../../design-system/cx';
 import { vnToday } from '../../modules/accounting/labels';
 import { periodPresets, statementAmount, statementCsv, statementFileName, statementForms, type StatementForm } from '../../modules/accounting/statements';
 import { saveCsv } from '../../modules/finance/bankBook';
 import { glApi } from '../../services/accountingApi';
+import { HttpError } from '../../services/http';
 import type { GlStatement } from '../../types/accounting';
-import { fmtDate } from '../../utils/format';
+import { fmtDate, fmtDateTime, fmtNumber, parseNumber } from '../../utils/format';
 
 /** Form and period from the address, shared by the screen and the print page. */
 function useStatementParams() {
@@ -78,6 +79,72 @@ function Checks({ s }: { s: GlStatement }) {
   );
 }
 
+/** Long-term part of short-term lines at the statement date (presentation only – no journal entry). */
+function Reclass({ asOf }: { asOf: string }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['gl-reclass', asOf], queryFn: () => glApi.reclass(asOf), enabled: !!asOf });
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string>();
+  useEffect(() => {
+    if (q.data) setEdits(Object.fromEntries(q.data.lines.map(l => [l.lineCode, l.amount ? String(l.amount) : ''])));
+  }, [q.data]);
+  if (q.isLoading) return <PageLoader />;
+  if (q.error || !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
+  const v = q.data;
+  const rows = v.lines.filter(l => l.shortTermBalance > 0 || l.amount > 0);
+  const save = async () => {
+    setBusy(true); setErr(undefined);
+    try {
+      const lines = v.lines.map(l => ({ lineCode: l.lineCode, amount: parseNumber(edits[l.lineCode] ?? '') ?? 0, note: l.note }))
+        .filter(l => l.amount > 0);
+      const saved = await glApi.saveReclass({ asOf, lines });
+      qc.setQueryData(['gl-reclass', asOf], saved);
+      await qc.invalidateQueries({ queryKey: ['gl-statement'] });
+      toast.success('Đã lưu phân loại dài hạn.');
+    } catch (e) { setErr(e instanceof HttpError ? e.message : String(e)); } finally { setBusy(false); }
+  };
+  return (
+    <details className="mt-4 rounded-md border border-line" open={v.lines.some(l => l.amount > 0)}>
+      <summary className="cursor-pointer px-4 py-2 text-sm font-semibold">Phân loại dài hạn tại ngày {fmtDate(asOf)}</summary>
+      <div className="border-t border-line p-4">
+        <p className="mb-3 text-sm text-ink-muted">Sổ cái không biết thời hạn của khoản phải thu, phải trả, vay: số dư được xếp vào chỉ tiêu ngắn hạn. Nhập phần còn thời hạn trên 12 tháng
+          (hoặc trên một chu kỳ kinh doanh) để B01 chuyển sang chỉ tiêu dài hạn tương ứng. Chỉ thay đổi cách trình bày, không tạo bút toán.</p>
+        {err && <Alert tone="danger" className="mb-3">{err}</Alert>}
+        {rows.length === 0 ? <p className="text-sm text-ink-muted">Không có chỉ tiêu ngắn hạn nào có số dư để phân loại.</p> : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-sm">
+              <caption className="sr-only">Phân loại dài hạn</caption>
+              <thead className="bg-slate-50 text-left text-xs text-ink-muted"><tr><th scope="col" className="px-3 py-2">Chỉ tiêu ngắn hạn</th>
+                <th scope="col" className="px-3 py-2 text-right">Số dư trước phân loại</th><th scope="col" className="w-48 px-3 py-2 text-right">Phần dài hạn</th>
+                <th scope="col" className="px-3 py-2">Chuyển sang</th></tr></thead>
+              <tbody>
+                {rows.map(l => (
+                  <tr key={l.lineCode} className="border-t border-line">
+                    <th scope="row" className="px-3 py-1 text-left font-normal">[{l.lineCode}] {l.name}</th>
+                    <td className="px-3 py-1 text-right tabular-nums">{fmtNumber(l.shortTermBalance)}</td>
+                    <td className="px-3 py-1 text-right">
+                      {v.canManage
+                        ? <Input inputMode="numeric" className="text-right" aria-label={`Phần dài hạn của chỉ tiêu ${l.lineCode}`} value={edits[l.lineCode] ?? ''}
+                            onChange={e => setEdits(x => ({ ...x, [l.lineCode]: e.target.value }))} />
+                        : <span className="tabular-nums">{fmtNumber(l.amount)}</span>}
+                    </td>
+                    <td className="px-3 py-1 text-ink-muted">[{l.longTermCode}] {l.longTermName}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          {v.canManage && rows.length > 0 && <Button icon={<Save className="h-4 w-4" />} loading={busy} onClick={save}>Lưu phân loại</Button>}
+          {v.updatedAt && <span className="text-xs text-ink-muted">Cập nhật {fmtDateTime(v.updatedAt)}{v.updatedByName ? ` – ${v.updatedByName}` : ''}</span>}
+        </div>
+      </div>
+    </details>
+  );
+}
+
 export default function GlStatementsPage() {
   const { form, asOf, from, to, set, query } = useStatementParams();
   const q = useStatement(form, asOf, from, to);
@@ -118,6 +185,7 @@ export default function GlStatementsPage() {
                 <div className="mb-3"><Checks s={s} /></div>
                 <div className="overflow-x-auto"><StatementTable s={s} /></div>
                 <p className="mt-3 text-xs text-ink-muted">Đơn vị: đồng. Số trong ngoặc là số âm. {s.basis}</p>
+                {form === 'b01' && <Reclass asOf={asOf} />}
               </>
             )}
           </div>

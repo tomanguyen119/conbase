@@ -133,6 +133,51 @@ public class GlClosingTests(ConbaseFactory f)
     }
 
     [Fact]
+    public async Task Production_costs_move_to_154_interest_fills_line_23_and_long_term_parts_are_reclassified()
+    {
+        var (api, role, project) = await SetupAsync(f);
+        var accounts = (await api.OkAsync(api.GetAsync<IReadOnlyList<GlAccountDto>>("/api/gl/accounts"))).ToDictionary(a => a.Code);
+        Assert.False(accounts["635"].IsPostable); // 6351 lãi vay / 6358 khác come with the chart
+        Assert.Equal(accounts["6351"].Id, role["INTEREST_EXPENSE"]);
+
+        // ---- loan 100 m; direct material booked on 621 for the project 30 m; interest 2 m; progress billing 50 m
+        await EntryAsync(api, Q1, "MANUAL", L(role["BANK"], 100 * M, 0), L(role["LOAN"], 0, 100 * M));
+        await EntryAsync(api, Q1, "MANUAL", L(accounts["621"].Id, 30 * M, 0, project), L(role["BANK"], 0, 30 * M));
+        await EntryAsync(api, H1, "MANUAL", L(role["INTEREST_EXPENSE"], 2 * M, 0), L(role["BANK"], 0, 2 * M));
+        await EntryAsync(api, H1, "MANUAL", L(role["BANK"], 50 * M, 0), L(role["REVENUE"], 0, 50 * M, project));
+
+        // ---- the closing moves 621 to 154 first, so the project's cost is there for the cost of sales
+        var p = await api.OkAsync(api.PostAsync<GlClosingPreview>("/api/gl/closings/preview", new { to = H1, citAmount = 0 }));
+        Assert.Empty(p.Blockers);
+        Assert.Equal("PROD", p.Entries[0].Step);
+        Assert.Equal((30 * M, 30 * M), (Assert.Single(p.Projects).WipBalance, p.Projects[0].Suggested));
+        await api.OkAsync(api.PostAsync<GlClosingDto>("/api/gl/closings", new { to = H1, citAmount = 0, confirm = true }));
+        var b02 = Lines(await B02(api));
+        Assert.Equal((30 * M, 2 * M, 2 * M, 18 * M), (b02["11"].Current, b02["22"].Current, b02["23"].Current, b02["60"].Current));
+        Assert.Contains("6351", b02["23"].Source);
+
+        // ---- long-term reclassification: 60 m of the loan is due after 12 months
+        var view = await api.OkAsync(api.GetAsync<GlReclassView>($"/api/gl/statements/b01/reclass?asOf={H1}"));
+        Assert.Equal((100 * M, "338", 0m, true), (view.Lines.Single(l => l.LineCode == "320").ShortTermBalance, view.Lines.Single(l => l.LineCode == "320").LongTermCode,
+            view.Lines.Single(l => l.LineCode == "320").Amount, view.CanManage));
+        Assert.Equal(HttpStatusCode.BadRequest, (await api.PutAsync<GlReclassView>("/api/gl/statements/b01/reclass",
+            new { asOf = H1, lines = new[] { new { lineCode = "320", amount = 101 * M } } })).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await api.PutAsync<GlReclassView>("/api/gl/statements/b01/reclass",
+            new { asOf = H1, lines = new[] { new { lineCode = "411", amount = 1 * M } } })).Status);
+        view = await api.OkAsync(api.PutAsync<GlReclassView>("/api/gl/statements/b01/reclass",
+            new { asOf = H1, lines = new[] { new { lineCode = "320", amount = 60 * M, note = "HĐ vay 36 tháng" } } }));
+        Assert.Equal(60 * M, view.Lines.Single(l => l.LineCode == "320").Amount);
+        var b01 = await B01(api, H1);
+        Assert.All(b01.Checks, c => Assert.True(c.Ok, c.Label + " " + c.Detail));
+        var l = Lines(b01);
+        Assert.Equal((40 * M, 60 * M, 60 * M, 100 * M), (l["320"].Current, l["338"].Current, l["330"].Current, l["300"].Current));
+        Assert.Equal(0m, Lines(await B01(api, Q1))["338"].Current); // another date: not reclassified
+        // ---- cleared by saving nothing
+        await api.OkAsync(api.PutAsync<GlReclassView>("/api/gl/statements/b01/reclass", new { asOf = H1, lines = Array.Empty<object>() }));
+        Assert.Equal(0m, Lines(await B01(api, H1))["338"].Current);
+    }
+
+    [Fact]
     public async Task Closing_needs_manage_rights_and_statements_need_view_rights()
     {
         var admin = await f.LoginAsync();
@@ -141,6 +186,8 @@ public class GlClosingTests(ConbaseFactory f)
         Assert.Equal(HttpStatusCode.OK, (await viewer.GetAsync<GlStatement>($"/api/gl/statements/b01?asOf={H1}")).Status);
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostAsync<GlClosingPreview>("/api/gl/closings/preview", new { to = H1 })).Status);
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostAsync<GlClosingDto>("/api/gl/closings", new { to = H1, confirm = true })).Status);
+        Assert.False((await viewer.OkAsync(viewer.GetAsync<GlReclassView>($"/api/gl/statements/b01/reclass?asOf={H1}"))).CanManage);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PutAsync<GlReclassView>("/api/gl/statements/b01/reclass", new { asOf = H1, lines = Array.Empty<object>() })).Status);
         var engineer = await f.LoginAsync((await TestData.CreateUserAsync(f, admin, "kce", [("SITE_ENGINEER", "COMPANY", null)])).UserName, TestData.Password);
         Assert.Equal(HttpStatusCode.Forbidden, (await engineer.GetAsync<GlStatement>($"/api/gl/statements/b02?from={Jan1}&to={H1}")).Status);
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.GetAsync<GlStatement>($"/api/gl/statements/b03?from=2025-01-01&to={H1}")).Status);

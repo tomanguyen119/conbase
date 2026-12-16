@@ -19,12 +19,15 @@ public sealed record GlClosingPlan(List<GlDraft> Drafts, decimal Cogs, decimal V
 /// </summary>
 public static class GlClosingRules
 {
-    public const string StepCogs = "COGS", StepVat = "VAT", StepCit = "CIT", StepPl = "PL", StepResult = "RESULT", StepCarry = "CARRY";
+    public const string StepProduction = "PROD", StepCogs = "COGS", StepVat = "VAT", StepCit = "CIT", StepPl = "PL", StepResult = "RESULT", StepCarry = "CARRY";
 
     /// <summary>Production cost accounts (TT200-style 621/622/623/627, 631): balances there belong in 154 before closing, never in 911.</summary>
     public static readonly string[] ProductionPrefixes = ["621", "622", "623", "627", "631"];
 
     public static bool IsProduction(string code) => ProductionPrefixes.Any(p => code.StartsWith(p, StringComparison.Ordinal));
+
+    /// <summary>621/622/623/627 (kê khai thường xuyên) are moved to 154 by the closing itself; 631 (kiểm kê định kỳ) is not – it needs the accountant.</summary>
+    public static bool IsAutoProduction(string code) => IsProduction(code) && !code.StartsWith("631", StringComparison.Ordinal);
 
     /// <summary>Revenue, expense and income-tax accounts (classes 5–8) closed to 911.</summary>
     public static bool IsResult(string code) => code.Length > 0 && code[0] is '5' or '6' or '7' or '8' && !IsProduction(code);
@@ -32,7 +35,7 @@ public static class GlClosingRules
     public const decimal CitRate = 0.20m;
 
     public static GlClosingPlan Build(DateOnly to, string sourceNo, IReadOnlyList<GlUnit> units, IReadOnlyDictionary<string, GlAccountRef> roles,
-        IReadOnlySet<long> wipAccountIds, IReadOnlyList<GlCogsInput> cogs, bool vatOffset, decimal? citAmount, bool carryForward)
+        IReadOnlySet<long> wipAccountIds, IReadOnlyList<GlCogsInput> cogs, bool vatOffset, decimal? citAmount, bool carryForward, GlAccountRef? wipTarget = null)
     {
         var bal = new Dictionary<(long Acc, string Code, long? Partner, long? Project), decimal>();
         foreach (var u in units) bal[(u.AccountId, u.Code, u.PartnerId, u.ProjectId)] = bal.GetValueOrDefault((u.AccountId, u.Code, u.PartnerId, u.ProjectId)) + u.Net;
@@ -58,6 +61,23 @@ public static class GlClosingRules
             new(a.Id, a.Code, 0, v, partner, project, null, d);
         static GlDraftLine Reverse((long Acc, string Code, long? Partner, long? Project) k, decimal net, string? d) =>
             new(k.Acc, k.Code, net < 0 ? -net : 0, net > 0 ? net : 0, k.Partner, k.Project, null, d);
+
+        // ---- 0. production cost accounts 621/622/623/627 → 154 of the same project / partner (kết chuyển chi phí sản xuất)
+        if (wipTarget is not null)
+        {
+            var prod = bal.Where(b => IsAutoProduction(b.Key.Code) && b.Key.Acc != wipTarget.Id && b.Value != 0)
+                .OrderBy(b => b.Key.Code, StringComparer.Ordinal).ThenBy(b => b.Key.Project).ThenBy(b => b.Key.Partner).ToList();
+            if (prod.Count > 0)
+            {
+                var lines = new List<GlDraftLine>();
+                foreach (var b in prod)
+                {
+                    lines.Add(Reverse(b.Key, b.Value, $"Kết chuyển {b.Key.Code}"));
+                    lines.Add(b.Value > 0 ? Dr(wipTarget, b.Value, b.Key.Partner, b.Key.Project, $"Từ {b.Key.Code}") : Cr(wipTarget, -b.Value, b.Key.Partner, b.Key.Project, $"Từ {b.Key.Code}"));
+                }
+                Post(StepProduction, to, "Kết chuyển chi phí sản xuất (621, 622, 623, 627) sang chi phí sản xuất kinh doanh dở dang", lines);
+            }
+        }
 
         // ---- 1. project cost → cost of sales, spread over the project's work-in-progress balances
         var cogsTotal = 0m;
