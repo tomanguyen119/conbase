@@ -41,9 +41,9 @@ Khả năng truy cập (WCAG 2.2 AA): tương phản màu theo bảng trên, vù
   - Mục và nhóm hiển thị theo quyền. Đây chỉ là UX: mọi route và API vẫn kiểm tra quyền ở máy chủ.
   - **Tùy chỉnh menu** (`/settings/menu`; lối vào trong nhóm Hệ thống, menu tài khoản trên header và menu di động): mỗi người tự sắp xếp menu của mình – đổi thứ tự nhóm, đổi tên nhóm, thêm/xóa nhóm riêng, chuyển chức năng sang nhóm khác, đổi thứ tự, ẩn/hiện chức năng; *Lưu menu* · *Hủy thay đổi* · *Khôi phục mặc định*. Lưu trên máy chủ theo tài khoản (`/api/me/preferences/nav.layout`) nên máy tính và điện thoại dùng chung; bản sao lưu đệm trên máy để menu hiện ngay khi mở. Chức năng mới ở bản cập nhật sau tự vào nhóm mặc định của nó; đường dẫn không còn tồn tại bị bỏ qua; xóa nhóm riêng thì các chức năng trong đó về nhóm mặc định. Ẩn ≠ cấm: trang ẩn vẫn mở được bằng địa chỉ nếu có quyền; đưa chức năng không có quyền vào nhóm cũng không hiển thị và API vẫn trả 403. Các điều khiển là nút/ô chọn có nhãn (dùng được bằng bàn phím, trình đọc màn hình), không cần kéo-thả.
 - **Di động:**
-  - Header gọn: logo, breadcrumb, trợ lý, nút **quét QR**, thông báo.
-  - **Thanh điều hướng đáy 5 mục:** Trang chủ · Dự án · Công việc (thông báo & nhắc việc) · Phê duyệt (badge số chờ duyệt) · **Menu**.
-  - **Menu** mở bottom-sheet có đủ mọi chức năng như desktop (cùng nhóm, tìm kiếm, ghim), ô *Quét QR đăng nhập máy tính*, Cá nhân, Bảo mật, chọn công ty và Đăng xuất.
+  - Header gọn: breadcrumb (biểu tượng nhà về Trang chủ), trợ lý, nút **quét QR**, thông báo và nút **Menu** (☰) ở góc trên bên phải.
+  - **Thanh điều hướng đáy 4 mục:** Trang chủ · Dự án · Công việc (thông báo & nhắc việc) · Phê duyệt (badge số chờ duyệt).
+  - **Menu** mở ngăn kéo trượt từ cạnh phải (giữ tiêu điểm, Esc để đóng, trả tiêu điểm về nút Menu) có đủ mọi chức năng như desktop (cùng nhóm, tìm kiếm, ghim), ô *Quét QR đăng nhập máy tính*, Cá nhân, Bảo mật, chọn công ty và Đăng xuất.
 - **Quét QR đăng nhập máy tính** (`/qr/scan`, mọi loại tài khoản; lối vào: Menu, header di động, Cài đặt → Bảo mật):
   - Dùng camera sau. Giải mã bằng `BarcodeDetector` của trình duyệt nếu có, nếu không thì `jsQR` (Apache-2.0, tải lười). Nếu không có camera hoặc chưa cấp quyền, có thể chọn ảnh chụp mã.
   - Chỉ chấp nhận liên kết `/qr#c=…` của **chính địa chỉ đang dùng**. Mã của trang khác bị từ chối ngay trên điện thoại, không gửi lên máy chủ.

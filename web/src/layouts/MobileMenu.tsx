@@ -10,7 +10,7 @@ import { CompanySwitcher } from './Header';
 import { NavMenu } from './NavMenu';
 
 /**
- * Phone menu (opened from "Menu" in the bottom bar): the same functions as the desktop sidebar, the user's own pages and the
+ * Phone menu (opened from the "Menu" button at the top right, as a drawer from the right edge): the same functions as the desktop sidebar, the user's own pages and the
  * QR scanner that signs the computer in. Uses the shared dialog (focus trap, Esc, focus restore); the first focus goes to the
  * QR tile rather than the search box so the phone keyboard does not pop up.
  */
@@ -26,10 +26,10 @@ export function MobileMenu() {
 
   const tile = 'flex min-h-[72px] flex-col items-center justify-center gap-1.5 rounded-lg border border-line bg-surface px-2 py-3 text-center text-xs font-medium text-ink hover:bg-slate-50';
   return (
-    <Modal open={open} onClose={close} size="sm"
+    <Modal open={open} onClose={close} size="sm" placement="right"
       title={<span className="flex items-center gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-navy text-xs font-semibold text-white" aria-hidden>{initials(me.fullName)}</span>
         <span className="min-w-0"><span className="block truncate text-base">{me.fullName}</span><span className="block truncate text-xs font-normal text-ink-muted">{me.userName}</span></span></span>}>
-      <div className="space-y-4 pb-[env(safe-area-inset-bottom)]">
+      <div className="space-y-4">
         <div className="grid grid-cols-3 gap-2">
           <Link to="/qr/scan" onClick={close} data-autofocus className={`${tile} border-primary/40 bg-primary-soft text-primary`}><ScanLine className="h-6 w-6" aria-hidden />Quét QR đăng nhập máy tính</Link>
           <Link to="/me" onClick={close} className={tile}><UserRound className="h-6 w-6 text-ink-muted" aria-hidden />Cá nhân</Link>

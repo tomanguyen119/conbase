@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, Building, ChevronDown, FolderKanban, LogOut, Plus, ScanLine, Search, UserRound, KeyRound, ShieldCheck, SlidersHorizontal, Upload, Building2 } from 'lucide-react';
+import { Bell, Building, ChevronDown, FolderKanban, LogOut, Menu, Plus, ScanLine, Search, UserRound, KeyRound, ShieldCheck, SlidersHorizontal, Upload, Building2 } from 'lucide-react';
 import { cx, IconButton, Spinner } from '../design-system';
 import { notificationApi, partnerApi, projectApi } from '../services/api';
 import { useAuth } from '../stores/authStore';
@@ -9,7 +9,7 @@ import { useDebounce } from '../hooks/useDebounce';
 import { P } from '../types/permissions';
 import { fmtDateTime, initials } from '../utils/format';
 import { Breadcrumb } from './Breadcrumb';
-import { Logo } from './Sidebar';
+import { useUi } from '../stores/uiStore';
 import { CommandBox } from '../modules/unified/CommandBox';
 
 function useOutside(ref: React.RefObject<HTMLElement>, onOut: () => void) {
@@ -112,7 +112,7 @@ function Notifications() {
     <div ref={box} className="relative">
       <IconButton label={count ? `Thông báo (${count} chưa đọc)` : 'Thông báo'} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(o => !o)} className="relative">
         <Bell className="h-5 w-5" />
-        {count > 0 && <span className="absolute right-1.5 top-1.5 min-w-[18px] rounded-full bg-danger px-1 text-center text-[10px] font-semibold leading-[18px] text-white">{count > 99 ? '99+' : count}</span>}
+        {count > 0 && <span className="absolute right-0 top-0.5 min-w-[18px] rounded-full bg-danger px-1 text-center text-[10px] font-semibold leading-[18px] text-white">{count > 99 ? '99+' : count}</span>}
       </IconButton>
       {open && (
         <div role="dialog" aria-label="Thông báo" className="absolute right-0 top-12 z-40 w-[min(92vw,380px)] rounded-lg border border-line bg-surface shadow-pop">
@@ -184,16 +184,28 @@ function UserMenu() {
   );
 }
 
+/** Phone: opens the full menu (every function, profile, QR sign-in, logout) as a drawer from the right. */
+function MobileMenuButton() {
+  const open = useUi(s => s.mobileNavOpen);
+  const setOpen = useUi(s => s.setMobileNav);
+  return (
+    <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-expanded={open} aria-label="Menu" title="Menu"
+      className={cx('flex h-10 w-10 shrink-0 items-center justify-center rounded-lg', open ? 'bg-primary-soft text-primary' : 'text-ink hover:bg-slate-100')}>
+      <Menu className="h-6 w-6" aria-hidden />
+    </button>
+  );
+}
+
 export function Header() {
   return (
     <header className="sticky top-0 z-20 border-b border-line bg-surface/95 backdrop-blur">
-      <div className="flex h-14 items-center gap-3 px-4 lg:hidden">
-        <div className="rounded-lg bg-navy p-1"><Logo compact /></div>
-        <div className="min-w-0 flex-1"><Breadcrumb /></div>
+      <div className="flex h-14 items-center gap-1 pl-4 pr-2 lg:hidden">
+        <div className="mr-1 min-w-0 flex-1"><Breadcrumb /></div>
         <CommandBox />
         <Link to="/qr/scan" aria-label="Quét QR đăng nhập máy tính" title="Quét QR đăng nhập máy tính"
           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-slate-100 hover:text-ink"><ScanLine className="h-5 w-5" aria-hidden /></Link>
         <Notifications />
+        <MobileMenuButton />
       </div>
       <div className="hidden h-16 items-center gap-4 px-6 lg:flex">
         <div className="min-w-[180px] flex-1"><Breadcrumb /></div>

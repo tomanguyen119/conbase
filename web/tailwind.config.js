@@ -20,6 +20,8 @@ export default {
       width: { sidebar: '248px', 'sidebar-collapsed': '72px' },
       spacing: { sidebar: '248px', 'sidebar-collapsed': '72px' },
       borderRadius: { card: '12px' },
+      keyframes: { 'drawer-in': { from: { transform: 'translateX(100%)' }, to: { transform: 'translateX(0)' } } },
+      animation: { 'drawer-in': 'drawer-in .2s ease-out' },
       boxShadow: { card: '0 1px 2px rgba(15,23,42,.04), 0 1px 3px rgba(15,23,42,.06)', pop: '0 10px 30px rgba(15,23,42,.12)' },
     },
   },

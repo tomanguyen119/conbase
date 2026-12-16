@@ -138,8 +138,7 @@ async function approve(phone, desk) {
     const mctx = await browser.newContext({ ...devices['iPhone 13'], locale: 'vi-VN' });
     const phone = await mctx.newPage(); watch(phone, 'phone');
     await login(phone);
-    const bottom = phone.getByRole('navigation', { name: 'Điều hướng nhanh' });
-    await bottom.getByRole('button', { name: 'Menu' }).click();
+    await phone.getByRole('button', { name: 'Menu', exact: true }).click();
     const menu = phone.getByRole('dialog');
     await menu.getByRole('link', { name: 'Quét QR đăng nhập máy tính' }).waitFor();
     await phone.screenshot({ path: `${OUT}/nav-05-phone-menu.png` });
@@ -155,7 +154,7 @@ async function approve(phone, desk) {
     step('phone: Menu offers every function, search and navigate');
 
     // ---- 3. QR from a photo ---------------------------------------------------------------------------------------------------
-    await bottom.getByRole('button', { name: 'Menu' }).click();
+    await phone.getByRole('button', { name: 'Menu', exact: true }).click();
     await phone.getByRole('dialog').getByRole('link', { name: 'Quét QR đăng nhập máy tính' }).click();
     await phone.getByRole('heading', { name: 'Quét QR đăng nhập máy tính' }).waitFor();
     await phone.screenshot({ path: `${OUT}/nav-07-phone-scan-nocamera.png` });
