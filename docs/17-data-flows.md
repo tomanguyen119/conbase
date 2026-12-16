@@ -517,3 +517,19 @@ Chứng từ ngoại tệ không tự định khoản (ghi *Chứng từ chưa �
 - **B03-DN** trực tiếp: tiền ròng của từng bút toán (111 / 112 / 113 / 1281) chia cho tài khoản đối ứng → chỉ tiêu; bút toán số dư đầu kỳ là số dư (chỉ tiêu 60), không phải dòng tiền; kiểm tra 70 = số dư tiền trên sổ cái.
 
 Mỗi báo cáo có *Kiểm tra số liệu*, cảnh báo, cột cách lấy số; *Tải CSV* và *In* (A4, chỗ ký). Báo cáo chỉ đọc sổ cái – không ghi gì. Số liệu là bản lập để kế toán trưởng đối chiếu với TT99/2025 trước khi ký, nộp; XML nộp thuế chỉ làm khi có XSD / mẫu chính thức.
+
+## 34. Tờ khai thuế: 01/GTGT, thuế TNDN tạm nộp quý, quyết toán 03/TNDN (V055)
+
+**Chuẩn bị:** sổ cái đã bật (V053) và chứng từ đã định khoản đầy đủ; hóa đơn bán ra đã phát hành (V038/V048). Nếu sổ cái đang bật, mỗi lần lập / lưu / chốt tờ khai máy chủ định khoản chứng từ mới trước khi tính.
+
+**01/GTGT (`fin.gl.manage`):** *Tờ khai thuế* → loại 01/GTGT, kê khai theo quý hoặc tháng (một kỳ không thể vừa theo tháng vừa theo quý), kỳ đã bắt đầu → *Lập bản nháp*. Máy chủ tính:
+1. Bán ra: tổng hóa đơn bán ra đã phát hành trong kỳ theo thuế suất → [26] KCT, [29] 0%, [30]/[31] 5%, [32]/[33] 10% và 8%, [32a] KKKNT; [27], [28], [34], [35] theo công thức. Số được giảm của hóa đơn 8% hiện thành dòng ghi nhớ.
+2. Mua vào: [24] = phát sinh Nợ − Có các TK 133 trong kỳ (không gồm số dư đầu kỳ, kết chuyển); [23] = giá trị chưa thuế của chứng từ gốc của các bút toán đó (bút toán đảo mang dấu âm); [25] = [24] trừ khi kế toán nhập khác.
+3. [22] = [43] của tờ khai kỳ liền trước đã chốt (hoặc kế toán nhập); [36] = [35] − [25]; [40a] / [41] = [36] − [22] + [37] − [38] − [39a] (dương / âm); [40] = [40a] − [40b]; [43] = [41] − [42].
+4. Kiểm tra: thuế đầu ra bảng kê = Có − Nợ TK 33311 (không gồm kết chuyển); bảng kê đầu vào = phát sinh TK 133. Cảnh báo: sổ cái tắt / bắt đầu sau kỳ, chứng từ chưa định khoản, hóa đơn KHAC / 8%, bút toán thủ công có thuế đầu vào, thiếu tờ khai kỳ trước, công trình ngoại tỉnh ([39a]).
+
+**Thuế TNDN:** *Thuế TNDN tạm nộp quý* – T1 = B02-DN mã 50 từ 01/01 đến hết quý; T6 = T1 + điều chỉnh tăng − giảm − miễn thuế − lỗ chuyển (không âm); T8 = T6 × thuế suất; T9 = tổng số tạm nộp (T10) của các quý trước đã chốt trong năm; T10 = T8 − T9 (không âm). *03/TNDN* – A1 = B02 mã 50 cả năm; B1 = B2…B7, B8 = B9…B11, B12 = A1 + B1 − B8, B13 = B12 − B14, C1 = B13, C4 = C1 − C2 − C3 (không âm), C6 = C4 − C5; X2 = C6 × thuế suất, X4 = X2 − X3, X5 = tổng tạm nộp 4 quý đã chốt (hoặc nhập theo chứng từ nộp tiền), X6 / X7 = còn phải nộp / nộp thừa, X8 = phần tạm nộp thiếu so với 80%. Kiểm tra: B02 mã 51 (chi phí thuế TNDN đã kết chuyển) = X4.
+
+**Lưu, chốt, bổ sung, hủy:** bản nháp tính lại theo dữ liệu mỗi lần mở; *Lưu và tính lại* ghi các số nhập tay (để trống = số tính). *Chốt* (kỳ đã kết thúc) tính lại lần cuối rồi lưu toàn bộ số liệu, không sửa được nữa; nếu sau đó dữ liệu thay đổi, trang tờ khai cảnh báo số tính lại. Sai sót → *Lập tờ khai bổ sung* (bổ sung lần 1, 2… lấy lại số nhập tay của bản trước, tính theo dữ liệu hiện tại). Hủy (bắt buộc lý do) dùng cho bản nháp hoặc tờ khai chốt nhầm chưa nộp, chỉ khi không có bản bổ sung sau nó; tờ khai đã hủy vẫn lưu.
+
+**Nộp:** *Tải CSV* / *In* → kế toán nhập số liệu vào HTKK / Thuế điện tử, ký số và nộp. Conbase không gửi dữ liệu cho cơ quan thuế.

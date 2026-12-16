@@ -85,6 +85,7 @@ export const navGroups: NavGroup[] = [
     { to: '/gl/reports', label: 'Sổ cái & cân đối phát sinh', icon: Library, perms: [P.fin.glView], keywords: 'so cai bang can doi so phat sinh tai khoan so chi tiet' },
     { to: '/gl/closing', label: 'Kết chuyển cuối kỳ', icon: Repeat, perms: [P.fin.glView], keywords: 'ket chuyen gia von 632 911 421 thue tndn khau tru gtgt lai lo' },
     { to: '/gl/statements', label: 'Báo cáo tài chính', icon: FileBarChart, perms: [P.fin.glView], keywords: 'bctc b01 b02 b03 bang can doi ke toan tinh hinh tai chinh ket qua kinh doanh luu chuyen tien te' },
+    { to: '/gl/tax-returns', label: 'Tờ khai thuế', icon: FileText, perms: [P.fin.glView], keywords: 'to khai thue gtgt 01/gtgt tndn tam nop quyet toan 03/tndn htkk ke khai' },
     { to: '/gl/setup', label: 'Thiết lập kế toán', icon: Settings2, perms: [P.fin.glView], keywords: 'he thong tai khoan tt99 dinh khoan tu dong doi chieu so cai' },
   ] },
   { key: 'insight', label: 'Phân tích & AI', icon: BarChart3, items: [

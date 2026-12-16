@@ -394,6 +394,19 @@ Mã lỗi: 422 `NOT_ALLOCATABLE`, `NO_ALLOCATION_BASIS` (không dự án nào c�
 | GET | `/api/gl/reports/account-ledger?accountId=&from=&to=&partnerId=&projectId=` – sổ cái / sổ chi tiết tài khoản (số dư đầu, từng dòng, lũy kế) | `fin.gl.view` |
 
 
+**Tờ khai thuế (V055)**
+
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/gl/tax-returns?year=` – danh sách (tối đa 500): loại, kỳ, lần bổ sung, trạng thái, thuế suất, số phải nộp, chuyển kỳ sau / nộp thừa, người chốt / hủy | `fin.gl.view` |
+| GET | `/api/gl/tax-returns/{id}` – chi tiết: `lines[{code, label, level, bold, editable, isManual, amount, formula, isRate, memo, source}]`, `checks`, `warnings`, `inputs` (chứng từ có thuế đầu vào, tối đa 3000 + `inputsTruncated`), `outputs` (bán ra theo thuế suất), tên / MST / địa chỉ công ty, `canManage` / `canFinalize` / `canCancel` / `canSupplement`, `live` (bản nháp: tính lại theo dữ liệu hiện tại mỗi lần đọc; đã chốt: số đã lưu + cảnh báo nếu dữ liệu đổi sau khi chốt) | `fin.gl.view` |
+| POST | `/api/gl/tax-returns` `{formCode: '01/GTGT'|'TNDN_Q'|'03/TNDN', periodKind?: 'M'|'Q', year, periodNo?, supplement?, taxRate?, values?: {mã: số|null}, note?}` – lập bản nháp (định khoản chứng từ mới trước khi tính nếu sổ cái đang bật). `supplement: true` chỉ khi tờ khai gần nhất của kỳ đã chốt; bản bổ sung lấy lại các số nhập tay của bản trước | `fin.gl.manage` |
+| PUT | `/api/gl/tax-returns/{id}` `{taxRate?, values?, note?, rowVersion?}` – lưu số nhập tay (null = dùng số tính) và tính lại; chỉ bản nháp | `fin.gl.manage` |
+| POST | `/api/gl/tax-returns/{id}/finalize` – tính lại lần cuối và chốt (kỳ phải đã kết thúc) | `fin.gl.manage` |
+| POST | `/api/gl/tax-returns/{id}/cancel` `{reason}` – hủy bản nháp hoặc tờ khai đã chốt chưa có bổ sung sau (giữ lại, không xóa) | `fin.gl.manage` |
+
+Chỉ tiêu nhập tay: 01/GTGT `22` (mặc định = [43] tờ khai kỳ trước đã chốt), `23`, `23a`, `24a`, `25`, `37`, `38`, `39a`, `40b`, `42`; TNDN quý `T2`–`T5`, `T9`; 03/TNDN `B2`–`B7`, `B9`–`B11`, `B14`, `C2`, `C3a`, `C3b`, `C5`, `X3`, `X5`. Mã lỗi V055: 422 `TAX_RETURN_EXISTS`, `TAX_PERIOD_OVERLAP` (đã kê khai kỳ trùng theo tháng / quý), `TAX_SUPPLEMENT_NEEDS_FINAL`, `TAX_SUPPLEMENT_LIMIT`, `TAX_RETURN_NOT_DRAFT`, `TAX_PERIOD_OPEN` (chốt khi kỳ chưa kết thúc), `TAX_RETURN_CANCELLED`, `TAX_SUPPLEMENT_EXISTS`; 409 xung đột phiên bản; 400 loại / kỳ không hợp lệ, kỳ chưa bắt đầu, chỉ tiêu không được nhập, số âm / lẻ, ràng buộc của mẫu ([42] ≤ [41], [40b] ≤ [40a], [25] ≤ [24], lỗ chuyển ≤ thu nhập…), thuế suất ngoài 0–50%, thiếu lý do hủy.
+
 **Kết chuyển cuối kỳ và báo cáo tài chính (V054)**
 
 | Method | Đường dẫn | Quyền |

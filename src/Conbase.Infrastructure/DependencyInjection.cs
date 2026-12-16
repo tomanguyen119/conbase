@@ -121,6 +121,7 @@ public static class DependencyInjection
         services.AddScoped<Conbase.Application.Finance.IBankStatementRepository, BankStatementRepository>();
         services.AddScoped<Conbase.Application.Finance.IBankConnectionRepository, BankConnectionRepository>();
         services.AddScoped<Conbase.Application.Accounting.IGlRepository, GlRepository>();
+        services.AddScoped<Conbase.Application.Accounting.ITaxReturnRepository, TaxReturnRepository>();
         services.AddScoped<Conbase.Application.Finance.IBankApiConnector, Integrations.BankApiJsonConnector>();
         services.AddScoped<Conbase.Application.Finance.IBankApiConnector, Integrations.SePayConnector>();
         services.AddScoped<Conbase.Application.Purchasing.ILedgerRepository, LedgerRepository>();

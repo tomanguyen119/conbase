@@ -81,3 +81,32 @@ export interface GlStatement {
   previousLabel: string; lines: GlStatementLine[]; checks: GlStatementCheck[]; warnings: string[]; basis: string;
   companyName: string | null; taxCode: string | null; address: string | null;
 }
+
+// ---- tax returns (V055)
+export type TaxFormCode = '01/GTGT' | 'TNDN_Q' | '03/TNDN';
+export type TaxReturnStatus = 'DRAFT' | 'FINAL' | 'CANCELLED';
+export interface TaxReturnDto {
+  id: number; formCode: TaxFormCode; periodKind: 'M' | 'Q' | 'Y'; periodYear: number; periodNo: number; periodFrom: string; periodTo: string;
+  supplementNo: number; status: TaxReturnStatus; taxRate: number | null; payableAmount: number; carryForwardAmount: number; note: string | null;
+  createdAt: string; createdByName: string | null; updatedAt: string | null; finalizedAt: string | null; finalizedByName: string | null;
+  cancelledAt: string | null; cancelledByName: string | null; cancelReason: string | null; rowVersion: string | null; periodLabel: string; title: string;
+}
+export interface TaxLine {
+  code: string; label: string; level: number; bold: boolean; editable: boolean; isManual: boolean; amount: number; formula: string | null;
+  isRate: boolean; memo: boolean; source: string | null;
+}
+export interface TaxInputRow {
+  entryId: number; entryNo: string; entryDate: string; kind: string; sourceType: string | null; sourceNo: string | null; partnerName: string | null;
+  partnerTaxCode: string | null; value: number | null; vat: number;
+}
+export interface TaxOutputRate { vatRateCode: string; amount: number; vatAmount: number; invoices: number }
+export interface TaxReturnDetail {
+  return: TaxReturnDto; title: string; periodLabel: string; lines: TaxLine[]; checks: GlStatementCheck[]; warnings: string[]; inputs: TaxInputRow[];
+  inputsTruncated: boolean; outputs: TaxOutputRate[]; companyName: string; taxCode: string | null; address: string | null; canManage: boolean;
+  canFinalize: boolean; canCancel: boolean; canSupplement: boolean; live: boolean;
+}
+export interface TaxReturnCreateInput {
+  formCode: TaxFormCode; periodKind?: 'M' | 'Q' | 'Y'; year: number; periodNo?: number; supplement?: boolean; taxRate?: number | null;
+  values?: Record<string, number | null>; note?: string | null;
+}
+export interface TaxReturnUpdateInput { taxRate?: number | null; values?: Record<string, number | null>; note?: string | null; rowVersion?: string | null }

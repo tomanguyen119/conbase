@@ -115,6 +115,7 @@ public static class DependencyInjection
         services.AddScoped<Finance.BankConnectionService>();
         services.AddScoped<Finance.SePayWebhookService>();
         services.AddScoped<Accounting.GlService>();
+        services.AddScoped<Accounting.TaxReturnService>();
         services.AddScoped<Finance.ExpenseRules>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.ExpenseRequestHandler>();
         services.AddScoped<Inventory.ReceiptDiscrepancyService>();

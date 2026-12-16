@@ -162,6 +162,9 @@ const GlSetupPage = lazy(() => import('./pages/accounting/GlSetupPage'));
 const GlClosingPage = lazy(() => import('./pages/accounting/GlClosingPage'));
 const GlStatementsPage = lazy(() => import('./pages/accounting/GlStatementPages'));
 const GlStatementPrintPage = lazy(() => import('./pages/accounting/GlStatementPages').then(m => ({ default: m.GlStatementPrintPage })));
+const TaxReturnsPage = lazy(() => import('./pages/accounting/TaxReturnPages'));
+const TaxReturnDetailPage = lazy(() => import('./pages/accounting/TaxReturnPages').then(m => ({ default: m.TaxReturnDetailPage })));
+const TaxReturnPrintPage = lazy(() => import('./pages/accounting/TaxReturnPages').then(m => ({ default: m.TaxReturnPrintPage })));
 const DepreciationDetailPage = lazy(() => import('./pages/equipment/DepreciationPages').then(m => ({ default: m.DepreciationDetailPage })));
 const DisposalPrintPage = lazy(() => import('./pages/equipment/AssetCountPages').then(m => ({ default: m.DisposalPrintPage })));
 const TenderResultsPage = lazy(() => import('./pages/tenders/TenderResultsPage').then(m => ({ default: m.TenderResultsPage })));
@@ -244,6 +247,7 @@ const router = createBrowserRouter([
     children: [{ path: 'qr', element: S(<QrApprovePage />) }, { path: 'qr/scan', element: S(<QrScanPage />) },
       // printable documents: no application layout (internal accounts with the permission; the API enforces both)
       { path: 'print/gl/statements', element: S(<PrintOnly perm={P.fin.glView}><GlStatementPrintPage /></PrintOnly>) },
+      { path: 'print/gl/tax-returns/:id', element: S(<PrintOnly perm={P.fin.glView}><TaxReturnPrintPage /></PrintOnly>) },
       { path: 'print/ar-invoices/vat-register', element: S(<PrintOnly perm={P.fin.receivableView}><ArVatRegisterPrintPage /></PrintOnly>) },
       { path: 'print/receipt-vouchers/:id', element: S(<PrintOnly perm={P.fin.receivableView}><ReceiptVoucherPrintPage /></PrintOnly>) },
       { path: 'print/cash-vouchers/:id', element: S(<PrintOnly perm={P.pay.bankView}><CashVoucherPrintPage /></PrintOnly>) },
@@ -340,6 +344,8 @@ const router = createBrowserRouter([
         { path: 'gl/setup', element: S(<Gate perm={P.fin.glView}><GlSetupPage /></Gate>) },
         { path: 'gl/closing', element: S(<Gate perm={P.fin.glView}><GlClosingPage /></Gate>) },
         { path: 'gl/statements', element: S(<Gate perm={P.fin.glView}><GlStatementsPage /></Gate>) },
+        { path: 'gl/tax-returns', element: S(<Gate perm={P.fin.glView}><TaxReturnsPage /></Gate>) },
+        { path: 'gl/tax-returns/:id', element: S(<Gate perm={P.fin.glView}><TaxReturnDetailPage /></Gate>) },
         { path: 'equipment-depreciation', element: S(<Gate perm={P.eqp.view}><DepreciationListPage /></Gate>) },
         { path: 'equipment-depreciation/:id', element: S(<Gate perm={P.eqp.view}><DepreciationDetailPage /></Gate>) },
         { path: 'acceptances', element: S(<Gate perm={P.acp.view}><AcceptanceListPage /></Gate>) },

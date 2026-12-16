@@ -2,7 +2,8 @@ import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
 import type {
   GlAccountDto, GlAccountInput, GlAccountLedger, GlEntryDetail, GlEntryInput, GlEntryListItem, GlIssueDto, GlOpeningSuggestion, GlPreview, GlReconItem,
-  GlClosingDto, GlClosingInput, GlClosingPreview, GlRoleDto, GlRoleInput, GlRunDto, GlSettingDto, GlStatement, GlTrialBalance,
+  GlClosingDto, GlClosingInput, GlClosingPreview, GlRoleDto, GlRoleInput, GlRunDto, GlSettingDto, GlStatement, GlTrialBalance, TaxReturnCreateInput,
+  TaxReturnDetail, TaxReturnDto, TaxReturnUpdateInput,
 } from '../types/accounting';
 
 /** General ledger (V053). Every call is authorised again on the server (fin.gl.view / fin.gl.manage / fin.gl.setup). */
@@ -37,4 +38,13 @@ export const glApi = {
   balanceSheet: (asOf: string) => http.get<GlStatement>('/api/gl/statements/b01', { asOf }),
   incomeStatement: (from: string, to: string) => http.get<GlStatement>('/api/gl/statements/b02', { from, to }),
   cashFlow: (from: string, to: string) => http.get<GlStatement>('/api/gl/statements/b03', { from, to }),
+};
+
+export const taxApi = {
+  list: (year?: number) => http.get<TaxReturnDto[]>('/api/gl/tax-returns', year ? { year } : undefined),
+  get: (id: number) => http.get<TaxReturnDetail>(`/api/gl/tax-returns/${id}`),
+  create: (i: TaxReturnCreateInput) => http.post<TaxReturnDetail>('/api/gl/tax-returns', i),
+  update: (id: number, i: TaxReturnUpdateInput) => http.put<TaxReturnDetail>(`/api/gl/tax-returns/${id}`, i),
+  finalize: (id: number) => http.post<TaxReturnDetail>(`/api/gl/tax-returns/${id}/finalize`, {}),
+  cancel: (id: number, reason: string) => http.post<TaxReturnDetail>(`/api/gl/tax-returns/${id}/cancel`, { reason }),
 };
