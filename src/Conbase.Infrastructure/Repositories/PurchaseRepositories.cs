@@ -248,7 +248,7 @@ public sealed class PurchaseOrderRepository(IDbSession db) : RepositoryBase(db),
                    po.RfqAwardId, a.RfqId, r.RfqNo, po.OrderDate, po.ExpectedDeliveryDate, cu.CurrencyCode, po.PaymentTerms, po.SubtotalAmount, po.VatAmount,
                    po.TotalAmount, po.WorkflowInstanceId, po.Status, {RowVersionB64("po.RowVersion")} AS RowVersion, po.CreatedAt, po.CreatedBy,
                    cb.FullName AS CreatedByName,
-                   ISNULL((SELECT SUM(e.Amount) FROM fin.ProjectLedger e WHERE e.TenantId = po.TenantId AND e.SourceType = N'PO' AND e.SourceId = po.Id
+                   ISNULL((SELECT SUM(ISNULL(e.FxAmount, e.Amount)) FROM fin.ProjectLedger e WHERE e.TenantId = po.TenantId AND e.SourceType = N'PO' AND e.SourceId = po.Id
                            AND e.Stage = N'COMMITTED'), 0) AS LedgerCommitted,
                    po.ContractId, ct.ContractNo, po.DeliveryWarehouseId, wh.WarehouseName AS DeliveryWarehouseName
             FROM pur.PurchaseOrder po JOIN prj.Project p ON p.Id = po.ProjectId JOIN core.Partner sp ON sp.Id = po.SupplierPartnerId
@@ -484,23 +484,23 @@ public sealed class LedgerRepository(IDbSession db) : RepositoryBase(db), ILedge
         foreach (var e in postings)
             await ExecAsync("""
                 INSERT fin.ProjectLedger(TenantId, CompanyId, ProjectId, Category, Stage, CostCodeId, PartnerId, EntryDate, Amount, SourceType, SourceId, SourceLineId,
-                    FiscalPeriodId, Description)
+                    FiscalPeriodId, Description, FxCurrencyId, FxAmount, FxRate)
                 VALUES (@tenantId, @companyId, @ProjectId, @Category, @Stage, @CostCodeId, @PartnerId, @entryDate, @Amount, @SourceType, @SourceId, @SourceLineId,
                     (SELECT TOP 1 fp.Id FROM core.FiscalPeriod fp WHERE fp.TenantId = @tenantId AND fp.CompanyId = @companyId AND fp.IsDeleted = 0
                        AND @entryDate BETWEEN fp.StartDate AND fp.EndDate),
-                    LEFT(@Description, 500))
+                    LEFT(@Description, 500), @FxCurrencyId, @FxAmount, @FxRate)
                 """, new { tenantId, companyId, entryDate, e.ProjectId, e.Category, e.Stage, e.CostCodeId, e.PartnerId, e.Amount, e.SourceType, e.SourceId,
-                e.SourceLineId, e.Description });
+                e.SourceLineId, e.Description, e.FxCurrencyId, e.FxAmount, e.FxRate });
     }
 
     public Task<int> ReverseAsync(long tenantId, string sourceType, long sourceId, DateOnly entryDate, string description) =>
         ExecAsync("""
             INSERT fin.ProjectLedger(TenantId, CompanyId, ProjectId, Category, Stage, CostCodeId, PartnerId, EntryDate, Amount, SourceType, SourceId, SourceLineId,
-                FiscalPeriodId, ReversalOfId, Description)
+                FiscalPeriodId, ReversalOfId, Description, FxCurrencyId, FxAmount, FxRate)
             SELECT e.TenantId, e.CompanyId, e.ProjectId, e.Category, e.Stage, e.CostCodeId, e.PartnerId, @entryDate, -e.Amount, e.SourceType, e.SourceId, e.SourceLineId,
                    (SELECT TOP 1 fp.Id FROM core.FiscalPeriod fp WHERE fp.TenantId = e.TenantId AND fp.CompanyId = e.CompanyId AND fp.IsDeleted = 0
                       AND @entryDate BETWEEN fp.StartDate AND fp.EndDate),
-                   e.Id, LEFT(@description, 500)
+                   e.Id, LEFT(@description, 500), e.FxCurrencyId, -e.FxAmount, e.FxRate
             FROM fin.ProjectLedger e
             WHERE e.TenantId = @tenantId AND e.SourceType = @sourceType AND e.SourceId = @sourceId AND e.ReversalOfId IS NULL
               AND NOT EXISTS (SELECT 1 FROM fin.ProjectLedger x WHERE x.ReversalOfId = e.Id)
@@ -541,11 +541,33 @@ public sealed class LedgerRepository(IDbSession db) : RepositoryBase(db), ILedge
         var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) {from} WHERE {where}", p);
         var items = await QueryAsync<LedgerEntryDto>($"""
             SELECT e.Id, e.EntryDate, e.Category, e.Stage, e.SourceType, e.SourceId, {SourceNo} AS SourceNo, e.CostCodeId, cc.CostCode, e.PartnerId, pa.PartnerName,
-                   e.Amount, e.ReversalOfId, e.Description, e.CreatedAt
-            {from} WHERE {where} ORDER BY e.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
+                   e.Amount, e.ReversalOfId, e.Description, e.CreatedAt, fxc.CurrencyCode AS FxCurrencyCode, e.FxAmount, e.FxRate
+            {from} LEFT JOIN core.Currency fxc ON fxc.Id = e.FxCurrencyId WHERE {where} ORDER BY e.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
             """, p);
         return new PagedResult<LedgerEntryDto>(items.ToList(), q.Page, q.PageSize, total);
     }
+
+    public async Task<LedgerFxContext> FxContextAsync(long tenantId, long projectId, string sourceType, long sourceId) =>
+        (await FirstAsync<LedgerFxContext>("""
+            SELECT p.CurrencyId AS ProjectCurrencyId, co.BaseCurrencyId, s.CurrencyId AS SourceCurrencyId, cu.CurrencyCode AS SourceCurrencyCode
+            FROM prj.Project p JOIN core.Company co ON co.Id = p.CompanyId
+            CROSS APPLY (SELECT CASE @sourceType
+                WHEN N'PO' THEN (SELECT CurrencyId FROM pur.PurchaseOrder WHERE Id = @sourceId)
+                WHEN N'CONTRACT' THEN (SELECT CurrencyId FROM ctr.Contract WHERE Id = @sourceId)
+                WHEN N'VARIATION' THEN (SELECT c.CurrencyId FROM ctr.Variation v JOIN ctr.Contract c ON c.Id = v.ContractId WHERE v.Id = @sourceId)
+                WHEN N'SETTLEMENT' THEN (SELECT c.CurrencyId FROM acp.FinalSettlement f JOIN ctr.Contract c ON c.Id = f.ContractId WHERE f.Id = @sourceId)
+                WHEN N'ACCEPTANCE' THEN (SELECT c.CurrencyId FROM acp.Acceptance a JOIN ctr.Contract c ON c.Id = a.ContractId WHERE a.Id = @sourceId)
+                WHEN N'AP_INVOICE' THEN (SELECT COALESCE(po.CurrencyId, c.CurrencyId) FROM fin.ApInvoice i LEFT JOIN pur.PurchaseOrder po ON po.Id = i.PoId
+                                         LEFT JOIN ctr.Contract c ON c.Id = i.ContractId WHERE i.Id = @sourceId)
+                WHEN N'AR_INVOICE' THEN (SELECT c.CurrencyId FROM fin.ArInvoice i JOIN ctr.Contract c ON c.Id = i.ContractId WHERE i.Id = @sourceId)
+                WHEN N'PAYMENT' THEN (SELECT b.CurrencyId FROM pay.PaymentOrder o JOIN pay.BankAccount b ON b.Id = o.BankAccountId WHERE o.Id = @sourceId)
+                WHEN N'RECEIPT' THEN (SELECT b.CurrencyId FROM pay.BankTransaction t JOIN pay.BankAccount b ON b.Id = t.BankAccountId WHERE t.Id = @sourceId)
+                WHEN N'RECEIPT_VOUCHER' THEN (SELECT b.CurrencyId FROM pay.ReceiptVoucher v JOIN pay.BankAccount b ON b.Id = v.BankAccountId WHERE v.Id = @sourceId)
+                WHEN N'CASH_VOUCHER' THEN (SELECT b.CurrencyId FROM pay.CashVoucher v JOIN pay.BankAccount b ON b.Id = v.BankAccountId WHERE v.Id = @sourceId)
+                END AS CurrencyId) s
+            LEFT JOIN core.Currency cu ON cu.Id = s.CurrencyId
+            WHERE p.TenantId = @tenantId AND p.Id = @projectId
+            """, new { tenantId, projectId, sourceType, sourceId }))!;
 
     private sealed record Head(string CurrencyCode, decimal BudgetAmount, decimal ContractValue, decimal PoDocuments, decimal ContractDocuments,
         decimal AcceptanceDocuments, decimal PaymentDocuments, decimal StockDocuments, decimal EquipmentDocuments);
@@ -573,7 +595,7 @@ public sealed class LedgerRepository(IDbSession db) : RepositoryBase(db), ILedge
                            WHERE r.SourceType = N'EQUIPMENT' AND r.SourceId = oc.Id AND r.ReversalOfId IS NOT NULL)), 0) AS EquipmentDocuments
             FROM prj.Project p JOIN core.Currency cu ON cu.Id = p.CurrencyId WHERE p.TenantId = @tenantId AND p.Id = @projectId;
 
-            SELECT e.Category, e.Stage, e.SourceType, SUM(e.Amount) AS Amount, COUNT(*) AS Entries
+            SELECT e.Category, e.Stage, e.SourceType, SUM(e.Amount) AS Amount, COUNT(*) AS Entries, SUM(ISNULL(e.FxAmount, e.Amount)) AS DocAmount
             FROM fin.ProjectLedger e WHERE e.TenantId = @tenantId AND e.ProjectId = @projectId
             GROUP BY e.Category, e.Stage, e.SourceType ORDER BY e.Category, e.Stage, e.SourceType;
             """, new { tenantId, projectId });
@@ -581,11 +603,14 @@ public sealed class LedgerRepository(IDbSession db) : RepositoryBase(db), ILedge
         var by = (await g.ReadAsync<LedgerSourceTotal>()).ToList();
         decimal Sum(string cat, string? stage = null, params string[] sources) =>
             by.Where(x => x.Category == cat && (stage is null || x.Stage == stage) && (sources.Length == 0 || sources.Contains(x.SourceType))).Sum(x => x.Amount);
+        // reconciliation with the documents: in the documents' own currencies (V059 – a converted posting compares by its original amount)
+        decimal Doc(string cat, string stage, params string[] sources) =>
+            by.Where(x => x.Category == cat && x.Stage == stage && sources.Contains(x.SourceType)).Sum(x => x.DocAmount);
         var committed = Sum("COST", "COMMITTED");
-        var poLedger = Sum("COST", "COMMITTED", "PO");
-        var contractLedger = Sum("COST", "COMMITTED", "CONTRACT", "VARIATION", "SETTLEMENT");
-        var acceptanceLedger = Sum("COST", "INCURRED", "ACCEPTANCE") + Sum("REVENUE", "INCURRED", "ACCEPTANCE");
-        var paymentLedger = Sum("COST", "SETTLED", "PAYMENT");
+        var poLedger = Doc("COST", "COMMITTED", "PO");
+        var contractLedger = Doc("COST", "COMMITTED", "CONTRACT", "VARIATION", "SETTLEMENT");
+        var acceptanceLedger = Doc("COST", "INCURRED", "ACCEPTANCE") + Doc("REVENUE", "INCURRED", "ACCEPTANCE");
+        var paymentLedger = Doc("COST", "SETTLED", "PAYMENT");
         var stockLedger = Sum("COST", "INCURRED", "STOCK");
         var equipmentLedger = Sum("COST", "INCURRED", "EQUIPMENT");
         return new ProjectCostSummary(projectId, h.CurrencyCode, h.BudgetAmount, h.ContractValue, committed, Sum("COST", "INCURRED"), Sum("COST", "SETTLED"),

@@ -9,7 +9,7 @@ import { useCan } from '../../hooks/usePermission';
 import { contractApi, ledgerApi, poApi, prApi, workPackageApi } from '../../services/procurementApi';
 import { P } from '../../types/permissions';
 import type { LedgerEntryDto } from '../../types/procurement';
-import { fmtDate, fmtMoney } from '../../utils/format';
+import { fmtDate, fmtMoney, fmtNumber } from '../../utils/format';
 import { contractDirection, contractStatus, ledgerCategory, ledgerSource, ledgerStage, poStatus, prStatus, workPackageStatus } from '../../utils/labels';
 import { PrFormDialog } from '../../pages/purchasing/PurchaseRequestPages';
 import { ContractFormDialog } from '../../pages/contracts/ContractPages';
@@ -21,6 +21,9 @@ const ledgerRoutes: Record<string, string> = {
   EXPENSE: '/expense-requests', AR_INVOICE: '/ar-invoices', RECEIPT_VOUCHER: '/receipt-vouchers', CASH_VOUCHER: '/cash-vouchers',
   EQUIPMENT_DEPRECIATION: '/equipment-depreciation',
 };
+
+const fx = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
+const fmtFx = (v: number) => fx.format(v);
 
 interface Row { id: number; to: string; title: ReactNode; sub: ReactNode; amount: number; badge: ReactNode }
 
@@ -109,7 +112,14 @@ export function ProjectCostCard({ projectId }: { projectId: number }) {
     { key: 'desc', header: 'Diễn giải', hideBelow: 'lg', cell: r => <span className="line-clamp-1">{r.description}{r.reversalOfId ? ' (bút toán đảo)' : ''}</span> },
     { key: 'partner', header: 'Đối tác', hideBelow: 'md', cell: r => r.partnerName ?? '—' },
     { key: 'stage', header: 'Giai đoạn', hideBelow: 'md', cell: r => `${ledgerCategory[r.category] ?? r.category} · ${ledgerStage[r.stage] ?? r.stage}` },
-    { key: 'amt', header: 'Số tiền', align: 'right', cell: r => <span className={`whitespace-nowrap tabular-nums ${r.amount < 0 ? 'text-danger' : ''}`}>{fmtMoney(r.amount)}</span> },
+    { key: 'amt', header: 'Số tiền', align: 'right', cell: r => (
+      <span className="inline-flex flex-col items-end">
+        <span className={`whitespace-nowrap tabular-nums ${r.amount < 0 ? 'text-danger' : ''}`}>{fmtMoney(r.amount)}</span>
+        {r.fxCurrencyCode && r.fxAmount != null && r.fxRate != null && (
+          <span className="whitespace-nowrap text-xs text-ink-muted tabular-nums">{fmtFx(r.fxAmount)} {r.fxCurrencyCode} × {fmtFx(r.fxRate)}</span>
+        )}
+      </span>
+    ) },
   ];
   return (
     <div className="space-y-4">
@@ -126,8 +136,8 @@ export function ProjectCostCard({ projectId }: { projectId: number }) {
                 <Kpi label="Doanh thu cam kết" value={s.data.committedRevenue} hint="HĐ chính đã duyệt" />
               </div>
               <div className="mt-4 grid gap-3 lg:grid-cols-2">
-                <Reconcile ok={s.data.poReconciled} label="Đơn mua hàng" ledger={s.data.poCommittedLedger} docs={s.data.poCommittedDocuments} />
-                <Reconcile ok={s.data.contractReconciled} label="Hợp đồng & phát sinh" ledger={s.data.contractCommittedLedger} docs={s.data.contractCommittedDocuments} />
+                <Reconcile ok={s.data.poReconciled} label="Đơn mua hàng" byDocument ledger={s.data.poCommittedLedger} docs={s.data.poCommittedDocuments} />
+                <Reconcile ok={s.data.contractReconciled} label="Hợp đồng & phát sinh" byDocument ledger={s.data.contractCommittedLedger} docs={s.data.contractCommittedDocuments} />
                 <Reconcile ok={s.data.stockReconciled} label="Vật tư xuất dùng" ledger={s.data.stockIncurredLedger} docs={s.data.stockIncurredDocuments} />
                 <Reconcile ok={s.data.equipmentReconciled} label="Chi phí thiết bị" ledger={s.data.equipmentIncurredLedger} docs={s.data.equipmentIncurredDocuments} />
               </div>
@@ -159,13 +169,16 @@ export function ProjectCostCard({ projectId }: { projectId: number }) {
   );
 }
 
-function Reconcile({ ok, label, ledger, docs }: { ok: boolean; label: string; ledger: number; docs: number }) {
+/** byDocument: amounts are the documents' own figures (original currency for foreign-currency POs / contracts, V059), so no ₫ sign. */
+function Reconcile({ ok, label, ledger, docs, byDocument }: { ok: boolean; label: string; ledger: number; docs: number; byDocument?: boolean }) {
+  const fmt = byDocument ? fmtNumber : fmtMoney;
   return (
     <div className={`flex items-start gap-3 rounded-lg border p-3 ${ok ? 'border-success/30 bg-success-soft' : 'border-danger/30 bg-danger-soft'}`}>
       {ok ? <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-success" aria-hidden /> : <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0 text-danger" aria-hidden />}
       <div className="text-sm">
         <p className="font-medium">{label}: {ok ? 'sổ cam kết khớp chứng từ' : 'sổ cam kết KHÔNG khớp chứng từ'}</p>
-        <p className="text-ink-muted">Sổ cái <span className="tabular-nums">{fmtMoney(ledger)}</span> · Chứng từ <span className="tabular-nums">{fmtMoney(docs)}</span></p>
+        <p className="text-ink-muted">Sổ cái <span className="tabular-nums">{fmt(ledger)}</span> · Chứng từ <span className="tabular-nums">{fmt(docs)}</span></p>
+        {byDocument && <p className="text-xs text-ink-muted">So theo số tiền trên chứng từ (nguyên tệ với chứng từ ngoại tệ).</p>}
       </div>
     </div>
   );

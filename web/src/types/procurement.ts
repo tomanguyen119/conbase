@@ -102,6 +102,8 @@ export interface ProjectCostSummary {
 export interface LedgerEntryDto {
   id: number; entryDate: string; category: string; stage: string; sourceType: string; sourceId: number; sourceNo: string | null; costCodeId: number | null;
   costCode: string | null; partnerId: number | null; partnerName: string | null; amount: number; reversalOfId: number | null; description: string | null; createdAt: string;
+  /** V059 – chứng từ ngoại tệ: số nguyên tệ và tỷ giá dùng để quy đổi sang VND. */
+  fxCurrencyCode?: string | null; fxAmount?: number | null; fxRate?: number | null;
 }
 
 export interface ContractListItem {

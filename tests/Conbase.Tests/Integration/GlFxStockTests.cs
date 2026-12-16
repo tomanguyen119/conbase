@@ -32,6 +32,8 @@ public class GlFxStockTests(ConbaseFactory f)
         var project = await Fin.ActiveProjectAsync(f, admin, director);
         var pump = await Commercial.ActiveMaterialAsync(admin, "Bơm nhập khẩu", "KG");
         var (s, _) = await Commercial.SupplierAsync(f, admin, "NCC nước ngoài");
+        // the approval converts the commitment into VND (V059): today's rate first
+        await admin.OkAsync(admin.PutAsync<GlRateDto>("/api/gl/fx/rates", new { currencyCode = "USD", rateDate = D(Today), rate = 25_200m }));
         var po = await Ops.ApprovedPoAsync(admin, director, project.Id, s.PartnerId, pump.Id, 10m, 100m, "USD");
         var central = await Ops.WarehouseAsync(admin, "CENTRAL", null, "Kho nhập khẩu");
         var receiptDate = Today.AddDays(-1);

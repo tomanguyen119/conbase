@@ -501,8 +501,8 @@ Chỉ đơn đã duyệt trở đi (không nháp / chờ duyệt / hủy). Giá 
 ## Sổ chi phí dự án – `/api/projects/{projectId}`
 | Method | Đường dẫn | Quyền |
 |---|---|---|
-| GET | `/cost-summary` – ngân sách, cam kết, còn lại, doanh thu cam kết, đối chiếu sổ ↔ PO / HĐ (`poReconciled`, `contractReconciled`) | `fin.ledger.view` (+ phạm vi) |
-| GET | `/ledger?stage=&sourceType=` – bút toán (chỉ đọc) | `fin.ledger.view` |
+| GET | `/cost-summary` – ngân sách, cam kết, còn lại, doanh thu cam kết, đối chiếu sổ ↔ PO / HĐ (`poReconciled`, `contractReconciled`); V059: số tiền theo VND, đối chiếu với chứng từ theo số nguyên tệ (`bySource[].docAmount`) | `fin.ledger.view` (+ phạm vi) |
+| GET | `/ledger?stage=&sourceType=` – bút toán (chỉ đọc); V059: `amount` luôn theo loại tiền dự án (VND), chứng từ ngoại tệ trả thêm `fxCurrencyCode`, `fxAmount`, `fxRate` (NULL với bút toán VND) | `fin.ledger.view` |
 
 ## Hợp đồng – `/api/contracts`, `/api/variations`
 | Method | Đường dẫn | Quyền |

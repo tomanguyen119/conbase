@@ -74,7 +74,7 @@ public sealed class ContractRepository(IDbSession db, IClock clock) : Repository
                    c.CurrentValue, c.VatRate, c.AdvancePercent, c.RetentionPercent, c.WarrantyMonths, c.PricingType, c.BoqId, b.BoqNo, c.WorkPackageId,
                    wp.PackageCode AS WorkPackageCode, c.RfqAwardId, r.RfqNo, c.TenderPackageId, tp.PackageCode AS TenderPackageCode, c.OwnerUserId,
                    ou.FullName AS OwnerName, c.WorkflowInstanceId, c.Note, c.Status, {RowVersionB64("c.RowVersion")} AS RowVersion, c.CreatedAt, c.CreatedBy,
-                   ISNULL((SELECT SUM(e.Amount) FROM fin.ProjectLedger e WHERE e.TenantId = c.TenantId AND e.Stage = N'COMMITTED'
+                   ISNULL((SELECT SUM(ISNULL(e.FxAmount, e.Amount)) FROM fin.ProjectLedger e WHERE e.TenantId = c.TenantId AND e.Stage = N'COMMITTED'
                            AND ((e.SourceType = N'CONTRACT' AND e.SourceId = c.Id)
                                 OR (e.SourceType = N'VARIATION' AND e.SourceId IN (SELECT v.Id FROM ctr.Variation v WHERE v.ContractId = c.Id)))), 0) AS LedgerCommitted,
                    c.IsFramework, c.FrameworkCeiling,

@@ -109,7 +109,7 @@ public sealed class AcceptanceRepository(IDbSession db) : RepositoryBase(db), IA
                    a.PartnerId, pt.PartnerName, a.WbsItemId, w.WbsName, a.PeriodFrom, a.PeriodTo, a.AcceptanceDate, a.IsInternal, a.TotalAmount,
                    a.WorkflowInstanceId, a.ApprovedAt, a.Status, {RowVersionB64("a.RowVersion")} AS RowVersion, a.CreatedAt, a.CreatedBy, u.FullName AS CreatedByName,
                    cl.ClaimId, cl.ClaimNo,
-                   ISNULL((SELECT SUM(e.Amount) FROM fin.ProjectLedger e WHERE e.TenantId = a.TenantId AND e.SourceType = N'ACCEPTANCE' AND e.SourceId = a.Id), 0) AS LedgerIncurred
+                   ISNULL((SELECT SUM(ISNULL(e.FxAmount, e.Amount)) FROM fin.ProjectLedger e WHERE e.TenantId = a.TenantId AND e.SourceType = N'ACCEPTANCE' AND e.SourceId = a.Id), 0) AS LedgerIncurred
             FROM acp.Acceptance a JOIN prj.Project p ON p.Id = a.ProjectId LEFT JOIN ctr.Contract c ON c.Id = a.ContractId
             LEFT JOIN core.Partner pt ON pt.Id = a.PartnerId LEFT JOIN prj.WbsItem w ON w.Id = a.WbsItemId LEFT JOIN core.AppUser u ON u.Id = a.CreatedBy
             {ClaimLink}
