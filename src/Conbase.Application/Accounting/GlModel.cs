@@ -65,7 +65,7 @@ public static class GlRoles
 
     /// <summary>Accounts the period-end closing (V054) uses. Not needed for automatic posting, so a company can post before mapping them.</summary>
     public const string Cogs = "COGS", PlResult = "PL_RESULT", RetainedCurrent = "RETAINED_CURRENT", RetainedPrior = "RETAINED_PRIOR",
-        CitExpense = "CIT_EXPENSE", CitPayable = "CIT_PAYABLE", InterestExpense = "INTEREST_EXPENSE";
+        CitExpense = "CIT_EXPENSE", CitPayable = "CIT_PAYABLE", InterestExpense = "INTEREST_EXPENSE", FxGain = "FX_GAIN", FxLoss = "FX_LOSS";
 
     public static readonly IReadOnlyList<Def> Closing =
     [
@@ -76,6 +76,8 @@ public static class GlRoles
         new(RetainedCurrent, "Lợi nhuận sau thuế chưa phân phối năm nay", "4212"),
         new(RetainedPrior, "Lợi nhuận sau thuế chưa phân phối lũy kế đến cuối năm trước", "4211"),
         new(InterestExpense, "Chi phí lãi vay (chỉ tiêu 23 của B02-DN) – tài khoản chi tiết của 635", "6351"),
+        new(FxGain, "Lãi chênh lệch tỷ giá (đánh giá lại số dư ngoại tệ cuối kỳ)", "515"),
+        new(FxLoss, "Lỗ chênh lệch tỷ giá (đánh giá lại số dư ngoại tệ cuối kỳ)", "6352"),
     ];
 
     /// <summary>Posting roles then closing roles: everything the role mapping screen shows and accepts.</summary>
@@ -142,7 +144,7 @@ public static class GlChart
         new("623", "Chi phí sử dụng máy thi công", D, TrackProject: true),
         new("627", "Chi phí sản xuất chung", D, TrackProject: true),
         new("632", "Giá vốn hàng bán", D, TrackProject: true),
-        new("635", "Chi phí tài chính", D), new("6351", "Chi phí lãi vay", D), new("6358", "Chi phí tài chính khác", D),
+        new("635", "Chi phí tài chính", D), new("6351", "Chi phí lãi vay", D), new("6352", "Lỗ chênh lệch tỷ giá", D), new("6358", "Chi phí tài chính khác", D),
         new("641", "Chi phí bán hàng", D),
         new("642", "Chi phí quản lý doanh nghiệp", D), new("6421", "Chi phí nhân viên quản lý", D), new("6422", "Chi phí vật liệu quản lý", D),
         new("6423", "Chi phí đồ dùng văn phòng", D), new("6424", "Chi phí khấu hao TSCĐ", D), new("6425", "Thuế, phí và lệ phí", D),
@@ -196,12 +198,18 @@ public static class GlSource
 
 public static class GlIssueCode
 {
-    public const string RoleMissing = "ROLE_MISSING", Unbalanced = "UNBALANCED", PeriodClosed = "PERIOD_CLOSED", Foreign = "FX_NOT_SUPPORTED";
+    public const string RoleMissing = "ROLE_MISSING", Unbalanced = "UNBALANCED", PeriodClosed = "PERIOD_CLOSED", Foreign = "FX_NOT_SUPPORTED",
+        RateMissing = "FX_RATE_MISSING";
 }
 
-/// <summary>One side of a document's entry, signed: amount &gt; 0 is a debit, &lt; 0 a credit. Rows of one (type, id, key) form one entry.</summary>
+/// <summary>
+/// One side of a document's entry, signed: amount &gt; 0 is a debit, &lt; 0 a credit. Rows of one (type, id, key) form one entry.
+/// <see cref="CurrencyId"/> (V057): the document's currency when it is not the base currency – the amount is then in that currency and is converted
+/// at the company's rate. <see cref="Foreign"/>: a foreign-currency document the rules cannot convert (stock valued in a foreign currency, a transfer
+/// between accounts in different currencies) – reported, never posted.
+/// </summary>
 public sealed record GlSourceLine(string SourceType, long SourceId, string SourceKey, DateOnly EntryDate, string? SourceNo, string Description, string Role,
-    decimal Amount, long? PartnerId, long? ProjectId, long? BankAccountId, bool Foreign);
+    decimal Amount, long? PartnerId, long? ProjectId, long? BankAccountId, bool Foreign, long? CurrencyId = null);
 
 /// <summary>An automatic entry whose document was cancelled / voided / replaced afterwards and that has no reversal yet.</summary>
 public sealed record GlReversible(long EntryId, string SourceType, long SourceId, string SourceKey, DateOnly EntryDate, string? SourceNo, string Description,
@@ -215,8 +223,13 @@ public sealed record GlEntryState(string Kind, bool Reversed, DateOnly EntryDate
 
 public sealed record GlAccountRef(long Id, string Code, string Name, bool IsPostable, bool IsActive, bool TrackPartner, bool TrackProject);
 
+/// <summary>A journal line. CurrencyId / FxAmount (V057): the original-currency amount, signed (debit &gt; 0), on monetary accounts of foreign documents.</summary>
 public sealed record GlDraftLine(long AccountId, string AccountCode, decimal Debit, decimal Credit, long? PartnerId, long? ProjectId, long? BankAccountId,
-    string? Description);
+    string? Description, long? CurrencyId = null, decimal? FxAmount = null)
+{
+    /// <summary>The same line on the other side (reversal / cancellation): amounts and the foreign amount change sign.</summary>
+    public GlDraftLine Swapped() => this with { Debit = Credit, Credit = Debit, FxAmount = -FxAmount };
+}
 
 public sealed record GlDraft(string? SourceType, long? SourceId, string? SourceKey, DateOnly EntryDate, string? SourceNo, string Description, string Kind,
     long? ReversesId, IReadOnlyList<GlDraftLine> Lines)
@@ -229,7 +242,8 @@ public sealed record GlIssue(string SourceType, long SourceId, string SourceKey,
 /// <summary>Pure rule application: groups source rows into entries, resolves roles to accounts, checks balance. No I/O – unit tested.</summary>
 public static class GlPostingRules
 {
-    public static (List<GlDraft> Drafts, List<GlIssue> Issues) Build(IEnumerable<GlSourceLine> rows, IReadOnlyDictionary<string, GlAccountRef> roles)
+    public static (List<GlDraft> Drafts, List<GlIssue> Issues) Build(IEnumerable<GlSourceLine> rows, IReadOnlyDictionary<string, GlAccountRef> roles,
+        GlFxRates? fx = null)
     {
         var drafts = new List<GlDraft>();
         var issues = new List<GlIssue>();
@@ -241,13 +255,40 @@ public static class GlPostingRules
             GlIssue Issue(string code, string msg) => new(g.Key.SourceType, g.Key.SourceId, g.Key.SourceKey, head.SourceNo, head.EntryDate, code, msg);
             if (lines.Any(l => l.Foreign))
             {
-                issues.Add(Issue(GlIssueCode.Foreign, "Chứng từ bằng ngoại tệ chưa có tỷ giá – kế toán hạch toán thủ công bằng bút toán quy đổi VND."));
+                issues.Add(Issue(GlIssueCode.Foreign, "Chứng từ ngoại tệ không quy đổi tự động được (phiếu kho theo đơn mua ngoại tệ, chuyển tiền giữa hai tài khoản "
+                    + "khác loại tiền) – kế toán hạch toán thủ công bằng bút toán quy đổi VND."));
                 continue;
             }
             if (lines.Sum(l => l.Amount) != 0)
             {
                 issues.Add(Issue(GlIssueCode.Unbalanced, $"Bút toán không cân: chênh lệch {lines.Sum(l => l.Amount):N0}."));
                 continue;
+            }
+            // Foreign-currency document: every amount × the rate of the document date; the monetary lines keep the original amount.
+            var fxAmounts = new Dictionary<object, decimal>(ReferenceEqualityComparer.Instance);
+            if (lines.FirstOrDefault(l => l.CurrencyId is not null)?.CurrencyId is { } currency)
+            {
+                if (lines.Any(l => l.CurrencyId is { } c && c != currency))
+                {
+                    issues.Add(Issue(GlIssueCode.Foreign, "Chứng từ có nhiều loại ngoại tệ – kế toán hạch toán thủ công."));
+                    continue;
+                }
+                var rate = fx?.Rate(currency, head.EntryDate);
+                if (rate is null)
+                {
+                    issues.Add(Issue(GlIssueCode.RateMissing, $"Chưa có tỷ giá {fx?.Code(currency) ?? "ngoại tệ"} trong {GlFxRates.MaxAgeDays} ngày đến "
+                        + $"{head.EntryDate:dd/MM/yyyy} – nhập ở Sổ cái → Tỷ giá rồi định khoản lại."));
+                    continue;
+                }
+                var converted = GlFxRates.Convert(lines.Select(l => l.Amount).ToList(), rate.Value, lines.Select(l => GlFxRates.IsMonetary(l.Role)).ToList());
+                for (var i = 0; i < lines.Count; i++)
+                {
+                    var vnd = lines[i] with { Amount = converted[i] };
+                    if (GlFxRates.IsMonetary(lines[i].Role)) fxAmounts[vnd] = lines[i].Amount;
+                    lines[i] = vnd;
+                }
+                lines = lines.Where(l => l.Amount != 0).ToList();
+                if (lines.Count == 0) continue;
             }
             var missing = lines.Select(l => l.Role).Distinct().Where(r => !roles.TryGetValue(r, out var a) || !a.IsPostable || !a.IsActive).ToList();
             if (missing.Count > 0)
@@ -257,7 +298,8 @@ public static class GlPostingRules
             }
             var draftLines = lines
                 .Select(l => new GlDraftLine(roles[l.Role].Id, roles[l.Role].Code, l.Amount > 0 ? l.Amount : 0, l.Amount < 0 ? -l.Amount : 0,
-                    l.PartnerId, roles[l.Role].TrackProject || l.ProjectId is not null ? l.ProjectId : null, l.BankAccountId, null))
+                    l.PartnerId, roles[l.Role].TrackProject || l.ProjectId is not null ? l.ProjectId : null, l.BankAccountId, null,
+                    fxAmounts.ContainsKey(l) ? l.CurrencyId : null, fxAmounts.TryGetValue(l, out var fa) ? fa : null))
                 .OrderByDescending(l => l.Debit > 0).ToList();
             drafts.Add(new GlDraft(g.Key.SourceType, g.Key.SourceId, g.Key.SourceKey, head.EntryDate, head.SourceNo, head.Description, GlKind.Auto, null, draftLines));
         }
@@ -268,7 +310,7 @@ public static class GlPostingRules
     public static GlDraft Reverse(GlReversible r, IReadOnlyList<GlDraftLine> original) =>
         new(r.SourceType, r.SourceId, ReversalKey(r.SourceKey), r.CancelDate < r.EntryDate ? r.EntryDate : r.CancelDate, r.SourceNo,
             Clip("Hủy: " + r.Description, 500), GlKind.Reversal, r.EntryId,
-            original.Select(l => l with { Debit = l.Credit, Credit = l.Debit }).OrderByDescending(l => l.Debit > 0).ToList());
+            original.Select(l => l.Swapped()).OrderByDescending(l => l.Debit > 0).ToList());
 
     public static string ReversalKey(string key) => Clip("X" + key, 20);
 
@@ -336,7 +378,8 @@ public sealed record GlEntryListItem(long Id, string EntryNo, DateOnly EntryDate
     string Description, decimal TotalAmount, bool Reversed, string? Accounts);
 
 public sealed record GlLineDto(long Id, int LineNo, long AccountId, string AccountCode, string AccountName, decimal Debit, decimal Credit, long? PartnerId,
-    string? PartnerName, long? ProjectId, string? ProjectCode, long? BankAccountId, string? BankAccountCode, string? Description);
+    string? PartnerName, long? ProjectId, string? ProjectCode, long? BankAccountId, string? BankAccountCode, string? Description, string? CurrencyCode,
+    decimal? FxAmount);
 
 public sealed record GlEntryDetail(long Id, string EntryNo, DateOnly EntryDate, string Kind, string? SourceType, long? SourceId, string? SourceKey,
     string? SourceNo, string Description, decimal TotalAmount, long? ReversesId, string? ReversesNo, long? ReversedById, string? ReversedByNo,
@@ -346,8 +389,10 @@ public sealed record GlEntryDetail(long Id, string EntryNo, DateOnly EntryDate, 
     public bool CanReverse { get; init; }
 }
 
+/// <summary>A manual line. CurrencyCode / FxAmount (V057, optional): the original-currency amount (positive, same side as the VND amount) of a monetary
+/// line in foreign currency – e.g. the opening balance of a USD account – so the period-end revaluation includes it.</summary>
 public sealed record GlLineInput(long AccountId, decimal Debit, decimal Credit, long? PartnerId = null, long? ProjectId = null, long? BankAccountId = null,
-    string? Description = null);
+    string? Description = null, string? CurrencyCode = null, decimal? FxAmount = null);
 
 public sealed record GlEntryInput(DateOnly? EntryDate, string? Kind, string? Description, IReadOnlyList<GlLineInput>? Lines);
 
@@ -373,7 +418,8 @@ public sealed record GlAccountLedger(string AccountCode, string AccountName, Dat
 public sealed record GlOpeningSuggestion(DateOnly AsOf, IReadOnlyList<GlLineInput> Lines, string Note);
 
 /// <summary>Balance of a role's account, all time, split by bank account where the line carries one.</summary>
-public sealed record GlBalanceRow(long AccountId, long? BankAccountId, decimal Debit, decimal Credit);
+/// <summary>Turnover per account and bank account; FxAmount: the original-currency net of the lines that carry one (V057).</summary>
+public sealed record GlBalanceRow(long AccountId, long? BankAccountId, decimal Debit, decimal Credit, decimal FxAmount = 0);
 
 public sealed record GlSubledger(decimal OpenReceivables, decimal OpenPayables, decimal StockValue, decimal ProjectCost, decimal ProjectRevenue)
 {
@@ -386,9 +432,9 @@ public sealed record GlDebtParts(decimal ArRetention, decimal ArRetentionRelease
     decimal ApAdvance, decimal ApOther);
 
 /// <summary>Per bank / cash account: transactions before the start date and the opening / manual entries posted to it.</summary>
-public sealed record GlBankParts(long BankAccountId, decimal BeforeStart, decimal ManualEntries);
+public sealed record GlBankParts(long BankAccountId, decimal BeforeStart, decimal ManualEntries, decimal ManualFx = 0);
 
 public sealed record GlBankBalance(long BankAccountId, string AccountCode, string AccountType, bool Foreign, decimal Balance, DateOnly OpeningDate,
-    decimal OpeningBalance);
+    decimal OpeningBalance, long CurrencyId = 0);
 
 public sealed record GlEnabledCompany(long TenantId, long CompanyId);

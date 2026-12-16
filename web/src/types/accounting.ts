@@ -33,13 +33,19 @@ export interface GlEntryListItem {
 export interface GlLineDto {
   id: number; lineNo: number; accountId: number; accountCode: string; accountName: string; debit: number; credit: number; partnerId: number | null; partnerName: string | null;
   projectId: number | null; projectCode: string | null; bankAccountId: number | null; bankAccountCode: string | null; description: string | null;
+  /** V057: original-currency amount (signed, debit > 0) of a foreign-currency monetary line. */
+  currencyCode: string | null; fxAmount: number | null;
 }
 export interface GlEntryDetail {
   id: number; entryNo: string; entryDate: string; kind: string; sourceType: string | null; sourceId: number | null; sourceKey: string | null; sourceNo: string | null;
   description: string; totalAmount: number; reversesId: number | null; reversesNo: string | null; reversedById: number | null; reversedByNo: string | null;
   createdAt: string; createdByName: string | null; lines: GlLineDto[]; canReverse: boolean;
 }
-export interface GlLineInput { accountId: number; debit: number; credit: number; partnerId?: number | null; projectId?: number | null; bankAccountId?: number | null; description?: string | null }
+export interface GlLineInput {
+  accountId: number; debit: number; credit: number; partnerId?: number | null; projectId?: number | null; bankAccountId?: number | null; description?: string | null;
+  /** V057: foreign currency and its positive amount (same side as the VND amount), e.g. the opening balance of a USD account. */
+  currencyCode?: string | null; fxAmount?: number | null;
+}
 export interface GlEntryInput { entryDate: string | null; kind: string; description: string; lines: GlLineInput[] }
 export interface GlTrialRow {
   code: string; name: string; level: number; isPostable: boolean; openingDebit: number; openingCredit: number; periodDebit: number; periodCredit: number;
@@ -61,11 +67,15 @@ export interface GlCogsInput { projectId: number; amount: number }
 export interface GlClosingInput {
   from?: string | null; to: string; cogs?: GlCogsInput[] | null; vatOffset: boolean; citAmount?: number | null; carryForward: boolean; note?: string | null;
   confirm?: boolean;
+  /** V057: revalue foreign-currency balances at the closing-date rate (default true). */
+  revalue?: boolean;
 }
 export interface GlClosingDto {
   id: number; periodFrom: string; periodTo: string; cogsAmount: number; vatOffsetAmount: number; citAmount: number; profitBeforeTax: number; netProfit: number;
   carryForward: boolean; entryCount: number; status: 'POSTED' | 'CANCELLED'; note: string | null; createdAt: string; createdByName: string | null;
   cancelledAt: string | null; cancelledByName: string | null; cancelReason: string | null; canCancel: boolean;
+  /** V057: net exchange difference posted (gain > 0, loss < 0). */
+  fxDiffAmount: number;
 }
 export interface GlClosingProject { projectId: number; projectCode: string; projectName: string; wipBalance: number; revenueInPeriod: number; suggested: number; amount: number }
 export interface GlDraftLineView { accountCode: string; accountName: string; debit: number; credit: number; projectCode: string | null; description: string | null }
@@ -73,6 +83,7 @@ export interface GlDraftView { step: string; entryDate: string; description: str
 export interface GlClosingPreview {
   from: string; to: string; lastClosingTo: string | null; projects: GlClosingProject[]; cogs: number; vatIn: number; vatOut: number; vatOffset: number;
   profitBeforeTax: number; suggestedCit: number; cit: number; netProfit: number; canCarryForward: boolean; entries: GlDraftView[]; warnings: string[]; blockers: string[];
+  fxDifference: number;
 }
 export interface GlStatementLine { code: string; name: string; level: number; bold: boolean; current: number; previous: number; source: string | null }
 export interface GlStatementCheck { label: string; ok: boolean; detail: string }
@@ -128,3 +139,15 @@ export interface TaxReturnCreateInput {
   values?: Record<string, number | null>; note?: string | null;
 }
 export interface TaxReturnUpdateInput { taxRate?: number | null; values?: Record<string, number | null>; note?: string | null; rowVersion?: string | null }
+
+// ---- V057 foreign currency
+export interface GlCurrencyDto { id: number; code: string; name: string; isBase: boolean }
+export interface GlRateDto { id: number; currencyId: number; currencyCode: string; rateDate: string; rate: number; note: string | null; updatedAt: string; updatedByName: string | null }
+export interface GlRateInput { currencyCode: string; rateDate: string; rate: number; note?: string | null }
+export interface GlFxBalance {
+  accountCode: string; partnerName: string | null; bankAccountCode: string | null; currencyCode: string; fxBalance: number; vndBalance: number;
+  rate: number | null; rateDate: string | null; revalued: number | null; difference: number | null;
+}
+export interface GlFxView {
+  asOf: string; baseCurrency: string; maxRateAgeDays: number; currencies: GlCurrencyDto[]; rates: GlRateDto[]; balances: GlFxBalance[]; canManage: boolean;
+}

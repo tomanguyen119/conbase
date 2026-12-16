@@ -1,4 +1,4 @@
-import { BookOpenCheck, FileBarChart, Library, Repeat, Settings2, ClipboardX, Zap, BookOpen, SlidersHorizontal, Calculator, Forklift, Package, Wrench, Compass, Radar, AppWindow, Activity, Scale, Leaf, Building, CalendarCheck, GitBranch, UserCheck, UsersRound, BarChart3, Bot, BotMessageSquare, Cpu, LayoutGrid, Sparkles, Banknote, CalendarRange, ClipboardSignature, HandCoins, Landmark, Receipt, Wallet, Bell, Boxes, ClipboardCheck, ArrowLeftRight, Warehouse, Tractor, Building2, CheckSquare, FileSearch, FileSignature, FileText, ClipboardList, ShoppingCart, Network, FolderKanban, Gavel, LayoutDashboard, ScrollText, Shield, ShieldCheck, Target, Truck, Users, type LucideIcon , ShieldAlert } from 'lucide-react';
+import { BookOpenCheck, Coins, FileBarChart, Library, Repeat, Settings2, ClipboardX, Zap, BookOpen, SlidersHorizontal, Calculator, Forklift, Package, Wrench, Compass, Radar, AppWindow, Activity, Scale, Leaf, Building, CalendarCheck, GitBranch, UserCheck, UsersRound, BarChart3, Bot, BotMessageSquare, Cpu, LayoutGrid, Sparkles, Banknote, CalendarRange, ClipboardSignature, HandCoins, Landmark, Receipt, Wallet, Bell, Boxes, ClipboardCheck, ArrowLeftRight, Warehouse, Tractor, Building2, CheckSquare, FileSearch, FileSignature, FileText, ClipboardList, ShoppingCart, Network, FolderKanban, Gavel, LayoutDashboard, ScrollText, Shield, ShieldCheck, Target, Truck, Users, type LucideIcon , ShieldAlert } from 'lucide-react';
 import { P } from '../types/permissions';
 
 export interface NavItem { to: string; label: string; icon: LucideIcon; perms?: string[]; end?: boolean; keywords?: string }
@@ -86,6 +86,7 @@ export const navGroups: NavGroup[] = [
     { to: '/gl/closing', label: 'Kết chuyển cuối kỳ', icon: Repeat, perms: [P.fin.glView], keywords: 'ket chuyen gia von 632 911 421 thue tndn khau tru gtgt lai lo' },
     { to: '/gl/statements', label: 'Báo cáo tài chính', icon: FileBarChart, perms: [P.fin.glView], keywords: 'bctc b01 b02 b03 bang can doi ke toan tinh hinh tai chinh ket qua kinh doanh luu chuyen tien te' },
     { to: '/gl/tax-returns', label: 'Tờ khai thuế', icon: FileText, perms: [P.fin.glView], keywords: 'to khai thue gtgt 01/gtgt tndn tam nop quyet toan 03/tndn htkk ke khai' },
+    { to: '/gl/fx', label: 'Tỷ giá & ngoại tệ', icon: Coins, perms: [P.fin.glView], keywords: 'ty gia ngoai te usd eur danh gia lai chenh lech ty gia 413 515 635 1122' },
     { to: '/gl/setup', label: 'Thiết lập kế toán', icon: Settings2, perms: [P.fin.glView], keywords: 'he thong tai khoan tt99 dinh khoan tu dong doi chieu so cai' },
   ] },
   { key: 'insight', label: 'Phân tích & AI', icon: BarChart3, items: [

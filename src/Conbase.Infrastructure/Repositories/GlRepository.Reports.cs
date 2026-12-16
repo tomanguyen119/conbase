@@ -33,8 +33,9 @@ public sealed partial class GlRepository
 
     public async Task<IReadOnlyList<GlEntryLine>> CashEntryLinesAsync(long tenantId, long companyId, DateOnly from, DateOnly to) =>
         (await QueryAsync<GlEntryLine>($"""
-            SELECT l.EntryId, a.Code, l.Debit, l.Credit
-            FROM gl.JournalLine l JOIN gl.Account a ON a.Id = l.AccountId
+            SELECT l.EntryId, a.Code, l.Debit, l.Credit,
+                   CAST(CASE WHEN je.SourceType = N'{GlSource.Closing}' AND je.SourceKey IN (N'{GlClosingRules.StepFx}', N'X{GlClosingRules.StepFx}') THEN 1 ELSE 0 END AS bit) AS Fx
+            FROM gl.JournalLine l JOIN gl.Account a ON a.Id = l.AccountId JOIN gl.JournalEntry je ON je.Id = l.EntryId
             WHERE l.EntryId IN (SELECT e.Id FROM gl.JournalEntry e JOIN gl.JournalLine cl ON cl.EntryId = e.Id JOIN gl.Account a ON a.Id = cl.AccountId
                                 WHERE e.TenantId = @tenantId AND e.CompanyId = @companyId AND e.EntryDate BETWEEN @from AND @to AND e.Kind <> N'OPENING'
                                   AND {CashPredicate})
@@ -75,7 +76,7 @@ public sealed partial class GlRepository
 
     private const string ClosingSelect = """
         SELECT c.Id, c.PeriodFrom, c.PeriodTo, c.CogsAmount, c.VatOffsetAmount, c.CitAmount, c.ProfitBeforeTax, c.NetProfit, c.CarryForward, c.EntryCount, c.Status,
-               c.Note, c.CreatedAt, u.FullName AS CreatedByName, c.CancelledAt, x.FullName AS CancelledByName, c.CancelReason
+               c.Note, c.CreatedAt, u.FullName AS CreatedByName, c.CancelledAt, x.FullName AS CancelledByName, c.CancelReason, c.FxDiffAmount
         FROM gl.Closing c LEFT JOIN core.AppUser u ON u.Id = c.CreatedBy LEFT JOIN core.AppUser x ON x.Id = c.CancelledBy
         """;
 
@@ -102,10 +103,12 @@ public sealed partial class GlRepository
 
     public Task<long> InsertClosingAsync(long tenantId, long companyId, DateOnly from, DateOnly to, GlClosingPlan plan, bool carryForward, string? note, long userId) =>
         ScalarAsync<long>("""
-            INSERT gl.Closing(TenantId, CompanyId, PeriodFrom, PeriodTo, CogsAmount, VatOffsetAmount, CitAmount, ProfitBeforeTax, NetProfit, CarryForward, Note, CreatedBy)
+            INSERT gl.Closing(TenantId, CompanyId, PeriodFrom, PeriodTo, CogsAmount, VatOffsetAmount, CitAmount, ProfitBeforeTax, NetProfit, CarryForward, Note, CreatedBy,
+                              FxDiffAmount)
             OUTPUT inserted.Id
-            VALUES (@tenantId, @companyId, @from, @to, @Cogs, @VatOffset, @Cit, @ProfitBeforeTax, @NetProfit, @carryForward, @note, NULLIF(@userId, 0))
-            """, new { tenantId, companyId, from, to, plan.Cogs, plan.VatOffset, plan.Cit, plan.ProfitBeforeTax, plan.NetProfit, carryForward, note, userId });
+            VALUES (@tenantId, @companyId, @from, @to, @Cogs, @VatOffset, @Cit, @ProfitBeforeTax, @NetProfit, @carryForward, @note, NULLIF(@userId, 0), @FxDifference)
+            """, new { tenantId, companyId, from, to, plan.Cogs, plan.VatOffset, plan.Cit, plan.ProfitBeforeTax, plan.NetProfit, carryForward, note, userId,
+            plan.FxDifference });
 
     public Task SetClosingEntryCountAsync(long closingId, int count) =>
         ExecAsync("UPDATE gl.Closing SET EntryCount = @count WHERE Id = @closingId", new { closingId, count });

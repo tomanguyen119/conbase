@@ -2,7 +2,7 @@ import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
 import type {
   GlAccountDto, GlAccountInput, GlAccountLedger, GlEntryDetail, GlEntryInput, GlEntryListItem, GlIssueDto, GlOpeningSuggestion, GlPreview, GlReconItem,
-  GlClosingDto, GlClosingInput, GlClosingPreview, GlRoleDto, GlRoleInput, GlRunDto, GlSettingDto, GlReclassInput, GlReclassView, GlStatement, GlTrialBalance, TaxReturnCreateInput,
+  GlClosingDto, GlClosingInput, GlClosingPreview, GlFxView, GlRateDto, GlRateInput, GlRoleDto, GlRoleInput, GlRunDto, GlSettingDto, GlReclassInput, GlReclassView, GlStatement, GlTrialBalance, TaxReturnCreateInput,
   TaxReturnDetail, TaxReturnDto, TaxReturnUpdateInput,
 } from '../types/accounting';
 
@@ -40,6 +40,10 @@ export const glApi = {
   saveReclass: (i: GlReclassInput) => http.put<GlReclassView>('/api/gl/statements/b01/reclass', i),
   incomeStatement: (from: string, to: string) => http.get<GlStatement>('/api/gl/statements/b02', { from, to }),
   cashFlow: (from: string, to: string) => http.get<GlStatement>('/api/gl/statements/b03', { from, to }),
+  // V057: exchange rates (fin.gl.manage to change) and the ledger's foreign-currency balances
+  fx: (asOf?: string | null, currency?: string | null) => http.get<GlFxView>('/api/gl/fx', { asOf: asOf || undefined, currency: currency || undefined }),
+  saveRate: (i: GlRateInput) => http.put<GlRateDto>('/api/gl/fx/rates', i),
+  deleteRate: (id: number) => http.del<boolean>(`/api/gl/fx/rates/${id}`),
 };
 
 export const taxApi = {

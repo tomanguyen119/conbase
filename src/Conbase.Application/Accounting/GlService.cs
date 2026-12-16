@@ -81,6 +81,17 @@ public interface IGlRepository
     Task SetClosingEntryCountAsync(long closingId, int count);
     Task<int> CancelClosingAsync(long tenantId, long companyId, long id, string reason, long userId);
     Task<IReadOnlyList<GlReversible>> ClosingEntriesAsync(long tenantId, long companyId, long closingId);
+
+    // ---- foreign currency (V057)
+    Task<IReadOnlyList<GlRate>> RatesAsync(long tenantId, long companyId);
+    Task<IReadOnlyList<GlCurrencyDto>> CurrenciesAsync(long companyId);
+    Task<IReadOnlyList<GlRateDto>> RateListAsync(long tenantId, long companyId, long? currencyId, int take);
+    Task<GlRateDto?> RateAsync(long tenantId, long companyId, long id);
+    Task<long> UpsertRateAsync(long tenantId, long companyId, long currencyId, DateOnly rateDate, decimal rate, string? note, long userId);
+    Task<int> DeleteRateAsync(long tenantId, long companyId, long id);
+    Task<IReadOnlyList<GlFxUnit>> FxUnitsAsync(long tenantId, long companyId, DateOnly asOf);
+    Task<IReadOnlyDictionary<long, string>> PartnerNamesAsync(long tenantId, IReadOnlyCollection<long> ids);
+    Task<IReadOnlyDictionary<long, string>> BankCodesAsync(long tenantId, long companyId);
 }
 
 /// <summary>
@@ -250,7 +261,8 @@ public sealed partial class GlService(IGlRepository repo, IAuthorizationService 
     private async Task<Plan> PlanAsync(DateOnly start, IReadOnlyDictionary<string, GlAccountRef> roles, bool allowClosed, bool includePendingReversals)
     {
         var rows = await repo.SourceLinesAsync(me.TenantId, me.CompanyId, start);
-        var (drafts, issues) = GlPostingRules.Build(rows, roles);
+        var fx = rows.Any(r => r.CurrencyId is not null) ? await FxRatesAsync() : null;
+        var (drafts, issues) = GlPostingRules.Build(rows, roles, fx);
         var closed = allowClosed ? [] : await repo.ClosedPeriodsAsync(me.TenantId, me.CompanyId);
         var skipped = 0;
         var ok = new List<GlDraft>();
@@ -458,7 +470,7 @@ public sealed partial class GlService(IGlRepository repo, IAuthorizationService 
         DateOnly? start)
     {
         var rows = (await repo.BalancesAsync(me.TenantId, me.CompanyId)).ToList();
-        rows.AddRange(extra.SelectMany(d => d.Lines).Select(l => new GlBalanceRow(l.AccountId, l.BankAccountId, l.Debit, l.Credit)));
+        rows.AddRange(extra.SelectMany(d => d.Lines).Select(l => new GlBalanceRow(l.AccountId, l.BankAccountId, l.Debit, l.Credit, l.FxAmount ?? 0)));
         var sub = await repo.SubledgerAsync(me.TenantId, me.CompanyId);
         HashSet<long> Accounts(params string[] r) => r.Where(roles.ContainsKey).Select(x => roles[x].Id).ToHashSet();
         decimal Net(HashSet<long> ids, long? bank = null) =>
@@ -471,13 +483,28 @@ public sealed partial class GlService(IGlRepository repo, IAuthorizationService 
         foreach (var b in sub.Banks)
         {
             var bp = bankParts.GetValueOrDefault(b.BankAccountId);
+            if (b.Foreign)
+            {
+                // V057: a foreign-currency account is compared in its own currency (the ledger keeps the original amount of every automatic line);
+                // its VND value is original amount × booking rate, revalued at each period-end closing.
+                var fxLedger = rows.Where(r => money.Contains(r.AccountId) && r.BankAccountId == b.BankAccountId).Sum(r => r.FxAmount);
+                items.Add(new GlReconItem("BANK:" + b.BankAccountId, (b.AccountType == "CASH" ? "Quỹ " : "Tài khoản ") + b.AccountCode + " (nguyên tệ)", b.Balance,
+                    fxLedger,
+                    $"Tài khoản ngoại tệ – đối chiếu theo nguyên tệ; số tiền VND trên sổ cái là {Net(money, b.BankAccountId):N0} (theo tỷ giá ghi sổ, đánh giá lại khi kết chuyển "
+                    + "cuối kỳ). Số dư đầu và giao dịch trước ngày bắt đầu ghi sổ cần bút toán số dư đầu kỳ quy đổi VND.")
+                {
+                    Explained = Parts(
+                        ("Số dư đầu khai báo trên tài khoản", -b.OpeningBalance),
+                        ("Giao dịch trước ngày bắt đầu ghi sổ", -(bp?.BeforeStart ?? 0)),
+                        ("Nguyên tệ của bút toán số dư đầu kỳ / thủ công vào tài khoản này", bp?.ManualFx ?? 0)),
+                });
+                continue;
+            }
             items.Add(new GlReconItem("BANK:" + b.BankAccountId, (b.AccountType == "CASH" ? "Quỹ " : "Tài khoản ") + b.AccountCode, b.Balance,
                 Net(money, b.BankAccountId),
-                b.Foreign
-                    ? "Tài khoản ngoại tệ: chứng từ không tự định khoản (chưa có tỷ giá) – hạch toán thủ công theo VND."
-                    : $"Sổ tiền gồm số dư đầu {b.OpeningBalance:N0} ngày {b.OpeningDate:dd/MM/yyyy} và mọi giao dịch: nhập bút toán số dư đầu kỳ cho phần trước ngày bắt đầu ghi sổ.")
+                $"Sổ tiền gồm số dư đầu {b.OpeningBalance:N0} ngày {b.OpeningDate:dd/MM/yyyy} và mọi giao dịch: nhập bút toán số dư đầu kỳ cho phần trước ngày bắt đầu ghi sổ.")
             {
-                Explained = b.Foreign ? [] : Parts(
+                Explained = Parts(
                     ("Số dư đầu khai báo trên tài khoản", -b.OpeningBalance),
                     ("Giao dịch trước ngày bắt đầu ghi sổ", -(bp?.BeforeStart ?? 0)),
                     ("Bút toán số dư đầu kỳ / thủ công đã ghi vào tài khoản này", bp?.ManualEntries ?? 0)),
@@ -529,6 +556,24 @@ public sealed partial class GlService(IGlRepository repo, IAuthorizationService 
             if (roles.TryGetValue(b.AccountType == "CASH" ? GlRoles.Cash : GlRoles.Bank, out var acc))
                 lines.Add(new GlLineInput(acc.Id, b.Balance > 0 ? b.Balance : 0, b.Balance < 0 ? -b.Balance : 0, null, null, b.BankAccountId,
                     $"Số dư {b.AccountCode} đến {asOf:dd/MM/yyyy}"));
+        // V057: a foreign-currency account at the rate of that day (when entered), keeping its original amount.
+        var skippedFx = new List<string>();
+        if (banks.Any(b => b.Foreign && b.Balance != 0))
+        {
+            var fx = await FxRatesAsync();
+            foreach (var b in banks.Where(b => b.Foreign && b.Balance != 0))
+            {
+                if (fx.Rate(b.CurrencyId, asOf) is not { } rate || !roles.TryGetValue(b.AccountType == "CASH" ? GlRoles.CashFx : GlRoles.BankFx, out var acc))
+                {
+                    skippedFx.Add(b.AccountCode);
+                    continue;
+                }
+                var vnd = GlFxRates.Vnd(b.Balance, rate);
+                if (vnd == 0) continue;
+                lines.Add(new GlLineInput(acc.Id, vnd > 0 ? vnd : 0, vnd < 0 ? -vnd : 0, null, null, b.BankAccountId,
+                    $"Số dư {b.AccountCode} đến {asOf:dd/MM/yyyy}: {b.Balance:N2} {fx.Code(b.CurrencyId)} × {rate:N2}", fx.Code(b.CurrencyId), Math.Abs(b.Balance)));
+            }
+        }
         if (stock != 0 && roles.TryGetValue(GlRoles.Material, out var mat))
             lines.Add(new GlLineInput(mat.Id, stock > 0 ? stock : 0, stock < 0 ? -stock : 0, Description: $"Giá trị tồn kho đến {asOf:dd/MM/yyyy}"));
         var net = lines.Sum(l => l.Debit - l.Credit);
@@ -536,7 +581,8 @@ public sealed partial class GlService(IGlRepository repo, IAuthorizationService 
             lines.Add(new GlLineInput(off.Id, net < 0 ? -net : 0, net > 0 ? net : 0, Description: "Đối ứng tạm – kế toán thay bằng số dư thật của các tài khoản nguồn vốn, công nợ"));
         return new GlOpeningSuggestion(asOf, lines,
             "Gợi ý chỉ gồm tiền (theo sổ tiền) và tồn kho (theo sổ kho) đến hết ngày trước ngày bắt đầu ghi sổ. Công nợ, tài sản cố định, vốn, lợi nhuận… "
-            + "kế toán nhập theo bảng cân đối số phát sinh của hệ thống kế toán cũ. Ngoại tệ không gợi ý.");
+            + "kế toán nhập theo bảng cân đối số phát sinh của hệ thống kế toán cũ. Tài khoản ngoại tệ quy đổi theo tỷ giá ngày đó"
+            + (skippedFx.Count > 0 ? $" – chưa gợi ý {string.Join(", ", skippedFx)} (chưa có tỷ giá trong {GlFxRates.MaxAgeDays} ngày hoặc chưa gán tài khoản ngoại tệ)." : "."));
     }
 
     public async Task<GlEntryDetail> CreateEntryAsync(GlEntryInput input)
@@ -564,7 +610,7 @@ public sealed partial class GlService(IGlRepository repo, IAuthorizationService 
             var (newId, no) = await repo.InsertEntryAsync(me.TenantId, me.CompanyId,
                 new GlDraft(null, null, null, date, null, description, kind, null, lines), null, me.UserId);
             await audit.WriteAsync("CREATE", "gl.JournalEntry", newId, null,
-                new { no, kind, date, total = lines.Sum(l => l.Debit), lines = lines.Select(l => new { l.AccountCode, l.Debit, l.Credit }) });
+                new { no, kind, date, total = lines.Sum(l => l.Debit), lines = lines.Select(l => new { l.AccountCode, l.Debit, l.Credit, l.CurrencyId, l.FxAmount }) });
             return newId;
         });
         return await EntryAsync(id);
@@ -575,6 +621,7 @@ public sealed partial class GlService(IGlRepository repo, IAuthorizationService 
         if (input is null || input.Count < 2) throw ValidationException.For("lines", "Bút toán cần ít nhất 2 dòng (Nợ và Có).");
         if (input.Count > 200) throw ValidationException.For("lines", "Tối đa 200 dòng.");
         var accounts = (await repo.AccountsAsync(me.TenantId, me.CompanyId)).ToDictionary(a => a.Id);
+        var currencies = input.Any(l => !string.IsNullOrWhiteSpace(l.CurrencyCode)) ? await repo.CurrenciesAsync(me.CompanyId) : [];
         var lines = new List<GlDraftLine>();
         for (var i = 0; i < input.Count; i++)
         {
@@ -590,7 +637,20 @@ public sealed partial class GlService(IGlRepository repo, IAuthorizationService 
             if (l.ProjectId is { } pj && !await repo.ProjectOkAsync(me.TenantId, me.CompanyId, pj)) throw ValidationException.For(F("projectId"), "Dự án không tồn tại.");
             if (l.BankAccountId is { } b && !await repo.BankAccountOkAsync(me.TenantId, me.CompanyId, b))
                 throw ValidationException.For(F("bankAccountId"), "Tài khoản tiền không tồn tại.");
-            lines.Add(new GlDraftLine(a.Id, a.Code, l.Debit, l.Credit, l.PartnerId, l.ProjectId, l.BankAccountId, Clean(l.Description, 500)));
+            long? currencyId = null;
+            decimal? fxAmount = null;
+            if (!string.IsNullOrWhiteSpace(l.CurrencyCode))
+            {
+                var cur = currencies.FirstOrDefault(c => c.Code.Equals(l.CurrencyCode.Trim(), StringComparison.OrdinalIgnoreCase))
+                          ?? throw ValidationException.For(F("currencyCode"), "Loại tiền không hợp lệ.");
+                if (cur.IsBase) throw ValidationException.For(F("currencyCode"), "Dòng bằng đồng tiền hạch toán không ghi nguyên tệ.");
+                if (l.FxAmount is not { } fa || fa <= 0 || decimal.Round(fa, 4) != fa || fa > 999_999_999_999_999m)
+                    throw ValidationException.For(F("fxAmount"), "Nhập số nguyên tệ dương (tối đa 4 chữ số thập phân), cùng bên Nợ/Có với số tiền VND.");
+                currencyId = cur.Id;
+                fxAmount = l.Debit > 0 ? fa : -fa;
+            }
+            else if (l.FxAmount is not null) throw ValidationException.For(F("currencyCode"), "Chọn loại ngoại tệ của số nguyên tệ.");
+            lines.Add(new GlDraftLine(a.Id, a.Code, l.Debit, l.Credit, l.PartnerId, l.ProjectId, l.BankAccountId, Clean(l.Description, 500), currencyId, fxAmount));
         }
         if (lines.Sum(l => l.Debit) != lines.Sum(l => l.Credit))
             throw ValidationException.For("lines", $"Tổng Nợ {lines.Sum(l => l.Debit):N0} khác tổng Có {lines.Sum(l => l.Credit):N0}.");
@@ -616,8 +676,7 @@ public sealed partial class GlService(IGlRepository repo, IAuthorizationService 
             if (InClosed(date, await repo.ClosedPeriodsAsync(me.TenantId, me.CompanyId)))
                 throw new BusinessRuleException("PERIOD_CLOSED", $"Ngày {date:dd/MM/yyyy} thuộc kỳ kế toán đã khóa sổ.");
             var original = (await repo.EntryAsync(me.TenantId, me.CompanyId, id))!;
-            var lines = original.Lines.Select(l => new GlDraftLine(l.AccountId, l.AccountCode, l.Credit, l.Debit, l.PartnerId, l.ProjectId, l.BankAccountId, l.Description))
-                .ToList();
+            var lines = (await repo.EntryLinesAsync([id]))[id].Select(l => l.Swapped()).ToList();
             var (newId, no) = await repo.InsertEntryAsync(me.TenantId, me.CompanyId,
                 new GlDraft(null, null, null, date, original.EntryNo, GlPostingRules.Clip($"Hủy {original.EntryNo}: {reason}", 500), GlKind.Reversal, id, lines),
                 null, me.UserId);

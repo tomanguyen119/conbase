@@ -394,6 +394,16 @@ Mã lỗi: 422 `NOT_ALLOCATABLE`, `NO_ALLOCATION_BASIS` (không dự án nào c�
 | GET | `/api/gl/reports/account-ledger?accountId=&from=&to=&partnerId=&projectId=` – sổ cái / sổ chi tiết tài khoản (số dư đầu, từng dòng, lũy kế) | `fin.gl.view` |
 
 
+**Ngoại tệ (V057)**
+
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/gl/fx?asOf=&currency=` – `{asOf, baseCurrency, maxRateAgeDays (31), currencies[{id, code, name, isBase}], rates[{id, currencyCode, rateDate, rate, note, updatedAt, updatedByName}], balances[{accountCode, partnerName, bankAccountCode, currencyCode, fxBalance, vndBalance, rate, rateDate, revalued, difference}], canManage}` – số dư có gốc ngoại tệ trên sổ cái tại ngày và chênh lệch nếu đánh giá lại | `fin.gl.view` |
+| PUT | `/api/gl/fx/rates` `{currencyCode, rateDate, rate, note?}` – nhập / thay tỷ giá của ngày | `fin.gl.manage` |
+| DELETE | `/api/gl/fx/rates/{id}` – xóa tỷ giá (bút toán đã ghi không đổi) | `fin.gl.manage` |
+
+Thay đổi ở API có sẵn (không đổi đường dẫn): dòng bút toán (`GET /api/gl/entries/{id}`) có `currencyCode`, `fxAmount`; `POST /api/gl/entries` nhận `currencyCode`, `fxAmount` (dương, cùng bên Nợ / Có) trên dòng; gợi ý số dư đầu kỳ có tài khoản ngân hàng ngoại tệ (quy đổi theo tỷ giá ngày gợi ý); kết chuyển nhận `revalue` (mặc định `true`), xem trước có `fxDifference`, lần kết chuyển có `fxDiffAmount`; đối chiếu tài khoản ngân hàng ngoại tệ so theo nguyên tệ; B03 chỉ tiêu 61 lấy từ bút toán đánh giá lại tiền; mã cảnh báo mới `FX_RATE_MISSING`.
+
 **Hoàn thiện báo cáo và tờ khai (V056)**
 
 | Method | Đường dẫn | Quyền |

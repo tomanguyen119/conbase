@@ -7,7 +7,7 @@ public sealed record GlCompanyInfo(string CompanyName, string? TaxCode, string? 
 
 public sealed record GlClosingDto(long Id, DateOnly PeriodFrom, DateOnly PeriodTo, decimal CogsAmount, decimal VatOffsetAmount, decimal CitAmount,
     decimal ProfitBeforeTax, decimal NetProfit, bool CarryForward, int EntryCount, string Status, string? Note, DateTime CreatedAt, string? CreatedByName,
-    DateTime? CancelledAt, string? CancelledByName, string? CancelReason)
+    DateTime? CancelledAt, string? CancelledByName, string? CancelReason, decimal FxDiffAmount)
 {
     public bool CanCancel { get; init; }
 }
@@ -21,7 +21,11 @@ public sealed record GlDraftView(string Step, DateOnly EntryDate, string Descrip
 
 public sealed record GlClosingPreview(DateOnly From, DateOnly To, DateOnly? LastClosingTo, IReadOnlyList<GlClosingProject> Projects, decimal Cogs, decimal VatIn,
     decimal VatOut, decimal VatOffset, decimal ProfitBeforeTax, decimal SuggestedCit, decimal Cit, decimal NetProfit, bool CanCarryForward,
-    IReadOnlyList<GlDraftView> Entries, IReadOnlyList<string> Warnings, IReadOnlyList<string> Blockers);
+    IReadOnlyList<GlDraftView> Entries, IReadOnlyList<string> Warnings, IReadOnlyList<string> Blockers)
+{
+    /// <summary>Net exchange difference of the revaluation (V057): gain &gt; 0, loss &lt; 0.</summary>
+    public decimal FxDifference { get; init; }
+}
 
 public sealed record GlCancelClosingInput(string? Reason);
 
@@ -97,7 +101,24 @@ public sealed partial class GlService
             .OrderBy(p => p.ProjectCode, StringComparer.Ordinal).ToList();
 
         var blockers = new List<string>();
+        // Foreign-currency revaluation (V057): every currency with a balance needs a rate of the closing date (at most MaxAgeDays old).
+        GlFxRevaluation? fxPlan = null;
+        var fxUnits = input.Revalue ? await repo.FxUnitsAsync(me.TenantId, me.CompanyId, to) : [];
+        var fxRates = new Dictionary<long, decimal>();
+        if (fxUnits.Count > 0)
+        {
+            var rates = await FxRatesAsync();
+            var noRate = new List<string>();
+            foreach (var c in fxUnits.Select(u => u.CurrencyId).Distinct())
+                if (rates.Rate(c, to) is { } r) fxRates[c] = r;
+                else noRate.Add(rates.Code(c));
+            if (noRate.Count > 0)
+                blockers.Add($"Chưa có tỷ giá {string.Join(", ", noRate.OrderBy(x => x, StringComparer.Ordinal))} trong {GlFxRates.MaxAgeDays} ngày đến {to:dd/MM/yyyy} "
+                             + "để đánh giá lại số dư ngoại tệ: nhập ở Sổ cái → Tỷ giá (hoặc bỏ chọn “Đánh giá lại số dư ngoại tệ”).");
+        }
+        var fxNeedsRoles = fxUnits.Any(u => fxRates.TryGetValue(u.CurrencyId, out var r) && GlFxRates.Difference(u, r) != 0);
         var needed = new List<string> { GlRoles.PlResult, GlRoles.RetainedCurrent };
+        if (fxNeedsRoles) needed.AddRange([GlRoles.FxGain, GlRoles.FxLoss]);
         if (cogs.Count > 0) needed.Add(GlRoles.Cogs);
         if (input.VatOffset) needed.AddRange([GlRoles.VatIn, GlRoles.VatOut]);
         if (input.CitAmount is null or > 0) needed.AddRange([GlRoles.CitExpense, GlRoles.CitPayable]);
@@ -116,10 +137,11 @@ public sealed partial class GlService
                 ? $"Tài khoản chi phí sản xuất {string.Join(", ", production)} còn số dư nhưng chưa có tài khoản 154 chi tiết đang dùng để kết chuyển sang: mở tài khoản 154 hoặc gán vai trò chi phí dở dang."
                 : $"Tài khoản {string.Join(", ", production)} (phương pháp kiểm kê định kỳ) còn số dư: kết chuyển bằng bút toán thủ công trước khi kết chuyển cuối kỳ.");
 
+        if (fxNeedsRoles) fxPlan = new GlFxRevaluation(fxUnits, fxRates, roles[GlRoles.FxGain], roles[GlRoles.FxLoss]);
         GlClosingPlan plan;
         try
         {
-            plan = GlClosingRules.Build(to, $"KC {to:dd/MM/yyyy}", units, roles, wip, cogs, input.VatOffset, input.CitAmount, input.CarryForward, wipTarget);
+            plan = GlClosingRules.Build(to, $"KC {to:dd/MM/yyyy}", units, roles, wip, cogs, input.VatOffset, input.CitAmount, input.CarryForward, wipTarget, fxPlan);
         }
         catch (ClosingAmountException ex)
         {
@@ -158,7 +180,7 @@ public sealed partial class GlService
         var p = w.Plan;
         return new GlClosingPreview(w.From, w.To, await repo.LatestClosingToAsync(me.TenantId, me.CompanyId), w.Projects, p.Cogs, p.VatIn, p.VatOut, p.VatOffset,
             p.ProfitBeforeTax, p.SuggestedCit, p.Cit, p.NetProfit, w.To.Month == 12 && w.To.Day == 31,
-            p.Drafts.Select(d => View(d, w.Accounts, names)).ToList(), w.Warnings, w.Blockers);
+            p.Drafts.Select(d => View(d, w.Accounts, names)).ToList(), w.Warnings, w.Blockers) { FxDifference = p.FxDifference };
     }
 
     /// <summary>Posts the closing previewed with the same input. Documents are posted first (when automatic posting is on) so the closing sees them.</summary>
@@ -181,6 +203,7 @@ public sealed partial class GlService
             await audit.WriteAsync("CLOSE", "gl.Closing", closingId, null, new
             {
                 w.From, w.To, w.Plan.Cogs, w.Plan.VatOffset, w.Plan.Cit, w.Plan.ProfitBeforeTax, w.Plan.NetProfit, input.CarryForward, entries = w.Plan.Drafts.Count,
+                w.Plan.FxDifference,
             });
             return closingId;
         });

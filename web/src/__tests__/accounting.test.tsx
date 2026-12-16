@@ -38,7 +38,7 @@ const preview = (o: Partial<GlPreview> = {}): GlPreview => ({
 describe('accounting wiring', () => {
   it('has its own menu group (finance is full) with the journal, reports, closing, statements and setup, all behind fin.gl.view', () => {
     const g = navGroups.find(x => x.key === 'accounting')!;
-    expect(g.items.map(i => i.to)).toEqual(['/gl/journal', '/gl/reports', '/gl/closing', '/gl/statements', '/gl/tax-returns', '/gl/setup']);
+    expect(g.items.map(i => i.to)).toEqual(['/gl/journal', '/gl/reports', '/gl/closing', '/gl/statements', '/gl/tax-returns', '/gl/fx', '/gl/setup']);
     expect(g.items.every(i => i.perms?.includes(P.fin.glView))).toBe(true);
     expect(groupOfPath('/gl/journal/7')).toBe('accounting');
     expect(groupOfPath('/gl/statements')).toBe('accounting');

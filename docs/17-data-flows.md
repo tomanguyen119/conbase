@@ -545,3 +545,16 @@ Mỗi báo cáo có *Kiểm tra số liệu*, cảnh báo, cột cách lấy s�
 **Tờ khai bổ sung:** khi lập *bổ sung lần n*, trang tờ khai so với tờ khai đã chốt gần nhất của kỳ: chỉ tiêu nào đổi (số đã kê khai → số điều chỉnh), số thuế phải nộp tăng / giảm, thay đổi [43]; hạn nộp kỳ đó (GTGT tháng: ngày 20 tháng sau; quý: ngày cuối tháng đầu quý sau; TNDN quý: ngày 30 tháng đầu quý sau; 03/TNDN: ngày cuối tháng thứ 3 sau năm – dời sang thứ Hai nếu rơi vào cuối tuần) và tiền chậm nộp ước tính = số thuế tăng × 0,03% × số ngày từ sau hạn nộp đến ngày chốt bản bổ sung (bản nháp: hôm nay). Kế toán kê khai 01/KHBS trên HTKK theo số này sau khi kiểm tra.
 
 **Phụ lục giảm thuế GTGT:** tờ khai 01/GTGT liệt kê từng dòng hóa đơn bán ra thuế suất 8% trong kỳ (hóa đơn, người mua, hàng hóa, giá trị, thuế 8%, thuế được giảm 2%) → *Tải CSV* để lập phụ lục trên HTKK.
+
+## 36. Ngoại tệ: tỷ giá, quy đổi khi định khoản, đánh giá lại cuối kỳ (V057)
+
+**Tỷ giá (`fin.gl.manage`):** *Sổ sách kế toán → Tỷ giá & ngoại tệ* → chọn loại tiền, ngày, tỷ giá → *Lưu tỷ giá* (nhập lại cùng ngày thay tỷ giá cũ; nhật ký kiểm toán RATE_SET / RATE_DELETE).
+
+**Định khoản:** chứng từ có loại tiền khác VND (hóa đơn bán ra / mua vào, hồ sơ thanh toán, phiếu thu / chi qua tài khoản ngoại tệ, giao dịch ngân hàng, phiếu thu / chi khác, sổ dự án) được quy đổi theo tỷ giá gần nhất không quá 31 ngày trước ngày chứng từ: mỗi số tiền × tỷ giá làm tròn đồng, phần lệch làm tròn dồn vào dòng phi tiền tệ lớn nhất để bút toán cân. Dòng tiền / công nợ / vay / ký quỹ giữ loại tiền và số nguyên tệ. Thiếu tỷ giá → cảnh báo *Thiếu tỷ giá* (`FX_RATE_MISSING`), chứng từ chờ đến lần chạy sau. Bút toán đảo đảo cả số nguyên tệ.
+
+**Bút toán thủ công / số dư đầu kỳ:** dòng có *Mã ngoại tệ* + *Số nguyên tệ* (dương, cùng bên với số VND); *Lấy gợi ý tiền và kho* thêm tài khoản ngân hàng ngoại tệ (số dư nguyên tệ × tỷ giá ngày gợi ý) – tài khoản chưa có tỷ giá được liệt kê để kế toán nhập tay.
+
+**Đối chiếu ngân hàng:** tài khoản ngoại tệ so số dư sổ cái và sổ tiền gửi theo nguyên tệ.
+
+**Kết chuyển cuối kỳ:** bước đầu tiên *Đánh giá lại số dư ngoại tệ* (bỏ được bằng ô *Đánh giá lại…*): với mỗi (tài khoản, đối tượng, tài khoản ngân hàng, loại tiền) có nguyên tệ, chênh lệch = nguyên tệ × tỷ giá ngày kết chuyển (làm tròn đồng) − giá trị ghi sổ; số dư nguyên tệ đã về 0 mà còn giá trị VND là chênh lệch đã thực hiện. Một bút toán: dòng điều chỉnh từng khoản (loại tiền, nguyên tệ 0) và phần thuần vào 515 (lãi) hoặc 6352 (lỗ). Thiếu tỷ giá trong 31 ngày trước ngày kết chuyển → chặn kết chuyển (hoặc bỏ đánh giá lại). Lãi / lỗ chênh lệch vào B02 (chỉ tiêu 21 / 22) qua bước xác định kết quả cùng lần kết chuyển. B03 chỉ tiêu 61 = phần đánh giá lại của tiền và tương đương tiền.
+

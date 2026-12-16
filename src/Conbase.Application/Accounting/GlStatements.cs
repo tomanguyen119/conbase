@@ -22,7 +22,8 @@ public sealed record GlStatement(string Form, string Title, DateOnly? From, Date
 public sealed record GlTurnover(long AccountId, string Code, decimal Debit, decimal Credit);
 
 /// <summary>A line of a journal entry that moves cash, with the other lines of the same entry (for the direct cash flow statement).</summary>
-public sealed record GlEntryLine(long EntryId, string Code, decimal Debit, decimal Credit);
+/// <summary>A line of an entry that moves cash. Fx: the entry is the period-end revaluation (its cash change is B03 line 61, not a flow).</summary>
+public sealed record GlEntryLine(long EntryId, string Code, decimal Debit, decimal Credit, bool Fx = false);
 
 /// <summary>
 /// Financial statements from the ledger (B01-DN tình hình tài chính, B02-DN kết quả hoạt động kinh doanh, B03-DN lưu chuyển tiền tệ – phương pháp
@@ -371,6 +372,11 @@ public static class GlStatements
         {
             var net = e.Where(l => IsCash(l.Code)).Sum(l => l.Debit - l.Credit);
             if (net == 0) continue;
+            if (e.Any(l => l.Fx))
+            {
+                Add(values, "61", net); // exchange-rate effect on foreign-currency cash (V057)
+                continue;
+            }
             var inflow = net > 0;
             var contra = e.Where(l => !IsCash(l.Code)).Select(l => (l.Code, Weight: inflow ? l.Credit - l.Debit : l.Debit - l.Credit))
                 .GroupBy(x => x.Code).Select(g => (Code: g.Key, Weight: g.Sum(x => x.Weight))).Where(x => x.Weight > 0).OrderBy(x => x.Code, StringComparer.Ordinal)
@@ -403,7 +409,7 @@ public static class GlStatements
         cur["60"] = cashOpening;
         prev["60"] = prevCashOpening;
         var lines = Compose(B03Lines, cur, prev, code =>
-            code is "60" or "61" ? null
+            code == "60" ? null : code == "61" ? "chênh lệch đánh giá lại tiền ngoại tệ cuối kỳ (bút toán kết chuyển FX)"
             : string.Join(", ", Inflow.Where(m => m.Line == code).Select(m => "thu đối ứng " + m.Prefix)
                 .Concat(Outflow.Where(m => m.Line == code).Select(m => "chi đối ứng " + m.Prefix))) is { Length: > 0 } s ? s
             : code == "06" ? "tiền thu đối ứng tài khoản khác" : code == "07" ? "tiền chi đối ứng tài khoản khác" : null);
@@ -414,7 +420,7 @@ public static class GlStatements
             Check("Tiền cuối kỳ (70) = số dư tiền trên sổ cái – cùng kỳ năm trước", get["70"].Previous, prevCashClosing),
         };
         return new GlStatement("B03-DN", "BÁO CÁO LƯU CHUYỂN TIỀN TỆ (Theo phương pháp trực tiếp)", from, to, prevFrom, prevTo, "Kỳ này", "Cùng kỳ năm trước",
-            lines, checks, ["Chỉ tiêu 61 (chênh lệch tỷ giá) chưa tính: chứng từ ngoại tệ chưa tự định khoản."], Basis);
+            lines, checks, [], Basis);
     }
 
     // ------------------------------------------------------------------ shared

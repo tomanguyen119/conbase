@@ -6,20 +6,27 @@ public sealed record GlUnit(long AccountId, string Code, long? PartnerId, long? 
 public sealed record GlCogsInput(long ProjectId, decimal Amount);
 
 public sealed record GlClosingInput(DateOnly? From, DateOnly? To, IReadOnlyList<GlCogsInput>? Cogs, bool VatOffset = true, decimal? CitAmount = null,
-    bool CarryForward = false, string? Note = null, bool Confirm = false);
+    bool CarryForward = false, string? Note = null, bool Confirm = false, bool Revalue = true);
 
 public sealed record GlClosingPlan(List<GlDraft> Drafts, decimal Cogs, decimal VatIn, decimal VatOut, decimal VatOffset, decimal ProfitBeforeTax,
-    decimal SuggestedCit, decimal Cit, decimal NetProfit);
+    decimal SuggestedCit, decimal Cit, decimal NetProfit)
+{
+    /// <summary>Net exchange difference of the revaluation step (gain &gt; 0, loss &lt; 0).</summary>
+    public decimal FxDifference { get; init; }
+}
+
+/// <summary>Revaluation of foreign-currency monetary balances: the balances, the closing-date rate of each currency and the gain / loss accounts.</summary>
+public sealed record GlFxRevaluation(IReadOnlyList<GlFxUnit> Units, IReadOnlyDictionary<long, decimal> Rates, GlAccountRef Gain, GlAccountRef Loss);
 
 /// <summary>
 /// Period-end closing arithmetic (kết chuyển cuối kỳ). Pure: from the balances as of the closing date it builds, in order,
-/// COGS (chi phí dở dang của dự án → giá vốn), VAT (khấu trừ thuế GTGT đầu vào với đầu ra), CIT (chi phí thuế TNDN), PL (doanh thu, chi phí → 911),
+/// FX (đánh giá lại số dư ngoại tệ – V057), PROD (621/622/623/627 → 154 – V056), COGS (chi phí dở dang của dự án → giá vốn), VAT (khấu trừ thuế GTGT đầu vào với đầu ra), CIT (chi phí thuế TNDN), PL (doanh thu, chi phí → 911),
 /// RESULT (911 → lợi nhuận năm nay) and, at year end on request, CARRY (lợi nhuận năm nay → lũy kế, dated the next day). Each step sees the
 /// balances the steps before it left, so closing again later only closes what was posted after (bút toán phát sinh sau khi kết chuyển).
 /// </summary>
 public static class GlClosingRules
 {
-    public const string StepProduction = "PROD", StepCogs = "COGS", StepVat = "VAT", StepCit = "CIT", StepPl = "PL", StepResult = "RESULT", StepCarry = "CARRY";
+    public const string StepFx = "FX", StepProduction = "PROD", StepCogs = "COGS", StepVat = "VAT", StepCit = "CIT", StepPl = "PL", StepResult = "RESULT", StepCarry = "CARRY";
 
     /// <summary>Production cost accounts (TT200-style 621/622/623/627, 631): balances there belong in 154 before closing, never in 911.</summary>
     public static readonly string[] ProductionPrefixes = ["621", "622", "623", "627", "631"];
@@ -35,7 +42,8 @@ public static class GlClosingRules
     public const decimal CitRate = 0.20m;
 
     public static GlClosingPlan Build(DateOnly to, string sourceNo, IReadOnlyList<GlUnit> units, IReadOnlyDictionary<string, GlAccountRef> roles,
-        IReadOnlySet<long> wipAccountIds, IReadOnlyList<GlCogsInput> cogs, bool vatOffset, decimal? citAmount, bool carryForward, GlAccountRef? wipTarget = null)
+        IReadOnlySet<long> wipAccountIds, IReadOnlyList<GlCogsInput> cogs, bool vatOffset, decimal? citAmount, bool carryForward, GlAccountRef? wipTarget = null,
+        GlFxRevaluation? fx = null)
     {
         var bal = new Dictionary<(long Acc, string Code, long? Partner, long? Project), decimal>();
         foreach (var u in units) bal[(u.AccountId, u.Code, u.PartnerId, u.ProjectId)] = bal.GetValueOrDefault((u.AccountId, u.Code, u.PartnerId, u.ProjectId)) + u.Net;
@@ -61,6 +69,29 @@ public static class GlClosingRules
             new(a.Id, a.Code, 0, v, partner, project, null, d);
         static GlDraftLine Reverse((long Acc, string Code, long? Partner, long? Project) k, decimal net, string? d) =>
             new(k.Acc, k.Code, net < 0 ? -net : 0, net > 0 ? net : 0, k.Partner, k.Project, null, d);
+
+        // ---- 0a. revaluation of foreign-currency cash, receivables, payables, loans at the closing-date rate (đánh giá lại khoản mục tiền tệ có gốc ngoại tệ).
+        // The balance's carrying amount moves to original amount × rate; the net difference is a financial income (gain) or expense (loss). The lines keep
+        // the currency (original amount 0), so the next revaluation starts from the revalued amount; a fully settled balance (original amount 0) clears its
+        // remaining VND – the realised difference of the period.
+        var fxNet = 0m;
+        if (fx is not null)
+        {
+            var lines = new List<GlDraftLine>();
+            foreach (var u in fx.Units.OrderBy(u => u.Code, StringComparer.Ordinal).ThenBy(u => u.CurrencyId).ThenBy(u => u.PartnerId).ThenBy(u => u.BankAccountId))
+            {
+                if (!fx.Rates.TryGetValue(u.CurrencyId, out var rate)) continue;
+                var diff = GlFxRates.Difference(u, rate);
+                if (diff == 0) continue;
+                var note = $"Đánh giá lại {u.FxNet:N2} theo tỷ giá {rate:N2}";
+                lines.Add(new GlDraftLine(u.AccountId, u.Code, diff > 0 ? diff : 0, diff < 0 ? -diff : 0, u.PartnerId, null, u.BankAccountId, note, u.CurrencyId, 0));
+                fxNet += diff;
+            }
+            if (fxNet > 0) lines.Add(Cr(fx.Gain, fxNet, d: "Lãi chênh lệch tỷ giá"));
+            else if (fxNet < 0) lines.Add(Dr(fx.Loss, -fxNet, d: "Lỗ chênh lệch tỷ giá"));
+            if (lines.Count > 0)
+                Post(StepFx, to, "Đánh giá lại số dư có gốc ngoại tệ cuối kỳ (chênh lệch tỷ giá)", lines);
+        }
 
         // ---- 0. production cost accounts 621/622/623/627 → 154 of the same project / partner (kết chuyển chi phí sản xuất)
         if (wipTarget is not null)
@@ -149,7 +180,7 @@ public static class GlClosingRules
             }
         }
 
-        return new GlClosingPlan(drafts, cogsTotal, vatIn, vatOut, offset, profitBeforeTax, suggested, cit, -net911);
+        return new GlClosingPlan(drafts, cogsTotal, vatIn, vatOut, offset, profitBeforeTax, suggested, cit, -net911) { FxDifference = fxNet };
     }
 
     /// <summary>Splits a whole-VND amount over weights (largest remainder), never more than each weight.</summary>

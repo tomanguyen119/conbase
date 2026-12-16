@@ -62,4 +62,11 @@ public sealed class GlController(GlService svc) : ApiControllerBase
     public async Task<ActionResult<ApiResponse<GlStatement>>> IncomeStatement([FromQuery] DateOnly from, [FromQuery] DateOnly to) => Ok(await svc.IncomeStatementAsync(from, to));
     [HttpGet("statements/b03")]
     public async Task<ActionResult<ApiResponse<GlStatement>>> CashFlow([FromQuery] DateOnly from, [FromQuery] DateOnly to) => Ok(await svc.CashFlowAsync(from, to));
+
+    // ---- foreign currency (V057)
+    /// <summary>Exchange rates and the ledger's foreign-currency balances at a date with their revaluation at that date's rate.</summary>
+    [HttpGet("fx")]
+    public async Task<ActionResult<ApiResponse<GlFxView>>> Fx([FromQuery] DateOnly? asOf, [FromQuery] string? currency) => Ok(await svc.FxAsync(asOf, currency));
+    [HttpPut("fx/rates")] public async Task<ActionResult<ApiResponse<GlRateDto>>> SaveRate(GlRateInput input) => Ok(await svc.SaveRateAsync(input));
+    [HttpDelete("fx/rates/{id:long}")] public async Task<ActionResult<ApiResponse<bool>>> DeleteRate(long id) { await svc.DeleteRateAsync(id); return Ok(true); }
 }

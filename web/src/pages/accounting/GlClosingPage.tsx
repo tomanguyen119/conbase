@@ -21,7 +21,7 @@ const paged = <T,>(items: T[]) => ({ items, page: 1, pageSize: Math.max(items.le
 const lastMonthEnd = () => { const t = vnToday(); return new Date(Date.UTC(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 1, 0)).toISOString().slice(0, 10); };
 const isYearEnd = (d: string) => d.slice(5) === '12-31';
 
-interface Form { from: string; to: string; vatOffset: boolean; citMode: 'suggest' | 'manual'; cit: string; carryForward: boolean; note: string }
+interface Form { from: string; to: string; vatOffset: boolean; revalue: boolean; citMode: 'suggest' | 'manual'; cit: string; carryForward: boolean; note: string }
 
 function History({ items, onCancel }: { items: GlClosingDto[]; onCancel: (c: GlClosingDto) => void }) {
   const columns: Column<GlClosingDto>[] = [
@@ -46,7 +46,7 @@ function History({ items, onCancel }: { items: GlClosingDto[]; onCancel: (c: GlC
 }
 
 function PreviewView({ p, cogs, setCogs }: { p: GlClosingPreview; cogs: Record<number, string>; setCogs: (id: number, v: string) => void }) {
-  const kv: [string, number][] = [['Giá vốn kết chuyển', p.cogs], ['Thuế GTGT đầu vào', p.vatIn], ['Thuế GTGT đầu ra', p.vatOut], ['Khấu trừ GTGT', p.vatOffset],
+  const kv: [string, number][] = [...(p.fxDifference ? [['Chênh lệch tỷ giá (lãi +, lỗ −)', p.fxDifference] as [string, number]] : []), ['Giá vốn kết chuyển', p.cogs], ['Thuế GTGT đầu vào', p.vatIn], ['Thuế GTGT đầu ra', p.vatOut], ['Khấu trừ GTGT', p.vatOffset],
     ['Lợi nhuận trước thuế', p.profitBeforeTax], ['Thuế TNDN gợi ý (20%)', p.suggestedCit], ['Thuế TNDN ghi sổ', p.cit], ['Lợi nhuận sau thuế', p.netProfit]];
   return (
     <div className="space-y-4">
@@ -119,7 +119,7 @@ export default function GlClosingPage() {
   const qc = useQueryClient();
   const canManage = useCan(P.fin.glManage);
   const list = useQuery({ queryKey: ['gl-closings'], queryFn: glApi.closings });
-  const [f, setF] = useState<Form>({ from: '', to: lastMonthEnd(), vatOffset: true, citMode: 'suggest', cit: '', carryForward: false, note: '' });
+  const [f, setF] = useState<Form>({ from: '', to: lastMonthEnd(), vatOffset: true, revalue: true, citMode: 'suggest', cit: '', carryForward: false, note: '' });
   const [cogs, setCogsState] = useState<Record<number, string>>({});
   const [preview, setPreview] = useState<GlClosingPreview>();
   const [err, setErr] = useState<string>();
@@ -145,7 +145,7 @@ export default function GlClosingPage() {
     const shown = preview?.projects ?? [];
     for (const p of shown) if (!(p.projectId in cogs)) rows.push({ projectId: p.projectId, amount: p.amount });
     return {
-      from: f.from || null, to: f.to, vatOffset: f.vatOffset, citAmount: cit, carryForward: f.carryForward && isYearEnd(f.to), note: f.note.trim() || null,
+      from: f.from || null, to: f.to, vatOffset: f.vatOffset, revalue: f.revalue, citAmount: cit, carryForward: f.carryForward && isYearEnd(f.to), note: f.note.trim() || null,
       cogs: entries.length > 0 || shown.length > 0 ? rows.filter(r => r.amount > 0) : null,
     };
   };
@@ -182,6 +182,7 @@ export default function GlClosingPage() {
               </Field>
               <div className="flex flex-col justify-end gap-2 pb-1">
                 <Checkbox label="Khấu trừ thuế GTGT đầu vào với đầu ra" checked={f.vatOffset} onChange={v => set({ vatOffset: v })} />
+                <Checkbox label="Đánh giá lại số dư ngoại tệ theo tỷ giá ngày kết chuyển" checked={f.revalue} onChange={v => set({ revalue: v })} />
                 <Checkbox label="Chuyển lợi nhuận năm nay sang lũy kế (01/01 năm sau)" checked={f.carryForward && isYearEnd(f.to)} disabled={!isYearEnd(f.to)}
                   onChange={v => set({ carryForward: v })} />
               </div>

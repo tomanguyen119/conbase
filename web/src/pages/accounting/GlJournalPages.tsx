@@ -23,14 +23,16 @@ import { useCrumb } from '../../stores/breadcrumbStore';
 import type { GlEntryListItem, GlLineDto, GlLineInput } from '../../types/accounting';
 import { P } from '../../types/permissions';
 import { fmtDate, fmtDateTime, fmtMoney, parseNumber } from '../../utils/format';
+import { fmtFx } from '../../modules/accounting/fx';
 
 const errText = (e: unknown) => (e instanceof HttpError ? e.message : String(e));
 const paged = <T,>(items: T[]) => ({ items, page: 1, pageSize: Math.max(items.length, 1), total: items.length });
 
 // ------------------------------------------------------------------ entry dialog (manual / opening)
 interface LineDraft { accountId: string; debit: string; credit: string; partnerId: number | null; partnerName: string | null; projectId: number | null;
-  projectLabel: string | null; bankAccountId: string; description: string }
-const emptyLine = (): LineDraft => ({ accountId: '', debit: '', credit: '', partnerId: null, partnerName: null, projectId: null, projectLabel: null, bankAccountId: '', description: '' });
+  projectLabel: string | null; bankAccountId: string; description: string; currencyCode: string; fxAmount: string }
+const emptyLine = (): LineDraft => ({ accountId: '', debit: '', credit: '', partnerId: null, partnerName: null, projectId: null, projectLabel: null, bankAccountId: '', description: '',
+  currencyCode: '', fxAmount: '' });
 
 export function EntryDialog({ open, kind, onClose, onSaved }: { open: boolean; kind: 'MANUAL' | 'OPENING'; onClose: () => void; onSaved: (id: number) => void }) {
   const accounts = usePostableAccounts(open);
@@ -55,7 +57,8 @@ export function EntryDialog({ open, kind, onClose, onSaved }: { open: boolean; k
       const s = await glApi.openingSuggestion();
       const byId = new Map(accounts.postable.map(a => [a.id, a]));
       setLines(s.lines.map(l => ({ ...emptyLine(), accountId: String(l.accountId), debit: l.debit ? String(l.debit) : '', credit: l.credit ? String(l.credit) : '',
-        bankAccountId: l.bankAccountId ? String(l.bankAccountId) : '', description: l.description ?? '' })));
+        bankAccountId: l.bankAccountId ? String(l.bankAccountId) : '', description: l.description ?? '',
+        currencyCode: l.currencyCode ?? '', fxAmount: l.fxAmount ? String(l.fxAmount) : '' })));
       setNote(`Gợi ý theo số liệu đến ngày ${fmtDate(s.asOf)}. ${s.note}` + (s.lines.some(l => !byId.has(l.accountId)) ? ' (Có tài khoản chưa tải xong – tải lại danh mục.)' : ''));
     } catch (x) { setErr(errText(x)); } finally { setBusy(false); }
   };
@@ -65,8 +68,10 @@ export function EntryDialog({ open, kind, onClose, onSaved }: { open: boolean; k
     if (filled.length < 2) { setErr('Bút toán cần ít nhất 2 dòng.'); return; }
     if (filled.some(l => !l.accountId)) { setErr('Chọn tài khoản cho mọi dòng.'); return; }
     if (totalDebit !== totalCredit || totalDebit <= 0) { setErr('Tổng Nợ phải bằng tổng Có và lớn hơn 0.'); return; }
+    if (filled.some(l => !!l.currencyCode.trim() !== !!l.fxAmount.trim())) { setErr('Dòng ngoại tệ cần cả mã ngoại tệ và số nguyên tệ.'); return; }
     const input: GlLineInput[] = filled.map(l => ({ accountId: Number(l.accountId), debit: num(l.debit), credit: num(l.credit), partnerId: l.partnerId,
-      projectId: l.projectId, bankAccountId: l.bankAccountId ? Number(l.bankAccountId) : null, description: l.description.trim() || null }));
+      projectId: l.projectId, bankAccountId: l.bankAccountId ? Number(l.bankAccountId) : null, description: l.description.trim() || null,
+      currencyCode: l.currencyCode.trim().toUpperCase() || null, fxAmount: l.fxAmount.trim() ? parseNumber(l.fxAmount) : null }));
     setBusy(true);
     try {
       const e = await glApi.createEntry({ entryDate: kind === 'MANUAL' ? date : null, kind, description: description.trim(), lines: input });
@@ -116,6 +121,10 @@ export function EntryDialog({ open, kind, onClose, onSaved }: { open: boolean; k
                     <option value="">—</option>{(banks.data ?? []).map(b => <option key={b.id} value={b.id}>{b.accountCode}</option>)}
                   </Select>
                 </Field>
+                <Field label="Mã ngoại tệ" hint="Để trống nếu là VND">
+                  <Input maxLength={3} value={l.currencyCode} placeholder="USD" onChange={e => set(i, { currencyCode: e.target.value.toUpperCase() })} />
+                </Field>
+                <Field label="Số nguyên tệ"><Input inputMode="decimal" value={l.fxAmount} onChange={e => set(i, { fxAmount: e.target.value })} /></Field>
                 <div className="flex items-end">
                   <Button variant="ghost" size="sm" icon={<Trash2 className="h-4 w-4" />} disabled={lines.length <= 2} aria-label={`Xóa dòng ${i + 1}`}
                     onClick={() => setLines(ls => ls.filter((_, j) => j !== i))}>Xóa</Button>
@@ -211,6 +220,8 @@ export function GlEntryDetailPage() {
     { key: 'acc', header: 'Tài khoản', cell: l => <div><p className="font-medium">{l.accountCode}</p><p className="text-xs text-ink-muted">{l.accountName}</p></div> },
     { key: 'dr', header: 'Nợ', align: 'right', cell: l => <span className="tabular-nums">{l.debit ? fmtMoney(l.debit) : ''}</span> },
     { key: 'cr', header: 'Có', align: 'right', cell: l => <span className="tabular-nums">{l.credit ? fmtMoney(l.credit) : ''}</span> },
+    { key: 'fx', header: 'Nguyên tệ', align: 'right', hideBelow: 'md', cell: l => (l.currencyCode
+      ? <span className="tabular-nums">{fmtFx(l.fxAmount)} {l.currencyCode}</span> : null) },
     { key: 'obj', header: 'Đối tượng', hideBelow: 'md', cell: l => <div className="text-sm">
       {l.partnerId ? <Link to={`/partners/${l.partnerId}`} onClick={x => x.stopPropagation()} className="text-primary hover:underline">{l.partnerName}</Link> : null}
       {l.projectId ? <p><Link to={`/projects/${l.projectId}`} onClick={x => x.stopPropagation()} className="text-primary hover:underline">{l.projectCode}</Link></p> : null}

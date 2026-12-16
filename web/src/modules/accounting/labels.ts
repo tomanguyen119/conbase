@@ -10,7 +10,7 @@ export const glRunStatus: L = { RUNNING: { label: 'Đang chạy', tone: 'info' }
 export const glRunMode: Record<string, string> = { HISTORY: 'Định khoản lịch sử', AUTO: 'Tự động định kỳ', MANUAL: 'Chạy tay' };
 export const glNature: Record<string, string> = { DEBIT: 'Dư Nợ', CREDIT: 'Dư Có', BOTH: 'Lưỡng tính' };
 export const glIssueCode: Record<string, string> = {
-  ROLE_MISSING: 'Thiếu tài khoản', UNBALANCED: 'Không cân', PERIOD_CLOSED: 'Kỳ đã khóa', FX_NOT_SUPPORTED: 'Ngoại tệ',
+  ROLE_MISSING: 'Thiếu tài khoản', UNBALANCED: 'Không cân', PERIOD_CLOSED: 'Kỳ đã khóa', FX_NOT_SUPPORTED: 'Ngoại tệ', FX_RATE_MISSING: 'Thiếu tỷ giá',
 };
 export const glSource: Record<string, string> = {
   AR_INVOICE: 'Hóa đơn bán ra', AP_INVOICE: 'Hóa đơn mua vào', PAYMENT_CLAIM: 'Hồ sơ thanh toán', EXPENSE: 'Phiếu chi phí', PAYMENT_VOUCHER: 'Phiếu chi',
@@ -30,7 +30,7 @@ export function glSourcePath(sourceType: string | null, sourceId: number | null)
 }
 
 export const glClosingStep: Record<string, string> = {
-  PROD: 'Kết chuyển chi phí sản xuất sang 154', COGS: 'Giá vốn công trình', VAT: 'Khấu trừ thuế GTGT', CIT: 'Thuế TNDN', PL: 'Kết chuyển doanh thu, chi phí', RESULT: 'Kết chuyển lãi / lỗ',
+  FX: 'Đánh giá lại số dư ngoại tệ', PROD: 'Kết chuyển chi phí sản xuất sang 154', COGS: 'Giá vốn công trình', VAT: 'Khấu trừ thuế GTGT', CIT: 'Thuế TNDN', PL: 'Kết chuyển doanh thu, chi phí', RESULT: 'Kết chuyển lãi / lỗ',
   CARRY: 'Chuyển lợi nhuận sang lũy kế',
 };
 export const glClosingStatus: L = { POSTED: { label: 'Đã ghi sổ', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' } };

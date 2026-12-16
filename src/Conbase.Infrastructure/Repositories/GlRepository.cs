@@ -24,6 +24,12 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
 
     private static string Fx(string currencyExpr) => $"CAST(CASE WHEN {currencyExpr} IS NOT NULL AND {currencyExpr} <> @baseCurrencyId THEN 1 ELSE 0 END AS bit)";
 
+    /// <summary>"Not convertible" flag (0) and the document currency when it is foreign (V057: converted at the company's rate).</summary>
+    private static string Cur(string currencyExpr) =>
+        $"CAST(0 AS bit), CAST(CASE WHEN {currencyExpr} IS NOT NULL AND {currencyExpr} <> @baseCurrencyId THEN {currencyExpr} END AS bigint)";
+
+    private const string NoCur = "CAST(0 AS bit), CAST(NULL AS bigint)";
+
     private const string CashCountOf = "EXISTS (SELECT 1 FROM pay.CashCount cc WHERE cc.SettlementVoucherId = v.Id AND cc.IsDeleted = 0)";
 
     private static readonly string InRole = $"""
@@ -37,12 +43,12 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
              WHEN N'DEPOSIT' THEN N'DEPOSIT' ELSE CASE WHEN {CashCountOf} THEN N'SHORTAGE' ELSE N'OTHER_EXPENSE' END END
         """;
 
-    private const string Cols = "SourceType, SourceId, SourceKey, EntryDate, SourceNo, Description, Role, Amount, PartnerId, ProjectId, BankAccountId, [Foreign]";
+    private const string Cols = "SourceType, SourceId, SourceKey, EntryDate, SourceNo, Description, Role, Amount, PartnerId, ProjectId, BankAccountId, [Foreign], CurrencyId";
 
     private static string SourcesSql() => $"""
         -- Sales invoices: other sales → receivable, revenue, output VAT; contract invoices → output VAT only (the claim carries the work value).
         SELECT N'AR_INVOICE', i.Id, N'POST', i.InvoiceDate, i.InvoiceNo, LEFT(N'Hóa đơn bán ra ' + i.InvoiceNo + ISNULL(N' – ' + pt.PartnerName, N''), 500),
-               x.Role, x.Amount, i.PartnerId, i.ProjectId, CAST(NULL AS bigint), {Fx("ct.CurrencyId")}
+               x.Role, x.Amount, i.PartnerId, i.ProjectId, CAST(NULL AS bigint), {Cur("ct.CurrencyId")}
         FROM fin.ArInvoice i LEFT JOIN ctr.Contract ct ON ct.Id = i.ContractId LEFT JOIN core.Partner pt ON pt.Id = i.PartnerId
         CROSS APPLY (VALUES (N'AR', CASE WHEN i.ContractId IS NULL THEN i.TotalAmount ELSE i.VatAmount END),
                             (N'REVENUE', CASE WHEN i.ContractId IS NULL THEN -i.SubtotalAmount ELSE 0 END),
@@ -57,7 +63,7 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
         SELECT N'PAYMENT_CLAIM', c.Id, N'POST', ISNULL(c.CertifiedDate, c.ClaimDate), c.ClaimNo,
                LEFT(CASE c.Direction WHEN N'RECEIVABLE' THEN N'Xác nhận thanh toán khối lượng ' ELSE N'Đề nghị thanh toán thầu phụ ' END + c.ClaimNo
                     + ISNULL(N' – ' + pt.PartnerName, N''), 500),
-               x.Role, x.Amount, ct.PartnerId, c.ProjectId, CAST(NULL AS bigint), {Fx("ct.CurrencyId")}
+               x.Role, x.Amount, ct.PartnerId, c.ProjectId, CAST(NULL AS bigint), {Cur("ct.CurrencyId")}
         FROM acp.PaymentClaim c JOIN ctr.Contract ct ON ct.Id = c.ContractId LEFT JOIN core.Partner pt ON pt.Id = ct.PartnerId
         CROSS APPLY (SELECT * FROM (VALUES
               (N'RECEIVABLE', N'AR', c.GrossAmount - c.Deductions - (c.NetAmount - ISNULL(c.CertifiedAmount, c.NetAmount))),
@@ -70,8 +76,8 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
         UNION ALL
         -- Project cost ledger rows that have no document of their own here (append-only: a reversal row posts its own negative entry).
         SELECT N'PROJECT_LEDGER', l.Id, N'POST', l.EntryDate, LEFT(l.SourceType + N' #' + CAST(l.SourceId AS nvarchar(20)), 60),
-               LEFT(ISNULL(l.Description, l.SourceType), 500), x.Role, x.Amount, l.PartnerId, l.ProjectId, CAST(NULL AS bigint), CAST(0 AS bit)
-        FROM fin.ProjectLedger l LEFT JOIN pay.CashVoucher v ON l.SourceType = N'CASH_VOUCHER' AND v.Id = l.SourceId
+               LEFT(ISNULL(l.Description, l.SourceType), 500), x.Role, x.Amount, l.PartnerId, l.ProjectId, CAST(NULL AS bigint), {Cur("pj.CurrencyId")}
+        FROM fin.ProjectLedger l LEFT JOIN pay.CashVoucher v ON l.SourceType = N'CASH_VOUCHER' AND v.Id = l.SourceId LEFT JOIN prj.Project pj ON pj.Id = l.ProjectId
         CROSS APPLY (SELECT * FROM (VALUES
               (CASE WHEN l.SourceType = N'ACCEPTANCE' AND l.Category = N'COST' THEN 1 END, N'WIP_SUBCONTRACT', l.Amount),
               (CASE WHEN l.SourceType = N'ACCEPTANCE' AND l.Category = N'COST' THEN 1 END, N'ACCRUED_COST', -l.Amount),
@@ -89,7 +95,7 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
         UNION ALL
         -- Supplier invoices: with an order the goods were received into stock against "received not invoiced"; without, the cost goes to the project.
         SELECT N'AP_INVOICE', i.Id, N'POST', i.InvoiceDate, i.InvoiceNo, LEFT(N'Hóa đơn mua vào ' + i.InvoiceNo + ISNULL(N' – ' + pt.PartnerName, N''), 500),
-               x.Role, x.Amount, i.PartnerId, i.ProjectId, CAST(NULL AS bigint), {Fx("po.CurrencyId")}
+               x.Role, x.Amount, i.PartnerId, i.ProjectId, CAST(NULL AS bigint), {Cur("po.CurrencyId")}
         FROM fin.ApInvoice i LEFT JOIN pur.PurchaseOrder po ON po.Id = i.PoId LEFT JOIN core.Partner pt ON pt.Id = i.PartnerId
         CROSS APPLY (VALUES (CASE WHEN i.PoId IS NULL THEN N'WIP_OTHER' ELSE N'GRNI' END, i.SubtotalAmount), (N'VAT_IN', i.VatAmount),
                             (N'AP', -i.TotalAmount)) x(Role, Amount)
@@ -99,7 +105,7 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
         UNION ALL
         -- Approved expense requests: project cost or overhead, input VAT, payable to the supplier.
         SELECT N'EXPENSE', e.Id, N'POST', ISNULL(e.ExpenseDate, e.RequestDate), e.RequestNo, LEFT(N'Chi phí ' + e.RequestNo + N' – ' + e.Description, 500),
-               x.Role, x.Amount, p.PartnerId, e.ProjectId, CAST(NULL AS bigint), CAST(0 AS bit)
+               x.Role, x.Amount, p.PartnerId, e.ProjectId, CAST(NULL AS bigint), {NoCur}
         FROM fin.ExpenseRequest e JOIN fin.Payable p ON p.Id = e.PayableId
         CROSS APPLY (VALUES (CASE WHEN e.ProjectId IS NULL THEN N'ADMIN_EXPENSE' ELSE N'WIP_OTHER' END, e.SubtotalAmount), (N'VAT_IN', e.VatAmount),
                             (N'AP', -e.TotalAmount)) x(Role, Amount)
@@ -108,7 +114,7 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
         UNION ALL
         -- Payment vouchers (confirmed payment orders): the payable is settled from the bank / cash account.
         SELECT N'PAYMENT_VOUCHER', pv.Id, N'POST', pv.VoucherDate, pv.VoucherNo, LEFT(N'Phiếu chi ' + pv.VoucherNo + ISNULL(N' – ' + pt.PartnerName, N''), 500),
-               x.Role, x.Amount, p.PartnerId, x.ProjectId, x.BankId, {Fx("b.CurrencyId")}
+               x.Role, x.Amount, p.PartnerId, x.ProjectId, x.BankId, {Cur("b.CurrencyId")}
         FROM pay.PaymentVoucher pv JOIN pay.PaymentOrder po ON po.Id = pv.PaymentOrderId JOIN fin.Payable p ON p.Id = po.PayableId
         JOIN pay.BankAccount b ON b.Id = po.BankAccountId LEFT JOIN core.Partner pt ON pt.Id = p.PartnerId
         CROSS APPLY (VALUES (N'AP', pv.Amount, p.ProjectId, CAST(NULL AS bigint)), ({BankRole("b")}, -pv.Amount, CAST(NULL AS bigint), b.Id)) x(Role, Amount, ProjectId, BankId)
@@ -117,7 +123,7 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
         UNION ALL
         -- Receipts: money in; receivables settled at creation; the rest is the customer's advance (or "unknown payer" without a customer).
         SELECT N'RECEIPT_VOUCHER', rv.Id, N'POST', rv.ReceiptDate, rv.VoucherNo, LEFT(N'Phiếu thu ' + rv.VoucherNo + ISNULL(N' – ' + pt.PartnerName, N''), 500),
-               x.Role, x.Amount, x.PartnerId, x.ProjectId, x.BankId, {Fx("b.CurrencyId")}
+               x.Role, x.Amount, x.PartnerId, x.ProjectId, x.BankId, {Cur("b.CurrencyId")}
         FROM pay.ReceiptVoucher rv JOIN pay.BankAccount b ON b.Id = rv.BankAccountId LEFT JOIN core.Partner pt ON pt.Id = rv.PartnerId
         CROSS APPLY (SELECT ISNULL(SUM(a.Amount), 0) AS Initial FROM pay.ReceiptAllocation a WHERE a.VoucherId = rv.Id AND a.AllocatedAt IS NULL) ia
         CROSS APPLY (
@@ -134,7 +140,7 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
         -- Later allocation of a receipt to another customer's receivable / from "unknown payer" (same customer: no ledger effect, no entry).
         SELECT N'RECEIPT_VOUCHER', rv.Id, N'AL' + CAST(a.Id AS nvarchar(18)), {Vn("a.AllocatedAt")}, rv.VoucherNo,
                LEFT(N'Phân bổ phiếu thu ' + rv.VoucherNo + N' cho ' + r.ReceivableNo, 500), x.Role, x.Amount, x.PartnerId, x.ProjectId, CAST(NULL AS bigint),
-               {Fx("b.CurrencyId")}
+               {Cur("b.CurrencyId")}
         FROM pay.ReceiptAllocation a JOIN pay.ReceiptVoucher rv ON rv.Id = a.VoucherId JOIN fin.Receivable r ON r.Id = a.ReceivableId
         JOIN pay.BankAccount b ON b.Id = rv.BankAccountId
         CROSS APPLY (VALUES (CASE WHEN rv.PartnerId IS NULL THEN N'UNIDENTIFIED_RECEIPT' ELSE N'AR' END, a.Amount, rv.PartnerId, CAST(NULL AS bigint)),
@@ -145,7 +151,7 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
         UNION ALL
         -- Refund of the unallocated part of a receipt.
         SELECT N'RECEIPT_VOUCHER', rv.Id, N'RF' + CAST(f.Id AS nvarchar(18)), f.RefundDate, rv.VoucherNo, LEFT(N'Hoàn trả tiền thu ' + rv.VoucherNo, 500),
-               x.Role, x.Amount, x.PartnerId, CAST(NULL AS bigint), x.BankId, {Fx("b.CurrencyId")}
+               x.Role, x.Amount, x.PartnerId, CAST(NULL AS bigint), x.BankId, {Cur("b.CurrencyId")}
         FROM pay.ReceiptRefund f JOIN pay.ReceiptVoucher rv ON rv.Id = f.VoucherId JOIN pay.BankTransaction t ON t.Id = f.BankTransactionId
         JOIN pay.BankAccount b ON b.Id = t.BankAccountId
         CROSS APPLY (VALUES (CASE WHEN rv.PartnerId IS NULL THEN N'UNIDENTIFIED_RECEIPT' ELSE N'AR' END, f.Amount, rv.PartnerId, CAST(NULL AS bigint)),
@@ -156,7 +162,8 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
         -- Other receipts / payments by category; a transfer moves money between two own accounts.
         SELECT N'CASH_VOUCHER', v.Id, N'POST', v.VoucherDate, v.VoucherNo, LEFT(v.VoucherNo + N' – ' + v.Description, 500),
                x.Role, x.Amount, v.PartnerId, CAST(NULL AS bigint), x.BankId,
-               CAST(CASE WHEN b.CurrencyId <> @baseCurrencyId OR tb.CurrencyId <> @baseCurrencyId THEN 1 ELSE 0 END AS bit)
+               CAST(CASE WHEN tb.Id IS NOT NULL AND tb.CurrencyId <> b.CurrencyId THEN 1 ELSE 0 END AS bit),
+               CAST(CASE WHEN b.CurrencyId <> @baseCurrencyId THEN b.CurrencyId END AS bigint)
         FROM pay.CashVoucher v JOIN pay.BankAccount b ON b.Id = v.BankAccountId LEFT JOIN pay.BankAccount tb ON tb.Id = v.TargetAccountId
         CROSS APPLY (SELECT * FROM (VALUES
               (CASE WHEN v.Direction = N'IN' THEN 1 END, {BankRole("b")}, v.Amount, b.Id),
@@ -169,7 +176,7 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
         UNION ALL
         -- Bank transactions entered by hand (no voucher): a legacy receipt settles its receivable; others wait in a suspense account for the accountant.
         SELECT N'BANK_TXN', t.Id, N'POST', t.TxnDate, LEFT(b.AccountCode + N' ' + ISNULL(t.Reference, CAST(t.Id AS nvarchar(20))), 60),
-               LEFT(N'Giao dịch ' + b.AccountCode + N' – ' + ISNULL(t.Description, N''), 500), x.Role, x.Amount, x.PartnerId, x.ProjectId, x.BankId, {Fx("b.CurrencyId")}
+               LEFT(N'Giao dịch ' + b.AccountCode + N' – ' + ISNULL(t.Description, N''), 500), x.Role, x.Amount, x.PartnerId, x.ProjectId, x.BankId, {Cur("b.CurrencyId")}
         FROM pay.BankTransaction t JOIN pay.BankAccount b ON b.Id = t.BankAccountId LEFT JOIN fin.Receivable r ON r.Id = t.ReceivableId
         CROSS APPLY (SELECT * FROM (VALUES
               (CASE WHEN t.Direction = N'IN' THEN 1 END, {BankRole("b")}, t.Amount, CAST(NULL AS bigint), CAST(NULL AS bigint), b.Id),
@@ -185,7 +192,7 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
         UNION ALL
         -- Posted stock documents at their actual (moving average) value; transfers stay inside the stock account and post nothing.
         SELECT N'STOCK_DOC', d.Id, N'POST', d.DocDate, d.DocNo, LEFT(N'Phiếu kho ' + d.DocNo, 500), x.Role, x.Amount, x.PartnerId, x.ProjectId,
-               CAST(NULL AS bigint), {Fx("po.CurrencyId")}
+               CAST(NULL AS bigint), {Fx("po.CurrencyId")}, CAST(NULL AS bigint)
         FROM inv.StockDocument d LEFT JOIN pur.PurchaseOrder po ON po.Id = d.PoId
         CROSS APPLY (SELECT ISNULL(SUM(sl.ValueIn - sl.ValueOut), 0) AS Value FROM inv.StockDocumentLine dl JOIN inv.StockLedger sl ON sl.DocumentLineId = dl.Id
                      WHERE dl.DocumentId = d.Id) val
@@ -200,7 +207,7 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
         UNION ALL
         -- Depreciation runs: the projects' share (when posted to projects) to their cost, the rest to overhead; credit accumulated depreciation.
         SELECT N'DEPRECIATION_RUN', dr.Id, N'POST', fp.EndDate, LEFT(N'KH ' + fp.PeriodCode, 60), LEFT(N'Trích khấu hao TSCĐ kỳ ' + fp.PeriodCode, 500),
-               x.Role, x.Amount, CAST(NULL AS bigint), x.ProjectId, CAST(NULL AS bigint), CAST(0 AS bit)
+               x.Role, x.Amount, CAST(NULL AS bigint), x.ProjectId, CAST(NULL AS bigint), {NoCur}
         FROM eqp.DepreciationRun dr JOIN core.FiscalPeriod fp ON fp.Id = dr.FiscalPeriodId
         CROSS APPLY (SELECT CASE WHEN dr.PostToProjects = 1 THEN ISNULL((SELECT SUM(da.Amount) FROM eqp.DepreciationAllocation da
                      JOIN eqp.Depreciation dp ON dp.Id = da.DepreciationId WHERE dp.RunId = dr.Id), 0) ELSE 0 END AS ToProjects) pa
@@ -261,13 +268,13 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
         foreach (var chunk in entryIds.Chunk(1000))
         {
             var rows = await QueryAsync<(long EntryId, long AccountId, string AccountCode, decimal Debit, decimal Credit, long? PartnerId, long? ProjectId,
-                long? BankAccountId, string? Description)>("""
-                SELECT l.EntryId, l.AccountId, a.Code, l.Debit, l.Credit, l.PartnerId, l.ProjectId, l.BankAccountId, l.Description
+                long? BankAccountId, string? Description, long? CurrencyId, decimal? FxAmount)>("""
+                SELECT l.EntryId, l.AccountId, a.Code, l.Debit, l.Credit, l.PartnerId, l.ProjectId, l.BankAccountId, l.Description, l.CurrencyId, l.FxAmount
                 FROM gl.JournalLine l JOIN gl.Account a ON a.Id = l.AccountId WHERE l.EntryId IN @ids ORDER BY l.EntryId, l.[LineNo]
                 """, new { ids = chunk });
             foreach (var g in rows.GroupBy(r => r.EntryId))
-                result[g.Key] = g.Select(r => new GlDraftLine(r.AccountId, r.AccountCode, r.Debit, r.Credit, r.PartnerId, r.ProjectId, r.BankAccountId, r.Description))
-                    .ToList();
+                result[g.Key] = g.Select(r => new GlDraftLine(r.AccountId, r.AccountCode, r.Debit, r.Credit, r.PartnerId, r.ProjectId, r.BankAccountId, r.Description,
+                    r.CurrencyId, r.FxAmount)).ToList();
         }
         return result;
     }
@@ -481,9 +488,11 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
             d.ReversesId, runId, userId });
         var lineNo = 0;
         await ExecAsync("""
-            INSERT gl.JournalLine(TenantId, EntryId, [LineNo], AccountId, Debit, Credit, PartnerId, ProjectId, BankAccountId, Description)
-            VALUES (@tenantId, @id, @LineNo, @AccountId, @Debit, @Credit, @PartnerId, @ProjectId, @BankAccountId, LEFT(@Description, 500))
-            """, d.Lines.Select(l => new { tenantId, id, LineNo = ++lineNo, l.AccountId, l.Debit, l.Credit, l.PartnerId, l.ProjectId, l.BankAccountId, l.Description }));
+            INSERT gl.JournalLine(TenantId, EntryId, [LineNo], AccountId, Debit, Credit, PartnerId, ProjectId, BankAccountId, Description, CurrencyId, FxAmount)
+            VALUES (@tenantId, @id, @LineNo, @AccountId, @Debit, @Credit, @PartnerId, @ProjectId, @BankAccountId, LEFT(@Description, 500), @CurrencyId,
+                    CASE WHEN @CurrencyId IS NULL THEN NULL ELSE ISNULL(@FxAmount, 0) END)
+            """, d.Lines.Select(l => new { tenantId, id, LineNo = ++lineNo, l.AccountId, l.Debit, l.Credit, l.PartnerId, l.ProjectId, l.BankAccountId, l.Description,
+                l.CurrencyId, l.FxAmount }));
         return (id, entryNo);
     }
 
@@ -563,9 +572,9 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
         if (e is null) return null;
         var lines = await QueryAsync<GlLineDto>("""
             SELECT l.Id, l.[LineNo], l.AccountId, a.Code AS AccountCode, a.Name AS AccountName, l.Debit, l.Credit, l.PartnerId, pt.PartnerName,
-                   l.ProjectId, pj.ProjectCode, l.BankAccountId, b.AccountCode AS BankAccountCode, l.Description
+                   l.ProjectId, pj.ProjectCode, l.BankAccountId, b.AccountCode AS BankAccountCode, l.Description, cu.CurrencyCode, l.FxAmount
             FROM gl.JournalLine l JOIN gl.Account a ON a.Id = l.AccountId LEFT JOIN core.Partner pt ON pt.Id = l.PartnerId
-            LEFT JOIN prj.Project pj ON pj.Id = l.ProjectId LEFT JOIN pay.BankAccount b ON b.Id = l.BankAccountId
+            LEFT JOIN prj.Project pj ON pj.Id = l.ProjectId LEFT JOIN pay.BankAccount b ON b.Id = l.BankAccountId LEFT JOIN core.Currency cu ON cu.Id = l.CurrencyId
             WHERE l.EntryId = @id ORDER BY l.[LineNo]
             """, new { id });
         return e with { Lines = lines.ToList() };
@@ -627,7 +636,7 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
 
     public async Task<IReadOnlyList<GlBalanceRow>> BalancesAsync(long tenantId, long companyId) =>
         (await QueryAsync<GlBalanceRow>("""
-            SELECT l.AccountId, l.BankAccountId, SUM(l.Debit) AS Debit, SUM(l.Credit) AS Credit
+            SELECT l.AccountId, l.BankAccountId, SUM(l.Debit) AS Debit, SUM(l.Credit) AS Credit, ISNULL(SUM(l.FxAmount), 0) AS FxAmount
             FROM gl.JournalLine l JOIN gl.JournalEntry e ON e.Id = l.EntryId WHERE e.TenantId = @tenantId AND e.CompanyId = @companyId
             GROUP BY l.AccountId, l.BankAccountId
             """, new { tenantId, companyId })).ToList();
@@ -651,7 +660,7 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
             SELECT b.Id AS BankAccountId, b.AccountCode, b.AccountType, CAST(CASE WHEN b.CurrencyId <> @baseCurrencyId THEN 1 ELSE 0 END AS bit) AS [Foreign],
                    b.OpeningBalance + ISNULL((SELECT SUM(CASE WHEN t.Direction = N'IN' THEN t.Amount ELSE -t.Amount END) FROM pay.BankTransaction t
                         WHERE t.BankAccountId = b.Id AND t.Status = N'POSTED' AND t.IsDeleted = 0), 0) AS Balance,
-                   b.OpeningDate, b.OpeningBalance
+                   b.OpeningDate, b.OpeningBalance, b.CurrencyId
             FROM pay.BankAccount b WHERE b.TenantId = @tenantId AND b.CompanyId = @companyId AND b.IsDeleted = 0 ORDER BY b.AccountCode
             """, p);
         return s! with { Banks = banks.ToList() };
@@ -665,7 +674,11 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
                    ISNULL((SELECT SUM(l.Debit - l.Credit) FROM gl.JournalLine l JOIN gl.JournalEntry e ON e.Id = l.EntryId
                         LEFT JOIN gl.JournalEntry r ON r.Id = e.ReversesId
                         WHERE l.BankAccountId = b.Id AND e.CompanyId = @companyId
-                          AND (e.Kind IN (N'OPENING', N'MANUAL') OR (e.Kind = N'REVERSAL' AND r.Kind IN (N'OPENING', N'MANUAL')))), 0) AS ManualEntries
+                          AND (e.Kind IN (N'OPENING', N'MANUAL') OR (e.Kind = N'REVERSAL' AND r.Kind IN (N'OPENING', N'MANUAL')))), 0) AS ManualEntries,
+                   ISNULL((SELECT SUM(l.FxAmount) FROM gl.JournalLine l JOIN gl.JournalEntry e ON e.Id = l.EntryId
+                        LEFT JOIN gl.JournalEntry r ON r.Id = e.ReversesId
+                        WHERE l.BankAccountId = b.Id AND e.CompanyId = @companyId AND l.FxAmount IS NOT NULL
+                          AND (e.Kind IN (N'OPENING', N'MANUAL') OR (e.Kind = N'REVERSAL' AND r.Kind IN (N'OPENING', N'MANUAL')))), 0) AS ManualFx
             FROM pay.BankAccount b WHERE b.TenantId = @tenantId AND b.CompanyId = @companyId AND b.IsDeleted = 0
             """, new { tenantId, companyId, start })).ToList();
 
@@ -714,7 +727,7 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
                    CASE WHEN b.OpeningDate <= @asOf THEN b.OpeningBalance ELSE 0 END
                    + ISNULL((SELECT SUM(CASE WHEN t.Direction = N'IN' THEN t.Amount ELSE -t.Amount END) FROM pay.BankTransaction t
                         WHERE t.BankAccountId = b.Id AND t.Status = N'POSTED' AND t.IsDeleted = 0 AND t.TxnDate <= @asOf), 0) AS Balance,
-                   b.OpeningDate, b.OpeningBalance
+                   b.OpeningDate, b.OpeningBalance, b.CurrencyId
             FROM pay.BankAccount b WHERE b.TenantId = @tenantId AND b.CompanyId = @companyId AND b.IsDeleted = 0 ORDER BY b.AccountCode
             """, p);
         var stock = await ScalarAsync<decimal>("""
