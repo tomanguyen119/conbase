@@ -209,7 +209,7 @@ public static class GlIssueCode
 /// between accounts in different currencies) – reported, never posted.
 /// </summary>
 public sealed record GlSourceLine(string SourceType, long SourceId, string SourceKey, DateOnly EntryDate, string? SourceNo, string Description, string Role,
-    decimal Amount, long? PartnerId, long? ProjectId, long? BankAccountId, bool Foreign, long? CurrencyId = null);
+    decimal Amount, long? PartnerId, long? ProjectId, long? BankAccountId, bool Foreign, long? CurrencyId = null, decimal? FxAmount = null);
 
 /// <summary>An automatic entry whose document was cancelled / voided / replaced afterwards and that has no reversal yet.</summary>
 public sealed record GlReversible(long EntryId, string SourceType, long SourceId, string SourceKey, DateOnly EntryDate, string? SourceNo, string Description,
@@ -255,8 +255,8 @@ public static class GlPostingRules
             GlIssue Issue(string code, string msg) => new(g.Key.SourceType, g.Key.SourceId, g.Key.SourceKey, head.SourceNo, head.EntryDate, code, msg);
             if (lines.Any(l => l.Foreign))
             {
-                issues.Add(Issue(GlIssueCode.Foreign, "Chứng từ ngoại tệ không quy đổi tự động được (phiếu kho theo đơn mua ngoại tệ, chuyển tiền giữa hai tài khoản "
-                    + "khác loại tiền) – kế toán hạch toán thủ công bằng bút toán quy đổi VND."));
+                issues.Add(Issue(GlIssueCode.Foreign, "Chứng từ ngoại tệ không quy đổi tự động được (phiếu nhập kho theo đơn mua ngoại tệ ghi sổ trước khi có quy đổi giá nhập, "
+                    + "chuyển tiền giữa hai tài khoản khác loại tiền) – kế toán hạch toán thủ công bằng bút toán quy đổi VND."));
                 continue;
             }
             if (lines.Sum(l => l.Amount) != 0)
@@ -266,7 +266,12 @@ public static class GlPostingRules
             }
             // Foreign-currency document: every amount × the rate of the document date; the monetary lines keep the original amount.
             var fxAmounts = new Dictionary<object, decimal>(ReferenceEqualityComparer.Instance);
-            if (lines.FirstOrDefault(l => l.CurrencyId is not null)?.CurrencyId is { } currency)
+            if (lines.Any(l => l.FxAmount is not null))
+            {
+                // Already valued in VND by the source (stock received on a foreign order): keep the original amount given on the monetary lines.
+                foreach (var l in lines.Where(l => l.FxAmount is not null && l.CurrencyId is not null)) fxAmounts[l] = l.FxAmount!.Value;
+            }
+            else if (lines.FirstOrDefault(l => l.CurrencyId is not null)?.CurrencyId is { } currency)
             {
                 if (lines.Any(l => l.CurrencyId is { } c && c != currency))
                 {

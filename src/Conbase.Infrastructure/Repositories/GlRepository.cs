@@ -26,9 +26,9 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
 
     /// <summary>"Not convertible" flag (0) and the document currency when it is foreign (V057: converted at the company's rate).</summary>
     private static string Cur(string currencyExpr) =>
-        $"CAST(0 AS bit), CAST(CASE WHEN {currencyExpr} IS NOT NULL AND {currencyExpr} <> @baseCurrencyId THEN {currencyExpr} END AS bigint)";
+        $"CAST(0 AS bit), CAST(CASE WHEN {currencyExpr} IS NOT NULL AND {currencyExpr} <> @baseCurrencyId THEN {currencyExpr} END AS bigint), CAST(NULL AS decimal(19,4))";
 
-    private const string NoCur = "CAST(0 AS bit), CAST(NULL AS bigint)";
+    private const string NoCur = "CAST(0 AS bit), CAST(NULL AS bigint), CAST(NULL AS decimal(19,4))";
 
     private const string CashCountOf = "EXISTS (SELECT 1 FROM pay.CashCount cc WHERE cc.SettlementVoucherId = v.Id AND cc.IsDeleted = 0)";
 
@@ -43,7 +43,7 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
              WHEN N'DEPOSIT' THEN N'DEPOSIT' ELSE CASE WHEN {CashCountOf} THEN N'SHORTAGE' ELSE N'OTHER_EXPENSE' END END
         """;
 
-    private const string Cols = "SourceType, SourceId, SourceKey, EntryDate, SourceNo, Description, Role, Amount, PartnerId, ProjectId, BankAccountId, [Foreign], CurrencyId";
+    private const string Cols = "SourceType, SourceId, SourceKey, EntryDate, SourceNo, Description, Role, Amount, PartnerId, ProjectId, BankAccountId, [Foreign], CurrencyId, FxAmount";
 
     private static string SourcesSql() => $"""
         -- Sales invoices: other sales → receivable, revenue, output VAT; contract invoices → output VAT only (the claim carries the work value).
@@ -163,7 +163,7 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
         SELECT N'CASH_VOUCHER', v.Id, N'POST', v.VoucherDate, v.VoucherNo, LEFT(v.VoucherNo + N' – ' + v.Description, 500),
                x.Role, x.Amount, v.PartnerId, CAST(NULL AS bigint), x.BankId,
                CAST(CASE WHEN tb.Id IS NOT NULL AND tb.CurrencyId <> b.CurrencyId THEN 1 ELSE 0 END AS bit),
-               CAST(CASE WHEN b.CurrencyId <> @baseCurrencyId THEN b.CurrencyId END AS bigint)
+               CAST(CASE WHEN b.CurrencyId <> @baseCurrencyId THEN b.CurrencyId END AS bigint), CAST(NULL AS decimal(19,4))
         FROM pay.CashVoucher v JOIN pay.BankAccount b ON b.Id = v.BankAccountId LEFT JOIN pay.BankAccount tb ON tb.Id = v.TargetAccountId
         CROSS APPLY (SELECT * FROM (VALUES
               (CASE WHEN v.Direction = N'IN' THEN 1 END, {BankRole("b")}, v.Amount, b.Id),
@@ -191,17 +191,28 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
           AND {NotPosted("BANK_TXN", "t.Id", "N'POST'")}
         UNION ALL
         -- Posted stock documents at their actual (moving average) value; transfers stay inside the stock account and post nothing.
+        -- On a foreign-currency order (V057) the stock is already in VND (order price × rate of the receipt date) and the "received not invoiced"
+        -- line keeps the order-currency amount, so the supplier invoice clears it in that currency and the closing settles the rate difference.
+        -- Receipts posted before that (stock valued at the raw order price) stay "not convertible".
         SELECT N'STOCK_DOC', d.Id, N'POST', d.DocDate, d.DocNo, LEFT(N'Phiếu kho ' + d.DocNo, 500), x.Role, x.Amount, x.PartnerId, x.ProjectId,
-               CAST(NULL AS bigint), {Fx("po.CurrencyId")}, CAST(NULL AS bigint)
+               CAST(NULL AS bigint), CAST(CASE WHEN fx.CurrencyId IS NOT NULL AND fx.Legacy = 1 THEN 1 ELSE 0 END AS bit),
+               CASE WHEN x.Role = N'GRNI' THEN fx.CurrencyId END, CASE WHEN x.Role = N'GRNI' AND fx.CurrencyId IS NOT NULL THEN x.Fx END
         FROM inv.StockDocument d LEFT JOIN pur.PurchaseOrder po ON po.Id = d.PoId
         CROSS APPLY (SELECT ISNULL(SUM(sl.ValueIn - sl.ValueOut), 0) AS Value FROM inv.StockDocumentLine dl JOIN inv.StockLedger sl ON sl.DocumentLineId = dl.Id
                      WHERE dl.DocumentId = d.Id) val
-        CROSS APPLY (VALUES (N'MATERIAL', val.Value, CAST(NULL AS bigint), CAST(NULL AS bigint)),
+        CROSS APPLY (SELECT CASE WHEN po.CurrencyId <> @baseCurrencyId AND d.DocType IN (N'RECEIPT', N'RETURN_TO_SUPPLIER') THEN po.CurrencyId END AS CurrencyId,
+                     (SELECT ROUND(ISNULL(SUM(ABS(dl.Quantity) * pl.UnitPrice), 0), 4) FROM inv.StockDocumentLine dl
+                      JOIN pur.PurchaseOrderLine pl ON pl.Id = dl.PoLineId WHERE dl.DocumentId = d.Id) AS Amount,
+                     CASE WHEN EXISTS (SELECT 1 FROM inv.StockDocument rd JOIN inv.StockDocumentLine rl ON rl.DocumentId = rd.Id
+                          JOIN pur.PurchaseOrderLine pl ON pl.Id = rl.PoLineId WHERE rd.PoId = d.PoId AND rd.DocType = N'RECEIPT' AND rd.Status = N'POSTED'
+                          AND pl.UnitPrice <> 0 AND rl.UnitCost = pl.UnitPrice) THEN 1 ELSE 0 END AS Legacy) fx
+        CROSS APPLY (VALUES (N'MATERIAL', val.Value, CAST(NULL AS bigint), CAST(NULL AS bigint), CAST(NULL AS decimal(19,4))),
               (CASE WHEN d.DocType IN (N'RECEIPT', N'RETURN_TO_SUPPLIER') THEN N'GRNI'
                     WHEN d.DocType IN (N'ISSUE', N'RETURN_FROM_SITE') OR d.ProjectId IS NOT NULL THEN N'WIP_MATERIAL'
                     WHEN val.Value > 0 THEN N'SURPLUS' ELSE N'SHORTAGE' END,
                -val.Value, CASE WHEN d.DocType IN (N'RECEIPT', N'RETURN_TO_SUPPLIER') THEN ISNULL(po.SupplierPartnerId, d.PartnerId) END,
-               CASE WHEN d.DocType NOT IN (N'RECEIPT', N'RETURN_TO_SUPPLIER') THEN d.ProjectId END)) x(Role, Amount, PartnerId, ProjectId)
+               CASE WHEN d.DocType NOT IN (N'RECEIPT', N'RETURN_TO_SUPPLIER') THEN d.ProjectId END,
+               CASE WHEN d.DocType = N'RECEIPT' THEN -fx.Amount ELSE fx.Amount END)) x(Role, Amount, PartnerId, ProjectId, Fx)
         WHERE d.TenantId = @tenantId AND d.CompanyId = @companyId AND d.IsDeleted = 0 AND d.Status = N'POSTED' AND d.DocDate >= @start
           AND d.DocType NOT IN (N'TRANSFER_OUT', N'TRANSFER_IN') AND {NotPosted("STOCK_DOC", "d.Id", "N'POST'")}
         UNION ALL
@@ -508,7 +519,9 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
                 WHEN NOT MATCHED THEN INSERT (TenantId, CompanyId, SourceType, SourceId, SourceKey, SourceNo, EntryDate, Code, Message, FirstSeenAt, LastSeenAt, RunId)
                      VALUES (@tenantId, @companyId, @SourceType, @SourceId, @SourceKey, LEFT(@SourceNo, 60), @EntryDate, @Code, LEFT(@Message, 500), @now, @now, @runId);
                 """, new { tenantId, companyId, runId, now, i.SourceType, i.SourceId, i.SourceKey, i.SourceNo, i.EntryDate, i.Code, i.Message });
-        await ExecAsync("DELETE gl.PostingIssue WHERE CompanyId = @companyId AND LastSeenAt < @now", new { companyId, now });
+        // Issues not seen by this run are resolved. Compared by run, not by time: the DateTime parameter goes as datetime (1/300 s) and SQL Server
+        // compares it exactly with the datetime2(3) column, so an issue written a moment ago could look older and be dropped.
+        await ExecAsync("DELETE gl.PostingIssue WHERE TenantId = @tenantId AND CompanyId = @companyId AND (RunId IS NULL OR RunId <> @runId)", new { tenantId, companyId, runId });
     }
 
     public async Task<IReadOnlyList<GlRunDto>> RunsAsync(long tenantId, long companyId, int take) =>

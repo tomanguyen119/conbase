@@ -17,9 +17,10 @@ public static class TestData
     public static async Task<long> RoleIdAsync(ApiClient admin, string code) =>
         (await admin.OkAsync(admin.GetAsync<List<RoleDto>>("/api/admin/roles"))).Single(r => r.RoleCode == code).Id;
 
-    public static async Task<UserDetail> CreateUserAsync(ConbaseFactory f, ApiClient admin, string prefix, (string Role, string Scope, long? ProjectId)[] roles)
+    public static async Task<UserDetail> CreateUserAsync(ConbaseFactory f, ApiClient admin, string prefix, (string Role, string Scope, long? ProjectId)[] roles,
+        long? inCompanyId = null)
     {
-        var companyId = await CompanyIdAsync(admin);
+        var companyId = inCompanyId ?? await CompanyIdAsync(admin);
         var name = Unique(prefix).ToLowerInvariant();
         var user = await admin.OkAsync(admin.PostAsync<UserDetail>("/api/admin/users", new
         {

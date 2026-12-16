@@ -18,7 +18,7 @@ public sealed class GlFxRates
     /// and are revalued at period end. Revenue, cost, VAT and stock are converted once at the transaction rate and never revalued.</summary>
     public static readonly IReadOnlySet<string> MonetaryRoles = new HashSet<string>(StringComparer.Ordinal)
     {
-        GlRoles.CashFx, GlRoles.BankFx, GlRoles.Ar, GlRoles.Ap, GlRoles.Unidentified, GlRoles.Loan, GlRoles.Deposit,
+        GlRoles.CashFx, GlRoles.BankFx, GlRoles.Ar, GlRoles.Ap, GlRoles.Unidentified, GlRoles.Loan, GlRoles.Deposit, GlRoles.Grni,
     };
 
     public static bool IsMonetary(string role) => MonetaryRoles.Contains(role);
@@ -68,4 +68,13 @@ public sealed class GlFxRates
 
     /// <summary>Revaluation difference of one balance at a rate: what the carrying amount must change by (debit &gt; 0).</summary>
     public static decimal Difference(GlFxUnit u, decimal rate) => Vnd(u.FxNet, rate) - u.VndNet;
+}
+
+/// <summary>
+/// The company's rate of a currency on a date (latest on or before it, at most <see cref="GlFxRates.MaxAgeDays"/> days old) – for modules outside the
+/// ledger that value foreign-currency documents in VND (e.g. stock received on a foreign purchase order).
+/// </summary>
+public interface IExchangeRates
+{
+    Task<GlRate?> FindAsync(long tenantId, long companyId, long currencyId, DateOnly date);
 }

@@ -113,7 +113,8 @@ public sealed record StockLineRow(long Id, int LineNo, long MaterialId, long? Lo
     long? BoqItemId, long? CostCodeId, string? Note);
 public sealed record CleanStockLine(long MaterialId, long UomId, decimal Quantity, decimal UnitCost, long? LotId, long? PoLineId, long? BoqItemId,
     long? CostCodeId, string QcStatus, string? Note);
-public sealed record PoRef(long Id, string PoNo, long ProjectId, long SupplierPartnerId, string Status);
+/// <summary>FxCurrencyId / FxCurrencyCode: the order's currency when it is not the company's base currency (its prices are converted to VND on receipt).</summary>
+public sealed record PoRef(long Id, string PoNo, long ProjectId, long SupplierPartnerId, string Status, long? FxCurrencyId = null, string? FxCurrencyCode = null);
 public sealed record PoLineRef(long Id, int LineNo, long MaterialId, long UomId, decimal Quantity, decimal UnitPrice, decimal ReceivedQuantity,
     decimal ReturnedQuantity, long? BoqItemId, long? CostCodeId, string? Description);
 public sealed record BalanceRow(long Id, decimal Quantity, decimal AvgUnitCost, decimal TotalValue);
@@ -194,7 +195,8 @@ public interface IInventoryRepository
 /// returns from site credit it. Posted documents are never edited or deleted – corrections are opposite documents.
 /// </summary>
 public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit,
-    INumberingService numbering, LedgerPoster ledger, IAdminRepository admin, IClock clock, Purchasing.IDeliveryRepository deliveries)
+    INumberingService numbering, LedgerPoster ledger, IAdminRepository admin, IClock clock, Purchasing.IDeliveryRepository deliveries,
+    Accounting.IExchangeRates rates)
 {
     // ---- warehouses ----------------------------------------------------------------------------------------------------
 
@@ -441,7 +443,12 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
             if (await admin.IsDateInClosedPeriodAsync(me.TenantId, me.CompanyId, locked.DocDate))
                 throw new BusinessRuleException("PERIOD_CLOSED", $"Ngày {locked.DocDate:dd/MM/yyyy} thuộc kỳ kế toán đã khóa sổ.");
             // re-validate against the current state (warehouse open, project open, PO quantities)
-            await ValidateDocAsync(ToInput(locked, await repo.DocLinesAsync(id)), locked, posting: true);
+            var dbLines = await repo.DocLinesAsync(id);
+            var valid = await ValidateDocAsync(ToInput(locked, dbLines), locked, posting: true);
+            // A receipt on a foreign-currency order takes the rate known now (the draft may have been saved before the rate was entered).
+            if (locked.DocType == StockDocType.Receipt && locked.PoId is not null)
+                for (var n = 0; n < dbLines.Count && n < valid.Lines.Count; n++)
+                    if (dbLines[n].UnitCost != valid.Lines[n].UnitCost) await repo.SetLineCostAsync(dbLines[n].Id, valid.Lines[n].UnitCost);
             await PostLinesAsync(locked);
             if (locked.DocType == StockDocType.TransferOut) await PostTransferInAsync(locked);
             if (locked.DocType == StockDocType.Receipt && await deliveries.CompleteByReceiptAsync(id, locked.DocDate, me.UserId) is { } deliveryId)
@@ -561,6 +568,9 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
 
         long? counter = null, projectId = i.ProjectId, poId = null, partnerId = null;
         Dictionary<long, PoLineRef> poLines = [];
+        // Foreign-currency order: stock is valued in VND at the order price × the company's rate of the document date (0 on a draft until a rate exists).
+        decimal? fxRate = null;
+        var foreignPo = false;
         switch (i.DocType)
         {
             case StockDocType.TransferOut:
@@ -587,6 +597,14 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
                         throw new BusinessRuleException("PO_NOT_RECEIVED", $"Đơn {po.PoNo} chưa nhận hàng.");
                     poId = po.Id; partnerId = po.SupplierPartnerId; projectId = po.ProjectId;
                     poLines = (await repo.PoLinesAsync(po.Id)).ToDictionary(x => x.Id);
+                    if (po.FxCurrencyId is { } fxc)
+                    {
+                        foreignPo = true;
+                        fxRate = (await rates.FindAsync(me.TenantId, me.CompanyId, fxc, date))?.Rate;
+                        if (fxRate is null && posting && i.DocType == StockDocType.Receipt)
+                            throw new BusinessRuleException("FX_RATE_MISSING", $"Đơn {po.PoNo} bằng {po.FxCurrencyCode}: chưa có tỷ giá {po.FxCurrencyCode} trong "
+                                + $"{Accounting.GlFxRates.MaxAgeDays} ngày đến {date:dd/MM/yyyy} để tính giá nhập kho bằng VND – nhập ở Sổ sách kế toán → Tỷ giá & ngoại tệ.");
+                    }
                 }
                 else if (i.DocType == StockDocType.ReturnToSupplier) throw ValidationException.For("poId", "Trả hàng nhà cung cấp phải theo đơn mua hàng.");
                 else projectId = w.ProjectId; // manual receipt (e.g. opening stock) belongs to the warehouse's project, if any
@@ -636,7 +654,7 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
                     throw new BusinessRuleException("QTY_EXCEEDS_PO", $"Dòng {n + 1}: nhập {x.Quantity:0.###} vượt số lượng còn lại {pol.Quantity - net:0.###} của đơn.");
                 if (i.DocType == StockDocType.ReturnToSupplier && x.Quantity > net)
                     throw new BusinessRuleException("QTY_EXCEEDS_RECEIVED", $"Dòng {n + 1}: trả {x.Quantity:0.###} vượt số lượng đã nhận {net:0.###}.");
-                poLineId = pol.Id; cost = pol.UnitPrice; boq ??= pol.BoqItemId; costCode ??= pol.CostCodeId;
+                poLineId = pol.Id; cost = !foreignPo ? pol.UnitPrice : fxRate is { } fr ? Math.Round(pol.UnitPrice * fr, 4, MidpointRounding.AwayFromZero) : 0; boq ??= pol.BoqItemId; costCode ??= pol.CostCodeId;
             }
             else if (x.PoLineId is not null) throw ValidationException.For($"{f}.poLineId", "Chứng từ không theo đơn mua hàng.");
             else if (i.DocType == StockDocType.Receipt)

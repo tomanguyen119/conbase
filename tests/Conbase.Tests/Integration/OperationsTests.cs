@@ -14,11 +14,12 @@ namespace Conbase.Tests.Integration;
 internal static class Ops
 {
     /// <summary>Direct purchase order (no request), submitted and approved by the director.</summary>
-    public static async Task<PoDetail> ApprovedPoAsync(ApiClient admin, ApiClient director, long projectId, long supplierId, long materialId, decimal qty, decimal price)
+    public static async Task<PoDetail> ApprovedPoAsync(ApiClient admin, ApiClient director, long projectId, long supplierId, long materialId, decimal qty, decimal price,
+        string currencyCode = "VND")
     {
         var po = await admin.OkAsync(admin.PostAsync<PoDetail>("/api/purchase-orders", new
         {
-            projectId, supplierPartnerId = supplierId, currencyCode = "VND",
+            projectId, supplierPartnerId = supplierId, currencyCode,
             lines = new[] { new { materialId, quantity = qty, unitPrice = price, vatRate = 10m } },
         }));
         po = await admin.OkAsync(admin.PostAsync<PoDetail>($"/api/purchase-orders/{po.Id}/submit", null));

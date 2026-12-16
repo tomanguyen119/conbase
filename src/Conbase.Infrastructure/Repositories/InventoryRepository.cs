@@ -360,8 +360,12 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
 
     public Task<PoRef?> PoAsync(long tenantId, long companyId, long poId, bool forUpdate = false) =>
         FirstAsync<PoRef?>($"""
-            SELECT Id, PoNo, ProjectId, SupplierPartnerId, Status FROM pur.PurchaseOrder {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")}
-            WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @poId AND IsDeleted = 0
+            SELECT po.Id, po.PoNo, po.ProjectId, po.SupplierPartnerId, po.Status,
+                   CASE WHEN po.CurrencyId <> c.BaseCurrencyId THEN po.CurrencyId END AS FxCurrencyId,
+                   CASE WHEN po.CurrencyId <> c.BaseCurrencyId THEN cu.CurrencyCode END AS FxCurrencyCode
+            FROM pur.PurchaseOrder po {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} JOIN core.Company c ON c.Id = po.CompanyId
+            LEFT JOIN core.Currency cu ON cu.Id = po.CurrencyId
+            WHERE po.TenantId = @tenantId AND po.CompanyId = @companyId AND po.Id = @poId AND po.IsDeleted = 0
             """, new { tenantId, companyId, poId });
 
     public async Task<IReadOnlyList<PoLineRef>> PoLinesAsync(long poId, bool forUpdate = false) =>

@@ -86,6 +86,22 @@ public class GlFxTests
         Assert.Equal(GlIssueCode.RateMissing, Assert.Single(GlPostingRules.Build([L(1, GlRoles.Ar, 1m), L(1, GlRoles.Revenue, -1m)], Roles).Issues).Code);
     }
 
+    [Fact]
+    public void Stock_already_valued_in_vnd_keeps_the_given_original_amount_and_is_not_converted_again()
+    {
+        var roles = new Dictionary<string, GlAccountRef>(Roles) { [GlRoles.Material] = new(8, "152", "Nguyên vật liệu", true, true, false, false) };
+        var (drafts, issues) = GlPostingRules.Build(
+        [
+            new("STOCK_DOC", 5, "POST", Day, "PN5", "Phiếu nhập", GlRoles.Material, 25_000_000m, null, null, null, false),
+            new("STOCK_DOC", 5, "POST", Day, "PN5", "Phiếu nhập", GlRoles.Grni, -25_000_000m, 7, null, null, false, Usd, -1_000m),
+        ], roles); // no rate table needed: the source already converted it
+        Assert.Empty(issues);
+        var d = Assert.Single(drafts);
+        Assert.Equal((25_000_000m, (long?)null, (decimal?)null), (d.Lines[0].Debit, d.Lines[0].CurrencyId, d.Lines[0].FxAmount));
+        Assert.Equal((25_000_000m, (long?)Usd, (decimal?)-1_000m), (d.Lines[1].Credit, d.Lines[1].CurrencyId, d.Lines[1].FxAmount));
+        Assert.True(GlFxRates.IsMonetary(GlRoles.Grni)); // the USD invoice keeps its amount on the same account, the closing settles the rest
+    }
+
     private static readonly DateOnly YearEnd = new(2026, 12, 31);
     private static readonly GlAccountRef Gain = new(20, "515", "DT tài chính", true, true, false, false);
     private static readonly GlAccountRef Loss = new(21, "6352", "Lỗ tỷ giá", true, true, false, false);
