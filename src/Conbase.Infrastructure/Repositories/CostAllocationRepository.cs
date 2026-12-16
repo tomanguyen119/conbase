@@ -296,4 +296,31 @@ public sealed class CostAllocationRepository(IDbSession db) : RepositoryBase(db)
 
     public Task<long> ProjectCompanyAsync(long tenantId, long projectId) =>
         ScalarAsync<long>("SELECT CompanyId FROM prj.Project WHERE TenantId = @tenantId AND Id = @projectId", new { tenantId, projectId });
+
+    public async Task<IReadOnlyList<SettledScope>> SettledScopesAsync(long projectId) =>
+        (await QueryAsync<SettledScope>("""
+            WITH s AS (
+                SELECT cs.Id, cs.SettlementNo, cs.WbsItemId FROM fin.CostSettlement cs
+                WHERE cs.ProjectId = @projectId AND cs.Status IN (N'APPROVED', N'REOPEN_PENDING')),
+            t AS (
+                SELECT s.Id, s.WbsItemId AS RootId, w.Id AS WbsItemId FROM s JOIN prj.WbsItem w ON w.Id = s.WbsItemId
+                UNION ALL
+                SELECT t.Id, t.RootId, c.Id FROM t JOIN prj.WbsItem c ON c.ParentId = t.WbsItemId)
+            SELECT s.Id AS SettlementId, s.SettlementNo, s.WbsItemId AS ScopeWbsItemId, rw.WbsCode AS ScopeWbsCode, t.WbsItemId AS CoveredWbsItemId
+            FROM s LEFT JOIN t ON t.Id = s.Id LEFT JOIN prj.WbsItem rw ON rw.Id = s.WbsItemId
+            OPTION (MAXRECURSION 100);
+            """, new { projectId })).ToList();
+
+    public async Task<IReadOnlyList<(string Kind, long? WbsItemId)>> AllocationTargetsAsync(long projectId, string sourceType, long sourceId) =>
+        (await QueryAsync<(string Kind, long? WbsItemId)>("""
+            DECLARE @contractId bigint = CASE @sourceType
+                WHEN N'ACCEPTANCE' THEN (SELECT ContractId FROM acp.Acceptance WHERE Id = @sourceId)
+                WHEN N'VARIATION' THEN (SELECT ContractId FROM ctr.Variation WHERE Id = @sourceId)
+                WHEN N'SETTLEMENT' THEN (SELECT ContractId FROM acp.FinalSettlement WHERE Id = @sourceId) END;
+            SELECT N'OWN' AS Kind, l.WbsItemId FROM fin.CostAllocation a JOIN fin.CostAllocationLine l ON l.AllocationId = a.Id
+            WHERE a.ProjectId = @projectId AND a.SourceType = @sourceType AND a.SourceId = @sourceId AND a.Status = N'ACTIVE'
+            UNION ALL
+            SELECT N'CONTRACT', l.WbsItemId FROM fin.CostAllocation a JOIN fin.CostAllocationLine l ON l.AllocationId = a.Id
+            WHERE @contractId IS NOT NULL AND a.ProjectId = @projectId AND a.SourceType = N'CONTRACT' AND a.SourceId = @contractId AND a.Status = N'ACTIVE';
+            """, new { projectId, sourceType, sourceId })).ToList();
 }

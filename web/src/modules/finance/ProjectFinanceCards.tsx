@@ -10,6 +10,7 @@ import { Money } from './shared';
 import { useFinAction } from './hooks';
 import { ProjectCostAllocationCard, ProjectWbsCostCard } from './CostAllocationCards';
 import { BudgetEditor, BudgetFromEstimateDialog, BudgetImportDialog, ForecastDialog, ProjectCostControlCard } from './CostControlCards';
+import { CostSettlementCard, DelayScenarioCard } from './CostSettlementCards';
 import { budgetApi, financeLookupApi } from '../../services/financeApi';
 import { P } from '../../types/permissions';
 import { fmtDate, fmtDateTime, fmtMoney, parseNumber } from '../../utils/format';
@@ -172,6 +173,8 @@ export function ProjectFinanceTab({ projectId }: { projectId: number }) {
     <div className="space-y-4">
       {canReport && <ProjectCostReportCard projectId={projectId} />}
       {canReport && <ProjectCostControlCard projectId={projectId} />}
+      {canReport && <CostSettlementCard projectId={projectId} />}
+      {canReport && <DelayScenarioCard projectId={projectId} />}
       {canLedger && <ProjectWbsCostCard projectId={projectId} />}
       {canLedger && <ProjectCostAllocationCard projectId={projectId} />}
       {canBudget && <ProjectBudgetCard projectId={projectId} />}

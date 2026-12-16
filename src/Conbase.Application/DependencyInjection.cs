@@ -63,6 +63,8 @@ public static class DependencyInjection
         services.AddScoped<LedgerPoster>();
         services.AddScoped<Finance.CostAllocationService>();
         services.AddScoped<Finance.CostControlService>();
+        services.AddScoped<Finance.CostSettlementService>();
+        services.AddScoped<IWorkflowDocumentHandler, Finance.CostSettlementHandler>();
         services.AddScoped<Finance.CostPolicyGate>();
         services.AddScoped<PurchaseRequestService>();
         services.AddScoped<PurchaseOrderService>();
@@ -189,6 +191,10 @@ public static class DependencyInjection
         services.AddScoped<AiOs.AiTool, AiOs.Tools.NotifyRequesterTool>();
         services.AddScoped<AiOs.AiTool, AiOs.Tools.GetPurchaseRequestTool>();
         services.AddScoped<AiOs.AiTool, AiOs.Tools.CostIntelligenceTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.CostControlWbsTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.EacDelayScenarioTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.ProfitByWbsTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.CostSettlementsTool>();
         services.AddScoped<AiOs.AiTool, AiOs.Tools.ListCostAnomaliesTool>();
         services.AddScoped<AiOs.AiTool, AiOs.Tools.FieldSummaryTool>();
         services.AddScoped<AiOs.AiTool, AiOs.Tools.GetFieldIssueTool>();

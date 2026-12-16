@@ -25,7 +25,7 @@ export const documentType: Record<string, string> = {
   PROJECT_ACTIVATION: 'Kích hoạt dự án', PURCHASE_REQUEST: 'Đề nghị mua hàng', PURCHASE_ORDER: 'Đơn mua hàng', PAYMENT_PLAN: 'Kế hoạch thanh toán', QUOTE_AWARD: 'Chọn nhà cung cấp',
   CONTRACT: 'Hợp đồng', BUDGET: 'Ngân sách', ACCEPTANCE: 'Nghiệm thu', PAYMENT_CLAIM: 'Hồ sơ thanh toán', FINAL_SETTLEMENT: 'Quyết toán hợp đồng', VARIATION: 'Phát sinh', ESTIMATE_ADJUSTMENT: 'Điều chỉnh dự toán', TENDER_PRICE: 'Giá dự thầu',
   SUPPLIER_PAYMENT: 'Đề nghị tạm ứng / thanh toán NCC', CONTRACT_APPENDIX: 'Phụ lục điều chỉnh giá', EXPENSE_REQUEST: 'Phiếu yêu cầu thanh toán chi phí',
-  BOQ_MAPPING: 'Liên kết BOQ thương mại – thi công',
+  BOQ_MAPPING: 'Liên kết BOQ thương mại – thi công', COST_SETTLEMENT: 'Quyết toán chi phí WBS / dự án',
 };
 export const appendixStatus: Record<string, { label: string; tone: Tone }> = {
   DRAFT: { label: 'Nháp', tone: 'neutral' }, PENDING_APPROVAL: { label: 'Chờ duyệt', tone: 'info' }, APPROVED: { label: 'Đã duyệt', tone: 'success' },
@@ -64,6 +64,7 @@ export const scopeLabels: Record<string, string> = {
 const sourceRoutes: Record<string, string> = {
   PROJECT_ACTIVATION: '/projects', PURCHASE_REQUEST: '/purchase-requests', PURCHASE_ORDER: '/purchase-orders', SUPPLIER_PAYMENT: '/supplier-payments', CONTRACT: '/contracts', VARIATION: '/variations',
   TENDER_PRICE: '/tenders', CONTRACT_APPENDIX: '/contract-appendices', EXPENSE_REQUEST: '/expense-requests', BOQ_MAPPING: '/boq-mappings',
+  COST_SETTLEMENT: '/cost-settlements',
 };
 export const sourceLink = (type: string, id: number) => (sourceRoutes[type] ? `${sourceRoutes[type]}/${id}` : null);
 export const partnerStatus: Record<string, string> = { ACTIVE: 'Hoạt động', INACTIVE: 'Ngừng giao dịch', BLACKLISTED: 'Danh sách đen' };

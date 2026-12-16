@@ -266,6 +266,29 @@ public sealed class CostControlController(CostControlService svc) : ApiControlle
     [HttpGet] public async Task<ActionResult<ApiResponse<CostControl>>> Get(long projectId) => Ok(await svc.GetAsync(projectId));
     [HttpGet("entries")]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<CostControlEntry>>>> Entries(long projectId, [FromQuery] CostControlQuery q) => Ok(await svc.EntriesAsync(projectId, q));
+    /// <summary>What-if: the project finishes later – extra time-related cost and the EAC / profit it gives (an estimate, nothing is saved).</summary>
+    [HttpGet("delay-scenario")]
+    public async Task<ActionResult<ApiResponse<DelayScenario>>> DelayScenario(long projectId, [FromQuery] int months) => Ok(await svc.DelayScenarioAsync(projectId, months));
+}
+
+/// <summary>V067 cost settlement of a WBS item / phase / project (approved by workflow; reopen through an approved request).</summary>
+[Route("api")]
+public sealed class CostSettlementController(CostSettlementService svc) : ApiControllerBase
+{
+    [HttpGet("projects/{projectId:long}/cost-settlements")]
+    public async Task<ActionResult<ApiResponse<CostSettlementOverview>>> Overview(long projectId) => Ok(await svc.OverviewAsync(projectId));
+    [HttpPost("projects/{projectId:long}/cost-settlements")]
+    public async Task<ActionResult<ApiResponse<CostSettlementDetail>>> Create(long projectId, CostSettlementInput input) => Created(await svc.CreateAsync(projectId, input));
+    [HttpGet("cost-settlements/{id:long}")]
+    public async Task<ActionResult<ApiResponse<CostSettlementDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPut("cost-settlements/{id:long}")]
+    public async Task<ActionResult<ApiResponse<CostSettlementDetail>>> Update(long id, CostSettlementUpdateInput input) => Ok(await svc.UpdateAsync(id, input));
+    [HttpPost("cost-settlements/{id:long}/submit")]
+    public async Task<ActionResult<ApiResponse<CostSettlementDetail>>> Submit(long id, CostSettlementSubmitInput input) => Ok(await svc.SubmitAsync(id, input));
+    [HttpPost("cost-settlements/{id:long}/cancel")]
+    public async Task<ActionResult<ApiResponse<CostSettlementDetail>>> Cancel(long id, CostSettlementSubmitInput input) => Ok(await svc.CancelAsync(id, input));
+    [HttpPost("cost-settlements/{id:long}/reopen")]
+    public async Task<ActionResult<ApiResponse<CostSettlementDetail>>> Reopen(long id, CostSettlementReopenInput input) => Ok(await svc.RequestReopenAsync(id, input));
 }
 
 /// <summary>V066 commercial ↔ construction BOQ mapping (versions approved by workflow), profit by WBS / commercial line / contract, change orders.</summary>

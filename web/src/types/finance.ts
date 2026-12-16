@@ -158,6 +158,30 @@ export interface CostControl {
 export interface CostControlEntry {
   entryId: number; entryDate: string; stage: string; sourceType: string; sourceId: number; sourceNo: string | null; partnerName: string | null; basis: string; amount: number; description: string | null;
 }
+// ---- V067 cost settlement by WBS / project + delay what-if -------------------------------------------------------------------
+export type CostSettlementStatus = 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED' | 'REOPEN_PENDING' | 'REOPENED' | 'CANCELLED';
+export interface CostSettlementHead {
+  id: number; projectId: number; wbsItemId: number | null; wbsCode: string | null; wbsName: string | null; settlementNo: string; asOfDate: string;
+  status: CostSettlementStatus; note: string | null; budget: number; committed: number; incurred: number; settled: number; estimateAtCompletion: number;
+  workflowInstanceId: number | null; submittedAt: string | null; approvedAt: string | null; reopenReason: string | null; reopenRequestedAt: string | null;
+  reopenedAt: string | null; createdAt: string; createdByName: string | null; rowVersion: string;
+}
+export interface CostSettlementLine {
+  wbsItemId: number | null; wbsCode: string | null; wbsName: string | null; costCodeId: number | null; costCode: string | null; costName: string | null;
+  budget: number; committed: number; incurred: number; settled: number; estimateToComplete: number; estimateAtCompletion: number; variance: number;
+}
+export interface CostSettlementWarning { code: string; severity: 'WARN' | 'INFO'; message: string }
+export interface CostSettlementDetail {
+  head: CostSettlementHead; currencyCode: string; live: boolean; lines: CostSettlementLine[]; postedAfterApproval: number; warnings: CostSettlementWarning[];
+}
+export interface CostSettlementOverview { projectId: number; currencyCode: string; items: CostSettlementHead[]; closedWbsItemIds: number[]; projectClosed: boolean }
+export interface CostSettlementInput { wbsItemId: number | null; asOfDate: string; note: string | null }
+export interface DelayScenarioLine { costCodeId: number; costCode: string; costName: string; monthlyCost: number; basis: 'RECENT_3M' | 'BUDGET_SPREAD'; extraCost: number }
+export interface DelayScenario {
+  projectId: number; currencyCode: string; months: number; plannedEndDate: string | null; newEndDate: string | null; budget: number; estimateAtCompletion: number;
+  extraCost: number; newEstimateAtCompletion: number; variance: number; newVariance: number; revenueCommitted: number; profit: number | null; newProfit: number | null;
+  lines: DelayScenarioLine[]; notes: string[];
+}
 export interface LaborImportDto {
   id: number; fiscalPeriodId: number; periodCode: string; hrOnlineBatchRef: string; employeeCount: number; amount: number; importedAt: string; importedByName: string | null;
 }

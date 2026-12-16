@@ -633,6 +633,10 @@ Tài khoản có `accountType` = `BANK` (mặc định) hoặc `CASH` (quỹ ti�
 | POST | V066 `/api/boq-mappings/{id}/submit` (quy trình BOQ_MAPPING; 422 `MAPPING_EMPTY`), `/cancel` (nháp → hủy) |
 | GET | V066 `/api/projects/{id}/profitability` – lợi nhuận theo WBS / dòng thương mại / hợp đồng doanh thu (doanh thu theo liên kết hiện hành, chi phí từ Kiểm soát chi phí), cảnh báo. `fin.profit.view` |
 | GET | V066 `/api/projects/{id}/change-orders` – phát sinh (cần `ctr.contract.view`), phiên bản BOQ, dự toán, ngân sách (cần `fin.budget.view`), phiên bản liên kết; mới nhất trước. `est.boq.view` |
+| GET | V067 `/api/projects/{id}/cost-control/delay-scenario?months=1..36` – kịch bản chậm tiến độ (ước tính, không lưu): chi phí theo thời gian (`IsTimeRelated`) × số tháng (bình quân 3 tháng gần nhất, không có thì ngân sách chia theo thời gian kế hoạch), EAC / chênh lệch / lợi nhuận trước – sau. `fin.report.view` |
+| GET / POST | V067 `/api/projects/{id}/cost-settlements` – danh sách, WBS đang khóa, dự án đã khóa; lập nháp `{wbsItemId \| null, asOfDate ≤ hôm nay, note}` (422 `SETTLEMENT_OVERLAP` khi chồng phạm vi đang mở / đã quyết toán). Xem `fin.report.view`, lập `fin.budget.manage` + phạm vi dự án |
+| GET / PUT | V067 `/api/cost-settlements/{id}` – chi tiết (nháp: tính trực tiếp; đã trình: số chốt), cảnh báo (cam kết còn mở, chi phí còn lại, chưa thanh toán, chưa có WBS, vượt ngân sách, chi phí ghi sau ngày duyệt); sửa nháp `{asOfDate, note, rowVersion}` |
+| POST | V067 `/api/cost-settlements/{id}/submit` (chốt dòng, quy trình COST_SETTLEMENT), `/cancel` (nháp), `/reopen` `{reason, rowVersion}` (đã quyết toán → chờ duyệt mở lại; vẫn khóa tới khi duyệt). Chi phí mới vào phạm vi đã quyết toán (duyệt PO / hợp đồng / hóa đơn / phiếu chi, phân bổ chi phí) → 422 `WBS_SETTLED` |
 | GET | V065 `/api/projects/{id}/cost-control/entries?wbsItemId=&costCodeId=` (0 = không có) – bút toán chi phí sau phân bổ của một ô (≤ 500 dòng mới nhất): ngày, giai đoạn, chứng từ, đối tác, cách phân bổ, số tiền | `fin.ledger.view` |
 | GET | `/api/finance/fiscal-periods`, `/api/finance/cost-codes` (tra cứu cho người dùng tài chính) | `fin.*` tương ứng |
 

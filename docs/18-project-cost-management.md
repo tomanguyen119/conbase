@@ -125,12 +125,17 @@ Quy tắc chống trùng đã có: hóa đơn theo đơn hàng **không** ghi IN
 - **Quyền**: xem = `est.boq.view`, lập / sửa / trình = `est.boq.manage`, lợi nhuận = `fin.profit.view`; luôn trong phạm vi dự án. Không thêm quyền mới.
 - **Giới hạn**: chi phí chung / gián tiếp / dự phòng chưa phân bổ nằm ở dòng *Chưa có WBS* (không tự chia); lợi nhuận theo *giai đoạn* = gộp WBS cấp trên trên màn hình (bảng có cột cấp).
 
-### V067 – Quyết toán chi phí theo WBS
-- `fin.CostSettlement` (+ dòng): quyết toán công việc / hạng mục / giai đoạn / toàn dự án – chốt số Budget / Committed / Actual tại ngày, liên kết nghiệm thu, hợp đồng, hóa đơn, bút toán sổ cái; quy trình duyệt hiện có; sau quyết toán WBS đó không nhận chi phí mới trừ khi mở lại có duyệt.
+### V067 – Quyết toán chi phí theo WBS (đã làm)
+- `fin.CostSettlement` + `fin.CostSettlementLine`: quyết toán một hạng mục WBS (gồm mọi hạng mục con – công việc / hạng mục / giai đoạn đều là nút WBS) hoặc toàn dự án, tại ngày chốt. Bản nháp tính trực tiếp từ Kiểm soát chi phí (V065, sau phân bổ V063); khi **trình** số liệu WBS × mã chi phí (ngân sách, cam kết, thực hiện, đã trả, ETC, EAC, chênh lệch) được chốt vào dòng, không đổi theo chứng từ sau đó. Truy ngược chứng từ (PO, hợp đồng, hóa đơn, phiếu chi, nghiệm thu, bút toán) qua *Kiểm soát chi phí → bút toán của ô* (V065) – không thêm bảng liên kết trùng.
+- **Quy trình** COST_SETTLEMENT (mặc định *Ban lãnh đạo*): duyệt → APPROVED; từ chối / trả lại / hủy trình → DRAFT. **Mở lại**: đề nghị có lý do → REOPEN_PENDING (vẫn khóa) → duyệt → REOPENED; từ chối → APPROVED. Một phạm vi đang mở / đã quyết toán không chồng lên phạm vi cha / con khác (`SETTLEMENT_OVERLAP`).
+- **Khóa chi phí**: cổng chính sách V063 (`CostPolicyGate`) từ chối chứng từ chi phí mới (duyệt PO, hợp đồng, hóa đơn, phiếu chi…) có WBS đích nằm trong phạm vi đã quyết toán; đích = phân bổ riêng của chứng từ, nếu không có thì WBS trên sổ, nếu không thì phân bổ của hợp đồng. Lưu / hủy phân bổ chi phí chạm WBS đã quyết toán cũng bị từ chối (`WBS_SETTLED`). Dự án đã quyết toán toàn bộ: mọi chi phí mới bị từ chối.
+- **Cảnh báo** khi xem: cam kết còn chưa thực hiện, còn chi phí dự báo (ETC), chưa thanh toán hết, chi phí chưa có WBS (phạm vi dự án), vượt ngân sách, chi phí ghi sau ngày duyệt.
+- **Quyền**: xem `fin.report.view`, lập / trình / hủy / đề nghị mở lại `fin.budget.manage`; luôn trong phạm vi dự án. Không thêm quyền mới.
 
-### Report Studio / AI
-- Views mới: `rpt.vw_ProjectCostControl` (dự án × WBS × CBS × Budget / Committed / Actual / ETC / EAC / Variance), `rpt.vw_ProjectCostMonthly`, `rpt.vw_BoqMapping`, `rpt.vw_ProjectProfitability`; đăng ký nguồn dữ liệu, chiều, chỉ số trong lớp ngữ nghĩa, áp phạm vi dự án như các view hiện có.
-- Công cụ AI chỉ đọc: `fin.cost_breakdown` (WBS / CBS / tỷ trọng), `fin.cost_overrun_ranking`, `fin.eac_delay_scenario` (trễ N ngày → chi phí các mã CBS `IsTimeRelated` × đơn giá ngày bình quân từ thực tế), `fin.profitability`. Mọi thay đổi ngân sách / hợp đồng / thanh toán vẫn qua quy trình duyệt.
+### Report Studio / AI (đã làm cùng V067)
+- View: `rpt.vw_ProjectCostControl` (dự án × WBS × mã chi phí × ngân sách / cam kết / thực hiện / đã trả / ETC + cờ đã quyết toán; EAC, chênh lệch là chỉ số tính trong báo cáo), `rpt.vw_ProjectCostMonthly`, `rpt.vw_BoqMapping`, `rpt.vw_ProjectProfitability`, `rpt.vw_CostSettlement`; đăng ký nguồn, trường, mô tả, vai trò trường, nối với nguồn `PROJECT`, liên kết chiều; chạy dưới `conbase_report_reader` và phạm vi dự án như các view hiện có.
+- Công cụ AI chỉ đọc (Đọc / Tra cứu, kiểm tra quyền và phạm vi dự án ở máy chủ): `fin.cost_control_wbs` (ngân sách / cam kết / thực tế / EAC theo WBS × mã chi phí, xếp hạng vượt), `fin.eac_delay_scenario` (chậm N tháng → chi phí theo thời gian `IsTimeRelated`, EAC, lợi nhuận), `fin.profit_by_wbs` (cần `fin.profit.view`), `fin.cost_settlements`. Mọi thay đổi ngân sách / hợp đồng / thanh toán / quyết toán vẫn qua màn hình và quy trình duyệt.
+- **Kịch bản chậm tiến độ** (`/cost-control/delay-scenario`, thẻ trong tab Tài chính): mức chi phí / tháng của mỗi mã theo thời gian = thực hiện 3 tháng gần nhất ÷ 3, nếu không có thì ngân sách ÷ số tháng kế hoạch; là ước tính, có ghi chú cơ sở.
 
 ---
 
@@ -178,6 +183,6 @@ Vượt ngân sách theo chính sách dự án; ngân sách duyệt chỉ sửa 
 | 2 | V063: phân bổ chi phí theo WBS / CBS (có phiên bản, áp khi đọc), WBS trên sổ, chính sách thiếu WBS – **đã làm** | Thấp – sổ chi phí / sổ cái không đổi; mặc định chỉ cảnh báo, BLOCK do dự án tự bật |
 | 3 | V064–V065: ngân sách WBS × CBS phân kỳ / nhập Excel / từ dự toán, chính sách vượt ngân sách, dự báo theo WBS, EAC, màn hình Kiểm soát chi phí – **đã làm** | Thấp – mặc định NONE / COMMITTED giữ cách tính cũ |
 | 4 | V066: BOQ thi công, mapping, lợi nhuận hai cấu trúc, Change Order – **đã làm** | Thấp – BOQ / dự toán / hợp đồng cũ giữ nguyên; liên kết chỉ đọc doanh thu |
-| 5 | V067 + Report Studio + AI + dashboard + bộ kiểm thử nghiệm thu (mục 11 và mục 6 của yêu cầu) | Thấp |
+| 5 | V067: quyết toán chi phí WBS / dự án (khóa chi phí, mở lại có duyệt), 5 nguồn Report Studio, 4 công cụ AI, kịch bản chậm tiến độ – **đã làm** | Thấp – chưa có quyết toán thì không chặn gì; view chỉ đọc |
 
 Kịch bản kiểm thử bắt buộc của yêu cầu (hai dự án hai cây WBS khác nhau; mẫu WBS; ngân sách WBS × CBS; một hợp đồng → nhiều công việc; nhiều hợp đồng → một công việc; nhập / xuất kho đúng thời điểm; nghiệm thu nhiều đợt; nhân công; điều chỉnh ngân sách; EAC; chống trùng; phân quyền / nhật ký; Commercial BOQ 5 dòng ↔ WBS 20 dòng; 1 → 4; 2 → 1; công việc chưa mapping; chi phí chung chưa phân bổ; phụ lục tăng giá trị; đổi dự toán không đổi hợp đồng) được viết thành kiểm thử tích hợp ở bước tương ứng.

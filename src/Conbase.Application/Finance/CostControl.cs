@@ -69,7 +69,21 @@ public interface ICostControlRepository
 {
     Task<CostControlData?> DataAsync(long tenantId, long projectId);
     Task<IReadOnlyList<CostControlEntry>> EntriesAsync(long tenantId, long projectId, long? wbsItemId, long? costCodeId, int max);
+    /// <summary>V067: time-related cost codes (est.CostCode.IsTimeRelated) of the project with budget, incurred and incurred in the 3 months before <paramref name="monthStart"/>.</summary>
+    Task<DelayScenarioData> DelayDataAsync(long tenantId, long projectId, DateOnly monthStart);
 }
+
+public sealed record DelayCostRaw(long CostCodeId, string CostCode, string CostName, decimal Budget, decimal Incurred, decimal IncurredRecent);
+public sealed record DelayScenarioData(DateOnly? StartDate, DateOnly? PlannedEndDate, IReadOnlyList<DelayCostRaw> Codes);
+/// <summary>One time-related cost code in a delay scenario: its monthly cost and how it was worked out (RECENT_3M or BUDGET_SPREAD).</summary>
+public sealed record DelayScenarioLine(long CostCodeId, string CostCode, string CostName, decimal MonthlyCost, string Basis, decimal ExtraCost);
+/// <summary>
+/// What-if "the works finish <c>Months</c> later": time-related cost keeps running at its monthly rate. An ESTIMATE – nothing is saved. Profit figures use the
+/// revenue under contract (ledger REVENUE·COMMITTED); null when there is none.
+/// </summary>
+public sealed record DelayScenario(long ProjectId, string CurrencyCode, int Months, DateOnly? PlannedEndDate, DateOnly? NewEndDate, decimal Budget,
+    decimal EstimateAtCompletion, decimal ExtraCost, decimal NewEstimateAtCompletion, decimal Variance, decimal NewVariance, decimal RevenueCommitted,
+    decimal? Profit, decimal? NewProfit, IReadOnlyList<DelayScenarioLine> Lines, IReadOnlyList<string> Notes);
 
 public static class CostControlRepositoryExtensions
 {
@@ -82,6 +96,32 @@ public static class CostControlRepositoryExtensions
 
 public static class CostControlCalc
 {
+    /// <summary>The delay scenario: per time-related code, the monthly cost of the last 3 months, else its budget spread over the planned duration.</summary>
+    public static DelayScenario Delay(long projectId, CostControl cc, CostControlData d, DelayScenarioData x, int months, int decimals)
+    {
+        var notes = new List<string> { "Ước tính (what-if), không lưu: chi phí theo thời gian (quản lý công trường, an toàn, điện nước…) tiếp tục phát sinh theo mức tháng." };
+        int? duration = x.StartDate is { } s && x.PlannedEndDate is { } e && e > s ? Math.Max(1, (e.Year - s.Year) * 12 + e.Month - s.Month + 1) : null;
+        var lines = new List<DelayScenarioLine>();
+        foreach (var c in x.Codes)
+        {
+            decimal monthly; string basis;
+            if (c.IncurredRecent > 0) { monthly = Math.Round(c.IncurredRecent / 3m, decimals); basis = "RECENT_3M"; }
+            else if (c.Budget > 0 && duration is { } n) { monthly = Math.Round(c.Budget / n, decimals); basis = "BUDGET_SPREAD"; }
+            else continue;
+            lines.Add(new DelayScenarioLine(c.CostCodeId, c.CostCode, c.CostName, monthly, basis, monthly * months));
+        }
+        if (x.Codes.Count == 0) notes.Add("Dự án chưa có mã chi phí nào được đánh dấu \"theo thời gian\" (Danh mục mã chi phí) – chi phí phát sinh thêm bằng 0.");
+        else if (lines.Count < x.Codes.Count) notes.Add("Một số mã chi phí theo thời gian chưa có chi phí 3 tháng gần nhất hay ngân sách + thời gian kế hoạch – không tính được.");
+        if (lines.Any(l => l.Basis == "BUDGET_SPREAD")) notes.Add("Mã chưa phát sinh 3 tháng gần nhất được tính theo ngân sách chia đều cho thời gian kế hoạch của dự án.");
+        var extra = lines.Sum(l => l.ExtraCost);
+        var newEac = cc.EstimateAtCompletion + extra;
+        decimal? profit = d.RevenueCommitted > 0 ? d.RevenueCommitted - cc.EstimateAtCompletion : null;
+        if (profit is null) notes.Add("Chưa có doanh thu hợp đồng trong sổ – không tính lợi nhuận.");
+        return new DelayScenario(projectId, d.CurrencyCode, months, x.PlannedEndDate, x.PlannedEndDate?.AddMonths(months), cc.Budget, cc.EstimateAtCompletion,
+            extra, newEac, cc.Budget - cc.EstimateAtCompletion, cc.Budget - newEac, d.RevenueCommitted, profit, profit is null ? null : d.RevenueCommitted - newEac,
+            lines.OrderByDescending(l => l.ExtraCost).ToList(), notes);
+    }
+
     public static CostControlRow Row(CostControlRawRow r, string eacMethod, string overrunRule, bool hasBudget, int decimals)
     {
         decimal? ev = r.WbsItemId is not null && r.ProgressPercent is > 0 && r.Budget > 0 ? Math.Round(r.Budget * r.ProgressPercent.Value / 100m, decimals) : null;
@@ -143,8 +183,21 @@ public static class CostControlCalc
 }
 
 /// <summary>Cost control screen of a project (fin.report.view) and its drill-down to the documents (fin.ledger.view).</summary>
-public sealed class CostControlService(ICostControlRepository repo, ICurrentUser me, IAuthorizationService authz)
+public sealed class CostControlService(ICostControlRepository repo, ICurrentUser me, IAuthorizationService authz, IClock clock)
 {
+    public const int MaxDelayMonths = 36;
+
+    public async Task<DelayScenario> DelayScenarioAsync(long projectId, int months)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Finance.ReportView);
+        await authz.EnsureProjectAccessAsync(projectId, Permissions.Finance.ReportView);
+        if (months is < 1 or > MaxDelayMonths) throw ValidationException.For("months", $"Số tháng chậm từ 1 đến {MaxDelayMonths}.");
+        var d = await repo.DataAsync(me.TenantId, projectId) ?? throw new NotFoundException("Dự án", projectId);
+        var today = clock.Today;
+        var x = await repo.DelayDataAsync(me.TenantId, projectId, new DateOnly(today.Year, today.Month, 1));
+        return CostControlCalc.Delay(projectId, CostControlCalc.Build(projectId, d), d, x, months, d.Decimals);
+    }
+
     public async Task<CostControl> GetAsync(long projectId)
     {
         await authz.EnsurePermissionAsync(Permissions.Finance.ReportView);

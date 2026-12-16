@@ -88,10 +88,12 @@ public static class DocumentTypes
     public const string ExpenseRequest = "EXPENSE_REQUEST";
     /// <summary>Version of the link commercial BOQ ↔ construction BOQ / WBS of a project (est.BoqMapping, V066).</summary>
     public const string BoqMapping = "BOQ_MAPPING";
+    /// <summary>Cost settlement of a WBS item / phase / project and its reopen requests (fin.CostSettlement, V067).</summary>
+    public const string CostSettlement = "COST_SETTLEMENT";
 
     public static readonly string[] All =
         [ProjectActivation, PurchaseRequest, PurchaseOrder, PaymentPlan, QuoteAward, Contract, Budget, Acceptance, Variation, EstimateAdjustment, TenderPrice,
-         PaymentClaim, FinalSettlement, ContractClaim, SupplierPayment, ContractAppendix, ExpenseRequest, BoqMapping];
+         PaymentClaim, FinalSettlement, ContractClaim, SupplierPayment, ContractAppendix, ExpenseRequest, BoqMapping, CostSettlement];
 }
 
 public static class DocumentCategories

@@ -109,6 +109,10 @@ public interface ICostAllocationRepository
     /// <summary>True when the source has an allocation in force (its own, or its contract's for an acceptance / variation / settlement) that puts every line on a WBS item.</summary>
     Task<bool> HasWbsAllocationAsync(long projectId, string sourceType, long sourceId);
     Task<long> ProjectCompanyAsync(long tenantId, long projectId);
+    /// <summary>Settled scopes of the project (V067: settlements APPROVED or REOPEN_PENDING), one row per WBS item covered (scope item and those under it).</summary>
+    Task<IReadOnlyList<SettledScope>> SettledScopesAsync(long projectId);
+    /// <summary>WBS items of the allocation in force of a source: its own (Kind OWN) or, for an acceptance / variation / settlement, its contract's (CONTRACT).</summary>
+    Task<IReadOnlyList<(string Kind, long? WbsItemId)>> AllocationTargetsAsync(long projectId, string sourceType, long sourceId);
 }
 
 public sealed class CostAllocationService(ICostAllocationRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit)
@@ -198,6 +202,7 @@ public sealed class CostAllocationService(ICostAllocationRepository repo, ICurre
             if (total != amount) throw ValidationException.For("lines", $"Tổng giá trị phân bổ ({total:N0}) phải bằng giá trị chứng từ ({amount:N0}).");
         }
 
+        await EnsureNotSettledAsync(projectId, input.SourceType, input.SourceId, lines.Select(l => l.WbsItemId));
         var companyId = await repo.ProjectCompanyAsync(me.TenantId, projectId);
         await db.InTransactionAsync(async () =>
         {
@@ -223,6 +228,7 @@ public sealed class CostAllocationService(ICostAllocationRepository repo, ICurre
         CheckType(input.SourceType);
         var reason = string.IsNullOrWhiteSpace(input.Reason) ? throw ValidationException.For("reason", "Nhập lý do hủy phân bổ.") : input.Reason.Trim();
         if (reason.Length > 500) throw ValidationException.For("reason", "Lý do tối đa 500 ký tự.");
+        await EnsureNotSettledAsync(projectId, input.SourceType, input.SourceId, []);
         await db.InTransactionAsync(async () =>
         {
             var active = await repo.ActiveAsync(projectId, input.SourceType, input.SourceId, forUpdate: true)
@@ -233,6 +239,24 @@ public sealed class CostAllocationService(ICostAllocationRepository repo, ICurre
             await audit.WriteAsync("CANCEL", "fin.CostAllocation", active.Id, new { active.VersionNo, active.Method }, new { reason });
         });
         return await SourceAsync(projectId, input.SourceType, input.SourceId);
+    }
+
+    /// <summary>
+    /// V067: a split may not move cost into or out of a settled scope: refused when the project is settled, or when the WBS items the source's cost lands on
+    /// now, or the new lines, are covered by an approved settlement.
+    /// </summary>
+    private async Task EnsureNotSettledAsync(long projectId, string sourceType, long sourceId, IEnumerable<long?> newWbs)
+    {
+        var scopes = await repo.SettledScopesAsync(projectId);
+        if (scopes.Count == 0) return;
+        if (scopes.FirstOrDefault(s => s.ScopeWbsItemId is null) is { } whole)
+            throw new BusinessRuleException("WBS_SETTLED", $"Chi phí dự án đã quyết toán ({whole.SettlementNo}) – không thay đổi phân bổ.");
+        var covered = scopes.Where(s => s.CoveredWbsItemId is not null).GroupBy(s => s.CoveredWbsItemId!.Value).ToDictionary(g => g.Key, g => g.First());
+        var current = (await repo.SplitAsync(me.TenantId, projectId, sourceType, sourceId)).Where(r => r.Amount != 0).Select(r => r.WbsItemId);
+        foreach (var w in current.Concat(newWbs))
+            if (w is { } id && covered.TryGetValue(id, out var s))
+                throw new BusinessRuleException("WBS_SETTLED",
+                    $"Hạng mục WBS {s.ScopeWbsCode} đã quyết toán chi phí ({s.SettlementNo}) – không chuyển chi phí vào / ra khỏi hạng mục này. Mở lại quyết toán (có duyệt) nếu cần.");
     }
 
     /// <summary>The amount a VALUE split must add up to: the incurred cost when the source has any, else its committed cost, else the document amount.</summary>
@@ -280,7 +304,41 @@ public sealed class CostPolicyGate(ICostAllocationRepository repo)
     public async Task EnsureAsync(IReadOnlyList<LedgerPosting> postings)
     {
         await EnsureWbsAsync(postings);
+        await EnsureSettlementAsync(postings);
         await EnsureBudgetAsync(postings);
+    }
+
+    /// <summary>
+    /// V067: new cost (COMMITTED / INCURRED, amount &gt; 0) of a blockable source is refused when it lands on a settled scope – the whole project, or a WBS
+    /// item covered by an approved settlement. Where the cost lands follows the allocation rules (own split first, then the WBS on the document, then the
+    /// contract's split). Reversals and sources the gate does not stop are shown on the settlement as "posted after approval".
+    /// </summary>
+    private async Task EnsureSettlementAsync(IReadOnlyList<LedgerPosting> postings)
+    {
+        var cost = postings.Where(p => p.Category == Ledger.Cost && p.Stage is Ledger.Committed or Ledger.Incurred && p.Amount > 0
+                                       && CostAllocationRules.Blockable.Contains(p.SourceType)).ToList();
+        foreach (var project in cost.GroupBy(p => p.ProjectId))
+        {
+            var scopes = await repo.SettledScopesAsync(project.Key);
+            if (scopes.Count == 0) continue;
+            if (scopes.FirstOrDefault(s => s.ScopeWbsItemId is null) is { } whole)
+                throw new BusinessRuleException("WBS_SETTLED",
+                    $"Chi phí dự án đã quyết toán ({whole.SettlementNo}) – không ghi thêm chi phí. Mở lại quyết toán (có duyệt) nếu cần ghi nhận.");
+            var covered = scopes.Where(s => s.CoveredWbsItemId is not null).GroupBy(s => s.CoveredWbsItemId!.Value).ToDictionary(g => g.Key, g => g.First());
+            foreach (var source in project.GroupBy(p => (p.SourceType, p.SourceId)))
+            {
+                var targets = await repo.AllocationTargetsAsync(project.Key, source.Key.SourceType, source.Key.SourceId);
+                var own = targets.Where(t => t.Kind == "OWN").Select(t => t.WbsItemId).ToList();
+                IEnumerable<long?> wbs = own.Count > 0 ? own
+                    : source.Select(p => p.WbsItemId).Where(w => w is not null)
+                        .Concat(source.Any(p => p.WbsItemId is null) ? targets.Where(t => t.Kind == "CONTRACT").Select(t => t.WbsItemId) : []);
+                foreach (var w in wbs)
+                    if (w is { } id && covered.TryGetValue(id, out var s))
+                        throw new BusinessRuleException("WBS_SETTLED",
+                            $"Hạng mục WBS {s.ScopeWbsCode} đã quyết toán chi phí ({s.SettlementNo}) – không ghi thêm chi phí vào hạng mục này. "
+                            + "Chọn hạng mục khác hoặc mở lại quyết toán (có duyệt).");
+            }
+        }
     }
 
     private async Task EnsureBudgetAsync(IReadOnlyList<LedgerPosting> postings)

@@ -71,6 +71,33 @@ public sealed class CostControlRepository(IDbSession db) : RepositoryBase(db), I
             h.RevenueSettled, rows, months);
     }
 
+    private sealed record DelayHead(DateTime? StartDate, DateTime? PlannedEndDate);
+
+    public async Task<DelayScenarioData> DelayDataAsync(long tenantId, long projectId, DateOnly monthStart)
+    {
+        using var g = await MultiAsync($"""
+            {CostAllocationRepository.Decimals}
+            SELECT p.StartDate, p.PlannedEndDate FROM prj.Project p WHERE p.TenantId = @tenantId AND p.Id = @projectId;
+
+            WITH bud AS (
+                SELECT l.CostCodeId, SUM(l.Amount) AS Amount FROM fin.BudgetLine l JOIN fin.Budget b ON b.Id = l.BudgetId
+                WHERE b.TenantId = @tenantId AND b.ProjectId = @projectId AND b.IsCurrent = 1 AND b.IsDeleted = 0 GROUP BY l.CostCodeId),
+            inc AS (
+                SELECT f.CostCodeId, SUM(f.Amount) AS Incurred,
+                       SUM(CASE WHEN f.EntryDate >= DATEADD(month, -3, @monthStart) AND f.EntryDate < @monthStart THEN f.Amount ELSE 0 END) AS Recent
+                FROM fin.fn_ProjectCostAllocated(@tenantId, @projectId, @dec) f WHERE f.Stage = N'INCURRED' GROUP BY f.CostCodeId)
+            SELECT cc.Id AS CostCodeId, cc.CostCode, cc.CostName, ISNULL(bud.Amount, 0) AS Budget, ISNULL(inc.Incurred, 0) AS Incurred,
+                   ISNULL(inc.Recent, 0) AS IncurredRecent
+            FROM est.CostCode cc LEFT JOIN bud ON bud.CostCodeId = cc.Id LEFT JOIN inc ON inc.CostCodeId = cc.Id
+            WHERE cc.TenantId = @tenantId AND cc.IsTimeRelated = 1 AND (bud.CostCodeId IS NOT NULL OR inc.CostCodeId IS NOT NULL)
+            ORDER BY cc.CostCode;
+            """, new { tenantId, projectId, monthStart = monthStart.ToDateTime(TimeOnly.MinValue) });
+        var h = await g.ReadFirstOrDefaultAsync<DelayHead>();
+        var codes = (await g.ReadAsync<DelayCostRaw>()).ToList();
+        return new DelayScenarioData(h?.StartDate is { } s ? DateOnly.FromDateTime(s) : null,
+            h?.PlannedEndDate is { } e ? DateOnly.FromDateTime(e) : null, codes);
+    }
+
     public async Task<IReadOnlyList<CostControlEntry>> EntriesAsync(long tenantId, long projectId, long? wbsItemId, long? costCodeId, int max) =>
         (await QueryAsync<CostControlEntry>($"""
             {CostAllocationRepository.Decimals}

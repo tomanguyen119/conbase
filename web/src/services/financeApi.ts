@@ -2,7 +2,7 @@ import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
 import type {
   CostAllocationInput, CostBreakdown, CostSourceDetail, CostSourceDto, ProjectCostPolicyDto, ProjectCostPolicyInput,
-  BudgetEstimateOption, BudgetImportResult, CostControl, CostControlEntry, ForecastInput,
+  BudgetEstimateOption, BudgetImportResult, CostControl, CostControlEntry, ForecastInput, CostSettlementDetail, CostSettlementInput, CostSettlementOverview, DelayScenario,
   BankConnectionDto, BankConnectionInput, BankConnectionRunDto, BankProviderDto, BankWebhookEventDto, WebhookKeyIssued,
   CashCountDetail, CashCountInput, CashCountListItem, CashVoucherAllocationInput, AllocationProposal, AllocationProposalInput, CashCountScheduleDto, CashCountScheduleInput, CashVoucherDetail, CashVoucherInput, CashVoucherListItem, CashVoucherSummary,
   AcceptanceDetail, AcceptanceInput, ArInvoiceDetail, ArInvoiceInput, ArInvoiceListItem, ArInvoiceSummary, ArVatRegister, UninvoicedClaim, AcceptanceListItem, ApInvoiceDetail, ApInvoiceInput, ApInvoiceListItem, ApInvoiceMatchesInput, PoLineForInvoice,
@@ -257,4 +257,17 @@ export const costControlApi = {
   get: (projectId: number) => http.get<CostControl>(`/api/projects/${projectId}/cost-control`),
   entries: (projectId: number, wbsItemId: number | null, costCodeId: number | null) =>
     http.get<CostControlEntry[]>(`/api/projects/${projectId}/cost-control/entries`, { wbsItemId: wbsItemId ?? 0, costCodeId: costCodeId ?? 0 }),
+  /** What-if: the works finish <c>months</c> later (1–36); nothing is saved. */
+  delayScenario: (projectId: number, months: number) => http.get<DelayScenario>(`/api/projects/${projectId}/cost-control/delay-scenario`, { months }),
+};
+
+/** V067 cost settlement of a WBS item / phase / project (approval and reopen through the COST_SETTLEMENT workflow). */
+export const costSettlementApi = {
+  overview: (projectId: number) => http.get<CostSettlementOverview>(`/api/projects/${projectId}/cost-settlements`),
+  create: (projectId: number, i: CostSettlementInput) => http.post<CostSettlementDetail>(`/api/projects/${projectId}/cost-settlements`, i),
+  get: (id: number) => http.get<CostSettlementDetail>(`/api/cost-settlements/${id}`),
+  update: (id: number, i: { asOfDate: string; note: string | null; rowVersion: string }) => http.put<CostSettlementDetail>(`/api/cost-settlements/${id}`, i),
+  submit: (id: number, rowVersion: string) => http.post<CostSettlementDetail>(`/api/cost-settlements/${id}/submit`, { rowVersion }),
+  cancel: (id: number, rowVersion: string) => http.post<CostSettlementDetail>(`/api/cost-settlements/${id}/cancel`, { rowVersion }),
+  reopen: (id: number, reason: string, rowVersion: string) => http.post<CostSettlementDetail>(`/api/cost-settlements/${id}/reopen`, { reason, rowVersion }),
 };
