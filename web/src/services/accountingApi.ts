@@ -2,7 +2,7 @@ import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
 import type {
   GlAccountDto, GlAccountInput, GlAccountLedger, GlEntryDetail, GlEntryInput, GlEntryListItem, GlIssueDto, GlOpeningSuggestion, GlPreview, GlReconItem,
-  GlRoleDto, GlRoleInput, GlRunDto, GlSettingDto, GlTrialBalance,
+  GlClosingDto, GlClosingInput, GlClosingPreview, GlRoleDto, GlRoleInput, GlRunDto, GlSettingDto, GlStatement, GlTrialBalance,
 } from '../types/accounting';
 
 /** General ledger (V053). Every call is authorised again on the server (fin.gl.view / fin.gl.manage / fin.gl.setup). */
@@ -29,4 +29,12 @@ export const glApi = {
   trialBalance: (from: string, to: string) => http.get<GlTrialBalance>('/api/gl/reports/trial-balance', { from, to }),
   accountLedger: (accountId: number, from: string, to: string, partnerId?: number | null, projectId?: number | null) =>
     http.get<GlAccountLedger>('/api/gl/reports/account-ledger', { accountId, from, to, partnerId, projectId }),
+  // V054: period-end closing (fin.gl.manage) and the financial statements (fin.gl.view)
+  closings: () => http.get<GlClosingDto[]>('/api/gl/closings'),
+  previewClosing: (i: GlClosingInput) => http.post<GlClosingPreview>('/api/gl/closings/preview', { ...i, confirm: false }),
+  close: (i: GlClosingInput) => http.post<GlClosingDto>('/api/gl/closings', { ...i, confirm: true }),
+  cancelClosing: (id: number, reason: string) => http.post<GlClosingDto>(`/api/gl/closings/${id}/cancel`, { reason }),
+  balanceSheet: (asOf: string) => http.get<GlStatement>('/api/gl/statements/b01', { asOf }),
+  incomeStatement: (from: string, to: string) => http.get<GlStatement>('/api/gl/statements/b02', { from, to }),
+  cashFlow: (from: string, to: string) => http.get<GlStatement>('/api/gl/statements/b03', { from, to }),
 };

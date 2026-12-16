@@ -465,11 +465,11 @@ Còn thiếu: phân bổ tự động theo tỷ lệ (doanh thu / dư nợ vay t
 
 ## 32. Sổ cái kế toán TT99 + định khoản tự động (V053)
 
-**Thiết lập (một lần mỗi công ty, `fin.gl.setup`):** *Thiết lập kế toán* → *Nạp hệ thống tài khoản TT99* → rà soát / sửa tài khoản và *Vai trò định khoản* (45 vai trò, mỗi vai trò có tài khoản mặc định) → chọn ngày bắt đầu → *Xem trước*. Xem trước chạy toàn bộ quy tắc trên chứng từ từ ngày bắt đầu **mà không ghi gì**: số bút toán / bút toán đảo, tổng Nợ = Có theo nguồn và theo tài khoản, chứng từ không định khoản được, bút toán rơi vào kỳ đã khóa, bảng đối chiếu. Khi không còn vấn đề và đã đồng ý → *Bật và định khoản* (`confirm: true`): một lần chạy `HISTORY` ghi bút toán cho mọi chứng từ từ ngày bắt đầu (chứng từ đã hủy: bút toán gốc + bút toán đảo ngày hủy), rồi bật tự động. Không bao giờ tự chạy khi migrate. Trên production: chỉ bật theo kế hoạch được duyệt, sau khi sao lưu và xem trước.
+**Thiết lập (một lần mỗi công ty, `fin.gl.setup`):** *Thiết lập kế toán* → *Nạp hệ thống tài khoản TT99* → rà soát / sửa tài khoản và *Tài khoản định khoản* (37 vai trò, mỗi vai trò có tài khoản mặc định) → chọn ngày bắt đầu → *Xem trước*. Xem trước chạy toàn bộ quy tắc trên chứng từ từ ngày bắt đầu **mà không ghi gì**: số bút toán / bút toán đảo, tổng Nợ = Có theo nguồn và theo tài khoản, chứng từ không định khoản được, bút toán rơi vào kỳ đã khóa, bảng đối chiếu. Khi không còn vấn đề và đã đồng ý → *Bật và định khoản* (`confirm: true`): một lần chạy `HISTORY` ghi bút toán cho mọi chứng từ từ ngày bắt đầu (chứng từ đã hủy: bút toán gốc + bút toán đảo ngày hủy), rồi bật tự động. Không bao giờ tự chạy khi migrate. Trên production: chỉ bật theo kế hoạch được duyệt, sau khi sao lưu và xem trước.
 
 **Tự động:** mỗi 5 phút (`GlPostingScheduler`, chạy khi `Jobs__Enabled` bật; bắt đầu 3 phút sau khởi động) mỗi công ty đã bật được định khoản chứng từ mới ghi sổ và chứng từ mới hủy (bút toán đảo). Mỗi chứng từ / lần hủy chỉ một bút toán (khóa nguồn duy nhất) nên chạy lại không trùng; *Định khoản ngay* (`fin.gl.manage`) làm tương tự khi cần số liệu tức thì. Chứng từ trước ngày bắt đầu không định khoản – nhập *Số dư đầu kỳ* (gợi ý từ số dư tiền và tồn kho; đối ứng vai trò `OPENING_OFFSET`, mặc định 4211, cần rà soát).
 
-**Quy tắc theo chứng từ** (cột là vai trò → tài khoản mặc định; kế toán trưởng đổi được ở *Vai trò định khoản*):
+**Quy tắc theo chứng từ** (cột là vai trò → tài khoản mặc định; kế toán trưởng đổi được ở *Tài khoản định khoản*):
 | Chứng từ | Nợ | Có |
 |---|---|---|
 | Hóa đơn bán ra không theo hợp đồng | 131 | 5112, 33311 |
@@ -496,3 +496,24 @@ Chứng từ ngoại tệ không tự định khoản (ghi *Chứng từ chưa �
 **Thủ công:** *Lập bút toán* (MANUAL) / *Số dư đầu kỳ* (OPENING) – phải cân, tài khoản chi tiết đang dùng, kỳ chưa khóa. Sai thì *Đảo bút toán*. Bút toán tự động không sửa / đảo tay: hủy chứng từ gốc sẽ tự sinh bút toán đảo. *Tạm dừng định khoản tự động* giữ nguyên bút toán; bật lại tiếp tục từ ngày bắt đầu cũ (chứng từ chưa có bút toán được bổ sung).
 
 **Báo cáo:** *Cân đối phát sinh* (đầu kỳ, phát sinh, cuối kỳ theo cấp tài khoản – luôn kiểm tra tổng Nợ = tổng Có) và *Sổ cái tài khoản* (theo đối tượng / dự án), bấm từng dòng mở bút toán và chứng từ gốc.
+
+## 33. Kết chuyển cuối kỳ và báo cáo tài chính B01 / B02 / B03 (V054)
+
+**Chuẩn bị:** công ty đã bật sổ cái (V053) và gán 6 vai trò kết chuyển (*Nạp hệ thống tài khoản TT99* gán tự động cho công ty đã có hệ thống tài khoản). Chứng từ chưa định khoản được và chênh lệch đối chiếu chưa giải thích phải xử lý trước – màn hình kết chuyển cảnh báo khi còn.
+
+**Kết chuyển (`fin.gl.manage`):** *Kết chuyển cuối kỳ* → ngày kết chuyển (không ở tương lai) → *Xem trước*. Máy chủ lấy số dư sổ cái tại ngày đó (gồm cả các lần kết chuyển trước nên kết chuyển lại cùng ngày chỉ xử lý phần phát sinh thêm) và lập theo thứ tự:
+1. **COGS** – giá vốn công trình: Nợ 632 (theo dự án) / Có 154 của dự án (chia theo các số dư 154 của dự án, giữ đối tượng). Gợi ý toàn bộ dở dang của dự án có doanh thu trong kỳ; kế toán sửa theo khối lượng nghiệm thu, không vượt dở dang.
+2. **VAT** – khấu trừ: Nợ 33311 / Có 1331, số nhỏ hơn giữa đầu vào và đầu ra (có thể tắt).
+3. **CIT** – thuế TNDN: Nợ 8211 / Có 3334; gợi ý 20% lợi nhuận kế toán trước thuế dương, kế toán nhập số khác hoặc 0.
+4. **PL** – kết chuyển doanh thu, thu nhập, chi phí (loại 5–8, trừ 621/622/623/627/631) sang 911, từng đối tượng / dự án.
+5. **RESULT** – 911 sang 4212 (lãi bên Có, lỗ bên Nợ).
+6. **CARRY** – chỉ khi ngày 31/12 và được chọn: 4212 sang 4211, ghi ngày 01/01 năm sau.
+
+Điều kiện chặn: 621–631 còn số dư, không có gì để kết chuyển, bút toán rơi vào kỳ đã khóa, đã có lần kết chuyển ngày sau. *Ghi kết chuyển* (`confirm: true`) định khoản chứng từ mới trước, rồi khóa công ty, tính lại và ghi `gl.Closing` + các bút toán trong một giao dịch. Hủy: chỉ lần mới nhất, bắt buộc lý do, bút toán đảo cùng ngày từng bút toán; kết chuyển lại sau đó bình thường.
+
+**Báo cáo (`fin.gl.view`):** *Báo cáo tài chính*:
+- **B01-DN** tại ngày: số dư từng tài khoản (tài khoản lưỡng tính 131 / 331 tách theo đối tượng) xếp vào chỉ tiêu theo tiền tố dài nhất; loại 5–9 chưa kết chuyển tạm vào 421b kèm cảnh báo, nên 270 = 440 luôn kiểm tra được. Cột đầu năm = 31/12 năm trước + bút toán số dư đầu kỳ ngày 01/01.
+- **B02-DN** kỳ: phát sinh theo tính chất (511 Có − Nợ, 632 Nợ − Có…), bỏ bút toán chuyển sang 911 / 421 nhưng giữ giá vốn và thuế do kết chuyển ghi; so với cùng kỳ năm trước.
+- **B03-DN** trực tiếp: tiền ròng của từng bút toán (111 / 112 / 113 / 1281) chia cho tài khoản đối ứng → chỉ tiêu; bút toán số dư đầu kỳ là số dư (chỉ tiêu 60), không phải dòng tiền; kiểm tra 70 = số dư tiền trên sổ cái.
+
+Mỗi báo cáo có *Kiểm tra số liệu*, cảnh báo, cột cách lấy số; *Tải CSV* và *In* (A4, chỗ ký). Báo cáo chỉ đọc sổ cái – không ghi gì. Số liệu là bản lập để kế toán trưởng đối chiếu với TT99/2025 trước khi ký, nộp; XML nộp thuế chỉ làm khi có XSD / mẫu chính thức.

@@ -34,6 +34,8 @@ public interface IPartnerRepository
     Task<PagedResult<PartnerListItem>> ListAsync(long tenantId, PartnerQuery q);
     Task<PartnerDetail?> GetAsync(long tenantId, long id);
     Task<bool> CodeExistsAsync(long tenantId, string code, long? excludeId);
+    /// <summary>Highest number used after <paramref name="codePrefix"/> (e.g. "DT-2026-") by the tenant's partner codes; 0 when none.</summary>
+    Task<long> MaxCodeNumberAsync(long tenantId, string codePrefix);
     Task<(long Id, string Name)?> FindByTaxCodeAsync(long tenantId, string taxCode, long? excludeId);
     Task<long> InsertAsync(long tenantId, PartnerInput input, long userId);
     /// <summary>Optimistic concurrency: returns false if RowVersion no longer matches.</summary>
@@ -66,9 +68,7 @@ public sealed class PartnerService(IPartnerRepository repo, ICurrentUser me, IAu
         var clean = await ValidateAsync(input, null);
         return await db.InTransactionAsync(async () =>
         {
-            var code = clean.PartnerCode ?? await numbering.NextAsync("PARTNER", "DT");
-            if (clean.PartnerCode is null && await repo.CodeExistsAsync(me.TenantId, code, null))
-                throw new ConflictException("Mã đối tác tự sinh bị trùng, vui lòng nhập mã thủ công.");
+            var code = clean.PartnerCode ?? await PartnerCodes.NextAsync(numbering, repo, me.TenantId);
             var id = await repo.InsertAsync(me.TenantId, clean with { PartnerCode = code }, me.UserId);
             var created = (await repo.GetAsync(me.TenantId, id))!;
             await audit.WriteAsync("CREATE", "core.Partner", id, null, created);
@@ -174,5 +174,26 @@ public sealed class PartnerService(IPartnerRepository repo, ICurrentUser me, IAu
         if (string.IsNullOrWhiteSpace(rowVersion)) throw ValidationException.For("rowVersion", "Thiếu RowVersion.");
         try { return Convert.FromBase64String(rowVersion); }
         catch (FormatException) { throw ValidationException.For("rowVersion", "RowVersion không hợp lệ."); }
+    }
+}
+
+/// <summary>
+/// Automatic partner codes (DT-yyyy-nnnnn). Codes are unique across the tenant but the counter is per company, so a second company's counter
+/// can point at codes the first company already used: on a clash the counter jumps past the highest code in use, then a few more tries.
+/// </summary>
+public static class PartnerCodes
+{
+    public const string Sequence = "PARTNER", Prefix = "DT";
+
+    public static async Task<string> NextAsync(INumberingService numbering, IPartnerRepository repo, long tenantId)
+    {
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            var code = await numbering.NextAsync(Sequence, Prefix);
+            if (!await repo.CodeExistsAsync(tenantId, code, null)) return code;
+            var yearPrefix = code[..(code.LastIndexOf('-') + 1)];
+            await numbering.EnsureAtLeastAsync(Sequence, Prefix, await repo.MaxCodeNumberAsync(tenantId, yearPrefix));
+        }
+        throw new ConflictException("Mã đối tác tự sinh bị trùng, vui lòng nhập mã thủ công.");
     }
 }

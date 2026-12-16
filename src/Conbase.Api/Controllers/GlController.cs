@@ -45,4 +45,18 @@ public sealed class GlController(GlService svc) : ApiControllerBase
     [HttpGet("reports/account-ledger")]
     public async Task<ActionResult<ApiResponse<GlAccountLedger>>> AccountLedger([FromQuery] long accountId, [FromQuery] DateOnly from, [FromQuery] DateOnly to,
         [FromQuery] long? partnerId, [FromQuery] long? projectId) => Ok(await svc.AccountLedgerAsync(accountId, from, to, partnerId, projectId));
+
+    [HttpGet("closings")] public async Task<ActionResult<ApiResponse<IReadOnlyList<GlClosingDto>>>> Closings() => Ok(await svc.ClosingsAsync());
+    /// <summary>Read-only: the period-end closing entries (COGS, VAT offset, CIT, P&amp;L to 911, result to 421) that a closing would post.</summary>
+    [HttpPost("closings/preview")] public async Task<ActionResult<ApiResponse<GlClosingPreview>>> PreviewClosing(GlClosingInput input) => Ok(await svc.PreviewClosingAsync(input));
+    [HttpPost("closings")] public async Task<ActionResult<ApiResponse<GlClosingDto>>> Close(GlClosingInput input) => Ok(await svc.CloseAsync(input));
+    [HttpPost("closings/{id:long}/cancel")]
+    public async Task<ActionResult<ApiResponse<GlClosingDto>>> CancelClosing(long id, GlCancelClosingInput input) => Ok(await svc.CancelClosingAsync(id, input));
+
+    /// <summary>B01 balance sheet at a date, with the start of the year as comparative.</summary>
+    [HttpGet("statements/b01")] public async Task<ActionResult<ApiResponse<GlStatement>>> BalanceSheet([FromQuery] DateOnly asOf) => Ok(await svc.BalanceSheetAsync(asOf));
+    [HttpGet("statements/b02")]
+    public async Task<ActionResult<ApiResponse<GlStatement>>> IncomeStatement([FromQuery] DateOnly from, [FromQuery] DateOnly to) => Ok(await svc.IncomeStatementAsync(from, to));
+    [HttpGet("statements/b03")]
+    public async Task<ActionResult<ApiResponse<GlStatement>>> CashFlow([FromQuery] DateOnly from, [FromQuery] DateOnly to) => Ok(await svc.CashFlowAsync(from, to));
 }

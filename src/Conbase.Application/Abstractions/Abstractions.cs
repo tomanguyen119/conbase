@@ -83,6 +83,12 @@ public interface INumberingService
 {
     /// <summary>Allocates the next document number for the current company, e.g. PRJ-2026-00001. Must run inside a transaction.</summary>
     Task<string> NextAsync(string sequenceCode, string prefix, CancellationToken ct = default);
+
+    /// <summary>
+    /// Moves this year's counter of the current company up to at least <paramref name="value"/> (never down), so the next number is above it.
+    /// For codes unique across the tenant while counters are per company. Must run inside a transaction.
+    /// </summary>
+    Task EnsureAtLeastAsync(string sequenceCode, string prefix, long value, CancellationToken ct = default);
 }
 
 public interface INotificationService

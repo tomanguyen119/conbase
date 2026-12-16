@@ -63,7 +63,25 @@ public static class GlRoles
         new(OtherExpense, "Chi phí khác", "811"),
     ];
 
-    public static readonly IReadOnlySet<string> Codes = All.Select(r => r.Code).ToHashSet();
+    /// <summary>Accounts the period-end closing (V054) uses. Not needed for automatic posting, so a company can post before mapping them.</summary>
+    public const string Cogs = "COGS", PlResult = "PL_RESULT", RetainedCurrent = "RETAINED_CURRENT", RetainedPrior = "RETAINED_PRIOR",
+        CitExpense = "CIT_EXPENSE", CitPayable = "CIT_PAYABLE";
+
+    public static readonly IReadOnlyList<Def> Closing =
+    [
+        new(Cogs, "Giá vốn công trình / hàng bán (kết chuyển từ chi phí dở dang)", "632"),
+        new(CitExpense, "Chi phí thuế TNDN hiện hành", "8211"),
+        new(CitPayable, "Thuế TNDN phải nộp", "3334"),
+        new(PlResult, "Xác định kết quả kinh doanh", "911"),
+        new(RetainedCurrent, "Lợi nhuận sau thuế chưa phân phối năm nay", "4212"),
+        new(RetainedPrior, "Lợi nhuận sau thuế chưa phân phối lũy kế đến cuối năm trước", "4211"),
+    ];
+
+    /// <summary>Posting roles then closing roles: everything the role mapping screen shows and accepts.</summary>
+    public static readonly IReadOnlyList<Def> Every = [.. All, .. Closing];
+
+    public static readonly IReadOnlySet<string> Codes = Every.Select(r => r.Code).ToHashSet();
+    public static readonly IReadOnlySet<string> ClosingCodes = Closing.Select(r => r.Code).ToHashSet();
 }
 
 /// <summary>Default chart of accounts (hệ thống tài khoản) seeded for a company on request. Flagged for review against TT99/2025 Phụ lục II.</summary>
@@ -156,7 +174,7 @@ public static class GlSource
 {
     public const string ArInvoice = "AR_INVOICE", ApInvoice = "AP_INVOICE", PaymentClaim = "PAYMENT_CLAIM", Expense = "EXPENSE",
         PaymentVoucher = "PAYMENT_VOUCHER", ReceiptVoucher = "RECEIPT_VOUCHER", CashVoucher = "CASH_VOUCHER", BankTxn = "BANK_TXN",
-        StockDoc = "STOCK_DOC", Depreciation = "DEPRECIATION_RUN", ProjectLedger = "PROJECT_LEDGER";
+        StockDoc = "STOCK_DOC", Depreciation = "DEPRECIATION_RUN", ProjectLedger = "PROJECT_LEDGER", Closing = "GL_CLOSING";
 
     public static readonly IReadOnlyDictionary<string, string> Labels = new Dictionary<string, string>
     {
@@ -171,6 +189,7 @@ public static class GlSource
         [StockDoc] = "Phiếu kho",
         [Depreciation] = "Trích khấu hao",
         [ProjectLedger] = "Sổ chi phí dự án (nghiệm thu, nhân công, chi phí máy, phân bổ)",
+        [Closing] = "Kết chuyển cuối kỳ",
     };
 }
 
@@ -271,7 +290,11 @@ public sealed record GlAccountDto(long Id, string Code, string Name, string? Par
 public sealed record GlAccountInput(string? Code, string? Name, string? Nature, bool IsActive = true, bool TrackPartner = false, bool TrackProject = false,
     string? Note = null, string? RowVersion = null);
 
-public sealed record GlRoleDto(string RoleCode, string Label, string DefaultAccount, long? AccountId, string? AccountCode, string? AccountName, bool Valid);
+public sealed record GlRoleDto(string RoleCode, string Label, string DefaultAccount, long? AccountId, string? AccountCode, string? AccountName, bool Valid)
+{
+    /// <summary>POSTING (needed to enable automatic posting) or CLOSING (needed for the period-end closing only).</summary>
+    public string Group { get; init; } = "POSTING";
+}
 
 public sealed record GlRoleInput(string RoleCode, long AccountId);
 

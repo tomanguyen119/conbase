@@ -159,6 +159,9 @@ const GlJournalPage = lazy(() => import('./pages/accounting/GlJournalPages'));
 const GlEntryDetailPage = lazy(() => import('./pages/accounting/GlJournalPages').then(m => ({ default: m.GlEntryDetailPage })));
 const GlReportsPage = lazy(() => import('./pages/accounting/GlReportPages'));
 const GlSetupPage = lazy(() => import('./pages/accounting/GlSetupPage'));
+const GlClosingPage = lazy(() => import('./pages/accounting/GlClosingPage'));
+const GlStatementsPage = lazy(() => import('./pages/accounting/GlStatementPages'));
+const GlStatementPrintPage = lazy(() => import('./pages/accounting/GlStatementPages').then(m => ({ default: m.GlStatementPrintPage })));
 const DepreciationDetailPage = lazy(() => import('./pages/equipment/DepreciationPages').then(m => ({ default: m.DepreciationDetailPage })));
 const DisposalPrintPage = lazy(() => import('./pages/equipment/AssetCountPages').then(m => ({ default: m.DisposalPrintPage })));
 const TenderResultsPage = lazy(() => import('./pages/tenders/TenderResultsPage').then(m => ({ default: m.TenderResultsPage })));
@@ -240,6 +243,7 @@ const router = createBrowserRouter([
     element: <RequireAuth />,
     children: [{ path: 'qr', element: S(<QrApprovePage />) }, { path: 'qr/scan', element: S(<QrScanPage />) },
       // printable documents: no application layout (internal accounts with the permission; the API enforces both)
+      { path: 'print/gl/statements', element: S(<PrintOnly perm={P.fin.glView}><GlStatementPrintPage /></PrintOnly>) },
       { path: 'print/ar-invoices/vat-register', element: S(<PrintOnly perm={P.fin.receivableView}><ArVatRegisterPrintPage /></PrintOnly>) },
       { path: 'print/receipt-vouchers/:id', element: S(<PrintOnly perm={P.fin.receivableView}><ReceiptVoucherPrintPage /></PrintOnly>) },
       { path: 'print/cash-vouchers/:id', element: S(<PrintOnly perm={P.pay.bankView}><CashVoucherPrintPage /></PrintOnly>) },
@@ -334,6 +338,8 @@ const router = createBrowserRouter([
         { path: 'gl/journal/:id', element: S(<Gate perm={P.fin.glView}><GlEntryDetailPage /></Gate>) },
         { path: 'gl/reports', element: S(<Gate perm={P.fin.glView}><GlReportsPage /></Gate>) },
         { path: 'gl/setup', element: S(<Gate perm={P.fin.glView}><GlSetupPage /></Gate>) },
+        { path: 'gl/closing', element: S(<Gate perm={P.fin.glView}><GlClosingPage /></Gate>) },
+        { path: 'gl/statements', element: S(<Gate perm={P.fin.glView}><GlStatementsPage /></Gate>) },
         { path: 'equipment-depreciation', element: S(<Gate perm={P.eqp.view}><DepreciationListPage /></Gate>) },
         { path: 'equipment-depreciation/:id', element: S(<Gate perm={P.eqp.view}><DepreciationDetailPage /></Gate>) },
         { path: 'acceptances', element: S(<Gate perm={P.acp.view}><AcceptanceListPage /></Gate>) },

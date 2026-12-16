@@ -70,6 +70,19 @@ public sealed class NumberingService(IDbSession db, ICurrentUser me, IClock cloc
             """, new { me.TenantId, me.CompanyId, Code = sequenceCode, Period = period, Prefix = prefix });
         return $"{row.Prefix}-{period}-{row.Value.ToString().PadLeft(row.Padding, '0')}";
     }
+
+    public async Task EnsureAtLeastAsync(string sequenceCode, string prefix, long value, CancellationToken ct = default)
+    {
+        if (Db.Transaction is null) throw new InvalidOperationException("Numbering must run inside a transaction.");
+        await ExecAsync("""
+            MERGE core.NumberSequence WITH (UPDLOCK, HOLDLOCK) AS t
+            USING (SELECT @CompanyId AS CompanyId, @Code AS SequenceCode, @Period AS PeriodKey) AS s
+               ON t.CompanyId = s.CompanyId AND t.SequenceCode = s.SequenceCode AND t.PeriodKey = s.PeriodKey
+            WHEN MATCHED AND t.CurrentValue < @Value THEN UPDATE SET CurrentValue = @Value, UpdatedAt = sysutcdatetime()
+            WHEN NOT MATCHED THEN INSERT (TenantId, CompanyId, SequenceCode, PeriodKey, Prefix, Padding, CurrentValue)
+                 VALUES (@TenantId, @CompanyId, @Code, @Period, @Prefix, 5, @Value);
+            """, new { me.TenantId, me.CompanyId, Code = sequenceCode, Period = clock.Today.Year.ToString(), Prefix = prefix, Value = value });
+    }
 }
 
 public sealed class NotificationService(IDbSession db) : RepositoryBase(db), INotificationService

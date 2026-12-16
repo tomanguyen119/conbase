@@ -393,6 +393,21 @@ Mã lỗi: 422 `NOT_ALLOCATABLE`, `NO_ALLOCATION_BASIS` (không dự án nào c�
 | GET | `/api/gl/reports/trial-balance?from=&to=` – cân đối phát sinh (đầu kỳ, phát sinh, cuối kỳ; cộng dồn lên tài khoản tổng hợp, có cấp tài khoản để lọc trên màn hình) | `fin.gl.view` |
 | GET | `/api/gl/reports/account-ledger?accountId=&from=&to=&partnerId=&projectId=` – sổ cái / sổ chi tiết tài khoản (số dư đầu, từng dòng, lũy kế) | `fin.gl.view` |
 
+
+**Kết chuyển cuối kỳ và báo cáo tài chính (V054)**
+
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/api/gl/closings` – các lần kết chuyển (kỳ, giá vốn, GTGT khấu trừ, thuế TNDN, LN trước / sau thuế, số bút toán, trạng thái, người ghi / hủy, `canCancel` = lần mới nhất và có quyền) | `fin.gl.view` |
+| POST | `/api/gl/closings/preview` `{to, from?, cogs?:[{projectId, amount}], vatOffset, citAmount?, carryForward, note?}` – **chỉ tính, không ghi**: kỳ (từ mặc định = sau lần kết chuyển trước hoặc 01/01), dự án (dở dang 154, doanh thu trong kỳ, giá vốn gợi ý = toàn bộ dở dang của dự án có doanh thu; `cogs` bỏ trống = theo gợi ý), số GTGT, LN trước thuế, thuế gợi ý 20% (`citAmount` bỏ trống = theo gợi ý, 0 = không ghi), các bút toán sẽ ghi, `warnings`, `blockers` | `fin.gl.manage` |
+| POST | `/api/gl/closings` (cùng nội dung + `confirm: true`) – định khoản chứng từ mới trước (khi đang bật), rồi tính lại và ghi trong một giao dịch | `fin.gl.manage` |
+| POST | `/api/gl/closings/{id}/cancel` `{reason}` – bút toán đảo cùng ngày cho lần kết chuyển mới nhất | `fin.gl.manage` |
+| GET | `/api/gl/statements/b01?asOf=` – B01-DN tại ngày; cột so sánh = đầu năm (31/12 năm trước + bút toán số dư đầu kỳ ngày 01/01); `lines[{code, name, level, bold, current, previous, source}]`, `checks` (270 = 440 cuối kỳ và đầu năm), `warnings`, `basis`, tên / MST / địa chỉ công ty | `fin.gl.view` |
+| GET | `/api/gl/statements/b02?from=&to=` – B02-DN; cột so sánh = cùng kỳ năm trước; bỏ các bút toán kết chuyển sang 911 / 421 (giữ giá vốn và thuế TNDN do kết chuyển ghi) | `fin.gl.view` |
+| GET | `/api/gl/statements/b03?from=&to=` – B03-DN phương pháp trực tiếp; bút toán số dư đầu kỳ tính vào chỉ tiêu 60, không phải dòng tiền; `checks` 70 = số dư tiền trên sổ cái (kỳ này, cùng kỳ năm trước) | `fin.gl.view` |
+
+Mã lỗi V054: 422 `CLOSING_ROLES_MISSING` (chưa gán vai trò kết chuyển – nạp lại hệ thống tài khoản), `CLOSING_BLOCKED` (còn điều kiện chặn: tài khoản 621/622/623/627/631 còn số dư, không có gì để kết chuyển, kỳ đã khóa, đã có lần kết chuyển ngày sau), `LATER_CLOSING_EXISTS`, `CLOSING_CANCELLED`, `PERIOD_CLOSED`, `ENTRY_CLOSING`; 409 xung đột khi hủy đồng thời; 400 thiếu `confirm` / lý do, ngày kết chuyển ở tương lai, chuyển lũy kế khi ngày không phải 31/12, giá vốn vượt dở dang (`cogs[i].amount`) hoặc không nguyên đồng, quá 500 dự án, dự án trùng, B02 / B03 quá 366 ngày.
+
 Mã lỗi: 422 `GL_NOT_SET_UP`, `ROLES_INCOMPLETE` (vai trò chưa gán tài khoản chi tiết), `GL_ALREADY_ENABLED`, `GL_DISABLED`, `GL_NO_START`, `PERIOD_CLOSED`, `ENTRY_AUTO` (bút toán tự động chỉ đổi theo chứng từ), `ENTRY_REVERSED`, `PARENT_IN_USE`, `ACCOUNT_MAPPED`; 409 `ACCOUNT_EXISTS`, xung đột phiên bản; 403 không có phạm vi toàn công ty; 400 thiếu `confirm`, Nợ ≠ Có, dòng ghi cả hai bên / tiền không nguyên đồng, tài khoản tổng hợp / ngừng dùng, khoảng báo cáo > 10 năm.
 
 ## Kết nối SePay – webhook + lấy bù (V052)

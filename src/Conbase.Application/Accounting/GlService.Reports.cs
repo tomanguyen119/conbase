@@ -1,0 +1,262 @@
+using Conbase.Domain;
+using Conbase.Shared;
+
+namespace Conbase.Application.Accounting;
+
+public sealed record GlCompanyInfo(string CompanyName, string? TaxCode, string? Address);
+
+public sealed record GlClosingDto(long Id, DateOnly PeriodFrom, DateOnly PeriodTo, decimal CogsAmount, decimal VatOffsetAmount, decimal CitAmount,
+    decimal ProfitBeforeTax, decimal NetProfit, bool CarryForward, int EntryCount, string Status, string? Note, DateTime CreatedAt, string? CreatedByName,
+    DateTime? CancelledAt, string? CancelledByName, string? CancelReason)
+{
+    public bool CanCancel { get; init; }
+}
+
+public sealed record GlClosingProject(long ProjectId, string ProjectCode, string ProjectName, decimal WipBalance, decimal RevenueInPeriod, decimal Suggested,
+    decimal Amount);
+
+public sealed record GlDraftLineView(string AccountCode, string AccountName, decimal Debit, decimal Credit, string? ProjectCode, string? Description);
+
+public sealed record GlDraftView(string Step, DateOnly EntryDate, string Description, decimal Total, IReadOnlyList<GlDraftLineView> Lines);
+
+public sealed record GlClosingPreview(DateOnly From, DateOnly To, DateOnly? LastClosingTo, IReadOnlyList<GlClosingProject> Projects, decimal Cogs, decimal VatIn,
+    decimal VatOut, decimal VatOffset, decimal ProfitBeforeTax, decimal SuggestedCit, decimal Cit, decimal NetProfit, bool CanCarryForward,
+    IReadOnlyList<GlDraftView> Entries, IReadOnlyList<string> Warnings, IReadOnlyList<string> Blockers);
+
+public sealed record GlCancelClosingInput(string? Reason);
+
+/// <summary>Period-end closing and the financial statements (V054).</summary>
+public sealed partial class GlService
+{
+    public const int MaxCogsLines = 500;
+
+    // ---------- closing ----------
+
+    public async Task<IReadOnlyList<GlClosingDto>> ClosingsAsync()
+    {
+        await EnsureAsync(Permissions.Finance.GlView);
+        var list = await repo.ClosingsAsync(me.TenantId, me.CompanyId);
+        var canManage = await authz.HasPermissionAsync(Permissions.Finance.GlManage);
+        var latest = await repo.LatestPostedClosingIdAsync(me.TenantId, me.CompanyId);
+        return list.Select(c => c with { CanCancel = canManage && c.Id == latest }).ToList();
+    }
+
+    private sealed record ClosingWork(DateOnly From, DateOnly To, GlClosingPlan Plan, List<GlClosingProject> Projects, List<string> Warnings, List<string> Blockers,
+        IReadOnlyDictionary<long, GlAccountDto> Accounts, IReadOnlyDictionary<long, (string Code, string Name)> ProjectNames);
+
+    /// <summary>Everything the closing would post, computed from the ledger as it is now. Reads only.</summary>
+    private async Task<ClosingWork> PlanClosingAsync(GlClosingInput input)
+    {
+        var to = input.To ?? throw ValidationException.For("to", "Chọn ngày kết chuyển (ngày cuối kỳ).");
+        var last = await repo.LatestClosingToAsync(me.TenantId, me.CompanyId);
+        var from = input.From ?? (last is { } l && l < to ? l.AddDays(1) : new DateOnly(to.Year, 1, 1));
+        if (from > to) throw ValidationException.For("from", "Từ ngày phải trước ngày kết chuyển.");
+        if (to > clock.Today) throw ValidationException.For("to", "Không kết chuyển cho kỳ chưa kết thúc (ngày ở tương lai).");
+        if (to.Year < 2000) throw ValidationException.For("to", "Ngày không hợp lệ.");
+        if (input.CarryForward && !(to.Month == 12 && to.Day == 31))
+            throw ValidationException.For("carryForward", "Chỉ kết chuyển lợi nhuận sang lũy kế khi kết chuyển ngày 31/12.");
+        if (input.CitAmount is { } cit && (cit < 0 || decimal.Round(cit, 0) != cit || cit > 999_999_999_999_999m))
+            throw ValidationException.For("citAmount", "Thuế TNDN là số đồng nguyên không âm.");
+        var cogsIn = input.Cogs?.Where(c => c.Amount != 0).ToList();
+        if (cogsIn is not null)
+        {
+            if (cogsIn.Count > MaxCogsLines) throw ValidationException.For("cogs", $"Tối đa {MaxCogsLines} dự án.");
+            if (cogsIn.Select(c => c.ProjectId).Distinct().Count() != cogsIn.Count) throw ValidationException.For("cogs", "Mỗi dự án chỉ một dòng.");
+            for (var i = 0; i < cogsIn.Count; i++)
+            {
+                if (cogsIn[i].Amount < 0 || decimal.Round(cogsIn[i].Amount, 0) != cogsIn[i].Amount)
+                    throw ValidationException.For($"cogs[{i}].amount", "Giá vốn là số đồng nguyên dương.");
+                if (!await repo.ProjectOkAsync(me.TenantId, me.CompanyId, cogsIn[i].ProjectId)) throw ValidationException.For($"cogs[{i}].projectId", "Dự án không tồn tại.");
+            }
+        }
+
+        var roles = await repo.RoleMapAsync(me.TenantId, me.CompanyId);
+        var accounts = (await repo.AccountsAsync(me.TenantId, me.CompanyId)).ToDictionary(a => a.Id);
+        var units = await repo.UnitsAsync(me.TenantId, me.CompanyId, to);
+        var wip = new[] { GlRoles.WipMaterial, GlRoles.WipLabor, GlRoles.WipMachine, GlRoles.WipSubcontract, GlRoles.WipOther }
+            .Where(roles.ContainsKey).Select(r => roles[r].Id).ToHashSet();
+        var revenue = await repo.RevenueByProjectAsync(me.TenantId, me.CompanyId, from, to);
+        var wipByProject = units.Where(u => wip.Contains(u.AccountId) && u.ProjectId is not null).GroupBy(u => u.ProjectId!.Value)
+            .ToDictionary(g => g.Key, g => g.Where(u => u.Net > 0).Sum(u => u.Net));
+        var projectIds = wipByProject.Where(w => w.Value > 0).Select(w => w.Key).Union(revenue.Where(r => r.Value != 0).Select(r => r.Key))
+            .Union(cogsIn?.Select(c => c.ProjectId) ?? []).ToList();
+        var names = await repo.ProjectNamesAsync(me.TenantId, me.CompanyId, projectIds);
+        // Suggestion: the whole work in progress of a project that recognised revenue in the period. The accountant adjusts it to the cost that
+        // matches the revenue (giá vốn tương ứng khối lượng đã nghiệm thu) – the work still in progress stays in 154.
+        decimal Suggest(long p) => revenue.GetValueOrDefault(p) > 0 ? wipByProject.GetValueOrDefault(p) : 0;
+        var cogs = cogsIn ?? projectIds.Select(p => new GlCogsInput(p, Suggest(p))).Where(c => c.Amount > 0).ToList();
+        var projects = projectIds
+            .Select(p => new GlClosingProject(p, names.GetValueOrDefault(p).Code ?? "", names.GetValueOrDefault(p).Name ?? "", wipByProject.GetValueOrDefault(p),
+                revenue.GetValueOrDefault(p), Suggest(p), cogs.FirstOrDefault(c => c.ProjectId == p)?.Amount ?? 0))
+            .OrderBy(p => p.ProjectCode, StringComparer.Ordinal).ToList();
+
+        var blockers = new List<string>();
+        var needed = new List<string> { GlRoles.PlResult, GlRoles.RetainedCurrent };
+        if (cogs.Count > 0) needed.Add(GlRoles.Cogs);
+        if (input.VatOffset) needed.AddRange([GlRoles.VatIn, GlRoles.VatOut]);
+        if (input.CitAmount is null or > 0) needed.AddRange([GlRoles.CitExpense, GlRoles.CitPayable]);
+        if (input.CarryForward) needed.Add(GlRoles.RetainedPrior);
+        var missing = needed.Distinct().Where(r => !roles.TryGetValue(r, out var a) || !a.IsActive || !a.IsPostable).ToList();
+        if (missing.Count > 0)
+        {
+            var labels = GlRoles.Every.Where(r => missing.Contains(r.Code)).Select(r => $"{r.Label} ({r.DefaultAccount})");
+            throw new BusinessRuleException("CLOSING_ROLES_MISSING",
+                "Chưa gán tài khoản chi tiết cho vai trò kết chuyển: " + string.Join("; ", labels) + ". Bấm “Nạp hệ thống tài khoản TT99” hoặc gán ở Thiết lập kế toán → Tài khoản định khoản.");
+        }
+        var production = units.Where(u => GlClosingRules.IsProduction(u.Code)).GroupBy(u => u.Code).Where(g => g.Sum(u => u.Net) != 0).Select(g => g.Key).ToList();
+        if (production.Count > 0)
+            blockers.Add($"Tài khoản chi phí sản xuất {string.Join(", ", production)} còn số dư: kết chuyển sang 154 (bút toán thủ công) trước khi kết chuyển cuối kỳ.");
+
+        GlClosingPlan plan;
+        try
+        {
+            plan = GlClosingRules.Build(to, $"KC {to:dd/MM/yyyy}", units, roles, wip, cogs, input.VatOffset, input.CitAmount, input.CarryForward);
+        }
+        catch (ClosingAmountException ex)
+        {
+            var i = cogs.FindIndex(c => c.ProjectId == ex.ProjectId);
+            throw ValidationException.For($"cogs[{Math.Max(i, 0)}].amount",
+                $"Giá vốn của dự án {names.GetValueOrDefault(ex.ProjectId).Code} vượt chi phí dở dang hiện có ({ex.Available.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN"))}).");
+        }
+
+        var warnings = new List<string>();
+        var setting = (await repo.SettingAsync(me.TenantId, me.CompanyId))!;
+        if (!setting.Enabled) warnings.Add("Định khoản tự động đang tắt: chứng từ mới chưa vào sổ cái, số kết chuyển có thể thiếu.");
+        if (setting.IssueCount > 0) warnings.Add($"Còn {setting.IssueCount} chứng từ chưa định khoản được (xem Thiết lập kế toán → Chứng từ chưa định khoản).");
+        if (last is { } lt && lt >= to) warnings.Add($"Đã có lần kết chuyển đến {lt:dd/MM/yyyy}: lần này chỉ kết chuyển phần phát sinh thêm sau đó.");
+        if (plan.Drafts.Count == 0) blockers.Add("Không có số dư nào cần kết chuyển.");
+        var closed = await repo.ClosedPeriodsAsync(me.TenantId, me.CompanyId);
+        foreach (var d in plan.Drafts.Select(d => d.EntryDate).Distinct().Where(d => InClosed(d, closed)))
+            blockers.Add($"Ngày {d:dd/MM/yyyy} thuộc kỳ kế toán đã khóa sổ.");
+        if (await repo.LaterClosingExistsAsync(me.TenantId, me.CompanyId, to))
+            blockers.Add("Đã có lần kết chuyển cho kỳ sau ngày này: hủy lần kết chuyển sau trước (kết chuyển theo thứ tự).");
+        return new ClosingWork(from, to, plan, projects, warnings, blockers, accounts, names);
+    }
+
+    private static GlDraftView View(GlDraft d, IReadOnlyDictionary<long, GlAccountDto> accounts, IReadOnlyDictionary<long, (string Code, string Name)> projects) =>
+        new(d.SourceKey!, d.EntryDate, d.Description, d.Total, d.Lines.Select(l => new GlDraftLineView(l.AccountCode,
+            accounts.TryGetValue(l.AccountId, out var a) ? a.Name : "", l.Debit, l.Credit,
+            l.ProjectId is { } p ? projects.GetValueOrDefault(p).Code : null, l.Description)).ToList());
+
+    public async Task<GlClosingPreview> PreviewClosingAsync(GlClosingInput input)
+    {
+        await EnsureAsync(Permissions.Finance.GlManage);
+        var w = await PlanClosingAsync(input);
+        var names = w.ProjectNames;
+        if (w.Plan.Drafts.Any(d => d.Lines.Any(l => l.ProjectId is { } p && !names.ContainsKey(p))))
+            names = await repo.ProjectNamesAsync(me.TenantId, me.CompanyId, w.Plan.Drafts.SelectMany(d => d.Lines).Where(l => l.ProjectId is not null)
+                .Select(l => l.ProjectId!.Value).Distinct().ToList());
+        var p = w.Plan;
+        return new GlClosingPreview(w.From, w.To, await repo.LatestClosingToAsync(me.TenantId, me.CompanyId), w.Projects, p.Cogs, p.VatIn, p.VatOut, p.VatOffset,
+            p.ProfitBeforeTax, p.SuggestedCit, p.Cit, p.NetProfit, w.To.Month == 12 && w.To.Day == 31,
+            p.Drafts.Select(d => View(d, w.Accounts, names)).ToList(), w.Warnings, w.Blockers);
+    }
+
+    /// <summary>Posts the closing previewed with the same input. Documents are posted first (when automatic posting is on) so the closing sees them.</summary>
+    public async Task<GlClosingDto> CloseAsync(GlClosingInput input)
+    {
+        await EnsureAsync(Permissions.Finance.GlManage);
+        if (!input.Confirm) throw ValidationException.For("confirm", "Xác nhận đã xem trước các bút toán kết chuyển.");
+        var setting = (await repo.SettingAsync(me.TenantId, me.CompanyId))!;
+        if (setting is { Enabled: true, StartDate: not null }) await RunAsync(ModeManual, setting.StartDate.Value);
+        var note = Clean(input.Note, 500);
+        var id = await db.InTransactionAsync(async () =>
+        {
+            await repo.EnsureSettingAsync(me.TenantId, me.CompanyId);
+            await repo.LockAsync(me.CompanyId);
+            var w = await PlanClosingAsync(input);
+            if (w.Blockers.Count > 0) throw new BusinessRuleException("CLOSING_BLOCKED", string.Join(" ", w.Blockers));
+            var closingId = await repo.InsertClosingAsync(me.TenantId, me.CompanyId, w.From, w.To, w.Plan, input.CarryForward, note, me.UserId);
+            foreach (var d in w.Plan.Drafts) await repo.InsertEntryAsync(me.TenantId, me.CompanyId, d with { SourceId = closingId }, null, me.UserId);
+            await repo.SetClosingEntryCountAsync(closingId, w.Plan.Drafts.Count);
+            await audit.WriteAsync("CLOSE", "gl.Closing", closingId, null, new
+            {
+                w.From, w.To, w.Plan.Cogs, w.Plan.VatOffset, w.Plan.Cit, w.Plan.ProfitBeforeTax, w.Plan.NetProfit, input.CarryForward, entries = w.Plan.Drafts.Count,
+            });
+            return closingId;
+        });
+        return (await ClosingsAsync()).First(c => c.Id == id);
+    }
+
+    /// <summary>Cancels the latest closing by reversal entries dated as the originals (its period must still be open).</summary>
+    public async Task<GlClosingDto> CancelClosingAsync(long id, GlCancelClosingInput input)
+    {
+        await EnsureAsync(Permissions.Finance.GlManage);
+        var reason = Clean(input.Reason, 400) ?? throw ValidationException.For("reason", "Nhập lý do hủy kết chuyển.");
+        await db.InTransactionAsync(async () =>
+        {
+            await repo.LockAsync(me.CompanyId);
+            var c = await repo.ClosingAsync(me.TenantId, me.CompanyId, id) ?? throw new NotFoundException("Lần kết chuyển", id);
+            if (c.Status != "POSTED") throw new BusinessRuleException("CLOSING_CANCELLED", "Lần kết chuyển đã được hủy.");
+            if (await repo.LatestPostedClosingIdAsync(me.TenantId, me.CompanyId) != id)
+                throw new BusinessRuleException("LATER_CLOSING_EXISTS", "Chỉ hủy được lần kết chuyển mới nhất: hủy các lần sau trước.");
+            var entries = await repo.ClosingEntriesAsync(me.TenantId, me.CompanyId, id);
+            var closed = await repo.ClosedPeriodsAsync(me.TenantId, me.CompanyId);
+            if (entries.FirstOrDefault(e => InClosed(e.EntryDate, closed)) is { } locked)
+                throw new BusinessRuleException("PERIOD_CLOSED", $"Ngày {locked.EntryDate:dd/MM/yyyy} thuộc kỳ kế toán đã khóa sổ: mở lại kỳ trước khi hủy kết chuyển.");
+            var lines = await repo.EntryLinesAsync(entries.Select(e => e.EntryId).ToList());
+            foreach (var e in entries)
+            {
+                var d = GlPostingRules.Reverse(e with { CancelDate = e.EntryDate }, lines[e.EntryId]);
+                await repo.InsertEntryAsync(me.TenantId, me.CompanyId, d with { Description = GlPostingRules.Clip($"Hủy kết chuyển: {reason} – {e.Description}", 500) },
+                    null, me.UserId);
+            }
+            if (await repo.CancelClosingAsync(me.TenantId, me.CompanyId, id, reason, me.UserId) == 0)
+                throw new ConflictException("Lần kết chuyển vừa được thay đổi – tải lại rồi thử lại.");
+            await audit.WriteAsync("CANCEL", "gl.Closing", id, new { c.Status }, new { Status = "CANCELLED", reason, reversed = entries.Count });
+        });
+        return (await ClosingsAsync()).First(c => c.Id == id);
+    }
+
+    // ---------- financial statements ----------
+
+    private async Task<GlStatement> WithCompanyAsync(GlStatement s)
+    {
+        var c = await repo.CompanyInfoAsync(me.CompanyId);
+        return s with { CompanyName = c.CompanyName, TaxCode = c.TaxCode, Address = c.Address };
+    }
+
+    /// <summary>B01-DN as of a date; comparative = the start of the year (số đầu năm): the end of the previous year plus opening-balance entries dated 01/01.</summary>
+    public async Task<GlStatement> BalanceSheetAsync(DateOnly asOf)
+    {
+        await EnsureAsync(Permissions.Finance.GlView);
+        if (asOf.Year is < 2000 or > 2200) throw ValidationException.For("asOf", "Ngày không hợp lệ.");
+        var prev = new DateOnly(asOf.Year, 1, 1).AddDays(-1);
+        var s = GlStatements.B01(asOf, prev, await repo.UnitsAsync(me.TenantId, me.CompanyId, asOf), await repo.UnitsAsync(me.TenantId, me.CompanyId, prev, prev.AddDays(1)));
+        return await WithCompanyAsync(s);
+    }
+
+    /// <summary>B02-DN for a period; comparative = the same dates one year earlier. The closing's transfers to 911 / 421 are left out; its cost of sales and income tax are kept.</summary>
+    public async Task<GlStatement> IncomeStatementAsync(DateOnly from, DateOnly to)
+    {
+        await EnsureAsync(Permissions.Finance.GlView);
+        CheckStatementRange(from, to);
+        var (pf, pt) = (from.AddYears(-1), to.AddYears(-1));
+        var s = GlStatements.B02(from, to, pf, pt, await repo.TurnoverAsync(me.TenantId, me.CompanyId, from, to), await repo.TurnoverAsync(me.TenantId, me.CompanyId, pf, pt));
+        return await WithCompanyAsync(s);
+    }
+
+    /// <summary>
+    /// B03-DN (direct method) for a period; comparative = the same dates one year earlier. Opening-balance entries are balances, not cash flows:
+    /// those dated in the period are part of line 60 (tiền đầu kỳ), so 70 still equals the ledger cash at the end.
+    /// </summary>
+    public async Task<GlStatement> CashFlowAsync(DateOnly from, DateOnly to)
+    {
+        await EnsureAsync(Permissions.Finance.GlView);
+        CheckStatementRange(from, to);
+        var (pf, pt) = (from.AddYears(-1), to.AddYears(-1));
+        var t = me.TenantId;
+        var c = me.CompanyId;
+        var s = GlStatements.B03(from, to, pf, pt, await repo.CashEntryLinesAsync(t, c, from, to), await repo.CashEntryLinesAsync(t, c, pf, pt),
+            await repo.CashBalanceAsync(t, c, from.AddDays(-1), to), await repo.CashBalanceAsync(t, c, to),
+            await repo.CashBalanceAsync(t, c, pf.AddDays(-1), pt), await repo.CashBalanceAsync(t, c, pt));
+        return await WithCompanyAsync(s);
+    }
+
+    private static void CheckStatementRange(DateOnly from, DateOnly to)
+    {
+        if (to < from) throw ValidationException.For("to", "Đến ngày phải sau từ ngày.");
+        if (to.DayNumber - from.DayNumber > 366) throw ValidationException.For("from", "Báo cáo tối đa 1 năm.");
+        if (from.Year < 2001 || to.Year > 2200) throw ValidationException.For("from", "Ngày không hợp lệ.");
+    }
+}

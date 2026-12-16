@@ -10,7 +10,7 @@ namespace Conbase.Infrastructure.Repositories;
 /// Every source query returns signed rows (debit &gt; 0, credit &lt; 0) for documents dated on/after the start date that have no entry with
 /// the same (type, id, key) yet – so a run posts each document once whatever how often it runs.
 /// </summary>
-public sealed class GlRepository(IDbSession db) : RepositoryBase(db), IGlRepository
+public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IGlRepository
 {
     /// <summary>Vietnam calendar date of a UTC datetime2 column (cancel/approve times are stored in UTC).</summary>
     private static string Vn(string col) => $"CAST(DATEADD(HOUR, 7, {col}) AS date)";
@@ -357,7 +357,7 @@ public sealed class GlRepository(IDbSession db) : RepositoryBase(db), IGlReposit
             inserted++;
         }
         await RefreshPostableAsync(companyId);
-        foreach (var r in GlRoles.All)
+        foreach (var r in GlRoles.Every)
             await ExecAsync("""
                 IF NOT EXISTS (SELECT 1 FROM gl.AccountRole WHERE CompanyId = @companyId AND RoleCode = @Code)
                 INSERT gl.AccountRole(TenantId, CompanyId, RoleCode, AccountId, UpdatedBy)

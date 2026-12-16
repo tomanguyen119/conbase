@@ -1,4 +1,4 @@
-import { BookOpenCheck, Library, Settings2, ClipboardX, Zap, BookOpen, SlidersHorizontal, Calculator, Forklift, Package, Wrench, Compass, Radar, AppWindow, Activity, Scale, Leaf, Building, CalendarCheck, GitBranch, UserCheck, UsersRound, BarChart3, Bot, BotMessageSquare, Cpu, LayoutGrid, Sparkles, Banknote, CalendarRange, ClipboardSignature, HandCoins, Landmark, Receipt, Wallet, Bell, Boxes, ClipboardCheck, ArrowLeftRight, Warehouse, Tractor, Building2, CheckSquare, FileSearch, FileSignature, FileText, ClipboardList, ShoppingCart, Network, FolderKanban, Gavel, LayoutDashboard, ScrollText, Shield, ShieldCheck, Target, Truck, Users, type LucideIcon , ShieldAlert } from 'lucide-react';
+import { BookOpenCheck, FileBarChart, Library, Repeat, Settings2, ClipboardX, Zap, BookOpen, SlidersHorizontal, Calculator, Forklift, Package, Wrench, Compass, Radar, AppWindow, Activity, Scale, Leaf, Building, CalendarCheck, GitBranch, UserCheck, UsersRound, BarChart3, Bot, BotMessageSquare, Cpu, LayoutGrid, Sparkles, Banknote, CalendarRange, ClipboardSignature, HandCoins, Landmark, Receipt, Wallet, Bell, Boxes, ClipboardCheck, ArrowLeftRight, Warehouse, Tractor, Building2, CheckSquare, FileSearch, FileSignature, FileText, ClipboardList, ShoppingCart, Network, FolderKanban, Gavel, LayoutDashboard, ScrollText, Shield, ShieldCheck, Target, Truck, Users, type LucideIcon , ShieldAlert } from 'lucide-react';
 import { P } from '../types/permissions';
 
 export interface NavItem { to: string; label: string; icon: LucideIcon; perms?: string[]; end?: boolean; keywords?: string }
@@ -83,6 +83,8 @@ export const navGroups: NavGroup[] = [
   { key: 'accounting', label: 'Sổ sách kế toán', icon: BookOpenCheck, items: [
     { to: '/gl/journal', label: 'Sổ nhật ký chung', icon: BookOpenCheck, perms: [P.fin.glView], keywords: 'but toan dinh khoan so nhat ky ke toan tt99 thu cong so du dau ky' },
     { to: '/gl/reports', label: 'Sổ cái & cân đối phát sinh', icon: Library, perms: [P.fin.glView], keywords: 'so cai bang can doi so phat sinh tai khoan so chi tiet' },
+    { to: '/gl/closing', label: 'Kết chuyển cuối kỳ', icon: Repeat, perms: [P.fin.glView], keywords: 'ket chuyen gia von 632 911 421 thue tndn khau tru gtgt lai lo' },
+    { to: '/gl/statements', label: 'Báo cáo tài chính', icon: FileBarChart, perms: [P.fin.glView], keywords: 'bctc b01 b02 b03 bang can doi ke toan tinh hinh tai chinh ket qua kinh doanh luu chuyen tien te' },
     { to: '/gl/setup', label: 'Thiết lập kế toán', icon: Settings2, perms: [P.fin.glView], keywords: 'he thong tai khoan tt99 dinh khoan tu dong doi chieu so cai' },
   ] },
   { key: 'insight', label: 'Phân tích & AI', icon: BarChart3, items: [

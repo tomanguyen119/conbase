@@ -52,6 +52,13 @@ public sealed class PartnerRepository(IDbSession db) : RepositoryBase(db), IPart
             contacts, banks);
     }
 
+    public Task<long> MaxCodeNumberAsync(long tenantId, string codePrefix) =>
+        ScalarAsync<long>("""
+            SELECT ISNULL(MAX(TRY_CONVERT(bigint, SUBSTRING(PartnerCode, LEN(@codePrefix) + 1, 20))), 0)
+            FROM core.Partner
+            WHERE TenantId = @tenantId AND PartnerCode LIKE @pattern AND SUBSTRING(PartnerCode, LEN(@codePrefix) + 1, 20) NOT LIKE N'%[^0-9]%'
+            """, new { tenantId, codePrefix, pattern = codePrefix.Replace("[", "[[]").Replace("%", "[%]").Replace("_", "[_]") + "%" });
+
     public async Task<bool> CodeExistsAsync(long tenantId, string code, long? excludeId) =>
         await ScalarAsync<int>("SELECT COUNT(*) FROM core.Partner WHERE TenantId = @tenantId AND PartnerCode = @code AND IsDeleted = 0 AND (@excludeId IS NULL OR Id <> @excludeId)",
             new { tenantId, code, excludeId }) > 0;

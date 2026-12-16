@@ -157,7 +157,7 @@ public sealed partial class VendorService(
             }
             else
             {
-                var code = await numbering.NextAsync("PARTNER", "DT");
+                var code = await PartnerCodes.NextAsync(numbering, partners, me.TenantId);
                 partnerId = await partners.InsertAsync(me.TenantId, new PartnerInput(code, reg.CompanyName, null, "ORGANIZATION", reg.TaxCode, reg.Address, null,
                     reg.Phone, reg.Email, null, null, false, false, supplier, subcontractor, false, reg.Description), me.UserId);
             }

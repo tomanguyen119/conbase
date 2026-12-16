@@ -257,7 +257,8 @@ function Roles({ s }: { s: GlSettingDto }) {
   const postable = (accounts.data ?? []).filter(a => a.isPostable && a.isActive);
   const changed = Object.entries(draft).filter(([k, v]) => v && String(roles.data?.find(r => r.roleCode === k)?.accountId ?? '') !== v);
   const columns: Column<GlRoleDto>[] = [
-    { key: 'role', header: 'Nghiệp vụ', cell: r => <div><p>{r.label}</p><p className="text-xs text-ink-muted">Mặc định TT99: {r.defaultAccount}</p></div> },
+    { key: 'role', header: 'Nghiệp vụ', cell: r => <div><p>{r.label}{r.group === 'CLOSING' && <Badge tone="info" className="ml-2">Kết chuyển</Badge>}</p>
+      <p className="text-xs text-ink-muted">Mặc định TT99: {r.defaultAccount}</p></div> },
     { key: 'acc', header: 'Tài khoản định khoản', cell: r => s.canSetup
       ? <Select aria-label={`Tài khoản cho ${r.label}`} value={draft[r.roleCode] ?? (r.accountId ? String(r.accountId) : '')} onChange={e => setDraft(d => ({ ...d, [r.roleCode]: e.target.value }))}>
           <option value="">Chưa gán…</option>{postable.map(a => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
@@ -267,7 +268,8 @@ function Roles({ s }: { s: GlSettingDto }) {
   ];
   return (
     <div>
-      <p className="mb-3 text-sm text-ink-muted">Mỗi nghiệp vụ định khoản vào một tài khoản chi tiết. Đổi tài khoản chỉ áp dụng cho bút toán ghi sau đó; bút toán đã ghi giữ nguyên.</p>
+      <p className="mb-3 text-sm text-ink-muted">Mỗi nghiệp vụ định khoản vào một tài khoản chi tiết. Đổi tài khoản chỉ áp dụng cho bút toán ghi sau đó; bút toán đã ghi giữ nguyên.
+        Các dòng “Kết chuyển” chỉ dùng khi kết chuyển cuối kỳ; định khoản tự động không cần chúng.</p>
       {err && <Alert tone="danger" className="mb-3">{err}</Alert>}
       <DataTable caption="Tài khoản định khoản theo nghiệp vụ" columns={columns} data={roles.data && paged(roles.data)} loading={roles.isFetching && !roles.data}
         error={roles.error} onRetry={() => roles.refetch()} rowKey={r => r.roleCode}

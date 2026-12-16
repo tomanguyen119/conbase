@@ -9,7 +9,11 @@ export interface GlAccountDto {
   trackPartner: boolean; trackProject: boolean; note: string | null; used: boolean; rowVersion: string | null;
 }
 export interface GlAccountInput { code?: string | null; name: string; nature: string; isActive: boolean; trackPartner: boolean; trackProject: boolean; note: string | null; rowVersion?: string | null }
-export interface GlRoleDto { roleCode: string; label: string; defaultAccount: string; accountId: number | null; accountCode: string | null; accountName: string | null; valid: boolean }
+export interface GlRoleDto {
+  roleCode: string; label: string; defaultAccount: string; accountId: number | null; accountCode: string | null; accountName: string | null; valid: boolean;
+  /** POSTING = automatic posting, CLOSING = period-end closing (V054). */
+  group: 'POSTING' | 'CLOSING';
+}
 export interface GlRoleInput { roleCode: string; accountId: number }
 export interface GlSourceSummary { sourceType: string; label: string; entries: number; amount: number }
 export interface GlAccountTotal { accountCode: string; accountName: string; debit: number; credit: number }
@@ -51,3 +55,29 @@ export interface GlAccountLedger {
   rows: GlLedgerRow[]; truncated: boolean;
 }
 export interface GlOpeningSuggestion { asOf: string; lines: GlLineInput[]; note: string }
+
+// ------------------------------------------------------------------ V054: period-end closing and financial statements
+export interface GlCogsInput { projectId: number; amount: number }
+export interface GlClosingInput {
+  from?: string | null; to: string; cogs?: GlCogsInput[] | null; vatOffset: boolean; citAmount?: number | null; carryForward: boolean; note?: string | null;
+  confirm?: boolean;
+}
+export interface GlClosingDto {
+  id: number; periodFrom: string; periodTo: string; cogsAmount: number; vatOffsetAmount: number; citAmount: number; profitBeforeTax: number; netProfit: number;
+  carryForward: boolean; entryCount: number; status: 'POSTED' | 'CANCELLED'; note: string | null; createdAt: string; createdByName: string | null;
+  cancelledAt: string | null; cancelledByName: string | null; cancelReason: string | null; canCancel: boolean;
+}
+export interface GlClosingProject { projectId: number; projectCode: string; projectName: string; wipBalance: number; revenueInPeriod: number; suggested: number; amount: number }
+export interface GlDraftLineView { accountCode: string; accountName: string; debit: number; credit: number; projectCode: string | null; description: string | null }
+export interface GlDraftView { step: string; entryDate: string; description: string; total: number; lines: GlDraftLineView[] }
+export interface GlClosingPreview {
+  from: string; to: string; lastClosingTo: string | null; projects: GlClosingProject[]; cogs: number; vatIn: number; vatOut: number; vatOffset: number;
+  profitBeforeTax: number; suggestedCit: number; cit: number; netProfit: number; canCarryForward: boolean; entries: GlDraftView[]; warnings: string[]; blockers: string[];
+}
+export interface GlStatementLine { code: string; name: string; level: number; bold: boolean; current: number; previous: number; source: string | null }
+export interface GlStatementCheck { label: string; ok: boolean; detail: string }
+export interface GlStatement {
+  form: 'B01-DN' | 'B02-DN' | 'B03-DN'; title: string; from: string | null; to: string; previousFrom: string | null; previousTo: string; currentLabel: string;
+  previousLabel: string; lines: GlStatementLine[]; checks: GlStatementCheck[]; warnings: string[]; basis: string;
+  companyName: string | null; taxCode: string | null; address: string | null;
+}

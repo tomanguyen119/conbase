@@ -1,0 +1,165 @@
+namespace Conbase.Application.Accounting;
+
+/// <summary>Balance of one account for one partner / project (debit − credit), as of a date.</summary>
+public sealed record GlUnit(long AccountId, string Code, long? PartnerId, long? ProjectId, decimal Net);
+
+public sealed record GlCogsInput(long ProjectId, decimal Amount);
+
+public sealed record GlClosingInput(DateOnly? From, DateOnly? To, IReadOnlyList<GlCogsInput>? Cogs, bool VatOffset = true, decimal? CitAmount = null,
+    bool CarryForward = false, string? Note = null, bool Confirm = false);
+
+public sealed record GlClosingPlan(List<GlDraft> Drafts, decimal Cogs, decimal VatIn, decimal VatOut, decimal VatOffset, decimal ProfitBeforeTax,
+    decimal SuggestedCit, decimal Cit, decimal NetProfit);
+
+/// <summary>
+/// Period-end closing arithmetic (kết chuyển cuối kỳ). Pure: from the balances as of the closing date it builds, in order,
+/// COGS (chi phí dở dang của dự án → giá vốn), VAT (khấu trừ thuế GTGT đầu vào với đầu ra), CIT (chi phí thuế TNDN), PL (doanh thu, chi phí → 911),
+/// RESULT (911 → lợi nhuận năm nay) and, at year end on request, CARRY (lợi nhuận năm nay → lũy kế, dated the next day). Each step sees the
+/// balances the steps before it left, so closing again later only closes what was posted after (bút toán phát sinh sau khi kết chuyển).
+/// </summary>
+public static class GlClosingRules
+{
+    public const string StepCogs = "COGS", StepVat = "VAT", StepCit = "CIT", StepPl = "PL", StepResult = "RESULT", StepCarry = "CARRY";
+
+    /// <summary>Production cost accounts (TT200-style 621/622/623/627, 631): balances there belong in 154 before closing, never in 911.</summary>
+    public static readonly string[] ProductionPrefixes = ["621", "622", "623", "627", "631"];
+
+    public static bool IsProduction(string code) => ProductionPrefixes.Any(p => code.StartsWith(p, StringComparison.Ordinal));
+
+    /// <summary>Revenue, expense and income-tax accounts (classes 5–8) closed to 911.</summary>
+    public static bool IsResult(string code) => code.Length > 0 && code[0] is '5' or '6' or '7' or '8' && !IsProduction(code);
+
+    public const decimal CitRate = 0.20m;
+
+    public static GlClosingPlan Build(DateOnly to, string sourceNo, IReadOnlyList<GlUnit> units, IReadOnlyDictionary<string, GlAccountRef> roles,
+        IReadOnlySet<long> wipAccountIds, IReadOnlyList<GlCogsInput> cogs, bool vatOffset, decimal? citAmount, bool carryForward)
+    {
+        var bal = new Dictionary<(long Acc, string Code, long? Partner, long? Project), decimal>();
+        foreach (var u in units) bal[(u.AccountId, u.Code, u.PartnerId, u.ProjectId)] = bal.GetValueOrDefault((u.AccountId, u.Code, u.PartnerId, u.ProjectId)) + u.Net;
+        var drafts = new List<GlDraft>();
+
+        void Post(string step, DateOnly date, string description, List<GlDraftLine> lines)
+        {
+            lines = lines.Where(l => l.Debit != 0 || l.Credit != 0).ToList();
+            if (lines.Count == 0) return;
+            if (lines.Sum(l => l.Debit) != lines.Sum(l => l.Credit)) throw new InvalidOperationException($"Closing step {step} does not balance.");
+            foreach (var l in lines)
+            {
+                var k = (l.AccountId, l.AccountCode, l.PartnerId, l.ProjectId);
+                bal[k] = bal.GetValueOrDefault(k) + l.Debit - l.Credit;
+            }
+            drafts.Add(new GlDraft(GlSource.Closing, 0, step, date, sourceNo, description, GlKind.Closing, null,
+                lines.OrderByDescending(l => l.Debit > 0).ToList()));
+        }
+
+        static GlDraftLine Dr(GlAccountRef a, decimal v, long? partner = null, long? project = null, string? d = null) =>
+            new(a.Id, a.Code, v, 0, partner, project, null, d);
+        static GlDraftLine Cr(GlAccountRef a, decimal v, long? partner = null, long? project = null, string? d = null) =>
+            new(a.Id, a.Code, 0, v, partner, project, null, d);
+        static GlDraftLine Reverse((long Acc, string Code, long? Partner, long? Project) k, decimal net, string? d) =>
+            new(k.Acc, k.Code, net < 0 ? -net : 0, net > 0 ? net : 0, k.Partner, k.Project, null, d);
+
+        // ---- 1. project cost → cost of sales, spread over the project's work-in-progress balances
+        var cogsTotal = 0m;
+        if (cogs.Count > 0)
+        {
+            var lines = new List<GlDraftLine>();
+            foreach (var c in cogs)
+            {
+                var wip = bal.Where(b => wipAccountIds.Contains(b.Key.Acc) && b.Key.Project == c.ProjectId && b.Value > 0).OrderByDescending(b => b.Value).ToList();
+                var available = wip.Sum(b => b.Value);
+                if (c.Amount > available) throw new ClosingAmountException(c.ProjectId, available);
+                var shares = Spread(c.Amount, wip.Select(b => b.Value).ToList());
+                lines.Add(Dr(roles[GlRoles.Cogs], c.Amount, null, c.ProjectId, "Giá vốn công trình"));
+                for (var i = 0; i < wip.Count; i++)
+                    if (shares[i] > 0) lines.Add(new GlDraftLine(wip[i].Key.Acc, wip[i].Key.Code, 0, shares[i], wip[i].Key.Partner, c.ProjectId, null, "Kết chuyển chi phí dở dang"));
+                cogsTotal += c.Amount;
+            }
+            Post(StepCogs, to, "Kết chuyển chi phí sản xuất kinh doanh dở dang sang giá vốn", lines);
+        }
+
+        // ---- 2. input VAT against output VAT
+        decimal Sum(Func<(long Acc, string Code, long? Partner, long? Project), bool> f) => bal.Where(b => f(b.Key)).Sum(b => b.Value);
+        var vatIn = roles.TryGetValue(GlRoles.VatIn, out var vin) ? Sum(k => k.Acc == vin.Id) : 0;
+        var vatOut = roles.TryGetValue(GlRoles.VatOut, out var vout) ? -Sum(k => k.Acc == vout.Id) : 0;
+        var offset = vatOffset ? Math.Max(0, Math.Min(vatIn, vatOut)) : 0;
+        if (offset > 0) Post(StepVat, to, "Khấu trừ thuế GTGT đầu vào với thuế GTGT đầu ra", [Dr(vout!, offset), Cr(vin!, offset)]);
+
+        // ---- 3. corporate income tax of the period (amount decided by the accountant; suggestion = 20 % of a positive profit before tax)
+        var profitBeforeTax = -Sum(k => IsResult(k.Code) && !k.Code.StartsWith("821", StringComparison.Ordinal));
+        var suggested = profitBeforeTax > 0 ? decimal.Round(profitBeforeTax * CitRate, 0, MidpointRounding.AwayFromZero) : 0;
+        var cit = citAmount ?? suggested; // null = take the suggestion; 0 = no tax entry
+        if (cit > 0) Post(StepCit, to, "Chi phí thuế thu nhập doanh nghiệp hiện hành", [Dr(roles[GlRoles.CitExpense], cit), Cr(roles[GlRoles.CitPayable], cit)]);
+
+        // ---- 4. revenue, expenses and tax → 911 (each partner / project balance closed on its own)
+        var pl = roles[GlRoles.PlResult];
+        var open = bal.Where(b => IsResult(b.Key.Code) && b.Value != 0).OrderBy(b => b.Key.Code, StringComparer.Ordinal).ToList();
+        if (open.Count > 0)
+        {
+            var lines = open.Select(b => Reverse(b.Key, b.Value, null)).ToList();
+            var expenses = open.Where(b => b.Value > 0).Sum(b => b.Value);
+            var revenue = -open.Where(b => b.Value < 0).Sum(b => b.Value);
+            lines.Add(Dr(pl, expenses, d: "Kết chuyển chi phí"));
+            lines.Add(Cr(pl, revenue, d: "Kết chuyển doanh thu, thu nhập"));
+            Post(StepPl, to, "Kết chuyển doanh thu, thu nhập, chi phí xác định kết quả kinh doanh", lines);
+        }
+
+        // ---- 5. the result → profit after tax of the year
+        var current = roles[GlRoles.RetainedCurrent];
+        var result = bal.Where(b => b.Key.Code.StartsWith('9') && b.Value != 0).ToList();
+        var net911 = result.Sum(b => b.Value); // credit (< 0) = profit
+        if (result.Count > 0)
+        {
+            var lines = result.Select(b => Reverse(b.Key, b.Value, null)).ToList();
+            lines.Add(net911 < 0 ? Cr(current, -net911) : Dr(current, net911));
+            Post(StepResult, to, net911 <= 0 ? "Kết chuyển lãi" : "Kết chuyển lỗ", lines);
+        }
+
+        // ---- 6. year end: this year's profit → accumulated, on the first day of the next year
+        if (carryForward)
+        {
+            var prior = roles[GlRoles.RetainedPrior];
+            var cur = bal.Where(b => b.Key.Acc == current.Id && b.Value != 0).ToList();
+            var net = cur.Sum(b => b.Value);
+            if (cur.Count > 0)
+            {
+                var lines = cur.Select(b => Reverse(b.Key, b.Value, null)).ToList();
+                lines.Add(net < 0 ? Cr(prior, -net) : Dr(prior, net));
+                Post(StepCarry, to.AddDays(1), $"Kết chuyển lợi nhuận sau thuế năm {to.Year} sang lũy kế", lines);
+            }
+        }
+
+        return new GlClosingPlan(drafts, cogsTotal, vatIn, vatOut, offset, profitBeforeTax, suggested, cit, -net911);
+    }
+
+    /// <summary>Splits a whole-VND amount over weights (largest remainder), never more than each weight.</summary>
+    public static decimal[] Spread(decimal amount, IReadOnlyList<decimal> weights)
+    {
+        var total = weights.Sum();
+        var shares = new decimal[weights.Count];
+        if (total <= 0 || amount <= 0) return shares;
+        var rem = new List<(int I, decimal Frac)>();
+        for (var i = 0; i < weights.Count; i++)
+        {
+            var exact = amount * weights[i] / total;
+            shares[i] = Math.Min(Math.Floor(exact), weights[i]);
+            rem.Add((i, exact - shares[i]));
+        }
+        var left = amount - shares.Sum();
+        foreach (var (i, _) in rem.OrderByDescending(r => r.Frac).ThenByDescending(r => weights[r.I]))
+        {
+            if (left <= 0) break;
+            if (shares[i] + 1 > weights[i]) continue;
+            shares[i] += 1;
+            left -= 1;
+        }
+        return shares;
+    }
+}
+
+/// <summary>The amount asked for a project is more than its work-in-progress balance.</summary>
+public sealed class ClosingAmountException(long projectId, decimal available) : Exception
+{
+    public long ProjectId { get; } = projectId;
+    public decimal Available { get; } = available;
+}

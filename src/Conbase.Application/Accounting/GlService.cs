@@ -58,6 +58,27 @@ public interface IGlRepository
     Task<bool> PartnerOkAsync(long tenantId, long partnerId);
     Task<bool> ProjectOkAsync(long tenantId, long companyId, long projectId);
     Task<bool> BankAccountOkAsync(long tenantId, long companyId, long bankAccountId);
+
+    // ---- closing & statements (V054)
+    /// <summary>Balances as of a date; opening-balance entries (Kind OPENING) dated up to <paramref name="openingsThrough"/> count as already there.</summary>
+    Task<IReadOnlyList<GlUnit>> UnitsAsync(long tenantId, long companyId, DateOnly asOf, DateOnly? openingsThrough = null);
+    /// <summary>Turnover per account in the period, without the closing's transfers to 911 / 421 (cost of sales and income tax from the closing stay in).</summary>
+    Task<IReadOnlyList<GlTurnover>> TurnoverAsync(long tenantId, long companyId, DateOnly from, DateOnly to);
+    /// <summary>Lines of the entries that move cash in the period; opening-balance entries are balances, not flows, and are left out.</summary>
+    Task<IReadOnlyList<GlEntryLine>> CashEntryLinesAsync(long tenantId, long companyId, DateOnly from, DateOnly to);
+    Task<decimal> CashBalanceAsync(long tenantId, long companyId, DateOnly asOf, DateOnly? openingsThrough = null);
+    Task<GlCompanyInfo> CompanyInfoAsync(long companyId);
+    Task<IReadOnlyDictionary<long, decimal>> RevenueByProjectAsync(long tenantId, long companyId, DateOnly from, DateOnly to);
+    Task<IReadOnlyDictionary<long, (string Code, string Name)>> ProjectNamesAsync(long tenantId, long companyId, IReadOnlyCollection<long> ids);
+    Task<IReadOnlyList<GlClosingDto>> ClosingsAsync(long tenantId, long companyId);
+    Task<GlClosingDto?> ClosingAsync(long tenantId, long companyId, long id);
+    Task<DateOnly?> LatestClosingToAsync(long tenantId, long companyId);
+    Task<long?> LatestPostedClosingIdAsync(long tenantId, long companyId);
+    Task<bool> LaterClosingExistsAsync(long tenantId, long companyId, DateOnly to);
+    Task<long> InsertClosingAsync(long tenantId, long companyId, DateOnly from, DateOnly to, GlClosingPlan plan, bool carryForward, string? note, long userId);
+    Task SetClosingEntryCountAsync(long closingId, int count);
+    Task<int> CancelClosingAsync(long tenantId, long companyId, long id, string reason, long userId);
+    Task<IReadOnlyList<GlReversible>> ClosingEntriesAsync(long tenantId, long companyId, long closingId);
 }
 
 /// <summary>
@@ -180,9 +201,10 @@ public sealed partial class GlService(IGlRepository repo, IAuthorizationService 
     {
         await EnsureAsync(Permissions.Finance.GlView);
         var map = await repo.RoleMapAsync(me.TenantId, me.CompanyId);
-        return GlRoles.All.Select(r => map.TryGetValue(r.Code, out var a)
-                ? new GlRoleDto(r.Code, r.Label, r.DefaultAccount, a.Id, a.Code, a.Name, a.IsActive && a.IsPostable)
-                : new GlRoleDto(r.Code, r.Label, r.DefaultAccount, null, null, null, false))
+        return GlRoles.Every.Select(r => (map.TryGetValue(r.Code, out var a)
+                    ? new GlRoleDto(r.Code, r.Label, r.DefaultAccount, a.Id, a.Code, a.Name, a.IsActive && a.IsPostable)
+                    : new GlRoleDto(r.Code, r.Label, r.DefaultAccount, null, null, null, false))
+                with { Group = GlRoles.ClosingCodes.Contains(r.Code) ? "CLOSING" : "POSTING" })
             .ToList();
     }
 
@@ -190,7 +212,7 @@ public sealed partial class GlService(IGlRepository repo, IAuthorizationService 
     {
         await EnsureAsync(Permissions.Finance.GlSetup);
         if (input is null || input.Count == 0) throw ValidationException.For("roles", "Chưa có vai trò nào.");
-        if (input.Count > GlRoles.All.Count) throw ValidationException.For("roles", "Quá nhiều dòng.");
+        if (input.Count > GlRoles.Every.Count) throw ValidationException.For("roles", "Quá nhiều dòng.");
         var accounts = (await repo.AccountsAsync(me.TenantId, me.CompanyId)).ToDictionary(a => a.Id);
         for (var i = 0; i < input.Count; i++)
         {
@@ -582,6 +604,8 @@ public sealed partial class GlService(IGlRepository repo, IAuthorizationService 
         {
             await repo.LockAsync(me.CompanyId);
             var s = await repo.EntryStateAsync(me.TenantId, me.CompanyId, id) ?? throw new NotFoundException("Bút toán", id);
+            if (s.Kind == GlKind.Closing)
+                throw new BusinessRuleException("ENTRY_CLOSING", "Bút toán kết chuyển chỉ hủy cùng cả lần kết chuyển (màn hình Kết chuyển cuối kỳ).");
             if (s.Kind is not (GlKind.Manual or GlKind.Opening))
                 throw new BusinessRuleException("ENTRY_AUTO", "Bút toán tự động chỉ thay đổi theo chứng từ gốc (hủy chứng từ sẽ tự sinh bút toán đảo).");
             if (s.Reversed) throw new BusinessRuleException("ENTRY_REVERSED", "Bút toán đã được hủy.");
