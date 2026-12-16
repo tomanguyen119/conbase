@@ -3,14 +3,16 @@ import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cx } from './cx';
 
-interface ModalProps { open: boolean; onClose: () => void; title: ReactNode; description?: ReactNode; children: ReactNode; footer?: ReactNode; size?: 'sm' | 'md' | 'lg' | 'xl'; placement?: 'center' | 'right' }
+interface ModalProps { open: boolean; onClose: () => void; title: ReactNode; description?: ReactNode; children: ReactNode; footer?: ReactNode; size?: 'sm' | 'md' | 'lg' | 'xl'; placement?: 'center' | 'left';
+  /** 'dialog' focuses the dialog itself on open (no phone keyboard popping up for a search box); default focuses the first field. */
+  initialFocus?: 'field' | 'dialog' }
 const widths = { sm: 'sm:max-w-md', md: 'sm:max-w-xl', lg: 'sm:max-w-3xl', xl: 'sm:max-w-5xl' };
 
 /**
- * Accessible dialog: focus trap, Esc to close, restores focus. Renders as a bottom sheet on mobile; placement="right" renders a
- * full-height drawer that slides in from the right edge (used by the phone menu opened from the top-right button).
+ * Accessible dialog: focus trap, Esc to close, restores focus. Renders as a bottom sheet on mobile; placement="left" renders a
+ * full-height drawer that slides in from the left edge (used by the phone menu opened from the top-left button).
  */
-export function Modal({ open, onClose, title, description, children, footer, size = 'md', placement = 'center' }: ModalProps) {
+export function Modal({ open, onClose, title, description, children, footer, size = 'md', placement = 'center', initialFocus = 'field' }: ModalProps) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const descId = useId();
@@ -22,7 +24,7 @@ export function Modal({ open, onClose, title, description, children, footer, siz
     const prev = document.activeElement as HTMLElement | null;
     const node = ref.current!;
     const focusables = () => Array.from(node.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'));
-    (focusables().find(el => el.dataset.autofocus !== undefined || ['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName)) ?? node).focus();
+    (initialFocus === 'dialog' ? node : focusables().find(el => el.dataset.autofocus !== undefined || ['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName)) ?? node).focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.stopPropagation(); closeRef.current(); }
       if (e.key === 'Tab') {
@@ -36,16 +38,16 @@ export function Modal({ open, onClose, title, description, children, footer, siz
     const overflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = overflow; prev?.focus?.(); };
-  }, [open]);
+  }, [open, initialFocus]);
 
   if (!open) return null;
-  const right = placement === 'right';
+  const drawer = placement === 'left';
   return createPortal(
-    <div className={cx('fixed inset-0 z-50 flex', right ? 'justify-end' : 'items-end justify-center sm:items-center sm:p-4')}>
+    <div className={cx('fixed inset-0 z-50 flex', drawer ? 'justify-start' : 'items-end justify-center sm:items-center sm:p-4')}>
       <div className="absolute inset-0 bg-slate-900/50" onClick={onClose} aria-hidden />
       <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={description ? descId : undefined} tabIndex={-1}
         className={cx('relative flex flex-col bg-surface shadow-pop outline-none',
-          right ? 'h-full w-[min(88vw,380px)] animate-drawer-in rounded-l-2xl pt-[env(safe-area-inset-top)]' : cx('max-h-[92vh] w-full rounded-t-2xl sm:rounded-card', widths[size]))}>
+          drawer ? 'h-full w-[min(88vw,380px)] animate-drawer-in rounded-r-2xl pt-[env(safe-area-inset-top)]' : cx('max-h-[92vh] w-full rounded-t-2xl sm:rounded-card', widths[size]))}>
         <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
           <div>
             <h2 id={titleId} className="text-lg font-semibold text-ink">{title}</h2>
@@ -53,7 +55,7 @@ export function Modal({ open, onClose, title, description, children, footer, siz
           </div>
           <button type="button" onClick={onClose} aria-label="Đóng" className="-m-2 rounded-lg p-2 text-ink-muted hover:bg-slate-100"><X className="h-5 w-5" /></button>
         </div>
-        <div className={cx('min-h-0 overflow-y-auto px-5 py-4', right && 'flex-1 pb-[max(1rem,env(safe-area-inset-bottom))]')}>{children}</div>
+        <div className={cx('min-h-0 overflow-y-auto px-5 py-4', drawer && 'flex-1 pb-[max(1rem,env(safe-area-inset-bottom))]')}>{children}</div>
         {footer && <div className="flex flex-col-reverse gap-2 border-t border-line px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end">{footer}</div>}
       </div>
     </div>,

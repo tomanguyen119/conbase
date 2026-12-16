@@ -4,7 +4,7 @@ import { CheckSquare, FolderKanban, Home, ListTodo } from 'lucide-react';
 import { cx } from '../design-system';
 import { dashboardApi } from '../services/api';
 
-/** Mobile bottom navigation: 4 shortcuts (every function is under the Menu button at the top right). Thumb-reachable, ≥44px targets, safe-area aware. */
+/** Mobile bottom navigation: 4 shortcuts (every function is under the Menu button at the top left). Thumb-reachable, ≥44px targets, safe-area aware. */
 export function BottomNav() {
   const summary = useQuery({ queryKey: ['dashboard'], queryFn: dashboardApi.summary, staleTime: 60_000 });
   const pending = summary.data?.myPendingApprovals ?? 0;
