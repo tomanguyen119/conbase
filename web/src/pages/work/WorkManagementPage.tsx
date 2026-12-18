@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { AlarmClock, CalendarClock, CalendarDays, Eye, ListTodo, Plus } from 'lucide-react';
 import { Badge, Button, Card, Checkbox, EmptyState, ErrorState, Input, PageLoader, Select, Tabs } from '../../design-system';
@@ -19,6 +19,9 @@ import { TaskBoardView } from '../../modules/work/TaskBoardView';
 import { TaskDetailDialog } from '../../modules/work/TaskDetailDialog';
 import { TaskFormDialog } from '../../modules/work/TaskFormDialog';
 import { WorkflowSettings } from '../../modules/work/WorkflowSettings';
+// Work Management phase 4 (V087): templates, recurring tasks
+import { TemplatesView } from '../../modules/work/TemplatesView';
+import { RecurrenceView } from '../../modules/work/RecurrenceView';
 
 const columns = (onOpen: (id: number) => void): Column<WorkTaskItem>[] => [
   { key: 'no', header: 'Mã', sortKey: 'taskNo', cell: t => <span className="whitespace-nowrap text-ink-muted">{t.taskNo}</span> },
@@ -142,7 +145,9 @@ export function WorkManagementPage() {
   const canManage = useCan(P.work.manage);
   const canConfig = useCan(P.work.config);
   const [creating, setCreating] = useState(false);
-  const tabs = [{ key: 'my', label: 'Việc của tôi' }, { key: 'list', label: 'Danh sách' }, { key: 'board', label: 'Kanban' }, { key: 'gantt', label: 'Gantt' }, ...(canConfig ? [{ key: 'settings', label: 'Quy trình' }] : [])];
+  const canReports = useCan(P.rpt.view, P.rpt.manage, P.rpt.dashboardManage); // V087: reports live in Report Studio
+  const tabs = [{ key: 'my', label: 'Việc của tôi' }, { key: 'list', label: 'Danh sách' }, { key: 'board', label: 'Kanban' }, { key: 'gantt', label: 'Gantt' },
+    ...(canManage || canConfig ? [{ key: 'templates', label: 'Mẫu công việc' }] : []), { key: 'recurring', label: 'Lặp lại' }, ...(canConfig ? [{ key: 'settings', label: 'Quy trình' }] : [])];
   const requested = sp.get('view') ?? 'my';
   const view = tabs.some(t => t.key === requested) ? requested : 'my';
   const taskId = Number(sp.get('task')) || null;
@@ -151,7 +156,10 @@ export function WorkManagementPage() {
   return (
     <>
       <PageHeader title="Quản lý công việc" subtitle="Công việc của các dự án: giao việc, theo dõi trạng thái, phối hợp và duyệt hoàn thành."
-        actions={canManage ? <Button icon={<Plus className="h-4 w-4" />} onClick={() => setCreating(true)}>Thêm công việc</Button> : undefined} />
+        actions={canManage || canReports ? <>
+          {canReports && <Link to="/studio/dashboards" className="inline-flex h-10 items-center rounded-lg px-4 text-sm font-medium text-primary underline-offset-2 hover:underline">Báo cáo công việc (Report Studio)</Link>}
+          {canManage && <Button icon={<Plus className="h-4 w-4" />} onClick={() => setCreating(true)}>Thêm công việc</Button>}
+        </> : undefined} />
       <div className="mb-4"><Tabs idPrefix="wm" label="Các mục quản lý công việc" items={tabs} value={view} onChange={k => setSp(s => { s.set('view', k); return s; }, { replace: true })} /></div>
       <div role="tabpanel" id={`wm-panel-${view}`} aria-labelledby={`wm-${view}`}>
         {view === 'my' && <MyWorkView onOpen={open} />}
@@ -160,6 +168,8 @@ export function WorkManagementPage() {
           {pid => <TaskBoardView projectId={pid} manager={canManage} onOpen={open} />}</ProjectTab>}
         {view === 'gantt' && <ProjectTab hint="Gantt hiển thị kế hoạch, phụ thuộc, đường găng, dự báo và phiên bản kế hoạch của một dự án.">
           {pid => <GanttChart projectId={pid} onOpen={open} />}</ProjectTab>}
+        {view === 'templates' && <TemplatesView canConfig={canConfig} onOpen={open} />}
+        {view === 'recurring' && <RecurrenceView canManage={canManage} onOpen={open} />}
         {view === 'settings' && canConfig && <WorkflowSettings />}
       </div>
       <TaskDetailDialog taskId={taskId} onClose={close} />

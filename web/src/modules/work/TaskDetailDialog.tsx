@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, BellOff, Download, Edit3, Paperclip, Plus, Trash2 } from 'lucide-react';
+import { Bell, BellOff, CopyPlus, Download, Edit3, Paperclip, Plus, Trash2 } from 'lucide-react';
 import { Alert, Badge, Button, Checkbox, ErrorState, Field, Input, Modal, PageLoader, Select, Tabs, Textarea, toast } from '../../design-system';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { LabelBadge } from '../../components/StatusBadge';
@@ -13,6 +13,10 @@ import { fmtDate, fmtDateTime, fmtNumber } from '../../utils/format';
 import { newRequestId } from '../intelligence/offlineQueue';
 import { dueTone, isOpen, memberRole, renderMentions, taskCategory, taskPriority } from './labels';
 import { TaskFormDialog } from './TaskFormDialog';
+// Work Management phase 4 (V087): "Lưu thành mẫu"
+import { useCan } from '../../hooks/usePermission';
+import { P } from '../../types/permissions';
+import { SaveAsTemplateDialog } from './SaveAsTemplateDialog';
 
 const errText = (e: unknown) => (e instanceof HttpError ? e.message : String(e));
 const fileSize = (n: number) => (n >= 1_048_576 ? `${fmtNumber(Math.round(n / 104_857.6) / 10)} MB` : `${fmtNumber(Math.max(1, Math.round(n / 1024)))} KB`);
@@ -230,6 +234,7 @@ export function TaskDetailDialog({ taskId, onClose }: { taskId: number | null; o
   const [tab, setTab] = useState('overview');
   const [edit, setEdit] = useState(false); const [sub, setSub] = useState(false); const [del, setDel] = useState(false);
   const [busyWatch, setBusyWatch] = useState(false);
+  const canTemplate = useCan(P.work.config); const [asTemplate, setAsTemplate] = useState(false); // V087
   const me = useAuth(s => s.me);
   const changed = (t: TaskDetail) => { qc.setQueryData(['work-task', t.task.id], t); void qc.invalidateQueries({ queryKey: ['work'] }); };
   const close = () => { setTab('overview'); onClose(); };
@@ -260,6 +265,7 @@ export function TaskDetailDialog({ taskId, onClose }: { taskId: number | null; o
             {watching ? 'Bỏ theo dõi' : 'Theo dõi'}</Button>
           {d.can.canEdit && <Button variant="secondary" icon={<Trash2 className="h-4 w-4" />} onClick={() => setDel(true)}>Xóa</Button>}
           {d.can.canEdit && isOpen(d.task.category) && <Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setEdit(true)}>Sửa</Button>}
+          {canTemplate && <Button variant="secondary" icon={<CopyPlus className="h-4 w-4" />} onClick={() => setAsTemplate(true)}>Lưu thành mẫu</Button>}
           <Button variant="secondary" onClick={close}>Đóng</Button>
         </> : undefined}>
         {q.isLoading ? <PageLoader /> : q.error || !d ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : (
@@ -297,6 +303,7 @@ export function TaskDetailDialog({ taskId, onClose }: { taskId: number | null; o
           </div>
         )}
       </Modal>
+      {d && canTemplate && <SaveAsTemplateDialog open={asTemplate} onClose={() => setAsTemplate(false)} taskId={d.task.id} title={d.task.title} hasSubtasks={d.subtasks.length > 0} />}
       {d && <TaskFormDialog open={edit} onClose={() => setEdit(false)} task={d} onSaved={changed} />}
       {d && <TaskFormDialog open={sub} onClose={() => setSub(false)} projectId={d.task.projectId} projectLabel={`${d.task.projectCode} – ${d.task.projectName}`}
         parentTaskId={d.task.id} onSaved={() => { void q.refetch(); void qc.invalidateQueries({ queryKey: ['work'] }); }} />}

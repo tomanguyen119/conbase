@@ -162,7 +162,8 @@ public class SchemaGuardTests(ConbaseFactory f)
     {
         await using var db = f.OpenDb();
         Assert.True(await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.SchemaVersion") >= 4);
-        Assert.Equal(358, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM sys.tables WHERE schema_id <> SCHEMA_ID('dbo')"));
+        // + 5 Work Management phase 4 (V087): prj.TaskTemplate, TaskTemplateItem, TaskTemplateChecklistItem, TaskRecurrence, TaskRecurrenceOccurrence
+        Assert.Equal(358 + 5, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM sys.tables WHERE schema_id <> SCHEMA_ID('dbo')"));
         // every FK column is indexed (except audit columns)
         var unindexed = await db.ExecuteScalarAsync<int>("""
             SELECT COUNT(*) FROM sys.foreign_key_columns fkc

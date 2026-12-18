@@ -791,6 +791,48 @@ public static class DashboardTemplates
                 new("debts", "KPI", "Công nợ", ["RECEIVABLE_OPEN", "RECEIVABLE_OVERDUE", "PAYABLE_OPEN", "PAYABLE_OVERDUE"], Span: 12),
             ],
             [new ReportParameter("PROJECT", "Dự án", "PROJECT", FilterOps.In)])),
+
+        // V087 – Work Management phase 4 (docs/22-work-templates-reporting.md): task dashboards are Report Studio dashboards, no separate screen
+        new("WORK_OVERVIEW", "Quản lý công việc – tổng quan", "Việc đang mở, quá hạn theo tuổi, hoàn thành đúng hạn, tạo mới – hoàn thành theo tháng và theo dự án.",
+            "PROJECT_MANAGER", "Giám đốc dự án / điều phối công việc",
+            new StudioDashboardDefinition(
+            [
+                new("kpi", "KPI", "Công việc", ["TASK_OPEN", "TASK_OVERDUE", "TASK_DONE", "TASK_ON_TIME_PCT"], Span: 12),
+                new("by-status", "BAR", "Công việc theo trạng thái", ["TASK_COUNT"], [D("TASK_STATUS")], Sort: Desc("TASK_COUNT"), Limit: 30, Span: 6),
+                new("overdue-age", "BAR", "Việc quá hạn theo số ngày quá hạn", ["TASK_OVERDUE"], [D("TASK_OVERDUE_AGE")], Limit: 10, Span: 6),
+                new("throughput", "LINE", "Tạo mới và hoàn thành theo thời gian", ["TASK_CREATED", "TASK_COMPLETIONS"], [Year], Span: 12,
+                    DrillPath: [Quarter, Month]),
+                new("projects", "TABLE", "Theo dự án", ["TASK_COUNT", "TASK_OPEN", "TASK_OVERDUE", "TASK_OVERDUE_PCT", "TASK_ON_TIME_PCT", "TASK_OPEN_EST_HOURS"],
+                    [D("PROJECT")], Sort: Desc("TASK_OPEN"), Limit: 50, Span: 12),
+            ],
+            [new ReportParameter("PROJECT", "Dự án", "PROJECT", FilterOps.In), new ReportParameter("PRIORITY", "Mức ưu tiên", "TASK_PRIORITY", FilterOps.In)])),
+
+        new("WORK_TEAM", "Công việc theo người thực hiện", "Khối lượng việc đang giao (số việc, giờ ước tính), quá hạn, lượt hoàn thành và thời gian hoàn thành theo người.",
+            "PROJECT_MANAGER", "Giám đốc dự án / trưởng bộ phận",
+            new StudioDashboardDefinition(
+            [
+                new("kpi", "KPI", "Khối lượng việc", ["TASK_OPEN", "TASK_OPEN_EST_HOURS", "TASK_OVERDUE", "TASK_LEAD_TIME_AVG"], Span: 12),
+                new("load", "BAR", "Việc đang mở và quá hạn theo người", ["TASK_OPEN", "TASK_OVERDUE"], [D("TASK_ASSIGNEE")], Sort: Desc("TASK_OPEN"),
+                    Limit: 30, Span: 8, DrillPath: [D("PROJECT")]),
+                new("priority", "DONUT", "Việc đang mở theo mức ưu tiên", ["TASK_OPEN"], [D("TASK_PRIORITY")], Span: 4),
+                new("people", "TABLE", "Theo người thực hiện",
+                    ["TASK_OPEN", "TASK_OPEN_EST_HOURS", "TASK_OVERDUE", "TASK_DAYS_OVERDUE_AVG", "TASK_COMPLETIONS", "TASK_REOPENS", "TASK_LEAD_TIME_AVG"],
+                    [D("TASK_ASSIGNEE")], Sort: Desc("TASK_OPEN"), Limit: 100, Span: 12),
+            ],
+            [new ReportParameter("PROJECT", "Dự án", "PROJECT", FilterOps.In)])),
+
+        new("WORK_SCHEDULE", "Kế hoạch công việc & phụ thuộc", "Phụ thuộc Gantt bị vi phạm theo ngày kế hoạch, việc quá hạn và tiến độ tự khai theo dự án.",
+            "PROJECT_MANAGER", "Giám đốc dự án / kế hoạch",
+            new StudioDashboardDefinition(
+            [
+                new("kpi", "KPI", "Kế hoạch", ["TASK_DEPENDENCY_COUNT", "TASK_DEPENDENCY_VIOLATED", "TASK_OVERDUE", "TASK_AVG_PROGRESS"], Span: 12),
+                new("violations", "BAR", "Phụ thuộc bị vi phạm theo dự án", ["TASK_DEPENDENCY_VIOLATED"], [D("PROJECT")], Sort: Desc("TASK_DEPENDENCY_VIOLATED"),
+                    Limit: 20, Span: 6),
+                new("overdue", "BAR", "Việc quá hạn theo dự án", ["TASK_OVERDUE"], [D("PROJECT")], Sort: Desc("TASK_OVERDUE"), Limit: 20, Span: 6),
+                new("projects", "TABLE", "Theo dự án", ["TASK_OPEN", "TASK_AVG_PROGRESS", "TASK_OVERDUE", "TASK_DEPENDENCY_COUNT", "TASK_DEPENDENCY_VIOLATED"],
+                    [D("PROJECT")], Sort: Desc("TASK_DEPENDENCY_VIOLATED"), Limit: 50, Span: 12),
+            ],
+            [new ReportParameter("PROJECT", "Dự án", "PROJECT", FilterOps.In)])),
     ];
 
 }
