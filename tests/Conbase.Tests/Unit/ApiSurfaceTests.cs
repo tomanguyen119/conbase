@@ -20,7 +20,7 @@ public class ApiSurfaceTests
         "AuthController.QrPoll", "AuthController.QrCancel", "AuthController.Forgot", "AuthController.Reset",
         "PublicController.Register",
         // SePay webhook: authenticated by the per-connection API key (SHA-256 hash lookup), rate limited, optional IP allowlist.
-        "SePayWebhookController.Receive",
+        "SePayWebhookController.Receive", "SePayWebhookController.ReceiveSigned",
     ];
 
     private static IEnumerable<Type> Controllers() =>

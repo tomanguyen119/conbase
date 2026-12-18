@@ -9,6 +9,7 @@
 const { chromium, devices } = require('playwright');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const BASE = process.env.BASE_URL || 'http://localhost:5173';
 const TENANT = process.env.TENANT || 'DEMO';
@@ -94,6 +95,8 @@ async function hook(key, body) {
     await cd.getByText(`${new URL(BASE).origin}/api/integrations/sepay/webhook`).waitFor();
     step('SePay connection saved with its API token; the webhook URL is shown');
 
+    assert(await cd.getByLabel('HMAC-SHA256 (khuyến nghị)').isChecked(), 'HMAC is the default (SePay recommends it)');
+    await cd.getByLabel('API Key', { exact: true }).check();
     await cd.getByRole('button', { name: 'Tạo khóa webhook' }).click();
     const key = (await cd.getByTestId('webhook-key').innerText()).trim();
     assert(key.startsWith('cbsp_') && key.length > 40, 'a long random key');
@@ -135,14 +138,41 @@ async function hook(key, body) {
     await page.goto(`${BASE}/bank-statements?bankAccountId=${bank.id}`);
     await page.getByRole('button', { name: 'Kết nối API ngân hàng' }).click();
     await cd.getByRole('button', { name: 'Tạo khóa mới…' }).click();
-    await cd.getByText('Tạo khóa mới: khóa cũ ngừng hoạt động ngay, cần dán khóa mới vào SePay.').waitFor();
+    await cd.getByText('Tạo khóa mới: khóa (và URL riêng nếu dùng HMAC) cũ ngừng hoạt động ngay, cần cập nhật lại trong SePay.').waitFor();
     await cd.getByRole('button', { name: 'Tạo khóa mới', exact: true }).click();
     const key2 = (await cd.getByTestId('webhook-key').innerText()).trim();
     assert(key2 !== key, 'a new key');
     assert((await hook(key, body(sepayId + 3, 'in', 1_000, null, 'x'))).status === 401, 'old key refused');
     assert((await hook(key2, body(sepayId + 3, 'in', 1_000, null, 'x'))).status === 200, 'new key works');
-    await cd.getByRole('button', { name: 'Đóng' }).last().click();
     step('new key replaces the old one at once');
+
+    // HMAC-SHA256 (V082): own URL + Secret Key shown once; SePay signs "{timestamp}.{raw body}"
+    await cd.getByLabel('HMAC-SHA256 (khuyến nghị)').check();
+    await cd.getByRole('button', { name: 'Tạo khóa mới…' }).click();
+    await cd.getByRole('button', { name: 'Tạo khóa mới', exact: true }).click();
+    await cd.getByTestId('webhook-key').filter({ hasText: /^cbsh_/ }).waitFor(); // the previous key stays shown until the new one arrives
+    const secret = (await cd.getByTestId('webhook-key').innerText()).trim();
+    const hmacUrl = (await cd.getByTestId('webhook-url').innerText()).trim();
+    assert(/\/api\/integrations\/sepay\/webhook\/[A-Za-z0-9_-]{22}$/.test(hmacUrl), `own URL ${hmacUrl}`);
+    await cd.getByText(/Secret Key và URL chỉ hiển thị một lần/).waitFor();
+    await shot(page, 'sp-05-hmac', true);
+    const signed = async (sec, raw, ts = Math.floor(Date.now() / 1000)) => {
+      const sig = 'sha256=' + crypto.createHmac('sha256', sec).update(`${ts}.${raw}`).digest('hex');
+      const r = await fetch(hmacUrl, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SePay-Signature': sig, 'X-SePay-Timestamp': String(ts) }, body: raw });
+      return { status: r.status, json: await r.json() };
+    };
+    const raw = JSON.stringify(body(sepayId + 4, 'in', 2_000, null, 'HMAC test'));
+    assert((await signed('cbsh_wrong', raw)).status === 401, 'wrong secret → 401');
+    assert((await signed(secret, raw, Math.floor(Date.now() / 1000) - 600)).status === 401, 'old signature → 401');
+    const ok = await signed(secret, raw);
+    assert(ok.status === 200 && ok.json.success === true, `signed webhook accepted ${JSON.stringify(ok)}`);
+    assert((await hook(key2, body(sepayId + 5, 'in', 1_000, null, 'x'))).status === 401, 'the API key stops when switching to HMAC');
+    await cd.getByRole('button', { name: 'Đóng' }).last().click();
+    await page.getByRole('button', { name: 'Kết nối API ngân hàng' }).click();
+    await cd.getByText(/URL riêng của kết nối – chỉ hiển thị lúc tạo khóa/).waitFor();
+    await cd.getByText('HMAC-SHA256 (khuyến nghị)', { exact: true }).first().waitFor();
+    await cd.getByRole('button', { name: 'Đóng' }).last().click();
+    step('HMAC: own URL + secret shown once; wrong secret / old signature refused; signed webhook stored; after reopening the URL is not shown again');
 
     // mobile: the connection dialog
     const m = await browser.newContext({ ...devices['iPhone 13'], locale: 'vi-VN' });

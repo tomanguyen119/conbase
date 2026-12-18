@@ -355,15 +355,17 @@ public sealed class BankConnectionsController(BankConnectionService svc) : ApiCo
     /// <summary>Fetches now; a failed fetch is a run with status FAILED (200), not an error.</summary>
     [HttpPost("{id:long}/sync")] public async Task<ActionResult<ApiResponse<BankConnectionRunDto>>> Sync(long id) => Ok(await svc.SyncAsync(id));
     [HttpGet("{id:long}/webhook-events")] public async Task<ActionResult<ApiResponse<IReadOnlyList<BankWebhookEventDto>>>> WebhookEvents(long id) => Ok(await svc.WebhookEventsAsync(id));
-    /// <summary>Generates (or replaces) the SePay webhook key; the key is in this response only.</summary>
-    [HttpPost("{id:long}/webhook-key")] public async Task<ActionResult<ApiResponse<WebhookKeyIssued>>> WebhookKey(long id) => Ok(await svc.GenerateWebhookKeyAsync(id));
+    /// <summary>Generates (or replaces) the SePay webhook credential – API key or HMAC secret ({auth}); the key / secret is in this response only.</summary>
+    [HttpPost("{id:long}/webhook-key")] public async Task<ActionResult<ApiResponse<WebhookKeyIssued>>> WebhookKey(long id, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] WebhookKeyInput? input) =>
+        Ok(await svc.GenerateWebhookKeyAsync(id, input));
     [HttpDelete("{id:long}/webhook-key")] public async Task<ActionResult<ApiResponse<BankConnectionDto>>> RevokeWebhookKey(long id) => Ok(await svc.RevokeWebhookKeyAsync(id));
 }
 
 /// <summary>
-/// SePay webhook receiver. No user session: the sender is authenticated by the connection's webhook key (Authorization: Apikey), which also decides
-/// the tenant (SePayWebhookService). Answers SePay's contract {"success": true|false}. Bodies up to 64 KB, JSON or form; rate-limited per address;
-/// optional sender IP allow-list (Integrations:SePay:WebhookAllowedIps). The body and the key are never logged.
+/// SePay webhook receiver. No user session: the sender is authenticated by the connection's webhook key (Authorization: Apikey) on /webhook, or by
+/// SePay's HMAC-SHA256 signature on /webhook/{hookId}; the connection decides the tenant (SePayWebhookService). Answers SePay's contract
+/// {"success": true|false}. Bodies up to 64 KB, JSON or form, kept as raw bytes for the signature; rate-limited per address; optional sender IP
+/// allow-list (Integrations:SePay:WebhookAllowedIps). The body, the key and the signature are never logged.
 /// </summary>
 [ApiController]
 [Route("api/integrations/sepay")]
@@ -373,15 +375,35 @@ public sealed class SePayWebhookController(SePayWebhookService svc, Conbase.Infr
     public const int MaxBody = 64 * 1024;
 
     [HttpPost("webhook"), EnableRateLimiting("webhook"), RequestSizeLimit(MaxBody)]
-    public async Task<IActionResult> Receive()
+    public Task<IActionResult> Receive() => ReceiveAsync(null);
+
+    /// <summary>
+    /// HMAC-SHA256 webhooks (V082): the URL id finds the connection, the X-SePay-Signature / X-SePay-Timestamp headers authenticate it. The id is read
+    /// from the route, not bound as a parameter: model binding would read a form body before the signed raw bytes could be kept.
+    /// </summary>
+    [HttpPost("webhook/{hookId}"), EnableRateLimiting("webhook"), RequestSizeLimit(MaxBody)]
+    public Task<IActionResult> ReceiveSigned() => ReceiveAsync(RouteData.Values["hookId"] as string ?? "");
+
+    private async Task<IActionResult> ReceiveAsync(string? hookId)
     {
         var ip = HttpContext.Connection.RemoteIpAddress;
         if (options.WebhookAllowedIps.Length > 0 && (ip is null || !options.WebhookAllowedIps.Any(a =>
                 System.Net.IPAddress.TryParse(a, out var allowed) && allowed.Equals(ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip))))
             return Reply(new WebhookReply(403, false, "Địa chỉ gửi không được phép."));
+        byte[] raw;
+        try
+        {
+            using var ms = new MemoryStream();
+            await Request.Body.CopyToAsync(ms);
+            if (ms.Length > MaxBody) return Reply(new WebhookReply(413, false, "Nội dung webhook quá lớn."));
+            raw = ms.ToArray();
+        }
+        catch (Exception e) when (e is IOException or BadHttpRequestException) { return Reply(new WebhookReply(400, false, "Nội dung webhook không đọc được.")); }
+        Request.Body = new MemoryStream(raw, writable: false);
         var fields = await ReadFieldsAsync();
         if (fields is null) return Reply(new WebhookReply(400, false, "Nội dung webhook không đọc được (JSON hoặc form)."));
-        return Reply(await svc.ReceiveAsync(Request.Headers.Authorization.ToString(), fields, ip?.ToString()));
+        return Reply(await svc.ReceiveAsync(new SePayWebhookRequest(Request.Headers.Authorization.ToString(), hookId,
+            Request.Headers["X-SePay-Signature"].ToString(), Request.Headers["X-SePay-Timestamp"].ToString(), raw, fields, ip?.ToString())));
     }
 
     private ObjectResult Reply(WebhookReply r) => StatusCode(r.StatusCode, new { success = r.Success, message = r.Message });

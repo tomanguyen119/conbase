@@ -3,7 +3,7 @@ import type { ListParams, PagedResult } from '../types/api';
 import type {
   CostAllocationInput, CostBreakdown, CostSourceDetail, CostSpreadInput, CostSpreadResult, CostSourceDto, ProjectCostPolicyDto, ProjectCostPolicyInput,
   BudgetEstimateOption, BudgetImportResult, CostControl, CostControlEntry, ForecastInput, CostSettlementDetail, CostSettlementInput, CostSettlementOverview, DelayScenario,
-  BankConnectionDto, BankConnectionInput, BankConnectionRunDto, BankProviderDto, BankWebhookEventDto, WebhookKeyIssued,
+  BankConnectionDto, BankConnectionInput, BankConnectionRunDto, BankProviderDto, BankWebhookEventDto, WebhookAuth, WebhookKeyIssued,
   CashCountDetail, CashCountInput, CashCountListItem, CashVoucherAllocationInput, AllocationProposal, AllocationProposalInput, CashCountScheduleDto, CashCountScheduleInput, CashVoucherDetail, CashVoucherInput, CashVoucherListItem, CashVoucherSummary,
   AcceptanceDetail, AcceptanceInput, ArInvoiceDetail, ArInvoiceInput, ArInvoiceListItem, ArInvoiceSummary, ArVatRegister, UninvoicedClaim, AcceptanceListItem, ApInvoiceDetail, ApInvoiceInput, ApInvoiceListItem, ApInvoiceMatchesInput, PoLineForInvoice,
   BankAccountDto, BankAccountInput, BankBook, BankTxnDto, BankTxnInput,
@@ -214,8 +214,8 @@ export const bankConnectionApi = {
   save: (i: BankConnectionInput) => http.post<BankConnectionDto>('/api/bank-connections', i),
   sync: (id: number) => http.post<BankConnectionRunDto>(`/api/bank-connections/${id}/sync`),
   webhookEvents: (id: number) => http.get<BankWebhookEventDto[]>(`/api/bank-connections/${id}/webhook-events`),
-  /** SePay: generates (or replaces) the webhook key – the key is in this response only. */
-  webhookKey: (id: number) => http.post<WebhookKeyIssued>(`/api/bank-connections/${id}/webhook-key`),
+  /** SePay: generates (or replaces) the webhook credential – API key or HMAC secret; the key / secret (and the HMAC URL) are in this response only. */
+  webhookKey: (id: number, auth: WebhookAuth = 'HMAC') => http.post<WebhookKeyIssued>(`/api/bank-connections/${id}/webhook-key`, { auth }),
   revokeWebhookKey: (id: number) => http.del<BankConnectionDto>(`/api/bank-connections/${id}/webhook-key`),
 };
 

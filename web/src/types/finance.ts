@@ -371,9 +371,13 @@ export interface BankConnectionDto {
   isActive: boolean; lastSyncAt: string | null; lastSyncStatus: 'OK' | 'NO_NEW' | 'FAILED' | null; lastSyncMessage: string | null; rowVersion: string;
   /** SePay: a webhook key exists (only its last 4 characters are known). */
   hasWebhookKey: boolean; webhookKeyHint: string | null; webhookKeyCreatedAt: string | null; lastWebhookAt: string | null;
+  /** V082: how SePay authenticates the webhooks (null when no key). */
+  webhookAuth?: WebhookAuth | null;
 }
-/** The webhook key, in the response that generates it only. */
-export interface WebhookKeyIssued { key: string; hint: string; path: string }
+/** SePay webhook authentication: HMAC-SHA256 signature (recommended by SePay) or API key. */
+export type WebhookAuth = 'HMAC' | 'APIKEY';
+/** The webhook key (API key) or Secret Key (HMAC) with its URL path, in the response that generates it only. */
+export interface WebhookKeyIssued { key: string; hint: string; path: string; auth: WebhookAuth }
 export interface BankWebhookEventDto {
   id: number; receivedAt: string; status: 'ACCEPTED' | 'DUPLICATE' | 'REJECTED'; externalId: string | null; txnDate: string | null; direction: 'IN' | 'OUT' | null;
   amount: number | null; reference: string | null; statementLineId: number | null; statementId: number | null; matched: boolean; message: string | null;

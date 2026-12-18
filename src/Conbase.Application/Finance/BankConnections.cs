@@ -41,7 +41,7 @@ public sealed record BankProviderDto(string Code, string Name, string Descriptio
 public sealed record BankConnectionDto(long Id, long BankAccountId, string BankAccountCode, string BankName, string AccountNo, string ProviderCode,
     string? BaseUrl, string? ClientId, bool HasSecret, int? SyncIntervalMinutes, int LookbackDays, bool IsActive, DateTime? LastSyncAt,
     string? LastSyncStatus, string? LastSyncMessage, string RowVersion, bool HasWebhookKey = false, string? WebhookKeyHint = null,
-    DateTime? WebhookKeyCreatedAt = null, DateTime? LastWebhookAt = null)
+    DateTime? WebhookKeyCreatedAt = null, DateTime? LastWebhookAt = null, string? WebhookAuth = null)
 {
     public string? ProviderName { get; init; }
     /// <summary>Masked; the secret itself is never returned.</summary>
@@ -79,15 +79,23 @@ public interface IBankConnectionRepository
     Task<IReadOnlyList<DueBankConnection>> DueAsync(DateTime utcNow);
     /// <summary>The connection whose webhook key has this SHA-256 hash (all tenants: the key is the sender's only identity).</summary>
     Task<WebhookConnection?> ByWebhookKeyAsync(byte[] keyHash);
-    /// <summary>Stores a new webhook key hash (replacing the old one) or clears it (hash null).</summary>
-    Task SetWebhookKeyAsync(long id, byte[]? keyHash, string? hint, DateTime? createdAt, long userId);
+    /// <summary>
+    /// Stores a new webhook key hash (API key) or URL-id hash + encrypted secret (HMAC), replacing the old one; or clears it (hash null).
+    /// </summary>
+    Task SetWebhookKeyAsync(long id, byte[]? keyHash, string? hint, DateTime? createdAt, long userId, string? auth = null, string? secretEncrypted = null);
     Task TouchWebhookAsync(long id, DateTime at);
     Task InsertWebhookEventAsync(BankWebhookEventNew e);
     Task<IReadOnlyList<BankWebhookEventDto>> WebhookEventsAsync(long connectionId, int take);
 }
 
-/// <summary>The webhook key, returned ONCE when generated; only its hash is kept.</summary>
-public sealed record WebhookKeyIssued(string Key, string Hint, string Path);
+/// <summary>
+/// The webhook credential, returned ONCE when generated. API key: <c>Key</c> is the key (only its hash is kept), <c>Path</c> the shared endpoint.
+/// HMAC: <c>Key</c> is the Secret Key to paste into SePay (kept encrypted), <c>Path</c> the connection's own endpoint.
+/// </summary>
+public sealed record WebhookKeyIssued(string Key, string Hint, string Path, string Auth = SePay.AuthApiKey);
+
+/// <summary>Which authentication SePay will use: APIKEY (default) or HMAC (HMAC-SHA256 signature, recommended by SePay).</summary>
+public sealed record WebhookKeyInput(string? Auth);
 
 /// <summary>
 /// Bank connections (kết nối API ngân hàng): one per bank account, using one of the registered <see cref="IBankApiConnector"/>s. A fetch (manual or
@@ -187,23 +195,40 @@ public sealed class BankConnectionService(IBankConnectionRepository repo, IEnume
     }
 
     /// <summary>
-    /// Generates the SePay webhook key of a connection (replacing any previous key, which stops working at once). The key is returned once, to be
-    /// pasted into SePay as "API Key"; Conbase keeps only its hash. Needs the same rights as configuring the connection.
+    /// Generates the SePay webhook credential of a connection (replacing any previous one, which stops working at once), returned once.
+    /// APIKEY: a key to paste into SePay as "API Key"; Conbase keeps only its hash. HMAC: a Secret Key to paste into SePay as "HMAC-SHA256" and a
+    /// webhook URL of this connection; Conbase keeps the URL id's hash and the secret encrypted (needed to verify signatures).
+    /// Needs the same rights as configuring the connection.
     /// </summary>
-    public async Task<WebhookKeyIssued> GenerateWebhookKeyAsync(long id)
+    public async Task<WebhookKeyIssued> GenerateWebhookKeyAsync(long id, WebhookKeyInput? input = null)
     {
         await authz.EnsurePermissionAsync(Permissions.Payment.BankManage);
         await authz.EnsurePermissionAsync(Permissions.Core.IntegrationManage);
+        var auth = string.IsNullOrWhiteSpace(input?.Auth) ? SePay.AuthApiKey : input!.Auth!.Trim().ToUpperInvariant();
+        if (auth is not (SePay.AuthApiKey or SePay.AuthHmac)) throw ValidationException.For("auth", "Kiểu xác thực phải là APIKEY hoặc HMAC.");
         var row = await RowAsync(id);
         if (row.ProviderCode != SePay.ProviderCode) throw new BusinessRuleException("WEBHOOK_NOT_SUPPORTED", "Chỉ kết nối SePay nhận giao dịch qua webhook.");
-        var (key, hash, hint) = SePay.NewWebhookKey();
+        string key, hint, path;
+        byte[] hash;
+        string? secretEncrypted = null;
+        if (auth == SePay.AuthHmac)
+        {
+            var (hookId, hookHash, secret, secretHint) = SePay.NewHmacHook();
+            (key, hint, hash, path) = (secret, secretHint, hookHash, $"{WebhookPath}/{hookId}");
+            secretEncrypted = secrets.Protect(secret);
+        }
+        else
+        {
+            (key, hash, hint) = SePay.NewWebhookKey();
+            path = WebhookPath;
+        }
         await db.InTransactionAsync(async () =>
         {
             await repo.RowAsync(me.TenantId, id, forUpdate: true);
-            await repo.SetWebhookKeyAsync(id, hash, hint, clock.UtcNow, me.UserId);
-            await audit.WriteAsync("WEBHOOK_KEY", Entity, id, null, new { hint, replaced = true });
+            await repo.SetWebhookKeyAsync(id, hash, hint, clock.UtcNow, me.UserId, auth, secretEncrypted);
+            await audit.WriteAsync("WEBHOOK_KEY", Entity, id, null, new { hint, auth, replaced = true });
         });
-        return new WebhookKeyIssued(key, hint, WebhookPath);
+        return new WebhookKeyIssued(key, hint, path, auth);
     }
 
     public async Task<BankConnectionDto> RevokeWebhookKeyAsync(long id)

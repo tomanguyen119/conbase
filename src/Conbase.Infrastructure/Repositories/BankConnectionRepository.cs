@@ -10,7 +10,8 @@ public sealed class BankConnectionRepository(IDbSession db) : RepositoryBase(db)
         SELECT k.Id, k.BankAccountId, b.AccountCode AS BankAccountCode, b.BankName, b.AccountNo, k.ProviderCode, k.BaseUrl, k.ClientId,
                CAST(CASE WHEN k.SecretEncrypted IS NULL THEN 0 ELSE 1 END AS bit) AS HasSecret, k.SyncIntervalMinutes, k.LookbackDays, k.IsActive,
                k.LastSyncAt, k.LastSyncStatus, k.LastSyncMessage, {RowVersionB64("k.RowVersion")} AS RowVersion,
-               CAST(CASE WHEN k.WebhookKeyHash IS NULL THEN 0 ELSE 1 END AS bit) AS HasWebhookKey, k.WebhookKeyHint, k.WebhookKeyCreatedAt, k.LastWebhookAt
+               CAST(CASE WHEN k.WebhookKeyHash IS NULL THEN 0 ELSE 1 END AS bit) AS HasWebhookKey, k.WebhookKeyHint, k.WebhookKeyCreatedAt, k.LastWebhookAt,
+               k.WebhookAuth
         FROM pay.BankConnection k JOIN pay.BankAccount b ON b.Id = k.BankAccountId
         """;
 
@@ -90,15 +91,18 @@ public sealed class BankConnectionRepository(IDbSession db) : RepositoryBase(db)
 
     public Task<WebhookConnection?> ByWebhookKeyAsync(byte[] keyHash) =>
         FirstAsync<WebhookConnection?>("""
-            SELECT Id, TenantId, CompanyId, BankAccountId, ProviderCode, IsActive FROM pay.BankConnection WHERE WebhookKeyHash = @keyHash
+            SELECT Id, TenantId, CompanyId, BankAccountId, ProviderCode, IsActive, WebhookAuth, WebhookSecretEncrypted
+            FROM pay.BankConnection WHERE WebhookKeyHash = @keyHash
             """, new { keyHash });
 
-    public Task SetWebhookKeyAsync(long id, byte[]? keyHash, string? hint, DateTime? createdAt, long userId) =>
+    public Task SetWebhookKeyAsync(long id, byte[]? keyHash, string? hint, DateTime? createdAt, long userId, string? auth = null, string? secretEncrypted = null) =>
         ExecAsync("""
             UPDATE pay.BankConnection SET WebhookKeyHash = @keyHash, WebhookKeyHint = @hint, WebhookKeyCreatedAt = @createdAt,
+                   WebhookAuth = CASE WHEN @keyHash IS NULL THEN NULL ELSE ISNULL(@auth, N'APIKEY') END,
+                   WebhookSecretEncrypted = CASE WHEN @keyHash IS NULL THEN NULL ELSE @secretEncrypted END,
                    UpdatedAt = SYSUTCDATETIME(), UpdatedBy = NULLIF(@userId, 0)
             WHERE Id = @id
-            """, new { id, keyHash, hint, createdAt, userId });
+            """, new { id, keyHash, hint, createdAt, userId, auth, secretEncrypted });
 
     public Task TouchWebhookAsync(long id, DateTime at) =>
         ExecAsync("UPDATE pay.BankConnection SET LastWebhookAt = @at WHERE Id = @id", new { id, at });

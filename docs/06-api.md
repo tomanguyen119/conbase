@@ -469,6 +469,14 @@ Mã lỗi: 422 `GL_NOT_SET_UP`, `ROLES_INCOMPLETE` (vai trò chưa gán tài kho
 
 Phản hồi webhook (theo hợp đồng SePay): `200 {"success": true, "message": "stored" \| "matched" \| "duplicate"}` – giao dịch đã có (cùng `id`, hoặc cùng số tham chiếu / cùng dòng với sao kê nhập trước) vẫn là thành công để SePay không gửi lại; `401` thiếu / sai khóa; `403` IP không nằm trong danh sách cho phép (khi bật); `400` thân không đọc được, thiếu / sai `id`, `transactionDate`, `transferType`, `transferAmount` (> 0, đồng); `409` kết nối tạm dừng / tài khoản ngừng dùng; `422` khác tài khoản của kết nối, không phải VND, ngày ở tương lai hoặc trước ngày mở tài khoản; `429` vượt giới hạn. Mọi phản hồi lỗi có `{"success": false}`. Dòng nhận được nối vào sao kê `WEBHOOK` của ngày đó và tự ghép như dòng nhập từ tệp.
 
+### Bổ sung V082 – webhook ký HMAC-SHA256 (khuyến nghị của SePay)
+| Method | Đường dẫn | Quyền |
+|---|---|---|
+| POST | `/api/bank-connections/{id}/webhook-key` thân `{auth: "HMAC" \| "APIKEY"}` (bỏ trống = `APIKEY`, như V052) → `{key, hint, path, auth}`. HMAC: `key` là **Secret Key** (dán vào SePay → Bảo mật → HMAC-SHA256), `path` là URL riêng `/api/integrations/sepay/webhook/{hookId}` (22 ký tự ngẫu nhiên) – cả hai **chỉ có trong phản hồi này**. Tạo lại (bất kỳ kiểu nào) thì khóa / URL cũ hết hiệu lực ngay. 400 kiểu khác | `pay.bank.manage` + `core.integration.manage` |
+| POST | `/api/integrations/sepay/webhook/{hookId}` – **không cần đăng nhập**; header `X-SePay-Signature: sha256=<hex>` và `X-SePay-Timestamp: <Unix giây>`; Conbase tính `HMAC-SHA256(secret, "{timestamp}.{thân gốc}")` trên **byte gốc** của thân (JSON hoặc form), so sánh thời gian hằng, lệch giờ tối đa 300 giây. Sai / thiếu chữ ký, hết hạn → `401` và ghi lịch sử `REJECTED`; mã URL không tồn tại → `401`, không ghi gì. Phần còn lại như webhook API Key | chữ ký HMAC |
+
+Mỗi kết nối chỉ nhận đúng kiểu đã tạo: mã URL của kết nối HMAC dùng làm API Key ở `/webhook` → 401; URL HMAC sau khi chuyển sang API Key → 401. `GET /api/bank-connections[/{id}]` thêm `webhookAuth`.
+
 ## Khấu hao theo kỳ, thanh lý gắn phiếu thu / chi, xử lý chênh lệch kiểm kê (V051)
 | Method | Đường dẫn | Quyền |
 |---|---|---|

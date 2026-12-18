@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Conbase.Application.Abstractions;
+using Conbase.Application.Ai;
 using Conbase.Shared;
 
 namespace Conbase.Application.Finance;
@@ -34,6 +35,53 @@ public static class SePay
         if (parts.Length != 2 || !parts[0].Equals("Apikey", StringComparison.OrdinalIgnoreCase)) return null;
         var key = parts[1];
         return key.Length is >= 20 and <= 200 && key.All(c => c is > ' ' and < (char)127) ? key : null;
+    }
+
+    /// <summary>Webhook authentication of a connection: the V052 API key, or SePay's HMAC-SHA256 signature (V082, recommended by SePay).</summary>
+    public const string AuthApiKey = "APIKEY", AuthHmac = "HMAC";
+    /// <summary>Prefix of the HMAC secrets Conbase generates.</summary>
+    public const string HmacSecretPrefix = "cbsh_";
+    /// <summary>SePay signs with the Unix time of signing; a signature older or newer than this is refused (SePay's own sample uses ±5 minutes).</summary>
+    public const int SignatureToleranceSeconds = 300;
+
+    /// <summary>
+    /// A new HMAC webhook: the random id of its URL (128 bits, base64url – it finds the connection, it is not the credential) with its SHA-256 hash, and
+    /// the shared secret (256 bits) that SePay signs with. The secret is shown once; Conbase keeps it encrypted because HMAC needs it to verify.
+    /// </summary>
+    public static (string HookId, byte[] HookHash, string Secret, string Hint) NewHmacHook()
+    {
+        var hookId = Base64Url(RandomNumberGenerator.GetBytes(16));
+        var secret = HmacSecretPrefix + Base64Url(RandomNumberGenerator.GetBytes(32));
+        return (hookId, Hash(hookId), secret, secret[^4..]);
+    }
+
+    /// <summary>A webhook URL id as Conbase generates it (22 base64url characters), or null.</summary>
+    public static string? HookIdFromPath(string? hookId) =>
+        hookId is { Length: 22 } h && h.All(c => c is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-' or '_') ? h : null;
+
+    /// <summary>
+    /// SePay's HMAC-SHA256 check (developer.sepay.vn, "Xác thực webhook"): X-SePay-Signature = "sha256=" + hex(HMAC-SHA256(secret, "{timestamp}.{raw body}")),
+    /// X-SePay-Timestamp = Unix seconds of signing, within <see cref="SignatureToleranceSeconds"/> of now. The raw bytes of the body are signed – never
+    /// a re-serialised body. Compared in constant time. Returns null when valid, else the reason (never the signature or the secret).
+    /// </summary>
+    public static string? VerifySignature(string secret, string? signature, string? timestamp, ReadOnlySpan<byte> rawBody, DateTime utcNow)
+    {
+        if (string.IsNullOrWhiteSpace(signature) || string.IsNullOrWhiteSpace(timestamp)) return "Thiếu chữ ký (X-SePay-Signature / X-SePay-Timestamp).";
+        var ts = timestamp.Trim();
+        if (ts.Length > 12 || !long.TryParse(ts, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)) return "Thời điểm ký (X-SePay-Timestamp) không hợp lệ.";
+        var now = new DateTimeOffset(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc)).ToUnixTimeSeconds();
+        if (Math.Abs(now - seconds) > SignatureToleranceSeconds) return "Chữ ký đã hết hạn hoặc đồng hồ lệch quá 5 phút.";
+        var sig = signature.Trim();
+        if (!sig.StartsWith("sha256=", StringComparison.OrdinalIgnoreCase) || sig.Length != 7 + 64) return "Chữ ký không đúng dạng sha256=<hex>.";
+        byte[] given;
+        try { given = Convert.FromHexString(sig.AsSpan(7)); }
+        catch (FormatException) { return "Chữ ký không đúng dạng sha256=<hex>."; }
+        var prefix = Encoding.UTF8.GetBytes(ts + ".");
+        var message = new byte[prefix.Length + rawBody.Length];
+        prefix.CopyTo(message, 0);
+        rawBody.CopyTo(message.AsSpan(prefix.Length));
+        var expected = HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), message);
+        return CryptographicOperations.FixedTimeEquals(expected, given) ? null : "Chữ ký không khớp (sai Secret Key hoặc nội dung bị thay đổi).";
     }
 
     private static string Base64Url(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
@@ -89,7 +137,12 @@ public static class SePay
 }
 
 // ------------------------------------------------------------------ webhook
-public sealed record WebhookConnection(long Id, long TenantId, long CompanyId, long BankAccountId, string ProviderCode, bool IsActive);
+public sealed record WebhookConnection(long Id, long TenantId, long CompanyId, long BankAccountId, string ProviderCode, bool IsActive,
+    string? WebhookAuth = null, string? WebhookSecretEncrypted = null);
+
+/// <summary>One webhook call as received: the headers that authenticate it, the URL id (HMAC webhooks), the raw body (signed bytes) and its fields.</summary>
+public sealed record SePayWebhookRequest(string? Authorization, string? HookId, string? Signature, string? Timestamp, byte[] RawBody,
+    IReadOnlyDictionary<string, string?> Fields, string? RemoteIp);
 
 public sealed record BankWebhookEventDto(long Id, DateTime ReceivedAt, string Status, string? ExternalId, DateOnly? TxnDate, string? Direction, decimal? Amount,
     string? Reference, long? StatementLineId, long? StatementId, bool Matched, string? Message);
@@ -101,24 +154,38 @@ public sealed record BankWebhookEventNew(long TenantId, long ConnectionId, DateT
 public sealed record WebhookReply(int StatusCode, bool Success, string Message);
 
 /// <summary>
-/// SePay webhook (POST /api/integrations/sepay/webhook, no user session). The sender is authenticated by the connection's webhook key
-/// ("Authorization: Apikey &lt;key&gt;"): the key's hash finds the connection, and the connection – never the body – decides the tenant, company and bank
-/// account. The body must be for that account (account number or virtual account), in VND. Each transaction is stored once (SePay id), appended to
-/// the account's webhook statement of the day and matched at once, exactly like an imported line: a webhook never creates money. Every webhook for a
-/// known connection is written to its history (accepted / duplicate / rejected); the request body and the key are never stored or logged.
+/// SePay webhook. Two authentications, chosen per connection: API key (POST /api/integrations/sepay/webhook, "Authorization: Apikey &lt;key&gt;": the key's
+/// hash finds the connection) or HMAC-SHA256 (POST /api/integrations/sepay/webhook/{hookId}: the URL id's hash finds the connection, then SePay's
+/// signature over "{timestamp}.{raw body}" must verify with the connection's secret, signed within 5 minutes). A connection answers only to its own
+/// method. The connection – never the body – decides the tenant, company and bank account. The body must be for that account (account number or
+/// virtual account), in VND. Each transaction is stored once (SePay id), appended to the account's webhook statement of the day and matched at once,
+/// exactly like an imported line: a webhook never creates money. Every webhook for a known connection is written to its history (accepted /
+/// duplicate / rejected); the request body, the key, the secret and the signature are never stored or logged.
 /// </summary>
 public sealed class SePayWebhookService(IBankConnectionRepository connections, BankStatementService statements, SystemActor system, IDbSession db,
-    IClock clock)
+    IClock clock, ISecretProtector secrets)
 {
-    public async Task<WebhookReply> ReceiveAsync(string? authorization, IReadOnlyDictionary<string, string?> fields, string? remoteIp)
+    public async Task<WebhookReply> ReceiveAsync(SePayWebhookRequest req)
     {
-        var key = SePay.KeyFromHeader(authorization);
-        if (key is null) return new WebhookReply(401, false, "Thiếu khóa webhook (Authorization: Apikey …).");
-        var conn = await connections.ByWebhookKeyAsync(SePay.Hash(key));
-        if (conn is null || conn.ProviderCode != SePay.ProviderCode) return new WebhookReply(401, false, "Khóa webhook không hợp lệ.");
+        WebhookConnection? conn;
+        if (req.HookId is not null)
+        {
+            var hookId = SePay.HookIdFromPath(req.HookId);
+            conn = hookId is null ? null : await connections.ByWebhookKeyAsync(SePay.Hash(hookId));
+            if (conn is null || conn.ProviderCode != SePay.ProviderCode || conn.WebhookAuth != SePay.AuthHmac || conn.WebhookSecretEncrypted is null)
+                return new WebhookReply(401, false, "Địa chỉ webhook không hợp lệ.");
+        }
+        else
+        {
+            var key = SePay.KeyFromHeader(req.Authorization);
+            if (key is null) return new WebhookReply(401, false, "Thiếu khóa webhook (Authorization: Apikey …).");
+            conn = await connections.ByWebhookKeyAsync(SePay.Hash(key));
+            if (conn is null || conn.ProviderCode != SePay.ProviderCode || conn.WebhookAuth != SePay.AuthApiKey)
+                return new WebhookReply(401, false, "Khóa webhook không hợp lệ.");
+        }
         system.ActFor(conn.TenantId, conn.CompanyId);
         var now = clock.UtcNow;
-        var ip = SePay.Clip(remoteIp, 45);
+        var ip = SePay.Clip(req.RemoteIp, 45);
 
         async Task<WebhookReply> Reject(int status, string message, StatementLineDraft? l = null)
         {
@@ -128,8 +195,17 @@ public sealed class SePayWebhookService(IBankConnectionRepository connections, B
             return new WebhookReply(status, false, message);
         }
 
+        if (conn.WebhookAuth == SePay.AuthHmac)
+        {
+            string secret;
+            try { secret = secrets.Unprotect(conn.WebhookSecretEncrypted!); }
+            catch (Exception e) when (e is not OperationCanceledException)
+            { return await Reject(401, "Không giải mã được Secret Key đã lưu – tạo lại khóa webhook trong Conbase."); }
+            var invalid = SePay.VerifySignature(secret, req.Signature, req.Timestamp, req.RawBody, now);
+            if (invalid is not null) return await Reject(401, invalid);
+        }
         if (!conn.IsActive) return await Reject(409, "Kết nối đang tạm dừng trong Conbase.");
-        var (line, accountNumber, subAccount, error) = SePay.ParseWebhook(fields);
+        var (line, accountNumber, subAccount, error) = SePay.ParseWebhook(req.Fields);
         if (line is null) return await Reject(400, error!);
         BankAccountRow account;
         try { account = await statements.AccountAsync(conn.BankAccountId); }

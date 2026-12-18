@@ -135,6 +135,97 @@ public class SePayTests(ConbaseFactory f)
         Assert.Equal((HttpStatusCode.Unauthorized, false), await SendAsync(Hook(id1 + 20, bank.AccountNo, "in", 1_000m, null), issued.Key));
     }
 
+    /// <summary>Posts a body to an HMAC webhook URL, signed as SePay does: sha256=hex(HMAC-SHA256(secret, "{timestamp}.{raw body}")).</summary>
+    private async Task<(HttpStatusCode Status, bool Success)> SendSignedAsync(string path, string rawBody, string mediaType, string? secret,
+        long? timestamp = null, string? sentBody = null, string? apikey = null)
+    {
+        using var http = f.CreateClient();
+        using var req = new HttpRequestMessage(HttpMethod.Post, path);
+        var ts = (timestamp ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds()).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (secret is not null)
+        {
+            var mac = System.Security.Cryptography.HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes($"{ts}.{rawBody}"));
+            req.Headers.TryAddWithoutValidation("X-SePay-Signature", "sha256=" + Convert.ToHexString(mac).ToLowerInvariant());
+            req.Headers.TryAddWithoutValidation("X-SePay-Timestamp", ts);
+        }
+        if (apikey is not null) req.Headers.TryAddWithoutValidation("Authorization", $"Apikey {apikey}");
+        req.Content = new StringContent(sentBody ?? rawBody, Encoding.UTF8, mediaType);
+        var res = await http.SendAsync(req);
+        var text = await res.Content.ReadAsStringAsync();
+        if (secret is not null) Assert.DoesNotContain(secret, text);
+        using var doc = JsonDocument.Parse(text);
+        return (res.StatusCode, doc.RootElement.GetProperty("success").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Hmac_webhooks_verify_SePay_signature_over_the_raw_body_within_five_minutes()
+    {
+        var admin = await f.LoginAsync();
+        var accountant = await Fin.AccountantAsync(f, admin);
+        var bank = await Fin.BankAsync(accountant, 0m);
+        var conn = await SePayConnectionAsync(admin, bank.Id);
+
+        // an unknown authentication is refused; HMAC returns the secret once and the connection's own URL
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync<WebhookKeyIssued>($"/api/bank-connections/{conn.Id}/webhook-key", new { auth = "OAUTH2" })).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await accountant.PostAsync<WebhookKeyIssued>($"/api/bank-connections/{conn.Id}/webhook-key", new { auth = "HMAC" })).Status);
+        var issued = await admin.OkAsync(admin.PostAsync<WebhookKeyIssued>($"/api/bank-connections/{conn.Id}/webhook-key", new { auth = "hmac" }));
+        Assert.Equal(SePay.AuthHmac, issued.Auth);
+        Assert.StartsWith(SePay.HmacSecretPrefix, issued.Key);
+        Assert.StartsWith("/api/integrations/sepay/webhook/", issued.Path);
+        var hookId = issued.Path[(issued.Path.LastIndexOf('/') + 1)..];
+        Assert.Equal(22, hookId.Length);
+        var shown = await accountant.OkAsync(accountant.GetAsync<BankConnectionDto>($"/api/bank-connections/{conn.Id}"));
+        Assert.Equal((true, issued.Hint, SePay.AuthHmac), (shown.HasWebhookKey, shown.WebhookKeyHint, shown.WebhookAuth));
+        await using var db = f.OpenDb();
+        var stored = await db.QuerySingleAsync<(byte[] Hash, string Secret, string Auth)>(
+            "SELECT WebhookKeyHash AS Hash, WebhookSecretEncrypted AS Secret, WebhookAuth AS Auth FROM pay.BankConnection WHERE Id = @id", new { id = conn.Id });
+        Assert.Equal(SePay.Hash(hookId), stored.Hash);
+        Assert.DoesNotContain(issued.Key, stored.Secret); // encrypted, never plain
+        Assert.Equal(0, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM core.AuditLog WHERE AfterJson LIKE @k OR BeforeJson LIKE @k", new { k = $"%{issued.Key}%" }));
+
+        var id1 = Random.Shared.NextInt64(1_000_000, 9_000_000_000);
+        var json = JsonSerializer.Serialize(Hook(id1, bank.AccountNo, "in", 1_200_000m, TestData.Unique("FT")));
+        int Lines() => db.ExecuteScalar<int>("SELECT COUNT(*) FROM pay.BankStatementLine WHERE BankAccountId = @id", new { id = bank.Id });
+
+        // unsigned, wrong secret, body changed after signing, signed 10 minutes ago, malformed signature: 401, nothing stored, written to the history
+        Assert.Equal((HttpStatusCode.Unauthorized, false), await SendSignedAsync(issued.Path, json, "application/json", null));
+        Assert.Equal((HttpStatusCode.Unauthorized, false), await SendSignedAsync(issued.Path, json, "application/json", SePay.HmacSecretPrefix + "wrong-secret-0000000000000000000000"));
+        Assert.Equal((HttpStatusCode.Unauthorized, false), await SendSignedAsync(issued.Path, json, "application/json", issued.Key,
+            sentBody: json.Replace("1200000", "9200000")));
+        Assert.Equal((HttpStatusCode.Unauthorized, false), await SendSignedAsync(issued.Path, json, "application/json", issued.Key,
+            timestamp: DateTimeOffset.UtcNow.AddMinutes(-10).ToUnixTimeSeconds()));
+        Assert.Equal(0, Lines());
+        var rejected = await accountant.OkAsync(accountant.GetAsync<List<BankWebhookEventDto>>($"/api/bank-connections/{conn.Id}/webhook-events"));
+        Assert.Equal(4, rejected.Count);
+        Assert.All(rejected, e => Assert.Equal("REJECTED", e.Status));
+        Assert.Contains(rejected, e => e.Message!.Contains("không khớp"));
+        Assert.Contains(rejected, e => e.Message!.Contains("hết hạn"));
+
+        // the URL id is not a credential: used as an API key on the shared endpoint, or with an unknown id, it is refused
+        Assert.Equal((HttpStatusCode.Unauthorized, false), await SendAsync(Hook(id1, bank.AccountNo, "in", 1_200_000m, null), hookId));
+        Assert.Equal((HttpStatusCode.Unauthorized, false), await SendSignedAsync("/api/integrations/sepay/webhook/AAAAAAAAAAAAAAAAAAAAAA", json, "application/json", issued.Key));
+        Assert.Equal((HttpStatusCode.Unauthorized, false), await SendSignedAsync("/api/integrations/sepay/webhook/short", json, "application/json", issued.Key));
+
+        // signed JSON: accepted; the same signed request replayed: a duplicate, no second line
+        Assert.Equal((HttpStatusCode.OK, true), await SendSignedAsync(issued.Path, json, "application/json", issued.Key));
+        Assert.Equal((HttpStatusCode.OK, true), await SendSignedAsync(issued.Path, json, "application/json", issued.Key));
+        Assert.Equal(1, Lines());
+        // signed form body (SePay signs the form-encoded string as sent)
+        var form = $"id={id1 + 1}&gateway=Vietcombank&transactionDate={Uri.EscapeDataString($"{Today:yyyy-MM-dd} 11:00:00")}&accountNumber={bank.AccountNo}" +
+                   "&subAccount=&code=&content=Phi+SMS&transferType=out&description=Phi+SMS&transferAmount=11000&accumulated=0&referenceCode=";
+        Assert.Equal((HttpStatusCode.OK, true), await SendSignedAsync(issued.Path, form, "application/x-www-form-urlencoded", issued.Key));
+        Assert.Equal(2, Lines());
+
+        // switching the connection to an API key retires the HMAC URL at once
+        var apiKey = await admin.OkAsync(admin.PostAsync<WebhookKeyIssued>($"/api/bank-connections/{conn.Id}/webhook-key", null));
+        Assert.Equal((SePay.AuthApiKey, "/api/integrations/sepay/webhook"), (apiKey.Auth, apiKey.Path));
+        Assert.Null(await db.ExecuteScalarAsync<string>("SELECT WebhookSecretEncrypted FROM pay.BankConnection WHERE Id = @id", new { id = conn.Id }));
+        var json3 = JsonSerializer.Serialize(Hook(id1 + 2, bank.AccountNo, "in", 5_000m, null));
+        Assert.Equal((HttpStatusCode.Unauthorized, false), await SendSignedAsync(issued.Path, json3, "application/json", issued.Key));
+        Assert.Equal((HttpStatusCode.OK, true), await SendAsync(Hook(id1 + 2, bank.AccountNo, "in", 5_000m, null), apiKey.Key));
+        Assert.Equal(3, Lines());
+    }
+
     [Fact]
     public async Task A_paused_connection_refuses_webhooks_and_SePay_needs_a_VND_account()
     {
