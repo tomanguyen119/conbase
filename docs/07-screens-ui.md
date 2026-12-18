@@ -16,6 +16,22 @@
 - **Logo** `web/src/components/brand/ConbaseLogo.tsx`: `ConbaseMark` (lục giác mở bên phải như chữ “C”, ba cột cam tăng dần) và `ConbaseLogo` (mark + chữ “Con” navy / “Base” cam + dòng phụ “— Construction ERP —”). Biến thể `tone`: `color` (nền sáng), `inverse` (nền navy – “Con” trắng), `mono` (một màu theo `currentColor`); `compact` chỉ hiện mark (sidebar thu gọn, có `sr-only` “ConBase”). Không còn SVG logo viết tay rải rác trong layout.
 - Dùng ở: sidebar, header cổng nhà cung cấp/chủ đầu tư, trang đăng nhập (desktop + di động), trang đăng ký NCC, `favicon.svg`, `<title>` “ConBase – Construction ERP”, `theme-color` `#0B3D91`; tiêu đề tab `… · ConBase`.
 - **Quy tắc màu:** cam `#FF8A00` chỉ dùng cho logo và điểm nhấn không phải chữ (vạch mục menu đang chọn, chấm đầu dòng) hoặc chữ lớn trên nền navy (tương phản ≥ 3:1); chữ cam trên nền sáng dùng `brand-orange-ink` `#B45309` (≥ 4,5:1). Mục menu đang chọn trên sidebar navy: nền trắng 15% + vạch cam 3px bên trái (không dựa vào màu đơn thuần).
+- **Biểu tượng 10 phân hệ** `web/src/components/brand/moduleIcons.ts` (nét mảnh lưới 24px như lucide, cùng kiểu `LucideIcon`; nét chính theo `currentColor`, nét nhấn cam qua `--icon-accent`): Dự án & WBS, Dự toán & Đấu thầu, Mua hàng & NCC, Thi công & Sản lượng, Chi phí & Giá thành, Kiểm soát ngân sách, Hợp đồng & Cam kết, Vật tư & Kho, Thầu phụ & Nhà thầu, Báo cáo & Dashboard. Gắn vào menu:
+
+  | Biểu tượng | Nhóm menu | Mục menu |
+  |---|---|---|
+  | Thi công & Sản lượng | Thi công | – |
+  | Dự án & WBS | – | Dự án (WBS, tiến độ nằm trong trang dự án) |
+  | Dự toán & Đấu thầu | Thư viện dự toán | Gói thầu, Dự toán thi công & BOQ |
+  | Mua hàng & NCC | Mua hàng | Đơn hàng nhà cung cấp |
+  | Vật tư & Kho | Kho công trình | Danh sách kho, Danh mục vật tư |
+  | Kiểm soát ngân sách | Kế toán & tài chính | Kế hoạch chi |
+  | Chi phí & Giá thành | – | Mã chi phí (CBS) |
+  | Hợp đồng & Cam kết | – | Hợp đồng thầu phụ, Tất cả hợp đồng |
+  | Thầu phụ & Nhà thầu | – | Gói thầu phụ, Nhà cung cấp & thầu phụ |
+  | Báo cáo & Dashboard | Phân tích & AI | Báo cáo |
+
+  Ngân sách và chi phí theo WBS/CBS là tab trong trang dự án (không có mục menu riêng), nên hai biểu tượng này gắn vào mục gần nghĩa nhất. Các nhóm/mục khác giữ biểu tượng lucide. Biểu tượng luôn đi kèm nhãn chữ (`aria-hidden`), phần cam chỉ để trang trí.
 - Không đổi định danh kỹ thuật: issuer TOTP và tên RP passkey vẫn là `CONBASE` (đổi sẽ làm ứng dụng xác thực/passkey đã đăng ký hiển thị lệch hoặc phải đăng ký lại); mã tài sản watermark `CONBASE_LOGO` giữ nguyên, nhãn hiển thị “Logo ConBase”.
 
 Thành phần: Button, IconButton, Field (nhãn + gợi ý + lỗi gắn `aria-describedby`/`aria-invalid` qua context), Input, Select, Textarea, Checkbox, Badge, Card, Modal (bẫy focus, Esc, trả focus; dạng bottom-sheet trên di động), Tabs (WAI-ARIA, phím mũi tên / Home / End; khi không đủ chỗ – cả trên desktop – hiện nút cuộn ‹ › và làm mờ phía bị che, tự cuộn tới tab đang chọn), GroupedTabs (hai tầng: nhóm → mục, cho trang nhiều mục), Toast, EmptyState/ErrorState, Skeleton, ProgressBar.
