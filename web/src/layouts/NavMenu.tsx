@@ -12,7 +12,7 @@ const styles = {
   dark: {
     search: 'border-white/10 bg-white/5 text-white placeholder:text-slate-400 focus:border-primary focus:bg-white/10',
     head: 'text-slate-400 hover:bg-white/5 hover:text-white',
-    link: 'hover:bg-white/10 hover:text-white', active: 'bg-primary text-white',
+    link: 'hover:bg-white/10 hover:text-white', active: 'bg-white/15 text-white shadow-[inset_3px_0_0_#FF8A00]',
     star: 'text-slate-500 hover:text-amber-300', starOn: 'text-amber-300', muted: 'text-slate-400',
   },
   light: {

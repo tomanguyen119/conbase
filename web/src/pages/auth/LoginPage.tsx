@@ -10,6 +10,7 @@ import type { LoginResponse } from '../../types/security';
 import { MfaStep } from './MfaStep';
 import { QrLoginPanel } from './QrLoginPanel';
 import { SiteNotice, useSite } from './site';
+import { ConbaseLogo, ConbaseMark } from '../../components/brand/ConbaseLogo';
 
 type Mode = 'password' | 'qr' | 'passkey';
 
@@ -17,28 +18,22 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
   return (
     <div className="grid min-h-screen lg:grid-cols-[1fr_minmax(480px,560px)]">
       <section className="relative hidden overflow-hidden bg-navy p-12 text-white lg:flex lg:flex-col lg:justify-between">
-        <div className="flex items-center gap-3">
-          <svg viewBox="0 0 32 32" className="h-10 w-10" aria-hidden><rect width="32" height="32" rx="8" fill="#2563EB" /><path d="M9 22V12l7-4 7 4v10h-4v-6h-6v6z" fill="#fff" /></svg>
-          <span className="text-2xl font-bold tracking-tight">CONBASE</span>
-        </div>
+        <ConbaseLogo tone="inverse" size="md" tagline />
         <div className="max-w-lg">
-          <p className="text-4xl font-semibold leading-tight">Nền tảng quản trị doanh nghiệp xây dựng</p>
+          <p className="font-display text-4xl font-bold leading-tight">Nền tảng quản trị Doanh nghiệp Xây dựng <span className="text-brand-orange">Toàn diện</span></p>
           <p className="mt-4 text-lg text-slate-300">Một nguồn dữ liệu duy nhất cho dự án, hợp đồng, mua hàng, kho, nghiệm thu, tài chính và dòng tiền.</p>
           <ul className="mt-8 grid grid-cols-2 gap-3 text-sm text-slate-300">
             {['Dự án là trung tâm dữ liệu', 'Phê duyệt nhiều cấp', 'Phân quyền theo phạm vi dữ liệu', 'Nhật ký kiểm toán đầy đủ'].map(t => (
-              <li key={t} className="flex items-center gap-2"><span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden />{t}</li>
+              <li key={t} className="flex items-center gap-2"><span className="h-1.5 w-1.5 rounded-full bg-brand-orange" aria-hidden />{t}</li>
             ))}
           </ul>
         </div>
-        <p className="text-sm text-slate-400">© {new Date().getFullYear()} CONBASE ERP</p>
-        <svg className="pointer-events-none absolute -bottom-24 -right-24 h-96 w-96 text-white/5" viewBox="0 0 200 200" aria-hidden><path fill="currentColor" d="M20 180V80l80-50 80 50v100h-50v-60H70v60z" /></svg>
+        <p className="text-sm text-slate-400">© {new Date().getFullYear()} ConBase – Construction ERP</p>
+        <ConbaseMark tone="mono" className="pointer-events-none absolute -bottom-24 -right-24 h-96 w-96 text-white/5" />
       </section>
       <main className="flex items-center justify-center bg-canvas px-4 py-10 sm:px-8">
         <div className="w-full max-w-md">
-          <div className="mb-8 flex items-center gap-3 lg:hidden">
-            <svg viewBox="0 0 32 32" className="h-10 w-10" aria-hidden><rect width="32" height="32" rx="8" fill="#2563EB" /><path d="M9 22V12l7-4 7 4v10h-4v-6h-6v6z" fill="#fff" /></svg>
-            <span className="text-2xl font-bold tracking-tight text-navy">CONBASE</span>
-          </div>
+          <ConbaseLogo size="md" tagline className="mb-8 lg:hidden" />
           <div className="rounded-card border border-line bg-surface p-6 shadow-card sm:p-8">
             <h1 className="text-2xl font-semibold text-ink">{title}</h1>
             {subtitle && <p className="mt-1 text-sm text-ink-muted">{subtitle}</p>}

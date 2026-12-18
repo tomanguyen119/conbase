@@ -6,13 +6,11 @@ import { useUi } from '../stores/uiStore';
 import { NavMenu } from './NavMenu';
 import { useVisibleNav } from './navHooks';
 import type { NavItem } from './navigation';
+import { ConbaseLogo } from '../components/brand/ConbaseLogo';
 
 export function Logo({ compact }: { compact?: boolean }) {
   return (
-    <div className="flex items-center gap-2.5">
-      <svg viewBox="0 0 32 32" className="h-8 w-8 shrink-0" aria-hidden><rect width="32" height="32" rx="8" fill="#2563EB" /><path d="M9 22V12l7-4 7 4v10h-4v-6h-6v6z" fill="#fff" /></svg>
-      {!compact && <span className="text-lg font-bold tracking-tight text-white">CONBASE</span>}
-    </div>
+    <ConbaseLogo tone="inverse" compact={compact} />
   );
 }
 

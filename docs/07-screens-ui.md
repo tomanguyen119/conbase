@@ -3,13 +3,20 @@
 ## Design system (`web/src/design-system`)
 | Token | Giá trị |
 |---|---|
-| Primary / Primary Dark | `#2563EB` / `#1D4ED8` |
-| Navy (sidebar) | `#172B4D` |
-| Nền / Bề mặt / Viền | `#F8FAFC` / `#FFFFFF` / `#E2E8F0` |
-| Chữ chính / phụ | `#172033` / `#64748B` |
+| Primary / Primary Dark / Primary Soft | `#0B3D91` / `#082E6E` / `#EAF0FA` (xanh thương hiệu ConBase) |
+| Navy (sidebar, header cổng NCC/CĐT, panel đăng nhập) | `#0A2E6B` |
+| Brand: navy / orange / orange-ink / mist | `#0B3D91` / `#FF8A00` / `#B45309` / `#F2F4F8` |
+| Nền / Bề mặt / Viền | `#F2F4F8` / `#FFFFFF` / `#E2E8F0` |
+| Chữ chính / phụ | `#172033` / `#5B677A` (phụ ≥ 5:1 trên nền `#F2F4F8`) |
 | Success / Warning / Danger / Info | `#16A34A` / `#D97706` / `#DC2626` / `#0284C7` |
-| Font | Inter (variable, đóng gói cục bộ) |
+| Font | Inter (nội dung) · Manrope (`font-display`: chữ logo, tiêu đề panel đăng nhập) – variable, đóng gói cục bộ, có tiếng Việt, SIL OFL-1.1 |
 | Breakpoint | `<640` di động · `640–1023` tablet · `≥1024` desktop · `≥1440` màn hình rộng |
+
+### Nhận diện thương hiệu ConBase (theo bảng nhận diện khách hàng cung cấp)
+- **Logo** `web/src/components/brand/ConbaseLogo.tsx`: `ConbaseMark` (lục giác mở bên phải như chữ “C”, ba cột cam tăng dần) và `ConbaseLogo` (mark + chữ “Con” navy / “Base” cam + dòng phụ “— Construction ERP —”). Biến thể `tone`: `color` (nền sáng), `inverse` (nền navy – “Con” trắng), `mono` (một màu theo `currentColor`); `compact` chỉ hiện mark (sidebar thu gọn, có `sr-only` “ConBase”). Không còn SVG logo viết tay rải rác trong layout.
+- Dùng ở: sidebar, header cổng nhà cung cấp/chủ đầu tư, trang đăng nhập (desktop + di động), trang đăng ký NCC, `favicon.svg`, `<title>` “ConBase – Construction ERP”, `theme-color` `#0B3D91`; tiêu đề tab `… · ConBase`.
+- **Quy tắc màu:** cam `#FF8A00` chỉ dùng cho logo và điểm nhấn không phải chữ (vạch mục menu đang chọn, chấm đầu dòng) hoặc chữ lớn trên nền navy (tương phản ≥ 3:1); chữ cam trên nền sáng dùng `brand-orange-ink` `#B45309` (≥ 4,5:1). Mục menu đang chọn trên sidebar navy: nền trắng 15% + vạch cam 3px bên trái (không dựa vào màu đơn thuần).
+- Không đổi định danh kỹ thuật: issuer TOTP và tên RP passkey vẫn là `CONBASE` (đổi sẽ làm ứng dụng xác thực/passkey đã đăng ký hiển thị lệch hoặc phải đăng ký lại); mã tài sản watermark `CONBASE_LOGO` giữ nguyên, nhãn hiển thị “Logo ConBase”.
 
 Thành phần: Button, IconButton, Field (nhãn + gợi ý + lỗi gắn `aria-describedby`/`aria-invalid` qua context), Input, Select, Textarea, Checkbox, Badge, Card, Modal (bẫy focus, Esc, trả focus; dạng bottom-sheet trên di động), Tabs (WAI-ARIA, phím mũi tên / Home / End; khi không đủ chỗ – cả trên desktop – hiện nút cuộn ‹ › và làm mờ phía bị che, tự cuộn tới tab đang chọn), GroupedTabs (hai tầng: nhóm → mục, cho trang nhiều mục), Toast, EmptyState/ErrorState, Skeleton, ProgressBar.
 Thành phần nghiệp vụ: **DataTable** phân trang/sắp xếp phía server, tự chuyển thành **thẻ** dưới 1024px; PartnerPicker (combobox tìm kiếm server); ConfirmDialog (lý do bắt buộc); Can/useCan (ẩn hành động theo quyền).

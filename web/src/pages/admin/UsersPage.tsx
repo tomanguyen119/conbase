@@ -184,7 +184,7 @@ export default function UsersPage() {
   ];
   return (
     <>
-      <PageHeader title="Người dùng" subtitle="Tài khoản truy cập CONBASE. Nhân sự/lương/bảo hiểm thuộc HrOnline."
+      <PageHeader title="Người dùng" subtitle="Tài khoản truy cập ConBase. Nhân sự/lương/bảo hiểm thuộc HrOnline."
         actions={<Can perm={P.core.userManage}><Button icon={<UserPlus className="h-4 w-4" />} onClick={() => setCreate(true)}>Thêm người dùng</Button></Can>} />
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4 sm:flex-row">

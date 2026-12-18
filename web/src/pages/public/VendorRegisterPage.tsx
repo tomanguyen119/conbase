@@ -7,10 +7,11 @@ import { HttpError } from '../../services/http';
 import type { VendorRegistrationReceipt } from '../../types/commercial';
 import { vendorType } from '../../utils/labels';
 import { SiteNotice, useSite } from '../auth/site';
+import { ConbaseLogo } from '../../components/brand/ConbaseLogo';
 
 /** Public self-registration for suppliers / subcontractors. Creates only a registration request; a buyer reviews it before any account exists. */
 export default function VendorRegisterPage() {
-  useEffect(() => { document.title = 'Đăng ký nhà cung cấp · CONBASE'; }, []);
+  useEffect(() => { document.title = 'Đăng ký nhà cung cấp · ConBase'; }, []);
   const site = useSite();
   const [f, setF] = useState({ companyName: '', taxCode: '', email: '', phone: '', address: '', vendorType: 'SUPPLIER', description: '' });
   const [errs, setErrs] = useState<Record<string, string>>({});
@@ -36,10 +37,7 @@ export default function VendorRegisterPage() {
   return (
     <div className="min-h-screen bg-canvas px-4 py-8 sm:py-12">
       <main className="mx-auto max-w-2xl">
-        <div className="mb-6 flex items-center gap-2.5">
-          <svg viewBox="0 0 32 32" className="h-9 w-9" aria-hidden><rect width="32" height="32" rx="8" fill="#2563EB" /><path d="M9 22V12l7-4 7 4v10h-4v-6h-6v6z" fill="#fff" /></svg>
-          <span className="text-xl font-bold tracking-tight text-navy">CONBASE</span>
-        </div>
+        <ConbaseLogo className="mb-6" tagline />
         <h1 className="text-2xl font-semibold text-ink">Đăng ký nhà cung cấp / thầu phụ</h1>
         <p className="mt-1 text-sm text-ink-muted">Hồ sơ được bộ phận mua hàng xét duyệt. Khi được duyệt, bạn nhận tài khoản cổng nhà cung cấp để nhận yêu cầu và gửi báo giá trực tuyến.</p>
         <Card className="mt-6">

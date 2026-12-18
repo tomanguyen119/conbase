@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useEffect } from 'react';
 
 export function PageHeader({ title, subtitle, actions, meta }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; meta?: ReactNode }) {
-  useEffect(() => { if (typeof title === 'string') document.title = `${title} · CONBASE`; }, [title]);
+  useEffect(() => { if (typeof title === 'string') document.title = `${title} · ConBase`; }, [title]);
   return (
     <div className="mb-4 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">

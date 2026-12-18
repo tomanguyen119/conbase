@@ -4,14 +4,20 @@ export default {
   theme: {
     screens: { sm: '640px', md: '768px', lg: '1024px', xl: '1280px', '2xl': '1440px' },
     extend: {
-      fontFamily: { sans: ['"Inter Variable"', 'Inter', 'system-ui', 'sans-serif'] },
+      fontFamily: {
+        sans: ['"Inter Variable"', 'Inter', 'system-ui', 'sans-serif'],
+        display: ['"Manrope Variable"', 'Manrope', '"Inter Variable"', 'system-ui', 'sans-serif'],
+      },
       colors: {
-        primary: { DEFAULT: '#2563EB', dark: '#1D4ED8', soft: '#EFF6FF' },
-        navy: '#172B4D',
-        canvas: '#F8FAFC',
+        // ConBase brand sheet: #0B3D91 chủ đạo (tin cậy), #FF8A00 nổi bật (hiệu quả), #F2F4F8 nền (hiện đại – tối giản).
+        primary: { DEFAULT: '#0B3D91', dark: '#082E6E', soft: '#EAF0FA' },
+        navy: '#0A2E6B',
+        // Orange #FF8A00 is for the logo and accents on navy (≥3:1 there); on white it is decorative only. Orange text on light surfaces uses brand.orange-ink (≥4.5:1).
+        brand: { navy: '#0B3D91', orange: '#FF8A00', 'orange-ink': '#B45309', mist: '#F2F4F8' },
+        canvas: '#F2F4F8',
         surface: '#FFFFFF',
         line: '#E2E8F0',
-        ink: { DEFAULT: '#172033', muted: '#64748B' },
+        ink: { DEFAULT: '#172033', muted: '#5B677A' }, // muted ≥ 5:1 on canvas #F2F4F8 and primary-soft
         success: { DEFAULT: '#16A34A', soft: '#F0FDF4' },
         warning: { DEFAULT: '#D97706', soft: '#FFFBEB' },
         danger: { DEFAULT: '#DC2626', soft: '#FEF2F2' },

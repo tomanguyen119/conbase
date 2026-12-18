@@ -72,7 +72,7 @@ export default function WatermarkSettingsPage() {
     <>
       <Header />
       <div className="space-y-4">
-        {!view.operatorEnabled && <Alert tone="warning">Watermark đang bị tắt cho toàn hệ thống bởi đơn vị vận hành CONBASE (cấu hình máy chủ). Chính sách bên dưới vẫn được lưu nhưng chưa có hiệu lực.</Alert>}
+        {!view.operatorEnabled && <Alert tone="warning">Watermark đang bị tắt cho toàn hệ thống bởi đơn vị vận hành ConBase (cấu hình máy chủ). Chính sách bên dưới vẫn được lưu nhưng chưa có hiệu lực.</Alert>}
         {view.isSystemDefault
           ? <Alert tone="info">Doanh nghiệp đang dùng mặc định của hệ thống: <b>watermark tắt</b>, file xuất giữ nguyên. Lưu lần đầu sẽ tạo phiên bản 1 cho doanh nghiệp.</Alert>
           : <p className="text-sm text-ink-muted">Phiên bản hiện tại <b>v{view.policy.versionNo}</b>{view.updatedAt && <> · cập nhật {fmtDateTime(view.updatedAt)}{view.updatedByName && <> bởi {view.updatedByName}</>}</>}</p>}
@@ -602,7 +602,7 @@ function LogosPanel() {
           <Field label="Loại">
             <Select value={kind} onChange={e => setKind(e.target.value)}>
               <option value="COMPANY_LOGO">Logo doanh nghiệp</option>
-              <option value="CONBASE_LOGO">Logo CONBASE</option>
+              <option value="CONBASE_LOGO">Logo ConBase</option>
             </Select>
           </Field>
           {err && <Alert tone="danger">{err}</Alert>}
@@ -620,7 +620,7 @@ function LogosPanel() {
                     <LogoThumb a={a} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-medium text-ink">{a.assetName} {a.isArchived && <Badge tone="neutral">Đã lưu trữ</Badge>}</p>
-                      <p className="text-sm text-ink-muted">{a.assetKind === 'CONBASE_LOGO' ? 'Logo CONBASE' : 'Logo doanh nghiệp'} · {a.width}×{a.height} px · {Math.ceil(a.fileSize / 1024)} KB</p>
+                      <p className="text-sm text-ink-muted">{a.assetKind === 'CONBASE_LOGO' ? 'Logo ConBase' : 'Logo doanh nghiệp'} · {a.width}×{a.height} px · {Math.ceil(a.fileSize / 1024)} KB</p>
                     </div>
                     <Button size="sm" variant="secondary" onClick={() => archive(a)}>{a.isArchived ? 'Dùng lại' : 'Lưu trữ'}</Button>
                   </li>

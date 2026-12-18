@@ -37,7 +37,7 @@ async function makeDecoder(): Promise<(src: HTMLVideoElement | HTMLImageElement 
 
 function cameraError(e: unknown): string {
   const name = (e as { name?: string })?.name;
-  if (!window.isSecureContext) return 'Trình duyệt chỉ cho dùng camera trên kết nối bảo mật (https). Hãy mở CONBASE bằng địa chỉ https.';
+  if (!window.isSecureContext) return 'Trình duyệt chỉ cho dùng camera trên kết nối bảo mật (https). Hãy mở ConBase bằng địa chỉ https.';
   if (name === 'NotAllowedError' || name === 'SecurityError') return 'Bạn chưa cho phép dùng camera. Hãy cấp quyền camera cho trang này trong cài đặt trình duyệt, hoặc chọn ảnh chụp mã QR bên dưới.';
   if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'Không tìm thấy camera trên thiết bị này. Hãy chọn ảnh chụp mã QR bên dưới.';
   if (name === 'NotReadableError') return 'Camera đang được ứng dụng khác sử dụng. Hãy đóng ứng dụng đó rồi thử lại.';
@@ -131,7 +131,7 @@ export default function QrScanPage() {
         <CardBody className="space-y-4">
           <h1 className="flex items-center gap-2 text-xl font-semibold"><MonitorSmartphone className="h-6 w-6 text-primary" aria-hidden />Quét QR đăng nhập máy tính</h1>
           <ol className="list-decimal space-y-1 pl-5 text-sm text-ink-muted">
-            <li>Trên máy tính, mở trang đăng nhập CONBASE và chọn <strong>Mã QR</strong>.</li>
+            <li>Trên máy tính, mở trang đăng nhập ConBase và chọn <strong>Mã QR</strong>.</li>
             <li>Hướng camera điện thoại vào mã QR trên màn hình.</li>
             <li>Kiểm tra thông tin và chọn đúng số hiển thị trên máy tính.</li>
           </ol>

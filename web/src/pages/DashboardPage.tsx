@@ -49,7 +49,7 @@ export default function DashboardPage() {
                       <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#64748B' }} axisLine={false} tickLine={false} />
                       <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#64748B' }} axisLine={false} tickLine={false} />
                       <Tooltip cursor={{ fill: '#F1F5F9' }} contentStyle={{ borderRadius: 8, borderColor: '#E2E8F0', fontSize: 13 }} />
-                      <Bar dataKey="Số dự án" fill="#2563EB" radius={[4, 4, 0, 0]} maxBarSize={36} />
+                      <Bar dataKey="Số dự án" fill="#0B3D91" radius={[4, 4, 0, 0]} maxBarSize={36} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>

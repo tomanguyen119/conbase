@@ -42,3 +42,12 @@ Bộ đọc IFC phía máy chủ (`src/Conbase.Application/Bim/IfcStepReader.cs`
 | System.Text.Encoding.CodePages | (đi kèm .NET 8) | MIT | Bảng mã cũ (Windows-1258…) của tệp .xls / .csv | Giữ thông báo bản quyền |
 
 Bộ đọc MT940 (`src/Conbase.Application/Finance/Mt940Parser.cs`) và bộ đọc HTML / XML Spreadsheet 2003 mang đuôi .xls là mã của Conbase.
+
+## Nhận diện thương hiệu ConBase (web)
+
+| Tài nguyên | Phiên bản | Giấy phép | Cách dùng | Nghĩa vụ |
+|---|---|---|---|---|
+| Phông Manrope (`@fontsource-variable/manrope`) | 5.3.2 | **SIL OFL-1.1** | Phông tiêu đề / chữ logo "ConBase" (`font-display`), đóng gói cục bộ, có bộ ký tự tiếng Việt; **không sửa** phông | Được nhúng và phân phối kèm phần mềm thương mại; giữ văn bản giấy phép (`/third-party/manrope-OFL.txt`, nguồn `web/public/third-party/`); không bán riêng tệp phông; nếu sửa phải đổi tên |
+| Phông Inter (`@fontsource-variable/inter`) | 5.x | SIL OFL-1.1 | Phông nội dung (đã dùng từ trước) | Như trên |
+
+Logo/biểu trưng ConBase (`web/src/components/brand/ConbaseLogo.tsx`, `web/public/favicon.svg`) là tài sản thương hiệu của chủ sở hữu ConBase, vẽ lại dạng vector theo bảng nhận diện do khách hàng cung cấp.

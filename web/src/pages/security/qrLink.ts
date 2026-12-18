@@ -18,8 +18,8 @@ export function codeFromHash(hash: string): string | null {
  */
 export function parseQrLoginLink(text: string, origin: string): { code: string } | { error: string } {
   let url: URL;
-  try { url = new URL(text.trim()); } catch { return { error: 'Đây không phải mã QR đăng nhập CONBASE.' }; }
-  if (url.pathname !== '/qr' || !url.hash) return { error: 'Đây không phải mã QR đăng nhập CONBASE.' };
+  try { url = new URL(text.trim()); } catch { return { error: 'Đây không phải mã QR đăng nhập ConBase.' }; }
+  if (url.pathname !== '/qr' || !url.hash) return { error: 'Đây không phải mã QR đăng nhập ConBase.' };
   if (url.origin !== origin) return { error: `Mã QR này thuộc địa chỉ khác (${url.host}). Chỉ xác nhận mã hiển thị trên ${new URL(origin).host}.` };
   const code = codeFromHash(url.hash);
   return code ? { code } : { error: 'Mã QR đăng nhập không hợp lệ. Hãy tạo mã mới trên máy tính.' };

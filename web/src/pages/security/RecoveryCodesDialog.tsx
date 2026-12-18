@@ -11,7 +11,7 @@ export function RecoveryCodesDialog({ codes, onClose }: { codes: string[] | null
     try { await navigator.clipboard.writeText(text); toast.success('Đã sao chép mã khôi phục.'); } catch { toast.error('Trình duyệt không cho phép sao chép.'); }
   };
   const download = () => {
-    const url = URL.createObjectURL(new Blob([`CONBASE – mã khôi phục (mỗi mã dùng một lần)\n\n${text}\n`], { type: 'text/plain' }));
+    const url = URL.createObjectURL(new Blob([`ConBase – mã khôi phục (mỗi mã dùng một lần)\n\n${text}\n`], { type: 'text/plain' }));
     const a = Object.assign(document.createElement('a'), { href: url, download: 'conbase-ma-khoi-phuc.txt' });
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);

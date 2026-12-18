@@ -4,6 +4,7 @@ import { cx } from '../design-system';
 import { useAuth } from '../stores/authStore';
 import { queryClient } from '../services/queryClient';
 import { initials } from '../utils/format';
+import { ConbaseLogo } from '../components/brand/ConbaseLogo';
 
 /**
  * Layout for investor (CLIENT) accounts. These accounts never see the internal application: the API answers 403 CLIENT_PORTAL_ONLY to
@@ -23,12 +24,11 @@ export function ClientLayout() {
       <header className="sticky top-0 z-20 border-b border-white/10 bg-navy text-white">
         <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <svg viewBox="0 0 32 32" className="h-8 w-8 shrink-0" aria-hidden><rect width="32" height="32" rx="8" fill="#2563EB" /><path d="M9 22V12l7-4 7 4v10h-4v-6h-6v6z" fill="#fff" /></svg>
-            <span className="text-lg font-bold tracking-tight">CONBASE</span>
+            <ConbaseLogo tone="inverse" />
             <span className="hidden whitespace-nowrap rounded bg-white/10 px-2 py-0.5 text-xs md:inline">Cổng chủ đầu tư</span>
           </div>
           <nav aria-label="Điều hướng cổng chủ đầu tư" className="ml-2 flex gap-1">
-            {items.map(i => <NavLink key={i.to} to={i.to} end={i.end} className={({ isActive }) => cx('flex h-10 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm font-medium', isActive ? 'bg-primary' : 'text-slate-300 hover:bg-white/10 hover:text-white')}>
+            {items.map(i => <NavLink key={i.to} to={i.to} end={i.end} className={({ isActive }) => cx('flex h-10 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm font-medium', isActive ? 'bg-white/15 shadow-[inset_0_-3px_0_#FF8A00]' : 'text-slate-300 hover:bg-white/10 hover:text-white')}>
               <i.icon className="h-4 w-4" aria-hidden /><span className="hidden sm:inline">{i.label}</span><span className="sr-only sm:hidden">{i.label}</span></NavLink>)}
           </nav>
           <div className="ml-auto flex min-w-0 items-center gap-3">

@@ -71,7 +71,7 @@ export function QrLoginPanel({ onDone, onError }: { onDone: (r: LoginResponse) =
   return (
     <div className="mt-6 space-y-4">
       <ol className="list-decimal space-y-1 pl-5 text-sm text-ink-muted">
-        <li>Trên điện thoại đã đăng nhập CONBASE, mở <strong>Menu → Quét QR đăng nhập máy tính</strong> (hoặc dùng camera của điện thoại) và quét mã.</li>
+        <li>Trên điện thoại đã đăng nhập ConBase, mở <strong>Menu → Quét QR đăng nhập máy tính</strong> (hoặc dùng camera của điện thoại) và quét mã.</li>
         <li>Kiểm tra thông tin và chọn đúng số hiển thị bên dưới.</li>
       </ol>
       <div className="flex flex-col items-center gap-3">
@@ -83,7 +83,7 @@ export function QrLoginPanel({ onDone, onError }: { onDone: (r: LoginResponse) =
             </>
           ) : (
             <>
-              <div className={status === 'SCANNED' ? 'opacity-40' : undefined}><QrCode value={link} label="Mã QR đăng nhập – quét bằng điện thoại đã đăng nhập CONBASE" /></div>
+              <div className={status === 'SCANNED' ? 'opacity-40' : undefined}><QrCode value={link} label="Mã QR đăng nhập – quét bằng điện thoại đã đăng nhập ConBase" /></div>
               <p className="text-center text-sm">
                 Số xác nhận: <span className="ml-1 rounded-md bg-navy px-3 py-1 text-2xl font-bold tabular-nums text-white" aria-label={`Số xác nhận ${qr.matchNumber}`}>{qr.matchNumber}</span>
               </p>
