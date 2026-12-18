@@ -63,10 +63,9 @@ public sealed class WorkManagementController(WorkTaskService svc) : ApiControlle
     public async Task<ExportActionResult> AttachmentFile(long id, long documentId)
     {
         var file = await svc.AttachmentFileAsync(id, documentId); // task visible to the caller + the document is attached to it, else 404
-        await using var _ = file.Content;
-        return await this.ExportAsync(new Sec.ExportRequest(Sec.ExportModules.Work, Sec.ExportDocumentTypes.TaskAttachment,
+        return await this.ExportStoredAsync(new Sec.ExportRequest(Sec.ExportModules.Work, Sec.ExportDocumentTypes.TaskAttachment,
             Sec.ExportFormats.FromFileName(file.FileName), file.FileName, file.DocumentCode, "doc.Document", documentId, file.ProjectId,
-            Sec.ExportFiles.ClassificationOf(file.Confidentiality), Purpose: Sec.ExportPurposes.Download), () => Sec.ExportFiles.ReadAsync(file));
+            Sec.ExportFiles.ClassificationOf(file.Confidentiality), Purpose: Sec.ExportPurposes.Download), file);
     }
 
     public sealed class AttachmentForm

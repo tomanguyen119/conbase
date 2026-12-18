@@ -18,6 +18,7 @@ namespace Conbase.Application.Security;
 /// 6 the module produces the file; 7 watermark through <see cref="IWatermarkService"/>; sidecars are zipped with the file (never for IFC / previews: the manifest goes to the audit);
 /// 8 audit row in sec.ExportAuditLog for EVERY attempt – allowed, refused, failed, waiting for approval – with the SHA-256 of what was delivered;
 /// 9 the file is returned. Defaults keep today's behaviour: no policy = allowed, no rule = INTERNAL, audit always on.
+/// A stored file that nothing changes is streamed (6b, docs/26 §7): its audit row is written after the last byte was sent.
 /// Do not call it inside a database transaction: a refusal throws, and the caller's rollback would also discard the approval request it created.
 /// </summary>
 public sealed class ExportSecurityPipeline(
@@ -42,12 +43,12 @@ public sealed class ExportSecurityPipeline(
 
         var watermarked = false; // what the watermark service actually did (ApplyDetailed), not only what was decided
         Task<long> Audit(string result, string? reason, ExportPolicyDto? policy, WatermarkDecision? wm = null, ExportFile? delivered = null,
-            string? sha = null, long? approvalId = null, IReadOnlyList<string>? notes = null) =>
+            string? sha = null, long? approvalId = null, IReadOnlyList<string>? notes = null, long? size = null) =>
             repo.InsertAuditAsync(new ExportAuditEntry(actor.TenantId, actor.CompanyId, actor.UserId, actor.IsSystem ? "SYSTEM" : "USER", actor.Detail,
                 request.Module, request.DocumentType, request.Format, request.Purpose, classification, Trim(delivered?.FileName ?? request.FileName, 260)!,
                 Trim(request.DocumentCode, 100), Trim(request.EntityName, 100), request.EntityId, request.ProjectId, result, reason, policy?.Id,
                 policy?.VersionNo, wm?.PolicyId, wm?.PolicyVersion, wm?.TemplateId, watermarked && result == ExportAuditResults.Success,
-                request.RowCount, delivered?.Content.LongLength, sha, approvalId, notes is { Count: > 0 } ? Trim(string.Join(" | ", notes), 1000) : null,
+                request.RowCount, size ?? delivered?.Length, sha, approvalId, notes is { Count: > 0 } ? Trim(string.Join(" | ", notes), 1000) : null,
                 Trim(me.IpAddress, 64), actor.IsSystem ? null : me.SessionId, Trim(me.CorrelationId, 64)));
 
         async Task<ExportBlockedException> Refuse(string reason, ExportPolicyDto? policy, string message, int status = 422,
@@ -118,25 +119,54 @@ public sealed class ExportSecurityPipeline(
         // 7. watermark (resolved for this user / tenant / role / module / document / classification; applied according to the format)
         var notes = new List<string>();
         WatermarkDecision? wm = null;
+        async Task WatermarkFailed(Exception ex)
+        {
+            logger.LogError(ex, "Watermark failed for export {Module}/{DocumentType} ({Format})", request.Module, request.DocumentType, request.Format);
+            if (grantId is { } g) await repo.ReleaseApprovalGrantAsync(g);
+            await Audit(ExportAuditResults.Failed, ExportReasons.WatermarkFailed, null, wm, approvalId: grantId);
+        }
         try
         {
             wm = await watermark.ResolveAsync(new WatermarkScope(request.Module, request.DocumentType, request.Format, classification, request.Purpose,
                 request.DocumentCode, now));
             notes.AddRange(wm.Notes);
-            if (wm.Apply)
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { await WatermarkFailed(ex); throw; }
+
+        // 6b. a stored file (IFC up to 2 GB, document, attachment) is streamed when nothing changes its bytes: IFC always (its watermark is a
+        // manifest recorded in the audit), any format when no watermark is decided and there is no sidecar to zip. Otherwise it is loaded into
+        // memory – up to a configured cap, so a large file that would need a watermark is refused clearly instead of exhausting memory.
+        if (file.IsStreamed)
+        {
+            if (file.Sidecars is not { Count: > 0 } && (!wm.Apply || request.Format == ExportFormats.Ifc))
+                return await StreamAsync(file, wm, notes);
+            var cap = options.EffectiveMaxInMemoryBytes;
+            if (file.Length > cap)
+            {
+                if (grantId is { } g) await repo.ReleaseApprovalGrantAsync(g);
+                throw await Refuse(ExportReasons.TooLargeForWatermark, null,
+                    $"Tệp ({Mb(file.Length)} MB) cần gắn watermark trước khi tải nhưng vượt giới hạn xử lý {Mb(cap)} MB. Hãy liên hệ quản trị viên để được hỗ trợ.",
+                    approvalId: grantId);
+            }
+            try { file = await ExportFiles.MaterializeAsync(file); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                if (grantId is { } g) await repo.ReleaseApprovalGrantAsync(g);
+                await Audit(ExportAuditResults.Failed, ExportReasons.ProduceFailed, null, approvalId: grantId);
+                throw;
+            }
+        }
+
+        if (wm.Apply)
+        {
+            try
             {
                 var applied = watermark.ApplyDetailed(file, request.Format, wm);
                 file = applied.File;
                 watermarked = applied.Applied;
                 notes.AddRange(applied.Notes);
             }
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogError(ex, "Watermark failed for export {Module}/{DocumentType} ({Format})", request.Module, request.DocumentType, request.Format);
-            if (grantId is { } g) await repo.ReleaseApprovalGrantAsync(g);
-            await Audit(ExportAuditResults.Failed, ExportReasons.WatermarkFailed, null, wm, approvalId: grantId);
-            throw;
+            catch (Exception ex) when (ex is not OperationCanceledException) { await WatermarkFailed(ex); throw; }
         }
 
         // sidecars (CSV README when the watermark policy asks for one, IFC manifest …). An IFC model is delivered unchanged – the in-app IFC
@@ -148,7 +178,7 @@ public sealed class ExportSecurityPipeline(
             {
                 file = file with { Sidecars = null };
                 auditNotes.AddRange(sidecars.Select(DescribeSidecar));
-                notes.Add("Mô hình được giao nguyên vẹn; thông tin nhận diện (manifest) được ghi vào nhật ký xuất.");
+                notes.Add(ManifestInAuditNote);
             }
             else
             {
@@ -163,7 +193,7 @@ public sealed class ExportSecurityPipeline(
         {
             if (grantId is { } g) await repo.ReleaseApprovalGrantAsync(g);
             throw await Refuse(ExportReasons.TooLarge, decision.MaxSizeRule,
-                $"Tệp xuất ({file.Content.LongLength / 1024.0 / 1024.0:N1} MB) vượt giới hạn {maxBytes / 1024.0 / 1024.0:N1} MB. Hãy lọc bớt dữ liệu rồi xuất lại.",
+                $"Tệp xuất ({Mb(file.Content.LongLength)} MB) vượt giới hạn {Mb(maxBytes)} MB. Hãy lọc bớt dữ liệu rồi xuất lại.",
                 approvalId: grantId);
         }
 
@@ -175,17 +205,76 @@ public sealed class ExportSecurityPipeline(
         long? auditId = wm?.AuditTracking == false && request.Purpose == ExportPurposes.Preview && grantId is null ? null
             : await Audit(ExportAuditResults.Success, grantId is null ? null : ExportReasons.ApprovalGrantUsed, governing, wm, file, sha, grantId, auditNotes);
         if (grantId is { } used && auditId is { } aid) await repo.LinkApprovalGrantAuditAsync(used, aid);
-        if (!actor.IsSystem && request.Purpose == ExportPurposes.Export && !actorContext.SecurityEventByCaller)
+        await AfterSuccessAsync(file);
+
+        // 9. return
+        return new ExportResult(file, auditId, classification, watermarked, notes);
+
+        async Task AfterSuccessAsync(ExportFile delivered)
         {
-            var resource = Trim($"{request.Module}/{request.DocumentType}:{file.FileName}", 300);
+            if (actor.IsSystem || request.Purpose != ExportPurposes.Export || actorContext.SecurityEventByCaller) return;
+            var resource = Trim($"{request.Module}/{request.DocumentType}:{delivered.FileName}", 300);
             await events.WriteAsync(new SecurityEventEntry("DATA_EXPORT", "SUCCESS", "INFO", actor.TenantId, actor.UserId, me.IpAddress,
                 SessionId: me.SessionId, Resource: resource, Detail: request.RowCount is { } n ? $"rows:{n}" : null));
             await detector.AfterExportAsync(resource!);
         }
 
-        // 9. return
-        return new ExportResult(file, auditId, classification, watermarked, notes);
+        // Streamed delivery: every policy has been applied above; max size is checked on the known length BEFORE any byte is read. The audit row
+        // is written once, after the response was written (SHA-256 computed while streaming) – SUCCESS only when every byte left, otherwise FAILED
+        // with EXPORT_ABORTED / EXPORT_STREAM_FAILED / EXPORT_RANGE_NOT_SATISFIABLE and the bytes actually sent. The audit log stays append-only.
+        async Task<ExportResult> StreamAsync(ExportFile streamed, WatermarkDecision resolved, List<string> userNotes)
+        {
+            var ifcManifest = resolved.Apply && request.Format == ExportFormats.Ifc;
+            if (ifcManifest)
+            {
+                watermarked = true; // as the in-memory applier: the IFC "watermark" is its manifest
+                userNotes.Add(IfcManifest.AppliedNote);
+                userNotes.Add(ManifestInAuditNote);
+            }
+            if (decision.MaxFileSize is { } max && streamed.Length > max)
+            {
+                if (grantId is { } g) await repo.ReleaseApprovalGrantAsync(g);
+                throw await Refuse(ExportReasons.TooLarge, decision.MaxSizeRule,
+                    $"Tệp ({Mb(streamed.Length)} MB) vượt giới hạn {Mb(max)} MB của chính sách xuất tài liệu.", approvalId: grantId);
+            }
+            var governingRule = grantId is not null ? decision.ApprovalRule : decision.MfaRule ?? decision.MaxSizeRule ?? decision.MaxRowsRule;
+            var silent = resolved.AuditTracking == false && request.Purpose == ExportPurposes.Preview && grantId is null;
+            var baseNotes = userNotes.ToList();
+            var delivery = new ExportDelivery(async o =>
+            {
+                var ok = o.Status == ExportDeliveryStatus.Completed;
+                if (!ok && grantId is { } g) await repo.ReleaseApprovalGrantAsync(g); // the approved download was not delivered: it can be retried
+                if (ok && silent) return null;
+                var auditNotes = new List<string>(baseNotes);
+                if (o.IsPartial)
+                    auditNotes.Add($"Gửi một phần tệp theo yêu cầu Range: byte {o.RangeFrom}–{o.RangeTo} / {o.TotalLength}; mã băm là của phần đã gửi.");
+                else if (ok && ifcManifest)
+                    auditNotes.Add(DescribeSidecar(IfcManifest.Build(streamed.FileName, o.Sha256!, o.BytesSent, resolved)));
+                if (!ok)
+                    auditNotes.Add(o.Status == ExportDeliveryStatus.RangeNotSatisfiable
+                        ? $"Yêu cầu Range ngoài kích thước tệp ({o.TotalLength} byte) – không gửi byte nào."
+                        : $"Đã gửi {o.BytesSent} / {(o.IsPartial ? o.RangeTo - o.RangeFrom + 1 : o.TotalLength)} byte rồi dừng"
+                          + (o.Status == ExportDeliveryStatus.Aborted ? " (người nhận ngắt kết nối)." : " (lỗi đọc tệp lưu trữ)."));
+                var result = ok ? ExportAuditResults.Success : ExportAuditResults.Failed;
+                var reason = o.Status switch
+                {
+                    ExportDeliveryStatus.Completed => grantId is null ? null : ExportReasons.ApprovalGrantUsed,
+                    ExportDeliveryStatus.Aborted => ExportReasons.Aborted,
+                    ExportDeliveryStatus.RangeNotSatisfiable => ExportReasons.RangeNotSatisfiable,
+                    _ => ExportReasons.StreamFailed,
+                };
+                var id = await Audit(result, reason, ok ? governingRule : null, resolved, streamed, ok ? o.Sha256 : null, grantId, auditNotes, o.BytesSent);
+                if (ok && grantId is { } usedGrant) await repo.LinkApprovalGrantAuditAsync(usedGrant, id);
+                if (ok) await AfterSuccessAsync(streamed);
+                return id;
+            });
+            return new ExportResult(streamed, null, classification, watermarked, userNotes) { Delivery = delivery };
+        }
     }
+
+    private const string ManifestInAuditNote = "Mô hình được giao nguyên vẹn; thông tin nhận diện (manifest) được ghi vào nhật ký xuất.";
+
+    private static string Mb(long bytes) => $"{bytes / 1024.0 / 1024.0:N1}";
 
     /// <summary>What the export screen needs before the user clicks: allowed, classification, MFA / approval, CSV warning, limits.</summary>
     public async Task<ExportPreflight> PreflightAsync(string module, string documentType, string format, string purpose)

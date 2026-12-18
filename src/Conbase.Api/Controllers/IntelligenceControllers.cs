@@ -47,10 +47,9 @@ public sealed class FieldIntelligenceController(FieldIssueService svc) : ApiCont
     public async Task<ExportActionResult> PhotoFile(long id)
     {
         var file = await svc.PhotoFileAsync(id); // project view permission + project scope of the photo
-        await using var _ = file.Content;
-        return await this.ExportAsync(new Sec.ExportRequest(Sec.ExportModules.Construction, Sec.ExportDocumentTypes.SitePhoto,
+        return await this.ExportStoredAsync(new Sec.ExportRequest(Sec.ExportModules.Construction, Sec.ExportDocumentTypes.SitePhoto,
             Sec.ExportFormats.FromFileName(file.FileName), file.FileName, file.DocumentCode, "ops.SitePhoto", id, file.ProjectId,
-            Sec.ExportFiles.ClassificationOf(file.Confidentiality), Purpose: Sec.ExportPurposes.Download), () => Sec.ExportFiles.ReadAsync(file));
+            Sec.ExportFiles.ClassificationOf(file.Confidentiality), Purpose: Sec.ExportPurposes.Download), file);
     }
 
     public sealed class PhotoForm

@@ -250,6 +250,7 @@ public sealed class ExportSecurityRepository(IDbSession db, DatabaseOptions opti
         return await conn.ExecuteScalarAsync<long>(InsertAuditSql, e);
     }
 
+    // search also matches CorrelationId = the X-Export-Audit-Ref header of a file response (a streamed file's row is written after its last byte)
     private static string AuditWhere => """
         WHERE l.TenantId = @tenantId
           AND (@from IS NULL OR l.CreatedAt >= @from) AND (@to IS NULL OR l.CreatedAt < @to)
@@ -257,7 +258,8 @@ public sealed class ExportSecurityRepository(IDbSession db, DatabaseOptions opti
           AND (@format IS NULL OR l.ExportFormat = @format) AND (@classification IS NULL OR l.Classification = @classification)
           AND (@result IS NULL OR l.Result = @result) AND (@purpose IS NULL OR l.Purpose = @purpose)
           AND (@search IS NULL OR l.FileName LIKE @search OR l.DocumentCode LIKE @search OR l.Module LIKE @search OR l.DocumentType LIKE @search
-               OR u.FullName LIKE @search OR u.UserName LIKE @search OR l.IpAddress LIKE @search)
+               OR u.FullName LIKE @search OR u.UserName LIKE @search OR l.IpAddress LIKE @search
+               OR l.CorrelationId LIKE @search)
         """;
 
     // business dates are Vietnam time (UTC+7, no daylight saving): a day filter covers that local day

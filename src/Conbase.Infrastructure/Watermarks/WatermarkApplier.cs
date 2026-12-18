@@ -1,8 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using Conbase.Application.Security;
 
 namespace Conbase.Infrastructure.Watermarks;
@@ -85,26 +83,10 @@ public sealed class WatermarkApplier : IWatermarkApplier
             ["CSV: nội dung giữ nguyên; thông tin bảo mật nằm trong tên tệp và tệp README đi kèm."]);
     }
 
-    private static readonly JsonSerializerOptions ManifestJson = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
-
     private static WatermarkApplication Ifc(ExportFile file, WatermarkDecision d)
     {
-        var manifest = new
-        {
-            file = file.FileName,
-            sha256 = Sha256(file.Content),
-            size = file.Content.Length,
-            classification = d.Classification ?? DocumentClassifications.Internal,
-            exportedBy = d.ExportedBy,
-            exportedAt = When(d) + " (giờ Việt Nam)",
-            exportedAtUtc = (d.ExportedAt ?? DateTime.UtcNow).ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
-            watermarkPolicyVersion = d.PolicyVersion,
-            label = d.Text,
-            notice = "Tệp IFC không bị thay đổi (giữ nguyên cấu trúc mô hình). Việc tải đã được ghi nhật ký; không phát tán ngoài phạm vi được phép.",
-        };
-        var sidecar = new ExportFile(JsonSerializer.SerializeToUtf8Bytes(manifest, ManifestJson), "application/json", file.FileName + ".manifest.json");
-        return new(file with { Sidecars = [.. file.Sidecars ?? [], sidecar] }, true,
-            ["IFC: mô hình giữ nguyên; thông tin người xuất và mã băm nằm trong tệp manifest đi kèm."]);
+        var sidecar = IfcManifest.Build(file.FileName, Sha256(file.Content), file.Content.Length, d);
+        return new(file with { Sidecars = [.. file.Sidecars ?? [], sidecar] }, true, [IfcManifest.AppliedNote]);
     }
 
     // ------------------------------------------------------------ shared drawing helpers

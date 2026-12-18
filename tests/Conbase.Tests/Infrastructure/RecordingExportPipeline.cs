@@ -7,8 +7,8 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Conbase.Tests.Infrastructure;
 
-/// <summary>One call of the Export Security Pipeline as the test host saw it.</summary>
-public sealed record RecordedExport(ExportRequest Request, long UserId, long TenantId, bool Produced, int? Bytes, string? Error);
+/// <summary>One call of the Export Security Pipeline as the test host saw it (Streamed: the file is sent straight from storage, Bytes = its length).</summary>
+public sealed record RecordedExport(ExportRequest Request, long UserId, long TenantId, bool Produced, long? Bytes, string? Error, bool Streamed = false);
 
 /// <summary>
 /// Test double around whatever IExportSecurityPipeline the application registered (pass-through or the real one): records every call, and
@@ -59,7 +59,7 @@ public sealed class RecordingExportPipeline(ExportRecorder recorder, IExportSecu
                 produced = true;
                 return f;
             });
-            recorder.Add(new RecordedExport(request, me.UserId, me.TenantId, produced, result.File.Content.Length, null));
+            recorder.Add(new RecordedExport(request, me.UserId, me.TenantId, produced, result.File.Length, null, result.File.IsStreamed));
             return result;
         }
         catch (Exception e)

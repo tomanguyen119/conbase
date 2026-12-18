@@ -124,10 +124,8 @@ public sealed class PortalController(VendorPortalService vendor, PortalRfqServic
     public async Task<ExportActionResult> Download(long id)
     {
         var f = await files.DownloadAsync(id); // only the portal partner's own files, else 404
-        await using var _ = f.Content;
-        return await this.ExportAsync(new Sec.ExportRequest(Sec.ExportModules.SupplierPortal, Sec.ExportDocumentTypes.PortalFile,
-            Sec.ExportFormats.FromFileName(f.FileName), f.FileName, f.DocumentCode, "doc.Document", id, Purpose: Sec.ExportPurposes.Download),
-            () => Sec.ExportFiles.ReadAsync(f));
+        return await this.ExportStoredAsync(new Sec.ExportRequest(Sec.ExportModules.SupplierPortal, Sec.ExportDocumentTypes.PortalFile,
+            Sec.ExportFormats.FromFileName(f.FileName), f.FileName, f.DocumentCode, "doc.Document", id, Purpose: Sec.ExportPurposes.Download), f);
     }
 
     public sealed class PortalFileForm

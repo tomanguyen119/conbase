@@ -146,10 +146,9 @@ public sealed class DocumentsController(DocumentService svc) : ApiControllerBase
     public async Task<ExportActionResult> Download(long id, [FromQuery] int? version)
     {
         var file = await svc.DownloadAsync(id, version); // permission, company / project scope, RESTRICTED rule
-        await using var _ = file.Content;
-        return await this.ExportAsync(new ExportRequest(ExportModules.Document, ExportDocumentTypes.Document, ExportFormats.FromFileName(file.FileName),
+        return await this.ExportStoredAsync(new ExportRequest(ExportModules.Document, ExportDocumentTypes.Document, ExportFormats.FromFileName(file.FileName),
             file.FileName, file.DocumentCode, "doc.Document", id, file.ProjectId, ExportFiles.ClassificationOf(file.Confidentiality),
-            Purpose: ExportPurposes.Download), () => ExportFiles.ReadAsync(file));
+            Purpose: ExportPurposes.Download), file);
     }
 
     public sealed class UploadForm

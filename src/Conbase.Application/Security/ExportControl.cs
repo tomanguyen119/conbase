@@ -28,6 +28,9 @@ public static class ExportReasons
     public const string Denied = "EXPORT_DENIED", MfaRequired = "EXPORT_MFA_REQUIRED", ApprovalRequired = "EXPORT_APPROVAL_REQUIRED",
         TooManyRows = "EXPORT_TOO_MANY_ROWS", TooLarge = "EXPORT_TOO_LARGE", StepUpRequired = "STEP_UP_REQUIRED", ProduceFailed = "PRODUCE_FAILED",
         WatermarkFailed = "WATERMARK_FAILED", SystemCannotConfirm = "SYSTEM_CANNOT_CONFIRM", ApprovalGrantUsed = "APPROVAL_GRANT";
+    // streaming of stored files (docs/26 §streaming): a file that must be changed in memory but is larger than the cap; how a streamed send ended
+    public const string TooLargeForWatermark = "EXPORT_TOO_LARGE_FOR_WATERMARK", Aborted = "EXPORT_ABORTED", StreamFailed = "EXPORT_STREAM_FAILED",
+        RangeNotSatisfiable = "EXPORT_RANGE_NOT_SATISFIABLE";
 }
 
 public static class ExportApprovalStatus
@@ -47,6 +50,14 @@ public sealed class ExportSecurityOptions
     public int DownloadTokenMinutes { get; set; } = 10;
     /// <summary>HMAC key of signed download links (≥ 32 characters). Empty: derived from the JWT signing key at start-up.</summary>
     public string DownloadTokenKey { get; set; } = "";
+    /// <summary>
+    /// Largest stored file the pipeline loads into memory to watermark it or zip it with sidecars (bytes, default 128 MiB, clamped to 1 MiB – 1 GiB).
+    /// Larger files are refused with EXPORT_TOO_LARGE_FOR_WATERMARK (422) instead of exhausting memory; files that need no change are streamed
+    /// whatever their size (IFC always).
+    /// </summary>
+    public long MaxInMemoryBytes { get; set; } = 128L * 1024 * 1024;
+
+    public long EffectiveMaxInMemoryBytes => Math.Clamp(MaxInMemoryBytes, 1L * 1024 * 1024, 1L * 1024 * 1024 * 1024);
 }
 
 /// <summary>
