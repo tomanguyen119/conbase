@@ -119,6 +119,11 @@ const server = http.createServer((req, res) => {
   step(`setup: project ${project.projectCode}, material ${material.materialCode}, viewer ${viewerName}`);
 
   // ---- 1. AI configuration (UI) --------------------------------------------------------------------------------------------------
+  // a dev database accumulates AI usage across runs: start from limits above what this month already used (the UI sets them again below)
+  const month = new Date().toISOString().slice(0, 7);
+  const used = (await api(token, 'GET', '/api/ai/admin/budgets')).find(b => b.periodMonth === month);
+  const tokenLimit = (used?.usedTokens ?? 0) + 200000, costLimit = Math.ceil(Number(used?.usedCost ?? 0)) + 5;
+  await api(token, 'PUT', `/api/ai/admin/budgets/${month}`, { tokenLimit, costLimit });
   await login(page, ADMIN, ADMIN_PASS);
   await page.getByRole('heading', { name: 'Bảng điều khiển' }).first().waitFor();
   await menu(page, 'Cấu hình AI');
@@ -140,8 +145,8 @@ const server = http.createServer((req, res) => {
   assert(!(await page.content()).includes(`sk-e2e-secret-${run}`), 'the API key is never sent back to the browser');
   await row.getByRole('button', { name: 'Kiểm tra' }).click();
   await toastText(page, 'Kết nối thành công');
-  await page.getByLabel('Giới hạn token').fill('200000');
-  await page.getByLabel('Giới hạn chi phí (USD)').fill('5');
+  await page.getByLabel('Giới hạn token').fill(String(tokenLimit));
+  await page.getByLabel('Giới hạn chi phí (USD)').fill(String(costLimit));
   await page.getByRole('button', { name: 'Lưu', exact: true }).last().click();
   await toastText(page, 'Đã lưu ngân sách');
   await shot(page, 'p6-01-ai-admin', true);

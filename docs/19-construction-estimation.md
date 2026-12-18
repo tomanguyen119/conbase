@@ -413,6 +413,8 @@ Dữ liệu trong E2E / kiểm thử là dữ liệu thử có tiền tố `E2E`
 ### 13.4 Còn lại / ghi chú
 
 - Nút “Nhập tệp” cũ trên trang BOQ vẫn kiểm tra từng dòng (R5 một phần) — không ảnh hưởng nghiệp vụ, để lại.
+  *Cập nhật 18/12/2026 (rà soát cuối):* `EstimateService.ImportItemsAsync` (dùng chung cho nút “Nhập tệp” S4) đã đọc tra cứu một lần cho cả tệp
+  (số hiệu, ĐVT, mã chi phí, vật tư, WBS) – kiểm tra theo lô, không còn 4–6 truy vấn/dòng. Chỉ còn ghi từng dòng (cần Id dòng hạng mục làm cha), trong một transaction, tối đa 5.000 dòng. R5 coi như đã đóng.
 - Định mức / giá **chưa được dùng để tính đơn giá** trên dự toán: đó là giai đoạn 4 (phân tích đơn giá, snapshot tài nguyên vào dòng dự toán).
 - Ô chọn tệp dùng nút của trình duyệt (chữ “Choose File” theo ngôn ngữ trình duyệt).
 
@@ -739,3 +741,17 @@ Dữ liệu thử có tiền tố `E2E`, không phải định mức, giá hay t
 - Kiểm tra QS là quy tắc xác định + tra cứu thư viện, không dùng mô hình ngôn ngữ để sinh định mức / giá. Quy tắc "KL ≠ diễn giải" chỉ xảy ra với dữ liệu
   nhập ngoài ứng dụng (giao diện / API đã khóa KL theo diễn giải), nên chỉ có unit test.
 - Quy trình mặc định một bước; nhiều cấp cấu hình ở màn Quy trình như các chứng từ khác.
+
+### 17.5 Hồi quy toàn hệ thống trước khi bàn giao (18/12/2026)
+
+| Bộ | Kết quả |
+|---|---|
+| Backend `dotnet test` | 894/894 |
+| Vitest, `tsc`, `eslint`, `vite build` | 552/552, sạch |
+| **Toàn bộ 62 E2E** | **62/62 đạt** sau khi sửa 2 test (không sửa mã sản phẩm): |
+| — `ap-invoice-lines` | Bộ chọn `getByLabel('Dự án')` trùng với ô tick "Hàng hóa / dịch vụ ngoài hợp đồng / dự án" thêm sau này → chọn theo vai trò combobox. |
+| — `analytics` | CSDL dev đã dùng 211.042 / 200.000 token AI trong tháng qua nhiều lần chạy thử, hệ thống chặn **đúng** (hết ngân sách). Test nay đặt hạn mức cao hơn mức đã dùng trước khi kiểm tra kết nối. |
+| — `security`, `security-dast` | Theo thiết kế chạy trên cổng API (API phục vụ bản web đã build), không qua máy chủ Vite: đạt cả hai (1.145 thao tác từ chối người ẩn danh, token giả 401, header bảo mật, QR / passkey / TOTP). |
+
+Khi chạy cả bộ E2E liên tục trên máy dev, giới hạn tần suất được nâng **chỉ bằng biến môi trường của tiến trình API dev**
+(`RateLimit__AuthPerMinute`, `RateLimit__PerMinute`); cấu hình trong mã nguồn và production giữ nguyên.

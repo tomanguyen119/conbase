@@ -53,7 +53,7 @@ async function api(token, method, url, body) {
   return json.data;
 }
 async function pick(scope, label, text, option) {
-  await scope.getByLabel(label).fill(text);
+  await scope.getByRole('combobox', { name: label }).fill(text);
   await scope.getByRole('option', { name: option ?? new RegExp(text) }).first().click();
 }
 const loginApi = async (user, pass) => (await api('', 'POST', '/api/auth/login', { tenantCode: TENANT, userName: user, password: pass })).accessToken;
