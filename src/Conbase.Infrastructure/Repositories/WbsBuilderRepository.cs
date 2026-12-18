@@ -145,12 +145,12 @@ public sealed class WbsBuilderRepository(IDbSession db) : RepositoryBase(db), IW
             DECLARE @id TABLE (Id bigint);
             INSERT prj.WbsBaseline(TenantId, ProjectId, BaselineNo, BaselineName, Note, ItemCount, ProgressPercent, CreatedBy)
             OUTPUT inserted.Id INTO @id
-            VALUES (@tenantId, @projectId, @no, @BaselineName, @Note, (SELECT COUNT(*) FROM prj.WbsItem WHERE ProjectId = @projectId), @progress, @userId);
+            VALUES (@tenantId, @projectId, @no, @BaselineName, @Note, (SELECT COUNT(*) FROM prj.WbsItem WITH (FORCESEEK) WHERE ProjectId = @projectId), @progress, @userId);
             INSERT prj.WbsBaselineItem(BaselineId, WbsItemId, ParentWbsItemId, WbsCode, WbsName, NodeType, Level, SortOrder, PlannedStart, PlannedEnd, Weight,
                 ProgressPercent, Status, IsMilestone)
             SELECT (SELECT Id FROM @id), w.Id, w.ParentId, w.WbsCode, w.WbsName, w.NodeType, w.Level, w.SortOrder, w.PlannedStart, w.PlannedEnd, w.Weight,
                    w.ProgressPercent, w.Status, w.IsMilestone
-            FROM prj.WbsItem w WHERE w.ProjectId = @projectId;
+            FROM prj.WbsItem w WITH (FORCESEEK) WHERE w.ProjectId = @projectId; -- seek theo dự án: không chạm dòng WBS dự án khác đang bị khóa (chống deadlock, V099)
             -- V085: the same version freezes the project's tasks (Gantt baseline) – one version, WBS and tasks together
             INSERT prj.TaskBaselineItem(BaselineId, TaskId, TaskNo, Title, ParentTaskId, StartDate, DueDate, IsMilestone, ProgressPercent, StatusCode)
             SELECT (SELECT Id FROM @id), t.Id, t.TaskNo, t.Title, t.ParentTaskId, t.StartDate, t.DueDate, t.IsMilestone, t.ProgressPercent, t.StatusCode

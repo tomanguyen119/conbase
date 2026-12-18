@@ -119,6 +119,8 @@ public interface IEstimateRepository
     Task<IReadOnlyList<CostCodeDto>> CostCodesAsync(long tenantId);
     Task<bool> CostCodeExistsAsync(long tenantId, long id);
     Task<bool> CostCodeTakenAsync(long tenantId, string code);
+    /// <summary>Serializes "load default CBS" per tenant (transaction-scoped app lock) so concurrent calls stay idempotent.</summary>
+    Task LockCostCodeDefaultsAsync(long tenantId);
     Task<long> InsertCostCodeAsync(long tenantId, CostCodeInput input, long userId);
     Task<CostCodeDto?> CostCodeAsync(long tenantId, long id);
     Task<bool> UpdateCostCodeAsync(long tenantId, long id, CostCodeInput input, byte[] rowVersion, long userId);
@@ -472,6 +474,7 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
         await authz.EnsurePermissionAsync(Permissions.Estimate.BoqManage);
         var (added, skipped) = await db.InTransactionAsync(async () =>
         {
+            await repo.LockCostCodeDefaultsAsync(me.TenantId);
             int a = 0, k = 0, order = 0;
             foreach (var d in DefaultCbs)
             {

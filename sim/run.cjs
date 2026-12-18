@@ -24,6 +24,8 @@ async function runOne(phase, code) {
   const codes = codesArg === 'all' ? st.projectPlan.map(p => p.code) : codesArg.split(',');
   for (const c of codes) await sim.updateState(s => { s.projects[c] ??= {}; });
   if (key === 'all') {
+    // pha 00 thiết lập dữ liệu dùng chung của công ty (tài khoản ngân hàng, hệ thống TK): chạy một dự án trước để không tranh chấp khi song song
+    if (codes.length > 1) { const p0 = phases()[0]; if (!(await runOne(p0, codes[0]))) { console.table([{ c: codes[0], stoppedAt: p0.key }]); return; } }
     const results = await Promise.all(codes.map(async c => {
       for (const ph of phases()) if (!(await runOne(ph, c))) return { c, stoppedAt: ph.key };
       return { c, stoppedAt: null };

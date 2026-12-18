@@ -123,6 +123,8 @@ public interface ITenderIntelRepository
     Task<bool> UserInTenantAsync(long tenantId, long userId);
 
     Task<IReadOnlyList<BidCriterionRow>> CriteriaAsync(long companyId);
+    /// <summary>Serializes changes to a company's criteria set (seeding the defaults, saving the set): locks the company row until the transaction ends.</summary>
+    Task LockCriteriaAsync(long companyId);
     Task UpsertCriterionAsync(long tenantId, long companyId, BidCriterionInput c, string code, long userId);
     Task DeactivateCriteriaExceptAsync(long companyId, IReadOnlyList<string> codes, long userId);
     Task<IReadOnlyList<BidEvaluationRow>> EvaluationsAsync(long packageId);
@@ -452,6 +454,7 @@ public sealed class BidDecisionService(ITenderIntelRepository repo, TenderIntelA
         if (sum != 100m) throw ValidationException.For("weight", $"Tổng trọng số các tiêu chí đang dùng phải bằng 100 (hiện {sum:0.##}).");
         await db.InTransactionAsync(async () =>
         {
+            await repo.LockCriteriaAsync(me.CompanyId);
             foreach (var (c, code) in clean) await repo.UpsertCriterionAsync(me.TenantId, me.CompanyId, c, code, me.UserId);
             await repo.DeactivateCriteriaExceptAsync(me.CompanyId, codes, me.UserId);
             await audit.WriteAsync("SAVE_CRITERIA", "core.Company", me.CompanyId, existing, clean.Select(x => new { x.Code, x.C.Name, x.C.Weight, x.C.IsKnockout, x.C.IsActive }));
@@ -500,6 +503,13 @@ public sealed class BidDecisionService(ITenderIntelRepository repo, TenderIntelA
         var id = await db.InTransactionAsync(async () =>
         {
             var criteria = await repo.CriteriaAsync(me.CompanyId);
+            if (criteria.Count == 0)
+            {
+                // first assessment of the company: two packages assessed at once must not both seed the defaults (deadlock / duplicate code) –
+                // the second waits for the first and finds its criteria
+                await repo.LockCriteriaAsync(me.CompanyId);
+                criteria = await repo.CriteriaAsync(me.CompanyId);
+            }
             if (criteria.Count == 0)
             {
                 foreach (var (d, i) in BidScoring.Defaults.Select((d, i) => (d, i)))

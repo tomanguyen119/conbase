@@ -328,6 +328,32 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
   khác sẽ bị chặn khi trình/duyệt – sửa đơn giá về đơn giá HĐ hoặc tách thành hạng mục BOQ riêng. HĐ đã lệch từ trước (Σ dòng ≠ giá trị hiện hành) không tự sửa.
 - Rollback: hoàn nguyên commit (không có thay đổi CSDL).
 
+### 1ai. Chống deadlock khi nhiều người làm việc đồng thời – V099 (phát hiện khi chạy lại mô phỏng 10 dự án trên CSDL mới)
+- **Triệu chứng**: HTTP 500 (SQL 1205, deadlock) khi duyệt nhiều phiếu cùng lúc (`/api/workflow/tasks/{id}/act`, xem chi tiết phiếu), khi cập nhật tiến độ
+  WBS của nhiều dự án song song (162 lần trong một lượt mô phỏng), nhập BOQ theo lô và đánh giá Bid/No-Bid nhiều gói cùng lúc. Báo cáo deadlock (`system_health`): khóa X / RangeS-U trên `PK_wf_WorkflowTask`,
+  `PK_prj_WbsItem` – truy vấn theo phiếu / theo dự án quét cả bảng vì chỉ mục chỉ có một cột khóa, không bao các cột được đọc.
+- **Sửa**: chỉ mục bao phủ `wf.WorkflowTask (InstanceId, StepNo, Id)`, `wf.WorkflowHistory (InstanceId, Id)` (DROP_EXISTING, cùng tên chỉ mục cũ) và
+  `prj.WbsItem (ProjectId, Id)` mới, `est.BoqItem` IX_Sheet thêm INCLUDE (ItemType, Amount) – tổng BOQ sau mỗi lần lưu, `tnd.BidEvaluation
+  (TenderPackageId, Status)` mới – khóa chỉ nằm trong phiếu / dự án / BOQ / gói thầu đang xử lý. Không đổi dữ liệu.
+- **Bid/No-Bid**: đánh giá đầu tiên của công ty tự tạo bộ tiêu chí mặc định – hai gói thầu đánh giá cùng lúc từng cùng tạo (deadlock). Nay khóa dòng
+  công ty (`LockCriteriaAsync`, UPDLOCK HOLDLOCK – cùng cách với tờ khai thuế) rồi đọc lại; lưu bộ tiêu chí cũng khóa như vậy.
+- **Đã đánh giá, không áp dụng**: bật `READ_COMMITTED_SNAPSHOT` (thử trên CSDL dev: không giảm deadlock vì đây là xung đột ghi–ghi / khóa phạm vi; lại là
+  thay đổi cấu hình CSDL production); tự chạy lại giao dịch khi 1205 (660 chỗ gọi `InTransactionAsync`, chưa chứng minh được mọi khối chạy lại an toàn).
+- **Lần mô phỏng thứ 4** (sau các sửa trên) còn 10 deadlock ở chỗ khác, cùng một kiểu (bảng dòng nhỏ đọc/tính tổng theo khóa cha mà chỉ mục không bao cột):
+  `fin.BudgetLine` (lấy dự toán vào ngân sách của nhiều dự án cùng lúc → 500 ở `/api/budgets/{id}/from-estimate`, `GET /api/budgets/{id}`, làm 7/10 dự án dừng ở
+  bước dự toán), `acp.AcceptanceLine`/`acp.Acceptance`/`ctr.ContractAdjustment` (lưu nghiệm thu), `pur.PurchaseRequestLine` (trạng thái đề nghị mua sau khi lập đơn).
+  Bổ sung trong V099: `fin.BudgetLine (BudgetId, Id)`, `acp.AcceptanceLine (AcceptanceId, Id)`, `ctr.ContractAdjustment (ContractId)`,
+  `pur.PurchaseRequestLine (PrId, Id)` có INCLUDE; `IX_acp_Acceptance_ContractId` thêm INCLUDE (`IsDeleted, Status, AdjustmentAmount`).
+  Lần mô phỏng thứ 5 (sau các sửa trên) không còn deadlock nào ở các bảng kể trên; còn một chỗ mới: ghi kết quả thầu của 9 gói cùng lúc (UPDATE gói thầu rồi
+  đọc chi tiết cơ hội trong cùng giao dịch) → `IX_tnd_TenderPackage_OpportunityId` thêm INCLUDE (`PackageCode, PackageName, BidPrice, Status, IsDeleted`).
+  Chụp phiên bản WBS (`InsertBaselineAsync`) đọc `prj.WbsItem` bằng `FORCESEEK` theo dự án – trước đây quét PK, chạm dòng WBS của dự án khác đang bị khóa
+  trong khi giao dịch kia chờ khóa phạm vi của dự án này.
+- **Nạp CBS mặc định đồng thời** (`POST /api/boqs/cost-codes/defaults`): hai người bấm cùng lúc trên doanh nghiệp mới → 409 trùng mã. Nay tuần tự theo tenant
+  bằng `sp_getapplock` trong giao dịch (cùng cách với đồng bộ carbon) – mọi lần gọi thành công, mỗi mã đúng một lần (test `Loading_default_cbs_concurrently_is_idempotent`).
+- **Còn theo dõi**: log API ghi `deadlocked` nếu còn gặp; người dùng thao tác lại là được (giao dịch bị hủy đã rollback trọn vẹn).
+- Test: `WorkflowConcurrencyTests` (12 phiếu duyệt song song + đọc song song; kiểm tra định nghĩa chỉ mục). Rollback: `database/rollback/V099__concurrency_covering_indexes.down.sql`
+  (đã chạy thử down → up trên CSDL dev). Thời gian tạo chỉ mục tỷ lệ với số dòng – nên chạy ngoài giờ làm việc.
+
 ### 1ab. Kiểm thử rollback chuỗi V091 → V086 (đợt WM3–WM6, watermark, xuất tệp)
 - Thực hiện trên DB thử dựng mới tới V091 qua API (không đụng DB thật): chạy lần lượt các file `.down.sql` V091, V090, V089, V088, V087, V086 – tất cả thành công (rc=0); số bảng ngoài `dbo` giảm 377 → 372 → 367 → 366 → 365 → 360 → 358; `rpt.vw_ProjectTask` trở về 21 cột như trước V086.
 - Xóa các dòng `dbo.SchemaVersion` ≥ 86 rồi khởi động lại API: áp lại đủ 6 migration, số bảng trở lại 377 – migration và rollback khớp hai chiều. DB thử đã xóa sau kiểm thử.

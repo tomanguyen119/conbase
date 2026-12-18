@@ -110,4 +110,21 @@ public class CostCodeTests(ConbaseFactory f)
         Assert.Equal(HttpStatusCode.Forbidden, (await accountant.DeleteAsync<bool>($"/api/boqs/cost-codes/{root.Id}")).Status);
         Assert.Equal(HttpStatusCode.Forbidden, (await accountant.PostAsync<List<CostCodeDto>>($"/api/boqs/cost-codes/{root.Id}/active", new { isActive = false })).Status);
     }
+
+    /// <summary>Mô phỏng 10 dự án: nhiều người bấm "nạp CBS mặc định" cùng lúc trên một doanh nghiệp mới → trước đây 409 DUPLICATE; nay mọi lần đều thành công, mỗi mã đúng một lần.</summary>
+    [Fact]
+    public async Task Loading_default_cbs_concurrently_is_idempotent()
+    {
+        var (admin, _, _) = await IdentityKit.NewTenantAsync(f);
+        var before = (await admin.OkAsync(admin.GetAsync<List<CostCodeDto>>("/api/boqs/cost-codes"))).Select(c => c.CostCode).ToHashSet();
+        var results = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => admin.PostAsync<CostCodeDefaultsResult>("/api/boqs/cost-codes/defaults", null)));
+        Assert.All(results, r => Assert.True(r.Status == HttpStatusCode.OK, $"{r.Status} {r.Error?.Code}"));
+        var added = results.Sum(r => r.Data!.Added);
+        var codes = results[0].Data!.Items.Select(c => c.CostCode).ToList();
+        var after = (await admin.OkAsync(admin.GetAsync<List<CostCodeDto>>("/api/boqs/cost-codes"))).Select(c => c.CostCode).ToList();
+        Assert.Equal(after.Count, after.Distinct().Count());
+        Assert.Equal(after.Count - before.Count, added);
+        Assert.All(new[] { "VT", "NC", "MTB", "TP", "KHAC" }, c => Assert.Contains(c, after));
+        Assert.NotEmpty(codes);
+    }
 }

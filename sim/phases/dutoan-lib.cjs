@@ -213,7 +213,14 @@ const EQUIP = {
   BOMCHIM: ['Bơm chìm nước thải 30kW', 'bộ', 315_000_000], TUMCC: ['Tủ điện MCC điều khiển', 'tủ', 960_000_000], TBA: ['Trạm biến áp kiosk 1000kVA', 'trạm', 1_870_000_000],
   COTDEN: ['Cột đèn thép mạ kẽm 10m kèm đèn LED', 'cột', 16_200_000],
 };
-async function ensureLibrary(log) {
+// thư viện dùng chung của công ty: 10 dự án chạy song song trong cùng tiến trình → chỉ một lượt tạo (các dự án khác chờ kết quả)
+let libraryOnce = null;
+function ensureLibrary(log) {
+  libraryOnce ??= ensureLibraryCore(log).catch(e => { libraryOnce = null; throw e; });
+  return libraryOnce;
+}
+
+async function ensureLibraryCore(log) {
   let st = sim.state();
   if (st.estLib?.priceSetId && st.estLib?.published) return st.estLib;
   const qs1 = sim.as('qs1');

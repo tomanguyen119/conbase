@@ -141,6 +141,9 @@ public sealed class TenderIntelRepository(IDbSession db) : RepositoryBase(db), I
             ORDER BY IsActive DESC, SortOrder, Id
             """, new { companyId })).ToList();
 
+    public Task LockCriteriaAsync(long companyId) =>
+        ExecAsync("SELECT Id FROM core.Company WITH (UPDLOCK, HOLDLOCK) WHERE Id = @companyId", new { companyId });
+
     public Task UpsertCriterionAsync(long tenantId, long companyId, BidCriterionInput c, string code, long userId) => ExecAsync("""
         UPDATE tnd.BidCriterion SET Name = @Name, Guidance = @Guidance, Weight = @Weight, IsKnockout = @IsKnockout, SortOrder = @SortOrder, IsActive = @IsActive,
             UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId

@@ -273,6 +273,13 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
     public async Task<bool> CostCodeExistsAsync(long tenantId, long id) =>
         await ScalarAsync<int>("SELECT COUNT(*) FROM est.CostCode WHERE TenantId = @tenantId AND Id = @id AND IsDeleted = 0 AND IsActive = 1", new { tenantId, id }) > 0;
 
+    public Task LockCostCodeDefaultsAsync(long tenantId) =>
+        ExecAsync("""
+            DECLARE @r int;
+            EXEC @r = sp_getapplock @Resource = @res, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 30000;
+            IF @r < 0 THROW 50001, N'Đang nạp danh mục CBS mặc định, vui lòng thử lại.', 1;
+            """, new { res = $"est:cbs-defaults:{tenantId}" });
+
     public async Task<bool> CostCodeTakenAsync(long tenantId, string code) =>
         await ScalarAsync<int>("SELECT COUNT(*) FROM est.CostCode WHERE TenantId = @tenantId AND CostCode = @code AND IsDeleted = 0", new { tenantId, code }) > 0;
 

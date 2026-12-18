@@ -151,7 +151,7 @@ module.exports = {
     const projectValue = prj.mainContract?.value ?? plan.value;
     const large = projectValue >= 200e9;
     const pmKey = plan.pm;
-    const pm = sim.as(pmKey), mh2 = sim.as('mh2'), mh1 = sim.as('mh1'), qs2 = sim.as('qs2'), qs3 = sim.as('qs3'), kt1 = sim.as('kt1');
+    const pm = sim.as(pmKey), mh2 = sim.as('mh2'), mh1 = sim.as('mh1'), pgd = sim.as('pgd'), qs2 = sim.as('qs2'), qs3 = sim.as('qs3'), kt1 = sim.as('kt1');
     const subs = st.partners.subcontractors;
     const project = await pm.get(`/api/projects/${prj.projectId}`);
     const work = () => sim.state().projects[code].subWork ?? {};
@@ -235,13 +235,13 @@ module.exports = {
             discountAmount: subs.findIndex(s => s.id === inv.partnerId) === 0 ? Math.round(lines.reduce((a, l) => a + l.unitPrice * (pr.lines.find(x => x.id === l.rfqLineId)?.quantity ?? 0), 0) * 0.01) : 0,
             note: 'Báo giá thầu phụ (mô phỏng)', lines }), { required: true });
         }
-        // ---- 4. đóng nhận báo giá (mh2), mở niêm phong (mh1 – tách quyền)
+        // ---- 4. đóng nhận báo giá (mh2), mở niêm phong (pgd – tách quyền)
         await sim.step(log, `${tag} mh2 đóng nhận báo giá (mọi thầu phụ đã phản hồi)`, () => mh2.post(`/api/rfqs/${w.rfqId}/close`), { required: true });
         rfq = await mh2.get(`/api/rfqs/${w.rfqId}`);
       }
       if (rfq.status === 'CLOSED') {
-        // mh2 không được mở niêm phong khi không có pur.rfq.open? (vai trò PROCUREMENT có cả hai) – để mh1 (trưởng phòng) mở
-        rfq = await sim.step(log, `${tag} mh1 mở niêm phong`, () => mh1.post(`/api/rfqs/${w.rfqId}/open`), { required: true });
+        // pur.rfq.open thuộc Ban lãnh đạo (vai trò PROCUREMENT không có) và người mở phải khác người lập YCBG (RFQ_OPEN_SAME_USER)
+        rfq = await sim.step(log, `${tag} pgd mở niêm phong (Ban lãnh đạo, khác người lập YCBG)`, () => pgd.post(`/api/rfqs/${w.rfqId}/open`), { required: true });
       }
       // ---- 5. so sánh + chấm điểm + đề xuất chọn thầu
       if (rfq.status === 'OPENED' && !rfq.awards.some(a => ['PENDING_APPROVAL', 'APPROVED'].includes(a.status))) {
@@ -258,7 +258,10 @@ module.exports = {
         // kiểm số: tổng báo giá = Σ KL × đơn giá + VAT
         const sub = cmp.lines.reduce((s, l) => s + (l.cells.find(c => c.quotationId === win.quotationId)?.amount ?? 0), 0);
         if (Math.abs(sub - win.subtotalAmount) > 1) log.fail(`${tag} so sánh: tổng dòng ${sub} ≠ subtotal ${win.subtotalAmount}`, 'lệch số liệu');
-        if (Math.abs(win.subtotalAmount * (1 + VAT_RATE / 100) - win.totalAmount) > 5) log.fail(`${tag} tổng có VAT ${win.totalAmount} ≠ ${win.subtotalAmount}×${1 + VAT_RATE / 100}`, 'lệch số liệu');
+        // tổng = subtotal + VAT + vận chuyển + chi phí khác − chiết khấu cấp báo giá (các khoản cấp báo giá → dòng điều chỉnh HĐ, V098)
+        const expTotal = win.subtotalAmount + win.vatAmount + win.shippingCost + win.otherCost - win.discountAmount;
+        if (Math.abs(win.subtotalAmount * VAT_RATE / 100 - win.vatAmount) > 5) log.fail(`${tag} VAT ${win.vatAmount} ≠ ${win.subtotalAmount}×${VAT_RATE}%`, 'lệch số liệu');
+        if (Math.abs(expTotal - win.totalAmount) > 5) log.fail(`${tag} tổng ${win.totalAmount} ≠ ${win.subtotalAmount} + VAT ${win.vatAmount} + VC ${win.shippingCost} + khác ${win.otherCost} − CK ${win.discountAmount}`, 'lệch số liệu');
         log.ok(`${tag} so sánh ${cmp.suppliers.length} báo giá: chọn ${win.partnerName} ${win.totalAmount.toLocaleString('vi-VN')} đ (hạng ${win.rank ?? '-'}, điểm ${win.averageScore ?? '-'}; thấp nhất ${lowest.partnerName})`);
         rfq = await sim.step(log, `${tag} mh2 đề xuất chọn ${win.partnerName}`, () => mh2.post(`/api/rfqs/${w.rfqId}/award`, { quotationId: win.quotationId,
           reason: win.quotationId === lowest.quotationId ? 'Giá thấp nhất, đạt yêu cầu kỹ thuật (mô phỏng)' : 'Điểm tổng hợp cao nhất (giá + năng lực) (mô phỏng)' }), { required: true });
@@ -370,17 +373,15 @@ module.exports = {
         }
       }
 
-      // ---- 9. phát sinh (dự án lớn): gói 1 tăng (thêm KL + hạng mục mới), gói 2 giảm → duyệt VARIATION → phụ lục HĐ
+      // ---- 9. phát sinh (dự án lớn): gói 1 tăng khối lượng (hạng mục BOQ), gói 2 giảm → duyệt VARIATION → phụ lục HĐ
       const variations = w.variations ?? [];
       const wantVar = large && idx < 2 && !variations.length;
       if (wantVar) {
-        const uoms = (await qs3.get(`/api/work-packages/sources?projectId=${prj.projectId}`)).uoms;
         const l0 = c.lines[0];
         const input = idx === 0
           ? { title: `Phát sinh tăng khối lượng ${pk.name} theo thiết kế điều chỉnh`, variationType: 'ADDITION', reason: 'Thiết kế điều chỉnh do CĐT yêu cầu (mô phỏng)', timeImpactDays: 20,
-              lines: [{ boqItemId: l0.boqItemId, description: null, uomId: null, quantity: Math.round(l0.contractQuantity * 0.1 * 1000) / 1000, unitPrice: l0.unitPrice },
-                { boqItemId: null, description: `Hạng mục mới: gia cố bổ sung – ${pk.name} (mô phỏng)`, uomId: (uoms.find(u => u.uomCode === 'M3') ?? uoms[0]).id,
-                  quantity: Math.max(10, Math.round(l0.contractQuantity * 0.05)), unitPrice: r100(l0.unitPrice * 1.05) }] }
+              // HĐ có BOQ: mọi dòng phát sinh phải gắn hạng mục BOQ đã duyệt của dự án (VARIATION_NEEDS_BOQ_ITEM) – tăng KL 2 hạng mục của HĐ
+              lines: c.lines.slice(0, 2).map(l => ({ boqItemId: l.boqItemId, description: null, uomId: null, quantity: Math.round(l.contractQuantity * 0.1 * 1000) / 1000, unitPrice: l.unitPrice })) }
           : { title: `Phát sinh giảm khối lượng ${pk.name}`, variationType: 'OMISSION', reason: 'Tối ưu thiết kế, cắt giảm khối lượng (mô phỏng)', timeImpactDays: 0,
               lines: [{ boqItemId: l0.boqItemId, description: null, uomId: null, quantity: -Math.round(l0.contractQuantity * 0.05 * 1000) / 1000, unitPrice: l0.unitPrice }] };
         const v = await sim.step(log, `${tag} qs3 lập phát sinh ${input.variationType}`, () => qs3.post(`/api/contracts/${c.id}/variations`, input));

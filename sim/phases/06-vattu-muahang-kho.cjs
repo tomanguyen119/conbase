@@ -506,7 +506,7 @@ module.exports = {
                 note: '(mô phỏng)', lines: pr2.lines.map(l => { const k = Object.entries(M).find(([, m]) => m.id === l.materialId)?.[0]; return { rfqLineId: l.id, unitPrice: Math.round((k ? priceK(k) : 100000) * f), vatRate: VAT, brandOffered: null, origin: 'Việt Nam', deliveryDays: null, note: null }; }) });
             }
             await mh2.post(`/api/rfqs/${r.id}/close`);
-            await mh1.post(`/api/rfqs/${r.id}/open`); // TP mua hàng mở hồ sơ báo giá
+            await sim.as('pgd').post(`/api/rfqs/${r.id}/open`); // Ban lãnh đạo mở niêm phong (pur.rfq.open không thuộc phòng mua hàng)
             const cmp = await mh2.get(`/api/rfqs/${r.id}/comparison`);
             for (const s of cmp.suppliers) await mh1.post(`/api/rfqs/${r.id}/evaluations`, { quotationId: s.quotationId, capabilityScore: 8, experienceScore: 8, scheduleScore: s.isLowestTotal ? 9 : 7, qualityScore: 8, historyScore: 8, note: '(mô phỏng)' });
             const best = [...cmp.suppliers].sort((a, b) => a.totalAmount - b.totalAmount)[0];
