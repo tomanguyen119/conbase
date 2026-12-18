@@ -409,6 +409,14 @@ Quyền mới: `ops.issue.report`, `ops.issue.manage`, `ops.issue.verify`, `fin.
 | Liên kết công việc ↔ bản ghi (V089): tenant/công ty lấy từ người đăng nhập; bản ghi phải cùng tenant, công ty và **cùng dự án** với công việc; người dùng phải có quyền xem loại bản ghi (quyền có sẵn của module) và phạm vi dự án, nếu không trả 404; bản ghi ẩn hiển thị không kèm số/nội dung. Không thêm quyền | `TaskLinkValues.Targets`, `WorkLinkRepository` | `WorkLinkTests` |
 | Tiến độ vật lý chỉ đổi qua xác nhận `ops.progress.verify` (bốn mắt) – đề xuất từ công việc chỉ tạo báo cáo tiến độ. Thông báo đổi trạng thái không chứa số/nội dung bản ghi. Nhật ký: `LINK`, `UNLINK`, `CREATE_FROM` (trên công việc), `PROPOSE_PROGRESS` (trên báo cáo tiến độ) | `ConstructionService.CreateProgressAsync`/`SubmitProgressAsync`, `TaskLinkWatchScheduler` | `WorkLinkTests`, E2E `work-links` |
 
+## Quy tắc Quy trình duyệt (V093)
+| Quy tắc | Cách thực thi | Kiểm thử |
+|---|---|---|
+| Không thêm quyền. Mô phỏng và danh sách trường điều kiện cần `wf.definition.manage`; mô phỏng trên chứng từ có sẵn cần thêm `wf.instance.view` hoặc quyền xem chứng từ, ngược lại 404. Mô phỏng chỉ đọc (không tạo instance/task/thông báo/nhật ký) | `WorkflowService.SimulateAsync` | `WorkflowDesignTests` |
+| Điều kiện bước chỉ dùng trường trong danh sách trắng (built-in + handler khai báo), toán tử cố định, giá trị kiểm tra kiểu; dự án/phòng ban phải thuộc tenant. Không có biểu thức tự do, không SQL động | `WorkflowConditions.Validate`, `ValidateDefinitionAsync` | `WorkflowRulesTests`, `WorkflowDesignTests` |
+| Hai người cùng duyệt: khóa instance → task, đóng task có điều kiện `Status='PENDING' AND RowVersion=@rv`; người thua 409 `TASK_CLOSED` | `WorkflowRepository.CloseTaskAsync` | `WorkflowDesignTests` (đồng thời) |
+| Duyệt hàng loạt áp dụng đúng quy tắc của duyệt từng task cho mỗi mục (người được giao, bốn mắt, lý do từ chối); task của người khác trả lỗi 404 ở mục đó, không làm hỏng mục khác; tối đa 50 | `WorkflowService.BulkActAsync` | `WorkflowDesignTests` |
+
 ## Quy tắc Watermark (V090)
 | Quy tắc | Cách thực thi | Kiểm thử |
 |---|---|---|

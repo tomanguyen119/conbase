@@ -758,7 +758,7 @@ Khi chạy cả bộ E2E liên tục trên máy dev, giới hạn tần suất �
 
 ## 18. V081 – Mọi phê duyệt dự toán / dự thầu theo quy trình nhiều bước (18/12/2026)
 
-**Giả định:** yêu cầu "duyệt theo quy trình được setup nhiều bước như HrOnline". Không có tài liệu thiết kế của HrOnline trong mã nguồn này, nên thiết kế theo mô hình duyệt nhiều cấp phổ biến của hệ thống nhân sự: duyệt theo **cấp quản lý của người trình** (trưởng phòng → trưởng khối/ban), cấu hình được số bước, và **tự bỏ qua** bước mà người duyệt đã duyệt ở bước trước. Cần đối chiếu lại với HrOnline thực tế khi có tài liệu.
+**Giả định (cập nhật V093):** yêu cầu "duyệt theo quy trình được setup nhiều bước như HrOnline". Tài liệu đối chiếu nay là **HrOnline v2 `docs/architecture/WORKFLOW_ARCHITECTURE.md`** (chỉ tài liệu kiến trúc; không có mã giao diện HrOnline nên **không khẳng định giống về hình thức**, không dùng nhận diện thương hiệu HrOnline). Phần khớp và phần còn thiếu: xem §18a.
 
 ### Trước / sau
 
@@ -782,3 +782,39 @@ Khi chạy cả bộ E2E liên tục trên máy dev, giới hạn tần suất �
 ### Kiểm tra
 - `MultiLevelApprovalTests`: hai cấp theo cây phòng ban; trưởng phòng tự trình → bước 1 lên trưởng khối, bước 2 `AUTO_APPROVE`; thiếu trưởng khối → `NO_APPROVER`.
 - Toàn bộ backend 896/896; Vitest 555/555; E2E thương mại, dự toán, giá sàn, dự thầu và các luồng liên quan chạy lại đạt.
+
+## 18a. V093 – Đối chiếu quy trình duyệt với HrOnline v2 WORKFLOW_ARCHITECTURE.md (18/12/2026)
+
+Tham chiếu duy nhất: HrOnline v2 `docs/architecture/WORKFLOW_ARCHITECTURE.md`. Mọi thay đổi là **bổ sung, tương thích ngược**: định nghĩa cũ chạy như trước, instance đang chạy giữ phiên bản định nghĩa đã ghim (`DefinitionId`).
+
+### Đã khớp
+| Mục trong tài liệu HrOnline v2 | Conbase |
+|---|---|
+| Định nghĩa có phiên bản, instance ghim phiên bản | Lưu là tạo phiên bản mới; instance giữ `DefinitionId` (có từ trước, có test) |
+| Bước tuần tự, mode ANY / ALL | Có từ trước |
+| Mode QUORUM (n người) | **Mới** – `QuorumCount` 1..50, chỉ cho bước theo vai trò; không đủ người → 422 `QUORUM_UNREACHABLE` |
+| Người duyệt `lineManager(level n)` | **Mới** – `LINE_MANAGER` cấp 1..5 theo cây phòng ban (cấp 1 = `REQUESTER_MANAGER`); bỏ người trình, trùng trưởng đơn vị chỉ tính một lần |
+| Người duyệt theo vai trò / người cụ thể / trưởng đơn vị | `ROLE`, `USER`, `REQUESTER_MANAGER`, `PARENT_DEPARTMENT_HEAD`, `PROJECT_MANAGER` |
+| Điều kiện theo bước (skip khi sai) | **Mới** – chỉ trường trong danh sách trắng (giá trị chứng từ, dự án, phòng ban người trình, trường do handler khai báo – vd. loại dự toán); toán tử `=, ≠, >, ≥, <, ≤, thuộc`; nối AND; kiểm tra khi lưu; hiển thị câu dễ đọc. Không có biểu thức tự do. Bước bị bỏ ghi lịch sử `SKIP` kèm lý do |
+| Ảnh chụp dữ liệu khi trình | **Mới** – `SubjectSnapshotJson` lưu khi định nghĩa có bước điều kiện; điều kiện đánh giá trên ảnh chụp |
+| Tùy chọn bước: bắt buộc lý do khi từ chối, cho trả lại, cho ủy quyền | **Mới** `RequireCommentOnReject`, `AllowReturn` (mặc định bật = hành vi cũ); `AllowDelegate` có từ trước |
+| Ngưỡng giá trị, SLA, nhắc, leo thang lên vai trò, ủy quyền, hủy, trả về người trình, `SkipIfApproved`, bốn mắt | Có từ trước |
+| Chống tranh chấp khi hai người cùng duyệt | **Mới** – khóa instance rồi task; đóng task bằng `UPDATE … WHERE Status='PENDING' AND RowVersion=@rv` → người thua nhận 409 `TASK_CLOSED` |
+| Mô phỏng | **Mới** – chọn loại chứng từ + giá trị mẫu, hoặc một chứng từ có sẵn → tuyến duyệt, lý do bỏ bước, người duyệt sau ủy quyền, SLA; không ghi dữ liệu |
+| Hộp duyệt thống nhất | **Mới** – huy hiệu SLA (còn lại / quá hạn, dạng chữ), lọc loại chứng từ + quá hạn, duyệt hàng loạt (mỗi task xử lý độc lập, trả kết quả từng mục; từ chối hàng loạt bắt buộc lý do) |
+
+### Còn thiếu (ngoài phạm vi lần này)
+- Canvas đồ thị kéo thả (React Flow); node song song tách/nhập, node điều kiện rẽ nhánh, set-field, gọi API, chờ, quy trình con.
+- Webhook / outbox sự kiện ra ngoài; duyệt một chạm qua email hoặc push.
+- Lịch làm việc cho SLA (giờ hành chính, ngày nghỉ); `onTimeout` tự từ chối; leo thang lên quản lý trực tiếp.
+- Trả lại bước trước (hiện chỉ trả về người trình); người duyệt theo chức danh, theo giá trị trường, theo biểu thức.
+- Phạm vi theo pháp nhân / nhóm nhân viên (Conbase dùng công ty / chi nhánh / dự án).
+- QUORUM: một người từ chối là kết thúc instance (chưa có ngưỡng từ chối riêng).
+
+### Migration & rollback
+- `V093__workflow_design_alignment.sql`: cột `wf.WorkflowStep.ManagerLevel, QuorumCount, ConditionJson, ConditionText, AllowReturn, RequireCommentOnReject`; `wf.WorkflowInstance.SubjectSnapshotJson`; CHECK loại người duyệt (+`LINE_MANAGER`), mode (+`QUORUM`), cấp quản lý, quorum, JSON hợp lệ, hành động lịch sử (+`SKIP`). Không thêm bảng.
+- Rollback `database/rollback/V093__workflow_design_alignment.down.sql`: chặn (50093) khi đã có dữ liệu dùng tính năng mới. Đã thử trên bản sao: up chạy lại → down bị chặn → dọn dữ liệu → down → down chạy lại → up.
+
+### Kiểm tra
+- `WorkflowRulesTests` (unit: điều kiện, cấp quản lý, quorum), `WorkflowDesignTests` (integration: line manager + điều kiện + quorum với hai người duyệt đồng thời – một thắng; thiết kế sai bị từ chối; tương thích ngược + ghim phiên bản; mô phỏng không ghi dữ liệu; lọc hộp duyệt + duyệt hàng loạt có lỗi từng mục).
+- Vitest `workflowDesign.test.tsx`; E2E `web/e2e/workflow-hronline.e2e.cjs` (thiết kế, mô phỏng, hộp duyệt trên máy tính và điện thoại).

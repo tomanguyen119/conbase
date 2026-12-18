@@ -233,6 +233,12 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 - Rollback: `database/rollback/V091__export_security.down.sql` – **bị chặn (THROW 50091)** nếu còn dữ liệu trong 5 bảng; nếu không còn dữ liệu: xóa 5 bảng và cột `StepUpMethod`. Đã kiểm thử trên bản sao `Conbase_RB6` của `Conbase_A6`: chạy lại up → down bị chặn khi có dữ liệu → dọn dữ liệu → down → chạy lại down → up. Kiểm kê xuất tệp: rollback = hoàn nguyên commit; không có thay đổi dữ liệu.
 - Giới hạn: pipeline làm việc trên toàn bộ file trong bộ nhớ (tệp lưu trữ được đọc toàn bộ khi tải; IFC lớn tốn bộ nhớ tương ứng – `docs/27-export-inventory.md` §6); SYSTEM không thể đáp ứng yêu cầu MFA hay phê duyệt; phạm vi phê duyệt không gồm tên tệp; in bằng trình duyệt không đi qua pipeline; watermark không ngăn được chụp màn hình.
 
+### 1aa. Quy trình duyệt V093 (đối chiếu HrOnline v2 WORKFLOW_ARCHITECTURE.md)
+- Đã có: người duyệt quản lý cấp 1..5, mode QUORUM, điều kiện theo bước (danh sách trắng), tùy chọn trả lại / bắt buộc lý do từ chối, mô phỏng, hộp duyệt có SLA, bộ lọc và duyệt hàng loạt; chống tranh chấp khi duyệt đồng thời (xem `docs/19-construction-estimation.md` §18a).
+- Triển khai: `V093__workflow_design_alignment.sql` chạy lại được, chỉ thêm cột/CHECK (không thêm bảng); định nghĩa cũ giữ nguyên hành vi.
+- Rollback: `database/rollback/V093__workflow_design_alignment.down.sql` – **bị chặn (THROW 50093)** khi đã có bước `LINE_MANAGER`/`QUORUM`, điều kiện, tùy chọn khác mặc định, ảnh chụp dữ liệu hoặc lịch sử `SKIP`; đã thử trên bản sao.
+- Giới hạn: tối đa 10 điều kiện/bước, 50 giá trị/điều kiện, 50 task/lần duyệt hàng loạt; chưa có canvas kéo thả, node song song/rẽ nhánh, webhook, duyệt một chạm qua email, lịch làm việc cho SLA, trả lại bước trước; QUORUM: một từ chối kết thúc quy trình.
+
 ## 2. Rủi ro & biện pháp
 
 | Rủi ro | Mức | Biện pháp |

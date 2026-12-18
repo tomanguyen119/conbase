@@ -3,6 +3,7 @@ import type { ListParams, PagedResult } from '../types/api';
 import type {
   BranchDto, BranchInput, CompanyDto, CompanyInput, DefinitionDto, DefinitionInput, DelegationDto, DelegationInput, DepartmentDto, DepartmentInput,
   FiscalPeriodDto, HrEmployee, HrOnlineConfig, HrOnlineConfigInput, HrOnlineTestResult, SyncRun, UserPick,
+  ConditionField, SimulationDocument, SimulationRequest, SimulationResult,
 } from '../types/platform';
 
 export const orgApi = {
@@ -32,6 +33,10 @@ export const workflowConfigApi = {
   delegations: (p: ListParams & { box?: string; activeOnly?: boolean }) => http.get<PagedResult<DelegationDto>>('/api/workflow/delegations', p),
   delegate: (i: DelegationInput) => http.post<DelegationDto>('/api/workflow/delegations', i),
   cancelDelegation: (id: number) => http.post<DelegationDto>(`/api/workflow/delegations/${id}/cancel`),
+  // V093 – shared workflow-engine design: condition fields and simulation (wf.definition.manage)
+  conditionFields: (documentType: string) => http.get<ConditionField[]>('/api/workflow/condition-fields', { documentType }),
+  simulate: (r: SimulationRequest) => http.post<SimulationResult>('/api/workflow/simulate', r),
+  simulationDocuments: (documentType: string, search?: string) => http.get<SimulationDocument[]>('/api/workflow/simulate/documents', { documentType, search }),
 };
 
 export const hrOnlineApi = {

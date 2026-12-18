@@ -63,15 +63,19 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 ## Workflow – `/api/workflow`
 | Method | Đường dẫn | Quyền |
 |---|---|---|
-| GET / POST | `/definitions` | `wf.definition.manage` – lưu là tạo phiên bản mới; kiểm tra vai trò/người duyệt/vai trò leo thang thuộc tenant, leo thang cần SLA, phạm vi (công ty/chi nhánh/dự án) tồn tại |
+| GET / POST | `/definitions` | `wf.definition.manage` – lưu là tạo phiên bản mới; kiểm tra vai trò/người duyệt/vai trò leo thang thuộc tenant, leo thang cần SLA, phạm vi (công ty/chi nhánh/dự án) tồn tại. Bước (V093) có thêm `managerLevel` (1..5, bắt buộc với `LINE_MANAGER`), `quorumCount` (mode `QUORUM`, chỉ với `ROLE`), `conditions[] {field, operator: eq|ne|gt|ge|lt|le|in, values[]}` (chỉ trường trong `/condition-fields`), `allowReturn`, `requireCommentOnReject` (mặc định `true`) |
+| GET | `/condition-fields?documentType=` | `wf.definition.manage` – trường điều kiện được phép cho loại chứng từ |
+| POST | `/simulate` `{documentType, definitionId?, draft?, amount?, projectId?, branchId?, requesterUserId?, values?, documentId?}` | `wf.definition.manage`; chứng từ có sẵn cần thêm `wf.instance.view` hoặc xem được chứng từ (khác → 404). Chỉ đọc |
+| GET | `/simulate/documents?documentType=&search=` | `wf.definition.manage` – chứng từ để chọn khi mô phỏng |
 | POST | `/definitions/{id}/deactivate` | `wf.definition.manage` (`DEFINITION_INACTIVE`) |
 | GET | `/document-types` | đăng nhập |
 | GET | `/delegate-candidates?search=` | người dùng nội bộ – đồng nghiệp cùng công ty (chỉ tên + tên đăng nhập) |
 | GET | `/delegations?box=mine|all&activeOnly=` | `all` cần `wf.delegation.manage` |
 | POST | `/delegations` `{fromUserId?, toUserId, documentType?, startDate, endDate}` | của mình; thay người khác cần `wf.delegation.manage`; trùng thời gian → 409 `DELEGATION_OVERLAP`; tối đa 1 năm |
 | POST | `/delegations/{id}/cancel` | người ủy quyền hoặc `wf.delegation.manage` (người khác → 404) |
-| GET | `/tasks?box=inbox|done` | đăng nhập – nhiệm vụ của chính mình |
-| POST | `/tasks/{taskId}/act` | chỉ người được giao; `{action: APPROVE|REJECT|RETURN|DELEGATE, comment, delegateToUserId}`; người trình không thể duyệt |
+| GET | `/tasks?box=inbox|done&documentType=&overdue=` | đăng nhập – nhiệm vụ của chính mình; mỗi dòng có `allowReturn`, `allowDelegate`, `requireCommentOnReject` |
+| POST | `/tasks/bulk-act` `{action: APPROVE|REJECT, comment, taskIds[1..50]}` | như `/act` cho từng task, xử lý độc lập; trả `{succeeded, failed, items:[{taskId, ok, code, message, instanceStatus}]}`; `REJECT` bắt buộc lý do |
+| POST | `/tasks/{taskId}/act` | chỉ người được giao; `{action: APPROVE|REJECT|RETURN|DELEGATE, comment, delegateToUserId}`; người trình không thể duyệt; `RETURN` bị chặn khi bước tắt `allowReturn` (`RETURN_NOT_ALLOWED`); task đã được người khác xử lý → 409 `TASK_CLOSED` |
 | GET | `/instances/{id}` | người tham gia hoặc `wf.instance.view` |
 | POST | `/instances/{id}/cancel` | chỉ người trình |
 | GET | `/documents/{documentType}/{documentId}` | người tham gia, `wf.instance.view`, hoặc xem được chứng từ gốc (ngược lại trả `null`) |

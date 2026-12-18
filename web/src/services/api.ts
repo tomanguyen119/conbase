@@ -2,7 +2,7 @@ import { http } from './http';
 import type {
   AuditLogDto, BranchDto, DashboardSummary, DocumentDetail, DocumentListItem, InstanceDetail, ListParams, LookupItem, Me, NotificationItem,
   PagedResult, PartnerDetail, PartnerInput, PartnerListItem, PermissionDto, ProjectDetail, ProjectInput, ProjectListItem, RoleDetail, RoleDto,
-  TaskListItem, UserDetail, UserListItem,
+  TaskListItem, UserDetail, UserListItem, BulkActResult,
 } from '../types/api';
 import type { LoginResponse, SiteInfo } from '../types/security';
 import type { UserPick } from '../types/platform';
@@ -50,6 +50,9 @@ export const workflowApi = {
   instance: (id: number) => http.get<InstanceDetail>(`/api/workflow/instances/${id}`),
   forDocument: (type: string, id: number) => http.get<InstanceDetail | null>(`/api/workflow/documents/${type}/${id}`),
   cancel: (id: number, comment: string | null) => http.post<boolean>(`/api/workflow/instances/${id}/cancel`, { comment }),
+  /** V093: bulk APPROVE / REJECT (REJECT needs a comment); each task is decided independently. */
+  bulkAct: (taskIds: number[], action: 'APPROVE' | 'REJECT', comment: string | null) => http.post<BulkActResult>('/api/workflow/tasks/bulk-act', { taskIds, action, comment }),
+  documentTypes: () => http.get<string[]>('/api/workflow/document-types'),
 };
 
 export const documentApi = {

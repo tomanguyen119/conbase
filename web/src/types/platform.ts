@@ -24,8 +24,38 @@ export interface StepDto {
   approverUserId: number | null; approverUserName: string | null; minAmount: number | null; slaHours: number | null; allowDelegate: boolean; escalateToRoleId: number | null;
   /** V081: passed automatically when its approver already approved an earlier step of the same request. */
   skipIfApproved: boolean;
+  /** V093 (shared workflow-engine design): LINE_MANAGER level 1..5. */
+  managerLevel: number | null;
+  /** V093: QUORUM – how many approvers must approve. */
+  quorumCount: number | null;
+  /** V093: whitelisted conditions (AND); the step is skipped when one is false. */
+  conditions: StepCondition[];
+  conditionText: string | null;
+  allowReturn: boolean;
+  requireCommentOnReject: boolean;
 }
-export type StepInput = Omit<StepDto, 'id' | 'approverRoleName' | 'approverUserName'>;
+export type StepInput = Omit<StepDto, 'id' | 'approverRoleName' | 'approverUserName' | 'conditionText'>;
+/** Operators: eq, ne, gt, ge, lt, le, in. */
+export interface StepCondition { field: string; operator: string; values: string[] }
+export interface ConditionOption { value: string; label: string }
+/** type: number | project | department | enum */
+export interface ConditionField { field: string; label: string; type: string; options: ConditionOption[] | null }
+
+export interface SimulationRequest {
+  documentType: string; amount?: number | null; projectId?: number | null; branchId?: number | null; requesterUserId?: number | null; documentId?: number | null;
+  values?: Record<string, string | null>; definitionId?: number | null; draft?: DefinitionInput | null;
+}
+export interface SimulatedApprover { userId: number; fullName: string; onBehalfOfUserId: number | null; onBehalfOfName: string | null }
+/** status: ACTIVE | SKIPPED_AMOUNT | SKIPPED_CONDITION | MAY_AUTO_APPROVE | NO_APPROVER | QUORUM_UNREACHABLE */
+export interface SimulatedStep {
+  stepNo: number; stepName: string; status: string; reason: string | null; approverType: string; approvalMode: string; requiredApprovals: number;
+  slaHours: number | null; conditionText: string | null; approvers: SimulatedApprover[];
+}
+export interface SimulationResult {
+  definitionId: number | null; workflowCode: string; workflowName: string; versionNo: number | null; isDraft: boolean; requesterUserId: number; requesterName: string;
+  amount: number | null; projectId: number | null; subject: Record<string, string | null>; canSubmit: boolean; warnings: string[]; steps: SimulatedStep[];
+}
+export interface SimulationDocument { documentId: number; documentNo: string | null; title: string | null; amount: number | null; status: string; submittedAt: string }
 export interface DefinitionDto {
   id: number; workflowCode: string; workflowName: string; documentType: string; companyId: number | null; branchId: number | null; projectId: number | null;
   minAmount: number | null; maxAmount: number | null; priority: number; versionNo: number; isActive: boolean; steps: StepDto[];
