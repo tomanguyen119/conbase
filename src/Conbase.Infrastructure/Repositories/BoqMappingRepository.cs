@@ -191,7 +191,8 @@ public sealed class BoqMappingRepository(IDbSession db) : RepositoryBase(db), IB
                 UNION ALL
                 SELECT CASE WHEN b.BoqType = N'CONSTRUCTION' THEN N'BOQ_CONSTRUCTION' ELSE N'BOQ_COMMERCIAL' END, b.Id, b.BoqNo, b.BoqName, b.Status, b.TotalAmount,
                        COALESCE(b.UpdatedAt, b.CreatedAt), CONCAT(N'v', b.VersionNo)
-                FROM est.Boq b WHERE b.TenantId = @tenantId AND b.ProjectId = @projectId AND b.IsDeleted = 0 AND b.BoqType <> N'TENDER'
+                FROM est.Boq b WHERE b.TenantId = @tenantId AND b.ProjectId = @projectId AND b.IsDeleted = 0
+                  AND b.BoqType IN (N'CONTRACT', N'BASELINE', N'VARIATION', N'CONSTRUCTION')
                 UNION ALL
                 SELECT N'ESTIMATE', e.Id, e.EstimateNo, CONCAT(e.EstimateType, N' – ', b.BoqNo), e.Status, e.TotalAmount, COALESCE(e.ApprovedAt, e.UpdatedAt, e.CreatedAt),
                        CONCAT(N'v', e.VersionNo)

@@ -311,9 +311,11 @@ chi phí theo mẫu, xuất Excel (số khớp lần tính), khóa phiên bản;
 - **Thay đổi hành vi có chủ đích**: (R1) không lập dự toán trên BOQ nháp nếu không tính lại; ngân sách V064 sẽ lấy hao phí thật khi lần tính có `EstimateLine`.
 - **Không thuộc phạm vi**: mọi nghiệp vụ thi công thực tế liệt kê ở đầu tài liệu.
 
-## 11. Cần anh/chị quyết định trước giai đoạn 2
+## 11. Quyết định đã chốt (18/12/2026)
 
-1. Có bật loại hồ sơ **Tổng mức đầu tư** không (mặc định tắt)?
-2. Nguồn dữ liệu định mức / giá ban đầu: tệp công bố chính thức do doanh nghiệp cung cấp, hay tệp xuất từ phần mềm dự toán đang dùng (cần xác nhận quyền sử dụng)?
-3. PDF: dùng trang in HTML + “Lưu PDF” của trình duyệt (như hiện nay) – hay cần tạo PDF phía máy chủ (phải chọn thêm thư viện có giấy phép phù hợp)?
-4. Người xác nhận hiệu lực văn bản pháp lý (vai trò nào)?
+| # | Câu hỏi | Quyết định | Ảnh hưởng thiết kế |
+|---|---|---|---|
+| 1 | Hồ sơ Tổng mức đầu tư | **Mặc định tắt** | `INVESTMENT` có trong danh mục loại nhưng `IsEnabled = 0`; quản trị bật trong cấu hình loại hồ sơ. |
+| 2 | Dữ liệu định mức / giá ban đầu | **Lấy từ nguồn Nhà nước công bố** | Giai đoạn 3: nhập từ tệp công bố chính thức (bộ GOVERNMENT / LOCAL, giá GOV_PUBLISHED) gắn văn bản pháp lý; hệ thống không tự sinh dữ liệu. |
+| 3 | Xuất PDF | **Tạo PDF phía máy chủ** | Giai đoạn 5: PDFsharp/MigraDoc (giấy phép MIT) + phông chữ tiếng Việt giấy phép mở (SIL OFL) nhúng vào tệp; số liệu lấy từ lần tính đã lưu. |
+| 4 | Ai xác nhận hiệu lực văn bản | **Theo phân quyền + theo hiệu lực của văn bản** | Quyền riêng `est.legal.verify`; trạng thái hiệu lực tính theo ngày hiệu lực / hết hiệu lực / văn bản thay thế tại ngày lập hồ sơ (không chỉ dựa vào ô trạng thái nhập tay); dùng văn bản chưa / hết hiệu lực → cảnh báo, phải có lý do. |

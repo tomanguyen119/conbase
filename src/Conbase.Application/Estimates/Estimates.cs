@@ -21,15 +21,23 @@ public sealed record BoqListItem(long Id, string BoqNo, string BoqName, string B
 
 public sealed record BoqItemDto(long Id, long? ParentItemId, string ItemNo, string ItemType, string Description, string? Specification, long? UomId,
     string? UomCode, decimal Quantity, decimal UnitPrice, decimal Amount, long? MaterialId, string? MaterialCode, long? CostCodeId, string? CostCode, int SortOrder,
-    long? WbsItemId = null, string? WbsCode = null, string? WbsName = null);
+    long? WbsItemId = null, string? WbsCode = null, string? WbsName = null, string? WorkCode = null, string QuantitySource = "MANUAL", string? Note = null,
+    int TakeoffLines = 0);
 
+/// <summary>
+/// An estimate (lần tính) on a BOQ. <c>IsStale</c> (risk R1, V075): the BOQ content changed after the estimate was calculated – it cannot be approved and
+/// must be made again. Estimates made before V075 have no revision: they are stale when their direct cost differs from the BOQ total.
+/// </summary>
 public sealed record EstimateDto(long Id, string EstimateNo, string EstimateType, long? ProjectId, long? TenderPackageId, long BoqId, string BoqNo, int VersionNo,
     decimal DirectCost, decimal OverheadPct, decimal ProfitPct, decimal VatPct, decimal OverheadAmount, decimal ProfitAmount, decimal VatAmount,
-    decimal TotalAmount, DateTime? ApprovedAt, string Status, long? CreatedBy, string? CreatedByName, DateTime CreatedAt);
+    decimal TotalAmount, DateTime? ApprovedAt, string Status, long? CreatedBy, string? CreatedByName, DateTime CreatedAt, string? BoqStatus = null,
+    int? BoqContentRevision = null, bool IsStale = false);
 
 public sealed record BoqDetail(long Id, string BoqNo, string BoqName, string BoqType, long? ProjectId, string? ProjectCode, string? ProjectName,
     long? TenderPackageId, string? PackageCode, string? PackageName, long? SourceBoqId, int VersionNo, string CurrencyCode, decimal TotalAmount, bool IsLocked,
-    string Status, string RowVersion, long? CreatedBy, DateTime CreatedAt, IReadOnlyList<BoqItemDto> Items, IReadOnlyList<EstimateDto> Estimates);
+    string Status, string RowVersion, long? CreatedBy, DateTime CreatedAt, IReadOnlyList<BoqItemDto> Items, IReadOnlyList<EstimateDto> Estimates,
+    long? EstimateFileId = null, string? FileNo = null, string? FileName = null, string? FileType = null, string? VariantCode = null, string? VariantName = null,
+    string? RevisionNote = null, int QuantityDecimals = 3, int ContentRevision = 0);
 
 public sealed record BoqInput(string BoqName, string BoqType, long? ProjectId, long? TenderPackageId, string CurrencyCode);
 /// <summary>A BOQ line. <c>WbsItemId</c> (V066) links a line of a project BOQ – above all a CONSTRUCTION BOQ – to a WBS item of the same project.</summary>
@@ -47,8 +55,26 @@ public sealed record CostCodeDefaultsResult(int Added, int Skipped, IReadOnlyLis
 public sealed record EstimateInput(long BoqId, string EstimateType, decimal OverheadPct, decimal ProfitPct, decimal VatPct);
 
 public sealed record BoqHead(long Id, string BoqNo, string BoqType, long? ProjectId, long? TenderPackageId, int VersionNo, long CurrencyId, bool IsLocked,
-    string Status, long? CreatedBy, decimal TotalAmount);
-public sealed record BoqItemRow(long Id, long BoqId, long? ParentItemId, string ItemType);
+    string Status, long? CreatedBy, decimal TotalAmount, int ContentRevision, long? EstimateFileId, string? VariantCode, string? VariantName, int QuantityDecimals);
+public sealed record BoqItemRow(long Id, long BoqId, long? ParentItemId, string ItemType, string QuantitySource, decimal Quantity);
+/// <summary>Dossier / variant of a BOQ version (V075). Null for a BOQ outside any estimate dossier.</summary>
+public sealed record BoqLink(long EstimateFileId, string VariantCode, string? VariantName, string? RevisionNote, int QuantityDecimals);
+
+/// <summary>Everything item validation needs, loaded once per request (risk R5: no query per row).</summary>
+public sealed class BoqItemLookups
+{
+    /// <summary>Item number → id of the lines of the BOQ (kept current while a batch is applied).</summary>
+    public Dictionary<string, long> ItemNos { get; init; } = new(StringComparer.Ordinal);
+    /// <summary>Id → item type of the lines of the BOQ.</summary>
+    public Dictionary<long, string> ItemTypes { get; init; } = [];
+    public HashSet<long> Uoms { get; init; } = [];
+    public Dictionary<long, MaterialUom> Materials { get; init; } = [];
+    public HashSet<long> ActiveCostCodes { get; init; } = [];
+    /// <summary>WBS item id → status, for the WBS items of the project that were asked for.</summary>
+    public Dictionary<long, string> Wbs { get; init; } = [];
+    /// <summary>Id → parent id of the lines of the BOQ (loop check when a section moves).</summary>
+    public Dictionary<long, long?> Parents { get; init; } = [];
+}
 public sealed record MaterialUom(long BaseUomId, string Status);
 public sealed record EstimateRow(long Id, long BoqId, string Status, long? CreatedBy);
 
@@ -59,10 +85,16 @@ public interface IEstimateRepository
     Task<BoqDetail?> GetAsync(long tenantId, long companyId, long id);
     Task<bool> TenderInCompanyAsync(long tenantId, long companyId, long tenderId);
     Task<long?> FindCurrencyIdAsync(string code);
-    Task<long> InsertAsync(long tenantId, long companyId, string boqNo, int version, long? sourceBoqId, BoqInput input, long currencyId, long userId);
+    Task<long> InsertAsync(long tenantId, long companyId, string boqNo, int version, long? sourceBoqId, BoqInput input, long currencyId, long userId,
+        BoqLink? link = null);
     Task SetStatusAsync(long id, string status, bool? locked, long userId);
-    Task<long> CopyItemsAsync(long tenantId, long fromBoqId, long toBoqId, long userId);
+    /// <summary>Copies every line (tree, work code, quantity source, note) and its quantity takeoff. <paramref name="keepSource"/> false (variant copy):
+    /// the copies do not keep a link to the source lines, so the source draft stays freely editable.</summary>
+    Task<long> CopyItemsAsync(long tenantId, long fromBoqId, long toBoqId, long userId, bool keepSource = true);
+    /// <summary>Recomputes the BOQ total and bumps its content revision (an estimate made on an older revision is stale – risk R1).</summary>
     Task RecalculateAsync(long boqId);
+    /// <summary>Lookups for validating lines of <paramref name="boqId"/>: its item numbers, units, active cost codes, the given materials and WBS items.</summary>
+    Task<BoqItemLookups> LookupsAsync(long tenantId, long boqId, long? projectId, IEnumerable<long> materialIds, IEnumerable<long> wbsIds);
 
     Task<BoqItemRow?> GetItemAsync(long boqId, long itemId);
     Task<bool> ItemNoExistsAsync(long boqId, string itemNo, long? excludeId);
@@ -100,8 +132,10 @@ public interface IEstimateRepository
 public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit,
     INumberingService numbering, IClock clock)
 {
-    /// <summary>CONSTRUCTION (V066): the construction BOQ of a project (lines by WBS), separate from the commercial (contract) BOQ.</summary>
-    public static readonly string[] BoqTypes = ["TENDER", "CONTRACT", "BASELINE", "VARIATION", "CONSTRUCTION"];
+    /// <summary>CONSTRUCTION (V066): the construction BOQ of a project (lines by WBS), separate from the commercial (contract) BOQ.
+    /// DESIGN, INVESTMENT, SETTLEMENT (V075) exist only inside an estimate dossier.</summary>
+    public static readonly string[] BoqTypes = ["TENDER", "CONTRACT", "BASELINE", "VARIATION", "CONSTRUCTION", "DESIGN", "INVESTMENT", "SETTLEMENT"];
+    private static readonly string[] DossierOnlyTypes = ["DESIGN", "INVESTMENT", "SETTLEMENT"];
     private static readonly string[] ItemTypes = ["SECTION", "WORK", "MATERIAL", "LABOR", "EQUIPMENT", "PROVISIONAL"];
     private static readonly string[] CostElements = ["MATERIAL", "LABOR", "EQUIPMENT", "SUBCONTRACT", "OVERHEAD", "OTHER"];
 
@@ -126,6 +160,7 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
     public async Task<BoqDetail> CreateAsync(BoqInput input)
     {
         if (!BoqTypes.Contains(input.BoqType)) throw ValidationException.For("boqType", "Loại BOQ không hợp lệ.");
+        if (DossierOnlyTypes.Contains(input.BoqType)) throw ValidationException.For("boqType", "Loại này chỉ lập trong hồ sơ dự toán.");
         if (input.ProjectId is null == input.TenderPackageId is null) throw ValidationException.For("projectId", "BOQ thuộc đúng một dự án hoặc một gói thầu.");
         await EnsureOwnerAccessAsync(input.ProjectId, input.TenderPackageId, Permissions.Estimate.BoqManage);
         if (input.BoqType == "TENDER" && input.TenderPackageId is null) throw ValidationException.For("boqType", "BOQ dự thầu phải gắn với gói thầu.");
@@ -145,7 +180,7 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
     public async Task<BoqDetail> AddItemAsync(long boqId, BoqItemInput input)
     {
         var head = await EditableAsync(boqId);
-        var clean = await ValidateItemAsync(head, input, null);
+        var clean = ValidateItem(head, input, null, await LookupsAsync(head, [input]));
         await db.InTransactionAsync(async () =>
         {
             var id = await repo.InsertItemAsync(me.TenantId, boqId, clean, me.UserId);
@@ -171,21 +206,30 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
         if (rows.Count == 0) throw ValidationException.For("rows", "Không có dòng hợp lệ để nhập.");
         if (rows.Count > 5000) throw ValidationException.For("rows", "Tối đa 5.000 dòng mỗi lần nhập.");
         var sections = 0;
+        // Lookups are read once (R5): item numbers, units, cost codes, the materials and WBS items the rows refer to. New rows are added to them as they go.
+        var lookups = await LookupsAsync(head, rows);
         await db.InTransactionAsync(async () =>
         {
             long? parent = null;
             var order = 0;
+            var index = 0;
             foreach (var r in rows)
             {
+                index++;
                 var itemNo = (r.ItemNo ?? "").Trim();
-                if (itemNo.Length > 0 && await repo.ItemNoExistsAsync(boqId, itemNo, null))
+                if (itemNo.Length > 0 && lookups.ItemNos.ContainsKey(itemNo))
                 {
                     var n = 2;
-                    while (await repo.ItemNoExistsAsync(boqId, $"{itemNo}-{n}", null)) n++;
+                    while (lookups.ItemNos.ContainsKey($"{itemNo}-{n}")) n++;
                     itemNo = $"{itemNo}-{n}";
                 }
-                var clean = await ValidateItemAsync(head, r with { ItemNo = itemNo, ParentItemId = r.ItemType == "SECTION" ? null : parent, SortOrder = ++order }, null);
+                BoqItemInput clean;
+                try { clean = ValidateItem(head, r with { ItemNo = itemNo, ParentItemId = r.ItemType == "SECTION" ? null : parent, SortOrder = ++order }, null, lookups); }
+                catch (ValidationException ex) { throw RowError(index, ex); }
                 var id = await repo.InsertItemAsync(me.TenantId, boqId, clean, me.UserId);
+                lookups.ItemNos[clean.ItemNo] = id;
+                lookups.ItemTypes[id] = clean.ItemType;
+                lookups.Parents[id] = clean.ParentItemId;
                 if (clean.ItemType == "SECTION") { parent = id; sections++; }
             }
             await repo.RecalculateAsync(boqId);
@@ -198,7 +242,11 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
     {
         var head = await EditableAsync(boqId);
         var item = await repo.GetItemAsync(boqId, itemId) ?? throw new NotFoundException("Dòng BOQ", itemId);
-        var clean = await ValidateItemAsync(head, input, itemId);
+        var clean = ValidateItem(head, input, itemId, await LookupsAsync(head, [input]));
+        if (item.QuantitySource == "TAKEOFF" && clean.ItemType != "SECTION" && clean.Quantity != item.Quantity)
+            throw new BusinessRuleException("QUANTITY_FROM_TAKEOFF", "Khối lượng dòng này lấy từ diễn giải khối lượng – sửa ở bảng diễn giải.");
+        if (item.QuantitySource == "TAKEOFF" && clean.ItemType == "SECTION")
+            throw new BusinessRuleException("QUANTITY_FROM_TAKEOFF", "Dòng có diễn giải khối lượng – xóa diễn giải trước khi đổi thành hạng mục.");
         if (item.ItemType == "SECTION" && clean.ItemType != "SECTION" && await repo.ItemHasChildrenOrUsageAsync(itemId))
             throw new BusinessRuleException("SECTION_HAS_CHILDREN", "Hạng mục đang chứa dòng con – không đổi loại được.");
         await db.InTransactionAsync(async () =>
@@ -254,7 +302,9 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
     }
 
     /// <summary>A new version copies every line (keeping the tree) and supersedes the previous one, which stays readable.</summary>
-    public async Task<BoqDetail> NewVersionAsync(long boqId, string? boqType)
+    /// <remarks>A version of an estimate dossier (V075) stays in its dossier and variant, keeps its type and copies the quantity takeoff too;
+    /// <paramref name="revisionNote"/> says why the version was made.</remarks>
+    public async Task<BoqDetail> NewVersionAsync(long boqId, string? boqType, string? revisionNote = null)
     {
         var head = await AccessAsync(boqId, Permissions.Estimate.BoqManage);
         if (head.Status is not (BoqStatus.Approved or BoqStatus.Locked)) throw new BusinessRuleException("INVALID_STATUS", "Chỉ tạo phiên bản mới từ BOQ đã duyệt/khóa.");
@@ -262,15 +312,21 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
         if (!BoqTypes.Contains(type)) throw ValidationException.For("boqType", "Loại BOQ không hợp lệ.");
         if ((type == "CONSTRUCTION") != (head.BoqType == "CONSTRUCTION"))
             throw ValidationException.For("boqType", "BOQ thi công và BOQ thương mại là hai cấu trúc riêng – không đổi loại giữa hai cấu trúc.");
+        if (head.EstimateFileId is not null && type != head.BoqType)
+            throw ValidationException.For("boqType", "Phiên bản trong hồ sơ dự toán giữ nguyên loại của hồ sơ.");
+        if (head.EstimateFileId is null && type != head.BoqType && DossierOnlyTypes.Contains(type))
+            throw ValidationException.For("boqType", "Loại này chỉ lập trong hồ sơ dự toán.");
+        var note = AdminService.Optional(revisionNote, "revisionNote", 1000);
         var detail = (await repo.GetAsync(me.TenantId, me.CompanyId, boqId))!;
+        var link = head.EstimateFileId is { } fileId ? new BoqLink(fileId, head.VariantCode!, head.VariantName, note, head.QuantityDecimals) : null;
         var id = await db.InTransactionAsync(async () =>
         {
             var newId = await repo.InsertAsync(me.TenantId, me.CompanyId, head.BoqNo, head.VersionNo + 1, head.Id,
-                new BoqInput(detail.BoqName, type, head.ProjectId, head.TenderPackageId, detail.CurrencyCode), head.CurrencyId, me.UserId);
+                new BoqInput(detail.BoqName, type, head.ProjectId, head.TenderPackageId, detail.CurrencyCode), head.CurrencyId, me.UserId, link);
             var copied = await repo.CopyItemsAsync(me.TenantId, head.Id, newId, me.UserId);
             await repo.RecalculateAsync(newId);
             await repo.SetStatusAsync(head.Id, BoqStatus.Superseded, null, me.UserId);
-            await audit.WriteAsync("NEW_VERSION", "est.Boq", newId, new { from = head.Id, head.VersionNo }, new { version = head.VersionNo + 1, copied, type });
+            await audit.WriteAsync("NEW_VERSION", "est.Boq", newId, new { from = head.Id, head.VersionNo }, new { version = head.VersionNo + 1, copied, type, note });
             return newId;
         });
         return (await repo.GetAsync(me.TenantId, me.CompanyId, id))!;
@@ -450,6 +506,7 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
         await authz.EnsurePermissionAsync(Permissions.Estimate.Manage);
         var head = await AccessAsync(input.BoqId, Permissions.Estimate.BoqView);
         if (head.Status == BoqStatus.Superseded) throw new BusinessRuleException("BOQ_SUPERSEDED", "BOQ đã có phiên bản mới hơn.");
+        // R1: the estimate records the content revision it was calculated on; a later change of the BOQ makes it stale (cannot be approved).
         if (input.EstimateType is not ("TENDER" or "BUDGET" or "REVISED")) throw ValidationException.For("estimateType", "Loại dự toán không hợp lệ.");
         foreach (var (f, v) in new[] { ("overheadPct", input.OverheadPct), ("profitPct", input.ProfitPct), ("vatPct", input.VatPct) })
             if (v is < 0 or > 100) throw ValidationException.For(f, "Tỷ lệ từ 0 đến 100%.");
@@ -464,6 +521,7 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
         return (await repo.GetEstimateDtoAsync(me.TenantId, id))!;
     }
 
+    /// <summary>Approve / reject an estimate. Approval (R1) needs the BOQ approved or locked and unchanged since the estimate was calculated.</summary>
     public async Task<EstimateDto> DecideEstimateAsync(long id, bool approve)
     {
         await authz.EnsurePermissionAsync(Permissions.Estimate.Approve);
@@ -471,6 +529,14 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
         _ = await AccessAsync(e.BoqId, Permissions.Estimate.BoqView);
         if (e.Status != "DRAFT") throw new BusinessRuleException("INVALID_STATUS", "Dự toán đã được xử lý.");
         if (e.CreatedBy == me.UserId) throw new ForbiddenException("Người lập dự toán không được tự phê duyệt.");
+        if (approve)
+        {
+            var dto = (await repo.GetEstimateDtoAsync(me.TenantId, id))!;
+            if (dto.IsStale)
+                throw new BusinessRuleException("ESTIMATE_STALE", "BOQ đã thay đổi sau khi lập dự toán này – số liệu không còn khớp. Hãy lập lại dự toán trên BOQ hiện tại.");
+            if (dto.BoqStatus is not (BoqStatus.Approved or BoqStatus.Locked))
+                throw new BusinessRuleException("BOQ_NOT_APPROVED", "BOQ chưa được duyệt – duyệt BOQ trước khi duyệt dự toán.");
+        }
         var status = approve ? "APPROVED" : "REJECTED";
         await db.InTransactionAsync(async () =>
         {
@@ -481,7 +547,8 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
     }
 
     // ------------------------------------------------------------ helpers
-    private async Task EnsureOwnerAccessAsync(long? projectId, long? tenderId, string permission)
+    /// <summary>Project scope (project BOQ / dossier) or tender access within the company (tender BOQ / dossier) for <paramref name="permission"/>.</summary>
+    public async Task EnsureOwnerAccessAsync(long? projectId, long? tenderId, string permission)
     {
         if (projectId is { } p) await authz.EnsureProjectAccessAsync(p, permission);
         else
@@ -508,7 +575,23 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
         return head;
     }
 
-    private async Task<BoqItemInput> ValidateItemAsync(BoqHead head, BoqItemInput i, long? itemId)
+    /// <summary>Lookups for validating <paramref name="rows"/> of the BOQ – one round trip whatever the number of rows.</summary>
+    public Task<BoqItemLookups> LookupsAsync(BoqHead head, IEnumerable<BoqItemInput> rows)
+    {
+        var list = rows as IReadOnlyCollection<BoqItemInput> ?? rows.ToList();
+        return repo.LookupsAsync(me.TenantId, head.Id, head.ProjectId, list.Where(r => r.MaterialId is not null).Select(r => r.MaterialId!.Value).Distinct(),
+            list.Where(r => r.WbsItemId is not null).Select(r => r.WbsItemId!.Value).Distinct());
+    }
+
+    /// <summary>A validation error of row <paramref name="row"/> (1-based) of a list: the message names the row, the field key is prefixed with it.</summary>
+    public static ValidationException RowError(int row, ValidationException ex) =>
+        new($"Dòng {row}: {ex.Message}", ex.Details?.ToDictionary(d => $"rows[{row - 1}].{d.Key}", d => d.Value.Select(m => $"Dòng {row}: {m}").ToArray()));
+
+    /// <summary>
+    /// Validates and normalises a line against preloaded lookups (no query). <paramref name="itemId"/> is the line being edited (null for a new line).
+    /// The lookups must hold every line of the BOQ as it will be after the change (item numbers, types and parents).
+    /// </summary>
+    public static BoqItemInput ValidateItem(BoqHead head, BoqItemInput i, long? itemId, BoqItemLookups lk)
     {
         if (!ItemTypes.Contains(i.ItemType)) throw ValidationException.For("itemType", "Loại dòng không hợp lệ.");
         var itemNo = AdminService.Required(i.ItemNo, "itemNo", 50);
@@ -517,31 +600,47 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
             ItemNo = itemNo, Description = AdminService.Required(i.Description, "description", 1000),
             Specification = AdminService.Optional(i.Specification, "specification", 2000),
         };
-        if (await repo.ItemNoExistsAsync(head.Id, itemNo, itemId)) throw ValidationException.For("itemNo", "Số hiệu dòng đã tồn tại trong BOQ.");
+        if (clean.SortOrder is < 0 or > 100_000_000) throw ValidationException.For("sortOrder", "Thứ tự không hợp lệ.");
+        if (lk.ItemNos.TryGetValue(itemNo, out var sameNo) && sameNo != itemId) throw ValidationException.For("itemNo", $"Số hiệu dòng {itemNo} đã tồn tại trong BOQ.");
         if (clean.ParentItemId is { } parentId)
         {
             if (parentId == itemId) throw ValidationException.For("parentItemId", "Dòng không thể là cha của chính nó.");
-            var parent = await repo.GetItemAsync(head.Id, parentId) ?? throw ValidationException.For("parentItemId", "Hạng mục cha không thuộc BOQ.");
-            if (parent.ItemType != "SECTION") throw ValidationException.For("parentItemId", "Dòng cha phải là hạng mục (SECTION).");
+            if (!lk.ItemTypes.TryGetValue(parentId, out var parentType)) throw ValidationException.For("parentItemId", "Hạng mục cha không thuộc BOQ.");
+            if (parentType != "SECTION") throw ValidationException.For("parentItemId", "Dòng cha phải là hạng mục (SECTION).");
+            if (itemId is { } self)
+            {
+                // moving a section under one of its own descendants would make a loop
+                long? up = parentId;
+                for (var guard = 0; up is { } u && guard < 1000; guard++)
+                {
+                    if (u == self) throw ValidationException.For("parentItemId", "Không chuyển hạng mục vào bên trong chính nó.");
+                    up = lk.Parents.TryGetValue(u, out var next) ? next : null;
+                }
+            }
         }
         if (clean.WbsItemId is { } wbsId)
         {
-            if (head.ProjectId is not { } projectId) throw ValidationException.For("wbsItemId", "Chỉ BOQ của dự án mới gắn được hạng mục WBS.");
-            var st = await repo.WbsStatusAsync(me.TenantId, projectId, wbsId) ?? throw ValidationException.For("wbsItemId", "Hạng mục WBS không thuộc dự án.");
+            if (head.ProjectId is null) throw ValidationException.For("wbsItemId", "Chỉ BOQ của dự án mới gắn được hạng mục WBS.");
+            if (!lk.Wbs.TryGetValue(wbsId, out var st)) throw ValidationException.For("wbsItemId", "Hạng mục WBS không thuộc dự án.");
             if (st != "ACTIVE") throw ValidationException.For("wbsItemId", "Hạng mục WBS đã ngừng sử dụng.");
         }
         if (clean.ItemType == "SECTION")
             return clean with { UomId = null, Quantity = 0, UnitPrice = 0, MaterialId = null };
         if (clean.Quantity < 0) throw ValidationException.For("quantity", "Khối lượng không được âm.");
         if (clean.UnitPrice < 0) throw ValidationException.For("unitPrice", "Đơn giá không được âm.");
+        if (clean.Quantity > 9_999_999_999_999m) throw ValidationException.For("quantity", "Khối lượng quá lớn.");
+        if (clean.UnitPrice > 999_999_999_999_999m) throw ValidationException.For("unitPrice", "Đơn giá quá lớn.");
+        if (clean.Quantity != Math.Round(clean.Quantity, 6)) throw ValidationException.For("quantity", "Khối lượng tối đa 6 chữ số thập phân.");
+        if (clean.UnitPrice != Math.Round(clean.UnitPrice, 4)) throw ValidationException.For("unitPrice", "Đơn giá tối đa 4 chữ số thập phân.");
+        if (clean.Quantity * clean.UnitPrice > 999_999_999_999_999m) throw ValidationException.For("unitPrice", "Thành tiền quá lớn.");
         if (clean.MaterialId is { } mid)
         {
-            var m = await repo.MaterialAsync(me.TenantId, mid) ?? throw ValidationException.For("materialId", "Vật tư không tồn tại.");
+            if (!lk.Materials.TryGetValue(mid, out var m)) throw ValidationException.For("materialId", "Vật tư không tồn tại.");
             if (m.Status != MaterialStatus.Active) throw ValidationException.For("materialId", "Vật tư chưa được kích hoạt.");
             clean = clean with { UomId = clean.UomId ?? m.BaseUomId };
         }
-        if (clean.UomId is not { } u || !await repo.UomUsableAsync(me.TenantId, u)) throw ValidationException.For("uomId", "Đơn vị tính không hợp lệ.");
-        if (clean.CostCodeId is { } cc && !await repo.CostCodeExistsAsync(me.TenantId, cc)) throw ValidationException.For("costCodeId", "Mã chi phí không hợp lệ.");
+        if (clean.UomId is not { } u2 || !lk.Uoms.Contains(u2)) throw ValidationException.For("uomId", "Đơn vị tính không hợp lệ.");
+        if (clean.CostCodeId is { } cc && !lk.ActiveCostCodes.Contains(cc)) throw ValidationException.For("costCodeId", "Mã chi phí không hợp lệ.");
         return clean;
     }
 }

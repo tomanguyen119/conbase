@@ -57,7 +57,7 @@ public sealed class BoqsController(EstimateService svc) : ApiControllerBase
     [HttpDelete("{id:long}/items/{itemId:long}")] public async Task<ActionResult<ApiResponse<BoqDetail>>> RemoveItem(long id, long itemId) => Ok(await svc.RemoveItemAsync(id, itemId));
     [HttpPost("{id:long}/approve")] public async Task<ActionResult<ApiResponse<BoqDetail>>> Approve(long id) => Ok(await svc.ApproveAsync(id));
     [HttpPost("{id:long}/lock")] public async Task<ActionResult<ApiResponse<BoqDetail>>> Lock(long id) => Ok(await svc.LockAsync(id));
-    [HttpPost("{id:long}/versions")] public async Task<ActionResult<ApiResponse<BoqDetail>>> NewVersion(long id, [FromBody] NewVersionInput? input) => Ok(await svc.NewVersionAsync(id, input?.BoqType));
+    [HttpPost("{id:long}/versions")] public async Task<ActionResult<ApiResponse<BoqDetail>>> NewVersion(long id, [FromBody] NewVersionInput? input) => Ok(await svc.NewVersionAsync(id, input?.BoqType, input?.RevisionNote));
     [HttpGet("cost-codes")] public async Task<ActionResult<ApiResponse<IReadOnlyList<CostCodeDto>>>> CostCodes() => Ok(await svc.CostCodesAsync());
     [HttpPost("cost-codes")] public async Task<ActionResult<ApiResponse<CostCodeDto>>> CreateCostCode(CostCodeInput input) => Created(await svc.CreateCostCodeAsync(input));
     [HttpPut("cost-codes/{codeId:long}")] public async Task<ActionResult<ApiResponse<CostCodeDto>>> UpdateCostCode(long codeId, CostCodeInput input) => Ok(await svc.UpdateCostCodeAsync(codeId, input));
@@ -65,7 +65,7 @@ public sealed class BoqsController(EstimateService svc) : ApiControllerBase
     [HttpDelete("cost-codes/{codeId:long}")] public async Task<ActionResult<ApiResponse<bool>>> DeleteCostCode(long codeId) { await svc.DeleteCostCodeAsync(codeId); return Ok(true); }
     [HttpPost("cost-codes/defaults")] public async Task<ActionResult<ApiResponse<CostCodeDefaultsResult>>> LoadDefaultCostCodes() => Ok(await svc.LoadDefaultCostCodesAsync());
 
-    public sealed record NewVersionInput(string? BoqType);
+    public sealed record NewVersionInput(string? BoqType, string? RevisionNote = null);
 }
 
 [Route("api/estimates")]

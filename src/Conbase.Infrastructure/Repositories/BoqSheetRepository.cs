@@ -1,0 +1,160 @@
+using System.Text.Json;
+using Conbase.Application.Abstractions;
+using Conbase.Application.Estimates;
+using Conbase.Infrastructure.Data;
+
+namespace Conbase.Infrastructure.Repositories;
+
+/// <summary>Estimate sheet data access. Id lists travel as JSON (OPENJSON) so batches of thousands of lines stay one statement each.</summary>
+public sealed class BoqSheetRepository(IDbSession db) : RepositoryBase(db), IBoqSheetRepository
+{
+    private const string RowSelect = """
+        SELECT i.Id, i.ParentItemId, i.ItemNo, i.ItemType, i.WorkCode, i.Description, i.Specification, i.UomId, u.UomCode, i.Quantity, i.UnitPrice, i.Amount,
+               i.QuantitySource, i.MaterialId, m.MaterialCode, i.CostCodeId, cc.CostCode, i.WbsItemId, w.WbsCode, i.SortOrder, i.Note,
+               (SELECT COUNT(*) FROM est.TakeoffLine tl WHERE tl.BoqItemId = i.Id) AS TakeoffLines
+        FROM est.BoqItem i LEFT JOIN mat.Uom u ON u.Id = i.UomId LEFT JOIN mat.Material m ON m.Id = i.MaterialId LEFT JOIN est.CostCode cc ON cc.Id = i.CostCodeId
+        LEFT JOIN prj.WbsItem w ON w.Id = i.WbsItemId
+        """;
+
+    private static string Json(IEnumerable<long> ids) => JsonSerializer.Serialize(ids.Distinct().ToArray());
+
+    public Task<BoqSheetHead?> HeadAsync(long boqId) =>
+        FirstAsync<BoqSheetHead?>("""
+            SELECT b.Id, b.BoqNo, b.BoqName, b.BoqType, b.VersionNo, b.Status, b.IsLocked, b.ContentRevision, CAST(b.QuantityDecimals AS int) AS QuantityDecimals,
+                   b.TotalAmount, cu.CurrencyCode, b.EstimateFileId, b.VariantCode
+            FROM est.Boq b JOIN core.Currency cu ON cu.Id = b.CurrencyId WHERE b.Id = @boqId
+            """, new { boqId });
+
+    public async Task<(int Total, IReadOnlyList<BoqSheetRow> Rows)> RowsAsync(long boqId, int offset, int limit)
+    {
+        var total = await ScalarAsync<int>("SELECT COUNT(*) FROM est.BoqItem WHERE BoqId = @boqId", new { boqId });
+        var rows = await QueryAsync<BoqSheetRow>($"""
+            {RowSelect} WHERE i.BoqId = @boqId ORDER BY i.SortOrder, i.ItemNo, i.Id OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY
+            """, new { boqId, offset, limit });
+        return (total, rows.ToList());
+    }
+
+    public async Task<IReadOnlyList<BoqSheetRow>> RowsByIdsAsync(long boqId, IReadOnlyCollection<long> ids)
+    {
+        if (ids.Count == 0) return [];
+        return (await QueryAsync<BoqSheetRow>($"""
+            {RowSelect} JOIN OPENJSON(@ids) j ON CAST(j.value AS bigint) = i.Id WHERE i.BoqId = @boqId ORDER BY i.SortOrder, i.ItemNo, i.Id
+            """, new { boqId, ids = Json(ids) })).ToList();
+    }
+
+    public Task<int?> LockDraftAsync(long boqId) =>
+        FirstAsync<int?>("""
+            SELECT ContentRevision FROM est.Boq WITH (UPDLOCK, ROWLOCK)
+            WHERE Id = @boqId AND Status = N'DRAFT' AND IsLocked = 0 AND IsDeleted = 0
+            """, new { boqId });
+
+    /// <summary>
+    /// Every table with a foreign key to est.BoqItem (from sys.foreign_keys, so later tables are covered) except the line's own takeoff, which is deleted with it,
+    /// and the parent link (children are checked by the caller); copies in another BOQ (SourceItemId) count as a use.
+    /// </summary>
+    public async Task<IReadOnlyList<long>> ItemsInUseAsync(IReadOnlyCollection<long> ids)
+    {
+        if (ids.Count == 0) return [];
+        const string sql = """
+            DECLARE @q nvarchar(max);
+            SELECT @q = STRING_AGG(CAST(N'SELECT ' + QUOTENAME(c.name) + N' AS Id FROM ' + QUOTENAME(s.name) + N'.' + QUOTENAME(t.name)
+                    + N' WHERE ' + QUOTENAME(c.name) + N' IN (SELECT CAST(value AS bigint) FROM OPENJSON(@ids))' AS nvarchar(max)), N' UNION ')
+            FROM sys.foreign_key_columns fkc
+            JOIN sys.tables t ON t.object_id = fkc.parent_object_id
+            JOIN sys.schemas s ON s.schema_id = t.schema_id
+            JOIN sys.columns c ON c.object_id = fkc.parent_object_id AND c.column_id = fkc.parent_column_id
+            WHERE fkc.referenced_object_id = OBJECT_ID(N'est.BoqItem')
+              AND NOT (t.object_id = OBJECT_ID(N'est.TakeoffLine'))
+              AND NOT (t.object_id = OBJECT_ID(N'est.BoqItem') AND c.name = N'ParentItemId');
+            IF @q IS NULL SELECT CAST(0 AS bigint) AS Id WHERE 1 = 0;
+            ELSE EXEC sp_executesql @q, N'@ids nvarchar(max)', @ids = @ids;
+            """;
+        return (await QueryAsync<long>(sql, new { ids = Json(ids) })).Distinct().ToList();
+    }
+
+    public Task DeleteItemsAsync(long boqId, IReadOnlyCollection<long> ids) =>
+        ExecAsync("""
+            DECLARE @set TABLE (Id bigint PRIMARY KEY);
+            INSERT @set SELECT DISTINCT CAST(value AS bigint) FROM OPENJSON(@ids);
+            DELETE t FROM est.TakeoffLine t JOIN @set s ON s.Id = t.BoqItemId;
+            UPDATE i SET ParentItemId = NULL FROM est.BoqItem i JOIN @set s ON s.Id = i.Id WHERE i.BoqId = @boqId;
+            DELETE i FROM est.BoqItem i JOIN @set s ON s.Id = i.Id WHERE i.BoqId = @boqId;
+            """, new { boqId, ids = Json(ids) });
+
+    public Task TemporaryItemNosAsync(long boqId, IReadOnlyCollection<long> ids) =>
+        ExecAsync("""
+            UPDATE i SET ItemNo = CONCAT(N'~tmp~', i.Id) FROM est.BoqItem i JOIN OPENJSON(@ids) j ON CAST(j.value AS bigint) = i.Id WHERE i.BoqId = @boqId
+            """, new { boqId, ids = Json(ids) });
+
+    public Task<long> InsertItemAsync(long tenantId, long boqId, BoqItemInput i, string? workCode, string? note, long userId) =>
+        ScalarAsync<long>("""
+            INSERT est.BoqItem(TenantId, BoqId, ParentItemId, ItemNo, ItemType, Description, Specification, UomId, Quantity, UnitPrice, MaterialId, CostCodeId, SortOrder,
+                WbsItemId, WorkCode, Note, CreatedBy)
+            OUTPUT inserted.Id
+            VALUES (@tenantId, @boqId, @ParentItemId, @ItemNo, @ItemType, @Description, @Specification, @UomId, @Quantity, @UnitPrice, @MaterialId, @CostCodeId, @SortOrder,
+                @WbsItemId, @workCode, @note, @userId)
+            """, new { tenantId, boqId, i.ParentItemId, i.ItemNo, i.ItemType, i.Description, i.Specification, i.UomId, i.Quantity, i.UnitPrice, i.MaterialId, i.CostCodeId,
+                i.SortOrder, i.WbsItemId, workCode, note, userId });
+
+    public Task UpdateItemAsync(long boqId, long itemId, BoqItemInput i, string? workCode, string? note, long userId) =>
+        ExecAsync("""
+            UPDATE est.BoqItem SET ParentItemId = @ParentItemId, ItemNo = @ItemNo, ItemType = @ItemType, Description = @Description, Specification = @Specification,
+                UomId = @UomId, Quantity = @Quantity, UnitPrice = @UnitPrice, MaterialId = @MaterialId, CostCodeId = @CostCodeId, SortOrder = @SortOrder,
+                WbsItemId = @WbsItemId, WorkCode = @workCode, Note = @note, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            WHERE Id = @itemId AND BoqId = @boqId
+            """, new { boqId, itemId, i.ParentItemId, i.ItemNo, i.ItemType, i.Description, i.Specification, i.UomId, i.Quantity, i.UnitPrice, i.MaterialId, i.CostCodeId,
+                i.SortOrder, i.WbsItemId, workCode, note, userId });
+
+    private const string TakeoffSelect = """
+        SELECT Id, SortOrder, Description, Formula, D1, D2, D3, [Count], Result, IsDeduction, Floor, Zone, SubZone, ComponentType, DrawingRef, Note
+        FROM est.TakeoffLine
+        """;
+
+    public async Task<IReadOnlyList<TakeoffLineDto>> TakeoffAsync(long itemId) =>
+        (await QueryAsync<TakeoffLineDto>($"{TakeoffSelect} WHERE BoqItemId = @itemId ORDER BY SortOrder, Id", new { itemId })).ToList();
+
+    private sealed record TakeoffWithItem(long BoqItemId, long Id, int SortOrder, string? Description, string? Formula, decimal? D1, decimal? D2, decimal? D3,
+        decimal? Count, decimal Result, bool IsDeduction, string? Floor, string? Zone, string? SubZone, string? ComponentType, string? DrawingRef, string? Note);
+
+    public async Task<IReadOnlyList<(long BoqItemId, TakeoffLineDto Line)>> AllTakeoffAsync(long boqId) =>
+        (await QueryAsync<TakeoffWithItem>("""
+            SELECT t.BoqItemId, t.Id, t.SortOrder, t.Description, t.Formula, t.D1, t.D2, t.D3, t.[Count], t.Result, t.IsDeduction, t.Floor, t.Zone, t.SubZone,
+                   t.ComponentType, t.DrawingRef, t.Note
+            FROM est.TakeoffLine t JOIN est.BoqItem i ON i.Id = t.BoqItemId WHERE i.BoqId = @boqId ORDER BY t.BoqItemId, t.SortOrder, t.Id
+            """, new { boqId }))
+        .Select(t => (t.BoqItemId, new TakeoffLineDto(t.Id, t.SortOrder, t.Description, t.Formula, t.D1, t.D2, t.D3, t.Count, t.Result, t.IsDeduction, t.Floor,
+            t.Zone, t.SubZone, t.ComponentType, t.DrawingRef, t.Note))).ToList();
+
+    public async Task ReplaceTakeoffAsync(long tenantId, long itemId, IReadOnlyList<(TakeoffLineInput Line, decimal Result)> lines, long userId)
+    {
+        await ExecAsync("DELETE FROM est.TakeoffLine WHERE BoqItemId = @itemId", new { itemId });
+        if (lines.Count == 0) return;
+        var payload = JsonSerializer.Serialize(lines.Select((x, i) => new
+        {
+            sort = (i + 1) * 10, x.Line.Description, x.Line.Formula, x.Line.D1, x.Line.D2, x.Line.D3, x.Line.Count, x.Result, x.Line.IsDeduction, x.Line.Floor,
+            x.Line.Zone, x.Line.SubZone, x.Line.ComponentType, x.Line.DrawingRef, x.Line.Note,
+        }));
+        await ExecAsync("""
+            INSERT est.TakeoffLine(TenantId, BoqItemId, SortOrder, Description, Formula, D1, D2, D3, [Count], Result, IsDeduction, Floor, Zone, SubZone, ComponentType,
+                DrawingRef, Note, CreatedBy)
+            SELECT @tenantId, @itemId, j.sort, j.Description, j.Formula, j.D1, j.D2, j.D3, j.[Count], j.Result, j.IsDeduction, j.Floor, j.Zone, j.SubZone, j.ComponentType,
+                j.DrawingRef, j.Note, @userId
+            FROM OPENJSON(@payload) WITH (
+                sort int '$.sort', Description nvarchar(500) '$.Description', Formula nvarchar(500) '$.Formula', D1 decimal(19,6) '$.D1', D2 decimal(19,6) '$.D2',
+                D3 decimal(19,6) '$.D3', [Count] decimal(19,6) '$.Count', Result decimal(19,6) '$.Result', IsDeduction bit '$.IsDeduction',
+                Floor nvarchar(100) '$.Floor', Zone nvarchar(100) '$.Zone', SubZone nvarchar(100) '$.SubZone', ComponentType nvarchar(100) '$.ComponentType',
+                DrawingRef nvarchar(255) '$.DrawingRef', Note nvarchar(1000) '$.Note') j
+            """, new { tenantId, itemId, userId, payload });
+    }
+
+    public Task SetQuantityAsync(long itemId, decimal quantity, string source, long userId) =>
+        ExecAsync("""
+            UPDATE est.BoqItem SET Quantity = @quantity, QuantitySource = @source, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @itemId
+            """, new { itemId, quantity, source, userId });
+
+    public async Task<IReadOnlyList<BoqCompareItem>> CompareItemsAsync(long boqId) =>
+        (await QueryAsync<BoqCompareItem>("""
+            SELECT i.Id, i.SourceItemId, i.ItemNo, i.ItemType, i.WorkCode, i.Description, u.UomCode, i.Quantity, i.UnitPrice, i.Amount, i.SortOrder
+            FROM est.BoqItem i LEFT JOIN mat.Uom u ON u.Id = i.UomId WHERE i.BoqId = @boqId
+            """, new { boqId })).ToList();
+}

@@ -97,6 +97,8 @@ public static class Permissions
         public const string BoqManage = "est.boq.manage";
         public const string Manage = "est.estimate.manage";
         public const string Approve = "est.estimate.approve";
+        /// <summary>Estimate dossier types (enable / disable, labels) – V075.</summary>
+        public const string ConfigManage = "est.config.manage";
     }
 
     public static class Purchase
