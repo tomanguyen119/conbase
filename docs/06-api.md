@@ -132,7 +132,7 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 | POST / PUT | `/`, `/{id}` (chỉ khi Nháp) | `pur.rfq.manage` |
 | POST / DELETE | `/{id}/invitations[/{invitationId}]` – chỉ NCC đã duyệt | `pur.rfq.manage` |
 | POST | `/{id}/issue`, `/{id}/close`, `/{id}/cancel` | `pur.rfq.manage` |
-| POST | `/{id}/open` – mở niêm phong sau khi đóng | `pur.rfq.open` |
+| POST | `/{id}/open` – mở niêm phong sau khi đóng. V098: nguyên tắc bốn mắt – người lập RFQ (`CreatedBy`) gọi → 422 `RFQ_OPEN_SAME_USER`; phải là người khác có quyền | `pur.rfq.open` |
 | GET / POST | `/{id}/comparison`, `/{id}/evaluations` (422 `RFQ_SEALED` khi chưa mở) | `pur.rfq.view` / `pur.rfq.manage` |
 | POST | `/{id}/award` `{quotationId, reason}` → workflow `QUOTE_AWARD` | `pur.rfq.manage` |
 
@@ -186,6 +186,8 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 | PUT | `/api/purchase-orders/{id}` (Nháp) | `pur.order.manage` |
 | POST | `/{id}/submit` → workflow `PURCHASE_ORDER` (duyệt: `pur.order.approve`, ghi COMMITTED), `/{id}/send`, `/{id}/cancel` `{reason}` (đã duyệt → bút toán đảo) | `pur.order.manage` |
 | GET | `/api/purchase-orders/framework-contracts?supplierPartnerId=&onDate=` – HĐ nguyên tắc còn hiệu lực + bảng giá, KL đã đặt | `pur.order.manage` |
+
+V098 – dòng điều chỉnh theo báo giá: đơn lập từ kết quả chọn (`/from-award/{awardId}`, và khi sửa đơn có `rfqAwardId`) trả thêm `adjustments: [{id, lineNo, adjustmentType (DISCOUNT|SHIPPING|OTHER), description, vatRate, grossAmount, amount}]` – chiết khấu / phí vận chuyển / chi phí khác của báo giá trúng (số trên báo giá đã gồm VAT, `amount` chưa VAT). Đơn giá dòng giữ nguyên như báo giá; `subtotalAmount`/`vatAmount`/`totalAmount` gồm dòng điều chỉnh, sổ COMMITTED = `subtotalAmount`. Đơn đặt một phần kết quả mang phần theo tỷ lệ giá trị lũy kế; đơn cuối chốt đúng số báo giá. Dòng điều chỉnh do máy chủ tính, không nhận từ thân yêu cầu. Cổng NCC `GET /api/portal/purchase-orders/{id}` cũng trả `adjustments`.
 
 Đơn hàng nhận thêm `contractId` (HĐ nguyên tắc: cùng NCC, cùng tiền tệ, đang hiệu lực vào ngày đặt; vật tư phải có trong bảng giá; đơn giá/VAT lấy từ hợp đồng; lỗi `FRAMEWORK_EXPIRED`, `FRAMEWORK_QTY_EXCEEDED`, `FRAMEWORK_CEILING_EXCEEDED`, `FRAMEWORK_NO_MATCH`) và `deliveryWarehouseId` (kho đang hoạt động; kho công trình phải của dự án; bỏ trống → kho công trình duy nhất của dự án). Khi đơn được duyệt và khi gửi NCC, thủ kho của kho nhận nhận thông báo (`INVENTORY`).
 
@@ -552,6 +554,8 @@ Chỉ đơn đã duyệt trở đi (không nháp / chờ duyệt / hủy). Giá 
 | GET / PUT | `/api/variations/{id}` | `ctr.contract.view` / `manage` |
 | POST | `/api/variations/{id}/submit` → workflow `VARIATION` (duyệt: `ctr.variation.approve`), `/{id}/cancel` | `ctr.contract.manage` |
 
+V098 – hợp đồng lập từ kết quả chọn có chiết khấu / phí vận chuyển / chi phí khác ở cấp báo giá: chi tiết trả `adjustments` (cùng cấu trúc với đơn mua hàng; quy về chưa VAT theo `vatRate` của hợp đồng). HĐ theo đơn giá: `originalValue` = Σ dòng + Σ điều chỉnh (máy chủ tính lại khi sửa, kể cả khi đổi `vatRate`); HĐ trọn gói: giá trị trúng đã gồm điều chỉnh. Giá trị sau điều chỉnh âm → 400 `originalValue`. Biên bản nghiệm thu theo đơn giá trả `adjustmentAmount` – phần điều chỉnh phân bổ theo giá trị nghiệm thu lũy kế (đã gồm trong `totalAmount`), nên tổng các biên bản khi nghiệm thu đủ khối lượng bằng giá trị hợp đồng.
+
 ## Gói thầu phụ – `/api/work-packages`
 | Method | Đường dẫn | Quyền |
 |---|---|---|
@@ -569,9 +573,11 @@ Chỉ đơn đã duyệt trở đi (không nháp / chờ duyệt / hủy). Giá 
 | POST / PUT | `/api/stock-documents`, `/{id}` (Nháp); `/from-po/{poId}` `{warehouseId, docDate}` | `inv.stock.post` |
 | POST | `/{id}/post` (ghi sổ; chuyển kho tự ghi sổ phiếu nhận), `/{id}/cancel` `{reason}` (Nháp) | `inv.stock.post` |
 | GET / POST | `/api/stock-counts[?warehouseId=]`, `/{id}`; `POST /api/stock-counts` (mở phiên) | `inv.stock.view` / `inv.count.manage` |
-| PUT / POST | `/api/stock-counts/{id}/lines`, `/{id}/complete` (lập + ghi sổ điều chỉnh) | `inv.count.manage` |
+| PUT / POST | `/api/stock-counts/{id}/lines`, `/{id}/complete` – V098: không chênh lệch → `COMPLETED`; có chênh lệch → `PENDING_APPROVAL` và trình quy trình `STOCK_COUNT` (trả `workflowInstanceId`); phiếu điều chỉnh chỉ được lập + ghi sổ (sổ kho, sổ chi phí, định khoản) khi được duyệt → `ADJUSTED`; từ chối / trả lại / hủy → quay về `COUNTING`. Sửa số đếm khi chờ duyệt → 422 `COUNT_PENDING_APPROVAL`; người trình không tự duyệt (403). Kỳ kế toán đã khóa → 422 khi trình và khi duyệt | `inv.count.manage` |
 | GET | `/api/inventory/balances`, `/stock-card?warehouseId=&materialId=&from=&to=`, `/movement-summary`, `/reconciliation` | `inv.stock.view` |
 | GET | V071 `/api/inventory/serials?materialId=&warehouseId=&status=&search=&page=&pageSize=` (status ∈ IN_STOCK, ISSUED, DAMAGED…; sai → 400), `/api/inventory/serials/{id}/history` (RECEIPT, TRANSFER_OUT/IN, ISSUE, RETURN_FROM_SITE, DAMAGE…) | `inv.stock.view` |
+
+V098 – phiếu điều chỉnh (`ADJUSTMENT`): `totalAmount` giữ nghĩa cũ (Σ |giá trị dòng|); chi tiết trả thêm `increaseAmount`, `decreaseAmount`, `netAmount` (tăng − giảm), danh sách trả thêm `netAmount`.
 
 V070/V071 – dòng phiếu kho: chi tiết trả thêm `entryUomCode`, `entryQuantity` (ĐVT đơn hàng khi khác ĐVT cơ sở; `quantity` luôn theo ĐVT cơ sở) và `serialNos`. Thân dòng có `serialNos: string[]` – bắt buộc khi vật tư theo dõi serial (nhập kho: đủ số lượng, số lượng nguyên, không trùng; xuất / chuyển / trả lại / hỏng: serial phải đang ở kho đó) → 400 `lines[n].serialNos`, 422 `SERIAL_STATE`, `SERIAL_REQUIRED`. Dòng đơn hàng (V070): `uomId`, `baseFactor` – ĐVT khác ĐVT cơ sở cần quy đổi (422 `UOM_NO_CONVERSION`, `UOM_NOT_BASE`).
 

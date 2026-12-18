@@ -40,7 +40,14 @@ public sealed record ContractDetail(long Id, string ContractNo, string ContractN
     IReadOnlyList<VariationSummaryDto> Variations, IReadOnlyList<AppendixDto> Appendices, bool IsFramework = false, decimal? FrameworkCeiling = null,
     decimal FrameworkOrdered = 0, IReadOnlyList<ContractPriceItemDto>? PriceItems = null,
     /// <summary>V072: value accepted (approved) on a contract without BOQ lines.</summary>
-    decimal LumpSumAccepted = 0);
+    decimal LumpSumAccepted = 0)
+{
+    /// <summary>
+    /// V098: adjustment lines from the award's quotation (discount / shipping / other) – OriginalValue includes them (excl. VAT), so
+    /// OriginalValue × (1 + VatRate) equals the approved award total.
+    /// </summary>
+    public IReadOnlyList<AdjustmentLineDto> Adjustments { get; init; } = [];
+}
 
 /// <summary>
 /// Price-list line of a framework supply contract in force today: the signed price or the latest approved price appendix already effective
@@ -115,6 +122,8 @@ public interface IContractRepository
     Task<long> InsertAsync(long tenantId, long companyId, string contractNo, string direction, ContractInput i, long currencyId, long userId);
     Task<bool> UpdateAsync(long id, string contractNo, ContractInput i, long currencyId, byte[] rowVersion, long userId);
     Task ReplaceLinesAsync(long tenantId, long contractId, IReadOnlyList<CleanContractLine> lines, long userId);
+    Task ReplaceAdjustmentsAsync(long tenantId, long contractId, IReadOnlyList<AdjustmentLine> items, long userId);
+    Task<IReadOnlyList<AdjustmentLine>> AdjustmentLinesAsync(long contractId);
     Task ReplacePaymentTermsAsync(long tenantId, long contractId, IReadOnlyList<PaymentTermInput> terms, long userId);
     Task ReplacePriceItemsAsync(long tenantId, long contractId, IReadOnlyList<CleanPriceItem> items, long userId);
     Task<MaterialRef?> MaterialAsync(long tenantId, long materialId);
@@ -168,19 +177,23 @@ public sealed class ContractService(
         return (await repo.GetAsync(me.TenantId, head.Id))!;
     }
 
-    public async Task<ContractDetail> CreateAsync(ContractInput input)
+    public Task<ContractDetail> CreateAsync(ContractInput input) => CreateCoreAsync(input, []);
+
+    /// <summary>Adjustment lines (V098) only come from an award's quotation – never from the request body.</summary>
+    private async Task<ContractDetail> CreateCoreAsync(ContractInput input, IReadOnlyList<AdjustmentLine> adjustments)
     {
         await authz.EnsurePermissionAsync(Permissions.Contract.Manage);
         await authz.EnsureProjectAccessAsync(input.ProjectId, Permissions.Contract.Manage);
         var id = await db.InTransactionAsync(async () =>
         {
-            var (clean, lines, terms, prices, currencyId) = await ValidateAsync(input, null);
+            var (clean, lines, terms, prices, currencyId) = await ValidateAsync(input, null, adjustments);
             var no = clean.ContractNo ?? await numbering.NextAsync("CONTRACT", "HD");
             var newId = await repo.InsertAsync(me.TenantId, me.CompanyId, no, ContractTypes.DirectionOf(clean.ContractType), clean, currencyId, me.UserId);
             await repo.ReplaceLinesAsync(me.TenantId, newId, lines, me.UserId);
+            await repo.ReplaceAdjustmentsAsync(me.TenantId, newId, adjustments, me.UserId);
             await repo.ReplacePaymentTermsAsync(me.TenantId, newId, terms, me.UserId);
             await repo.ReplacePriceItemsAsync(me.TenantId, newId, prices, me.UserId);
-            await audit.WriteAsync("CREATE", "ctr.Contract", newId, null, new { clean, lines, terms, prices });
+            await audit.WriteAsync("CREATE", "ctr.Contract", newId, null, new { clean, lines, adjustments, terms, prices });
             if (ContractTypes.Revenue.Contains(clean.ContractType) && await repo.LinkAsProjectInvestorContractAsync(newId, me.UserId))
                 await audit.WriteAsync("LINK_INVESTOR_CONTRACT", "prj.Project", clean.ProjectId, null, new { InvestorContractId = newId, auto = true });
             return newId;
@@ -190,7 +203,8 @@ public sealed class ContractService(
 
     /// <summary>
     /// Draft contract from an approved RFQ award: subcontract (work package), supply (materials) or service. Lines tied to BOQ items are carried over
-    /// at the awarded unit prices; otherwise the contract is lump-sum at the awarded value (excl. VAT).
+    /// at the awarded unit prices; otherwise the contract is lump-sum at the awarded value (excl. VAT). V098: the quotation's discount / shipping /
+    /// other costs become adjustment lines (VAT-inclusive as quoted → excl. VAT at the contract's rate), so value × (1 + VAT) = award total.
     /// </summary>
     public async Task<ContractDetail> CreateFromAwardAsync(long awardId, ContractFromAwardInput input)
     {
@@ -203,6 +217,10 @@ public sealed class ContractService(
         var byBoq = lines.All(l => l.BoqItemId is not null) && lines.Select(l => l.BoqItemId).Distinct().Count() == lines.Count;
         var value = lines.Sum(l => Math.Round(l.Quantity * l.UnitPrice, 4));
         var vat = lines.Count == 0 ? 0 : lines.GroupBy(l => l.VatRate).OrderByDescending(g => g.Count()).First().Key;
+        var quote = await pos.AwardQuoteAdjustmentsAsync(awardId);
+        var adjustments = quote is null ? [] : AwardAdjustments.Build(AwardAdjustments.Gross(quote), [(value, vat)], AwardAdjustments.Decimals(award.CurrencyCode),
+            quote.QuotationId);
+        if (!byBoq) value += adjustments.Sum(a => a.Amount); // lump sum: the value is the award's, adjustments included
         long? boqId = null;
         if (byBoq)
         {
@@ -211,11 +229,11 @@ public sealed class ContractService(
                 if (await repo.BoqItemAsync(me.TenantId, award.ProjectId, l.BoqItemId!.Value) is { } item) boqs.Add(item.BoqId);
             if (boqs.Count == 1) boqId = boqs.Single(); // lines spread over several BOQs keep the header BOQ empty
         }
-        return await CreateAsync(new ContractInput(type, award.ProjectId, award.PartnerId, input.ContractName ?? $"Hợp đồng theo {award.RfqNo}", input.ContractNo,
+        return await CreateCoreAsync(new ContractInput(type, award.ProjectId, award.PartnerId, input.ContractName ?? $"Hợp đồng theo {award.RfqNo}", input.ContractNo,
             input.SignedDate, input.EffectiveDate, input.ExpiryDate, award.CurrencyCode, value, vat, 0, 0, 0, byBoq ? "UNIT_PRICE" : "LUMP_SUM", boqId, award.Id,
             award.WorkPackageId, null, null, null,
             byBoq ? lines.Select(l => new ContractLineInput(l.BoqItemId!.Value, l.Quantity, l.UnitPrice)).ToList() : [],
-            [new PaymentTermInput("Thanh toán theo khối lượng nghiệm thu", "PROGRESS", 100, null, 30, null)]));
+            [new PaymentTermInput("Thanh toán theo khối lượng nghiệm thu", "PROGRESS", 100, null, 30, null)]), adjustments);
     }
 
     public async Task<ContractDetail> UpdateAsync(long id, ContractInput input)
@@ -228,10 +246,15 @@ public sealed class ContractService(
         var rv = Partners.PartnerService.ParseRowVersion(input.RowVersion);
         await db.InTransactionAsync(async () =>
         {
-            var (clean, lines, terms, prices, currencyId) = await ValidateAsync(input, id);
+            // V098: the award's adjustment lines stay; their value excl. VAT follows the contract's (possibly edited) VAT rate
+            var stored = await repo.AdjustmentLinesAsync(id);
+            var adjustments = stored.Count == 0 ? stored : AwardAdjustments.Build(stored.Select(a => (a.AdjustmentType, a.GrossAmount)).ToList(),
+                [(1m, input.VatRate)], AwardAdjustments.Decimals(input.CurrencyCode?.ToUpperInvariant()), stored[0].QuotationId);
+            var (clean, lines, terms, prices, currencyId) = await ValidateAsync(input, id, adjustments);
             if (!await repo.UpdateAsync(id, clean.ContractNo ?? head.ContractNo, clean, currencyId, rv, me.UserId))
                 throw new ConflictException("Hợp đồng đã được người khác cập nhật. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
             await repo.ReplaceLinesAsync(me.TenantId, id, lines, me.UserId);
+            if (stored.Count > 0) await repo.ReplaceAdjustmentsAsync(me.TenantId, id, adjustments, me.UserId);
             await repo.ReplacePaymentTermsAsync(me.TenantId, id, terms, me.UserId);
             await repo.ReplacePriceItemsAsync(me.TenantId, id, prices, me.UserId);
             await audit.WriteAsync("UPDATE", "ctr.Contract", id, null, new { clean, lines, terms, prices });
@@ -460,7 +483,7 @@ public sealed class ContractService(
     }
 
     private async Task<(ContractInput, IReadOnlyList<CleanContractLine>, IReadOnlyList<PaymentTermInput>, IReadOnlyList<CleanPriceItem>, long)> ValidateAsync(
-        ContractInput i, long? id)
+        ContractInput i, long? id, IReadOnlyList<AdjustmentLine> adjustments)
     {
         var prices = new List<CleanPriceItem>();
         if (i.IsFramework)
@@ -550,7 +573,11 @@ public sealed class ContractService(
             lines.Add(new CleanContractLine(l.BoqItemId, l.Quantity, l.UnitPrice));
         }
         if (lines.Select(l => l.BoqItemId).Distinct().Count() != lines.Count) throw ValidationException.For("lines", "Mỗi hạng mục BOQ chỉ xuất hiện một lần.");
-        var value = i.PricingType == "UNIT_PRICE" && lines.Count > 0 ? lines.Sum(l => Math.Round(l.Quantity * l.UnitPrice, 4)) : i.OriginalValue;
+        // V098: a unit-price contract is worth its lines plus the award's adjustment lines (a lump sum is worth what was entered)
+        var value = i.PricingType == "UNIT_PRICE" && lines.Count > 0
+            ? lines.Sum(l => Math.Round(l.Quantity * l.UnitPrice, 4)) + adjustments.Sum(a => a.Amount)
+            : i.OriginalValue;
+        if (value < 0) throw ValidationException.For("originalValue", "Giá trị hợp đồng sau điều chỉnh không được âm.");
 
         var terms = new List<PaymentTermInput>();
         foreach (var (t, n) in (i.PaymentTerms ?? []).Select((t, n) => (t, n)))

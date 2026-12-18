@@ -10,6 +10,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { LabelBadge } from '../../components/StatusBadge';
 import { useCan } from '../../hooks/usePermission';
 import { useListState } from '../../hooks/useListState';
+import { AdjustmentLines } from '../../modules/purchasing/AdjustmentLines';
 import { ApprovalCard, Info, today } from '../../modules/purchasing/shared';
 import { poApi } from '../../services/procurementApi';
 import { ReceiveFromPoDialog, StockDocFormDialog } from '../inventory/InventoryPages';
@@ -118,7 +119,7 @@ function PoEditDialog({ po, open, onClose, onSaved }: { po: PoDetail; open: bool
     } catch (e) { if (e instanceof HttpError) setErrs({ ...e.fieldErrors, _: e.message }); else toast.error(e); } finally { setBusy(false); }
   };
   return (
-    <Modal open={open} onClose={onClose} size="xl" title={`Sửa ${po.poNo}`} description={fromAward ? 'Đơn từ kết quả chọn: đơn giá và VAT cố định theo kết quả, chỉ giảm được khối lượng.' : fixedPrice ? 'Đơn theo hợp đồng nguyên tắc: đơn giá và VAT lấy theo bảng giá đã ký.' : 'Khối lượng không vượt phần còn lại của đề nghị mua.'}
+    <Modal open={open} onClose={onClose} size="xl" title={`Sửa ${po.poNo}`} description={fromAward ? 'Đơn từ kết quả chọn: đơn giá và VAT cố định theo kết quả, chỉ giảm được khối lượng. Chiết khấu / vận chuyển / chi phí khác của báo giá được tính lại theo tỷ lệ khối lượng đặt khi lưu.' : fixedPrice ? 'Đơn theo hợp đồng nguyên tắc: đơn giá và VAT lấy theo bảng giá đã ký.' : 'Khối lượng không vượt phần còn lại của đề nghị mua.'}
       footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={busy} onClick={save}>Lưu</Button></>}>
       {errs._ && <Alert tone="danger" className="mb-3">{errs._}</Alert>}
       <div className="grid gap-4 sm:grid-cols-3">
@@ -213,7 +214,7 @@ export function PoDetailPage() {
                 <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{fmtMoney(l.unitPrice, po.currencyCode)}</td>
                 <td className="px-4 py-2 text-right tabular-nums">{fmtNumber(l.vatRate)}%</td>
                 <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{fmtMoney(l.amount, po.currencyCode)}</td></tr>))}</tbody>
-          </table></div></Card>
+          </table></div><AdjustmentLines items={po.adjustments} currencyCode={po.currencyCode} /></Card>
         )}
         {tab === 'deliveries' && showDeliveries && <DeliveriesTab po={po} canManage={canManage} canReceive={canStock} onReceive={d => { setReceiveDelivery(d); setDlg('receive'); }} />}
         {tab === 'payments' && showPay && <PoPaymentsTab poId={po.id} />}

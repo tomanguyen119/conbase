@@ -265,6 +265,25 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 - Rollback: `database/rollback/V095__workflow_parallel_return_push.down.sql` – **bị chặn (THROW 50095)** khi đã có dữ liệu dùng tính năng mới (sơ đồ song song, đường đi định dạng mới, lượt duyệt bị trả về, lịch sử `RETURN_PREVIOUS`, tin `PUSH`, thiết bị đăng ký); đã thử trên bản sao DB dev (chặn → dọn dữ liệu trên bản sao → down → down lại → up). Chạy bằng `sqlcmd -b -I`, sau đó xóa dòng `dbo.SchemaVersion` 95. Rollback ứng dụng: hoàn nguyên commit; yêu cầu đang chạy theo định dạng mới không đọc được bằng bản cũ – phải hoàn tất hoặc hủy trước.
 - Rủi ro: dịch vụ đẩy bên thứ ba có thể chậm/không giao – thông báo trong ứng dụng vẫn là kênh chính; email/đẩy chỉ là kênh bổ sung. Khóa VAPID riêng lộ → kẻ khác gửi được thông báo tới thiết bị đã đăng ký: xử lý bằng cách đổi khóa (bước 3).
 
+### 1af. Mua hàng – Thầu phụ – Kho: dòng điều chỉnh theo báo giá, mở niêm phong bốn mắt, duyệt kiểm kê – V098
+- Lỗi đã sửa:
+  - Chiết khấu / phí vận chuyển / chi phí khác ghi ở cấp báo giá bị bỏ qua khi lập hợp đồng / đơn mua từ kết quả chọn. Ví dụ: báo giá 92,6 tr nhưng hợp đồng ra 102,6 tr.
+  - Người lập RFQ tự mở niêm phong được.
+  - Kiểm kê có chênh lệch được thủ kho tự ghi sổ điều chỉnh mà không qua duyệt.
+- Dòng điều chỉnh: đơn giá dòng giữ như báo giá. Hợp đồng và đơn mua có thêm dòng `DISCOUNT` / `SHIPPING` / `OTHER` sao cho giá trị + VAT = tổng kết quả được duyệt. Sổ COMMITTED bằng giá trị sau điều chỉnh. Thiết kế chi tiết: `docs/02-modules-and-flows.md` (mục V098).
+- Kiểm kê: có chênh lệch thì trình quy trình `STOCK_COUNT` (mặc định 1 bước, vai trò `DIRECTOR`, được tạo khi seed / nâng cấp tenant). Chỉ khi duyệt mới lập + ghi sổ phiếu điều chỉnh. Từ chối / trả lại thì quay về `COUNTING`. Phiên không chênh lệch kết thúc như cũ. Phiên đang `COUNTING` từ trước không bị ảnh hưởng: khi hoàn tất sẽ đi theo luồng mới.
+- Triển khai DB: `V098__award_adjustments_stock_count_approval.sql`.
+  - Chạy lại được. Thêm 2 bảng `ctr.ContractAdjustment`, `pur.PurchaseOrderAdjustment` (SchemaGuard 381), cột `acp.Acceptance.AdjustmentAmount` và `inv.StockCount.WorkflowInstanceId`, trạng thái kiểm kê `PENDING_APPROVAL`.
+  - Không đổi dữ liệu cũ: hợp đồng / đơn đã lập trước V098 không có dòng điều chỉnh. Nếu cần, lập phụ lục / phát sinh hoặc lập lại chứng từ nháp.
+  - Chạy bằng `conbase_migrator`. Nếu production cấp quyền theo từng bảng, phải cấp SELECT/INSERT/UPDATE/DELETE trên 2 bảng mới cho `conbase_app`.
+- Rollback: `database/rollback/V098__award_adjustments_stock_count_approval.down.sql`.
+  - **Bị chặn (THROW 50098)** khi đã có dòng điều chỉnh, biên bản có `AdjustmentAmount ≠ 0`, hoặc phiên kiểm kê đã qua duyệt / đang chờ duyệt.
+  - Đã thử trên DB dựng mới V027→V098: chặn khi có dòng → down → down lại → up → up lại, tất cả rc=0; số bảng 381 → 379 → 381. DB thử đã xóa.
+  - Chạy bằng `sqlcmd -b -I`, sau đó xóa dòng `dbo.SchemaVersion` 98. Rollback ứng dụng: hoàn nguyên commit sau khi đã xử lý xong các phiên kiểm kê chờ duyệt.
+- Còn lại / rủi ro:
+  - Phiếu nhập kho, ghép hóa đơn mua vào và quyết toán NCC vẫn tính theo đơn giá dòng. Dòng điều chỉnh của đơn mua chưa đi vào đối chiếu 3 chiều.
+  - Hợp đồng có nhiều thuế suất dùng thuế suất đầu hợp đồng.
+
 ### 1ae. Số chứng từ duy nhất theo công ty – V096 (phát hiện khi chạy mô phỏng toàn luồng)
 - Lỗi: bộ đánh số `core.NumberSequence` cấp số theo **công ty**, nhưng 5 bảng lại khóa duy nhất theo **tenant** – công ty thứ hai trong cùng tenant luôn nhận lại số `…-00001`,
   bị 409 `DUPLICATE`, giao dịch hoàn lại nên bộ đếm không tăng → **không bao giờ lập được** biên bản sai lệch giao nhận, đề nghị thanh toán NCC, phiếu yêu cầu thanh toán

@@ -25,7 +25,11 @@ public sealed record PoDetail(long Id, string PoNo, long ProjectId, string Proje
     string? SupplierTaxCode, long? RfqAwardId, long? RfqId, string? RfqNo, DateOnly OrderDate, DateOnly? ExpectedDeliveryDate, string CurrencyCode,
     string? PaymentTerms, decimal SubtotalAmount, decimal VatAmount, decimal TotalAmount, long? WorkflowInstanceId, string Status, string RowVersion,
     DateTime CreatedAt, long? CreatedBy, string? CreatedByName, decimal LedgerCommitted, IReadOnlyList<PoLineDto> Lines, long? ContractId = null,
-    string? ContractNo = null, long? DeliveryWarehouseId = null, string? DeliveryWarehouseName = null);
+    string? ContractNo = null, long? DeliveryWarehouseId = null, string? DeliveryWarehouseName = null)
+{
+    /// <summary>V098: adjustment lines from the award's quotation (discount / shipping / other) – SubtotalAmount and VatAmount include them.</summary>
+    public IReadOnlyList<AdjustmentLineDto> Adjustments { get; init; } = [];
+}
 
 /// <summary>UomId: the unit ordered (default the material's base unit; another unit only on a free line with a declared conversion). BaseFactor is
 /// computed by the server.</summary>
@@ -68,7 +72,12 @@ public sealed record PortalPoListItem(long Id, string PoNo, string CompanyName, 
     decimal TotalAmount, string CurrencyCode, string Status);
 public sealed record PortalPoLine(int LineNo, string MaterialName, string? Description, string UomCode, decimal Quantity, decimal UnitPrice, decimal VatRate, decimal Amount);
 public sealed record PortalPoDetail(long Id, string PoNo, string CompanyName, string ProjectName, string? ProjectAddress, DateOnly OrderDate, DateOnly? ExpectedDeliveryDate,
-    string CurrencyCode, string? PaymentTerms, decimal SubtotalAmount, decimal VatAmount, decimal TotalAmount, string Status, IReadOnlyList<PortalPoLine> Lines);
+    string CurrencyCode, string? PaymentTerms, decimal SubtotalAmount, decimal VatAmount, decimal TotalAmount, string Status, IReadOnlyList<PortalPoLine> Lines)
+{
+    public IReadOnlyList<AdjustmentLineDto> Adjustments { get; init; } = [];
+}
+/// <summary>Value (excl. VAT) of the award lines already on other live orders of the award, and the quoted adjustments those orders carry (gross).</summary>
+public sealed record AwardAdjustmentUsage(decimal OrderedBase, IReadOnlyDictionary<string, decimal> Carried);
 
 public interface IPurchaseOrderRepository
 {
@@ -81,6 +90,10 @@ public interface IPurchaseOrderRepository
     Task<AwardSource?> AwardAsync(long tenantId, long companyId, long awardId, bool forUpdate = false);
     Task<IReadOnlyList<AwardLineRemaining>> AwardRemainingAsync(long awardId, long? excludePoId);
     Task<bool> AwardHasContractAsync(long awardId);
+    Task<QuoteAdjustments?> AwardQuoteAdjustmentsAsync(long awardId);
+    Task<AwardAdjustmentUsage> AwardAdjustmentUsageAsync(long awardId, long? excludePoId);
+    Task ReplaceAdjustmentsAsync(long tenantId, long poId, IReadOnlyList<AdjustmentLine> items, long userId);
+    Task<IReadOnlyList<AdjustmentLineDto>> AdjustmentsAsync(long poId);
     Task<long?> FindCurrencyIdAsync(string code);
     Task<long> InsertAsync(long tenantId, long companyId, string poNo, PoInput input, DateOnly orderDate, long currencyId, long userId);
     Task<bool> UpdateAsync(long id, PoInput input, DateOnly orderDate, long currencyId, byte[] rowVersion, long userId);
@@ -136,8 +149,10 @@ public sealed class PurchaseOrderService(
             var (clean, orderDate, currencyId) = await ValidateAsync(input, null);
             var no = await numbering.NextAsync("PURCHASE_ORDER", "DMH");
             var newId = await repo.InsertAsync(me.TenantId, me.CompanyId, no, clean, orderDate, currencyId, me.UserId);
+            var adjustments = await AdjustmentsForAsync(clean, null);
+            await repo.ReplaceAdjustmentsAsync(me.TenantId, newId, adjustments, me.UserId);
             await repo.ReplaceLinesAsync(me.TenantId, newId, Lines(clean), me.UserId);
-            await audit.WriteAsync("CREATE", "pur.PurchaseOrder", newId, null, clean);
+            await audit.WriteAsync("CREATE", "pur.PurchaseOrder", newId, null, new { clean, adjustments });
             return newId;
         });
         return (await repo.GetAsync(me.TenantId, id))!;
@@ -208,8 +223,10 @@ public sealed class PurchaseOrderService(
             var (clean, orderDate, currencyId) = await ValidateAsync(input, id);
             if (!await repo.UpdateAsync(id, clean, orderDate, currencyId, rv, me.UserId))
                 throw new ConflictException("Đơn hàng đã được người khác cập nhật. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
+            var adjustments = await AdjustmentsForAsync(clean, id);
+            await repo.ReplaceAdjustmentsAsync(me.TenantId, id, adjustments, me.UserId);
             await repo.ReplaceLinesAsync(me.TenantId, id, Lines(clean), me.UserId);
-            await audit.WriteAsync("UPDATE", "pur.PurchaseOrder", id, null, clean);
+            await audit.WriteAsync("UPDATE", "pur.PurchaseOrder", id, null, new { clean, adjustments });
         });
         return (await repo.GetAsync(me.TenantId, id))!;
     }
@@ -291,6 +308,25 @@ public sealed class PurchaseOrderService(
         var head = await repo.GetHeadAsync(me.TenantId, me.CompanyId, id) ?? throw new NotFoundException("Đơn mua hàng", id);
         await authz.EnsureProjectAccessAsync(head.ProjectId, permission);
         return head;
+    }
+
+    /// <summary>
+    /// V098: the quotation's discount / shipping / other costs of an award order, as adjustment lines (the quoted unit prices stay on the lines).
+    /// An award ordered in several orders spreads them by ordered value; the order that completes the award closes exactly on the quoted amounts.
+    /// </summary>
+    private async Task<IReadOnlyList<AdjustmentLine>> AdjustmentsForAsync(PoInput clean, long? poId)
+    {
+        if (clean.RfqAwardId is not { } awardId) return [];
+        var quote = await repo.AwardQuoteAdjustmentsAsync(awardId);
+        if (quote is null) return [];
+        var quoted = AwardAdjustments.Gross(quote);
+        if (quoted.Count == 0) return [];
+        var decimals = AwardAdjustments.Decimals(clean.CurrencyCode?.ToUpperInvariant());
+        var awardBase = (await repo.AwardRemainingAsync(awardId, poId)).Sum(l => Math.Round(l.Quantity * l.UnitPrice, 4));
+        var usage = await repo.AwardAdjustmentUsageAsync(awardId, poId);
+        var orderLines = clean.Lines.Where(l => l.AwardLineId is not null).ToList();
+        var share = AwardAdjustments.Share(quoted, awardBase, usage.OrderedBase, orderLines.Sum(l => Math.Round(l.Quantity * l.UnitPrice, 4)), usage.Carried, decimals);
+        return AwardAdjustments.Build(share, orderLines.Select(l => (Math.Round(l.Quantity * l.UnitPrice, 4), l.VatRate)).ToList(), decimals, quote.QuotationId);
     }
 
     private static PoInput ToInput(PoDetail d) => new(d.ProjectId, d.SupplierPartnerId, d.RfqAwardId, d.OrderDate, d.ExpectedDeliveryDate, d.CurrencyCode, d.PaymentTerms,
@@ -463,14 +499,19 @@ public sealed class PurchaseOrderHandler(IPurchaseOrderRepository repo, IPurchas
     {
         var po = await repo.GetHeadByIdAsync(me.TenantId, instance.DocumentId) ?? throw new NotFoundException("Đơn mua hàng", instance.DocumentId);
         var lines = await repo.LinesAsync(po.Id);
+        var adjustments = await repo.AdjustmentsAsync(po.Id);
+        // V098: adjustment lines are committed too (source line = −adjustment id, apart from the order lines) – the ledger equals SubtotalAmount
         await ledger.PostAsync(po.TenantId, po.CompanyId, lines.Select(l => new LedgerPosting(po.ProjectId, Ledger.Cost, Ledger.Committed, l.CostCodeId,
-            po.SupplierPartnerId, l.Amount, Ledger.SourcePo, po.Id, l.Id, $"{po.PoNo}: {l.Description}")).ToList());
+            po.SupplierPartnerId, l.Amount, Ledger.SourcePo, po.Id, l.Id, $"{po.PoNo}: {l.Description}"))
+            .Concat(adjustments.Where(a => a.Amount != 0).Select(a => new LedgerPosting(po.ProjectId, Ledger.Cost, Ledger.Committed, null,
+                po.SupplierPartnerId, a.Amount, Ledger.SourcePo, po.Id, -a.Id, $"{po.PoNo}: {a.Description}"))).ToList());
         await prs.ApplyOrderedAsync(lines.Where(l => l.PrLineId is not null).Select(l => (l.PrLineId!.Value, l.Quantity)).ToList(), me.UserId);
         await repo.SetStatusAsync(po.Id, PoStatus.Approved, me.UserId);
         await audit.WriteAsync("APPROVE", "pur.PurchaseOrder", po.Id, new { po.Status },
-            new { Status = PoStatus.Approved, committed = lines.Sum(l => l.Amount), WorkflowInstanceId = instance.Id });
+            new { Status = PoStatus.Approved, committed = lines.Sum(l => l.Amount) + adjustments.Sum(a => a.Amount), WorkflowInstanceId = instance.Id });
         await events.PublishAsync(AiOs.BusinessEventTypes.PurchaseOrderApproved, "pur.PurchaseOrder", po.Id,
-            new { purchaseOrderId = po.Id, poNo = po.PoNo, projectId = po.ProjectId, supplierPartnerId = po.SupplierPartnerId, amount = lines.Sum(l => l.Amount) },
+            new { purchaseOrderId = po.Id, poNo = po.PoNo, projectId = po.ProjectId, supplierPartnerId = po.SupplierPartnerId,
+                amount = lines.Sum(l => l.Amount) + adjustments.Sum(a => a.Amount) },
             po.ProjectId, $"po:{po.Id}:approved:{instance.Id}");
         if (po.CreatedBy is { } creator)
             await notifications.NotifyAsync(me.TenantId, [creator], "PURCHASE", $"Đơn mua hàng {po.PoNo} đã được duyệt", "Có thể gửi đơn cho nhà cung cấp.",

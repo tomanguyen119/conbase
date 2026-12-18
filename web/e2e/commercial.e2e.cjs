@@ -62,6 +62,13 @@ async function pick(page, label, text, option) {
   const dirName = `gdpc${run}`;
   const dirUser = await api(token, 'POST', '/api/admin/users', { userName: dirName, fullName: 'Giám đốc E2E', email: `${dirName}@example.vn`, phone: null, password: 'Temp#Pass12345', userType: 'INTERNAL', partnerId: null, departmentId: null, hrOnlineEmployeeRef: null, companyIds: companies });
   await api(token, 'POST', `/api/admin/users/${dirUser.id}/roles`, { roleId: roles.find(r => r.roleCode === 'DIRECTOR').id, scopeType: 'TENANT', companyId: null, branchId: null, departmentId: null, projectId: null, validFrom: null, validTo: null });
+  // four-eyes on price disclosure: a second director (not the RFQ's author) unseals the quotations
+  const openerName = `gdmnp${run}`;
+  const opener = await api(token, 'POST', '/api/admin/users', { userName: openerName, fullName: 'Người mở niêm phong E2E', email: `${openerName}@example.vn`, phone: null, password: 'Temp#Pass12345', userType: 'INTERNAL', partnerId: null, departmentId: null, hrOnlineEmployeeRef: null, companyIds: companies });
+  await api(token, 'POST', `/api/admin/users/${opener.id}/roles`, { roleId: roles.find(r => r.roleCode === 'DIRECTOR').id, scopeType: 'TENANT', companyId: null, branchId: null, departmentId: null, projectId: null, validFrom: null, validTo: null });
+  const openerTemp = (await api('', 'POST', '/api/auth/login', { tenantCode: TENANT, userName: openerName, password: 'Temp#Pass12345' })).accessToken;
+  await api(openerTemp, 'POST', '/api/auth/change-password', { currentPassword: 'Temp#Pass12345', newPassword: NEW_PASS });
+  const openerToken = (await api('', 'POST', '/api/auth/login', { tenantCode: TENANT, userName: openerName, password: NEW_PASS })).accessToken;
   step(`setup: project ${project.projectCode}, director ${dirName}`);
 
   // 1. Material master
@@ -231,8 +238,10 @@ async function pick(page, label, text, option) {
   await page.getByRole('button', { name: 'Đóng nhận báo giá' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Đóng', exact: true }).last().click();
   await toastText(page, 'Đã cập nhật');
-  await page.getByRole('button', { name: 'Mở niêm phong' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Mở niêm phong' }).click();
+  // the author cannot unseal (four-eyes) – the button is not offered; another director opens it
+  assert(await page.getByRole('button', { name: 'Mở niêm phong' }).count() === 0, 'RFQ author is offered "Mở niêm phong"');
+  await api(openerToken, 'POST', `/api/rfqs/${rfqId}/open`);
+  await page.reload();
   await page.getByRole('tab', { name: 'So sánh & chọn' }).waitFor();
   await page.getByRole('heading', { name: 'Tổng hợp nhà cung cấp' }).waitFor();
   await shot(page, 'p2-11-rfq-comparison', true);

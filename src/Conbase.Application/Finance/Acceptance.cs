@@ -25,7 +25,28 @@ public sealed record AcceptanceDetail(long Id, string AcceptanceNo, string Accep
     long? ContractId, string? ContractNo, string? ContractName, string? Direction, long? PartnerId, string? PartnerName, long? WbsItemId, string? WbsName,
     DateOnly? PeriodFrom, DateOnly? PeriodTo, DateOnly AcceptanceDate, bool IsInternal, decimal TotalAmount, long? WorkflowInstanceId, DateTime? ApprovedAt,
     string Status, string RowVersion, DateTime CreatedAt, long? CreatedBy, string? CreatedByName, long? ClaimId, string? ClaimNo, decimal LedgerIncurred,
-    IReadOnlyList<AcceptanceLineDto> Lines);
+    IReadOnlyList<AcceptanceLineDto> Lines)
+{
+    /// <summary>V098: share of the contract's adjustment lines (award discount / shipping / other) carried by this acceptance – included in TotalAmount.</summary>
+    public decimal AdjustmentAmount { get; init; }
+}
+/// <summary>
+/// V098: figures to spread a contract's adjustment lines over its measured acceptances. LinesBase: contract line value (quantity × price, without
+/// variations); AcceptedBefore / AdjustedBefore: line value and adjustment share of the contract's other approved acceptances; LinesNow: this one's.
+/// </summary>
+public sealed record ContractAdjustmentBasis(decimal Adjustments, decimal LinesBase, decimal AcceptedBefore, decimal AdjustedBefore, decimal LinesNow,
+    string CurrencyCode)
+{
+    /// <summary>Cumulative share (capped at the full adjustment once the contract line value is reached) minus what approved acceptances carry.</summary>
+    public decimal Share()
+    {
+        if (Adjustments == 0 || LinesBase <= 0) return 0;
+        var cumulative = AcceptedBefore + LinesNow;
+        var cum = cumulative >= LinesBase ? Adjustments
+            : Math.Round(Adjustments * cumulative / LinesBase, Rfqs.AwardAdjustments.Decimals(CurrencyCode), MidpointRounding.AwayFromZero);
+        return LinesNow == 0 ? 0 : cum - AdjustedBefore;
+    }
+}
 /// <summary>
 /// A line of an acceptance. With BOQ lines: <paramref name="BoqItemId"/> and the quantity. V072 – contract without BOQ lines (lump sum): no BOQ item,
 /// <paramref name="Description"/> names the stage accepted and <paramref name="Quantity"/> is the value accepted this time (contract currency, before VAT).
@@ -78,6 +99,8 @@ public interface IAcceptanceRepository
     /// <summary>Applies (or with a negative delta, takes back) accepted quantity on a contract line and freezes the line's previous quantity.</summary>
     Task ApplyContractLineAsync(long contractLineId, long acceptanceLineId, decimal previousQuantity, decimal delta, long userId);
     Task<string?> ClaimNoOfAcceptanceAsync(long acceptanceId);
+    Task<ContractAdjustmentBasis> ContractAdjustmentBasisAsync(long contractId, long acceptanceId);
+    Task SetAdjustmentAsync(long acceptanceId, decimal amount, long userId);
 }
 
 /// <summary>
@@ -90,6 +113,18 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
     INumberingService numbering, WorkflowService workflow, LedgerPoster ledger, IClock clock)
 {
     public static readonly string[] Types = ["WORK", "STAGE", "SUBCONTRACTOR", "INVESTOR"];
+
+    /// <summary>
+    /// V098: a measured acceptance of a contract with adjustment lines (award discount / shipping / other) carries its share of them, so claims and
+    /// the final settlement (both built on acceptance totals) end on the contract value. Recomputed at approval against the approved acceptances.
+    /// </summary>
+    internal static async Task<decimal> ApplyAdjustmentShareAsync(IAcceptanceRepository repo, long acceptanceId, long? contractId, long userId)
+    {
+        if (contractId is not { } cid) return 0;
+        var share = (await repo.ContractAdjustmentBasisAsync(cid, acceptanceId)).Share();
+        await repo.SetAdjustmentAsync(acceptanceId, share, userId);
+        return share;
+    }
 
     public async Task<PagedResult<AcceptanceListItem>> ListAsync(AcceptanceQuery q)
     {
@@ -116,7 +151,8 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
             var no = await numbering.NextAsync("ACCEPTANCE", "NT");
             var newId = await repo.InsertAsync(me.TenantId, me.CompanyId, no, input, date, contract is null, contract?.PartnerId, me.UserId);
             await repo.ReplaceLinesAsync(me.TenantId, newId, lines, me.UserId);
-            await audit.WriteAsync("CREATE", "acp.Acceptance", newId, null, new { input.AcceptanceType, input.ContractId, date, lines });
+            var adjustment = await ApplyAdjustmentShareAsync(repo, newId, contract?.Id, me.UserId);
+            await audit.WriteAsync("CREATE", "acp.Acceptance", newId, null, new { input.AcceptanceType, input.ContractId, date, lines, adjustment });
             return newId;
         });
         return (await repo.GetAsync(me.TenantId, id))!;
@@ -133,8 +169,10 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
             var (_, date, lines) = await ValidateAsync(input, id);
             if (!await repo.UpdateAsync(id, input, date, rv, me.UserId))
                 throw new ConflictException("Biên bản đã được người khác cập nhật. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
+            await repo.SetAdjustmentAsync(id, 0, me.UserId); // the lines are rewritten below: the share is recomputed on top of them
             await repo.ReplaceLinesAsync(me.TenantId, id, lines, me.UserId);
-            await audit.WriteAsync("UPDATE", "acp.Acceptance", id, null, new { input.AcceptanceType, date, lines });
+            var adjustment = await ApplyAdjustmentShareAsync(repo, id, row.ContractId, me.UserId);
+            await audit.WriteAsync("UPDATE", "acp.Acceptance", id, null, new { input.AcceptanceType, date, lines, adjustment });
         });
         return (await repo.GetAsync(me.TenantId, id))!;
     }
@@ -398,6 +436,11 @@ public sealed class AcceptanceHandler(IAcceptanceRepository repo, LedgerPoster l
                     postings.Add(new LedgerPosting(a.ProjectId, c.Direction == "REVENUE" ? Ledger.Revenue : Ledger.Cost, Ledger.Incurred, null, c.PartnerId, l.Amount,
                         Ledger.SourceAcceptance, a.Id, l.Id, $"Nghiệm thu {a.AcceptanceNo} – HĐ {c.ContractNo}", WbsItemId: a.WbsItemId));
             }
+            // V098: share of the contract's adjustment lines, against the acceptances approved so far (source line 0 – apart from the lines)
+            var adjustment = await AcceptanceService.ApplyAdjustmentShareAsync(repo, a.Id, cid, me.UserId);
+            if (adjustment != 0)
+                postings.Add(new LedgerPosting(a.ProjectId, c.Direction == "REVENUE" ? Ledger.Revenue : Ledger.Cost, Ledger.Incurred, null, c.PartnerId, adjustment,
+                    Ledger.SourceAcceptance, a.Id, 0, $"Nghiệm thu {a.AcceptanceNo} – HĐ {c.ContractNo}: điều chỉnh theo báo giá", WbsItemId: a.WbsItemId));
             await ledger.PostAsync(a.TenantId, a.CompanyId, postings);
         }
         await repo.SetStatusAsync(a.Id, AcceptanceStatus.Approved, me.UserId);

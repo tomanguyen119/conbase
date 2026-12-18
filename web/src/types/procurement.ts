@@ -45,12 +45,15 @@ export interface DeliveryInput {
   expectedDate?: string | null; carrier: string | null; vehicleNo: string | null; note: string | null; lines: { poLineId: number; plannedQuantity: number; note: string | null }[];
   rowVersion?: string | null;
 }
+/** V098: discount / shipping / other cost carried from the awarded quotation (amount excl. VAT; grossAmount as quoted, VAT included). */
+export interface AdjustmentLineDto { id: number; lineNo: number; adjustmentType: string; description: string; vatRate: number; grossAmount: number; amount: number }
 export interface PoDetail {
   id: number; poNo: string; projectId: number; projectCode: string; projectName: string; supplierPartnerId: number; supplierName: string; supplierTaxCode: string | null;
   rfqAwardId: number | null; rfqId: number | null; rfqNo: string | null; orderDate: string; expectedDeliveryDate: string | null; currencyCode: string;
   paymentTerms: string | null; subtotalAmount: number; vatAmount: number; totalAmount: number; workflowInstanceId: number | null; status: string; rowVersion: string;
   createdAt: string; createdBy: number | null; createdByName: string | null; ledgerCommitted: number; lines: PoLineDto[];
   contractId: number | null; contractNo: string | null; deliveryWarehouseId: number | null; deliveryWarehouseName: string | null;
+  adjustments?: AdjustmentLineDto[];
 }
 export interface PoLineInput { materialId: number; description: string | null; quantity: number; unitPrice: number; vatRate: number; prLineId: number | null; awardLineId: number | null; boqItemId: number | null; costCodeId: number | null; uomId?: number | null }
 export interface PoInput {
@@ -132,6 +135,7 @@ export interface ContractDetail {
   workflowInstanceId: number | null; note: string | null; status: string; rowVersion: string; createdAt: string; createdBy: number | null; ledgerCommitted: number;
   lines: ContractLineDto[]; paymentTerms: PaymentTermDto[]; guarantees: GuaranteeDto[]; variations: VariationSummaryDto[]; appendices: AppendixDto[];
   isFramework?: boolean; frameworkCeiling?: number | null; frameworkOrdered?: number; priceItems?: ContractPriceItemDto[] | null;
+  adjustments?: AdjustmentLineDto[];
 }
 export interface ContractPriceItemDto {
   id: number; lineNo: number; materialId: number; materialCode: string; materialName: string; uomCode: string; unitPrice: number; vatRate: number;
@@ -214,6 +218,7 @@ export interface PortalPoLine { lineNo: number; materialName: string; descriptio
 export interface PortalPoDetail {
   id: number; poNo: string; companyName: string; projectName: string; projectAddress: string | null; orderDate: string; expectedDeliveryDate: string | null;
   currencyCode: string; paymentTerms: string | null; subtotalAmount: number; vatAmount: number; totalAmount: number; status: string; lines: PortalPoLine[];
+  adjustments?: AdjustmentLineDto[];
 }
 export interface PortalFileDto { id: number; documentNo: string; title: string; category: string; fileName: string; contentType: string; fileSize: number; createdAt: string; createdByName: string | null }
 

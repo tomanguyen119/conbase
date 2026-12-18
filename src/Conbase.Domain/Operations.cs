@@ -41,6 +41,8 @@ public static class StockDocStatus
 public static class StockCountStatus
 {
     public const string Counting = "COUNTING";
+    /// <summary>V098: counted with differences, waiting for the STOCK_COUNT approval; the warehouse stays frozen.</summary>
+    public const string PendingApproval = "PENDING_APPROVAL";
     public const string Completed = "COMPLETED";
     public const string Adjusted = "ADJUSTED";
 }

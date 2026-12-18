@@ -57,7 +57,7 @@ Tải lên (whitelist phần mở rộng + kiểm tra magic bytes, ≤ 50 MB, t�
 1. `pur.rfq.manage` tạo RFQ cho một dự án đang hoạt động (theo phạm vi dữ liệu), dòng vật tư ACTIVE, hạn nộp; mời NCC đã duyệt (NCC bị đình chỉ không mời được) → phát hành (`OPEN`), NCC nhận thông báo.
 2. NCC xem RFQ được mời, nộp/nộp lại báo giá trước hạn (đơn giá từng dòng, VAT, thời gian giao, hiệu lực) hoặc từ chối. Truy vấn cổng luôn lọc theo `PartnerId` ở SQL; NCC không thấy danh sách NCC khác, số báo giá hay giá của ai khác.
 3. Trước khi mở niêm phong, **cả người nội bộ** cũng chỉ thấy “đã nộp”, không thấy giá (API trả `null` cho giá, so sánh trả 422).
-4. Đóng nhận báo giá → `pur.rfq.open` (tách khỏi `manage`) mở niêm phong, ghi audit.
+4. Đóng nhận báo giá → `pur.rfq.open` (tách khỏi `manage`) mở niêm phong, ghi audit. **Bốn mắt (V098)**: người lập RFQ không tự mở niêm phong (`RFQ_OPEN_SAME_USER`); màn hình ẩn nút với người lập và báo cần người khác mở.
 5. Bảng so sánh: giá từng dòng, tổng, xếp hạng, điểm tổng (Giá 40% tự tính + năng lực/kinh nghiệm/tiến độ/chất lượng/lịch sử do người đánh giá chấm).
 6. Đề xuất chọn (bắt buộc lý do) → workflow `QUOTE_AWARD`; người đề xuất không tự duyệt. Duyệt → RFQ `AWARDED`, giá ghi vào lịch sử giá vật tư, NCC thấy kết quả “Được chọn / Không được chọn” của **riêng mình**.
 
@@ -85,6 +85,30 @@ Tải lên (whitelist phần mở rộng + kiểm tra magic bytes, ≤ 50 MB, t�
 3. Chọn thầu (`QUOTE_AWARD`) đã duyệt → PO từ kết quả chọn: **đúng đơn giá đã chọn**, khối lượng còn lại; sửa nháp không được vượt khối lượng chọn thầu (`QTY_EXCEEDS_AWARD`) hay đổi giá. Một kết quả chọn chỉ thành PO **hoặc** hợp đồng, không cả hai (`AWARD_HAS_CONTRACT` / `AWARD_HAS_PO`). Kết quả chọn thầu phụ không lập được PO (`AWARD_IS_SUBCONTRACT`).
 4. Trình PO → workflow `PURCHASE_ORDER`. **Khi duyệt**, mỗi dòng PO ghi một bút toán `COST/COMMITTED` (giá trị chưa VAT) vào `fin.ProjectLedger`; unique index chặn ghi trùng. Gửi NCC (`SENT`) → NCC thấy đơn trên cổng.
 5. Hủy PO đã duyệt (chưa nhận hàng, bắt buộc lý do) → **bút toán đảo** số âm, không xóa/sửa bút toán cũ; khối lượng trả lại PR/kết quả chọn. Kỳ kế toán đã khóa → không ghi sổ.
+
+### Chiết khấu / vận chuyển / chi phí khác của báo giá → dòng điều chỉnh (V098)
+Báo giá tính `tổng = Σ dòng + VAT + vận chuyển + chi phí khác − chiết khấu`; ba khoản sau được cộng **sau VAT**. Trước V098, hợp đồng / đơn mua lập từ kết quả chọn chỉ lấy Σ dòng, nên lệch với tổng đã duyệt. Ví dụ: 1.000 m² × 95.000, VAT 8%, chiết khấu 10 tr → báo giá 92,6 tr, hợp đồng ra 102,6 tr.
+
+Thiết kế đã chọn:
+- **Đơn giá dòng giữ nguyên như báo giá.** Hợp đồng / đơn mua có thêm bảng dòng điều chỉnh (`ctr.ContractAdjustment`, `pur.PurchaseOrderAdjustment`), mỗi khoản khác 0 một dòng:
+  - `DISCOUNT` mang số âm; `SHIPPING`, `OTHER` mang số dương.
+  - Lưu cả số như trên báo giá (`GrossAmount`, coi là **đã gồm VAT** vì được cộng sau VAT) và giá trị chưa VAT `Amount = Gross / (1 + VAT%)`, làm tròn theo tiền tệ (VND 0 số lẻ, khác 2).
+  - Không tự đặt thuế suất: dùng thuế suất của chứng từ / dòng.
+- **Hợp đồng**: quy về chưa VAT theo thuế suất của hợp đồng.
+  - Theo đơn giá: `OriginalValue = Σ dòng + Σ điều chỉnh`.
+  - Trọn gói: giá trị trúng đã gồm điều chỉnh.
+  - Ví dụ trên: giá trị 85.740.741, dòng chiết khấu −9.259.259; × 1,08 = 92.600.000 = kết quả duyệt.
+  - Sửa nháp (kể cả đổi VAT) thì máy chủ tính lại; giá trị sau điều chỉnh âm thì bị từ chối.
+- **Đơn mua**:
+  - Khoản gộp chia theo nhóm thuế suất của dòng, tỷ lệ theo giá trị; nhóm cuối nhận phần dư.
+  - VAT của đơn = Σ VAT dòng + Σ VAT dòng điều chỉnh.
+  - Đơn đặt một phần kết quả: phần của đơn = `round(khoản × giá trị đặt lũy kế / giá trị kết quả) − phần các đơn trước đã mang`, nên đơn cuối chốt đúng số báo giá.
+  - Dòng điều chỉnh do máy chủ tính lại mỗi lần lưu, không nhận từ client.
+- **Sổ cam kết**: duyệt hợp đồng / đơn ghi COMMITTED = giá trị sau điều chỉnh. Đơn mua ghi thêm 1 bút toán cho mỗi dòng điều chỉnh.
+- **Nghiệm thu thầu phụ theo đơn giá**: mỗi biên bản gánh `AdjustmentAmount = round(giá trị nghiệm thu lũy kế × Σ điều chỉnh / giá trị dòng HĐ) − phần các biên bản đã duyệt trước`.
+  - Phần này được chặn ở Σ điều chỉnh khi đủ khối lượng, và đã gồm trong `TotalAmount`.
+  - Hồ sơ thanh toán / quyết toán dựng trên tổng nghiệm thu nên kết thúc đúng giá trị hợp đồng. Ví dụ: 400 m² → −3.703.704; 600 m² → −5.555.555.
+- **Chưa làm**: phiếu nhập kho, ghép hóa đơn mua vào, quyết toán NCC vẫn tính theo đơn giá dòng (dòng điều chỉnh của đơn chưa vào đối chiếu 3 chiều). Hợp đồng / đơn lập trước V098 không được bổ sung tự động.
 
 ### Gói thầu phụ → RFQ thầu phụ → hợp đồng thầu phụ
 1. `sub.package.manage` tạo gói (`GT-001`…) gồm hai loại hạng mục:
@@ -122,7 +146,13 @@ Tải lên (whitelist phần mở rộng + kiểm tra magic bytes, ≤ 50 MB, t�
 - **Ghi sổ**: mỗi dòng tạo một bút toán bất biến trong `inv.StockLedger` và cập nhật `inv.StockBalance` (kho × vật tư × lô) trong cùng giao dịch; giá vốn **bình quân gia quyền di động**; lần xuất lấy hết số lượng lấy toàn bộ giá trị còn lại (không để sót tiền lẻ). Xuất vượt tồn → `INSUFFICIENT_STOCK`.
 - **Ràng buộc nhập theo PO**: PO đã duyệt/đã gửi/nhận một phần; đơn vị dòng PO = đơn vị cơ sở của vật tư; lũy kế nhận ≤ số đặt (`QTY_EXCEEDS_PO`), trả ≤ đã nhận (`QTY_EXCEEDS_RECEIVED`); trạng thái PO tự chuyển `PARTIALLY_RECEIVED` / `RECEIVED`.
 - **Kho công trình** chỉ xuất cho / nhận trả từ chính dự án của nó.
-- **Kiểm kê**: mở phiên chụp số tồn, **kho tạm dừng ghi sổ** (`WAREHOUSE_COUNTING`); hoàn tất → phiếu điều chỉnh theo giá bình quân được lập và ghi sổ tự động.
+- **Kiểm kê**: mở phiên chụp số tồn, **kho tạm dừng ghi sổ** (`WAREHOUSE_COUNTING`).
+  - Hoàn tất khi không chênh lệch: phiên `COMPLETED`, kho mở lại.
+  - **Có chênh lệch (V098)**: phiên chuyển `PENDING_APPROVAL` và trình quy trình `STOCK_COUNT`. Mặc định 1 bước Ban lãnh đạo; người trình không tự duyệt. Kho vẫn khóa ghi sổ và số đếm không sửa được (`COUNT_PENDING_APPROVAL`).
+  - **Khi duyệt** mới lập + ghi sổ phiếu điều chỉnh theo giá bình quân (sổ kho, sổ chi phí dự án, định khoản), phiên chuyển `ADJUSTED`, người lập được báo.
+  - Từ chối / trả lại / hủy: phiên về `COUNTING` để đếm lại rồi trình lại.
+  - Kỳ kế toán đã khóa thì chặn cả khi trình lẫn khi duyệt.
+  - Phiếu điều chỉnh: `totalAmount` = Σ |giá trị| (giữ nghĩa cũ), thêm giá trị tăng / giảm / ròng.
 - **Báo cáo**: tồn kho (lọc dưới định mức), thẻ kho (số dư chạy), Nhập – Xuất – Tồn theo kỳ, **đối chiếu tồn ↔ sổ kho** (`/api/inventory/reconciliation`, banner trên màn hình Kho).
 - **Chi phí phát sinh**: xuất cho công trình, nhập trả, hao hụt, điều chỉnh gắn dự án ghi bút toán `INCURRED` nguồn `STOCK` = giá trị xuất − giá trị nhập; tab **Chi phí** của dự án đối chiếu sổ ↔ chứng từ kho.
 

@@ -19,6 +19,8 @@ export interface PendingReceiptItem {
 export interface StockDocListItem {
   id: number; docNo: string; docType: string; docDate: string; warehouseId: number; warehouseName: string; counterWarehouseName: string | null; projectId: number | null;
   projectCode: string | null; poNo: string | null; partnerName: string | null; lines: number; totalAmount: number; status: string;
+  /** V098: SUM of signed line amounts (adjustment: increase − decrease); totalAmount stays SUM(ABS). */
+  netAmount?: number;
 }
 export interface StockLineDto {
   id: number; lineNo: number; materialId: number; materialCode: string; materialName: string; uomCode: string; quantity: number; unitCost: number; amount: number;
@@ -35,6 +37,8 @@ export interface StockDocDetail {
   projectCode: string | null; projectName: string | null; poId: number | null; poNo: string | null; partnerId: number | null; partnerName: string | null;
   wbsItemId: number | null; wbsCode: string | null; stockCountId: number | null; countNo: string | null; reason: string | null; postedAt: string | null;
   postedByName: string | null; status: string; rowVersion: string; createdAt: string; createdByName: string | null; totalAmount: number; lines: StockLineDto[];
+  /** V098: value of increases / decreases and the net (signed) value; totalAmount = increase + decrease. */
+  increaseAmount?: number; decreaseAmount?: number; netAmount?: number;
 }
 export interface StockLineInput {
   materialId: number; quantity: number; unitCost: number | null; lotId: number | null; lotNo: string | null; lotExpiryDate: string | null; poLineId: number | null;
@@ -57,6 +61,8 @@ export interface StockCountLineDto {
 export interface StockCountDetail {
   id: number; countNo: string; warehouseId: number; warehouseCode: string; warehouseName: string; warehouseProjectId: number | null; countDate: string; note: string | null;
   adjustmentId: number | null; adjustmentNo: string | null; status: string; createdAt: string; lines: StockCountLineDto[];
+  /** V098: a count with differences goes through approval (STOCK_COUNT) before the adjustment is posted. */
+  createdBy?: number | null; workflowInstanceId?: number | null;
 }
 export interface BalanceItem {
   warehouseId: number; warehouseCode: string; warehouseName: string; materialId: number; materialCode: string; materialName: string; uomCode: string; lotId: number | null;

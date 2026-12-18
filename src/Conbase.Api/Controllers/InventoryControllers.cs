@@ -31,13 +31,13 @@ public sealed class StockDocumentsController(InventoryService svc) : ApiControll
 }
 
 [Route("api/stock-counts")]
-public sealed class StockCountsController(InventoryService svc) : ApiControllerBase
+public sealed class StockCountsController(InventoryService svc, StockCountApprovalService approval) : ApiControllerBase
 {
     [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<StockCountListItem>>>> List([FromQuery] StockCountQuery q) => Ok(await svc.ListCountsAsync(q));
     [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<StockCountDetail>>> Get(long id) => Ok(await svc.GetCountAsync(id));
     [HttpPost] public async Task<ActionResult<ApiResponse<StockCountDetail>>> Start(StockCountInput input) => Created(await svc.StartCountAsync(input));
     [HttpPut("{id:long}/lines")] public async Task<ActionResult<ApiResponse<StockCountDetail>>> Save(long id, CountedInput input) => Ok(await svc.SaveCountedAsync(id, input));
-    [HttpPost("{id:long}/complete")] public async Task<ActionResult<ApiResponse<StockCountDetail>>> Complete(long id) => Ok(await svc.CompleteCountAsync(id));
+    [HttpPost("{id:long}/complete")] public async Task<ActionResult<ApiResponse<StockCountDetail>>> Complete(long id) => Ok(await approval.CompleteAsync(id));
 }
 
 [Route("api/inventory")]

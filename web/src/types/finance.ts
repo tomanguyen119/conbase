@@ -9,6 +9,8 @@ export interface AcceptanceLineDto {
 }
 export interface AcceptanceDetail {
   id: number; acceptanceNo: string; acceptanceType: string; projectId: number; projectCode: string; projectName: string; contractId: number | null; contractNo: string | null; contractName: string | null; direction: string | null; partnerId: number | null; partnerName: string | null; wbsItemId: number | null; wbsName: string | null; periodFrom: string | null; periodTo: string | null; acceptanceDate: string; isInternal: boolean; totalAmount: number; workflowInstanceId: number | null; approvedAt: string | null; status: string; rowVersion: string; createdAt: string; createdBy: number | null; createdByName: string | null; claimId: number | null; claimNo: string | null; ledgerIncurred: number; lines: AcceptanceLineDto[];
+  /** V098: share of the contract's quotation adjustments (discount/shipping/other) carried by this acceptance; included in totalAmount. */
+  adjustmentAmount?: number;
 }
 export interface ClaimListItem {
   id: number; claimNo: string; contractId: number; contractNo: string; projectId: number; projectCode: string; partnerName: string; direction: string; periodNo: number; claimDate: string; grossAmount: number; advanceRecovery: number; retentionAmount: number; deductions: number; vatAmount: number; netAmount: number; certifiedAmount: number | null; certifiedDate: string | null; status: string;

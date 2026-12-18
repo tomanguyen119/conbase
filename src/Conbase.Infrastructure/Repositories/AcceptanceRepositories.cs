@@ -113,7 +113,8 @@ public sealed class AcceptanceRepository(IDbSession db) : RepositoryBase(db), IA
     private sealed record DetailRow(long Id, string AcceptanceNo, string AcceptanceType, long ProjectId, string ProjectCode, string ProjectName,
         long? ContractId, string? ContractNo, string? ContractName, string? Direction, long? PartnerId, string? PartnerName, long? WbsItemId, string? WbsName,
         DateOnly? PeriodFrom, DateOnly? PeriodTo, DateOnly AcceptanceDate, bool IsInternal, decimal TotalAmount, long? WorkflowInstanceId, DateTime? ApprovedAt,
-        string Status, string RowVersion, DateTime CreatedAt, long? CreatedBy, string? CreatedByName, long? ClaimId, string? ClaimNo, decimal LedgerIncurred);
+        string Status, string RowVersion, DateTime CreatedAt, long? CreatedBy, string? CreatedByName, long? ClaimId, string? ClaimNo, decimal LedgerIncurred,
+        decimal AdjustmentAmount);
 
     public async Task<AcceptanceDetail?> GetAsync(long tenantId, long id)
     {
@@ -122,7 +123,8 @@ public sealed class AcceptanceRepository(IDbSession db) : RepositoryBase(db), IA
                    a.PartnerId, pt.PartnerName, a.WbsItemId, w.WbsName, a.PeriodFrom, a.PeriodTo, a.AcceptanceDate, a.IsInternal, a.TotalAmount,
                    a.WorkflowInstanceId, a.ApprovedAt, a.Status, {RowVersionB64("a.RowVersion")} AS RowVersion, a.CreatedAt, a.CreatedBy, u.FullName AS CreatedByName,
                    cl.ClaimId, cl.ClaimNo,
-                   ISNULL((SELECT SUM(ISNULL(e.FxAmount, e.Amount)) FROM fin.ProjectLedger e WHERE e.TenantId = a.TenantId AND e.SourceType = N'ACCEPTANCE' AND e.SourceId = a.Id), 0) AS LedgerIncurred
+                   ISNULL((SELECT SUM(ISNULL(e.FxAmount, e.Amount)) FROM fin.ProjectLedger e WHERE e.TenantId = a.TenantId AND e.SourceType = N'ACCEPTANCE' AND e.SourceId = a.Id), 0) AS LedgerIncurred,
+                   a.AdjustmentAmount
             FROM acp.Acceptance a JOIN prj.Project p ON p.Id = a.ProjectId LEFT JOIN ctr.Contract c ON c.Id = a.ContractId
             LEFT JOIN core.Partner pt ON pt.Id = a.PartnerId LEFT JOIN prj.WbsItem w ON w.Id = a.WbsItemId LEFT JOIN core.AppUser u ON u.Id = a.CreatedBy
             {ClaimLink}
@@ -138,8 +140,29 @@ public sealed class AcceptanceRepository(IDbSession db) : RepositoryBase(db), IA
         var lines = (await g.ReadAsync<AcceptanceLineDto>()).ToList();
         return new AcceptanceDetail(r.Id, r.AcceptanceNo, r.AcceptanceType, r.ProjectId, r.ProjectCode, r.ProjectName, r.ContractId, r.ContractNo, r.ContractName,
             r.Direction, r.PartnerId, r.PartnerName, r.WbsItemId, r.WbsName, r.PeriodFrom, r.PeriodTo, r.AcceptanceDate, r.IsInternal, r.TotalAmount,
-            r.WorkflowInstanceId, r.ApprovedAt, r.Status, r.RowVersion, r.CreatedAt, r.CreatedBy, r.CreatedByName, r.ClaimId, r.ClaimNo, r.LedgerIncurred, lines);
+            r.WorkflowInstanceId, r.ApprovedAt, r.Status, r.RowVersion, r.CreatedAt, r.CreatedBy, r.CreatedByName, r.ClaimId, r.ClaimNo, r.LedgerIncurred, lines)
+            { AdjustmentAmount = r.AdjustmentAmount };
     }
+
+    public async Task<ContractAdjustmentBasis> ContractAdjustmentBasisAsync(long contractId, long acceptanceId) =>
+        (await FirstAsync<ContractAdjustmentBasis>("""
+            SELECT ISNULL((SELECT SUM(ad.Amount) FROM ctr.ContractAdjustment ad WHERE ad.ContractId = c.Id), 0) AS Adjustments,
+                   ISNULL((SELECT SUM(CAST(cl.ContractQuantity * cl.UnitPrice AS decimal(19,4))) FROM ctr.ContractLine cl WHERE cl.ContractId = c.Id), 0) AS LinesBase,
+                   ISNULL((SELECT SUM(al.Amount) FROM acp.AcceptanceLine al JOIN acp.Acceptance a ON a.Id = al.AcceptanceId
+                           WHERE a.ContractId = c.Id AND a.Id <> @acceptanceId AND a.IsDeleted = 0 AND a.Status = N'APPROVED' AND al.ContractLineId IS NOT NULL), 0) AS AcceptedBefore,
+                   ISNULL((SELECT SUM(a.AdjustmentAmount) FROM acp.Acceptance a
+                           WHERE a.ContractId = c.Id AND a.Id <> @acceptanceId AND a.IsDeleted = 0 AND a.Status = N'APPROVED'), 0) AS AdjustedBefore,
+                   ISNULL((SELECT SUM(al.Amount) FROM acp.AcceptanceLine al WHERE al.AcceptanceId = @acceptanceId AND al.ContractLineId IS NOT NULL), 0) AS LinesNow,
+                   cu.CurrencyCode
+            FROM ctr.Contract c JOIN core.Currency cu ON cu.Id = c.CurrencyId WHERE c.Id = @contractId
+            """, new { contractId, acceptanceId }))!;
+
+    /// <summary>Sets the acceptance's share of the contract adjustments; TotalAmount moves by the difference (so it stays lines + share).</summary>
+    public Task SetAdjustmentAsync(long acceptanceId, decimal amount, long userId) =>
+        ExecAsync("""
+            UPDATE acp.Acceptance SET TotalAmount = TotalAmount - AdjustmentAmount + @amount, AdjustmentAmount = @amount, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            WHERE Id = @acceptanceId
+            """, new { acceptanceId, amount, userId });
 
     public Task<long> InsertAsync(long tenantId, long companyId, string no, AcceptanceInput i, DateOnly date, bool isInternal, long? partnerId, long userId) =>
         ScalarAsync<long>("""

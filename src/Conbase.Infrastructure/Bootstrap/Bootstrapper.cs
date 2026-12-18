@@ -221,6 +221,8 @@ public sealed class Bootstrapper(DatabaseOptions db, SeedOptions seed, IPassword
         ("TIMESHEET", "Phê duyệt bảng giờ công tuần", DocumentTypes.Timesheet, "Ban lãnh đạo phê duyệt bảng giờ công"),
         // Export Security Pipeline (V091): exports an export policy marks "require approval"
         ("EXPORT_REQUEST", "Phê duyệt xuất tài liệu", DocumentTypes.ExportRequest, "Ban lãnh đạo phê duyệt xuất tài liệu"),
+        // V098: a stock count with differences is approved before the adjustment is posted (the storekeeper never adjusts the books alone)
+        ("STOCK_COUNT", "Phê duyệt kết quả kiểm kê có chênh lệch", DocumentTypes.StockCount, "Ban lãnh đạo phê duyệt điều chỉnh kiểm kê"),
     ];
 
     private static async Task<long> CreateRoleAsync(SqlConnection conn, SqlTransaction tx, long tenantId, long adminId, string code, string name, string desc,

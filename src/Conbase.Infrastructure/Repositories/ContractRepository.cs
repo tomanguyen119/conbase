@@ -1,5 +1,6 @@
 using Conbase.Application.Abstractions;
 using Conbase.Application.Contracts;
+using Conbase.Application.Rfqs;
 using Conbase.Infrastructure.Data;
 using Conbase.Infrastructure.Services;
 using Conbase.Shared;
@@ -114,6 +115,9 @@ public sealed class ContractRepository(IDbSession db, IClock clock) : Repository
             FROM ctr.fn_FrameworkPrices(@id, @today) pi JOIN mat.Material m ON m.Id = pi.MaterialId JOIN mat.Uom u ON u.Id = pi.UomId
                  LEFT JOIN ctr.ContractPriceItem b ON b.ContractId = @id AND b.MaterialId = pi.MaterialId
             ORDER BY pi.[LineNo];
+
+            SELECT ad.Id, ad.[LineNo], ad.AdjustmentType, ad.Description, ad.VatRate, ad.GrossAmount, ad.Amount
+            FROM ctr.ContractAdjustment ad WHERE ad.ContractId = @id AND ad.TenantId = @tenantId ORDER BY ad.[LineNo];
             """, new { tenantId, id, today = clock.Today });
         var r = await g.ReadFirstOrDefaultAsync<DetailRow>();
         if (r is null) return null;
@@ -123,12 +127,13 @@ public sealed class ContractRepository(IDbSession db, IClock clock) : Repository
         var variations = (await g.ReadAsync<VariationSummaryDto>()).ToList();
         var appendices = (await g.ReadAsync<AppendixDto>()).ToList();
         var prices = (await g.ReadAsync<ContractPriceItemDto>()).ToList();
+        var adjustments = (await g.ReadAsync<AdjustmentLineDto>()).ToList();
         return new ContractDetail(r.Id, r.ContractNo, r.ContractName, r.ContractType, r.Direction, r.ProjectId, r.ProjectCode, r.ProjectName, r.PartnerId,
             r.PartnerName, r.PartnerTaxCode, r.SignedDate, r.EffectiveDate, r.ExpiryDate, r.CurrencyCode, r.OriginalValue, r.ApprovedVariationValue,
             r.CurrentValue, r.VatRate, r.AdvancePercent, r.RetentionPercent, r.WarrantyMonths, r.PricingType, r.BoqId, r.BoqNo, r.WorkPackageId,
             r.WorkPackageCode, r.RfqAwardId, r.RfqNo, r.TenderPackageId, r.TenderPackageCode, r.OwnerUserId, r.OwnerName, r.WorkflowInstanceId, r.Note,
             r.Status, r.RowVersion, r.CreatedAt, r.CreatedBy, r.LedgerCommitted, lines, terms, guarantees, variations, appendices, r.IsFramework,
-            r.FrameworkCeiling, r.FrameworkOrdered, prices, r.LumpSumAccepted);
+            r.FrameworkCeiling, r.FrameworkOrdered, prices, r.LumpSumAccepted) { Adjustments = adjustments };
     }
 
     public Task<ContractPartnerRef?> PartnerAsync(long tenantId, long partnerId) =>
@@ -261,6 +266,25 @@ public sealed class ContractRepository(IDbSession db, IClock clock) : Repository
                 VALUES (@tenantId, @contractId, @BoqItemId, @Quantity, @UnitPrice, @userId)
                 """, new { tenantId, contractId, l.BoqItemId, l.Quantity, l.UnitPrice, userId });
     }
+
+    public async Task ReplaceAdjustmentsAsync(long tenantId, long contractId, IReadOnlyList<AdjustmentLine> items, long userId)
+    {
+        await ExecAsync("DELETE ctr.ContractAdjustment WHERE ContractId = @contractId AND TenantId = @tenantId", new { contractId, tenantId });
+        for (var n = 0; n < items.Count; n++)
+        {
+            var a = items[n];
+            await ExecAsync("""
+                INSERT ctr.ContractAdjustment(TenantId, ContractId, [LineNo], AdjustmentType, Description, VatRate, GrossAmount, Amount, QuotationId, CreatedBy)
+                VALUES (@tenantId, @contractId, @lineNo, @AdjustmentType, @Description, @VatRate, @GrossAmount, @Amount, @QuotationId, @userId)
+                """, new { tenantId, contractId, lineNo = n + 1, a.AdjustmentType, a.Description, a.VatRate, a.GrossAmount, a.Amount, a.QuotationId, userId });
+        }
+    }
+
+    public async Task<IReadOnlyList<AdjustmentLine>> AdjustmentLinesAsync(long contractId) =>
+        (await QueryAsync<AdjustmentLine>("""
+            SELECT AdjustmentType, Description, VatRate, GrossAmount, Amount, QuotationId
+            FROM ctr.ContractAdjustment WHERE ContractId = @contractId ORDER BY [LineNo]
+            """, new { contractId })).ToList();
 
     public async Task ReplacePaymentTermsAsync(long tenantId, long contractId, IReadOnlyList<PaymentTermInput> terms, long userId)
     {

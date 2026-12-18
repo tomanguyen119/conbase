@@ -7,6 +7,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { PartnerPicker } from '../../components/PartnerPicker';
 import { useCan } from '../../hooks/usePermission';
+import { useAuth } from '../../stores/authStore';
 import { rfqApi } from '../../services/commercialApi';
 import { workflowApi } from '../../services/api';
 import { HttpError } from '../../services/http';
@@ -149,6 +150,7 @@ export default function RfqDetailPage() {
   const [sp, setSp] = useSearchParams();
   const canManage = useCan(P.rfq.manage);
   const canOpen = useCan(P.rfq.open);
+  const meId = useAuth(s => s.me?.userId);
   const q = useQuery({ queryKey: ['rfq', id], queryFn: () => rfqApi.get(id) });
   const [edit, setEdit] = useState(false);
   const [invite, setInvite] = useState(false);
@@ -186,12 +188,13 @@ export default function RfqDetailPage() {
           {canManage && r.status === 'DRAFT' && <><Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setEdit(true)}>Sửa</Button>
             <Button icon={<Send className="h-4 w-4" />} disabled={!r.invitations.length} onClick={() => setConfirm('issue')}>Gửi mời</Button></>}
           {canManage && r.status === 'OPEN' && <Button variant="secondary" icon={<Square className="h-4 w-4" />} disabled={!pastDeadline && !allAnswered} title={!pastDeadline && !allAnswered ? 'Chỉ đóng khi đã qua hạn hoặc mọi NCC đã phản hồi' : undefined} onClick={() => setConfirm('close')}>Đóng nhận báo giá</Button>}
-          {canOpen && (r.status === 'CLOSED' || (r.status === 'OPEN' && pastDeadline)) && <Button icon={<LockOpen className="h-4 w-4" />} onClick={() => setConfirm('open')}>Mở niêm phong</Button>}
+          {canOpen && r.createdBy !== meId && (r.status === 'CLOSED' || (r.status === 'OPEN' && pastDeadline)) && <Button icon={<LockOpen className="h-4 w-4" />} onClick={() => setConfirm('open')}>Mở niêm phong</Button>}
           {canManage && ['DRAFT', 'OPEN', 'CLOSED', 'OPENED'].includes(r.status) && <Button variant="ghost" icon={<Ban className="h-4 w-4" />} onClick={() => setConfirm('cancel')}>Hủy phiên</Button>}
         </>} />
       {!r.pricesVisible && r.status !== 'DRAFT' && r.status !== 'CANCELLED' && (
         <Alert tone="info" className="mb-4"><span className="inline-flex items-center gap-1.5"><Lock className="h-4 w-4" aria-hidden />Giá đang được niêm phong. Bạn chỉ thấy ai đã nộp, lúc nào – không thấy số tiền cho đến khi mở niêm phong.</span></Alert>
       )}
+      {canOpen && r.createdBy === meId && r.status === 'CLOSED' && <Alert tone="info" className="mb-4">Bạn là người lập phiên này nên không tự mở niêm phong (nguyên tắc bốn mắt) – cần người khác có quyền mở niêm phong.</Alert>}
       {r.openedAt && <Alert tone="success" className="mb-4">Mở niêm phong lúc {fmtDateTime(r.openedAt)} bởi {r.openedByName}.</Alert>}
       <Tabs idPrefix="rfq" value={tab} onChange={k => setSp(s => { s.set('tab', k); return s; }, { replace: true })} items={tabs} />
       <div role="tabpanel" id={`rfq-panel-${tab}`} aria-labelledby={`rfq-${tab}`} className="mt-4">

@@ -12,7 +12,7 @@ import { MaterialPicker, ProjectPicker } from '../../components/EntityPicker';
 import { Can } from '../../components/Can';
 import { useCan } from '../../hooks/usePermission';
 import { useListState } from '../../hooks/useListState';
-import { Info, today } from '../../modules/purchasing/shared';
+import { ApprovalCard, Info, today } from '../../modules/purchasing/shared';
 import { inventoryApi, stockCountApi, stockDocApi, warehouseApi } from '../../services/operationsApi';
 import { HttpError } from '../../services/http';
 import { deliveryApi } from '../../services/procurementApi';
@@ -281,7 +281,8 @@ export function StockDocTable({ params: base, showWarehouse = true }: { params: 
     { key: 'type', header: 'Loại', sortKey: 'docType', cell: r => stockDocType[r.docType] ?? r.docType },
     ...(showWarehouse ? [{ key: 'wh', header: 'Kho', sortKey: 'warehouseName', cell: (r: StockDocListItem) => <span>{r.warehouseName}{r.counterWarehouseName ? ` → ${r.counterWarehouseName}` : ''}</span>, hideBelow: 'md' as const }] : []),
     { key: 'ref', header: 'Dự án / Đơn hàng', cell: r => [r.projectCode, r.poNo].filter(Boolean).join(' · ') || '—', hideBelow: 'lg' },
-    { key: 'amt', header: 'Giá trị', align: 'right', cell: r => <span className="whitespace-nowrap tabular-nums">{fmtMoney(r.totalAmount)}</span> },
+    { key: 'amt', header: 'Giá trị', align: 'right', cell: r => <span className="whitespace-nowrap tabular-nums">{fmtMoney(r.totalAmount)}
+      {r.docType === 'ADJUSTMENT' && r.netAmount != null && <span className="block text-xs text-ink-muted">ròng {r.netAmount > 0 ? '+' : ''}{fmtMoney(r.netAmount)}</span>}</span> },
     { key: 'st', header: 'Trạng thái', sortKey: 'status', cell: r => <LabelBadge map={stockDocStatus} status={r.status} dot /> },
   ];
   return (
@@ -594,7 +595,12 @@ export function StockDocDetailPage() {
           {d.stockCountId && <Info label="Phiên kiểm kê"><Link className="text-primary hover:underline" to={`/stock-counts/${d.stockCountId}`}>{d.countNo}</Link></Info>}
           <Info label="Người lập">{d.createdByName} · {fmtDateTime(d.createdAt)}</Info>
           {d.postedAt && <Info label="Ghi sổ">{d.postedByName} · {fmtDateTime(d.postedAt)}</Info>}
-          <Info label="Tổng giá trị"><span className="tabular-nums">{fmtMoney(d.totalAmount)}</span></Info>
+          <Info label={d.docType === 'ADJUSTMENT' ? 'Tổng giá trị (tăng + giảm)' : 'Tổng giá trị'}><span className="tabular-nums">{fmtMoney(d.totalAmount)}</span></Info>
+          {d.docType === 'ADJUSTMENT' && d.netAmount != null && <>
+            <Info label="Giá trị tăng"><span className="tabular-nums text-success">{fmtMoney(d.increaseAmount ?? 0)}</span></Info>
+            <Info label="Giá trị giảm"><span className="tabular-nums text-danger">{fmtMoney(d.decreaseAmount ?? 0)}</span></Info>
+            <Info label="Chênh lệch ròng"><span className={`tabular-nums ${d.netAmount < 0 ? 'text-danger' : ''}`}>{d.netAmount > 0 ? '+' : ''}{fmtMoney(d.netAmount)}</span></Info>
+          </>}
         </dl>
         {d.reason && <p className="mt-4 border-t border-line pt-3 text-sm"><span className="text-ink-muted">Diễn giải: </span>{d.reason}</p>}
         {charges && <p className="mt-3 text-xs text-ink-muted">Khi ghi sổ, giá trị vật tư (theo giá bình quân kho) được ghi vào chi phí phát sinh của dự án.</p>}
@@ -678,12 +684,13 @@ export function StockCountDetailPage() {
     try { await stockCountApi.save(c.id, lines); toast.success('Đã lưu số đếm.'); refresh(); } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
   };
   const diffValue = c.lines.reduce((s, l) => s + l.diffQuantity * l.avgUnitCost, 0);
+  const hasDiff = c.lines.some(l => l.diffQuantity !== 0);
   return (
     <>
       <PageHeader title={`Kiểm kê ${c.countNo}`} meta={<><LabelBadge map={stockCountStatus} status={c.status} /><span className="text-sm text-ink-muted">{fmtDate(c.countDate)}</span></>}
         actions={open && <>
           <Button variant="secondary" icon={<Save className="h-4 w-4" />} loading={busy} onClick={save}>Lưu số đếm</Button>
-          <Button icon={<CheckCircle2 className="h-4 w-4" />} onClick={() => setComplete(true)}>Hoàn tất kiểm kê</Button>
+          <Button icon={<CheckCircle2 className="h-4 w-4" />} onClick={() => setComplete(true)}>{hasDiff ? 'Hoàn tất & trình duyệt' : 'Hoàn tất kiểm kê'}</Button>
         </>} />
       <Card className="mb-4"><CardBody>
         <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -693,7 +700,8 @@ export function StockCountDetailPage() {
           {c.adjustmentId && <Info label="Phiếu điều chỉnh"><Link className="text-primary hover:underline" to={`/stock-documents/${c.adjustmentId}`}>{c.adjustmentNo}</Link></Info>}
         </dl>
         {c.note && <p className="mt-3 text-sm">{c.note}</p>}
-        {c.status === 'COUNTING' && <Alert tone="warning" className="mt-4">Kho đang tạm dừng ghi sổ. Dòng để trống được coi là khớp sổ.</Alert>}
+        {c.status === 'COUNTING' && <Alert tone="warning" className="mt-4">Kho đang tạm dừng ghi sổ. Dòng để trống được coi là khớp sổ.{hasDiff ? ' Có chênh lệch: khi hoàn tất, kết quả được trình duyệt (STOCK_COUNT) trước khi ghi sổ điều chỉnh.' : ''}</Alert>}
+        {c.status === 'PENDING_APPROVAL' && <Alert tone="info" className="mt-4">Kết quả có chênh lệch đang chờ duyệt. Kho vẫn tạm dừng ghi sổ; phiếu điều chỉnh chỉ được lập và ghi sổ khi được duyệt. Nếu bị từ chối hoặc trả lại, phiên quay về Đang kiểm kê để đếm lại. Người lập không tự duyệt được kết quả của mình.</Alert>}
       </CardBody></Card>
       <Card>
         <CardHeader title="Số liệu kiểm kê" />
@@ -708,9 +716,12 @@ export function StockCountDetailPage() {
               <p className={`text-right text-sm tabular-nums sm:col-span-2 ${l.diffQuantity < 0 ? 'text-danger' : l.diffQuantity > 0 ? 'text-success' : 'text-ink-muted'}`}>{l.diffQuantity > 0 ? '+' : ''}{fmtNumber(l.diffQuantity)}</p>
             </li>))}</ul>)}
       </Card>
-      <ConfirmDialog open={complete} onClose={() => setComplete(false)} title="Hoàn tất kiểm kê" confirmLabel="Hoàn tất"
-        message="Số đếm đã lưu được dùng để lập và ghi sổ phiếu điều chỉnh theo giá bình quân (hao hụt ở kho công trình được ghi vào chi phí dự án). Kho được mở lại để nhập – xuất. Hãy lưu số đếm trước khi hoàn tất."
-        onConfirm={async () => { await stockCountApi.complete(c.id); toast.success('Đã hoàn tất kiểm kê.'); refresh(); }} />
+      {c.workflowInstanceId != null && <div className="mt-4"><ApprovalCard type="STOCK_COUNT" id={c.id} title="Phê duyệt kết quả kiểm kê" /></div>}
+      <ConfirmDialog open={complete} onClose={() => setComplete(false)} title={hasDiff ? 'Hoàn tất & trình duyệt kiểm kê' : 'Hoàn tất kiểm kê'} confirmLabel={hasDiff ? 'Trình duyệt' : 'Hoàn tất'}
+        message={hasDiff
+          ? 'Kết quả có chênh lệch được gửi theo quy trình STOCK_COUNT. Chỉ khi được duyệt, phiếu điều chỉnh mới được lập và ghi sổ theo giá bình quân (hao hụt ở kho công trình ghi vào chi phí dự án) và kho được mở lại. Hãy lưu số đếm trước khi trình.'
+          : 'Số đếm khớp sổ: phiên kiểm kê kết thúc, không lập phiếu điều chỉnh và kho được mở lại để nhập – xuất. Hãy lưu số đếm trước khi hoàn tất.'}
+        onConfirm={async () => { const r = await stockCountApi.complete(c.id); toast.success(r.status === 'PENDING_APPROVAL' ? 'Đã trình duyệt kết quả kiểm kê.' : 'Đã hoàn tất kiểm kê.'); refresh(); }} />
     </>
   );
 }

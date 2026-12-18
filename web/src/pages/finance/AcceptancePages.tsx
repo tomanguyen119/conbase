@@ -234,6 +234,9 @@ export function AcceptanceDetailPage() {
                   <td className="px-3 py-2 text-right tabular-nums">{fmtNumber(l.cumulativeQuantity)}</td>
                   <td className="px-3 py-2 text-right">{a.isInternal ? '—' : <Money v={l.amount} />}</td>
                 </tr>))}</tbody>
+              {!a.isInternal && !!a.adjustmentAmount && <tfoot><tr className="border-t border-line">
+                <td className="px-3 py-2" colSpan={5}>Điều chỉnh theo báo giá trúng <span className="text-ink-muted">(chiết khấu / chi phí của hợp đồng, phân bổ theo giá trị nghiệm thu lũy kế)</span></td>
+                <td className="px-3 py-2 text-right"><Money v={a.adjustmentAmount} /></td></tr></tfoot>}
             </table></div>
           </Card>
         </div>

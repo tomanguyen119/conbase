@@ -110,11 +110,13 @@ public static class DocumentTypes
     public const string Timesheet = "TIMESHEET";
     /// <summary>Export that an export policy requires to be approved first (sec.ExportApprovalRequest, V091).</summary>
     public const string ExportRequest = "EXPORT_REQUEST";
+    /// <summary>Stock count with differences (inv.StockCount, V098): approved, the ADJUSTMENT document is posted; rejected, the count is reopened.</summary>
+    public const string StockCount = "STOCK_COUNT";
 
     public static readonly string[] All =
         [ProjectActivation, PurchaseRequest, PurchaseOrder, PaymentPlan, QuoteAward, Contract, Budget, Acceptance, Variation, EstimateAdjustment, TenderPrice,
          PaymentClaim, FinalSettlement, ContractClaim, SupplierPayment, ContractAppendix, ExpenseRequest, BoqMapping, CostSettlement, EstimateVersion,
-         BidFloor, BidDecision, CostEstimate, Timesheet, ExportRequest];
+         BidFloor, BidDecision, CostEstimate, Timesheet, ExportRequest, StockCount];
 }
 
 public static class DocumentCategories
