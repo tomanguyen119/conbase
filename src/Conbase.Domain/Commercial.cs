@@ -102,6 +102,8 @@ public static class TenderStatus
 public static class BoqStatus
 {
     public const string Draft = "DRAFT";
+    /// <summary>A version of an estimate dossier submitted to the review workflow (V080); not editable until approved, rejected or returned.</summary>
+    public const string PendingApproval = "PENDING_APPROVAL";
     public const string Approved = "APPROVED";
     public const string Locked = "LOCKED";
     public const string Superseded = "SUPERSEDED";

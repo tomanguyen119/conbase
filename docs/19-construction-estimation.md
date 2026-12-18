@@ -667,3 +667,75 @@ Dữ liệu thử có tiền tố `E2E` / `T…`, không phải định mức, g
   hợp đồng sau thuế thì xem bảng tổng hợp kinh phí của từng dự toán (giai đoạn 5).
 - Dự toán nội bộ lập trước V079 không có liên kết HĐ: không tự ghép theo số thứ tự / tên (dễ ghép sai), cần lập lại phương án từ HĐ.
 - Giá sàn không qua luồng wf cấu hình được: duyệt một cấp bởi người có quyền `tnd.bidfloor.approve`. Nếu cần nhiều cấp sẽ chuyển sang wf ở giai đoạn sau.
+
+## 17. Nghiệm thu giai đoạn 7 – Phê duyệt phiên bản dự toán, khóa, so sánh đầy đủ, kiểm tra QS chỉ đọc (18/12/2026)
+
+Phạm vi: chỉ dự toán. Không thêm chức năng thi công. Tái dùng luồng phê duyệt `wf` hiện có (không tạo cơ chế duyệt mới),
+tái dùng màn so sánh của giai đoạn 2 và tra cứu định mức của giai đoạn 3.
+
+### 17.1 Thiết kế
+
+**Migration V080** (`database/migrations/V080__estimate_version_review.sql`, rollback `database/rollback/V080__estimate_version_review.down.sql`).
+Không thêm bảng (SchemaGuard vẫn 349).
+
+- `est.Boq` thêm 7 cột tiền tố `Review…` (tránh trùng tên cột trong các truy vấn join sẵn có): `ReviewInstanceId`, `ReviewSubmittedBy/At`,
+  `ReviewApprovedBy/At`, `ReviewApprovedTotal`, `ReviewApprovedHash` (SHA-256). Khóa ngoại tới `core.AppUser`, có chỉ mục lọc.
+- Trạng thái mới `PENDING_APPROVAL`; ràng buộc `CK_est_Boq_Pending`: chỉ phiên bản thuộc hồ sơ dự toán và có phiên duyệt mới ở trạng thái này.
+- Loại chứng từ `ESTIMATE_VERSION`; quy trình mặc định một bước (vai trò DIRECTOR) được tạo cho từng doanh nghiệp khi khởi động, cấu hình lại được ở màn Quy trình.
+- Rollback: chặn (lỗi 50080) nếu còn phiên duyệt `ESTIMATE_VERSION`, phiên bản chờ duyệt hoặc dữ liệu `Review…`. Sau khi dọn: gỡ chỉ mục, ràng buộc,
+  khóa ngoại, cột, khôi phục ràng buộc trạng thái cũ, rồi `DELETE dbo.SchemaVersion WHERE Version = 80`. Định nghĩa quy trình đã tạo được giữ lại.
+
+**Quy trình duyệt phiên bản** (`EstimateReviewService`, `EstimateVersionHandler`)
+
+- Phiên bản trong hồ sơ dự toán: **Trình duyệt** → `PENDING_APPROVAL` (khóa sửa: lưu dòng, phân tích đơn giá, diễn giải KL đều bị `BOQ_LOCKED`).
+  Không trình được BOQ rỗng (`BOQ_EMPTY`) hay BOQ ngoài hồ sơ (`NOT_IN_DOSSIER`).
+- Nút duyệt trực tiếp cũ bị chặn với phiên bản trong hồ sơ (`USE_REVIEW`, 422); BOQ ngoài hồ sơ giữ nguyên cách duyệt cũ (không phá nghiệp vụ đang chạy).
+- Người trình không được duyệt (quy trình loại người trình khỏi danh sách người duyệt; xử lý duyệt kiểm tra lại, trả 403).
+- Duyệt → `APPROVED`, khóa, lưu tổng tiền và **dấu vân tay** SHA-256 tính trong SQL trên toàn bộ dòng (khối lượng, đơn giá, định mức, nguồn giá, hệ số…),
+  hao phí phân tích đơn giá và diễn giải khối lượng. Thẻ phê duyệt so dấu vân tay hiện tại với lúc duyệt: **khớp** / **không khớp** (phát hiện sửa
+  trực tiếp CSDL ngoài ứng dụng). Từ chối / trả lại / hủy → về `DRAFT`. Mọi bước ghi audit; cập nhật có điều kiện, xung đột → 409 `CONCURRENT_CHANGE`.
+
+**So sánh đầy đủ** (mở rộng `BoqSheetService.Compare`, không tạo màn mới)
+
+- Mỗi dòng: loại thay đổi (khối lượng, đơn giá, nội dung, ĐVT, loại dòng, mã hiệu, định mức, nguồn giá, phân tích đơn giá, diễn giải KL),
+  định mức A → B, số dòng diễn giải, chênh lệch hao phí từng tài nguyên.
+- Tổng theo hạng mục gốc và theo yếu tố chi phí (vật liệu / nhân công / máy từ phân tích; dòng không phân tích tách riêng). Lọc theo loại thay đổi.
+
+**Kiểm tra QS chỉ đọc** (`EstimateQsService`, nút "Kiểm tra QS" trên bảng dự toán)
+
+- Quy tắc xác định (độ tin cậy 100 %): mã hiệu khác định mức, định mức / bộ giá / văn bản hết hiệu lực, tổng phân tích ≠ đơn giá,
+  phân tích rỗng, KL ≠ diễn giải, định mức bị điều chỉnh, giá tài nguyên nhập tay, hao phí bằng 0. Mỗi phát hiện ghi căn cứ.
+- Gợi ý định mức (tùy chọn, cần quyền xem thư viện): tra trong thư viện **đã nhập** của doanh nghiệp, tối đa 20 dòng, điểm ≥ 0,5, kèm độ tin cậy.
+  Hệ thống không tự sinh định mức / giá và **không sửa dự toán**.
+- Hai công cụ AI chỉ đọc: `est.qs_review`, `est.version_compare` (quyền `est.boq.view`, mức rủi ro READ).
+
+### 17.2 Trước / sau
+
+| Hạng mục | Trước | Sau |
+|---|---|---|
+| Duyệt phiên bản trong hồ sơ dự toán | Một nút "Duyệt BOQ", người lập tự duyệt được | Trình duyệt qua quy trình `ESTIMATE_VERSION`, người trình không tự duyệt, khóa khi chờ duyệt |
+| Bằng chứng nội dung đã duyệt | Không có | Tổng tiền + dấu vân tay SHA-256, cảnh báo khi nội dung đổi sau duyệt |
+| So sánh phiên bản | KL, đơn giá, thành tiền từng dòng | Thêm loại thay đổi, định mức, nguồn giá, hao phí, diễn giải KL, theo hạng mục, theo yếu tố chi phí, lọc |
+| Soát xét QS | Thủ công | Danh sách phát hiện có căn cứ + gợi ý định mức từ thư viện đã nhập, chỉ đọc |
+
+### 17.3 Kiểm thử đã chạy
+
+| Bộ | Kết quả |
+|---|---|
+| Backend toàn bộ (`dotnet test`) | **894/894**. Thêm 6 unit `EstimateReviewUnitTests`, 2 tích hợp `EstimateReviewTests`; các test cũ duyệt BOQ trong hồ sơ chuyển sang duyệt qua quy trình. |
+| — tích hợp | `USE_REVIEW`, `BOQ_EMPTY`; trình → chờ duyệt, sửa / trình lại bị khóa; trả lại → nháp; duyệt → khớp; sửa SQL trực tiếp → không khớp, hoàn lại → khớp; v2: so sánh diễn giải / đơn giá / hạng mục / yếu tố; QS chỉ đọc; `NOT_IN_DOSSIER`; người vừa QS vừa giám đốc không nhận việc duyệt của chính mình. Công cụ AI đăng ký mức READ. |
+| `SchemaGuardTests` | 349 bảng; cột khóa ngoại mới có chỉ mục |
+| Rollback V080 (CSDL bản sao) | Có dữ liệu: bị chặn (50080). Dọn dữ liệu thử: down OK (0 cột `Review…`, ràng buộc trạng thái cũ). Up lại OK (7 cột, 3 chỉ mục). Bản sao đã xóa. |
+| Frontend `tsc`, `eslint`, `vite build` | Sạch |
+| Vitest | **552/552** (thêm 5: thẻ phê duyệt khớp / không khớp, trình duyệt, ẩn khi ngoài hồ sơ, hộp kiểm tra QS) |
+| E2E `web/e2e/estimate-review.e2e.cjs` | Đạt: duyệt trực tiếp bị chặn → trình trên giao diện → chờ duyệt, bảng chỉ xem → giám đốc (người dùng thử) duyệt qua quy trình → khớp dấu vân tay → v2 đổi giá → so sánh theo hạng mục / yếu tố / lọc → kiểm tra QS không đổi dự toán → điện thoại không tràn ngang. |
+| E2E hồi quy | `estimation`, `estimate-analysis`, `estimate-report`, `internal-bid-floor`, `estimate`, `tenders`: đạt. `estimation` cần sửa bộ chọn: đếm `tbody tr` của cả trang nay gồm hai bảng tổng mới (theo hạng mục, theo yếu tố), đã thu hẹp về bảng chi tiết – không phải lỗi nghiệp vụ. |
+
+Dữ liệu thử có tiền tố `E2E`, không phải định mức, giá hay tỷ lệ thật.
+
+### 17.4 Còn lại / ghi chú
+
+- Phiên bản đã duyệt **trước V080** không có dấu vân tay (hiển thị "chưa có"); không tự tính bù vì không chứng minh được nội dung lúc duyệt.
+- Kiểm tra QS là quy tắc xác định + tra cứu thư viện, không dùng mô hình ngôn ngữ để sinh định mức / giá. Quy tắc "KL ≠ diễn giải" chỉ xảy ra với dữ liệu
+  nhập ngoài ứng dụng (giao diện / API đã khóa KL theo diễn giải), nên chỉ có unit test.
+- Quy trình mặc định một bước; nhiều cấp cấu hình ở màn Quy trình như các chứng từ khác.

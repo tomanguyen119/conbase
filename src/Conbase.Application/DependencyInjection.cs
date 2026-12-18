@@ -59,6 +59,8 @@ public static class DependencyInjection
         services.AddScoped<EstimateService>();
         services.AddScoped<EstimateReportService>();
         services.AddScoped<InternalEstimateService>();
+        services.AddScoped<EstimateReviewService>();
+        services.AddScoped<EstimateQsService>();
         services.AddScoped<BoqSheetService>();
         services.AddScoped<UnitPriceAnalysisService>();
         services.AddScoped<CalcTemplateService>();
@@ -66,6 +68,7 @@ public static class DependencyInjection
         services.AddScoped<LibraryService>();
         services.AddScoped<BoqMappingService>();
         services.AddScoped<IWorkflowDocumentHandler, BoqMappingHandler>();
+        services.AddScoped<IWorkflowDocumentHandler, EstimateVersionHandler>();
         services.AddScoped<IWorkflowDocumentHandler, TenderPriceHandler>();
         services.AddScoped<LedgerService>();
         services.AddScoped<LedgerPoster>();
@@ -213,6 +216,8 @@ public static class DependencyInjection
         services.AddScoped<AiOs.AiTool, AiOs.Tools.TenderBriefTool>();
         services.AddScoped<AiOs.AiTool, AiOs.Tools.BidAssessmentTool>();
         services.AddScoped<AiOs.AiTool, AiOs.Tools.BoqCheckTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.EstimateQsReviewTool>();
+        services.AddScoped<AiOs.AiTool, AiOs.Tools.EstimateVersionCompareTool>();
         services.AddScoped<AiOs.AiTool, AiOs.Tools.WorkingCapitalTool>();
         services.AddScoped<AiOs.AiTool, AiOs.Tools.PaymentPriorityTool>();
         services.AddScoped<AiOs.AiTool, AiOs.Tools.BimModelHealthTool>();

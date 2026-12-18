@@ -123,7 +123,8 @@ export const tenderStatus: L = {
 export const contractType: Record<string, string> = { LUMP_SUM: 'Trọn gói', UNIT_PRICE: 'Đơn giá cố định/điều chỉnh', COST_PLUS: 'Chi phí cộng phí', MIXED: 'Hỗn hợp' };
 export const taskStatus: L = { TODO: { label: 'Chưa làm', tone: 'neutral' }, IN_PROGRESS: { label: 'Đang làm', tone: 'info' }, DONE: { label: 'Xong', tone: 'success' } };
 export const boqStatus: L = {
-  DRAFT: { label: 'Nháp', tone: 'neutral' }, APPROVED: { label: 'Đã duyệt', tone: 'success' }, LOCKED: { label: 'Đã khóa', tone: 'primary' }, SUPERSEDED: { label: 'Đã thay thế', tone: 'neutral' },
+  DRAFT: { label: 'Nháp', tone: 'neutral' }, PENDING_APPROVAL: { label: 'Chờ duyệt', tone: 'warning' }, APPROVED: { label: 'Đã duyệt', tone: 'success' },
+  LOCKED: { label: 'Đã khóa', tone: 'primary' }, SUPERSEDED: { label: 'Đã thay thế', tone: 'neutral' },
 };
 export const boqType: Record<string, string> = {
   TENDER: 'Dự thầu', CONTRACT: 'Hợp đồng', BASELINE: 'Gốc (baseline)', VARIATION: 'Phát sinh', CONSTRUCTION: 'Thi công',
@@ -137,6 +138,18 @@ export const estimateFileType: Record<string, string> = {
 export const estimateFileStatus: L = { ACTIVE: { label: 'Đang dùng', tone: 'success' }, ARCHIVED: { label: 'Lưu trữ', tone: 'neutral' } };
 export const compareStatus: L = {
   SAME: { label: 'Giữ nguyên', tone: 'neutral' }, CHANGED: { label: 'Thay đổi', tone: 'warning' }, ADDED: { label: 'Thêm mới', tone: 'success' }, REMOVED: { label: 'Bỏ', tone: 'danger' },
+};
+/** What changed on a matched line of a comparison (V080). */
+export const compareChange: Record<string, string> = {
+  QUANTITY: 'Khối lượng', PRICE: 'Đơn giá', DESCRIPTION: 'Nội dung', UOM: 'ĐVT', TYPE: 'Loại dòng', WORK_CODE: 'Mã hiệu', NORM: 'Định mức',
+  PRICE_SOURCE: 'Nguồn đơn giá', ANALYSIS: 'Hao phí', TAKEOFF: 'Diễn giải KL',
+};
+/** QS review findings (V080). */
+export const qsFindingCode: Record<string, string> = {
+  WORK_CODE_NORM: 'Mã hiệu khác định mức', NORM_OUT_OF_FORCE: 'Định mức hết hiệu lực', ANALYSIS_TOTAL: 'Phân tích không khớp đơn giá',
+  ANALYSIS_EMPTY: 'Phân tích không có hao phí', TAKEOFF_QUANTITY: 'Khối lượng khác diễn giải', NORM_ADJUSTED: 'Hao phí điều chỉnh',
+  MANUAL_COMPONENT_PRICE: 'Giá hao phí nhập tay', PRICE_SET_OUT_OF_FORCE: 'Bộ giá hết hiệu lực', ZERO_CONSUMPTION: 'Hao phí bằng 0',
+  NORM_SUGGESTION: 'Gợi ý định mức',
 };
 /** CBS attributes (V061). */
 export const costElement: Record<string, string> = {

@@ -46,18 +46,38 @@ public sealed record TakeoffSaveResult(TakeoffDto Takeoff, BoqSheetRow Row, int 
 public sealed record FormulaEvalInput(string? Formula, decimal? D1, decimal? D2, decimal? D3, decimal? N);
 public sealed record FormulaEvalResult(bool Ok, decimal? Value, string? Error, int? Position, IReadOnlyList<string> Variables);
 
+/// <remarks>V080: <c>Changes</c> names what differs on a matched line (QUANTITY, PRICE, DESCRIPTION, UOM, TYPE, WORK_CODE, NORM, PRICE_SOURCE, ANALYSIS,
+/// TAKEOFF); <c>Resources</c> lists the unit price analysis components that differ.</remarks>
 public sealed record BoqCompareRow(string Status, string ItemType, string ItemNo, string? WorkCode, string Description, string? UomCode,
     decimal? QuantityA, decimal? QuantityB, decimal? UnitPriceA, decimal? UnitPriceB, decimal? AmountA, decimal? AmountB, decimal DeltaQuantity,
-    decimal DeltaAmount, long? ItemIdA, long? ItemIdB);
+    decimal DeltaAmount, long? ItemIdA, long? ItemIdB, IReadOnlyList<string>? Changes = null, string? NormA = null, string? NormB = null,
+    string? PriceSourceA = null, string? PriceSourceB = null, int? TakeoffA = null, int? TakeoffB = null, IReadOnlyList<BoqCompareResourceDiff>? Resources = null);
+
+/// <summary>A unit price analysis component that differs between the two lines (ADDED / REMOVED / CHANGED).</summary>
+public sealed record BoqCompareResourceDiff(string Status, string ComponentType, string ResourceCode, string ResourceName, string UomText,
+    decimal? ConsumptionA, decimal? ConsumptionB, decimal? UnitPriceA, decimal? UnitPriceB);
+
+/// <summary>Amount of a top-level section on both sides (lines outside any section under an empty item number).</summary>
+public sealed record BoqCompareSection(string ItemNo, string Description, decimal AmountA, decimal AmountB, decimal Delta);
+
+/// <summary>Direct cost by element on both sides: material / labour / equipment from the unit price analysis, the rest of the lines as not analysed.</summary>
+public sealed record BoqCompareElements(decimal MaterialA, decimal MaterialB, decimal LaborA, decimal LaborB, decimal EquipmentA, decimal EquipmentB,
+    decimal NotAnalysedA, decimal NotAnalysedB);
+
+/// <summary>A component of a line's unit price analysis as read for comparison.</summary>
+public sealed record BoqCompareResource(long BoqItemId, long ResourceId, string ComponentType, string ResourceCode, string ResourceName, string UomText,
+    decimal Consumption, decimal UnitPrice);
 
 public sealed record BoqCompareSide(long Id, string BoqNo, string BoqName, string? VariantCode, int VersionNo, string Status, decimal TotalAmount, string CurrencyCode);
 
 public sealed record BoqCompareResult(BoqCompareSide A, BoqCompareSide B, int Added, int Removed, int Changed, int Same, decimal DeltaTotal,
-    IReadOnlyList<BoqCompareRow> Rows);
+    IReadOnlyList<BoqCompareRow> Rows, IReadOnlyList<BoqCompareSection>? Sections = null, BoqCompareElements? Elements = null,
+    IReadOnlyDictionary<string, int>? ChangeCounts = null);
 
 /// <summary>A line as read for comparison (with the line it was copied from).</summary>
 public sealed record BoqCompareItem(long Id, long? SourceItemId, string ItemNo, string ItemType, string? WorkCode, string Description, string? UomCode,
-    decimal Quantity, decimal UnitPrice, decimal Amount, int SortOrder);
+    decimal Quantity, decimal UnitPrice, decimal Amount, int SortOrder, long? ParentItemId = null, string PriceSource = "MANUAL", string? NormCode = null,
+    decimal? MaterialCost = null, decimal? LaborCost = null, decimal? EquipmentCost = null, int TakeoffCount = 0, string? TakeoffSig = null);
 
 public interface IBoqSheetRepository
 {
@@ -77,6 +97,7 @@ public interface IBoqSheetRepository
     Task ReplaceTakeoffAsync(long tenantId, long itemId, IReadOnlyList<(TakeoffLineInput Line, decimal Result)> lines, long userId);
     Task SetQuantityAsync(long itemId, decimal quantity, string source, long userId);
     Task<IReadOnlyList<BoqCompareItem>> CompareItemsAsync(long boqId);
+    Task<IReadOnlyList<BoqCompareResource>> CompareResourcesAsync(long boqId);
 }
 
 /// <summary>
@@ -318,7 +339,8 @@ public sealed class BoqSheetService(EstimateService estimates, IEstimateReposito
 
     /// <summary>
     /// Compares two BOQs (versions of a chain or variants of a dossier): quantity, unit price, amount per line. Lines are matched by copy lineage first
-    /// (a version's line points to the line it was copied from), then by item number.
+    /// (a version's line points to the line it was copied from), then by item number. V080: per line what changed (norm, price source, analysis
+    /// components, quantity takeoff besides quantity / price / text), totals by top-level section and by cost element.
     /// </summary>
     public async Task<BoqCompareResult> CompareAsync(long boqIdA, long boqIdB)
     {
@@ -328,15 +350,83 @@ public sealed class BoqSheetService(EstimateService estimates, IEstimateReposito
         var ha = (await repo.HeadAsync(a.Id))!;
         var hb = (await repo.HeadAsync(b.Id))!;
         if (ha.CurrencyCode != hb.CurrencyCode) throw new BusinessRuleException("CURRENCY_MISMATCH", "Hai BOQ khác loại tiền – không so sánh trực tiếp được.");
-        var rows = Compare(await repo.CompareItemsAsync(a.Id), await repo.CompareItemsAsync(b.Id));
+        var itemsA = await repo.CompareItemsAsync(a.Id);
+        var itemsB = await repo.CompareItemsAsync(b.Id);
+        var rows = Compare(itemsA, itemsB, await repo.CompareResourcesAsync(a.Id), await repo.CompareResourcesAsync(b.Id));
         var lines = rows.Where(r => r.ItemType != "SECTION").ToList();
+        var counts = lines.SelectMany(r => r.Changes ?? []).GroupBy(c => c).ToDictionary(g => g.Key, g => g.Count());
         return new BoqCompareResult(Side(ha), Side(hb), lines.Count(r => r.Status == "ADDED"), lines.Count(r => r.Status == "REMOVED"),
-            lines.Count(r => r.Status == "CHANGED"), lines.Count(r => r.Status == "SAME"), hb.TotalAmount - ha.TotalAmount, rows);
+            lines.Count(r => r.Status == "CHANGED"), lines.Count(r => r.Status == "SAME"), hb.TotalAmount - ha.TotalAmount, rows,
+            Sections(itemsA, itemsB, rows), Elements(itemsA, itemsB), counts);
+    }
+
+    /// <summary>Amount of every top-level section on both sides; sections are paired by the line matching of <see cref="Compare"/>.</summary>
+    public static IReadOnlyList<BoqCompareSection> Sections(IReadOnlyList<BoqCompareItem> a, IReadOnlyList<BoqCompareItem> b, IReadOnlyList<BoqCompareRow> rows)
+    {
+        static Dictionary<long, decimal> ByRoot(IReadOnlyList<BoqCompareItem> items)
+        {
+            var byId = items.ToDictionary(x => x.Id);
+            var sums = new Dictionary<long, decimal>();
+            foreach (var x in items.Where(x => x.ItemType != "SECTION"))
+            {
+                var root = x; var guard = 0;
+                while (root.ParentItemId is { } p && byId.TryGetValue(p, out var parent) && guard++ < 64) root = parent;
+                var key = root.ItemType == "SECTION" ? root.Id : 0;
+                sums[key] = sums.GetValueOrDefault(key) + x.Amount;
+            }
+            return sums;
+        }
+        var sumA = ByRoot(a);
+        var sumB = ByRoot(b);
+        var rootsA = a.Where(x => x.ItemType == "SECTION" && x.ParentItemId is null).Select(x => x.Id).ToHashSet();
+        var rootsB = b.Where(x => x.ItemType == "SECTION" && x.ParentItemId is null).Select(x => x.Id).ToHashSet();
+        var list = new List<BoqCompareSection>();
+        foreach (var r in rows.Where(r => r.ItemType == "SECTION"))
+        {
+            var inA = r.ItemIdA is { } ia && rootsA.Contains(ia);
+            var inB = r.ItemIdB is { } ib && rootsB.Contains(ib);
+            if (!inA && !inB) continue;
+            var va = inA ? sumA.GetValueOrDefault(r.ItemIdA!.Value) : 0m;
+            var vb = inB ? sumB.GetValueOrDefault(r.ItemIdB!.Value) : 0m;
+            list.Add(new BoqCompareSection(r.ItemNo, r.Description, va, vb, vb - va));
+        }
+        var looseA = sumA.GetValueOrDefault(0);
+        var looseB = sumB.GetValueOrDefault(0);
+        if (looseA != 0 || looseB != 0) list.Add(new BoqCompareSection("", "Không thuộc hạng mục", looseA, looseB, looseB - looseA));
+        return list;
+    }
+
+    /// <summary>Direct cost by element: quantity × unit cost of each element for analysed lines, the amount of the other lines as not analysed.</summary>
+    public static BoqCompareElements Elements(IReadOnlyList<BoqCompareItem> a, IReadOnlyList<BoqCompareItem> b)
+    {
+        static (decimal M, decimal L, decimal E, decimal N) Sum(IReadOnlyList<BoqCompareItem> items)
+        {
+            decimal m = 0, l = 0, e = 0, n = 0;
+            foreach (var x in items.Where(x => x.ItemType != "SECTION"))
+            {
+                if (x.PriceSource == "ANALYSIS" && (x.MaterialCost ?? 0) + (x.LaborCost ?? 0) + (x.EquipmentCost ?? 0) != 0)
+                {
+                    var dm = Math.Round(x.Quantity * (x.MaterialCost ?? 0), 0, MidpointRounding.AwayFromZero);
+                    var dl = Math.Round(x.Quantity * (x.LaborCost ?? 0), 0, MidpointRounding.AwayFromZero);
+                    var de = Math.Round(x.Quantity * (x.EquipmentCost ?? 0), 0, MidpointRounding.AwayFromZero);
+                    m += dm; l += dl; e += de;
+                    n += x.Amount - dm - dl - de; // rounding of the line stays visible instead of disappearing
+                }
+                else n += x.Amount;
+            }
+            return (m, l, e, n);
+        }
+        var sa = Sum(a);
+        var sb = Sum(b);
+        return new BoqCompareElements(sa.M, sb.M, sa.L, sb.L, sa.E, sb.E, sa.N, sb.N);
     }
 
     /// <summary>Pure comparison (unit-tested): rows in the order of B, then lines only in A.</summary>
-    public static IReadOnlyList<BoqCompareRow> Compare(IReadOnlyList<BoqCompareItem> a, IReadOnlyList<BoqCompareItem> b)
+    public static IReadOnlyList<BoqCompareRow> Compare(IReadOnlyList<BoqCompareItem> a, IReadOnlyList<BoqCompareItem> b,
+        IReadOnlyList<BoqCompareResource>? resourcesA = null, IReadOnlyList<BoqCompareResource>? resourcesB = null)
     {
+        var resA = (resourcesA ?? []).ToLookup(r => r.BoqItemId);
+        var resB = (resourcesB ?? []).ToLookup(r => r.BoqItemId);
         var byIdA = a.ToDictionary(x => x.Id);
         var matched = new Dictionary<long, BoqCompareItem>(); // B id → A line
         var usedA = new HashSet<long>();
@@ -354,19 +444,59 @@ public sealed class BoqSheetService(EstimateService estimates, IEstimateReposito
         {
             if (matched.TryGetValue(x.Id, out var y))
             {
-                var same = y.Quantity == x.Quantity && y.UnitPrice == x.UnitPrice && y.Description == x.Description && y.UomCode == x.UomCode
-                           && y.ItemType == x.ItemType && y.WorkCode == x.WorkCode;
-                rows.Add(new BoqCompareRow(same ? "SAME" : "CHANGED", x.ItemType, x.ItemNo, x.WorkCode, x.Description, x.UomCode, y.Quantity, x.Quantity,
-                    y.UnitPrice, x.UnitPrice, y.Amount, x.Amount, x.Quantity - y.Quantity, x.Amount - y.Amount, y.Id, x.Id));
+                var diffs = ResourceDiffs(resA[y.Id].ToList(), resB[x.Id].ToList());
+                var changes = Changes(y, x, diffs.Count > 0);
+                rows.Add(new BoqCompareRow(changes.Count == 0 ? "SAME" : "CHANGED", x.ItemType, x.ItemNo, x.WorkCode, x.Description, x.UomCode, y.Quantity,
+                    x.Quantity, y.UnitPrice, x.UnitPrice, y.Amount, x.Amount, x.Quantity - y.Quantity, x.Amount - y.Amount, y.Id, x.Id, changes, y.NormCode,
+                    x.NormCode, y.PriceSource, x.PriceSource, y.TakeoffCount, x.TakeoffCount, diffs.Count > 0 ? diffs : null));
             }
             else
                 rows.Add(new BoqCompareRow("ADDED", x.ItemType, x.ItemNo, x.WorkCode, x.Description, x.UomCode, null, x.Quantity, null, x.UnitPrice, null,
-                    x.Amount, x.Quantity, x.Amount, null, x.Id));
+                    x.Amount, x.Quantity, x.Amount, null, x.Id, null, null, x.NormCode, null, x.PriceSource, null, x.TakeoffCount));
         }
         foreach (var y in a.Where(y => !usedA.Contains(y.Id)).OrderBy(y => y.SortOrder).ThenBy(y => y.ItemNo, StringComparer.Ordinal))
             rows.Add(new BoqCompareRow("REMOVED", y.ItemType, y.ItemNo, y.WorkCode, y.Description, y.UomCode, y.Quantity, null, y.UnitPrice, null, y.Amount,
-                null, -y.Quantity, -y.Amount, y.Id, null));
+                null, -y.Quantity, -y.Amount, y.Id, null, null, y.NormCode, null, y.PriceSource, null, y.TakeoffCount, null));
         return rows;
+    }
+
+    /// <summary>What differs between a line of A (<paramref name="y"/>) and its match in B (<paramref name="x"/>).</summary>
+    public static IReadOnlyList<string> Changes(BoqCompareItem y, BoqCompareItem x, bool analysisDiffers)
+    {
+        var c = new List<string>();
+        if (y.Quantity != x.Quantity) c.Add("QUANTITY");
+        if (y.UnitPrice != x.UnitPrice) c.Add("PRICE");
+        if (y.Description != x.Description) c.Add("DESCRIPTION");
+        if (y.UomCode != x.UomCode) c.Add("UOM");
+        if (y.ItemType != x.ItemType) c.Add("TYPE");
+        if (y.WorkCode != x.WorkCode) c.Add("WORK_CODE");
+        if (y.NormCode != x.NormCode) c.Add("NORM");
+        if (y.PriceSource != x.PriceSource) c.Add("PRICE_SOURCE");
+        if (analysisDiffers) c.Add("ANALYSIS");
+        if (y.TakeoffCount != x.TakeoffCount || y.TakeoffSig != x.TakeoffSig) c.Add("TAKEOFF");
+        return c;
+    }
+
+    /// <summary>Analysis components of two matched lines, paired by resource: added, removed, or changed consumption / unit price.</summary>
+    public static IReadOnlyList<BoqCompareResourceDiff> ResourceDiffs(IReadOnlyList<BoqCompareResource> a, IReadOnlyList<BoqCompareResource> b)
+    {
+        var byA = a.GroupBy(r => r.ResourceId).ToDictionary(g => g.Key, g => g.First());
+        var list = new List<BoqCompareResourceDiff>();
+        var seen = new HashSet<long>();
+        foreach (var r in b)
+        {
+            if (!seen.Add(r.ResourceId)) continue;
+            if (byA.TryGetValue(r.ResourceId, out var o))
+            {
+                if (o.Consumption != r.Consumption || o.UnitPrice != r.UnitPrice)
+                    list.Add(new BoqCompareResourceDiff("CHANGED", r.ComponentType, r.ResourceCode, r.ResourceName, r.UomText, o.Consumption, r.Consumption,
+                        o.UnitPrice, r.UnitPrice));
+            }
+            else list.Add(new BoqCompareResourceDiff("ADDED", r.ComponentType, r.ResourceCode, r.ResourceName, r.UomText, null, r.Consumption, null, r.UnitPrice));
+        }
+        foreach (var o in a.Where(o => !seen.Contains(o.ResourceId)).GroupBy(o => o.ResourceId).Select(g => g.First()))
+            list.Add(new BoqCompareResourceDiff("REMOVED", o.ComponentType, o.ResourceCode, o.ResourceName, o.UomText, o.Consumption, null, o.UnitPrice, null));
+        return list;
     }
 
     /// <summary>Head, lines and takeoff of a BOQ for the Excel export (view permission + scope).</summary>

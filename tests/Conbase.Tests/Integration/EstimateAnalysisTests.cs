@@ -330,7 +330,7 @@ public class EstimateAnalysisTests(ConbaseFactory f)
         Assert.Equal("TEMPLATE_SYSTEM", (await qs.PostAsync<CalcTemplateDto>($"/api/est-calc-templates/{compat.Id}/versions", null)).Error!.Code);
 
         // ---- a new version copies the analysis, its coefficients and the price books
-        await c.Director.OkAsync(c.Director.PostAsync<BoqDetail>($"/api/boqs/{boqId}/approve", null));
+        await EstimateReview.ApproveVersionAsync(qs, c.Director, boqId);
         var next = await qs.OkAsync(qs.PostAsync<BoqDetail>($"/api/boqs/{boqId}/versions", new { revisionNote = "v2" }));
         Assert.Equal(direct, next.TotalAmount);
         var copied = next.Items.Single(i => i.ItemNo == "1");

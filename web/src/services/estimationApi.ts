@@ -2,6 +2,7 @@ import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
 import type { NormDto } from '../types/estLibrary';
 import type {
+  EstimateReviewDto, QsReview,
   AnalysisDraft, AnalysisDraftComponent, AnalysisDto, AnalysisSaveInput, AnalysisSaveResult, BoqPriceSourceDto, CalcTemplateDto, CalcTemplateInput,
   CalcTemplateListItem, CalcTemplateTestInput, CalcTestResult, EstimateCalcInput, EstimateCalcPreview, RepricePreview, RepriceResult,
   BoqBatchInput, BoqBatchResult, BoqCompareResult, BoqSheet, ContractMargin, ContractSourceDto, EstimateFileDetail, EstimateFileInput, EstimateFileListItem, EstimateTypeDto, EstimateTypeInput,
@@ -31,6 +32,10 @@ export const boqSheetApi = {
   saveTakeoff: (boqId: number, itemId: number, baseRevision: number, lines: TakeoffLineInput[]) =>
     http.put<TakeoffSaveResult>(`/api/boqs/${boqId}/items/${itemId}/takeoff`, { baseRevision, lines }),
   compare: (boqId: number, otherId: number) => http.get<BoqCompareResult>(`/api/boqs/${boqId}/compare/${otherId}`),
+  /** V080: review state with the approval fingerprint check; submission of a dossier version to the ESTIMATE_VERSION workflow; QS review (read only). */
+  review: (boqId: number) => http.get<EstimateReviewDto>(`/api/boqs/${boqId}/review`),
+  submitReview: (boqId: number, note: string | null) => http.post<EstimateReviewDto>(`/api/boqs/${boqId}/submit-review`, { note }),
+  qsReview: (boqId: number, suggestNorms = true) => http.get<QsReview>(`/api/boqs/${boqId}/qs-review?suggestNorms=${suggestNorms}`),
   exportXlsx: (boqId: number, takeoff = true) => http.download(`/api/boqs/${boqId}/export.xlsx`, { takeoff }, `DuToan_${boqId}.xlsx`),
   contractMargin: (boqId: number) => http.get<ContractMargin>(`/api/boqs/${boqId}/contract-margin`),
   setTargetCost: (boqId: number, targetCost: number | null) => http.put<{ boqId: number; targetCost: number | null }>(`/api/boqs/${boqId}/target-cost`, { targetCost }),

@@ -11,6 +11,7 @@ import { boqApi, estimateApi, materialApi } from '../../services/commercialApi';
 import { constructionApi } from '../../services/operationsApi';
 import { HttpError } from '../../services/http';
 import { useAuth } from '../../stores/authStore';
+import { EstimateReviewCard } from '../../modules/estimation/EstimateReview';
 import { useCrumb } from '../../stores/breadcrumbStore';
 import type { BoqDetail, BoqItemDto, EstimateDto } from '../../types/commercial';
 import { P } from '../../types/permissions';
@@ -156,13 +157,14 @@ export default function BoqDetailPage() {
           {b.sourceBoqId && <> · <Link className="text-primary hover:underline" to={`/boqs/${b.sourceBoqId}`}>phiên bản trước</Link></>}</>}
         actions={<>
           <Link to={`/boqs/${b.id}/sheet`} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><Table2 className="h-4 w-4" aria-hidden />Bảng dự toán</Link>
-          {canApprove && b.status === 'DRAFT' && b.createdBy !== me?.userId && <Button variant="success" icon={<CheckCircle2 className="h-4 w-4" />} onClick={() => setConfirm('approve')}>Duyệt BOQ</Button>}
+          {canApprove && !b.estimateFileId && b.status === 'DRAFT' && b.createdBy !== me?.userId && <Button variant="success" icon={<CheckCircle2 className="h-4 w-4" />} onClick={() => setConfirm('approve')}>Duyệt BOQ</Button>}
           {canManage && b.status === 'APPROVED' && <Button variant="secondary" icon={<Lock className="h-4 w-4" />} onClick={() => setConfirm('lock')}>Khóa</Button>}
           {canManage && (b.status === 'APPROVED' || b.status === 'LOCKED') && <Button variant="secondary" icon={<Copy className="h-4 w-4" />} onClick={() => setConfirm('version')}>Phiên bản mới</Button>}
           {canEstimate && b.status !== 'SUPERSEDED' && <Button icon={<Calculator className="h-4 w-4" />} onClick={() => setEstOpen(true)}>Lập dự toán</Button>}
         </>} />
       {b.status === 'SUPERSEDED' && <Alert tone="warning" className="mb-4">Phiên bản này đã được thay thế – chỉ xem.</Alert>}
       <div className="space-y-4">
+        {b.estimateFileId && <EstimateReviewCard boqId={b.id} onChanged={() => qc.invalidateQueries({ queryKey: ['boq', id] })} />}
         <Card>
           <CardHeader title={<span>Bảng khối lượng · <span className="tabular-nums">{fmtMoney(b.totalAmount, b.currencyCode)}</span></span>}
             actions={editable && <div className="flex flex-wrap gap-2">

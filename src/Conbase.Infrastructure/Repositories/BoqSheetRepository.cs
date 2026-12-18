@@ -156,7 +156,22 @@ public sealed class BoqSheetRepository(IDbSession db) : RepositoryBase(db), IBoq
 
     public async Task<IReadOnlyList<BoqCompareItem>> CompareItemsAsync(long boqId) =>
         (await QueryAsync<BoqCompareItem>("""
-            SELECT i.Id, i.SourceItemId, i.ItemNo, i.ItemType, i.WorkCode, i.Description, u.UomCode, i.Quantity, i.UnitPrice, i.Amount, i.SortOrder
-            FROM est.BoqItem i LEFT JOIN mat.Uom u ON u.Id = i.UomId WHERE i.BoqId = @boqId
+            SELECT i.Id, i.SourceItemId, i.ItemNo, i.ItemType, i.WorkCode, i.Description, u.UomCode, i.Quantity, i.UnitPrice, i.Amount, i.SortOrder,
+                   i.ParentItemId, i.PriceSource, n.NormCode, i.MaterialCost, i.LaborCost, i.EquipmentCost,
+                   COALESCE(tk.Cnt, 0) AS TakeoffCount, tk.Sig AS TakeoffSig
+            FROM est.BoqItem i LEFT JOIN mat.Uom u ON u.Id = i.UomId LEFT JOIN est.Norm n ON n.Id = i.NormId
+            -- takeoff signature: one grouped pass (count, checksum of the lines, total) – enough to tell that the takeoff of a matched line changed
+            LEFT JOIN (SELECT t.BoqItemId, COUNT(*) AS Cnt,
+                              CONCAT(CHECKSUM_AGG(BINARY_CHECKSUM(t.Description, t.Formula, t.D1, t.D2, t.D3, t.[Count], t.Result, t.IsDeduction, t.Floor, t.Zone)),
+                                     N':', SUM(CASE WHEN t.IsDeduction = 1 THEN -t.Result ELSE t.Result END)) AS Sig
+                       FROM est.TakeoffLine t JOIN est.BoqItem ti ON ti.Id = t.BoqItemId WHERE ti.BoqId = @boqId GROUP BY t.BoqItemId) tk ON tk.BoqItemId = i.Id
+            WHERE i.BoqId = @boqId
+            """, new { boqId })).ToList();
+
+    public async Task<IReadOnlyList<BoqCompareResource>> CompareResourcesAsync(long boqId) =>
+        (await QueryAsync<BoqCompareResource>("""
+            SELECT r.BoqItemId, r.ResourceId, r.ComponentType, r.ResourceCode, r.ResourceName, r.UomText, r.Consumption, r.UnitPrice
+            FROM est.BoqItemResource r JOIN est.BoqItem i ON i.Id = r.BoqItemId
+            WHERE i.BoqId = @boqId ORDER BY r.BoqItemId, r.SortOrder, r.Id
             """, new { boqId })).ToList();
 }

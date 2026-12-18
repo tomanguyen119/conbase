@@ -203,7 +203,7 @@ public class EstimationTests(ConbaseFactory f, ITestOutputHelper output)
         Assert.True(detail.Estimates.Single(e => e.Id == est.Id).IsStale);
         Assert.Equal(file.Id, detail.EstimateFileId);
         Assert.Equal(("A", changed.ContentRevision), (detail.VariantCode, detail.ContentRevision));
-        await director.OkAsync(director.PostAsync<BoqDetail>($"/api/boqs/{boqId}/approve", null));
+        await EstimateReview.ApproveVersionAsync(qs, director, boqId);
         Assert.Equal("ESTIMATE_STALE", (await director.PostAsync<EstimateDto>($"/api/estimates/{est.Id}/approve", null)).Error!.Code);
         var est2 = await qs.OkAsync(qs.PostAsync<EstimateDto>("/api/estimates", new { boqId, estimateType = "BUDGET", overheadPct = 5m, profitPct = 5m, vatPct = 8m }));
         Assert.Equal(changed.TotalAmount, est2.DirectCost);
@@ -326,7 +326,7 @@ public class EstimationTests(ConbaseFactory f, ITestOutputHelper output)
         Assert.Equal(2500, upd.Rows.Count);
         var delta = sheet.Rows.Where(r => r.ItemType == "WORK").Take(2500).Sum(r => r.Quantity);
         Assert.Equal(expected + delta, upd.TotalAmount);
-        await director.OkAsync(director.PostAsync<BoqDetail>($"/api/boqs/{boqId}/approve", null));
+        await EstimateReview.ApproveVersionAsync(qs, director, boqId);
         sw.Restart();
         // a version inside a dossier keeps the dossier's type
         Assert.True((await qs.PostAsync<BoqDetail>($"/api/boqs/{boqId}/versions", new { boqType = "TENDER" })).Error!.Details!.ContainsKey("boqType"));

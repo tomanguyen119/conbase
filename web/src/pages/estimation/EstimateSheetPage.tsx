@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Link, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowDown, ArrowUp, BookOpen, Calculator, Download, FlaskConical, RefreshCw, IndentDecrease, IndentIncrease, ListOrdered, Plus, Redo2, Save, Sigma, Trash2, Undo2, FolderPlus,
+  ArrowDown, ArrowUp, BookOpen, Calculator, ClipboardCheck, Download, FlaskConical, RefreshCw, IndentDecrease, IndentIncrease, ListOrdered, Plus, Redo2, Save, Sigma, Trash2, Undo2, FolderPlus,
 } from 'lucide-react';
 import { Alert, Badge, Button, ErrorState, IconButton, PageLoader, Select, cx, toast } from '../../design-system';
 import { PageHeader } from '../../components/PageHeader';
@@ -23,6 +23,7 @@ import {
 import { TakeoffPanel } from '../../modules/estimation/TakeoffPanel';
 import { AnalysisDialog } from '../../modules/estimation/AnalysisDialog';
 import { PriceSourcesDialog, RepriceDialog } from '../../modules/estimation/PricingDialogs';
+import { QsReviewDialog } from '../../modules/estimation/EstimateReview';
 
 const ROW_H = 32;
 const OVERSCAN = 12;
@@ -66,6 +67,7 @@ export default function EstimateSheetPage() {
   const [takeoffFor, setTakeoffFor] = useState<number | null>(null);
   const [analysisFor, setAnalysisFor] = useState<number | null>(null);
   const [pricing, setPricing] = useState<null | 'sources' | 'reprice'>(null);
+  const [qsOpen, setQsOpen] = useState(false);
   const [confirmReload, setConfirmReload] = useState(false);
   const saving = useRef(false);
   const editing = useRef<{ original: string } | null>(null);
@@ -387,6 +389,7 @@ export default function EstimateSheetPage() {
           onClick={() => void openAnalysis(activeRow)}>Phân tích đơn giá</Button>
         <Button size="sm" variant="ghost" className={tb} icon={<BookOpen className="h-4 w-4" />} onClick={() => void openPricing('sources')}>Bộ giá</Button>
         {editable && <Button size="sm" variant="ghost" className={tb} icon={<RefreshCw className="h-4 w-4" />} onClick={() => void openPricing('reprice')}>Cập nhật giá</Button>}
+        <Button size="sm" variant="ghost" className={tb} icon={<ClipboardCheck className="h-4 w-4" />} onClick={() => setQsOpen(true)}>Kiểm tra QS</Button>
         <Button size="sm" variant="ghost" className={tb} icon={<Download className="h-4 w-4" />} onClick={() => void boqSheetApi.exportXlsx(id).catch(toast.error)}>Xuất Excel</Button>
         <span className={cx('ml-auto text-sm', status === 'saved' ? 'text-ink-muted' : status === 'saving' ? 'text-ink' : 'font-medium text-amber-700')} role="status" aria-live="polite">
           {statusText[status]}{clientErrors.size > 0 && ` · ${clientErrors.size} dòng cần sửa`}
@@ -481,6 +484,7 @@ export default function EstimateSheetPage() {
           setServerTotal(r.totalAmount);
           qc.invalidateQueries({ queryKey: ['boq', id] });
         }} />
+      <QsReviewDialog boqId={id} open={qsOpen} onClose={() => setQsOpen(false)} />
       <PriceSourcesDialog boqId={id} open={pricing === 'sources'} readOnly={!editable} currencyCode={sheet.currencyCode} onClose={() => setPricing(null)} onSaved={() => undefined} />
       <RepriceDialog boqId={id} open={pricing === 'reprice'} currencyCode={sheet.currencyCode} onClose={() => setPricing(null)}
         onApplied={() => { setLoadedFor(null); void q.refetch(); qc.invalidateQueries({ queryKey: ['boq', id] }); }} />

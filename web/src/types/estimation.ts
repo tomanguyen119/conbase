@@ -74,9 +74,40 @@ export interface BoqCompareRow {
   status: 'SAME' | 'CHANGED' | 'ADDED' | 'REMOVED'; itemType: string; itemNo: string; workCode: string | null; description: string; uomCode: string | null;
   quantityA: number | null; quantityB: number | null; unitPriceA: number | null; unitPriceB: number | null; amountA: number | null; amountB: number | null;
   deltaQuantity: number; deltaAmount: number; itemIdA: number | null; itemIdB: number | null;
+  /** V080: what differs on a matched line, norms / price sources / takeoff line counts of both sides, differing analysis components. */
+  changes?: string[] | null; normA?: string | null; normB?: string | null; priceSourceA?: string | null; priceSourceB?: string | null;
+  takeoffA?: number | null; takeoffB?: number | null; resources?: BoqCompareResourceDiff[] | null;
+}
+export interface BoqCompareResourceDiff {
+  status: 'ADDED' | 'REMOVED' | 'CHANGED'; componentType: string; resourceCode: string; resourceName: string; uomText: string;
+  consumptionA: number | null; consumptionB: number | null; unitPriceA: number | null; unitPriceB: number | null;
+}
+export interface BoqCompareSection { itemNo: string; description: string; amountA: number; amountB: number; delta: number }
+export interface BoqCompareElements {
+  materialA: number; materialB: number; laborA: number; laborB: number; equipmentA: number; equipmentB: number; notAnalysedA: number; notAnalysedB: number;
 }
 export interface BoqCompareSide { id: number; boqNo: string; boqName: string; variantCode: string | null; versionNo: number; status: string; totalAmount: number; currencyCode: string }
-export interface BoqCompareResult { a: BoqCompareSide; b: BoqCompareSide; added: number; removed: number; changed: number; same: number; deltaTotal: number; rows: BoqCompareRow[] }
+export interface BoqCompareResult {
+  a: BoqCompareSide; b: BoqCompareSide; added: number; removed: number; changed: number; same: number; deltaTotal: number; rows: BoqCompareRow[];
+  sections?: BoqCompareSection[] | null; elements?: BoqCompareElements | null; changeCounts?: Record<string, number> | null;
+}
+
+// ------------------------------------------------------------------ V080 review of dossier versions, QS review (docs/19 §5.9)
+export interface EstimateReviewDto {
+  boqId: number; status: string; isLocked: boolean; inDossier: boolean; createdBy: number | null; reviewInstanceId: number | null; submittedBy: number | null;
+  submittedByName: string | null; submittedAt: string | null; approvedBy: number | null; approvedByName: string | null; approvedAt: string | null;
+  approvedTotal: number | null; currentTotal: number; integrity: 'NONE' | 'MATCH' | 'MISMATCH'; approvedFingerprint: string | null;
+  currentFingerprint: string | null; canSubmit: boolean;
+}
+export interface QsNormSuggestion { normId: number; normCode: string; workName: string; uomText: string; setCode: string; setName: string; setStatus: string; score: number; match: string }
+export interface QsFinding {
+  code: string; severity: 'INFO' | 'WARNING'; itemId: number | null; itemNo: string | null; message: string; basis: string; confidence: number;
+  suggestions?: QsNormSuggestion[] | null;
+}
+export interface QsReview {
+  boqId: number; boqNo: string; versionNo: number; status: string; lines: number; analysedLines: number; findings: number; warnings: number;
+  items: QsFinding[]; notes: string[];
+}
 
 // ------------------------------------------------------------------ V077 unit price analysis, price books of a BOQ, repricing (docs/19 §5.6)
 export interface AnalysisComponentDto {

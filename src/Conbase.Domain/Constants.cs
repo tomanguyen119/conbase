@@ -90,10 +90,12 @@ public static class DocumentTypes
     public const string BoqMapping = "BOQ_MAPPING";
     /// <summary>Cost settlement of a WBS item / phase / project and its reopen requests (fin.CostSettlement, V067).</summary>
     public const string CostSettlement = "COST_SETTLEMENT";
+    /// <summary>A version of an estimate dossier (est.Boq with EstimateFileId, V080): approved, it is locked with a content fingerprint.</summary>
+    public const string EstimateVersion = "ESTIMATE_VERSION";
 
     public static readonly string[] All =
         [ProjectActivation, PurchaseRequest, PurchaseOrder, PaymentPlan, QuoteAward, Contract, Budget, Acceptance, Variation, EstimateAdjustment, TenderPrice,
-         PaymentClaim, FinalSettlement, ContractClaim, SupplierPayment, ContractAppendix, ExpenseRequest, BoqMapping, CostSettlement];
+         PaymentClaim, FinalSettlement, ContractClaim, SupplierPayment, ContractAppendix, ExpenseRequest, BoqMapping, CostSettlement, EstimateVersion];
 }
 
 public static class DocumentCategories

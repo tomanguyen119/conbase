@@ -151,7 +151,7 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
         await authz.EnsurePermissionAsync(Permissions.Estimate.BoqView);
         if (q.BoqType is not null && !BoqTypes.Contains(q.BoqType)) throw ValidationException.For("boqType", "Loại BOQ không hợp lệ.");
         if (q.Owner is not (null or "PROJECT" or "TENDER")) throw ValidationException.For("owner", "Chủ sở hữu BOQ không hợp lệ.");
-        if (q.Status is not null && q.Status is not (BoqStatus.Draft or BoqStatus.Approved or BoqStatus.Locked or BoqStatus.Superseded))
+        if (q.Status is not null && q.Status is not (BoqStatus.Draft or BoqStatus.PendingApproval or BoqStatus.Approved or BoqStatus.Locked or BoqStatus.Superseded))
             throw ValidationException.For("status", "Trạng thái không hợp lệ.");
         var scope = await authz.GetProjectScopeAsync(Permissions.Estimate.BoqView);
         var includeTender = await authz.HasPermissionAsync(Permissions.Tender.View);
@@ -282,10 +282,13 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
         return (await repo.GetAsync(me.TenantId, me.CompanyId, boqId))!;
     }
 
-    /// <summary>Approval needs est.estimate.approve and a different person from the BOQ author.</summary>
+    /// <summary>Approval needs est.estimate.approve and a different person from the BOQ author. A version of an estimate dossier is approved only through
+    /// the review workflow (V080, <see cref="EstimateReviewService"/>).</summary>
     public async Task<BoqDetail> ApproveAsync(long boqId)
     {
         var head = await AccessAsync(boqId, Permissions.Estimate.Approve);
+        if (head.EstimateFileId is not null)
+            throw new BusinessRuleException("USE_REVIEW", "Phiên bản trong hồ sơ dự toán được duyệt qua quy trình phê duyệt – hãy dùng \"Trình duyệt\".");
         if (head.Status != BoqStatus.Draft) throw new BusinessRuleException("INVALID_STATUS", "Chỉ duyệt BOQ ở trạng thái Nháp.");
         if (head.CreatedBy == me.UserId) throw new ForbiddenException("Người lập BOQ không được tự phê duyệt.");
         var detail = (await repo.GetAsync(me.TenantId, me.CompanyId, boqId))!;

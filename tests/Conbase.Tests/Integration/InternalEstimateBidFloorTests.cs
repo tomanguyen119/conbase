@@ -121,7 +121,7 @@ public class InternalEstimateBidFloorTests(ConbaseFactory f)
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await qs.GetAsync<ContractMargin>($"/api/boqs/{contractBoq}/contract-margin")).Status);
 
         // a new version of the internal estimate keeps the contract link, the target and the line references
-        await director.OkAsync(director.PostAsync<BoqDetail>($"/api/boqs/{internalBoq.BoqId}/approve", null));
+        await EstimateReview.ApproveVersionAsync(qs, director, internalBoq.BoqId);
         var v2 = await qs.OkAsync(qs.PostAsync<BoqDetail>($"/api/boqs/{internalBoq.BoqId}/versions", new { revisionNote = "Điều chỉnh biện pháp" }));
         var m2 = await qs.OkAsync(qs.GetAsync<ContractMargin>($"/api/boqs/{v2.Id}/contract-margin"));
         Assert.Equal((17_000_000m, 110_000_000m, 2), (m2.Margin, m2.TargetCost!.Value, m2.Matched));

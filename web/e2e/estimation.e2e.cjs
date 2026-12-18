@@ -158,7 +158,7 @@ const cell = (page, row, col) => page.locator(`[role=row][aria-rowindex="${row +
   await page.getByRole('heading', { name: 'So sánh dự toán' }).waitFor();
   await page.getByText('Đào móng băng').first().waitFor();
   await page.getByLabel('Lọc theo kết quả so sánh').selectOption('CHANGED');
-  const shown = await page.locator('tbody tr').count();
+  const shown = await page.getByRole('table', { name: 'So sánh từng dòng giữa hai bản dự toán' }).locator('tbody tr').count();
   assert(shown === 1, `lọc "thay đổi" phải còn 1 dòng, có ${shown}`);
   await page.screenshot({ path: path.join(OUT, 'est-04-compare.png') });
   step('Phương án B sao chép từ A, đổi 1 đơn giá → so sánh lọc đúng 1 dòng thay đổi');

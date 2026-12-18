@@ -152,7 +152,6 @@ public sealed class BoqAnalysisController(UnitPriceAnalysisService svc, Estimate
         Ok(await estimates.PreviewEstimateAsync(input with { BoqId = id }));
 }
 
-/// <summary>Cost summary templates (V077, docs/19 §5.7): view with est.boq.view, change with est.template.manage.</summary>
 /// <summary>Internal construction estimate from the contract estimate (V079): planned margin line by line, target cost.</summary>
 [Route("api/boqs/{id:long}")]
 public sealed class InternalEstimateController(InternalEstimateService svc) : ApiControllerBase
@@ -163,6 +162,19 @@ public sealed class InternalEstimateController(InternalEstimateService svc) : Ap
     public async Task<ActionResult<ApiResponse<TargetCostResult>>> TargetCost(long id, TargetCostInput input) => Ok(await svc.SetTargetCostAsync(id, input));
 }
 
+/// <summary>Review of estimate dossier versions (V080): state with the approval fingerprint check, submission to the ESTIMATE_VERSION workflow, QS review.</summary>
+[Route("api/boqs/{id:long}")]
+public sealed class EstimateReviewController(EstimateReviewService svc, EstimateQsService qs) : ApiControllerBase
+{
+    /// <summary>QS review (read only): findings with basis and confidence, norm suggestions for lines priced by hand.</summary>
+    [HttpGet("qs-review")]
+    public async Task<ActionResult<ApiResponse<QsReview>>> QsReview(long id, [FromQuery] bool suggestNorms = true) => Ok(await qs.ReviewAsync(id, suggestNorms));
+    [HttpGet("review")] public async Task<ActionResult<ApiResponse<EstimateReviewDto>>> Review(long id) => Ok(await svc.GetAsync(id));
+    [HttpPost("submit-review")]
+    public async Task<ActionResult<ApiResponse<EstimateReviewDto>>> Submit(long id, EstimateSubmitInput input) => Ok(await svc.SubmitAsync(id, input));
+}
+
+/// <summary>Cost summary templates (V077, docs/19 §5.7): view with est.boq.view, change with est.template.manage.</summary>
 [Route("api/est-calc-templates")]
 public sealed class CalcTemplatesController(CalcTemplateService svc) : ApiControllerBase
 {

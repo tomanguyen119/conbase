@@ -214,6 +214,8 @@ export interface BoqDetail {
   id: number; boqNo: string; boqName: string; boqType: string; projectId: number | null; projectCode: string | null; projectName: string | null; tenderPackageId: number | null;
   packageCode: string | null; packageName: string | null; sourceBoqId: number | null; versionNo: number; currencyCode: string; totalAmount: number; isLocked: boolean;
   status: string; rowVersion: string; createdBy: number | null; createdAt: string; items: BoqItemDto[]; estimates: EstimateDto[];
+  /** Estimate dossier of the version (V075); a dossier version is approved through the review workflow (V080). */
+  estimateFileId?: number | null; fileNo?: string | null; variantCode?: string | null;
 }
 export interface BoqItemInput {
   parentItemId: number | null; itemNo: string; itemType: string; description: string; specification: string | null; uomId: number | null; quantity: number;
