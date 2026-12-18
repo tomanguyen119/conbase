@@ -22,6 +22,7 @@ import type { PoDetail, PoListItem } from '../../types/procurement';
 import { P } from '../../types/permissions';
 import { fmtDate, fmtMoney, fmtNumber, parseNumber } from '../../utils/format';
 import { poStatus } from '../../utils/labels';
+import { RecordTasksPanel } from '../../modules/work/RecordTasksPanel';
 
 /** Statuses whose value is a cost commitment (mirrors PoStatus.Committed). */
 const committed = ['APPROVED', 'SENT', 'PARTIALLY_RECEIVED', 'RECEIVED', 'CLOSED'];
@@ -144,6 +145,7 @@ export function PoDetailPage() {
   const q = useQuery({ queryKey: ['po', id], queryFn: () => poApi.get(id) });
   const canManage = useCan(P.pur.orderManage);
   const canStock = useCan(P.inv.stockPost);
+  const canTasks = useCan(P.work.view); // phase 6 (V089): tasks following this order
   const canPay = useCan(P.pur.orderView);
   const canPayView = useCan(P.fin.payableView);
   const nav = useNavigate();
@@ -194,7 +196,7 @@ export function PoDetailPage() {
           <Info label="Người lập">{po.createdByName}</Info>
         </dl>
       </CardBody></Card>
-      <Tabs idPrefix="po" value={tab} onChange={k => setSp(s => { s.set('tab', k); return s; }, { replace: true })} items={[{ key: 'lines', label: 'Dòng hàng', count: po.lines.length }, ...(showDeliveries ? [{ key: 'deliveries', label: 'Giao hàng' }] : []), ...(showPay ? [{ key: 'payments', label: 'Thanh toán NCC' }] : []), { key: 'approval', label: 'Phê duyệt' }]} />
+      <Tabs idPrefix="po" value={tab} onChange={k => setSp(s => { s.set('tab', k); return s; }, { replace: true })} items={[{ key: 'lines', label: 'Dòng hàng', count: po.lines.length }, ...(showDeliveries ? [{ key: 'deliveries', label: 'Giao hàng' }] : []), ...(showPay ? [{ key: 'payments', label: 'Thanh toán NCC' }] : []), { key: 'approval', label: 'Phê duyệt' }, ...(canTasks ? [{ key: 'tasks', label: 'Công việc' }] : [])]} />
       <div role="tabpanel" id={`po-panel-${tab}`} aria-labelledby={`po-${tab}`} className="mt-4">
         {tab === 'lines' && (
           <Card><div className="overflow-x-auto"><table className="w-full text-left text-sm">
@@ -216,6 +218,7 @@ export function PoDetailPage() {
         {tab === 'deliveries' && showDeliveries && <DeliveriesTab po={po} canManage={canManage} canReceive={canStock} onReceive={d => { setReceiveDelivery(d); setDlg('receive'); }} />}
         {tab === 'payments' && showPay && <PoPaymentsTab poId={po.id} />}
         {tab === 'approval' && <ApprovalCard type="PURCHASE_ORDER" id={po.id} title="Phê duyệt đơn mua hàng" />}
+        {tab === 'tasks' && canTasks && <Card><CardBody><RecordTasksPanel entityName="pur.PurchaseOrder" entityId={po.id} compact /></CardBody></Card>}
       </div>
       <PoEditDialog po={po} open={dlg === 'edit'} onClose={() => setDlg(null)} onSaved={set} />
       <ReceiveFromPoDialog poId={po.id} poNo={po.poNo} warehouseId={po.deliveryWarehouseId} deliveryId={receiveDelivery} open={dlg === 'receive'} onClose={() => { setDlg(null); setReceiveDelivery(null); }} />

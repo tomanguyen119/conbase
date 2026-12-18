@@ -24,6 +24,7 @@ import { fmtDate, fmtNumber, parseNumber } from '../../utils/format';
 import { acceptanceStatus, acceptanceType } from '../../utils/labels';
 import type { AcceptanceView } from '../../modules/finance/views';
 import { LumpSumStages, type Stage, stageLines, toStages } from './LumpSumStages';
+import { RecordTasksPanel } from '../../modules/work/RecordTasksPanel';
 
 const NEEDS_CONTRACT = ['SUBCONTRACTOR', 'INVESTOR'];
 
@@ -236,7 +237,10 @@ export function AcceptanceDetailPage() {
             </table></div>
           </Card>
         </div>
-        <ApprovalCard type="ACCEPTANCE" id={a.id} />
+        <div className="space-y-4">
+          <ApprovalCard type="ACCEPTANCE" id={a.id} />
+          <Card><CardBody><RecordTasksPanel entityName="acp.Acceptance" entityId={a.id} compact /></CardBody></Card>
+        </div>
       </div>
       <AcceptanceFormDialog open={dlg === 'edit'} onClose={() => setDlg(null)} initial={a} />
       <ConfirmDialog open={dlg === 'submit'} title="Trình duyệt biên bản" confirmLabel="Trình duyệt" onClose={() => setDlg(null)}

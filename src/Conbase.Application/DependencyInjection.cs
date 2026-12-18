@@ -255,6 +255,7 @@ public static class DependencyInjection
         services.AddScoped<AiOs.UnifiedIntelligencePilotService>();
         services.AddScoped<Work.WorkTaskService>();
         services.AddScoped<Work.GanttService>();
+        services.AddScoped<Work.WorkLinkService>(); // Work Management phase 6 (V089)
         services.AddSingleton<AiOs.AiOrchestrator>();
         services.AddSingleton<AiOs.AiEventDispatcher>();
         return services;

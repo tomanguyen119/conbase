@@ -26,6 +26,7 @@ import type { PrDetail, PrListItem } from '../../types/procurement';
 import { P } from '../../types/permissions';
 import { fmtDate, fmtMoney, fmtNumber, parseNumber } from '../../utils/format';
 import { poStatus, prStatus, rfqStatus } from '../../utils/labels';
+import { RecordTasksPanel } from '../../modules/work/RecordTasksPanel';
 
 const orderable = (s: string) => s === 'APPROVED' || s === 'PARTIALLY_ORDERED';
 /** Stock check matters while the request can still turn into orders. */
@@ -292,6 +293,7 @@ export function PrDetailPage() {
   const canCreate = useCan(P.pur.requestCreate);
   const canRfq = useCan(P.rfq.manage);
   const canOrder = useCan(P.pur.orderManage);
+  const canTasks = useCan(P.work.view); // phase 6 (V089): tasks following this request
   const [dlg, setDlg] = useState<null | 'edit' | 'submit' | 'cancel' | 'close' | 'rfq' | 'po'>(null);
   const nav = useNavigate();
   useCrumb(`/purchase-requests/${id}`, q.data?.prNo);
@@ -323,7 +325,8 @@ export function PrDetailPage() {
         </dl>
       </CardBody></Card>
       <Tabs idPrefix="pr" value={tab} onChange={k => setSp(s => { s.set('tab', k); return s; }, { replace: true })}
-        items={[{ key: 'lines', label: 'Vật tư', count: pr.lines.length }, { key: 'links', label: 'Báo giá & đơn mua', count: pr.rfqs.length + pr.purchaseOrders.length }, { key: 'approval', label: 'Phê duyệt' }]} />
+        items={[{ key: 'lines', label: 'Vật tư', count: pr.lines.length }, { key: 'links', label: 'Báo giá & đơn mua', count: pr.rfqs.length + pr.purchaseOrders.length }, { key: 'approval', label: 'Phê duyệt' },
+          ...(canTasks ? [{ key: 'tasks', label: 'Công việc' }] : [])]} />
       <div role="tabpanel" id={`pr-panel-${tab}`} aria-labelledby={`pr-${tab}`} className="mt-4">
         {tab === 'lines' && (
           <Card><div className="overflow-x-auto"><table className="w-full text-left text-sm">
@@ -352,6 +355,7 @@ export function PrDetailPage() {
           </div>
         )}
         {tab === 'approval' && <ApprovalCard type="PURCHASE_REQUEST" id={pr.id} title="Phê duyệt đề nghị mua hàng" />}
+        {tab === 'tasks' && canTasks && <Card><CardBody><RecordTasksPanel entityName="pur.PurchaseRequest" entityId={pr.id} compact /></CardBody></Card>}
       </div>
       <PrFormDialog open={dlg === 'edit'} onClose={() => setDlg(null)} pr={pr} onSaved={set} />
       <RfqFromPrDialog pr={pr} open={dlg === 'rfq'} onClose={() => setDlg(null)} />

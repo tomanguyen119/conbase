@@ -95,6 +95,8 @@ public static class DependencyInjection
         services.AddScoped<IWorkflowRepository, WorkflowRepository>();
         services.AddScoped<Conbase.Application.Work.IWorkTaskRepository, WorkTaskRepository>();
         services.AddScoped<Conbase.Application.Work.IGanttRepository, GanttRepository>();
+        // Work Management phase 6 (V089): task ↔ construction record links
+        services.AddScoped<Conbase.Application.Work.IWorkLinkRepository, WorkLinkRepository>();
         services.AddScoped<IDocumentRepository, DocumentRepository>();
         services.AddScoped<IProjectRepository, ProjectRepository>();
         services.AddScoped<IDashboardRepository, DashboardRepository>();
@@ -199,6 +201,7 @@ public static class DependencyInjection
         services.AddHostedService<CostIntelligenceScheduler>();
         services.AddHostedService<ContractReminderScheduler>();
         services.AddHostedService<TaskReminderScheduler>();
+        services.AddHostedService<TaskLinkWatchScheduler>(); // Work Management phase 6 (V089)
         services.AddHostedService<CashCountReminderScheduler>();
         services.AddHostedService<CashflowWatchScheduler>();
         services.AddHostedService<TenderDeadlineScheduler>();

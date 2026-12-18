@@ -23,6 +23,7 @@ import {
   diaryStatus, incidentSeverity, incidentStatus, incidentTransitions, incidentType, inspectionResult, inspectionType, ncrSeverity, ncrStatus, ncrTransitions, openClosed,
   progressStatus, safetySeverity, safetyType, warehouseStatus, warehouseType,
 } from '../../utils/labels';
+import { RecordTasksButton } from '../work/RecordTasksPanel';
 
 const errMsg = (e: unknown) => (e instanceof HttpError ? e.message : String(e));
 
@@ -527,6 +528,8 @@ export function ProjectQualityCard({ projectId, editable }: { projectId: number;
               </div>
               {n.overdue && <Badge tone="danger">Quá hạn</Badge>}
               <LabelBadge map={ncrStatus} status={n.status} />
+              {/* Work Management phase 6: tasks linked to this NCR */}
+              <RecordTasksButton entityName="ops.NonConformance" entityId={n.id} label={n.ncrNo} />
               {canManage && (ncrTransitions[n.status] ?? []).map(s => <Button key={s} size="sm" variant={s === 'CLOSED' ? 'primary' : 'secondary'} onClick={() => move(n, s)}>{s === 'CLOSED' ? 'Đóng NCR' : 'Bắt đầu khắc phục'}</Button>)}
             </li>))}</ul>)}
         <More onClick={ncrs.more} />

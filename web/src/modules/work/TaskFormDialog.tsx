@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Checkbox, Field, Input, Modal, Select, Textarea, toast } from '../../design-system';
 import { ProjectPicker, UserPicker } from '../../components/EntityPicker';
 import { HttpError } from '../../services/http';
 import { workApi } from '../../services/workApi';
+import { constructionApi } from '../../services/operationsApi';
 import type { TaskDetail, TaskInput, TaskPriority } from '../../types/work';
 import { fromLocalInput, inputOf, priorities, taskPriority, taskProblems, toLocalInput } from './labels';
 
@@ -22,6 +24,8 @@ export function TaskFormDialog({ open, onClose, onSaved, task, projectId, projec
   const [title, setTitle] = useState(''); const [description, setDescription] = useState(''); const [priority, setPriority] = useState<TaskPriority>('MEDIUM');
   const [start, setStart] = useState(''); const [due, setDue] = useState(''); const [hours, setHours] = useState(''); const [reminder, setReminder] = useState('');
   const [approval, setApproval] = useState(false); const [milestone, setMilestone] = useState(false);
+  // phase 6 (V089): the task's item of the project's ONE WBS (prj.WbsItem) – never a second WBS
+  const [wbs, setWbs] = useState<number | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({}); const [err, setErr] = useState<string>(); const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -32,8 +36,14 @@ export function TaskFormDialog({ open, onClose, onSaved, task, projectId, projec
     setTitle(t?.title ?? ''); setDescription(t?.description ?? ''); setPriority(t?.priority ?? 'MEDIUM');
     setStart(t?.startDate ?? ''); setDue(t?.dueDate ?? ''); setHours(t?.estimatedHours != null ? String(t.estimatedHours) : '');
     setReminder(toLocalInput(t?.reminderAt ?? null)); setApproval(t?.requiresApproval ?? false); setMilestone(t?.isMilestone ?? false);
+    setWbs(t?.wbsItemId ?? null);
     setErrors({}); setErr(undefined);
   }, [open, task, projectId, projectLabel]);
+
+  const wbsItems = useQuery({
+    queryKey: ['work', 'wbs-options', project.id], queryFn: () => constructionApi.progress(project.id!), enabled: open && !!project.id, staleTime: 60_000,
+  });
+  const wbsOptions = (wbsItems.data?.items ?? []).filter(w => w.status === 'ACTIVE' || w.id === wbs);
 
   const save = async () => {
     const estimatedHours = hours.trim() === '' ? null : Number(hours.replace(',', '.'));
@@ -49,7 +59,7 @@ export function TaskFormDialog({ open, onClose, onSaved, task, projectId, projec
     const input: TaskInput = {
       ...base, projectId: project.id!, title: title.trim(), description: description.trim() || null, priority, assigneeUserId: assignee.id,
       startDate: milestone ? due || null : start || null, dueDate: due || null, estimatedHours, reminderAt: fromLocalInput(reminder), requiresApproval: approval,
-      isMilestone: milestone,
+      isMilestone: milestone, wbsItemId: wbs,
     };
     setBusy(true); setErr(undefined);
     try {
@@ -68,8 +78,17 @@ export function TaskFormDialog({ open, onClose, onSaved, task, projectId, projec
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Dự án" required error={errors.projectId} className="sm:col-span-2">
           {edit || projectId ? <Input value={project.label ?? ''} readOnly disabled />
-            : <ProjectPicker openOnly value={project.id} valueLabel={project.label} onChange={(id, label) => setProject({ id, label })} />}
+            : <ProjectPicker openOnly value={project.id} valueLabel={project.label} onChange={(id, label) => { setProject({ id, label }); setWbs(null); }} />}
         </Field>
+        {wbsOptions.length > 0 && (
+          <Field label="Hạng mục WBS" error={errors.wbsItemId} className="sm:col-span-2"
+            hint="Gắn công việc với hạng mục của WBS dự án. Tiến độ % của công việc không tự cập nhật tiến độ khối lượng.">
+            <Select value={wbs ?? ''} onChange={e => setWbs(e.target.value ? Number(e.target.value) : null)}>
+              <option value="">Không gắn</option>
+              {wbsOptions.map(w => <option key={w.id} value={w.id}>{'\u00a0'.repeat(Math.max(0, w.level - 1) * 2)}{w.wbsCode} – {w.wbsName}</option>)}
+            </Select>
+          </Field>
+        )}
         <Field label="Tên công việc" required error={errors.title} className="sm:col-span-2">
           <Input value={title} maxLength={255} onChange={e => setTitle(e.target.value)} />
         </Field>

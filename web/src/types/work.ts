@@ -67,3 +67,33 @@ export interface GanttPreviewChange {
 }
 export interface GanttViolation { predecessorTaskId: number; successorTaskId: number; dependencyType: DependencyType; lagDays: number; message: string }
 export interface GanttPreview { changes: GanttPreviewChange[]; violations: GanttViolation[]; finishBefore: string | null; finishAfter: string | null; criticalAfter: number[] }
+
+// Construction integration (V089): task ↔ business record links, follow-up tasks from a record, WBS progress proposals
+export type TaskLinkKind = 'RELATED' | 'SOURCE' | 'PROGRESS';
+export interface TaskLinkDto {
+  id: number; entityName: string; entityLabel: string; entityId: number; linkKind: TaskLinkKind; visible: boolean; exists: boolean; code: string | null;
+  title: string | null; status: string | null; statusLabel: string | null; dueDate: string | null; createdByName: string | null; createdAt: string;
+}
+export interface WbsProposal {
+  wbsItemId: number; wbsCode: string; wbsName: string; isLeaf: boolean; taskCount: number; doneCount: number; verifiedPercent: number; hasPendingEntry: boolean;
+  ready: boolean; reason: string | null; canPropose: boolean; rule: string;
+}
+export interface TaskLinksView { taskId: number; projectId: number; canEdit: boolean; links: TaskLinkDto[]; proposal: WbsProposal | null }
+export interface LinkTypeDto { entityName: string; label: string; canView: boolean; canCreateFrom: boolean; followUpStatuses: string[]; statusLabels: Record<string, string> }
+export interface LinkCandidate { entityId: number; code: string | null; title: string | null; status: string; statusLabel: string; dueDate: string | null; linked: boolean }
+export interface RecordTask {
+  taskId: number; taskNo: string | null; title: string; statusCode: string; statusName: string; category: TaskCategory; assigneeName: string | null;
+  dueDate: string | null; progressPercent: number; overdue: boolean; linkKind: TaskLinkKind;
+}
+export interface FollowUpDraft {
+  projectId: number; title: string; description: string | null; priority: TaskPriority; assigneeUserId: number | null; wbsItemId: number | null; dueDate: string | null;
+}
+export interface RecordTasksView {
+  entityName: string; entityLabel: string; entityId: number; projectId: number; code: string | null; title: string | null; status: string; statusLabel: string;
+  canCreate: boolean; createBlockedReason: string | null; draft: FollowUpDraft | null; tasks: RecordTask[];
+}
+export interface FollowUpTaskInput {
+  clientRequestId: string; title: string; description: string | null; priority: TaskPriority; assigneeUserId: number | null; wbsItemId: number | null;
+  startDate: string | null; dueDate: string | null; estimatedHours: number | null; reminderAt: string | null; requiresApproval: boolean;
+}
+export interface ProgressProposalInput { projectId: number; wbsItemId: number; entryDate: string | null; progressPercent: number; note: string | null; submit: boolean }
