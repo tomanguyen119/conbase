@@ -27,6 +27,7 @@ export const documentType: Record<string, string> = {
   SUPPLIER_PAYMENT: 'Đề nghị tạm ứng / thanh toán NCC', CONTRACT_APPENDIX: 'Phụ lục điều chỉnh giá', EXPENSE_REQUEST: 'Phiếu yêu cầu thanh toán chi phí',
   BOQ_MAPPING: 'Liên kết BOQ thương mại – thi công', COST_SETTLEMENT: 'Quyết toán chi phí WBS / dự án',
   ESTIMATE_VERSION: 'Phiên bản dự toán / BOQ', COST_ESTIMATE: 'Dự toán chi phí', BID_FLOOR: 'Giá sàn / ngoại lệ giá sàn gói thầu', BID_DECISION: 'Quyết định dự thầu',
+  TIMESHEET: 'Bảng giờ công tuần',
 };
 export const appendixStatus: Record<string, { label: string; tone: Tone }> = {
   DRAFT: { label: 'Nháp', tone: 'neutral' }, PENDING_APPROVAL: { label: 'Chờ duyệt', tone: 'info' }, APPROVED: { label: 'Đã duyệt', tone: 'success' },
@@ -66,6 +67,7 @@ const sourceRoutes: Record<string, string> = {
   PROJECT_ACTIVATION: '/projects', PURCHASE_REQUEST: '/purchase-requests', PURCHASE_ORDER: '/purchase-orders', SUPPLIER_PAYMENT: '/supplier-payments', CONTRACT: '/contracts', VARIATION: '/variations',
   TENDER_PRICE: '/tenders', CONTRACT_APPENDIX: '/contract-appendices', EXPENSE_REQUEST: '/expense-requests', BOQ_MAPPING: '/boq-mappings',
   COST_SETTLEMENT: '/cost-settlements', ESTIMATE_VERSION: '/boqs',
+  TIMESHEET: '/timesheets',
 };
 export const sourceLink = (type: string, id: number) => (sourceRoutes[type] ? `${sourceRoutes[type]}/${id}` : null);
 export const partnerStatus: Record<string, string> = { ACTIVE: 'Hoạt động', INACTIVE: 'Ngừng giao dịch', BLACKLISTED: 'Danh sách đen' };

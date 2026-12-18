@@ -20,6 +20,10 @@ import { TaskDetailDialog } from '../../modules/work/TaskDetailDialog';
 import { TaskFormDialog } from '../../modules/work/TaskFormDialog';
 import { WorkflowSettings } from '../../modules/work/WorkflowSettings';
 import { ProjectAiView } from '../../modules/work/WorkAiPanels';
+// V086 Work Management phase 3: calendar, workload, timesheet
+import { CalendarView } from '../../modules/work/CalendarView';
+import { WorkloadView } from '../../modules/work/WorkloadView';
+import { TimesheetView } from '../../modules/work/TimesheetView';
 
 const columns = (onOpen: (id: number) => void): Column<WorkTaskItem>[] => [
   { key: 'no', header: 'Mã', sortKey: 'taskNo', cell: t => <span className="whitespace-nowrap text-ink-muted">{t.taskNo}</span> },
@@ -144,7 +148,11 @@ export function WorkManagementPage() {
   const canConfig = useCan(P.work.config);
   const canAi = useCan(P.ai.use); // phase 5: AI drafts
   const [creating, setCreating] = useState(false);
-  const tabs = [{ key: 'my', label: 'Việc của tôi' }, { key: 'list', label: 'Danh sách' }, { key: 'board', label: 'Kanban' }, { key: 'gantt', label: 'Gantt' }, ...(canAi ? [{ key: 'ai', label: 'Trợ lý AI' }] : []), ...(canConfig ? [{ key: 'settings', label: 'Quy trình' }] : [])];
+  // V086: + calendar, workload, timesheet (the timesheet tab needs one of prj.time.log/view/manage)
+  const canTime = useCan(P.workTime.log, P.workTime.view, P.workTime.manage);
+  const tabs = [{ key: 'my', label: 'Việc của tôi' }, { key: 'list', label: 'Danh sách' }, { key: 'board', label: 'Kanban' }, { key: 'gantt', label: 'Gantt' },
+    { key: 'calendar', label: 'Lịch' }, { key: 'workload', label: 'Tải công việc' }, ...(canTime ? [{ key: 'timesheet', label: 'Bảng giờ công' }] : []),
+    ...(canAi ? [{ key: 'ai', label: 'Trợ lý AI' }] : []), ...(canConfig ? [{ key: 'settings', label: 'Quy trình' }] : [])];
   const requested = sp.get('view') ?? 'my';
   const view = tabs.some(t => t.key === requested) ? requested : 'my';
   const taskId = Number(sp.get('task')) || null;
@@ -164,6 +172,10 @@ export function WorkManagementPage() {
           {pid => <GanttChart projectId={pid} onOpen={open} />}</ProjectTab>}
         {view === 'ai' && canAi && <ProjectTab hint="Trợ lý AI soạn bản nháp báo cáo tuần và rà soát kế hoạch của một dự án; bạn xem, sửa và xác nhận mới áp dụng.">
           {pid => <ProjectAiView projectId={pid} canManage={canManage} />}</ProjectTab>}
+        {/* V086 */}
+        {view === 'calendar' && <CalendarView onOpen={open} />}
+        {view === 'workload' && <WorkloadView />}
+        {view === 'timesheet' && canTime && <TimesheetView />}
         {view === 'settings' && canConfig && <WorkflowSettings />}
       </div>
       <TaskDetailDialog taskId={taskId} onClose={close} />

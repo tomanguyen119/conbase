@@ -13,7 +13,7 @@ import { anchors, dayOf, dependencyTypes, dragged, lagText, pxPerDay, range, spa
 
 const ROW = 36; const HEAD = 48;
 
-type Pending = { kind: 'dates'; preview: GanttPreview } | { kind: 'link'; link: GanttNewDependency; preview: GanttPreview };
+export type Pending = { kind: 'dates'; preview: GanttPreview } | { kind: 'link'; link: GanttNewDependency; preview: GanttPreview };
 
 /** Parents first, each followed by its sub-tasks (any depth), keeping the server's order. */
 function ordered(tasks: GanttTask[]): { t: GanttTask; depth: number }[] {
@@ -30,7 +30,7 @@ const label = (t: { taskNo: string | null; title: string }) => `${t.taskNo ?? ''
 const err = (e: unknown) => (e instanceof HttpError ? e.message : String(e));
 
 /** Shows what a change does to the plan (nothing is saved yet) and saves it only when the user confirms. */
-function PreviewDialog({ pending, tasks, busy, error, onConfirm, onClose }: {
+export function PreviewDialog({ pending, tasks, busy, error, onConfirm, onClose }: {
   pending: Pending | null; tasks: Map<number, GanttTask>; busy: boolean; error?: string; onConfirm: () => void; onClose: () => void;
 }) {
   const p = pending?.preview;

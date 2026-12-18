@@ -100,11 +100,13 @@ public static class DocumentTypes
     public const string BidDecision = "BID_DECISION";
     /// <summary>Cost estimate calculated on a BOQ (est.Estimate, V081).</summary>
     public const string CostEstimate = "COST_ESTIMATE";
+    /// <summary>Weekly timesheet of one person (prj.Timesheet, V086): approved, the week is locked.</summary>
+    public const string Timesheet = "TIMESHEET";
 
     public static readonly string[] All =
         [ProjectActivation, PurchaseRequest, PurchaseOrder, PaymentPlan, QuoteAward, Contract, Budget, Acceptance, Variation, EstimateAdjustment, TenderPrice,
          PaymentClaim, FinalSettlement, ContractClaim, SupplierPayment, ContractAppendix, ExpenseRequest, BoqMapping, CostSettlement, EstimateVersion,
-         BidFloor, BidDecision, CostEstimate];
+         BidFloor, BidDecision, CostEstimate, Timesheet];
 }
 
 public static class DocumentCategories

@@ -97,3 +97,45 @@ export interface FollowUpTaskInput {
   startDate: string | null; dueDate: string | null; estimatedHours: number | null; reminderAt: string | null; requiresApproval: boolean;
 }
 export interface ProgressProposalInput { projectId: number; wbsItemId: number; entryDate: string | null; progressPercent: number; note: string | null; submit: boolean }
+// Calendar, workload, timesheet (V086)
+export interface CapacitySettings { hoursPerDay: number; workingDays: number[]; configured: boolean; rowVersion: string | null }
+export interface CalendarTask {
+  id: number; taskNo: string | null; title: string; projectId: number; projectCode: string; statusName: string; category: TaskCategory; priority: TaskPriority;
+  assigneeUserId: number | null; assigneeName: string | null; startDate: string | null; dueDate: string | null; isMilestone: boolean; overdue: boolean;
+  rowVersion: string; canReschedule: boolean;
+}
+export interface CalendarMilestone { id: number; projectId: number; milestoneName: string; plannedDate: string; actualDate: string | null; status: string }
+export interface CalendarView {
+  from: string; to: string; today: string; projectId: number | null; projectLabel: string | null; mine: boolean; tasks: CalendarTask[];
+  milestones: CalendarMilestone[]; truncated: boolean;
+}
+export interface WorkloadPeriod { start: string; end: string; workingDays: number }
+export interface WorkloadCell { start: string; loadHours: number; capacityHours: number; loggedHours: number; overloaded: boolean }
+export interface WorkloadPerson {
+  userId: number; fullName: string; employeeCode: string | null; departmentName: string | null; jobTitle: string | null; hrStatus: string | null;
+  terminationDate: string | null; cells: WorkloadCell[]; totalLoad: number; totalCapacity: number; totalLogged: number; taskCount: number;
+  unestimatedTasks: number; overloadedPeriods: number;
+}
+export interface WorkloadView {
+  from: string; to: string; granularity: 'day' | 'week'; today: string; capacity: CapacitySettings; periods: WorkloadPeriod[]; people: WorkloadPerson[];
+  hrDataLinked: boolean; truncated: boolean;
+}
+export type TimesheetStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED';
+export interface TimesheetHeader {
+  id: number; companyId: number; userId: number; userName: string; weekStart: string; status: TimesheetStatus; totalHours: number; workflowInstanceId: number | null;
+  submittedAt: string | null; submitNote: string | null; decidedAt: string | null; decidedByName: string | null; reopenCount: number; reopenedAt: string | null;
+  reopenedByName: string | null; reopenReason: string | null; rowVersion: string;
+}
+export interface TimeEntry { id: number; taskId: number; workDate: string; hours: number; note: string | null; rowVersion: string }
+export interface TimesheetRow { taskId: number; taskNo: string | null; title: string; projectId: number; projectCode: string; category: TaskCategory; taskDeleted: boolean; entries: TimeEntry[] }
+export interface TimesheetView {
+  sheet: TimesheetHeader | null; userId: number; userName: string; weekStart: string; weekEnd: string; today: string; days: string[]; rows: TimesheetRow[];
+  dayTotals: number[]; total: number; capacity: CapacitySettings; weekCapacity: number;
+  can: { edit: boolean; submit: boolean; withdraw: boolean; reopen: boolean };
+}
+export interface LoggableTask { id: number; taskNo: string | null; title: string; projectId: number; projectCode: string; category: TaskCategory; startDate: string | null; dueDate: string | null }
+export interface TimesheetListItem { id: number; userId: number; userName: string; weekStart: string; status: TimesheetStatus; totalHours: number; submittedAt: string | null; decidedAt: string | null; reopenCount: number }
+export interface TimeEntryListItem {
+  id: number; workDate: string; userId: number; personName: string; taskId: number; taskNo: string | null; taskTitle: string; projectId: number; projectCode: string;
+  hours: number; note: string | null; sheetStatus: TimesheetStatus;
+}

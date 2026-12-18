@@ -99,6 +99,9 @@ public static class DependencyInjection
         services.AddScoped<Conbase.Application.Work.IWorkAiRepository, WorkAiRepository>();
         // Work Management phase 6 (V089): task ↔ construction record links
         services.AddScoped<Conbase.Application.Work.IWorkLinkRepository, WorkLinkRepository>();
+        // Work Management phase 3 (V086): calendar, workload, timesheet
+        services.AddScoped<Conbase.Application.Work.IWorkPlanRepository, WorkPlanRepository>();
+        services.AddScoped<Conbase.Application.Work.ITimesheetRepository, TimesheetRepository>();
         services.AddScoped<IDocumentRepository, DocumentRepository>();
         services.AddScoped<IProjectRepository, ProjectRepository>();
         services.AddScoped<IDashboardRepository, DashboardRepository>();

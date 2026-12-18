@@ -59,6 +59,17 @@ public static class Permissions
         public const string Config = "prj.task.config";
     }
 
+    // Work Management phase 3 (V086): timesheet ("Bảng giờ công")
+    public static class WorkTime
+    {
+        /// <summary>Type one's own hours per task and day and submit the weekly sheet for approval (never tracked automatically).</summary>
+        public const string Log = "prj.time.log";
+        /// <summary>See hours logged by others on the projects in scope (list, Report Studio source TIMESHEET).</summary>
+        public const string View = "prj.time.view";
+        /// <summary>See every weekly sheet of the company and reopen an approved (locked) week – never one's own.</summary>
+        public const string Manage = "prj.time.manage";
+    }
+
     public static class Material
     {
         public const string View = "mat.material.view";

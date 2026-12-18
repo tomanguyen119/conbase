@@ -10,7 +10,7 @@
 | 0 | Audit kiến trúc | Xong (`PROJECT_TASK_ARCHITECTURE_AUDIT.md`) |
 | 1 | Công việc lõi (V084) | **Xong** – migration + rollback đã thử, API, UI, kiểm thử tích hợp, vitest, E2E |
 | 2 | Gantt (V085): phụ thuộc FS/SS/FF/SF + độ trễ, mốc, phiên bản kế hoạch, kế hoạch/thực tế/dự báo, đường găng, kéo/giãn có xem trước + xác nhận | **Xong** – migration + rollback đã thử, API, UI, kiểm thử engine + tích hợp, vitest, E2E |
-| 3 | Lịch, workload (dữ liệu HrOnline, không sao chép), timesheet | Chưa làm |
+| 3 | Lịch, workload (dữ liệu HrOnline, không sao chép), timesheet (V086) | **Xong** – migration + rollback đã thử, API, UI, kiểm thử engine + tích hợp, vitest, E2E; chi tiết và giới hạn: `21-work-calendar-workload-timesheet.md` |
 | 4 | Dashboard/mẫu báo cáo qua Report Studio | Nguồn `TASK` đã có từ V084; mẫu dashboard chưa làm |
 | 5 | AI (chỉ bản nháp, người dùng xác nhận) | **Xong** – V088 (`ai.WorkDraft`) + rollback đã thử, API, UI, kiểm thử unit + tích hợp (nhà cung cấp giả lập), vitest, E2E; xem `23-work-ai.md` |
 | 6 | Tích hợp xây dựng (WBS, hợp đồng, BOQ, mua hàng, nghiệm thu) (V089) | **Xong** – liên kết công việc ↔ bản ghi, tạo công việc từ bản ghi, đề xuất tiến độ WBS qua xác nhận có sẵn, thông báo đổi trạng thái; migration + rollback đã thử, API, UI, kiểm thử tích hợp, vitest, E2E. Hạn chế: `docs/24-work-construction-integration.md` mục 5 |

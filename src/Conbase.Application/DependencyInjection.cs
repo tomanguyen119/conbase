@@ -261,6 +261,10 @@ public static class DependencyInjection
         // Work Management phase 5 – AI drafts
         services.AddScoped<Work.WorkAiService>();
         services.AddScoped<Work.WorkLinkService>(); // Work Management phase 6 (V089)
+        // Work Management phase 3 (V086): calendar, workload, timesheet
+        services.AddScoped<Work.WorkPlanService>();
+        services.AddScoped<Work.TimesheetService>();
+        services.AddScoped<IWorkflowDocumentHandler, Work.TimesheetHandler>();
         services.AddSingleton<AiOs.AiOrchestrator>();
         services.AddSingleton<AiOs.AiEventDispatcher>();
         return services;
