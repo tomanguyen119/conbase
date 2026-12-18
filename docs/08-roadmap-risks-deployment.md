@@ -317,7 +317,7 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
   → down bị chặn, không thay đổi gì; bản sao đã xóa. Chạy bằng `sqlcmd -b -I`, sau đó xóa dòng `dbo.SchemaVersion` 96.
 - Kiểm thử: `DocumentNumberScopeTests` – mọi khóa duy nhất dạng (TenantId, …No) trên bảng có CompanyId bị coi là lỗi.
 
-### 1af. Vai trò mẫu, IFC rỗng, đơn giá phát sinh (phát hiện khi chạy mô phỏng toàn luồng) – không migration
+### 1ah. Vai trò mẫu, IFC rỗng, đơn giá phát sinh (phát hiện khi chạy mô phỏng toàn luồng) – không migration
 - **Vai trò mẫu** (`RoleTemplates`): ACCOUNTANT + `ctr.contract.manage`, `core.period.manage`; PROJECT_MANAGER + `prj.project.create`, `sub.package.manage`,
   `ctr.contract.manage`; SITE_ENGINEER + `est.boq.view`, `ctr.contract.view`; WAREHOUSE + `est.boq.view`; VIEWER bỏ `rpt.sensitive.view`, `sec.*`.
   **Chỉ doanh nghiệp tạo mới** nhận; doanh nghiệp đang chạy (production) **không đổi** khi nâng cấp – quản trị tự gán theo hướng dẫn ở
