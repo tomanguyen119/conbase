@@ -17,8 +17,8 @@ const sim = require('../lib.cjs');
 const { makeIfc } = require('../fixtures/make-ifc.cjs');
 
 const IFC_DIR = path.join(__dirname, '..', 'fixtures', 'ifc');
-const BUGS = path.join(__dirname, '..', 'out', 'bugs-bim.md');
-const FIND = path.join(__dirname, '..', 'out', 'findings-bim.jsonl');
+const BUGS = path.join(process.env.SIM_OUT ? path.resolve(process.env.SIM_OUT) : path.join(__dirname, '..', 'out'), 'bugs-bim.md');
+const FIND = path.join(process.env.SIM_OUT ? path.resolve(process.env.SIM_OUT) : path.join(__dirname, '..', 'out'), 'findings-bim.jsonl');
 fs.mkdirSync(IFC_DIR, { recursive: true });
 
 /** Phát hiện (không phải lỗi script): ghi một dòng JSON để tổng hợp báo cáo. */
@@ -668,7 +668,7 @@ async function reportsPart(code, log, bim) {
     assert(job.status === 'DONE', `xuất ${job.status} ${job.message ?? ''}`);
     const r = await gd.raw('GET', `/api/studio/exports/${j.id}/download`);
     assert(r.status === 200 && r.bin && r.bin.subarray(0, 2).toString() === 'PK', `tải tệp xlsx (nhận ${r.status}, ${r.bin?.length} B)`);
-    const f = path.join(__dirname, '..', 'out', `09-${code}-bao-cao.xlsx`);
+    const f = path.join(process.env.SIM_OUT ? path.resolve(process.env.SIM_OUT) : path.join(__dirname, '..', 'out'), `09-${code}-bao-cao.xlsx`);
     fs.writeFileSync(f, r.bin);
     out.exportJobId = j.id; out.exportBytes = r.bin.length;
     const other = await esg.raw('GET', `/api/studio/exports/${j.id}/download`);

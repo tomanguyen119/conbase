@@ -38,7 +38,7 @@ const ROLE_USERS = ['gdda1', 'gdda2', 'mh1', 'mh2', 'qs2', 'qs3'];
 const BANKS = ['Ngân hàng TMCP Ngoại thương – CN Bình Dương (mô phỏng)', 'Ngân hàng TMCP Đầu tư và Phát triển – CN Sóng Thần (mô phỏng)',
   'Ngân hàng TMCP Công thương – CN KCN Việt Nam Singapore (mô phỏng)'];
 const FACTORS = [0.88, 0.92, 0.95, 0.90, 0.86, 0.93]; // hệ số giá theo thầu phụ (mô phỏng)
-const BUG_FILE = path.join(__dirname, '..', 'out', 'bugs-thauphu.md');
+const BUG_FILE = path.join(process.env.SIM_OUT ? path.resolve(process.env.SIM_OUT) : path.join(__dirname, '..', 'out'), 'bugs-thauphu.md');
 
 const isoIn = days => new Date(Date.now() + days * 86400e3).toISOString();
 const r100 = n => Math.round(n / 100) * 100;
@@ -46,7 +46,7 @@ const r100 = n => Math.round(n / 100) * 100;
 // ------------------------------------------------------------------ thiết lập dùng chung (một lần, khóa liên tiến trình)
 let sharedOnce = null;
 async function withFileLock(name, fn) {
-  const lock = path.join(__dirname, '..', 'out', `.${name}.lock`);
+  const lock = path.join(process.env.SIM_OUT ? path.resolve(process.env.SIM_OUT) : path.join(__dirname, '..', 'out'), `.${name}.lock`);
   for (let i = 0; ; i++) {
     try { fs.mkdirSync(lock); break; } catch { if (i > 2400) throw new Error(`khóa ${name} quá lâu`); await sim.sleep(250); }
   }
@@ -230,7 +230,10 @@ module.exports = {
           });
           await sim.step(log, `${tag} ${inv.partnerName} nộp báo giá (hệ số ${f.toFixed(2)})`, () => pc.post(`/api/portal/rfqs/${w.rfqId}/quotations`, {
             validUntil: sim.today(120), deliveryDays: large ? 300 : 150, paymentTerms: 'Tạm ứng 10%, thanh toán theo khối lượng nghiệm thu hằng tháng',
-            warrantyMonths: WARRANTY_MONTHS, shippingCost: 0, otherCost: 0, discountAmount: 0, note: 'Báo giá thầu phụ (mô phỏng)', lines }), { required: true });
+            warrantyMonths: WARRANTY_MONTHS, shippingCost: 0, otherCost: 0,
+            // chiết khấu thương mại cấp báo giá (mô phỏng): thầu phụ thứ nhất giảm 1% giá trị chào trước thuế → HĐ phải có dòng điều chỉnh (V098)
+            discountAmount: subs.findIndex(s => s.id === inv.partnerId) === 0 ? Math.round(lines.reduce((a, l) => a + l.unitPrice * (pr.lines.find(x => x.id === l.rfqLineId)?.quantity ?? 0), 0) * 0.01) : 0,
+            note: 'Báo giá thầu phụ (mô phỏng)', lines }), { required: true });
         }
         // ---- 4. đóng nhận báo giá (mh2), mở niêm phong (mh1 – tách quyền)
         await sim.step(log, `${tag} mh2 đóng nhận báo giá (mọi thầu phụ đã phản hồi)`, () => mh2.post(`/api/rfqs/${w.rfqId}/close`), { required: true });

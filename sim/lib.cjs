@@ -13,8 +13,8 @@ const path = require('path');
 
 const BASE = process.env.SIM_BASE || 'http://localhost:5080';
 const TENANT = 'DEMO';
-const STATE = path.join(__dirname, 'state.json');
-const LOG_DIR = path.join(__dirname, 'out');
+const STATE = process.env.SIM_STATE ? path.resolve(process.env.SIM_STATE) : path.join(__dirname, 'state.json'); // SIM_STATE: chạy lượt mới trên CSDL khác
+const LOG_DIR = process.env.SIM_OUT ? path.resolve(process.env.SIM_OUT) : path.join(__dirname, 'out');
 fs.mkdirSync(LOG_DIR, { recursive: true });
 
 class SimError extends Error {

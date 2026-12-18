@@ -1,4 +1,5 @@
-state.json
-state.json.*
+state*.json
+state*.json.*
 out/
+out-*/
 fixtures/ifc/

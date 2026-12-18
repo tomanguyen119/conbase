@@ -21,7 +21,7 @@ const sim = require('../lib.cjs');
 // state.json được nhiều tiến trình ghi (writeFileSync không nguyên tử) → đọc có thể gặp tệp đang ghi dở ("Unexpected end of JSON input").
 // Lỗi của thư viện mô phỏng (không phải sản phẩm): ở đây chỉ thử đọc lại khi nội dung state.json chưa phải JSON hoàn chỉnh.
 {
-  const STATE_FILE = path.join(__dirname, '..', 'state.json');
+  const STATE_FILE = process.env.SIM_STATE ? path.resolve(process.env.SIM_STATE) : path.join(__dirname, '..', 'state.json');
   const orig = fs.readFileSync;
   if (!orig.__p06) {
     const patched = function (p, ...rest) {
@@ -502,7 +502,7 @@ module.exports = {
               const pc = portal(s.id);
               const pr2 = await pc.get(`/api/portal/rfqs/${r.id}`);
               const f = [0.97, 1.02, 1.05][n] ?? 1.06;
-              await pc.post(`/api/portal/rfqs/${r.id}/quotations`, { validUntil: sim.today(60), deliveryDays: 5 + n * 2, paymentTerms: '30 ngày', warrantyMonths: 0, shippingCost: 0, otherCost: 0, discountAmount: 0,
+              await pc.post(`/api/portal/rfqs/${r.id}/quotations`, { validUntil: sim.today(60), deliveryDays: 5 + n * 2, paymentTerms: '30 ngày', warrantyMonths: 0, shippingCost: n === 0 ? 1_500_000 : 0 /* phí vận chuyển cấp báo giá (mô phỏng) → dòng điều chỉnh PO */, otherCost: 0, discountAmount: 0,
                 note: '(mô phỏng)', lines: pr2.lines.map(l => { const k = Object.entries(M).find(([, m]) => m.id === l.materialId)?.[0]; return { rfqLineId: l.id, unitPrice: Math.round((k ? priceK(k) : 100000) * f), vatRate: VAT, brandOffered: null, origin: 'Việt Nam', deliveryDays: null, note: null }; }) });
             }
             await mh2.post(`/api/rfqs/${r.id}/close`);

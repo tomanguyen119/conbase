@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const sim = require('./lib.cjs');
 
-const STATE = path.join(__dirname, 'state.json');
+const STATE = process.env.SIM_STATE ? path.resolve(process.env.SIM_STATE) : path.join(__dirname, 'state.json');
 if (!fs.existsSync(STATE)) fs.writeFileSync(STATE, JSON.stringify({ users: {} }, null, 2));
 const PASS = sim.secret('staff'); // mật khẩu nhân viên mô phỏng – xem sim.secret
 const RUN = process.env.SIM_RUN || 'HT';

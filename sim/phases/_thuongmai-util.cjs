@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const sim = require('../lib.cjs');
 
-const STATE = path.join(__dirname, '..', 'state.json');
+const STATE = process.env.SIM_STATE ? path.resolve(process.env.SIM_STATE) : path.join(__dirname, '..', 'state.json');
 const LOCK = STATE + '.lock';
 const syncSleep = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const isStateRace = e => !e?.status && /Unexpected end of JSON input|in JSON at position|Unexpected token|Unterminated string/.test(String(e?.message ?? e));

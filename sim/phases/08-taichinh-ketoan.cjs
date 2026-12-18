@@ -42,7 +42,7 @@ module.exports = {
     const out = { payments: { ...(prj.payments ?? {}) }, settlements: { ...(prj.settlements ?? {}) }, gl: { ...(prj.gl ?? {}) } };
     const save = async () => sim.updateState(s => { Object.assign(s.projects[code], out); });
     const findings = [];
-    const bugFile = path.join(__dirname, '..', 'out', `findings-08-${code}.jsonl`);
+    const bugFile = path.join(process.env.SIM_OUT ? path.resolve(process.env.SIM_OUT) : path.join(__dirname, '..', 'out'), `findings-08-${code}.jsonl`);
     const finding = (title, extra = {}) => { findings.push(title); fs.appendFileSync(bugFile, JSON.stringify({ t: new Date().toISOString(), code, title, ...extra }) + '\n'); log.ok(`PHÁT HIỆN: ${title}`); };
 
     /** Làm bằng người đúng vai trò; nếu 403 → ghi phát hiện, admin làm thay để luồng sau vẫn chạy. */
@@ -458,7 +458,7 @@ module.exports = {
       const lines = mine.map(t => `${vn(t.txnDate)},${t.reference},${t.direction === 'OUT' ? money(t.amount) : ''},${t.direction === 'IN' ? money(t.amount) : ''},,${(t.description ?? '').replace(/[,"\n]/g, ' ').slice(0, 80)},`);
       lines.push(`${vn(today)},SMS${String(Date.now()).slice(-6)},"11.000",,,Phi SMS Banking,`);
       const csv = ['NGÂN HÀNG TMCP NGOẠI THƯƠNG VIỆT NAM', 'SAO KÊ TÀI KHOẢN 0281000123456', '', 'Ngày giao dịch,Số tham chiếu,Số tiền ghi nợ,Số tiền ghi có,Số dư,Mô tả,Tên đối ứng', ...lines].join('\n');
-      const file = path.join(__dirname, '..', 'out', `saoke-${code}-${Date.now()}.csv`);
+      const file = path.join(process.env.SIM_OUT ? path.resolve(process.env.SIM_OUT) : path.join(__dirname, '..', 'out'), `saoke-${code}-${Date.now()}.csv`);
       fs.writeFileSync(file, '\ufeff' + csv);
       const form = () => { const f = new FormData(); f.append('file', new Blob([fs.readFileSync(file)], { type: 'text/csv' }), path.basename(file)); f.append('bankAccountId', String(VCB)); f.append('note', `Sao kê ${code} (mô phỏng)`); return f; };
       const pv = await kt2.post('/api/bank-statements/preview', undefined, { form: form() });
