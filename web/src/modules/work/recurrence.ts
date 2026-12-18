@@ -1,6 +1,6 @@
 // Pure helpers of recurring tasks and templates (V087). Same date rules as the server (RecurrenceMath); the server recomputes everything –
 // the screen only previews. Dates are ISO yyyy-MM-dd strings handled as whole UTC days.
-import type { RecurrenceFrequency, RecurrenceStatus, TaskRecurrenceDto, TaskTemplateItemDto, TaskTemplateItemInput } from '../../types/workTemplates';
+import type { HolidayPolicy, RecurrenceFrequency, RecurrenceStatus, TaskRecurrenceDto, TaskTemplateItemDto, TaskTemplateItemInput } from '../../types/workTemplates';
 import { addDays, dayOf, isoOf } from './ganttModel';
 
 /** Monday = 1, Tuesday = 2, Wednesday = 4 … Sunday = 64 (same bits as the server). */
@@ -113,3 +113,8 @@ export const appliedDate = (start: string, offset: number | null) => (offset == 
 
 /** Today's business date in Vietnam (the server's IClock.Today), whatever the browser's time zone. */
 export const vnToday = (now = new Date()) => new Date(now.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
+
+/** V092 – what an occurrence on a day off (holiday or weekly day off of the Lịch làm việc) does; KEEP = the behaviour before V092. */
+export const holidayPolicyLabel: Record<HolidayPolicy, string> = {
+  KEEP: 'Giữ nguyên ngày', SHIFT: 'Dời sang ngày làm việc kế tiếp', SKIP: 'Bỏ qua lần đó',
+};

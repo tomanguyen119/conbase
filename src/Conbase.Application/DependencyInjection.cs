@@ -277,6 +277,7 @@ public static class DependencyInjection
         // Work Management phase 4: task templates + recurring tasks (V087)
         services.AddScoped<Work.TaskTemplateService>();
         services.AddScoped<Work.TaskRecurrenceService>();
+        services.AddScoped<Work.WorkCalendarService>(); // Work Management – tenant working calendar (V092)
         services.AddSingleton<AiOs.AiOrchestrator>();
         services.AddSingleton<AiOs.AiEventDispatcher>();
         return services;

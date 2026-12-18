@@ -7,11 +7,11 @@ import { ProjectPicker } from '../../components/EntityPicker';
 import { HttpError } from '../../services/http';
 import { workApi } from '../../services/workApi';
 import { workTimeApi } from '../../services/workTimeApi';
-import type { CalendarMilestone, CalendarTask } from '../../types/work';
+import type { CalendarMilestone, CalendarTask, WorkCalendarDayInfo } from '../../types/work';
 import { fmtDate } from '../../utils/format';
 import { PreviewDialog, type Pending } from './GanttChart';
 import { taskCategory } from './labels';
-import { diffDays, dm, isoDay, marks, monthTitle, moveFocus, rangeOf, shifted, step, weekdayName, weekdayShortName, weeks, type CalendarMode } from './calendarModel';
+import { calendarDayShort, calendarDayText, diffDays, dm, isoDay, marks, monthTitle, moveFocus, rangeOf, shifted, step, weekdayName, weekdayShortName, weeks, type CalendarMode } from './calendarModel';
 
 type Item = { kind: 'task'; task: CalendarTask; mark: 'start' | 'due' | 'single' } | { kind: 'milestone'; milestone: CalendarMilestone };
 const markText = { start: 'Bắt đầu', due: 'Hạn', single: '' } as const;
@@ -108,8 +108,8 @@ function ItemDialog({ item, onClose, onOpen, onPreview }: {
 }
 
 /** Month/week grid with roving focus: arrow keys move between days, Home/End to the week's ends, Tab enters the day's items. */
-function Grid({ from, to, today, anchorMonth, byDay, onPick, onDrop, focused, setFocused, onOutside, tall }: {
-  from: string; to: string; today: string; anchorMonth: string | null; byDay: Map<string, Item[]>; onPick: (i: Item) => void;
+function Grid({ from, to, today, anchorMonth, byDay, calDays, onPick, onDrop, focused, setFocused, onOutside, tall }: {
+  from: string; to: string; today: string; anchorMonth: string | null; byDay: Map<string, Item[]>; calDays: Map<string, WorkCalendarDayInfo>; onPick: (i: Item) => void;
   onDrop: (taskId: number, fromDate: string | null, toDate: string) => void; focused: string; setFocused: (d: string) => void; onOutside: (d: string) => void; tall: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -135,15 +135,18 @@ function Grid({ from, to, today, anchorMonth, byDay, onPick, onDrop, focused, se
           {r.map(d => {
             const items = byDay.get(d) ?? [];
             const out = anchorMonth != null && d.slice(0, 7) !== anchorMonth;
+            const cd = calDays.get(d);
             return (
               <div role="gridcell" key={d} data-date={d} tabIndex={d === focused ? 0 : -1} aria-current={d === today ? 'date' : undefined}
-                aria-label={`${weekdayName(isoDay(d))} ${fmtDate(d)}${d === today ? ', hôm nay' : ''}: ${items.length ? `${items.length} mục` : 'không có mục'}`}
+                aria-label={`${weekdayName(isoDay(d))} ${fmtDate(d)}${d === today ? ', hôm nay' : ''}${cd ? `, ${calendarDayText(cd)}` : ''}: ${items.length ? `${items.length} mục` : 'không có mục'}`}
                 onKeyDown={e => key(e, d)} onFocus={e => { if (e.target === e.currentTarget) setFocused(d); }}
                 onDragOver={e => { if (e.dataTransfer.types.includes('application/x-conbase-task')) e.preventDefault(); }}
                 onDrop={e => { const raw = e.dataTransfer.getData('application/x-conbase-task'); if (!raw) return; e.preventDefault(); const v = JSON.parse(raw) as { id: number; from: string | null }; onDrop(v.id, v.from, d); }}
-                className={cx('min-w-0 p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary', tall ? 'min-h-40' : 'min-h-24', out && 'bg-slate-50/70')}>
+                className={cx('min-w-0 p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary', tall ? 'min-h-40' : 'min-h-24', out && 'bg-slate-50/70', cd?.dayType === 'HOLIDAY' && 'bg-red-50/60')}>
                 <p className={cx('mb-1 text-right text-xs', d === today ? 'font-bold text-primary' : out ? 'text-ink-muted' : 'text-ink')}>
                   {d === today && <span className="mr-1">Hôm nay</span>}{tall ? dm(d) : Number(d.slice(8, 10))}</p>
+                {cd && <p aria-hidden className={cx('mb-1 truncate text-[11px] font-medium', cd.dayType === 'HOLIDAY' ? 'text-danger' : 'text-success')} title={calendarDayText(cd)}>
+                  {calendarDayShort(cd)}: {cd.dayName}</p>}
                 <ul className="space-y-0.5">
                   {items.slice(0, tall ? 50 : 4).map((i, n) => <li key={n}><Chip item={i} onPick={onPick} draggable={i.kind === 'task' && i.task.canReschedule} /></li>)}
                 </ul>
@@ -188,6 +191,7 @@ export function CalendarView({ onOpen }: { onOpen: (id: number) => void }) {
     for (const t of data?.tasks ?? []) for (const k of marks(t)) push(k.date, { kind: 'task', task: t, mark: k.kind });
     return m;
   }, [data]);
+  const calDays = useMemo(() => new Map((data?.calendarDays ?? []).map(c => [c.date, c])), [data]);
 
   const previewOf = async (t: CalendarTask, start: string, due: string) => {
     try {
@@ -216,7 +220,7 @@ export function CalendarView({ onOpen }: { onOpen: (id: number) => void }) {
 
   const go = (d: string) => { setAnchor(d); setFocused(d); };
   const title = mode === 'month' ? monthTitle(base) : `${fmtDate(from)} – ${fmtDate(to)}`;
-  const agendaDays = [...byDay.keys()].filter(d => d >= from && d <= to).sort();
+  const agendaDays = [...new Set([...byDay.keys(), ...calDays.keys()])].filter(d => d >= from && d <= to).sort();
 
   return (
     <div className="space-y-3">
@@ -246,20 +250,21 @@ export function CalendarView({ onOpen }: { onOpen: (id: number) => void }) {
                 <ol className="divide-y divide-line rounded-card border border-line bg-surface" aria-label="Lịch trình công việc">
                   {agendaDays.map(d => (
                     <li key={d} className="grid gap-2 p-3 sm:grid-cols-[10rem_1fr]">
-                      <h3 className={cx('text-sm font-medium', d === today && 'text-primary')}>{weekdayName(isoDay(d))}, {fmtDate(d)}{d === today && ' (hôm nay)'}</h3>
+                      <h3 className={cx('text-sm font-medium', d === today && 'text-primary')}>{weekdayName(isoDay(d))}, {fmtDate(d)}{d === today && ' (hôm nay)'}
+                        {calDays.get(d) && <span className={cx('block text-xs', calDays.get(d)!.dayType === 'HOLIDAY' ? 'text-danger' : 'text-success')}>{calendarDayText(calDays.get(d)!)}</span>}</h3>
                       <ul className="space-y-1">{(byDay.get(d) ?? []).map((i, n) => <li key={n}><Chip item={i} onPick={setPicked} draggable={false} /></li>)}</ul>
                     </li>
                   ))}
                 </ol>)
             ) : (
               <div className="overflow-x-auto"><div className={mode === 'month' ? 'min-w-[42rem]' : 'min-w-[48rem]'}>
-                <Grid from={from} to={to} today={today} anchorMonth={mode === 'month' ? base.slice(0, 7) : null} byDay={byDay} onPick={setPicked} onDrop={drop}
+                <Grid from={from} to={to} today={today} anchorMonth={mode === 'month' ? base.slice(0, 7) : null} byDay={byDay} calDays={calDays} onPick={setPicked} onDrop={drop}
                   focused={focused && focused >= from && focused <= to ? focused : today >= from && today <= to ? today : from} setFocused={setFocused}
                   onOutside={d => go(d)} tall={mode === 'week'} />
               </div></div>
             )}
             <p className="flex flex-wrap items-center gap-3 text-xs text-ink-muted"><CalendarRange className="h-4 w-4" aria-hidden />
-              {data.tasks.length} công việc · {data.milestones.length} mốc dự án trong khoảng {dm(from)} – {dm(to)}{mode !== 'agenda' && ' (dùng phím mũi tên để di chuyển giữa các ngày)'}</p>
+              {data.tasks.length} công việc · {data.milestones.length} mốc dự án{data.calendarDays.length > 0 && ` · ${data.calendarDays.length} ngày trong Lịch làm việc (nghỉ / làm bù)`} trong khoảng {dm(from)} – {dm(to)}{mode !== 'agenda' && ' (dùng phím mũi tên để di chuyển giữa các ngày)'}</p>
           </>
         )}
       <ItemDialog item={picked} onClose={() => setPicked(null)} onOpen={onOpen} onPreview={previewOf} />

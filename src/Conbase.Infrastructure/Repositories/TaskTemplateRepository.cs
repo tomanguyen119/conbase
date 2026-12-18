@@ -120,7 +120,8 @@ public sealed class TaskTemplateRepository(IDbSession db) : RepositoryBase(db), 
                r.AssigneeUserId, a.FullName AS AssigneeName, r.Frequency, r.IntervalCount, CAST(r.WeekDays AS int) AS WeekDays,
                CAST(r.MonthDay AS int) AS MonthDay, r.StartDate, r.EndDate, r.MaxOccurrences, r.LeadDays, r.Status,
                (SELECT COUNT(*) FROM prj.TaskRecurrenceOccurrence o WHERE o.RecurrenceId = r.Id) AS GeneratedCount,
-               r.LastOccurrenceDate, r.LastRunAt, r.LastRunNote, cu.FullName AS CreatedByName, r.CreatedAt, {RowVersionB64("r.RowVersion")} AS RowVersion
+               r.LastOccurrenceDate, r.LastRunAt, r.LastRunNote, cu.FullName AS CreatedByName, r.CreatedAt, {RowVersionB64("r.RowVersion")} AS RowVersion,
+               r.HolidayPolicy
         FROM prj.TaskRecurrence r
         JOIN prj.Project p ON p.Id = r.ProjectId
         JOIN prj.TaskTemplate t ON t.Id = r.TemplateId
@@ -143,25 +144,25 @@ public sealed class TaskTemplateRepository(IDbSession db) : RepositoryBase(db), 
 
     public Task<long> InsertRuleAsync(long tenantId, long companyId, TaskRecurrenceInput i, long userId) => ScalarAsync<long>("""
         INSERT prj.TaskRecurrence (TenantId, CompanyId, ProjectId, TemplateId, RuleName, AssigneeUserId, Frequency, IntervalCount, WeekDays, MonthDay,
-                                   StartDate, EndDate, MaxOccurrences, LeadDays, Status, CreatedBy)
+                                   StartDate, EndDate, MaxOccurrences, LeadDays, Status, CreatedBy, HolidayPolicy)
         OUTPUT INSERTED.Id
         VALUES (@tenantId, @companyId, @ProjectId, @TemplateId, @RuleName, @AssigneeUserId, @Frequency, @IntervalCount, @WeekDays, @MonthDay,
-                @StartDate, @EndDate, @MaxOccurrences, @LeadDays, N'ACTIVE', @userId)
+                @StartDate, @EndDate, @MaxOccurrences, @LeadDays, N'ACTIVE', @userId, ISNULL(@HolidayPolicy, N'KEEP'))
         """, new
     {
         tenantId, companyId, userId, i.ProjectId, i.TemplateId, i.RuleName, i.AssigneeUserId, i.Frequency, i.IntervalCount, i.WeekDays, i.MonthDay,
-        i.StartDate, i.EndDate, i.MaxOccurrences, i.LeadDays,
+        i.StartDate, i.EndDate, i.MaxOccurrences, i.LeadDays, i.HolidayPolicy,
     });
 
     public async Task<bool> UpdateRuleAsync(long id, TaskRecurrenceInput i, byte[]? rowVersion, long userId) => await ExecAsync("""
         UPDATE prj.TaskRecurrence SET TemplateId = @TemplateId, RuleName = @RuleName, AssigneeUserId = @AssigneeUserId, Frequency = @Frequency,
                IntervalCount = @IntervalCount, WeekDays = @WeekDays, MonthDay = @MonthDay, StartDate = @StartDate, EndDate = @EndDate,
-               MaxOccurrences = @MaxOccurrences, LeadDays = @LeadDays, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+               MaxOccurrences = @MaxOccurrences, LeadDays = @LeadDays, HolidayPolicy = ISNULL(@HolidayPolicy, HolidayPolicy), UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
         WHERE Id = @id AND Status <> N'ENDED' AND (@rowVersion IS NULL OR RowVersion = @rowVersion)
         """, new
     {
         id, rowVersion, userId, i.TemplateId, i.RuleName, i.AssigneeUserId, i.Frequency, i.IntervalCount, i.WeekDays, i.MonthDay, i.StartDate,
-        i.EndDate, i.MaxOccurrences, i.LeadDays,
+        i.EndDate, i.MaxOccurrences, i.LeadDays, i.HolidayPolicy,
     }) == 1;
 
     public async Task<bool> SetRuleStatusAsync(long id, string status, byte[]? rowVersion, long userId) => await ExecAsync("""
@@ -170,7 +171,7 @@ public sealed class TaskTemplateRepository(IDbSession db) : RepositoryBase(db), 
         """, new { id, status, rowVersion, userId }) == 1;
 
     public Task<IReadOnlyList<TaskOccurrenceDto>> OccurrencesAsync(long ruleId, int max) => Q<TaskOccurrenceDto>("""
-        SELECT TOP (@max) o.OccurrenceDate, o.TaskCount, o.CreatedAt, f.Id AS FirstTaskId, f.TaskNo AS FirstTaskNo
+        SELECT TOP (@max) o.OccurrenceDate, o.TaskCount, o.CreatedAt, f.Id AS FirstTaskId, f.TaskNo AS FirstTaskNo, o.TaskDate
         FROM prj.TaskRecurrenceOccurrence o
         OUTER APPLY (SELECT TOP 1 t.Id, t.TaskNo FROM prj.ProjectTask t WHERE t.RecurrenceOccurrenceId = o.Id AND t.IsDeleted = 0 ORDER BY t.Id) f
         WHERE o.RecurrenceId = @ruleId
@@ -188,7 +189,7 @@ public sealed class TaskTemplateRepository(IDbSession db) : RepositoryBase(db), 
 
     public async Task<RecurrenceRunRow?> LockRuleAsync(long tenantId, long companyId, long id) => (await Q<RecurrenceRunRow>("""
         SELECT Id, TenantId, CompanyId, ProjectId, TemplateId, RuleName, AssigneeUserId, Frequency, IntervalCount, CAST(WeekDays AS int) AS WeekDays,
-               CAST(MonthDay AS int) AS MonthDay, StartDate, EndDate, MaxOccurrences, LeadDays, Status, CreatedBy, UpdatedBy
+               CAST(MonthDay AS int) AS MonthDay, StartDate, EndDate, MaxOccurrences, LeadDays, Status, CreatedBy, UpdatedBy, HolidayPolicy
         FROM prj.TaskRecurrence WITH (UPDLOCK, ROWLOCK)
         WHERE Id = @id AND TenantId = @tenantId AND CompanyId = @companyId
         """, new { tenantId, companyId, id })).FirstOrDefault();
@@ -196,16 +197,16 @@ public sealed class TaskTemplateRepository(IDbSession db) : RepositoryBase(db), 
     public Task<int> OccurrenceCountAsync(long ruleId) => ScalarAsync<int>(
         "SELECT COUNT(*) FROM prj.TaskRecurrenceOccurrence WHERE RecurrenceId = @ruleId", new { ruleId });
 
-    public async Task<long?> TryInsertOccurrenceAsync(long tenantId, long ruleId, DateOnly date)
+    public async Task<long?> TryInsertOccurrenceAsync(long tenantId, long ruleId, DateOnly date, DateOnly? taskDate = null)
     {
         try
         {
             return await ScalarAsync<long?>("""
-                INSERT prj.TaskRecurrenceOccurrence (TenantId, RecurrenceId, OccurrenceDate)
+                INSERT prj.TaskRecurrenceOccurrence (TenantId, RecurrenceId, OccurrenceDate, TaskDate)
                 OUTPUT INSERTED.Id
-                SELECT @tenantId, @ruleId, @date
+                SELECT @tenantId, @ruleId, @date, @taskDate
                 WHERE NOT EXISTS (SELECT 1 FROM prj.TaskRecurrenceOccurrence WITH (UPDLOCK, HOLDLOCK) WHERE RecurrenceId = @ruleId AND OccurrenceDate = @date)
-                """, new { tenantId, ruleId, date });
+                """, new { tenantId, ruleId, date, taskDate });
         }
         catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number is 2601 or 2627)
         {

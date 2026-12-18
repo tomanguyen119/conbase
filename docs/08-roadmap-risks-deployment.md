@@ -209,6 +209,12 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 - Triển khai: V087 tự chạy khi API khởi động. Không có quyền mới. Tác vụ nền `TaskRecurrenceScheduler` – 15 phút/lần, lần đầu sau 3 phút; idempotent theo `(RecurrenceId, OccurrenceDate)`; tắt cùng `Jobs:Enabled`.
 - Rollback: `database/rollback/V087__work_management_templates.down.sql` – **bị chặn (THROW 50087)** khi đã có mẫu/lịch/lần lặp/công việc tạo từ mẫu hoặc báo cáo/dashboard/mẫu Excel/công thức/chính sách trường dùng chỉ số, chiều, nguồn của V087; nếu không thì gỡ toàn bộ và khôi phục `rpt.vw_ProjectTask` của V084.
 
+### 1v2. Quản lý công việc V092 (lịch làm việc doanh nghiệp)
+- Đã có: ngày nghỉ lễ (cả ngày/nửa ngày) và ngày làm bù theo doanh nghiệp/công ty; trừ vào năng lực tải công việc và năng lực tuần của bảng giờ công; hiển thị trên Lịch và Gantt; công việc lặp lại giữ / dời / bỏ qua ngày nghỉ; nhập .xlsx/.csv và sao chép từ năm trước (xem `docs/21-work-calendar-workload-timesheet.md`).
+- Giới hạn: không nạp sẵn ngày lễ (doanh nghiệp tự nhập từng năm); chưa trừ ngày nghỉ phép cá nhân (HrOnline chưa có dữ liệu); năng lực không theo người/ca; đường găng Gantt và ngày tương đối của mẫu vẫn theo ngày lịch; lịch lặp hằng ngày chọn *Dời* có thể dồn nhiều lần lặp vào cùng ngày làm việc.
+- Triển khai: V092 tự chạy khi API khởi động. Không có quyền mới. Lịch lặp hiện có giữ `KEEP` (hành vi cũ).
+- Rollback: `database/rollback/V092__work_calendar.down.sql` – **bị chặn (THROW 50092)**, không đổi gì, khi đã có ngày trong lịch, lịch lặp không phải `KEEP` hoặc lần lặp đã dời; khi chạy: xóa `prj.WorkCalendarDay`, cột `HolidayPolicy`, `TaskDate`. Đã thử trên bản sao: chạy lại up, down bị chặn khi có dữ liệu, down, down lặp lại, up lại.
+
 ### 1w. Quản lý công việc V088 (Phase 5 – Trợ lý AI, chỉ bản nháp)
 - Đã có: chia nhỏ công việc, cập nhật tình hình, báo cáo tuần, rà soát kế hoạch – tất cả là bản nháp `ai.WorkDraft`, người dùng xác nhận mới áp dụng (xem `docs/23-work-ai.md`).
 - Giới hạn: một lần gọi + một vòng sửa mỗi yêu cầu (tối đa 4.000 token đầu ra mỗi lần); bản nháp hết hạn áp dụng sau 7 ngày; báo cáo tuần dựa trên Gantt (tối đa 2.000 công việc/dự án – cờ `listTruncated`); rà soát tối đa 80 công việc đang mở, 30 đề xuất; báo cáo tuần đã duyệt được lưu trong bản nháp (chưa có kho “báo cáo dự án” riêng để đăng vào – không tạo bảng trùng).

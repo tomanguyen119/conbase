@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Settings2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { CalendarOff, ChevronLeft, ChevronRight, Settings2 } from 'lucide-react';
 import { Alert, Badge, Button, Checkbox, EmptyState, ErrorState, Field, Input, Modal, PageLoader, Select, cx, toast } from '../../design-system';
 import { ProjectPicker } from '../../components/EntityPicker';
 import { useCan } from '../../hooks/usePermission';
@@ -9,7 +10,7 @@ import { workTimeApi } from '../../services/workTimeApi';
 import { P } from '../../types/permissions';
 import type { CapacitySettings, WorkloadView as Workload } from '../../types/work';
 import { fmtDate } from '../../utils/format';
-import { addDays, dm, hoursText, isoDay, loadState, monday, weekdayName, weekdayShortName } from './calendarModel';
+import { addDays, calendarDayShort, calendarDayText, dm, hoursText, isoDay, loadState, monday, weekdayName, weekdayShortName } from './calendarModel';
 
 const hrStatus: Record<string, { label: string; tone: 'success' | 'warning' | 'danger' }> = {
   ACTIVE: { label: 'Đang làm việc', tone: 'success' }, ON_LEAVE: { label: 'Tạm nghỉ (HrOnline)', tone: 'warning' }, TERMINATED: { label: 'Đã nghỉ việc', tone: 'danger' },
@@ -34,7 +35,7 @@ export function CapacityDialog({ open, current, onClose }: { open: boolean; curr
   };
   return (
     <Modal open={open} onClose={onClose} title="Năng lực làm việc mặc định"
-      description="Dùng để tính năng lực khi chưa có dữ liệu nghỉ phép/chấm công. Áp dụng cho toàn doanh nghiệp."
+      description="Giờ chuẩn và ngày làm việc trong tuần của toàn doanh nghiệp. Ngày nghỉ lễ, nghỉ nửa ngày và ngày làm bù nhập ở Lịch làm việc (tab Quy trình)."
       footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={busy} onClick={save}>Lưu</Button></>}>
       <div className="space-y-3">
         {error && <Alert tone="danger">{error}</Alert>}
@@ -75,6 +76,7 @@ export function WorkloadView() {
   const people = (data?.people ?? []).filter(p => (!dept || (p.departmentName ?? '') === (dept === '—' ? '' : dept)) && (!onlyOver || p.overloadedPeriods > 0));
   const cap = data?.capacity;
   const unestimated = (data?.people ?? []).reduce((s, p) => s + p.unestimatedTasks, 0);
+  const calDays = new Map((data?.calendarDays ?? []).map(d => [d.date, d]));
 
   return (
     <div className="space-y-3">
@@ -95,9 +97,10 @@ export function WorkloadView() {
       </div>
       {cap && (
         <Alert tone="info">
-          <p>Tải = số giờ ước tính của công việc (việc lá, đã giao, có hạn) chia đều cho các ngày làm việc từ ngày bắt đầu đến hạn. Năng lực = {hoursText(cap.hoursPerDay)} giờ/ngày × ngày làm việc
+          <p>Tải = số giờ ước tính của công việc (việc lá, đã giao, có hạn) chia cho các ngày làm việc từ ngày bắt đầu đến hạn theo số giờ làm của từng ngày. Năng lực = {hoursText(cap.hoursPerDay)} giờ/ngày × ngày làm việc
             ({cap.workingDays.map(weekdayShortName).join(', ')}){cap.configured ? '' : ' – giá trị mặc định, doanh nghiệp chưa cấu hình'}.</p>
-          <p className="mt-1 font-medium">Chưa trừ ngày nghỉ phép: HrOnline chưa cung cấp dữ liệu nghỉ phép/chấm công. Chỉ ngày thôi việc trong HrOnline được dùng để dừng tính năng lực.</p>
+          <p className="mt-1">Đã trừ ngày nghỉ lễ / ngày nghỉ của doanh nghiệp (nghỉ nửa ngày tính theo số giờ còn làm) và cộng ngày làm bù theo Lịch làm việc{canConfig ? <> (<Link className="underline" to="/work-management?view=settings#lich-lam-viec">sửa Lịch làm việc</Link>)</> : ''}.</p>
+          <p className="mt-1 font-medium">Chưa trừ ngày nghỉ phép cá nhân: HrOnline chưa cung cấp dữ liệu nghỉ phép/chấm công. Chỉ ngày thôi việc trong HrOnline được dùng để dừng tính năng lực.</p>
           <p className="mt-1">Chỉ tính công việc thuộc các dự án bạn được xem; tải thực tế của một người có thể cao hơn.</p>
         </Alert>
       )}
@@ -106,6 +109,14 @@ export function WorkloadView() {
           {!data.hrDataLinked && <Alert tone="warning">Chưa liên kết dữ liệu nhân sự HrOnline – mã nhân viên, chức danh và trạng thái làm việc sẽ để trống.</Alert>}
           {data.truncated && <Alert tone="warning">Chỉ hiển thị 300 người đầu tiên. Chọn dự án để thu hẹp.</Alert>}
           {unestimated > 0 && <Alert tone="warning">{unestimated} công việc chưa có số giờ ước tính nên không được tính vào tải.</Alert>}
+          {data.calendarDays.length > 0 && (
+            <div className="rounded-card border border-line bg-surface px-3 py-2 text-xs" aria-label="Ngày nghỉ và ngày làm bù trong khoảng">
+              <p className="flex items-center gap-1 font-medium"><CalendarOff className="h-4 w-4" aria-hidden />Lịch làm việc trong khoảng</p>
+              <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                {data.calendarDays.map(d => <li key={d.date}><span className="font-medium">{fmtDate(d.date)}</span> – {calendarDayText(d)}</li>)}
+              </ul>
+            </div>
+          )}
           {people.length === 0 ? <EmptyState title="Không có dữ liệu tải công việc" description="Không có người nào có công việc trong khoảng và bộ lọc đã chọn." /> : (
             <div className="overflow-x-auto rounded-card border border-line bg-surface">
               <table className="w-full min-w-[40rem] text-left text-xs">
@@ -115,7 +126,10 @@ export function WorkloadView() {
                     <th scope="col" className="sticky left-0 z-10 bg-slate-50 px-2 py-2 text-sm">Người</th>
                     {data.periods.map(p => (
                       <th scope="col" key={p.start} className="px-1 py-2 text-center font-medium">
-                        {gran === 'day' ? <><abbr title={weekdayName(isoDay(p.start))} className="no-underline">{weekdayShortName(isoDay(p.start))}</abbr><br />{dm(p.start)}</> : <>Tuần {dm(p.start)}<br /><span className="font-normal">{p.workingDays} ngày làm</span></>}
+                        {gran === 'day' ? <><abbr title={weekdayName(isoDay(p.start))} className="no-underline">{weekdayShortName(isoDay(p.start))}</abbr><br />{dm(p.start)}
+                          {calDays.get(p.start) && <span className={cx('block font-normal', calDays.get(p.start)!.dayType === 'HOLIDAY' ? 'text-danger' : 'text-success')}>
+                            {calendarDayShort(calDays.get(p.start)!)}<span className="sr-only">: {calDays.get(p.start)!.dayName}</span></span>}</>
+                          : <>Tuần {dm(p.start)}<br /><span className="font-normal">{p.workingDays} ngày làm{p.holidays > 0 ? ` · ${p.holidays} ngày nghỉ` : ''}</span></>}
                       </th>))}
                     <th scope="col" className="px-2 py-2 text-right">Tổng</th>
                   </tr>

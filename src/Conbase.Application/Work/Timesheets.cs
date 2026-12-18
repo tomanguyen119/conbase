@@ -32,7 +32,7 @@ public sealed record TimesheetRow(long TaskId, string? TaskNo, string Title, lon
 public sealed record TimesheetAbilities(bool Edit, bool Submit, bool Withdraw, bool Reopen);
 public sealed record TimesheetView(TimesheetHeader? Sheet, long UserId, string UserName, DateOnly WeekStart, DateOnly WeekEnd, DateOnly Today,
     IReadOnlyList<DateOnly> Days, IReadOnlyList<TimesheetRow> Rows, IReadOnlyList<decimal> DayTotals, decimal Total, CapacitySettingsDto Capacity,
-    decimal WeekCapacity, TimesheetAbilities Can);
+    decimal WeekCapacity, TimesheetAbilities Can, IReadOnlyList<decimal> DayCapacity, IReadOnlyList<WorkCalendarDayInfo> CalendarDays);
 
 public sealed record TimeEntryInput(long TaskId, DateOnly WorkDate, decimal Hours, string? Note);
 public sealed record TimeEntryUpdateInput(decimal Hours, string? Note, string? RowVersion);
@@ -114,7 +114,7 @@ public interface ITimesheetRepository
 /// Optimistic concurrency on entries and sheets, audit of every change. Hours are not posted to accounting or project cost.
 /// </summary>
 public sealed class TimesheetService(ITimesheetRepository repo, WorkPlanService plan, ICurrentUser me, IAuthorizationService authz, IDbSession db,
-    IAuditService audit, INotificationService notifications, IClock clock, WorkflowService workflow)
+    IAuditService audit, INotificationService notifications, IClock clock, WorkflowService workflow, WorkCalendarService calendars)
 {
     private const string Conflict = "Bảng giờ công vừa được cập nhật ở nơi khác. Tải lại rồi thử lại.";
 
@@ -161,8 +161,10 @@ public sealed class TimesheetService(ITimesheetRepository repo, WorkPlanService 
     private async Task<TimesheetView> ViewAsync(TimesheetHeader? sheet, long userId, DateOnly week)
     {
         var capacity = await plan.CurrentCapacityAsync();
-        var rule = new CapacityRule(capacity.HoursPerDay, capacity.WorkingDays);
+        // the working calendar of the sheet's company (holidays, half days, extra working days – V092)
+        var calendar = await calendars.LoadAsync(me.TenantId, sheet?.CompanyId ?? me.CompanyId, week, week.AddDays(6));
         var days = Enumerable.Range(0, 7).Select(i => week.AddDays(i)).ToList();
+        var dayCapacity = days.Select(calendar.Hours).ToList();
         var pairs = sheet is null ? [] : await repo.EntriesAsync(sheet.Id);
         var rows = pairs.GroupBy(p => p.Row.TaskId)
             .Select(g => g.First().Row with { Entries = g.Select(x => x.Entry).OrderBy(e => e.WorkDate).ToList() })
@@ -179,7 +181,7 @@ public sealed class TimesheetService(ITimesheetRepository repo, WorkPlanService 
                     && await authz.HasPermissionAsync(Permissions.WorkTime.Manage));
         var name = sheet?.UserName ?? await repo.UserNameAsync(me.TenantId, userId) ?? "";
         return new TimesheetView(sheet, userId, name, week, week.AddDays(6), clock.Today, days, rows, dayTotals, dayTotals.Sum(), capacity,
-            days.Sum(d => rule.IsWorkingDay(d) ? rule.HoursPerDay : 0m), can);
+            dayCapacity.Sum(), can, dayCapacity, calendar.Between(week, week.AddDays(6)));
     }
 
     public async Task<IReadOnlyList<LoggableTask>> LoggableTasksAsync(string? search)
