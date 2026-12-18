@@ -79,6 +79,11 @@ const BoqDetailPage = lazy(() => import('./pages/boqs/BoqDetailPage'));
 const CostSettlementRedirect = lazy(() => import('./modules/finance/CostSettlementCards').then(m => ({ default: m.CostSettlementRedirect })));
 const BoqMappingRedirect = lazy(() => import('./modules/estimates/BoqMappingCards').then(m => ({ default: m.BoqMappingRedirect })));
 const BoqListPage = lazy(() => import('./pages/boqs/BoqListPage'));
+const EstimateFileListPage = lazy(() => import('./pages/estimation/EstimateFileListPage'));
+const EstimateFileDetailPage = lazy(() => import('./pages/estimation/EstimateFileDetailPage'));
+const EstimateTypesPage = lazy(() => import('./pages/estimation/EstimateTypesPage'));
+const EstimateSheetPage = lazy(() => import('./pages/estimation/EstimateSheetPage'));
+const BoqComparePage = lazy(() => import('./pages/estimation/BoqComparePage'));
 const VendorRegisterPage = lazy(() => import('./pages/public/VendorRegisterPage'));
 const OpportunityListPage = lazy(() => import('./pages/crm/CrmPages').then(m => ({ default: m.OpportunityListPage })));
 const OpportunityDetailPage = lazy(() => import('./pages/crm/CrmPages').then(m => ({ default: m.OpportunityDetailPage })));
@@ -400,6 +405,11 @@ const router = createBrowserRouter([
         { path: 'work-packages/:id', element: S(<Gate perm={P.sub.packageView}><WorkPackageDetailPage /></Gate>) },
         { path: 'boqs', element: S(<Gate perm={P.est.boqView}><BoqListPage /></Gate>) },
         { path: 'boqs/:id', element: S(<Gate perm={P.est.boqView}><BoqDetailPage /></Gate>) },
+        { path: 'boqs/:id/sheet', element: S(<Gate perm={P.est.boqView}><EstimateSheetPage /></Gate>) },
+        { path: 'boqs/:id/compare/:otherId', element: S(<Gate perm={P.est.boqView}><BoqComparePage /></Gate>) },
+        { path: 'estimate-files', element: S(<Gate perm={P.est.boqView}><EstimateFileListPage /></Gate>) },
+        { path: 'estimate-files/settings', element: S(<Gate perm={P.est.configManage}><EstimateTypesPage /></Gate>) },
+        { path: 'estimate-files/:id', element: S(<Gate perm={P.est.boqView}><EstimateFileDetailPage /></Gate>) },
         { path: 'boq-mappings/:id', element: S(<Gate perm={P.est.boqView}><BoqMappingRedirect /></Gate>) },
         { path: 'cost-settlements/:id', element: S(<Gate perm={P.fin.reportView}><CostSettlementRedirect /></Gate>) },
         { path: 'studio', element: S(<Gate perm={[P.rpt.view, P.rpt.manage, P.rpt.dashboardManage, P.rpt.modelManage, P.rpt.dataSourceManage]}><StudioHomePage /></Gate>) },

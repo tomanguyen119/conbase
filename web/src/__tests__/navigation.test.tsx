@@ -41,7 +41,7 @@ describe('menu structure', () => {
       'Kế toán & tài chính', 'Sổ sách kế toán', 'Phân tích & AI', 'Danh mục', 'Hệ thống']);
     const labels = (key: string) => navGroups.find(g => g.key === key)!.items.map(i => i.label);
     expect(labels('sales')).toEqual(['Chủ đầu tư & đối tác', 'Cơ hội kinh doanh', 'Gói thầu', 'Hợp đồng chủ đầu tư', 'Chứng thư bảo lãnh', 'Xác nhận giá trị hoàn thành', 'Đề nghị thanh toán chủ đầu tư', 'Hóa đơn bán ra', 'Phiếu thu']);
-    expect(labels('projects').slice(0, 6)).toEqual(['Dự án', 'Dự toán thi công & BOQ', 'Gói thầu phụ', 'Hợp đồng thầu phụ', 'Nghiệm thu khối lượng thầu phụ', 'Đề nghị thanh toán thầu phụ']);
+    expect(labels('projects').slice(0, 7)).toEqual(['Dự án', 'Dự toán thi công & BOQ', 'Hồ sơ dự toán', 'Loại hồ sơ dự toán', 'Gói thầu phụ', 'Hợp đồng thầu phụ', 'Nghiệm thu khối lượng thầu phụ']);
     expect(labels('finance')[0]).toBe('Hồ sơ thanh toán');
     expect(labels('admin').at(-1)).toBe('Tùy chỉnh menu');
     // no placeholder screens: every item is a real route

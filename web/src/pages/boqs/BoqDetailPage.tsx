@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Calculator, CheckCircle2, Copy, Edit3, Lock, Plus, Trash2 } from 'lucide-react';
+import { Calculator, CheckCircle2, Copy, Edit3, Lock, Plus, Table2, Trash2 } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, ErrorState, Field, IconButton, Input, Modal, PageLoader, Select, cx, toast } from '../../design-system';
 import { PageHeader } from '../../components/PageHeader';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -185,6 +185,7 @@ export default function BoqDetailPage() {
         subtitle={<>{b.projectId ? <>Dự án <Link className="font-medium text-primary hover:underline" to={`/projects/${b.projectId}`}>{b.projectCode} – {b.projectName}</Link></> : <>Gói thầu <Link className="font-medium text-primary hover:underline" to={`/tenders/${b.tenderPackageId}`}>{b.packageCode} – {b.packageName}</Link></>}
           {b.sourceBoqId && <> · <Link className="text-primary hover:underline" to={`/boqs/${b.sourceBoqId}`}>phiên bản trước</Link></>}</>}
         actions={<>
+          <Link to={`/boqs/${b.id}/sheet`} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><Table2 className="h-4 w-4" aria-hidden />Bảng dự toán</Link>
           {canApprove && b.status === 'DRAFT' && b.createdBy !== me?.userId && <Button variant="success" icon={<CheckCircle2 className="h-4 w-4" />} onClick={() => setConfirm('approve')}>Duyệt BOQ</Button>}
           {canManage && b.status === 'APPROVED' && <Button variant="secondary" icon={<Lock className="h-4 w-4" />} onClick={() => setConfirm('lock')}>Khóa</Button>}
           {canManage && (b.status === 'APPROVED' || b.status === 'LOCKED') && <Button variant="secondary" icon={<Copy className="h-4 w-4" />} onClick={() => setConfirm('version')}>Phiên bản mới</Button>}

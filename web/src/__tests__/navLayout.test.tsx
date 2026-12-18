@@ -42,7 +42,7 @@ describe('layout engine', () => {
     const prj = out[1];
     expect(prj.label).toBe('Công trường');
     // listed first, then the rest of the default group in default order (minus moved and hidden ones)
-    expect(paths(prj)).toEqual(['/work-packages', '/projects', '/contracts/subcontract', '/acceptances/subcontract', '/payment-claims/subcontract']);
+    expect(paths(prj)).toEqual(['/work-packages', '/projects', '/estimate-files', '/estimate-files/settings', '/contracts/subcontract', '/acceptances/subcontract', '/payment-claims/subcontract']);
     expect(out.some(g => g.key === 'gone')).toBe(false); // empty groups are not shown
     expect(paths(out.find(g => g.key === 'supply'))).not.toContain('/purchase-orders');
     // every function is still reachable exactly once (except the hidden one)
@@ -135,6 +135,8 @@ describe('Tùy chỉnh menu page', () => {
     expect(within(mine).getByText('Dự toán thi công & BOQ')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: /Tài liệu/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Đưa nhóm Hay dùng lên' }));
+    // Hồ sơ dự toán sits between Dự án and Gói thầu phụ: two steps up puts it first
+    fireEvent.click(screen.getByRole('button', { name: 'Đưa Gói thầu phụ lên' }));
     fireEvent.click(screen.getByRole('button', { name: 'Đưa Gói thầu phụ lên' }));
     expect(screen.getByRole('status')).toHaveTextContent('Có thay đổi chưa lưu');
 

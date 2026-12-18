@@ -319,3 +319,40 @@ chi phí theo mẫu, xuất Excel (số khớp lần tính), khóa phiên bản;
 | 2 | Dữ liệu định mức / giá ban đầu | **Lấy từ nguồn Nhà nước công bố** | Giai đoạn 3: nhập từ tệp công bố chính thức (bộ GOVERNMENT / LOCAL, giá GOV_PUBLISHED) gắn văn bản pháp lý; hệ thống không tự sinh dữ liệu. |
 | 3 | Xuất PDF | **Tạo PDF phía máy chủ** | Giai đoạn 5: PDFsharp/MigraDoc (giấy phép MIT) + phông chữ tiếng Việt giấy phép mở (SIL OFL) nhúng vào tệp; số liệu lấy từ lần tính đã lưu. |
 | 4 | Ai xác nhận hiệu lực văn bản | **Theo phân quyền + theo hiệu lực của văn bản** | Quyền riêng `est.legal.verify`; trạng thái hiệu lực tính theo ngày hiệu lực / hết hiệu lực / văn bản thay thế tại ngày lập hồ sơ (không chỉ dựa vào ô trạng thái nhập tay); dùng văn bản chưa / hết hiệu lực → cảnh báo, phải có lý do. |
+
+## 12. Nghiệm thu giai đoạn 2 (18/12/2026)
+
+Commit backend `f61e987`, frontend + E2E: commit kế tiếp. Migration **V075** (rollback `V075__estimate_files_takeoff.down.sql`, THROW khi rollback làm mất
+hồ sơ / diễn giải). Chưa triển khai production.
+
+### 12.1 Trước / sau
+
+| Hạng mục | Trước | Sau |
+|---|---|---|
+| Hồ sơ dự toán | Chỉ có BOQ rời theo dự án / gói thầu | `est.EstimateFile`: loại hồ sơ (Thiết kế, Dự thầu, Hợp đồng, Thi công nội bộ, Điều chỉnh, Quyết toán, Tổng mức đầu tư), phương án A/B…, chuỗi phiên bản, gắn được chuỗi BOQ cũ |
+| Loại hồ sơ | Cố định | `est.EstimateTypeConfig` theo doanh nghiệp, quyền `est.config.manage`; **Tổng mức đầu tư tắt mặc định** |
+| Bảng khối lượng (R4) | Tải & vẽ toàn bộ dòng; mỗi lần sửa trả cả BOQ | `/sheet` phân trang; lưới ảo hóa kiểu Excel (bàn phím, chọn vùng, Ctrl+C/V với Excel, Ctrl+Z/Y 100 bước, điền xuống, cây hạng mục); tự lưu 2,5 giây theo lô ≤ 5.000 dòng |
+| Sửa đồng thời | Ghi đè im lặng | `ContentRevision`: lưu cũ → 409, giao diện báo “Xung đột – cần tải lại” |
+| Lỗi dòng | Một thông báo chung | Lỗi chỉ đúng ô (`rows[i].field`, “Dòng n”), ô tô đỏ; lỗi dán báo “Dòng n, Cột: …” |
+| Diễn giải khối lượng | Không có | `est.TakeoffLine`: D1–D3, N, dòng trừ, tầng / khu vực / cấu kiện / bản vẽ, công thức (+ − × ÷ ^, ROUND, MIN, MAX, ABS, SQRT, IF, PI); số thập phân chính xác (C# `decimal`, TS BigInt 10⁻²⁰), cùng thông báo lỗi; khối lượng từ diễn giải bị khóa trên bảng |
+| So sánh | Không có | So sánh 2 phiên bản / phương án: thêm / bỏ / thay đổi, chênh lệch giá trị, lọc |
+| Xuất Excel | Không có cho bảng dự toán | `.xlsx` kèm diễn giải, ô chữ luôn ghi dạng chữ (không công thức) |
+| R1 dự toán trên BOQ nháp | Lập & duyệt được, lệch BOQ không cảnh báo | Duyệt bị chặn: `BOQ_NOT_APPROVED`, `ESTIMATE_STALE` khi BOQ đã đổi |
+| Menu | – | “Thi công”: Dự án → Dự toán thi công & BOQ → **Hồ sơ dự toán** → **Loại hồ sơ dự toán** (9/10 mục); nút “Bảng dự toán” trên trang BOQ |
+
+### 12.2 Kiểm thử đã chạy
+
+| Bộ | Kết quả |
+|---|---|
+| Backend toàn bộ (`dotnet test`) | 837/837 — trong đó 49 unit bộ tính công thức / diễn giải, 3 tích hợp (hồ sơ, bảng dự toán end-to-end, **10.000 dòng**: 2 lô × 5.000, 2.500 sửa giá, so sánh 9.998 dòng giống, ~7 giây) |
+| Frontend `tsc`, `eslint`, `vite build` | Sạch |
+| Vitest | 518/518 (thêm 51 bộ tính công thức TS đối chiếu C#, 25 mô hình bảng: dán, thụt lề, số thứ tự, sắp xếp, tách lô, ánh xạ khóa) |
+| E2E `web/e2e/estimation.e2e.cjs` | Đạt: danh sách → hồ sơ → dán 3 dòng từ Excel (số kiểu Việt Nam, ĐVT sai bị báo) → sửa ô, Ctrl+Z/Y, tự lưu → diễn giải (xem trước lỗi chia 0, dòng trừ, = 2,6, ô KL khóa) → phương án B → so sánh đúng 1 dòng đổi → cài đặt loại hồ sơ → điện thoại |
+| E2E `navigation.e2e.cjs` (hồi quy menu) | Đạt |
+
+### 12.3 Còn lại / ghi chú
+
+- **R5 một phần**: dán từ Excel và API lưu theo lô kiểm tra theo lô; nút “Nhập tệp” cũ trên trang BOQ vẫn kiểm tra từng dòng — chuyển sang lô ở giai đoạn 3 cùng
+  nhập bộ định mức.
+- Trong ô công thức dùng **dấu chấm** thập phân (dấu phẩy ngăn tham số hàm); ô số D1–D3, N, khối lượng, đơn giá dùng dấu phẩy kiểu Việt Nam. Hộp diễn giải ghi rõ.
+- Chưa có định mức / đơn giá / phân tích đơn giá (giai đoạn 3–4), PDF (giai đoạn 5), quy trình Review (giai đoạn 7).

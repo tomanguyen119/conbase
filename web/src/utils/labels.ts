@@ -125,7 +125,19 @@ export const taskStatus: L = { TODO: { label: 'Chưa làm', tone: 'neutral' }, I
 export const boqStatus: L = {
   DRAFT: { label: 'Nháp', tone: 'neutral' }, APPROVED: { label: 'Đã duyệt', tone: 'success' }, LOCKED: { label: 'Đã khóa', tone: 'primary' }, SUPERSEDED: { label: 'Đã thay thế', tone: 'neutral' },
 };
-export const boqType: Record<string, string> = { TENDER: 'Dự thầu', CONTRACT: 'Hợp đồng', BASELINE: 'Gốc (baseline)', VARIATION: 'Phát sinh', CONSTRUCTION: 'Thi công' };
+export const boqType: Record<string, string> = {
+  TENDER: 'Dự thầu', CONTRACT: 'Hợp đồng', BASELINE: 'Gốc (baseline)', VARIATION: 'Phát sinh', CONSTRUCTION: 'Thi công',
+  DESIGN: 'Thiết kế', INVESTMENT: 'Tổng mức đầu tư', SETTLEMENT: 'Quyết toán',
+};
+/** Estimate dossier types (V075); the tenant may rename them – the screen shows the configured name from /api/estimate-files/types first. */
+export const estimateFileType: Record<string, string> = {
+  DESIGN: 'Dự toán thiết kế', INVESTMENT: 'Tổng mức đầu tư', TENDER: 'Dự toán dự thầu', CONTRACT: 'Dự toán hợp đồng', INTERNAL: 'Dự toán thi công nội bộ',
+  ADJUSTMENT: 'Dự toán điều chỉnh', SETTLEMENT: 'Dự toán quyết toán',
+};
+export const estimateFileStatus: L = { ACTIVE: { label: 'Đang dùng', tone: 'success' }, ARCHIVED: { label: 'Lưu trữ', tone: 'neutral' } };
+export const compareStatus: L = {
+  SAME: { label: 'Giữ nguyên', tone: 'neutral' }, CHANGED: { label: 'Thay đổi', tone: 'warning' }, ADDED: { label: 'Thêm mới', tone: 'success' }, REMOVED: { label: 'Bỏ', tone: 'danger' },
+};
 /** CBS attributes (V061). */
 export const costElement: Record<string, string> = {
   MATERIAL: 'Vật tư', LABOR: 'Nhân công', EQUIPMENT: 'Máy thi công', SUBCONTRACT: 'Thầu phụ', OVERHEAD: 'Chi phí chung', OTHER: 'Khác',
