@@ -268,6 +268,9 @@ public static class DependencyInjection
         services.AddScoped<Work.WorkPlanService>();
         services.AddScoped<Work.TimesheetService>();
         services.AddScoped<IWorkflowDocumentHandler, Work.TimesheetHandler>();
+        // Work Management phase 4: task templates + recurring tasks (V087)
+        services.AddScoped<Work.TaskTemplateService>();
+        services.AddScoped<Work.TaskRecurrenceService>();
         services.AddSingleton<AiOs.AiOrchestrator>();
         services.AddSingleton<AiOs.AiEventDispatcher>();
         return services;

@@ -12,7 +12,9 @@ public sealed class SystemClock : IClock
     private static readonly TimeZoneInfo Vn = FindZone();
     public DateTime UtcNow => DateTime.UtcNow;
     /// <summary>Business date in the company's local time zone (Asia/Ho_Chi_Minh).</summary>
-    public DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, Vn));
+    public DateOnly Today => BusinessDate(DateTime.UtcNow);
+    /// <summary>The business date (Asia/Ho_Chi_Minh) of a UTC instant.</summary>
+    public static DateOnly BusinessDate(DateTime utc) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), Vn));
 
     private static TimeZoneInfo FindZone()
     {

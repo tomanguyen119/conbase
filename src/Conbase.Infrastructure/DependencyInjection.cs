@@ -106,6 +106,8 @@ public static class DependencyInjection
         // Work Management phase 3 (V086): calendar, workload, timesheet
         services.AddScoped<Conbase.Application.Work.IWorkPlanRepository, WorkPlanRepository>();
         services.AddScoped<Conbase.Application.Work.ITimesheetRepository, TimesheetRepository>();
+        // Work Management phase 4: task templates + recurring tasks (V087)
+        services.AddScoped<Conbase.Application.Work.ITaskTemplateRepository, TaskTemplateRepository>();
         services.AddScoped<IDocumentRepository, DocumentRepository>();
         services.AddScoped<IProjectRepository, ProjectRepository>();
         services.AddScoped<IDashboardRepository, DashboardRepository>();
@@ -211,6 +213,7 @@ public static class DependencyInjection
         services.AddHostedService<ContractReminderScheduler>();
         services.AddHostedService<TaskReminderScheduler>();
         services.AddHostedService<TaskLinkWatchScheduler>(); // Work Management phase 6 (V089)
+        services.AddHostedService<TaskRecurrenceScheduler>(); // Work Management phase 4 (V087)
         services.AddHostedService<CashCountReminderScheduler>();
         services.AddHostedService<CashflowWatchScheduler>();
         services.AddHostedService<TenderDeadlineScheduler>();
