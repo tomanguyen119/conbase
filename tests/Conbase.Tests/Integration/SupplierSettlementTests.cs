@@ -289,4 +289,70 @@ public class SupplierSettlementTests(ConbaseFactory f)
         var reqs = await admin.OkAsync(admin.GetAsync<PagedResult<SupplierRequestListItem>>($"/api/supplier-payment-requests?poId={po.Id}&requestType=SETTLEMENT"));
         Assert.Equal("APPROVED", Assert.Single(reqs.Items).Status);
     }
+
+    private static async Task PayAsync(ApiClient admin, ApiClient accountant, PlanDetail plan)
+    {
+        var order = await admin.OkAsync(admin.PostAsync<PaymentOrderDto>($"/api/payment-plans/{plan.Id}/lines/{plan.Lines.Single().Id}/order", new { }));
+        await admin.OkAsync(admin.PostAsync<PaymentOrderDto>($"/api/payment-orders/{order.Id}/sent", null));
+        await accountant.OkAsync(accountant.PostAsync<PaymentOrderDto>($"/api/payment-orders/{order.Id}/confirm", new { bankReference = TestData.Unique("FT") }));
+    }
+
+    /// <summary>BUG-KT-02: invoice payables of an order with a paid, unrecovered advance cannot be paid in full in cash (total cash ≤ goods received).</summary>
+    [Fact]
+    public async Task Payment_plan_and_order_leave_room_to_recover_the_paid_supplier_advance()
+    {
+        var admin = await f.LoginAsync();
+        var director = await Commercial.DirectorAsync(f, admin);
+        var accountant = await Fin.AccountantAsync(f, admin);
+        var project = await Fin.ActiveProjectAsync(f, admin, director);
+        var sand = await Commercial.ActiveMaterialAsync(admin, "Cát vàng", "M3");
+        var (s, _) = await Commercial.SupplierAsync(f, admin, "NCC cát tạm ứng");
+        var site = await Ops.WarehouseAsync(admin, "SITE", project.Id, "Kho cát");
+        var bank = await Fin.BankAsync(admin, 500_000_000m);
+        // order 100 m3 × 200,000 = 20M + VAT 2M = 22M; advance 10M approved, not yet paid
+        var po = await Ops.ApprovedPoAsync(admin, director, project.Id, s.PartnerId, sand.Id, 100m, 200_000m);
+        var adv = await ApprovedRequestAsync(admin, director, new { requestType = "ADVANCE", poId = po.Id, amount = 10_000_000m });
+        var receipt = await admin.OkAsync(admin.PostAsync<StockDocDetail>($"/api/stock-documents/from-po/{po.Id}", new { warehouseId = site.Id }));
+        receipt = await admin.OkAsync(admin.PutAsync<StockDocDetail>($"/api/stock-documents/{receipt.Id}", new
+        {
+            docType = "RECEIPT", warehouseId = site.Id, poId = po.Id, rowVersion = receipt.RowVersion,
+            lines = new[] { new { materialId = sand.Id, quantity = 60m, poLineId = po.Lines.Single().Id } },
+        }));
+        await Ops.PostAsync(admin, receipt);
+        // invoice of what was received: 60 × 200,000 = 12M + VAT 1.2M = 13.2M
+        var inv = await admin.OkAsync(admin.PostAsync<ApInvoiceDetail>("/api/ap-invoices", new
+        {
+            partnerId = s.PartnerId, projectId = project.Id, poId = po.Id, invoiceNo = TestData.Unique("HD"), invoiceDate = "2026-12-01",
+            subtotalAmount = 12_000_000m, vatAmount = 1_200_000m,
+        }));
+        inv = await admin.OkAsync(admin.PostAsync<ApInvoiceDetail>($"/api/ap-invoices/{inv.Id}/post", null));
+        var invPayable = inv.PayableId!.Value;
+
+        // the invoice is planned in full while the advance is still unpaid (nothing to recover yet) …
+        var invoicePlan = await Fin.ApprovedPlanAsync(admin, director, invPayable, 13_200_000m, bank.Id);
+        // … then the advance is paid: ordering the invoice line now would pay 10M + 13.2M for 13.2M of goods
+        await PayAsync(admin, accountant, await Fin.ApprovedPlanAsync(admin, director, adv.PayableId!.Value, 10_000_000m, bank.Id));
+        var blocked = await admin.PostAsync<PaymentOrderDto>($"/api/payment-plans/{invoicePlan.Id}/lines/{invoicePlan.Lines.Single().Id}/order", new { });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, blocked.Status);
+        Assert.Equal("ADVANCE_NOT_RECOVERED", blocked.Error!.Code);
+        await admin.OkAsync(admin.PostAsync<PlanDetail>($"/api/payment-plans/{invoicePlan.Id}/close", null)); // releases the reservation
+
+        // planning: at most open invoice amount − unrecovered advance (13.2M − 10M = 3.2M), on add and on edit
+        var plan = await admin.OkAsync(admin.PostAsync<PlanDetail>("/api/payment-plans", new { weekDate = Fin.NextWeek() }));
+        var over = await admin.PostAsync<PlanDetail>($"/api/payment-plans/{plan.Id}/lines", new { payableId = invPayable, amount = 13_200_000m, sourceBankAccountId = bank.Id });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, over.Status);
+        Assert.Equal("ADVANCE_NOT_RECOVERED", over.Error!.Code);
+        Assert.Contains("3.200.000", over.Error.Message.Replace(",", "."));
+        plan = await admin.OkAsync(admin.PostAsync<PlanDetail>($"/api/payment-plans/{plan.Id}/lines", new { payableId = invPayable, amount = 3_200_000m, sourceBankAccountId = bank.Id }));
+        var line = plan.Lines.Single();
+        Assert.Equal("ADVANCE_NOT_RECOVERED", (await admin.PutAsync<PlanDetail>($"/api/payment-plans/{plan.Id}/lines/{line.Id}", new { amount = 3_200_001m })).Error!.Code);
+        plan = await admin.OkAsync(admin.PutAsync<PlanDetail>($"/api/payment-plans/{plan.Id}/lines/{line.Id}", new { amount = 3_000_000m })); // lowering is fine
+
+        // the advance is recovered through a PAYMENT request on the rest of the invoice: afterwards the invoice can be planned to the end
+        var pay = await ApprovedRequestAsync(admin, director, new { requestType = "PAYMENT", poId = po.Id, payableIds = new[] { invPayable }, advanceRecovery = 10_000_000m });
+        Assert.Equal((10_200_000m, 10_000_000m), (pay.GrossAmount, pay.AdvanceRecovery));
+        Assert.Equal(0m, (await PositionAsync(admin, po.Id)).AdvanceOutstanding);
+        plan = await admin.OkAsync(admin.PutAsync<PlanDetail>($"/api/payment-plans/{plan.Id}/lines/{line.Id}", new { amount = 3_200_000m }));
+        Assert.Equal(3_200_000m, plan.Lines.Single().ProposedAmount);
+    }
 }

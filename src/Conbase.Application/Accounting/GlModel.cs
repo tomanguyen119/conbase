@@ -503,6 +503,16 @@ public sealed record GlDebtParts(decimal ArRetention, decimal ArRetentionRelease
     decimal ArInvoicedContractVat, decimal ArOther, decimal ArUnallocated, decimal ApRetention, decimal ApRetentionReleased, decimal ApAdvanceRecovered,
     decimal ApAdvance, decimal ApOther);
 
+/// <summary>
+/// Stock account (152) against the stock ledger: movements of documents dated before the start date, the valuation residue of transfers (they post
+/// nothing), the opening / manual entries posted to the stock account, and posted stock documents that have no automatic entry yet
+/// (<see cref="Pending"/>: document id → stock value; not run yet, or not convertible).
+/// </summary>
+public sealed record GlStockParts(decimal BeforeStart, decimal Transfers, decimal ManualEntries)
+{
+    public IReadOnlyDictionary<long, decimal> Pending { get; init; } = new Dictionary<long, decimal>();
+}
+
 /// <summary>Per bank / cash account: transactions before the start date and the opening / manual entries posted to it.</summary>
 public sealed record GlBankParts(long BankAccountId, decimal BeforeStart, decimal ManualEntries, decimal ManualFx = 0);
 

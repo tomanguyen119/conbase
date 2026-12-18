@@ -81,7 +81,7 @@ public interface IPaymentRepository
 /// on the bank accounts (balance − minimum balance − orders not yet confirmed − other approved, not yet ordered lines).
 /// </summary>
 public sealed class PaymentPlanService(IPaymentRepository repo, IFinanceRepository finance, ICurrentUser me, IAuthorizationService authz, IDbSession db,
-    IAuditService audit, INumberingService numbering, WorkflowService workflow, IClock clock)
+    IAuditService audit, INumberingService numbering, WorkflowService workflow, IClock clock, SupplierAdvanceGuard advances)
 {
     public static readonly string[] Priorities = ["CRITICAL", "HIGH", "NORMAL", "LOW"];
 
@@ -138,6 +138,7 @@ public sealed class PaymentPlanService(IPaymentRepository repo, IFinanceReposito
         await db.InTransactionAsync(async () =>
         {
             await repo.PlanAsync(me.TenantId, id, forUpdate: true);
+            var order = await advances.LockOrderAsync(input.PayableId);
             var p = await finance.PayableAsync(me.TenantId, input.PayableId, forUpdate: true);
             if (p is null || p.CompanyId != me.CompanyId) throw ValidationException.For("payableId", "Công nợ không tồn tại.");
             if (p.ProjectId is { } pid) await authz.EnsureProjectAccessAsync(pid, Permissions.Payment.PlanManage);
@@ -147,6 +148,7 @@ public sealed class PaymentPlanService(IPaymentRepository repo, IFinanceReposito
             if (input.Amount > p.Unscheduled)
                 throw new BusinessRuleException("PAYABLE_OVER_SCHEDULED",
                     $"Số tiền vượt phần chưa lên kế hoạch của công nợ {p.PayableNo} (còn {p.Unscheduled:N0}) – không thể chi trùng.");
+            await advances.EnsureAsync(order, p, input.Amount);
             if (input.SourceBankAccountId is { } bank) await EnsureBankAsync(bank);
             if (!await finance.AdjustPayableAsync(p.Id, input.Amount, 0, me.UserId))
                 throw new ConflictException("Công nợ vừa được lên kế hoạch ở nơi khác. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
@@ -171,6 +173,8 @@ public sealed class PaymentPlanService(IPaymentRepository repo, IFinanceReposito
             if (line is null || line.PlanId != id) throw new NotFoundException("Dòng kế hoạch", lineId);
             if (input.SourceBankAccountId is { } bank) await EnsureBankAsync(bank);
             var delta = input.Amount - line.ProposedAmount;
+            if (delta > 0 && await advances.LockOrderAsync(line.PayableId) is { } order)
+                await advances.EnsureAsync(order, (await finance.PayableAsync(me.TenantId, line.PayableId))!, delta);
             if (delta != 0 && !await finance.AdjustPayableAsync(line.PayableId, delta, 0, me.UserId))
                 throw new BusinessRuleException("PAYABLE_OVER_SCHEDULED", "Số tiền vượt phần chưa lên kế hoạch của công nợ – không thể chi trùng.");
             await repo.UpdatePlanLineAsync(lineId, input.Amount, priority, input.SourceBankAccountId, me.UserId);
@@ -389,7 +393,7 @@ public sealed class PaymentPlanHandler(IPaymentRepository repo, IFinanceReposito
 /// A plan line can have one live order at a time and an order is confirmed once (row lock + status check + unique indexes on order, voucher and bank reference).
 /// </summary>
 public sealed class PaymentOrderService(IPaymentRepository repo, IFinanceRepository finance, ICurrentUser me, IAuthorizationService authz, IDbSession db,
-    IAuditService audit, INumberingService numbering, LedgerPoster ledger, IAdminRepository admin, IClock clock)
+    IAuditService audit, INumberingService numbering, LedgerPoster ledger, IAdminRepository admin, IClock clock, SupplierAdvanceGuard advances)
 {
     public async Task<PagedResult<PaymentOrderDto>> ListAsync(PaymentOrderQuery q)
     {
@@ -419,6 +423,10 @@ public sealed class PaymentOrderService(IPaymentRepository repo, IFinanceReposit
             if (line.Status != "APPROVED") throw new BusinessRuleException("LINE_NOT_APPROVED", "Khoản chi không ở trạng thái đã duyệt (đã chi, hoãn hoặc hủy).");
             if (await repo.LiveOrderOfLineAsync(lineId) is { } live)
                 throw new ConflictException($"Khoản chi đã có lệnh chi {live.OrderNo} đang xử lý – không thể chi trùng.", "ORDER_EXISTS");
+            // BUG-KT-02: a supplier advance may have been paid after the plan was approved – the reservation must still leave room to recover it
+            // (purchase order locked before the bank account)
+            if (await advances.LockOrderAsync(line.PayableId) is { } po)
+                await advances.EnsureAsync(po, (await finance.PayableAsync(me.TenantId, line.PayableId))!, 0);
             var bankId = input.BankAccountId ?? line.SourceBankAccountId ?? throw ValidationException.For("bankAccountId", "Chọn tài khoản chi.");
             var bank = await finance.BankAccountAsync(me.TenantId, bankId, forUpdate: true);
             if (bank is null || bank.CompanyId != me.CompanyId || bank.Status != "ACTIVE") throw ValidationException.For("bankAccountId", "Tài khoản chi không hợp lệ.");

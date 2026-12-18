@@ -265,6 +265,26 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 - Rollback: `database/rollback/V095__workflow_parallel_return_push.down.sql` – **bị chặn (THROW 50095)** khi đã có dữ liệu dùng tính năng mới (sơ đồ song song, đường đi định dạng mới, lượt duyệt bị trả về, lịch sử `RETURN_PREVIOUS`, tin `PUSH`, thiết bị đăng ký); đã thử trên bản sao DB dev (chặn → dọn dữ liệu trên bản sao → down → down lại → up). Chạy bằng `sqlcmd -b -I`, sau đó xóa dòng `dbo.SchemaVersion` 95. Rollback ứng dụng: hoàn nguyên commit; yêu cầu đang chạy theo định dạng mới không đọc được bằng bản cũ – phải hoàn tất hoặc hủy trước.
 - Rủi ro: dịch vụ đẩy bên thứ ba có thể chậm/không giao – thông báo trong ứng dụng vẫn là kênh chính; email/đẩy chỉ là kênh bổ sung. Khóa VAPID riêng lộ → kẻ khác gửi được thông báo tới thiết bị đã đăng ký: xử lý bằng cách đổi khóa (bước 3).
 
+### 1af. Nhóm Tài chính sau mô phỏng toàn luồng – V097 (tạm ứng chưa thu hồi, làm tròn nghiệm thu, đối chiếu kho)
+- BUG-KT-02 (Cao): kế hoạch chi / lệnh chi trả đủ công nợ hóa đơn của đơn mua trong khi tạm ứng NCC của chính đơn đó (đã chi) chưa thu hồi → tổng tiền chi vượt giá trị
+  hàng nhận. Nay `SupplierAdvanceGuard` (dùng lại vị thế đơn của đề nghị thanh toán NCC) chặn 422 `ADVANCE_NOT_RECOVERED` khi thêm / tăng dòng kế hoạch hoặc lập lệnh chi
+  làm phần còn phải trả chưa lên kế hoạch của đơn nhỏ hơn tạm ứng đã chi chưa thu hồi; cách xử lý: lập đề nghị thanh toán NCC loại PAYMENT có khấu trừ tạm ứng.
+  Khóa đơn mua (UPDLOCK) trước công nợ như luồng duyệt đề nghị NCC. Hợp đồng chi phí (tạm ứng `/api/contracts/{id}/advance`): hồ sơ thanh toán phải thu hồi ít nhất
+  phần tạm ứng mà giá trị hợp đồng còn lại không đủ để thu hồi (mặc định tự nâng; số nhập nhỏ hơn → `ADVANCE_NOT_RECOVERED`). Rủi ro còn lại: hợp đồng kết thúc với
+  khối lượng nghiệm thu thấp hơn giá trị hợp đồng – vẫn bị chặn ở quyết toán (`ADVANCE_NOT_RECOVERED`), nhà thầu phải hoàn trả tạm ứng thừa.
+- Thành tiền nghiệm thu: `V097__acceptance_amount_rounding.sql` thêm `acp.AcceptanceLine.AmountDecimals` (tinyint NULL) và định nghĩa lại cột tính toán `Amount`
+  = `ROUND(CurrentQuantity × UnitPrice, AmountDecimals)` khi có số lẻ, giữ nguyên công thức cũ khi NULL. Ứng dụng ghi số lẻ của loại tiền hợp đồng (không có hợp đồng:
+  loại tiền dự án; VND = 0) khi lập / sửa biên bản. **Không đổi dữ liệu lịch sử** (dòng cũ giữ NULL → đúng số đã vào hồ sơ thanh toán, công nợ, sổ chi phí). Không thêm
+  bảng (SchemaGuard vẫn 379). Rollback `database/rollback/V097__acceptance_amount_rounding.down.sql` – **bị chặn (THROW 50097)** khi đã có dòng làm tròn khác
+  khối lượng × đơn giá; chạy lại được. Đã thử trên DB nháp: up → up lại → down bị chặn khi có dòng làm tròn → down → down lại → up. Chạy bằng `sqlcmd -b -I`, sau đó xóa dòng
+  `dbo.SchemaVersion` 97.
+- Đối chiếu sổ cái – sổ kho (152): phần lệch "không giải thích" là tồn kho của phiếu kho có ngày trước ngày bắt đầu ghi sổ (mô phỏng nhập tồn đầu kho trung tâm ngày −30
+  so với ngày bắt đầu ghi sổ 01/12, không có bút toán số dư đầu kỳ cho 152). Đối chiếu nay liệt kê phần giải thích như tài khoản ngân hàng (phiếu trước ngày bắt đầu,
+  bút toán số dư đầu kỳ / thủ công vào 152, phiếu đã ghi sổ kho chưa có bút toán, làm tròn chuyển kho). Sửa thêm: phiếu nhập chuyển kho nhận đúng giá trị đã xuất
+  (trước đây số lượng × đơn giá bình quân làm tròn → lệch vài đồng khi chuyển hết tồn, chuyển kho không định khoản nên lệch nằm lại giữa sổ kho và 152).
+- Bảo lãnh sắp hết hạn (≤ 30 ngày, hằng số `GuaranteeService.WarnDays`): không tái hiện được – bảo lãnh 25 ngày vẫn có trong `attention=true` và `expiringCount`
+  (thêm kiểm thử với kế toán phạm vi công ty). Bước mô phỏng chạy lại bỏ qua bước lập nhưng bảo lãnh đã được gia hạn (+120 ngày) / giải tỏa ở lượt trước.
+
 ### 1ae. Số chứng từ duy nhất theo công ty – V096 (phát hiện khi chạy mô phỏng toàn luồng)
 - Lỗi: bộ đánh số `core.NumberSequence` cấp số theo **công ty**, nhưng 5 bảng lại khóa duy nhất theo **tenant** – công ty thứ hai trong cùng tenant luôn nhận lại số `…-00001`,
   bị 409 `DUPLICATE`, giao dịch hoàn lại nên bộ đếm không tăng → **không bao giờ lập được** biên bản sai lệch giao nhận, đề nghị thanh toán NCC, phiếu yêu cầu thanh toán

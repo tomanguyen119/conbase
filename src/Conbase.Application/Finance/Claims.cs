@@ -68,6 +68,8 @@ public interface IClaimRepository
     Task<ClaimDetail?> GetAsync(long tenantId, long id);
     Task<IReadOnlyList<AcceptanceForClaim>> AcceptancesAsync(IReadOnlyList<long> ids, bool forUpdate = false);
     Task<int> NextPeriodNoAsync(long contractId);
+    /// <summary>Gross (accepted value) of the contract's claims that are not cancelled / rejected, the given claim excluded.</summary>
+    Task<decimal> ClaimedGrossAsync(long contractId, long? excludeClaimId);
     Task<long> InsertAsync(long tenantId, long companyId, string no, ContractRef c, string direction, int periodNo, ClaimValues v, long userId);
     Task<bool> UpdateAsync(long id, ClaimValues v, byte[] rowVersion, long userId);
     Task ReplaceAcceptancesAsync(long tenantId, long claimId, IReadOnlyList<AcceptanceForClaim> acceptances, long userId);
@@ -292,9 +294,21 @@ public sealed class ClaimService(IClaimRepository repo, IAcceptanceRepository co
         if (gross <= 0) throw new BusinessRuleException("CLAIM_NOT_POSITIVE", "Giá trị nghiệm thu bằng 0.");
         var (paid, recovered) = await finance.AdvancePositionAsync(c.Id, c.Direction, claimId);
         var outstanding = Math.Max(0, paid - recovered);
-        var advance = i.AdvanceRecovery ?? Math.Min(Math.Round(gross * c.AdvancePercent / 100m, 0), outstanding);
+        // BUG-KT-02 (contract side): a paid advance is recovered only through claims, so what stays unrecovered after this claim must fit in the
+        // contract value not yet claimed – otherwise the subcontractor / supplier would be paid more than the value of the work.
+        var minRecovery = 0m;
+        if (c.Direction == "COST" && outstanding > 0)
+        {
+            var unclaimedAfter = Math.Max(c.CurrentValue - await repo.ClaimedGrossAsync(c.Id, claimId) - gross, 0);
+            minRecovery = Math.Min(Math.Max(outstanding - unclaimedAfter, 0), Math.Min(outstanding, gross));
+        }
+        var advance = i.AdvanceRecovery ?? Math.Max(Math.Min(Math.Round(gross * c.AdvancePercent / 100m, 0), outstanding), minRecovery);
         if (advance < 0 || advance > outstanding || advance > gross)
             throw ValidationException.For("advanceRecovery", $"Thu hồi tạm ứng từ 0 đến {Math.Min(outstanding, gross):N0} (tạm ứng đã chi còn lại {outstanding:N0}).");
+        if (advance < minRecovery)
+            throw new BusinessRuleException("ADVANCE_NOT_RECOVERED",
+                $"Tạm ứng đã chi chưa thu hồi {outstanding:N0} lớn hơn giá trị hợp đồng còn lại sau hồ sơ này: phải thu hồi tối thiểu {minRecovery:N0} " +
+                "trong hồ sơ thanh toán này để tổng tiền chi không vượt giá trị khối lượng.");
         var deductions = i.Deductions ?? 0;
         if (deductions < 0) throw ValidationException.For("deductions", "Khấu trừ không được âm.");
         var values = new ClaimValues(date, gross, advance, Math.Round(gross * c.RetentionPercent / 100m, 0), deductions, Math.Round(gross * c.VatRate / 100m, 0));

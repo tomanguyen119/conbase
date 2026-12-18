@@ -488,8 +488,8 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
             if (locked.DocType == StockDocType.Receipt && locked.PoId is not null)
                 for (var n = 0; n < dbLines.Count && n < valid.Lines.Count; n++)
                     if (dbLines[n].UnitCost != valid.Lines[n].UnitCost) await repo.SetLineCostAsync(dbLines[n].Id, valid.Lines[n].UnitCost);
-            await PostLinesAsync(locked);
-            if (locked.DocType == StockDocType.TransferOut) await PostTransferInAsync(locked);
+            var moved = await PostLinesAsync(locked);
+            if (locked.DocType == StockDocType.TransferOut) await PostTransferInAsync(locked, moved);
             if (locked.DocType == StockDocType.Receipt && await deliveries.CompleteByReceiptAsync(id, locked.DocDate, me.UserId) is { } deliveryId)
                 await audit.WriteAsync("DELIVERED", "pur.Delivery", deliveryId, null, new { Status = Purchasing.DeliveryStatus.Delivered, ActualDate = locked.DocDate, StockDocumentId = id });
             if (locked.DocType == StockDocType.Receipt && locked.PoId is { } receivedPo) await deliveries.CloseFulfilledAsync(receivedPo, me.UserId);
@@ -498,7 +498,8 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
         return (await repo.DocAsync(me.TenantId, id))!;
     }
 
-    private async Task PostLinesAsync(StockDocHead d)
+    /// <summary>Returns the value moved by each line (in line order). <paramref name="valuesIn"/>: exact values entering (transfer-in = what left the source).</summary>
+    private async Task<IReadOnlyList<decimal>> PostLinesAsync(StockDocHead d, IReadOnlyList<decimal>? valuesIn = null)
     {
         var w = (await repo.WarehouseAsync(me.TenantId, me.CompanyId, d.WarehouseId, forUpdate: true))!;
         if (w.IsCounting) throw new BusinessRuleException("WAREHOUSE_COUNTING", $"Kho {w.WarehouseCode} đang kiểm kê – tạm dừng nhập xuất.");
@@ -506,6 +507,7 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
         var lines = await repo.DocLinesAsync(d.Id);
         var postings = new List<LedgerPosting>();
         if (d.PoId is { } poId) await repo.PoLinesAsync(poId, forUpdate: true); // serialise concurrent receipts of one order
+        var moved = new List<decimal>(lines.Count);
         foreach (var l in lines)
         {
             var inbound = StockDocType.Inbound.Contains(d.DocType) || d.DocType == StockDocType.Adjustment && l.Quantity > 0;
@@ -521,7 +523,8 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
                     StockDocType.ReturnFromSite => l.UnitCost > 0 ? l.UnitCost : avg,
                     _ => avg, // positive count adjustment at the current average
                 };
-                valueIn = Math.Round(qty * unitCost, 4);
+                // a transfer-in takes exactly the value that left the source: qty × rounded average would leave a residue (transfers post no entry)
+                valueIn = valuesIn is { } vi && moved.Count < vi.Count ? vi[moved.Count] : Math.Round(qty * unitCost, 4);
                 onHand += qty; total += valueIn;
                 avg = onHand == 0 ? 0 : Math.Round(total / onHand, 4);
             }
@@ -537,6 +540,7 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
             await repo.SaveBalanceAsync(me.TenantId, bal?.Id, d.WarehouseId, l.MaterialId, l.LotId, onHand, onHand == 0 ? avg : Math.Round(total / onHand, 4), total, me.UserId);
             await repo.InsertMovementAsync(new StockMovement(me.TenantId, me.CompanyId, d.WarehouseId, l.MaterialId, l.LotId, l.Id, d.ProjectId, d.DocDate,
                 inbound ? qty : 0, inbound ? 0 : qty, unitCost, valueIn, valueOut, onHand));
+            moved.Add(inbound ? valueIn : valueOut);
             if (unitCost != l.UnitCost) await repo.SetLineCostAsync(l.Id, unitCost);
             await ApplySerialsAsync(d, l);
 
@@ -561,10 +565,11 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
         if (!await repo.SetDocStatusAsync(d.Id, StockDocStatus.Draft, StockDocStatus.Posted, me.UserId, posted: true))
             throw new ConflictException("Chứng từ vừa thay đổi trạng thái.", "CONCURRENCY_CONFLICT");
         await ledger.PostAtAsync(me.TenantId, me.CompanyId, d.DocDate, postings);
+        return moved;
     }
 
     /// <summary>A posted transfer-out creates and posts its transfer-in at the destination with the same lines at the cost that left the source.</summary>
-    private async Task PostTransferInAsync(StockDocHead outDoc)
+    private async Task PostTransferInAsync(StockDocHead outDoc, IReadOnlyList<decimal> valuesOut)
     {
         var dest = outDoc.CounterWarehouseId!.Value;
         var lines = await repo.DocLinesAsync(outDoc.Id);
@@ -576,7 +581,7 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
             l.BoqItemId, l.CostCodeId, "NA", l.Note, SerialNos: StockSerials.Split(l.SerialText))).ToList(), me.UserId);
         await repo.SetTransferPairAsync(outDoc.Id, inId);
         var inHead = (await repo.DocHeadAsync(me.TenantId, me.CompanyId, inId, forUpdate: true))!;
-        await PostLinesAsync(inHead);
+        await PostLinesAsync(inHead, valuesOut);
         await audit.WriteAsync("POST", "inv.StockDocument", inId, null, new { Status = StockDocStatus.Posted, pairOf = outDoc.Id });
     }
 

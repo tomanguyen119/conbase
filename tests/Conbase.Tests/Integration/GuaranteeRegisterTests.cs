@@ -234,4 +234,26 @@ public class GuaranteeRegisterTests(ConbaseFactory f)
         Assert.Equal(2, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM core.AuditLog WHERE EntityName = N'ctr.Guarantee' AND Action = N'ADD_BID_BOND' AND EntityId IN @ids",
             new { ids = new[] { bond.Guarantee.Id, second.Guarantee.Id } }));
     }
+
+    /// <summary>Simulation finding: a guarantee 25 days from expiry, seen by a company-scope accountant (list attention + summary).</summary>
+    [Fact]
+    public async Task Guarantee_25_days_from_expiry_needs_attention_for_a_company_scope_accountant()
+    {
+        var admin = await f.LoginAsync();
+        var director = await Commercial.DirectorAsync(f, admin);
+        var project = await Fin.ActiveProjectAsync(f, admin, director);
+        var investor = await TestData.CreateInvestorAsync(admin);
+        var main = await ContractAsync(admin, "INVESTOR", project.Id, investor.Id);
+        var soon = await AddAsync(admin, main.Id, "ADVANCE", TestData.Unique("BLTU"), 100_000_000m, Today.AddDays(25));
+        var later = await AddAsync(admin, main.Id, "PERFORMANCE", TestData.Unique("BLTH"), 100_000_000m, Today.AddDays(365));
+        var user = await TestData.CreateUserAsync(f, admin, "ktbl", [("ACCOUNTANT", "COMPANY", null)]);
+        var kt = await f.LoginAsync(user.UserName, TestData.Password);
+
+        var all = await kt.OkAsync(kt.GetAsync<PagedResult<GuaranteeListItem>>($"{Url}?projectId={project.Id}&pageSize=100"));
+        Assert.Equal(new[] { soon.Id, later.Id }.Order(), all.Items.Select(x => x.Id).Order());
+        var attention = await kt.OkAsync(kt.GetAsync<PagedResult<GuaranteeListItem>>($"{Url}?projectId={project.Id}&attention=true&pageSize=100"));
+        Assert.Equal(soon.Id, Assert.Single(attention.Items).Id);
+        var summary = await kt.OkAsync(kt.GetAsync<GuaranteeSummary>($"{Url}/summary"));
+        Assert.True(summary.ExpiringCount >= 1);
+    }
 }

@@ -228,6 +228,8 @@ Giảm giá đã chốt làm giảm giá trị được xuất hóa đơn của 
 
 Kiểm tra ở máy chủ: tạm ứng ≤ giá trị đơn − tạm ứng đã đề nghị; thanh toán chỉ gồm hóa đơn mua của đơn, còn phần chưa lên kế hoạch chi, không nằm trong đề nghị khác (`PAYABLE_IN_REQUEST`); thu hồi ≤ tạm ứng còn lại và ≤ số đề nghị; quyết toán bị chặn (`SETTLEMENT_BLOCKED`) khi còn biên bản chưa xử lý, còn đề nghị khác đang mở, còn thiếu hàng chưa lập biên bản, hóa đơn không khớp giá trị nhận sau giảm giá, tạm ứng đã duyệt chưa chi, hoặc tạm ứng còn lại lớn hơn số còn phải trả. Khi duyệt: tạm ứng → khoản phải trả `ADVANCE`; thanh toán / quyết toán → bù trừ thu hồi vào hóa đơn (không phát sinh tiền); quyết toán → đơn `CLOSED`. Tiền chi vẫn qua kế hoạch thanh toán → lệnh chi.
 
+BUG-KT-02 (sửa sau mô phỏng): khi đơn còn **tạm ứng đã chi chưa thu hồi** (đã chi − thu hồi đã duyệt), kế hoạch thanh toán và lệnh chi cho công nợ hóa đơn của đơn phải chừa lại đủ phần chưa lên kế hoạch để thu hồi: số được lên kế hoạch (thêm dòng / tăng dòng) tối đa = Σ phần còn phải trả chưa lên kế hoạch của các hóa đơn của đơn − tạm ứng chưa thu hồi; lập lệnh chi bị chặn khi phần đó đã nhỏ hơn tạm ứng chưa thu hồi (ví dụ tạm ứng chi sau khi kế hoạch đã duyệt). Lỗi 422 `ADVANCE_NOT_RECOVERED` nêu số tối đa và cách làm: lập đề nghị loại PAYMENT có khấu trừ tạm ứng, duyệt rồi mới chi phần còn lại.
+
 ## Hóa đơn bán ra – `/api/ar-invoices`
 
 | Phương thức | Đường dẫn | Quyền |
@@ -406,7 +408,7 @@ Mã lỗi: 422 `NOT_ALLOCATABLE`, `NO_ALLOCATION_BASIS` (không dự án nào c�
 | POST | `/api/gl/disable` → setting – dừng định khoản tự động (bút toán đã ghi giữ nguyên) | `fin.gl.setup` |
 | POST | `/api/gl/run` – định khoản ngay chứng từ mới / mới hủy | `fin.gl.manage` |
 | GET | `/api/gl/runs`, `/api/gl/issues[?page=&search=]` | `fin.gl.view` |
-| GET | `/api/gl/reconciliation` – sổ cái so với số dư nghiệp vụ: tiền từng tài khoản, phải thu, phải trả, tồn kho (`book`, `ledger`, `difference`, `explained[{label, amount}]`, `unexplained`) | `fin.gl.view` |
+| GET | `/api/gl/reconciliation` – sổ cái so với số dư nghiệp vụ: tiền từng tài khoản, phải thu, phải trả, tồn kho (`book`, `ledger`, `difference`, `explained[{label, amount}]`, `unexplained`). Tồn kho (152) được giải thích: phiếu kho trước ngày bắt đầu ghi sổ, bút toán số dư đầu kỳ / thủ công vào tài khoản vật tư, phiếu kho đã ghi sổ chưa có bút toán (chưa chạy định khoản / không quy đổi được), chênh lệch làm tròn chuyển kho (dữ liệu cũ) | `fin.gl.view` |
 | GET | `/api/gl/entries[?search=&kind=&sourceType=&accountId=&from=&to=&page=]`, `/api/gl/entries/{id}` | `fin.gl.view` |
 | POST | `/api/gl/entries` `{kind: MANUAL\|OPENING, entryDate, description, lines:[{accountId, debit, credit, partnerId?, projectId?, bankAccountId?, description?}]}` | `fin.gl.manage` |
 | POST | `/api/gl/entries/{id}/reverse` `{reason, date?}` – lập bút toán đảo cho bút toán thủ công / số dư đầu kỳ (ngày không trước ngày bút toán) | `fin.gl.manage` |
@@ -614,6 +616,8 @@ V070/V071 – dòng phiếu kho: chi tiết trả thêm `entryUomCode`, `entryQu
 V072 – hợp đồng **không có dòng** (trọn gói): dòng nghiệm thu `{boqItemId: null, description, quantity: giá trị giai đoạn, note}` (mô tả bắt buộc; giá trị > 0, ≤ 4 chữ số thập phân); tổng đã duyệt + chờ duyệt + phiếu này ≤ giá trị hợp đồng hiện hành → 422 `ACCEPTANCE_EXCEEDS_CONTRACT`. Hợp đồng có dòng hoặc nghiệm thu nội bộ vẫn bắt buộc `boqItemId` (400). Chi tiết hợp đồng trả thêm `lumpSumAccepted`.
 | GET | `/api/payment-claims[?projectId=&contractId=&direction=RECEIVABLE|PAYABLE&contractType=&status=&partnerId=]` (V060: `partnerId` lọc theo đối tác – form hóa đơn mua vào dùng để chọn hồ sơ) (`contractType` ∈ INVESTOR, MAIN_CONTRACTOR, SUBCONTRACT, SUPPLY, SERVICE, EQUIPMENT_RENTAL; giá trị khác → 400), `/{id}` | `acp.claim.view` |
 | POST | `/api/payment-claims/preview` (cùng công thức với lúc lưu), `/`, `PUT /{id}`, `/{id}/submit`, `/{id}/cancel` | `acp.claim.manage` |
+
+Hồ sơ thanh toán **chi phí** (thầu phụ / NCC): tạm ứng đã chi còn lại sau hồ sơ phải nằm trong giá trị hợp đồng chưa đưa vào hồ sơ (giá trị hiện hành − gross các hồ sơ khác chưa hủy / từ chối − gross hồ sơ này). Không gửi `advanceRecovery`: số mặc định (gross × % tạm ứng) được nâng lên mức tối thiểu đó; gửi số nhỏ hơn → 422 `ADVANCE_NOT_RECOVERED`. V097: thành tiền dòng nghiệm thu làm tròn theo số lẻ của loại tiền hợp đồng (VND: đồng) nên gross hồ sơ là số đồng nguyên.
 | POST | `/api/payment-claims/{id}/certify` `{certifiedAmount, certifiedDate}`, `/{id}/investor-reject` `{reason}` | `acp.claim.certify` |
 | POST / PUT / DELETE | `/api/payment-claims/{id}/documents[/init\|/{itemId}]`; GET `/api/contracts/{id}/reconciliation` (V045) | `acp.claim.manage`; đối chiếu `acp.claim.view` + quyền công nợ |
 | GET / PUT | `/api/settlements/{id}/liquidation`; GET `/api/tenders/results`, `/api/tenders/{id}/history` (V046) | thanh lý `ctr.contract.view` / `ctr.contract.manage` + phạm vi dự án; đấu thầu `tnd.view` |
@@ -644,6 +648,8 @@ Tài khoản có `accountType` = `BANK` (mặc định) hoặc `CASH` (quỹ ti�
 | POST / PUT / DELETE | `/` `{weekDate, note}`, `/{id}/lines`, `/{id}/lines/{lineId}`, `/{id}/submit`, `/{id}/cancel`, `/{id}/close` | `pay.plan.manage` |
 | POST | `/{id}/lines/{lineId}/approved-amount` (người duyệt khác người lập) | `pay.plan.approve` |
 | POST | `/{id}/lines/{lineId}/order` `{bankAccountId?}` (mặc định tài khoản dự kiến của dòng) | `pay.plan.manage` |
+
+Công nợ hóa đơn mua của đơn mua hàng còn tạm ứng đã chi chưa thu hồi: `POST /{id}/lines`, `PUT /{id}/lines/{lineId}` (khi tăng) và `POST /{id}/lines/{lineId}/order` trả 422 `ADVANCE_NOT_RECOVERED` khi khoản chi làm phần còn phải trả chưa lên kế hoạch của đơn nhỏ hơn tạm ứng chưa thu hồi (xem mục Đề nghị thanh toán nhà cung cấp).
 | GET | `/api/payment-orders[?planId=&bankAccountId=&status=]`, `/{id}` | `pay.plan.view` |
 | POST | `/api/payment-orders/{id}/sent`, `/{id}/cancel` `{reason}` | `pay.plan.manage` |
 | POST | `/api/payment-orders/{id}/confirm` `{bankReference, paidDate?}`, `/{id}/fail` `{reason}` – khác người lập lệnh | `pay.order.confirm` |
@@ -674,7 +680,7 @@ Tài khoản có `accountType` = `BANK` (mặc định) hoặc `CASH` (quỹ ti�
 | GET | V065 `/api/projects/{id}/cost-control/entries?wbsItemId=&costCodeId=` (0 = không có) – bút toán chi phí sau phân bổ của một ô (≤ 500 dòng mới nhất): ngày, giai đoạn, chứng từ, đối tác, cách phân bổ, số tiền | `fin.ledger.view` |
 | GET | `/api/finance/fiscal-periods`, `/api/finance/cost-codes` (tra cứu cho người dùng tài chính) | `fin.*` tương ứng |
 
-Lỗi nghiệp vụ tiêu biểu (422/409): `ACCEPTANCE_EXCEEDS_CONTRACT`, `ACCEPTANCE_ALREADY_CLAIMED`, `ADVANCE_EXISTS`, `PAYABLE_OVER_SCHEDULED`, `PLAN_WEEK_EXISTS`, `INSUFFICIENT_FUNDS`, `INSUFFICIENT_BALANCE`, `ORDER_EXISTS`, `ALREADY_CONFIRMED`, `DUPLICATE_BANK_REFERENCE`, `RECEIPT_EXCEEDS_OPEN`, `DUPLICATE_INVOICE`, `INVOICE_EXCEEDS_PO`, `LABOR_BATCH_EXISTS`, `CLAIM_UNPAID`.
+Lỗi nghiệp vụ tiêu biểu (422/409): `ACCEPTANCE_EXCEEDS_CONTRACT`, `ACCEPTANCE_ALREADY_CLAIMED`, `ADVANCE_EXISTS`, `ADVANCE_NOT_RECOVERED` (kế hoạch / lệnh chi hóa đơn đơn mua còn tạm ứng chưa thu hồi; hồ sơ thanh toán chi phí có số thu hồi tạm ứng nhỏ hơn mức tối thiểu = tạm ứng chưa thu hồi − giá trị hợp đồng còn lại sau hồ sơ), `PAYABLE_OVER_SCHEDULED`, `PLAN_WEEK_EXISTS`, `INSUFFICIENT_FUNDS`, `INSUFFICIENT_BALANCE`, `ORDER_EXISTS`, `ALREADY_CONFIRMED`, `DUPLICATE_BANK_REFERENCE`, `RECEIPT_EXCEEDS_OPEN`, `DUPLICATE_INVOICE`, `INVOICE_EXCEEDS_PO`, `LABOR_BATCH_EXISTS`, `CLAIM_UNPAID`.
 
 ## Báo cáo động – `/api/analytics`, `/api/reports`, `/api/dashboards`
 | Phương thức | Đường dẫn | Quyền | Ghi chú |

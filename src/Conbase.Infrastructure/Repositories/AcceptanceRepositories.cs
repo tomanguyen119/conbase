@@ -160,11 +160,21 @@ public sealed class AcceptanceRepository(IDbSession db) : RepositoryBase(db), IA
     public async Task ReplaceLinesAsync(long tenantId, long acceptanceId, IReadOnlyList<CleanAcceptanceLine> lines, long userId)
     {
         await ExecAsync("DELETE acp.AcceptanceLine WHERE AcceptanceId = @acceptanceId", new { acceptanceId });
+        // V097: the line amount is rounded to the decimals of the contract currency (project currency without contract) – VND: whole đồng
+        var decimals = await ScalarAsync<byte>("""
+            SELECT CAST(ISNULL(COALESCE(cc.DecimalPlaces, pc.DecimalPlaces), 0) AS tinyint)
+            FROM acp.Acceptance a JOIN prj.Project p ON p.Id = a.ProjectId LEFT JOIN core.Currency pc ON pc.Id = p.CurrencyId
+            LEFT JOIN ctr.Contract c ON c.Id = a.ContractId LEFT JOIN core.Currency cc ON cc.Id = c.CurrencyId
+            WHERE a.Id = @acceptanceId
+            """, new { acceptanceId });
         foreach (var l in lines)
             await ExecAsync("""
-                INSERT acp.AcceptanceLine(TenantId, AcceptanceId, BoqItemId, ContractLineId, ContractQuantity, PreviousQuantity, CurrentQuantity, UnitPrice, Note, Description, CreatedBy)
-                VALUES (@tenantId, @acceptanceId, @BoqItemId, @ContractLineId, @ContractQuantity, @PreviousQuantity, @CurrentQuantity, @UnitPrice, @Note, @Description, @userId)
-                """, new { tenantId, acceptanceId, l.BoqItemId, l.ContractLineId, l.ContractQuantity, l.PreviousQuantity, l.CurrentQuantity, l.UnitPrice, l.Note, l.Description, userId });
+                INSERT acp.AcceptanceLine(TenantId, AcceptanceId, BoqItemId, ContractLineId, ContractQuantity, PreviousQuantity, CurrentQuantity, UnitPrice, Note, Description,
+                    AmountDecimals, CreatedBy)
+                VALUES (@tenantId, @acceptanceId, @BoqItemId, @ContractLineId, @ContractQuantity, @PreviousQuantity, @CurrentQuantity, @UnitPrice, @Note, @Description,
+                    @decimals, @userId)
+                """, new { tenantId, acceptanceId, l.BoqItemId, l.ContractLineId, l.ContractQuantity, l.PreviousQuantity, l.CurrentQuantity, l.UnitPrice, l.Note, l.Description,
+                    decimals, userId });
         await ExecAsync("""
             UPDATE acp.Acceptance SET TotalAmount = ISNULL((SELECT SUM(Amount) FROM acp.AcceptanceLine WHERE AcceptanceId = @acceptanceId), 0)
             WHERE Id = @acceptanceId
@@ -289,6 +299,12 @@ public sealed class ClaimRepository(IDbSession db) : RepositoryBase(db), IClaimR
     public Task<int> NextPeriodNoAsync(long contractId) =>
         ScalarAsync<int>("SELECT ISNULL(MAX(PeriodNo), 0) + 1 FROM acp.PaymentClaim WITH (UPDLOCK, HOLDLOCK) WHERE ContractId = @contractId AND IsDeleted = 0",
             new { contractId });
+
+    public Task<decimal> ClaimedGrossAsync(long contractId, long? excludeClaimId) =>
+        ScalarAsync<decimal>("""
+            SELECT ISNULL(SUM(GrossAmount), 0) FROM acp.PaymentClaim
+            WHERE ContractId = @contractId AND IsDeleted = 0 AND Status NOT IN (N'CANCELLED', N'REJECTED') AND (@excludeClaimId IS NULL OR Id <> @excludeClaimId)
+            """, new { contractId, excludeClaimId });
 
     public Task<long> InsertAsync(long tenantId, long companyId, string no, ContractRef c, string direction, int periodNo, ClaimValues v, long userId) =>
         ScalarAsync<long>("""

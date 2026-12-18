@@ -95,6 +95,8 @@ public interface ISupplierPaymentRepository
     /// <summary>Locks the order row (UPDLOCK) when <paramref name="forUpdate"/>: every money decision on one order is serialised.</summary>
     Task<PoPaymentPosition?> PositionAsync(long tenantId, long poId, long? excludeRequestId, bool forUpdate = false);
     Task<IReadOnlyList<OpenInvoicePayable>> OpenPayablesAsync(long poId, long? excludeRequestId);
+    /// <summary>Purchase order of a supplier-invoice payable (null for any other payable or an invoice without order).</summary>
+    Task<long?> PoOfPayableAsync(long payableId);
     /// <summary>Order lines received short of the ordered quantity where the shortfall is not written off by a resolved RETURN discrepancy line.</summary>
     Task<IReadOnlyList<string>> UncoveredShortfallsAsync(long poId);
     Task<long> InsertAsync(long tenantId, long companyId, string no, CleanSupplierRequest r, long userId);
@@ -439,5 +441,49 @@ public sealed class SupplierPaymentHandler(ISupplierPaymentRepository repo, IFin
         await repo.SetStatusAsync(head.Id, SupplierRequestStatus.PendingApproval, SupplierRequestStatus.Draft, me.UserId);
         await audit.WriteAsync("WORKFLOW_" + outcome, SupplierPaymentService.Entity, head.Id, new { head.Status },
             new { Status = SupplierRequestStatus.Draft, WorkflowInstanceId = instance.Id });
+    }
+}
+
+/// <summary>
+/// Cash guard for invoice payables of a purchase order that still carries a paid, not yet recovered supplier advance (BUG-KT-02).
+/// The advance is recovered only by offsetting it against the order's invoice payables (PAYMENT / SETTLEMENT request), so the payment plan and the
+/// payment orders must leave, over all open invoice payables of the order, an unplanned amount at least equal to that advance:
+/// Σ (Amount − Paid − Scheduled) of the order's invoice payables − new reservation ≥ advance paid − advance recovery approved.
+/// Recovery reserved by a live request is not deducted twice: on approval it is taken from the unplanned amount of that request's invoices.
+/// </summary>
+public sealed class SupplierAdvanceGuard(ISupplierPaymentRepository repo, ICurrentUser me)
+{
+    public const string ErrorCode = "ADVANCE_NOT_RECOVERED";
+
+    /// <summary>Locks the order (UPDLOCK, before the payable – the lock order of supplier request approval) of an invoice payable; null otherwise.</summary>
+    public async Task<PoPaymentPosition?> LockOrderAsync(long payableId)
+    {
+        if (await repo.PoOfPayableAsync(payableId) is not { } poId) return null;
+        return await repo.PositionAsync(me.TenantId, poId, null, forUpdate: true);
+    }
+
+    private static decimal Unrecovered(PoPaymentPosition pos) => Math.Max(pos.AdvancePaid - pos.AdvanceRecovered, 0);
+
+    /// <summary>
+    /// Refuses <paramref name="extra"/> more cash reserved on invoice payable <paramref name="p"/> (0 = re-check of an amount already reserved, at
+    /// payment-order time) when it would leave less unplanned invoice amount of the order than its unrecovered advance.
+    /// </summary>
+    public async Task EnsureAsync(PoPaymentPosition? pos, PayableRow p, decimal extra)
+    {
+        if (pos is null) return;
+        var unrecovered = Unrecovered(pos);
+        if (unrecovered <= 0) return;
+        var unplanned = (await repo.OpenPayablesAsync(pos.PoId, null)).Sum(o => Math.Max(o.Unscheduled, 0));
+        var room = unplanned - unrecovered;
+        if (extra <= room) return;
+        var how = $"Lập đề nghị thanh toán nhà cung cấp loại Thanh toán (PAYMENT) cho hóa đơn của đơn {pos.PoNo} có khấu trừ tạm ứng, " +
+                  "duyệt đề nghị rồi mới đưa phần còn lại vào kế hoạch chi.";
+        if (extra > 0)
+            throw new BusinessRuleException(ErrorCode,
+                $"Đơn mua {pos.PoNo} còn tạm ứng đã chi chưa thu hồi {unrecovered:N0}. Công nợ {p.PayableNo} chỉ được lên kế hoạch chi tối đa " +
+                $"{Math.Max(room, 0):N0} (phần còn phải trả của đơn trừ tạm ứng chưa thu hồi) – không chi vượt giá trị hàng nhận. {how}");
+        throw new BusinessRuleException(ErrorCode,
+            $"Đơn mua {pos.PoNo} còn tạm ứng đã chi chưa thu hồi {unrecovered:N0} nhưng phần còn phải trả chưa lên kế hoạch chỉ còn {unplanned:N0}: " +
+            $"lệnh chi cho {p.PayableNo} sẽ làm tổng tiền chi vượt giá trị hàng nhận. Đóng kế hoạch để giải phóng khoản chi, sau đó {how}");
     }
 }

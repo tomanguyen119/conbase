@@ -54,6 +54,7 @@ public interface IGlRepository
     Task<GlSubledger> SubledgerAsync(long tenantId, long companyId);
     Task<GlDebtParts> DebtPartsAsync(long tenantId, long companyId);
     Task<IReadOnlyList<GlBankParts>> BankPartsAsync(long tenantId, long companyId, DateOnly start);
+    Task<GlStockParts> StockPartsAsync(long tenantId, long companyId, DateOnly start, IReadOnlyCollection<long> stockAccountIds);
     Task<(IReadOnlyList<GlBankBalance> Banks, decimal StockValue)> BalancesAtAsync(long tenantId, long companyId, DateOnly asOf);
     Task<DateOnly?> EarliestDocumentDateAsync(long tenantId, long companyId);
     Task<bool> PartnerOkAsync(long tenantId, long partnerId);
@@ -570,8 +571,20 @@ public sealed partial class GlService(IGlRepository repo, IAuthorizationService 
                 ("Tạm ứng nhà cung cấp: đã thu hồi qua hồ sơ thanh toán trừ khoản đề nghị tạm ứng", d.ApAdvanceRecovered - d.ApAdvance),
                 ("Công nợ phải trả lập tay (kế toán tự hạch toán)", -d.ApOther)),
         });
-        items.Add(new GlReconItem("STOCK", $"Vật tư tồn kho ({roles.GetValueOrDefault(GlRoles.Material)?.Code})", sub.StockValue, Net(Accounts(GlRoles.Material)),
-            "Sổ kho tính từ phiếu đầu tiên; phần trước ngày bắt đầu ghi sổ cần bút toán số dư đầu kỳ."));
+        // Like the bank accounts: the stock ledger counts every document from the first one, the ledger only what was posted since the start date.
+        var stockAccounts = Accounts(GlRoles.Material);
+        var sp = start is { } ss ? await repo.StockPartsAsync(me.TenantId, me.CompanyId, ss, stockAccounts) : null;
+        var previewed = extra.Where(x => x.SourceType == GlSource.StockDoc && x.SourceId is not null).Select(x => x.SourceId!.Value).ToHashSet();
+        items.Add(new GlReconItem("STOCK", $"Vật tư tồn kho ({roles.GetValueOrDefault(GlRoles.Material)?.Code})", sub.StockValue, Net(stockAccounts),
+            "Sổ kho tính từ phiếu đầu tiên; phần trước ngày bắt đầu ghi sổ cần bút toán số dư đầu kỳ (Sổ cái → Số dư đầu kỳ gợi ý giá trị tồn kho).")
+        {
+            Explained = sp is null ? [] : Parts(
+                ("Phiếu kho trước ngày bắt đầu ghi sổ", -sp.BeforeStart),
+                ("Bút toán số dư đầu kỳ / thủ công đã ghi vào tài khoản vật tư", sp.ManualEntries),
+                ("Phiếu kho đã ghi sổ kho chưa có bút toán (chưa chạy định khoản hoặc không quy đổi được – xem Vấn đề định khoản)",
+                    -sp.Pending.Where(x => !previewed.Contains(x.Key)).Sum(x => x.Value)),
+                ("Chênh lệch làm tròn giá trị chuyển kho (chuyển kho không định khoản)", -sp.Transfers)),
+        });
         items.Add(new GlReconItem("WIP", "Chi phí dự án (sổ chi phí dự án ↔ tài khoản dở dang)", sub.ProjectCost,
             Net(Accounts(GlRoles.WipMaterial, GlRoles.WipLabor, GlRoles.WipMachine, GlRoles.WipSubcontract, GlRoles.WipOther)),
             "Chênh lệch gồm khấu trừ trong hồ sơ thanh toán thầu phụ và bút toán kết chuyển giá vốn (632) do kế toán lập."));

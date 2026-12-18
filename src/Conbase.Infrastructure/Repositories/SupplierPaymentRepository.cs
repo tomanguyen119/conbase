@@ -120,6 +120,12 @@ public sealed class SupplierPaymentRepository(IDbSession db) : RepositoryBase(db
             ORDER BY x.DueDate, x.Id
             """, new { poId, excludeRequestId })).ToList();
 
+    public Task<long?> PoOfPayableAsync(long payableId) =>
+        ScalarAsync<long?>("""
+            SELECT i.PoId FROM fin.Payable x JOIN fin.ApInvoice i ON i.Id = x.ApInvoiceId
+            WHERE x.Id = @payableId AND x.SourceType = N'AP_INVOICE' AND x.IsDeleted = 0 AND i.IsDeleted = 0
+            """, new { payableId });
+
     public async Task<IReadOnlyList<string>> UncoveredShortfallsAsync(long poId) =>
         (await QueryAsync<string>("""
             SELECT m.MaterialName FROM pur.PurchaseOrderLine l JOIN mat.Material m ON m.Id = l.MaterialId

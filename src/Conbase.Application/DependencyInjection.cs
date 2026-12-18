@@ -136,6 +136,7 @@ public static class DependencyInjection
         services.AddScoped<Finance.PaymentOrderService>();
         services.AddScoped<Finance.SupplierPaymentService>();
         services.AddScoped<Finance.SupplierRequestRules>();
+        services.AddScoped<Finance.SupplierAdvanceGuard>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.SupplierPaymentHandler>();
         services.AddScoped<Finance.ExpenseRequestService>();
         services.AddScoped<Finance.ArInvoiceService>();

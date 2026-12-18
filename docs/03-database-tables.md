@@ -2787,7 +2787,8 @@ Khối lượng nghiệm thu kỳ này (đối chiếu HĐ & lũy kế kỳ trư
 | VariationLineId | bigint | ✓ |  | → `ctr.VariationLine` |
 | Note | nvarchar(500) | ✓ |  |  |
 | CumulativeQuantity | computed | | | `CAST(PreviousQuantity + CurrentQuantity AS decimal(19,6)) PERSISTED` |
-| Amount | computed | | | `CAST(CurrentQuantity * UnitPrice AS decimal(19,4)) PERSISTED` |
+| AmountDecimals | tinyint | ✓ |  | V097: số lẻ của loại tiền (hợp đồng, không có thì dự án) – NULL = dòng trước V097 (không làm tròn); CHECK ≤ 4 |
+| Amount | computed | | | V097: `CAST(CASE WHEN AmountDecimals IS NULL THEN CurrentQuantity * UnitPrice ELSE ROUND(CurrentQuantity * UnitPrice, AmountDecimals) END AS decimal(19,4)) PERSISTED` (trước V097: `CAST(CurrentQuantity * UnitPrice AS decimal(19,4))`) |
 
 **Unique:** (AcceptanceId, BoqItemId)
 
@@ -3680,3 +3681,11 @@ Rollback: `database/rollback/V090__watermark.down.sql` – **từ chối** (THRO
 5 bảng mới. **Sau V091: 377 bảng nghiệp vụ (không tính `dbo`).**
 
 Rollback: `database/rollback/V091__export_security.down.sql` – **từ chối** (THROW 50091) nếu còn dữ liệu trong 5 bảng; nếu không còn dữ liệu: xóa 5 bảng và cột `StepUpMethod`. Đã thử trên bản sao (chạy lại up → down bị chặn khi có dữ liệu → dọn dữ liệu → down → chạy lại down → up).
+
+### Làm tròn thành tiền nghiệm thu (V097)
+
+- `acp.AcceptanceLine.AmountDecimals` (tinyint NULL, CHECK ≤ 4) – cột mới; ứng dụng ghi số lẻ của loại tiền hợp đồng (không có hợp đồng: loại tiền dự án) khi lập / sửa biên bản.
+- `acp.AcceptanceLine.Amount` (cột tính toán, PERSISTED) định nghĩa lại: làm tròn `CurrentQuantity × UnitPrice` tới `AmountDecimals` chữ số (VND: đồng); `AmountDecimals` NULL giữ công thức cũ – dữ liệu trước V097 không đổi.
+- Không thêm bảng (vẫn 379 bảng nghiệp vụ).
+
+Rollback: `database/rollback/V097__acceptance_amount_rounding.down.sql` – **từ chối** (THROW 50097, không đổi gì) khi có dòng đã làm tròn khác khối lượng × đơn giá; nếu không thì trả cột tính toán về công thức cũ và xóa `AmountDecimals`. Chạy lại được. Sau đó xóa dòng 97 trong `dbo.SchemaVersion`.

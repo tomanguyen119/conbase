@@ -715,6 +715,32 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
         return s! with { Banks = banks.ToList() };
     }
 
+    public async Task<GlStockParts> StockPartsAsync(long tenantId, long companyId, DateOnly start, IReadOnlyCollection<long> stockAccountIds)
+    {
+        var p = new { tenantId, companyId, start, accountIds = stockAccountIds.DefaultIfEmpty(0).ToList() };
+        var parts = await FirstAsync<GlStockParts>("""
+            SELECT ISNULL((SELECT SUM(sl.ValueIn - sl.ValueOut) FROM inv.StockLedger sl JOIN inv.StockDocumentLine dl ON dl.Id = sl.DocumentLineId
+                        JOIN inv.StockDocument d ON d.Id = dl.DocumentId
+                        WHERE sl.TenantId = @tenantId AND sl.CompanyId = @companyId AND d.DocDate < @start), 0) AS BeforeStart,
+                   ISNULL((SELECT SUM(sl.ValueIn - sl.ValueOut) FROM inv.StockLedger sl JOIN inv.StockDocumentLine dl ON dl.Id = sl.DocumentLineId
+                        JOIN inv.StockDocument d ON d.Id = dl.DocumentId
+                        WHERE sl.TenantId = @tenantId AND sl.CompanyId = @companyId AND d.DocDate >= @start
+                          AND d.DocType IN (N'TRANSFER_OUT', N'TRANSFER_IN')), 0) AS Transfers,
+                   ISNULL((SELECT SUM(l.Debit - l.Credit) FROM gl.JournalLine l JOIN gl.JournalEntry e ON e.Id = l.EntryId
+                        LEFT JOIN gl.JournalEntry r ON r.Id = e.ReversesId
+                        WHERE e.CompanyId = @companyId AND l.AccountId IN @accountIds
+                          AND (e.Kind IN (N'OPENING', N'MANUAL') OR (e.Kind = N'REVERSAL' AND r.Kind IN (N'OPENING', N'MANUAL')))), 0) AS ManualEntries
+            """, p);
+        var pending = await QueryAsync<(long Id, decimal Value)>($"""
+            SELECT d.Id, SUM(sl.ValueIn - sl.ValueOut) AS Value
+            FROM inv.StockDocument d JOIN inv.StockDocumentLine dl ON dl.DocumentId = d.Id JOIN inv.StockLedger sl ON sl.DocumentLineId = dl.Id
+            WHERE d.TenantId = @tenantId AND d.CompanyId = @companyId AND d.IsDeleted = 0 AND d.Status = N'POSTED' AND d.DocDate >= @start
+              AND d.DocType NOT IN (N'TRANSFER_OUT', N'TRANSFER_IN') AND {NotPosted("STOCK_DOC", "d.Id", "N'POST'")}
+            GROUP BY d.Id
+            """, p);
+        return parts! with { Pending = pending.ToDictionary(x => x.Id, x => x.Value) };
+    }
+
     public async Task<IReadOnlyList<GlBankParts>> BankPartsAsync(long tenantId, long companyId, DateOnly start) =>
         (await QueryAsync<GlBankParts>("""
             SELECT b.Id AS BankAccountId,
