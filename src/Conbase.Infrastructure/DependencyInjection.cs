@@ -95,6 +95,8 @@ public static class DependencyInjection
         services.AddScoped<IWorkflowRepository, WorkflowRepository>();
         services.AddScoped<Conbase.Application.Work.IWorkTaskRepository, WorkTaskRepository>();
         services.AddScoped<Conbase.Application.Work.IGanttRepository, GanttRepository>();
+        // Work Management phase 5 – AI drafts
+        services.AddScoped<Conbase.Application.Work.IWorkAiRepository, WorkAiRepository>();
         services.AddScoped<IDocumentRepository, DocumentRepository>();
         services.AddScoped<IProjectRepository, ProjectRepository>();
         services.AddScoped<IDashboardRepository, DashboardRepository>();
