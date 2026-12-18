@@ -46,7 +46,7 @@ export function dueTone(due: string | null, category: TaskCategory, today = new 
 export const inputOf = (t: TaskCore): TaskInput => ({
   projectId: t.projectId, parentTaskId: t.parentTaskId, title: t.title, description: t.description, priority: t.priority, assigneeUserId: t.assigneeUserId,
   wbsItemId: t.wbsItemId, startDate: t.startDate, dueDate: t.dueDate, estimatedHours: t.estimatedHours, reminderAt: t.reminderAt,
-  requiresApproval: t.requiresApproval, rowVersion: t.rowVersion,
+  requiresApproval: t.requiresApproval, isMilestone: t.isMilestone, rowVersion: t.rowVersion,
 });
 
 /** Client-side checks that mirror the server's (the server checks again). */

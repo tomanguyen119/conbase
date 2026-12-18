@@ -94,6 +94,7 @@ public static class DependencyInjection
         services.AddScoped<IPartnerRepository, PartnerRepository>();
         services.AddScoped<IWorkflowRepository, WorkflowRepository>();
         services.AddScoped<Conbase.Application.Work.IWorkTaskRepository, WorkTaskRepository>();
+        services.AddScoped<Conbase.Application.Work.IGanttRepository, GanttRepository>();
         services.AddScoped<IDocumentRepository, DocumentRepository>();
         services.AddScoped<IProjectRepository, ProjectRepository>();
         services.AddScoped<IDashboardRepository, DashboardRepository>();

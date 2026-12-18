@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { AlarmClock, CalendarClock, CalendarDays, Eye, ListTodo, Plus } from 'lucide-react';
@@ -14,6 +14,7 @@ import { P } from '../../types/permissions';
 import type { TaskCategory, TaskPriority, WorkTaskItem } from '../../types/work';
 import { fmtDate, fmtPercent } from '../../utils/format';
 import { categories, dueTone, memberRole, priorities, taskCategory, taskPriority } from '../../modules/work/labels';
+import { GanttChart } from '../../modules/work/GanttChart';
 import { TaskBoardView } from '../../modules/work/TaskBoardView';
 import { TaskDetailDialog } from '../../modules/work/TaskDetailDialog';
 import { TaskFormDialog } from '../../modules/work/TaskFormDialog';
@@ -119,7 +120,8 @@ function ListView({ onOpen }: { onOpen: (id: number) => void }) {
   );
 }
 
-function BoardTab({ onOpen, manager }: { onOpen: (id: number) => void; manager: boolean }) {
+/** A project chosen in the URL (?project=ID), shared by the Kanban and Gantt tabs. */
+function ProjectTab({ hint, children }: { hint: string; children: (projectId: number) => ReactNode }) {
   const [sp, setSp] = useSearchParams();
   const pid = Number(sp.get('project')) || null;
   const [label, setLabel] = useState<string | null>(null);
@@ -127,10 +129,9 @@ function BoardTab({ onOpen, manager }: { onOpen: (id: number) => void; manager: 
   const board = useQuery({ queryKey: ['work', 'board', pid], queryFn: () => workApi.board(pid!), enabled: !!pid });
   return (
     <div className="space-y-3">
-      <div className="max-w-md"><ProjectPicker value={pid} valueLabel={label ?? board.data?.projectLabel ?? null} placeholder="Chọn dự án để xem bảng Kanban"
+      <div className="max-w-md"><ProjectPicker value={pid} valueLabel={label ?? board.data?.projectLabel ?? null} placeholder="Chọn dự án"
         onChange={(id, l) => { setLabel(l); setSp(s => { if (id) s.set('project', String(id)); else s.delete('project'); return s; }, { replace: true }); }} /></div>
-      {pid ? <TaskBoardView projectId={pid} manager={manager} onOpen={onOpen} />
-        : <Card className="p-6"><EmptyState title="Chọn một dự án" description="Bảng Kanban hiển thị công việc của một dự án theo quy trình trạng thái của doanh nghiệp." /></Card>}
+      {pid ? children(pid) : <Card className="p-6"><EmptyState title="Chọn một dự án" description={hint} /></Card>}
     </div>
   );
 }
@@ -141,7 +142,7 @@ export function WorkManagementPage() {
   const canManage = useCan(P.work.manage);
   const canConfig = useCan(P.work.config);
   const [creating, setCreating] = useState(false);
-  const tabs = [{ key: 'my', label: 'Việc của tôi' }, { key: 'list', label: 'Danh sách' }, { key: 'board', label: 'Kanban' }, ...(canConfig ? [{ key: 'settings', label: 'Quy trình' }] : [])];
+  const tabs = [{ key: 'my', label: 'Việc của tôi' }, { key: 'list', label: 'Danh sách' }, { key: 'board', label: 'Kanban' }, { key: 'gantt', label: 'Gantt' }, ...(canConfig ? [{ key: 'settings', label: 'Quy trình' }] : [])];
   const requested = sp.get('view') ?? 'my';
   const view = tabs.some(t => t.key === requested) ? requested : 'my';
   const taskId = Number(sp.get('task')) || null;
@@ -155,7 +156,10 @@ export function WorkManagementPage() {
       <div role="tabpanel" id={`wm-panel-${view}`} aria-labelledby={`wm-${view}`}>
         {view === 'my' && <MyWorkView onOpen={open} />}
         {view === 'list' && <ListView onOpen={open} />}
-        {view === 'board' && <BoardTab onOpen={open} manager={canManage} />}
+        {view === 'board' && <ProjectTab hint="Bảng Kanban hiển thị công việc của một dự án theo quy trình trạng thái của doanh nghiệp.">
+          {pid => <TaskBoardView projectId={pid} manager={canManage} onOpen={open} />}</ProjectTab>}
+        {view === 'gantt' && <ProjectTab hint="Gantt hiển thị kế hoạch, phụ thuộc, đường găng, dự báo và phiên bản kế hoạch của một dự án.">
+          {pid => <GanttChart projectId={pid} onOpen={open} />}</ProjectTab>}
         {view === 'settings' && canConfig && <WorkflowSettings />}
       </div>
       <TaskDetailDialog taskId={taskId} onClose={close} />

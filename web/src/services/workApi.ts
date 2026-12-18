@@ -1,6 +1,6 @@
 import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
-import type { MyWork, TaskBoard, TaskDetail, TaskInput, TaskMemberRole, TaskStatusInput, TaskTransitionDto, TaskWorkflow, WorkTaskItem } from '../types/work';
+import type { GanttChange, GanttNewDependency, GanttPreview, GanttView, MyWork, TaskBoard, TaskDetail, TaskInput, TaskMemberRole, TaskStatusInput, TaskTransitionDto, TaskWorkflow, WorkTaskItem } from '../types/work';
 
 export interface TaskListParams extends ListParams {
   projectId?: number; assigneeUserId?: number; mine?: boolean; statusCode?: string; category?: string; priority?: string; overdue?: boolean;
@@ -36,5 +36,11 @@ export const workApi = {
     f.append('file', file, fileName);
     return http.post<TaskDetail>(`${t(id)}/attachments`, f);
   },
+  gantt: (projectId: number, baselineId?: number | null) => http.get<GanttView>('/api/work/gantt', { projectId, baselineId: baselineId ?? undefined }),
+  ganttPreview: (projectId: number, changes: GanttChange[], newDependency: GanttNewDependency | null = null, cascade = true) =>
+    http.post<GanttPreview>('/api/work/gantt/preview', { projectId, changes, newDependency, cascade }),
+  ganttApply: (projectId: number, changes: GanttChange[]) => http.post<GanttView>('/api/work/gantt/apply', { projectId, changes }),
+  addDependency: (projectId: number, d: GanttNewDependency, shifts: GanttChange[]) => http.post<GanttView>('/api/work/gantt/dependencies', { projectId, ...d, shifts }),
+  removeDependency: (projectId: number, id: number) => http.del<GanttView>(`/api/work/gantt/dependencies/${id}?projectId=${projectId}`),
   download: (id: number, documentId: number, name: string) => http.download(`${t(id)}/attachments/${documentId}`, undefined, name),
 };

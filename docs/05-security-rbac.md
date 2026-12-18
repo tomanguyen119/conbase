@@ -400,3 +400,4 @@ Quyền mới: `ops.issue.report`, `ops.issue.manage`, `ops.issue.verify`, `fin.
 | Bốn mắt: người thực hiện không tự duyệt hoàn thành việc cần duyệt, không làm người duyệt việc của mình | `ChangeStatusAsync`, `AddMemberAsync` | `WorkManagementTests`, E2E `work-management` |
 | Khóa lạc quan mọi lệnh ghi (409), thông báo chống trùng (`core.Notification.DedupKey`), bình luận chống trùng (`ClientRequestId`) | rowversion + chỉ mục duy nhất | `WorkManagementTests` |
 | Tác vụ nhắc việc chỉ chạy dưới danh tính hệ thống | `SystemActor` | `WorkManagementTests` |
+| Gantt (V085): xem cần `prj.task.view` + phạm vi dự án; xem trước/áp dụng/phụ thuộc cần `prj.task.manage` + phạm vi; công việc/phụ thuộc chỉ trong dự án đã kiểm tra (không chéo dự án/tenant); áp dụng dùng `rowVersion` từng công việc + khóa kế hoạch dự án | `GanttService` | `GanttTests` |

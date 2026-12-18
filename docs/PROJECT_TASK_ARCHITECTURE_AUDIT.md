@@ -96,7 +96,7 @@
 | Version | Nội dung | Rollback |
 |---|---|---|
 | V084 | Mở rộng `prj.ProjectTask` (TaskNo, ParentTaskId, StatusCode, StartDate, PlannedStart/End, ActualStart/End, ProgressPercent, EstimatedHours, SortOrder, ReminderAt, CompletionApproval); `prj.TaskStatus` (quy trình trạng thái theo công ty: mã, tên, nhóm TODO/IN_PROGRESS/DONE/CANCELLED, thứ tự, WIP), `prj.TaskTransition`, `prj.TaskStatusHistory`, `prj.TaskMember`, `prj.TaskChecklistItem`, `prj.TaskComment`, `prj.TaskLink`; `core.Notification.DedupKey`; quyền; `rpt.vw_ProjectTask` | Từ chối khi đã có công việc dùng cột/bảng mới (`THROW 50084`); chạy được thì xóa bảng/cột mới, giữ dữ liệu `ProjectTask` gốc |
-| V085 | Gantt: `prj.TaskDependency` (FS/SS/FF/SF, lag, không vòng), `prj.WbsBaselineItem.TaskId` (baseline nhiều lần cho cả công việc) | Từ chối khi còn phụ thuộc / baseline công việc |
+| V085 | Gantt: `prj.TaskDependency` (FS/SS/FF/SF, lag, không vòng), `prj.TaskBaselineItem` (ảnh chụp công việc gắn với `prj.WbsBaseline` có sẵn – một phiên bản cho cả WBS và công việc; thay cho phương án thêm cột `TaskId` vào `prj.WbsBaselineItem` để không trộn hai loại dòng), `prj.ProjectTask.IsMilestone` | Từ chối khi còn phụ thuộc / ảnh chụp công việc / mốc |
 | V086 | Timesheet `prj.TimeEntry` + document type `TIMESHEET`; workload (cấu hình năng lực), `rpt.vw_TimeEntry` | Từ chối khi còn giờ đã duyệt |
 | V087 | Mẫu & định kỳ: `prj.TaskTemplate(+Item)`, `prj.TaskRecurrence` + khóa duy nhất (RecurrenceId, OccurrenceDate) để job không sinh trùng | Từ chối khi còn công việc sinh từ mẫu/định kỳ |
 
@@ -119,7 +119,7 @@
 |---|---|---|
 | 0 | Audit (tài liệu này) | Xong |
 | 1 | Công việc lõi: CRUD, subtask, vai trò, checklist, quy trình trạng thái + lịch sử, ưu tiên, nhắc hạn, bình luận/@, đính kèm, My Work, danh sách, Kanban (WIP), chi tiết, thông báo chống trùng, quyền, audit, Report Studio view | **Xong (V084)** – xem `docs/20-work-management.md` |
-| 2 | Gantt (2 ngăn, Ngày→Năm, kéo/giãn có xem trước + xác nhận, phụ thuộc, mốc, baseline, đường găng) | Tiếp theo |
+| 2 | Gantt (2 ngăn, Ngày→Năm, kéo/giãn có xem trước + xác nhận, phụ thuộc, mốc, baseline, đường găng) | Xong (V085) |
 | 3 | Lịch, workload, timesheet + duyệt | |
 | 4 | Dashboard/mẫu báo cáo qua Report Studio | |
 | 5 | AI (nháp + xác nhận) | |

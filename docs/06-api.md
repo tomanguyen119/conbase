@@ -1053,3 +1053,10 @@ Xem: `prj.task.view` trong phạm vi dự án **hoặc** là người thực hi�
 | POST / PUT / DELETE | `/tasks/{id}/checklist[/{itemId}]` | Mục kiểm tra (tối đa 200; `isDone` ghi người + thời điểm) |
 | POST | `/tasks/{id}/comments` | `{body ≤ 4000, clientRequestId?, mentionUserIds[] ≤ 20}` – gửi lại cùng `clientRequestId` không tạo bản thứ hai |
 | POST / GET | `/tasks/{id}/attachments[/{documentId}]` | Tải lên (multipart `file`, kiểm tra phần mở rộng + magic bytes) / tải xuống (`Cache-Control: private, no-store`) |
+| GET | `/gantt?projectId=&baselineId=` | Gantt (V085): công việc (kế hoạch, thực tế, dự báo + `forecastLate`, ngày phiên bản đã chọn, `isCritical`, `totalFloat`, `locked`, `rowVersion`), phụ thuộc (`violated`), danh sách phiên bản, mốc hợp đồng của dự án, `plannedFinish`, `forecastFinish`, `canManage`, `truncated` (> 2.000). 404 khi `baselineId` không thuộc dự án |
+| POST | `/gantt/preview` | `{projectId, changes[{taskId, startDate, dueDate, rowVersion}], newDependency?, cascade=true}` → `{changes[{…, oldStart, oldDue, newStart, newDue, cascaded, rowVersion}], violations[], finishBefore, finishAfter, criticalAfter[]}`. **Không ghi gì**. Cần `prj.task.manage` |
+| POST | `/gantt/apply` | `{projectId, changes[]}` (mỗi dòng bắt buộc `rowVersion`) – lưu đúng các ngày đã xác nhận; 409 `CONCURRENCY_CONFLICT`, 422 `DEPENDENCY_VIOLATION` / `TASK_CLOSED` / `PROJECT_NOT_OPEN` |
+| POST | `/gantt/dependencies` | `{projectId, predecessorTaskId, successorTaskId, dependencyType FS/SS/FF/SF, lagDays, shifts[]?}` – thêm phụ thuộc cùng các ngày phải dời trong một giao dịch; 422 `DEPENDENCY_EXISTS` / `DEPENDENCY_CYCLE` / `DEPENDENCY_VIOLATION` |
+| DELETE | `/gantt/dependencies/{id}?projectId=` | Xóa phụ thuộc |
+
+Phiên bản kế hoạch được lưu bằng API WBS có sẵn `POST /api/projects/{id}/wbs/baselines` (quyền `prj.wbs.manage`) – nay chụp cả công việc.

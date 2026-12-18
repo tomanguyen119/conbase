@@ -3579,3 +3579,13 @@ Khác: `core.Notification.DedupKey nvarchar(200)` + UQ lọc (TenantId, UserId, 
 
 Rollback: `database/rollback/V084__work_management_core.down.sql` – **từ chối** (THROW 50084) khi có công việc có mã/công việc cha, thành viên, mục kiểm tra, bình luận hoặc lịch sử trạng thái. Nếu không: bỏ bảng, cột, ràng buộc, chỉ mục, `DedupKey`, view; ngừng nguồn `TASK`. Đã thử trên bản sao DB dev (lên lại → xuống bị chặn → xuống → xuống lại → lên).
 
+### Quản lý công việc – Gantt (V085)
+- `prj.ProjectTask.IsMilestone bit NOT NULL DEFAULT 0` + `CK_prj_ProjectTask_Milestone` (mốc: ngày bắt đầu = hạn khi có cả hai).
+
+| Bảng | Nội dung | Khóa / ràng buộc |
+|---|---|---|
+| `prj.TaskDependency` | Phụ thuộc giữa hai công việc cùng dự án: `TenantId`, `ProjectId`, `PredecessorTaskId`, `SuccessorTaskId`, `DependencyType` FS/SS/FF/SF, `LagDays` −365…365, người/thời điểm tạo | UQ (Predecessor, Successor); CHECK không tự phụ thuộc, loại, trễ; chỉ mục theo dự án và theo công việc sau. Không vòng lặp: kiểm tra ở server trong giao dịch có khóa |
+| `prj.TaskBaselineItem` | Ảnh chụp công việc khi lưu phiên bản kế hoạch: `BaselineId` → `prj.WbsBaseline`, `TaskId`, mã, tên, cha, ngày bắt đầu/hạn, mốc, %, trạng thái | UQ (BaselineId, TaskId); chỉ thêm |
+
+Rollback: `database/rollback/V085__work_management_gantt.down.sql` – **từ chối** (THROW 50085) khi có phụ thuộc, dòng ảnh chụp công việc hoặc công việc là mốc; nếu không bỏ 2 bảng, ràng buộc, cột. Đã thử trên bản sao DB dev.
+

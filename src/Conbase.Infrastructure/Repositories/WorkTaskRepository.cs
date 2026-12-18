@@ -183,7 +183,7 @@ public sealed class WorkTaskRepository(IDbSession db) : RepositoryBase(db), IWor
         SELECT t.Id, t.TaskNo, t.ProjectId, p.ProjectCode, p.ProjectName, t.ParentTaskId, par.Title AS ParentTitle, t.Title, t.Description, t.Priority,
                t.StatusCode, ISNULL(s.StatusName, t.StatusCode) AS StatusName, t.Status AS Category, t.AssigneeUserId, a.FullName AS AssigneeName,
                t.WbsItemId, w.WbsCode, w.WbsName, t.StartDate, t.DueDate, t.ActualStart, t.CompletedAt, t.ProgressPercent, t.EstimatedHours, t.ReminderAt,
-               t.RequiresApproval, t.CreatedBy, c.FullName AS CreatedByName, t.CreatedAt,
+               t.RequiresApproval, t.IsMilestone, t.CreatedBy, c.FullName AS CreatedByName, t.CreatedAt,
                CAST(CASE WHEN t.Status IN {OpenCats} AND t.DueDate < @today THEN 1 ELSE 0 END AS bit) AS Overdue, {RowVersionB64("t.RowVersion")} AS RowVersion
         FROM prj.ProjectTask t
         JOIN prj.Project p ON p.Id = t.ProjectId
@@ -270,16 +270,16 @@ public sealed class WorkTaskRepository(IDbSession db) : RepositoryBase(db), IWor
         await ScalarAsync<long>("""
             INSERT prj.ProjectTask (TenantId, CompanyId, ProjectId, WbsItemId, Title, Description, AssigneeUserId, DueDate, Priority, Status, StatusCode,
                                     TaskNo, ParentTaskId, StartDate, EstimatedHours, ReminderAt, RequiresApproval, SortOrder, CreatedBy,
-                                    ActualStart)
+                                    ActualStart, IsMilestone)
             OUTPUT INSERTED.Id
             VALUES (@tenantId, @companyId, @ProjectId, @WbsItemId, @Title, @Description, @AssigneeUserId, @DueDate, @Priority, @category, @statusCode,
                     @taskNo, @ParentTaskId, @StartDate, @EstimatedHours, @ReminderAt, @RequiresApproval,
                     ISNULL((SELECT MAX(SortOrder) FROM prj.ProjectTask WHERE ProjectId = @ProjectId), 0) + 10, @userId,
-                    CASE WHEN @category = N'IN_PROGRESS' THEN CAST(SYSUTCDATETIME() AS date) END)
+                    CASE WHEN @category = N'IN_PROGRESS' THEN CAST(SYSUTCDATETIME() AS date) END, @IsMilestone)
             """, new
         {
             tenantId, companyId, taskNo, statusCode, category, userId, i.ProjectId, i.WbsItemId, i.Title, i.Description, i.AssigneeUserId, i.DueDate,
-            i.Priority, i.ParentTaskId, i.StartDate, i.EstimatedHours, i.ReminderAt, i.RequiresApproval,
+            i.Priority, i.ParentTaskId, i.StartDate, i.EstimatedHours, i.ReminderAt, i.RequiresApproval, i.IsMilestone,
         });
 
     public async Task<bool> UpdateAsync(long id, TaskInput i, bool reminderChanged, byte[]? rowVersion, long userId) => await ExecAsync("""
@@ -287,12 +287,12 @@ public sealed class WorkTaskRepository(IDbSession db) : RepositoryBase(db), IWor
                ParentTaskId = @ParentTaskId, StartDate = @StartDate, DueDate = @DueDate, EstimatedHours = @EstimatedHours, ReminderAt = @ReminderAt,
                ReminderSentAt = CASE WHEN @reminderChanged = 1 THEN NULL ELSE ReminderSentAt END,
                OverdueNotifiedOn = CASE WHEN DueDate IS NULL OR @DueDate IS NULL OR DueDate <> @DueDate THEN NULL ELSE OverdueNotifiedOn END,
-               RequiresApproval = @RequiresApproval, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+               RequiresApproval = @RequiresApproval, IsMilestone = @IsMilestone, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
         WHERE Id = @id AND IsDeleted = 0 AND (@rowVersion IS NULL OR RowVersion = @rowVersion)
         """, new
     {
         id, rowVersion, userId, reminderChanged, i.Title, i.Description, i.Priority, i.AssigneeUserId, i.WbsItemId, i.ParentTaskId, i.StartDate, i.DueDate,
-        i.EstimatedHours, i.ReminderAt, i.RequiresApproval,
+        i.EstimatedHours, i.ReminderAt, i.RequiresApproval, i.IsMilestone,
     }) == 1;
 
     public async Task<bool> SetStatusAsync(long id, string statusCode, string category, int? sortOrder, byte[]? rowVersion, long userId) => await ExecAsync("""
@@ -311,8 +311,10 @@ public sealed class WorkTaskRepository(IDbSession db) : RepositoryBase(db), IWor
 
     public async Task<bool> SoftDeleteAsync(long id, byte[]? rowVersion, long userId) => await ExecAsync("""
         UPDATE prj.ProjectTask SET IsDeleted = 1, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
-        WHERE Id = @id AND IsDeleted = 0 AND (@rowVersion IS NULL OR RowVersion = @rowVersion)
-        """, new { id, rowVersion, userId }) == 1;
+        WHERE Id = @id AND IsDeleted = 0 AND (@rowVersion IS NULL OR RowVersion = @rowVersion);
+        -- a deleted task no longer constrains the schedule (V085)
+        IF @@ROWCOUNT = 1 DELETE prj.TaskDependency WHERE PredecessorTaskId = @id OR SuccessorTaskId = @id;
+        """, new { id, rowVersion, userId }) >= 1;
 
     public async Task<long> InsertHistoryAsync(long tenantId, long taskId, string? from, string to, string? note, long userId) => await ScalarAsync<long>("""
         INSERT prj.TaskStatusHistory (TenantId, TaskId, FromStatusCode, ToStatusCode, Note, ChangedBy) OUTPUT INSERTED.Id

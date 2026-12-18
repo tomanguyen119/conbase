@@ -185,11 +185,17 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 - Đánh giá lại áp dụng cho các dòng có vai trò tiền, phải thu, phải trả, khoản thu chưa rõ, vay, ký quỹ có gốc ngoại tệ; khoản trả trước / người mua trả trước hạch toán chung tài khoản công nợ cũng được đánh giá lại – kế toán điều chỉnh thủ công nếu cần loại trừ (khoản phi tiền tệ). Lãi vào 515, lỗ vào 6352 (vai trò *FX_GAIN* / *FX_LOSS*, gán được tài khoản khác); không dùng 413 trung gian.
 
 ### 1s. Quản lý công việc V084 (Phase 1)
-- Đã có: công việc lõi (xem `docs/20-work-management.md`). **Chưa có**: Gantt, phụ thuộc, baseline, đường găng, lịch, workload, timesheet, mẫu/lặp lại công việc, AI soạn nháp, liên kết hợp đồng/BOQ/mua hàng/nghiệm thu (Phase 2–6).
+- Đã có: công việc lõi (xem `docs/20-work-management.md`). Gantt: xem 1t. **Chưa có**: lịch, workload, timesheet, mẫu/lặp lại công việc, AI soạn nháp, liên kết hợp đồng/BOQ/mua hàng/nghiệm thu (Phase 2–6).
 - Quy trình trạng thái dùng chung cả doanh nghiệp (chưa theo từng dự án). % hoàn thành công việc không đồng bộ vào khối lượng/tiến độ vật lý.
 - Triển khai: V084 tự chạy khi API khởi động; quyền `prj.task.*` tự gán vào mẫu vai trò (chỉ thêm). `TaskReminderScheduler` chạy 15 phút/lần.
 - Rollback: `database/rollback/V084__work_management_core.down.sql` – **bị chặn (THROW 50084)** ngay khi đã có công việc dùng dữ liệu mới; trước đó thì gỡ sạch. Sao lưu trước, chạy bằng tài khoản migration, xóa dòng 84 trong `dbo.SchemaVersion`, triển khai lại bản ứng dụng trước V084.
 
+
+### 1t. Quản lý công việc V085 (Phase 2 – Gantt)
+- Đã có: phụ thuộc FS/SS/FF/SF + độ trễ (không vòng lặp), mốc, phiên bản kế hoạch (dùng chung `prj.WbsBaseline`), kế hoạch/thực tế/dự báo, đường găng, kéo/giãn có xem trước + xác nhận, sửa ngày bằng bàn phím.
+- Giới hạn: tính theo **ngày lịch** (Conbase chưa có lịch làm việc/ngày lễ – không tự đặt ra); dời tự động chỉ về sau; Gantt tối đa 2.000 công việc/dự án; chưa có xuất PDF/in Gantt; phụ thuộc chỉ trong một dự án.
+- Triển khai: V085 tự chạy khi API khởi động (thêm 1 cột + 2 bảng, không đổi dữ liệu có sẵn). Không có quyền mới.
+- Rollback: `database/rollback/V085__work_management_gantt.down.sql` – **bị chặn (THROW 50085)** khi đã có phụ thuộc, ảnh chụp công việc trong phiên bản kế hoạch hoặc mốc; trước đó gỡ sạch. Sao lưu trước, chạy bằng tài khoản migration, xóa dòng 85 trong `dbo.SchemaVersion`, triển khai lại bản ứng dụng trước V085.
 ## 2. Rủi ro & biện pháp
 
 | Rủi ro | Mức | Biện pháp |

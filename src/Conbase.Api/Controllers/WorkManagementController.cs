@@ -74,3 +74,17 @@ public sealed class WorkManagementController(WorkTaskService svc) : ApiControlle
             : new IncomingFile(File.FileName, File.ContentType, File.Length, File.OpenReadStream);
     }
 }
+
+/// <summary>Gantt of a project's tasks (V085): read, preview a reschedule or a new link (nothing saved), apply what the user confirmed.</summary>
+[Route("api/work/gantt")]
+public sealed class GanttController(GanttService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<GanttView>>> Get([FromQuery] long projectId, [FromQuery] long? baselineId) =>
+        Ok(await svc.GetAsync(projectId, baselineId));
+    [HttpPost("preview")] public async Task<ActionResult<ApiResponse<GanttPreview>>> Preview(GanttPreviewInput input) => Ok(await svc.PreviewAsync(input));
+    [HttpPost("apply")] public async Task<ActionResult<ApiResponse<GanttView>>> Apply(GanttApplyInput input) => Ok(await svc.ApplyAsync(input));
+    [HttpPost("dependencies")]
+    public async Task<ActionResult<ApiResponse<GanttView>>> AddDependency(GanttDependencyInput input) => Ok(await svc.AddDependencyAsync(input));
+    [HttpDelete("dependencies/{id:long}")]
+    public async Task<ActionResult<ApiResponse<GanttView>>> RemoveDependency(long id, [FromQuery] long projectId) => Ok(await svc.RemoveDependencyAsync(projectId, id));
+}

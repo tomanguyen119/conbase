@@ -26,7 +26,7 @@ export interface TaskCore {
   title: string; description: string | null; priority: TaskPriority; statusCode: string; statusName: string; category: TaskCategory;
   assigneeUserId: number | null; assigneeName: string | null; wbsItemId: number | null; wbsCode: string | null; wbsName: string | null;
   startDate: string | null; dueDate: string | null; actualStart: string | null; completedAt: string | null; progressPercent: number; estimatedHours: number | null;
-  reminderAt: string | null; requiresApproval: boolean; createdBy: number | null; createdByName: string | null; createdAt: string; overdue: boolean; rowVersion: string;
+  reminderAt: string | null; requiresApproval: boolean; isMilestone: boolean; createdBy: number | null; createdByName: string | null; createdAt: string; overdue: boolean; rowVersion: string;
 }
 export interface TaskAbilities { canEdit: boolean; canWork: boolean; canComment: boolean; canApprove: boolean }
 export interface TaskDetail {
@@ -42,5 +42,28 @@ export interface MyWork { summary: MyWorkSummary; items: WorkTaskItem[] }
 export interface TaskInput {
   projectId: number; parentTaskId: number | null; title: string; description: string | null; priority: TaskPriority; assigneeUserId: number | null;
   wbsItemId: number | null; startDate: string | null; dueDate: string | null; estimatedHours: number | null; reminderAt: string | null; requiresApproval: boolean;
-  statusCode?: string | null; rowVersion?: string | null;
+  isMilestone?: boolean; statusCode?: string | null; rowVersion?: string | null;
 }
+
+// Gantt (V085)
+export type DependencyType = 'FS' | 'SS' | 'FF' | 'SF';
+export interface GanttTask {
+  id: number; taskNo: string | null; title: string; parentTaskId: number | null; statusCode: string; statusName: string; category: TaskCategory;
+  assigneeName: string | null; startDate: string | null; dueDate: string | null; isMilestone: boolean; progressPercent: number; actualStart: string | null;
+  completedDate: string | null; forecastStart: string | null; forecastDue: string | null; forecastLate: boolean; baselineStart: string | null; baselineDue: string | null;
+  isCritical: boolean; totalFloat: number | null; sortOrder: number; locked: boolean; rowVersion: string;
+}
+export interface GanttDependency { id: number; predecessorTaskId: number; successorTaskId: number; dependencyType: DependencyType; lagDays: number; violated: boolean }
+export interface GanttBaseline { id: number; baselineNo: number; baselineName: string; createdAt: string; taskCount: number }
+export interface GanttProjectMilestone { id: number; milestoneName: string; plannedDate: string; actualDate: string | null; status: string }
+export interface GanttView {
+  projectId: number; projectLabel: string | null; today: string; tasks: GanttTask[]; dependencies: GanttDependency[]; baselines: GanttBaseline[];
+  baselineId: number | null; projectMilestones: GanttProjectMilestone[]; plannedFinish: string | null; forecastFinish: string | null; canManage: boolean; truncated: boolean;
+}
+export interface GanttChange { taskId: number; startDate: string; dueDate: string; rowVersion: string }
+export interface GanttNewDependency { predecessorTaskId: number; successorTaskId: number; dependencyType: DependencyType; lagDays: number }
+export interface GanttPreviewChange {
+  taskId: number; taskNo: string | null; title: string; oldStart: string | null; oldDue: string | null; newStart: string; newDue: string; cascaded: boolean; rowVersion: string;
+}
+export interface GanttViolation { predecessorTaskId: number; successorTaskId: number; dependencyType: DependencyType; lagDays: number; message: string }
+export interface GanttPreview { changes: GanttPreviewChange[]; violations: GanttViolation[]; finishBefore: string | null; finishAfter: string | null; criticalAfter: number[] }

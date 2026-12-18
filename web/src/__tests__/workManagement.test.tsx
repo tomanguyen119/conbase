@@ -35,7 +35,7 @@ const detail = (o: Partial<TaskDetail> = {}): TaskDetail => ({
   task: { id: 1, taskNo: 'CV-2026-00001', projectId: 3, projectCode: 'DA-01', projectName: 'Nhà xưởng A', parentTaskId: null, parentTitle: null, title: 'Đổ bê tông sàn',
     description: 'Mác 300', priority: 'HIGH', statusCode: 'TODO', statusName: 'Cần làm', category: 'TODO', assigneeUserId: 7, assigneeName: 'U', wbsItemId: null, wbsCode: null,
     wbsName: null, startDate: null, dueDate: '2026-12-20', actualStart: null, completedAt: null, progressPercent: 0, estimatedHours: 8, reminderAt: null,
-    requiresApproval: true, createdBy: 1, createdByName: 'Admin', createdAt: '2026-12-01T01:00:00Z', overdue: false, rowVersion: 'AAAA' },
+    requiresApproval: true, isMilestone: false, createdBy: 1, createdByName: 'Admin', createdAt: '2026-12-01T01:00:00Z', overdue: false, rowVersion: 'AAAA' },
   can: { canEdit: false, canWork: true, canComment: true, canApprove: false },
   members: [{ id: 5, userId: 9, fullName: 'Lan', memberRole: 'APPROVER' }], checklist: [], subtasks: [], history: [], comments: [], attachments: [],
   allowedStatusCodes: ['IN_PROGRESS', 'REVIEW', 'DONE', 'CANCELLED'], ...o,

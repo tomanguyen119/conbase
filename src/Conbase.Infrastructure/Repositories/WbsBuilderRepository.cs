@@ -151,6 +151,10 @@ public sealed class WbsBuilderRepository(IDbSession db) : RepositoryBase(db), IW
             SELECT (SELECT Id FROM @id), w.Id, w.ParentId, w.WbsCode, w.WbsName, w.NodeType, w.Level, w.SortOrder, w.PlannedStart, w.PlannedEnd, w.Weight,
                    w.ProgressPercent, w.Status, w.IsMilestone
             FROM prj.WbsItem w WHERE w.ProjectId = @projectId;
+            -- V085: the same version freezes the project's tasks (Gantt baseline) – one version, WBS and tasks together
+            INSERT prj.TaskBaselineItem(BaselineId, TaskId, TaskNo, Title, ParentTaskId, StartDate, DueDate, IsMilestone, ProgressPercent, StatusCode)
+            SELECT (SELECT Id FROM @id), t.Id, t.TaskNo, t.Title, t.ParentTaskId, t.StartDate, t.DueDate, t.IsMilestone, t.ProgressPercent, t.StatusCode
+            FROM prj.ProjectTask t WHERE t.ProjectId = @projectId AND t.IsDeleted = 0;
             SELECT Id FROM @id;
             """, new { tenantId, projectId, i.BaselineName, i.Note, progress, userId });
 }

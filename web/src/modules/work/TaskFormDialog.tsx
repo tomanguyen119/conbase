@@ -21,7 +21,7 @@ export function TaskFormDialog({ open, onClose, onSaved, task, projectId, projec
   const [assignee, setAssignee] = useState<{ id: number | null; label: string | null }>({ id: null, label: null });
   const [title, setTitle] = useState(''); const [description, setDescription] = useState(''); const [priority, setPriority] = useState<TaskPriority>('MEDIUM');
   const [start, setStart] = useState(''); const [due, setDue] = useState(''); const [hours, setHours] = useState(''); const [reminder, setReminder] = useState('');
-  const [approval, setApproval] = useState(false);
+  const [approval, setApproval] = useState(false); const [milestone, setMilestone] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({}); const [err, setErr] = useState<string>(); const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -31,7 +31,7 @@ export function TaskFormDialog({ open, onClose, onSaved, task, projectId, projec
     setAssignee(t?.assigneeUserId ? { id: t.assigneeUserId, label: t.assigneeName } : { id: null, label: null });
     setTitle(t?.title ?? ''); setDescription(t?.description ?? ''); setPriority(t?.priority ?? 'MEDIUM');
     setStart(t?.startDate ?? ''); setDue(t?.dueDate ?? ''); setHours(t?.estimatedHours != null ? String(t.estimatedHours) : '');
-    setReminder(toLocalInput(t?.reminderAt ?? null)); setApproval(t?.requiresApproval ?? false);
+    setReminder(toLocalInput(t?.reminderAt ?? null)); setApproval(t?.requiresApproval ?? false); setMilestone(t?.isMilestone ?? false);
     setErrors({}); setErr(undefined);
   }, [open, task, projectId, projectLabel]);
 
@@ -39,6 +39,7 @@ export function TaskFormDialog({ open, onClose, onSaved, task, projectId, projec
     const estimatedHours = hours.trim() === '' ? null : Number(hours.replace(',', '.'));
     const problems = taskProblems({ title, startDate: start || null, dueDate: due || null, estimatedHours: estimatedHours == null || Number.isFinite(estimatedHours) ? estimatedHours : -1 });
     if (!project.id) problems.projectId = 'Vui lòng chọn dự án.';
+    if (milestone && !due) problems.dueDate = 'Mốc tiến độ cần ngày mốc.';
     setErrors(problems);
     if (Object.keys(problems).length) return;
     const base: TaskInput = task ? inputOf(task.task) : {
@@ -47,7 +48,8 @@ export function TaskFormDialog({ open, onClose, onSaved, task, projectId, projec
     };
     const input: TaskInput = {
       ...base, projectId: project.id!, title: title.trim(), description: description.trim() || null, priority, assigneeUserId: assignee.id,
-      startDate: start || null, dueDate: due || null, estimatedHours, reminderAt: fromLocalInput(reminder), requiresApproval: approval,
+      startDate: milestone ? due || null : start || null, dueDate: due || null, estimatedHours, reminderAt: fromLocalInput(reminder), requiresApproval: approval,
+      isMilestone: milestone,
     };
     setBusy(true); setErr(undefined);
     try {
@@ -78,8 +80,11 @@ export function TaskFormDialog({ open, onClose, onSaved, task, projectId, projec
             {priorities.map(p => <option key={p} value={p}>{taskPriority[p].label}</option>)}
           </Select>
         </Field>
-        <Field label="Ngày bắt đầu"><Input type="date" value={start} onChange={e => setStart(e.target.value)} /></Field>
-        <Field label="Hạn hoàn thành" error={errors.dueDate}><Input type="date" value={due} onChange={e => setDue(e.target.value)} /></Field>
+        <div className="sm:col-span-2">
+          <Checkbox label="Đây là mốc tiến độ (một ngày, hiển thị hình thoi trên Gantt)" checked={milestone} onChange={setMilestone} />
+        </div>
+        {!milestone && <Field label="Ngày bắt đầu"><Input type="date" value={start} onChange={e => setStart(e.target.value)} /></Field>}
+        <Field label={milestone ? 'Ngày mốc' : 'Hạn hoàn thành'} required={milestone} error={errors.dueDate}><Input type="date" value={due} onChange={e => setDue(e.target.value)} /></Field>
         <Field label="Giờ ước tính" error={errors.estimatedHours}><Input inputMode="decimal" value={hours} onChange={e => setHours(e.target.value)} /></Field>
         <Field label="Nhắc việc lúc" error={errors.reminderAt} hint="Gửi thông báo cho người thực hiện và người phối hợp.">
           <Input type="datetime-local" value={reminder} onChange={e => setReminder(e.target.value)} />

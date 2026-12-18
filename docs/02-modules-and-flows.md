@@ -374,3 +374,4 @@ Chi tiết kiến trúc: [09 – Kiến trúc AI OS](09-ai-os-architecture.md).
 3. Việc **cần duyệt**: người thực hiện chuyển tới bước kiểm tra; người duyệt (hoặc người quản lý nếu chưa có người duyệt) đưa sang Hoàn thành – không tự duyệt.
 4. `TaskReminderScheduler` (15 phút) gửi nhắc theo giờ hẹn và báo quá hạn một lần/ngày; chạy lại không gửi trùng.
 5. Báo cáo/dashboard qua Report Studio nguồn `TASK`. Chi tiết: `docs/20-work-management.md`.
+6. **Gantt (V085)**: người quản lý nối phụ thuộc (FS/SS/FF/SF + trễ), kéo/giãn thanh hoặc *Sửa ngày* → hệ thống tính thử (dời các việc sau, kiểm tra vòng lặp, báo vi phạm, ngày kết thúc mới) → người dùng xác nhận → server kiểm tra lại với `rowVersion` rồi lưu. Lưu phiên bản kế hoạch (WBS + công việc) để so sánh; đường găng và dự báo tính lại mỗi lần xem.

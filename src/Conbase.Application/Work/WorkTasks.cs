@@ -54,7 +54,7 @@ public sealed record TaskAttachmentDto(long DocumentId, string DocumentNo, strin
 public sealed record TaskCore(long Id, string? TaskNo, long ProjectId, string ProjectCode, string ProjectName, long? ParentTaskId, string? ParentTitle,
     string Title, string? Description, string Priority, string StatusCode, string StatusName, string Category, long? AssigneeUserId, string? AssigneeName,
     long? WbsItemId, string? WbsCode, string? WbsName, DateOnly? StartDate, DateOnly? DueDate, DateOnly? ActualStart, DateTime? CompletedAt,
-    decimal ProgressPercent, decimal? EstimatedHours, DateTime? ReminderAt, bool RequiresApproval, long? CreatedBy, string? CreatedByName,
+    decimal ProgressPercent, decimal? EstimatedHours, DateTime? ReminderAt, bool RequiresApproval, bool IsMilestone, long? CreatedBy, string? CreatedByName,
     DateTime CreatedAt, bool Overdue, string RowVersion);
 
 /// <summary>What the caller may do with this task – the server enforces the same rules; the screen only hides what would be refused.</summary>
@@ -72,7 +72,7 @@ public sealed record MyWork(MyWorkSummary Summary, IReadOnlyList<TaskListItem> I
 
 public sealed record TaskInput(long ProjectId, long? ParentTaskId, string Title, string? Description, string Priority, long? AssigneeUserId,
     long? WbsItemId, DateOnly? StartDate, DateOnly? DueDate, decimal? EstimatedHours, DateTime? ReminderAt, bool RequiresApproval,
-    string? StatusCode = null, string? RowVersion = null);
+    string? StatusCode = null, string? RowVersion = null, bool IsMilestone = false);
 public sealed record TaskStatusChangeInput(string StatusCode, string? Note, string? RowVersion, int? SortOrder = null);
 public sealed record TaskProgressInput(decimal ProgressPercent, string? RowVersion);
 public sealed record TaskMemberInput(long UserId, string MemberRole);
@@ -386,6 +386,12 @@ public sealed class WorkTaskService(IWorkTaskRepository repo, IConstructionRepos
     private async Task<TaskInput> ValidateAsync(TaskInput i, long? selfId)
     {
         if (!TaskValues.Priorities.Contains(i.Priority)) throw ValidationException.For("priority", "Mức ưu tiên không hợp lệ.");
+        // a milestone is one point in time: its date is the due date (start = due)
+        if (i.IsMilestone)
+        {
+            if (i.DueDate is null) throw ValidationException.For("dueDate", "Mốc cần có ngày.");
+            i = i with { StartDate = i.DueDate };
+        }
         if (i.StartDate is { } s && i.DueDate is { } d && s > d) throw ValidationException.For("dueDate", "Hạn hoàn thành phải sau ngày bắt đầu.");
         if (i.DueDate is { } due && (due.Year < 2000 || due.Year > 2100)) throw ValidationException.For("dueDate", "Hạn hoàn thành không hợp lệ.");
         if (i.EstimatedHours is < 0 or > 100000) throw ValidationException.For("estimatedHours", "Giờ ước tính không hợp lệ.");
