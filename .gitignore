@@ -14,3 +14,6 @@ deploy/windows-iis/conbase.settings.psd1
 
 # Python bytecode (database/demo/generator)
 __pycache__/
+
+# Claude Code agent worktrees (temporary, never committed)
+.claude/worktrees/
