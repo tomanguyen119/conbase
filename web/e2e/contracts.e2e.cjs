@@ -257,6 +257,8 @@ const CONTRACT_HTML = `<!doctype html><html lang="vi"><head><meta charset="utf-8
   let dlg = page.getByRole('dialog');
   await dlg.getByLabel(/^Nghĩa vụ/).fill('Thanh toán đợt 1 trong 30 ngày sau khi nhận hồ sơ');
   await dlg.getByLabel(/^Hạn/).fill(vnDate(30));
+  await dlg.getByRole('combobox', { name: 'Người phụ trách' }).fill(ADMIN);
+  await dlg.getByRole('option').filter({ hasText: ADMIN }).first().click();
   await dlg.getByLabel(/^Căn cứ điều khoản/).selectOption(String(pay30.id));
   await dlg.getByRole('button', { name: 'Lưu', exact: true }).click();
   await toastText(page, 'Đã thêm nghĩa vụ');

@@ -72,9 +72,9 @@ Tải lên (whitelist phần mở rộng + kiểm tra magic bytes, ≤ 50 MB, t�
 3. `est.estimate.approve` duyệt → `LOCKED` không sửa được; muốn sửa phải tạo phiên bản mới (sao chép toàn bộ cây).
 
 ### Giới hạn đã biết (chuyển sang giai đoạn sau)
-- Chưa có truy cập RFQ qua đường link cho NCC chưa có tài khoản.
-- Định mức chi tiết (`est.EstimateLine`) chưa có giao diện; đơn giá nhập theo 3 thành phần.
-- Giao việc hồ sơ thầu nhập tên người phụ trách tự do, chưa có bộ chọn người dùng.
+- Chưa có truy cập RFQ qua đường link cho NCC chưa có tài khoản. *Rà soát 18/12/2026: giữ nguyên có chủ đích* – NCC đăng ký qua cổng công khai, được duyệt và có tài khoản riêng (đổi mật khẩu lần đầu) rồi mới xem RFQ; không phát hành đường link vô danh tới dữ liệu báo giá.
+- ~~Định mức chi tiết chưa có giao diện~~ Đã có: thư viện định mức (V076) và phân tích đơn giá theo hao phí trên bảng dự toán (V077) – xem docs/19.
+- ~~Giao việc hồ sơ thầu nhập tên người phụ trách tự do, chưa có bộ chọn người dùng.~~ Đã có (18/12/2026): bộ chọn người dùng nội bộ (`GET /api/lookups/staff`, chỉ tài khoản nội bộ gọi được) cho việc chuẩn bị gói thầu và người phụ trách nghĩa vụ hợp đồng.
 - Tenant tạo trước giai đoạn 2: vai trò DIRECTOR không tự nhận thêm quyền mới (`mat.code.verify`, `pur.rfq.open`…) – quản trị cần gán trong **Vai trò**.
 
 ## Luồng đã chạy thật (giai đoạn 3)
@@ -109,9 +109,9 @@ Tải lên (whitelist phần mở rộng + kiểm tra magic bytes, ≤ 50 MB, t�
 - **Tài liệu:** tải tệp lên (cùng kiểm tra định dạng, ≤ 50 MB), lưu là tài liệu `CONFIDENTIAL` không gắn dự án; chỉ đối tác đó và nội bộ có quyền xem; đối tác khác tải → 404. Có thể đính kèm tệp của mình vào giấy tờ pháp lý (tệp của đối tác khác bị từ chối).
 
 ### Giới hạn đã biết giai đoạn 3
-- Thanh lý hợp đồng (`ctr.Liquidation`) chuyển sang giai đoạn 5 cùng quyết toán.
+- ~~Thanh lý hợp đồng chuyển sang giai đoạn 5~~ Đã có: biên bản thanh lý hợp đồng (V046).
 - Sổ chi phí mới ghi giai đoạn `COMMITTED`; `INCURRED` (nhập kho, nghiệm thu) và `SETTLED` (chi tiền) ghi ở giai đoạn 4–5.
-- Kế hoạch mua hàng (`pur.PurchasePlan`) và giao hàng (`pur.Delivery`) chưa có giao diện (giao hàng làm cùng kho ở giai đoạn 4).
+- ~~Kế hoạch mua hàng và giao hàng chưa có giao diện~~ Đã có: kế hoạch mua / phân công (V032), theo dõi đợt giao hàng (V034).
 - Quyền mới được cấp tự động cho các vai trò mẫu (DIRECTOR, PROCUREMENT…) khi API khởi động; vai trò tự tạo cần quản trị gán trong **Vai trò**.
 
 ## Luồng đã chạy thật (giai đoạn 4)

@@ -4,7 +4,7 @@ import { ChevronsUpDown, X } from 'lucide-react';
 import { cx, Spinner, useFieldControl } from '../design-system';
 import { useDebounce } from '../hooks/useDebounce';
 import { materialApi } from '../services/commercialApi';
-import { documentApi, projectApi } from '../services/api';
+import { documentApi, lookupApi, projectApi } from '../services/api';
 
 export interface PickItem { id: number; label: string; sub?: string; extra?: unknown }
 
@@ -93,4 +93,10 @@ export function DocumentPicker(p: Omit<Props, 'queryKey' | 'search'> & { project
     search={async q => (await documentApi.list({ search: q || undefined, pageSize: 20 })).items
       .filter(d => projectId == null || d.projectId == null || d.projectId === projectId)
       .map(d => ({ id: d.id, label: `${d.documentNo} – ${d.title}`, sub: d.projectName ?? undefined }))} />;
+}
+
+/** Internal colleagues of the current company (assignee / person responsible). */
+export function UserPicker(p: Omit<Props, 'queryKey' | 'search'>) {
+  return <EntityPicker {...p} queryKey="staff" placeholder={p.placeholder ?? 'Tìm người theo tên, tên đăng nhập…'} emptyText="Không có người dùng phù hợp"
+    search={async q => (await lookupApi.staff(q || undefined)).map(u => ({ id: u.id, label: u.fullName, sub: u.userName }))} />;
 }

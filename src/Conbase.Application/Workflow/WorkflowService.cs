@@ -96,6 +96,16 @@ public sealed class WorkflowService(
         return await repo.DelegateCandidatesAsync(me.TenantId, me.CompanyId, me.UserId, string.IsNullOrWhiteSpace(search) ? null : search.Trim());
     }
 
+    /// <summary>Active internal colleagues of the current company (the caller included) for "responsible / assignee" pickers.
+    /// Same lookup as delegations; portal (supplier / client) accounts cannot list staff.</summary>
+    public async Task<IReadOnlyList<UserPick>> StaffAsync(string? search)
+    {
+        if (!await repo.IsActiveInternalUserAsync(me.TenantId, me.UserId)) throw new ForbiddenException();
+        var s = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+        if (s is { Length: > 100 }) throw ValidationException.For("search", "Tối đa 100 ký tự.");
+        return await repo.DelegateCandidatesAsync(me.TenantId, me.CompanyId, 0, s);
+    }
+
     public async Task<PagedResult<DelegationDto>> ListDelegationsAsync(DelegationQuery q)
     {
         var all = string.Equals(q.Box, "all", StringComparison.OrdinalIgnoreCase);

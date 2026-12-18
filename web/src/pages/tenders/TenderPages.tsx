@@ -9,6 +9,7 @@ import { SearchBox } from '../../components/SearchBox';
 import { Can } from '../../components/Can';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { PartnerPicker } from '../../components/PartnerPicker';
+import { UserPicker } from '../../components/EntityPicker';
 import { useCan } from '../../hooks/usePermission';
 import { useListState } from '../../hooks/useListState';
 import { boqApi, crmApi, tenderApi } from '../../services/commercialApi';
@@ -246,7 +247,7 @@ export function TenderDetailPage() {
     originalValue: d.bidPrice, tenderPackageId: d.id,
   } : undefined, [d]);
   const revenueTypes = useMemo(() => ['INVESTOR', 'MAIN_CONTRACTOR'], []);
-  const [task, setTask] = useState({ title: '', dueDate: '' });
+  const [task, setTask] = useState<{ title: string; dueDate: string; userId: number | null; userName: string | null }>({ title: '', dueDate: '', userId: null, userName: null });
   useCrumb(`/tenders/${id}`, q.data?.packageCode);
   if (q.isLoading) return <PageLoader />;
   if (q.error || !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
@@ -257,7 +258,7 @@ export function TenderDetailPage() {
   const latest = t.revisions[0];
   const row = (l: string, v: React.ReactNode) => <div><dt className="text-sm text-ink-muted">{l}</dt><dd className="mt-0.5 text-sm font-medium">{v || '—'}</dd></div>;
   const addTask = async () => {
-    try { set(await tenderApi.addTask(id, { title: task.title.trim(), assigneeUserId: null, dueDate: task.dueDate || null })); setTask({ title: '', dueDate: '' }); close(); toast.success('Đã thêm việc.'); }
+    try { set(await tenderApi.addTask(id, { title: task.title.trim(), assigneeUserId: task.userId, dueDate: task.dueDate || null })); setTask({ title: '', dueDate: '', userId: null, userName: null }); close(); toast.success('Đã thêm việc.'); }
     catch (e) { toast.error(e); }
   };
   return (
@@ -350,6 +351,7 @@ export function TenderDetailPage() {
       <Modal open={dlg === 'task'} onClose={close} size="sm" title="Thêm việc chuẩn bị" footer={<><Button variant="secondary" onClick={close}>Hủy</Button><Button disabled={!task.title.trim()} onClick={addTask}>Lưu</Button></>}>
         <div className="grid gap-4">
           <Field label="Công việc" required><Input value={task.title} onChange={e => setTask({ ...task, title: e.target.value })} /></Field>
+          <Field label="Người thực hiện"><UserPicker value={task.userId} valueLabel={task.userName} onChange={(uid, label) => setTask({ ...task, userId: uid, userName: label })} /></Field>
           <Field label="Hạn"><Input type="date" value={task.dueDate} onChange={e => setTask({ ...task, dueDate: e.target.value })} /></Field>
         </div>
       </Modal>

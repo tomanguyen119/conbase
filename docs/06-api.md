@@ -36,6 +36,7 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 | POST | `/api/admin/fiscal-periods/{id}/close` `{reason?}` | `core.period.manage` – khóa theo thứ tự trong năm (`PERIOD_SEQUENCE`, `PERIOD_ALREADY_CLOSED`) |
 | POST | `/api/admin/fiscal-periods/{id}/reopen` `{reason}` | `core.period.reopen` – lý do bắt buộc; chỉ kỳ khóa gần nhất của năm (`PERIOD_SEQUENCE`, `PERIOD_NOT_CLOSED`); ghi nhật ký `REOPEN_PERIOD` |
 | GET | `/api/lookups/currencies`, `/countries`, `/{typeCode}` | đăng nhập |
+| GET | `/api/lookups/staff?search=` | tài khoản nội bộ đang hoạt động (cổng NCC / CĐT: 403) – tối đa 20 đồng nghiệp cùng công ty, dùng cho ô chọn người thực hiện / phụ trách |
 
 ## Đối tác – `/api/partners`
 | Method | Đường dẫn | Quyền |

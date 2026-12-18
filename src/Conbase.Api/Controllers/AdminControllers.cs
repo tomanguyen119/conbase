@@ -1,4 +1,5 @@
 using Conbase.Application.Admin;
+using Conbase.Application.Workflow;
 using Conbase.Shared;
 using Microsoft.AspNetCore.Mvc;
 
@@ -80,8 +81,10 @@ public sealed class FiscalPeriodsController(AdminService svc) : ApiControllerBas
 }
 
 [Route("api/lookups")]
-public sealed class LookupsController(AdminService svc) : ApiControllerBase
+public sealed class LookupsController(AdminService svc, WorkflowService workflow) : ApiControllerBase
 {
+    /// <summary>Internal staff of the current company for assignee pickers (internal accounts only).</summary>
+    [HttpGet("staff")] public async Task<ActionResult<ApiResponse<IReadOnlyList<UserPick>>>> Staff([FromQuery] string? search) => Ok(await workflow.StaffAsync(search));
     [HttpGet("currencies")] public async Task<ActionResult<ApiResponse<IReadOnlyList<LookupItem>>>> Currencies() => Ok(await svc.ListCurrenciesAsync());
     [HttpGet("countries")] public async Task<ActionResult<ApiResponse<IReadOnlyList<LookupItem>>>> Countries() => Ok(await svc.ListCountriesAsync());
     [HttpGet("{typeCode}")] public async Task<ActionResult<ApiResponse<IReadOnlyList<LookupItem>>>> Get(string typeCode) => Ok(await svc.GetLookupAsync(typeCode));

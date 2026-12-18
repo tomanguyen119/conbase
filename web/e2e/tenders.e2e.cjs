@@ -187,6 +187,18 @@ const BOQ_CSV = [
   globalThis.__ctxs.push(ctx);
   const page = await ctx.newPage(); watch(page, 'admin', ['400']); // one deliberate validation error (not-met without a reason)
   await login(page, ADMIN, ADMIN_PASS);
+  // preparation task assigned to a colleague (internal staff picker)
+  await page.goto(`${BASE}/tenders/${tender.id}?tab=overview`);
+  await page.locator(`xpath=//*[normalize-space()='Việc chuẩn bị hồ sơ']/following::button[normalize-space()='Thêm'][1]`).click();
+  const td = page.getByRole('dialog', { name: 'Thêm việc chuẩn bị' });
+  await td.getByLabel(/^Công việc/).fill('Lập bảng khối lượng dự thầu');
+  await td.getByRole('combobox', { name: 'Người thực hiện' }).fill(ADMIN);
+  await td.getByRole('option').filter({ hasText: ADMIN }).first().click();
+  await td.getByRole('button', { name: 'Lưu' }).click();
+  await page.getByText('Lập bảng khối lượng dự thầu').waitFor();
+  const tk = (await api(token, 'GET', `/api/tenders/${tender.id}`)).tasks.find(x => x.title === 'Lập bảng khối lượng dự thầu');
+  if (!tk || tk.assigneeUserId == null) throw new Error('tender task saved with its assignee');
+  console.log(`✔ preparation task assigned to ${tk.assigneeName} through the staff picker`);
   await page.goto(`${BASE}/tenders/${tender.id}?tab=requirements`);
   await page.getByText('Đọc hồ sơ mời thầu', { exact: true }).waitFor();
   await page.getByText('Chưa đọc hồ sơ mời thầu nào', { exact: false }).waitFor();

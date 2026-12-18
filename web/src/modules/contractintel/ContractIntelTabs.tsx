@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookOpenCheck, Check, FileSearch, FileUp, Plus, Quote, ScrollText, Send, X } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Checkbox, EmptyState, ErrorState, Field, Input, Modal, PageLoader, Select, Textarea, toast } from '../../design-system';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { UserPicker } from '../../components/EntityPicker';
 import { useCan } from '../../hooks/usePermission';
 import { contractIntelApi } from '../../services/contractIntelApi';
 import { HttpError } from '../../services/http';
@@ -314,7 +315,7 @@ export function ObligationsTab({ contractId }: { contractId: number }) {
   const { q, reload } = useContractIntel(contractId);
   const canManage = useCan(P.ctr.obligationManage);
   const [dlg, setDlg] = useState<null | 'obligation' | 'milestone'>(null);
-  const [f, setF] = useState({ title: '', description: '', party: 'OURS', dueDate: '', clauseId: '' });
+  const [f, setF] = useState<{ title: string; description: string; party: string; dueDate: string; clauseId: string; userId: number | null; userName: string | null }>({ title: '', description: '', party: 'OURS', dueDate: '', clauseId: '', userId: null, userName: null });
   const [m, setM] = useState({ name: '', type: 'ACCEPTANCE', planned: '', clauseId: '', note: '' });
   const [ob, setOb] = useState<{ o: ObligationDto; to: 'DONE' | 'WAIVED' | 'OPEN' } | null>(null);
   const [ms, setMs] = useState<{ m: ContractMilestoneDto; to: 'ACHIEVED' | 'DELAYED' | 'CANCELLED' } | null>(null);
@@ -325,7 +326,7 @@ export function ObligationsTab({ contractId }: { contractId: number }) {
     <div className="space-y-4">
       <Card>
         <CardHeader title="Nghĩa vụ hợp đồng" subtitle="Hệ thống nhắc người phụ trách 7 ngày trước hạn và khi quá hạn."
-          actions={canManage && <Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={() => { setF({ title: '', description: '', party: 'OURS', dueDate: '', clauseId: '' }); setDlg('obligation'); }}>Thêm nghĩa vụ</Button>} />
+          actions={canManage && <Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={() => { setF({ title: '', description: '', party: 'OURS', dueDate: '', clauseId: '', userId: null, userName: null }); setDlg('obligation'); }}>Thêm nghĩa vụ</Button>} />
         {d.obligations.length === 0 ? <EmptyState title="Chưa có nghĩa vụ" /> : (
           <ul className="divide-y divide-line">{d.obligations.map(o => (
             <li key={o.id} className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm">
@@ -359,7 +360,7 @@ export function ObligationsTab({ contractId }: { contractId: number }) {
 
       <FormDialog open={dlg === 'obligation'} onClose={() => setDlg(null)} title="Thêm nghĩa vụ" submitLabel="Lưu"
         onSubmit={async () => {
-          await contractIntelApi.createObligation(contractId, { title: f.title, description: f.description.trim() || null, party: f.party, dueDate: f.dueDate || null, responsibleUserId: null, clauseId: f.clauseId ? Number(f.clauseId) : null });
+          await contractIntelApi.createObligation(contractId, { title: f.title, description: f.description.trim() || null, party: f.party, dueDate: f.dueDate || null, responsibleUserId: f.userId, clauseId: f.clauseId ? Number(f.clauseId) : null });
           toast.success('Đã thêm nghĩa vụ.'); reload();
         }}>
         {errors => <div className="space-y-3">
@@ -368,6 +369,7 @@ export function ObligationsTab({ contractId }: { contractId: number }) {
             <Field label="Bên thực hiện" error={errors.party}><Select value={f.party} onChange={e => setF({ ...f, party: e.target.value })}>{Object.entries(parties).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
             <Field label="Hạn" error={errors.dueDate}><Input type="date" value={f.dueDate} onChange={e => setF({ ...f, dueDate: e.target.value })} /></Field>
           </div>
+          <Field label="Người phụ trách" error={errors.responsibleUserId}><UserPicker value={f.userId} valueLabel={f.userName} onChange={(uid, label) => setF({ ...f, userId: uid, userName: label })} /></Field>
           <ClauseSelect clauses={d.clauses} value={f.clauseId} onChange={v => setF({ ...f, clauseId: v })} error={errors.clauseId} />
           <Field label="Mô tả" error={errors.description}><Textarea value={f.description} onChange={e => setF({ ...f, description: e.target.value })} maxLength={2000} /></Field>
         </div>}

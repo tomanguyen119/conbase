@@ -5,6 +5,7 @@ import type {
   TaskListItem, UserDetail, UserListItem,
 } from '../types/api';
 import type { LoginResponse } from '../types/security';
+import type { UserPick } from '../types/platform';
 
 export const authApi = {
   login: (tenantCode: string, userName: string, password: string) => http.post<LoginResponse>('/api/auth/login', { tenantCode, userName, password }),
@@ -67,6 +68,8 @@ export const lookupApi = {
   get: (type: string) => http.get<LookupItem[]>(`/api/lookups/${type}`),
   currencies: () => http.get<LookupItem[]>('/api/lookups/currencies'),
   countries: () => http.get<LookupItem[]>('/api/lookups/countries'),
+  /** Internal staff of the current company for assignee pickers. */
+  staff: (search?: string) => http.get<UserPick[]>('/api/lookups/staff', { search }),
   branches: () => http.get<BranchDto[]>('/api/admin/branches'),
 };
 
