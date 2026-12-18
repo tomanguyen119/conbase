@@ -6,10 +6,12 @@ import { useCan } from '../../hooks/usePermission';
 import { HttpError } from '../../services/http';
 import { wbsApi } from '../../services/operationsApi';
 import { workApi } from '../../services/workApi';
+import { workTimeApi } from '../../services/workTimeApi';
 import { P } from '../../types/permissions';
 import type { DependencyType, GanttChange, GanttNewDependency, GanttPreview, GanttTask, GanttView } from '../../types/work';
 import { fmtDate } from '../../utils/format';
-import { anchors, dayOf, dependencyTypes, dragged, lagText, pxPerDay, range, span, ticks, zooms, type DragMode, type Zoom } from './ganttModel';
+import { calendarDayText } from './calendarModel';
+import { anchors, dayOf, dependencyTypes, dragged, isoOf, lagText, pxPerDay, range, span, ticks, zooms, type DragMode, type Zoom } from './ganttModel';
 
 const ROW = 36; const HEAD = 48;
 
@@ -177,6 +179,11 @@ export function GanttChart({ projectId, onOpen }: { projectId: number; onOpen: (
   const v = q.data;
   const rows = useMemo(() => (v ? ordered(v.tasks) : []), [v]);
   const byId = useMemo(() => new Map((v?.tasks ?? []).map(t => [t.id, t])), [v]);
+  // V092: days off of the tenant working calendar – shown only; the CPM engine still schedules in calendar days
+  const span0 = useMemo(() => (v ? range(v.tasks, [v.today, ...v.projectMilestones.map(m => m.plannedDate)]) : null), [v]);
+  const calFrom = span0 ? isoOf(span0.from) : null; const calTo = span0 ? isoOf(Math.min(span0.to, span0.from + 1095)) : null;
+  const offQ = useQuery({ queryKey: ['work', 'calendar-range', calFrom, calTo], queryFn: () => workTimeApi.calendarRange(calFrom!, calTo!), enabled: !!calFrom });
+  const daysOff = (offQ.data ?? []).filter(d => d.dayType === 'HOLIDAY');
 
   if (q.isLoading) return <PageLoader />;
   if (q.error || !v) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
@@ -272,7 +279,10 @@ export function GanttChart({ projectId, onOpen }: { projectId: number; onOpen: (
         <Swatch className="h-1 w-5 bg-warning" text="Dự báo trễ" />
         <Swatch className="h-1 w-5 bg-success" text="Thực tế" />
         <Swatch className="h-2.5 w-2.5 rotate-45 bg-navy" text="Mốc" />
+        {daysOff.length > 0 && <Swatch className="h-2.5 w-5 bg-red-100 ring-1 ring-red-200" text="Ngày nghỉ (Lịch làm việc)" />}
       </div>
+      {daysOff.length > 0 && <p className="text-xs text-ink-muted">Ngày nghỉ trong Lịch làm việc chỉ được tô để tham khảo: Gantt vẫn tính lịch và phụ thuộc theo ngày lịch.
+        {' '}{daysOff.slice(0, 8).map(d => `${fmtDate(d.date)} ${d.dayName}`).join('; ')}{daysOff.length > 8 ? `; và ${daysOff.length - 8} ngày khác` : ''}.</p>}
       <p className="text-sm">
         Kết thúc theo kế hoạch: <span className="font-medium">{fmtDate(v.plannedFinish)}</span> · Dự báo: <span className={finishLate ? 'font-semibold text-danger' : 'font-medium'}>{fmtDate(v.forecastFinish)}</span>
         {finishLate && <Badge tone="danger" className="ml-2">Dự báo trễ</Badge>}
@@ -309,6 +319,11 @@ export function GanttChart({ projectId, onOpen }: { projectId: number; onOpen: (
             <marker id="gantt-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L8,4 L0,8 z" className="fill-ink-muted" /></marker>
             <marker id="gantt-arrow-bad" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L8,4 L0,8 z" className="fill-danger" /></marker>
           </defs>
+          {daysOff.map(d => (
+            <rect key={d.date} x={x(dayOf(d.date))} y={HEAD} width={Math.max(1, px)} height={height - HEAD} className={d.hours > 0 ? 'fill-red-50' : 'fill-red-100'}>
+              <title>{`${fmtDate(d.date)}: ${calendarDayText(d)}`}</title>
+            </rect>
+          ))}
           {ticks(r.from, r.to, zoom).map(tk => (
             <g key={tk.day}>
               <line x1={x(tk.day)} x2={x(tk.day)} y1={0} y2={height} className="stroke-line" />

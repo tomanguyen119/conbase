@@ -31,7 +31,8 @@ public static class WorkWeek
     public static int IsoDay(DateOnly d) => d.DayOfWeek == DayOfWeek.Sunday ? 7 : (int)d.DayOfWeek;
 }
 
-/// <summary>Standard working time of the tenant (no leave / attendance data exists in Conbase, so leave is never deducted).</summary>
+/// <summary>Standard working time of the tenant (no leave / attendance data exists in Conbase, so leave is never deducted). Holidays and extra working
+/// days of the tenant working calendar (V092) are applied on top by <see cref="WorkCalendar"/>.</summary>
 public sealed record CapacityRule(decimal HoursPerDay, IReadOnlyList<int> WorkingDays)
 {
     public static readonly CapacityRule Default = new(8m, [1, 2, 3, 4, 5]);
@@ -39,28 +40,39 @@ public sealed record CapacityRule(decimal HoursPerDay, IReadOnlyList<int> Workin
 }
 
 /// <summary>
-/// Workload maths: a task's estimated hours are spread evenly over the working days of its planned span [start, due] (only the due date when it has
-/// no start); a span without any working day is spread over its calendar days. Capacity = hours per day on working days, nothing after the HrOnline
-/// termination date. A period is overloaded when its load exceeds its capacity.
+/// Workload maths: a task's estimated hours are spread over the working days of its planned span [start, due] (only the due date when it has no
+/// start) in proportion to each day's capacity hours (equal shares when no half day is involved); a span without any working day is spread evenly
+/// over its calendar days. Capacity = the day's hours on the working calendar (standard hours, 0 on a holiday or day off, the half-day hours, the
+/// hours of an extra working day), nothing after the HrOnline termination date. A period is overloaded when its load exceeds its capacity.
 /// </summary>
 public static class WorkloadEngine
 {
     public sealed record TaskLoad(long TaskId, DateOnly? Start, DateOnly Due, decimal Hours);
 
     /// <summary>Hours per day of one task inside [from, to] (days outside the window are dropped, not moved).</summary>
-    public static Dictionary<DateOnly, decimal> Spread(TaskLoad t, CapacityRule rule, DateOnly from, DateOnly to)
+    public static Dictionary<DateOnly, decimal> Spread(TaskLoad t, CapacityRule rule, DateOnly from, DateOnly to) =>
+        Spread(t, WorkCalendar.Standard(rule), from, to);
+
+    public static Dictionary<DateOnly, decimal> Spread(TaskLoad t, WorkCalendar calendar, DateOnly from, DateOnly to)
     {
         var start = t.Start is { } s && s <= t.Due ? s : t.Due;
         var days = new List<DateOnly>();
         for (var d = start; d <= t.Due; d = d.AddDays(1)) days.Add(d);
-        var working = days.Where(rule.IsWorkingDay).ToList();
-        var basis = working.Count > 0 ? working : days;
-        var per = t.Hours / basis.Count;
-        return basis.Where(d => d >= from && d <= to).ToDictionary(d => d, _ => per);
+        var working = days.Select(d => (Day: d, Hours: calendar.Hours(d))).Where(x => x.Hours > 0).ToList();
+        if (working.Count == 0)
+        {
+            var per = t.Hours / days.Count;
+            return days.Where(d => d >= from && d <= to).ToDictionary(d => d, _ => per);
+        }
+        var total = working.Sum(x => x.Hours);
+        return working.Where(x => x.Day >= from && x.Day <= to).ToDictionary(x => x.Day, x => t.Hours * x.Hours / total);
     }
 
     public static decimal Capacity(DateOnly day, CapacityRule rule, DateOnly? terminationDate) =>
-        rule.IsWorkingDay(day) && (terminationDate is null || day <= terminationDate) ? rule.HoursPerDay : 0m;
+        Capacity(day, WorkCalendar.Standard(rule), terminationDate);
+
+    public static decimal Capacity(DateOnly day, WorkCalendar calendar, DateOnly? terminationDate) =>
+        terminationDate is null || day <= terminationDate ? calendar.Hours(day) : 0m;
 
     /// <summary>Periods covering [from, to]: single days, or Monday–Sunday weeks clipped to the window.</summary>
     public static IReadOnlyList<(DateOnly Start, DateOnly End)> Periods(DateOnly from, DateOnly to, string granularity)
@@ -90,7 +102,7 @@ public sealed record CalendarTask(long Id, string? TaskNo, string Title, long Pr
 }
 public sealed record CalendarMilestone(long Id, long ProjectId, string MilestoneName, DateOnly PlannedDate, DateOnly? ActualDate, string Status);
 public sealed record CalendarView(DateOnly From, DateOnly To, DateOnly Today, long? ProjectId, string? ProjectLabel, bool Mine, IReadOnlyList<CalendarTask> Tasks,
-    IReadOnlyList<CalendarMilestone> Milestones, bool Truncated);
+    IReadOnlyList<CalendarMilestone> Milestones, bool Truncated, IReadOnlyList<WorkCalendarDayInfo> CalendarDays);
 public sealed class CalendarQuery
 {
     public DateOnly From { get; set; }
@@ -99,13 +111,14 @@ public sealed class CalendarQuery
     public bool Mine { get; set; }
 }
 
-public sealed record WorkloadPeriod(DateOnly Start, DateOnly End, int WorkingDays);
+/// <summary>A column of the workload; <see cref="CapacityHours"/> = standard capacity of one person in it (working calendar applied).</summary>
+public sealed record WorkloadPeriod(DateOnly Start, DateOnly End, int WorkingDays, decimal CapacityHours, int Holidays);
 public sealed record WorkloadCell(DateOnly Start, decimal LoadHours, decimal CapacityHours, decimal LoggedHours, bool Overloaded);
 public sealed record WorkloadPerson(long UserId, string FullName, string? EmployeeCode, string? DepartmentName, string? JobTitle, string? HrStatus,
     DateOnly? TerminationDate, IReadOnlyList<WorkloadCell> Cells, decimal TotalLoad, decimal TotalCapacity, decimal TotalLogged, int TaskCount,
     int UnestimatedTasks, int OverloadedPeriods);
 public sealed record WorkloadView(DateOnly From, DateOnly To, string Granularity, DateOnly Today, CapacitySettingsDto Capacity, IReadOnlyList<WorkloadPeriod> Periods,
-    IReadOnlyList<WorkloadPerson> People, bool HrDataLinked, bool Truncated);
+    IReadOnlyList<WorkloadPerson> People, bool HrDataLinked, bool Truncated, IReadOnlyList<WorkCalendarDayInfo> CalendarDays);
 public sealed class WorkloadQuery
 {
     public DateOnly From { get; set; }
@@ -147,7 +160,7 @@ public interface IWorkPlanRepository
 /// standard working time (core.Setting work.capacity); people are joined in place with the HrOnline mirror (core.HrEmployee) – never copied.
 /// </summary>
 public sealed class WorkPlanService(IWorkPlanRepository repo, IConstructionRepository projects, ICurrentUser me, IAuthorizationService authz, IDbSession db,
-    IAuditService audit, IClock clock)
+    IAuditService audit, IClock clock, WorkCalendarService calendars)
 {
     public const string CapacityKey = "work.capacity";
     private static readonly string[] OpenProject = [ProjectStatus.Planning, ProjectStatus.Active];
@@ -264,7 +277,8 @@ public sealed class WorkPlanService(IWorkPlanRepository repo, IConstructionRepos
             milestones = await repo.MilestonesAsync(p2, q.From, q.To);
             label = await repo.ProjectLabelAsync(me.TenantId, p2);
         }
-        return new CalendarView(q.From, q.To, clock.Today, q.ProjectId, label, q.Mine, tasks, milestones, rows.Count > max);
+        var cal = await calendars.LoadAsync(me.TenantId, me.CompanyId, q.From, q.To);
+        return new CalendarView(q.From, q.To, clock.Today, q.ProjectId, label, q.Mine, tasks, milestones, rows.Count > max, cal.Between(q.From, q.To));
     }
 
     // ---- workload ----------------------------------------------------------------------------------------------------------------------
@@ -286,8 +300,12 @@ public sealed class WorkPlanService(IWorkPlanRepository repo, IConstructionRepos
             await authz.EnsureProjectAccessAsync(pid, Permissions.WorkTask.View);
         }
         var scope = await authz.GetProjectScopeAsync(Permissions.WorkTask.View);
-        var (rule, capacityDto) = await CapacityRuleAsync();
+        var (_, capacityDto) = await CapacityRuleAsync();
         var tasks = await repo.WorkloadTasksAsync(me.TenantId, me.CompanyId, q, scope, me.UserId);
+        // a task's span can reach outside the window: its hours are spread over the calendar of its whole span
+        var calFrom = tasks.Select(t => t.StartDate is { } s && s <= t.DueDate ? s : t.DueDate).Append(q.From).Min();
+        var calTo = tasks.Select(t => t.DueDate).Append(q.To).Max();
+        var calendar = await calendars.LoadAsync(me.TenantId, me.CompanyId, calFrom, calTo);
         var userIds = tasks.Select(t => t.AssigneeUserId).ToHashSet();
         if (q.ProjectId is { } p) foreach (var m in await repo.ProjectMemberIdsAsync(p)) userIds.Add(m);
         const int maxPeople = 300;
@@ -304,7 +322,7 @@ public sealed class WorkPlanService(IWorkPlanRepository repo, IConstructionRepos
             var mine = tasks.Where(t => t.AssigneeUserId == person.UserId).ToList();
             var perDay = new Dictionary<DateOnly, decimal>();
             foreach (var t in mine.Where(t => t.EstimatedHours is > 0))
-                foreach (var (day, h) in WorkloadEngine.Spread(new(t.TaskId, t.StartDate, t.DueDate, t.EstimatedHours!.Value), rule, q.From, q.To))
+                foreach (var (day, h) in WorkloadEngine.Spread(new(t.TaskId, t.StartDate, t.DueDate, t.EstimatedHours!.Value), calendar, q.From, q.To))
                     perDay[day] = perDay.GetValueOrDefault(day) + h;
             var loggedDays = logged.Where(l => l.UserId == person.UserId).GroupBy(l => l.WorkDate).ToDictionary(g => g.Key, g => g.Sum(x => x.Hours));
             var cells = periods.Select(per =>
@@ -313,7 +331,7 @@ public sealed class WorkPlanService(IWorkPlanRepository repo, IConstructionRepos
                 for (var d = per.Start; d <= per.End; d = d.AddDays(1))
                 {
                     load += perDay.GetValueOrDefault(d);
-                    cap += WorkloadEngine.Capacity(d, rule, person.TerminationDate);
+                    cap += WorkloadEngine.Capacity(d, calendar, person.TerminationDate);
                     log += loggedDays.GetValueOrDefault(d);
                 }
                 return new WorkloadCell(per.Start, Math.Round(load, 2), cap, log, WorkloadEngine.Overloaded(load, cap));
@@ -324,10 +342,17 @@ public sealed class WorkPlanService(IWorkPlanRepository repo, IConstructionRepos
         }
         var periodDtos = periods.Select(per =>
         {
-            var n = 0;
-            for (var d = per.Start; d <= per.End; d = d.AddDays(1)) if (rule.IsWorkingDay(d)) n++;
-            return new WorkloadPeriod(per.Start, per.End, n);
+            int n = 0, off = 0;
+            decimal hours = 0;
+            for (var d = per.Start; d <= per.End; d = d.AddDays(1))
+            {
+                if (calendar.IsWorkingDay(d)) n++;
+                if (calendar.Entry(d) is { DayType: WorkCalendarValues.Holiday }) off++;
+                hours += calendar.Hours(d);
+            }
+            return new WorkloadPeriod(per.Start, per.End, n, hours, off);
         }).ToList();
-        return new WorkloadView(q.From, q.To, granularity, clock.Today, capacityDto, periodDtos, result, await repo.HrLinkedAsync(me.TenantId), truncated);
+        return new WorkloadView(q.From, q.To, granularity, clock.Today, capacityDto, periodDtos, result, await repo.HrLinkedAsync(me.TenantId), truncated,
+            calendar.Between(q.From, q.To));
     }
 }

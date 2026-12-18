@@ -28,13 +28,17 @@ export interface TaskRecurrenceDto {
   ruleName: string; assigneeUserId: number | null; assigneeName: string | null; frequency: RecurrenceFrequency; intervalCount: number;
   weekDays: number | null; monthDay: number | null; startDate: string; endDate: string | null; maxOccurrences: number | null; leadDays: number;
   status: RecurrenceStatus; generatedCount: number; lastOccurrenceDate: string | null; lastRunAt: string | null; lastRunNote: string | null;
-  createdByName: string | null; createdAt: string; rowVersion: string; nextOccurrence: string | null;
+  createdByName: string | null; createdAt: string; rowVersion: string; nextOccurrence: string | null; holidayPolicy: HolidayPolicy;
 }
-export interface TaskOccurrenceDto { occurrenceDate: string; taskCount: number; createdAt: string; firstTaskId: number | null; firstTaskNo: string | null }
-export interface TaskRecurrenceDetail { rule: TaskRecurrenceDto; occurrences: TaskOccurrenceDto[]; upcoming: string[] }
+/** V092: what an occurrence on a day off does – keep the date (default), shift to the next working day, or skip it. */
+export type HolidayPolicy = 'KEEP' | 'SHIFT' | 'SKIP';
+/** taskDate: the date the tasks were created for when the occurrence was shifted (null = its own date). */
+export interface TaskOccurrenceDto { occurrenceDate: string; taskCount: number; createdAt: string; firstTaskId: number | null; firstTaskNo: string | null; taskDate: string | null }
+export interface RecurrencePlanDay { scheduled: string; taskDate: string | null; skipped: boolean; reason: string | null }
+export interface TaskRecurrenceDetail { rule: TaskRecurrenceDto; occurrences: TaskOccurrenceDto[]; upcoming: string[]; plan: RecurrencePlanDay[] }
 export interface TaskRecurrenceInput {
   projectId: number; templateId: number; ruleName: string; assigneeUserId: number | null; frequency: RecurrenceFrequency; intervalCount: number;
   weekDays: number | null; monthDay: number | null; startDate: string; endDate: string | null; maxOccurrences: number | null; leadDays: number;
-  rowVersion?: string | null;
+  rowVersion?: string | null; holidayPolicy?: HolidayPolicy;
 }
 export interface TaskRecurrenceRunResult { createdCount: number; detail: TaskRecurrenceDetail }

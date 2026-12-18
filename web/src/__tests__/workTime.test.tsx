@@ -67,7 +67,7 @@ const calTask = (o: Partial<CalendarTask> = {}): CalendarTask => ({
 });
 const calendar = (p: { from: string; to: string }, o: Partial<Cal> = {}): Cal => ({
   from: p.from, to: p.to, today: '2026-12-16', projectId: null, projectLabel: null, mine: true, tasks: [calTask(), calTask({ id: 2, taskNo: 'CV-2', title: 'Nghiệm thu', startDate: null, dueDate: '2026-12-15', overdue: true, canReschedule: false })],
-  milestones: [], truncated: false, ...o,
+  milestones: [], truncated: false, calendarDays: [], ...o,
 });
 
 describe('CalendarView', () => {
@@ -116,7 +116,8 @@ describe('CalendarView', () => {
 
 const load = (o: Partial<Load> = {}): Load => ({
   from: '2026-12-14', to: '2027-02-07', granularity: 'week', today: '2026-12-16', capacity: cap, hrDataLinked: true, truncated: false,
-  periods: [{ start: '2026-12-14', end: '2026-12-20', workingDays: 5 }, { start: '2026-12-21', end: '2026-12-27', workingDays: 5 }],
+  periods: [{ start: '2026-12-14', end: '2026-12-20', workingDays: 5, capacityHours: 40, holidays: 0 }, { start: '2026-12-21', end: '2026-12-27', workingDays: 5, capacityHours: 40, holidays: 0 }],
+  calendarDays: [],
   people: [{ userId: 7, fullName: 'Nguyễn An', employeeCode: 'NV01', departmentName: 'Kỹ thuật', jobTitle: 'Kỹ sư', hrStatus: 'ON_LEAVE', terminationDate: null,
     cells: [{ start: '2026-12-14', loadHours: 50, capacityHours: 40, loggedHours: 6, overloaded: true }, { start: '2026-12-21', loadHours: 10, capacityHours: 40, loggedHours: 0, overloaded: false }],
     totalLoad: 60, totalCapacity: 80, totalLogged: 6, taskCount: 3, unestimatedTasks: 1, overloadedPeriods: 1 }],
@@ -158,7 +159,8 @@ const sheet = (o: Partial<Sheet> = {}): Sheet => ({
   userId: 7, userName: 'Nguyễn An', weekStart: '2026-12-14', weekEnd: '2026-12-20', today: '2026-12-16', days,
   rows: [{ taskId: 1, taskNo: 'CV-1', title: 'Đổ bê tông', projectId: 3, projectCode: 'DA-01', category: 'IN_PROGRESS', taskDeleted: false,
     entries: [{ id: 50, taskId: 1, workDate: '2026-12-14', hours: 2, note: 'Ca sáng', rowVersion: 'ev1' }] }],
-  dayTotals: [2, 0, 0, 0, 0, 0, 0], total: 2, capacity: cap, weekCapacity: 40, can: { edit: true, submit: true, withdraw: false, reopen: false }, ...o,
+  dayTotals: [2, 0, 0, 0, 0, 0, 0], total: 2, capacity: cap, weekCapacity: 40, can: { edit: true, submit: true, withdraw: false, reopen: false },
+  dayCapacity: [8, 8, 8, 8, 8, 0, 0], calendarDays: [], ...o,
 });
 
 describe('TimesheetView', () => {

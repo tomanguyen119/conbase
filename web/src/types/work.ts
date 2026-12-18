@@ -107,9 +107,9 @@ export interface CalendarTask {
 export interface CalendarMilestone { id: number; projectId: number; milestoneName: string; plannedDate: string; actualDate: string | null; status: string }
 export interface CalendarView {
   from: string; to: string; today: string; projectId: number | null; projectLabel: string | null; mine: boolean; tasks: CalendarTask[];
-  milestones: CalendarMilestone[]; truncated: boolean;
+  milestones: CalendarMilestone[]; truncated: boolean; calendarDays: WorkCalendarDayInfo[];
 }
-export interface WorkloadPeriod { start: string; end: string; workingDays: number }
+export interface WorkloadPeriod { start: string; end: string; workingDays: number; capacityHours: number; holidays: number }
 export interface WorkloadCell { start: string; loadHours: number; capacityHours: number; loggedHours: number; overloaded: boolean }
 export interface WorkloadPerson {
   userId: number; fullName: string; employeeCode: string | null; departmentName: string | null; jobTitle: string | null; hrStatus: string | null;
@@ -118,7 +118,7 @@ export interface WorkloadPerson {
 }
 export interface WorkloadView {
   from: string; to: string; granularity: 'day' | 'week'; today: string; capacity: CapacitySettings; periods: WorkloadPeriod[]; people: WorkloadPerson[];
-  hrDataLinked: boolean; truncated: boolean;
+  hrDataLinked: boolean; truncated: boolean; calendarDays: WorkCalendarDayInfo[];
 }
 export type TimesheetStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED';
 export interface TimesheetHeader {
@@ -131,7 +131,7 @@ export interface TimesheetRow { taskId: number; taskNo: string | null; title: st
 export interface TimesheetView {
   sheet: TimesheetHeader | null; userId: number; userName: string; weekStart: string; weekEnd: string; today: string; days: string[]; rows: TimesheetRow[];
   dayTotals: number[]; total: number; capacity: CapacitySettings; weekCapacity: number;
-  can: { edit: boolean; submit: boolean; withdraw: boolean; reopen: boolean };
+  can: { edit: boolean; submit: boolean; withdraw: boolean; reopen: boolean }; dayCapacity: number[]; calendarDays: WorkCalendarDayInfo[];
 }
 export interface LoggableTask { id: number; taskNo: string | null; title: string; projectId: number; projectCode: string; category: TaskCategory; startDate: string | null; dueDate: string | null }
 export interface TimesheetListItem { id: number; userId: number; userName: string; weekStart: string; status: TimesheetStatus; totalHours: number; submittedAt: string | null; decidedAt: string | null; reopenCount: number }
@@ -139,3 +139,20 @@ export interface TimeEntryListItem {
   id: number; workDate: string; userId: number; personName: string; taskId: number; taskNo: string | null; taskTitle: string; projectId: number; projectCode: string;
   hours: number; note: string | null; sheetStatus: TimesheetStatus;
 }
+// Tenant working calendar (V092): holidays / days off (whole or half) and compensatory working days
+export type WorkCalendarDayType = 'HOLIDAY' | 'WORKDAY';
+/** A calendar day as the planning screens show it; hours = standard capacity of that day after the calendar. */
+export interface WorkCalendarDayInfo { date: string; dayType: WorkCalendarDayType; dayName: string; hours: number; companyOnly: boolean }
+export interface WorkCalendarDay {
+  id: number; calendarDate: string; dayType: WorkCalendarDayType; dayName: string; workingHours: number | null; companyOnly: boolean; companyName: string | null;
+  note: string | null; updatedByName: string | null; updatedAt: string | null; rowVersion: string;
+}
+export interface WorkCalendarDayInput {
+  calendarDate: string; dayType: WorkCalendarDayType; dayName: string; workingHours: number | null; companyOnly: boolean; note: string | null; rowVersion?: string | null;
+}
+export interface WorkCalendarYear { year: number; capacity: CapacitySettings; days: WorkCalendarDay[]; canManage: boolean }
+export interface WorkCalendarCopyResult { created: number; skipped: string[]; target: WorkCalendarYear }
+export interface WorkCalendarImportRow {
+  rowNo: number; calendarDate: string; dayType: WorkCalendarDayType; dayName: string; workingHours: number | null; companyOnly: boolean; note: string | null; exists: boolean;
+}
+export interface WorkCalendarImportResult { applied: boolean; created: number; skipped: number; rows: WorkCalendarImportRow[]; errors: { rowNo: number; message: string }[] }

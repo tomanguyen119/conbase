@@ -26,6 +26,7 @@
 | Cửa sổ tạo | Chỉ các ngày từ hôm nay đến hôm nay + số ngày tạo trước (tối đa 62 lần/lượt). **Không tạo bù** ngày đã qua (kể cả sau khi tạm dừng rồi tiếp tục). |
 | Bỏ qua | Lịch tạm dừng / đã kết thúc; dự án không còn mở; mẫu ngừng dùng hoặc rỗng → không tạo, lý do ghi ở "Lưu ý" của lịch. Người thực hiện không còn hợp lệ → tạo việc chưa giao, có ghi chú. Hết số lần hoặc qua ngày kết thúc → tự chuyển **Đã kết thúc**. |
 | Công việc tạo ra | Như áp dụng mẫu, ngày tính từ ngày của lần lặp; người tạo = người lập lịch; mỗi công việc được giao gửi **một** thông báo (khóa chống trùng `task:{id}:assigned:{user}`); nhật ký `GENERATE` trên lịch. |
+| Ngày nghỉ (V092) | Tùy chọn *Nếu rơi vào ngày nghỉ*: **Giữ nguyên** (mặc định, như trước V092) / **Dời sang ngày làm việc kế tiếp** / **Bỏ qua**. “Ngày nghỉ” = ngày nghỉ lễ cả ngày trong lịch làm việc của công ty, hoặc ngày nghỉ hằng tuần (trừ ngày làm bù); ngày nghỉ nửa ngày vẫn là ngày làm việc. *Dời*: lần lặp vẫn ghi theo **ngày lặp gốc** (`OccurrenceDate`, khóa chống trùng không đổi), ngày thực tạo việc lưu ở `TaskDate`; công việc tính ngày từ `TaskDate`. *Bỏ qua*: không tạo lần lặp, không tính vào số lần tối đa, ghi lý do ở “Lưu ý”. Chạy lại (kể cả sau khi sửa/xóa ngày nghỉ) không tạo thêm. Chi tiết lịch hiển thị 5 lần kế tiếp kèm dời/bỏ qua; bảng lần lặp có cột “Tạo cho ngày”. |
 | Tạo ngay | Nút "Tạo ngay" (POST `/api/work/recurrences/{id}/run`) chạy đúng bộ tạo của tác vụ nền cho lịch đó – không phải chờ lượt kế tiếp; bấm lại không tạo thêm. |
 | Trạng thái | Đang chạy → Tạm dừng → Đang chạy; Đang chạy/Tạm dừng → Đã kết thúc (cuối cùng). Mọi thay đổi có `rowVersion` (409) và nhật ký kiểm toán. |
 
@@ -59,7 +60,8 @@ Không có màn hình báo cáo riêng. V087 bổ sung lớp ngữ nghĩa (chỉ
 
 Bảng mới: `prj.TaskTemplate`, `prj.TaskTemplateItem`, `prj.TaskTemplateChecklistItem`, `prj.TaskRecurrence`, `prj.TaskRecurrenceOccurrence` (UNIQUE `RecurrenceId, OccurrenceDate`).
 Cột mới `prj.ProjectTask.TemplateId`, `RecurrenceOccurrenceId`. View mới `rpt.vw_TaskStatusChange`, `rpt.vw_TaskDependency`; `rpt.vw_ProjectTask` được định nghĩa lại (giữ nguyên tên/thứ tự cột V084, thêm cột cuối).
-Rollback **từ chối** (THROW 50087, không đổi gì) khi đã có mẫu/lịch/lần lặp/công việc tạo từ mẫu, hoặc báo cáo/dashboard/mẫu Excel/công thức tenant/chính sách trường dùng chỉ số, chiều, nguồn của V087; nếu không thì gỡ toàn bộ và khôi phục `rpt.vw_ProjectTask` của V084.
+V092: `prj.TaskRecurrence.HolidayPolicy` (`KEEP`/`SHIFT`/`SKIP`, mặc định `KEEP`), `prj.TaskRecurrenceOccurrence.TaskDate` (NULL = không dời); bảng `prj.WorkCalendarDay` (xem `21-work-calendar-workload-timesheet.md` §2). Rollback `database/rollback/V092__work_calendar.down.sql` **từ chối** (THROW 50092, không đổi gì) khi đã có ngày trong lịch làm việc, lịch lặp không phải `KEEP` hoặc lần lặp đã dời.
+V087: rollback **từ chối** (THROW 50087, không đổi gì) khi đã có mẫu/lịch/lần lặp/công việc tạo từ mẫu, hoặc báo cáo/dashboard/mẫu Excel/công thức tenant/chính sách trường dùng chỉ số, chiều, nguồn của V087; nếu không thì gỡ toàn bộ và khôi phục `rpt.vw_ProjectTask` của V084.
 
 ## Ghi chú để gộp vào tài liệu chung
 

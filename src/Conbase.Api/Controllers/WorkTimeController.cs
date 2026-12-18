@@ -19,6 +19,45 @@ public sealed class WorkPlanController(WorkPlanService svc) : ApiControllerBase
 }
 
 /// <summary>
+/// Tenant working calendar (V092): holidays / days off (whole or half) and compensatory working days. Read with prj.task.view, maintained with
+/// prj.task.config. Rules are enforced in <see cref="WorkCalendarService"/>.
+/// </summary>
+[Route("api/work/calendar-days")]
+public sealed class WorkCalendarController(WorkCalendarService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<WorkCalendarYear>>> Year([FromQuery] int year) => Ok(await svc.YearAsync(year));
+    [HttpGet("range")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<WorkCalendarDayInfo>>>> Range([FromQuery] DateOnly from, [FromQuery] DateOnly to) =>
+        Ok(await svc.RangeAsync(from, to));
+    [HttpPost] public async Task<ActionResult<ApiResponse<WorkCalendarDayDto>>> Create(WorkCalendarDayInput input) => Created(await svc.CreateAsync(input));
+    [HttpPut("{id:long}")]
+    public async Task<ActionResult<ApiResponse<WorkCalendarDayDto>>> Update(long id, WorkCalendarDayInput input) => Ok(await svc.UpdateAsync(id, input));
+    [HttpDelete("{id:long}")]
+    public async Task<ActionResult<ApiResponse<bool>>> Delete(long id, [FromQuery] string? rowVersion)
+    {
+        await svc.DeleteAsync(id, rowVersion);
+        return Ok(true);
+    }
+    [HttpPost("copy")]
+    public async Task<ActionResult<ApiResponse<WorkCalendarCopyResult>>> Copy(WorkCalendarCopyInput input) => Ok(await svc.CopyYearAsync(input));
+
+    /// <summary>Checks (apply=false) or imports (apply=true) an Excel / CSV file. Nothing is written when a row has an error.</summary>
+    [HttpPost("import")][RequestSizeLimit(2_000_000)]
+    public async Task<ActionResult<ApiResponse<WorkCalendarImportResult>>> Import([FromForm] ImportForm form)
+    {
+        if (form.File is null || form.File.Length == 0) throw ValidationException.For("file", "Chọn tệp Excel hoặc CSV.");
+        await using var stream = form.File.OpenReadStream();
+        return Ok(await svc.ImportAsync(stream, form.File.FileName, form.Apply));
+    }
+
+    public sealed class ImportForm
+    {
+        public IFormFile? File { get; set; }
+        public bool Apply { get; set; }
+    }
+}
+
+/// <summary>
 /// Timesheet – "Bảng giờ công" (V086): hours typed by each person per task and day, weekly sheets approved through the workflow engine (approval and
 /// withdrawal use the existing /api/workflow endpoints). Rules are enforced in <see cref="TimesheetService"/>.
 /// </summary>

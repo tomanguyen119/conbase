@@ -13,7 +13,7 @@ import { P } from '../../types/permissions';
 import type { LoggableTask, TimeEntry, TimeEntryListItem, TimesheetListItem, TimesheetRow, TimesheetStatus, TimesheetView as Sheet } from '../../types/work';
 import { fmtDate, fmtDateTime } from '../../utils/format';
 import { ApprovalCard } from '../purchasing/shared';
-import { addDays, dm, hoursText, isoDay, parseHours, weekdayName, weekdayShortName } from './calendarModel';
+import { addDays, calendarDayShort, calendarDayText, dm, hoursText, isoDay, parseHours, weekdayName, weekdayShortName } from './calendarModel';
 
 export const sheetStatus: Record<TimesheetStatus, { label: string; tone: 'neutral' | 'info' | 'success' | 'danger' }> = {
   DRAFT: { label: 'Nháp', tone: 'neutral' }, SUBMITTED: { label: 'Chờ duyệt', tone: 'info' }, APPROVED: { label: 'Đã duyệt – đã khóa', tone: 'success' }, REJECTED: { label: 'Bị từ chối', tone: 'danger' },
@@ -142,7 +142,12 @@ function SheetEditor({ view, setView, onBack }: { view: Sheet; setView: (v: Shee
     const have = new Set(view.rows.map(r => r.taskId));
     return [...view.rows, ...extra.filter(t => !have.has(t.id)).map(t => ({ taskId: t.id, taskNo: t.taskNo, title: t.title, projectCode: t.projectCode, taskDeleted: false, entries: [] }))];
   }, [view.rows, extra]);
-  const dayCap = (d: string) => (view.capacity.workingDays.includes(isoDay(d)) ? view.capacity.hoursPerDay : 0);
+  // V092: the server applies the working calendar (holidays, half days, extra working days); the weekday rule is only a fallback
+  const dayCap = (d: string) => {
+    const i = view.days.indexOf(d);
+    return view.dayCapacity?.[i] ?? (view.capacity.workingDays.includes(isoDay(d)) ? view.capacity.hoursPerDay : 0);
+  };
+  const calDay = (d: string) => view.calendarDays?.find(x => x.date === d);
   const commit = (row: Row, day: string) => async (hours: number | null) => {
     const e = row.entries.find(x => x.workDate === day);
     try {
@@ -173,6 +178,8 @@ function SheetEditor({ view, setView, onBack }: { view: Sheet; setView: (v: Shee
           {s?.status === 'REJECTED' && <Alert tone="danger">Bảng giờ bị từ chối. Sửa và trình lại.</Alert>}
           {s && s.reopenCount > 0 && <Alert tone="warning">Đã mở lại {s.reopenCount} lần{s.reopenedAt ? `, gần nhất ${fmtDateTime(s.reopenedAt)}` : ''}{s.reopenedByName ? ` bởi ${s.reopenedByName}` : ''}{s.reopenReason ? `: “${s.reopenReason}”` : ''}.</Alert>}
           {s?.submitNote && <p className="text-sm"><span className="text-ink-muted">Ghi chú khi trình: </span>{s.submitNote}</p>}
+          <p className="text-sm" data-testid="week-capacity"><span className="text-ink-muted">Năng lực tuần: </span><span className="font-medium">{hoursText(view.weekCapacity)} giờ</span>
+            {(view.calendarDays ?? []).length > 0 && <span className="text-ink-muted"> – theo Lịch làm việc: {(view.calendarDays ?? []).map(d => `${dm(d.date)} ${calendarDayText(d)}`).join('; ')}</span>}</p>
           {can.edit && (
             <div className="flex flex-wrap items-end gap-2">
               <div className="w-full sm:w-96"><Field label="Thêm dòng công việc">
@@ -191,7 +198,9 @@ function SheetEditor({ view, setView, onBack }: { view: Sheet; setView: (v: Shee
                   <tr>
                     <th scope="col" className="px-2 py-2">Công việc</th>
                     {view.days.map(d => <th scope="col" key={d} className={cx('px-1 py-2 text-center', d === view.today && 'text-primary')}>
-                      <abbr title={weekdayName(isoDay(d))} className="no-underline">{weekdayShortName(isoDay(d))}</abbr> {dm(d)}</th>)}
+                      <abbr title={weekdayName(isoDay(d))} className="no-underline">{weekdayShortName(isoDay(d))}</abbr> {dm(d)}
+                      {calDay(d) && <span className={cx('block font-normal', calDay(d)!.dayType === 'HOLIDAY' ? 'text-danger' : 'text-success')} title={calDay(d)!.dayName}>
+                        {calendarDayShort(calDay(d)!)}</span>}</th>)}
                     <th scope="col" className="px-2 py-2 text-right">Tổng</th>
                   </tr>
                 </thead>

@@ -944,7 +944,7 @@ Quy tắc đồng bộ: phòng ban khớp theo `ref` (phòng ban cùng mã chưa
 | Phương thức | Đường dẫn | Ghi chú |
 |---|---|---|
 | GET | `?includeInactive=` , `/domains` | |
-| POST / PUT | ``, `/{id}` | `{agentId?, domain?, toolCode?, maxLevel OBSERVE/RECOMMEND/PROPOSE/EXECUTE, note, rowVersion}`; trùng → 409 |
+| POST / PUT | (gốc), `/{id}` | `{agentId?, domain?, toolCode?, maxLevel OBSERVE/RECOMMEND/PROPOSE/EXECUTE, note, rowVersion}`; trùng → 409 |
 | POST | `/{id}/deactivate` | `{rowVersion}` |
 | GET | `/effective?agentId&toolCode` | `{level, agentLevel, cappedBy[]}` |
 
@@ -1075,6 +1075,18 @@ Phiên bản kế hoạch được lưu bằng API WBS có sẵn `POST /api/proj
 | POST | `/time/sheets/{id}/reopen` | `prj.time.manage`, không phải chính chủ (403); lý do ≥ 5 ký tự, `rowVersion` |
 | GET | `/time/entries?projectId&userId&from&to` | giờ của mình + `prj.time.view` theo phạm vi |
 | POST / PUT / DELETE | `/time/entries[/{id}]` | `prj.time.log`, chính chủ, bảng còn sửa được; 409 `ENTRY_EXISTS`, 422 `DAY_OVER_24` / `TIMESHEET_SUBMITTED` / `TIMESHEET_LOCKED` |
+
+#### Lịch làm việc doanh nghiệp (V092; tiền tố `/api/work/calendar-days`)
+| Phương thức | Đường dẫn | Quyền / ghi chú |
+|---|---|---|
+| GET | `?year=` | `prj.task.view`; ngày của năm, năng lực mặc định, `canManage` |
+| GET | `/range?from&to` | `prj.task.view`; tối đa 1.100 ngày |
+| POST / PUT | (gốc), `/{id}` | `prj.task.config`; 409 `DAY_EXISTS`; PUT cần `rowVersion` (409 `CONCURRENCY_CONFLICT`) |
+| DELETE | `/{id}?rowVersion=` | `prj.task.config` |
+| POST | `/copy` `{fromYear, toYear, ids?}` | `prj.task.config`; bỏ qua 29/02 và ngày đã có |
+| POST | `/import` (multipart `file`, `apply`) | `prj.task.config`; .xlsx/.csv ≤ 2 MB, ≤ 500 dòng; `apply=false` chỉ xem trước |
+
+`/workload` trả thêm `calendarDays`, kỳ có `capacityHours`, `holidays`; `/calendar` trả `calendarDays`; `/time/week`, `/time/sheets/{id}` trả `dayCapacity`, `calendarDays`. Lịch lặp có `holidayPolicy` (`KEEP`/`SHIFT`/`SKIP`), chi tiết có `plan`, lần lặp có `taskDate`.
 
 Loại chứng từ workflow mới `TIMESHEET` (liên kết `/timesheets/{id}`); duyệt/từ chối/trả về dùng `/api/workflow/tasks/{id}/act`, rút lại dùng `/api/workflow/instances/{id}/cancel`.
 

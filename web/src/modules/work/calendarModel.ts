@@ -96,3 +96,13 @@ export function parseHours(s: string): { ok: true; hours: number | null } | { ok
 }
 
 export const hoursText = (h: number) => (Math.round(h * 100) / 100).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
+
+/** V092 – short text of a working-calendar day: "Nghỉ: name", "Nghỉ một phần (4 giờ làm): name", "Làm bù: name". */
+export function calendarDayText(d: { dayType: 'HOLIDAY' | 'WORKDAY'; dayName: string; hours: number }): string {
+  if (d.dayType === 'WORKDAY') return `Làm bù: ${d.dayName}`;
+  return d.hours > 0 ? `Nghỉ một phần (${hoursText(d.hours)} giờ làm): ${d.dayName}` : `Nghỉ: ${d.dayName}`;
+}
+
+/** V092 – the badge text of a calendar day in a grid header. */
+export const calendarDayShort = (d: { dayType: 'HOLIDAY' | 'WORKDAY'; hours: number }) =>
+  d.dayType === 'WORKDAY' ? 'Làm bù' : d.hours > 0 ? 'Nghỉ một phần' : 'Nghỉ';

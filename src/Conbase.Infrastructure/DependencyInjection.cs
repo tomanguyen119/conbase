@@ -113,6 +113,7 @@ public static class DependencyInjection
         services.AddScoped<Conbase.Application.Work.ITimesheetRepository, TimesheetRepository>();
         // Work Management phase 4: task templates + recurring tasks (V087)
         services.AddScoped<Conbase.Application.Work.ITaskTemplateRepository, TaskTemplateRepository>();
+        services.AddScoped<Conbase.Application.Work.IWorkCalendarRepository, WorkCalendarRepository>(); // tenant working calendar (V092)
         services.AddScoped<Conbase.Application.Security.IExportSecurityRepository, ExportSecurityRepository>(); // Export Security Pipeline (V091)
         services.AddScoped<IDocumentRepository, DocumentRepository>();
         services.AddScoped<IProjectRepository, ProjectRepository>();

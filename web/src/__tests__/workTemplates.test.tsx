@@ -59,7 +59,7 @@ describe('template editor helpers', () => {
   it('validates the recurring rule form', () => {
     const f = {
       project: { id: 1, label: 'P' }, templateId: '2', ruleName: 'Họp tuần', assignee: { id: null, label: null }, frequency: 'WEEKLY' as const,
-      intervalCount: '1', weekDays: 0, monthDay: '1', startDate: '2026-12-01', endDate: '2026-11-01', maxOccurrences: '0', leadDays: '7',
+      intervalCount: '1', weekDays: 0, monthDay: '1', startDate: '2026-12-01', endDate: '2026-11-01', maxOccurrences: '0', leadDays: '7', holidayPolicy: 'KEEP' as const,
     };
     const e = ruleProblems(f, true, '2026-12-18');
     expect(Object.keys(e).sort()).toEqual(['endDate', 'maxOccurrences', 'startDate', 'weekDays']);
@@ -118,7 +118,7 @@ describe('template screens', () => {
       id: 1, projectId: 3, projectCode: 'DA-01', projectName: 'Nhà xưởng', templateId: 4, templateName: 'Nghiệm thu', templateActive: true, ruleName: 'Kiểm tra an toàn',
       assigneeUserId: null, assigneeName: null, frequency: 'WEEKLY', intervalCount: 1, weekDays: 1, monthDay: null, startDate: '2026-12-21', endDate: null,
       maxOccurrences: null, leadDays: 7, status: 'PAUSED', generatedCount: 2, lastOccurrenceDate: null, lastRunAt: null, lastRunNote: 'Dự án đang tạm dừng',
-      createdByName: 'A', createdAt: '', rowVersion: 'rv', nextOccurrence: null,
+      createdByName: 'A', createdAt: '', rowVersion: 'rv', nextOccurrence: null, holidayPolicy: 'KEEP',
     };
     vi.spyOn(workTemplatesApi, 'rules').mockResolvedValue([r]);
     mount(<RecurrenceView canManage={false} onOpen={() => {}} />);

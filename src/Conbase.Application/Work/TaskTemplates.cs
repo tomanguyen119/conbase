@@ -61,24 +61,29 @@ public sealed record TaskTreeRow(long Id, long? ParentTaskId, string Title, stri
 public sealed record TaskRecurrenceDto(long Id, long ProjectId, string ProjectCode, string ProjectName, long TemplateId, string TemplateName,
     bool TemplateActive, string RuleName, long? AssigneeUserId, string? AssigneeName, string Frequency, int IntervalCount, int? WeekDays, int? MonthDay,
     DateOnly StartDate, DateOnly? EndDate, int? MaxOccurrences, int LeadDays, string Status, int GeneratedCount, DateOnly? LastOccurrenceDate,
-    DateTime? LastRunAt, string? LastRunNote, string? CreatedByName, DateTime CreatedAt, string RowVersion)
+    DateTime? LastRunAt, string? LastRunNote, string? CreatedByName, DateTime CreatedAt, string RowVersion, string HolidayPolicy)
 {
     /// <summary>The next date the rule would create (null when it has ended); filled by the service.</summary>
     public DateOnly? NextOccurrence { get; init; }
 }
 
 public sealed record TaskRecurrenceInput(long ProjectId, long TemplateId, string RuleName, long? AssigneeUserId, string Frequency, int IntervalCount,
-    int? WeekDays, int? MonthDay, DateOnly StartDate, DateOnly? EndDate, int? MaxOccurrences, int LeadDays, string? RowVersion = null);
+    int? WeekDays, int? MonthDay, DateOnly StartDate, DateOnly? EndDate, int? MaxOccurrences, int LeadDays, string? RowVersion = null,
+    string? HolidayPolicy = null);
 
 public sealed record TaskRecurrenceStatusInput(string? RowVersion);
 
-public sealed record TaskOccurrenceDto(DateOnly OccurrenceDate, int TaskCount, DateTime CreatedAt, long? FirstTaskId, string? FirstTaskNo);
-public sealed record TaskRecurrenceDetail(TaskRecurrenceDto Rule, IReadOnlyList<TaskOccurrenceDto> Occurrences, IReadOnlyList<DateOnly> Upcoming);
+/// <summary>An occurrence created; <see cref="TaskDate"/> = the date its tasks were created for when the holiday policy shifted it (V092).</summary>
+public sealed record TaskOccurrenceDto(DateOnly OccurrenceDate, int TaskCount, DateTime CreatedAt, long? FirstTaskId, string? FirstTaskNo, DateOnly? TaskDate);
+/// <summary><see cref="Upcoming"/>: the next scheduled dates that will create tasks; <see cref="Plan"/>: the next scheduled dates resolved against the
+/// working calendar (shifted / skipped, with the reason).</summary>
+public sealed record TaskRecurrenceDetail(TaskRecurrenceDto Rule, IReadOnlyList<TaskOccurrenceDto> Occurrences, IReadOnlyList<DateOnly> Upcoming,
+    IReadOnlyList<RecurrencePlanDay> Plan);
 
 /// <summary>What the generator needs of a rule, read under an update lock (column order = constructor).</summary>
 public sealed record RecurrenceRunRow(long Id, long TenantId, long CompanyId, long ProjectId, long TemplateId, string RuleName, long? AssigneeUserId,
     string Frequency, int IntervalCount, int? WeekDays, int? MonthDay, DateOnly StartDate, DateOnly? EndDate, int? MaxOccurrences, int LeadDays,
-    string Status, long? CreatedBy, long? UpdatedBy);
+    string Status, long? CreatedBy, long? UpdatedBy, string HolidayPolicy);
 
 // ---- recurrence date maths ---------------------------------------------------------------------------------------------------------------
 
@@ -153,15 +158,27 @@ public static class RecurrenceMath
     /// The dates one generator run must create: from today (missed past dates are never created afterwards) up to today + lead days, at most
     /// <paramref name="remaining"/> of them (MaxOccurrences − occurrences already created; null = no limit) and at most <see cref="TemplateValues.MaxPerRun"/>.
     /// </summary>
-    public static IReadOnlyList<DateOnly> DueDates(Rule r, DateOnly today, int leadDays, int? remaining)
+    public static IReadOnlyList<DateOnly> DueDates(Rule r, DateOnly today, int leadDays, int? remaining) =>
+        DuePlan(r, today, leadDays, remaining, WorkCalendarValues.Keep, null).Select(p => p.Scheduled).ToList();
+
+    /// <summary>
+    /// <see cref="DueDates(Rule, DateOnly, int, int?)"/> resolved with the rule's holiday policy (V092): skipped dates are left out before the count
+    /// is applied (a skipped day is not an occurrence); a shifted date keeps its scheduled date as the idempotency key and carries the task date.
+    /// </summary>
+    public static IReadOnlyList<RecurrencePlanDay> DuePlan(Rule r, DateOnly today, int leadDays, int? remaining, string? policy, WorkCalendar? calendar)
     {
         if (remaining is <= 0) return [];
         var take = Math.Min(remaining ?? int.MaxValue, TemplateValues.MaxPerRun);
-        return Between(r, today, today.AddDays(Math.Clamp(leadDays, 0, 60))).Take(take).ToList();
+        return Between(r, today, today.AddDays(Math.Clamp(leadDays, 0, 60)))
+            .Select(d => HolidayPolicy.Resolve(d, policy, calendar)).Where(p => !p.Skipped).Take(take).ToList();
     }
 
     /// <summary>The next <paramref name="count"/> dates on or after <paramref name="from"/> (for the screen), searching at most 3 years ahead.</summary>
     public static IReadOnlyList<DateOnly> Upcoming(Rule r, DateOnly from, int count) => Between(r, from, from.AddYears(3)).Take(count).ToList();
+
+    /// <summary>The next <paramref name="count"/> scheduled dates resolved against the calendar (skipped ones included, marked).</summary>
+    public static IReadOnlyList<RecurrencePlanDay> Plan(Rule r, DateOnly from, int count, string? policy, WorkCalendar? calendar) =>
+        Between(r, from, from.AddYears(3)).Take(count).Select(d => HolidayPolicy.Resolve(d, policy, calendar)).ToList();
 }
 
 // ---- repository --------------------------------------------------------------------------------------------------------------------------
@@ -195,7 +212,7 @@ public interface ITaskTemplateRepository
     Task<RecurrenceRunRow?> LockRuleAsync(long tenantId, long companyId, long id);
     Task<int> OccurrenceCountAsync(long ruleId);
     /// <summary>Records the occurrence (the idempotency key); null when it already exists.</summary>
-    Task<long?> TryInsertOccurrenceAsync(long tenantId, long ruleId, DateOnly date);
+    Task<long?> TryInsertOccurrenceAsync(long tenantId, long ruleId, DateOnly date, DateOnly? taskDate = null);
     Task SetOccurrenceTaskCountAsync(long occurrenceId, int count);
     Task MarkRunAsync(long ruleId, string status, string? note, DateTime runAt);
 }
@@ -460,7 +477,7 @@ public sealed class TaskTemplateService(ITaskTemplateRepository repo, IWorkTaskR
 /// the rule row is locked while it runs – a rerun, a second instance or a crash part-way can never create an occurrence twice.
 /// </summary>
 public sealed class TaskRecurrenceService(ITaskTemplateRepository repo, TaskTemplateService templates, IConstructionRepository projects,
-    ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit, IClock clock, SystemActor system)
+    ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit, IClock clock, SystemActor system, WorkCalendarService calendars)
 {
     private static readonly string[] OpenProject = [ProjectStatus.Planning, ProjectStatus.Active];
     private const string Conflict = "Lịch lặp vừa được người khác cập nhật. Tải lại rồi thử lại.";
@@ -475,10 +492,15 @@ public sealed class TaskRecurrenceService(ITaskTemplateRepository repo, TaskTemp
         return r.LastOccurrenceDate is { } last && last >= from ? last.AddDays(1) : from;
     }
 
-    private TaskRecurrenceDto WithNext(TaskRecurrenceDto r) => r with
+    /// <summary>The working calendar of the caller's company over the whole horizon the screens look at (3 years of dates + a year to shift).</summary>
+    private Task<WorkCalendar> ScreenCalendarAsync() => calendars.LoadAsync(me.TenantId, me.CompanyId, clock.Today, clock.Today.AddYears(4));
+
+    /// <summary>Next scheduled date that creates tasks (a date the SKIP policy drops is not "next").</summary>
+    private TaskRecurrenceDto WithNext(TaskRecurrenceDto r, WorkCalendar calendar) => r with
     {
         NextOccurrence = r.Status == TemplateValues.Ended || r.MaxOccurrences is { } m && r.GeneratedCount >= m ? null
-            : RecurrenceMath.Upcoming(Math0(r), NextFrom(r), 1).Cast<DateOnly?>().FirstOrDefault(),
+            : RecurrenceMath.Between(Math0(r), NextFrom(r), NextFrom(r).AddYears(3))
+                .Where(d => !HolidayPolicy.Resolve(d, r.HolidayPolicy, calendar).Skipped).Take(1).Cast<DateOnly?>().FirstOrDefault(),
     };
 
     public async Task<IReadOnlyList<TaskRecurrenceDto>> ListAsync(long? projectId)
@@ -486,7 +508,9 @@ public sealed class TaskRecurrenceService(ITaskTemplateRepository repo, TaskTemp
         await authz.EnsurePermissionAsync(Permissions.WorkTask.View);
         if (projectId is { } pid) await authz.EnsureProjectAccessAsync(pid, Permissions.WorkTask.View);
         var scope = await authz.GetProjectScopeAsync(Permissions.WorkTask.View);
-        return (await repo.RulesAsync(me.TenantId, me.CompanyId, projectId, scope, me.UserId)).Select(WithNext).ToList();
+        var rules = await repo.RulesAsync(me.TenantId, me.CompanyId, projectId, scope, me.UserId);
+        var calendar = await ScreenCalendarAsync();
+        return rules.Select(r => WithNext(r, calendar)).ToList();
     }
 
     private async Task<TaskRecurrenceDto> RuleAsync(long id, string permission)
@@ -505,10 +529,21 @@ public sealed class TaskRecurrenceService(ITaskTemplateRepository repo, TaskTemp
 
     private async Task<TaskRecurrenceDetail> DetailAsync(TaskRecurrenceDto r)
     {
-        r = WithNext(r);
-        var upcoming = r.NextOccurrence is null ? [] : RecurrenceMath.Upcoming(Math0(r), r.NextOccurrence.Value, 5)
-            .Take(r.MaxOccurrences is { } m ? Math.Max(0, m - r.GeneratedCount) : 5).ToList();
-        return new TaskRecurrenceDetail(r, await repo.OccurrencesAsync(r.Id, 50), upcoming);
+        var calendar = await ScreenCalendarAsync();
+        r = WithNext(r, calendar);
+        var left = r.MaxOccurrences is { } m ? Math.Max(0, m - r.GeneratedCount) : 5;
+        var plan = r.NextOccurrence is null ? [] : RecurrenceMath.Plan(Math0(r), NextFrom(r), 12, r.HolidayPolicy, calendar);
+        // the plan stops where the count runs out: skipped dates do not count
+        var shown = new List<RecurrencePlanDay>();
+        var kept = 0;
+        foreach (var p in plan)
+        {
+            if (shown.Count >= 5 || kept >= left) break;
+            shown.Add(p);
+            if (!p.Skipped) kept++;
+        }
+        var upcoming = shown.Where(p => !p.Skipped).Select(p => p.Scheduled).ToList();
+        return new TaskRecurrenceDetail(r, await repo.OccurrencesAsync(r.Id, 50), upcoming, shown);
     }
 
     private async Task<TaskRecurrenceInput> ValidateAsync(TaskRecurrenceInput i, TaskRecurrenceDto? current)
@@ -543,7 +578,10 @@ public sealed class TaskRecurrenceService(ITaskTemplateRepository repo, TaskTemp
         var t = await repo.HeadAsync(me.TenantId, i.TemplateId) ?? throw ValidationException.For("templateId", "Mẫu công việc không tồn tại.");
         if (!t.IsActive) throw ValidationException.For("templateId", "Mẫu công việc đã ngừng sử dụng.");
         if ((await repo.ItemsAsync(t.Id)).Count == 0) throw ValidationException.For("templateId", "Mẫu công việc không có công việc nào.");
-        var clean = i with { RuleName = name, Frequency = freq, WeekDays = week, MonthDay = day };
+        var policy = (i.HolidayPolicy ?? current?.HolidayPolicy ?? WorkCalendarValues.Keep).Trim().ToUpperInvariant();
+        if (!WorkCalendarValues.Policies.Contains(policy))
+            throw ValidationException.For("holidayPolicy", "Khi rơi vào ngày nghỉ: chọn giữ nguyên, dời sang ngày làm việc kế tiếp hoặc bỏ qua.");
+        var clean = i with { RuleName = name, Frequency = freq, WeekDays = week, MonthDay = day, HolidayPolicy = policy };
         if (!RecurrenceMath.Between(new RecurrenceMath.Rule(freq, clean.IntervalCount, week, day, clean.StartDate, clean.EndDate), clean.StartDate,
                 clean.EndDate ?? clean.StartDate.AddYears(3)).Any())
             throw ValidationException.For("endDate", "Lịch lặp không có ngày nào trong khoảng đã chọn.");
@@ -665,18 +703,32 @@ public sealed class TaskRecurrenceService(ITaskTemplateRepository repo, TaskTemp
             long? assignee = r.AssigneeUserId is { } a && await projects.InternalUserAsync(r.TenantId, a) ? a : null;
             var note = r.AssigneeUserId is not null && assignee is null ? "Người thực hiện không còn hiệu lực – công việc được tạo không có người thực hiện." : null;
             var created = 0;
-            foreach (var date in RecurrenceMath.DueDates(rule, today, r.LeadDays, r.MaxOccurrences is { } m2 ? m2 - done : null))
+            // the working calendar of the rule's company (V092); KEEP never looks at it
+            var calendar = r.HolidayPolicy == WorkCalendarValues.Keep ? null
+                : await calendars.LoadAsync(r.TenantId, r.CompanyId, today, today.AddDays(r.LeadDays + 400));
+            if (calendar is not null)
             {
-                var occ = await repo.TryInsertOccurrenceAsync(r.TenantId, r.Id, date);
+                var skipped = RecurrenceMath.Between(rule, today, today.AddDays(Math.Clamp(r.LeadDays, 0, 60)))
+                    .Select(d => HolidayPolicy.Resolve(d, r.HolidayPolicy, calendar)).Where(p => p.Skipped).Take(3)
+                    .Select(p => $"{p.Scheduled:dd/MM/yyyy} ({p.Reason})").ToList();
+                if (skipped.Count > 0) note = (note is null ? "" : note + " ") + "Bỏ qua ngày nghỉ: " + string.Join(", ", skipped) + ".";
+            }
+            foreach (var plan in RecurrenceMath.DuePlan(rule, today, r.LeadDays, r.MaxOccurrences is { } m2 ? m2 - done : null, r.HolidayPolicy, calendar))
+            {
+                var date = plan.Scheduled;
+                var taskDate = plan.TaskDate ?? date;
+                // the idempotency key stays the scheduled date: a shifted occurrence is never created a second time, even if the calendar changes
+                var occ = await repo.TryInsertOccurrenceAsync(r.TenantId, r.Id, date, taskDate != date ? taskDate : null);
                 if (occ is null) continue; // already generated (rerun / other instance): never twice
-                var tasks = await templates.MaterializeAsync(t!.Id, rows, r.ProjectId, date, assignee, actor, occ, notifySelf: true);
+                var tasks = await templates.MaterializeAsync(t!.Id, rows, r.ProjectId, taskDate, assignee, actor, occ, notifySelf: true);
                 await repo.SetOccurrenceTaskCountAsync(occ.Value, tasks.Count);
-                await audit.WriteAsync("GENERATE", TemplateValues.RuleEntity, r.Id, null, new { date, occurrenceId = occ, taskIds = tasks.Select(x => x.Id) });
+                await audit.WriteAsync("GENERATE", TemplateValues.RuleEntity, r.Id, null,
+                    new { date, taskDate, plan.Reason, occurrenceId = occ, taskIds = tasks.Select(x => x.Id) });
                 created += tasks.Count;
             }
             var after = await repo.OccurrenceCountAsync(r.Id);
             var finished = r.MaxOccurrences is { } m3 && after >= m3 || r.EndDate is { } e3 && e3 <= today.AddDays(r.LeadDays);
-            await repo.MarkRunAsync(r.Id, finished ? TemplateValues.Ended : r.Status, note, now);
+            await repo.MarkRunAsync(r.Id, finished ? TemplateValues.Ended : r.Status, note is { Length: > 300 } ? note[..299] + "…" : note, now);
             return created;
         });
     }

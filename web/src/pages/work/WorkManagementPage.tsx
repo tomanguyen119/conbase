@@ -19,6 +19,7 @@ import { TaskBoardView } from '../../modules/work/TaskBoardView';
 import { TaskDetailDialog } from '../../modules/work/TaskDetailDialog';
 import { TaskFormDialog } from '../../modules/work/TaskFormDialog';
 import { WorkflowSettings } from '../../modules/work/WorkflowSettings';
+import { WorkCalendarSettings } from '../../modules/work/WorkCalendarSettings'; // V092: tenant working calendar
 import { ProjectAiView } from '../../modules/work/WorkAiPanels';
 // V086 Work Management phase 3: calendar, workload, timesheet
 import { CalendarView } from '../../modules/work/CalendarView';
@@ -186,7 +187,7 @@ export function WorkManagementPage() {
         {view === 'timesheet' && canTime && <TimesheetView />}
         {view === 'templates' && <TemplatesView canConfig={canConfig} onOpen={open} />}
         {view === 'recurring' && <RecurrenceView canManage={canManage} onOpen={open} />}
-        {view === 'settings' && canConfig && <WorkflowSettings />}
+        {view === 'settings' && canConfig && <><WorkflowSettings /><WorkCalendarSettings /></>}
       </div>
       <TaskDetailDialog taskId={taskId} onClose={close} />
       <TaskFormDialog open={creating} onClose={() => setCreating(false)} projectId={Number(sp.get('project')) || null} onSaved={t => open(t.task.id)} />

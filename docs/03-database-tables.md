@@ -3617,6 +3617,17 @@ Report Studio: view mới `rpt.vw_TaskStatusChange` (nguồn `TASK_FLOW`), `rpt.
 
 Rollback: `database/rollback/V087__work_management_templates.down.sql` – **từ chối** (THROW 50087, không đổi gì) khi đã có mẫu/lịch/lần lặp/công việc tạo từ mẫu, hoặc báo cáo/dashboard/mẫu Excel/công thức tenant/chính sách trường dùng chỉ số, chiều, nguồn của V087; nếu không thì gỡ toàn bộ và khôi phục `rpt.vw_ProjectTask` của V084.
 
+### Quản lý công việc – lịch làm việc doanh nghiệp (V092)
+- `prj.TaskRecurrence`: thêm `HolidayPolicy` (`KEEP`/`SHIFT`/`SKIP`, mặc định `KEEP`, CHECK). `prj.TaskRecurrenceOccurrence`: thêm `TaskDate` (ngày thực tạo việc khi dời; NULL = đúng ngày lặp).
+
+| Bảng | Nội dung | Khóa / ràng buộc |
+|---|---|---|
+| `prj.WorkCalendarDay` | Ngày nghỉ lễ (`HOLIDAY`, có thể nửa ngày qua `WorkingHours`) và ngày làm bù (`WORKDAY`) của doanh nghiệp; `CompanyId` NULL = cả doanh nghiệp, có giá trị = chỉ công ty đó (thay dòng doanh nghiệp cùng ngày); tên ngày, ghi chú, `RowVersion` | UX (TenantId, ScopeCompanyId = ISNULL(CompanyId,0), CalendarDate); CHECK loại, năm 2000–2100, giờ bước 0,25, ngày nghỉ < 24 giờ |
+
+Không nạp sẵn ngày lễ. 1 bảng mới.
+
+Rollback: `database/rollback/V092__work_calendar.down.sql` – **từ chối** (THROW 50092, không đổi gì) khi đã có ngày trong lịch, lịch lặp không phải `KEEP` hoặc lần lặp có `TaskDate`; nếu không thì xóa bảng và hai cột. Đã thử trên bản sao (chạy lại up → down bị chặn → down → down lặp lại → up lại).
+
 ### Quản lý công việc – Trợ lý AI (V088)
 - `ai.Setting.WorkAssistEnabled bit NULL` – công tắc theo doanh nghiệp (NULL = theo cấu hình AI chung, 1 = bật, 0 = tắt).
 

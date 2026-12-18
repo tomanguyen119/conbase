@@ -6,26 +6,26 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ProjectPicker, UserPicker } from '../../components/EntityPicker';
 import { HttpError } from '../../services/http';
 import { workTemplatesApi } from '../../services/workTemplatesApi';
-import type { RecurrenceFrequency, TaskRecurrenceDto, TaskRecurrenceInput } from '../../types/workTemplates';
+import type { HolidayPolicy, RecurrenceFrequency, TaskRecurrenceDto, TaskRecurrenceInput } from '../../types/workTemplates';
 import { fmtDate, fmtDateTime, fmtNumber } from '../../utils/format';
-import { describe, frequencyLabel, statusLabel, upcoming, vnToday, weekDays } from './recurrence';
+import { describe, frequencyLabel, holidayPolicyLabel, statusLabel, upcoming, vnToday, weekDays } from './recurrence';
 
 const errText = (e: unknown) => (e instanceof HttpError ? e.message : String(e));
 type Pick = { id: number | null; label: string | null };
 
 interface Form {
   project: Pick; templateId: string; ruleName: string; assignee: Pick; frequency: RecurrenceFrequency; intervalCount: string; weekDays: number;
-  monthDay: string; startDate: string; endDate: string; maxOccurrences: string; leadDays: string;
+  monthDay: string; startDate: string; endDate: string; maxOccurrences: string; leadDays: string; holidayPolicy: HolidayPolicy;
 }
 const emptyForm = (projectId: number | null, projectLabel: string | null): Form => ({
   project: { id: projectId, label: projectLabel }, templateId: '', ruleName: '', assignee: { id: null, label: null }, frequency: 'WEEKLY', intervalCount: '1',
-  weekDays: 1, monthDay: '1', startDate: vnToday(), endDate: '', maxOccurrences: '', leadDays: '7',
+  weekDays: 1, monthDay: '1', startDate: vnToday(), endDate: '', maxOccurrences: '', leadDays: '7', holidayPolicy: 'KEEP',
 });
 const formOf = (r: TaskRecurrenceDto): Form => ({
   project: { id: r.projectId, label: `${r.projectCode} – ${r.projectName}` }, templateId: String(r.templateId), ruleName: r.ruleName,
   assignee: { id: r.assigneeUserId, label: r.assigneeName }, frequency: r.frequency, intervalCount: String(r.intervalCount), weekDays: r.weekDays ?? 1,
   monthDay: String(r.monthDay ?? 1), startDate: r.startDate, endDate: r.endDate ?? '', maxOccurrences: r.maxOccurrences != null ? String(r.maxOccurrences) : '',
-  leadDays: String(r.leadDays),
+  leadDays: String(r.leadDays), holidayPolicy: r.holidayPolicy ?? 'KEEP',
 });
 const int = (s: string) => (s.trim() === '' ? null : Number(s));
 
@@ -71,6 +71,7 @@ function RuleDialog({ open, onClose, rule, projectId, projectLabel, onSaved }: {
     const input: TaskRecurrenceInput = {
       projectId: f.project.id!, templateId: Number(f.templateId), ruleName: f.ruleName.trim(), assigneeUserId: f.assignee.id, ...shape,
       intervalCount: int(f.intervalCount)!, maxOccurrences: int(f.maxOccurrences), leadDays: int(f.leadDays)!, rowVersion: rule?.rowVersion ?? null,
+      holidayPolicy: f.holidayPolicy,
     };
     setBusy(true); setErr(undefined);
     try {
@@ -134,10 +135,17 @@ function RuleDialog({ open, onClose, rule, projectId, projectLabel, onSaved }: {
           <Field label="Tạo trước (ngày)" required error={errors.leadDays} hint="Công việc được tạo sẵn trước ngày lặp bấy nhiêu ngày (0–60).">
             <Input inputMode="numeric" value={f.leadDays} onChange={e => set('leadDays', e.target.value)} />
           </Field>
+          <Field label="Nếu rơi vào ngày nghỉ" className="sm:col-span-2"
+            hint="Ngày nghỉ = ngày nghỉ lễ / nghỉ của doanh nghiệp và ngày không làm việc trong tuần theo Lịch làm việc. Ngày nghỉ một phần vẫn là ngày làm việc. Mỗi lần lặp vẫn chỉ được tạo một lần.">
+            <Select value={f.holidayPolicy} onChange={e => set('holidayPolicy', e.target.value as HolidayPolicy)}>
+              {(Object.keys(holidayPolicyLabel) as HolidayPolicy[]).map(k => <option key={k} value={k}>{holidayPolicyLabel[k]}</option>)}
+            </Select>
+          </Field>
         </div>
         <section aria-label="Xem trước các lần lặp" className="rounded-lg border border-line p-3 text-sm">
           <p className="font-medium">{ok ? describe({ ...shape, monthDay: shape.monthDay }) : 'Nhập đủ thông tin để xem trước.'}</p>
-          {ok && (preview.length ? <p className="mt-1 text-ink-muted">5 lần tới: {preview.map(fmtDate).join(' · ')}</p> : <p className="mt-1 text-ink-muted">Không còn lần lặp nào trong khoảng thời gian đã chọn.</p>)}
+          {ok && (preview.length ? <p className="mt-1 text-ink-muted">5 lần tới (theo lịch, chưa xét ngày nghỉ): {preview.map(fmtDate).join(' · ')}</p> : <p className="mt-1 text-ink-muted">Không còn lần lặp nào trong khoảng thời gian đã chọn.</p>)}
+          {ok && f.holidayPolicy !== 'KEEP' && <p className="mt-1 text-ink-muted">Sau khi lưu, phần Chi tiết cho thấy ngày nào được dời hoặc bỏ qua theo Lịch làm việc.</p>}
         </section>
       </div>
     </Modal>
@@ -160,21 +168,33 @@ function RuleDetail({ id, onClose, onOpen }: { id: number | null; onClose: () =>
             <div><dt className="text-ink-muted">Đã tạo</dt><dd>{fmtNumber(d.rule.generatedCount)}{d.rule.maxOccurrences ? ` / ${fmtNumber(d.rule.maxOccurrences)}` : ''} lần</dd></div>
             <div><dt className="text-ink-muted">Kết thúc</dt><dd>{d.rule.endDate ? fmtDate(d.rule.endDate) : 'Không giới hạn'}</dd></div>
             <div><dt className="text-ink-muted">Lần chạy gần nhất</dt><dd>{fmtDateTime(d.rule.lastRunAt)}</dd></div>
+            <div><dt className="text-ink-muted">Rơi vào ngày nghỉ</dt><dd>{holidayPolicyLabel[d.rule.holidayPolicy ?? 'KEEP']}</dd></div>
           </dl>
           <section>
             <h3 className="mb-1 font-semibold">Sắp tới</h3>
-            {d.upcoming.length ? <p>{d.upcoming.map(fmtDate).join(' · ')}</p> : <p className="text-ink-muted">Không còn lần lặp sắp tới.</p>}
+            {(d.plan ?? []).length === 0 ? <p className="text-ink-muted">Không còn lần lặp sắp tới.</p> : (
+              <ul className="space-y-0.5">
+                {d.plan.map(p => (
+                  <li key={p.scheduled}>{fmtDate(p.scheduled)}
+                    {p.skipped ? <span className="text-ink-muted"> – bỏ qua ({p.reason})</span>
+                      : p.taskDate && p.taskDate !== p.scheduled ? <span> → dời sang <span className="font-medium">{fmtDate(p.taskDate)}</span> <span className="text-ink-muted">({p.reason})</span></span>
+                        : p.reason ? <span className="text-ink-muted"> – giữ nguyên ({p.reason})</span> : null}
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
           <section>
             <h3 className="mb-1 font-semibold">Đã tạo ({d.occurrences.length})</h3>
             {d.occurrences.length === 0 ? <p className="text-ink-muted">Chưa có lần lặp nào được tạo.</p> : (
               <table className="w-full">
                 <caption className="sr-only">Các lần lặp đã tạo công việc</caption>
-                <thead><tr className="text-left text-ink-muted"><th className="py-1 font-medium">Ngày lặp</th><th className="py-1 font-medium">Số việc</th><th className="py-1 font-medium">Công việc</th></tr></thead>
+                <thead><tr className="text-left text-ink-muted"><th className="py-1 font-medium">Ngày lặp</th><th className="py-1 font-medium">Tạo cho ngày</th><th className="py-1 font-medium">Số việc</th><th className="py-1 font-medium">Công việc</th></tr></thead>
                 <tbody>
                   {d.occurrences.map(o => (
                     <tr key={o.occurrenceDate} className="border-t border-line">
                       <td className="py-1">{fmtDate(o.occurrenceDate)}</td>
+                      <td className="py-1">{o.taskDate ? <>{fmtDate(o.taskDate)} <span className="text-ink-muted">(đã dời)</span></> : fmtDate(o.occurrenceDate)}</td>
                       <td className="py-1">{fmtNumber(o.taskCount)}</td>
                       <td className="py-1">{o.firstTaskId ? <button type="button" className="text-primary underline" onClick={() => onOpen(o.firstTaskId!)}>{o.firstTaskNo}</button> : '—'}</td>
                     </tr>
@@ -231,6 +251,7 @@ export function RecurrenceView({ canManage, onOpen }: { canManage: boolean; onOp
                   </div>
                   <p className="text-sm">{describe(r)} · từ {fmtDate(r.startDate)}{r.endDate ? ` đến ${fmtDate(r.endDate)}` : ''}</p>
                   <p className="text-xs text-ink-muted">{r.projectCode} – {r.projectName} · Mẫu: {r.templateName} · {r.assigneeName ?? 'Chưa giao'}</p>
+                  {r.holidayPolicy && r.holidayPolicy !== 'KEEP' && <p className="text-xs text-ink-muted">Rơi vào ngày nghỉ: {holidayPolicyLabel[r.holidayPolicy]}</p>}
                   <p className="text-xs text-ink-muted">Đã tạo {fmtNumber(r.generatedCount)} lần{r.status === 'ACTIVE' && r.nextOccurrence ? ` · Lần tới: ${fmtDate(r.nextOccurrence)}` : ''}</p>
                   {r.lastRunNote && <p className="text-xs text-ink"><span className="font-medium">Lưu ý:</span> {r.lastRunNote}</p>}
                   <div className="mt-auto flex flex-wrap gap-2">
