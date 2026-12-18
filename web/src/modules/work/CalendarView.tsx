@@ -121,7 +121,9 @@ function Grid({ from, to, today, anchorMonth, byDay, onPick, onDrop, focused, se
     e.preventDefault();
     if (n < from || n > to) { onOutside(n); return; }
     setFocused(n);
-    requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>(`[data-date="${n}"]`)?.focus());
+    // the day is already in the grid (same range): focus it now; tabIndex catches up on the next render
+    const cell = ref.current?.querySelector<HTMLElement>(`[data-date="${n}"]`);
+    if (cell) cell.focus(); else requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>(`[data-date="${n}"]`)?.focus());
   };
   return (
     <div ref={ref} role="grid" aria-label="Lịch công việc" className="overflow-hidden rounded-card border border-line bg-surface">

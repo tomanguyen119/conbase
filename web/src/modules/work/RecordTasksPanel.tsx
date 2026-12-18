@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ListTodo, Plus } from 'lucide-react';
@@ -22,19 +22,15 @@ import { linkKindLabel } from './TaskLinksTab';
 function FollowUpDialog({ view, draft, open, onClose, onCreated }: {
   view: RecordTasksView; draft: FollowUpDraft; open: boolean; onClose: () => void; onCreated: () => void;
 }) {
+  // The dialog is mounted on each opening (see RecordTasksPanel), so the form starts from the record on its very first render – no empty flash,
+  // and each opening gets its own request id.
   const requestId = useRef(newRequestId());
-  const [title, setTitle] = useState(''); const [description, setDescription] = useState(''); const [priority, setPriority] = useState<TaskPriority>('MEDIUM');
-  const [assignee, setAssignee] = useState<{ id: number | null; label: string | null }>({ id: null, label: null });
-  const [start, setStart] = useState(''); const [due, setDue] = useState(''); const [approval, setApproval] = useState(false);
+  const [title, setTitle] = useState(draft.title); const [description, setDescription] = useState(draft.description ?? '');
+  const [priority, setPriority] = useState<TaskPriority>(draft.priority);
+  const [assignee, setAssignee] = useState<{ id: number | null; label: string | null }>(
+    { id: draft.assigneeUserId, label: draft.assigneeUserId ? 'Người phụ trách bản ghi' : null });
+  const [start, setStart] = useState(''); const [due, setDue] = useState(draft.dueDate ?? ''); const [approval, setApproval] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({}); const [err, setErr] = useState<string>(); const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    requestId.current = newRequestId();
-    setTitle(draft.title); setDescription(draft.description ?? ''); setPriority(draft.priority);
-    setAssignee({ id: draft.assigneeUserId, label: draft.assigneeUserId ? 'Người phụ trách bản ghi' : null });
-    setStart(''); setDue(draft.dueDate ?? ''); setApproval(false); setErrors({}); setErr(undefined);
-  }, [open, draft]);
 
   const save = async () => {
     const problems = taskProblems({ title, startDate: start || null, dueDate: due || null, estimatedHours: null });
@@ -112,7 +108,7 @@ export function RecordTasksPanel({ entityName, entityId, compact = false }: { en
             ))}
           </ul>
           {!v.canCreate && v.createBlockedReason && !compact && <p className="text-xs text-ink-muted">{v.createBlockedReason}</p>}
-          {v.draft && <FollowUpDialog view={v} draft={v.draft} open={creating} onClose={() => setCreating(false)}
+          {v.draft && creating && <FollowUpDialog view={v} draft={v.draft} open onClose={() => setCreating(false)}
             onCreated={() => { void q.refetch(); void qc.invalidateQueries({ queryKey: ['work'] }); }} />}
         </>
       )}

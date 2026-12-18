@@ -131,6 +131,7 @@ const ctxOpts = { locale: 'vi-VN', timezoneId: 'Asia/Ho_Chi_Minh' };
     const cell = grid.locator(`[data-date="${today}"]`);
     await cell.focus();
     await a.keyboard.press('ArrowLeft');
+    await a.waitForFunction(t => (document.activeElement?.getAttribute('data-date') ?? t) < t, today, { timeout: 3000 }).catch(() => {});
     const focusedDate = await a.evaluate(() => document.activeElement?.getAttribute('data-date'));
     assert(focusedDate && focusedDate < today, `arrow key moved focus to the previous day (got ${focusedDate})`);
     await shot(a, 'wt-01-calendar-desktop', true);
