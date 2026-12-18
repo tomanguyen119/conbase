@@ -28,6 +28,7 @@ export const documentType: Record<string, string> = {
   BOQ_MAPPING: 'Liên kết BOQ thương mại – thi công', COST_SETTLEMENT: 'Quyết toán chi phí WBS / dự án',
   ESTIMATE_VERSION: 'Phiên bản dự toán / BOQ', COST_ESTIMATE: 'Dự toán chi phí', BID_FLOOR: 'Giá sàn / ngoại lệ giá sàn gói thầu', BID_DECISION: 'Quyết định dự thầu',
   TIMESHEET: 'Bảng giờ công tuần',
+  EXPORT_REQUEST: 'Yêu cầu xuất tài liệu',
 };
 export const appendixStatus: Record<string, { label: string; tone: Tone }> = {
   DRAFT: { label: 'Nháp', tone: 'neutral' }, PENDING_APPROVAL: { label: 'Chờ duyệt', tone: 'info' }, APPROVED: { label: 'Đã duyệt', tone: 'success' },

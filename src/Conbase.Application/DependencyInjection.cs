@@ -27,7 +27,13 @@ public static class DependencyInjection
         services.AddScoped<Security.WatermarkService>();
         services.AddScoped<Security.IWatermarkService>(sp => sp.GetRequiredService<Security.WatermarkService>());
         services.AddScoped<Security.WatermarkSettingsService>();
-        services.AddScoped<Security.IExportSecurityPipeline, Security.PassThroughExportPipeline>();
+        // Export Security Pipeline (V091): the real pipeline + export control / DLP administration, approvals and signed download links
+        services.AddScoped<Security.ExportSecurityPipeline>();
+        services.AddScoped<Security.IExportSecurityPipeline>(sp => sp.GetRequiredService<Security.ExportSecurityPipeline>());
+        services.AddScoped<Security.ExportActorContext>();
+        services.AddScoped<Security.ExportPolicyService>();
+        services.AddScoped<Security.DownloadTokenService>();
+        services.AddScoped<IWorkflowDocumentHandler, Security.ExportApprovalHandler>();
         services.AddScoped<Identity.SecurityPolicyService>();
         services.AddScoped<Identity.SecurityEvents>();
         services.AddScoped<Identity.SessionIssuer>();

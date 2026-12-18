@@ -10,7 +10,7 @@ public static class ExportModules
 {
     public const string Partner = "PARTNER", Project = "PROJECT", Document = "DOCUMENT", Report = "REPORT", ReportStudio = "REPORT_STUDIO",
         Bim = "BIM", ClientPortal = "CLIENT_PORTAL", SupplierPortal = "SUPPLIER_PORTAL", Construction = "CONSTRUCTION", Estimate = "ESTIMATE",
-        EstimateLibrary = "ESTIMATE_LIBRARY", Finance = "FINANCE", Work = "WORK", Security = "SECURITY";
+        EstimateLibrary = "ESTIMATE_LIBRARY", Finance = "FINANCE", Work = "WORK", Security = "SECURITY"; // SECURITY: V090 logo, V091 export log
 }
 
 public static class ExportDocumentTypes
@@ -19,6 +19,7 @@ public static class ExportDocumentTypes
         StudioReport = "STUDIO_REPORT", StudioScheduledReport = "STUDIO_SCHEDULED_REPORT", IfcModel = "IFC_MODEL", PublishedFile = "PUBLISHED_FILE",
         PortalFile = "PORTAL_FILE", SitePhoto = "SITE_PHOTO", Wbs = "WBS", EstimateReport = "ESTIMATE_REPORT", BoqSheet = "BOQ_SHEET",
         ImportTemplate = "IMPORT_TEMPLATE", Budget = "BUDGET", TaskAttachment = "TASK_ATTACHMENT", WatermarkLogo = "WATERMARK_LOGO";
+    public const string ExportAuditLog = "EXPORT_AUDIT_LOG"; // V091
 }
 
 /// <summary>One kind of file Conbase delivers. SuggestedClassification is only a suggestion for the admin's classification rules: the module
@@ -46,6 +47,8 @@ public static class ExportCatalog
         new(ExportModules.Finance, ExportDocumentTypes.Budget, "Ngân sách dự án", "XLSX", ExportPurposes.Export, DocumentClassifications.Confidential),
         new(ExportModules.Work, ExportDocumentTypes.TaskAttachment, "Tệp đính kèm công việc", "Mọi định dạng cho phép", ExportPurposes.Download, "Theo mức bảo mật của tài liệu"),
         new(ExportModules.Security, ExportDocumentTypes.WatermarkLogo, "Logo watermark (xem trong trang cài đặt)", "PNG, JPG", ExportPurposes.Download, DocumentClassifications.Internal),
+        // V091: the export log (Bảo mật → Lịch sử xuất tài liệu) is itself exported through the pipeline, always classified CONFIDENTIAL
+        new(ExportModules.Security, ExportDocumentTypes.ExportAuditLog, "Lịch sử xuất tài liệu", "XLSX, CSV", ExportPurposes.Export, DocumentClassifications.Confidential),
     ];
 }
 

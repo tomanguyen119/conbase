@@ -264,10 +264,12 @@ public sealed class StepUpGuard(ISecurityRepository repo, ICurrentUser me, ICloc
 /// Every file that leaves the system is recorded as a DATA_EXPORT security event (resource name only, never the data)
 /// and watched for unusual volume.
 /// </summary>
-public sealed class ExportGuard(SecurityPolicyService policies, StepUpGuard stepUp, ICurrentUser me, SecurityEvents events, SecurityDetector detector)
+public sealed class ExportGuard(SecurityPolicyService policies, StepUpGuard stepUp, ICurrentUser me, SecurityEvents events, SecurityDetector detector,
+    Security.ExportActorContext exportContext)
 {
     public async Task EnsureAsync()
     {
+        exportContext.MarkSecurityEventByCaller(); // Export Security Pipeline (V091): this endpoint records DATA_EXPORT itself (RecordAsync)
         var p = await policies.GetAsync(me.TenantId);
         if (p.ExportRequiresStepUp) await stepUp.EnsureAsync();
     }

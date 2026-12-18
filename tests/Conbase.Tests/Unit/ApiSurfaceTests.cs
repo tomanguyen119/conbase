@@ -21,6 +21,8 @@ public class ApiSurfaceTests
         "PublicController.Register",
         // SePay webhook: authenticated by the per-connection API key (SHA-256 hash lookup), rate limited, optional IP allowlist.
         "SePayWebhookController.Receive", "SePayWebhookController.ReceiveSigned",
+        // Signed download link (V091): the short-lived HMAC token bound to one user / tenant / file is the credential; the user's rights are re-checked.
+        "SignedDownloadController.Download",
     ];
 
     private static IEnumerable<Type> Controllers() =>

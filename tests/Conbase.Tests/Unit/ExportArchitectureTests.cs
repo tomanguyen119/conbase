@@ -115,6 +115,8 @@ public class ExportArchitectureTests
             "EstimatesController.Export", "BoqSheetController.Export", "PortalController.Download", "WbsBuilderController.Export",
             "WorkManagementController.AttachmentFile", "BudgetsController.Export", "EstimateLibraryController.Template",
             "WatermarkController.AssetContent", // V090 logo preview (sec.watermark.manage)
+            // Export Security Pipeline (V091): the export log itself, and signed download links (handlers produce through the pipeline)
+            "ExportSecurityController.ExportAudit", "SignedDownloadController.Download",
         ];
         var actual = Actions().Where(m => Unwrap(m.ReturnType) == typeof(ExportActionResult))
             .Select(m => $"{m.DeclaringType!.Name}.{m.Name}").OrderBy(x => x).ToList();

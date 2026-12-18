@@ -203,7 +203,7 @@ public sealed class MfaService(
             throw ValidationException.For(how == "PASSWORD" ? "password" : "code", how == "PASSWORD" ? "Mật khẩu không đúng." : BadCode);
         }
         var until = clock.UtcNow.AddMinutes(options.StepUpMinutes);
-        await repo.SetStepUpAsync(session.SessionId, until);
+        await repo.SetStepUpAsync(session.SessionId, until, how);
         await events.WriteAsync(new SecurityEventEntry("STEP_UP", "SUCCESS", "INFO", me.TenantId, me.UserId, client.Ip, client.UserAgent, SessionId: session.SessionId, Detail: how));
         return until;
     }

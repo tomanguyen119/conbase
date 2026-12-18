@@ -219,6 +219,8 @@ public sealed class Bootstrapper(DatabaseOptions db, SeedOptions seed, IPassword
         ("COST_ESTIMATE", "Phê duyệt dự toán chi phí", DocumentTypes.CostEstimate, "Ban lãnh đạo phê duyệt dự toán"),
         // V086: weekly timesheet; tenants re-design it as a multi-level chain (line manager → department head …) in Quy trình phê duyệt
         ("TIMESHEET", "Phê duyệt bảng giờ công tuần", DocumentTypes.Timesheet, "Ban lãnh đạo phê duyệt bảng giờ công"),
+        // Export Security Pipeline (V091): exports an export policy marks "require approval"
+        ("EXPORT_REQUEST", "Phê duyệt xuất tài liệu", DocumentTypes.ExportRequest, "Ban lãnh đạo phê duyệt xuất tài liệu"),
     ];
 
     private static async Task<long> CreateRoleAsync(SqlConnection conn, SqlTransaction tx, long tenantId, long adminId, string code, string name, string desc,

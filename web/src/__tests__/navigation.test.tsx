@@ -38,7 +38,7 @@ describe('menu structure', () => {
   });
   it('follows the company workflow: Kinh doanh → Thi công → Thư viện dự toán → Phiếu yêu cầu → Mua hàng → Tài sản → Kho → Kế toán → Sổ sách → Phân tích & AI → Danh mục → Hệ thống', () => {
     expect(navGroups.map(g => g.label)).toEqual(['Tổng quan', 'Kinh doanh', 'Thi công', 'Thư viện dự toán', 'Phiếu yêu cầu', 'Mua hàng', 'Tài sản', 'Kho công trình',
-      'Kế toán & tài chính', 'Sổ sách kế toán', 'Phân tích & AI', 'Danh mục', 'Hệ thống']);
+      'Kế toán & tài chính', 'Sổ sách kế toán', 'Phân tích & AI', 'Danh mục', 'Bảo mật', 'Hệ thống']); // 'Bảo mật': Export Security Pipeline (V091)
     const labels = (key: string) => navGroups.find(g => g.key === key)!.items.map(i => i.label);
     expect(labels('sales')).toEqual(['Chủ đầu tư & đối tác', 'Cơ hội kinh doanh', 'Gói thầu', 'Hợp đồng chủ đầu tư', 'Chứng thư bảo lãnh', 'Xác nhận giá trị hoàn thành', 'Đề nghị thanh toán chủ đầu tư', 'Hóa đơn bán ra', 'Phiếu thu']);
     expect(labels('projects').slice(0, 7)).toEqual(['Dự án', 'Dự toán thi công & BOQ', 'Hồ sơ dự toán', 'Loại hồ sơ dự toán', 'Gói thầu phụ', 'Hợp đồng thầu phụ', 'Nghiệm thu khối lượng thầu phụ']);

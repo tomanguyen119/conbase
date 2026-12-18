@@ -102,11 +102,13 @@ public static class DocumentTypes
     public const string CostEstimate = "COST_ESTIMATE";
     /// <summary>Weekly timesheet of one person (prj.Timesheet, V086): approved, the week is locked.</summary>
     public const string Timesheet = "TIMESHEET";
+    /// <summary>Export that an export policy requires to be approved first (sec.ExportApprovalRequest, V091).</summary>
+    public const string ExportRequest = "EXPORT_REQUEST";
 
     public static readonly string[] All =
         [ProjectActivation, PurchaseRequest, PurchaseOrder, PaymentPlan, QuoteAward, Contract, Budget, Acceptance, Variation, EstimateAdjustment, TenderPrice,
          PaymentClaim, FinalSettlement, ContractClaim, SupplierPayment, ContractAppendix, ExpenseRequest, BoqMapping, CostSettlement, EstimateVersion,
-         BidFloor, BidDecision, CostEstimate, Timesheet];
+         BidFloor, BidDecision, CostEstimate, Timesheet, ExportRequest];
 }
 
 public static class DocumentCategories

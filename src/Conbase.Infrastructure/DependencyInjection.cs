@@ -56,6 +56,11 @@ public static class DependencyInjection
         Bind<Conbase.Application.Benchmark.BenchmarkOptions>("Benchmark");
         Bind<Integrations.SePayOptions>("Integrations:SePay");
         Bind<Conbase.Application.Security.WatermarkOptions>("Security:Watermark"); // Watermark Service (V090): operator kill switch
+        // Export Security Pipeline (V091): signed download links use their own key, derived from the JWT key when not configured
+        var exportOptions = Bind<Conbase.Application.Security.ExportSecurityOptions>("Security:Export");
+        if (string.IsNullOrWhiteSpace(exportOptions.DownloadTokenKey) && config["Jwt:SigningKey"] is { Length: > 0 } jwtKey)
+            exportOptions.DownloadTokenKey = Convert.ToBase64String(System.Security.Cryptography.HMACSHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes(jwtKey), System.Text.Encoding.UTF8.GetBytes("conbase:signed-download:v1")));
 
         services.AddMemoryCache();
         services.AddHttpClient(Ai.LlmClient.HttpClientName, c => { c.Timeout = TimeSpan.FromSeconds(120); c.MaxResponseContentBufferSize = outbound.MaxResponseBytes; })
@@ -108,6 +113,7 @@ public static class DependencyInjection
         services.AddScoped<Conbase.Application.Work.ITimesheetRepository, TimesheetRepository>();
         // Work Management phase 4: task templates + recurring tasks (V087)
         services.AddScoped<Conbase.Application.Work.ITaskTemplateRepository, TaskTemplateRepository>();
+        services.AddScoped<Conbase.Application.Security.IExportSecurityRepository, ExportSecurityRepository>(); // Export Security Pipeline (V091)
         services.AddScoped<IDocumentRepository, DocumentRepository>();
         services.AddScoped<IProjectRepository, ProjectRepository>();
         services.AddScoped<IDashboardRepository, DashboardRepository>();

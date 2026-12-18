@@ -54,6 +54,8 @@ export const P = {
   eqp: { view: 'eqp.equipment.view', manage: 'eqp.equipment.manage' },
   rpt: { view: 'rpt.report.view', manage: 'rpt.report.manage', dashboardManage: 'rpt.dashboard.manage', dataSourceManage: 'rpt.datasource.manage', modelManage: 'rpt.model.manage', sensitiveView: 'rpt.sensitive.view' },
   sec: { policyManage: 'sec.policy.manage', monitorView: 'sec.monitor.view', incidentManage: 'sec.incident.manage',
+    // Export Security Pipeline (V091)
+    exportAudit: 'sec.export.audit', exportManage: 'sec.export.manage',
     watermarkManage: 'sec.watermark.manage' /* Watermark (V090) */ },
   ai: {
     use: 'ai.assistant.use', providerManage: 'ai.provider.manage', actionConfirm: 'ai.action.confirm',

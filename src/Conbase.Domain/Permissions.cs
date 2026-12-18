@@ -373,6 +373,11 @@ public static class Permissions
         public const string IncidentManage = "sec.incident.manage";
         /// <summary>Watermark settings (V090): policy versions, templates, rules, logos, preview. Tenant admins have it implicitly.</summary>
         public const string WatermarkManage = "sec.watermark.manage";
+        // Export Security Pipeline (V091)
+        /// <summary>Bảo mật → Lịch sử xuất tài liệu: the export log of the tenant (search, statistics, export of the log) and every export approval request.</summary>
+        public const string ExportAudit = "sec.export.audit";
+        /// <summary>Bảo mật → Chính sách xuất tài liệu: document classification rules and export policies (allow / deny / MFA / approval / limits).</summary>
+        public const string ExportManage = "sec.export.manage";
     }
 
     /// <summary>Who must use a second factor under the tenant rules "admins", "finance" and "sensitive configuration".</summary>
