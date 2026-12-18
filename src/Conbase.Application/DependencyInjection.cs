@@ -258,6 +258,8 @@ public static class DependencyInjection
         services.AddScoped<AiOs.UnifiedIntelligencePilotService>();
         services.AddScoped<Work.WorkTaskService>();
         services.AddScoped<Work.GanttService>();
+        // Work Management phase 5 – AI drafts
+        services.AddScoped<Work.WorkAiService>();
         services.AddSingleton<AiOs.AiOrchestrator>();
         services.AddSingleton<AiOs.AiEventDispatcher>();
         return services;
