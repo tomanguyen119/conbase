@@ -6,6 +6,8 @@ import { Header } from './Header';
 import { MobileMenu } from './MobileMenu';
 import { useNavSync } from './navHooks';
 import { Sidebar } from './Sidebar';
+// Watermark (V090): server-driven screen watermark
+import { UiWatermark } from '../components/UiWatermark';
 
 export function AppLayout() {
   const collapsed = useUi(s => s.sidebarCollapsed);
@@ -22,6 +24,7 @@ export function AppLayout() {
       </div>
       <BottomNav />
       <MobileMenu />
+      <UiWatermark />
     </div>
   );
 }

@@ -161,5 +161,5 @@ export const routeTitles: Record<string, string> = {
   portal: 'Cổng NCC', orders: 'Đơn đặt hàng', files: 'Tài liệu', profile: 'Hồ sơ năng lực', account: 'Tài khoản',
   studio: 'Report Studio', model: 'Mô hình dữ liệu', explore: 'Khám phá số liệu', reports: 'Báo cáo', dashboards: 'Bảng điều khiển động', ai: 'Trợ lý AI', proposals: 'Đề xuất AI', os: 'Điều hành AI', runs: 'Lượt chạy', agents: 'Agent',
   admin: 'Quản trị', users: 'Người dùng', roles: 'Vai trò & quyền', audit: 'Nhật ký hệ thống', org: 'Cơ cấu tổ chức', periods: 'Kỳ kế toán', workflows: 'Quy trình duyệt', hronline: 'Tích hợp HrOnline',
-  delegations: 'Ủy quyền phê duyệt', me: 'Cá nhân', settings: 'Cài đặt', security: 'Bảo mật', menu: 'Tùy chỉnh menu', 'security-policy': 'Chính sách bảo mật', 'security-monitor': 'Giám sát bảo mật', new: 'Tạo mới', edit: 'Chỉnh sửa', qr: 'Đăng nhập QR', scan: 'Quét mã QR',
+  delegations: 'Ủy quyền phê duyệt', me: 'Cá nhân', settings: 'Cài đặt', security: 'Bảo mật', menu: 'Tùy chỉnh menu', 'security-policy': 'Chính sách bảo mật', 'security-monitor': 'Giám sát bảo mật', watermark: 'Watermark' /* Watermark (V090) */, new: 'Tạo mới', edit: 'Chỉnh sửa', qr: 'Đăng nhập QR', scan: 'Quét mã QR',
 };

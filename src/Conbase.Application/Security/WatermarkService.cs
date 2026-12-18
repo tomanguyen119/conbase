@@ -51,8 +51,9 @@ public sealed class WatermarkScopeQuery
 }
 
 /// <summary>Preview: a draft (unsaved) policy or the current one, resolved for the signed-in admin and drawn on sample files by the real appliers.</summary>
+/// <remarks><c>TemplateKey</c>: draw this template of the draft (the one open in the designer) whatever the rules pick; the toggles still apply.</remarks>
 public sealed record WatermarkPreviewInput(WatermarkPolicyInput? Draft, string? Module, string? DocumentType, string? Format, string? Classification,
-    string? Purpose, string? DocumentCode);
+    string? Purpose, string? DocumentCode, string? TemplateKey = null);
 public sealed record WatermarkPreviewResult(WatermarkDecisionView Decision, string? PngBase64, string? PdfBase64, IReadOnlyList<string> Notes);
 public sealed record WatermarkUiView(bool Enabled, string Text, string FontFamily, double FontSize, string ColorHex, double Opacity, double RotationDegrees,
     string Position, double SpacingX, double SpacingY, IReadOnlyList<string> Screens);
@@ -409,7 +410,13 @@ public sealed partial class WatermarkSettingsService(IWatermarkRepository repo, 
         if (input.Draft is not null)
         {
             var clean = await ValidateAsync(input.Draft);
-            policy = new WatermarkPolicySnapshot(current?.PolicyId, null, (current?.VersionNo ?? 0) + 1, clean.Settings, clean.Templates, clean.Rules);
+            var rules = clean.Rules;
+            var forced = input.TemplateKey?.Trim().ToUpperInvariant();
+            if (forced is not null && clean.Templates.Any(t => t.TemplateKey == forced))
+                // a last rule of the most specific scope that only picks the template (every toggle inherits)
+                rules = [.. rules, new WatermarkRuleDto(rules.Count, WatermarkScopeTypes.Classification, scope.Classification, null, null, null, null, null, null,
+                    null, null, null, null, null, forced, null)];
+            policy = new WatermarkPolicySnapshot(current?.PolicyId, null, (current?.VersionNo ?? 0) + 1, clean.Settings, clean.Templates, rules);
         }
         var decision = await watermark.DecideAsync(system, policy, scope);
         if (input.Draft is not null && decision.Apply)

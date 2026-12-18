@@ -197,6 +197,19 @@ public class WatermarkTests(ConbaseFactory f)
         using (var pdf = PdfDocument.Open(Convert.FromBase64String(preview.PdfBase64!)))
             Assert.Contains("HD-01", pdf.GetPage(1).Text);
         Assert.NotNull(new Conbase.Infrastructure.Watermarks.WatermarkApplier().ImageSize(Convert.FromBase64String(preview.PngBase64!)));
+        // the designer previews the template being edited, even when no rule picks it yet (toggles still apply)
+        var designed = Policy([Template("STD", "MẬT – {USER_NAME} – {DOCUMENT_CODE}", logo.Id, "CONFIDENTIAL"), Template("NEW", "BẢN NHÁP {DOCUMENT_CODE}")],
+            [Rule("TENANT", enable: true, export: true, template: "STD")], null);
+        var forced = await admin.OkAsync(admin.PostAsync<WatermarkPreviewResult>($"{Url}/preview", new
+        {
+            draft = designed, format = "PDF", classification = "INTERNAL", purpose = "EXPORT", documentCode = "HD-02", templateKey = "NEW",
+        }));
+        Assert.Equal("BẢN NHÁP HD-02", forced.Decision.Text);
+        var notForced = await admin.OkAsync(admin.PostAsync<WatermarkPreviewResult>($"{Url}/preview", new
+        {
+            draft = designed, format = "PDF", classification = "INTERNAL", purpose = "PRINT", documentCode = "HD-02", templateKey = "NEW",
+        }));
+        Assert.False(notForced.Decision.Apply); // print is off in the draft: forcing the template does not switch it on
         // nothing was saved by the preview
         Assert.True((await admin.OkAsync(admin.GetAsync<WatermarkSettingsView>(Url))).IsSystemDefault);
         // an invalid draft is refused like a save
