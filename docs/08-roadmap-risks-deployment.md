@@ -240,6 +240,12 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 - Giao tệp lưu trữ dạng stream (không migration): IFC (tới 2 GB) luôn, tài liệu / đính kèm / tệp cổng / ảnh khi không gắn watermark – đọc thẳng từ kho, không nạp cả tệp vào bộ nhớ; nhật ký ghi sau byte cuối (SHA-256 của byte đã gửi; ngắt kết nối → FAILED `EXPORT_ABORTED`); `X-Export-Audit-Id` rỗng với tệp stream, tra bằng `X-Export-Audit-Ref`; Range được hỗ trợ (`docs/26-export-security.md` §7). Tệp phải gắn watermark được nạp vào bộ nhớ tối đa `Security__Export__MaxInMemoryBytes` (mặc định 128 MiB), lớn hơn → 422 `EXPORT_TOO_LARGE_FOR_WATERMARK`. Rollback: hoàn nguyên commit (không thay đổi dữ liệu).
 - Giới hạn: tệp do hệ thống lập (Excel/PDF/CSV) và tệp phải gắn watermark vẫn xử lý trong bộ nhớ (có giới hạn ở trên); SYSTEM không thể đáp ứng yêu cầu MFA hay phê duyệt; phạm vi phê duyệt không gồm tên tệp; in bằng trình duyệt không đi qua pipeline; watermark không ngăn được chụp màn hình.
 
+### 1aa. Quy trình duyệt V093 (đối chiếu HrOnline v2 WORKFLOW_ARCHITECTURE.md)
+- Đã có: người duyệt quản lý cấp 1..5, mode QUORUM, điều kiện theo bước (danh sách trắng), tùy chọn trả lại / bắt buộc lý do từ chối, mô phỏng, hộp duyệt có SLA, bộ lọc và duyệt hàng loạt; chống tranh chấp khi duyệt đồng thời (xem `docs/19-construction-estimation.md` §18a).
+- Triển khai: `V093__workflow_design_alignment.sql` chạy lại được, chỉ thêm cột/CHECK (không thêm bảng); định nghĩa cũ giữ nguyên hành vi.
+- Rollback: `database/rollback/V093__workflow_design_alignment.down.sql` – **bị chặn (THROW 50093)** khi đã có bước `LINE_MANAGER`/`QUORUM`, điều kiện, tùy chọn khác mặc định, ảnh chụp dữ liệu hoặc lịch sử `SKIP`; đã thử trên bản sao.
+- Giới hạn: tối đa 10 điều kiện/bước, 50 giá trị/điều kiện, 50 task/lần duyệt hàng loạt; chưa có canvas kéo thả, node song song/rẽ nhánh, webhook, duyệt một chạm qua email, lịch làm việc cho SLA, trả lại bước trước; QUORUM: một từ chối kết thúc quy trình.
+
 ## 2. Rủi ro & biện pháp
 
 | Rủi ro | Mức | Biện pháp |

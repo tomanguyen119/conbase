@@ -20,6 +20,7 @@ export const workflowStatus: Record<string, { label: string; tone: Tone }> = {
 };
 export const workflowAction: Record<string, string> = {
   SUBMIT: 'Trình duyệt', APPROVE: 'Phê duyệt', REJECT: 'Từ chối', RETURN: 'Trả lại', DELEGATE: 'Ủy quyền', CANCEL: 'Hủy', COMMENT: 'Bình luận', REMIND: 'Nhắc hạn', ESCALATE: 'Chuyển cấp',
+  AUTO_APPROVE: 'Tự duyệt (đã duyệt ở bước trước)', SKIP: 'Bỏ qua bước (không thỏa điều kiện)',
 };
 export const documentType: Record<string, string> = {
   PROJECT_ACTIVATION: 'Kích hoạt dự án', PURCHASE_REQUEST: 'Đề nghị mua hàng', PURCHASE_ORDER: 'Đơn mua hàng', PAYMENT_PLAN: 'Kế hoạch thanh toán', QUOTE_AWARD: 'Chọn nhà cung cấp',
@@ -402,9 +403,19 @@ export const orgStatus: Record<string, { label: string; tone: Tone }> = {
 };
 export const approverType: Record<string, string> = {
   ROLE: 'Theo vai trò', USER: 'Người cụ thể', PROJECT_MANAGER: 'Quản lý dự án', DEPARTMENT_HEAD: 'Trưởng phòng người trình', REQUESTER_MANAGER: 'Quản lý trực tiếp người trình',
-  PARENT_DEPARTMENT_HEAD: 'Trưởng đơn vị cấp trên (khối / ban)',
+  PARENT_DEPARTMENT_HEAD: 'Trưởng đơn vị cấp trên (khối / ban)', LINE_MANAGER: 'Quản lý trực tiếp cấp n',
 };
-export const approvalMode: Record<string, string> = { ANY: 'Một người duyệt là đủ', ALL: 'Tất cả phải duyệt' };
+export const approvalMode: Record<string, string> = { ANY: 'Một người duyệt là đủ', ALL: 'Tất cả phải duyệt', QUORUM: 'Đủ n người duyệt' };
+/** V093 condition operators (shown as symbols with a readable name for screen readers). */
+export const conditionOperator: Record<string, { symbol: string; label: string }> = {
+  eq: { symbol: '=', label: 'bằng' }, ne: { symbol: '≠', label: 'khác' }, gt: { symbol: '>', label: 'lớn hơn' }, ge: { symbol: '≥', label: 'lớn hơn hoặc bằng' },
+  lt: { symbol: '<', label: 'nhỏ hơn' }, le: { symbol: '≤', label: 'nhỏ hơn hoặc bằng' }, in: { symbol: 'thuộc', label: 'thuộc một trong' },
+};
+export const simulationStatus: Record<string, { label: string; tone: Tone }> = {
+  ACTIVE: { label: 'Sẽ duyệt', tone: 'info' }, SKIPPED_AMOUNT: { label: 'Bỏ qua – dưới ngưỡng giá trị', tone: 'neutral' },
+  SKIPPED_CONDITION: { label: 'Bỏ qua – không thỏa điều kiện', tone: 'neutral' }, MAY_AUTO_APPROVE: { label: 'Có thể tự duyệt', tone: 'success' },
+  NO_APPROVER: { label: 'Không có người duyệt', tone: 'danger' }, QUORUM_UNREACHABLE: { label: 'Không đủ người duyệt', tone: 'danger' },
+};
 export const syncStatus: Record<string, { label: string; tone: Tone }> = {
   RUNNING: { label: 'Đang chạy', tone: 'info' }, SUCCESS: { label: 'Thành công', tone: 'success' },
   PARTIAL: { label: 'Có lỗi một phần', tone: 'warning' }, FAILED: { label: 'Thất bại', tone: 'danger' },

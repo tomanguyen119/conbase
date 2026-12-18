@@ -112,6 +112,13 @@ public sealed class CostEstimateHandler(IEstimateRepository repo, EstimateServic
 {
     public string DocumentType => DocumentTypes.CostEstimate;
 
+    /// <summary>Step conditions may read the estimate type (V093).</summary>
+    public IReadOnlyList<ConditionField> ConditionFields { get; } =
+        [new("estimateType", "Loại dự toán", "enum", [new("TENDER", "Dự thầu"), new("BUDGET", "Ngân sách"), new("REVISED", "Điều chỉnh")])];
+
+    public async Task<IReadOnlyDictionary<string, string?>> ConditionValuesAsync(long documentId) =>
+        new Dictionary<string, string?> { ["estimateType"] = (await repo.GetEstimateDtoAsync(me.TenantId, documentId))?.EstimateType };
+
     public async Task<bool> CanViewDocumentAsync(long documentId)
     {
         try { await estimates.EnsureEstimateVisibleAsync(documentId); return true; }

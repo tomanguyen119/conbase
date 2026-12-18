@@ -108,6 +108,14 @@ public sealed class WorkflowController(WorkflowService svc) : ApiControllerBase
     [HttpPost("delegations/{id:long}/cancel")] public async Task<ActionResult<ApiResponse<DelegationDto>>> CancelDelegation(long id) => Ok(await svc.CancelDelegationAsync(id));
     [HttpGet("tasks")] public async Task<ActionResult<ApiResponse<PagedResult<TaskListItem>>>> MyTasks([FromQuery] TaskQuery q) => Ok(await svc.MyTasksAsync(q));
     [HttpPost("tasks/{taskId:long}/act")] public async Task<ActionResult<ApiResponse<InstanceDetail>>> Act(long taskId, ActRequest req) => Ok(await svc.ActAsync(taskId, req));
+    // V093 – workflow aligned with the shared workflow-engine design: bulk decisions, simulation, condition fields
+    [HttpPost("tasks/bulk-act")] public async Task<ActionResult<ApiResponse<BulkActResult>>> BulkAct(BulkActRequest req) => Ok(await svc.BulkActAsync(req));
+    [HttpPost("simulate")] public async Task<ActionResult<ApiResponse<SimulationResult>>> Simulate(SimulationRequest req) => Ok(await svc.SimulateAsync(req));
+    [HttpGet("simulate/documents")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<SimulationDocument>>>> SimulationDocuments([FromQuery] string documentType, [FromQuery] string? search) =>
+        Ok(await svc.SimulationDocumentsAsync(documentType, search));
+    [HttpGet("condition-fields")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<ConditionField>>>> ConditionFields([FromQuery] string documentType) => Ok(await svc.ConditionFieldsAsync(documentType));
     [HttpGet("instances/{id:long}")] public async Task<ActionResult<ApiResponse<InstanceDetail>>> Instance(long id) => Ok(await svc.GetInstanceAsync(id));
 
     [HttpPost("instances/{id:long}/cancel")]

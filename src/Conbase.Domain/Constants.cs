@@ -63,6 +63,8 @@ public static class WorkflowActions
     public const string Escalate = "ESCALATE";
     /// <summary>A step passed automatically because its approver already approved an earlier step (wf.WorkflowStep.SkipIfApproved, V081).</summary>
     public const string AutoApprove = "AUTO_APPROVE";
+    /// <summary>A step skipped because its condition was false (wf.WorkflowStep.ConditionJson, V093).</summary>
+    public const string Skip = "SKIP";
 }
 
 public static class DocumentTypes

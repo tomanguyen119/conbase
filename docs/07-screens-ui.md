@@ -86,7 +86,7 @@ Khả năng truy cập (WCAG 2.2 AA): tương phản màu theo bảng trên, vù
 | `/projects/new`, `/projects/:id/edit` | Form dự án (chủ đầu tư, tiền tệ, ngân sách, ngày, chi nhánh, QLDA) | `prj.project.create` / `update` |
 | `/projects/:id` | Chi tiết, các mục xếp **hai tầng**: hàng nhóm *Chung* (Tổng quan, Tổng hợp 360, Thành viên, Tài liệu, Phê duyệt) · *Thương mại* (BOQ & dự toán, Báo giá, Mua hàng, Hợp đồng) · *Tài chính* (Chi phí, Ngân sách & báo cáo, Lợi nhuận, Dòng tiền) · *Thi công* (Hiện trường, Tiến độ, Nhật ký, Chất lượng, An toàn, Kho) · *Mở rộng* (BIM, Benchmark, Carbon, Cổng CĐT), dưới là các mục của nhóm đang chọn. Chỉ hiện mục và nhóm người dùng có quyền; đổi nhóm mở lại mục đã dùng gần nhất trong nhóm; đường dẫn `?tab=` giữ nguyên như trước, tab không được phép → Tổng quan. Trình kích hoạt, chuyển trạng thái, xóa | `prj.project.view` (+ hành động theo quyền) |
 | `/partners`, `/partners/new`, `/partners/:id[/edit]` | Đối tác: danh sách/lọc vai trò, form, người liên hệ, tài khoản ngân hàng | `core.partner.view` / `manage` |
-| `/approvals` | Hộp phê duyệt (chờ duyệt / đã xử lý), tuyến duyệt + lịch sử, Duyệt/Trả lại/Từ chối | đăng nhập |
+| `/approvals` | Hộp phê duyệt (chờ duyệt / đã xử lý), tuyến duyệt + lịch sử, Duyệt/Trả lại/Từ chối; lọc loại chứng từ, *chỉ quá hạn*; cột SLA (còn lại / quá hạn, dạng chữ); chọn nhiều → Duyệt / Từ chối hàng loạt (bắt buộc lý do), hộp kết quả từng mục; trên điện thoại hiển thị dạng thẻ có ô chọn. Nút *Trả lại* ẩn khi bước không cho trả lại | đăng nhập |
 | `/documents` | Kho tài liệu, tải lên (kéo thả), phiên bản, tải xuống | `doc.document.view` |
 | `/notifications` | Thông báo & nhắc việc | đăng nhập |
 | `/me` | Cá nhân: công ty, quyền của tôi, đổi mật khẩu, đăng xuất | đăng nhập |
@@ -180,7 +180,7 @@ Quy tắc biểu đồ: một trục y, bảng màu 8 màu cố định theo th�
 
 | `/admin/org` | **Cơ cấu tổ chức**: tab Phòng ban (cây, trưởng phòng, chi nhánh), Chi nhánh, Công ty (công ty mẹ, tiền tệ hạch toán khóa khi sửa) | `core.company.view` / `.manage` |
 | `/admin/periods` | **Kỳ kế toán** theo năm: tạo 12 kỳ, thêm kỳ lẻ, chỉ hiện “Khóa sổ” cho kỳ kế tiếp và “Mở lại” cho kỳ khóa gần nhất (bắt buộc lý do) | `core.period.manage` / `core.period.reopen` |
-| `/admin/workflows` | **Quy trình phê duyệt** theo loại chứng từ: phiên bản, phạm vi, ngưỡng giá trị; trình thiết kế bước (vai trò/người/quản lý, ANY/ALL, ngưỡng, SLA, leo thang, cho phép ủy quyền, sắp xếp); tắt quy trình | `wf.definition.manage` |
+| `/admin/workflows` | **Quy trình phê duyệt** theo loại chứng từ: phiên bản, phạm vi, ngưỡng giá trị; trình thiết kế bước (vai trò/người/quản lý, quản lý cấp 1..5, ANY/ALL/QUORUM, ngưỡng, điều kiện theo trường được phép kèm câu mô tả, SLA, leo thang, cho phép ủy quyền / trả lại, bắt buộc lý do từ chối, sắp xếp); **Mô phỏng** (giá trị mẫu hoặc chứng từ có sẵn; cả bản nháp chưa lưu) hiển thị tuyến, bước bị bỏ và lý do, người duyệt sau ủy quyền, SLA; tắt quy trình. Thiết kế dạng danh sách bước (chưa có canvas kéo thả) | `wf.definition.manage` |
 | `/delegations` | **Ủy quyền phê duyệt**: của tôi / toàn công ty, tạo (chọn đồng nghiệp theo tên, loại chứng từ, thời gian), hủy | đăng nhập / `wf.delegation.manage` |
 | `/admin/hronline` | **Tích hợp HrOnline**: cấu hình (khóa chỉ ghi), kiểm tra, đồng bộ ngay, chu kỳ tự động, tự khóa người nghỉ việc; lấy chi phí nhân công theo kỳ; lịch sử đồng bộ (chi tiết lỗi); tab Nhân viên (lọc trạng thái/liên kết, liên kết tài khoản) | `core.integration.manage` |
 

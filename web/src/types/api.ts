@@ -69,7 +69,11 @@ export interface TaskListItem {
   taskId: number; instanceId: number; documentType: string; documentId: number; documentNo: string | null; title: string | null; amount: number | null;
   projectId: number | null; projectName: string | null; stepNo: number; stepName: string; submittedByName: string; submittedAt: string; dueAt: string | null;
   isOverdue: boolean; status: string; delegatedFromUserId: number | null;
+  /** V093 step options (the approve dialog hides Return / makes the reject reason optional accordingly). */
+  allowReturn: boolean; allowDelegate: boolean; requireCommentOnReject: boolean;
 }
+export interface BulkActItem { taskId: number; ok: boolean; code: string | null; message: string; instanceStatus: string | null }
+export interface BulkActResult { succeeded: number; failed: number; items: BulkActItem[] }
 export interface HistoryItem { id: number; createdAt: string; action: string; actorUserId: number | null; actorName: string | null; comment: string | null; stepNo: number | null }
 export interface TaskDetailItem { id: number; stepNo: number; stepName: string; assigneeUserId: number; assigneeName: string; status: string; dueAt: string | null; actedAt: string | null; comment: string | null }
 export interface InstanceDetail {

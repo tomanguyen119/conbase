@@ -3,13 +3,20 @@ using Conbase.Shared;
 namespace Conbase.Application.Workflow;
 
 /// <param name="SkipIfApproved">Pass the step automatically when its approver already approved an earlier step of the same request (V081).</param>
+/// <param name="ManagerLevel">LINE_MANAGER only: 1..5 (1 = the submitter's line manager, 2 = that person's manager, …) (V093).</param>
+/// <param name="QuorumCount">QUORUM only: how many of the step's approvers must approve (V093).</param>
+/// <param name="Conditions">Whitelisted conditions (AND); the step is skipped when one is false (V093).</param>
+/// <param name="AllowReturn">The approver may return the document to the submitter (default true = behaviour before V093).</param>
+/// <param name="RequireCommentOnReject">A rejection needs a reason (default true = behaviour before V093).</param>
 public sealed record StepInput(int StepNo, string StepName, string ApprovalMode, string ApproverType, long? ApproverRoleId, long? ApproverUserId,
-    decimal? MinAmount, int? SlaHours, bool AllowDelegate, long? EscalateToRoleId, bool SkipIfApproved = false);
+    decimal? MinAmount, int? SlaHours, bool AllowDelegate, long? EscalateToRoleId, bool SkipIfApproved = false,
+    int? ManagerLevel = null, int? QuorumCount = null, IReadOnlyList<StepCondition>? Conditions = null, bool AllowReturn = true, bool RequireCommentOnReject = true);
 public sealed record DefinitionInput(string WorkflowCode, string WorkflowName, string DocumentType, long? CompanyId, long? BranchId, long? ProjectId,
     decimal? MinAmount, decimal? MaxAmount, int Priority, bool IsActive, IReadOnlyList<StepInput> Steps);
 
 public sealed record StepDto(long Id, int StepNo, string StepName, string ApprovalMode, string ApproverType, long? ApproverRoleId, string? ApproverRoleName,
-    long? ApproverUserId, string? ApproverUserName, decimal? MinAmount, int? SlaHours, bool AllowDelegate, long? EscalateToRoleId, bool SkipIfApproved);
+    long? ApproverUserId, string? ApproverUserName, decimal? MinAmount, int? SlaHours, bool AllowDelegate, long? EscalateToRoleId, bool SkipIfApproved,
+    int? ManagerLevel, int? QuorumCount, IReadOnlyList<StepCondition> Conditions, string? ConditionText, bool AllowReturn, bool RequireCommentOnReject);
 public sealed record DefinitionDto(long Id, string WorkflowCode, string WorkflowName, string DocumentType, long? CompanyId, long? BranchId, long? ProjectId,
     decimal? MinAmount, decimal? MaxAmount, int Priority, int VersionNo, bool IsActive, IReadOnlyList<StepDto> Steps);
 
@@ -18,7 +25,7 @@ public sealed record DefinitionCandidate(long Id, long? CompanyId, long? BranchI
 public sealed record InstanceRow(long Id, long CompanyId, long DefinitionId, string DocumentType, long DocumentId, string? DocumentNo, string? Title,
     decimal? Amount, long? ProjectId, int CurrentStepNo, long SubmittedBy, DateTime SubmittedAt, DateTime? CompletedAt, string Status);
 public sealed record TaskRow(long Id, long InstanceId, long StepId, int StepNo, long AssigneeUserId, long? DelegatedFromUserId, DateTime? DueAt,
-    DateTime? ActedAt, string? Comment, string Status);
+    DateTime? ActedAt, string? Comment, string Status, byte[] RowVersion);
 
 public sealed record SubmitRequest(string DocumentType, long DocumentId, string? DocumentNo, string Title, decimal? Amount, long? ProjectId, long? BranchId);
 
@@ -26,12 +33,40 @@ public sealed record ActRequest(string Action, string? Comment, long? DelegateTo
 
 public sealed record TaskListItem(long TaskId, long InstanceId, string DocumentType, long DocumentId, string? DocumentNo, string? Title, decimal? Amount,
     long? ProjectId, string? ProjectName, int StepNo, string StepName, string SubmittedByName, DateTime SubmittedAt, DateTime? DueAt, bool IsOverdue,
-    string Status, long? DelegatedFromUserId);
+    string Status, long? DelegatedFromUserId, bool AllowReturn, bool AllowDelegate, bool RequireCommentOnReject);
 public sealed class TaskQuery : ListQuery
 {
     /// <summary>pending (default) | done</summary>
     public string? Box { get; set; }
+    /// <summary>Only tasks of this document type.</summary>
+    public string? DocumentType { get; set; }
+    /// <summary>true: only pending tasks past their SLA due date.</summary>
+    public bool? Overdue { get; set; }
 }
+
+/// <summary>Bulk decision from the approval inbox: APPROVE or REJECT (REJECT always needs a comment). At most 50 tasks.</summary>
+public sealed record BulkActRequest(IReadOnlyList<long>? TaskIds, string Action, string? Comment);
+/// <summary>Outcome of one task: processed independently with the same rules as a single decision.</summary>
+public sealed record BulkActItem(long TaskId, bool Ok, string? Code, string Message, string? InstanceStatus);
+public sealed record BulkActResult(int Succeeded, int Failed, IReadOnlyList<BulkActItem> Items);
+
+// ------------------------------------------------------------ simulation (no side effects)
+/// <summary>
+/// What-if for a document type: sample values (amount, project, branch, requester, document-specific fields) or an existing document
+/// (<see cref="DocumentId"/>: its last submission gives amount / project / requester). The definition is the one a submission would pick,
+/// or <see cref="DefinitionId"/> (any version), or an unsaved <see cref="Draft"/>.
+/// </summary>
+public sealed record SimulationRequest(string DocumentType, decimal? Amount, long? ProjectId, long? BranchId, long? RequesterUserId, long? DocumentId,
+    IReadOnlyDictionary<string, string?>? Values, long? DefinitionId, DefinitionInput? Draft);
+public sealed record SimulatedApprover(long UserId, string FullName, long? OnBehalfOfUserId, string? OnBehalfOfName);
+/// <summary>Status: ACTIVE | SKIPPED_AMOUNT | SKIPPED_CONDITION | MAY_AUTO_APPROVE | NO_APPROVER | QUORUM_UNREACHABLE.</summary>
+public sealed record SimulatedStep(int StepNo, string StepName, string Status, string? Reason, string ApproverType, string ApprovalMode, int RequiredApprovals,
+    int? SlaHours, string? ConditionText, IReadOnlyList<SimulatedApprover> Approvers);
+public sealed record SimulationResult(long? DefinitionId, string WorkflowCode, string WorkflowName, int? VersionNo, bool IsDraft, long RequesterUserId,
+    string RequesterName, decimal? Amount, long? ProjectId, IReadOnlyDictionary<string, string?> Subject, bool CanSubmit, IReadOnlyList<string> Warnings,
+    IReadOnlyList<SimulatedStep> Steps);
+/// <summary>A document that has been submitted at least once, for "simulate from an existing document".</summary>
+public sealed record SimulationDocument(long DocumentId, string? DocumentNo, string? Title, decimal? Amount, string Status, DateTime SubmittedAt);
 
 public sealed record HistoryItem(long Id, DateTime CreatedAt, string Action, long? ActorUserId, string? ActorName, string? Comment, int? StepNo);
 public sealed record InstanceDetail(long Id, string DocumentType, long DocumentId, string? DocumentNo, string? Title, decimal? Amount, long? ProjectId,
@@ -68,7 +103,7 @@ public interface IWorkflowRepository
     Task<int> NextVersionAsync(long tenantId, string workflowCode);
     Task<long> InsertDefinitionAsync(long tenantId, DefinitionInput input, int version, long userId);
     Task DeactivateDefinitionAsync(long tenantId, long id, long userId);
-    Task InsertStepAsync(long tenantId, long definitionId, StepInput step, long userId);
+    Task InsertStepAsync(long tenantId, long definitionId, StepInput step, string? conditionJson, string? conditionText, long userId);
     Task<IReadOnlyList<DefinitionCandidate>> FindCandidatesAsync(long tenantId, string documentType, decimal? amount);
     Task<IReadOnlyList<StepDto>> GetStepsAsync(long definitionId);
     Task<bool> HasPendingAsync(long tenantId, string documentType, long documentId);
@@ -79,6 +114,10 @@ public interface IWorkflowRepository
     Task UpdateInstanceAsync(long instanceId, int stepNo, string status, DateTime? completedAt, long userId);
     Task<long> InsertTaskAsync(long tenantId, long instanceId, long stepId, int stepNo, long assignee, long? delegatedFrom, DateTime? dueAt, long userId);
     Task<TaskRow?> GetTaskForUpdateAsync(long tenantId, long taskId);
+    /// <summary>Unlocked read (to find the instance to lock first).</summary>
+    Task<TaskRow?> GetTaskAsync(long tenantId, long taskId);
+    /// <summary>Conditional close: only while the task is still PENDING with the row version read (V093). False = someone else acted first.</summary>
+    Task<bool> CloseTaskAsync(long taskId, byte[] rowVersion, string status, string? comment, DateTime actedAt, long userId);
     Task<IReadOnlyList<TaskRow>> GetTasksAsync(long instanceId);
     Task UpdateTaskAsync(long taskId, string status, string? comment, DateTime? actedAt, long userId);
     Task CancelPendingTasksAsync(long instanceId, string newStatus, long userId);
@@ -90,6 +129,14 @@ public interface IWorkflowRepository
     /// <summary>Line manager: the head of the user's department, or – when the user heads it (or it has no head) – the head of the nearest parent
     /// department headed by someone else. With <paramref name="skipOwnDepartment"/> the search starts at the parent department.</summary>
     Task<long?> ManagerAboveAsync(long tenantId, long userId, bool skipOwnDepartment);
+    /// <summary>Active department heads from the user's own department upwards (closest first, may repeat; V093 line manager level n).</summary>
+    Task<IReadOnlyList<long>> DepartmentHeadsUpAsync(long tenantId, long userId);
+    Task<long?> UserDepartmentAsync(long tenantId, long userId);
+    Task SetSubjectSnapshotAsync(long instanceId, string json);
+    Task<string?> GetSubjectSnapshotAsync(long instanceId);
+    /// <summary>Names by id for kind user | project | department, limited to the tenant (unknown ids are missing from the result).</summary>
+    Task<IReadOnlyDictionary<long, string>> NamesAsync(long tenantId, string kind, IReadOnlyCollection<long> ids);
+    Task<IReadOnlyList<SimulationDocument>> SimulationDocumentsAsync(long tenantId, string documentType, string? search);
     Task<long?> ActiveDelegateAsync(long tenantId, long fromUserId, string documentType, DateOnly today);
     Task<bool> IsActiveInternalUserAsync(long tenantId, long userId);
     /// <summary>True when the user works in the company (core.UserCompany).</summary>
@@ -112,4 +159,10 @@ public interface IWorkflowDocumentHandler
     Task OnRejectedAsync(InstanceRow instance);
     Task OnReturnedAsync(InstanceRow instance);
     Task OnCancelledAsync(InstanceRow instance);
+
+    /// <summary>Document-specific fields a step condition may read (V093). Declared explicitly; nothing else of the document is exposed.</summary>
+    IReadOnlyList<ConditionField> ConditionFields => [];
+    /// <summary>Current values of <see cref="ConditionFields"/> for a document (captured at submission, read by the simulation).</summary>
+    Task<IReadOnlyDictionary<string, string?>> ConditionValuesAsync(long documentId) =>
+        Task.FromResult<IReadOnlyDictionary<string, string?>>(new Dictionary<string, string?>());
 }

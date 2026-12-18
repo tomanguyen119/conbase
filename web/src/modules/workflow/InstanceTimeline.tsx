@@ -1,4 +1,4 @@
-import { CheckCircle2, CircleDot, Clock, CornerUpLeft, Send, XCircle, Ban, UserCheck, Bell } from 'lucide-react';
+import { CheckCircle2, CircleDot, Clock, CornerUpLeft, Send, XCircle, Ban, UserCheck, Bell, SkipForward } from 'lucide-react';
 import { WorkflowStatusBadge } from '../../components/StatusBadge';
 import { cx } from '../../design-system';
 import type { InstanceDetail } from '../../types/api';
@@ -10,6 +10,7 @@ const icons: Record<string, { icon: typeof Send; color: string }> = {
   REJECT: { icon: XCircle, color: 'text-danger bg-danger-soft' }, RETURN: { icon: CornerUpLeft, color: 'text-warning bg-warning-soft' },
   CANCEL: { icon: Ban, color: 'text-ink-muted bg-slate-100' }, DELEGATE: { icon: UserCheck, color: 'text-info bg-info-soft' },
   REMIND: { icon: Bell, color: 'text-warning bg-warning-soft' }, ESCALATE: { icon: Bell, color: 'text-danger bg-danger-soft' },
+  AUTO_APPROVE: { icon: CheckCircle2, color: 'text-success bg-success-soft' }, SKIP: { icon: SkipForward, color: 'text-ink-muted bg-slate-100' },
 };
 
 /** Approval route (steps + assignees) and immutable history of a workflow instance. */

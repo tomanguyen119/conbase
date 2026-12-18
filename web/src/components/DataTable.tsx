@@ -30,15 +30,27 @@ interface Props<T> {
   mobileCard: (row: T) => ReactNode;
   empty?: ReactNode;
   caption: string;
+  /** Optional row selection (checkbox column on desktop, a checkbox beside each card on phones). */
+  select?: RowSelection<T>;
+}
+
+export interface RowSelection<T> {
+  isSelected: (row: T) => boolean;
+  onToggle: (row: T, selected: boolean) => void;
+  onToggleAll: (rows: T[], selected: boolean) => void;
+  /** Accessible name of a row checkbox, e.g. "Chọn PR-0012". */
+  rowLabel: (row: T) => string;
+  allLabel: string;
 }
 
 const hide = { md: 'hidden md:table-cell', lg: 'hidden lg:table-cell', xl: 'hidden xl:table-cell' };
 
 /** Server-driven data table: paging, sorting and filtering are all done by the API (no client-side slicing). */
-export function DataTable<T>({ columns, data, loading, error, onRetry, rowKey, onRowClick, sort, desc, onSort, onPage, onPageSize, mobileCard, empty, caption }: Props<T>) {
+export function DataTable<T>({ columns, data, loading, error, onRetry, rowKey, onRowClick, sort, desc, onSort, onPage, onPageSize, mobileCard, empty, caption, select }: Props<T>) {
   if (error) return <ErrorState error={error} onRetry={onRetry} />;
   const items = data?.items ?? [];
   const showSkeleton = loading && !data;
+  const allSelected = !!select && items.length > 0 && items.every(select.isSelected);
 
   return (
     <div>
@@ -48,6 +60,12 @@ export function DataTable<T>({ columns, data, loading, error, onRetry, rowKey, o
           <caption className="sr-only">{caption}</caption>
           <thead className="sticky top-0 z-[1] bg-slate-50 text-xs uppercase tracking-wide text-ink-muted">
             <tr>
+              {select && (
+                <th scope="col" className="w-10 border-b border-line px-4 py-3">
+                  <input type="checkbox" className="h-4 w-4 rounded border-line text-primary focus:ring-primary" aria-label={select.allLabel}
+                    checked={allSelected} disabled={items.length === 0} onChange={e => select.onToggleAll(items, e.target.checked)} />
+                </th>
+              )}
               {columns.map(c => {
                 const active = c.sortKey && sort === c.sortKey;
                 const Icon = active ? (desc ? ArrowDown : ArrowUp) : ArrowUpDown;
@@ -66,11 +84,17 @@ export function DataTable<T>({ columns, data, loading, error, onRetry, rowKey, o
           </thead>
           <tbody className={cx('divide-y divide-line', loading && data && 'opacity-60')}>
             {showSkeleton && Array.from({ length: 6 }).map((_, i) => (
-              <tr key={i}>{columns.map(c => <td key={c.key} className={cx('px-4 py-3', c.hideBelow && hide[c.hideBelow])}><Skeleton className="h-4 w-full" /></td>)}</tr>
+              <tr key={i}>{select && <td className="px-4 py-3" />}{columns.map(c => <td key={c.key} className={cx('px-4 py-3', c.hideBelow && hide[c.hideBelow])}><Skeleton className="h-4 w-full" /></td>)}</tr>
             ))}
             {items.map(row => (
               <tr key={rowKey(row)} onClick={onRowClick ? () => onRowClick(row) : undefined}
                 className={cx('bg-surface', onRowClick && 'cursor-pointer hover:bg-slate-50')}>
+                {select && (
+                  <td className="w-10 px-4 py-3 align-middle" onClick={e => e.stopPropagation()}>
+                    <input type="checkbox" className="h-4 w-4 rounded border-line text-primary focus:ring-primary" aria-label={select.rowLabel(row)}
+                      checked={select.isSelected(row)} onChange={e => select.onToggle(row, e.target.checked)} />
+                  </td>
+                )}
                 {columns.map(c => (
                   <td key={c.key} className={cx('px-4 py-3 align-middle', c.align === 'right' && 'whitespace-nowrap text-right tabular-nums', c.align === 'center' && 'text-center', c.hideBelow && hide[c.hideBelow], c.className)}>
                     {c.cell(row)}
@@ -86,10 +110,16 @@ export function DataTable<T>({ columns, data, loading, error, onRetry, rowKey, o
       <ul className={cx('divide-y divide-line lg:hidden', loading && data && 'opacity-60')} aria-label={caption}>
         {showSkeleton && Array.from({ length: 4 }).map((_, i) => <li key={i} className="space-y-2 p-4"><Skeleton className="h-4 w-2/3" /><Skeleton className="h-3 w-1/2" /></li>)}
         {items.map(row => (
-          <li key={rowKey(row)}>
+          <li key={rowKey(row)} className={cx(select && 'flex items-stretch')}>
+            {select && (
+              <label className="flex w-12 shrink-0 cursor-pointer items-start justify-center pt-4">
+                <input type="checkbox" className="h-5 w-5 rounded border-line text-primary focus:ring-primary" aria-label={select.rowLabel(row)}
+                  checked={select.isSelected(row)} onChange={e => select.onToggle(row, e.target.checked)} />
+              </label>
+            )}
             {onRowClick
-              ? <button type="button" onClick={() => onRowClick(row)} className="block w-full p-4 text-left active:bg-slate-50">{mobileCard(row)}</button>
-              : <div className="p-4">{mobileCard(row)}</div>}
+              ? <button type="button" onClick={() => onRowClick(row)} className={cx('block w-full min-w-0 p-4 text-left active:bg-slate-50', select && 'pl-0')}>{mobileCard(row)}</button>
+              : <div className={cx('min-w-0 flex-1 p-4', select && 'pl-0')}>{mobileCard(row)}</div>}
           </li>
         ))}
       </ul>
