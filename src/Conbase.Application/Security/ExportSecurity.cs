@@ -42,10 +42,67 @@ public static class ExportPurposes
 }
 
 /// <summary>A produced file. Sidecars are extra files delivered with it (e.g. README for CSV, manifest for IFC) – the pipeline zips them when present.</summary>
-public sealed record ExportFile(byte[] Content, string ContentType, string FileName, IReadOnlyList<ExportFile>? Sidecars = null);
+public sealed record ExportFile(byte[] Content, string ContentType, string FileName, IReadOnlyList<ExportFile>? Sidecars = null)
+{
+    // Streaming (additive): a stored file (IFC model up to 2 GB, document, attachment) is described by its length and a way to open it instead of
+    // its bytes. Content is then empty. Only ExportFiles.StoredAsync creates such a file and only the HTTP helper (ExportResults) sends one;
+    // the pipeline loads it into memory (up to ExportSecurityOptions.MaxInMemoryBytes) when a watermark or a sidecar zip has to change it.
+    /// <summary>Where the bytes come from when the file is streamed (null: the bytes are in <see cref="Content"/>).</summary>
+    public ExportFileSource? Source { get; init; }
+    /// <summary>True when the bytes are not in memory but read from <see cref="Source"/> while the response is written.</summary>
+    public bool IsStreamed => Source is not null;
+    /// <summary>Size in bytes – known before a streamed file is opened (policy "max file size" is checked on it before any byte is read).</summary>
+    public long Length => Source?.Length ?? Content.LongLength;
+}
+
+/// <summary>A stored file that can be opened for reading. <see cref="OpenAsync"/> is called at most once; the caller disposes the stream.</summary>
+public sealed record ExportFileSource(long Length, Func<CancellationToken, Task<Stream>> OpenAsync);
 
 /// <summary>The file to send plus what happened to it (watermark applied or why not, audit id) – notes are shown to the user, never secrets.</summary>
-public sealed record ExportResult(ExportFile File, long? AuditId, string? Classification, bool Watermarked, IReadOnlyList<string> Notes);
+public sealed record ExportResult(ExportFile File, long? AuditId, string? Classification, bool Watermarked, IReadOnlyList<string> Notes)
+{
+    /// <summary>
+    /// Set by the pipeline when <see cref="File"/> is streamed: the audit row is written by <see cref="ExportDelivery.CompleteAsync"/> after the
+    /// last byte was handed to the response (or the client went away), with the SHA-256 computed while streaming. <see cref="AuditId"/> is then null
+    /// up front. Null for an in-memory file (audited before it is sent) and for the pass-through pipeline (no audit).
+    /// </summary>
+    public ExportDelivery? Delivery { get; init; }
+}
+
+/// <summary>How the sending of a streamed file ended (see <see cref="ExportDeliveryOutcome"/>).</summary>
+public static class ExportDeliveryStatus
+{
+    /// <summary>Every byte of the response (whole file, or the requested range) was written to the response.</summary>
+    public const string Completed = "COMPLETED";
+    /// <summary>The client disconnected / cancelled before the last byte.</summary>
+    public const string Aborted = "ABORTED";
+    /// <summary>Reading the stored file failed (server side).</summary>
+    public const string Failed = "FAILED";
+    /// <summary>The Range header asked for bytes outside the file (HTTP 416, nothing sent).</summary>
+    public const string RangeNotSatisfiable = "RANGE_NOT_SATISFIABLE";
+}
+
+/// <summary>
+/// What was actually sent of a streamed file: <paramref name="BytesSent"/> bytes, their SHA-256 (<paramref name="Sha256"/>, only for
+/// <see cref="ExportDeliveryStatus.Completed"/>), and – for an HTTP range request – the inclusive byte range of the file that was asked for.
+/// </summary>
+public sealed record ExportDeliveryOutcome(string Status, long BytesSent, string? Sha256, long TotalLength, long? RangeFrom = null, long? RangeTo = null,
+    string? Error = null)
+{
+    public bool IsPartial => RangeFrom is not null;
+}
+
+/// <summary>Completion hook of one streamed export: writes its audit row exactly once (later calls are ignored).</summary>
+public sealed class ExportDelivery(Func<ExportDeliveryOutcome, Task<long?>> complete)
+{
+    private int _done;
+
+    /// <summary>Records the outcome; returns the audit id (null when nothing is recorded, e.g. a preview with audit tracking off).</summary>
+    public Task<long?> CompleteAsync(ExportDeliveryOutcome outcome) =>
+        Interlocked.Exchange(ref _done, 1) == 0 ? complete(outcome) : Task.FromResult<long?>(null);
+
+    public bool IsCompleted => Volatile.Read(ref _done) == 1;
+}
 
 public interface IExportSecurityPipeline
 {
@@ -53,6 +110,9 @@ public interface IExportSecurityPipeline
     /// Runs the export: policy check first (may throw ForbiddenException / BusinessRuleException with codes EXPORT_DENIED, EXPORT_MFA_REQUIRED,
     /// EXPORT_APPROVAL_REQUIRED, EXPORT_TOO_MANY_ROWS, EXPORT_TOO_LARGE), then <paramref name="produce"/>, then watermark + audit.
     /// A failed export is audited too (result FAILED / DENIED).
+    /// When <paramref name="produce"/> returns a streamed stored file (<see cref="ExportFile.IsStreamed"/>) that nothing would change (IFC, or no
+    /// watermark and no sidecar), the result stays streamed and carries <see cref="ExportResult.Delivery"/> (audit after the last byte); otherwise the
+    /// file is loaded into memory first – refused with EXPORT_TOO_LARGE_FOR_WATERMARK (422) above ExportSecurityOptions.MaxInMemoryBytes.
     /// </summary>
     Task<ExportResult> ExportAsync(ExportRequest request, Func<Task<ExportFile>> produce);
 }
@@ -133,5 +193,5 @@ public sealed class NoWatermarkService : IWatermarkService
 public sealed class PassThroughExportPipeline : IExportSecurityPipeline
 {
     public async Task<ExportResult> ExportAsync(ExportRequest request, Func<Task<ExportFile>> produce) =>
-        new(await produce(), null, request.Classification, false, []);
+        new(await produce(), null, request.Classification, false, []); // a streamed file stays streamed (no watermark, no audit)
 }

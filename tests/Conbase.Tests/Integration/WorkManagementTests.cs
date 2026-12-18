@@ -344,6 +344,7 @@ public class WorkManagementTests(ConbaseFactory f)
         Assert.Equal(HttpStatusCode.OK, download.Status);
         Assert.StartsWith("%PDF", download.Body);
         Assert.Contains(f.Exports.For("WORK", att.DocumentId), x => x.Request is { DocumentType: "TASK_ATTACHMENT", Purpose: "DOWNLOAD" }); // docs/27
+        Assert.Contains(f.Exports.For("WORK", att.DocumentId), x => x.Streamed); // sent straight from storage (no watermark decided), docs/26 §7
         Assert.Equal(HttpStatusCode.NotFound,
             (await strangerApi.SendAsync<object>(new HttpRequestMessage(HttpMethod.Get, $"/api/work/tasks/{t.Task.Id}/attachments/{att.DocumentId}"))).Status);
         // a document of another task is not reachable through this one

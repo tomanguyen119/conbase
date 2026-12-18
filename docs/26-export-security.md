@@ -41,7 +41,8 @@ Mọi file mà API trả ra đều đi qua `ExportResults.ExportAsync` / `SendEx
    | Vượt số dòng | 422 `EXPORT_TOO_MANY_ROWS`, kiểm tra **trước khi tạo file** |
    | Chưa xác thực 2 lớp gần đây | 422 `EXPORT_MFA_REQUIRED` |
    | Cần phê duyệt | 422 `EXPORT_APPROVAL_REQUIRED` |
-   | Vượt dung lượng | 422 `EXPORT_TOO_LARGE`, kiểm tra trên **tệp thực sự giao** |
+   | Vượt dung lượng | 422 `EXPORT_TOO_LARGE`, kiểm tra trên **tệp thực sự giao** (tệp lưu trữ giao dạng stream: trên kích thước đã biết, **trước khi đọc byte nào**) |
+   | Tệp lưu trữ cần gắn watermark nhưng lớn hơn giới hạn xử lý trong bộ nhớ | 422 `EXPORT_TOO_LARGE_FOR_WATERMARK` (xem §7) |
 
    - Về xác thực 2 lớp: chỉ chấp nhận yếu tố thứ hai trong 5 phút gần nhất (TOTP, passkey, mã e-mail hoặc mã khôi phục). Mật khẩu không được tính.
    - Về phê duyệt: yêu cầu được tạo qua **workflow engine** (loại chứng từ `EXPORT_REQUEST`, mặc định một bước "Ban lãnh đạo"). Phản hồi kèm `approvalRequestId`, `requestNo` và `status`. Bấm xuất lại khi yêu cầu đang chờ thì không tạo yêu cầu mới.
@@ -55,7 +56,8 @@ Mọi file mà API trả ra đều đi qua `ExportResults.ExportAsync` / `SendEx
    - Định dạng thường: tệp được nén `.zip` cùng tệp kèm.
    - **IFC và xem trước: giao nguyên tệp.** Trình xem IFC trong ứng dụng tải từ cùng URL. Manifest được ghi vào nhật ký xuất (tên, kích thước, SHA-256 và tối đa 300 ký tự nội dung văn bản), không nén kèm.
    - CSV không có tệp kèm thì giữ nguyên là CSV.
-9. **Ghi nhật ký SUCCESS** kèm SHA-256 và quy tắc đã quyết định (phê duyệt, MFA, dung lượng hoặc số dòng).
+9. **Ghi nhật ký SUCCESS** kèm SHA-256 và quy tắc đã quyết định (phê duyệt, MFA, dung lượng hoặc số dòng). Với tệp lưu trữ giao dạng stream,
+   bản ghi được ghi **sau byte cuối cùng** (xem §7).
    - Ghi sự kiện bảo mật `DATA_EXPORT` và kiểm tra khối lượng bất thường. Bỏ qua bước này với SYSTEM và với endpoint đã tự ghi qua `ExportGuard`.
    - Nếu "Audit Tracking" của watermark tắt, chỉ bỏ ghi các lượt **xem trước** thành công. Xuất, tải, in, bị từ chối và lỗi **luôn** được ghi.
 
@@ -131,6 +133,37 @@ Một số lưu ý:
 | Vai trò Chỉ xem không xuất được, trừ CSV | DENY · vai trò VIEWER, rồi thêm ALLOW · vai trò VIEWER · CSV (cụ thể hơn nên thắng) |
 
 Watermark chỉ giúp truy nguồn, **không ngăn** được chụp màn hình, chép tay hay chụp bằng thiết bị khác.
+
+## 7. Giao tệp lưu trữ dạng stream (IFC tới 2 GB, tài liệu, đính kèm)
+
+Tệp đã lưu (mô hình IFC, tài liệu, đính kèm công việc, tệp cổng chủ đầu tư / nhà cung cấp, ảnh hiện trường) được controller trao cho pipeline qua
+`ExportResults.ExportStoredAsync`: một `ExportFile` **mô tả** tệp (độ dài + cách mở – `ExportFile.Source`), chưa đọc byte nào.
+
+- **Khi nào giao dạng stream** (đọc thẳng từ kho lưu trữ ra phản hồi, bộ đệm 80 KB, không nạp cả tệp vào bộ nhớ, byte giữ nguyên):
+  - IFC: **luôn luôn**. Nếu chính sách watermark bật, "watermark" của IFC là manifest (người xuất, thời điểm, mức bảo mật, SHA-256) – manifest
+    được lập sau khi gửi xong với mã băm vừa tính và ghi vào nhật ký, giống đường xử lý trong bộ nhớ (`X-Export-Watermarked: true`).
+  - Mọi định dạng khác khi quyết định watermark là **không gắn** và không có tệp kèm phải nén.
+- **Khi phải sửa tệp** (gắn watermark PDF/XLSX/DOCX/PPTX/ảnh, README của CSV, nén tệp kèm): tệp được nạp vào bộ nhớ rồi đi đường cũ – nhưng chỉ
+  khi kích thước ≤ `Security:Export:MaxInMemoryBytes` (mặc định 128 MiB, giới hạn trong 1 MiB – 1 GiB). Lớn hơn: **422
+  `EXPORT_TOO_LARGE_FOR_WATERMARK`**, nhật ký DENIED, tệp không được mở. Không bao giờ giao bản chưa gắn watermark thay thế.
+- **Chính sách** (DENY, step-up, MFA, phê duyệt, số dòng) chạy như trước, **trước** khi tạo/mở tệp. MAX_FILE_SIZE dùng độ dài đã biết, trước khi đọc.
+- **Nhật ký (chỉ thêm, không sửa):** SHA-256 được tính trong lúc ghi phản hồi; bản ghi được ghi **một lần, sau byte cuối cùng**:
+  - gửi đủ → `SUCCESS`, `FileSize` và `FileSha256` của đúng các byte đã gửi;
+  - người nhận ngắt kết nối → `FAILED` / `EXPORT_ABORTED`, `FileSize` = số byte đã gửi, không có mã băm, ghi chú "Đã gửi X / Y byte";
+  - lỗi đọc kho lưu trữ → `FAILED` / `EXPORT_STREAM_FAILED` (lỗi được ném lại, kết nối bị cắt);
+  - Range ngoài kích thước → HTTP 416, `FAILED` / `EXPORT_RANGE_NOT_SATISFIABLE`.
+  - Quyền xuất đã được duyệt chỉ được tính là "đã dùng" khi gửi đủ; nếu không, quyền được trả lại để tải lại.
+  - Vì sao không "tạo PENDING rồi cập nhật": `sec.ExportAuditLog` là bảng **chỉ thêm** (`DENY UPDATE, DELETE` cho `conbase_runtime`, CHECK
+    chỉ nhận SUCCESS/DENIED/FAILED/PENDING_APPROVAL). Ghi trước một dòng SUCCESS rồi sửa sẽ phá tính chất đó và phải thêm migration.
+- **Header:** `Cache-Control: private, no-store`, `nosniff`, `X-Export-Watermarked`, `X-Export-Classification`, `X-Export-Notes` gửi như trước.
+  `X-Export-Audit-Id` **vẫn có nhưng rỗng** với tệp stream (mã bản ghi chưa tồn tại khi gửi header). Mọi phản hồi tệp có thêm
+  `X-Export-Audit-Ref` = mã yêu cầu, được lưu ở cột `CorrelationId` của bản ghi – ô tìm kiếm ở Lịch sử xuất tài liệu tìm được theo mã này;
+  và `X-Export-Delivery: stream | memory`.
+- **Range** (trình xem IFC, endpoint #6): một khoảng byte → 206 + `Content-Range`; nhiều khoảng, đơn vị lạ hoặc có `If-Range` → cả tệp (như
+  `FileResult` của ASP.NET). Mỗi yêu cầu Range là một lượt xuất: bản ghi ghi khoảng byte và SHA-256 **của phần đã gửi**.
+- Đã đo: stream một tệp 200 MB cấp phát ~0,14 MB trên luồng sao chép (test `A_200_MB_file_is_streamed_without_a_whole_file_allocation`).
+- Giới hạn: nếu một bộ lọc kết quả của ASP.NET chặn việc thực thi kết quả sau khi pipeline đã cho phép (hiện không có bộ lọc nào như vậy), tệp
+  không được gửi và không có bản ghi; quyền xuất đã duyệt khi đó không được trả lại.
 
 ## Ghi chú để gộp vào tài liệu chung
 

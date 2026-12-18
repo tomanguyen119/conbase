@@ -90,6 +90,7 @@ public class ExportPipelineTests(ConbaseFactory f)
             Assert.Equal("hop-dong-mat.pdf", res.Content.Headers.ContentDisposition!.FileNameStar);
         }
         var call = Assert.Single(f.Exports.For("DOCUMENT", doc.Id));
+        Assert.True(call.Streamed); // no watermark decided → streamed from storage, byte-identical
         Assert.Equal(("DOCUMENT", "PDF", "DOWNLOAD", "CONFIDENTIAL", doc.DocumentNo, project.Id),
             (call.Request.DocumentType, call.Request.Format, call.Request.Purpose, call.Request.Classification, call.Request.DocumentCode, call.Request.ProjectId));
 

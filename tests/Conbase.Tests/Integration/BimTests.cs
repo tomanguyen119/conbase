@@ -249,6 +249,7 @@ public class BimTests(ConbaseFactory f)
         var ifc = Assert.Single(f.Exports.For("BIM", v1.Id));
         Assert.Equal(("IFC_MODEL", "IFC", "DOWNLOAD", "bim.ModelVersion"), (ifc.Request.DocumentType, ifc.Request.Format, ifc.Request.Purpose, ifc.Request.EntityName));
         Assert.True(ifc.Produced);
+        Assert.True(ifc.Streamed); // an IFC is always streamed from storage (up to 2 GB), docs/26 §7
     }
 
     [Fact]

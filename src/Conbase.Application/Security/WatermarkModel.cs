@@ -315,3 +315,34 @@ public static class WatermarkResolver
         return result.Length <= WatermarkLimits.MaxRenderedLength ? result : result[..WatermarkLimits.MaxRenderedLength].TrimEnd();
     }
 }
+
+/// <summary>
+/// IFC has no visual watermark (its structure must not change): the watermark step describes the delivered model in a JSON manifest (exporter, time,
+/// classification, SHA-256). One builder for the in-memory applier and for a streamed IFC, whose hash is known only after the last byte was sent.
+/// </summary>
+public static class IfcManifest
+{
+    public const string AppliedNote = "IFC: mô hình giữ nguyên; thông tin người xuất và mã băm nằm trong tệp manifest đi kèm.";
+
+    private static readonly System.Text.Json.JsonSerializerOptions Json =
+        new() { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    public static ExportFile Build(string fileName, string sha256, long size, WatermarkDecision d)
+    {
+        var at = d.ExportedAt ?? DateTime.UtcNow;
+        var manifest = new
+        {
+            file = fileName,
+            sha256,
+            size,
+            classification = d.Classification ?? DocumentClassifications.Internal,
+            exportedBy = d.ExportedBy,
+            exportedAt = WatermarkResolver.VnTime(at) + " (giờ Việt Nam)",
+            exportedAtUtc = at.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
+            watermarkPolicyVersion = d.PolicyVersion,
+            label = d.Text,
+            notice = "Tệp IFC không bị thay đổi (giữ nguyên cấu trúc mô hình). Việc tải đã được ghi nhật ký; không phát tán ngoài phạm vi được phép.",
+        };
+        return new ExportFile(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(manifest, Json), "application/json", fileName + ".manifest.json");
+    }
+}

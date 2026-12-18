@@ -60,10 +60,8 @@ public sealed class ClientPortalController(ClientPortalService svc) : ApiControl
     public async Task<ExportActionResult> Download(long projectId, long publicationId, [FromQuery] int? version)
     {
         var f = await svc.DownloadAsync(projectId, publicationId, version); // the client's granted project + an ACTIVE publication, else 404
-        await using var _ = f.Content;
-        return await this.ExportAsync(new Sec.ExportRequest(Sec.ExportModules.ClientPortal, Sec.ExportDocumentTypes.PublishedFile,
-            Sec.ExportFormats.FromFileName(f.FileName), f.FileName, null, "cpt.Publication", publicationId, projectId, Purpose: Sec.ExportPurposes.Download),
-            () => Sec.ExportFiles.ReadAsync(f));
+        return await this.ExportStoredAsync(new Sec.ExportRequest(Sec.ExportModules.ClientPortal, Sec.ExportDocumentTypes.PublishedFile,
+            Sec.ExportFormats.FromFileName(f.FileName), f.FileName, null, "cpt.Publication", publicationId, projectId, Purpose: Sec.ExportPurposes.Download), f);
     }
 
     [HttpGet("projects/{projectId:long}/models")]

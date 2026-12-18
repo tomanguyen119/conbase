@@ -47,12 +47,12 @@ public sealed class BimController(BimModelService models, BimMappingService mapp
     public async Task<ExportActionResult> VersionFile(long id, long versionId)
     {
         var file = await models.VersionFileAsync(id, versionId); // BIM view permission, company / project scope, version READY
-        await using var _ = file.Content;
-        // the original IFC bytes: the pipeline audits and applies the download policy but never changes the IFC structure
-        return await this.ExportAsync(new Sec.ExportRequest(Sec.ExportModules.Bim, Sec.ExportDocumentTypes.IfcModel, Sec.ExportFormats.Ifc, file.FileName,
+        // the original IFC bytes, streamed from storage (up to 2 GB, never loaded into memory): the pipeline applies the download policy and
+        // audits with the SHA-256 of what was sent, but never changes the IFC structure; range requests are honoured
+        return await this.ExportStoredAsync(new Sec.ExportRequest(Sec.ExportModules.Bim, Sec.ExportDocumentTypes.IfcModel, Sec.ExportFormats.Ifc, file.FileName,
                 file.DocumentCode, "bim.ModelVersion", versionId, file.ProjectId, Sec.ExportFiles.ClassificationOf(file.Confidentiality),
                 Purpose: Sec.ExportPurposes.Download),
-            () => Sec.ExportFiles.ReadAsync(file, "application/octet-stream"), enableRangeProcessing: true);
+            file, "application/octet-stream", enableRangeProcessing: true);
     }
 
     [HttpGet("bim/models/{id:long}/compare")]

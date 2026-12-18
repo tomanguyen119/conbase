@@ -55,13 +55,50 @@ public static class ExportCatalog
 /// <summary>Helpers for modules that deliver a stored file through the pipeline.</summary>
 public static class ExportFiles
 {
-    /// <summary>Reads (and closes) a stored file into an <see cref="ExportFile"/>. The pipeline contract works on whole files.</summary>
+    /// <summary>Reads (and closes) a stored file into an <see cref="ExportFile"/> held in memory.</summary>
     public static async Task<ExportFile> ReadAsync(FileDownload download, string? contentType = null, CancellationToken ct = default)
     {
         await using var s = download.Content;
         using var ms = s.CanSeek && s.Length is > 0 and < int.MaxValue ? new MemoryStream((int)s.Length) : new MemoryStream();
         await s.CopyToAsync(ms, ct);
         return new ExportFile(ms.ToArray(), contentType ?? download.ContentType, download.FileName);
+    }
+
+    /// <summary>
+    /// A stored file as a streamed <see cref="ExportFile"/> (length known, nothing read yet): the pipeline delivers it byte-identical without loading
+    /// it into memory when no watermark / sidecar has to change it, otherwise it loads it (bounded by ExportSecurityOptions.MaxInMemoryBytes).
+    /// The stream is NOT closed here – the caller owns it (the HTTP helper disposes it at the end of the request). A stream that cannot seek has
+    /// no known length: it is read into memory as before.
+    /// </summary>
+    public static async Task<ExportFile> StoredAsync(FileDownload download, string? contentType = null, CancellationToken ct = default)
+    {
+        var s = download.Content;
+        if (!s.CanSeek) return await ReadAsync(download, contentType, ct);
+        var opened = 0;
+        var source = new ExportFileSource(s.Length, _ =>
+        {
+            if (Interlocked.Exchange(ref opened, 1) != 0) throw new InvalidOperationException("A stored export file can be opened only once.");
+            if (s.Position != 0) s.Seek(0, SeekOrigin.Begin);
+            return Task.FromResult(s);
+        });
+        return new ExportFile([], contentType ?? download.ContentType, download.FileName) { Source = source };
+    }
+
+    /// <summary>Loads a streamed file into memory (the caller has checked its length against the in-memory cap). In-memory files are returned as is.</summary>
+    public static async Task<ExportFile> MaterializeAsync(ExportFile file, CancellationToken ct = default)
+    {
+        if (file.Source is not { } source) return file;
+        if (source.Length > Array.MaxLength) throw new InvalidOperationException("File too large to load into memory.");
+        var bytes = new byte[source.Length];
+        var s = await source.OpenAsync(ct);
+        var read = 0;
+        while (read < bytes.Length)
+        {
+            var n = await s.ReadAsync(bytes.AsMemory(read), ct);
+            if (n == 0) throw new IOException($"The stored file ended after {read} of {bytes.Length} bytes.");
+            read += n;
+        }
+        return new ExportFile(bytes, file.ContentType, file.FileName, file.Sidecars);
     }
 
     /// <summary>doc.Document.Confidentiality → export classification (RESTRICTED is the highest level).</summary>

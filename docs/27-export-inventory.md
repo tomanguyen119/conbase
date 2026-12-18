@@ -89,6 +89,11 @@ phải gắn với người thực sự tải). Không có chỗ nào trong Conb
 - Kiểm tra trong test của từng module (dùng chung `f.Exports`): BIM (IFC, DOWNLOAD, không đổi nội dung), dự toán (XLSX, SHA-256 = byte đã giao),
   Report Studio (header pipeline), cổng chủ đầu tư (tải được ghi, 404 không chạm pipeline), cổng nhà cung cấp (chỉ chủ tệp), WBS, ngân sách,
   BOQ, đính kèm công việc, ảnh hiện trường, báo cáo tự lập (CSV + XLSX).
+- Stream tệp lưu trữ: `tests/Conbase.Tests/Integration/StreamedExportTests.cs` (IFC qua HTTP: byte giữ nguyên, bản ghi sau byte cuối với SHA-256
+  đúng, `X-Export-Audit-Ref` = `CorrelationId`, Range 206 / 416, tenant khác 404; tài liệu: stream khi không watermark, MAX_FILE_SIZE từ chối trước
+  khi đọc, watermark + vượt giới hạn → 422 `EXPORT_TOO_LARGE_FOR_WATERMARK`; pipeline: manifest IFC, ngắt kết nối → FAILED `EXPORT_ABORTED`,
+  tệp không được mở khi bị từ chối) và `tests/Conbase.Tests/Unit/ExportStreamingTests.cs` (Range, 416, ngắt kết nối, lỗi kho, manifest giống hệt,
+  200 MB không cấp phát cả tệp). `ExportRecorder` ghi thêm `Streamed`; test BIM, cổng chủ đầu tư, đính kèm công việc, tài liệu kiểm tra `Streamed`.
 - E2E `web/e2e/export-pipeline.e2e.cjs`: trên giao diện desktop tải thật các tệp (Excel đối tác, Excel dự án, tài liệu PDF, báo cáo CSV…), mở
   tệp tải về (đọc XLSX bằng `xlsx`, kiểm chữ ký PDF), kiểm header `X-Export-Audit-Id` / `X-Export-Watermarked` và `Cache-Control`.
 
@@ -104,18 +109,23 @@ phải gắn với người thực sự tải). Không có chỗ nào trong Conb
 - Các luồng xuất danh sách / báo cáo gọi `ExportGuard.RecordAsync` (sự kiện bảo mật DATA_EXPORT) bên trong `produce`, tức chỉ khi pipeline cho phép.
 - Ảnh hiện trường trước đây `Cache-Control: private, max-age=300`; nay `private, no-store` như mọi tệp (trình duyệt không giữ bản sao).
 - Middleware header bảo mật không ghi đè `Cache-Control` đã có `no-store`.
+- Giao tệp lưu trữ dạng stream: 6 controller dùng `ExportResults.ExportStoredAsync(request, FileDownload)` thay cho đọc toàn bộ tệp
+  (`ExportFiles.ReadAsync`); `ExportFile` thêm `Source`/`Length`/`IsStreamed`, `ExportResult` thêm `Delivery` (bổ sung, không đổi tham số cũ).
 
 ## 6. Giới hạn đã biết (trung thực)
 
-- Hợp đồng `ExportFile` làm việc trên **toàn bộ byte** (`byte[]`): tệp lưu trữ được đọc vào bộ nhớ trước khi giao. Tài liệu ≤ 50 MB không vấn đề;
-  **IFC tới 2 GB** thì mỗi lần tải chiếm bộ nhớ tương ứng. Đề xuất: mở rộng hợp đồng với tệp dạng stream cho định dạng không watermark được
-  (IFC/OTHER) – cần thống nhất với pipeline trước khi đổi.
+- Tệp lưu trữ (endpoint #3, #6, #7, #8, #9, #15) được giao **dạng stream** khi không có gì thay đổi byte của nó (IFC luôn luôn; định dạng khác
+  khi không gắn watermark) – không nạp cả tệp vào bộ nhớ (`docs/26-export-security.md` §7). Khi phải gắn watermark, tệp được nạp vào bộ nhớ
+  tối đa `Security:Export:MaxInMemoryBytes` (mặc định 128 MiB); lớn hơn → 422 `EXPORT_TOO_LARGE_FOR_WATERMARK`. Các tệp do hệ thống lập
+  (Excel, PDF, CSV) vẫn được lập trong bộ nhớ như trước.
+- Với tệp stream, `X-Export-Audit-Id` rỗng (bản ghi được ghi sau byte cuối); dùng `X-Export-Audit-Ref` để tìm bản ghi.
 - Trình xem IFC (nội bộ và cổng chủ đầu tư) nạp chính endpoint tải IFC. Nếu pipeline gói tệp kèm sidecar (manifest) thành ZIP cho IFC thì trình
   xem sẽ không mở được – pipeline **không được** đóng gói/thay đổi IFC trên các endpoint #6 và #7 (giao IFC nguyên gốc, manifest ghi vào nhật ký).
 - Audit riêng của module (ví dụ `DOWNLOAD` trên `doc.Document`, `CLIENT_DOWNLOAD`) được ghi khi module mở tệp, tức **trước** khi chính sách
   pipeline quyết định; kết quả thật (thành công / bị từ chối) nằm ở nhật ký xuất của pipeline.
 - In bằng trình duyệt (§3) không đi qua pipeline – cần chức năng xuất PDF phía máy chủ nếu muốn watermark khi in.
-- Mỗi yêu cầu Range tới endpoint IFC chạy pipeline lại (mỗi đoạn một bản ghi nhật ký); trình xem hiện tại tải toàn bộ một lần nên không gặp.
+- Mỗi yêu cầu Range tới endpoint IFC chạy pipeline lại (mỗi đoạn một bản ghi nhật ký, ghi khoảng byte và SHA-256 của phần đã gửi); trình xem
+  hiện tại tải toàn bộ một lần.
 
 ## Ghi chú để gộp vào tài liệu chung
 
