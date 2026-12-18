@@ -340,13 +340,24 @@ const FIELD: Record<string, string> = {
   exportFormat: 'Định dạng', purpose: 'Mục đích', limitValue: 'Giới hạn', note: 'Ghi chú', isActive: 'Đang áp dụng',
 };
 
+function show(field: string, v: unknown): string {
+  if (v == null || v === '') return '—';
+  if (typeof v === 'boolean') return v ? 'Có' : 'Không';
+  const t = String(v);
+  if (field === 'policyAction') return ACTION[t as PolicyAction]?.label ?? t;
+  if (field === 'module') return lbl(MODULE, t);
+  if (field === 'classification') return CLASSIFICATION[t as Classification]?.label ?? t;
+  if (field === 'purpose') return lbl(PURPOSE, t);
+  return t;
+}
+
 function Snapshot({ json }: { json: string }) {
   let o: Record<string, unknown> = {};
   try { o = JSON.parse(json) as Record<string, unknown>; } catch { return <code className="break-all text-xs">{json}</code>; }
   const entries = Object.entries(o).filter(([k]) => FIELD[k[0].toLowerCase() + k.slice(1)]);
   return (
     <dl className="grid gap-x-4 gap-y-0.5 text-xs sm:grid-cols-2">
-      {entries.map(([k, v]) => <div key={k} className="flex gap-1"><dt className="text-ink-muted">{FIELD[k[0].toLowerCase() + k.slice(1)]}:</dt><dd className="break-all">{v == null || v === '' ? '—' : String(v)}</dd></div>)}
+      {entries.map(([k, v]) => <div key={k} className="flex gap-1"><dt className="text-ink-muted">{FIELD[k[0].toLowerCase() + k.slice(1)]}:</dt><dd className="break-all">{show(k[0].toLowerCase() + k.slice(1), v)}</dd></div>)}
     </dl>
   );
 }

@@ -79,7 +79,7 @@ function Log() {
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-8">
         <Field label="Từ ngày"><Input type="date" value={f.from} max={f.to || undefined} onChange={e => set('from', e.target.value)} /></Field>
         <Field label="Đến ngày"><Input type="date" value={f.to} min={f.from || undefined} onChange={e => set('to', e.target.value)} /></Field>
         <Field label="Phân hệ"><Select value={f.module} onChange={e => set('module', e.target.value)}>
@@ -97,7 +97,7 @@ function Log() {
         <Field label="Kết quả"><Select value={f.result} onChange={e => set('result', e.target.value)}>
           <option value="">Tất cả</option>{Object.entries(RESULT).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
         </Select></Field>
-        <Field label="Tìm kiếm"><Input type="search" value={f.search} onChange={e => set('search', e.target.value)} placeholder="Tệp, mã, người, IP…" /></Field>
+        <Field label="Tìm kiếm" className="col-span-2 lg:col-span-1"><Input type="search" value={f.search} onChange={e => set('search', e.target.value)} placeholder="Tệp, mã, người, IP…" /></Field>
       </div>
 
       {!s ? (stats.isError ? null : <Skeleton className="h-24" />) : (
@@ -120,7 +120,7 @@ function Log() {
                   <BarChart data={chart} margin={{ left: -16, right: 8 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} />
                     <XAxis dataKey="name" tick={{ fontSize: 11 }} /><YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                    <Tooltip /><Bar dataKey="Lượt xuất" fill={SERIES[0]} radius={[3, 3, 0, 0]} />
+                    <Tooltip /><Bar dataKey="Lượt xuất" fill={SERIES[0]} radius={[3, 3, 0, 0]} isAnimationActive={false} />
                   </BarChart>
                 </ResponsiveContainer>
               </figure>
@@ -149,11 +149,11 @@ function Log() {
           onPage={setPage} onRowClick={setDetail}
           empty={<EmptyState title="Chưa có lượt xuất" description="Không có lượt xuất nào khớp bộ lọc." />}
           mobileCard={r => (
-            <button type="button" className="block w-full space-y-1 text-left" onClick={() => setDetail(r)}>
+            <div className="space-y-1">
               <div className="flex items-start justify-between gap-2"><span className="min-w-0 break-all font-medium">{r.fileName}</span><ResultCell r={r} /></div>
               <div className="text-xs text-ink-muted">{fmtDateTime(r.createdAt)} · {r.fullName ?? r.userName ?? (r.actorType === 'SYSTEM' ? 'Hệ thống' : '—')}</div>
               <div className="flex flex-wrap items-center gap-1.5 text-xs"><ClassBadge c={r.classification} /><span className="font-mono">{r.exportFormat}</span>{r.watermarked && <Badge tone="primary">Watermark</Badge>}</div>
-            </button>)} />
+            </div>)} />
       </Card>
       <AuditDetail row={detail} onClose={() => setDetail(null)} />
     </div>
