@@ -14,6 +14,7 @@ import { newRequestId } from '../intelligence/offlineQueue';
 import { dueTone, isOpen, memberRole, renderMentions, taskCategory, taskPriority } from './labels';
 import { TaskFormDialog } from './TaskFormDialog';
 import { TaskAiActions, TaskAiDialog } from './WorkAiPanels';
+import { TaskLinksTab } from './TaskLinksTab';
 
 const errText = (e: unknown) => (e instanceof HttpError ? e.message : String(e));
 const fileSize = (n: number) => (n >= 1_048_576 ? `${fmtNumber(Math.round(n / 104_857.6) / 10)} MB` : `${fmtNumber(Math.max(1, Math.round(n / 1024)))} KB`);
@@ -247,7 +248,9 @@ export function TaskDetailDialog({ taskId, onClose }: { taskId: number | null; o
   const tabs = d ? [
     { key: 'overview', label: 'Chi tiết' }, { key: 'subtasks', label: 'Việc con', count: d.subtasks.length },
     { key: 'checklist', label: 'Kiểm tra', count: d.checklist.length }, { key: 'members', label: 'Thành viên', count: d.members.length },
-    { key: 'comments', label: 'Bình luận', count: d.comments.length }, { key: 'files', label: 'Tệp', count: d.attachments.length }, { key: 'history', label: 'Lịch sử' },
+    { key: 'comments', label: 'Bình luận', count: d.comments.length }, { key: 'files', label: 'Tệp', count: d.attachments.length },
+    { key: 'links', label: 'Liên kết' }, // phase 6 (V089): construction records
+    { key: 'history', label: 'Lịch sử' },
   ] : [];
 
   return (
@@ -287,6 +290,7 @@ export function TaskDetailDialog({ taskId, onClose }: { taskId: number | null; o
               {tab === 'members' && <Members d={d} onChanged={changed} />}
               {tab === 'comments' && <Comments d={d} onChanged={changed} />}
               {tab === 'files' && <Files d={d} onChanged={changed} />}
+              {tab === 'links' && <TaskLinksTab d={d} />}
               {tab === 'history' && (
                 <ol className="space-y-2">
                   {d.history.map(h => (

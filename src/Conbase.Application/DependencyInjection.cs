@@ -260,6 +260,7 @@ public static class DependencyInjection
         services.AddScoped<Work.GanttService>();
         // Work Management phase 5 – AI drafts
         services.AddScoped<Work.WorkAiService>();
+        services.AddScoped<Work.WorkLinkService>(); // Work Management phase 6 (V089)
         services.AddSingleton<AiOs.AiOrchestrator>();
         services.AddSingleton<AiOs.AiEventDispatcher>();
         return services;

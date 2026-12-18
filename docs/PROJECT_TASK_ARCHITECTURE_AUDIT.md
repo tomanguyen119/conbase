@@ -123,6 +123,6 @@
 | 3 | Lịch, workload, timesheet + duyệt | |
 | 4 | Dashboard/mẫu báo cáo qua Report Studio | |
 | 5 | AI (nháp + xác nhận) | |
-| 6 | Tích hợp xây dựng (hợp đồng, BOQ, mua hàng, nghiệm thu) | |
+| 6 | Tích hợp xây dựng (hợp đồng, BOQ, mua hàng, nghiệm thu) | Xong (V089) – xem `docs/24-work-construction-integration.md` |
 
 Mỗi phase chỉ được đánh dấu xong khi có migration + rollback đã thử, API thật có kiểm tra quyền, UI, kiểm thử tích hợp + vitest + E2E, tài liệu.
