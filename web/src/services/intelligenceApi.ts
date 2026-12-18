@@ -23,6 +23,7 @@ export const fieldApi = {
   summary: (projectId: number) => http.get<FieldSummary>(`/api/projects/${projectId}/field-intelligence`),
   get: (id: number) => http.get<FieldIssueDetail>(`/api/field-issues/${id}`),
   create: (projectId: number, i: FieldIssueInput) => http.post<FieldIssueDetail>(`/api/projects/${projectId}/field-issues`, i),
+  update: (id: number, i: FieldIssueInput) => http.put<FieldIssueDetail>(`/api/field-issues/${id}`, i),
   start: (id: number, rowVersion: string) => http.post<FieldIssueDetail>(`/api/field-issues/${id}/start`, { note: null, rowVersion }),
   resolve: (id: number, resolution: string, rootCause: string | null, rowVersion: string) =>
     http.post<FieldIssueDetail>(`/api/field-issues/${id}/resolve`, { resolution, rootCause, rowVersion }),

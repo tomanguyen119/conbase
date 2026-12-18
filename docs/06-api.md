@@ -714,7 +714,7 @@ Lỗi nghiệp vụ tiêu biểu (422/409): `ACCEPTANCE_EXCEEDS_CONTRACT`, `ACCE
 | GET | `/projects/{id}/field-issues?status&severity&search&page` | `prj.project.view` | Danh sách vấn đề (có cờ quá hạn, số ảnh) |
 | POST | `/projects/{id}/field-issues` | `ops.issue.report` | Dự án phải đang thi công; `clientRequestId` → gửi lại trả bản cũ; khác nội dung 409 `CLIENT_REQUEST_REUSED` |
 | GET | `/projects/{id}/field-intelligence` | `prj.project.view` | Tổng hợp + cảnh báo hiện trường |
-| GET, PUT | `/field-issues/{id}` | xem / `ops.issue.report` (người tạo, người phụ trách hoặc `ops.issue.manage`) | Sau `RESOLVED` → 422 `ISSUE_LOCKED` |
+| GET, PUT | `/field-issues/{id}` | xem / `ops.issue.report` (người tạo hoặc `ops.issue.manage`) | Sau `RESOLVED` → 422 `ISSUE_LOCKED`; giao cho người khác chỉ `ops.issue.manage` (khác → 403), người được giao nhận thông báo. Giao diện: hộp thoại vấn đề → "Giao người xử lý" (gửi lại đủ trường + `rowVersion`) |
 | POST | `/field-issues/{id}/start`, `/resolve` | `ops.issue.report` | Resolve: thiếu ảnh SAU → 422 `ISSUE_AFTER_PHOTO_REQUIRED`; HIGH/CRITICAL thiếu nguyên nhân → 400 |
 | POST | `/field-issues/{id}/verify`, `/return` | `ops.issue.verify` | Người xử lý tự xác nhận → 422 `FOUR_EYES`; trả lại cần lý do |
 | POST | `/field-issues/{id}/cancel` | `ops.issue.manage` | Cần lý do |

@@ -206,6 +206,22 @@ async function noOverflow(p, where) {
   await shot(pmPage, 's1-d1-field-tab', true);
   step('project manager verified the resolution (four-eyes)');
 
+  // PM assigns the still-open offline report to the engineer (PUT keeps every other field; the engineer is notified)
+  const d22 = issues.items[0];
+  await pmPage.getByRole('cell', { name: d22.issueNo }).click();
+  d = pmPage.getByRole('dialog');
+  assert(await d.getByRole('button', { name: 'Giao việc' }).isDisabled(), 'assign disabled until a person is picked');
+  await d.getByRole('combobox', { name: 'Giao người xử lý' }).fill(engName);
+  await d.getByRole('option').filter({ hasText: engName }).first().click();
+  await d.getByRole('button', { name: 'Giao việc' }).click();
+  await toastText(pmPage, 'Đã giao người xử lý');
+  await d.getByText('Kỹ sư hiện trường S1').first().waitFor();
+  const assigned = await api(token, 'GET', `/api/field-issues/${d22.id}`);
+  assert(assigned.assigneeUserId != null && assigned.assigneeName === 'Kỹ sư hiện trường S1' && assigned.title === d22.title && assigned.status === 'OPEN', `assigned to the engineer, rest unchanged (${assigned.assigneeUserId})`);
+  assert((await call(eng, 'PUT', `/api/field-issues/${d22.id}`, { ...assigned, assigneeUserId: null, clientRequestId: null })).status === 403, 'engineer cannot reassign (API 403)');
+  await pmPage.keyboard.press('Escape');
+  step('project manager assigned the open issue to the engineer; the engineer cannot reassign it (403)');
+
   // ---- 4. Admin: profit tab, anomaly scan, dismiss with a reason -------------------------------------------------------------------
   const page = await ctx.newPage(); watch(page, 'admin');
   await login(page, ADMIN, ADMIN_PASS);

@@ -1,5 +1,5 @@
 import type { Tone } from '../../design-system/Badge';
-import type { IssueSeverity, IssueType } from '../../types/intelligence';
+import type { FieldIssueDetail, FieldIssueInput, IssueSeverity, IssueType } from '../../types/intelligence';
 
 type L = Record<string, { label: string; tone: Tone }>;
 
@@ -46,4 +46,14 @@ export function resolveProblem(severity: IssueSeverity, rootCause: string, after
   if (!rootCause.trim()) return 'Vấn đề mức cao/nghiêm trọng phải ghi nguyên nhân.';
   if (afterPhotos === 0) return 'Cần ít nhất một ảnh SAU khi xử lý làm bằng chứng.';
   return null;
+}
+
+/** Builds the full edit payload from the loaded issue, changing only the assignee (the PUT replaces every editable field). */
+export function assignInput(d: FieldIssueDetail, assigneeUserId: number | null): FieldIssueInput {
+  return {
+    issueType: d.issueType, title: d.title, description: d.description, severity: d.severity, location: d.location,
+    wbsItemId: d.wbsItemId, observedAt: d.observedAt, assigneeUserId, responsiblePartnerId: d.responsiblePartnerId, dueDate: d.dueDate,
+    latitude: d.latitude, longitude: d.longitude, siteDiaryId: d.siteDiaryId, ncrId: d.ncrId, incidentId: d.incidentId, clientRequestId: null,
+    rowVersion: d.rowVersion,
+  };
 }

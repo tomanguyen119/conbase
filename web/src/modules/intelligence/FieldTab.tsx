@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { Camera, CloudOff, Plus, RefreshCw, TriangleAlert } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, Input, Modal, PageLoader, Select, Textarea, toast } from '../../design-system';
 import { DataTable } from '../../components/DataTable';
+import { UserPicker } from '../../components/EntityPicker';
 import { LabelBadge } from '../../components/StatusBadge';
 import { StatCard } from '../../components/StatCard';
 import { useCan } from '../../hooks/usePermission';
@@ -13,7 +14,7 @@ import type { FieldIssueDetail, FieldIssueInput, IssueSeverity, IssueType, SiteP
 import { P } from '../../types/permissions';
 import { fmtDate, fmtDateTime } from '../../utils/format';
 import { fieldQueue, flushQueue, isTransient, newRequestId, type QueuedPhoto, type QueuedReport } from './offlineQueue';
-import { issueProblems, issueSeverity, issueStatus, issueTypes, photoStage, resolveProblem, severities } from './labels';
+import { issueProblems, issueSeverity, issueStatus, issueTypes, photoStage, resolveProblem, severities, assignInput } from './labels';
 
 const sender = {
   createIssue: (projectId: number, input: FieldIssueInput) => fieldApi.create(projectId, input),
@@ -111,7 +112,8 @@ function IssueDialog({ id, onClose }: { id: number | null; onClose: () => void }
   const q = useQuery({ queryKey: ['field', 'issue', id], queryFn: () => fieldApi.get(id!), enabled: id != null });
   const [resolution, setResolution] = useState(''); const [rootCause, setRootCause] = useState(''); const [note, setNote] = useState('');
   const [err, setErr] = useState<string>(); const [busy, setBusy] = useState(false);
-  useEffect(() => { setResolution(''); setRootCause(''); setNote(''); setErr(undefined); }, [id]);
+  const [assignee, setAssignee] = useState<{ id: number; name: string } | null>(null);
+  useEffect(() => { setResolution(''); setRootCause(''); setNote(''); setErr(undefined); setAssignee(null); }, [id]);
   const d = q.data;
   const act = async (fn: (d: FieldIssueDetail) => Promise<unknown>, ok: string) => {
     if (!d) return;
@@ -145,6 +147,14 @@ function IssueDialog({ id, onClose }: { id: number | null; onClose: () => void }
           {d.statusNote && <Alert tone="info">{d.statusNote}</Alert>}
           {d.photos.length > 0 && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{d.photos.map(p => <PhotoThumb key={p.id} photo={p} />)}</div>}
 
+          {working && canManage && (
+            <div className="flex flex-wrap items-end gap-2">
+              <Field label="Giao người xử lý" className="min-w-0 flex-1"><UserPicker value={assignee?.id ?? d.assigneeUserId}
+                valueLabel={assignee?.name ?? d.assigneeName} onChange={(uid, label) => setAssignee(uid ? { id: uid, name: label ?? '' } : null)} /></Field>
+              <Button variant="secondary" loading={busy} disabled={!assignee || assignee.id === d.assigneeUserId}
+                onClick={() => act(x => fieldApi.update(x.id, assignInput(x, assignee!.id)), 'Đã giao người xử lý.')}>Giao việc</Button>
+            </div>
+          )}
           {working && canReport && (
             <Card><CardBody className="space-y-3">
               {d.status === 'OPEN' && <Button variant="secondary" loading={busy} onClick={() => act(x => fieldApi.start(x.id, x.rowVersion), 'Đã nhận xử lý.')}>Nhận xử lý</Button>}
