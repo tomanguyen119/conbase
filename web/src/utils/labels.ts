@@ -152,6 +152,31 @@ export const boqItemType: Record<string, string> = {
 };
 export const estimateStatus: L = { DRAFT: { label: 'Chờ duyệt', tone: 'warning' }, APPROVED: { label: 'Đã duyệt', tone: 'success' }, REJECTED: { label: 'Từ chối', tone: 'danger' } };
 export const estimateType: Record<string, string> = { TENDER: 'Dự thầu', BUDGET: 'Ngân sách', REVISED: 'Điều chỉnh' };
+/** Estimating library (V076). */
+export const legalDocKind: Record<string, string> = {
+  LAW: 'Luật', DECREE: 'Nghị định', CIRCULAR: 'Thông tư', DECISION: 'Quyết định', LOCAL_PUBLICATION: 'Công bố địa phương', OTHER: 'Khác',
+};
+export const legalValidity: L = {
+  EFFECTIVE: { label: 'Còn hiệu lực', tone: 'success' }, PARTIALLY_AMENDED: { label: 'Còn hiệu lực (đã sửa đổi)', tone: 'info' },
+  NOT_YET_EFFECTIVE: { label: 'Chưa có hiệu lực', tone: 'warning' }, EXPIRED: { label: 'Hết hiệu lực', tone: 'danger' }, REPLACED: { label: 'Đã bị thay thế', tone: 'danger' },
+  UNKNOWN: { label: 'Chưa rõ ngày hiệu lực', tone: 'neutral' },
+};
+export const resourceType: Record<string, string> = {
+  MATERIAL: 'Vật liệu', LABOR: 'Nhân công', EQUIPMENT: 'Máy thi công', FUEL: 'Nhiên liệu', SUPPLY: 'Vật tư phụ', OTHER: 'Khác',
+};
+export const componentType: Record<string, string> = { MATERIAL: 'Vật liệu', LABOR: 'Nhân công', EQUIPMENT: 'Máy thi công' };
+export const normSource: L = {
+  GOVERNMENT: { label: 'Nhà nước', tone: 'primary' }, LOCAL: { label: 'Địa phương', tone: 'info' }, ENTERPRISE: { label: 'Doanh nghiệp', tone: 'success' },
+  PROJECT: { label: 'Dự án', tone: 'warning' },
+};
+export const normSetStatus: L = { DRAFT: { label: 'Nháp', tone: 'neutral' }, PUBLISHED: { label: 'Đã phát hành', tone: 'success' }, RETIRED: { label: 'Ngừng áp dụng', tone: 'danger' } };
+export const priceSetSource: L = {
+  GOV_PUBLISHED: { label: 'Công bố của Nhà nước', tone: 'primary' }, MARKET_SURVEY: { label: 'Khảo sát thị trường', tone: 'info' },
+  SUPPLIER_QUOTE: { label: 'Báo giá nhà cung cấp', tone: 'success' }, ENTERPRISE_PLANNED: { label: 'Giá kế hoạch doanh nghiệp', tone: 'warning' },
+  PROJECT_INTERNAL: { label: 'Giá nội bộ dự án', tone: 'neutral' },
+};
+export const priceSetStatus: L = { DRAFT: { label: 'Nháp', tone: 'neutral' }, PUBLISHED: { label: 'Đã phát hành', tone: 'success' }, ARCHIVED: { label: 'Lưu trữ', tone: 'neutral' } };
+export const normMatch: Record<string, string> = { CODE: 'Theo mã', NAME: 'Theo tên', APPROXIMATE: 'Gần đúng' };
 
 // ---------------------------------------------------------------- phase 3: purchasing, ledger, contracts, subcontract packages
 export const prStatus: L = {

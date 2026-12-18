@@ -84,6 +84,13 @@ const EstimateFileDetailPage = lazy(() => import('./pages/estimation/EstimateFil
 const EstimateTypesPage = lazy(() => import('./pages/estimation/EstimateTypesPage'));
 const EstimateSheetPage = lazy(() => import('./pages/estimation/EstimateSheetPage'));
 const BoqComparePage = lazy(() => import('./pages/estimation/BoqComparePage'));
+const LegalDocsPage = lazy(() => import('./pages/estimation/library/LegalDocsPage'));
+const EstResourcesPage = lazy(() => import('./pages/estimation/library/ResourcesPage'));
+const NormLookupPage = lazy(() => import('./pages/estimation/library/NormLookupPage'));
+const NormSetListPage = lazy(() => import('./pages/estimation/library/NormSetPages').then(m => ({ default: m.NormSetListPage })));
+const NormSetDetailPage = lazy(() => import('./pages/estimation/library/NormSetPages').then(m => ({ default: m.NormSetDetailPage })));
+const PriceSetListPage = lazy(() => import('./pages/estimation/library/PriceSetPages').then(m => ({ default: m.PriceSetListPage })));
+const PriceSetDetailPage = lazy(() => import('./pages/estimation/library/PriceSetPages').then(m => ({ default: m.PriceSetDetailPage })));
 const VendorRegisterPage = lazy(() => import('./pages/public/VendorRegisterPage'));
 const OpportunityListPage = lazy(() => import('./pages/crm/CrmPages').then(m => ({ default: m.OpportunityListPage })));
 const OpportunityDetailPage = lazy(() => import('./pages/crm/CrmPages').then(m => ({ default: m.OpportunityDetailPage })));
@@ -410,6 +417,14 @@ const router = createBrowserRouter([
         { path: 'estimate-files', element: S(<Gate perm={P.est.boqView}><EstimateFileListPage /></Gate>) },
         { path: 'estimate-files/settings', element: S(<Gate perm={P.est.configManage}><EstimateTypesPage /></Gate>) },
         { path: 'estimate-files/:id', element: S(<Gate perm={P.est.boqView}><EstimateFileDetailPage /></Gate>) },
+        { path: 'est-library', element: <Navigate to="/est-library/norm-lookup" replace /> },
+        { path: 'est-library/norm-lookup', element: S(<Gate perm={P.est.libraryView}><NormLookupPage /></Gate>) },
+        { path: 'est-library/norm-sets', element: S(<Gate perm={P.est.libraryView}><NormSetListPage /></Gate>) },
+        { path: 'est-library/norm-sets/:id', element: S(<Gate perm={P.est.libraryView}><NormSetDetailPage /></Gate>) },
+        { path: 'est-library/price-sets', element: S(<Gate perm={P.est.libraryView}><PriceSetListPage /></Gate>) },
+        { path: 'est-library/price-sets/:id', element: S(<Gate perm={P.est.libraryView}><PriceSetDetailPage /></Gate>) },
+        { path: 'est-library/resources', element: S(<Gate perm={P.est.libraryView}><EstResourcesPage /></Gate>) },
+        { path: 'est-library/legal-docs', element: S(<Gate perm={P.est.libraryView}><LegalDocsPage /></Gate>) },
         { path: 'boq-mappings/:id', element: S(<Gate perm={P.est.boqView}><BoqMappingRedirect /></Gate>) },
         { path: 'cost-settlements/:id', element: S(<Gate perm={P.fin.reportView}><CostSettlementRedirect /></Gate>) },
         { path: 'studio', element: S(<Gate perm={[P.rpt.view, P.rpt.manage, P.rpt.dashboardManage, P.rpt.modelManage, P.rpt.dataSourceManage]}><StudioHomePage /></Gate>) },

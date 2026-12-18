@@ -41,6 +41,14 @@ export const navGroups: NavGroup[] = [
     { to: '/payment-claims/subcontract', label: 'Đề nghị thanh toán thầu phụ', icon: Receipt, perms: [P.acp.claimView], keywords: 'tam ung thanh toan quyet toan' },
     { to: '/documents', label: 'Tài liệu', icon: FileText, perms: [P.doc.view], keywords: 'ho so van ban' },
   ] },
+  // estimating library: legal basis → resources → norm books → price books → lookup (decisions 2 and 4: official data imported from files, validity from the legal document)
+  { key: 'estimation', label: 'Thư viện dự toán', icon: Library, items: [
+    { to: '/est-library/norm-lookup', label: 'Tra cứu định mức', icon: FileSearch, perms: [P.est.libraryView], keywords: 'tim dinh muc ma hieu cong tac gan dung so sanh' },
+    { to: '/est-library/norm-sets', label: 'Bộ định mức', icon: BookOpen, perms: [P.est.libraryView], keywords: 'dinh muc nha nuoc dia phuong doanh nghiep du an hao phi vat lieu nhan cong may' },
+    { to: '/est-library/price-sets', label: 'Bộ giá tài nguyên', icon: Coins, perms: [P.est.libraryView], keywords: 'don gia cong bo gia vat lieu ca may nhan cong bao gia thi truong' },
+    { to: '/est-library/resources', label: 'Tài nguyên dự toán', icon: Boxes, perms: [P.est.libraryView], keywords: 'vat lieu nhan cong bac tho may thi cong nhien lieu' },
+    { to: '/est-library/legal-docs', label: 'Văn bản pháp lý', icon: Scale, perms: [P.est.libraryView], keywords: 'thong tu nghi dinh quyet dinh cong bo hieu luc thay the' },
+  ] },
   // site requests are the start of purchasing
   { key: 'requests', label: 'Phiếu yêu cầu', icon: ClipboardList, items: [
     { to: '/purchase-requests', label: 'Phiếu yêu cầu vật tư', icon: ClipboardList, perms: [P.pur.requestView], keywords: 'de nghi mua hang pr yeu cau vat tu' },
@@ -143,7 +151,7 @@ export function groupOfPath(pathname: string, groups: NavGroup[] = navGroups): s
 
 export const routeTitles: Record<string, string> = {
   '': 'Bảng điều khiển', intelligence: 'Điều hành tổng hợp', apps: 'Ứng dụng', benchmark: 'Benchmark', sustainability: 'Phát triển bền vững', projects: 'Dự án', bim: 'BIM', models: 'Mô hình', partners: 'Chủ đầu tư & đối tác', approvals: 'Phê duyệt', documents: 'Tài liệu', notifications: 'Thông báo',
-  materials: 'Vật tư', vendors: 'Nhà cung cấp', rfqs: 'Yêu cầu báo giá', crm: 'Cơ hội kinh doanh', tenders: 'Gói thầu', boqs: 'Dự toán công trình', 'estimate-files': 'Hồ sơ dự toán', sheet: 'Bảng dự toán', compare: 'So sánh',
+  materials: 'Vật tư', vendors: 'Nhà cung cấp', rfqs: 'Yêu cầu báo giá', crm: 'Cơ hội kinh doanh', tenders: 'Gói thầu', boqs: 'Dự toán công trình', 'estimate-files': 'Hồ sơ dự toán', 'est-library': 'Thư viện dự toán', 'norm-lookup': 'Tra cứu định mức', 'norm-sets': 'Bộ định mức', 'price-sets': 'Bộ giá tài nguyên', resources: 'Tài nguyên dự toán', 'legal-docs': 'Văn bản pháp lý', sheet: 'Bảng dự toán', compare: 'So sánh',
   'purchase-requests': 'Phiếu yêu cầu vật tư', 'expense-requests': 'Phiếu chi phí', guarantees: 'Chứng thư bảo lãnh', 'ar-invoices': 'Hóa đơn bán ra', 'vat-register': 'Bảng kê thuế GTGT đầu ra', 'receipt-vouchers': 'Phiếu thu', 'purchase-orders': 'Đơn hàng NCC', 'purchase-plans': 'Kế hoạch mua hàng', 'my-tasks': 'Việc của tôi', 'pending-receipts': 'Đơn hàng chờ nhận', 'receipt-discrepancies': 'Biên bản sai lệch', 'supplier-payments': 'Đề nghị thanh toán NCC', 'po-matching': 'Đối chiếu đơn hàng – hóa đơn', contracts: 'Hợp đồng', revenue: 'HĐ chủ đầu tư', subcontract: 'HĐ thầu phụ', supply: 'HĐ nhà cung cấp', service: 'HĐ dịch vụ', 'equipment-rental': 'HĐ thuê thiết bị', variations: 'Phát sinh hợp đồng', 'work-packages': 'Gói thầu phụ',
   warehouses: 'Danh sách kho', 'stock-documents': 'Chứng từ kho', 'stock-counts': 'Kiểm kê', equipment: 'Tài sản', 'asset-counts': 'Kiểm kê tài sản', 'equipment-depreciation': 'Trích khấu hao',
   acceptances: 'Nghiệm thu', 'payment-claims': 'Hồ sơ thanh toán', payables: 'Công nợ phải trả', cashflow: 'Dòng tiền', receivables: 'Công nợ phải thu', 'ap-invoices': 'Hóa đơn mua vào',

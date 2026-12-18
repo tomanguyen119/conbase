@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml;
 using Conbase.Application.Documents;
+using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
 
@@ -28,6 +29,74 @@ public sealed partial class SpreadsheetReader : ISpreadsheetReader
             ".xls" => Xls(content),
             _ => [],
         };
+
+    public IEnumerable<IReadOnlyList<string>> StreamRows(Stream content, string fileName, string? sheetName, int maxRows) =>
+        Path.GetExtension(fileName).ToLowerInvariant() switch
+        {
+            ".xlsx" => StreamXlsx(content, sheetName, maxRows),
+            ".csv" => StreamCsv(content, maxRows),
+            _ => throw new InvalidDataException("Only .xlsx and .csv files can be streamed."),
+        };
+
+    /// <summary>SAX read (OpenXmlReader) of one worksheet part: memory stays flat whatever the row count; shared strings are loaded once.</summary>
+    private static IEnumerable<IReadOnlyList<string>> StreamXlsx(Stream s, string? sheetName, int maxRows)
+    {
+        if (!s.CanSeek)
+        {
+            var copy = new MemoryStream();
+            s.CopyTo(copy);
+            copy.Position = 0;
+            s = copy;
+        }
+        ZipGuard.Check(s);
+        using var doc = SpreadsheetDocument.Open(s, false);
+        var wb = doc.WorkbookPart;
+        if (wb?.Workbook.Sheets is null) yield break;
+        var sheets = wb.Workbook.Sheets.Elements<Sheet>().Where(x => x.State?.Value is null || x.State.Value == SheetStateValues.Visible).ToList();
+        var sheet = (sheetName is null ? null : sheets.FirstOrDefault(x => string.Equals(x.Name?.Value, sheetName, StringComparison.OrdinalIgnoreCase))) ?? sheets.FirstOrDefault();
+        if (sheet?.Id?.Value is not { } rid || wb.GetPartById(rid) is not WorksheetPart part) yield break;
+        var shared = new List<string>();
+        if (wb.SharedStringTablePart is { } ssp)
+        {
+            using var sr = OpenXmlReader.Create(ssp);
+            while (sr.Read())
+                if (sr.ElementType == typeof(SharedStringItem) && sr.IsStartElement) shared.Add(((SharedStringItem)sr.LoadCurrentElement()!).InnerText);
+        }
+        using var reader = OpenXmlReader.Create(part);
+        var emitted = 0;
+        while (reader.Read())
+        {
+            if (reader.ElementType != typeof(Row) || !reader.IsStartElement) continue;
+            var row = (Row)reader.LoadCurrentElement()!;
+            var rowNo = (int)(row.RowIndex?.Value ?? (uint)(emitted + 1));
+            if (rowNo > maxRows) yield break;
+            while (emitted < rowNo - 1) { emitted++; yield return []; }
+            var cells = new List<string>();
+            foreach (var cell in row.Elements<Cell>())
+            {
+                var col = Column(cell.CellReference?.Value) ?? cells.Count;
+                if (col >= ISpreadsheetReader.MaxColumns) continue;
+                while (cells.Count < col) cells.Add("");
+                cells.Add(Value(cell, shared));
+            }
+            while (cells.Count > 0 && cells[^1].Length == 0) cells.RemoveAt(cells.Count - 1);
+            emitted++;
+            yield return cells;
+        }
+    }
+
+    private static IEnumerable<IReadOnlyList<string>> StreamCsv(Stream s, int maxRows)
+    {
+        using var reader = new StreamReader(s, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        char? sep = null;
+        var n = 0;
+        while (n < maxRows && reader.ReadLine() is { } line)
+        {
+            sep ??= line.Count(c => c == ';') > line.Count(c => c == ',') ? ';' : (line.Contains('\t') ? '\t' : ',');
+            n++;
+            yield return SplitCsv(line, sep.Value).Take(ISpreadsheetReader.MaxColumns).ToList();
+        }
+    }
 
     // ------------------------------------------------------------------ .xls (whatever the bank put in it)
     private static readonly byte[] Ole2 = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];

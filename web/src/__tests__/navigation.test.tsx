@@ -36,8 +36,8 @@ describe('menu structure', () => {
     expect(groupOfPath('/admin/users/5')).toBe('admin');
     expect(groupOfPath('/qr/scan')).toBeUndefined();
   });
-  it('follows the company workflow: Kinh doanh → Thi công → Phiếu yêu cầu → Mua hàng → Tài sản → Kho → Kế toán → Sổ sách → Phân tích & AI → Danh mục → Hệ thống', () => {
-    expect(navGroups.map(g => g.label)).toEqual(['Tổng quan', 'Kinh doanh', 'Thi công', 'Phiếu yêu cầu', 'Mua hàng', 'Tài sản', 'Kho công trình',
+  it('follows the company workflow: Kinh doanh → Thi công → Thư viện dự toán → Phiếu yêu cầu → Mua hàng → Tài sản → Kho → Kế toán → Sổ sách → Phân tích & AI → Danh mục → Hệ thống', () => {
+    expect(navGroups.map(g => g.label)).toEqual(['Tổng quan', 'Kinh doanh', 'Thi công', 'Thư viện dự toán', 'Phiếu yêu cầu', 'Mua hàng', 'Tài sản', 'Kho công trình',
       'Kế toán & tài chính', 'Sổ sách kế toán', 'Phân tích & AI', 'Danh mục', 'Hệ thống']);
     const labels = (key: string) => navGroups.find(g => g.key === key)!.items.map(i => i.label);
     expect(labels('sales')).toEqual(['Chủ đầu tư & đối tác', 'Cơ hội kinh doanh', 'Gói thầu', 'Hợp đồng chủ đầu tư', 'Chứng thư bảo lãnh', 'Xác nhận giá trị hoàn thành', 'Đề nghị thanh toán chủ đầu tư', 'Hóa đơn bán ra', 'Phiếu thu']);

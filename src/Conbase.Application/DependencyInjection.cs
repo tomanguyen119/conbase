@@ -59,6 +59,7 @@ public static class DependencyInjection
         services.AddScoped<EstimateService>();
         services.AddScoped<BoqSheetService>();
         services.AddScoped<EstimateFileService>();
+        services.AddScoped<LibraryService>();
         services.AddScoped<BoqMappingService>();
         services.AddScoped<IWorkflowDocumentHandler, BoqMappingHandler>();
         services.AddScoped<IWorkflowDocumentHandler, TenderPriceHandler>();

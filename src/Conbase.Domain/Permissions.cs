@@ -99,6 +99,11 @@ public static class Permissions
         public const string Approve = "est.estimate.approve";
         /// <summary>Estimate dossier types (enable / disable, labels) – V075.</summary>
         public const string ConfigManage = "est.config.manage";
+        /// <summary>Estimating library (V076): legal documents, resources, norm books, price books – read / edit.</summary>
+        public const string LibraryView = "est.library.view";
+        public const string LibraryManage = "est.library.manage";
+        /// <summary>Confirms a legal document's number and dates against the official text (decision 4) – not granted to QS by default.</summary>
+        public const string LegalVerify = "est.legal.verify";
     }
 
     public static class Purchase

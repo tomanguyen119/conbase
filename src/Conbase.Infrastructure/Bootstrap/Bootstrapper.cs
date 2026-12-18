@@ -26,7 +26,8 @@ public static class RoleTemplates
     public static readonly (string Code, string Name, string Description, Func<string, bool> Includes)[] All =
     [
         ("DIRECTOR", "Ban lãnh đạo", "Xem toàn bộ, phê duyệt cấp cao", p => p.EndsWith(".view") || p.EndsWith(".approve") || p.StartsWith("rpt.") || p == "ai.assistant.use" || p == "wf.instance.view" || p == Permissions.Ai.ActionConfirm
-            || p is Permissions.Rfq.Open or Permissions.Material.VerifyCode or Permissions.Acceptance.ClaimCertify or Permissions.Tender.CriteriaManage),
+            || p is Permissions.Rfq.Open or Permissions.Material.VerifyCode or Permissions.Acceptance.ClaimCertify or Permissions.Tender.CriteriaManage
+                or Permissions.Estimate.LegalVerify),
         ("PROJECT_MANAGER", "Giám đốc dự án", "Quản lý dự án được phân công", p => p.StartsWith("prj.") && p != Permissions.Project.Create
             || p.StartsWith("bim.") || p == Permissions.Benchmark.View || p is Permissions.Sustainability.View or Permissions.Sustainability.ActivityManage
             || p.StartsWith("cpt.") || p.StartsWith("intel.")
@@ -53,7 +54,7 @@ public static class RoleTemplates
             || p is Permissions.Core.PartnerView or Permissions.Core.PartnerManage or Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload
                 or Permissions.Estimate.BoqView or Permissions.Material.View or Permissions.Contract.View or Permissions.Contract.Manage
                 or Permissions.Contract.ClauseAnalyze or Permissions.Contract.ClauseConfirm or Permissions.Contract.ObligationManage),
-        ("QS", "Dự toán – QS", "BOQ, dự toán, mã chi phí, giá dự thầu", p => p.StartsWith("est.") && !p.EndsWith(".approve")
+        ("QS", "Dự toán – QS", "BOQ, dự toán, mã chi phí, giá dự thầu", p => p.StartsWith("est.") && !p.EndsWith(".approve") && p != Permissions.Estimate.LegalVerify
             || p is Permissions.Material.View or Permissions.Tender.View or Permissions.Tender.PricingView or Permissions.Tender.PricingManage or Permissions.Tender.RequirementConfirm
                 or Permissions.Project.View or Permissions.Core.PartnerView
                 or Permissions.Document.View or Permissions.Document.Upload or Permissions.Rfq.View

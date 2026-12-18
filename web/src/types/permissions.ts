@@ -63,5 +63,5 @@ export const P = {
   cpt: { view: 'cpt.portal.view', manage: 'cpt.portal.manage', publish: 'cpt.content.publish', approvalSubmit: 'cpt.approval.submit' },
   intel: { view: 'intel.insight.view', recommendationManage: 'intel.recommendation.manage' },
   bim: { view: 'bim.model.view', manage: 'bim.model.manage', mappingManage: 'bim.mapping.manage' },
-  est: { boqView: 'est.boq.view', boqManage: 'est.boq.manage', estimateManage: 'est.estimate.manage', estimateApprove: 'est.estimate.approve', configManage: 'est.config.manage' },
+  est: { boqView: 'est.boq.view', boqManage: 'est.boq.manage', estimateManage: 'est.estimate.manage', estimateApprove: 'est.estimate.approve', configManage: 'est.config.manage', libraryView: 'est.library.view', libraryManage: 'est.library.manage', legalVerify: 'est.legal.verify' },
 } as const;

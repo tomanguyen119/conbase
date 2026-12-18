@@ -356,3 +356,62 @@ hồ sơ / diễn giải). Chưa triển khai production.
   nhập bộ định mức.
 - Trong ô công thức dùng **dấu chấm** thập phân (dấu phẩy ngăn tham số hàm); ô số D1–D3, N, khối lượng, đơn giá dùng dấu phẩy kiểu Việt Nam. Hộp diễn giải ghi rõ.
 - Chưa có định mức / đơn giá / phân tích đơn giá (giai đoạn 3–4), PDF (giai đoạn 5), quy trình Review (giai đoạn 7).
+
+## 13. Nghiệm thu giai đoạn 3 – Thư viện định mức, đơn giá, văn bản pháp lý (18/12/2026)
+
+Migration **V076** `estimate_library` (rollback `database/rollback/V076__estimate_library.down.sql`: THROW nếu đã có văn bản / tài nguyên / bộ định mức /
+bộ giá; guard và lệnh DROP trong cùng một batch nên THROW dừng toàn bộ kể cả khi không chạy `sqlcmd -b`). Chưa triển khai production.
+**Không có dữ liệu định mức / giá nào được hệ thống tự sinh** (quyết định 2): bộ Nhà nước / địa phương chỉ có được khi người dùng nhập tệp của văn bản công bố.
+
+### 13.1 Thiết kế
+
+| Bảng | Vai trò |
+|---|---|
+| `est.LegalDocument` | Văn bản pháp lý: số hiệu, loại, cơ quan, tỉnh, ngày ban hành / hiệu lực / hết hiệu lực, văn bản thay thế, văn bản sửa đổi, người xác nhận |
+| `est.Resource` | Danh mục tài nguyên dùng chung: vật liệu (liên kết vật tư mua hàng), nhân công (bậc thợ), máy (nhiên liệu / ca) |
+| `est.NormSet` / `est.Norm` / `est.NormComponent` | Bộ định mức 4 nguồn GOVERNMENT / LOCAL / ENTERPRISE / PROJECT; kế thừa (`ParentSetId`, `SourceNormId`) |
+| `est.PriceSet` / `est.ResourcePrice` | Bộ giá 5 nguồn: công bố Nhà nước, khảo sát thị trường, báo giá NCC, giá kế hoạch doanh nghiệp, giá nội bộ dự án |
+
+- **Hiệu lực văn bản tính, không nhập tay** (quyết định 4): `LegalValidity.Of` từ ngày hiệu lực, ngày hết hiệu lực, ngày văn bản thay thế có hiệu lực và
+  văn bản sửa đổi → EFFECTIVE / PARTIALLY_AMENDED / NOT_YET_EFFECTIVE / EXPIRED / REPLACED / UNKNOWN, xem được “tại ngày” bất kỳ.
+- **Xác nhận hiệu lực** chỉ người có quyền `est.legal.verify` (mặc định: Giám đốc; QS không có). Sửa ngày / liên kết làm mất xác nhận.
+- **Phát hành**: bộ Nhà nước / địa phương bắt buộc gắn văn bản đã xác nhận (`LEGAL_REQUIRED`, `LEGAL_NOT_VERIFIED`); văn bản chưa / hết hiệu lực tại ngày
+  áp dụng của bộ → cảnh báo `LEGAL_NOT_EFFECTIVE`, phải nhập lý do ≥ 10 ký tự, lưu trên bộ và nhật ký.
+- **Bộ Nhà nước đã phát hành không sửa được** — chặn 3 lớp: giao diện (chỉ xem), service (422), trigger `TR_est_Norm_ReadOnly`,
+  `TR_est_NormComponent_ReadOnly`, `TR_est_ResourcePrice_ReadOnly` (THROW 50076) kể cả khi sửa thẳng bằng SQL.
+- **Phạm vi dữ liệu**: bộ PROJECT / PROJECT_INTERNAL chỉ người trong phạm vi dự án thấy (kiểm tra ở server); tenant lấy từ danh tính đăng nhập.
+- **Nhập tệp** `.xlsx` (đọc SAX theo dòng, không nạp cả tệp) / `.csv`, ≤ 40 MB: *xem trước* không ghi gì (đếm, lỗi theo dòng, tài nguyên sẽ tạo) → *nhập*
+  MERGE theo lô 1.000 định mức trong một giao dịch. Có lỗi thì không nhập. Tệp mẫu tải từ giao diện. Số kiểu Việt Nam (`1,42`, `1.650`).
+- **Tra cứu**: theo mã → theo tên → gần đúng (mảnh từ + độ tương đồng trigram ≥ 0,45, không dấu, bỏ ký tự đặc biệt), hiện điểm để người dùng tự quyết.
+  So sánh một mã hiệu giữa mọi bộ được xem; bộ giá so sánh với bộ khác (giống / khác / chỉ có ở một bên, chênh lệch %).
+- **Lấy giá từ lịch sử mua** (báo giá trúng chọn / đơn mua, giá gần nhất theo vật tư liên kết) — không áp dụng cho bộ công bố của Nhà nước.
+
+### 13.2 Trước / sau
+
+| Hạng mục | Trước | Sau |
+|---|---|---|
+| Văn bản pháp lý | Không có | Danh mục + hiệu lực tính theo ngày + xác nhận có phân quyền + chặn xóa khi đang dùng |
+| Định mức | Không có (đơn giá gõ tay trên BOQ) | 4 nguồn, kế thừa, đánh dấu “đã thay đổi”, so sánh với gốc; khóa bộ Nhà nước đã phát hành |
+| Đơn giá tài nguyên | Chỉ giá vật tư mua hàng | 5 nguồn bộ giá, phát hành / lưu trữ, so sánh hai bộ, lấy từ lịch sử mua |
+| Nhập dữ liệu lớn | Nhập BOQ từng dòng | 20.000 định mức / ~40.000 hao phí trong một lần nhập, xem trước trước khi ghi |
+| Menu | – | Nhóm mới **“Thư viện dự toán”** (5/10 mục): Tra cứu định mức, Bộ định mức, Bộ giá tài nguyên, Tài nguyên dự toán, Văn bản pháp lý |
+| Quyền | – | `est.library.view`, `est.library.manage`, `est.legal.verify` |
+
+### 13.3 Kiểm thử đã chạy
+
+| Bộ | Kết quả |
+|---|---|
+| Backend toàn bộ (`dotnet test`) | **847/847** — thêm 5 unit (hiệu lực văn bản, chuẩn hóa / độ tương đồng, đọc tệp định mức dạng nhóm và dạng phẳng, đọc bảng giá) và 5 tích hợp: quy tắc văn bản + phát hành + trigger; kế thừa + so sánh + phạm vi dự án; xem trước / lỗi / CSV; **20.000 định mức** (nhập < 120 s được kiểm, thực tế ~17 s cả bài; tra mã / tên / gần đúng, nhập lại thay thế, xóa); bộ giá (nhập, so sánh, lịch sử, chỉ đọc, phạm vi dự án, KẾ TOÁN bị 403) |
+| `SchemaGuardTests` | 341 bảng |
+| Rollback V076 (CSDL bản sao) | up chạy lại OK; down bị chặn khi có dữ liệu; down OK (342 → 335 bảng); down chạy lại OK; up lại OK với 3 trigger |
+| Frontend `tsc`, `eslint`, `vite build` | Sạch |
+| Vitest | **528/528** (thêm 10: nhóm menu, đọc số, văn bản + xác nhận theo quyền, bộ Nhà nước chỉ xem, hộp định mức chỉ xem / sửa + hao phí âm, phát hành cần lý do khi văn bản hết hiệu lực, nhập tệp lỗi chặn nhập, tra cứu gần đúng) |
+| E2E `web/e2e/estimate-library.e2e.cjs` | Đạt: menu → nhập tệp lỗi (dòng 4 báo lỗi, nút Nhập khóa) → nhập tệp đúng (tạo tài nguyên) → API phát hành khi văn bản chưa xác nhận bị chặn → xác nhận văn bản → phát hành → bộ chỉ xem, API sửa bị 422 → bộ doanh nghiệp kế thừa, sửa hao phí “Đã thay đổi” → tra cứu không dấu, so sánh 230 ↔ 240 → bộ giá thêm 1.650, so sánh +150 → điện thoại |
+
+Dữ liệu trong E2E / kiểm thử là dữ liệu thử có tiền tố `E2E` / `T…`, không phải định mức hay giá thật.
+
+### 13.4 Còn lại / ghi chú
+
+- Nút “Nhập tệp” cũ trên trang BOQ vẫn kiểm tra từng dòng (R5 một phần) — không ảnh hưởng nghiệp vụ, để lại.
+- Định mức / giá **chưa được dùng để tính đơn giá** trên dự toán: đó là giai đoạn 4 (phân tích đơn giá, snapshot tài nguyên vào dòng dự toán).
+- Ô chọn tệp dùng nút của trình duyệt (chữ “Choose File” theo ngôn ngữ trình duyệt).
