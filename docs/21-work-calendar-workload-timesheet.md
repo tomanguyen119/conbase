@@ -104,12 +104,4 @@ Duyệt/từ chối/trả về dùng API workflow có sẵn (`/api/workflow/task
 
 ## Ghi chú để gộp vào tài liệu chung
 
-**03 – Cơ sở dữ liệu (V086)**: thêm `prj.Timesheet` (bảng giờ công tuần: TenantId, CompanyId, UserId, WeekStart Thứ Hai, Status DRAFT/SUBMITTED/APPROVED/REJECTED, TotalHours 0–168, WorkflowInstanceId → `wf.WorkflowInstance`, SubmittedAt/SubmitNote, DecidedAt/DecidedBy, ReopenCount/ReopenedAt/ReopenedBy/ReopenReason, RowVersion; UX TenantId+CompanyId+UserId+WeekStart) và `prj.TimeEntry` (TimesheetId, UserId, TaskId, ProjectId, WorkDate, Hours 0,25–24 bước 0,25, Note; UX TimesheetId+TaskId+WorkDate). View `rpt.vw_TimeEntry`, nguồn Report Studio `TIMESHEET`. Tái sử dụng `core.Setting` khóa `work.capacity`. Tổng số bảng SchemaGuard: 358 → 360.
-
-**05 – Bảo mật**: quyền mới `prj.time.log`, `prj.time.view`, `prj.time.manage` (manage không gán vai trò mẫu). Tenant/công ty/người dùng lấy từ danh tính; chỉ chính chủ nhập giờ; bốn mắt khi duyệt (engine + handler); tuần đã duyệt bị khóa, mở lại chỉ qua API reopen có lý do, không cho chính chủ, có nhật ký và thông báo; xem bảng giờ chỉ chính chủ/manage/người tham gia workflow (khác → 404); rowVersion cho mọi thao tác ghi.
-
-**06 – API**: `GET /api/work/calendar`, `GET /api/work/workload`, `GET|PUT /api/work/capacity`, `GET /api/work/time/week`, `GET /api/work/time/tasks`, `GET /api/work/time/sheets`, `GET /api/work/time/sheets/{id}`, `POST /api/work/time/sheets/{id}/submit`, `POST /api/work/time/sheets/{id}/reopen`, `GET|POST /api/work/time/entries`, `PUT|DELETE /api/work/time/entries/{id}`. Loại chứng từ workflow mới `TIMESHEET` (liên kết `/timesheets/{id}`).
-
-**07 – Màn hình**: Quản lý công việc thêm tab “Lịch”, “Tải công việc”, “Bảng giờ công”; route `/timesheets/:id` chuyển về tab bảng giờ công.
-
-**08 – Triển khai / rollback / giới hạn**: migration `V086__work_management_time.sql`; rollback `database/rollback/V086__work_management_time.down.sql` (chạy bằng `sqlcmd -b`) từ chối (THROW 50086, không đổi gì) khi đã có bảng giờ, dòng giờ công hoặc yêu cầu duyệt `TIMESHEET`; khi chạy: xóa view, hai bảng, quy trình `TIMESHEET` chưa dùng, khóa `work.capacity`, tắt nguồn báo cáo; sau đó `DELETE dbo.SchemaVersion WHERE Version = 86`. Đã thử trên bản sao: chạy lại up, down bị chặn khi có dữ liệu, down, down lặp lại, up lại. Giới hạn: chưa trừ nghỉ phép/lễ (HrOnline chưa có dữ liệu), giờ công chưa thành chi phí/kế toán.
+Đã gộp vào 03/05/06/07/08.

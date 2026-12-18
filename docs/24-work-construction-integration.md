@@ -110,46 +110,4 @@ Không thêm quyền mới. Dùng `prj.task.view` / `prj.task.manage` (+ phạm 
 
 ## Ghi chú để gộp vào tài liệu chung
 
-### docs/03 (CSDL)
-> **prj.TaskLink** (V089) – liên kết công việc ↔ bản ghi nghiệp vụ. Cột: `Id`, `TenantId`, `CompanyId`, `ProjectId`, `TaskId` (FK
-> `prj.ProjectTask`), `EntityName` (danh sách trắng 12 loại, CHECK `CK_prj_TaskLink_Entity`), `EntityId`, `LinkKind` (`RELATED`/`SOURCE`/
-> `PROGRESS`), `ClientRequestId` (chống tạo trùng khi "Tạo công việc"), `LastSeenStatus`, `LastSeenAt`, `SeenChanges` (trạng thái bản ghi đã
-> thông báo), `CreatedAt`, `CreatedBy`, `RowVersion`. Duy nhất `(TaskId, EntityName, EntityId)`; duy nhất có lọc `(TenantId, ClientRequestId)`;
-> chỉ mục `(TenantId, EntityName, EntityId)` cho màn hình bản ghi. Không sao chép dữ liệu bản ghi; không phải WBS thứ hai (WBS vẫn là
-> `prj.ProjectTask.WbsItemId` → `prj.WbsItem`).
-
-### docs/05 (bảo mật)
-> Liên kết công việc ↔ bản ghi (V089): tenant/công ty lấy từ người đăng nhập; bản ghi phải cùng tenant, công ty và **cùng dự án** với công
-> việc. Người dùng phải có quyền xem loại bản ghi (quyền có sẵn của module) và phạm vi dự án, nếu không trả 404; bản ghi ẩn hiển thị không
-> kèm số/nội dung. Không thêm quyền mới. Tiến độ vật lý chỉ đổi qua xác nhận `ops.progress.verify` (bốn mắt) – đề xuất từ công việc chỉ tạo
-> báo cáo tiến độ. Thông báo đổi trạng thái không chứa số/nội dung bản ghi. Nhật ký: `LINK`, `UNLINK`, `CREATE_FROM` (trên công việc),
-> `PROPOSE_PROGRESS` (trên báo cáo tiến độ).
-
-### docs/06 (API)
-> **Liên kết công việc (V089)** – tiền tố `/api/work`:
-> - `GET link-types` – các loại bản ghi, người dùng có xem được không, trạng thái cho phép tạo công việc.
-> - `GET tasks/{id}/links` – liên kết + đề xuất WBS của công việc.
-> - `GET tasks/{id}/link-candidates?entityName=&search=` – tìm bản ghi cùng dự án (≤ 20); 403 nếu không có quyền xem loại.
-> - `POST tasks/{id}/links` `{entityName, entityId}` – thêm (trùng → trả kết quả hiện có). Lỗi: 400 khác dự án/loại không hợp lệ, 404 không
->   thấy/không quyền, 422 `TASK_CLOSED`/`TOO_MANY_LINKS`.
-> - `DELETE tasks/{id}/links/{linkId}` – bỏ liên kết (422 `LINK_PROTECTED` với liên kết đề xuất tiến độ).
-> - `GET records/{entityName}/{entityId}/tasks` – công việc của bản ghi + bản nháp "Tạo công việc".
-> - `POST records/{entityName}/{entityId}/tasks` `{clientRequestId, title, description, priority, assigneeUserId, wbsItemId, startDate, dueDate,
->   estimatedHours, reminderAt, requiresApproval}` – tạo công việc từ bản ghi (cần `prj.task.manage`; lặp cùng `clientRequestId` → cùng công
->   việc; 409 `CLIENT_REQUEST_REUSED`; 422 `FOLLOW_UP_NOT_ALLOWED`).
-> - `GET wbs-proposals?projectId=` – hạng mục WBS có công việc gắn và trạng thái đề xuất.
-> - `POST wbs-proposals` `{projectId, wbsItemId, entryDate, progressPercent, note, submit}` – tạo báo cáo tiến độ đề xuất (201; cần
->   `ops.diary.manage`; 422 `PROPOSAL_NOT_READY`).
-
-### docs/07 (màn hình)
-> - Chi tiết công việc: tab **Liên kết** (danh sách bản ghi liên kết, tìm & liên kết, bỏ liên kết, khối đề xuất cập nhật tiến độ WBS).
-> - Form công việc: ô **Hạng mục WBS** (hạng mục đang dùng của dự án).
-> - Khối **Công việc liên quan** + nút **Tạo công việc**: hộp thoại vấn đề hiện trường, chi tiết biên bản nghiệm thu, tab **Công việc** của đề
->   nghị mua và đơn mua hàng; nút **Công việc** trên từng dòng NCR và nghĩa vụ hợp đồng.
-
-### docs/08 (triển khai / rollback / giới hạn)
-> - V089 tạo bảng `prj.TaskLink` (idempotent). Rollback `database/rollback/V089__work_management_links.down.sql`: **từ chối** (THROW 50089,
->   không thay đổi gì) khi bảng có dòng; nếu trống thì xóa bảng. Sau đó xóa dòng 89 trong `dbo.SchemaVersion` và triển khai lại bản ứng dụng
->   trước V089. Đã thử trên bản sao DB dev: lên lại, xuống bị chặn khi có dữ liệu, xuống khi trống, xuống lại, lên lại.
-> - Job nền mới `TaskLinkWatchScheduler` (15 phút/lần).
-> - Giới hạn: xem mục 5 của `docs/24-work-construction-integration.md`.
+Đã gộp vào 03/05/06/07/08.

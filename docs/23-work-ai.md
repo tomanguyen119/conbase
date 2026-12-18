@@ -64,35 +64,4 @@ BASE_URL=http://localhost:5283 LLM_PORT=5098 node e2e/work-ai.e2e.cjs
 
 ## Ghi chú để gộp vào tài liệu chung
 
-### 03 – Bảng dữ liệu
-* `ai.WorkDraft` (V088) – bản nháp AI của Quản lý công việc: `TenantId`, `CompanyId`, `ProjectId`, `TaskId?`, `DraftType` (TASK_BREAKDOWN · STATUS_UPDATE · WEEKLY_REPORT · SCHEDULE_REVIEW), `PromptVersion`, `FactsJson` (dữ liệu đã gửi + nguồn), `OutputJson` (kết quả sau kiểm tra), `WarningsJson`, `Status` (DRAFT · APPLIED · DISCARDED), `ProviderId`, `Model`, `TokensIn/Out`, `CreatedBy/At`, `AppliedBy/At`, `AppliedJson` (đúng nội dung đã áp dụng), `DiscardedBy/At`, `RowVersion`. Ràng buộc: loại/trạng thái hợp lệ; loại theo công việc phải có `TaskId`; APPLIED phải có người/thời điểm/nội dung áp dụng; DISCARDED phải có người/thời điểm.
-* `ai.Setting.WorkAssistEnabled bit NULL` (V088) – công tắc theo doanh nghiệp (NULL = theo cấu hình AI chung).
-* Không dùng lại `ai.ActionProposal` vì đó là hàng đợi phê duyệt toàn tenant mà “xác nhận” thực thi nguyên payload; bản nháp ở đây riêng tư, được sửa từng mục và lưu phiên bản prompt + dữ liệu nguồn.
-
-### 05 – Quy tắc bảo mật
-* AI Quản lý công việc chỉ tạo bản nháp; áp dụng cần `confirm = true`, do chính người tạo, bằng quyền của họ, trong một giao dịch; không giao người, không duyệt, không đổi trạng thái, không SQL; mục ngoài phạm vi bị loại.
-* Dữ liệu gửi mô hình: không tên người, không id người dùng, không RowVersion; email/SĐT/dãy số dài bị che (`AiSafety.RedactText`); nội dung người dùng chỉ nằm trong khối dữ liệu của tin nhắn người dùng.
-* Bản nháp chỉ người tạo xem/áp dụng/bỏ (404 với người khác và tenant khác). Ngân sách kiểm tra trước mỗi lần gọi; kill switch và công tắc doanh nghiệp chặn cả tạo lẫn áp dụng.
-
-### 06 – API (`/api/work/ai`)
-| Phương thức | Đường dẫn | Quyền / ghi chú |
-|---|---|---|
-| GET | `/status` | Đăng nhập; trả `available`, `reason`, `tenantSetting` |
-| PUT | `/settings` `{enabled: true|false|null}` | `ai.provider.manage` |
-| POST | `/tasks/{id}/breakdown` | `ai.assistant.use` + làm việc trên công việc (mở) → 201 bản nháp |
-| POST | `/tasks/{id}/status-update` | `ai.assistant.use` + xem công việc → 201 |
-| POST | `/projects/{projectId}/weekly-report` | `ai.assistant.use` + `prj.task.view` trong phạm vi → 201 |
-| POST | `/projects/{projectId}/schedule-review` | `ai.assistant.use` + `prj.task.manage` trong dự án → 201 |
-| GET | `/drafts?projectId&taskId&draftType` | Bản nháp của chính mình (50 mới nhất) |
-| GET | `/drafts/{id}` | Chỉ người tạo |
-| POST | `/drafts/{id}/apply` `{confirm, rowVersion, subtasks?, checklist?, text?, suggestions?}` | Chỉ người tạo; quyền của service tương ứng |
-| POST | `/drafts/{id}/discard` `{rowVersion}` | Chỉ người tạo |
-
-### 07 – Màn hình
-* `/work-management?view=ai&project={id}` – tab **Trợ lý AI** (người có `ai.assistant.use`): *Soạn báo cáo tuần* (bảng số liệu + nguồn + lời văn sửa được → Lưu báo cáo đã duyệt), *Rà soát kế hoạch* (người quản lý công việc), danh sách bản nháp của tôi.
-* Chi tiết công việc, tab *Chi tiết*: khối **Trợ lý AI (bản nháp)** – *Gợi ý chia nhỏ*, *Soạn cập nhật tình hình* (chỉ hiện khi tính năng dùng được).
-* `/ai/admin` – thẻ **Trợ lý AI cho Quản lý công việc**: Theo cấu hình AI chung / Bật / Tắt.
-
-### 08 – Triển khai, rollback, giới hạn
-* V088 chạy tự động khi API khởi động. Rollback: `database/rollback/V088__work_management_ai.down.sql` – từ chối (THROW 50088, không đổi gì) khi đã có bản nháp hoặc doanh nghiệp đã đặt công tắc; ngược lại xóa `ai.WorkDraft` và cột `ai.Setting.WorkAssistEnabled`; sau đó `DELETE dbo.SchemaVersion WHERE Version = 88` và triển khai lại phiên bản ứng dụng trước V088.
-* Giới hạn: một lần gọi + một vòng sửa mỗi yêu cầu (tối đa 4.000 token đầu ra mỗi lần); bản nháp hết hạn áp dụng sau 7 ngày; báo cáo tuần dựa trên Gantt (tối đa 2.000 công việc/dự án – cờ `listTruncated`); rà soát tối đa 80 công việc đang mở, 30 đề xuất; báo cáo tuần đã duyệt được lưu trong bản nháp (chưa có kho “báo cáo dự án” riêng để đăng vào – không tạo bảng trùng).
+Đã gộp vào 03/05/06/07/08.

@@ -119,22 +119,4 @@ phải gắn với người thực sự tải). Không có chỗ nào trong Conb
 
 ## Ghi chú để gộp vào tài liệu chung
 
-**03 (bảng):** Không thêm bảng (không migration). Chỉ thêm cột/ý nghĩa: `est.EstimateExport.FileSha256` = SHA-256 của tệp **đã giao** (sau watermark nếu có).
-
-**05 (quy tắc bảo mật):**
-> Mọi tệp trao cho người dùng (xuất, tải tài liệu/đính kèm/ảnh/IFC, cổng chủ đầu tư, cổng nhà cung cấp) đi qua Export Security Pipeline sau khi
-> module kiểm quyền + tenant + phạm vi; API chỉ trả tệp qua `ExportResults` (kiểm thử kiến trúc chặn mọi đường khác). Bản ghi ngoài phạm vi / tenant
-> khác trả 404 và không chạm pipeline. Tệp lưu trữ không bao giờ phục vụ tĩnh: API từ chối khởi động nếu `Storage:RootPath` nằm trong wwwroot.
-> Phản hồi tệp: `Cache-Control: private, no-store`, `nosniff`, tên tệp đã làm sạch. E-mail của lịch gửi báo cáo chỉ chứa liên kết, không đính kèm.
-
-**06 (API):**
-> Endpoint trả tệp (15, xem docs/27 §2) thêm header phản hồi: `X-Export-Audit-Id`, `X-Export-Watermarked` (`true|false`), `X-Export-Classification`
-> (khi có), `X-Export-Notes` (mã hoá phần trăm). Khi chính sách xuất từ chối: JSON lỗi (`EXPORT_DENIED`, `EXPORT_MFA_REQUIRED`,
-> `EXPORT_APPROVAL_REQUIRED`, `EXPORT_TOO_MANY_ROWS`, `EXPORT_TOO_LARGE`) thay cho tệp. Không đổi đường dẫn nào.
-
-**07 (màn hình):** Không thêm màn hình. Tải tệp dùng tên tệp từ `Content-Disposition` của máy chủ (kể cả khi pipeline giao ZIP kèm tệp phụ).
-
-**08 (triển khai / rollback / giới hạn):**
-> Không migration. Cấu hình bắt buộc: `Storage:RootPath` phải nằm ngoài thư mục web (wwwroot) – nếu không API dừng khi khởi động với thông báo rõ.
-> Reverse proxy không được cache phản hồi `/api` (đã `private, no-store`). Giới hạn: tệp lưu trữ được đọc toàn bộ vào bộ nhớ khi tải qua pipeline
-> (IFC lớn tốn bộ nhớ tương ứng) – xem docs/27 §6. Rollback: hoàn nguyên commit; không có thay đổi dữ liệu.
+Đã gộp vào 03/05/06/07/08.

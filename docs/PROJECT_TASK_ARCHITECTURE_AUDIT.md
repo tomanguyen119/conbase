@@ -120,9 +120,9 @@
 | 0 | Audit (tài liệu này) | Xong |
 | 1 | Công việc lõi: CRUD, subtask, vai trò, checklist, quy trình trạng thái + lịch sử, ưu tiên, nhắc hạn, bình luận/@, đính kèm, My Work, danh sách, Kanban (WIP), chi tiết, thông báo chống trùng, quyền, audit, Report Studio view | **Xong (V084)** – xem `docs/20-work-management.md` |
 | 2 | Gantt (2 ngăn, Ngày→Năm, kéo/giãn có xem trước + xác nhận, phụ thuộc, mốc, baseline, đường găng) | Xong (V085) |
-| 3 | Lịch, workload, timesheet + duyệt | |
-| 4 | Dashboard/mẫu báo cáo qua Report Studio | |
-| 5 | AI (nháp + xác nhận) | |
+| 3 | Lịch, workload, timesheet + duyệt | Xong (V086) – xem `docs/21-work-calendar-workload-timesheet.md` |
+| 4 | Dashboard/mẫu báo cáo qua Report Studio | Xong (V087) – xem `docs/22-work-templates-reporting.md` |
+| 5 | AI (nháp + xác nhận) | Xong (V088) – xem `docs/23-work-ai.md` |
 | 6 | Tích hợp xây dựng (hợp đồng, BOQ, mua hàng, nghiệm thu) | Xong (V089) – xem `docs/24-work-construction-integration.md` |
 
 Mỗi phase chỉ được đánh dấu xong khi có migration + rollback đã thử, API thật có kiểm tra quyền, UI, kiểm thử tích hợp + vitest + E2E, tài liệu.

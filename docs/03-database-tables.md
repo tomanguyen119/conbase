@@ -3589,3 +3589,83 @@ Rollback: `database/rollback/V084__work_management_core.down.sql` – **từ ch�
 
 Rollback: `database/rollback/V085__work_management_gantt.down.sql` – **từ chối** (THROW 50085) khi có phụ thuộc, dòng ảnh chụp công việc hoặc công việc là mốc; nếu không bỏ 2 bảng, ràng buộc, cột. Đã thử trên bản sao DB dev.
 
+
+### Quản lý công việc – lịch, tải công việc, bảng giờ công (V086)
+Không thêm bảng nhân sự/nghỉ phép: người trong tải công việc là `core.AppUser` nối tại chỗ với `core.HrEmployee` và `core.Department`. Năng lực mặc định dùng lại bảng có sẵn `core.Setting` (khóa `work.capacity`, JSON `{"hoursPerDay":8,"workingDays":[1,2,3,4,5]}`).
+
+| Bảng | Nội dung | Khóa / ràng buộc |
+|---|---|---|
+| `prj.Timesheet` | Bảng giờ công tuần: `TenantId`, `CompanyId`, `UserId`, `WeekStart` (Thứ Hai), `Status` DRAFT/SUBMITTED/APPROVED/REJECTED, `TotalHours` 0–168, `WorkflowInstanceId` → `wf.WorkflowInstance` (bắt buộc khi SUBMITTED), `SubmittedAt`/`SubmitNote`, `DecidedAt`/`DecidedBy`, `ReopenCount`/`ReopenedAt`/`ReopenedBy`/`ReopenReason`, `RowVersion` | UX (TenantId, CompanyId, UserId, WeekStart); CHECK `WeekStart` là Thứ Hai |
+| `prj.TimeEntry` | Giờ công: `TimesheetId`, `UserId`, `TaskId`, `ProjectId` (lưu kèm để lọc phạm vi dự án), `WorkDate`, `Hours` 0,25–24 bước 0,25, `Note` ≤ 500 | UX (TimesheetId, TaskId, WorkDate); CHECK giờ |
+
+Khác: view `rpt.vw_TimeEntry` + nguồn Report Studio `TIMESHEET` (quyền `prj.time.view`); loại chứng từ workflow `TIMESHEET`. 2 bảng mới.
+
+Rollback: `database/rollback/V086__work_management_time.down.sql` (chạy bằng `sqlcmd -b`) – **từ chối** (THROW 50086, không đổi gì) khi đã có bảng giờ, dòng giờ công hoặc yêu cầu duyệt `TIMESHEET`. Nếu không: xóa view, hai bảng, quy trình `TIMESHEET` chưa dùng, khóa `work.capacity`, tắt nguồn báo cáo; sau đó `DELETE dbo.SchemaVersion WHERE Version = 86`. Đã thử trên bản sao (chạy lại up → down bị chặn khi có dữ liệu → down → down lặp lại → up lại).
+
+### Quản lý công việc – mẫu công việc, công việc lặp lại, báo cáo (V087)
+- `prj.ProjectTask`: thêm `TemplateId` (công việc tạo từ mẫu), `RecurrenceOccurrenceId` (công việc sinh từ một lần lặp).
+
+| Bảng | Nội dung | Khóa / ràng buộc |
+|---|---|---|
+| `prj.TaskTemplate` | Mẫu công việc dùng chung toàn doanh nghiệp (tenant), đang dùng/ngừng dùng; sửa có khóa lạc quan `rowVersion` | – |
+| `prj.TaskTemplateItem` | Cây công việc của mẫu (tối đa 200 việc, 5 cấp): tên, mô tả, ưu tiên, giờ ước tính, số ngày bắt đầu/hạn tương đối 0…3650, cần duyệt hoàn thành | bắt đầu ≤ hạn |
+| `prj.TaskTemplateChecklistItem` | Mục kiểm tra của từng việc trong mẫu (≤ 50 mục/việc) | – |
+| `prj.TaskRecurrence` | Lịch lặp: mẫu + dự án + người thực hiện (tùy chọn), kiểu hằng ngày/tuần/tháng, ngày bắt đầu/kết thúc hoặc số lần tối đa, số ngày tạo trước, trạng thái | – |
+| `prj.TaskRecurrenceOccurrence` | Một lần lặp đã sinh công việc, ghi cùng giao dịch với các công việc | UNIQUE (RecurrenceId, OccurrenceDate) – job không sinh trùng |
+
+Report Studio: view mới `rpt.vw_TaskStatusChange` (nguồn `TASK_FLOW`), `rpt.vw_TaskDependency` (nguồn `TASK_DEPENDENCY`); `rpt.vw_ProjectTask` được định nghĩa lại (giữ nguyên tên/thứ tự cột V084, thêm cột cuối). 5 bảng mới.
+
+Rollback: `database/rollback/V087__work_management_templates.down.sql` – **từ chối** (THROW 50087, không đổi gì) khi đã có mẫu/lịch/lần lặp/công việc tạo từ mẫu, hoặc báo cáo/dashboard/mẫu Excel/công thức tenant/chính sách trường dùng chỉ số, chiều, nguồn của V087; nếu không thì gỡ toàn bộ và khôi phục `rpt.vw_ProjectTask` của V084.
+
+### Quản lý công việc – Trợ lý AI (V088)
+- `ai.Setting.WorkAssistEnabled bit NULL` – công tắc theo doanh nghiệp (NULL = theo cấu hình AI chung, 1 = bật, 0 = tắt).
+
+| Bảng | Nội dung | Khóa / ràng buộc |
+|---|---|---|
+| `ai.WorkDraft` | Bản nháp AI của Quản lý công việc: `TenantId`, `CompanyId`, `ProjectId`, `TaskId?`, `DraftType` (TASK_BREAKDOWN · STATUS_UPDATE · WEEKLY_REPORT · SCHEDULE_REVIEW), `PromptVersion`, `FactsJson` (dữ liệu đã gửi + nguồn), `OutputJson` (kết quả sau kiểm tra), `WarningsJson`, `Status` (DRAFT · APPLIED · DISCARDED), `ProviderId`, `Model`, `TokensIn/Out`, `CreatedBy/At`, `AppliedBy/At`, `AppliedJson` (đúng nội dung đã áp dụng), `DiscardedBy/At`, `RowVersion` | CHECK loại/trạng thái hợp lệ; loại theo công việc phải có `TaskId`; APPLIED phải có người/thời điểm/nội dung áp dụng; DISCARDED phải có người/thời điểm |
+
+Không dùng lại `ai.ActionProposal` vì đó là hàng đợi phê duyệt toàn tenant mà “xác nhận” thực thi nguyên payload; bản nháp ở đây riêng tư, được sửa từng mục và lưu phiên bản prompt + dữ liệu nguồn. 1 bảng mới.
+
+Rollback: `database/rollback/V088__work_management_ai.down.sql` – **từ chối** (THROW 50088, không đổi gì) khi đã có bản nháp hoặc doanh nghiệp đã đặt công tắc; ngược lại xóa `ai.WorkDraft` và cột `ai.Setting.WorkAssistEnabled`; sau đó `DELETE dbo.SchemaVersion WHERE Version = 88`.
+
+### Quản lý công việc – liên kết công việc ↔ bản ghi nghiệp vụ (V089)
+
+| Bảng | Nội dung | Khóa / ràng buộc |
+|---|---|---|
+| `prj.TaskLink` | Liên kết công việc ↔ bản ghi nghiệp vụ: `Id`, `TenantId`, `CompanyId`, `ProjectId`, `TaskId` → `prj.ProjectTask`, `EntityName` (danh sách trắng 12 loại), `EntityId`, `LinkKind` (`RELATED`/`SOURCE`/`PROGRESS`), `ClientRequestId` (chống tạo trùng khi "Tạo công việc"), `LastSeenStatus`, `LastSeenAt`, `SeenChanges` (trạng thái bản ghi đã thông báo), `CreatedAt`, `CreatedBy`, `RowVersion` | CHECK `CK_prj_TaskLink_Entity`; UQ (TaskId, EntityName, EntityId); UQ lọc (TenantId, ClientRequestId); chỉ mục (TenantId, EntityName, EntityId) cho màn hình bản ghi |
+
+Không sao chép dữ liệu bản ghi; không phải WBS thứ hai (WBS vẫn là `prj.ProjectTask.WbsItemId` → `prj.WbsItem`). 1 bảng mới.
+
+Rollback: `database/rollback/V089__work_management_links.down.sql` – **từ chối** (THROW 50089, không đổi gì) khi bảng có dòng; nếu trống thì xóa bảng. Sau đó xóa dòng 89 trong `dbo.SchemaVersion`. Đã thử trên bản sao DB dev (lên lại → xuống bị chặn khi có dữ liệu → xuống khi trống → xuống lại → lên lại).
+
+### Watermark (V090)
+
+| Bảng | Tương ứng đặc tả §43 | Nội dung |
+|---|---|---|
+| `sec.WatermarkPolicy` | Security_WatermarkPolicies | Một dòng mỗi doanh nghiệp (`TenantId` duy nhất; `NULL` = mặc định hệ thống, chỉ migration ghi). `CurrentVersionNo`, `UpdatedAt/By`, `RowVersion` (khóa lạc quan). |
+| `sec.WatermarkPolicyVersion` | (phiên bản) | Phiên bản không sửa được: `PolicyId`, `TenantId`, `VersionNo` (duy nhất theo policy), `CopyrightText`, `AllowUserEmail/IpAddress/SessionId`, `UiModules` (mã nhóm màn hình hoặc `ALL`), `UiTemplateKey`, `ChangeNote`, `CreatedAt/By`. |
+| `sec.WatermarkTemplate` | Security_WatermarkTemplates | Mẫu thuộc một phiên bản: `TemplateKey` (duy nhất trong phiên bản), `ContentText`, `HeaderText`, `FooterText`, `FontFamily`, `FontSize`, `ColorHex`, `Opacity`, `RotationDegrees`, `Position`, `SpacingX/Y`, `LogoAssetId` → `sec.WatermarkAsset`, `Layer` (OVERLAY/BACKGROUND). |
+| `sec.WatermarkRule` | Security_WatermarkRules | Quy tắc thuộc một phiên bản: `ScopeType` (SYSTEM…CLASSIFICATION), `ScopeValue`, `Format`, `Purpose` (NULL = tất cả), 9 cột `Enable*` bit NULL (NULL = kế thừa), `TemplateKey`, `Note`, `SortOrder`. |
+| `sec.WatermarkAsset` | Security_WatermarkAssets | Logo: `AssetKind` (COMPANY_LOGO/CONBASE_LOGO), `ContentType` image/png\|jpeg, `FileSize` ≤ 1 MB, `Width/Height` ≤ 4096, `StorageKey` (kho tệp, không có URL công khai), `IsArchived`. |
+
+Mọi cột khóa ngoại đều có chỉ mục. Security_ExportPolicies, Security_ExportAuditLogs và Security_DocumentClassifications thuộc Export Security Pipeline (V091), không thuộc V090. 5 bảng mới.
+
+Rollback: `database/rollback/V090__watermark.down.sql` – **từ chối** (THROW 50090, không đổi gì) khi đã có chính sách, phiên bản hoặc logo của doanh nghiệp; khi chạy được xóa 5 bảng `sec.Watermark*`, sau đó `DELETE dbo.SchemaVersion WHERE Version = 90`.
+
+### Export Security Pipeline – phân loại, chính sách và nhật ký xuất (V091)
+
+| Bảng | Mục đích |
+|---|---|
+| `sec.DocumentClassificationRule` | Quy tắc phân loại (TenantId NULL = cấp hệ thống) theo Module và DocumentType (NULL = cả phân hệ) → PUBLIC/INTERNAL/CONFIDENTIAL/HIGHLY_CONFIDENTIAL. Có VersionNo, IsActive, IsDeleted, RowVersion. Unique (TenantId, Module, DocumentType) khi chưa xóa. |
+| `sec.ExportPolicy` | Quy tắc xuất: PolicyAction (ALLOW, DENY, REQUIRE_MFA, REQUIRE_APPROVAL, MAX_ROWS, MAX_FILE_SIZE), RoleId (FK `core.Role`), Module, DocumentType, Classification, ExportFormat, Purpose, LimitValue (CHECK: > 0 với giới hạn, NULL với hành động khác), VersionNo, RowVersion. |
+| `sec.ExportPolicyChange` | Lịch sử phiên bản của hai bảng trên: EntityType CLASSIFICATION/POLICY, VersionNo, ChangeType CREATE/UPDATE/DELETE, SnapshotJson, ChangedBy, ChangedAt. |
+| `sec.ExportApprovalRequest` | Yêu cầu phê duyệt xuất: RequestNo (YCX-…, unique theo tenant), Fingerprint SHA-256 của phạm vi, phạm vi xuất, Status (PENDING, APPROVED, REJECTED, RETURNED, CANCELLED), WorkflowInstanceId, DecidedAt, ExpiresAt, UsedAt, UsedAuditId. |
+| `sec.ExportAuditLog` | Nhật ký xuất **chỉ thêm** (`conbase_runtime` bị DENY UPDATE/DELETE). Ghi người thực hiện (USER/SYSTEM), phân hệ, loại, định dạng, mục đích, mức bảo mật, tên tệp, mã/đối tượng, Result (SUCCESS, DENIED, FAILED, PENDING_APPROVAL), ReasonCode, chính sách và phiên bản, watermark (chính sách, phiên bản, template), Watermarked, số dòng, kích thước, SHA-256, yêu cầu duyệt, ghi chú, IP, UA, thiết bị, phiên, correlation id. Không lưu nội dung. |
+
+- `sec.UserSession.StepUpMethod` (cột mới) – cách xác nhận lại gần nhất (PASSWORD, TOTP…), dùng để phân biệt yếu tố thứ hai.
+- Loại chứng từ workflow mới `EXPORT_REQUEST`; quy trình mặc định "Phê duyệt xuất tài liệu" được seed khi khởi động.
+- Không migration (kiểm kê xuất tệp, `27-export-inventory.md`): `est.EstimateExport.FileSha256` nay là SHA-256 của tệp **đã giao** (sau watermark nếu có).
+
+5 bảng mới. **Sau V091: 377 bảng nghiệp vụ (không tính `dbo`).**
+
+Rollback: `database/rollback/V091__export_security.down.sql` – **từ chối** (THROW 50091) nếu còn dữ liệu trong 5 bảng; nếu không còn dữ liệu: xóa 5 bảng và cột `StepUpMethod`. Đã thử trên bản sao (chạy lại up → down bị chặn khi có dữ liệu → dọn dữ liệu → down → chạy lại down → up).

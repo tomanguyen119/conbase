@@ -185,7 +185,7 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 - Đánh giá lại áp dụng cho các dòng có vai trò tiền, phải thu, phải trả, khoản thu chưa rõ, vay, ký quỹ có gốc ngoại tệ; khoản trả trước / người mua trả trước hạch toán chung tài khoản công nợ cũng được đánh giá lại – kế toán điều chỉnh thủ công nếu cần loại trừ (khoản phi tiền tệ). Lãi vào 515, lỗ vào 6352 (vai trò *FX_GAIN* / *FX_LOSS*, gán được tài khoản khác); không dùng 413 trung gian.
 
 ### 1s. Quản lý công việc V084 (Phase 1)
-- Đã có: công việc lõi (xem `docs/20-work-management.md`). Gantt: xem 1t. **Chưa có**: lịch, workload, timesheet, mẫu/lặp lại công việc, AI soạn nháp, liên kết hợp đồng/BOQ/mua hàng/nghiệm thu (Phase 2–6).
+- Đã có: công việc lõi (xem `docs/20-work-management.md`). Gantt: xem 1t. Lịch, workload, timesheet: 1u. Mẫu/lặp lại công việc: 1v. AI soạn nháp: 1w. Liên kết hợp đồng/BOQ/mua hàng/nghiệm thu: 1x.
 - Quy trình trạng thái dùng chung cả doanh nghiệp (chưa theo từng dự án). % hoàn thành công việc không đồng bộ vào khối lượng/tiến độ vật lý.
 - Triển khai: V084 tự chạy khi API khởi động; quyền `prj.task.*` tự gán vào mẫu vai trò (chỉ thêm). `TaskReminderScheduler` chạy 15 phút/lần.
 - Rollback: `database/rollback/V084__work_management_core.down.sql` – **bị chặn (THROW 50084)** ngay khi đã có công việc dùng dữ liệu mới; trước đó thì gỡ sạch. Sao lưu trước, chạy bằng tài khoản migration, xóa dòng 84 trong `dbo.SchemaVersion`, triển khai lại bản ứng dụng trước V084.
@@ -196,6 +196,43 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 - Giới hạn: tính theo **ngày lịch** (Conbase chưa có lịch làm việc/ngày lễ – không tự đặt ra); dời tự động chỉ về sau; Gantt tối đa 2.000 công việc/dự án; chưa có xuất PDF/in Gantt; phụ thuộc chỉ trong một dự án.
 - Triển khai: V085 tự chạy khi API khởi động (thêm 1 cột + 2 bảng, không đổi dữ liệu có sẵn). Không có quyền mới.
 - Rollback: `database/rollback/V085__work_management_gantt.down.sql` – **bị chặn (THROW 50085)** khi đã có phụ thuộc, ảnh chụp công việc trong phiên bản kế hoạch hoặc mốc; trước đó gỡ sạch. Sao lưu trước, chạy bằng tài khoản migration, xóa dòng 85 trong `dbo.SchemaVersion`, triển khai lại bản ứng dụng trước V085.
+
+### 1u. Quản lý công việc V086 (Phase 3 – lịch, tải công việc, bảng giờ công)
+- Đã có: lịch tháng/tuần/lịch trình (dời lịch qua đường Gantt), tải công việc theo người × ngày/tuần so với năng lực cấu hình, bảng giờ công tuần trình duyệt qua workflow `TIMESHEET` (xem `docs/21-work-calendar-workload-timesheet.md`).
+- Giới hạn: **chưa trừ nghỉ phép/lễ** (HrOnline chưa có dữ liệu nghỉ phép/chấm công; năng lực là cấu hình chung toàn doanh nghiệp); **giờ công chưa thành chi phí/kế toán** (chi phí nhân công vẫn lấy từ `fin.LaborCostImport`); tải công việc là tải kế hoạch; lịch không đồng bộ lịch ngoài; không nhắc tự động khi chưa nộp bảng giờ.
+- Triển khai: V086 tự chạy khi API khởi động; quyền `prj.time.log`, `prj.time.view` tự gán vào mẫu vai trò (chỉ thêm), `prj.time.manage` không gán vai trò mẫu.
+- Rollback: `database/rollback/V086__work_management_time.down.sql` (chạy bằng `sqlcmd -b`) – **bị chặn (THROW 50086)**, không đổi gì, khi đã có bảng giờ, dòng giờ công hoặc yêu cầu duyệt `TIMESHEET`; khi chạy: xóa view, hai bảng, quy trình `TIMESHEET` chưa dùng, khóa `work.capacity`, tắt nguồn báo cáo; sau đó `DELETE dbo.SchemaVersion WHERE Version = 86`. Đã thử trên bản sao: chạy lại up, down bị chặn khi có dữ liệu, down, down lặp lại, up lại.
+
+### 1v. Quản lý công việc V087 (Phase 4 – mẫu, công việc lặp lại, báo cáo)
+- Đã có: mẫu công việc, lịch lặp, báo cáo qua Report Studio – nguồn `TASK_FLOW`, `TASK_DEPENDENCY` (cùng `TASK` mở rộng), 5 chiều, 17 chỉ số `TASK_*`, mẫu dashboard `WORK_OVERVIEW`, `WORK_TEAM`, `WORK_SCHEDULE` (xem `docs/22-work-templates-reporting.md` mục 3).
+- Giới hạn: đường găng không có trong Report Studio (Gantt tính khi mở); "tiến độ trung bình" là % tự khai, không phải khối lượng đã xác nhận; lịch lặp không tạo bù ngày đã qua.
+- Triển khai: V087 tự chạy khi API khởi động. Không có quyền mới. Tác vụ nền `TaskRecurrenceScheduler` – 15 phút/lần, lần đầu sau 3 phút; idempotent theo `(RecurrenceId, OccurrenceDate)`; tắt cùng `Jobs:Enabled`.
+- Rollback: `database/rollback/V087__work_management_templates.down.sql` – **bị chặn (THROW 50087)** khi đã có mẫu/lịch/lần lặp/công việc tạo từ mẫu hoặc báo cáo/dashboard/mẫu Excel/công thức/chính sách trường dùng chỉ số, chiều, nguồn của V087; nếu không thì gỡ toàn bộ và khôi phục `rpt.vw_ProjectTask` của V084.
+
+### 1w. Quản lý công việc V088 (Phase 5 – Trợ lý AI, chỉ bản nháp)
+- Đã có: chia nhỏ công việc, cập nhật tình hình, báo cáo tuần, rà soát kế hoạch – tất cả là bản nháp `ai.WorkDraft`, người dùng xác nhận mới áp dụng (xem `docs/23-work-ai.md`).
+- Giới hạn: một lần gọi + một vòng sửa mỗi yêu cầu (tối đa 4.000 token đầu ra mỗi lần); bản nháp hết hạn áp dụng sau 7 ngày; báo cáo tuần dựa trên Gantt (tối đa 2.000 công việc/dự án – cờ `listTruncated`); rà soát tối đa 80 công việc đang mở, 30 đề xuất; báo cáo tuần đã duyệt được lưu trong bản nháp (chưa có kho “báo cáo dự án” riêng để đăng vào – không tạo bảng trùng).
+- Triển khai: V088 chạy tự động khi API khởi động. Không có quyền mới.
+- Rollback: `database/rollback/V088__work_management_ai.down.sql` – **bị chặn (THROW 50088)**, không đổi gì, khi đã có bản nháp hoặc doanh nghiệp đã đặt công tắc; ngược lại xóa `ai.WorkDraft` và cột `ai.Setting.WorkAssistEnabled`; sau đó `DELETE dbo.SchemaVersion WHERE Version = 88` và triển khai lại phiên bản ứng dụng trước V088.
+
+### 1x. Quản lý công việc V089 (Phase 6 – tích hợp xây dựng)
+- Đã có: liên kết công việc ↔ 12 loại bản ghi nghiệp vụ, tạo công việc từ bản ghi, đề xuất tiến độ WBS qua xác nhận có sẵn, thông báo đổi trạng thái (xem `docs/24-work-construction-integration.md`).
+- Giới hạn: xem mục 5 của `docs/24-work-construction-integration.md` (một quy tắc đề xuất `ALL_LINKED_TASKS_DONE`, thông báo theo job quét – trễ tối đa ~15 phút, BOQ chưa gắn dự án không liên kết được…).
+- Triển khai: V089 tạo bảng `prj.TaskLink` (idempotent). Job nền mới `TaskLinkWatchScheduler` (15 phút/lần). Không có quyền mới.
+- Rollback: `database/rollback/V089__work_management_links.down.sql` – **bị chặn (THROW 50089)**, không thay đổi gì, khi bảng có dòng; nếu trống thì xóa bảng. Sau đó xóa dòng 89 trong `dbo.SchemaVersion` và triển khai lại bản ứng dụng trước V089. Đã thử trên bản sao DB dev: lên lại, xuống bị chặn khi có dữ liệu, xuống khi trống, xuống lại, lên lại.
+
+### 1y. Watermark V090
+- Đã có: Watermark Service dùng chung, cấu hình theo doanh nghiệp có phiên bản, watermark tệp (PDF, XLSX, DOCX, PPTX, PNG/JPG; CSV/IFC kèm README/manifest) và watermark giao diện (xem `docs/25-watermark.md`). Mặc định TẮT.
+- Triển khai: V090 tự chạy khi khởi động. Gói mới: SkiaSharp 3.119.1 + `SkiaSharp.NativeAssets.Linux.NoDependencies` (MIT; Windows/IIS dùng native asset có sẵn trong gói). Phông DejaVu được nhúng vào assembly, không cần cài phông trên máy chủ. Cấu hình `Security:Watermark:Enabled` (mặc định true) là công tắc khẩn cấp cho toàn hệ thống.
+- Rollback: `database/rollback/V090__watermark.down.sql` – **bị chặn (THROW 50090)**, không đổi gì, khi đã có chính sách, phiên bản hoặc logo của doanh nghiệp; khi chạy được: xóa 5 bảng `sec.Watermark*`, sau đó `DELETE dbo.SchemaVersion WHERE Version = 90`; triển khai lại bản ứng dụng trước V090 hoặc đăng ký lại `NoWatermarkService`. Đã thử trên bản sao.
+- Giới hạn: XLSX – ảnh nền không được in; DOCX – một dấu chéo mỗi trang; PDF có mật khẩu hoặc có form giữ nguyên; JPG bỏ EXIF; PPTX chưa có chức năng xuất; watermark ẩn là metadata, xóa được; CSV/IFC không đánh dấu trong nội dung, chỉ kèm README/manifest; logo CONBASE chính thức chưa có trong mã nguồn; watermark không ngăn chụp màn hình.
+
+### 1z. Export Security Pipeline V091 và kiểm kê xuất tệp
+- Đã có: phân loại tài liệu, chính sách xuất (ALLOW/DENY/REQUIRE_MFA/REQUIRE_APPROVAL/MAX_ROWS/MAX_FILE_SIZE), phê duyệt xuất qua workflow `EXPORT_REQUEST`, nhật ký xuất chỉ thêm, liên kết tải có ký (xem `docs/26-export-security.md`). Kiểm kê: mọi tệp trao cho người dùng đi qua pipeline – **18 endpoint** (`docs/27-export-inventory.md` §2), gồm `WatermarkController.AssetContent` (`/api/security/watermark/assets/{id}/content`, SECURITY · WATERMARK_LOGO), nhật ký xuất (`/api/security/exports/audit/export`) và liên kết có ký (`/api/files/signed/{token}`); `ExportArchitectureTests` chặn mọi đường trả tệp khác.
+- Triển khai: migration `V091__export_security.sql` chạy lại được nhiều lần (idempotent); quy trình mặc định "Phê duyệt xuất tài liệu" được seed khi khởi động. Phần kiểm kê không có migration. Cấu hình bắt buộc: `Storage:RootPath` phải nằm ngoài thư mục web (wwwroot) – nếu không API dừng khi khởi động với thông báo rõ. Reverse proxy không được cache phản hồi `/api` (đã `private, no-store`). Khóa cấu hình `Security:Export:*`: xem bảng cấu hình ở mục 3.
+- Rollback: `database/rollback/V091__export_security.down.sql` – **bị chặn (THROW 50091)** nếu còn dữ liệu trong 5 bảng; nếu không còn dữ liệu: xóa 5 bảng và cột `StepUpMethod`. Đã kiểm thử trên bản sao `Conbase_RB6` của `Conbase_A6`: chạy lại up → down bị chặn khi có dữ liệu → dọn dữ liệu → down → chạy lại down → up. Kiểm kê xuất tệp: rollback = hoàn nguyên commit; không có thay đổi dữ liệu.
+- Giới hạn: pipeline làm việc trên toàn bộ file trong bộ nhớ (tệp lưu trữ được đọc toàn bộ khi tải; IFC lớn tốn bộ nhớ tương ứng – `docs/27-export-inventory.md` §6); SYSTEM không thể đáp ứng yêu cầu MFA hay phê duyệt; phạm vi phê duyệt không gồm tên tệp; in bằng trình duyệt không đi qua pipeline; watermark không ngăn được chụp màn hình.
+
 ## 2. Rủi ro & biện pháp
 
 | Rủi ro | Mức | Biện pháp |
@@ -227,7 +264,7 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 | `Jwt__SigningKey` | Bí mật ≥ 32 byte (Key Vault / secret store) – API không khởi động nếu thiếu |
 | `Jwt__Issuer`, `Jwt__Audience`, `Jwt__AccessTokenMinutes` | Tham số token |
 | `Auth__MaxFailedAttempts`, `Auth__LockoutMinutes`, `Auth__RefreshTokenDays` | Chính sách đăng nhập |
-| `Storage__RootPath` | Thư mục lưu tài liệu |
+| `Storage__RootPath` | Thư mục lưu tài liệu – **phải nằm ngoài wwwroot** (nếu không API dừng khi khởi động) |
 | `Smtp__Host`, `Smtp__Port`, `Smtp__EnableSsl`, `Smtp__UserName`, `Smtp__Password`, `Smtp__From` | Gửi e-mail (không cấu hình → thư nằm trong hàng đợi, không báo là đã gửi) |
 | `Cors__Origins__0` | Origin web nếu tách domain |
 | `RateLimit__AuthPerMinute`, `RefreshPerMinute`, `PerMinute` | Giới hạn tần suất |
@@ -236,6 +273,10 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 | `Benchmark__PoolKey` | Bí mật ≥ 32 ký tự cho mã băm một chiều của kho benchmark ngành (S6); không đặt → benchmark ngành tắt, benchmark nội bộ vẫn chạy. File `appsettings.Development.json` chỉ có khóa dev |
 | `Security__SecretKey` | Khóa (≥ 32 byte, base64) mã hóa API key của nhà cung cấp AI; nên đặt riêng, không dùng chung khóa JWT |
 | `Security__Detection__*` | Ngưỡng phát hiện bất thường (chỉ cảnh báo, không tự chặn) – `12-security.md` §8.4; ứng phó sự cố: `15-incident-response.md` |
+| `Security__Watermark__Enabled` | Công tắc khẩn cấp watermark toàn hệ thống (mặc định `true`; `false` tắt mọi watermark mà không sửa dữ liệu) – V090 |
+| `Security__Export__ApprovalGrantHours` | Thời hạn được xuất sau khi yêu cầu xuất được duyệt (mặc định 24 giờ) – V091 |
+| `Security__Export__DownloadTokenMinutes` | Thời hạn liên kết tải có ký (mặc định 10 phút) – V091 |
+| `Security__Export__DownloadTokenKey` | Khóa ký liên kết tải; rỗng thì suy ra từ `Jwt:SigningKey`. Nên đặt riêng ở production và xoay vòng định kỳ – V091 |
 
 Hướng dẫn triển khai an toàn đầy đủ: `13-deployment-guide.md`; sao lưu – khôi phục: `14-backup-recovery.md`.
 

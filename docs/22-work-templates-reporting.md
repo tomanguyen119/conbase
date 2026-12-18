@@ -63,8 +63,4 @@ Rollback **từ chối** (THROW 50087, không đổi gì) khi đã có mẫu/l�
 
 ## Ghi chú để gộp vào tài liệu chung
 
-* **03 (cơ sở dữ liệu)**: V087 thêm 5 bảng `prj.TaskTemplate`, `prj.TaskTemplateItem`, `prj.TaskTemplateChecklistItem`, `prj.TaskRecurrence`, `prj.TaskRecurrenceOccurrence` (SchemaGuard 358 → 363), cột `prj.ProjectTask.TemplateId`, `RecurrenceOccurrenceId`, view `rpt.vw_TaskStatusChange`, `rpt.vw_TaskDependency`, mở rộng `rpt.vw_ProjectTask`.
-* **05 (API)**: nhóm `/api/work/templates` và `/api/work/recurrences` như mục 4.
-* **06 (phân quyền)**: không thêm quyền mới; dùng `prj.task.view` / `prj.task.manage` / `prj.task.config` như mục 1–2. Nguồn Report Studio `TASK`, `TASK_FLOW`, `TASK_DEPENDENCY` yêu cầu `prj.task.view` và áp phạm vi dự án của quyền đó.
-* **07 (tác vụ nền)**: `TaskRecurrenceScheduler` – 15 phút/lần, lần đầu sau 3 phút; idempotent theo `(RecurrenceId, OccurrenceDate)`; tắt cùng `Jobs:Enabled`.
-* **08 (báo cáo)**: nguồn `TASK_FLOW`, `TASK_DEPENDENCY`, 5 chiều, 17 chỉ số `TASK_*`, mẫu dashboard `WORK_OVERVIEW`, `WORK_TEAM`, `WORK_SCHEDULE` (mục 3).
+Đã gộp vào 03/05/06/07/08.

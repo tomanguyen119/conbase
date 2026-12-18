@@ -1060,3 +1060,108 @@ Xem: `prj.task.view` trong phạm vi dự án **hoặc** là người thực hi�
 | DELETE | `/gantt/dependencies/{id}?projectId=` | Xóa phụ thuộc |
 
 Phiên bản kế hoạch được lưu bằng API WBS có sẵn `POST /api/projects/{id}/wbs/baselines` (quyền `prj.wbs.manage`) – nay chụp cả công việc.
+
+#### Lịch, tải công việc, bảng giờ công (V086; xem `docs/21-work-calendar-workload-timesheet.md`)
+| Phương thức | Đường dẫn | Quyền / ghi chú |
+|---|---|---|
+| GET | `/calendar?from&to&projectId&mine` | `prj.task.view` + phạm vi dự án; tối đa 93 ngày, 1.000 công việc (`truncated`). Dời lịch đi qua `/gantt/preview` → `/gantt/apply` |
+| GET | `/workload?from&to&granularity=day\|week&projectId&departmentId` | `prj.task.view` + phạm vi |
+| GET / PUT | `/capacity` | xem: `prj.task.view`; lưu: `prj.task.config` + `rowVersion` |
+| GET | `/time/week?week=` | `prj.time.log` |
+| GET | `/time/tasks?search=` | `prj.time.log` |
+| GET | `/time/sheets?box=mine\|all&status&weekFrom&weekTo` | `prj.time.log`; `all` cần `prj.time.manage` |
+| GET | `/time/sheets/{id}` | chính chủ / `prj.time.manage` / người tham gia workflow (khác → 404) |
+| POST | `/time/sheets/{id}/submit` | chính chủ; 422 `TIMESHEET_EMPTY` |
+| POST | `/time/sheets/{id}/reopen` | `prj.time.manage`, không phải chính chủ (403); lý do ≥ 5 ký tự, `rowVersion` |
+| GET | `/time/entries?projectId&userId&from&to` | giờ của mình + `prj.time.view` theo phạm vi |
+| POST / PUT / DELETE | `/time/entries[/{id}]` | `prj.time.log`, chính chủ, bảng còn sửa được; 409 `ENTRY_EXISTS`, 422 `DAY_OVER_24` / `TIMESHEET_SUBMITTED` / `TIMESHEET_LOCKED` |
+
+Loại chứng từ workflow mới `TIMESHEET` (liên kết `/timesheets/{id}`); duyệt/từ chối/trả về dùng `/api/workflow/tasks/{id}/act`, rút lại dùng `/api/workflow/instances/{id}/cancel`.
+
+#### Mẫu công việc, công việc lặp lại (V087; xem `docs/22-work-templates-reporting.md`)
+| Phương thức | Đường dẫn | Quyền |
+|---|---|---|
+| GET | `/templates?includeInactive&search` | `prj.task.manage` hoặc `prj.task.config` (`includeInactive`: config) |
+| GET | `/templates/{id}` | manage hoặc config |
+| POST / PUT | `/templates`, `/templates/{id}` | config |
+| POST | `/templates/from-task/{taskId}` | config + xem công việc |
+| POST | `/templates/{id}/apply` | manage trong phạm vi dự án; 422 `PROJECT_NOT_OPEN` / `TEMPLATE_INACTIVE` / `TEMPLATE_EMPTY` |
+| GET | `/recurrences?projectId`, `/recurrences/{id}` | `prj.task.view` trong phạm vi |
+| POST / PUT | `/recurrences`, `/recurrences/{id}` | manage trong phạm vi |
+| POST | `/recurrences/{id}/pause` · `resume` · `end` · `run` | manage trong phạm vi; `run` = *Tạo ngay*, bấm lại không tạo thêm |
+
+#### Trợ lý AI (V088; tiền tố `/api/work/ai`; xem `docs/23-work-ai.md`)
+| Phương thức | Đường dẫn | Quyền / ghi chú |
+|---|---|---|
+| GET | `/status` | Đăng nhập; trả `available`, `reason`, `tenantSetting` |
+| PUT | `/settings` `{enabled: true\|false\|null}` | `ai.provider.manage` |
+| POST | `/tasks/{id}/breakdown` | `ai.assistant.use` + làm việc trên công việc (mở) → 201 bản nháp |
+| POST | `/tasks/{id}/status-update` | `ai.assistant.use` + xem công việc → 201 |
+| POST | `/projects/{projectId}/weekly-report` | `ai.assistant.use` + `prj.task.view` trong phạm vi → 201 |
+| POST | `/projects/{projectId}/schedule-review` | `ai.assistant.use` + `prj.task.manage` trong dự án → 201 |
+| GET | `/drafts?projectId&taskId&draftType` | Bản nháp của chính mình (50 mới nhất) |
+| GET | `/drafts/{id}` | Chỉ người tạo |
+| POST | `/drafts/{id}/apply` `{confirm, rowVersion, subtasks?, checklist?, text?, suggestions?}` | Chỉ người tạo; quyền của service tương ứng |
+| POST | `/drafts/{id}/discard` `{rowVersion}` | Chỉ người tạo |
+
+Lỗi: 409 `DRAFT_NOT_PENDING` / `CONCURRENCY_CONFLICT`; 422 `AI_FEATURE_DISABLED` · `AI_KILL_SWITCH` · `AI_UNAVAILABLE` · `AI_OUTPUT_INVALID` · `AI_REFUSED` · `DRAFT_EXPIRED` · `TASK_CLOSED` · `NO_TASKS` · `NO_OPEN_TASKS`; 503 `AI_PROVIDER_ERROR`.
+
+#### Liên kết công việc ↔ bản ghi (V089; xem `docs/24-work-construction-integration.md`)
+| Phương thức | Đường dẫn | Ghi chú |
+|---|---|---|
+| GET | `/link-types` | Các loại bản ghi, người dùng có xem được không, trạng thái cho phép tạo công việc |
+| GET | `/tasks/{id}/links` | Liên kết + đề xuất WBS của công việc |
+| GET | `/tasks/{id}/link-candidates?entityName=&search=` | Tìm bản ghi cùng dự án (≤ 20); 403 nếu không có quyền xem loại |
+| POST | `/tasks/{id}/links` `{entityName, entityId}` | Thêm (trùng → trả kết quả hiện có). 400 khác dự án/loại không hợp lệ, 404 không thấy/không quyền, 422 `TASK_CLOSED` / `TOO_MANY_LINKS` |
+| DELETE | `/tasks/{id}/links/{linkId}` | Bỏ liên kết (422 `LINK_PROTECTED` với liên kết đề xuất tiến độ) |
+| GET | `/records/{entityName}/{entityId}/tasks` | Công việc của bản ghi + bản nháp "Tạo công việc" |
+| POST | `/records/{entityName}/{entityId}/tasks` `{clientRequestId, title, description, priority, assigneeUserId, wbsItemId, startDate, dueDate, estimatedHours, reminderAt, requiresApproval}` | Tạo công việc từ bản ghi (cần `prj.task.manage`; lặp cùng `clientRequestId` → cùng công việc; 409 `CLIENT_REQUEST_REUSED`; 422 `FOLLOW_UP_NOT_ALLOWED`) |
+| GET | `/wbs-proposals?projectId=` | Hạng mục WBS có công việc gắn và trạng thái đề xuất |
+| POST | `/wbs-proposals` `{projectId, wbsItemId, entryDate, progressPercent, note, submit}` | Tạo báo cáo tiến độ đề xuất (201; cần `ops.diary.manage`; 422 `PROPOSAL_NOT_READY`) |
+
+## Bảo mật – Watermark – `/api/security/watermark` (V090; xem `docs/25-watermark.md`)
+| Phương thức | Đường dẫn | Quyền | Ghi chú |
+|---|---|---|---|
+| GET | `` | `sec.watermark.manage` | Chính sách hiện tại, mặc định hệ thống, danh mục chọn, logo, `operatorEnabled` |
+| PUT | `` | `sec.watermark.manage` | Lưu phiên bản mới (`settings`, `templates`, `rules`, `changeNote`, `rowVersion`); 400 khi không hợp lệ, 409 `CONCURRENCY_CONFLICT` |
+| GET | `/versions` | `sec.watermark.manage` | Lịch sử phiên bản |
+| GET | `/versions/{n}` | `sec.watermark.manage` | Nội dung một phiên bản |
+| POST | `/versions/{n}/restore` | `sec.watermark.manage` | Khôi phục thành phiên bản mới (`rowVersion`) |
+| POST | `/preview` | `sec.watermark.manage` | Bản nháp hoặc chính sách hiện tại, vẽ bằng bộ xử lý thật: `decision`, `pngBase64`, `pdfBase64`, `notes`; `templateKey` = vẽ mẫu đang mở |
+| GET | `/effective?module&documentType&format&classification&purpose` | đăng nhập | Watermark của chính người gọi cho một lần xuất ("xem trước khi xuất") |
+| GET | `/ui` | đăng nhập | Watermark giao diện của người gọi, hoặc `null`; `Cache-Control: private, no-store` |
+| GET / POST | `/assets` | `sec.watermark.manage` | Danh sách / tải logo (multipart `file`, `name`, `kind`) |
+| GET | `/assets/{id}/content` | `sec.watermark.manage` | Ảnh logo – trả qua Export Security Pipeline (SECURITY · WATERMARK_LOGO, DOWNLOAD); `no-store`, `nosniff` |
+| POST | `/assets/{id}/archive?archived=` | `sec.watermark.manage` | Lưu trữ / dùng lại |
+
+Bổ sung vào hợp đồng dùng chung (`ExportSecurity.cs`, chỉ thêm, không đổi chữ ký cũ): thuộc tính init của `WatermarkDecision` (`Classification`, `Invisible`, `InvisibleMark`, `AuditTracking`, `ExportedBy`, `ExportedAt`); record `WatermarkApplication(File, Applied, Notes)`; phương thức mặc định `IWatermarkService.ApplyDetailed`; `WatermarkStyle.Layer`.
+
+## Bảo mật – Kiểm soát xuất tài liệu – `/api/security/exports` (V091; xem `docs/26-export-security.md`)
+| Method | Đường dẫn | Quyền | Ghi chú |
+|---|---|---|---|
+| GET | `preflight?module=&documentType=&format=&purpose=` | đăng nhập | allowed, classification, requiresMfa, mfaSatisfied, requiresApproval, warning, maxRows, maxFileSize, denyMessage |
+| GET | `catalog` | manage hoặc audit | phân hệ và loại (ExportCatalog cộng mã đã gặp), points, formats, purposes, classifications, actions, roles của tenant |
+| GET / POST | `classifications` | `sec.export.manage` | |
+| PUT / DELETE | `classifications/{id}` (DELETE `?rowVersion=`) | `sec.export.manage` | 409 khi trùng hoặc xung đột phiên bản |
+| GET | `classifications/{id}/history` | `sec.export.manage` | |
+| GET / POST | `policies` | `sec.export.manage` | |
+| PUT / DELETE | `policies/{id}` (DELETE `?rowVersion=`) | `sec.export.manage` | |
+| GET | `policies/{id}/history` | `sec.export.manage` | |
+| GET | `audit` (from, to, userId, module, documentType, format, classification, result, purpose, search, page, pageSize) | `sec.export.audit` | ngày theo giờ VN |
+| GET | `audit/stats` (cùng bộ lọc) | `sec.export.audit` | |
+| GET | `audit/export?format=xlsx\|csv` (cùng bộ lọc) | `sec.export.audit` | đi qua pipeline, tối đa 50.000 dòng |
+| GET | `approvals?box=mine\|all` | đăng nhập / `sec.export.audit` cho `all` | |
+| GET | `/api/files/signed/{token}` | token (ẩn danh) | Liên kết tải có ký; 404 khi token không hợp lệ |
+
+### Phản hồi tệp – Export Security Pipeline (V091 + kiểm kê `docs/27-export-inventory.md`)
+- Mọi endpoint trả tệp (18 endpoint, danh sách ở `docs/27-export-inventory.md` §2 – gồm `GET /api/security/watermark/assets/{id}/content`) đi qua pipeline và thêm header: `X-Export-Audit-Id`, `X-Export-Watermarked` (`true|false`), `X-Export-Classification` (khi có), `X-Export-Notes` (mã hoá phần trăm), `Cache-Control: private, no-store`. Không đổi đường dẫn nào.
+- Khi chính sách xuất từ chối, trả JSON lỗi thay cho tệp:
+
+| Mã | HTTP | Ghi chú |
+|---|---|---|
+| `EXPORT_DENIED` | 403 | |
+| `EXPORT_MFA_REQUIRED` | 422 | |
+| `EXPORT_APPROVAL_REQUIRED` | 422 | details: approvalRequestId, requestNo, status |
+| `EXPORT_TOO_MANY_ROWS` | 422 | |
+| `EXPORT_TOO_LARGE` | 422 | |
+| `STEP_UP_REQUIRED` | 403 | |
