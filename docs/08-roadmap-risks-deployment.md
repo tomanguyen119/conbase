@@ -184,6 +184,12 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 - Đã sửa (lỗi có từ V053): danh sách *Chứng từ chưa định khoản được* có lúc trống dù lần chạy vừa ghi nhận lỗi – lỗi cũ nay được dọn theo mã lần chạy thay vì so mốc thời gian (tham số `datetime` so với cột `datetime2(3)` làm lệch vài phần nghìn giây). Không đổi cấu trúc dữ liệu; lần chạy định khoản kế tiếp tự lập lại danh sách.
 - Đánh giá lại áp dụng cho các dòng có vai trò tiền, phải thu, phải trả, khoản thu chưa rõ, vay, ký quỹ có gốc ngoại tệ; khoản trả trước / người mua trả trước hạch toán chung tài khoản công nợ cũng được đánh giá lại – kế toán điều chỉnh thủ công nếu cần loại trừ (khoản phi tiền tệ). Lãi vào 515, lỗ vào 6352 (vai trò *FX_GAIN* / *FX_LOSS*, gán được tài khoản khác); không dùng 413 trung gian.
 
+### 1s. Quản lý công việc V084 (Phase 1)
+- Đã có: công việc lõi (xem `docs/20-work-management.md`). **Chưa có**: Gantt, phụ thuộc, baseline, đường găng, lịch, workload, timesheet, mẫu/lặp lại công việc, AI soạn nháp, liên kết hợp đồng/BOQ/mua hàng/nghiệm thu (Phase 2–6).
+- Quy trình trạng thái dùng chung cả doanh nghiệp (chưa theo từng dự án). % hoàn thành công việc không đồng bộ vào khối lượng/tiến độ vật lý.
+- Triển khai: V084 tự chạy khi API khởi động; quyền `prj.task.*` tự gán vào mẫu vai trò (chỉ thêm). `TaskReminderScheduler` chạy 15 phút/lần.
+- Rollback: `database/rollback/V084__work_management_core.down.sql` – **bị chặn (THROW 50084)** ngay khi đã có công việc dùng dữ liệu mới; trước đó thì gỡ sạch. Sao lưu trước, chạy bằng tài khoản migration, xóa dòng 84 trong `dbo.SchemaVersion`, triển khai lại bản ứng dụng trước V084.
+
 ## 2. Rủi ro & biện pháp
 
 | Rủi ro | Mức | Biện pháp |

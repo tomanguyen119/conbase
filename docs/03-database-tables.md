@@ -3560,3 +3560,22 @@ Rollback: `database/rollback/V073__carbon_direct_delivery.down.sql` – **từ c
 
 Rollback: `database/rollback/V074__accounting_options.down.sql` – **từ chối** (THROW 50074) khi có công ty dùng kiểm kê định kỳ / năm tài chính không bắt đầu tháng 1, hoặc thiết bị dùng phương pháp khấu hao khác đường thẳng / có `TotalUnits`. Nếu không: bỏ ràng buộc, mặc định, cột. Đã thử trên dev (xuống → lên → chạy lại 0).
 
+### Quản lý công việc – công việc lõi (V084)
+Mở rộng bảng có sẵn `prj.ProjectTask` (không tạo bảng công việc thứ hai):
+- Cột mới: `TaskNo nvarchar(30)` (duy nhất theo công ty khi có, `UX_prj_ProjectTask_TaskNo`), `ParentTaskId` (FK chính nó, CHECK không tự làm cha), `StatusCode nvarchar(30) NOT NULL` (điền từ `Status`), `StartDate`, `ActualStart`, `ProgressPercent decimal(5,2)` 0–100, `EstimatedHours decimal(9,2)` 0–100000, `SortOrder`, `ReminderAt`, `ReminderSentAt`, `OverdueNotifiedOn`, `RequiresApproval bit`. CHECK ngày bắt đầu ≤ hạn. Chỉ mục: ParentTaskId, (ProjectId, StatusCode), WbsItemId, ReminderAt (lọc chưa gửi).
+- `Status` giữ 4 nhóm cố định, luôn bằng `prj.TaskStatus.Category` của `StatusCode`.
+
+Bảng mới (đều có `TenantId` → `core.Tenant`):
+| Bảng | Nội dung | Khóa / ràng buộc |
+|---|---|---|
+| `prj.TaskStatus` | Trạng thái của doanh nghiệp: mã, tên, nhóm (TODO/IN_PROGRESS/DONE/CANCELLED), thứ tự, giới hạn WIP 1–1000, bắt đầu, đang dùng, RowVersion | UQ (TenantId, StatusCode); một trạng thái bắt đầu/tenant (`UX_prj_TaskStatus_Default`); mã chữ hoa/số/_ 2–30 ký tự. Dữ liệu mặc định: Cần làm, Đang làm, Chờ kiểm tra, Hoàn thành, Đã hủy |
+| `prj.TaskTransition` | Bước chuyển được phép (không có dòng = tự do) | UQ (FromStatusId, ToStatusId), không tự chuyển về chính nó |
+| `prj.TaskStatusHistory` | Lịch sử chuyển trạng thái (từ, đến, ghi chú, người, thời điểm) | Chỉ thêm |
+| `prj.TaskMember` | Phối hợp / theo dõi / duyệt (người thực hiện vẫn ở `AssigneeUserId`) | UQ (TaskId, UserId, MemberRole) |
+| `prj.TaskChecklistItem` | Mục kiểm tra, người + thời điểm hoàn thành, RowVersion | CHECK IsDone ↔ DoneAt |
+| `prj.TaskComment` | Bình luận ≤ 4000 ký tự, `ClientRequestId` chống gửi trùng, xóa mềm, RowVersion | UQ lọc (TenantId, ClientRequestId) |
+
+Khác: `core.Notification.DedupKey nvarchar(200)` + UQ lọc (TenantId, UserId, DedupKey); view `rpt.vw_ProjectTask` + nguồn Report Studio `TASK`. Đính kèm dùng `doc.DocumentLink` (EntityName `prj.ProjectTask`).
+
+Rollback: `database/rollback/V084__work_management_core.down.sql` – **từ chối** (THROW 50084) khi có công việc có mã/công việc cha, thành viên, mục kiểm tra, bình luận hoặc lịch sử trạng thái. Nếu không: bỏ bảng, cột, ràng buộc, chỉ mục, `DedupKey`, view; ngừng nguồn `TASK`. Đã thử trên bản sao DB dev (lên lại → xuống bị chặn → xuống → xuống lại → lên).
+

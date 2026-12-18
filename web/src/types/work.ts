@@ -1,0 +1,46 @@
+// Work Management (V084) – mirrors Conbase.Application.Work. The server enforces every rule; the screen only hides what would be refused.
+export type TaskCategory = 'TODO' | 'IN_PROGRESS' | 'DONE' | 'CANCELLED';
+export type TaskPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+export type TaskMemberRole = 'COLLABORATOR' | 'WATCHER' | 'APPROVER';
+
+export interface TaskStatusDto { id: number; statusCode: string; statusName: string; category: TaskCategory; sortOrder: number; wipLimit: number | null; isDefault: boolean; isActive: boolean }
+export interface TaskTransitionDto { fromStatusCode: string; toStatusCode: string }
+export interface TaskWorkflow { statuses: TaskStatusDto[]; transitions: TaskTransitionDto[] }
+export type TaskStatusInput = Omit<TaskStatusDto, 'id'>;
+
+export interface WorkTaskItem {
+  id: number; taskNo: string | null; projectId: number; projectCode: string; projectName: string; parentTaskId: number | null; title: string;
+  priority: TaskPriority; statusCode: string; statusName: string; category: TaskCategory; assigneeUserId: number | null; assigneeName: string | null;
+  startDate: string | null; dueDate: string | null; progressPercent: number; estimatedHours: number | null; subtaskCount: number; subtaskDone: number;
+  checklistTotal: number; checklistDone: number; commentCount: number; overdue: boolean; sortOrder: number; requiresApproval: boolean; myRole: string | null; rowVersion: string;
+}
+
+export interface TaskMember { id: number; userId: number; fullName: string; memberRole: TaskMemberRole }
+export interface TaskChecklistItem { id: number; title: string; isDone: boolean; doneByName: string | null; doneAt: string | null; sortOrder: number; rowVersion: string }
+export interface TaskHistory { id: number; fromStatusCode: string | null; toStatusCode: string; note: string | null; changedByName: string; changedAt: string }
+export interface TaskComment { id: number; body: string; createdBy: number; createdByName: string; createdAt: string; editedAt: string | null }
+export interface TaskAttachment { documentId: number; documentNo: string; title: string; fileName: string; fileSize: number; createdByName: string | null; createdAt: string }
+
+export interface TaskCore {
+  id: number; taskNo: string | null; projectId: number; projectCode: string; projectName: string; parentTaskId: number | null; parentTitle: string | null;
+  title: string; description: string | null; priority: TaskPriority; statusCode: string; statusName: string; category: TaskCategory;
+  assigneeUserId: number | null; assigneeName: string | null; wbsItemId: number | null; wbsCode: string | null; wbsName: string | null;
+  startDate: string | null; dueDate: string | null; actualStart: string | null; completedAt: string | null; progressPercent: number; estimatedHours: number | null;
+  reminderAt: string | null; requiresApproval: boolean; createdBy: number | null; createdByName: string | null; createdAt: string; overdue: boolean; rowVersion: string;
+}
+export interface TaskAbilities { canEdit: boolean; canWork: boolean; canComment: boolean; canApprove: boolean }
+export interface TaskDetail {
+  task: TaskCore; can: TaskAbilities; members: TaskMember[]; checklist: TaskChecklistItem[]; subtasks: WorkTaskItem[]; history: TaskHistory[];
+  comments: TaskComment[]; attachments: TaskAttachment[]; allowedStatusCodes: string[];
+}
+
+export interface TaskBoardColumn { status: TaskStatusDto; count: number; overLimit: boolean }
+export interface TaskBoard { projectId: number; projectLabel: string | null; columns: TaskBoardColumn[]; items: WorkTaskItem[]; truncated: boolean }
+export interface MyWorkSummary { open: number; overdue: number; dueToday: number; dueThisWeek: number; noDueDate: number; watching: number }
+export interface MyWork { summary: MyWorkSummary; items: WorkTaskItem[] }
+
+export interface TaskInput {
+  projectId: number; parentTaskId: number | null; title: string; description: string | null; priority: TaskPriority; assigneeUserId: number | null;
+  wbsItemId: number | null; startDate: string | null; dueDate: string | null; estimatedHours: number | null; reminderAt: string | null; requiresApproval: boolean;
+  statusCode?: string | null; rowVersion?: string | null;
+}

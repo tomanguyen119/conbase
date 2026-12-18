@@ -238,3 +238,10 @@ Tất cả màn hình trong phạm vi giai đoạn 0–8 và S1–S9 đã có. M
 
 ## Cấu trúc thư mục `web/src`
 `components/` · `layouts/` · `pages/` · `modules/` (workflow, documents, estimates, rfqs, vendors, purchasing, construction, finance, analytics, aios, intelligence, bim) · `hooks/` · `services/` (http, api, queryClient, tokenStore) · `stores/` (auth, ui, breadcrumb) · `types/` · `utils/` · `design-system/`.
+
+## Quản lý công việc (V084)
+| Màn hình | Nội dung |
+|---|---|
+| `/work-management` | Menu *Dự án → Quản lý công việc* (cần `prj.task.view`). Tab: **Việc của tôi** (thẻ đếm bấm để lọc), **Danh sách** (DataTable + bộ lọc), **Kanban** (`?view=board&project=ID`; kéo thả + ô chọn "Chuyển trạng thái" thay thế cho kéo thả; số lượng/WIP ở đầu cột; cuộn ngang trong vùng bảng, trang không tràn trên điện thoại), **Quy trình** (chỉ `prj.task.config`: bảng trạng thái, ma trận bước chuyển). Nút *Thêm công việc* chỉ với `prj.task.manage` |
+| Hộp thoại chi tiết (`?task=ID`) | Chi tiết · Việc con · Kiểm tra · Thành viên · Bình luận (nút @tên) · Tệp · Lịch sử; chuyển trạng thái chỉ theo các bước server cho phép; theo dõi/bỏ theo dõi; sửa/xóa (xác nhận) |
+| Chi tiết dự án → tab **Công việc** | Kanban của dự án + nút thêm công việc, liên kết sang `/work-management` |

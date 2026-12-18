@@ -118,8 +118,8 @@
 | Phase | Phạm vi | Trạng thái |
 |---|---|---|
 | 0 | Audit (tài liệu này) | Xong |
-| 1 | Công việc lõi: CRUD, subtask, vai trò, checklist, quy trình trạng thái + lịch sử, ưu tiên, nhắc hạn, bình luận/@, đính kèm, My Work, danh sách, Kanban (WIP), chi tiết, thông báo chống trùng, quyền, audit, Report Studio view | Triển khai tiếp |
-| 2 | Gantt (2 ngăn, Ngày→Năm, kéo/giãn có xem trước + xác nhận, phụ thuộc, mốc, baseline, đường găng) | Sau Phase 1 |
+| 1 | Công việc lõi: CRUD, subtask, vai trò, checklist, quy trình trạng thái + lịch sử, ưu tiên, nhắc hạn, bình luận/@, đính kèm, My Work, danh sách, Kanban (WIP), chi tiết, thông báo chống trùng, quyền, audit, Report Studio view | **Xong (V084)** – xem `docs/20-work-management.md` |
+| 2 | Gantt (2 ngăn, Ngày→Năm, kéo/giãn có xem trước + xác nhận, phụ thuộc, mốc, baseline, đường găng) | Tiếp theo |
 | 3 | Lịch, workload, timesheet + duyệt | |
 | 4 | Dashboard/mẫu báo cáo qua Report Studio | |
 | 5 | AI (nháp + xác nhận) | |

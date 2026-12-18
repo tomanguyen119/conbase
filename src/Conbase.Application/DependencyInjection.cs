@@ -253,6 +253,7 @@ public static class DependencyInjection
         services.AddScoped<AiOs.BenchmarkPilotService>();
         services.AddScoped<AiOs.CarbonPilotService>();
         services.AddScoped<AiOs.UnifiedIntelligencePilotService>();
+        services.AddScoped<Work.WorkTaskService>();
         services.AddSingleton<AiOs.AiOrchestrator>();
         services.AddSingleton<AiOs.AiEventDispatcher>();
         return services;

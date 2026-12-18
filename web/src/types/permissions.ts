@@ -9,6 +9,7 @@ export const P = {
   wf: { definitionManage: 'wf.definition.manage', instanceView: 'wf.instance.view', delegationManage: 'wf.delegation.manage' },
   doc: { view: 'doc.document.view', upload: 'doc.document.upload', manage: 'doc.document.manage' },
   prj: { view: 'prj.project.view', create: 'prj.project.create', update: 'prj.project.update', approve: 'prj.project.approve', memberManage: 'prj.member.manage' },
+  work: { view: 'prj.task.view', manage: 'prj.task.manage', config: 'prj.task.config' },
   mat: { view: 'mat.material.view', manage: 'mat.material.manage', verifyCode: 'mat.code.verify' },
   sup: { view: 'sup.vendor.view', manage: 'sup.vendor.manage', approve: 'sup.vendor.approve' },
   rfq: { view: 'pur.rfq.view', manage: 'pur.rfq.manage', open: 'pur.rfq.open' },

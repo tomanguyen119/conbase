@@ -94,6 +94,12 @@ public interface INumberingService
 public interface INotificationService
 {
     Task NotifyAsync(long tenantId, IEnumerable<long> userIds, string category, string title, string? body, string? entityName, long? entityId, CancellationToken ct = default);
+    /// <summary>
+    /// Like <see cref="NotifyAsync"/>, but at most once per (user, <paramref name="dedupKey"/>): a retried request or a re-run reminder job
+    /// does not notify twice (V084, unique index). Returns how many notifications were actually created.
+    /// </summary>
+    Task<int> NotifyOnceAsync(long tenantId, IEnumerable<long> userIds, string dedupKey, string category, string title, string? body, string? entityName,
+        long? entityId, CancellationToken ct = default);
 }
 
 /// <summary>

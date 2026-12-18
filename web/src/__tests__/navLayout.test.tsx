@@ -42,7 +42,7 @@ describe('layout engine', () => {
     const prj = out[1];
     expect(prj.label).toBe('Công trường');
     // listed first, then the rest of the default group in default order (minus moved and hidden ones)
-    expect(paths(prj)).toEqual(['/work-packages', '/projects', '/estimate-files', '/estimate-files/settings', '/contracts/subcontract', '/acceptances/subcontract', '/payment-claims/subcontract']);
+    expect(paths(prj)).toEqual(['/work-packages', '/projects', '/estimate-files', '/estimate-files/settings', '/contracts/subcontract', '/acceptances/subcontract', '/payment-claims/subcontract', '/work-management']);
     expect(out.some(g => g.key === 'gone')).toBe(false); // empty groups are not shown
     expect(paths(out.find(g => g.key === 'supply'))).not.toContain('/purchase-orders');
     // every function is still reachable exactly once (except the hidden one)

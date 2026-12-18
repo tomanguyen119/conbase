@@ -72,7 +72,7 @@ describe('GroupedTabs', () => {
 describe('project tab groups', () => {
   const p = { members: [{ isActive: true }, { isActive: false }], links: { documents: 4 } } as never;
   const none: ProjectTabRights = { canIntel: false, canBoq: false, canRfq: false, canPur: false, canCtr: false, canLedger: false, canFinance: false,
-    canProfit: false, canCashflow: false, canStock: false, canBim: false, canBmk: false, canEsg: false, canCpt: false };
+    canProfit: false, canCashflow: false, canStock: false, canBim: false, canBmk: false, canEsg: false, canCpt: false, canTask: false };
   it('keeps only the sections the user may open', () => {
     const g = projectTabGroups(p, none);
     expect(g.filter(x => x.items.length).map(x => x.key)).toEqual(['general', 'site']);
@@ -82,8 +82,9 @@ describe('project tab groups', () => {
   it('has every section once with all rights, no group above 6', () => {
     const all = Object.fromEntries(Object.keys(none).map(k => [k, true])) as ProjectTabRights;
     const keys = projectTabGroups(p, all).flatMap(x => x.items.map(t => t.key));
-    expect(keys).toHaveLength(23);
-    expect(new Set(keys).size).toBe(23);
+    expect(keys).toHaveLength(24);
+    expect(new Set(keys).size).toBe(24);
+    expect(keys).toContain('tasks');
     expect(Math.max(...projectTabGroups(p, all).map(x => x.items.length))).toBeLessThanOrEqual(6);
   });
 });

@@ -18,6 +18,7 @@ import { ProjectRfqCard } from '../../modules/rfqs/ProjectRfqCard';
 import { ProjectContractCard, ProjectCostCard, ProjectPurchasingCard } from '../../modules/purchasing/ProjectProcurementCards';
 import { ProjectFinanceTab } from '../../modules/finance/ProjectFinanceCards';
 import { ProjectFieldTab } from '../../modules/intelligence/FieldTab';
+import { ProjectTasksTab } from '../../modules/work/ProjectTasksTab';
 import { ProjectProfitTab } from '../../modules/intelligence/ProfitTab';
 import { ProjectCashflowTab } from '../../modules/cashflow/CashflowViews';
 import { ProjectBimTab } from '../../modules/bim/ProjectBimTab';
@@ -191,6 +192,7 @@ export default function ProjectDetailPage() {
   const canBmk = useCan(P.bmk.view);
   const canEsg = useCan(P.esg.view);
   const canCpt = useCan(P.cpt.view);
+  const canTask = useCan(P.work.view);
   const canIntel = useCan(P.intel.view);
   const canBoq = useCan(P.est.boqView);
   const canRfq = useCan(P.rfq.view);
@@ -209,7 +211,7 @@ export default function ProjectDetailPage() {
   const refresh = () => { qc.invalidateQueries({ queryKey: ['project', id] }); qc.invalidateQueries({ queryKey: ['projects'] }); qc.invalidateQueries({ queryKey: ['dashboard'] }); qc.invalidateQueries({ queryKey: ['wf-doc'] }); };
   const transitions = projectTransitions[p.status] ?? [];
   const needsReason = (s: string) => s === 'CANCELLED' || s === 'ON_HOLD';
-  const groups = projectTabGroups(p, { canIntel, canBoq, canRfq, canPur, canCtr, canLedger, canFinance, canProfit, canCashflow, canStock, canBim, canBmk, canEsg, canCpt });
+  const groups = projectTabGroups(p, { canIntel, canBoq, canRfq, canPur, canCtr, canLedger, canFinance, canProfit, canCashflow, canStock, canBim, canBmk, canEsg, canCpt, canTask });
   // A tab the user cannot open (old link, permission removed) falls back to the overview.
   const tab = groups.some(g => g.items.some(t => t.key === requestedTab)) ? requestedTab : 'overview';
 
@@ -252,6 +254,7 @@ export default function ProjectDetailPage() {
         {tab === 'finance' && canFinance && <ProjectFinanceTab projectId={p.id} />}
         {tab === 'profit' && canProfit && <ProjectProfitTab projectId={p.id} />}
         {tab === 'cashflow' && canCashflow && <ProjectCashflowTab projectId={p.id} />}
+        {tab === 'tasks' && canTask && <ProjectTasksTab projectId={p.id} projectLabel={`${p.projectCode} – ${p.projectName}`} editable={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}
         {tab === 'field' && <ProjectFieldTab projectId={p.id} editable={p.status === 'ACTIVE'} />}
         {tab === 'progress' && <ProjectProgressCard projectId={p.id} editable={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}
         {tab === 'diary' && <ProjectDiaryCard projectId={p.id} editable={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}

@@ -391,3 +391,12 @@ Quyền mới: `ops.issue.report`, `ops.issue.manage`, `ops.issue.verify`, `fin.
 | AI không bịa số, không vượt quyền | AI chỉ nhận dữ kiện đã tính (không SQL, không tên view, không dữ liệu ngoài quyền); ý không trích căn cứ hoặc có số không nằm trong căn cứ bị bỏ; cần `ai.assistant.use`, kiểm ngân sách, ghi `ai.UsageLog` `STUDIO_INSIGHT` | `StudioInsightTests`, `StudioInsightMathTests` |
 | Khuyến nghị chỉ là tư vấn | Khuyến nghị có căn cứ và liên kết phân hệ; hệ thống không tự duyệt, không ghi dữ liệu nghiệp vụ, không chuyển tiền | `StudioInsightTests` |
 | Lịch sử | `rpt.InsightRun` cho mỗi lần phân tích; lịch sử chỉ của chính người dùng | `StudioInsightTests` |
+
+## Quy tắc Quản lý công việc (V084)
+| Quy tắc | Cách thực thi | Kiểm thử |
+|---|---|---|
+| Quyền `prj.task.view` / `prj.task.manage` / `prj.task.config` kiểm tra ở server; xem được khi trong phạm vi dự án hoặc là người thực hiện/thành viên, ngoài ra 404 | `WorkTaskService.LoadAsync`, `ScopeSql.ProjectPredicate` | `WorkManagementTests` (phạm vi + tenant) |
+| Quy trình trạng thái áp dụng cả doanh nghiệp → `prj.task.config` chỉ cho Quản trị; mẫu Giám đốc dự án không có | `RoleTemplates` | `Role_templates_never_give_the_tenant_wide_workflow_to_a_project_role` |
+| Bốn mắt: người thực hiện không tự duyệt hoàn thành việc cần duyệt, không làm người duyệt việc của mình | `ChangeStatusAsync`, `AddMemberAsync` | `WorkManagementTests`, E2E `work-management` |
+| Khóa lạc quan mọi lệnh ghi (409), thông báo chống trùng (`core.Notification.DedupKey`), bình luận chống trùng (`ClientRequestId`) | rowversion + chỉ mục duy nhất | `WorkManagementTests` |
+| Tác vụ nhắc việc chỉ chạy dưới danh tính hệ thống | `SystemActor` | `WorkManagementTests` |

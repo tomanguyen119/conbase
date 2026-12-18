@@ -48,6 +48,17 @@ public static class Permissions
         public const string MemberManage = "prj.member.manage";
     }
 
+    /// <summary>Work Management (V084): tasks of projects. Being the assignee or a member of a task also lets one see and work on it.</summary>
+    public static class WorkTask
+    {
+        /// <summary>See tasks of the projects in scope; work on the tasks one is assigned to (status, progress, checklist, comments).</summary>
+        public const string View = "prj.task.view";
+        /// <summary>Create, edit, assign, delete any task of the projects in scope.</summary>
+        public const string Manage = "prj.task.manage";
+        /// <summary>Configure the task status workflow (statuses, transitions, WIP limits) of the tenant.</summary>
+        public const string Config = "prj.task.config";
+    }
+
     public static class Material
     {
         public const string View = "mat.material.view";

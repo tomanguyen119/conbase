@@ -96,6 +96,7 @@ const NormSetDetailPage = lazy(() => import('./pages/estimation/library/NormSetP
 const PriceSetListPage = lazy(() => import('./pages/estimation/library/PriceSetPages').then(m => ({ default: m.PriceSetListPage })));
 const PriceSetDetailPage = lazy(() => import('./pages/estimation/library/PriceSetPages').then(m => ({ default: m.PriceSetDetailPage })));
 const VendorRegisterPage = lazy(() => import('./pages/public/VendorRegisterPage'));
+const WorkManagementPage = lazy(() => import('./pages/work/WorkManagementPage').then(m => ({ default: m.WorkManagementPage })));
 const OpportunityListPage = lazy(() => import('./pages/crm/CrmPages').then(m => ({ default: m.OpportunityListPage })));
 const OpportunityDetailPage = lazy(() => import('./pages/crm/CrmPages').then(m => ({ default: m.OpportunityDetailPage })));
 const TenderListPage = lazy(() => import('./pages/tenders/TenderPages').then(m => ({ default: m.TenderListPage })));
@@ -320,6 +321,7 @@ const router = createBrowserRouter([
         { path: 'vendors/:id', element: S(<Gate perm={P.sup.view}><VendorDetailPage /></Gate>) },
         { path: 'rfqs', element: S(<Gate perm={P.rfq.view}><RfqListPage /></Gate>) },
         { path: 'rfqs/:id', element: S(<Gate perm={P.rfq.view}><RfqDetailPage /></Gate>) },
+        { path: 'work-management', element: S(<Gate perm={P.work.view}><WorkManagementPage /></Gate>) },
         { path: 'crm', element: S(<Gate perm={P.crm.view}><OpportunityListPage /></Gate>) },
         { path: 'crm/:id', element: S(<Gate perm={P.crm.view}><OpportunityDetailPage /></Gate>) },
         { path: 'tenders', element: S(<Gate perm={P.tnd.view}><TenderListPage /></Gate>) },

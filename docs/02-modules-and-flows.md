@@ -367,3 +367,10 @@ Chi tiết kiến trúc: [09 – Kiến trúc AI OS](09-ai-os-architecture.md).
 8. **Tích hợp theo sự kiện**: `IntelligenceWorker` đọc `ai.BusinessEvent` sau checkpoint (`intel.ConsumerCheckpoint`), chỉ các sự kiện đã ổn định và **dừng ở sự kiện đầu tiên chưa ổn định** để không bỏ sót; gom theo dự án vào `intel.RiskRefresh` (giữ mã truy vết, số sự kiện), xử lý có thử lại lũy tiến, quá số lần → DEAD_LETTER; *Chạy lại* có audit.
 9. **Ma trận mức tự chủ** (`ai.AutonomyPolicy`, tab *Mức tự chủ* ở `/ai/os`): giới hạn theo agent × lĩnh vực × công cụ (ô trống = tất cả); mức hiệu lực = thấp nhất của mức agent và mọi giới hạn khớp (ánh xạ L1–L5: Quan sát → Khuyến nghị → Đề xuất → Thực thi có kiểm soát); ToolEngine từ chối kèm lý do “giới hạn bởi ma trận mức tự chủ”. Phê duyệt tài chính, ký hợp đồng, chuyển tiền, quyết định an toàn vẫn luôn cần người ở mọi mức.
 10. **Agent tổng hợp mẫu** (`POST /api/intelligence/agent/install`): UNIFIED_INTELLIGENCE_AGENT ở DRAFT, mức OBSERVE, vai trò `AI_AGENT_INTEL` chỉ quyền `.view`, công cụ `intel.project_overview`, `intel.portfolio_risk` (chỉ đọc, chạy bằng quyền của người yêu cầu) + giao việc cho agent chuyên trách; nghe `Project.RiskEscalated`.
+
+## Quản lý công việc (V084 – Phase 1)
+1. Người quản lý (`prj.task.manage`) tạo công việc trong dự án đang thực hiện → mã `CV-yyyy-nnnnn`, trạng thái bắt đầu của quy trình doanh nghiệp, người được giao nhận thông báo (một lần).
+2. Người thực hiện / phối hợp chuyển trạng thái theo bước chuyển đã cấu hình (WIP theo dự án), cập nhật %, checklist, bình luận, đính kèm.
+3. Việc **cần duyệt**: người thực hiện chuyển tới bước kiểm tra; người duyệt (hoặc người quản lý nếu chưa có người duyệt) đưa sang Hoàn thành – không tự duyệt.
+4. `TaskReminderScheduler` (15 phút) gửi nhắc theo giờ hẹn và báo quá hạn một lần/ngày; chạy lại không gửi trùng.
+5. Báo cáo/dashboard qua Report Studio nguồn `TASK`. Chi tiết: `docs/20-work-management.md`.

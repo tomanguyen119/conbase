@@ -96,6 +96,30 @@ public sealed class NotificationService(IDbSession db) : RepositoryBase(db), INo
                 """, new { tenantId, uid, category, title = Trunc(title, 255), body = Trunc(body, 2000), entityName, entityId });
     }
 
+    public async Task<int> NotifyOnceAsync(long tenantId, IEnumerable<long> userIds, string dedupKey, string category, string title, string? body,
+        string? entityName, long? entityId, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(dedupKey) || dedupKey.Length > 200) throw new ArgumentException("dedupKey must be 1–200 characters.", nameof(dedupKey));
+        var created = 0;
+        foreach (var uid in userIds.Distinct())
+        {
+            try
+            {
+                created += await ExecAsync("""
+                    INSERT core.Notification(TenantId, UserId, Category, Title, Body, EntityName, EntityId, DedupKey)
+                    SELECT @tenantId, @uid, @category, @title, @body, @entityName, @entityId, @dedupKey
+                    WHERE NOT EXISTS (SELECT 1 FROM core.Notification WITH (UPDLOCK, HOLDLOCK)
+                                      WHERE TenantId = @tenantId AND UserId = @uid AND DedupKey = @dedupKey)
+                    """, new { tenantId, uid, category, title = Trunc(title, 255), body = Trunc(body, 2000), entityName, entityId, dedupKey });
+            }
+            catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number is 2601 or 2627)
+            {
+                // a concurrent sender with the same key won: the user already has this notification
+            }
+        }
+        return created;
+    }
+
     private static string? Trunc(string? s, int n) => s is null || s.Length <= n ? s : s[..n];
 }
 

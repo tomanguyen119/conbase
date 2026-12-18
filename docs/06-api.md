@@ -1034,3 +1034,22 @@ Quy tắc đồng bộ: phòng ban khớp theo `ref` (phòng ban cùng mã chưa
 | GET | `/history` | Các lần phân tích của tôi (`rpt.InsightRun`) |
 
 Dashboard: widget `type: "INSIGHT"` với `insight: {kind FORECAST/ANOMALY/RECOMMENDATIONS, groupBy?, months?, horizon?}`; kết quả trong `widgets[].insight` khi chạy. Mẫu `CEO`, `CFO` trong `/api/studio/dashboards/templates`. V068: mẫu `COST_WBS` (*Kiểm soát chi phí theo WBS*, vai trò PROJECT_MANAGER) – KPI ngân sách / cam kết / thực hiện / % cam kết, cột theo WBS (đi sâu mã chi phí), đã quyết toán, đường kế hoạch – thực hiện theo tháng, bảng WBS × mã chi phí xếp vượt ngân sách trước; bộ lọc chung `PROJECT`. Không thêm endpoint.
+
+### `/api/work` – Quản lý công việc (V084; xem `docs/20-work-management.md`)
+Xem: `prj.task.view` trong phạm vi dự án **hoặc** là người thực hiện / thành viên của công việc (ngoài ra 404). Ghi công việc: `prj.task.manage`. Quy trình: `prj.task.config`. Mọi lệnh ghi nhận `rowVersion` (409 khi cũ). Tenant/công ty lấy từ token.
+
+| Phương thức | Đường dẫn | Mô tả |
+|---|---|---|
+| GET / PUT | `/workflow` | Trạng thái (mã, tên, nhóm TODO/IN_PROGRESS/DONE/CANCELLED, thứ tự, WIP, bắt đầu, đang dùng) + bước chuyển. PUT cần `prj.task.config`; 422 `STATUS_IN_USE` |
+| GET | `/my` | Việc của tôi: thẻ đếm (đang mở, quá hạn, hôm nay, tuần này, không hạn, đang theo dõi) + danh sách |
+| GET | `/board?projectId=` | Kanban một dự án: `projectLabel`, cột (trạng thái, số lượng, vượt WIP), thẻ (tối đa 1000, `truncated`) |
+| GET | `/tasks` | Danh sách phân trang: `projectId, search, category, priority, assigneeUserId, openOnly, overdueOnly, mine, parentTaskId, sort, desc`. Dòng có `requiresApproval`, `myRole` |
+| POST | `/tasks` | Tạo (`projectId, parentTaskId?, title, description?, priority, assigneeUserId?, wbsItemId?, startDate?, dueDate?, estimatedHours?, reminderAt?, requiresApproval, statusCode?`) – sinh mã `CV-yyyy-nnnnn`, thông báo người được giao một lần |
+| GET / PUT / DELETE | `/tasks/{id}` | Chi tiết (việc con, thành viên, checklist, lịch sử, bình luận, tệp, `allowedStatusCodes`, `can`), sửa, xóa mềm (`?rowVersion=`; 422 `TASK_HAS_SUBTASKS`) |
+| POST | `/tasks/{id}/status` | `{statusCode, note?, rowVersion, sortOrder?}` – 422 `TRANSITION_NOT_ALLOWED` / `WIP_LIMIT` / `OPEN_SUBTASKS`; 403 khi người thực hiện tự duyệt việc cần duyệt hoặc người không quản lý hủy việc |
+| POST | `/tasks/{id}/progress` | `{progressPercent 0–100, rowVersion}` |
+| POST / DELETE | `/tasks/{id}/members[/{memberId}]` | `{userId, memberRole COLLABORATOR/WATCHER/APPROVER}` (idempotent; người thực hiện không làm người duyệt) |
+| POST | `/tasks/{id}/watch` | Tự theo dõi / bỏ theo dõi qua DELETE thành viên của mình |
+| POST / PUT / DELETE | `/tasks/{id}/checklist[/{itemId}]` | Mục kiểm tra (tối đa 200; `isDone` ghi người + thời điểm) |
+| POST | `/tasks/{id}/comments` | `{body ≤ 4000, clientRequestId?, mentionUserIds[] ≤ 20}` – gửi lại cùng `clientRequestId` không tạo bản thứ hai |
+| POST / GET | `/tasks/{id}/attachments[/{documentId}]` | Tải lên (multipart `file`, kiểm tra phần mở rộng + magic bytes) / tải xuống (`Cache-Control: private, no-store`) |

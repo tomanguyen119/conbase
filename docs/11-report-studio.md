@@ -214,3 +214,6 @@ Màn hình `/studio/insights` (*Phân tích nâng cao*), API `POST /api/studio/i
 
 **Kiểm thử Phase 7:** `StudioInsightMathTests` (hồi quy, khoảng tin cậy, bảng t, mô hình trung bình, ngoại lai, quy tắc, kiểm căn cứ AI), `StudioInsightTests` (dự báo 90/100/110M từ đơn mua thật, thiếu dữ liệu không ra số; bất thường theo tháng; biến động 87M → 96M với đóng góp; giá nhà cung cấp 150 000 so trung vị 101 000 trong cùng vật tư; PM chỉ thấy dự án của mình, chỉ số không quyền bị từ chối; AI chỉ viết lại dữ kiện – ý bịa số bị bỏ, không gửi dự án ngoài quyền hay SQL; `QueryLog INSIGHT`, `UsageLog STUDIO_INSIGHT`; mẫu CEO chạy theo quyền người xem; kiểm tra đầu vào 400, không quyền 403), Vitest `studioInsights.test.tsx`, E2E `studio-insights.e2e.cjs` (đơn mua có ngày đặt trong quá khứ qua API nghiệp vụ; dự báo 90 000 000 có nhãn dự báo; nhà cung cấp giá 150 000 +48,5%; liên phân hệ A 360 000 000 / B 45 000 000 kèm khuyến nghị có căn cứ; PM chỉ thấy A; mẫu CEO; điện thoại không tràn).
 
+## Nguồn `TASK` – Công việc (V084)
+`rpt.vw_ProjectTask` (một dòng = một công việc chưa xóa): mã, tên, dự án, trạng thái + nhóm, ưu tiên, người thực hiện, ngày bắt đầu/hạn/hoàn thành, % hoàn thành, giờ ước tính, cờ đang mở / quá hạn. Quyền `prj.task.view`; lọc tenant/công ty/dự án theo phạm vi như mọi nguồn. Dashboard công việc dựng trong Report Studio (không có màn hình báo cáo riêng).
+

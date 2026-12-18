@@ -840,3 +840,53 @@ public sealed class ReportDistributionWorker(IServiceScopeFactory scopes, JobOpt
         return handled;
     }
 }
+
+/// <summary>
+/// Task reminders and overdue notices (Work Management). Runs every 15 minutes; each notice has a de-duplication key, so a rerun after a crash
+/// never sends the same notice twice.
+/// </summary>
+public sealed class TaskReminderScheduler(IServiceScopeFactory scopes, JobOptions job, ILogger<TaskReminderScheduler> logger) : BackgroundService
+{
+    public static readonly TimeSpan Interval = TimeSpan.FromMinutes(15);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!job.Enabled) return;
+        if (!await JobOptions.DelayAsync(TimeSpan.FromMinutes(2), stoppingToken)) return;
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try { await RunOnceAsync(stoppingToken); }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception ex) { logger.LogError(ex, "Task reminder scheduler failed"); }
+            if (!await JobOptions.DelayAsync(Interval, stoppingToken)) return;
+        }
+    }
+
+    public async Task<int> RunOnceAsync(CancellationToken ct)
+    {
+        IReadOnlyList<(long TenantId, long CompanyId)> companies;
+        using (var scope = scopes.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.SystemActor>().ActFor(0, 0);
+            companies = await scope.ServiceProvider.GetRequiredService<Conbase.Application.Work.WorkTaskService>().ReminderCompaniesAsync();
+        }
+        var sent = 0;
+        foreach (var (tenantId, companyId) in companies)
+        {
+            ct.ThrowIfCancellationRequested();
+            using var scope = scopes.CreateScope();
+            scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.SystemActor>().ActFor(tenantId, companyId);
+            try
+            {
+                var db = scope.ServiceProvider.GetRequiredService<Conbase.Application.Abstractions.IDbSession>();
+                var svc = scope.ServiceProvider.GetRequiredService<Conbase.Application.Work.WorkTaskService>();
+                sent += await db.InTransactionAsync(() => svc.RunRemindersAsync());
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex, "Task reminders failed for company {CompanyId} (tenant {TenantId})", companyId, tenantId);
+            }
+        }
+        return sent;
+    }
+}

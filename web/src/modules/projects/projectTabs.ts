@@ -1,13 +1,13 @@
 import type { TabGroup } from '../../design-system';
 import type { ProjectDetail } from '../../types/api';
 
-export type ProjectTabRights = Record<'canIntel' | 'canBoq' | 'canRfq' | 'canPur' | 'canCtr' | 'canLedger' | 'canFinance' | 'canProfit' | 'canCashflow' | 'canStock' | 'canBim' | 'canBmk' | 'canEsg' | 'canCpt', boolean>;
+export type ProjectTabRights = Record<'canIntel' | 'canBoq' | 'canRfq' | 'canPur' | 'canCtr' | 'canLedger' | 'canFinance' | 'canProfit' | 'canCashflow' | 'canStock' | 'canBim' | 'canBmk' | 'canEsg' | 'canCpt' | 'canTask', boolean>;
 const when = <T>(ok: boolean, item: T): T[] => (ok ? [item] : []);
 /** Sections of the project page in five groups, so the page fits on one row on desktop; only the sections the user may open. */
 export function projectTabGroups(p: Pick<ProjectDetail, 'members' | 'links'>, r: ProjectTabRights): TabGroup[] {
   return [
     { key: 'general', label: 'Chung', items: [{ key: 'overview', label: 'Tổng quan' }, ...when(r.canIntel, { key: 'intel', label: 'Tổng hợp 360' }),
-      { key: 'members', label: 'Thành viên', count: p.members.filter(m => m.isActive).length }, { key: 'documents', label: 'Tài liệu', count: p.links.documents },
+      ...when(r.canTask, { key: 'tasks', label: 'Công việc' }), { key: 'members', label: 'Thành viên', count: p.members.filter(m => m.isActive).length }, { key: 'documents', label: 'Tài liệu', count: p.links.documents },
       { key: 'approval', label: 'Phê duyệt' }] },
     { key: 'commercial', label: 'Thương mại', items: [...when(r.canBoq, { key: 'boq', label: 'BOQ & dự toán' }), ...when(r.canRfq, { key: 'rfq', label: 'Báo giá' }),
       ...when(r.canPur, { key: 'purchasing', label: 'Mua hàng' }), ...when(r.canCtr, { key: 'contracts', label: 'Hợp đồng' })] },

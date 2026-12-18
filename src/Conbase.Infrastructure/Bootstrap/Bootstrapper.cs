@@ -30,7 +30,7 @@ public static class RoleTemplates
         ("DIRECTOR", "Ban lãnh đạo", "Xem toàn bộ, phê duyệt cấp cao", p => p.EndsWith(".view") || p.EndsWith(".approve") || p.StartsWith("rpt.") || p == "ai.assistant.use" || p == "wf.instance.view" || p == Permissions.Ai.ActionConfirm
             || p is Permissions.Rfq.Open or Permissions.Material.VerifyCode or Permissions.Acceptance.ClaimCertify or Permissions.Tender.CriteriaManage
                 or Permissions.Estimate.LegalVerify),
-        ("PROJECT_MANAGER", "Giám đốc dự án", "Quản lý dự án được phân công", p => p.StartsWith("prj.") && p != Permissions.Project.Create
+        ("PROJECT_MANAGER", "Giám đốc dự án", "Quản lý dự án được phân công", p => p.StartsWith("prj.") && p != Permissions.Project.Create && p != Permissions.WorkTask.Config
             || p.StartsWith("bim.") || p == Permissions.Benchmark.View || p is Permissions.Sustainability.View or Permissions.Sustainability.ActivityManage
             || p.StartsWith("cpt.") || p.StartsWith("intel.")
             || p.StartsWith("doc.document.") && p != Permissions.Document.Manage || p == Permissions.Core.PartnerView || p.StartsWith("ops.") || p.StartsWith("acp.acceptance")
@@ -43,27 +43,27 @@ public static class RoleTemplates
                 or Permissions.Contract.EventManage or Permissions.Contract.ClaimManage or Permissions.Contract.ClaimSubmit),
         ("WAREHOUSE", "Kho – Thiết bị", "Thủ kho: nhập xuất, chuyển kho, kiểm kê; quản lý thiết bị, nhật ký máy, chi phí vận hành",
             p => p.StartsWith("inv.") || p.StartsWith("eqp.")
-            || p is Permissions.Material.View or Permissions.Purchase.OrderView or Permissions.Project.View or Permissions.Core.PartnerView
+            || p is Permissions.Material.View or Permissions.Purchase.OrderView or Permissions.Project.View or Permissions.WorkTask.View or Permissions.Core.PartnerView
                 or Permissions.Document.View or Permissions.Document.Upload),
         ("PROCUREMENT", "Phòng mua hàng", "Mua hàng, báo giá, nhà cung cấp", p => p.StartsWith("pur.") && !p.EndsWith(".approve") && p != Permissions.Rfq.Open || p.StartsWith("mat.material")
             || p is Permissions.Vendor.View or Permissions.Vendor.Manage or Permissions.Estimate.BoqView
             || p is Permissions.Subcontract.PackageView or Permissions.Subcontract.PackageManage or Permissions.Contract.View or Permissions.Contract.Manage
                 or Permissions.Finance.LedgerView or Permissions.Report.View or Permissions.Report.Manage or Permissions.Ai.Use or Permissions.Benchmark.View
-            || p is Permissions.Core.PartnerView or Permissions.Core.PartnerManage or Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload
+            || p is Permissions.Core.PartnerView or Permissions.Core.PartnerManage or Permissions.Project.View or Permissions.WorkTask.View or Permissions.Document.View or Permissions.Document.Upload
             || p is Permissions.Contract.ClauseAnalyze or Permissions.Contract.ClauseConfirm or Permissions.Contract.ObligationManage),
         ("SALES", "Kinh doanh – Đấu thầu", "Cơ hội, khách hàng, gói thầu, hồ sơ dự thầu", p => p.StartsWith("crm.") || p.StartsWith("tnd.package.")
             || p is Permissions.Tender.DocumentAnalyze or Permissions.Tender.RequirementConfirm or Permissions.Tender.BidEvaluate or Permissions.Tender.PricingView
-            || p is Permissions.Core.PartnerView or Permissions.Core.PartnerManage or Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload
+            || p is Permissions.Core.PartnerView or Permissions.Core.PartnerManage or Permissions.Project.View or Permissions.WorkTask.View or Permissions.Document.View or Permissions.Document.Upload
                 or Permissions.Estimate.BoqView or Permissions.Material.View or Permissions.Contract.View or Permissions.Contract.Manage
                 or Permissions.Contract.ClauseAnalyze or Permissions.Contract.ClauseConfirm or Permissions.Contract.ObligationManage),
         ("QS", "Dự toán – QS", "BOQ, dự toán, mã chi phí, giá dự thầu", p => p.StartsWith("est.") && !p.EndsWith(".approve") && p != Permissions.Estimate.LegalVerify
             || p is Permissions.Material.View or Permissions.Tender.View or Permissions.Tender.PricingView or Permissions.Tender.PricingManage or Permissions.Tender.RequirementConfirm
-                or Permissions.Project.View or Permissions.Core.PartnerView
+                or Permissions.Project.View or Permissions.WorkTask.View or Permissions.Core.PartnerView
                 or Permissions.Document.View or Permissions.Document.Upload or Permissions.Rfq.View
                 or Permissions.Subcontract.PackageView or Permissions.Subcontract.PackageManage or Permissions.Contract.View
                 or Permissions.Bim.View or Permissions.Bim.MappingManage or Permissions.Benchmark.View),
         ("ACCOUNTANT", "Tài chính kế toán", "Công nợ, thanh toán, ngân sách", p => p.StartsWith("fin.") && !p.EndsWith(".approve") || p.StartsWith("pay.") && !p.EndsWith(".approve")
-            || p is Permissions.Core.PartnerView or Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload or "ctr.contract.view" or "acp.claim.manage"
+            || p is Permissions.Core.PartnerView or Permissions.Project.View or Permissions.WorkTask.View or Permissions.Document.View or Permissions.Document.Upload or "ctr.contract.view" or "acp.claim.manage"
                 or Permissions.Purchase.OrderView or Permissions.Inventory.StockView or Permissions.Equipment.View
                 or Permissions.Acceptance.View or Permissions.Acceptance.ClaimView or Permissions.Acceptance.ClaimCertify
                 or Permissions.Report.View or Permissions.Report.Manage or Permissions.Report.DashboardManage or Permissions.Ai.Use
@@ -72,7 +72,7 @@ public static class RoleTemplates
         ("SITE_ENGINEER", "Kỹ sư công trường", "Nhật ký, khối lượng, sự cố, ảnh hiện trường", p => p.StartsWith("ops.")
             && p is not (Permissions.Construction.DiaryConfirm or Permissions.Construction.ProgressVerify or Permissions.Construction.IssueVerify
                 or Permissions.Construction.IssueManage)
-            || p is Permissions.Project.View or Permissions.Document.View or Permissions.Document.Upload or "pur.request.create" or "acp.acceptance.manage" or "inv.stock.view"
+            || p is Permissions.Project.View or Permissions.WorkTask.View or Permissions.Document.View or Permissions.Document.Upload or "pur.request.create" or "acp.acceptance.manage" or "inv.stock.view"
                 or Permissions.Purchase.RequestView or Permissions.Equipment.View or Permissions.Acceptance.View or Permissions.Bim.View
                 or Permissions.Sustainability.View or Permissions.Sustainability.ActivityManage or Permissions.ClientPortal.View
                 or Permissions.Intelligence.View or Permissions.Finance.ExpenseView or Permissions.Finance.ExpenseCreate),
