@@ -9,7 +9,7 @@ const uoms = [{ id: 1, uomCode: 'M3' }, { id: 2, uomCode: 'M2' }];
 const srv = (id: number, no: string, type: string, parent: number | null, sort: number, qty = 0, price = 0, extra: Partial<BoqSheetRow> = {}): BoqSheetRow => ({
   id, parentItemId: parent, itemNo: no, itemType: type, workCode: null, description: `Dòng ${no}`, specification: null, uomId: type === 'SECTION' ? null : 1,
   uomCode: type === 'SECTION' ? null : 'M3', quantity: qty, unitPrice: price, amount: qty * price, quantitySource: 'MANUAL', materialId: null, materialCode: null,
-  costCodeId: null, costCode: null, wbsItemId: null, wbsCode: null, sortOrder: sort, note: null, takeoffLines: 0, ...extra,
+  costCodeId: null, costCode: null, wbsItemId: null, wbsCode: null, sortOrder: sort, note: null, takeoffLines: 0, priceSource: 'MANUAL', analysisComponents: 0, ...extra,
 });
 // server order is flat by sort order; the sheet shows the tree depth-first
 const server = [srv(1, '1', 'SECTION', null, 1), srv(5, '2', 'SECTION', null, 2), srv(2, '1.1', 'WORK', 1, 2, 10, 100), srv(3, '1.2', 'WORK', 1, 3, 2, 50),

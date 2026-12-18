@@ -206,6 +206,9 @@ export interface EstimateDto {
   id: number; estimateNo: string; estimateType: string; projectId: number | null; tenderPackageId: number | null; boqId: number; boqNo: string; versionNo: number;
   directCost: number; overheadPct: number; profitPct: number; vatPct: number; overheadAmount: number; profitAmount: number; vatAmount: number; totalAmount: number;
   approvedAt: string | null; status: string; createdBy: number | null; createdByName: string | null; createdAt: string;
+  boqStatus?: string | null; boqContentRevision?: number | null; isStale?: boolean;
+  /** V077: the cost summary template used (null + compat = the former fixed formula). */
+  calcTemplateId?: number | null; calcTemplateName?: string | null; calcTemplateIsCompat?: boolean;
 }
 export interface BoqDetail {
   id: number; boqNo: string; boqName: string; boqType: string; projectId: number | null; projectCode: string | null; projectName: string | null; tenderPackageId: number | null;

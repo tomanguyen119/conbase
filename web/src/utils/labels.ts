@@ -164,6 +164,7 @@ export const legalValidity: L = {
 export const resourceType: Record<string, string> = {
   MATERIAL: 'Vật liệu', LABOR: 'Nhân công', EQUIPMENT: 'Máy thi công', FUEL: 'Nhiên liệu', SUPPLY: 'Vật tư phụ', OTHER: 'Khác',
 };
+export const calcTemplateStatus: L = { DRAFT: { label: 'Nháp', tone: 'neutral' }, ACTIVE: { label: 'Đang áp dụng', tone: 'success' }, RETIRED: { label: 'Ngừng áp dụng', tone: 'danger' } };
 export const componentType: Record<string, string> = { MATERIAL: 'Vật liệu', LABOR: 'Nhân công', EQUIPMENT: 'Máy thi công' };
 export const normSource: L = {
   GOVERNMENT: { label: 'Nhà nước', tone: 'primary' }, LOCAL: { label: 'Địa phương', tone: 'info' }, ENTERPRISE: { label: 'Doanh nghiệp', tone: 'success' },

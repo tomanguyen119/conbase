@@ -31,7 +31,7 @@ public sealed record BoqItemDto(long Id, long? ParentItemId, string ItemNo, stri
 public sealed record EstimateDto(long Id, string EstimateNo, string EstimateType, long? ProjectId, long? TenderPackageId, long BoqId, string BoqNo, int VersionNo,
     decimal DirectCost, decimal OverheadPct, decimal ProfitPct, decimal VatPct, decimal OverheadAmount, decimal ProfitAmount, decimal VatAmount,
     decimal TotalAmount, DateTime? ApprovedAt, string Status, long? CreatedBy, string? CreatedByName, DateTime CreatedAt, string? BoqStatus = null,
-    int? BoqContentRevision = null, bool IsStale = false);
+    int? BoqContentRevision = null, bool IsStale = false, long? CalcTemplateId = null, string? CalcTemplateName = null, bool CalcTemplateIsCompat = true);
 
 public sealed record BoqDetail(long Id, string BoqNo, string BoqName, string BoqType, long? ProjectId, string? ProjectCode, string? ProjectName,
     long? TenderPackageId, string? PackageCode, string? PackageName, long? SourceBoqId, int VersionNo, string CurrencyCode, decimal TotalAmount, bool IsLocked,
@@ -52,11 +52,18 @@ public sealed record CostCodeInput(string CostCode, string CostName, long? Paren
     int SortOrder = 0, string? RowVersion = null);
 public sealed record CostCodeActiveInput(bool IsActive);
 public sealed record CostCodeDefaultsResult(int Added, int Skipped, IReadOnlyList<CostCodeDto> Items);
-public sealed record EstimateInput(long BoqId, string EstimateType, decimal OverheadPct, decimal ProfitPct, decimal VatPct);
+/// <summary>
+/// An estimate to calculate. <c>CalcTemplateId</c> null: the compatible template (former fixed formula) with the overhead / profit / VAT % given here.
+/// With a template (V077), <c>Rates</c> (line code → %) fills or overrides its rates for this calculation and the three % are not used.
+/// </summary>
+public sealed record EstimateInput(long BoqId, string EstimateType, decimal OverheadPct, decimal ProfitPct, decimal VatPct, long? CalcTemplateId = null,
+    IReadOnlyDictionary<string, decimal>? Rates = null);
 
 public sealed record BoqHead(long Id, string BoqNo, string BoqType, long? ProjectId, long? TenderPackageId, int VersionNo, long CurrencyId, bool IsLocked,
     string Status, long? CreatedBy, decimal TotalAmount, int ContentRevision, long? EstimateFileId, string? VariantCode, string? VariantName, int QuantityDecimals);
-public sealed record BoqItemRow(long Id, long BoqId, long? ParentItemId, string ItemType, string QuantitySource, decimal Quantity);
+/// <summary>A BOQ line as the item checks need it. <c>PriceSource</c> ANALYSIS (V077): the unit price comes from the unit price analysis.</summary>
+public sealed record BoqItemRow(long Id, long BoqId, long? ParentItemId, string ItemType, string QuantitySource, decimal Quantity, string PriceSource,
+    decimal UnitPrice);
 /// <summary>Dossier / variant of a BOQ version (V075). Null for a BOQ outside any estimate dossier.</summary>
 public sealed record BoqLink(long EstimateFileId, string VariantCode, string? VariantName, string? RevisionNote, int QuantityDecimals);
 
@@ -130,7 +137,7 @@ public interface IEstimateRepository
 /// Project BOQs follow the project data scope; tender BOQs require tender access as well.
 /// </summary>
 public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit,
-    INumberingService numbering, IClock clock)
+    INumberingService numbering, IClock clock, ICalcTemplateRepository calc)
 {
     /// <summary>CONSTRUCTION (V066): the construction BOQ of a project (lines by WBS), separate from the commercial (contract) BOQ.
     /// DESIGN, INVESTMENT, SETTLEMENT (V075) exist only inside an estimate dossier.</summary>
@@ -249,6 +256,8 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
             throw new BusinessRuleException("QUANTITY_FROM_TAKEOFF", "Dòng có diễn giải khối lượng – xóa diễn giải trước khi đổi thành hạng mục.");
         if (item.ItemType == "SECTION" && clean.ItemType != "SECTION" && await repo.ItemHasChildrenOrUsageAsync(itemId))
             throw new BusinessRuleException("SECTION_HAS_CHILDREN", "Hạng mục đang chứa dòng con – không đổi loại được.");
+        if (item.PriceSource == "ANALYSIS" && (clean.UnitPrice != item.UnitPrice || clean.ItemType == "SECTION"))
+            throw new BusinessRuleException("PRICE_FROM_ANALYSIS", "Đơn giá dòng này lấy từ phân tích đơn giá – sửa ở bảng phân tích (hoặc bỏ phân tích).");
         await db.InTransactionAsync(async () =>
         {
             await repo.UpdateItemAsync(itemId, clean, me.UserId);
@@ -507,18 +516,145 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
         var head = await AccessAsync(input.BoqId, Permissions.Estimate.BoqView);
         if (head.Status == BoqStatus.Superseded) throw new BusinessRuleException("BOQ_SUPERSEDED", "BOQ đã có phiên bản mới hơn.");
         // R1: the estimate records the content revision it was calculated on; a later change of the BOQ makes it stale (cannot be approved).
-        if (input.EstimateType is not ("TENDER" or "BUDGET" or "REVISED")) throw ValidationException.For("estimateType", "Loại dự toán không hợp lệ.");
-        foreach (var (f, v) in new[] { ("overheadPct", input.OverheadPct), ("profitPct", input.ProfitPct), ("vatPct", input.VatPct) })
-            if (v is < 0 or > 100) throw ValidationException.For(f, "Tỷ lệ từ 0 đến 100%.");
-        var total = EstimateTotal(head.TotalAmount, input.OverheadPct, input.ProfitPct, input.VatPct);
+        var run = await ComputeAsync(head, input);
         var id = await db.InTransactionAsync(async () =>
         {
+            var templateId = run.TemplateId ?? await calc.EnsureCompatAsync(me.TenantId, EstimateCalculator.CompatLines(), me.UserId);
             var no = await numbering.NextAsync("ESTIMATE", "DUTOAN");
-            var newId = await repo.InsertEstimateAsync(me.TenantId, me.CompanyId, no, head, input, total, me.UserId);
-            await audit.WriteAsync("CREATE", "est.Estimate", newId, null, new { input, head.TotalAmount, total });
+            // the % columns keep their meaning (overhead / profit / VAT of the compatible formula); an estimate on another template shows its cost lines
+            var stored = run.IsCompat ? input : input with { OverheadPct = 0, ProfitPct = 0, VatPct = 0 };
+            var newId = await repo.InsertEstimateAsync(me.TenantId, me.CompanyId, no, head, stored, run.Total, me.UserId);
+            var (json, hash) = CalcTemplateService.Fingerprint(new
+            {
+                inputs = run.Inputs, rates = run.Rates, templateId, run.TemplateVersion, boqRevision = head.ContentRevision,
+            });
+            await calc.SetEstimateCalcAsync(newId, templateId, json, hash);
+            await calc.InsertCostLinesAsync(me.TenantId, newId, run.Lines);
+            await audit.WriteAsync("CREATE", "est.Estimate", newId, null,
+                new { input.BoqId, input.EstimateType, templateId, run.TemplateName, run.Rates, head.TotalAmount, total = run.Total, hash });
             return newId;
         });
         return (await repo.GetEstimateDtoAsync(me.TenantId, id))!;
+    }
+
+    /// <summary>
+    /// The cost summary an estimate would get, next to the latest estimate of the same BOQ (before → after, by line code). Nothing is written.
+    /// </summary>
+    public async Task<EstimateCalcPreview> PreviewEstimateAsync(EstimateInput input)
+    {
+        var head = await AccessAsync(input.BoqId, Permissions.Estimate.BoqView);
+        var run = await ComputeAsync(head, input);
+        var previousId = await calc.LatestEstimateIdAsync(head.Id);
+        EstimateCostSummary? previous = previousId is { } p ? await SummaryAsync(p) : null;
+        var before = previous?.Lines.ToDictionary(l => l.LineCode, l => l.Amount, StringComparer.OrdinalIgnoreCase) ?? [];
+        var lines = run.Lines.Select(l =>
+        {
+            decimal? b = before.TryGetValue(l.LineCode, out var v) ? v : null;
+            return new CalcLineView(l.LineCode, l.LineName, l.Formula, l.RatePct, l.Amount, l.IsVisible, b, b is { } x ? l.Amount - x : null);
+        }).ToList();
+        var prevDto = previousId is { } pid ? await repo.GetEstimateDtoAsync(me.TenantId, pid) : null;
+        return new EstimateCalcPreview(head.Id, run.TemplateId, run.TemplateName, run.IsCompat, run.Inputs, lines, run.Total, prevDto?.Id, prevDto?.EstimateNo,
+            prevDto?.TotalAmount, prevDto?.IsStale ?? false);
+    }
+
+    /// <summary>
+    /// The cost lines of an estimate. An estimate made before V077 has none stored: its lines are recalculated with the compatible template from its
+    /// stored direct cost and % – they give back exactly its stored total (<c>IsLegacy</c>).
+    /// </summary>
+    public async Task<EstimateCostSummary> CostSummaryAsync(long estimateId)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Estimate.BoqView);
+        var e = await repo.GetEstimateAsync(me.TenantId, me.CompanyId, estimateId) ?? throw new NotFoundException("Dự toán", estimateId);
+        _ = await AccessAsync(e.BoqId, Permissions.Estimate.BoqView);
+        return await SummaryAsync(estimateId);
+    }
+
+    /// <summary>Two estimates side by side, line by line (by line code): templates, rates and amounts.</summary>
+    public async Task<EstimateCompareResult> CompareEstimatesAsync(long idA, long idB)
+    {
+        if (idA == idB) throw ValidationException.For("b", "Chọn hai dự toán khác nhau để so sánh.");
+        var a = await CostSummaryAsync(idA);
+        var b = await CostSummaryAsync(idB);
+        var byA = a.Lines.ToDictionary(l => l.LineCode, StringComparer.OrdinalIgnoreCase);
+        var rows = new List<EstimateCompareLine>();
+        foreach (var l in b.Lines)
+        {
+            byA.TryGetValue(l.LineCode, out var x);
+            rows.Add(new EstimateCompareLine(l.LineCode, l.LineName, x?.Amount, l.Amount, x?.RatePct, l.RatePct, l.Amount - (x?.Amount ?? 0)));
+        }
+        var inB = b.Lines.Select(l => l.LineCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var l in a.Lines.Where(l => !inB.Contains(l.LineCode)))
+            rows.Add(new EstimateCompareLine(l.LineCode, l.LineName, l.Amount, null, l.RatePct, null, -l.Amount));
+        var dtoA = (await repo.GetEstimateDtoAsync(me.TenantId, idA))!;
+        var dtoB = (await repo.GetEstimateDtoAsync(me.TenantId, idB))!;
+        return new EstimateCompareResult(dtoA, dtoB, rows, b.Total - a.Total);
+    }
+
+    private sealed record CalcRun(long? TemplateId, string TemplateName, int TemplateVersion, bool IsCompat, IReadOnlyDictionary<string, decimal> Inputs,
+        IReadOnlyDictionary<string, decimal> Rates, IReadOnlyList<CalcLineResult> Lines, decimal Total);
+
+    /// <summary>Validates the input and runs the engine (no write). A template must be active; the compatible one is used when none is given.</summary>
+    private async Task<CalcRun> ComputeAsync(BoqHead head, EstimateInput input)
+    {
+        if (input.EstimateType is not ("TENDER" or "BUDGET" or "REVISED")) throw ValidationException.For("estimateType", "Loại dự toán không hợp lệ.");
+        var elements = await calc.DirectElementsAsync(head.Id);
+        var inputs = EstimateCalculator.Inputs(head.TotalAmount, elements.Material, elements.Labor, elements.Equipment);
+        CalcTemplateRow? t = null;
+        if (input.CalcTemplateId is { } tid)
+        {
+            t = await calc.GetAsync(me.TenantId, tid) ?? throw ValidationException.For("calcTemplateId", "Mẫu tổng hợp kinh phí không tồn tại.");
+            if (t.Status != "ACTIVE") throw ValidationException.For("calcTemplateId", "Chỉ dùng mẫu đang áp dụng.");
+        }
+        IReadOnlyList<CalcLineResult> lines;
+        IReadOnlyDictionary<string, decimal> rates;
+        if (t is null || t.IsCompat)
+        {
+            foreach (var (f, v) in new[] { ("overheadPct", input.OverheadPct), ("profitPct", input.ProfitPct), ("vatPct", input.VatPct) })
+                if (v is < 0 or > 100) throw ValidationException.For(f, "Tỷ lệ từ 0 đến 100%.");
+            rates = EstimateCalculator.CompatRates(input.OverheadPct, input.ProfitPct, input.VatPct);
+            lines = EstimateCalculator.Summarize(EstimateCalculator.CompatLines(), inputs, rates, null, MidpointRounding.ToEven);
+            // the compatible template must give the former total to the last digit
+            if (lines[^1].Amount != EstimateTotal(head.TotalAmount, input.OverheadPct, input.ProfitPct, input.VatPct))
+                throw new InvalidOperationException("Compatible template differs from the former estimate formula.");
+        }
+        else
+        {
+            rates = input.Rates ?? new Dictionary<string, decimal>();
+            try { lines = EstimateCalculator.Summarize(CalcTemplateService.Defs(await calc.LinesAsync(t.Id)), inputs, rates, t.DefaultRoundDecimals); }
+            catch (CalcException ex) { throw ValidationException.For(ex.LineCode is { } code ? $"rates.{code}" : "rates", ex.Message); }
+        }
+        if (lines[^1].Amount is < 0 or > 999_999_999_999_999m) throw ValidationException.For("rates", "Tổng giá trị dự toán không hợp lệ.");
+        var total = Math.Round(lines[^1].Amount, 4, MidpointRounding.AwayFromZero);
+        return new CalcRun(t?.Id, t?.TemplateName ?? "Mặc định (tương thích)", t?.VersionNo ?? 1, t is null || t.IsCompat, inputs, rates, lines, total);
+    }
+
+    private async Task<EstimateCostSummary> SummaryAsync(long estimateId)
+    {
+        var e = await calc.EstimateCalcAsync(me.TenantId, me.CompanyId, estimateId) ?? throw new NotFoundException("Dự toán", estimateId);
+        var stored = await calc.CostLinesAsync(estimateId);
+        if (stored.Count > 0)
+        {
+            var inputs = e.CalcInputs is { } json ? ReadInputs(json) : new Dictionary<string, decimal>();
+            return new EstimateCostSummary(e.Id, e.EstimateNo, e.CalcTemplateId, e.TemplateName ?? "", e.IsCompat, false, inputs, stored, e.TotalAmount);
+        }
+        var legacyInputs = EstimateCalculator.Inputs(e.DirectCost, 0, 0, 0);
+        var lines = EstimateCalculator.Summarize(EstimateCalculator.CompatLines(), legacyInputs,
+            EstimateCalculator.CompatRates(e.OverheadPct, e.ProfitPct, e.VatPct), null, MidpointRounding.ToEven);
+        return new EstimateCostSummary(e.Id, e.EstimateNo, null, "Mặc định (tương thích)", true, true, legacyInputs, lines, e.TotalAmount);
+    }
+
+    private static Dictionary<string, decimal> ReadInputs(string json)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            var result = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+            if (doc.RootElement.TryGetProperty("inputs", out var i) && i.ValueKind == System.Text.Json.JsonValueKind.Object)
+                foreach (var p in i.EnumerateObject())
+                    if (p.Value.TryGetDecimal(out var d)) result[p.Name] = d;
+            return result;
+        }
+        catch (System.Text.Json.JsonException) { return []; }
     }
 
     /// <summary>Approve / reject an estimate. Approval (R1) needs the BOQ approved or locked and unchanged since the estimate was calculated.</summary>

@@ -48,7 +48,8 @@ describe('estimating library – navigation', () => {
     const g = navGroups.find(x => x.key === 'estimation')!;
     expect(g.label).toBe('Thư viện dự toán');
     expect(g.items.length).toBeLessThanOrEqual(10);
-    expect(g.items.every(i => i.perms?.includes(P.est.libraryView))).toBe(true);
+    // library pages need est.library.view; the cost summary templates (V077) are read by whoever reads estimates
+    expect(g.items.every(i => i.perms?.includes(i.to === '/est-calc-templates' ? P.est.boqView : P.est.libraryView))).toBe(true);
     expect(groupOfPath('/est-library/norm-sets/5')).toBe('estimation');
     for (const k of ['est-library', 'norm-lookup', 'norm-sets', 'price-sets', 'legal-docs']) expect(routeTitles[k]).toBeTruthy();
     expect(navGroups.find(x => x.key === 'projects')!.items.length).toBeLessThanOrEqual(10);

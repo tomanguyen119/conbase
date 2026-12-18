@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Link, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowDown, ArrowUp, Calculator, Download, IndentDecrease, IndentIncrease, ListOrdered, Plus, Redo2, Save, Sigma, Trash2, Undo2, FolderPlus,
+  ArrowDown, ArrowUp, BookOpen, Calculator, Download, FlaskConical, RefreshCw, IndentDecrease, IndentIncrease, ListOrdered, Plus, Redo2, Save, Sigma, Trash2, Undo2, FolderPlus,
 } from 'lucide-react';
 import { Alert, Badge, Button, ErrorState, IconButton, PageLoader, Select, cx, toast } from '../../design-system';
 import { PageHeader } from '../../components/PageHeader';
@@ -21,6 +21,8 @@ import {
   patchRow, renameKeys, renumber, resolveParents, rowTotals, setCell, setType, toTsv, validate, type ColKey, type SheetRow,
 } from '../../modules/estimation/sheetModel';
 import { TakeoffPanel } from '../../modules/estimation/TakeoffPanel';
+import { AnalysisDialog } from '../../modules/estimation/AnalysisDialog';
+import { PriceSourcesDialog, RepriceDialog } from '../../modules/estimation/PricingDialogs';
 
 const ROW_H = 32;
 const OVERSCAN = 12;
@@ -62,6 +64,8 @@ export default function EstimateSheetPage() {
   const [anchor, setAnchor] = useState<Pos | null>(null);
   const [edit, setEdit] = useState<string | null>(null);
   const [takeoffFor, setTakeoffFor] = useState<number | null>(null);
+  const [analysisFor, setAnalysisFor] = useState<number | null>(null);
+  const [pricing, setPricing] = useState<null | 'sources' | 'reprice'>(null);
   const [confirmReload, setConfirmReload] = useState(false);
   const saving = useRef(false);
   const editing = useRef<{ original: string } | null>(null);
@@ -189,6 +193,7 @@ export default function EstimateSheetPage() {
     if (!editable || !row) return;
     const col = COLS[active.c].key;
     if (col === 'quantity' && row.quantitySource === 'TAKEOFF') { void openTakeoff(row); return; }
+    if (col === 'unitPrice' && row.priceSource === 'ANALYSIS') { void openAnalysis(row); return; }
     if (!cellEditable(row, col)) return;
     const original = (col === 'quantity' || col === 'unitPrice') ? cellText(row, col).replace('.', ',') : cellText(row, col);
     editing.current = { original };
@@ -205,6 +210,22 @@ export default function EstimateSheetPage() {
     if (saved.id == null) { toast.error('Dòng mới chưa được lưu.'); return; }
     setTakeoffFor(saved.id);
   };
+  /** Same rule for the unit price analysis: saved on its own with the revision, so unsaved sheet changes are saved first. */
+  const flush = async () => {
+    if (status !== 'saved') {
+      await save();
+      if (diff(baseRef.current, rowsRef.current).length) { toast.error('Lưu bảng dự toán trước.'); return false; }
+    }
+    return true;
+  };
+  const openAnalysis = async (row: SheetRow | undefined) => {
+    if (!row || isSection(row)) return;
+    if (!(await flush())) return;
+    const saved = rowsRef.current.find(r => r.key === row.key) ?? row;
+    if (saved.id == null) { toast.error('Dòng mới chưa được lưu.'); return; }
+    setAnalysisFor(saved.id);
+  };
+  const openPricing = async (which: 'sources' | 'reprice') => { if (which === 'sources' || await flush()) setPricing(which); };
   useLayoutEffect(() => { if (edit !== null) editor.current?.focus(); }, [edit === null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const insert = (type = 'WORK') => {
@@ -362,6 +383,10 @@ export default function EstimateSheetPage() {
         </>}
         <Button size="sm" variant="secondary" className={tb} icon={<Sigma className="h-4 w-4" />} disabled={!activeRow || isSection(activeRow) || status === 'conflict'}
           onClick={() => void openTakeoff(activeRow)}>Diễn giải KL</Button>
+        <Button size="sm" variant="secondary" className={tb} icon={<FlaskConical className="h-4 w-4" />} disabled={!activeRow || isSection(activeRow) || status === 'conflict'}
+          onClick={() => void openAnalysis(activeRow)}>Phân tích đơn giá</Button>
+        <Button size="sm" variant="ghost" className={tb} icon={<BookOpen className="h-4 w-4" />} onClick={() => void openPricing('sources')}>Bộ giá</Button>
+        {editable && <Button size="sm" variant="ghost" className={tb} icon={<RefreshCw className="h-4 w-4" />} onClick={() => void openPricing('reprice')}>Cập nhật giá</Button>}
         <Button size="sm" variant="ghost" className={tb} icon={<Download className="h-4 w-4" />} onClick={() => void boqSheetApi.exportXlsx(id).catch(toast.error)}>Xuất Excel</Button>
         <span className={cx('ml-auto text-sm', status === 'saved' ? 'text-ink-muted' : status === 'saving' ? 'text-ink' : 'font-medium text-amber-700')} role="status" aria-live="polite">
           {statusText[status]}{clientErrors.size > 0 && ` · ${clientErrors.size} dòng cần sửa`}
@@ -399,11 +424,12 @@ export default function EstimateSheetPage() {
                     let content: ReactNode;
                     if (c.key === 'amount') content = fmtNumber(totals[i]);
                     else if (c.key === 'quantity') content = sec ? '' : <>{r.quantitySource === 'TAKEOFF' && <Sigma className="mr-1 inline h-3 w-3 text-primary" aria-label="Từ diễn giải" />}{fmtNumber(Number(r.quantity))}</>;
-                    else if (c.key === 'unitPrice') content = sec ? '' : fmtNumber(Number(r.unitPrice));
+                    else if (c.key === 'unitPrice') content = sec ? '' : <>{r.priceSource === 'ANALYSIS' && <FlaskConical className="mr-1 inline h-3 w-3 text-primary" aria-label="Từ phân tích đơn giá" />}{fmtNumber(Number(r.unitPrice))}</>;
                     else content = cellText(r, c.key);
                     return (
                       <div key={c.key} id={cellId(i, ci)} role="gridcell" aria-colindex={ci + 2} aria-selected={inSel(i, ci)} aria-readonly={ro || undefined}
-                        aria-invalid={err ? true : undefined} title={err ?? (c.key === 'quantity' && r.quantitySource === 'TAKEOFF' ? 'Khối lượng từ diễn giải – Enter để mở' : undefined)}
+                        aria-invalid={err ? true : undefined} title={err ?? (c.key === 'quantity' && r.quantitySource === 'TAKEOFF' ? 'Khối lượng từ diễn giải – Enter để mở'
+                          : c.key === 'unitPrice' && r.priceSource === 'ANALYSIS' ? 'Đơn giá từ phân tích đơn giá – Enter để mở' : undefined)}
                         onMouseDown={e => { if (isActive && edit !== null) return; if (editing.current) commitEdit(editor.current?.value ?? ''); go(i, ci, e.shiftKey); }}
                         onDoubleClick={() => startEdit()}
                         className={cx('relative flex items-center overflow-hidden border-l border-line/70 px-2 whitespace-nowrap',
@@ -441,6 +467,23 @@ export default function EstimateSheetPage() {
           setServerTotal(r.totalAmount);
           qc.invalidateQueries({ queryKey: ['boq', id] });
         }} />
+      <AnalysisDialog boqId={id} itemId={analysisFor} open={analysisFor != null} baseRevision={revRef.current} readOnly={!editable} currencyCode={sheet.currencyCode}
+        onClose={() => { setAnalysisFor(null); grid.current?.focus(); }}
+        onSaved={r => {
+          revRef.current = r.contentRevision;
+          const key = `i${r.row.id}`;
+          const patch = { unitPrice: String(r.row.unitPrice), priceSource: r.row.priceSource, analysisComponents: r.row.analysisComponents };
+          rowsRef.current = patchRow(rowsRef.current, key, patch);
+          setRowsState(rowsRef.current);
+          const b = baseRef.current.get(key);
+          if (b) baseRef.current.set(key, { ...b, ...patch });
+          hist.current = { past: hist.current.past.map(s => patchRow(s, key, patch)), future: hist.current.future.map(s => patchRow(s, key, patch)) };
+          setServerTotal(r.totalAmount);
+          qc.invalidateQueries({ queryKey: ['boq', id] });
+        }} />
+      <PriceSourcesDialog boqId={id} open={pricing === 'sources'} readOnly={!editable} currencyCode={sheet.currencyCode} onClose={() => setPricing(null)} onSaved={() => undefined} />
+      <RepriceDialog boqId={id} open={pricing === 'reprice'} currencyCode={sheet.currencyCode} onClose={() => setPricing(null)}
+        onApplied={() => { setLoadedFor(null); void q.refetch(); qc.invalidateQueries({ queryKey: ['boq', id] }); }} />
       <ConfirmDialog open={confirmReload} onClose={() => setConfirmReload(false)} title="Tải lại bảng dự toán"
         message="Bảng sẽ hiển thị dữ liệu mới nhất trên máy chủ. Các thay đổi chưa lưu trên màn hình này sẽ bị bỏ." confirmLabel="Tải lại" tone="danger" onConfirm={reload} />
       <ConfirmDialog open={blocker.state === 'blocked'} onClose={() => blocker.reset?.()} title="Rời trang khi chưa lưu?"

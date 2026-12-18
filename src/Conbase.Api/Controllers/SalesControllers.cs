@@ -74,4 +74,7 @@ public sealed class EstimatesController(EstimateService svc) : ApiControllerBase
     [HttpPost] public async Task<ActionResult<ApiResponse<EstimateDto>>> Create(EstimateInput input) => Created(await svc.CreateEstimateAsync(input));
     [HttpPost("{id:long}/approve")] public async Task<ActionResult<ApiResponse<EstimateDto>>> Approve(long id) => Ok(await svc.DecideEstimateAsync(id, true));
     [HttpPost("{id:long}/reject")] public async Task<ActionResult<ApiResponse<EstimateDto>>> Reject(long id) => Ok(await svc.DecideEstimateAsync(id, false));
+    [HttpGet("{id:long}/cost-lines")] public async Task<ActionResult<ApiResponse<EstimateCostSummary>>> CostLines(long id) => Ok(await svc.CostSummaryAsync(id));
+    [HttpGet("{id:long}/compare/{otherId:long}")]
+    public async Task<ActionResult<ApiResponse<EstimateCompareResult>>> Compare(long id, long otherId) => Ok(await svc.CompareEstimatesAsync(id, otherId));
 }

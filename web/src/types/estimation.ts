@@ -1,3 +1,5 @@
+import type { EstimateDto } from './commercial';
+
 /** Estimate dossiers, the estimate sheet, quantity takeoff and comparison (docs/19, V075) – mirrors Conbase.Application.Estimates. */
 
 export interface EstimateTypeDto {
@@ -37,6 +39,8 @@ export interface BoqSheetRow {
   uomId: number | null; uomCode: string | null; quantity: number; unitPrice: number; amount: number; quantitySource: 'MANUAL' | 'TAKEOFF' | string;
   materialId: number | null; materialCode: string | null; costCodeId: number | null; costCode: string | null; wbsItemId: number | null; wbsCode: string | null;
   sortOrder: number; note: string | null; takeoffLines: number;
+  /** V077: ANALYSIS = the unit price comes from the unit price analysis (changed there only). */
+  priceSource: 'MANUAL' | 'ANALYSIS' | string; analysisComponents: number;
 }
 
 export interface BoqSheet {
@@ -73,3 +77,85 @@ export interface BoqCompareRow {
 }
 export interface BoqCompareSide { id: number; boqNo: string; boqName: string; variantCode: string | null; versionNo: number; status: string; totalAmount: number; currencyCode: string }
 export interface BoqCompareResult { a: BoqCompareSide; b: BoqCompareSide; added: number; removed: number; changed: number; same: number; deltaTotal: number; rows: BoqCompareRow[] }
+
+// ------------------------------------------------------------------ V077 unit price analysis, price books of a BOQ, repricing (docs/19 §5.6)
+export interface AnalysisComponentDto {
+  id: number; resourceId: number; componentType: string; resourceCode: string; resourceName: string; uomText: string; normConsumption: number | null;
+  consumption: number; unitPrice: number; amount: number; priceMode: 'PRICESET' | 'MANUAL' | string; priceSetId: number | null; priceSetCode: string | null;
+  manualReason: string | null; adjustReason: string | null; sortOrder: number;
+}
+export interface AnalysisDto {
+  boqId: number; boqItemId: number; itemNo: string; itemType: string; description: string; uomCode: string | null; quantity: number; priceSource: string;
+  normId: number | null; normCode: string | null; normSetCode: string | null; coefMaterial: number; coefLabor: number; coefEquipment: number;
+  materialCost: number | null; laborCost: number | null; equipmentCost: number | null; unitPrice: number; amount: number; editable: boolean; contentRevision: number;
+  components: AnalysisComponentDto[];
+}
+export interface AnalysisComponentInput {
+  resourceId: number; componentType: string; consumption: number; priceMode: string; unitPrice: number | null; normConsumption: number | null;
+  manualReason: string | null; adjustReason: string | null;
+}
+export interface AnalysisSaveInput {
+  baseRevision: number; normId: number | null; coefMaterial: number; coefLabor: number; coefEquipment: number; components: AnalysisComponentInput[];
+}
+export interface AnalysisSaveResult { analysis: AnalysisDto; row: BoqSheetRow; contentRevision: number; totalAmount: number }
+export interface AnalysisDraftComponent {
+  resourceId: number; componentType: string; resourceCode: string; resourceName: string; uomText: string; normConsumption: number | null; consumption: number;
+  priceMode: string; unitPrice: number | null; priceSetId: number | null; priceSetCode: string | null; priceMissing: boolean;
+}
+export interface UnitCostDto { material: number; labor: number; equipment: number; unitPrice: number }
+export interface AnalysisDraft {
+  normId: number; normCode: string; normSetCode: string; workName: string; normUom: string; itemUom: string | null; uomDiffers: boolean;
+  components: AnalysisDraftComponent[]; cost: UnitCostDto; missingPrices: number;
+}
+export interface BoqPriceSourceDto {
+  priceSetId: number; setCode: string; setName: string; sourceType: string; status: string; priority: number; periodFrom: string | null; periodTo: string | null;
+  currencyCode: string; prices: number; projectId: number | null;
+}
+export interface RepriceRow {
+  boqItemId: number; itemNo: string; description: string; quantity: number; oldUnitPrice: number; newUnitPrice: number; oldAmount: number; newAmount: number;
+  components: number; changed: number; missing: number;
+}
+export interface RepricePreview { baseRevision: number; items: number; changedItems: number; missingPrices: number; oldTotal: number; newTotal: number; rows: RepriceRow[] }
+export interface RepriceResult { items: number; components: number; missingPrices: number; contentRevision: number; totalAmount: number }
+
+// ------------------------------------------------------------------ V077 cost summary templates and estimate calculation (docs/19 §5.7)
+export interface CalcTemplateLineDto {
+  id: number; sortOrder: number; lineCode: string; lineName: string; formula: string; ratePct: number | null; roundDecimals: number | null; isVisible: boolean; note: string | null;
+}
+export interface CalcTemplateListItem {
+  id: number; templateCode: string; templateName: string; versionNo: number; fileType: string | null; legalDocNo: string | null; status: string; isCompat: boolean;
+  lines: number; usedBy: number; createdAt: string;
+}
+export interface CalcTemplateDto {
+  id: number; templateCode: string; templateName: string; versionNo: number; previousVersionId: number | null; fileType: string | null; legalDocumentId: number | null;
+  legalDocNo: string | null; defaultRoundDecimals: number | null; description: string | null; status: string; isCompat: boolean; usedBy: number; editable: boolean;
+  hasNewerVersion: boolean; rowVersion: string; createdAt: string; lines: CalcTemplateLineDto[];
+}
+export interface CalcTemplateLineInput {
+  lineCode: string; lineName: string; formula: string; ratePct: number | null; roundDecimals: number | null; isVisible: boolean; note: string | null;
+}
+export interface CalcTemplateInput {
+  templateCode: string; templateName: string; fileType: string | null; legalDocumentId: number | null; defaultRoundDecimals: number | null; description: string | null;
+  lines: CalcTemplateLineInput[] | null; fromSkeleton: boolean; rowVersion: string | null;
+}
+export interface CalcLineResult { sortOrder: number; lineCode: string; lineName: string; formula: string; ratePct: number | null; amount: number; isVisible: boolean }
+export interface CalcTemplateTestInput {
+  t: number; vl: number; nc: number; m: number; rates: Record<string, number> | null; lines: CalcTemplateLineInput[] | null; defaultRoundDecimals: number | null;
+}
+export interface CalcTestResult { ok: boolean; error: string | null; errorLine: string | null; lines: CalcLineResult[]; total: number | null; problems: string[] }
+export interface CalcLineView {
+  lineCode: string; lineName: string; formula: string; ratePct: number | null; amount: number; isVisible: boolean; before: number | null; delta: number | null;
+}
+export interface EstimateCalcInput {
+  boqId: number; estimateType: string; overheadPct: number; profitPct: number; vatPct: number; calcTemplateId: number | null; rates: Record<string, number> | null;
+}
+export interface EstimateCalcPreview {
+  boqId: number; calcTemplateId: number | null; templateName: string; isCompat: boolean; inputs: Record<string, number>; lines: CalcLineView[]; total: number;
+  previousEstimateId: number | null; previousEstimateNo: string | null; previousTotal: number | null; previousIsStale: boolean;
+}
+export interface EstimateCostSummary {
+  estimateId: number; estimateNo: string; calcTemplateId: number | null; templateName: string; isCompat: boolean; isLegacy: boolean; inputs: Record<string, number>;
+  lines: CalcLineResult[]; total: number;
+}
+export interface EstimateCompareLine { lineCode: string; lineName: string; amountA: number | null; amountB: number | null; rateA: number | null; rateB: number | null; delta: number }
+export interface EstimateCompareResult { a: EstimateDto; b: EstimateDto; lines: EstimateCompareLine[]; deltaTotal: number }

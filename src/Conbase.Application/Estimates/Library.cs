@@ -328,7 +328,7 @@ public sealed class LibraryService(ILibraryRepository repo, ICurrentUser me, IAu
         await db.InTransactionAsync(async () =>
         {
             if (!await repo.DeleteResourceAsync(id))
-                throw new BusinessRuleException("RESOURCE_IN_USE", "Tài nguyên là nhiên liệu của một máy thi công – bỏ liên kết trước khi xóa.");
+                throw new BusinessRuleException("RESOURCE_IN_USE", "Tài nguyên là nhiên liệu của một máy thi công hoặc đang có trong phân tích đơn giá – bỏ liên kết hoặc ngừng sử dụng thay vì xóa.");
             await audit.WriteAsync("DELETE", "est.Resource", id, r, null);
         });
     }

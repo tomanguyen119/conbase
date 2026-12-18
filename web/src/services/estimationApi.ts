@@ -1,6 +1,9 @@
 import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
+import type { NormDto } from '../types/estLibrary';
 import type {
+  AnalysisDraft, AnalysisDraftComponent, AnalysisDto, AnalysisSaveInput, AnalysisSaveResult, BoqPriceSourceDto, CalcTemplateDto, CalcTemplateInput,
+  CalcTemplateListItem, CalcTemplateTestInput, CalcTestResult, EstimateCalcInput, EstimateCalcPreview, RepricePreview, RepriceResult,
   BoqBatchInput, BoqBatchResult, BoqCompareResult, BoqSheet, EstimateFileDetail, EstimateFileInput, EstimateFileListItem, EstimateTypeDto, EstimateTypeInput,
   TakeoffDto, TakeoffLineInput, TakeoffSaveResult,
 } from '../types/estimation';
@@ -29,4 +32,32 @@ export const boqSheetApi = {
   compare: (boqId: number, otherId: number) => http.get<BoqCompareResult>(`/api/boqs/${boqId}/compare/${otherId}`),
   exportXlsx: (boqId: number, takeoff = true) => http.download(`/api/boqs/${boqId}/export.xlsx`, { takeoff }, `DuToan_${boqId}.xlsx`),
   newVersion: (boqId: number, revisionNote: string | null) => http.post<{ id: number }>(`/api/boqs/${boqId}/versions`, { revisionNote }),
+};
+
+/** Unit price analysis of BOQ lines, the price books applied to a BOQ, repricing, calculation preview (V077). Prices are resolved on the server. */
+export const analysisApi = {
+  get: (boqId: number, itemId: number) => http.get<AnalysisDto>(`/api/boqs/${boqId}/items/${itemId}/analysis`),
+  save: (boqId: number, itemId: number, i: AnalysisSaveInput) => http.put<AnalysisSaveResult>(`/api/boqs/${boqId}/items/${itemId}/analysis`, i),
+  fromNorm: (boqId: number, itemId: number, normId: number) => http.post<AnalysisDraft>(`/api/boqs/${boqId}/items/${itemId}/analysis/from-norm`, { normId }),
+  saveAsNorm: (boqId: number, itemId: number, i: { normSetId: number; normCode: string; workName: string | null; chapter: string | null }) =>
+    http.post<NormDto>(`/api/boqs/${boqId}/items/${itemId}/analysis/save-as-norm`, i),
+  resourcePrices: (boqId: number, resourceIds: number[]) => http.post<AnalysisDraftComponent[]>(`/api/boqs/${boqId}/resource-prices`, { resourceIds }),
+  priceSources: (boqId: number) => http.get<BoqPriceSourceDto[]>(`/api/boqs/${boqId}/price-sources`),
+  setPriceSources: (boqId: number, priceSetIds: number[]) => http.put<BoqPriceSourceDto[]>(`/api/boqs/${boqId}/price-sources`, { priceSetIds }),
+  repricePreview: (boqId: number) => http.post<RepricePreview>(`/api/boqs/${boqId}/reprice/preview`),
+  reprice: (boqId: number, baseRevision: number, itemIds: number[] | null) => http.post<RepriceResult>(`/api/boqs/${boqId}/reprice`, { baseRevision, itemIds }),
+  calculatePreview: (boqId: number, i: EstimateCalcInput) => http.post<EstimateCalcPreview>(`/api/boqs/${boqId}/calculate/preview`, i),
+};
+
+/** Cost summary templates (mẫu tổng hợp kinh phí): read with est.boq.view, change with est.template.manage – checked on the server. */
+export const calcTemplateApi = {
+  list: (p: ListParams & { latestOnly?: boolean }) => http.get<PagedResult<CalcTemplateListItem>>('/api/est-calc-templates', p),
+  get: (id: number) => http.get<CalcTemplateDto>(`/api/est-calc-templates/${id}`),
+  create: (i: CalcTemplateInput) => http.post<CalcTemplateDto>('/api/est-calc-templates', i),
+  update: (id: number, i: CalcTemplateInput) => http.put<CalcTemplateDto>(`/api/est-calc-templates/${id}`, i),
+  activate: (id: number, rowVersion: string) => http.post<CalcTemplateDto>(`/api/est-calc-templates/${id}/activate`, { rowVersion }),
+  retire: (id: number, rowVersion: string) => http.post<CalcTemplateDto>(`/api/est-calc-templates/${id}/retire`, { rowVersion }),
+  newVersion: (id: number) => http.post<CalcTemplateDto>(`/api/est-calc-templates/${id}/versions`),
+  remove: (id: number, rowVersion: string) => http.del<boolean>(`/api/est-calc-templates/${id}?rowVersion=${encodeURIComponent(rowVersion)}`),
+  test: (id: number | null, i: CalcTemplateTestInput) => http.post<CalcTestResult>(id == null ? '/api/est-calc-templates/test' : `/api/est-calc-templates/${id}/test`, i),
 };

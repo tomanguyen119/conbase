@@ -104,3 +104,67 @@ public sealed class FormulasController(BoqSheetService svc) : ApiControllerBase
     [HttpPost("evaluate")][RequestSizeLimit(8_192)]
     public async Task<ActionResult<ApiResponse<FormulaEvalResult>>> Evaluate(FormulaEvalInput input) => Ok(await svc.EvaluateAsync(input));
 }
+
+/// <summary>
+/// Unit price analysis of BOQ lines, price books applied to a BOQ and repricing (V077, docs/19 §5.6). Access and draft checks are in
+/// <see cref="UnitPriceAnalysisService"/>.
+/// </summary>
+[Route("api/boqs/{id:long}")]
+public sealed class BoqAnalysisController(UnitPriceAnalysisService svc, EstimateService estimates) : ApiControllerBase
+{
+    [HttpGet("items/{itemId:long}/analysis")]
+    public async Task<ActionResult<ApiResponse<AnalysisDto>>> Analysis(long id, long itemId) => Ok(await svc.GetAsync(id, itemId));
+
+    [HttpPut("items/{itemId:long}/analysis")][RequestSizeLimit(2_000_000)]
+    public async Task<ActionResult<ApiResponse<AnalysisSaveResult>>> SaveAnalysis(long id, long itemId, AnalysisSaveInput input) =>
+        Ok(await svc.SaveAsync(id, itemId, input));
+
+    [HttpPost("items/{itemId:long}/analysis/from-norm")]
+    public async Task<ActionResult<ApiResponse<AnalysisDraft>>> FromNorm(long id, long itemId, AnalysisFromNormInput input) =>
+        Ok(await svc.FromNormAsync(id, itemId, input));
+
+    [HttpPost("items/{itemId:long}/analysis/save-as-norm")]
+    public async Task<ActionResult<ApiResponse<NormDto>>> SaveAsNorm(long id, long itemId, SaveAsNormInput input) => Ok(await svc.SaveAsNormAsync(id, itemId, input));
+
+    [HttpPost("resource-prices")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<AnalysisDraftComponent>>>> ResourcePrices(long id, ResourcePricesInput input) =>
+        Ok(await svc.ResourcePricesAsync(id, input));
+
+    [HttpGet("price-sources")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<BoqPriceSourceDto>>>> PriceSources(long id) => Ok(await svc.PriceSourcesAsync(id));
+
+    [HttpPut("price-sources")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<BoqPriceSourceDto>>>> SetPriceSources(long id, BoqPriceSourcesInput input) =>
+        Ok(await svc.SetPriceSourcesAsync(id, input));
+
+    [HttpPost("reprice/preview")]
+    public async Task<ActionResult<ApiResponse<RepricePreview>>> RepricePreview(long id) => Ok(await svc.RepricePreviewAsync(id));
+
+    [HttpPost("reprice")]
+    public async Task<ActionResult<ApiResponse<RepriceResult>>> Reprice(long id, RepriceApplyInput input) => Ok(await svc.RepriceApplyAsync(id, input));
+
+    /// <summary>The cost summary an estimate would get on this BOQ, next to the latest estimate (nothing is written).</summary>
+    [HttpPost("calculate/preview")]
+    public async Task<ActionResult<ApiResponse<EstimateCalcPreview>>> CalculatePreview(long id, EstimateInput input) =>
+        Ok(await estimates.PreviewEstimateAsync(input with { BoqId = id }));
+}
+
+/// <summary>Cost summary templates (V077, docs/19 §5.7): view with est.boq.view, change with est.template.manage.</summary>
+[Route("api/est-calc-templates")]
+public sealed class CalcTemplatesController(CalcTemplateService svc) : ApiControllerBase
+{
+    [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<CalcTemplateListItem>>>> List([FromQuery] CalcTemplateQuery q) => Ok(await svc.ListAsync(q));
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<CalcTemplateDto>>> Get(long id) => Ok(await svc.GetAsync(id));
+    [HttpPost] public async Task<ActionResult<ApiResponse<CalcTemplateDto>>> Create(CalcTemplateInput input) => Created(await svc.CreateAsync(input));
+    [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<CalcTemplateDto>>> Update(long id, CalcTemplateInput input) => Ok(await svc.UpdateAsync(id, input));
+    [HttpPost("{id:long}/activate")]
+    public async Task<ActionResult<ApiResponse<CalcTemplateDto>>> Activate(long id, CalcTemplateStatusInput input) => Ok(await svc.ActivateAsync(id, input));
+    [HttpPost("{id:long}/retire")]
+    public async Task<ActionResult<ApiResponse<CalcTemplateDto>>> Retire(long id, CalcTemplateStatusInput input) => Ok(await svc.RetireAsync(id, input));
+    [HttpPost("{id:long}/versions")] public async Task<ActionResult<ApiResponse<CalcTemplateDto>>> NewVersion(long id) => Ok(await svc.NewVersionAsync(id));
+    [HttpDelete("{id:long}")]
+    public async Task<ActionResult<ApiResponse<bool>>> Delete(long id, [FromQuery] string? rowVersion) { await svc.DeleteAsync(id, rowVersion); return Ok(true); }
+    [HttpPost("{id:long}/test")]
+    public async Task<ActionResult<ApiResponse<CalcTestResult>>> Test(long id, CalcTemplateTestInput input) => Ok(await svc.TestAsync(id, input));
+    [HttpPost("test")] public async Task<ActionResult<ApiResponse<CalcTestResult>>> TestLines(CalcTemplateTestInput input) => Ok(await svc.TestAsync(null, input));
+}

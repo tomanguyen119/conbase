@@ -154,6 +154,7 @@ public sealed class LibraryRepository(IDbSession db) : RepositoryBase(db), ILibr
     public async Task<bool> DeleteResourceAsync(long id) =>
         await ExecAsync("""
             DELETE FROM est.Resource WHERE Id = @id AND NOT EXISTS (SELECT 1 FROM est.Resource f WHERE f.FuelResourceId = @id)
+              AND NOT EXISTS (SELECT 1 FROM est.BoqItemResource b WHERE b.ResourceId = @id)
             """, new { id }) == 1;
 
     public async Task<bool> MaterialExistsAsync(long tenantId, long materialId) =>

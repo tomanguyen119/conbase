@@ -104,6 +104,8 @@ public static class Permissions
         public const string LibraryManage = "est.library.manage";
         /// <summary>Confirms a legal document's number and dates against the official text (decision 4) – not granted to QS by default.</summary>
         public const string LegalVerify = "est.legal.verify";
+        /// <summary>Cost summary templates (V077): lines, formulas, rates, rounding; new versions.</summary>
+        public const string TemplateManage = "est.template.manage";
     }
 
     public static class Purchase

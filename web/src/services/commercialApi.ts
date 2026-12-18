@@ -1,6 +1,7 @@
 import { http } from './http';
 import type { ListParams, PagedResult, ProjectDetail, ProjectInput } from '../types/api';
 import type { BidBondInput, GuaranteeDetail } from '../types/procurement';
+import type { EstimateCalcInput, EstimateCompareResult, EstimateCostSummary } from '../types/estimation';
 import type {
   ActivityDto, ActivityInput, ApproveRegistrationResult, BoqDetail, BoqItemInput, BoqListItem, BrandDto, CategoryDto, ComparisonDto, CostCodeDefaultsResult, CostCodeDto, CostCodeInput, DuplicateCandidate,
   EstimateDto, EvaluationInput, ExpiringDocumentDto, GroupDto, LegalDocumentInput, ManualPriceInput, ManufacturerDto, MaterialCatalog, MaterialCodeInput, MaterialDetail,
@@ -146,7 +147,9 @@ export const boqMappingApi = {
 };
 
 export const estimateApi = {
-  create: (i: { boqId: number; estimateType: string; overheadPct: number; profitPct: number; vatPct: number }) => http.post<EstimateDto>('/api/estimates', i),
+  create: (i: EstimateCalcInput) => http.post<EstimateDto>('/api/estimates', i),
+  costLines: (id: number) => http.get<EstimateCostSummary>(`/api/estimates/${id}/cost-lines`),
+  compare: (id: number, otherId: number) => http.get<EstimateCompareResult>(`/api/estimates/${id}/compare/${otherId}`),
   approve: (id: number) => http.post<EstimateDto>(`/api/estimates/${id}/approve`),
   reject: (id: number) => http.post<EstimateDto>(`/api/estimates/${id}/reject`),
 };

@@ -8,6 +8,8 @@ import type { BoqSheetRow, BoqSheetRowInput } from '../../types/estimation';
 export interface SheetRow {
   key: string; id: number | null; parentKey: string | null; itemNo: string; itemType: string; workCode: string; description: string;
   specification: string | null; uomId: number | null; uomCode: string; quantity: string; unitPrice: string; quantitySource: string; takeoffLines: number;
+  /** MANUAL, or ANALYSIS: the unit price comes from the unit price analysis and is changed there only (V077). */
+  priceSource: string; analysisComponents: number;
   note: string; sortOrder: number; materialId: number | null; costCodeId: number | null; wbsItemId: number | null;
 }
 
@@ -25,11 +27,15 @@ export const COLS: SheetCol[] = [
 ];
 export const isSection = (r: SheetRow) => r.itemType === 'SECTION';
 
-/** Is a cell editable? Sections have no unit, quantity or price; a quantity from takeoff is changed in the takeoff panel only. */
+/**
+ * Is a cell editable? Sections have no unit, quantity or price; a quantity from takeoff is changed in the takeoff panel only, a unit price from the
+ * unit price analysis in the analysis dialog only.
+ */
 export function cellEditable(r: SheetRow, col: ColKey): boolean {
   if (col === 'amount') return false;
   if (isSection(r) && (col === 'uomCode' || col === 'quantity' || col === 'unitPrice')) return false;
   if (col === 'quantity' && r.quantitySource === 'TAKEOFF') return false;
+  if (col === 'unitPrice' && r.priceSource === 'ANALYSIS') return false;
   return true;
 }
 
@@ -85,7 +91,8 @@ export function fromServer(rows: BoqSheetRow[]): SheetRow[] {
       out.push({
         key: keyOf(r.id), id: r.id, parentKey: r.parentItemId != null && ids.has(r.parentItemId) ? keyOf(r.parentItemId) : null, itemNo: r.itemNo, itemType: r.itemType,
         workCode: r.workCode ?? '', description: r.description, specification: r.specification, uomId: r.uomId, uomCode: r.uomCode ?? '',
-        quantity: String(r.quantity), unitPrice: String(r.unitPrice), quantitySource: r.quantitySource, takeoffLines: r.takeoffLines, note: r.note ?? '',
+        quantity: String(r.quantity), unitPrice: String(r.unitPrice), quantitySource: r.quantitySource, takeoffLines: r.takeoffLines,
+        priceSource: r.priceSource ?? 'MANUAL', analysisComponents: r.analysisComponents ?? 0, note: r.note ?? '',
         sortOrder: r.sortOrder, materialId: r.materialId, costCodeId: r.costCodeId, wbsItemId: r.wbsItemId,
       });
       walk(r.id);
@@ -154,7 +161,7 @@ export function insertRow(rows: SheetRow[], at: number, itemType = 'WORK'): { ro
   const anchor = rows[at];
   const row: SheetRow = {
     key: newKey(), id: null, parentKey: null, itemNo: '', itemType, workCode: '', description: '', specification: null, uomId: null, uomCode: '',
-    quantity: '0', unitPrice: '0', quantitySource: 'MANUAL', takeoffLines: 0, note: '', sortOrder: 0, materialId: null, costCodeId: null, wbsItemId: null,
+    quantity: '0', unitPrice: '0', quantitySource: 'MANUAL', takeoffLines: 0, priceSource: 'MANUAL', analysisComponents: 0, note: '', sortOrder: 0, materialId: null, costCodeId: null, wbsItemId: null,
   };
   if (!anchor) return { rows: [...rows, row], index: rows.length };
   let pos: number;
@@ -223,6 +230,7 @@ export function setType(rows: SheetRow[], i: number, itemType: string): CellResu
   if (!r || r.itemType === itemType) return { rows };
   if (isSection(r) && rows.some(x => x.parentKey === r.key)) return { rows, error: 'Hạng mục còn dòng con – chuyển các dòng con ra trước.' };
   if (itemType === 'SECTION' && r.quantitySource === 'TAKEOFF') return { rows, error: 'Dòng có diễn giải khối lượng không đổi thành hạng mục được.' };
+  if (itemType === 'SECTION' && r.priceSource === 'ANALYSIS') return { rows, error: 'Dòng có phân tích đơn giá không đổi thành hạng mục được – bỏ phân tích trước.' };
   const next = rows.slice();
   next[i] = itemType === 'SECTION' ? { ...r, itemType, uomId: null, uomCode: '', quantity: '0', unitPrice: '0' } : { ...r, itemType };
   return { rows: next };

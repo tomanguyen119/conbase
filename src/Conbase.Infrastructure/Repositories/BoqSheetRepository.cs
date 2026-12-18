@@ -11,7 +11,8 @@ public sealed class BoqSheetRepository(IDbSession db) : RepositoryBase(db), IBoq
     private const string RowSelect = """
         SELECT i.Id, i.ParentItemId, i.ItemNo, i.ItemType, i.WorkCode, i.Description, i.Specification, i.UomId, u.UomCode, i.Quantity, i.UnitPrice, i.Amount,
                i.QuantitySource, i.MaterialId, m.MaterialCode, i.CostCodeId, cc.CostCode, i.WbsItemId, w.WbsCode, i.SortOrder, i.Note,
-               (SELECT COUNT(*) FROM est.TakeoffLine tl WHERE tl.BoqItemId = i.Id) AS TakeoffLines
+               (SELECT COUNT(*) FROM est.TakeoffLine tl WHERE tl.BoqItemId = i.Id) AS TakeoffLines, i.PriceSource,
+               (SELECT COUNT(*) FROM est.BoqItemResource br WHERE br.BoqItemId = i.Id) AS AnalysisComponents
         FROM est.BoqItem i LEFT JOIN mat.Uom u ON u.Id = i.UomId LEFT JOIN mat.Material m ON m.Id = i.MaterialId LEFT JOIN est.CostCode cc ON cc.Id = i.CostCodeId
         LEFT JOIN prj.WbsItem w ON w.Id = i.WbsItemId
         """;
@@ -64,7 +65,7 @@ public sealed class BoqSheetRepository(IDbSession db) : RepositoryBase(db), IBoq
             JOIN sys.schemas s ON s.schema_id = t.schema_id
             JOIN sys.columns c ON c.object_id = fkc.parent_object_id AND c.column_id = fkc.parent_column_id
             WHERE fkc.referenced_object_id = OBJECT_ID(N'est.BoqItem')
-              AND NOT (t.object_id = OBJECT_ID(N'est.TakeoffLine'))
+              AND NOT (t.object_id IN (OBJECT_ID(N'est.TakeoffLine'), OBJECT_ID(N'est.BoqItemResource')))
               AND NOT (t.object_id = OBJECT_ID(N'est.BoqItem') AND c.name = N'ParentItemId');
             IF @q IS NULL SELECT CAST(0 AS bigint) AS Id WHERE 1 = 0;
             ELSE EXEC sp_executesql @q, N'@ids nvarchar(max)', @ids = @ids;
@@ -77,6 +78,7 @@ public sealed class BoqSheetRepository(IDbSession db) : RepositoryBase(db), IBoq
             DECLARE @set TABLE (Id bigint PRIMARY KEY);
             INSERT @set SELECT DISTINCT CAST(value AS bigint) FROM OPENJSON(@ids);
             DELETE t FROM est.TakeoffLine t JOIN @set s ON s.Id = t.BoqItemId;
+            DELETE r FROM est.BoqItemResource r JOIN @set s ON s.Id = r.BoqItemId;
             UPDATE i SET ParentItemId = NULL FROM est.BoqItem i JOIN @set s ON s.Id = i.Id WHERE i.BoqId = @boqId;
             DELETE i FROM est.BoqItem i JOIN @set s ON s.Id = i.Id WHERE i.BoqId = @boqId;
             """, new { boqId, ids = Json(ids) });

@@ -8,7 +8,8 @@ namespace Conbase.Application.Estimates;
 /// <summary>A line of the estimate sheet (flat, compact – the screen virtualises thousands of them).</summary>
 public sealed record BoqSheetRow(long Id, long? ParentItemId, string ItemNo, string ItemType, string? WorkCode, string Description, string? Specification,
     long? UomId, string? UomCode, decimal Quantity, decimal UnitPrice, decimal Amount, string QuantitySource, long? MaterialId, string? MaterialCode,
-    long? CostCodeId, string? CostCode, long? WbsItemId, string? WbsCode, int SortOrder, string? Note, int TakeoffLines);
+    long? CostCodeId, string? CostCode, long? WbsItemId, string? WbsCode, int SortOrder, string? Note, int TakeoffLines, string PriceSource = "MANUAL",
+    int AnalysisComponents = 0);
 
 public sealed record BoqSheet(long BoqId, string BoqNo, string BoqName, string BoqType, int VersionNo, string Status, bool Editable, int ContentRevision,
     int QuantityDecimals, decimal TotalAmount, string CurrencyCode, int Total, int Offset, IReadOnlyList<BoqSheetRow> Rows);
@@ -195,6 +196,10 @@ public sealed class BoqSheetService(EstimateService estimates, IEstimateReposito
                 if (clean.Quantity != before.Quantity)
                     throw EstimateService.RowError(row, ValidationException.For("quantity", "Khối lượng lấy từ diễn giải khối lượng – sửa ở bảng diễn giải."));
             }
+            if (raw.Id is { } analysedId && current.TryGetValue(analysedId, out var priced) && priced.PriceSource == "ANALYSIS"
+                && (clean.UnitPrice != priced.UnitPrice || clean.ItemType == "SECTION"))
+                throw EstimateService.RowError(row, ValidationException.For("unitPrice",
+                    "Đơn giá lấy từ phân tích đơn giá – sửa ở bảng phân tích (hoặc bỏ phân tích)."));
             if (raw.Id is { } changedId && current.TryGetValue(changedId, out var was) && was.ItemType == "SECTION" && clean.ItemType != "SECTION"
                 && withChildren.Contains(changedId))
                 throw EstimateService.RowError(row, ValidationException.For("itemType", "Hạng mục đang chứa dòng con – không đổi loại được."));

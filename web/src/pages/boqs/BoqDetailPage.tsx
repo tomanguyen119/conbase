@@ -12,10 +12,10 @@ import { constructionApi } from '../../services/operationsApi';
 import { HttpError } from '../../services/http';
 import { useAuth } from '../../stores/authStore';
 import { useCrumb } from '../../stores/breadcrumbStore';
-import type { BoqDetail, BoqItemDto } from '../../types/commercial';
+import type { BoqDetail, BoqItemDto, EstimateDto } from '../../types/commercial';
 import { P } from '../../types/permissions';
 import { fmtDateTime, fmtMoney, fmtNumber, parseNumber } from '../../utils/format';
-import { estimateTotal } from '../../utils/estimate';
+import { EstimateCalcDialog, EstimateCostDialog } from '../../modules/estimation/EstimateCalcDialogs';
 import { BoqCheckCard, BoqImportButton } from '../../modules/tenderintel/BoqIntelPanel';
 import { boqItemType, boqStatus, boqType, estimateStatus, estimateType } from '../../utils/labels';
 
@@ -117,37 +117,6 @@ function ItemDialog({ boq, item, open, onClose, onSaved }: { boq: BoqDetail; ite
   );
 }
 
-function EstimateDialog({ boq, open, onClose }: { boq: BoqDetail; open: boolean; onClose: () => void }) {
-  const qc = useQueryClient();
-  const [f, setF] = useState({ estimateType: boq.tenderPackageId ? 'TENDER' : 'BUDGET', oh: '6.5', profit: '5.5', vat: '8' });
-  const [errs, setErrs] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
-  const n = (s: string) => parseNumber(s) ?? 0;
-  const save = async () => {
-    setBusy(true); setErrs({});
-    try {
-      await estimateApi.create({ boqId: boq.id, estimateType: f.estimateType, overheadPct: n(f.oh), profitPct: n(f.profit), vatPct: n(f.vat) });
-      qc.invalidateQueries({ queryKey: ['boq', boq.id] }); toast.success('Đã lập dự toán – chờ người khác phê duyệt.'); onClose();
-    } catch (e) { if (e instanceof HttpError) setErrs({ ...e.fieldErrors, _: e.message }); else toast.error(e); } finally { setBusy(false); }
-  };
-  return (
-    <Modal open={open} onClose={onClose} size="md" title="Lập dự toán từ BOQ" description="Tổng = (Chi phí trực tiếp + Chung + Lợi nhuận) × (1 + VAT). Chi phí chung tính trên trực tiếp; lợi nhuận tính trên (trực tiếp + chung)."
-      footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={busy} onClick={save}>Lập dự toán</Button></>}>
-      {errs._ && <Alert tone="danger" className="mb-3">{errs._}</Alert>}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Loại dự toán" error={errs.estimateType}><Select value={f.estimateType} onChange={e => setF({ ...f, estimateType: e.target.value })}>{Object.entries(estimateType).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
-        <Field label="Chi phí chung (%)" error={errs.overheadPct}><Input inputMode="decimal" value={f.oh} onChange={e => setF({ ...f, oh: e.target.value })} /></Field>
-        <Field label="Lợi nhuận (%)" error={errs.profitPct}><Input inputMode="decimal" value={f.profit} onChange={e => setF({ ...f, profit: e.target.value })} /></Field>
-        <Field label="VAT (%)" error={errs.vatPct}><Input inputMode="decimal" value={f.vat} onChange={e => setF({ ...f, vat: e.target.value })} /></Field>
-      </div>
-      <dl className="mt-4 grid grid-cols-2 gap-1 rounded-lg bg-slate-50 p-3 text-sm">
-        <dt className="text-ink-muted">Chi phí trực tiếp</dt><dd className="text-right tabular-nums">{fmtMoney(boq.totalAmount)}</dd>
-        <dt className="font-semibold">Tổng dự toán (xem trước)</dt><dd className="text-right font-semibold tabular-nums">{fmtMoney(estimateTotal(boq.totalAmount, n(f.oh), n(f.profit), n(f.vat)))}</dd>
-      </dl>
-    </Modal>
-  );
-}
-
 export default function BoqDetailPage() {
   const id = Number(useParams().id);
   const nav = useNavigate();
@@ -162,6 +131,7 @@ export default function BoqDetailPage() {
   const [remove, setRemove] = useState<BoqItemDto | null>(null);
   const [confirm, setConfirm] = useState<null | 'approve' | 'lock' | 'version'>(null);
   const [estOpen, setEstOpen] = useState(false);
+  const [costOf, setCostOf] = useState<EstimateDto | null>(null);
   useCrumb(`/boqs/${id}`, q.data ? `${q.data.boqNo} v${q.data.versionNo}` : undefined);
   if (q.isLoading) return <PageLoader />;
   if (q.error || !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
@@ -237,7 +207,10 @@ export default function BoqDetailPage() {
               <thead className="bg-slate-50 text-xs uppercase text-ink-muted"><tr><th className="px-3 py-2">Số</th><th className="px-3 py-2">Loại</th><th className="px-3 py-2 text-right">Trực tiếp</th><th className="px-3 py-2 text-right">Chung</th><th className="px-3 py-2 text-right">Lợi nhuận</th><th className="px-3 py-2 text-right">VAT</th><th className="px-3 py-2 text-right">Tổng</th><th className="px-3 py-2">Trạng thái</th><th className="px-3 py-2"><span className="sr-only">Thao tác</span></th></tr></thead>
               <tbody className="divide-y divide-line">{b.estimates.map(e => (
                 <tr key={e.id}>
-                  <td className="px-3 py-2"><p className="font-medium">{e.estimateNo}</p><p className="text-xs text-ink-muted">{e.createdByName} · {fmtDateTime(e.createdAt)}</p></td>
+                  <td className="px-3 py-2"><button type="button" className="font-medium text-primary hover:underline" onClick={() => setCostOf(e)}>{e.estimateNo}</button>
+                    <p className="text-xs text-ink-muted">{e.createdByName} · {fmtDateTime(e.createdAt)}</p>
+                    {e.calcTemplateName && !e.calcTemplateIsCompat && <p className="text-xs text-ink-muted">Mẫu {e.calcTemplateName}</p>}
+                    {e.isStale && <Badge tone="warning">BOQ đã thay đổi</Badge>}</td>
                   <td className="px-3 py-2">{estimateType[e.estimateType] ?? e.estimateType}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{fmtNumber(e.directCost)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{fmtNumber(e.overheadAmount)}<p className="text-xs text-ink-muted">{e.overheadPct}%</p></td>
@@ -253,7 +226,8 @@ export default function BoqDetailPage() {
         </Card>
       </div>
       <ItemDialog boq={b} item={itemDlg.item} open={itemDlg.open} onClose={() => setItemDlg({ open: false, item: null })} onSaved={set} />
-      <EstimateDialog boq={b} open={estOpen} onClose={() => setEstOpen(false)} />
+      {estOpen && <EstimateCalcDialog boq={b} open onClose={() => setEstOpen(false)} />}
+      {costOf && <EstimateCostDialog estimate={costOf} others={b.estimates.filter(x => x.id !== costOf.id)} currency={b.currencyCode} onClose={() => setCostOf(null)} />}
       <ConfirmDialog open={!!remove} onClose={() => setRemove(null)} title="Xóa dòng BOQ" message={`Xóa dòng ${remove?.itemNo ?? ''}? Hạng mục còn dòng con không xóa được.`} confirmLabel="Xóa" tone="danger"
         onConfirm={async () => { set(await boqApi.removeItem(id, remove!.id)); toast.success('Đã xóa dòng.'); }} />
       {confirm && <ConfirmDialog open onClose={() => setConfirm(null)} title={confirmCfg[confirm].title} message={confirmCfg[confirm].msg} confirmLabel={confirmCfg[confirm].label}

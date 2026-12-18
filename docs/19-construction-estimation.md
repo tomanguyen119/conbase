@@ -415,3 +415,71 @@ Dữ liệu trong E2E / kiểm thử là dữ liệu thử có tiền tố `E2E`
 - Nút “Nhập tệp” cũ trên trang BOQ vẫn kiểm tra từng dòng (R5 một phần) — không ảnh hưởng nghiệp vụ, để lại.
 - Định mức / giá **chưa được dùng để tính đơn giá** trên dự toán: đó là giai đoạn 4 (phân tích đơn giá, snapshot tài nguyên vào dòng dự toán).
 - Ô chọn tệp dùng nút của trình duyệt (chữ “Choose File” theo ngôn ngữ trình duyệt).
+
+## 14. Nghiệm thu giai đoạn 4 – Phân tích đơn giá, engine tính, mẫu tổng hợp kinh phí (18/12/2026)
+
+Migration **V077** `estimate_unit_price_analysis` (rollback `database/rollback/V077__estimate_unit_price_analysis.down.sql`: THROW 50077 nếu đã có hao phí
+phân tích, dòng đơn giá từ phân tích hoặc hệ số ≠ 1, bộ giá áp dụng cho BOQ, khoản tổng hợp của dự toán, mẫu không phải mẫu tương thích, hoặc dự toán gắn mẫu;
+guard và DROP cùng một batch). Chưa triển khai production. **Không có tỷ lệ, định mức hay giá nào do hệ thống tự đặt**: mẫu tạo từ cấu trúc thường dùng
+có mọi tỷ lệ để trống, người lập nhập theo văn bản áp dụng.
+
+### 14.1 Thiết kế
+
+| Bảng / cột | Vai trò |
+|---|---|
+| `est.BoqItem` + `PriceSource` (MANUAL / ANALYSIS), `NormId`, `MaterialCost` / `LaborCost` / `EquipmentCost`, `CoefMaterial` / `CoefLabor` / `CoefEquipment` | Dòng dự toán biết đơn giá lấy từ đâu và chi phí VL / NC / M của một đơn vị |
+| `est.BoqItemResource` | Hao phí của phân tích: tài nguyên, hao phí định mức và hao phí dùng (khác thì có lý do), giá + nguồn giá (bộ giá nào hoặc nhập tay + lý do) |
+| `est.BoqPriceSource` | Các bộ giá áp dụng cho một BOQ theo thứ tự ưu tiên (≤ 10, chỉ bộ đã phát hành, cùng loại tiền; bộ riêng dự án chỉ cho dự án đó) |
+| `est.CalcTemplate` / `est.CalcTemplateLine` | Mẫu tổng hợp kinh phí có phiên bản: khoản, công thức, tỷ lệ, làm tròn, hiển thị; DRAFT → ACTIVE (chỉ đọc) → RETIRED |
+| `est.EstimateCostLine`; `est.Estimate` + `CalcTemplateId`, `CalcInputs`, `InputHash` | Các khoản đã tính của từng dự toán, đầu vào và dấu vân tay SHA-256 của đầu vào |
+
+- **Engine thuần** `EstimateCalculator` (không phụ thuộc DB): đơn giá = round4(Σ hao phí × giá) × hệ số theo VL / NC / M, làm tròn nửa xa số 0; tổng hợp
+  theo mẫu với biến `T, VL, NC, M, K = T − VL − NC − M`, `RATE` và mã các khoản phía trên; kiểm tra mẫu (mã trùng hoặc dành riêng, biến lạ, chỉ tham chiếu khoản phía trên,
+  cú pháp, tỷ lệ 0–1000 %, làm tròn 0–6).
+- **Mẫu tương thích** `MAC_DINH_TUONG_THICH` (hệ thống tạo khi lập dự toán đầu tiên, chỉ đọc) tái hiện **đúng từng đồng** công thức cũ
+  (chung, lợi nhuận, VAT; làm tròn ngân hàng 4 chữ số) — kiểm bằng 20.000 bộ số ngẫu nhiên so với `EstimateTotal`. Dự toán lập trước V077 được dựng lại
+  các khoản theo mẫu này khi xem.
+- **Giá lấy ở máy chủ**: client chỉ gửi “Bộ giá” hoặc giá nhập tay; máy chủ đọc giá từ bộ đầu tiên (theo thứ tự) có tài nguyên. Đổi thứ tự bộ giá không
+  đổi giá đã lưu; **Cập nhật giá** có xem trước, áp dụng kèm revision đã xem (409 nếu bảng đổi giữa chừng); giá nhập tay giữ nguyên, tài nguyên không còn
+  giá giữ giá cũ.
+- **Ô đơn giá dòng phân tích bị khóa** ở bảng dự toán (gõ / dán / điền xuống không đổi được, Enter mở phân tích) và ở máy chủ (lô lưu bảng, sửa dòng
+  trên trang BOQ → 400/422); đổi dòng phân tích thành hạng mục bị chặn. Lưu phân tích tăng revision của bảng như mọi thay đổi khác.
+- **Lưu phân tích thành định mức** vào bộ doanh nghiệp / dự án đang soạn (quyền thư viện).
+- **Quyền**: xem phân tích, mẫu: `est.boq.view`; sửa phân tích / bộ giá áp dụng: `est.boq.manage`; mẫu: `est.template.manage` (mới; QS có, Giám đốc không).
+
+### 14.2 Trước / sau
+
+| Hạng mục | Trước | Sau |
+|---|---|---|
+| Đơn giá dòng dự toán | Gõ tay | Gõ tay **hoặc** phân tích từ định mức / tài nguyên, giá từ các bộ giá theo ưu tiên, có lý do khi nhập tay hoặc sửa hao phí |
+| Cập nhật giá | Sửa từng dòng | Đổi bộ giá → xem trước chênh lệch từng dòng → áp dụng một lần |
+| Tổng hợp kinh phí | Công thức cố định (chung, lợi nhuận, VAT) | Mẫu có phiên bản, công thức theo T / VL / NC / M / K, chạy thử; mẫu tương thích giữ nguyên kết quả cũ |
+| Lập dự toán | Nhập 3 tỷ lệ | Chọn mẫu, nhập / ghi đè tỷ lệ, xem trước so với dự toán gần nhất; xem các khoản; so sánh hai dự toán theo khoản |
+| Menu | 5 mục “Thư viện dự toán” | 6/10 mục: thêm **“Mẫu tổng hợp kinh phí”** |
+
+**Lỗi có sẵn được sửa trong giai đoạn này:** hộp “Lập dự toán” trên trang BOQ (có từ commit `cd7813f`) điền sẵn `6.5` / `5.5`; bộ đọc số kiểu Việt Nam
+coi dấu chấm là phân cách hàng nghìn nên gửi **65 % / 55 %**. Nay mặc định là `6,5` / `5,5`, có kiểm thử. Dữ liệu cũ **không bị sửa tự động** — trên
+production có thể kiểm tra (chỉ đọc):
+`SELECT EstimateNo, OverheadPct, ProfitPct, Status, CreatedAt FROM est.Estimate WHERE OverheadPct = 65 AND ProfitPct = 55;`
+Dự toán sai (nếu có) xử lý bằng cách lập dự toán mới với tỷ lệ đúng và từ chối dự toán cũ theo quy trình duyệt hiện có.
+
+### 14.3 Kiểm thử đã chạy
+
+| Bộ | Kết quả |
+|---|---|
+| Backend toàn bộ (`dotnet test`) | **867/867** — thêm 18 unit `EstimateCalculatorTests` (đơn giá theo phần tử + hệ số + làm tròn, kiểm tra mẫu, lỗi tỷ lệ, 20.000 bộ số mẫu tương thích = công thức cũ) và 2 tích hợp lớn (phân tích, khóa ô, cập nhật giá, lưu thành định mức, phạm vi / quyền, bỏ phân tích, dự toán tương thích / theo mẫu / dự toán cũ, phiên bản mẫu, so sánh, phiên bản BOQ mới sao chép phân tích) |
+| `SchemaGuardTests` | 346 bảng |
+| Rollback V077 (CSDL bản sao) | down bị chặn khi có mẫu, khi có hệ số ≠ 1; down OK (347 → 342 bảng), chạy lại OK; up lại OK |
+| Frontend `tsc`, `eslint`, `vite build` | Sạch |
+| Vitest | **539/539** (thêm 11: xem trước đơn giá + làm tròn, giá nhập tay cần giá + lý do, sửa hao phí cần lý do, trùng / âm / quá 6 số lẻ, bộ giá không có giá, nạp phân tích đã lưu, khóa ô đơn giá khi gõ / dán / đổi loại dòng, dòng cũ không có cột mới, `RATE`, menu ≤ 10, mặc định tỷ lệ dấu phẩy) |
+| E2E `web/e2e/estimate-analysis.e2e.cjs` | Đạt: bộ giá áp dụng → phân tích từ định mức (805.500) → sửa hao phí NC phải có lý do → 829.500 → ô đơn giá khóa, API sửa bị 400 → bộ giá mới đứng trước, xem trước + áp dụng → 841.000 → tạo mẫu, nhập tỷ lệ, chạy thử, áp dụng → API sửa mẫu bị 422 → lập dự toán tương thích (10.205.207,01) và theo mẫu (10.205.207) → xem khoản, so sánh → điện thoại |
+| E2E hồi quy | `estimation`, `estimate`, `estimate-library`, `commercial`, `wbs-cost-v069`: đạt |
+
+Dữ liệu trong E2E / kiểm thử là dữ liệu thử có tiền tố `E2E` / `T…`, không phải định mức, giá hay tỷ lệ thật.
+
+### 14.4 Còn lại / ghi chú
+
+- Mẫu tương thích được tạo khi lập dự toán đầu tiên sau V077 (không tạo trong migration để không ghi dữ liệu của tenant khi nâng cấp).
+- Cột Chung / Lợi nhuận / VAT trên bảng dự toán của trang BOQ là của công thức cũ; dự toán theo mẫu khác hiển thị 0 ở các cột này — xem chi tiết bằng
+  “Tổng hợp kinh phí” (bấm số dự toán).
+- Tổng hợp tài nguyên toàn BOQ, báo cáo, Excel / PDF: giai đoạn 5.

@@ -60,11 +60,14 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
         SELECT e.Id, e.EstimateNo, e.EstimateType, e.ProjectId, e.TenderPackageId, e.BoqId, b.BoqNo, e.VersionNo, e.DirectCost, e.OverheadPct, e.ProfitPct, e.VatPct,
                CAST(e.DirectCost * e.OverheadPct / 100 AS decimal(19,4)) AS OverheadAmount,
                CAST((e.DirectCost + e.DirectCost * e.OverheadPct / 100) * e.ProfitPct / 100 AS decimal(19,4)) AS ProfitAmount,
-               CAST(e.TotalAmount - (e.DirectCost + e.DirectCost * e.OverheadPct / 100) * (1 + e.ProfitPct / 100) AS decimal(19,4)) AS VatAmount,
+               CAST(CASE WHEN ct.IsCompat = 0 THEN 0 ELSE e.TotalAmount - (e.DirectCost + e.DirectCost * e.OverheadPct / 100) * (1 + e.ProfitPct / 100) END
+                    AS decimal(19,4)) AS VatAmount,
                e.TotalAmount, e.ApprovedAt, e.Status, e.CreatedBy, u.FullName AS CreatedByName, e.CreatedAt, b.Status AS BoqStatus, e.BoqContentRevision,
                CAST(CASE WHEN e.BoqContentRevision IS NULL THEN CASE WHEN e.DirectCost <> b.TotalAmount THEN 1 ELSE 0 END
-                         WHEN e.BoqContentRevision <> b.ContentRevision THEN 1 ELSE 0 END AS bit) AS IsStale
+                         WHEN e.BoqContentRevision <> b.ContentRevision THEN 1 ELSE 0 END AS bit) AS IsStale,
+               e.CalcTemplateId, ct.TemplateName AS CalcTemplateName, CAST(COALESCE(ct.IsCompat, 1) AS bit) AS CalcTemplateIsCompat
         FROM est.Estimate e JOIN est.Boq b ON b.Id = e.BoqId LEFT JOIN core.AppUser u ON u.Id = e.CreatedBy
+        LEFT JOIN est.CalcTemplate ct ON ct.Id = e.CalcTemplateId
         """;
 
     public async Task<BoqDetail?> GetAsync(long tenantId, long companyId, long id)
@@ -122,9 +125,10 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
     {
         var n = await ExecAsync("""
             INSERT est.BoqItem(TenantId, BoqId, ParentItemId, ItemNo, ItemType, Description, Specification, UomId, Quantity, UnitPrice, MaterialId, WbsItemId,
-                CostCodeId, SourceItemId, SortOrder, CreatedBy, WorkCode, QuantitySource, Note)
+                CostCodeId, SourceItemId, SortOrder, CreatedBy, WorkCode, QuantitySource, Note, PriceSource, NormId, MaterialCost, LaborCost, EquipmentCost,
+                CoefMaterial, CoefLabor, CoefEquipment)
             SELECT @tenantId, @toBoqId, NULL, ItemNo, ItemType, Description, Specification, UomId, Quantity, UnitPrice, MaterialId, WbsItemId, CostCodeId, Id, SortOrder, @userId,
-                WorkCode, QuantitySource, Note
+                WorkCode, QuantitySource, Note, PriceSource, NormId, MaterialCost, LaborCost, EquipmentCost, CoefMaterial, CoefLabor, CoefEquipment
             FROM est.BoqItem WHERE BoqId = @fromBoqId
             """, new { tenantId, fromBoqId, toBoqId, userId });
         await ExecAsync("""
@@ -134,6 +138,17 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
                 t.DrawingRef, t.Note, @userId
             FROM est.TakeoffLine t JOIN est.BoqItem n ON n.SourceItemId = t.BoqItemId AND n.BoqId = @toBoqId
             """, new { tenantId, toBoqId, userId });
+        // V077: the unit price analysis of each line and the price books applied to the BOQ
+        await ExecAsync("""
+            INSERT est.BoqItemResource(TenantId, BoqItemId, ResourceId, ComponentType, ResourceCode, ResourceName, UomText, NormConsumption, Consumption, UnitPrice,
+                PriceMode, PriceSetId, PriceSetCode, ManualReason, AdjustReason, SortOrder, CreatedBy)
+            SELECT @tenantId, n.Id, r.ResourceId, r.ComponentType, r.ResourceCode, r.ResourceName, r.UomText, r.NormConsumption, r.Consumption, r.UnitPrice,
+                r.PriceMode, r.PriceSetId, r.PriceSetCode, r.ManualReason, r.AdjustReason, r.SortOrder, @userId
+            FROM est.BoqItemResource r JOIN est.BoqItem n ON n.SourceItemId = r.BoqItemId AND n.BoqId = @toBoqId;
+            INSERT est.BoqPriceSource(TenantId, BoqId, PriceSetId, Priority, CreatedBy)
+            SELECT @tenantId, @toBoqId, s.PriceSetId, s.Priority, @userId FROM est.BoqPriceSource s
+            WHERE s.BoqId = @fromBoqId AND NOT EXISTS (SELECT 1 FROM est.BoqPriceSource x WHERE x.BoqId = @toBoqId);
+            """, new { tenantId, fromBoqId, toBoqId, userId });
         await ExecAsync("""
             UPDATE n SET ParentItemId = np.Id
             FROM est.BoqItem n
@@ -153,7 +168,9 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
             """, new { boqId });
 
     public Task<BoqItemRow?> GetItemAsync(long boqId, long itemId) =>
-        FirstAsync<BoqItemRow?>("SELECT Id, BoqId, ParentItemId, ItemType, QuantitySource, Quantity FROM est.BoqItem WHERE BoqId = @boqId AND Id = @itemId", new { boqId, itemId });
+        FirstAsync<BoqItemRow?>("""
+            SELECT Id, BoqId, ParentItemId, ItemType, QuantitySource, Quantity, PriceSource, UnitPrice FROM est.BoqItem WHERE BoqId = @boqId AND Id = @itemId
+            """, new { boqId, itemId });
 
     public async Task<bool> ItemNoExistsAsync(long boqId, string itemNo, long? excludeId) =>
         await ScalarAsync<int>("SELECT COUNT(*) FROM est.BoqItem WHERE BoqId = @boqId AND ItemNo = @itemNo AND (@excludeId IS NULL OR Id <> @excludeId)",
@@ -189,7 +206,10 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
             """, new { itemId }) == 1;
 
     public Task DeleteItemAsync(long itemId) =>
-        ExecAsync("DELETE FROM est.TakeoffLine WHERE BoqItemId = @itemId; DELETE FROM est.BoqItem WHERE Id = @itemId;", new { itemId });
+        ExecAsync("""
+            DELETE FROM est.TakeoffLine WHERE BoqItemId = @itemId; DELETE FROM est.BoqItemResource WHERE BoqItemId = @itemId;
+            DELETE FROM est.BoqItem WHERE Id = @itemId;
+            """, new { itemId });
 
     public async Task<BoqItemLookups> LookupsAsync(long tenantId, long boqId, long? projectId, IEnumerable<long> materialIds, IEnumerable<long> wbsIds)
     {
