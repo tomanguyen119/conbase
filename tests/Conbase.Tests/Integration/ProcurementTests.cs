@@ -35,14 +35,18 @@ internal static class Procurement
         return await EstimateReview.ApproveBoqAsync(admin, director, boq.Id);
     }
 
-    /// <summary>Invite → issue → quote → close → open → award → approve (by the director).</summary>
-    public static async Task<AwardDto> AwardAsync(ApiClient admin, ApiClient director, RfqDetail rfq, long partnerId, ApiClient portal, decimal unitPrice)
+    /// <summary>
+    /// Invite → issue → quote → close → open (by the director: four-eyes) → award → approve (by the director). The quotation carries no
+    /// quotation-level costs unless <paramref name="quote"/> is given (V098: those become adjustment lines of the contract / order).
+    /// </summary>
+    public static async Task<AwardDto> AwardAsync(ApiClient admin, ApiClient director, RfqDetail rfq, long partnerId, ApiClient portal, decimal unitPrice,
+        object? quote = null)
     {
         await admin.OkAsync(admin.PostAsync<RfqDetail>($"/api/rfqs/{rfq.Id}/invitations", new { partnerIds = new[] { partnerId } }));
         await admin.OkAsync(admin.PostAsync<RfqDetail>($"/api/rfqs/{rfq.Id}/issue", null));
-        await portal.OkAsync(portal.PostAsync<PortalRfqDetail>($"/api/portal/rfqs/{rfq.Id}/quotations", Commercial.Quote(rfq, unitPrice)));
+        await portal.OkAsync(portal.PostAsync<PortalRfqDetail>($"/api/portal/rfqs/{rfq.Id}/quotations", quote ?? Commercial.Quote(rfq, unitPrice, shippingCost: 0m)));
         await admin.OkAsync(admin.PostAsync<RfqDetail>($"/api/rfqs/{rfq.Id}/close", null));
-        await admin.OkAsync(admin.PostAsync<RfqDetail>($"/api/rfqs/{rfq.Id}/open", null));
+        await director.OkAsync(director.PostAsync<RfqDetail>($"/api/rfqs/{rfq.Id}/open", null)); // four-eyes: not the RFQ's author
         var cmp = await admin.OkAsync(admin.GetAsync<ComparisonDto>($"/api/rfqs/{rfq.Id}/comparison"));
         var proposed = await admin.OkAsync(admin.PostAsync<RfqDetail>($"/api/rfqs/{rfq.Id}/award", new { quotationId = cmp.Suppliers.Single().QuotationId, reason = "Đạt yêu cầu" }));
         await Commercial.ApproveAsync(director, proposed.Awards.Single().WorkflowInstanceId!.Value);

@@ -3689,3 +3689,16 @@ Rollback: `database/rollback/V091__export_security.down.sql` – **từ chối**
 - Không thêm bảng (vẫn 379 bảng nghiệp vụ).
 
 Rollback: `database/rollback/V097__acceptance_amount_rounding.down.sql` – **từ chối** (THROW 50097, không đổi gì) khi có dòng đã làm tròn khác khối lượng × đơn giá; nếu không thì trả cột tính toán về công thức cũ và xóa `AmountDecimals`. Chạy lại được. Sau đó xóa dòng 97 trong `dbo.SchemaVersion`.
+
+### Mua hàng – Thầu phụ – Kho: dòng điều chỉnh theo báo giá, duyệt kiểm kê (V098)
+- `acp.Acceptance`: thêm `AdjustmentAmount decimal(19,4) NOT NULL DEFAULT 0` – phần dòng điều chỉnh của hợp đồng mà biên bản nghiệm thu (theo đơn giá) gánh; đã gồm trong `TotalAmount`.
+- `inv.StockCount`: thêm `WorkflowInstanceId` (FK `wf.WorkflowInstance`, chỉ mục lọc); `CK_inv_StockCount_Status` thêm `PENDING_APPROVAL` (kết quả có chênh lệch đang chờ duyệt – kho vẫn khóa ghi sổ như `COUNTING`).
+
+| Bảng | Nội dung | Khóa / ràng buộc |
+|---|---|---|
+| `ctr.ContractAdjustment` | Dòng điều chỉnh của hợp đồng lập từ kết quả chọn thầu: `TenantId` → `core.Tenant`, `ContractId`, `LineNo`, `AdjustmentType` (`DISCOUNT` · `SHIPPING` · `OTHER`), `Description`, `VatRate`, `GrossAmount` (số trên báo giá, đã gồm VAT), `Amount` (chưa VAT, = Gross/(1+VAT%), làm tròn theo tiền tệ), `QuotationId` → `pur.Quotation`, `CreatedAt/By` | UX (ContractId, LineNo); CHECK loại, dấu (chiết khấu ≤ 0, chi phí ≥ 0), VAT 0–100 |
+| `pur.PurchaseOrderAdjustment` | Như trên cho đơn mua hàng (`PoId` → `pur.PurchaseOrder`); đơn đặt một phần kết quả mang phần tương ứng theo giá trị lũy kế, đơn cuối chốt đúng số báo giá | UX (PoId, LineNo); CHECK như trên |
+
+Giá trị hợp đồng (`OriginalValue`) và giá trị đơn (`SubtotalAmount`, `VatAmount`) gồm các dòng điều chỉnh; bút toán sổ cam kết (COMMITTED) bằng giá trị sau điều chỉnh. 2 bảng mới. **Sau V098: 381 bảng nghiệp vụ (không tính `dbo`).**
+
+Rollback: `database/rollback/V098__award_adjustments_stock_count_approval.down.sql` – **từ chối** (THROW 50098, không đổi gì) khi đã có dòng điều chỉnh, biên bản có `AdjustmentAmount ≠ 0`, hoặc phiên kiểm kê đã qua quy trình duyệt / đang `PENDING_APPROVAL`; nếu không thì khôi phục CHECK trạng thái cũ, xóa cột và hai bảng (chạy lại được). Sau đó `DELETE dbo.SchemaVersion WHERE Version = 98`.

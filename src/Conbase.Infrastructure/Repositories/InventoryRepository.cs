@@ -8,7 +8,7 @@ namespace Conbase.Infrastructure.Repositories;
 
 public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IInventoryRepository
 {
-    private const string Counting = "CAST(CASE WHEN EXISTS (SELECT 1 FROM inv.StockCount sc WHERE sc.WarehouseId = w.Id AND sc.Status = N'COUNTING' AND sc.IsDeleted = 0) THEN 1 ELSE 0 END AS bit)";
+    private const string Counting = "CAST(CASE WHEN EXISTS (SELECT 1 FROM inv.StockCount sc WHERE sc.WarehouseId = w.Id AND sc.Status IN (N'COUNTING', N'PENDING_APPROVAL') AND sc.IsDeleted = 0) THEN 1 ELSE 0 END AS bit)";
     /// <summary>Warehouse visibility: company-level warehouses are visible to any holder of the permission; site warehouses follow their project's scope.</summary>
     private static readonly string WarehouseScope = $"(w.ProjectId IS NULL OR {ScopeSql.ProjectPredicate})";
 
@@ -247,7 +247,8 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
         var items = await QueryAsync<StockDocListItem>($"""
             SELECT d.Id, d.DocNo, d.DocType, d.DocDate, d.WarehouseId, w.WarehouseName, cw.WarehouseName AS CounterWarehouseName, d.ProjectId, dp.ProjectCode,
                    po.PoNo, pa.PartnerName, (SELECT COUNT(*) FROM inv.StockDocumentLine l WHERE l.DocumentId = d.Id) AS Lines,
-                   ISNULL((SELECT SUM(ABS(l.Amount)) FROM inv.StockDocumentLine l WHERE l.DocumentId = d.Id), 0) AS TotalAmount, d.Status
+                   ISNULL((SELECT SUM(ABS(l.Amount)) FROM inv.StockDocumentLine l WHERE l.DocumentId = d.Id), 0) AS TotalAmount, d.Status,
+                   ISNULL((SELECT SUM(l.Amount) FROM inv.StockDocumentLine l WHERE l.DocumentId = d.Id), 0) AS NetAmount
             {from} WHERE {where} ORDER BY {order} OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
             """, p);
         return new PagedResult<StockDocListItem>(items.ToList(), q.Page, q.PageSize, total);
@@ -299,7 +300,12 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
         return new StockDocDetail(r.Id, r.DocNo, r.DocType, r.DocDate, r.WarehouseId, r.WarehouseCode, r.WarehouseName, r.WarehouseProjectId, r.CounterWarehouseId,
             r.CounterWarehouseName, r.TransferPairId, r.TransferPairNo, r.ProjectId, r.ProjectCode, r.ProjectName, r.PoId, r.PoNo, r.PartnerId, r.PartnerName,
             r.WbsItemId, r.WbsCode, r.StockCountId, r.CountNo, r.Reason, r.PostedAt, r.PostedByName, r.Status, r.RowVersion, r.CreatedAt, r.CreatedByName,
-            lines.Sum(l => Math.Abs(l.Amount)), lines);
+            lines.Sum(l => Math.Abs(l.Amount)), lines)
+        {
+            IncreaseAmount = lines.Where(l => l.Amount > 0).Sum(l => l.Amount),
+            DecreaseAmount = -lines.Where(l => l.Amount < 0).Sum(l => l.Amount),
+            NetAmount = lines.Sum(l => l.Amount),
+        };
     }
 
     public Task<long> InsertDocAsync(long tenantId, long companyId, string docNo, string docType, long warehouseId, long? counterWarehouseId, long? projectId,
@@ -536,18 +542,19 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
 
     public Task<CountHead?> CountHeadAsync(long tenantId, long companyId, long id, bool forUpdate = false) =>
         FirstAsync<CountHead?>($"""
-            SELECT Id, CountNo, WarehouseId, CountDate, Status FROM inv.StockCount {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")}
+            SELECT Id, CountNo, WarehouseId, CountDate, Status, CreatedBy, WorkflowInstanceId FROM inv.StockCount {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")}
             WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @id AND IsDeleted = 0
             """, new { tenantId, companyId, id });
 
     private sealed record CountRow(long Id, string CountNo, long WarehouseId, string WarehouseCode, string WarehouseName, long? WarehouseProjectId,
-        DateOnly CountDate, string? Note, long? AdjustmentId, string? AdjustmentNo, string Status, DateTime CreatedAt);
+        DateOnly CountDate, string? Note, long? AdjustmentId, string? AdjustmentNo, string Status, DateTime CreatedAt, long? CreatedBy, long? WorkflowInstanceId);
 
     public async Task<StockCountDetail?> CountAsync(long tenantId, long id)
     {
         using var g = await MultiAsync($"""
             SELECT c.Id, c.CountNo, c.WarehouseId, w.WarehouseCode, w.WarehouseName, w.ProjectId AS WarehouseProjectId, c.CountDate, c.Note,
-                   {AdjustmentOf} AS AdjustmentId, (SELECT DocNo FROM inv.StockDocument WHERE Id = {AdjustmentOf}) AS AdjustmentNo, c.Status, c.CreatedAt
+                   {AdjustmentOf} AS AdjustmentId, (SELECT DocNo FROM inv.StockDocument WHERE Id = {AdjustmentOf}) AS AdjustmentNo, c.Status, c.CreatedAt,
+                   c.CreatedBy, c.WorkflowInstanceId
             FROM inv.StockCount c JOIN inv.Warehouse w ON w.Id = c.WarehouseId
             WHERE c.TenantId = @tenantId AND c.Id = @id AND c.IsDeleted = 0;
 
@@ -561,8 +568,12 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
         if (r is null) return null;
         var lines = (await g.ReadAsync<StockCountLineDto>()).ToList();
         return new StockCountDetail(r.Id, r.CountNo, r.WarehouseId, r.WarehouseCode, r.WarehouseName, r.WarehouseProjectId, r.CountDate, r.Note, r.AdjustmentId,
-            r.AdjustmentNo, r.Status, r.CreatedAt, lines);
+            r.AdjustmentNo, r.Status, r.CreatedAt, lines) { CreatedBy = r.CreatedBy, WorkflowInstanceId = r.WorkflowInstanceId };
     }
+
+    public Task SetCountWorkflowAsync(long id, long instanceId, long userId) =>
+        ExecAsync("UPDATE inv.StockCount SET WorkflowInstanceId = @instanceId, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId WHERE Id = @id",
+            new { id, instanceId, userId });
 
     public Task<long> InsertCountAsync(long tenantId, long companyId, string countNo, long warehouseId, DateOnly countDate, string? note, long userId) =>
         ScalarAsync<long>("""

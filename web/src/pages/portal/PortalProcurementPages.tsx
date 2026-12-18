@@ -16,6 +16,7 @@ import { fmtDate, fmtDateTime, fmtFileSize, fmtMoney, fmtNumber } from '../../ut
 import { deliveryStatus, poStatus } from '../../utils/labels';
 import { Info } from '../../modules/purchasing/shared';
 import { DispatchDialog, RescheduleDialog } from '../../modules/purchasing/DeliveriesTab';
+import { AdjustmentLines } from '../../modules/purchasing/AdjustmentLines';
 
 export function PortalOrdersPage() {
   const nav = useNavigate();
@@ -69,11 +70,12 @@ export function PortalOrderDetailPage() {
                 <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{fmtNumber(l.quantity)} {l.uomCode}</td><td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{fmtMoney(l.unitPrice)}</td>
                 <td className="px-4 py-2 text-right tabular-nums">{fmtNumber(l.vatRate)}%</td><td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{fmtMoney(l.amount)}</td></tr>))}</tbody>
             <tfoot className="border-t border-line text-sm">
-              <tr><td colSpan={5} className="px-4 py-1.5 text-right text-ink-muted">Cộng tiền hàng</td><td className="px-4 py-1.5 text-right tabular-nums">{fmtMoney(o.subtotalAmount)}</td></tr>
+              <tr><td colSpan={5} className="px-4 py-1.5 text-right text-ink-muted">{o.adjustments?.length ? 'Cộng tiền hàng sau điều chỉnh (chưa VAT)' : 'Cộng tiền hàng'}</td><td className="px-4 py-1.5 text-right tabular-nums">{fmtMoney(o.subtotalAmount)}</td></tr>
               <tr><td colSpan={5} className="px-4 py-1.5 text-right text-ink-muted">Thuế GTGT</td><td className="px-4 py-1.5 text-right tabular-nums">{fmtMoney(o.vatAmount)}</td></tr>
               <tr><td colSpan={5} className="px-4 py-1.5 text-right font-semibold">Tổng cộng</td><td className="px-4 py-1.5 text-right font-semibold tabular-nums">{fmtMoney(o.totalAmount, o.currencyCode)}</td></tr>
             </tfoot>
           </table></div>
+          <AdjustmentLines items={o.adjustments} currencyCode={o.currencyCode} title="Điều chỉnh theo báo giá của quý công ty" />
         </Card>
         <Card><CardBody><dl className="grid gap-4">
           <Info label="Dự án">{o.projectName}</Info>

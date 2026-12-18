@@ -29,7 +29,7 @@ export const documentType: Record<string, string> = {
   BOQ_MAPPING: 'Liên kết BOQ thương mại – thi công', COST_SETTLEMENT: 'Quyết toán chi phí WBS / dự án',
   ESTIMATE_VERSION: 'Phiên bản dự toán / BOQ', COST_ESTIMATE: 'Dự toán chi phí', BID_FLOOR: 'Giá sàn / ngoại lệ giá sàn gói thầu', BID_DECISION: 'Quyết định dự thầu',
   TIMESHEET: 'Bảng giờ công tuần',
-  EXPORT_REQUEST: 'Yêu cầu xuất tài liệu',
+  EXPORT_REQUEST: 'Yêu cầu xuất tài liệu', STOCK_COUNT: 'Kiểm kê kho có chênh lệch',
 };
 export const appendixStatus: Record<string, { label: string; tone: Tone }> = {
   DRAFT: { label: 'Nháp', tone: 'neutral' }, PENDING_APPROVAL: { label: 'Chờ duyệt', tone: 'info' }, APPROVED: { label: 'Đã duyệt', tone: 'success' },
@@ -69,7 +69,7 @@ const sourceRoutes: Record<string, string> = {
   PROJECT_ACTIVATION: '/projects', PURCHASE_REQUEST: '/purchase-requests', PURCHASE_ORDER: '/purchase-orders', SUPPLIER_PAYMENT: '/supplier-payments', CONTRACT: '/contracts', VARIATION: '/variations',
   TENDER_PRICE: '/tenders', CONTRACT_APPENDIX: '/contract-appendices', EXPENSE_REQUEST: '/expense-requests', BOQ_MAPPING: '/boq-mappings',
   COST_SETTLEMENT: '/cost-settlements', ESTIMATE_VERSION: '/boqs',
-  TIMESHEET: '/timesheets',
+  TIMESHEET: '/timesheets', STOCK_COUNT: '/stock-counts',
 };
 export const sourceLink = (type: string, id: number) => (sourceRoutes[type] ? `${sourceRoutes[type]}/${id}` : null);
 export const partnerStatus: Record<string, string> = { ACTIVE: 'Hoạt động', INACTIVE: 'Ngừng giao dịch', BLACKLISTED: 'Danh sách đen' };
@@ -271,7 +271,7 @@ export const stockDocCreatable = ['RECEIPT', 'ISSUE', 'TRANSFER_OUT', 'RETURN_TO
 export const stockDocStatus: L = { DRAFT: { label: 'Nháp', tone: 'neutral' }, POSTED: { label: 'Đã ghi sổ', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' } };
 export const qcStatus: L = { NA: { label: '—', tone: 'neutral' }, PENDING: { label: 'Chờ kiểm tra', tone: 'warning' }, PASSED: { label: 'Đạt', tone: 'success' }, FAILED: { label: 'Không đạt', tone: 'danger' } };
 export const stockCountStatus: L = {
-  COUNTING: { label: 'Đang kiểm kê', tone: 'warning' }, COMPLETED: { label: 'Khớp sổ', tone: 'success' }, ADJUSTED: { label: 'Đã điều chỉnh', tone: 'info' },
+  COUNTING: { label: 'Đang kiểm kê', tone: 'warning' }, PENDING_APPROVAL: { label: 'Chờ duyệt chênh lệch', tone: 'info' }, COMPLETED: { label: 'Khớp sổ', tone: 'success' }, ADJUSTED: { label: 'Đã điều chỉnh', tone: 'info' },
 };
 export const diaryStatus: L = { DRAFT: { label: 'Nháp', tone: 'neutral' }, SUBMITTED: { label: 'Chờ xác nhận', tone: 'warning' }, CONFIRMED: { label: 'Đã xác nhận', tone: 'success' } };
 export const progressStatus: L = {
@@ -465,3 +465,6 @@ export const budgetOverrunRule: Record<string, string> = {
   NONE: 'Không theo dõi', WARN: 'Cảnh báo dòng vượt ngân sách', BLOCK: 'Chặn duyệt cam kết vượt ngân sách',
 };
 export const forecastMethod: Record<string, string> = { MANUAL: 'Nhập số tiền còn lại', REMAINING_QTY: 'Khối lượng còn lại × đơn giá' };
+
+/** V098: adjustment lines carried from the awarded quotation onto a contract / purchase order. */
+export const adjustmentType: Record<string, string> = { DISCOUNT: 'Chiết khấu', SHIPPING: 'Vận chuyển', OTHER: 'Chi phí khác' };

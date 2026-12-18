@@ -264,14 +264,18 @@ public sealed class PurchaseOrderRepository(IDbSession db) : RepositoryBase(db),
             LEFT JOIN pur.PurchaseRequestLine prl ON prl.Id = l.PrLineId LEFT JOIN pur.PurchaseRequest pr ON pr.Id = prl.PrId
             LEFT JOIN est.BoqItem bi ON bi.Id = l.BoqItemId LEFT JOIN est.CostCode cc ON cc.Id = l.CostCodeId
             WHERE l.PoId = @id ORDER BY l.[LineNo];
+
+            SELECT a.Id, a.[LineNo], a.AdjustmentType, a.Description, a.VatRate, a.GrossAmount, a.Amount
+            FROM pur.PurchaseOrderAdjustment a WHERE a.PoId = @id AND a.TenantId = @tenantId ORDER BY a.[LineNo];
             """, new { tenantId, id });
         var r = await g.ReadFirstOrDefaultAsync<DetailRow>();
         if (r is null) return null;
         var lines = (await g.ReadAsync<PoLineDto>()).ToList();
+        var adjustments = (await g.ReadAsync<AdjustmentLineDto>()).ToList();
         return new PoDetail(r.Id, r.PoNo, r.ProjectId, r.ProjectCode, r.ProjectName, r.SupplierPartnerId, r.SupplierName, r.SupplierTaxCode, r.RfqAwardId, r.RfqId,
             r.RfqNo, r.OrderDate, r.ExpectedDeliveryDate, r.CurrencyCode, r.PaymentTerms, r.SubtotalAmount, r.VatAmount, r.TotalAmount, r.WorkflowInstanceId,
             r.Status, r.RowVersion, r.CreatedAt, r.CreatedBy, r.CreatedByName, r.LedgerCommitted, lines, r.ContractId, r.ContractNo, r.DeliveryWarehouseId,
-            r.DeliveryWarehouseName);
+            r.DeliveryWarehouseName) { Adjustments = adjustments };
     }
 
     public async Task<IReadOnlyList<PoLineRow>> LinesAsync(long poId) =>
@@ -307,6 +311,49 @@ public sealed class PurchaseOrderRepository(IDbSession db) : RepositoryBase(db),
 
     public Task<long?> FindCurrencyIdAsync(string code) => FirstAsync<long?>("SELECT Id FROM core.Currency WHERE CurrencyCode = @code", new { code });
 
+    public Task<QuoteAdjustments?> AwardQuoteAdjustmentsAsync(long awardId) =>
+        FirstAsync<QuoteAdjustments?>("""
+            SELECT q.Id AS QuotationId, q.DiscountAmount, q.ShippingCost, q.OtherCost
+            FROM pur.RfqAward a JOIN pur.Quotation q ON q.Id = a.QuotationId WHERE a.Id = @awardId
+            """, new { awardId });
+
+    public async Task<AwardAdjustmentUsage> AwardAdjustmentUsageAsync(long awardId, long? excludePoId)
+    {
+        using var g = await MultiAsync("""
+            SELECT ISNULL(SUM(pol.Amount), 0)
+            FROM pur.PurchaseOrderLine pol JOIN pur.PurchaseOrder po ON po.Id = pol.PoId
+            WHERE po.RfqAwardId = @awardId AND pol.AwardLineId IS NOT NULL AND po.Status <> N'CANCELLED' AND po.IsDeleted = 0
+              AND (@excludePoId IS NULL OR po.Id <> @excludePoId);
+
+            SELECT a.AdjustmentType, SUM(a.GrossAmount) AS Gross
+            FROM pur.PurchaseOrderAdjustment a JOIN pur.PurchaseOrder po ON po.Id = a.PoId
+            WHERE po.RfqAwardId = @awardId AND po.Status <> N'CANCELLED' AND po.IsDeleted = 0 AND (@excludePoId IS NULL OR po.Id <> @excludePoId)
+            GROUP BY a.AdjustmentType;
+            """, new { awardId, excludePoId });
+        var ordered = await g.ReadFirstAsync<decimal>();
+        var carried = (await g.ReadAsync<(string AdjustmentType, decimal Gross)>()).ToDictionary(x => x.AdjustmentType, x => x.Gross);
+        return new AwardAdjustmentUsage(ordered, carried);
+    }
+
+    public async Task ReplaceAdjustmentsAsync(long tenantId, long poId, IReadOnlyList<AdjustmentLine> items, long userId)
+    {
+        await ExecAsync("DELETE FROM pur.PurchaseOrderAdjustment WHERE PoId = @poId AND TenantId = @tenantId", new { poId, tenantId });
+        for (var n = 0; n < items.Count; n++)
+        {
+            var a = items[n];
+            await ExecAsync("""
+                INSERT pur.PurchaseOrderAdjustment(TenantId, PoId, [LineNo], AdjustmentType, Description, VatRate, GrossAmount, Amount, QuotationId, CreatedBy)
+                VALUES (@tenantId, @poId, @lineNo, @AdjustmentType, @Description, @VatRate, @GrossAmount, @Amount, @QuotationId, @userId)
+                """, new { tenantId, poId, lineNo = n + 1, a.AdjustmentType, a.Description, a.VatRate, a.GrossAmount, a.Amount, a.QuotationId, userId });
+        }
+    }
+
+    public async Task<IReadOnlyList<AdjustmentLineDto>> AdjustmentsAsync(long poId) =>
+        (await QueryAsync<AdjustmentLineDto>("""
+            SELECT a.Id, a.[LineNo], a.AdjustmentType, a.Description, a.VatRate, a.GrossAmount, a.Amount
+            FROM pur.PurchaseOrderAdjustment a WHERE a.PoId = @poId ORDER BY a.[LineNo]
+            """, new { poId })).ToList();
+
     public async Task<bool> AwardHasContractAsync(long awardId) =>
         await ScalarAsync<int>("SELECT COUNT(*) FROM ctr.Contract WHERE RfqAwardId = @awardId AND IsDeleted = 0 AND Status <> N'CANCELLED'", new { awardId }) > 0;
 
@@ -327,7 +374,10 @@ public sealed class PurchaseOrderRepository(IDbSession db) : RepositoryBase(db),
             WHERE Id = @id AND RowVersion = @rowVersion AND Status = N'DRAFT' AND IsDeleted = 0
             """, new { id, orderDate, i.ExpectedDeliveryDate, currencyId, i.PaymentTerms, i.DeliveryWarehouseId, rowVersion, userId }) == 1;
 
-    /// <summary>Lines are replaced and the header totals re-derived from the persisted line amounts (so the ledger always equals SubtotalAmount).</summary>
+    /// <summary>
+    /// Lines are replaced and the header totals re-derived from the persisted line amounts and adjustment lines (V098) – so the ledger always
+    /// equals SubtotalAmount. Adjustments are written first (<see cref="ReplaceAdjustmentsAsync"/>).
+    /// </summary>
     public async Task ReplaceLinesAsync(long tenantId, long poId, IReadOnlyList<CleanPoLine> lines, long userId)
     {
         await ExecAsync("DELETE FROM pur.PurchaseOrderLine WHERE PoId = @poId", new { poId });
@@ -346,8 +396,10 @@ public sealed class PurchaseOrderRepository(IDbSession db) : RepositoryBase(db),
         await ExecAsync("""
             UPDATE po SET SubtotalAmount = t.Subtotal, VatAmount = t.Vat, TotalAmount = t.Subtotal + t.Vat, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
             FROM pur.PurchaseOrder po
-            CROSS APPLY (SELECT ISNULL(SUM(l.Amount), 0) AS Subtotal, ISNULL(SUM(ROUND(l.Amount * l.VatRate / 100, 0)), 0) AS Vat
-                         FROM pur.PurchaseOrderLine l WHERE l.PoId = po.Id) t
+            CROSS APPLY (SELECT ISNULL(SUM(x.Amount), 0) AS Subtotal, ISNULL(SUM(ROUND(x.Amount * x.VatRate / 100, 0)), 0) AS Vat
+                         FROM (SELECT l.Amount, l.VatRate FROM pur.PurchaseOrderLine l WHERE l.PoId = po.Id
+                               UNION ALL
+                               SELECT a.Amount, a.VatRate FROM pur.PurchaseOrderAdjustment a WHERE a.PoId = po.Id) x) t
             WHERE po.Id = @poId
             """, new { poId, userId });
     }
@@ -402,12 +454,17 @@ public sealed class PurchaseOrderRepository(IDbSession db) : RepositoryBase(db),
             SELECT l.[LineNo], m.MaterialName, l.Description, u.UomCode, l.Quantity, l.UnitPrice, l.VatRate, l.Amount
             FROM pur.PurchaseOrderLine l JOIN pur.PurchaseOrder po ON po.Id = l.PoId JOIN mat.Material m ON m.Id = l.MaterialId JOIN mat.Uom u ON u.Id = l.UomId
             WHERE l.PoId = @id AND po.SupplierPartnerId = @partnerId ORDER BY l.[LineNo];
+
+            SELECT a.Id, a.[LineNo], a.AdjustmentType, a.Description, a.VatRate, a.GrossAmount, a.Amount
+            FROM pur.PurchaseOrderAdjustment a JOIN pur.PurchaseOrder po ON po.Id = a.PoId
+            WHERE a.PoId = @id AND po.SupplierPartnerId = @partnerId AND po.TenantId = @tenantId ORDER BY a.[LineNo];
             """, new { tenantId, partnerId, id });
         var h = await g.ReadFirstOrDefaultAsync<PortalHead>();
         if (h is null) return null;
         var lines = (await g.ReadAsync<PortalPoLine>()).ToList();
+        var adjustments = (await g.ReadAsync<AdjustmentLineDto>()).ToList();
         return new PortalPoDetail(h.Id, h.PoNo, h.CompanyName, h.ProjectName, h.ProjectAddress, h.OrderDate, h.ExpectedDeliveryDate, h.CurrencyCode, h.PaymentTerms,
-            h.SubtotalAmount, h.VatAmount, h.TotalAmount, h.Status, lines);
+            h.SubtotalAmount, h.VatAmount, h.TotalAmount, h.Status, lines) { Adjustments = adjustments };
     }
 
     // ---- framework contracts & delivery warehouse ------------------------------------------------------------------------

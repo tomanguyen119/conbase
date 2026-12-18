@@ -2,6 +2,7 @@ using Conbase.Application.Abstractions;
 using Conbase.Application.Admin;
 using Conbase.Application.Purchasing;
 using Conbase.Application.Rfqs;
+using Conbase.Application.Workflow;
 using Conbase.Domain;
 using Conbase.Shared;
 
@@ -73,7 +74,9 @@ public sealed record WarehouseInput(string? WarehouseCode, string WarehouseName,
 public sealed record MinLevelInput(long MaterialId, decimal MinQuantity, decimal ReorderQuantity);
 
 public sealed record StockDocListItem(long Id, string DocNo, string DocType, DateOnly DocDate, long WarehouseId, string WarehouseName,
-    string? CounterWarehouseName, long? ProjectId, string? ProjectCode, string? PoNo, string? PartnerName, int Lines, decimal TotalAmount, string Status);
+    string? CounterWarehouseName, long? ProjectId, string? ProjectCode, string? PoNo, string? PartnerName, int Lines, decimal TotalAmount, string Status,
+    /// <summary>V098: signed sum of the line values (an ADJUSTMENT nets its increases and decreases; TotalAmount keeps the gross Σ|value|).</summary>
+    decimal NetAmount = 0);
 public sealed record StockLineDto(long Id, int LineNo, long MaterialId, string MaterialCode, string MaterialName, string UomCode, decimal Quantity,
     decimal UnitCost, decimal Amount, long? LotId, string? LotNo, DateOnly? LotExpiryDate, long? PoLineId, long? BoqItemId, string? BoqItemNo,
     long? CostCodeId, string? CostCode, string QcStatus, string? Note, string? EntryUomCode = null, decimal? EntryQuantity = null,
@@ -86,7 +89,13 @@ public sealed record StockDocDetail(long Id, string DocNo, string DocType, DateO
     long? WarehouseProjectId, long? CounterWarehouseId, string? CounterWarehouseName, long? TransferPairId, string? TransferPairNo, long? ProjectId,
     string? ProjectCode, string? ProjectName, long? PoId, string? PoNo, long? PartnerId, string? PartnerName, long? WbsItemId, string? WbsCode,
     long? StockCountId, string? CountNo, string? Reason, DateTime? PostedAt, string? PostedByName, string Status, string RowVersion, DateTime CreatedAt,
-    string? CreatedByName, decimal TotalAmount, IReadOnlyList<StockLineDto> Lines);
+    string? CreatedByName, decimal TotalAmount, IReadOnlyList<StockLineDto> Lines)
+{
+    /// <summary>V098: value of the lines that increase / decrease stock (an ADJUSTMENT has both) and their signed net. TotalAmount stays Σ|value|.</summary>
+    public decimal IncreaseAmount { get; init; }
+    public decimal DecreaseAmount { get; init; }
+    public decimal NetAmount { get; init; }
+}
 public sealed record StockLineInput(long MaterialId, decimal Quantity, decimal? UnitCost, long? LotId, string? LotNo, DateOnly? LotExpiryDate,
     long? PoLineId, long? BoqItemId, long? CostCodeId, string? Note, IReadOnlyList<string>? SerialNos = null);
 public sealed record StockDocInput(string DocType, long WarehouseId, long? CounterWarehouseId, long? ProjectId, long? PoId, long? WbsItemId,
@@ -99,7 +108,12 @@ public sealed record StockCountListItem(long Id, string CountNo, long WarehouseI
 public sealed record StockCountLineDto(long Id, long MaterialId, string MaterialCode, string MaterialName, string UomCode, long? LotId, string? LotNo,
     decimal SystemQuantity, decimal? CountedQuantity, decimal DiffQuantity, decimal AvgUnitCost);
 public sealed record StockCountDetail(long Id, string CountNo, long WarehouseId, string WarehouseCode, string WarehouseName, long? WarehouseProjectId,
-    DateOnly CountDate, string? Note, long? AdjustmentId, string? AdjustmentNo, string Status, DateTime CreatedAt, IReadOnlyList<StockCountLineDto> Lines);
+    DateOnly CountDate, string? Note, long? AdjustmentId, string? AdjustmentNo, string Status, DateTime CreatedAt, IReadOnlyList<StockCountLineDto> Lines)
+{
+    /// <summary>V098: who started the count (the submitter of its approval cannot approve it) and the STOCK_COUNT approval request.</summary>
+    public long? CreatedBy { get; init; }
+    public long? WorkflowInstanceId { get; init; }
+}
 public sealed record StockCountInput(long WarehouseId, DateOnly? CountDate, string? Note);
 public sealed record CountedLineInput(long? LineId, long? MaterialId, long? LotId, decimal? CountedQuantity);
 public sealed record CountedInput(IReadOnlyList<CountedLineInput> Lines);
@@ -148,7 +162,7 @@ public sealed record PoLineRef(long Id, int LineNo, long MaterialId, long UomId,
 public sealed record BalanceRow(long Id, decimal Quantity, decimal AvgUnitCost, decimal TotalValue);
 public sealed record StockMovement(long TenantId, long CompanyId, long WarehouseId, long MaterialId, long? LotId, long DocumentLineId, long? ProjectId,
     DateOnly MovementDate, decimal QtyIn, decimal QtyOut, decimal UnitCost, decimal ValueIn, decimal ValueOut, decimal BalanceQty);
-public sealed record CountHead(long Id, string CountNo, long WarehouseId, DateOnly CountDate, string Status);
+public sealed record CountHead(long Id, string CountNo, long WarehouseId, DateOnly CountDate, string Status, long? CreatedBy = null, long? WorkflowInstanceId = null);
 public sealed record CountLineRow(long Id, long MaterialId, long? LotId, decimal SystemQuantity, decimal? CountedQuantity);
 
 public interface IInventoryRepository
@@ -220,6 +234,7 @@ public interface IInventoryRepository
     Task SetCountedAsync(long countId, long lineId, decimal? counted, long userId);
     Task InsertCountLineAsync(long tenantId, long countId, long materialId, long? lotId, decimal systemQuantity, decimal? counted, long userId);
     Task<bool> SetCountStatusAsync(long id, string from, string to, long userId);
+    Task SetCountWorkflowAsync(long id, long instanceId, long userId);
     // reports
     Task<PagedResult<BalanceItem>> BalancesAsync(long tenantId, long companyId, BalanceQuery q, ProjectScope scope, long userId);
     Task<StockCard> StockCardAsync(long tenantId, long warehouseId, long materialId, DateOnly from, DateOnly to);
@@ -930,6 +945,8 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
     public async Task<StockCountDetail> SaveCountedAsync(long id, CountedInput input)
     {
         var c = await CountAccessAsync(id, Permissions.Inventory.CountManage);
+        if (c.Status == StockCountStatus.PendingApproval)
+            throw new BusinessRuleException("COUNT_PENDING_APPROVAL", "Kết quả kiểm kê đang chờ duyệt – chỉ sửa khi người duyệt trả lại hoặc từ chối.");
         if (c.Status != StockCountStatus.Counting) throw new BusinessRuleException("INVALID_STATUS", "Phiên kiểm kê đã kết thúc.");
         if (input.Lines is null || input.Lines.Count == 0) throw ValidationException.For("lines", "Không có dòng nào.");
         await db.InTransactionAsync(async () =>
@@ -959,38 +976,38 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
         return (await repo.CountAsync(me.TenantId, id))!;
     }
 
-    /// <summary>Completes the count; differences (counted − system) are posted as one ADJUSTMENT document at the average cost.</summary>
-    public async Task<StockCountDetail> CompleteCountAsync(long id)
+    /// <summary>
+    /// V098: posts the differences (counted − system) of a count as one ADJUSTMENT document at the current average cost and marks the count ADJUSTED.
+    /// Runs inside the approval transaction of the STOCK_COUNT workflow (never on the storekeeper's own word). Returns the number of lines posted.
+    /// </summary>
+    internal async Task<int> PostCountAdjustmentAsync(CountHead c)
     {
-        var c = await CountAccessAsync(id, Permissions.Inventory.CountManage);
-        if (c.Status != StockCountStatus.Counting) throw new BusinessRuleException("INVALID_STATUS", "Phiên kiểm kê đã kết thúc.");
-        await db.InTransactionAsync(async () =>
+        var w = (await repo.WarehouseAsync(me.TenantId, me.CompanyId, c.WarehouseId, forUpdate: true))
+                ?? throw new NotFoundException("Kho", c.WarehouseId);
+        var diffs = (await repo.CountLinesAsync(c.Id)).Where(l => l.CountedQuantity is { } q && q != l.SystemQuantity).ToList();
+        // the count leaves its frozen state first: postings are refused in a warehouse that is being counted
+        if (!await repo.SetCountStatusAsync(c.Id, c.Status, diffs.Count > 0 ? StockCountStatus.Adjusted : StockCountStatus.Completed, me.UserId))
+            throw new ConflictException("Phiên kiểm kê vừa thay đổi trạng thái.", "CONCURRENCY_CONFLICT");
+        if (diffs.Count > 0)
         {
-            var w = (await repo.WarehouseAsync(me.TenantId, me.CompanyId, c.WarehouseId, forUpdate: true))!;
-            if (!await repo.SetCountStatusAsync(id, StockCountStatus.Counting, StockCountStatus.Completed, me.UserId))
-                throw new ConflictException("Phiên kiểm kê vừa thay đổi trạng thái.", "CONCURRENCY_CONFLICT");
-            var diffs = (await repo.CountLinesAsync(id)).Where(l => l.CountedQuantity is { } q && q != l.SystemQuantity).ToList();
-            if (diffs.Count > 0)
+            if (await admin.IsDateInClosedPeriodAsync(me.TenantId, me.CompanyId, c.CountDate))
+                throw new BusinessRuleException("PERIOD_CLOSED", $"Ngày {c.CountDate:dd/MM/yyyy} thuộc kỳ kế toán đã khóa sổ.");
+            var no = await numbering.NextAsync("STOCK_ADJUSTMENT", StockDocType.Prefix(StockDocType.Adjustment));
+            var docId = await repo.InsertDocAsync(me.TenantId, me.CompanyId, no, StockDocType.Adjustment, w.Id, null, w.ProjectId, null, null, null, c.Id,
+                c.CountDate, $"Điều chỉnh theo kiểm kê {c.CountNo}", me.UserId);
+            var lines = new List<CleanStockLine>();
+            foreach (var l in diffs)
             {
-                if (await admin.IsDateInClosedPeriodAsync(me.TenantId, me.CompanyId, c.CountDate))
-                    throw new BusinessRuleException("PERIOD_CLOSED", $"Ngày {c.CountDate:dd/MM/yyyy} thuộc kỳ kế toán đã khóa sổ.");
-                var no = await numbering.NextAsync("STOCK_ADJUSTMENT", StockDocType.Prefix(StockDocType.Adjustment));
-                var docId = await repo.InsertDocAsync(me.TenantId, me.CompanyId, no, StockDocType.Adjustment, w.Id, null, w.ProjectId, null, null, null, id,
-                    c.CountDate, $"Điều chỉnh theo kiểm kê {c.CountNo}", me.UserId);
-                var lines = new List<CleanStockLine>();
-                foreach (var l in diffs)
-                {
-                    var m = (await repo.MaterialAsync(me.TenantId, l.MaterialId))!;
-                    lines.Add(new CleanStockLine(m.Id, m.BaseUomId, l.CountedQuantity!.Value - l.SystemQuantity, 0, l.LotId, null, null, null, "NA", null));
-                }
-                await repo.ReplaceLinesAsync(me.TenantId, docId, lines, me.UserId);
-                await PostLinesAsync((await repo.DocHeadAsync(me.TenantId, me.CompanyId, docId, forUpdate: true))!);
-                await repo.SetCountStatusAsync(id, StockCountStatus.Completed, StockCountStatus.Adjusted, me.UserId);
+                var m = (await repo.MaterialAsync(me.TenantId, l.MaterialId))!;
+                lines.Add(new CleanStockLine(m.Id, m.BaseUomId, l.CountedQuantity!.Value - l.SystemQuantity, 0, l.LotId, null, null, null, "NA", null));
             }
-            await audit.WriteAsync("COMPLETE", "inv.StockCount", id, new { c.Status }, new { diffs = diffs.Count });
-        });
-        return (await repo.CountAsync(me.TenantId, id))!;
+            await repo.ReplaceLinesAsync(me.TenantId, docId, lines, me.UserId);
+            await PostLinesAsync((await repo.DocHeadAsync(me.TenantId, me.CompanyId, docId, forUpdate: true))!);
+        }
+        return diffs.Count;
     }
+
+    internal Task<CountHead> CountAccessForAsync(long id, string permission) => CountAccessAsync(id, permission);
 
     private async Task<CountHead> CountAccessAsync(long id, string permission)
     {
@@ -1041,3 +1058,89 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
     }
 }
 
+
+/// <summary>
+/// V098 – completing a stock count. Without differences the count is closed at once (as before). With differences it is submitted to the approval
+/// workflow (document type STOCK_COUNT); the warehouse stays frozen and nothing is written to the stock books until the count is approved
+/// (<see cref="StockCountHandler"/>). The submitter cannot approve it (four-eyes of the workflow engine).
+/// </summary>
+public sealed class StockCountApprovalService(InventoryService inventory, IInventoryRepository repo, ICurrentUser me, IDbSession db, IAuditService audit,
+    IAdminRepository admin, WorkflowService workflow)
+{
+    public async Task<StockCountDetail> CompleteAsync(long id)
+    {
+        var c = await inventory.CountAccessForAsync(id, Permissions.Inventory.CountManage);
+        if (c.Status != StockCountStatus.Counting) throw new BusinessRuleException("INVALID_STATUS", "Phiên kiểm kê đã kết thúc hoặc đang chờ duyệt.");
+        await db.InTransactionAsync(async () =>
+        {
+            var w = (await repo.WarehouseAsync(me.TenantId, me.CompanyId, c.WarehouseId, forUpdate: true))!;
+            var locked = await repo.CountHeadAsync(me.TenantId, me.CompanyId, id, forUpdate: true);
+            if (locked?.Status != StockCountStatus.Counting) throw new ConflictException("Phiên kiểm kê vừa thay đổi trạng thái.", "CONCURRENCY_CONFLICT");
+            var detail = (await repo.CountAsync(me.TenantId, id))!;
+            var diffs = detail.Lines.Where(l => l.CountedQuantity is { } q && q != l.SystemQuantity).ToList();
+            if (diffs.Count == 0)
+            {
+                await repo.SetCountStatusAsync(id, StockCountStatus.Counting, StockCountStatus.Completed, me.UserId);
+                await audit.WriteAsync("COMPLETE", "inv.StockCount", id, new { c.Status }, new { Status = StockCountStatus.Completed, diffs = 0 });
+                return;
+            }
+            // refused now rather than at approval: the adjustment would be dated in a closed period
+            if (await admin.IsDateInClosedPeriodAsync(me.TenantId, me.CompanyId, c.CountDate))
+                throw new BusinessRuleException("PERIOD_CLOSED", $"Ngày {c.CountDate:dd/MM/yyyy} thuộc kỳ kế toán đã khóa sổ.");
+            var value = diffs.Sum(l => Math.Abs((l.CountedQuantity!.Value - l.SystemQuantity) * l.AvgUnitCost));
+            var net = diffs.Sum(l => (l.CountedQuantity!.Value - l.SystemQuantity) * l.AvgUnitCost);
+            await repo.SetCountStatusAsync(id, StockCountStatus.Counting, StockCountStatus.PendingApproval, me.UserId);
+            var instanceId = await workflow.SubmitAsync(new SubmitRequest(DocumentTypes.StockCount, id, c.CountNo,
+                $"Kiểm kê {c.CountNo} – {w.WarehouseName}: {diffs.Count} dòng chênh lệch (ròng {net:#,0})", Math.Round(value, 0), w.ProjectId, null));
+            await repo.SetCountWorkflowAsync(id, instanceId, me.UserId);
+            await audit.WriteAsync("SUBMIT", "inv.StockCount", id, new { c.Status },
+                new { Status = StockCountStatus.PendingApproval, diffs = diffs.Count, value, net, instanceId });
+        });
+        return (await repo.CountAsync(me.TenantId, id))!;
+    }
+}
+
+/// <summary>STOCK_COUNT approval: posts the count's ADJUSTMENT document (stock ledger, average cost, project cost) – rejected or returned, the count reopens.</summary>
+public sealed class StockCountHandler(IInventoryRepository repo, InventoryService inventory, IAuditService audit, ICurrentUser me, IAuthorizationService authz,
+    INotificationService notifications) : IWorkflowDocumentHandler
+{
+    public string DocumentType => DocumentTypes.StockCount;
+
+    public async Task<bool> CanViewDocumentAsync(long documentId)
+    {
+        var c = await repo.CountHeadAsync(me.TenantId, me.CompanyId, documentId);
+        if (c is null || !await authz.HasPermissionAsync(Permissions.Inventory.StockView)) return false;
+        var w = await repo.WarehouseAsync(me.TenantId, me.CompanyId, c.WarehouseId);
+        if (w?.ProjectId is not { } projectId) return w is not null;
+        try { await authz.EnsureProjectAccessAsync(projectId, Permissions.Inventory.StockView); return true; }
+        catch (AppException) { return false; }
+    }
+
+    public async Task OnApprovedAsync(InstanceRow instance)
+    {
+        var c = await repo.CountHeadAsync(me.TenantId, me.CompanyId, instance.DocumentId, forUpdate: true)
+                ?? throw new NotFoundException("Phiên kiểm kê", instance.DocumentId);
+        if (c.Status != StockCountStatus.PendingApproval) throw new BusinessRuleException("INVALID_STATUS", "Phiên kiểm kê không ở trạng thái chờ duyệt.");
+        var posted = await inventory.PostCountAdjustmentAsync(c);
+        await audit.WriteAsync("APPROVE", "inv.StockCount", c.Id, new { c.Status },
+            new { Status = posted > 0 ? StockCountStatus.Adjusted : StockCountStatus.Completed, diffs = posted, WorkflowInstanceId = instance.Id });
+        if (c.CreatedBy is { } creator)
+            await notifications.NotifyAsync(me.TenantId, [creator], "INVENTORY", $"Kiểm kê {c.CountNo} đã được duyệt",
+                "Phiếu điều chỉnh kho theo kết quả kiểm kê đã được ghi sổ.", "inv.StockCount", c.Id);
+    }
+
+    public Task OnRejectedAsync(InstanceRow instance) => ReopenAsync(instance, "REJECTED", "Kiểm kê {0} bị từ chối – kiểm đếm lại và trình lại");
+    public Task OnReturnedAsync(InstanceRow instance) => ReopenAsync(instance, "RETURNED", "Kiểm kê {0} được trả lại để kiểm đếm lại");
+    public Task OnCancelledAsync(InstanceRow instance) => ReopenAsync(instance, "CANCELLED", null);
+
+    /// <summary>Back to COUNTING: counted quantities can be corrected and the count completed (submitted) again; nothing was posted.</summary>
+    private async Task ReopenAsync(InstanceRow instance, string outcome, string? message)
+    {
+        var c = await repo.CountHeadAsync(me.TenantId, me.CompanyId, instance.DocumentId, forUpdate: true)
+                ?? throw new NotFoundException("Phiên kiểm kê", instance.DocumentId);
+        if (!await repo.SetCountStatusAsync(c.Id, StockCountStatus.PendingApproval, StockCountStatus.Counting, me.UserId)) return;
+        await audit.WriteAsync("WORKFLOW_" + outcome, "inv.StockCount", c.Id, new { c.Status }, new { Status = StockCountStatus.Counting, WorkflowInstanceId = instance.Id });
+        if (message is not null && c.CreatedBy is { } creator)
+            await notifications.NotifyAsync(me.TenantId, [creator], "INVENTORY", string.Format(message, c.CountNo), null, "inv.StockCount", c.Id);
+    }
+}

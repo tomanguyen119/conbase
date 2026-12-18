@@ -13,6 +13,7 @@ import { PartnerPicker } from '../../components/PartnerPicker';
 import { Can } from '../../components/Can';
 import { useCan } from '../../hooks/usePermission';
 import { useListState } from '../../hooks/useListState';
+import { AdjustmentLines } from '../../modules/purchasing/AdjustmentLines';
 import { ApprovalCard, Info, useApprovedBoqItems } from '../../modules/purchasing/shared';
 import { materialApi } from '../../services/commercialApi';
 import { contractApi } from '../../services/procurementApi';
@@ -158,6 +159,7 @@ export function ContractFormDialog({ open, onClose, contract, projectId, onSaved
       setLines([]); setPrices([]); setTerms([{ key: ++seq, description: 'Thanh toán theo khối lượng nghiệm thu', termType: 'PROGRESS', mode: 'percent', value: '95', dueDays: '30' }]);
     }
   }, [open, contract, projectId, types, preset]);
+  const adjTotal = (contract?.adjustments ?? []).reduce((s, a) => s + a.amount, 0);
   const linesTotal = lines.reduce((s, l) => s + (parseNumber(l.quantity) ?? 0) * (parseNumber(l.unitPrice) ?? 0), 0);
   const fw = f.contractType === 'SUPPLY' && f.isFramework;
   const byLines = !fw && f.pricingType === 'UNIT_PRICE' && lines.length > 0;
@@ -230,8 +232,8 @@ export function ContractFormDialog({ open, onClose, contract, projectId, onSaved
           </Field>
         ) : <>
         <Field label="Hình thức giá" className="sm:col-span-2" error={errs.pricingType}><Select value={f.pricingType} onChange={e => set({ pricingType: e.target.value })}>{Object.entries(pricingType).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
-        <Field label="Giá trị (chưa VAT)" required={!byLines} className="sm:col-span-2" error={errs.originalValue} hint={byLines ? 'Tính từ các dòng đơn giá' : undefined}>
-          <Input inputMode="decimal" value={byLines ? String(linesTotal) : f.originalValue} disabled={byLines} onChange={e => set({ originalValue: e.target.value })} />
+        <Field label="Giá trị (chưa VAT)" required={!byLines} className="sm:col-span-2" error={errs.originalValue} hint={byLines ? (contract?.adjustments?.length ? 'Tính từ các dòng đơn giá + dòng điều chỉnh theo báo giá' : 'Tính từ các dòng đơn giá') : contract?.adjustments?.length ? 'Đã gồm dòng điều chỉnh theo báo giá (chiết khấu / chi phí)' : undefined}>
+          <Input inputMode="decimal" value={byLines ? String(linesTotal + adjTotal) : f.originalValue} disabled={byLines} onChange={e => set({ originalValue: e.target.value })} />
         </Field>
         </>}
         <Field label="VAT (%)" className="sm:col-span-2" error={errs.vatRate}><Input inputMode="decimal" value={f.vatRate} onChange={e => set({ vatRate: e.target.value })} /></Field>
@@ -594,7 +596,7 @@ export function ContractDetailPage() {
                   <td className="px-4 py-2 text-right tabular-nums">{fmtNumber(l.acceptedQuantity)}</td>
                   <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{fmtMoney(l.unitPrice, c.currencyCode)}</td>
                   <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{fmtMoney(l.amount, c.currencyCode)}</td></tr>))}</tbody>
-            </table></div>)}</Card>
+            </table></div>)}<AdjustmentLines items={c.adjustments} currencyCode={c.currencyCode} /></Card>
         )}
         {tab === 'terms' && (
           <Card>{c.paymentTerms.length === 0 ? <EmptyState title="Chưa có đợt thanh toán" /> : (

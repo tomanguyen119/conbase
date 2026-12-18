@@ -84,7 +84,7 @@ async function awardBy(token, dir, rfqId, v, unitPrice) {
     lines: rfq.lines.map(l => ({ rfqLineId: l.id, unitPrice, vatRate: 10, brandOffered: null, origin: 'Việt Nam' })),
   });
   await api(token, 'POST', `/api/rfqs/${rfqId}/close`);
-  await api(token, 'POST', `/api/rfqs/${rfqId}/open`);
+  await api(dir, 'POST', `/api/rfqs/${rfqId}/open`); // four-eyes: someone other than the RFQ's author unseals the prices
   const cmp = await api(token, 'GET', `/api/rfqs/${rfqId}/comparison`);
   const proposed = await api(token, 'POST', `/api/rfqs/${rfqId}/award`, { quotationId: cmp.suppliers[0].quotationId, reason: 'Giá tốt nhất, đạt kỹ thuật' });
   await approve(dir, proposed.awards[0].workflowInstanceId);

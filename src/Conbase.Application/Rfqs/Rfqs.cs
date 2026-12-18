@@ -281,6 +281,9 @@ public sealed class RfqService(
     public async Task<RfqDetail> OpenAsync(long id)
     {
         var head = await HeadAsync(id, Permissions.Rfq.Open);
+        // four-eyes on price disclosure: the person who drew up the RFQ never unseals the prices it attracted
+        if (head.CreatedBy == me.UserId)
+            throw new BusinessRuleException("RFQ_OPEN_SAME_USER", "Người lập yêu cầu báo giá không được tự mở niêm phong (nguyên tắc bốn mắt) – cần người khác có quyền mở niêm phong.");
         if (head.Status == RfqStatus.Open && clock.UtcNow >= head.DeadlineAt)
         {
             await db.InTransactionAsync(() => repo.SetClosedAsync(id, clock.UtcNow, me.UserId));
@@ -567,5 +570,85 @@ public sealed class QuoteAwardHandler(IRfqRepository repo, IAuditService audit, 
         if (award is null) return;
         await repo.SetAwardStatusAsync(award.Id, status, null, me.UserId);
         await audit.WriteAsync("AWARD_" + status, "pur.Rfq", award.RfqId, null, new { awardId = award.Id, WorkflowInstanceId = instance.Id });
+    }
+}
+
+// ------------------------------------------------------------------ V098: award adjustments ("dòng điều chỉnh")
+/// <summary>Quotation-level amounts of the quotation behind an award: added after VAT on the quotation (total = subtotal + VAT + shipping + other − discount).</summary>
+public sealed record QuoteAdjustments(long QuotationId, decimal DiscountAmount, decimal ShippingCost, decimal OtherCost);
+/// <summary>
+/// An adjustment line of a contract / purchase order drawn up from an award. GrossAmount: as quoted (VAT included, discount negative);
+/// Amount: excluding VAT at <see cref="VatRate"/> – what the document's value and its commitment carry.
+/// </summary>
+public sealed record AdjustmentLine(string AdjustmentType, string Description, decimal VatRate, decimal GrossAmount, decimal Amount, long? QuotationId);
+public sealed record AdjustmentLineDto(long Id, int LineNo, string AdjustmentType, string Description, decimal VatRate, decimal GrossAmount, decimal Amount);
+
+/// <summary>
+/// V098 – the quoted unit prices are kept on the lines of the contract / order; the quotation's discount, shipping and other costs become adjustment
+/// lines so the document equals the approved award: value (excl. VAT) + VAT = award total. The quotation adds these amounts after VAT, so they are
+/// read as VAT-inclusive: excluding VAT = gross / (1 + rate), split over the VAT rates of the document's lines in proportion to their gross value.
+/// </summary>
+public static class AwardAdjustments
+{
+    public const string Discount = "DISCOUNT";
+    public const string Shipping = "SHIPPING";
+    public const string Other = "OTHER";
+    public static readonly string[] Types = [Discount, Shipping, Other];
+
+    /// <summary>Rounding of money amounts of a document in the currency (VND has no minor unit).</summary>
+    public static int Decimals(string? currencyCode) => currencyCode == "VND" ? 0 : 2;
+
+    public static string Label(string type) => type switch
+    {
+        Discount => "Chiết khấu theo báo giá",
+        Shipping => "Chi phí vận chuyển theo báo giá",
+        _ => "Chi phí khác theo báo giá",
+    };
+
+    /// <summary>The quoted amounts, signed (discount negative), in a fixed order; zero amounts are left out.</summary>
+    public static IReadOnlyList<(string Type, decimal Gross)> Gross(QuoteAdjustments q) =>
+        new[] { (Discount, -q.DiscountAmount), (Shipping, q.ShippingCost), (Other, q.OtherCost) }.Where(x => x.Item2 != 0).ToList();
+
+    /// <summary>
+    /// The share of the quoted amounts for a document that covers only part of the award (purchase orders placed in several batches): cumulative
+    /// ordered value × quoted amount / award value, minus what earlier documents already carry – the document that completes the award closes exactly.
+    /// </summary>
+    public static IReadOnlyList<(string Type, decimal Gross)> Share(IReadOnlyList<(string Type, decimal Gross)> quoted, decimal awardBase, decimal orderedBefore,
+        decimal orderedNow, IReadOnlyDictionary<string, decimal> carriedBefore, int decimals)
+    {
+        var result = new List<(string, decimal)>();
+        if (awardBase <= 0) return result;
+        var cumulative = orderedBefore + orderedNow;
+        foreach (var (type, gross) in quoted)
+        {
+            var cum = cumulative >= awardBase ? gross : Math.Round(gross * cumulative / awardBase, decimals, MidpointRounding.AwayFromZero);
+            var share = cum - carriedBefore.GetValueOrDefault(type);
+            if (share != 0) result.Add((type, share));
+        }
+        return result;
+    }
+
+    /// <summary>Adjustment lines for the given quoted (gross) amounts on a document whose lines carry the given (amount excl. VAT, VAT rate).</summary>
+    public static IReadOnlyList<AdjustmentLine> Build(IReadOnlyList<(string Type, decimal Gross)> gross, IReadOnlyList<(decimal Amount, decimal VatRate)> lines,
+        int decimals, long? quotationId)
+    {
+        var groups = lines.GroupBy(l => l.VatRate).Select(g => (Rate: g.Key, Gross: g.Sum(l => l.Amount * (1 + g.Key / 100m)))).OrderBy(g => g.Rate).ToList();
+        if (groups.Count == 0 || groups.Sum(g => g.Gross) <= 0) groups = [(lines.Count > 0 ? lines[0].VatRate : 0m, 1m)];
+        var total = groups.Sum(g => g.Gross);
+        var result = new List<AdjustmentLine>();
+        foreach (var (type, amount) in gross)
+        {
+            var left = amount;
+            for (var i = 0; i < groups.Count; i++)
+            {
+                var part = i == groups.Count - 1 ? left : Math.Round(amount * groups[i].Gross / total, decimals, MidpointRounding.AwayFromZero);
+                left -= part;
+                if (part == 0) continue;
+                var net = Math.Round(part / (1 + groups[i].Rate / 100m), decimals, MidpointRounding.AwayFromZero);
+                var text = groups.Count > 1 ? $"{Label(type)} (thuế suất {groups[i].Rate:0.##}%)" : Label(type);
+                result.Add(new AdjustmentLine(type, text, groups[i].Rate, part, net, quotationId));
+            }
+        }
+        return result;
     }
 }

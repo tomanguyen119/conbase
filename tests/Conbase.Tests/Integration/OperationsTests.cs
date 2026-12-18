@@ -43,6 +43,61 @@ internal static class Ops
 [Collection("api")]
 public class InventoryTests(ConbaseFactory f)
 {
+    /// <summary>V098: a count without differences closes at once; with differences its author cannot approve it, and the adjustment shows its net value.</summary>
+    [Fact]
+    public async Task Stock_count_with_differences_needs_another_approver_and_the_adjustment_shows_increase_decrease_and_net()
+    {
+        var admin = await f.LoginAsync();
+        var director = await Commercial.DirectorAsync(f, admin);
+        var a = await Commercial.ActiveMaterialAsync(admin, "Xi măng kiểm kê");
+        var b = await Commercial.ActiveMaterialAsync(admin, "Cát kiểm kê");
+        var w = await Ops.WarehouseAsync(admin, "CENTRAL", null, "Kho kiểm kê");
+        await Ops.DocAsync(admin, new { docType = "RECEIPT", warehouseId = w.Id, reason = "Tồn đầu kỳ", lines = new[]
+        {
+            new { materialId = a.Id, quantity = 100m, unitCost = (decimal?)10_000m }, new { materialId = b.Id, quantity = 50m, unitCost = (decimal?)20_000m },
+        } });
+
+        // nothing different → completed directly, no approval
+        var clean = await admin.OkAsync(admin.PostAsync<StockCountDetail>("/api/stock-counts", new { warehouseId = w.Id }));
+        await admin.OkAsync(admin.PutAsync<StockCountDetail>($"/api/stock-counts/{clean.Id}/lines", new
+        {
+            lines = clean.Lines.Select(l => new { lineId = l.Id, countedQuantity = (decimal?)l.SystemQuantity }).ToArray(),
+        }));
+        clean = await admin.OkAsync(admin.PostAsync<StockCountDetail>($"/api/stock-counts/{clean.Id}/complete", null));
+        Assert.Equal(("COMPLETED", (long?)null), (clean.Status, clean.WorkflowInstanceId));
+
+        // a storekeeper who is also a director submits a count with differences: the engine refuses his own approval
+        var keeper = await TestData.CreateUserAsync(f, admin, "thukho", [("WAREHOUSE", "TENANT", null), ("DIRECTOR", "TENANT", null)]);
+        var keeperApi = await f.LoginAsync(keeper.UserName, TestData.Password);
+        var count = await keeperApi.OkAsync(keeperApi.PostAsync<StockCountDetail>("/api/stock-counts", new { warehouseId = w.Id }));
+        await keeperApi.OkAsync(keeperApi.PutAsync<StockCountDetail>($"/api/stock-counts/{count.Id}/lines", new
+        {
+            lines = new[]
+            {
+                new { lineId = count.Lines.Single(l => l.MaterialId == a.Id).Id, countedQuantity = 103m }, // +3 × 10.000
+                new { lineId = count.Lines.Single(l => l.MaterialId == b.Id).Id, countedQuantity = 48m },  // −2 × 20.000
+            },
+        }));
+        count = await keeperApi.OkAsync(keeperApi.PostAsync<StockCountDetail>($"/api/stock-counts/{count.Id}/complete", null));
+        Assert.Equal("PENDING_APPROVAL", count.Status);
+        var own = (await keeperApi.OkAsync(keeperApi.GetAsync<PagedResult<Conbase.Application.Workflow.TaskListItem>>("/api/workflow/tasks?pageSize=200")))
+            .Items.SingleOrDefault(t => t.InstanceId == count.WorkflowInstanceId);
+        if (own is not null)
+            Assert.Equal(HttpStatusCode.Forbidden, (await keeperApi.PostAsync<Conbase.Application.Workflow.InstanceDetail>($"/api/workflow/tasks/{own.TaskId}/act",
+                new { action = "APPROVE", comment = "tự duyệt" })).Status);
+        Assert.Equal("PENDING_APPROVAL", (await admin.OkAsync(admin.GetAsync<StockCountDetail>($"/api/stock-counts/{count.Id}"))).Status);
+
+        await Commercial.ApproveAsync(director, count.WorkflowInstanceId!.Value);
+        count = await admin.OkAsync(admin.GetAsync<StockCountDetail>($"/api/stock-counts/{count.Id}"));
+        Assert.Equal("ADJUSTED", count.Status);
+        var adj = await admin.OkAsync(admin.GetAsync<StockDocDetail>($"/api/stock-documents/{count.AdjustmentId}"));
+        // gross Σ|value| stays as before; increase, decrease and the signed net are shown separately
+        Assert.Equal((70_000m, 30_000m, 40_000m, -10_000m), (adj.TotalAmount, adj.IncreaseAmount, adj.DecreaseAmount, adj.NetAmount));
+        var listed = await admin.OkAsync(admin.GetAsync<PagedResult<StockDocListItem>>($"/api/stock-documents?warehouseId={w.Id}&docType=ADJUSTMENT"));
+        Assert.Equal(-10_000m, Assert.Single(listed.Items).NetAmount);
+        Assert.Equal(103m, (await Ops.BalanceAsync(admin, w.Id, a.Id))!.Quantity);
+    }
+
     [Fact]
     public async Task Receipts_transfers_issues_and_counts_keep_balances_equal_to_the_stock_ledger_and_charge_the_project()
     {
@@ -134,11 +189,31 @@ public class InventoryTests(ConbaseFactory f)
         }));
         Assert.Equal("WAREHOUSE_COUNTING", (await admin.PostAsync<StockDocDetail>($"/api/stock-documents/{frozen.Id}/post", null)).Error!.Code);
         await admin.OkAsync(admin.PostAsync<StockDocDetail>($"/api/stock-documents/{frozen.Id}/cancel", new { reason = "Đang kiểm kê" }));
+        await admin.OkAsync(admin.PutAsync<StockCountDetail>($"/api/stock-counts/{count.Id}/lines", new { lines = new[] { new { lineId = countLine.Id, countedQuantity = 105m } } }));
+        // V098: a count with differences is submitted for approval – nothing is posted and the warehouse stays frozen meanwhile
+        count = await admin.OkAsync(admin.PostAsync<StockCountDetail>($"/api/stock-counts/{count.Id}/complete", null));
+        Assert.Equal(("PENDING_APPROVAL", (long?)null), (count.Status, count.AdjustmentId));
+        Assert.NotNull(count.WorkflowInstanceId);
+        Assert.Equal(120m, (await Ops.BalanceAsync(admin, site.Id, steel.Id))!.Quantity);
+        Assert.Equal("COUNT_PENDING_APPROVAL",
+            (await admin.PutAsync<StockCountDetail>($"/api/stock-counts/{count.Id}/lines", new { lines = new[] { new { lineId = countLine.Id, countedQuantity = 110m } } })).Error!.Code);
+        Assert.Equal("WAREHOUSE_COUNTING", (await admin.PostAsync<StockCountDetail>("/api/stock-counts", new { warehouseId = site.Id })).Error!.Code);
+        // rejected → back to counting (recount), nothing posted
+        var tasks = await director.OkAsync(director.GetAsync<PagedResult<Conbase.Application.Workflow.TaskListItem>>("/api/workflow/tasks?pageSize=200"));
+        var task = Assert.Single(tasks.Items, t => t.InstanceId == count.WorkflowInstanceId);
+        await director.OkAsync(director.PostAsync<Conbase.Application.Workflow.InstanceDetail>($"/api/workflow/tasks/{task.TaskId}/act",
+            new { action = "REJECT", comment = "Đếm lại lô thép" }));
+        count = await admin.OkAsync(admin.GetAsync<StockCountDetail>($"/api/stock-counts/{count.Id}"));
+        Assert.Equal(("COUNTING", (long?)null), (count.Status, count.AdjustmentId));
         await admin.OkAsync(admin.PutAsync<StockCountDetail>($"/api/stock-counts/{count.Id}/lines", new { lines = new[] { new { lineId = countLine.Id, countedQuantity = 110m } } }));
         count = await admin.OkAsync(admin.PostAsync<StockCountDetail>($"/api/stock-counts/{count.Id}/complete", null));
+        Assert.Equal("PENDING_APPROVAL", count.Status);
+        await Commercial.ApproveAsync(director, count.WorkflowInstanceId!.Value);
+        count = await admin.OkAsync(admin.GetAsync<StockCountDetail>($"/api/stock-counts/{count.Id}"));
         Assert.Equal("ADJUSTED", count.Status);
         var adjustment = await admin.OkAsync(admin.GetAsync<StockDocDetail>($"/api/stock-documents/{count.AdjustmentId}"));
         Assert.Equal(("ADJUSTMENT", "POSTED", -10m), (adjustment.DocType, adjustment.Status, adjustment.Lines.Single().Quantity));
+        Assert.Equal((150_000m, 0m, 150_000m, -150_000m), (adjustment.TotalAmount, adjustment.IncreaseAmount, adjustment.DecreaseAmount, adjustment.NetAmount));
         Assert.Equal(110m, (await Ops.BalanceAsync(admin, site.Id, steel.Id))!.Quantity);
 
         // project cost = issued − returned + count loss, and it reconciles with the stock documents

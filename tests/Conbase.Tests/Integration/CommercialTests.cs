@@ -69,10 +69,11 @@ internal static class Commercial
         return await approver.OkAsync(approver.PostAsync<InstanceDetail>($"/api/workflow/tasks/{task.TaskId}/act", new { action = "APPROVE", comment = "Đồng ý" }));
     }
 
-    public static object Quote(RfqDetail rfq, decimal unitPrice) => new
+    public static object Quote(RfqDetail rfq, decimal unitPrice, decimal shippingCost = 1_000_000m, decimal otherCost = 0m, decimal discountAmount = 0m,
+        decimal vatRate = 10m) => new
     {
-        validUntil = "2027-12-31", deliveryDays = 7, paymentTerms = "30 ngày", warrantyMonths = 12, shippingCost = 1_000_000m, otherCost = 0m, discountAmount = 0m,
-        lines = rfq.Lines.Select(l => new { rfqLineId = l.Id, unitPrice, vatRate = 10m, brandOffered = "Hòa Phát", origin = "Việt Nam" }).ToArray(),
+        validUntil = "2027-12-31", deliveryDays = 7, paymentTerms = "30 ngày", warrantyMonths = 12, shippingCost, otherCost, discountAmount,
+        lines = rfq.Lines.Select(l => new { rfqLineId = l.Id, unitPrice, vatRate, brandOffered = "Hòa Phát", origin = "Việt Nam" }).ToArray(),
     };
 }
 
@@ -222,14 +223,19 @@ public class SupplierPortalAndSealedRfqTests(ConbaseFactory f)
         var early = await admin.GetAsync<ComparisonDto>($"/api/rfqs/{rfq.Id}/comparison");
         Assert.Equal(HttpStatusCode.UnprocessableEntity, early.Status);
         Assert.Equal("RFQ_SEALED", early.Error!.Code);
-        Assert.Equal("RFQ_NOT_CLOSED", (await admin.PostAsync<RfqDetail>($"/api/rfqs/{rfq.Id}/open", null)).Error!.Code);
+        var director = await Commercial.DirectorAsync(f, admin);
+        Assert.Equal("RFQ_NOT_CLOSED", (await director.PostAsync<RfqDetail>($"/api/rfqs/{rfq.Id}/open", null)).Error!.Code);
 
         // everyone answered → can close before the deadline; late submissions are refused
         await admin.OkAsync(admin.PostAsync<RfqDetail>($"/api/rfqs/{rfq.Id}/close", null));
         var late = await portalA.PostAsync<PortalRfqDetail>($"/api/portal/rfqs/{rfq.Id}/quotations", Commercial.Quote(rfq, 1m));
         Assert.Equal("RFQ_DEADLINE_PASSED", late.Error!.Code);
 
-        var opened = await admin.OkAsync(admin.PostAsync<RfqDetail>($"/api/rfqs/{rfq.Id}/open", null));
+        // four-eyes on price disclosure: the RFQ's author cannot unseal it, even holding the permission
+        var self = await admin.PostAsync<RfqDetail>($"/api/rfqs/{rfq.Id}/open", null);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, self.Status);
+        Assert.Equal("RFQ_OPEN_SAME_USER", self.Error!.Code);
+        var opened = await director.OkAsync(director.PostAsync<RfqDetail>($"/api/rfqs/{rfq.Id}/open", null));
         Assert.True(opened.PricesVisible);
         var cmp = await admin.OkAsync(admin.GetAsync<ComparisonDto>($"/api/rfqs/{rfq.Id}/comparison"));
         var lowest = Assert.Single(cmp.Suppliers, s => s.IsLowestTotal);
@@ -238,7 +244,6 @@ public class SupplierPortalAndSealedRfqTests(ConbaseFactory f)
         Assert.Equal(16_555m, cmp.Lines.Single().Cells.Single(c => c.QuotationId == cmp.Suppliers.Single(s => s.PartnerId == a.PartnerId).QuotationId).UnitPrice);
 
         // award → QUOTE_AWARD workflow → approved by someone else → price history + vendor-specific result
-        var director = await Commercial.DirectorAsync(f, admin);
         var proposed = await admin.OkAsync(admin.PostAsync<RfqDetail>($"/api/rfqs/{rfq.Id}/award", new { quotationId = lowest.QuotationId, reason = "Giá thấp nhất, đủ năng lực" }));
         var award = Assert.Single(proposed.Awards);
         Assert.Equal("PENDING_APPROVAL", award.Status);
@@ -274,7 +279,8 @@ public class SupplierPortalAndSealedRfqTests(ConbaseFactory f)
         var buyerApi = await f.LoginAsync(buyer.UserName, TestData.Password);
         await buyerApi.OkAsync(buyerApi.GetAsync<RfqDetail>($"/api/rfqs/{rfq.Id}"));
         Assert.Equal(HttpStatusCode.Forbidden, (await buyerApi.PostAsync<RfqDetail>($"/api/rfqs/{rfq.Id}/open", null)).Status);
-        var opened = await admin.OkAsync(admin.PostAsync<RfqDetail>($"/api/rfqs/{rfq.Id}/open", null)); // closes automatically after the deadline
+        var director = await Commercial.DirectorAsync(f, admin);
+        var opened = await director.OkAsync(director.PostAsync<RfqDetail>($"/api/rfqs/{rfq.Id}/open", null)); // closes automatically after the deadline
         Assert.Equal("OPENED", opened.Status);
         Assert.Equal(project.Id, opened.ProjectId);
     }
