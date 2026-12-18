@@ -31,6 +31,7 @@ public static class RoleTemplates
             || p is Permissions.Rfq.Open or Permissions.Material.VerifyCode or Permissions.Acceptance.ClaimCertify or Permissions.Tender.CriteriaManage
                 or Permissions.Estimate.LegalVerify),
         ("PROJECT_MANAGER", "Giám đốc dự án", "Quản lý dự án được phân công", p => p.StartsWith("prj.") && p != Permissions.Project.Create && p != Permissions.WorkTask.Config
+            && p != Permissions.WorkTime.Manage // V086: reopening approved timesheets stays with administrators
             || p.StartsWith("bim.") || p == Permissions.Benchmark.View || p is Permissions.Sustainability.View or Permissions.Sustainability.ActivityManage
             || p.StartsWith("cpt.") || p.StartsWith("intel.")
             || p.StartsWith("doc.document.") && p != Permissions.Document.Manage || p == Permissions.Core.PartnerView || p.StartsWith("ops.") || p.StartsWith("acp.acceptance")
@@ -75,7 +76,8 @@ public static class RoleTemplates
             || p is Permissions.Project.View or Permissions.WorkTask.View or Permissions.Document.View or Permissions.Document.Upload or "pur.request.create" or "acp.acceptance.manage" or "inv.stock.view"
                 or Permissions.Purchase.RequestView or Permissions.Equipment.View or Permissions.Acceptance.View or Permissions.Bim.View
                 or Permissions.Sustainability.View or Permissions.Sustainability.ActivityManage or Permissions.ClientPortal.View
-                or Permissions.Intelligence.View or Permissions.Finance.ExpenseView or Permissions.Finance.ExpenseCreate),
+                or Permissions.Intelligence.View or Permissions.Finance.ExpenseView or Permissions.Finance.ExpenseCreate
+                or Permissions.WorkTime.Log), // V086: engineers type their own hours
         // least-privilege role for the procurement pilot agents (assigned to agent identities only; read + draft purchase requests)
         ("AI_AGENT_PROCUREMENT", "AI – Agent mua hàng", "Quyền tối thiểu cho agent mua hàng: đọc vật tư, tồn kho, dự án, chi phí, nhà cung cấp; lập đề nghị mua NHÁP",
             p => p is Permissions.Material.View or Permissions.Inventory.StockView or Permissions.Project.View or Permissions.Finance.LedgerView
@@ -215,6 +217,8 @@ public sealed class Bootstrapper(DatabaseOptions db, SeedOptions seed, IPassword
         ("BID_FLOOR", "Phê duyệt giá sàn / ngoại lệ giá sàn gói thầu", DocumentTypes.BidFloor, "Ban lãnh đạo phê duyệt giá sàn"),
         ("BID_DECISION", "Phê duyệt quyết định dự thầu / không dự thầu", DocumentTypes.BidDecision, "Ban lãnh đạo phê duyệt quyết định dự thầu"),
         ("COST_ESTIMATE", "Phê duyệt dự toán chi phí", DocumentTypes.CostEstimate, "Ban lãnh đạo phê duyệt dự toán"),
+        // V086: weekly timesheet; tenants re-design it as a multi-level chain (line manager → department head …) in Quy trình phê duyệt
+        ("TIMESHEET", "Phê duyệt bảng giờ công tuần", DocumentTypes.Timesheet, "Ban lãnh đạo phê duyệt bảng giờ công"),
     ];
 
     private static async Task<long> CreateRoleAsync(SqlConnection conn, SqlTransaction tx, long tenantId, long adminId, string code, string name, string desc,

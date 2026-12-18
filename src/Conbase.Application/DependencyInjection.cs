@@ -255,6 +255,10 @@ public static class DependencyInjection
         services.AddScoped<AiOs.UnifiedIntelligencePilotService>();
         services.AddScoped<Work.WorkTaskService>();
         services.AddScoped<Work.GanttService>();
+        // Work Management phase 3 (V086): calendar, workload, timesheet
+        services.AddScoped<Work.WorkPlanService>();
+        services.AddScoped<Work.TimesheetService>();
+        services.AddScoped<IWorkflowDocumentHandler, Work.TimesheetHandler>();
         services.AddSingleton<AiOs.AiOrchestrator>();
         services.AddSingleton<AiOs.AiEventDispatcher>();
         return services;

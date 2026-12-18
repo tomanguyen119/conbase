@@ -95,6 +95,9 @@ public static class DependencyInjection
         services.AddScoped<IWorkflowRepository, WorkflowRepository>();
         services.AddScoped<Conbase.Application.Work.IWorkTaskRepository, WorkTaskRepository>();
         services.AddScoped<Conbase.Application.Work.IGanttRepository, GanttRepository>();
+        // Work Management phase 3 (V086): calendar, workload, timesheet
+        services.AddScoped<Conbase.Application.Work.IWorkPlanRepository, WorkPlanRepository>();
+        services.AddScoped<Conbase.Application.Work.ITimesheetRepository, TimesheetRepository>();
         services.AddScoped<IDocumentRepository, DocumentRepository>();
         services.AddScoped<IProjectRepository, ProjectRepository>();
         services.AddScoped<IDashboardRepository, DashboardRepository>();
