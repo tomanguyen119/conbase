@@ -64,7 +64,7 @@ public class GuaranteeRegisterTests(ConbaseFactory f)
         var summary = await admin.OkAsync(admin.GetAsync<GuaranteeSummary>($"{Url}/summary"));
         Assert.True(summary.ExpiringCount >= 1 && summary.OverdueCount >= 1 && summary.ReceivedAmount >= 180_000_000m);
 
-        // ---- a buyer scoped to the project sees and manages only that project's guarantees; a project manager (contract view only) only reads
+        // ---- a buyer scoped to the project sees and manages only that project's guarantees; a site engineer (contract view only) only reads
         var pmUser = await TestData.CreateUserAsync(f, admin, "blpm", [("PROCUREMENT", "PROJECT", project.Id)]);
         var pm = await f.LoginAsync(pmUser.UserName, TestData.Password);
         var pmList = await pm.OkAsync(pm.GetAsync<PagedResult<GuaranteeListItem>>($"{Url}?pageSize=200"));
@@ -73,7 +73,7 @@ public class GuaranteeRegisterTests(ConbaseFactory f)
         Assert.Equal(HttpStatusCode.NotFound, (await pm.GetAsync<GuaranteeDetail>($"{Url}/{hidden.Id}")).Status);
         Assert.Equal(HttpStatusCode.NotFound, (await pm.PostAsync<GuaranteeDetail>($"{Url}/{hidden.Id}/release", new { })).Status);
         Assert.True((await pm.OkAsync(pm.GetAsync<GuaranteeDetail>($"{Url}/{advance.Id}"))).CanManage);
-        var engUser = await TestData.CreateUserAsync(f, admin, "blks", [("PROJECT_MANAGER", "PROJECT", project.Id)]);
+        var engUser = await TestData.CreateUserAsync(f, admin, "blks", [("SITE_ENGINEER", "PROJECT", project.Id)]);
         var eng = await f.LoginAsync(engUser.UserName, TestData.Password);
         Assert.False((await eng.OkAsync(eng.GetAsync<GuaranteeDetail>($"{Url}/{advance.Id}"))).CanManage);
         Assert.Equal(HttpStatusCode.Forbidden, (await eng.PostAsync<GuaranteeDetail>($"{Url}/{advance.Id}/extend", new { newExpiryDate = D(Today.AddDays(90)) })).Status);

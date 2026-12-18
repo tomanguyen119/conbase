@@ -426,6 +426,16 @@ public sealed class BimProcessingService(IBimRepository repo, IBimBulkWriter bul
             return new Outcome(final ? BimValues.Failed : BimValues.Queued, 0, null, ex.Message);
         }
 
+        // A readable file without a single element (e.g. only project / storeys exported) must never replace the current version: every ERP mapping
+        // would turn ORPHANED. The version fails with the reason; the current version and its mappings stay as they are.
+        if (result.Elements.Count == 0)
+        {
+            const string noElements = "Tệp IFC không có cấu kiện nào (mã BIM_NO_ELEMENTS) – phiên bản này không được dùng làm phiên bản hiện hành; "
+                + "phiên bản hiện hành và các liên kết ERP giữ nguyên. Kiểm tra lại tùy chọn xuất IFC của phần mềm BIM rồi tải lên phiên bản mới.";
+            await FailAsync(job, noElements, final: true);
+            return new Outcome(BimValues.Failed, 0, null, noElements);
+        }
+
         long propertyRows;
         try
         {

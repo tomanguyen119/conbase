@@ -548,7 +548,7 @@ Chỉ đơn đã duyệt trở đi (không nháp / chờ duyệt / hủy). Giá 
 | POST | `/{id}/submit` → workflow `CONTRACT` (duyệt: `ctr.contract.approve`) | `ctr.contract.manage` |
 | POST | `/{id}/status` `{status, reason}` – TERMINATED cần `ctr.contract.approve` | `ctr.contract.manage` |
 | POST | `/{id}/guarantees`, `/{id}/guarantees/{gid}/release` (giải tỏa đi qua cùng quy tắc của `/api/guarantees`) | `ctr.contract.manage` |
-| POST | `/{id}/variations` (HĐ đang hiệu lực). HĐ có bảng khối lượng: mỗi dòng phải gắn hạng mục – hạng mục của HĐ, hoặc hạng mục BOQ đã duyệt của dự án chưa có trong HĐ (khi duyệt thành dòng HĐ mới: KL HĐ 0, KL phát sinh, đơn giá phát sinh; không được cắt giảm); dòng gõ tay → 422 `VARIATION_NEEDS_BOQ_ITEM`. HĐ trọn gói: dòng mới bỏ trống hạng mục | `ctr.contract.manage` |
+| POST | `/{id}/variations` (HĐ đang hiệu lực). HĐ có bảng khối lượng: mỗi dòng phải gắn hạng mục – hạng mục của HĐ, hoặc hạng mục BOQ đã duyệt của dự án chưa có trong HĐ (khi duyệt thành dòng HĐ mới: KL HĐ 0, KL phát sinh, đơn giá phát sinh; không được cắt giảm); dòng gõ tay → 422 `VARIATION_NEEDS_BOQ_ITEM`. Hạng mục **đã có** trong HĐ: đơn giá phát sinh phải bằng đơn giá dòng HĐ (KL phát sinh cộng vào dòng, giữ đơn giá HĐ) → khác: 422 `VARIATION_PRICE_MISMATCH` (cả khi sửa, trình và duyệt – vd. hai phát sinh nháp cùng thêm một hạng mục mới với giá khác nhau); đơn giá mới thì đưa phần đó thành hạng mục riêng trong BOQ đã duyệt rồi chọn hạng mục đó. Nhờ vậy Σ (KL HĐ + KL phát sinh) × đơn giá các dòng = giá trị hiện hành. HĐ trọn gói: dòng mới bỏ trống hạng mục | `ctr.contract.manage` |
 | GET / PUT | `/api/variations/{id}` | `ctr.contract.view` / `manage` |
 | POST | `/api/variations/{id}/submit` → workflow `VARIATION` (duyệt: `ctr.variation.approve`), `/{id}/cancel` | `ctr.contract.manage` |
 
@@ -839,7 +839,7 @@ Quy tắc đồng bộ: phòng ban khớp theo `ref` (phòng ban cùng mã chưa
 | GET | `/projects/{projectId}/bim/models`, `/bim/models` | `bim.model.view` | Danh sách theo phạm vi dự án (`search`, `status`, phân trang) |
 | POST | `/projects/{projectId}/bim/models` | `bim.model.manage` | `{modelCode, modelName, discipline, description}`; trùng mã → 409 `DUPLICATE_CODE` |
 | GET / PUT | `/bim/models/{id}` | view / manage | Chi tiết: phiên bản, tầng, loại cấu kiện, thống kê liên kết. PUT `{modelName, discipline, description, status ACTIVE/ARCHIVED, rowVersion}` |
-| POST | `/bim/models/{id}/versions` | `bim.model.manage` | multipart `File` (.ifc, ≤ 2 GB) + `ChangeNote`; trả ngay phiên bản `PENDING` – xử lý ở job nền. `.rvt`/không phải IFC → 400 |
+| POST | `/bim/models/{id}/versions` | `bim.model.manage` | multipart `File` (.ifc, ≤ 2 GB) + `ChangeNote`; trả ngay phiên bản `PENDING` – xử lý ở job nền. `.rvt`/không phải IFC → 400. Tệp đọc được nhưng 0 cấu kiện → phiên bản `FAILED`, `error` chứa `BIM_NO_ELEMENTS`; không thành phiên bản hiện hành, liên kết ERP giữ nguyên |
 | POST | `/bim/models/{id}/versions/{versionId}/retry` | `bim.model.manage` | Chỉ phiên bản `FAILED` |
 | GET | `/bim/models/{id}/versions/{versionId}/file` | `bim.model.view` | Tệp IFC (hỗ trợ Range) cho viewer |
 | GET | `/bim/models/{id}/compare?from&to&change` | `bim.model.view` | ADDED / REMOVED / CHANGED theo GlobalId, số liên kết trên cấu kiện bị xóa |

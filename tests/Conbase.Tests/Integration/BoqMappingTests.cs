@@ -97,7 +97,8 @@ public class BoqMappingTests(ConbaseFactory f)
         Assert.Equal([c1.Id, c2.Id], overview.CommercialItems.Select(i => i.Id).ToArray());
         Assert.Equal(contract.ContractNo, overview.CommercialItems[0].ContractNo);
         Assert.Equal([k1.Id, k2.Id, k3.Id], overview.ConstructionItems.Select(i => i.Id).ToArray());
-        Assert.Equal(HttpStatusCode.Forbidden, (await eng.GetAsync<BoqMappingOverview>(url)).Status);
+        await eng.OkAsync(eng.GetAsync<BoqMappingOverview>(url)); // template 18/12/2026: the site engineer reads the BOQ (read only)
+        Assert.Equal(HttpStatusCode.Forbidden, (await eng.PostAsync<BoqMappingDetail>(url, new { copyCurrent = true })).Status);
         Assert.Equal(HttpStatusCode.Forbidden, (await accountant.GetAsync<BoqMappingOverview>(url)).Status);
         Assert.Equal(HttpStatusCode.Forbidden, (await accountant.PostAsync<BoqMappingDetail>(url, new { copyCurrent = true })).Status);
         Assert.Equal(HttpStatusCode.Forbidden, (await eng.GetAsync<Profitability>($"/api/projects/{project.Id}/profitability")).Status);

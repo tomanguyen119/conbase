@@ -155,8 +155,23 @@ public class UnifiedIntelligenceTests(ConbaseFactory f)
         var pid = s.Project.Id;
         await admin.OkAsync(admin.PostAsync<VisibleAssessment>($"/api/intelligence/projects/{pid}/risk/refresh", null));
 
-        // a site engineer reads schedule and field risk but not contract, cost or cash – and the overall level is recomputed from what they see
-        var eng = await AsAsync(admin, "intel-eng", ("SITE_ENGINEER", "COMPANY", null));
+        // template 18/12/2026: the site engineer reads contracts (to make acceptances), so the contract domain is visible to them
+        var engTemplate = await AsAsync(admin, "intel-engt", ("SITE_ENGINEER", "COMPANY", null));
+        Assert.DoesNotContain(RiskDomains.Contract, (await engTemplate.OkAsync(engTemplate.GetAsync<VisibleAssessment>($"/api/intelligence/projects/{pid}/risk"))).HiddenDomains);
+        // an engineer without ctr.contract.view reads schedule and field risk but not contract, cost or cash – and the overall level is recomputed from what they see
+        var engPermissions = Conbase.Domain.Permissions.All().Distinct()
+            .Where(Conbase.Infrastructure.Bootstrap.RoleTemplates.All.Single(t => t.Code == "SITE_ENGINEER").Includes)
+            .Where(p => p != Conbase.Domain.Permissions.Contract.View).ToArray();
+        var roleId = (await admin.OkAsync(admin.PostAsync<Conbase.Application.Admin.RoleDetail>("/api/admin/roles", new
+        {
+            roleCode = TestData.Unique("ENG"), roleName = "Kỹ sư không xem HĐ", description = (string?)null, permissions = engPermissions,
+        }))).Id;
+        var engUser = await TestData.CreateUserAsync(f, admin, "intel-eng", []);
+        await admin.OkAsync(admin.PostAsync<Conbase.Application.Admin.RoleAssignmentDto>($"/api/admin/users/{engUser.Id}/roles", new
+        {
+            roleId, scopeType = "COMPANY", companyId = await TestData.CompanyIdAsync(admin),
+        }));
+        var eng = await f.LoginAsync(engUser.UserName, TestData.Password);
         var r = await eng.OkAsync(eng.GetAsync<VisibleAssessment>($"/api/intelligence/projects/{pid}/risk"));
         Assert.Contains(RiskDomains.Contract, r.HiddenDomains);
         Assert.Contains(RiskDomains.Cost, r.HiddenDomains);

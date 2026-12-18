@@ -77,7 +77,7 @@ public sealed record ContractHeadRow(long Id, long TenantId, long CompanyId, str
     long? CreatedBy, bool IsFramework = false);
 public sealed record ContractPartnerRef(long Id, string PartnerName, bool IsCustomer, bool IsInvestor, bool IsSupplier, bool IsSubcontractor, string Status);
 public sealed record BoqItemRef(long Id, string ItemNo, string Description, long? UomId, decimal Quantity, decimal UnitPrice, long BoqId);
-public sealed record ContractLineRow(long Id, long BoqItemId, decimal ContractQuantity, decimal VariationQuantity, decimal AcceptedQuantity);
+public sealed record ContractLineRow(long Id, long BoqItemId, decimal ContractQuantity, decimal VariationQuantity, decimal AcceptedQuantity, decimal UnitPrice = 0);
 public sealed record VariationHeadRow(long Id, long TenantId, long CompanyId, long ContractId, long ProjectId, string VariationNo, string Title, decimal ProposedAmount,
     int TimeImpactDays, string Status, long? CreatedBy);
 public sealed record VariationLineRow(long? BoqItemId, decimal Quantity, decimal Amount, decimal UnitPrice = 0);
@@ -365,6 +365,7 @@ public sealed class ContractService(
         var v = await EditableVariationAsync(variationId);
         var c = (await repo.GetHeadAsync(me.TenantId, me.CompanyId, v.ContractId))!;
         if (c.Status != ContractStatus.Active) throw new BusinessRuleException("CONTRACT_NOT_ACTIVE", "Hợp đồng không còn hiệu lực.");
+        await EnsureContractPricesAsync(repo, c.Id, await repo.VariationLinesAsync(variationId));
         await db.InTransactionAsync(async () =>
         {
             var instanceId = await workflow.SubmitAsync(new SubmitRequest(DocumentTypes.Variation, variationId, $"{c.ContractNo}/{v.VariationNo}",
@@ -435,6 +436,7 @@ public sealed class ContractService(
                 }
                 else
                 {
+                    EnsureContractPrice(cl, l.UnitPrice, n);
                     var after = cl.ContractQuantity + cl.VariationQuantity + l.Quantity;
                     if (after < 0 || after < cl.AcceptedQuantity)
                         throw new BusinessRuleException("VARIATION_BELOW_ACCEPTED", $"Dòng {n + 1}: khối lượng sau phát sinh nhỏ hơn khối lượng hợp đồng/đã nghiệm thu.");
@@ -457,6 +459,29 @@ public sealed class ContractService(
             throw new BusinessRuleException("CONTRACT_VALUE_NEGATIVE", "Giá trị hợp đồng sau phát sinh không được âm.");
         var clean = i with { Title = AdminService.Required(i.Title, "title"), Reason = AdminService.Optional(i.Reason, "reason", 4000) };
         return (clean, lines, amount);
+    }
+
+    /// <summary>
+    /// A variation on an item already on the contract only changes the item's quantity: on approval the quantity is added to the contract line, which
+    /// keeps its contract unit price. The variation is therefore valued at that price, so that Σ (contract + variation quantity) × unit price of the
+    /// lines stays equal to the current contract value. A new price is a new item of the approved BOQ (see message).
+    /// </summary>
+    /// <summary>Re-checks the prices of a saved variation against the contract as it is now (submit, approval).</summary>
+    internal static async Task EnsureContractPricesAsync(IContractRepository repo, long contractId, IReadOnlyList<VariationLineRow> lines)
+    {
+        var contractLines = await repo.LineRowsAsync(contractId);
+        for (var n = 0; n < lines.Count; n++)
+            if (lines[n].BoqItemId is { } bid && contractLines.FirstOrDefault(x => x.BoqItemId == bid) is { } cl)
+                EnsureContractPrice(cl, lines[n].UnitPrice, n);
+    }
+
+    internal static void EnsureContractPrice(ContractLineRow line, decimal unitPrice, int index)
+    {
+        if (Math.Round(unitPrice, 4) == Math.Round(line.UnitPrice, 4)) return;
+        throw new BusinessRuleException("VARIATION_PRICE_MISMATCH",
+            $"Dòng {index + 1}: hạng mục đã có trong hợp đồng với đơn giá {line.UnitPrice:#,##0.####} – phát sinh khối lượng của hạng mục này phải dùng đúng đơn giá hợp đồng "
+            + $"(đang nhập {unitPrice:#,##0.####}). Nếu phần khối lượng phát sinh áp đơn giá mới đã thỏa thuận, hãy đưa nó vào BOQ đã duyệt của dự án thành hạng mục riêng "
+            + "(BOQ phát sinh hoặc phiên bản dự toán mới ở Dự toán công trình) rồi chọn hạng mục đó trong phát sinh – khi duyệt, hạng mục mới thành dòng hợp đồng với đơn giá của nó.");
     }
 
     private async Task<(ContractInput, IReadOnlyList<CleanContractLine>, IReadOnlyList<PaymentTermInput>, IReadOnlyList<CleanPriceItem>, long)> ValidateAsync(
@@ -639,6 +664,8 @@ public sealed class VariationHandler(IContractRepository repo, LedgerPoster ledg
         if (c.OriginalValue + c.ApprovedVariationValue + v.ProposedAmount < 0)
             throw new BusinessRuleException("CONTRACT_VALUE_NEGATIVE", "Giá trị hợp đồng sau phát sinh không được âm.");
         var lines = await repo.VariationLinesAsync(v.Id);
+        // the contract may have changed since the draft (e.g. another variation turned the same BOQ item into a contract line at its own price)
+        await ContractService.EnsureContractPricesAsync(repo, c.Id, lines);
         var appendixId = await repo.ApplyVariationAsync(me.TenantId, v, lines, me.UserId);
         await repo.SyncProjectContractValueAsync(c.Id, me.UserId);
         await ledger.PostAsync(c.TenantId, c.CompanyId,

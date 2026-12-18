@@ -253,6 +253,52 @@ public class BimTests(ConbaseFactory f)
     }
 
     [Fact]
+    public async Task An_ifc_file_without_elements_never_becomes_the_current_version_and_leaves_the_links_active()
+    {
+        var admin = await f.LoginAsync();
+        var director = await Commercial.DirectorAsync(f, admin);
+        var project = await Fin.ActiveProjectAsync(f, admin, director);
+        var model = await ModelAsync(admin, project.Id);
+        var v1 = await ProcessedAsync(admin, model.Id, "building-v1.ifc");
+        var els = await ElementsByTagAsync(admin, model.Id);
+        var wbs = await admin.OkAsync(admin.PostAsync<ProjectProgress>($"/api/projects/{project.Id}/wbs", new { wbsCode = "K1", wbsName = "Kết cấu", weight = 1m }));
+        var created = await MapAsync(admin, model.Id, new[] { "C1", "C2" }.Select(t => els[t].GlobalId), "WBS", wbs.Items.Single(i => i.WbsCode == "K1").Id);
+        Assert.Equal(2, created.Created);
+
+        // a valid IFC with only the project and one storey: parsed without error, but 0 elements → FAILED with the reason, v1 stays current
+        var empty = """
+            ISO-10303-21;
+            HEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('empty.ifc','2026-01-01T00:00:00',(''),(''),'','','');FILE_SCHEMA(('IFC4'));ENDSEC;
+            DATA;
+            #1=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);
+            #2=IFCUNITASSIGNMENT((#1));
+            #10=IFCBUILDINGSTOREY('0aaaaaaaaaaaaaaaaaaaa1',$,'Storey 1',$,$,$,$,$,.ELEMENT.,0.);
+            ENDSEC;
+            END-ISO-10303-21;
+            """;
+        var queued = await admin.OkAsync(UploadAsync(admin, model.Id, System.Text.Encoding.ASCII.GetBytes(empty), "empty.ifc"));
+        Assert.Equal(2, queued.VersionNo);
+        Assert.Equal(1, await Worker().RunOnceAsync(CancellationToken.None));
+        var detail = await admin.OkAsync(admin.GetAsync<BimModelDetail>($"/api/bim/models/{model.Id}"));
+        var failed = detail.Versions.Single(v => v.Id == queued.Id);
+        Assert.Equal((BimValues.Failed, false), (failed.Status, failed.IsCurrent));
+        Assert.Contains("BIM_NO_ELEMENTS", failed.Error);
+        Assert.True(detail.Versions.Single(v => v.Id == v1.Id).IsCurrent);
+        var links = await admin.OkAsync(admin.GetAsync<PagedResult<MappingDto>>($"/api/projects/{project.Id}/bim/mappings?modelId={model.Id}"));
+        Assert.All(links.Items, m => Assert.Equal((BimValues.Active, 1), (m.Status, m.LastSeenVersionNo)));
+        Assert.Equal(2, (await ElementsByTagAsync(admin, model.Id)).Count(e => e.Key is "C1" or "C2"));
+        await using (var db = f.OpenDb())
+        {
+            Assert.Equal(0, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM bim.Element WHERE VersionId = @id", new { id = queued.Id }));
+            Assert.Equal(0, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM ai.BusinessEvent WHERE IdempotencyKey = @k", new { k = $"Bim.VersionProcessed:{queued.Id}" }));
+        }
+
+        // the next real version becomes current as usual
+        var v3 = await ProcessedAsync(admin, model.Id, "building-v2.ifc");
+        Assert.Equal((3, true), (v3.VersionNo, v3.IsCurrent));
+    }
+
+    [Fact]
     public async Task Broken_ifc_files_fail_with_a_reason_and_a_large_model_is_written_in_batches()
     {
         var admin = await f.LoginAsync();
@@ -409,10 +455,12 @@ public class BimTests(ConbaseFactory f)
         var line = Assert.Single(qc.Lines);
         Assert.Equal(("A.1", 100m, 40m, "MODEL_LESS"), (line.ItemNo, line.BoqQuantity, line.ModelQuantity!.Value, line.Flag));
 
-        // a site engineer sees the model and 4D but no cost figures
+        // a site engineer sees the model and 4D; reading the BOQ (template 18/12/2026) they see the quantity check and BOQ values in 5D,
+        // but never budget, committed or actual cost
         await eng.OkAsync(eng.GetAsync<FourDDto>($"/api/projects/{project.Id}/bim/progress?modelId={model.Id}"));
-        Assert.Equal(HttpStatusCode.Forbidden, (await eng.GetAsync<FiveDDto>($"/api/projects/{project.Id}/bim/cost?modelId={model.Id}")).Status);
-        Assert.Equal(HttpStatusCode.Forbidden, (await eng.GetAsync<QuantityCheckDto>($"/api/bim/models/{model.Id}/quantity-check")).Status);
+        var engFiveD = await eng.OkAsync(eng.GetAsync<FiveDDto>($"/api/projects/{project.Id}/bim/cost?modelId={model.Id}"));
+        Assert.All(engFiveD.Rows.Append(engFiveD.ProjectTotal), r => Assert.True(r.Budget is null && r.Committed is null && r.Actual is null, r.Key));
+        await eng.OkAsync(eng.GetAsync<QuantityCheckDto>($"/api/bim/models/{model.Id}/quantity-check"));
         await admin.OkAsync(admin.DeleteAsync<bool>($"/api/wbs-dependencies/{dep.Id}"));
     }
 
@@ -437,14 +485,30 @@ public class BimTests(ConbaseFactory f)
         }
         Assert.Contains((await admin.OkAsync(admin.GetAsync<PagedResult<TargetOptionDto>>($"/api/bim/models/{model.Id}/mapping-targets?type=WBS&search=P1"))).Items, o => o.Id == wbs.Id);
 
-        // site engineer: views the model and the link exists, but the BOQ line itself is hidden (no est.boq.view); cannot upload or map
-        var eng = await AsAsync(admin, "engm", ("SITE_ENGINEER", "COMPANY", null));
-        var seen = await eng.OkAsync(eng.GetAsync<ElementDetailDto>($"/api/bim/models/{model.Id}/elements/{els["S1"].GlobalId}"));
-        var masked = Assert.Single(seen.Mappings);
+        // a user who views the model but not the BOQ: the link exists, the BOQ line itself is hidden (no est.boq.view)
+        var roleId = (await admin.OkAsync(admin.PostAsync<Conbase.Application.Admin.RoleDetail>("/api/admin/roles", new
+        {
+            roleCode = TestData.Unique("BIMV"), roleName = "Chỉ xem mô hình", description = (string?)null,
+            permissions = new[] { Conbase.Domain.Permissions.Bim.View, Conbase.Domain.Permissions.Project.View },
+        }))).Id;
+        var modelOnlyUser = await TestData.CreateUserAsync(f, admin, "bimv", []);
+        await admin.OkAsync(admin.PostAsync<Conbase.Application.Admin.RoleAssignmentDto>($"/api/admin/users/{modelOnlyUser.Id}/roles", new
+        {
+            roleId, scopeType = "COMPANY", companyId = await TestData.CompanyIdAsync(admin),
+        }));
+        var modelOnly = await f.LoginAsync(modelOnlyUser.UserName, TestData.Password);
+        var masked = Assert.Single((await modelOnly.OkAsync(modelOnly.GetAsync<ElementDetailDto>($"/api/bim/models/{model.Id}/elements/{els["S1"].GlobalId}"))).Mappings);
         Assert.True(masked.Hidden);
         Assert.Null(masked.TargetCode);
         Assert.Null(masked.TargetName);
-        Assert.Null(seen.Cost);
+
+        // site engineer (template 18/12/2026: reads the BOQ): sees the linked BOQ line but no cost; cannot upload or map
+        var eng = await AsAsync(admin, "engm", ("SITE_ENGINEER", "COMPANY", null));
+        var seen = await eng.OkAsync(eng.GetAsync<ElementDetailDto>($"/api/bim/models/{model.Id}/elements/{els["S1"].GlobalId}"));
+        var shown = Assert.Single(seen.Mappings);
+        Assert.False(shown.Hidden);
+        Assert.NotNull(shown.TargetCode);
+        Assert.True(seen.Cost is null || seen.Cost is { Budget: null, Committed: null, Actual: null }); // BOQ value only
         Assert.Equal(HttpStatusCode.Forbidden, (await UploadFixtureAsync(eng, model.Id, "building-v2.ifc")).Status);
         Assert.Equal(HttpStatusCode.Forbidden, (await eng.PostAsync<MappingCreateResult>("/api/bim/elements/mappings", new
         {

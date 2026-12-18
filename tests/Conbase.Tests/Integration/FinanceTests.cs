@@ -579,9 +579,9 @@ public class FinancePermissionTests(ConbaseFactory f)
         Assert.Equal(HttpStatusCode.Forbidden, (await eng.PostAsync<ClaimDetail>("/api/payment-claims", new { contractId = 1, acceptanceIds = new[] { acc.Id } })).Status);
         Assert.Equal(HttpStatusCode.Forbidden, (await eng.PostAsync<AcceptanceDetail>($"/api/acceptances/{acc.Id}/revoke", new { reason = "x" })).Status);
         Assert.Equal(HttpStatusCode.Forbidden, (await eng.GetAsync<object>("/api/finance/fiscal-periods")).Status);
-        // finance lookups are open to the accountant, who has no admin / estimating rights
+        // finance lookups are open to the accountant, who has no admin / estimating rights (closing periods: template 18/12/2026 gives core.period.manage)
         var accountant = await Fin.AccountantAsync(f, admin);
-        Assert.Equal(HttpStatusCode.Forbidden, (await accountant.GetAsync<object>("/api/admin/fiscal-periods")).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await accountant.GetAsync<object>("/api/admin/roles")).Status);
         await accountant.OkAsync(accountant.GetAsync<List<Conbase.Application.Admin.FiscalPeriodDto>>("/api/finance/fiscal-periods"));
         await accountant.OkAsync(accountant.GetAsync<List<CostCodeDto>>("/api/finance/cost-codes"));
 

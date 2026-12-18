@@ -412,8 +412,8 @@ public class ContractIntelligenceTests(ConbaseFactory f)
         var pm = await f.LoginAsync(pmUser.UserName, TestData.Password);
         var url = $"/api/contracts/{s.Contract.Id}";
 
-        // engineer: no contract permission at all, even if a screen showed a button
-        Assert.Equal(HttpStatusCode.Forbidden, (await eng.GetAsync<ContractIntelDto>($"{url}/intelligence")).Status);
+        // engineer: reads the contract (template 18/12/2026: ctr.contract.view, for acceptances) but cannot analyse, even if a screen showed a button
+        await eng.OkAsync(eng.GetAsync<ContractIntelDto>($"{url}/intelligence"));
         Assert.Equal(HttpStatusCode.Forbidden, (await eng.PostAsync<AnalysisDto>($"{url}/analyses", new { documentId = s.Doc.Id })).Status);
         // viewer: reads, cannot analyse, confirm, record events or claims
         await viewer.OkAsync(viewer.GetAsync<ContractIntelDto>($"{url}/intelligence"));
