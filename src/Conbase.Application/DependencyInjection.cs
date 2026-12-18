@@ -58,6 +58,7 @@ public static class DependencyInjection
         services.AddScoped<Finance.LiquidationService>();
         services.AddScoped<EstimateService>();
         services.AddScoped<EstimateReportService>();
+        services.AddScoped<InternalEstimateService>();
         services.AddScoped<BoqSheetService>();
         services.AddScoped<UnitPriceAnalysisService>();
         services.AddScoped<CalcTemplateService>();
@@ -141,6 +142,7 @@ public static class DependencyInjection
         services.AddScoped<Tenders.TenderReaderService>();
         services.AddScoped<Tenders.BidDecisionService>();
         services.AddScoped<Tenders.TenderPricingService>();
+        services.AddScoped<Tenders.BidFloorService>();
         services.AddScoped<Tenders.BoqIntelService>();
         services.AddScoped<Tenders.TenderDeadlineService>();
         services.AddScoped<Bim.BimAccess>();

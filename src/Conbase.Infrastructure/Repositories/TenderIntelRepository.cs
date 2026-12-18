@@ -246,7 +246,7 @@ public sealed class TenderIntelRepository(IDbSession db) : RepositoryBase(db), I
     // ------------------------------------------------------------------ pricing
     private const string ScenarioSql = """
         SELECT s.Id, s.TenantId, s.TenderPackageId, s.ScenarioName, s.ScenarioType, s.EstimateId, e.EstimateNo, s.CompanyOverheadPct, s.ContingencyPct,
-               s.InsurancePct, s.ProfitPct, s.VatPct, s.Status, s.Note, s.CreatedAt, u.FullName AS CreatedByName, s.RowVersion
+               s.InsurancePct, s.ProfitPct, s.VatPct, s.Status, s.Note, s.CreatedAt, u.FullName AS CreatedByName, s.RowVersion, s.CommercialDiscountPct
         FROM tnd.PricingScenario s LEFT JOIN est.Estimate e ON e.Id = s.EstimateId LEFT JOIN core.AppUser u ON u.Id = s.CreatedBy
         """;
 
@@ -270,6 +270,7 @@ public sealed class TenderIntelRepository(IDbSession db) : RepositoryBase(db), I
     {
         s.ScenarioName, s.ScenarioType, s.EstimateId, s.CompanyOverheadPct, s.ContingencyPct, s.InsurancePct, s.ProfitPct, s.VatPct,
         s.Figures.CostBase, s.Figures.TotalCost, ProfitAmount = s.Figures.Profit, s.Figures.PriceExclVat, VatAmount = s.Figures.Vat, s.Figures.BidPrice, s.Note,
+        s.CommercialDiscountPct, DiscountAmount = s.Figures.Discount,
     };
 
     public Task<long> InsertScenarioAsync(long tenantId, long companyId, long packageId, NewPricingScenario s, long userId)
@@ -278,10 +279,12 @@ public sealed class TenderIntelRepository(IDbSession db) : RepositoryBase(db), I
         p.AddDynamicParams(new { tenantId, companyId, packageId, userId });
         return ScalarAsync<long>("""
             INSERT tnd.PricingScenario(TenantId, CompanyId, TenderPackageId, ScenarioName, ScenarioType, EstimateId, CompanyOverheadPct, ContingencyPct,
-                InsurancePct, ProfitPct, VatPct, CostBase, TotalCost, ProfitAmount, PriceExclVat, VatAmount, BidPrice, Note, CreatedBy)
+                InsurancePct, ProfitPct, VatPct, CostBase, TotalCost, ProfitAmount, PriceExclVat, VatAmount, BidPrice, Note, CreatedBy, CommercialDiscountPct,
+                DiscountAmount)
             OUTPUT INSERTED.Id
             VALUES (@tenantId, @companyId, @packageId, @ScenarioName, @ScenarioType, @EstimateId, @CompanyOverheadPct, @ContingencyPct, @InsurancePct,
-                @ProfitPct, @VatPct, @CostBase, @TotalCost, @ProfitAmount, @PriceExclVat, @VatAmount, @BidPrice, @Note, @userId)
+                @ProfitPct, @VatPct, @CostBase, @TotalCost, @ProfitAmount, @PriceExclVat, @VatAmount, @BidPrice, @Note, @userId, @CommercialDiscountPct,
+                @DiscountAmount)
             """, p);
     }
 
@@ -293,7 +296,8 @@ public sealed class TenderIntelRepository(IDbSession db) : RepositoryBase(db), I
             UPDATE tnd.PricingScenario SET ScenarioName = @ScenarioName, ScenarioType = @ScenarioType, EstimateId = @EstimateId,
                 CompanyOverheadPct = @CompanyOverheadPct, ContingencyPct = @ContingencyPct, InsurancePct = @InsurancePct, ProfitPct = @ProfitPct, VatPct = @VatPct,
                 CostBase = @CostBase, TotalCost = @TotalCost, ProfitAmount = @ProfitAmount, PriceExclVat = @PriceExclVat, VatAmount = @VatAmount,
-                BidPrice = @BidPrice, Note = @Note, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+                BidPrice = @BidPrice, Note = @Note, CommercialDiscountPct = @CommercialDiscountPct, DiscountAmount = @DiscountAmount,
+                UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
             WHERE Id = @id AND Status = N'ACTIVE' AND RowVersion = @rowVersion
             """, p) == 1;
     }

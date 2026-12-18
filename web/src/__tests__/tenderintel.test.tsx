@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReactNode } from 'react';
@@ -12,7 +12,7 @@ import { useAuth } from '../stores/authStore';
 import { P } from '../types/permissions';
 import type { Me } from '../types/api';
 import type { BoqDetail } from '../types/commercial';
-import type { BidEvaluationDto, BoqImportPreviewDto, PricingScenarioDto, RequirementDto, TenderPricingDto } from '../types/tenderintel';
+import type { BidEvaluationDto, BidFloorDto, BidFloorOverview, BoqImportPreviewDto, PricingScenarioDto, RequirementDto, TenderPricingDto } from '../types/tenderintel';
 
 const me = (permissions: string[]): Me => ({ userId: 1, tenantId: 1, tenantCode: 'T', userName: 'u', fullName: 'U', email: 'u@x.vn', userType: 'INTERNAL', isTenantAdmin: false, mustChangePassword: false, companies: [], permissions });
 const mount = (ui: ReactNode) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter>{ui}</MemoryRouter></QueryClientProvider>);
@@ -90,10 +90,18 @@ describe('Bid / No-Bid tab', () => {
 const scenario = (over: Partial<PricingScenarioDto> = {}): PricingScenarioDto => ({
   id: 4, scenarioName: 'Mục tiêu', scenarioType: 'TARGET', estimateId: 3, estimateNo: 'DT-01', companyOverheadPct: 5, contingencyPct: 3, insurancePct: 0, profitPct: 6, vatPct: 8,
   figures: { costBase: 1_000_000_000, companyOverhead: 50_000_000, contingency: 30_000_000, insurance: 0, totalCost: 1_080_000_000, profit: 64_800_000, priceExclVat: 1_144_800_000,
-    vat: 91_584_000, bidPrice: 1_236_384_000, marginPct: 5.66, breakEvenPriceExclVat: 1_080_000_000 },
+    vat: 91_584_000, bidPrice: 1_236_384_000, marginPct: 5.66, breakEvenPriceExclVat: 1_080_000_000, discountPct: 0, discount: 0, listPriceExclVat: 1_144_800_000 },
   lines: [{ component: 'MATERIAL', amount: 600_000_000, basis: 'ESTIMATE', note: null }, { component: 'LABOR', amount: 400_000_000, basis: 'ESTIMATE', note: null }],
   sensitivity: [{ driver: 'MATERIAL', changePct: 10, totalCost: 1_144_800_000, profit: 0, marginPct: 0 }],
-  vsPackageValuePct: -4.2, status: 'ACTIVE', note: null, createdAt: '2026-12-01T00:00:00Z', createdByName: 'An', rowVersion: 'AA==', ...over,
+  vsPackageValuePct: -4.2, status: 'ACTIVE', note: null, createdAt: '2026-12-01T00:00:00Z', createdByName: 'An', rowVersion: 'AA==', commercialDiscountPct: 0,
+  belowFloor: false, floorExceptionCovers: false, ...over,
+});
+const floorRow = (over: Partial<BidFloorDto> = {}): BidFloorDto => ({
+  id: 9, kind: 'FLOOR', floorId: null, amount: 1_200_000_000, basis: 'Giá thành + chi phí chung tối thiểu', scenarioId: null, scenarioName: null, status: 'PENDING',
+  requestedBy: 2, requestedByName: 'QS', requestedAt: '2026-12-01T00:00:00Z', decidedBy: null, decidedByName: null, decidedAt: null, decisionNote: null, rowVersion: 'AQ==', ...over,
+});
+const floors = (over: Partial<BidFloorOverview> = {}): BidFloorOverview => ({
+  tenderPackageId: 1, current: null, pending: null, exceptions: [], history: [], lowestAllowed: null, canRequest: true, canApprove: false, userId: 1, ...over,
 });
 const pricing = (s: PricingScenarioDto[]): TenderPricingDto => ({
   tenderPackageId: 1, estimatedValue: 1_290_000_000, plannedBudget: 0, approvedBidPrice: null, estimates: [{ id: 3, estimateNo: 'DT-01', status: 'APPROVED', directCost: 1_000_000_000, totalAmount: 0, lines: 2 }],
@@ -101,6 +109,8 @@ const pricing = (s: PricingScenarioDto[]): TenderPricingDto => ({
 });
 
 describe('pricing tab', () => {
+  beforeEach(() => { vi.spyOn(tenderIntelApi, 'bidFloor').mockResolvedValue(floors()); });
+
   it('shows cost, bid price, margin and break-even, and proposing goes through price approval', async () => {
     vi.spyOn(tenderIntelApi, 'pricing').mockResolvedValue(pricing([scenario()]));
     const propose = vi.spyOn(tenderIntelApi, 'proposePrice').mockResolvedValue({} as never);
@@ -126,6 +136,41 @@ describe('pricing tab', () => {
     expect(screen.queryByRole('button', { name: 'Tạo kịch bản' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Trình giá theo kịch bản' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Sửa' })).toBeNull();
+  });
+
+  it('shows the commercial discount and blocks a scenario below the approved floor', async () => {
+    const f = { ...scenario().figures, discountPct: 3, discount: 34_344_000, priceExclVat: 1_110_456_000, profit: 30_456_000, bidPrice: 1_199_292_480 };
+    vi.spyOn(tenderIntelApi, 'pricing').mockResolvedValue(pricing([scenario({ commercialDiscountPct: 3, figures: f, belowFloor: true })]));
+    vi.spyOn(tenderIntelApi, 'bidFloor').mockResolvedValue(floors({ current: floorRow({ status: 'APPROVED', decidedBy: 3, decidedByName: 'GĐ' }), lowestAllowed: 1_200_000_000 }));
+    useAuth.setState({ me: me([P.tnd.view, P.tnd.pricingView, P.tnd.pricingManage]) });
+    mount(<PricingTab tenderId={1} preparing onProposed={vi.fn()} />);
+    expect(await screen.findByText('Chiết khấu thương mại 3%')).toBeInTheDocument();
+    expect(screen.getByText('Giá trước chiết khấu')).toBeInTheDocument();
+    expect(await screen.findByText(/không trình được nếu chưa có ngoại lệ/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Đề nghị ngoại lệ' })).toBeInTheDocument();
+  });
+
+  it('the requester cannot approve own floor; another approver can, rejecting needs a reason', async () => {
+    vi.spyOn(tenderIntelApi, 'pricing').mockResolvedValue(pricing([scenario()]));
+    vi.spyOn(tenderIntelApi, 'bidFloor').mockResolvedValue(floors({ pending: floorRow({ requestedBy: 1 }), canApprove: true }));
+    useAuth.setState({ me: me([P.tnd.view, P.tnd.pricingView, P.tnd.pricingManage, P.tnd.bidFloorApprove]) });
+    const { unmount } = mount(<PricingTab tenderId={1} preparing onProposed={vi.fn()} />);
+    expect(await screen.findByText(/người khác phải duyệt/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Duyệt' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Hủy đề xuất' })).toBeInTheDocument();
+    unmount();
+
+    vi.spyOn(tenderIntelApi, 'bidFloor').mockResolvedValue(floors({ pending: floorRow(), canApprove: true }));
+    const approve = vi.spyOn(tenderIntelApi, 'approveFloor').mockResolvedValue(floors({ current: floorRow({ status: 'APPROVED' }), canApprove: true }));
+    const reject = vi.spyOn(tenderIntelApi, 'rejectFloor').mockResolvedValue(floors());
+    mount(<PricingTab tenderId={1} preparing onProposed={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Từ chối' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('button', { name: 'Từ chối' })).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Hủy bỏ' }));
+    expect(reject).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Duyệt' }));
+    await waitFor(() => expect(approve).toHaveBeenCalledWith(9, null, 'AQ=='));
   });
 });
 

@@ -555,3 +555,115 @@ Dữ liệu thử có tiền tố `E2E` / `T…`, không phải định mức, g
   (không tự dựng bản chụp từ BOQ hiện tại, vì BOQ có thể đã khác lúc lập).
 - PDF dùng font DejaVu, dạng bảng; chưa có mẫu trình bày theo biểu mẫu riêng của doanh nghiệp. Mẫu tùy chỉnh làm qua Report Studio với 2 nguồn mới.
 - So sánh phiên bản đầy đủ (khối lượng, đơn giá, định mức) và khóa sau duyệt: giai đoạn 7.
+
+## 16. Nghiệm thu giai đoạn 6 – Dự toán nội bộ từ dự toán hợp đồng, kịch bản dự thầu, giá sàn (18/12/2026)
+
+Migration **V079** `internal_estimate_bid_floor`; rollback `database/rollback/V079__internal_estimate_bid_floor.down.sql`. Rollback bị chặn (THROW 50079)
+khi đã có giá sàn / ngoại lệ, dự toán nội bộ đã gắn dự toán hợp đồng, chi phí mục tiêu, hoặc kịch bản giá có chiết khấu thương mại. Kiểm tra (guard) và
+DROP nằm trong cùng một batch, trong transaction. Chưa triển khai production.
+
+### 16.1 Thiết kế
+
+| Bảng / cột | Vai trò |
+|---|---|
+| `est.Boq.ContractBoqId` (không FK) | Phương án dự toán nội bộ được lập từ phiên bản dự toán hợp đồng nào. Không FK để dự toán hợp đồng vẫn sửa / tạo phiên bản / lưu trữ bình thường. |
+| `est.Boq.TargetCost` (≥ 0) | Chi phí mục tiêu (chi phí trực tiếp, không VAT) ban điều hành giao cho dự toán nội bộ. Chỉ sửa khi phương án đang soạn thảo. |
+| `est.BoqItem.ContractItemId` (không FK) | Dòng hợp đồng gốc của từng dòng nội bộ. Dùng để tính lãi kế hoạch theo dòng. |
+| `tnd.PricingScenario.CommercialDiscountPct` (0–50), `DiscountAmount` | Chiết khấu thương mại của kịch bản giá (tính trên giá chưa VAT). Chiết khấu 0 → số liệu y hệt trước V079. |
+| `tnd.BidFloor` | Giá sàn nội bộ (`FLOOR`) và ngoại lệ (`EXCEPTION`, gắn với một giá sàn). Trạng thái PENDING / APPROVED / REJECTED / SUPERSEDED / CANCELLED. Ràng buộc DB: người quyết định ≠ người đề xuất; mỗi gói thầu tối đa một giá sàn đang áp dụng và một đề xuất chờ duyệt. |
+| Quyền `tnd.bidfloor.approve` | Duyệt / từ chối giá sàn và ngoại lệ. Mẫu vai trò DIRECTOR có sẵn (như mọi quyền `.approve`). QS không có. |
+
+- **Không làm trùng**:
+  - Kịch bản giá, độ nhạy, trình giá dùng lại S4 (`TenderPricingService`) và luồng duyệt giá dự thầu `TENDER_PRICE`.
+  - Lãi kế hoạch ở đây là **giai đoạn dự toán** (dự toán nội bộ so với dự toán hợp đồng). V066 BoqMapping / Profitability là lợi nhuận **thi công**
+    (EAC, chi phí thực tế) – khác mục đích, không thay thế nhau.
+  - Kịch bản giá không có cột hồ sơ dự toán riêng: `EstimateId` đã trỏ tới dự toán của gói thầu.
+- **Lập dự toán nội bộ từ dự toán hợp đồng**:
+  - Thao tác: hồ sơ loại INTERNAL → “Thêm phương án” → “Sao chép từ” → nhóm “Dự toán hợp đồng cùng dự án”.
+  - Điều kiện: nguồn phải là BOQ loại CONTRACT, cùng dự án, cùng loại tiền, chưa xóa.
+  - Sao chép: dòng, diễn giải khối lượng, phân tích đơn giá, bộ giá áp dụng. Mỗi dòng ghi nhớ dòng hợp đồng gốc.
+  - Dự toán hợp đồng **không bị thay đổi**.
+  - Phiên bản mới của phương án nội bộ giữ liên kết hợp đồng, chi phí mục tiêu và tham chiếu từng dòng.
+  - Audit `ADD_VARIANT_FROM_CONTRACT`.
+- **Lãi kế hoạch** (`GET /api/boqs/{id}/contract-margin`). So sánh chi phí trực tiếp hai bên. Mỗi dòng thuộc một trong ba loại:
+  - MATCHED: các dòng nội bộ cùng một dòng HĐ được cộng chung;
+  - ADDED: phát sinh nội bộ, ví dụ biện pháp thi công;
+  - MISSING: dòng HĐ chưa có trong dự toán nội bộ, lãi = 100% dòng đó, kèm cảnh báo.
+
+  Báo cáo có:
+  - cờ “KL khác HĐ”;
+  - tổng theo hạng mục cấp 1;
+  - tổng toàn bộ;
+  - chênh so với chi phí mục tiêu và lãi nếu đạt mục tiêu.
+
+  BOQ không lập từ HĐ → 422 `NOT_FROM_CONTRACT`. Ngoài phạm vi → 404.
+- **Chiết khấu thương mại**:
+  - Công thức:
+    - giá trước chiết khấu = tổng chi phí + lợi nhuận kế hoạch;
+    - chiết khấu = giá trước chiết khấu × %;
+    - giá chưa VAT = giá trước chiết khấu − chiết khấu;
+    - lợi nhuận = giá chưa VAT − tổng chi phí;
+    - VAT tính trên giá sau chiết khấu.
+  - Bid / No-Bid (tiêu chí biên lợi nhuận) dùng giá sau chiết khấu.
+  - Trình giá theo kịch bản dùng chiết khấu của kịch bản. Gửi kèm chiết khấu khác → 400.
+- **Giá sàn nội bộ** (giá gồm VAT, như giá trình duyệt):
+  - Đề xuất: người có `tnd.pricing.manage` đề xuất giá sàn, kèm căn cứ và kịch bản tham chiếu (nếu có).
+  - Duyệt: người khác có `tnd.bidfloor.approve` duyệt hoặc từ chối. Từ chối phải có lý do.
+  - Bốn mắt (four-eyes), kiểm ở ba nơi:
+    - service → 422 `SELF_APPROVAL`;
+    - câu `UPDATE` của repository;
+    - `CHECK` trong DB.
+  - Giá sàn mới được duyệt thay thế giá sàn cũ và các ngoại lệ của nó (SUPERSEDED).
+  - Ngoại lệ:
+    - phải thấp hơn giá sàn đang áp dụng;
+    - cũng phải được người khác duyệt;
+    - giá sàn đã đổi trong lúc chờ → `FLOOR_CHANGED`.
+  - Chỉ người đề xuất được hủy đề xuất đang chờ.
+- **Chặn trình giá dưới sàn** ở một chỗ, `TenderService.SubmitPriceAsync`. Mọi đường trình giá đều đi qua đây: trình tay và trình theo kịch bản.
+  - Giá < giá sàn và không có ngoại lệ được duyệt ≤ giá → 422 `BID_BELOW_FLOOR`.
+  - Kịch bản dưới sàn hiện cảnh báo đỏ. Nếu đã có ngoại lệ phù hợp thì cảnh báo vàng.
+- **Định dạng số**: thông báo về giá sàn, bảo lãnh, giá vốn và trung vị đơn giá của S4 nay in theo kiểu Việt Nam (4.700.000.000). Trước đây in kiểu
+  4,700,000,000.
+- **API**:
+  - Dự toán: `GET /api/estimate-files/{id}/contract-sources`, `POST /api/estimate-files/{id}/variants` (thêm `fromContractBoqId`),
+    `GET /api/boqs/{id}/contract-margin`, `PUT /api/boqs/{id}/target-cost`.
+  - Giá sàn: `GET|POST /api/tenders/{id}/bid-floor`, `POST /api/tenders/{id}/bid-floor/exceptions`, `POST /api/bid-floors/{id}/approve|reject|cancel`.
+- **Giao diện**:
+  - trang `/boqs/{id}/contract-margin` “Lãi kế hoạch”, có ô chi phí mục tiêu, lọc dòng lỗ / phát sinh / thiếu, breadcrumb “Lãi kế hoạch”;
+  - nút “Lãi kế hoạch” trên phiên bản của hồ sơ nội bộ;
+  - thẻ “Giá sàn nội bộ” trong tab “Kịch bản giá” của gói thầu;
+  - ô “Chiết khấu TM (%)” trong hộp kịch bản giá.
+
+### 16.2 Trước / sau
+
+| Hạng mục | Trước | Sau |
+|---|---|---|
+| Dự toán thi công nội bộ | Lập tay hoặc sao chép phương án trong cùng hồ sơ, mất liên kết với HĐ | Lập từ dự toán HĐ cùng dự án, giữ dòng HĐ gốc; dự toán HĐ không đổi |
+| Lãi kế hoạch giai đoạn dự toán | Không có (chỉ có lợi nhuận thi công V066) | Theo dòng / hạng mục / tổng, dòng phát sinh và dòng thiếu, so chi phí mục tiêu |
+| Chiết khấu thương mại trong kịch bản | Chỉ là con số tham khảo trên lần trình giá | Tính vào giá, lợi nhuận, biên, VAT; trình giá dùng đúng chiết khấu của kịch bản |
+| Giá sàn | Không có | Đề xuất – duyệt bốn mắt, ngoại lệ có lý do, chặn trình giá dưới sàn |
+| Số tiền trong thông báo S4 | 4,700,000,000 | 4.700.000.000 |
+
+### 16.3 Kiểm thử đã chạy
+
+| Bộ | Kết quả |
+|---|---|
+| Backend toàn bộ (`dotnet test`) | **886/886**. Thêm 9 unit `InternalEstimateUnitTests` và 2 tích hợp `InternalEstimateBidFloorTests`. |
+| — unit | Đối chiếu MATCHED / ADDED / MISSING, KL khác HĐ, tổng hạng mục = tổng; hai dòng nội bộ cùng một dòng HĐ; chiết khấu không đổi chi phí; quy tắc giá sàn / ngoại lệ (6 trường hợp). |
+| — tích hợp | Từ HĐ → lãi 0 → sửa giá / xóa / thêm dòng → 17 tr (13,08%), tổng hạng mục; HĐ không đổi; chi phí mục tiêu, lỗi 400 / 422; phiên bản mới giữ liên kết; người ngoài 404. Chiết khấu 3% khớp `Pricing.Compute`; giá sàn: QS đề xuất, QS / sales 403, DB chặn tự duyệt, từ chối cần lý do, duyệt; `BID_BELOW_FLOOR` (kịch bản và trình tay); ngoại lệ → trình được với đúng chiết khấu; chiết khấu khác → 400; người khác hủy → 403; tự duyệt → `SELF_APPROVAL`; giá sàn mới thay thế cũ + ngoại lệ; VIEWER 403. |
+| — sửa lỗi phát hiện khi test | Ghi audit ngoại lệ giá sàn lỗi 500 (hai thuộc tính `Amount` / `amount` trùng tên khi chuyển JSON). Đã sửa. |
+| `SchemaGuardTests` | 349 bảng |
+| Rollback V079 (CSDL bản sao) | Có dữ liệu: bị chặn, kể cả khi chạy không có `-b`. Xóa dữ liệu thử: down OK (349 → 348 bảng, bỏ các cột). Up lại OK (349). Bản sao đã xóa. |
+| Frontend `tsc`, `eslint`, `vite build` | Sạch |
+| Vitest | **547/547**. Thêm 5: chiết khấu + cảnh báo dưới sàn + nút ngoại lệ; người đề xuất không thấy nút duyệt, người khác duyệt, từ chối cần lý do; lãi kế hoạch + lưu mục tiêu + breadcrumb; đã duyệt chỉ xem + cảnh báo vượt mục tiêu; BOQ không từ HĐ. |
+| E2E `web/e2e/internal-bid-floor.e2e.cjs` | Đạt. Luồng: thêm phương án từ HĐ qua giao diện → lãi 10 tr (7,7%) → mục tiêu 115 tr cảnh báo vượt 5 tr, 125 tr trong mục tiêu → HĐ không đổi → QS (người dùng thử) đề xuất giá sàn, admin duyệt trên giao diện → kịch bản chiết khấu 3% cảnh báo đỏ, trình giá bị chặn → admin đề nghị ngoại lệ, không thấy nút tự duyệt → điện thoại không tràn ngang. |
+| E2E hồi quy | `tenders`, `estimation`, `estimate`, `estimate-report`, `estimate-analysis`: đạt |
+
+Dữ liệu thử có tiền tố `E2E` / `T…`, không phải định mức, giá hay tỷ lệ thật.
+
+### 16.4 Còn lại / ghi chú
+
+- Lãi kế hoạch so sánh **chi phí trực tiếp** (thành tiền BOQ) hai bên, chưa gồm chi phí chung / lợi nhuận của bảng tổng hợp kinh phí. Muốn so cả giá trị
+  hợp đồng sau thuế thì xem bảng tổng hợp kinh phí của từng dự toán (giai đoạn 5).
+- Dự toán nội bộ lập trước V079 không có liên kết HĐ: không tự ghép theo số thứ tự / tên (dễ ghép sai), cần lập lại phương án từ HĐ.
+- Giá sàn không qua luồng wf cấu hình được: duyệt một cấp bởi người có quyền `tnd.bidfloor.approve`. Nếu cần nhiều cấp sẽ chuyển sang wf ở giai đoạn sau.

@@ -7,7 +7,7 @@ import { useCan } from '../../hooks/usePermission';
 import { tenderIntelApi } from '../../services/tenderIntelApi';
 import { HttpError } from '../../services/http';
 import type {
-  BidCriterionDto, BidEvaluationDto, Compliance, PricingScenarioDto, RequirementDto, TenderIntelDto, TenderPricingDto,
+  BidCriterionDto, BidEvaluationDto, BidFloorDto, BidFloorOverview, Compliance, PricingScenarioDto, RequirementDto, TenderIntelDto, TenderPricingDto,
 } from '../../types/tenderintel';
 import { P } from '../../types/permissions';
 import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, fmtPercent, parseNumber } from '../../utils/format';
@@ -520,17 +520,18 @@ const PRESET: Record<string, { overhead: number; contingency: number; profit: nu
 function ScenarioDialog({ tenderId, data, scenario, open, onClose, onDone }: {
   tenderId: number; data: TenderPricingDto; scenario: PricingScenarioDto | null; open: boolean; onClose: () => void; onDone: () => void;
 }) {
-  const [f, setF] = useState({ name: '', type: 'TARGET', estimateId: '', overhead: '5', contingency: '3', insurance: '0', profit: '6', vat: '8', note: '' });
+  const [f, setF] = useState({ name: '', type: 'TARGET', estimateId: '', overhead: '5', contingency: '3', insurance: '0', profit: '6', vat: '8', discount: '0', note: '' });
   const [lines, setLines] = useState<{ component: string; amount: string; note: string }[]>([]);
   useEffect(() => {
     if (!open) return;
     if (scenario) {
       setF({ name: scenario.scenarioName, type: scenario.scenarioType, estimateId: scenario.estimateId ? String(scenario.estimateId) : '', overhead: String(scenario.companyOverheadPct),
-        contingency: String(scenario.contingencyPct), insurance: String(scenario.insurancePct), profit: String(scenario.profitPct), vat: String(scenario.vatPct), note: scenario.note ?? '' });
+        contingency: String(scenario.contingencyPct), insurance: String(scenario.insurancePct), profit: String(scenario.profitPct), vat: String(scenario.vatPct),
+        discount: String(scenario.commercialDiscountPct ?? 0), note: scenario.note ?? '' });
       setLines(scenario.lines.filter(l => l.basis === 'MANUAL').map(l => ({ component: l.component, amount: String(l.amount), note: l.note ?? '' })));
     } else {
       const est = data.estimates.find(e => e.status === 'APPROVED') ?? data.estimates[0];
-      setF({ name: '', type: 'TARGET', estimateId: est ? String(est.id) : '', overhead: '5', contingency: '3', insurance: '0', profit: '6', vat: '8', note: '' });
+      setF({ name: '', type: 'TARGET', estimateId: est ? String(est.id) : '', overhead: '5', contingency: '3', insurance: '0', profit: '6', vat: '8', discount: '0', note: '' });
       setLines([]);
     }
   }, [open, scenario]); // eslint-disable-line react-hooks/exhaustive-deps -- reset only when the dialog opens, not when the list refetches
@@ -547,6 +548,7 @@ function ScenarioDialog({ tenderId, data, scenario, open, onClose, onDone }: {
           scenarioName: f.name, scenarioType: f.type, estimateId: f.estimateId ? Number(f.estimateId) : null,
           lines: lines.filter(l => l.amount.trim()).map(l => ({ component: l.component, amount: n(l.amount), note: l.note.trim() || null })),
           companyOverheadPct: n(f.overhead), contingencyPct: n(f.contingency), insurancePct: n(f.insurance), profitPct: n(f.profit), vatPct: n(f.vat), note: f.note.trim() || null,
+          commercialDiscountPct: n(f.discount),
         };
         if (scenario) await tenderIntelApi.updateScenario(scenario.id, { ...input, rowVersion: scenario.rowVersion });
         else await tenderIntelApi.createScenario(tenderId, input);
@@ -565,12 +567,14 @@ function ScenarioDialog({ tenderId, data, scenario, open, onClose, onDone }: {
             {data.estimates.map(e => <option key={e.id} value={e.id}>{e.estimateNo} · {e.status} · chi phí trực tiếp {fmtMoney(e.directCost)}</option>)}
           </Select>
         </Field>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-6">
           <Field label="Quản lý DN (%)" error={errors.companyOverheadPct}><Input inputMode="decimal" value={f.overhead} onChange={e => { const v = e.target.value; setF(x => ({ ...x, overhead: v })); }} /></Field>
           <Field label="Dự phòng (%)" error={errors.contingencyPct}><Input inputMode="decimal" value={f.contingency} onChange={e => { const v = e.target.value; setF(x => ({ ...x, contingency: v })); }} /></Field>
           <Field label="Bảo hiểm (%)" error={errors.insurancePct}><Input inputMode="decimal" value={f.insurance} onChange={e => { const v = e.target.value; setF(x => ({ ...x, insurance: v })); }} /></Field>
           <Field label="Lợi nhuận (%)" error={errors.profitPct}><Input inputMode="decimal" value={f.profit} onChange={e => { const v = e.target.value; setF(x => ({ ...x, profit: v })); }} /></Field>
           <Field label="VAT (%)" error={errors.vatPct}><Input inputMode="decimal" value={f.vat} onChange={e => { const v = e.target.value; setF(x => ({ ...x, vat: v })); }} /></Field>
+          <Field label="Chiết khấu TM (%)" error={errors.commercialDiscountPct} hint="Giảm trên giá chưa VAT">
+            <Input inputMode="decimal" value={f.discount} onChange={e => { const v = e.target.value; setF(x => ({ ...x, discount: v })); }} /></Field>
         </div>
         <div className="space-y-2">
           <p className="text-sm font-medium">Khoản nhập tay</p>
@@ -623,6 +627,9 @@ function ScenarioCard({ s, canManage, canPropose, onEdit, onChanged, onPropose }
           <div><p className="text-xs text-ink-muted">Tổng chi phí</p><p className="whitespace-nowrap font-semibold tabular-nums">{fmtMoney(f.totalCost)}</p></div>
           <div><p className="text-xs text-ink-muted">Giá hòa vốn (chưa VAT)</p><p className="whitespace-nowrap font-semibold tabular-nums">{fmtMoney(f.breakEvenPriceExclVat)}</p></div>
         </div>
+        {s.belowFloor && (s.floorExceptionCovers
+          ? <Alert tone="warning">Giá dưới giá sàn nội bộ – đã có ngoại lệ được duyệt cho mức giá này.</Alert>
+          : <Alert tone="danger">Giá dưới giá sàn nội bộ đã duyệt – không trình được nếu chưa có ngoại lệ giá sàn được duyệt.</Alert>)}
         {s.vsPackageValuePct != null && <p className="text-sm text-ink-muted">So với giá gói thầu: {s.vsPackageValuePct > 0 ? '+' : ''}{fmtPercent(s.vsPackageValuePct)}</p>}
         <div className="grid gap-4 md:grid-cols-2">
           <dl className="space-y-1 text-sm" aria-label="Thành phần chi phí">
@@ -636,7 +643,12 @@ function ScenarioCard({ s, canManage, canPropose, onEdit, onChanged, onPropose }
             {row(`Quản lý DN ${fmtNumber(s.companyOverheadPct)}%`, f.companyOverhead)}
             {row(`Dự phòng ${fmtNumber(s.contingencyPct)}%`, f.contingency)}
             {row(`Bảo hiểm ${fmtNumber(s.insurancePct)}%`, f.insurance)}
-            {row(`Lợi nhuận ${fmtNumber(s.profitPct)}%`, f.profit)}
+            {f.discount > 0 ? <>
+              {row(`Lợi nhuận kế hoạch ${fmtNumber(s.profitPct)}%`, f.listPriceExclVat - f.totalCost)}
+              {row('Giá trước chiết khấu', f.listPriceExclVat)}
+              {row(`Chiết khấu thương mại ${fmtNumber(s.commercialDiscountPct)}%`, -f.discount)}
+              {row('Lợi nhuận sau chiết khấu', f.profit)}
+            </> : row(`Lợi nhuận ${fmtNumber(s.profitPct)}%`, f.profit)}
             {row('Giá chưa VAT', f.priceExclVat, true)}
             {row(`VAT ${fmtNumber(s.vatPct)}%`, f.vat)}
           </dl>
@@ -659,6 +671,116 @@ function ScenarioCard({ s, canManage, canPropose, onEdit, onChanged, onPropose }
           </div>)}
         {s.note && <p className="text-xs text-ink-muted">Ghi chú: {s.note}</p>}
       </CardBody>
+    </Card>
+  );
+}
+
+const floorStatus: Record<BidFloorDto['status'], { label: string; tone: 'neutral' | 'success' | 'warning' | 'danger' }> = {
+  PENDING: { label: 'Chờ duyệt', tone: 'warning' }, APPROVED: { label: 'Đã duyệt', tone: 'success' }, REJECTED: { label: 'Từ chối', tone: 'danger' },
+  SUPERSEDED: { label: 'Đã thay thế', tone: 'neutral' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
+};
+
+function FloorRequestDialog({ tenderId, kind, floor, scenarios, open, onClose, onDone }: {
+  tenderId: number; kind: 'FLOOR' | 'EXCEPTION'; floor: number | null; scenarios: PricingScenarioDto[]; open: boolean; onClose: () => void; onDone: (o: BidFloorOverview) => void;
+}) {
+  const [f, setF] = useState({ amount: '', basis: '', scenarioId: '' });
+  useEffect(() => { if (open) setF({ amount: '', basis: '', scenarioId: '' }); }, [open]);
+  const exception = kind === 'EXCEPTION';
+  return (
+    <FormDialog open={open} onClose={onClose} title={exception ? 'Đề nghị ngoại lệ giá sàn' : 'Đề xuất giá sàn nội bộ'} submitLabel="Gửi đề xuất"
+      description={exception
+        ? `Mức giá thấp nhất được phép dưới giá sàn ${floor != null ? fmtMoney(floor) : ''} (gồm VAT), kèm lý do. Người khác có quyền duyệt giá sàn sẽ duyệt.`
+        : 'Giá dự thầu thấp nhất (gồm VAT) công ty chấp nhận cho gói thầu này, kèm căn cứ. Người đề xuất không tự duyệt được.'}
+      onSubmit={async () => {
+        const input = { amount: parseNumber(f.amount) ?? 0, basis: f.basis, scenarioId: f.scenarioId ? Number(f.scenarioId) : null };
+        const o = exception ? await tenderIntelApi.requestFloorException(tenderId, input) : await tenderIntelApi.requestFloor(tenderId, input);
+        toast.success('Đã gửi đề xuất – chờ duyệt.'); onDone(o);
+      }}>
+      {errors => <div className="space-y-3">
+        <Field label={exception ? 'Giá thấp nhất được phép (gồm VAT)' : 'Giá sàn (gồm VAT)'} required error={errors.amount}>
+          <Input inputMode="numeric" value={f.amount} onChange={e => { const v = e.target.value; setF(x => ({ ...x, amount: v })); }} /></Field>
+        <Field label={exception ? 'Lý do ngoại lệ' : 'Căn cứ'} required error={errors.basis}>
+          <Textarea value={f.basis} maxLength={1000} onChange={e => { const v = e.target.value; setF(x => ({ ...x, basis: v })); }} /></Field>
+        <Field label="Kịch bản giá tham chiếu" error={errors.scenarioId}>
+          <Select value={f.scenarioId} onChange={e => { const v = e.target.value; setF(x => ({ ...x, scenarioId: v })); }}>
+            <option value="">— Không —</option>
+            {scenarios.map(s => <option key={s.id} value={s.id}>{s.scenarioName} · {fmtMoney(s.figures.bidPrice)}</option>)}
+          </Select></Field>
+      </div>}
+    </FormDialog>
+  );
+}
+
+function FloorRow({ r, o, onChanged }: { r: BidFloorDto; o: BidFloorOverview; onChanged: (o: BidFloorOverview) => void }) {
+  const [rejecting, setRejecting] = useState(false);
+  const [note, setNote] = useState('');
+  const st = floorStatus[r.status];
+  const mine = r.requestedBy === o.userId;
+  const act = async (fn: () => Promise<BidFloorOverview>, msg: string) => {
+    try { onChanged(await fn()); toast.success(msg); } catch (e) { toast.error(errMsg(e)); }
+  };
+  return (
+    <li className="space-y-1 px-4 py-3 text-sm" data-testid={`bid-floor-${r.id}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-semibold tabular-nums">{r.kind === 'EXCEPTION' ? 'Ngoại lệ: ' : ''}{fmtMoney(r.amount)}</span>
+        <Badge tone={st.tone}>{st.label}</Badge>
+      </div>
+      <p className="text-ink-muted">{r.basis}</p>
+      <p className="text-xs text-ink-muted">
+        Đề xuất: {r.requestedByName ?? '—'} · {fmtDateTime(r.requestedAt)}{r.scenarioName ? ` · kịch bản ${r.scenarioName}` : ''}
+        {r.decidedAt && <> · {r.status === 'REJECTED' ? 'Từ chối' : 'Duyệt'}: {r.decidedByName ?? '—'} · {fmtDateTime(r.decidedAt)}</>}
+        {r.decisionNote && <> · “{r.decisionNote}”</>}
+      </p>
+      {r.status === 'PENDING' && <div className="flex flex-wrap gap-2 pt-1">
+        {o.canApprove && !mine && <>
+          <Button size="sm" icon={<Check className="h-4 w-4" />} onClick={() => act(() => tenderIntelApi.approveFloor(r.id, null, r.rowVersion), 'Đã duyệt.')}>Duyệt</Button>
+          <Button size="sm" variant="secondary" icon={<X className="h-4 w-4" />} onClick={() => { setNote(''); setRejecting(true); }}>Từ chối</Button>
+        </>}
+        {o.canApprove && mine && <span className="text-xs text-ink-muted">Bạn là người đề xuất – người khác phải duyệt.</span>}
+        {mine && <Button size="sm" variant="ghost" onClick={() => act(() => tenderIntelApi.cancelFloor(r.id, r.rowVersion), 'Đã hủy đề xuất.')}>Hủy đề xuất</Button>}
+      </div>}
+      <Modal open={rejecting} onClose={() => setRejecting(false)} title="Từ chối đề xuất" size="sm"
+        footer={<><Button variant="secondary" onClick={() => setRejecting(false)}>Hủy bỏ</Button>
+          <Button disabled={!note.trim()} onClick={async () => { await act(() => tenderIntelApi.rejectFloor(r.id, note.trim(), r.rowVersion), 'Đã từ chối.'); setRejecting(false); }}>Từ chối</Button></>}>
+        <Field label="Lý do" required><Textarea value={note} maxLength={1000} onChange={e => setNote(e.target.value)} /></Field>
+      </Modal>
+    </li>
+  );
+}
+
+export function BidFloorCard({ tenderId, scenarios, onChanged }: { tenderId: number; scenarios: PricingScenarioDto[]; onChanged: () => void }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['tender-bid-floor', tenderId], queryFn: () => tenderIntelApi.bidFloor(tenderId) });
+  const [asking, setAsking] = useState<'FLOOR' | 'EXCEPTION' | null>(null);
+  const [history, setHistory] = useState(false);
+  if (!q.data) return <Loading q={q} />;
+  const o = q.data;
+  const changed = (n: BidFloorOverview) => { qc.setQueryData(['tender-bid-floor', tenderId], n); onChanged(); };
+  const pendingException = o.exceptions.some(e => e.status === 'PENDING');
+  return (
+    <Card data-testid="bid-floor">
+      <CardHeader title="Giá sàn nội bộ"
+        subtitle="Giá dự thầu thấp nhất công ty chấp nhận (gồm VAT). Giá trình duyệt thấp hơn giá sàn bị chặn, trừ khi có ngoại lệ được duyệt. Người đề xuất không tự duyệt."
+        actions={o.canRequest && <div className="flex flex-wrap gap-2">
+          {!o.pending && <Button size="sm" variant={o.current ? 'secondary' : 'primary'} onClick={() => setAsking('FLOOR')}>{o.current ? 'Đề xuất giá sàn mới' : 'Đề xuất giá sàn'}</Button>}
+          {o.current && !pendingException && <Button size="sm" variant="secondary" onClick={() => setAsking('EXCEPTION')}>Đề nghị ngoại lệ</Button>}
+        </div>} />
+      <CardBody className="grid gap-3 text-sm sm:grid-cols-2">
+        <div><p className="text-xs text-ink-muted">Giá sàn đang áp dụng</p><p className="font-semibold tabular-nums">{o.current ? fmtMoney(o.current.amount) : 'Chưa có'}</p></div>
+        <div><p className="text-xs text-ink-muted">Giá thấp nhất được trình</p><p className="font-semibold tabular-nums">{o.lowestAllowed != null ? fmtMoney(o.lowestAllowed) : 'Không giới hạn'}</p></div>
+      </CardBody>
+      {(o.current || o.pending || o.exceptions.length > 0) && (
+        <ul className="divide-y divide-line border-t border-line">
+          {o.pending && <FloorRow r={o.pending} o={o} onChanged={changed} />}
+          {o.current && <FloorRow r={o.current} o={o} onChanged={changed} />}
+          {o.exceptions.map(e => <FloorRow key={e.id} r={e} o={o} onChanged={changed} />)}
+        </ul>)}
+      {o.history.length > 0 && <>
+        <div className="border-t border-line px-4 py-2"><Button size="sm" variant="ghost" aria-expanded={history} onClick={() => setHistory(x => !x)}>{history ? 'Ẩn lịch sử' : `Lịch sử (${o.history.length})`}</Button></div>
+        {history && <ul className="divide-y divide-line border-t border-line">{o.history.map(h => <FloorRow key={h.id} r={h} o={o} onChanged={changed} />)}</ul>}
+      </>}
+      <FloorRequestDialog tenderId={tenderId} kind={asking ?? 'FLOOR'} floor={o.current?.amount ?? null} scenarios={scenarios} open={!!asking}
+        onClose={() => setAsking(null)} onDone={changed} />
     </Card>
   );
 }
@@ -693,6 +815,7 @@ export function PricingTab({ tenderId, preparing, onProposed }: { tenderId: numb
           {d.notes.length > 0 && <ul className="list-disc space-y-1 pl-5 text-xs text-ink-muted sm:col-span-3">{d.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
         </CardBody>
       </Card>
+      <BidFloorCard tenderId={tenderId} scenarios={active} onChanged={reload} />
       {active.length === 0 ? <EmptyState title="Chưa có kịch bản giá" description={d.estimates.length ? 'Tạo kịch bản từ dự toán của gói thầu.' : 'Lập BOQ và dự toán cho gói thầu trước, hoặc nhập chi phí tay.'} />
         : <div className="grid gap-4 xl:grid-cols-2">{active.map(card)}</div>}
       {d.competitors.length > 0 && (
@@ -709,7 +832,7 @@ export function PricingTab({ tenderId, preparing, onProposed }: { tenderId: numb
         </Card>)}
       <ScenarioDialog tenderId={tenderId} data={d} scenario={editing} open={creating || !!editing} onClose={() => { setCreating(false); setEditing(null); }} onDone={reload} />
       <ConfirmDialog open={!!proposing} onClose={() => setProposing(null)} title="Trình giá theo kịch bản" confirmLabel="Trình phê duyệt"
-        message={proposing ? `Trình giá ${fmtMoney(proposing.figures.bidPrice)} theo kịch bản “${proposing.scenarioName}”. Giá chỉ có hiệu lực sau khi được phê duyệt; hệ thống không tự nộp hồ sơ.` : ''}
+        message={proposing ? `Trình giá ${fmtMoney(proposing.figures.bidPrice)} theo kịch bản “${proposing.scenarioName}”${proposing.commercialDiscountPct > 0 ? ` (đã gồm chiết khấu thương mại ${fmtNumber(proposing.commercialDiscountPct)}%)` : ''}. Giá chỉ có hiệu lực sau khi được phê duyệt; hệ thống không tự nộp hồ sơ.` : ''}
         onConfirm={async () => {
           await tenderIntelApi.proposePrice(proposing!.id, 0, null);
           toast.success('Đã trình giá – chờ phê duyệt.'); reload(); onProposed();

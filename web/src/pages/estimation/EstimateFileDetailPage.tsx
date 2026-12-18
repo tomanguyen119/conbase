@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, ArchiveRestore, Copy, Edit3, FileInput, GitCompare, Layers, Plus, Table2 } from 'lucide-react';
+import { Archive, ArchiveRestore, Copy, Edit3, FileInput, GitCompare, Layers, Plus, Table2, TrendingUp } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardHeader, ErrorState, Field, Modal, PageLoader, Select, Textarea, toast } from '../../design-system';
 import { PageHeader } from '../../components/PageHeader';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -109,6 +109,8 @@ export default function EstimateFileDetailPage() {
                     <td className="whitespace-nowrap px-3 py-2 text-right">
                       <Button size="sm" variant={v.status === 'DRAFT' ? 'primary' : 'secondary'} icon={<Table2 className="h-4 w-4" />} onClick={() => nav(`/boqs/${v.boqId}/sheet`)}>
                         {v.status === 'DRAFT' && canManage ? 'Lập dự toán' : 'Xem bảng'}</Button>
+                      {f.fileType === 'INTERNAL' && <Button size="sm" variant="ghost" className="ml-1" icon={<TrendingUp className="h-4 w-4" />}
+                        onClick={() => nav(`/boqs/${v.boqId}/contract-margin`)}>Lãi kế hoạch</Button>}
                       {canManage && active && (v.status === 'APPROVED' || v.status === 'LOCKED') && v === versions[0] &&
                         <Button size="sm" variant="ghost" className="ml-1" icon={<Copy className="h-4 w-4" />} onClick={() => setNewVersion(v)}>Phiên bản mới</Button>}
                     </td>

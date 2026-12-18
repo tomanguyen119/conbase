@@ -67,10 +67,11 @@ public sealed record TenderFactsRow(int SameInvestorProjects, int ActiveProjects
 public sealed record PricingLineDto(string Component, decimal Amount, string Basis, string? Note);
 public sealed record PricingScenarioDto(long Id, string ScenarioName, string ScenarioType, long? EstimateId, string? EstimateNo, decimal CompanyOverheadPct,
     decimal ContingencyPct, decimal InsurancePct, decimal ProfitPct, decimal VatPct, PricingFigures Figures, IReadOnlyList<PricingLineDto> Lines,
-    IReadOnlyList<SensitivityPoint> Sensitivity, decimal? VsPackageValuePct, string Status, string? Note, DateTime CreatedAt, string? CreatedByName, string RowVersion);
+    IReadOnlyList<SensitivityPoint> Sensitivity, decimal? VsPackageValuePct, string Status, string? Note, DateTime CreatedAt, string? CreatedByName, string RowVersion,
+    decimal CommercialDiscountPct = 0, bool BelowFloor = false, bool FloorExceptionCovers = false);
 public sealed record PricingScenarioRow(long Id, long TenantId, long TenderPackageId, string ScenarioName, string ScenarioType, long? EstimateId, string? EstimateNo,
     decimal CompanyOverheadPct, decimal ContingencyPct, decimal InsurancePct, decimal ProfitPct, decimal VatPct, string Status, string? Note, DateTime CreatedAt,
-    string? CreatedByName, byte[] RowVersion);
+    string? CreatedByName, byte[] RowVersion, decimal CommercialDiscountPct);
 public sealed record PricingLineRow(long ScenarioId, string Component, decimal Amount, string Basis, string? Note);
 public sealed record TenderEstimateRef(long Id, string EstimateNo, string Status, decimal DirectCost, decimal TotalAmount, int Lines);
 public sealed record CompetitorPrice(string CompetitorName, decimal? BidPrice, int? Rank, bool IsWinner);
@@ -78,9 +79,10 @@ public sealed record TenderPricingDto(long TenderPackageId, decimal EstimatedVal
     IReadOnlyList<TenderEstimateRef> Estimates, IReadOnlyList<PricingScenarioDto> Scenarios, IReadOnlyList<CompetitorPrice> Competitors, IReadOnlyList<string> Notes);
 public sealed record PricingLineInput(string? Component, decimal Amount, string? Note);
 public sealed record PricingScenarioInput(string? ScenarioName, string? ScenarioType, long? EstimateId, IReadOnlyList<PricingLineInput>? Lines,
-    decimal CompanyOverheadPct, decimal ContingencyPct, decimal InsurancePct, decimal ProfitPct, decimal VatPct, string? Note, string? RowVersion = null);
+    decimal CompanyOverheadPct, decimal ContingencyPct, decimal InsurancePct, decimal ProfitPct, decimal VatPct, string? Note, string? RowVersion = null,
+    decimal CommercialDiscountPct = 0);
 public sealed record NewPricingScenario(string ScenarioName, string ScenarioType, long? EstimateId, decimal CompanyOverheadPct, decimal ContingencyPct,
-    decimal InsurancePct, decimal ProfitPct, decimal VatPct, PricingFigures Figures, string? Note);
+    decimal InsurancePct, decimal ProfitPct, decimal VatPct, PricingFigures Figures, string? Note, decimal CommercialDiscountPct = 0);
 
 // BOQ
 public sealed record BoqIssue(long ItemId, string ItemNo, string Code, string Severity, string Message);
@@ -624,7 +626,7 @@ public sealed class BidDecisionService(ITenderIntelRepository repo, TenderIntelA
         result["SCHEDULE"] = (null, (dur is null ? "Chưa có yêu cầu thời gian thực hiện đã xác nhận. " : $"Thời gian thực hiện yêu cầu: {dur.Value:0.#} {UnitVi(dur.Unit)}. ")
             + (days is null ? "Chưa có hạn nộp hồ sơ." : days < 0 ? "Đã quá hạn nộp hồ sơ." : $"Còn {days} ngày đến hạn nộp hồ sơ."));
         var bond = reqs.FirstOrDefault(r => r.Category == "PERFORMANCE_BOND" && r.Value is not null);
-        result["FINANCE"] = (null, $"Bảo lãnh dự thầu: {p.BidSecurityAmount:N0} đ." + (bond is null ? "" : $" Bảo lãnh thực hiện: {bond.Value:0.##} {UnitVi(bond.Unit)}."));
+        result["FINANCE"] = (null, $"Bảo lãnh dự thầu: {BidFloorRules.Vnd(p.BidSecurityAmount)} đ." + (bond is null ? "" : $" Bảo lãnh thực hiện: {bond.Value:0.##} {UnitVi(bond.Unit)}."));
         var penalties = reqs.Where(r => r.Category is "PENALTY" or "WARRANTY" or "PAYMENT").ToList();
         result["CONTRACT_RISK"] = (null, penalties.Count == 0 ? "Chưa có yêu cầu về phạt, bảo hành, thanh toán đã xác nhận."
             : string.Join("; ", penalties.Take(4).Select(r => r.Title + (r.Value is { } v ? $" ({v:0.##} {UnitVi(r.Unit)})" : ""))) + ".");
@@ -633,7 +635,7 @@ public sealed class BidDecisionService(ITenderIntelRepository repo, TenderIntelA
             var sc = (await repo.ScenariosAsync(p.Id)).Where(s => s.Status == "ACTIVE").ToList();
             var lines = await repo.LinesAsync(sc.Select(s => s.Id).ToList());
             var best = sc.Select(s => (s, Fig: Pricing.Compute(lines.Where(l => l.ScenarioId == s.Id).ToDictionary(l => l.Component, l => l.Amount),
-                s.CompanyOverheadPct, s.ContingencyPct, s.InsurancePct, s.ProfitPct, s.VatPct))).OrderBy(x => x.s.ScenarioType == "TARGET" ? 0 : 1).FirstOrDefault();
+                s.CompanyOverheadPct, s.ContingencyPct, s.InsurancePct, s.ProfitPct, s.VatPct, s.CommercialDiscountPct))).OrderBy(x => x.s.ScenarioType == "TARGET" ? 0 : 1).FirstOrDefault();
             result["MARGIN"] = best.s is null ? (null, "Chưa có kịch bản giá dự thầu.")
                 : (BidScoring.SuggestFromMargin(best.Fig.MarginPct), $"Kịch bản “{best.s.ScenarioName}”: biên lợi nhuận {best.Fig.MarginPct:0.##}% trên giá chưa VAT.");
         }
@@ -649,20 +651,21 @@ public sealed class BidDecisionService(ITenderIntelRepository repo, TenderIntelA
 
 // ====================================================================== pricing scenarios
 public sealed class TenderPricingService(ITenderIntelRepository repo, TenderIntelAccess access, TenderService tenders, ICurrentUser me, IDbSession db,
-    IAuditService audit)
+    IAuditService audit, IBidFloorRepository floors)
 {
     private static readonly string[] EstimateElements = ["MATERIAL", "LABOR", "EQUIPMENT", "SUBCONTRACT", "OTHER"];
 
-    private static PricingScenarioDto Dto(PricingScenarioRow s, IEnumerable<PricingLineRow> lines, decimal estimatedValue)
+    private static PricingScenarioDto Dto(PricingScenarioRow s, IEnumerable<PricingLineRow> lines, decimal estimatedValue, BidFloorCheck floor)
     {
         var ls = lines.Where(l => l.ScenarioId == s.Id).OrderBy(l => Array.IndexOf(V.Components, l.Component)).ToList();
         var comps = ls.ToDictionary(l => l.Component, l => l.Amount);
-        var fig = Pricing.Compute(comps, s.CompanyOverheadPct, s.ContingencyPct, s.InsurancePct, s.ProfitPct, s.VatPct);
+        var fig = Pricing.Compute(comps, s.CompanyOverheadPct, s.ContingencyPct, s.InsurancePct, s.ProfitPct, s.VatPct, s.CommercialDiscountPct);
+        var (below, covered) = BidFloorRules.Evaluate(fig.BidPrice, floor);
         return new PricingScenarioDto(s.Id, s.ScenarioName, s.ScenarioType, s.EstimateId, s.EstimateNo, s.CompanyOverheadPct, s.ContingencyPct, s.InsurancePct,
             s.ProfitPct, s.VatPct, fig, ls.Select(l => new PricingLineDto(l.Component, l.Amount, l.Basis, l.Note)).ToList(),
             Pricing.Sensitivity(comps, s.CompanyOverheadPct, s.ContingencyPct, s.InsurancePct, fig.PriceExclVat),
             estimatedValue > 0 ? Math.Round((fig.BidPrice - estimatedValue) / estimatedValue * 100m, 2) : null, s.Status, s.Note, s.CreatedAt, s.CreatedByName,
-            Convert.ToBase64String(s.RowVersion));
+            Convert.ToBase64String(s.RowVersion), s.CommercialDiscountPct, below, covered);
     }
 
     public async Task<TenderPricingDto> GetAsync(long packageId)
@@ -675,8 +678,10 @@ public sealed class TenderPricingService(ITenderIntelRepository repo, TenderInte
             "Kịch bản giá chỉ để phân tích – giá dự thầu chính thức vẫn phải trình duyệt (Lần trình giá) và người có thẩm quyền nộp hồ sơ.",
         };
         if (p.EstimatedValue <= 0) notes.Add("Gói thầu chưa có giá gói thầu – không so sánh được chênh lệch.");
+        var floor = await floors.CheckAsync(me.TenantId, p.Id);
+        if (floor.Floor is { } f) notes.Add($"Giá sàn nội bộ đang áp dụng: {BidFloorRules.Vnd(f)} (gồm VAT). Giá thấp hơn sàn chỉ trình được khi có ngoại lệ được duyệt.");
         return new TenderPricingDto(p.Id, p.EstimatedValue, p.PlannedBudget, p.BidPrice, await repo.EstimatesAsync(me.TenantId, p.Id),
-            sc.Select(s => Dto(s, lines, p.EstimatedValue)).ToList(), await repo.CompetitorsAsync(p.Id), notes);
+            sc.Select(s => Dto(s, lines, p.EstimatedValue, floor)).ToList(), await repo.CompetitorsAsync(p.Id), notes);
     }
 
     private async Task<(NewPricingScenario Scenario, List<PricingLineDto> Lines)> ValidateAsync(TiPackage p, PricingScenarioInput i, long? id)
@@ -687,6 +692,7 @@ public sealed class TenderPricingService(ITenderIntelRepository repo, TenderInte
         foreach (var (v, f) in new[] { (i.CompanyOverheadPct, "companyOverheadPct"), (i.ContingencyPct, "contingencyPct"), (i.InsurancePct, "insurancePct"), (i.VatPct, "vatPct") })
             if (v is < 0 or > 100) throw ValidationException.For(f, "Tỷ lệ từ 0 đến 100%.");
         if (i.ProfitPct is < -50 or > 100) throw ValidationException.For("profitPct", "Tỷ lệ lợi nhuận từ -50 đến 100%.");
+        if (i.CommercialDiscountPct is < 0 or > 50) throw ValidationException.For("commercialDiscountPct", "Chiết giảm thương mại từ 0 đến 50%.");
         var lines = new List<PricingLineDto>();
         if (i.EstimateId is { } eid)
         {
@@ -711,9 +717,9 @@ public sealed class TenderPricingService(ITenderIntelRepository repo, TenderInte
         }
         if (lines.Sum(l => l.Amount) <= 0) throw ValidationException.For("lines", "Cần ít nhất một khoản chi phí (chọn dự toán hoặc nhập tay).");
         var comps = lines.ToDictionary(l => l.Component, l => l.Amount);
-        var fig = Pricing.Compute(comps, i.CompanyOverheadPct, i.ContingencyPct, i.InsurancePct, i.ProfitPct, i.VatPct);
+        var fig = Pricing.Compute(comps, i.CompanyOverheadPct, i.ContingencyPct, i.InsurancePct, i.ProfitPct, i.VatPct, i.CommercialDiscountPct);
         return (new NewPricingScenario(name, i.ScenarioType, i.EstimateId, i.CompanyOverheadPct, i.ContingencyPct, i.InsurancePct, i.ProfitPct, i.VatPct, fig,
-            AdminService.Optional(i.Note, "note", 1000)), lines);
+            AdminService.Optional(i.Note, "note", 1000), i.CommercialDiscountPct), lines);
     }
 
     public async Task<PricingScenarioDto> CreateAsync(long packageId, PricingScenarioInput input)
@@ -734,7 +740,7 @@ public sealed class TenderPricingService(ITenderIntelRepository repo, TenderInte
     private async Task<PricingScenarioDto> OneAsync(long id, TiPackage p)
     {
         var s = (await repo.ScenarioAsync(me.TenantId, id))!;
-        return Dto(s, await repo.LinesAsync([id]), p.EstimatedValue);
+        return Dto(s, await repo.LinesAsync([id]), p.EstimatedValue, await floors.CheckAsync(me.TenantId, p.Id));
     }
 
     private async Task<(PricingScenarioRow Row, TiPackage Package)> ScenarioForAsync(long id)
@@ -769,12 +775,20 @@ public sealed class TenderPricingService(ITenderIntelRepository repo, TenderInte
         var (row, p) = await ScenarioForAsync(id);
         if (row.Status != "ACTIVE") throw new BusinessRuleException("INVALID_STATUS", "Kịch bản đã lưu trữ.");
         var dto = await OneAsync(id, p);
+        // V079: a discount already in the scenario is the discount of the proposal (never applied twice)
+        var discount = input.DiscountPct;
+        if (row.CommercialDiscountPct > 0)
+        {
+            if (discount != 0 && discount != row.CommercialDiscountPct)
+                throw ValidationException.For("discountPct", $"Kịch bản đã tính chiết giảm {row.CommercialDiscountPct:0.##}% trong giá – không nhập chiết giảm khác.");
+            discount = row.CommercialDiscountPct;
+        }
         var estimate = row.EstimateId is { } eid ? (await repo.EstimatesAsync(me.TenantId, p.Id)).FirstOrDefault(e => e.Id == eid) : null;
-        var reason = $"Theo kịch bản giá “{row.ScenarioName}” ({row.ScenarioType}): giá vốn {dto.Figures.TotalCost:N0}, lợi nhuận {row.ProfitPct:0.##}%."
+        var reason = $"Theo kịch bản giá “{row.ScenarioName}” ({row.ScenarioType}): giá vốn {BidFloorRules.Vnd(dto.Figures.TotalCost)}, lợi nhuận {row.ProfitPct:0.##}%."
             + (string.IsNullOrWhiteSpace(input.Reason) ? "" : " " + input.Reason.Trim());
         var result = await tenders.SubmitPriceAsync(p.Id, new PriceRevisionInput(estimate?.Status == "APPROVED" ? estimate.Id : null, dto.Figures.BidPrice,
-            input.DiscountPct, reason.Length > 2000 ? reason[..2000] : reason));
-        await audit.WriteAsync("PROPOSE_PRICE", "tnd.PricingScenario", id, null, new { packageId = p.Id, dto.Figures.BidPrice, input.DiscountPct });
+            discount, reason.Length > 2000 ? reason[..2000] : reason));
+        await audit.WriteAsync("PROPOSE_PRICE", "tnd.PricingScenario", id, null, new { packageId = p.Id, dto.Figures.BidPrice, DiscountPct = discount });
         return result;
     }
 

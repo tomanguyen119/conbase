@@ -67,7 +67,7 @@ public sealed class BoqIntelService(ITenderIntelRepository repo, EstimateService
         }
         foreach (var h in hints.Where(h => h.DeviationPct is { } d && Math.Abs(d) >= DeviationWarnPct))
             issues.Add(new BoqIssue(h.ItemId, h.ItemNo, "PRICE_DEVIATION", "WARNING",
-                $"Đơn giá lệch {h.DeviationPct:+0.#;-0.#}% so với trung vị lịch sử ({h.Median:N0}) – kiểm tra lại."));
+                $"Đơn giá lệch {h.DeviationPct:+0.#;-0.#}% so với trung vị lịch sử ({BidFloorRules.Vnd(h.Median ?? 0)}) – kiểm tra lại."));
 
         var notes = new List<string> { "Gợi ý đơn vị và giá lịch sử chỉ để tham khảo – hệ thống không tự áp dụng; sửa dòng BOQ nếu đồng ý." };
         if (hints.Count == 0) notes.Add("Chưa có dữ liệu giá lịch sử phù hợp (gắn vật tư/mã chi phí cho dòng BOQ để đối chiếu).");

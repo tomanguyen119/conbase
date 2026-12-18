@@ -225,7 +225,8 @@ public static class BidScoring
 
 // ---- pricing ------------------------------------------------------------------------------------------------------------------------
 public sealed record PricingFigures(decimal CostBase, decimal CompanyOverhead, decimal Contingency, decimal Insurance, decimal TotalCost, decimal Profit,
-    decimal PriceExclVat, decimal Vat, decimal BidPrice, decimal? MarginPct, decimal BreakEvenPriceExclVat);
+    decimal PriceExclVat, decimal Vat, decimal BidPrice, decimal? MarginPct, decimal BreakEvenPriceExclVat, decimal DiscountPct = 0, decimal Discount = 0,
+    decimal ListPriceExclVat = 0);
 public sealed record SensitivityPoint(string Driver, decimal ChangePct, decimal TotalCost, decimal Profit, decimal? MarginPct);
 
 /// <summary>
@@ -235,18 +236,25 @@ public sealed record SensitivityPoint(string Driver, decimal ChangePct, decimal 
 /// </summary>
 public static class Pricing
 {
+    /// <summary>
+    /// V079: <paramref name="discountPct"/> is the commercial discount on the price before VAT (list price = total cost + target profit). Profit and margin
+    /// are what remains after the discount; VAT is on the discounted price. Discount 0 gives the same figures as before V079.
+    /// </summary>
     public static PricingFigures Compute(IReadOnlyDictionary<string, decimal> components, decimal overheadPct, decimal contingencyPct, decimal insurancePct,
-        decimal profitPct, decimal vatPct)
+        decimal profitPct, decimal vatPct, decimal discountPct = 0)
     {
         var cost = components.Values.Sum();
         var oh = R(cost * overheadPct / 100m);
         var cont = R(cost * contingencyPct / 100m);
         var ins = R(cost * insurancePct / 100m);
         var total = cost + oh + cont + ins;
-        var profit = R(total * profitPct / 100m);
-        var price = total + profit;
+        var list = total + R(total * profitPct / 100m);
+        var discount = R(list * discountPct / 100m);
+        var price = list - discount;
+        var profit = price - total;
         var vat = R(price * vatPct / 100m);
-        return new PricingFigures(cost, oh, cont, ins, total, profit, price, vat, price + vat, price == 0 ? null : Math.Round(profit / price * 100m, 2), total);
+        return new PricingFigures(cost, oh, cont, ins, total, profit, price, vat, price + vat, price == 0 ? null : Math.Round(profit / price * 100m, 2), total,
+            discountPct, discount, list);
     }
 
     /// <summary>Profit and margin at the SAME price when one input moves.</summary>

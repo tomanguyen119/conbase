@@ -126,10 +126,13 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
         var n = await ExecAsync("""
             INSERT est.BoqItem(TenantId, BoqId, ParentItemId, ItemNo, ItemType, Description, Specification, UomId, Quantity, UnitPrice, MaterialId, WbsItemId,
                 CostCodeId, SourceItemId, SortOrder, CreatedBy, WorkCode, QuantitySource, Note, PriceSource, NormId, MaterialCost, LaborCost, EquipmentCost,
-                CoefMaterial, CoefLabor, CoefEquipment)
+                CoefMaterial, CoefLabor, CoefEquipment, ContractItemId)
             SELECT @tenantId, @toBoqId, NULL, ItemNo, ItemType, Description, Specification, UomId, Quantity, UnitPrice, MaterialId, WbsItemId, CostCodeId, Id, SortOrder, @userId,
-                WorkCode, QuantitySource, Note, PriceSource, NormId, MaterialCost, LaborCost, EquipmentCost, CoefMaterial, CoefLabor, CoefEquipment
-            FROM est.BoqItem WHERE BoqId = @fromBoqId
+                WorkCode, QuantitySource, Note, PriceSource, NormId, MaterialCost, LaborCost, EquipmentCost, CoefMaterial, CoefLabor, CoefEquipment, ContractItemId
+            FROM est.BoqItem WHERE BoqId = @fromBoqId;
+            -- V079: an internal estimate keeps its contract version and target cost in its next versions / copied variants
+            UPDATE t SET ContractBoqId = COALESCE(t.ContractBoqId, f.ContractBoqId), TargetCost = COALESCE(t.TargetCost, f.TargetCost)
+            FROM est.Boq t JOIN est.Boq f ON f.Id = @fromBoqId WHERE t.Id = @toBoqId;
             """, new { tenantId, fromBoqId, toBoqId, userId });
         await ExecAsync("""
             INSERT est.TakeoffLine(TenantId, BoqItemId, SortOrder, Description, Formula, D1, D2, D3, [Count], Result, IsDeduction, Floor, Zone, SubZone, ComponentType,

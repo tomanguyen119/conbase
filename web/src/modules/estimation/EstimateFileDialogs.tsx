@@ -123,6 +123,8 @@ export function EstimateFileDialog({ open, onClose, file, projectId, tenderPacka
 /** New variant (phương án) – empty or copied from a version of this dossier (lines and takeoff are copied; the copy is independent). */
 export function VariantDialog({ open, onClose, file }: { open: boolean; onClose: () => void; file: EstimateFileDetail }) {
   const qc = useQueryClient();
+  const internal = file.fileType === 'INTERNAL';
+  const sources = useQuery({ queryKey: ['estimate-contract-sources', file.id], queryFn: () => estimateFileApi.contractSources(file.id), enabled: open && internal });
   const [f, setF] = useState({ code: '', name: '', from: '' });
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -136,7 +138,11 @@ export function VariantDialog({ open, onClose, file }: { open: boolean; onClose:
   const save = async () => {
     setBusy(true); setErrs({});
     try {
-      const r = await estimateFileApi.addVariant(file.id, { variantCode: f.code.trim().toUpperCase(), variantName: o(f.name), copyFromBoqId: f.from ? Number(f.from) : null });
+      const contract = f.from.startsWith('c:');
+      const r = await estimateFileApi.addVariant(file.id, {
+        variantCode: f.code.trim().toUpperCase(), variantName: o(f.name),
+        copyFromBoqId: f.from && !contract ? Number(f.from) : null, fromContractBoqId: contract ? Number(f.from.slice(2)) : null,
+      });
       qc.setQueryData(['estimate-file', file.id], r); qc.invalidateQueries({ queryKey: ['estimate-files'] });
       toast.success(`Đã tạo phương án ${f.code.toUpperCase()}.`); onClose();
     } catch (e) { if (e instanceof HttpError) setErrs({ ...e.fieldErrors, _: e.message }); else toast.error(e); } finally { setBusy(false); }
@@ -148,9 +154,18 @@ export function VariantDialog({ open, onClose, file }: { open: boolean; onClose:
       <div className="grid gap-4 sm:grid-cols-3">
         <Field label="Mã phương án" required error={errs.variantCode} hint="Chữ in hoa, số, - hoặc _ (tối đa 10)"><Input value={f.code} maxLength={10} onChange={e => setF({ ...f, code: e.target.value.toUpperCase() })} /></Field>
         <Field label="Tên phương án" className="sm:col-span-2" error={errs.variantName}><Input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></Field>
-        <Field label="Sao chép từ" className="sm:col-span-3" error={errs.copyFromBoqId} hint="Sao chép toàn bộ dòng và diễn giải khối lượng; sửa phương án mới không ảnh hưởng bản gốc.">
+        <Field label="Sao chép từ" className="sm:col-span-3" error={errs.copyFromBoqId ?? errs.fromContractBoqId}
+          hint={f.from.startsWith('c:')
+            ? 'Lập dự toán nội bộ từ dự toán hợp đồng: sao chép dòng, diễn giải, phân tích đơn giá và ghi nhớ dòng hợp đồng gốc để tính lãi kế hoạch. Dự toán hợp đồng không bị thay đổi.'
+            : 'Sao chép toàn bộ dòng và diễn giải khối lượng; sửa phương án mới không ảnh hưởng bản gốc.'}>
           <Select value={f.from} onChange={e => setF({ ...f, from: e.target.value })}><option value="">— Phương án trống —</option>
-            {file.versions.map(v => <option key={v.boqId} value={v.boqId}>{v.variantCode} v{v.versionNo} · {v.variantName ?? ''} ({boqStatus[v.status]?.label ?? v.status})</option>)}</Select>
+            <optgroup label="Trong hồ sơ này">
+              {file.versions.map(v => <option key={v.boqId} value={v.boqId}>{v.variantCode} v{v.versionNo} · {v.variantName ?? ''} ({boqStatus[v.status]?.label ?? v.status})</option>)}
+            </optgroup>
+            {internal && (sources.data?.length ?? 0) > 0 && <optgroup label="Dự toán hợp đồng cùng dự án">
+              {sources.data!.map(c => <option key={c.boqId} value={`c:${c.boqId}`}>{c.fileNo ?? c.boqNo} v{c.versionNo} · {c.fileName ?? ''} ({boqStatus[c.status]?.label ?? c.status}, {c.items} dòng)</option>)}
+            </optgroup>}
+          </Select>
         </Field>
       </div>
     </Modal>

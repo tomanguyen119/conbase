@@ -161,6 +161,8 @@ public static class DependencyInjection
         services.AddScoped<Conbase.Application.Construction.IFieldIssueRepository, FieldIssueRepository>();
         services.AddScoped<Conbase.Application.Contracts.IContractIntelRepository, ContractIntelRepository>();
         services.AddScoped<Conbase.Application.Tenders.ITenderIntelRepository, TenderIntelRepository>();
+        services.AddScoped<Conbase.Application.Tenders.IBidFloorRepository, BidFloorRepository>();
+        services.AddScoped<Conbase.Application.Estimates.IInternalEstimateRepository, InternalEstimateRepository>();
         services.AddScoped<Conbase.Application.Bim.IBimRepository, BimRepository>();
         services.AddScoped<Conbase.Application.Benchmark.IBenchmarkRepository, BenchmarkRepository>();
         services.AddScoped<Conbase.Application.Carbon.ICarbonRepository, CarbonRepository>();

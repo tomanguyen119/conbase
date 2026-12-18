@@ -70,7 +70,7 @@ public interface ITenderRepository
 
 public sealed class TenderService(ITenderRepository repo, IPartnerRepository partners, ICrmRepository crmRepo, CrmService crm, ICurrentUser me,
     IAuthorizationService authz, IDbSession db, IAuditService audit, INumberingService numbering, WorkflowService workflow, IClock clock, IBusinessEvents events,
-    Projects.ProjectService projects)
+    Projects.ProjectService projects, Tenders.IBidFloorRepository floors)
 {
     private static readonly string[] ContractTypes = ["LUMP_SUM", "UNIT_PRICE", "COST_PLUS", "MIXED"];
 
@@ -169,6 +169,10 @@ public sealed class TenderService(ITenderRepository repo, IPartnerRepository par
             if (e.Status != "APPROVED") throw ValidationException.For("estimateId", "Dự toán chưa được phê duyệt.");
         }
         var clean = input with { Reason = AdminService.Optional(input.Reason, "reason", 2000) };
+        // V079: internal bid floor – below it only with an approved exception covering the price
+        var floor = await floors.CheckAsync(me.TenantId, id);
+        var (below, covered) = Tenders.BidFloorRules.Evaluate(input.BidPrice, floor);
+        if (below && !covered) throw new BusinessRuleException("BID_BELOW_FLOOR", Tenders.BidFloorRules.Message(input.BidPrice, floor.Floor!.Value));
         await db.InTransactionAsync(async () =>
         {
             var no = await repo.NextRevisionNoAsync(id);

@@ -15,7 +15,7 @@ export const P = {
   crm: { view: 'crm.opportunity.view', manage: 'crm.opportunity.manage', activity: 'crm.activity.manage' },
   tnd: {
     view: 'tnd.package.view', manage: 'tnd.package.manage', documentAnalyze: 'tnd.document.analyze', requirementConfirm: 'tnd.requirement.confirm',
-    bidEvaluate: 'tnd.bid.evaluate', bidApprove: 'tnd.bid.approve', criteriaManage: 'tnd.criteria.manage', pricingView: 'tnd.pricing.view', pricingManage: 'tnd.pricing.manage',
+    bidEvaluate: 'tnd.bid.evaluate', bidApprove: 'tnd.bid.approve', criteriaManage: 'tnd.criteria.manage', pricingView: 'tnd.pricing.view', pricingManage: 'tnd.pricing.manage', bidFloorApprove: 'tnd.bidfloor.approve',
   },
   pur: {
     requestView: 'pur.request.view', requestCreate: 'pur.request.create', requestApprove: 'pur.request.approve',

@@ -89,6 +89,8 @@ public static class Permissions
         public const string CriteriaManage = "tnd.criteria.manage";
         public const string PricingView = "tnd.pricing.view";
         public const string PricingManage = "tnd.pricing.manage";
+        /// <summary>Approve / reject the internal bid floor of a package and exceptions to it (V079; four eyes – never the requester).</summary>
+        public const string BidFloorApprove = "tnd.bidfloor.approve";
     }
 
     public static class Estimate

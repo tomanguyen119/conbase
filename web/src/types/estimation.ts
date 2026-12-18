@@ -193,3 +193,21 @@ export interface EstimateExportDto {
   id: number; format: 'XLSX' | 'PDF'; reportCode: EstimateReportCode; fileName: string; fileSha256: string; snapshotHash: string; byteSize: number;
   estimateStatus: string; createdAt: string; createdByName: string | null;
 }
+
+/** V079 – internal estimate made from a contract estimate: margin line by line and against the target cost. */
+export interface ContractSourceDto {
+  boqId: number; boqNo: string; versionNo: number; status: string; fileNo: string | null; fileName: string | null; variantCode: string | null; totalAmount: number;
+  items: number; createdAt: string;
+}
+export interface MarginRow {
+  kind: 'MATCHED' | 'ADDED' | 'MISSING'; itemId: number | null; contractItemId: number | null; itemNo: string; description: string; uomText: string | null;
+  quantity: number | null; unitPrice: number | null; amount: number; contractQuantity: number | null; contractUnitPrice: number | null; contractAmount: number;
+  margin: number; marginPct: number | null; quantityDiffers: boolean;
+}
+export interface MarginSection { sectionNo: string | null; sectionName: string | null; rows: MarginRow[]; contractAmount: number; amount: number; margin: number; marginPct: number | null }
+export interface ContractMargin {
+  boqId: number; boqNo: string; versionNo: number; status: string; contractBoqId: number; contractBoqNo: string | null; contractVersionNo: number | null;
+  contractStatus: string | null; currencyCode: string; contractAmount: number; amount: number; margin: number; marginPct: number | null; targetCost: number | null;
+  targetGap: number | null; marginAtTarget: number | null; marginPctAtTarget: number | null; matched: number; added: number; missing: number;
+  sections: MarginSection[]; notes: string[];
+}

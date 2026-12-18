@@ -86,6 +86,7 @@ const EstimateSheetPage = lazy(() => import('./pages/estimation/EstimateSheetPag
 const BoqComparePage = lazy(() => import('./pages/estimation/BoqComparePage'));
 const CalcTemplateListPage = lazy(() => import('./pages/estimation/CalcTemplatePages').then(m => ({ default: m.CalcTemplateListPage })));
 const EstimateReportPage = lazy(() => import('./pages/estimation/EstimateReportPage'));
+const ContractMarginPage = lazy(() => import('./pages/estimation/ContractMarginPage'));
 const CalcTemplateDetailPage = lazy(() => import('./pages/estimation/CalcTemplatePages').then(m => ({ default: m.CalcTemplateDetailPage })));
 const LegalDocsPage = lazy(() => import('./pages/estimation/library/LegalDocsPage'));
 const EstResourcesPage = lazy(() => import('./pages/estimation/library/ResourcesPage'));
@@ -416,6 +417,7 @@ const router = createBrowserRouter([
         { path: 'boqs', element: S(<Gate perm={P.est.boqView}><BoqListPage /></Gate>) },
         { path: 'boqs/:id', element: S(<Gate perm={P.est.boqView}><BoqDetailPage /></Gate>) },
         { path: 'boqs/:id/sheet', element: S(<Gate perm={P.est.boqView}><EstimateSheetPage /></Gate>) },
+        { path: 'boqs/:id/contract-margin', element: S(<Gate perm={P.est.boqView}><ContractMarginPage /></Gate>) },
         { path: 'boqs/:id/compare/:otherId', element: S(<Gate perm={P.est.boqView}><BoqComparePage /></Gate>) },
         { path: 'estimate-files', element: S(<Gate perm={P.est.boqView}><EstimateFileListPage /></Gate>) },
         { path: 'estimate-files/settings', element: S(<Gate perm={P.est.configManage}><EstimateTypesPage /></Gate>) },

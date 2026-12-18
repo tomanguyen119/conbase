@@ -40,7 +40,12 @@ public sealed record EstimateFileInput(string FileName, string FileType, long? P
     string? WorkType = null, string? WorkGrade = null, string? PreparedBy = null, string? CheckedBy = null, long? ApproverUserId = null,
     DateOnly? PreparedDate = null, string? Description = null, int? QuantityDecimals = null, string? FirstVariantName = null, string? RowVersion = null);
 
-public sealed record EstimateVariantInput(string VariantCode, string? VariantName, long? CopyFromBoqId = null, int? QuantityDecimals = null);
+/// <summary>
+/// <c>CopyFromBoqId</c>: a version of the same dossier. <c>FromContractBoqId</c> (INTERNAL dossiers only, V079): a contract estimate version of the same
+/// project – lines, analysis and takeoff are copied, each line keeps the contract line it came from, the contract estimate is not changed.
+/// </summary>
+public sealed record EstimateVariantInput(string VariantCode, string? VariantName, long? CopyFromBoqId = null, int? QuantityDecimals = null,
+    long? FromContractBoqId = null);
 
 /// <summary>Brings an existing BOQ chain (all versions of one BOQ number, made before estimate dossiers existed) into a dossier as one variant.</summary>
 public sealed record EstimateAttachInput(long BoqId, string VariantCode, string? VariantName);
@@ -75,7 +80,7 @@ public interface IEstimateFileRepository
 /// View: est.boq.view; create / edit / variants: est.boq.manage; type settings: est.config.manage. Always within the project scope or tender access.
 /// </summary>
 public sealed class EstimateFileService(IEstimateFileRepository repo, IEstimateRepository boqs, EstimateService estimates, ICurrentUser me,
-    IAuthorizationService authz, IDbSession db, IAuditService audit, INumberingService numbering)
+    IAuthorizationService authz, IDbSession db, IAuditService audit, INumberingService numbering, IInternalEstimateRepository internals)
 {
     /// <summary>Dossier type → BOQ type, default label, enabled by default (decision 1 of docs/19 §11: INVESTMENT off).</summary>
     public static readonly IReadOnlyDictionary<string, (string BoqType, string Name, bool Enabled)> Types = new Dictionary<string, (string, string, bool)>
@@ -206,11 +211,24 @@ public sealed class EstimateFileService(IEstimateFileRepository repo, IEstimateR
         if (await repo.VariantTakenAsync(id, code)) throw ValidationException.For("variantCode", $"Phương án {code} đã có trong hồ sơ.");
         var decimals = input.QuantityDecimals ?? 3;
         BoqHead? source = null;
+        var fromContract = false;
+        if (input.CopyFromBoqId is not null && input.FromContractBoqId is not null)
+            throw ValidationException.For("fromContractBoqId", "Chọn sao chép từ phương án của hồ sơ hoặc từ dự toán hợp đồng, không chọn cả hai.");
         if (input.CopyFromBoqId is { } fromId)
         {
             source = await estimates.ViewableAsync(fromId);
             if (source.EstimateFileId != id) throw ValidationException.For("copyFromBoqId", "Chỉ sao chép từ một phiên bản của chính hồ sơ này.");
             decimals = input.QuantityDecimals ?? source.QuantityDecimals;
+        }
+        if (input.FromContractBoqId is { } contractId)
+        {
+            if (head.FileType != "INTERNAL") throw ValidationException.For("fromContractBoqId", "Chỉ dự toán thi công nội bộ lập từ dự toán hợp đồng.");
+            source = await estimates.ViewableAsync(contractId);
+            if (source.BoqType != "CONTRACT") throw ValidationException.For("fromContractBoqId", "BOQ chọn không phải dự toán hợp đồng.");
+            if (source.ProjectId != head.ProjectId) throw ValidationException.For("fromContractBoqId", "Dự toán hợp đồng phải cùng dự án với hồ sơ.");
+            if (source.CurrencyId != head.CurrencyId) throw ValidationException.For("fromContractBoqId", "Dự toán hợp đồng phải cùng loại tiền với hồ sơ.");
+            decimals = input.QuantityDecimals ?? source.QuantityDecimals;
+            fromContract = true;
         }
         if (decimals is < 0 or > 6) throw ValidationException.For("quantityDecimals", "Số chữ số thập phân của khối lượng từ 0 đến 6.");
         var boqId = await db.InTransactionAsync(async () =>
@@ -218,18 +236,30 @@ public sealed class EstimateFileService(IEstimateFileRepository repo, IEstimateR
             var boqNo = await numbering.NextAsync("BOQ", "BOQ");
             var newId = await boqs.InsertAsync(me.TenantId, me.CompanyId, boqNo, 1, null,
                 new BoqInput(detail.FileName, Types[head.FileType].BoqType, head.ProjectId, head.TenderPackageId, head.CurrencyCode), head.CurrencyId, me.UserId,
-                new BoqLink(id, code, name, source is null ? null : $"Sao chép từ phương án {source.VariantCode} v{source.VersionNo}", decimals));
+                new BoqLink(id, code, name, source is null ? null
+                    : fromContract ? $"Lập từ dự toán hợp đồng {source.BoqNo} v{source.VersionNo}" : $"Sao chép từ phương án {source.VariantCode} v{source.VersionNo}",
+                    decimals));
             var copied = 0L;
             if (source is not null)
             {
-                copied = await boqs.CopyItemsAsync(me.TenantId, source.Id, newId, me.UserId, keepSource: false);
+                copied = await boqs.CopyItemsAsync(me.TenantId, source.Id, newId, me.UserId, keepSource: fromContract);
+                if (fromContract) await internals.SetContractOriginAsync(newId, source.Id);
                 await boqs.RecalculateAsync(newId);
             }
-            await audit.WriteAsync("ADD_VARIANT", "est.EstimateFile", id, null, new { boqId = newId, boqNo, code, name, from = source?.Id, copied });
+            await audit.WriteAsync(fromContract ? "ADD_VARIANT_FROM_CONTRACT" : "ADD_VARIANT", "est.EstimateFile", id, null,
+                new { boqId = newId, boqNo, code, name, from = source?.Id, copied });
             return newId;
         });
         _ = boqId;
         return (await repo.GetAsync(me.TenantId, me.CompanyId, id))!;
+    }
+
+    /// <summary>Contract estimate versions of the dossier's project (same currency) an INTERNAL variant can be taken from.</summary>
+    public async Task<IReadOnlyList<ContractSourceDto>> ContractSourcesAsync(long id)
+    {
+        var head = await AccessAsync(id, Permissions.Estimate.BoqView);
+        if (head.FileType != "INTERNAL" || head.ProjectId is not { } projectId) return [];
+        return await internals.ContractSourcesAsync(me.TenantId, me.CompanyId, projectId, head.CurrencyId);
     }
 
     /// <summary>Optional: brings an existing BOQ chain into the dossier as a variant. Only the dossier link of the BOQs is set; no line or figure changes.</summary>

@@ -4,7 +4,7 @@ import type { NormDto } from '../types/estLibrary';
 import type {
   AnalysisDraft, AnalysisDraftComponent, AnalysisDto, AnalysisSaveInput, AnalysisSaveResult, BoqPriceSourceDto, CalcTemplateDto, CalcTemplateInput,
   CalcTemplateListItem, CalcTemplateTestInput, CalcTestResult, EstimateCalcInput, EstimateCalcPreview, RepricePreview, RepriceResult,
-  BoqBatchInput, BoqBatchResult, BoqCompareResult, BoqSheet, EstimateFileDetail, EstimateFileInput, EstimateFileListItem, EstimateTypeDto, EstimateTypeInput,
+  BoqBatchInput, BoqBatchResult, BoqCompareResult, BoqSheet, ContractMargin, ContractSourceDto, EstimateFileDetail, EstimateFileInput, EstimateFileListItem, EstimateTypeDto, EstimateTypeInput,
   TakeoffDto, TakeoffLineInput, TakeoffSaveResult,
 } from '../types/estimation';
 
@@ -18,7 +18,8 @@ export const estimateFileApi = {
   update: (id: number, i: EstimateFileInput) => http.put<EstimateFileDetail>(`/api/estimate-files/${id}`, i),
   archive: (id: number) => http.post<EstimateFileDetail>(`/api/estimate-files/${id}/archive`),
   restore: (id: number) => http.post<EstimateFileDetail>(`/api/estimate-files/${id}/restore`),
-  addVariant: (id: number, i: { variantCode: string; variantName: string | null; copyFromBoqId: number | null }) => http.post<EstimateFileDetail>(`/api/estimate-files/${id}/variants`, i),
+  addVariant: (id: number, i: { variantCode: string; variantName: string | null; copyFromBoqId: number | null; fromContractBoqId?: number | null }) => http.post<EstimateFileDetail>(`/api/estimate-files/${id}/variants`, i),
+  contractSources: (id: number) => http.get<ContractSourceDto[]>(`/api/estimate-files/${id}/contract-sources`),
   attach: (id: number, i: { boqId: number; variantCode: string; variantName: string | null }) => http.post<EstimateFileDetail>(`/api/estimate-files/${id}/attach`, i),
 };
 
@@ -31,6 +32,8 @@ export const boqSheetApi = {
     http.put<TakeoffSaveResult>(`/api/boqs/${boqId}/items/${itemId}/takeoff`, { baseRevision, lines }),
   compare: (boqId: number, otherId: number) => http.get<BoqCompareResult>(`/api/boqs/${boqId}/compare/${otherId}`),
   exportXlsx: (boqId: number, takeoff = true) => http.download(`/api/boqs/${boqId}/export.xlsx`, { takeoff }, `DuToan_${boqId}.xlsx`),
+  contractMargin: (boqId: number) => http.get<ContractMargin>(`/api/boqs/${boqId}/contract-margin`),
+  setTargetCost: (boqId: number, targetCost: number | null) => http.put<{ boqId: number; targetCost: number | null }>(`/api/boqs/${boqId}/target-cost`, { targetCost }),
   newVersion: (boqId: number, revisionNote: string | null) => http.post<{ id: number }>(`/api/boqs/${boqId}/versions`, { revisionNote }),
 };
 

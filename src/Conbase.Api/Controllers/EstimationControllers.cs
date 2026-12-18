@@ -19,6 +19,9 @@ public sealed class EstimateFilesController(EstimateFileService svc) : ApiContro
     [HttpPost("{id:long}/archive")] public async Task<ActionResult<ApiResponse<EstimateFileDetail>>> Archive(long id) => Ok(await svc.SetArchivedAsync(id, true));
     [HttpPost("{id:long}/restore")] public async Task<ActionResult<ApiResponse<EstimateFileDetail>>> Restore(long id) => Ok(await svc.SetArchivedAsync(id, false));
     [HttpPost("{id:long}/variants")] public async Task<ActionResult<ApiResponse<EstimateFileDetail>>> AddVariant(long id, EstimateVariantInput input) => Ok(await svc.AddVariantAsync(id, input));
+    /// <summary>Contract estimate versions of the project an INTERNAL variant can be taken from (V079).</summary>
+    [HttpGet("{id:long}/contract-sources")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<ContractSourceDto>>>> ContractSources(long id) => Ok(await svc.ContractSourcesAsync(id));
     [HttpPost("{id:long}/attach")] public async Task<ActionResult<ApiResponse<EstimateFileDetail>>> Attach(long id, EstimateAttachInput input) => Ok(await svc.AttachAsync(id, input));
 }
 
@@ -150,6 +153,16 @@ public sealed class BoqAnalysisController(UnitPriceAnalysisService svc, Estimate
 }
 
 /// <summary>Cost summary templates (V077, docs/19 §5.7): view with est.boq.view, change with est.template.manage.</summary>
+/// <summary>Internal construction estimate from the contract estimate (V079): planned margin line by line, target cost.</summary>
+[Route("api/boqs/{id:long}")]
+public sealed class InternalEstimateController(InternalEstimateService svc) : ApiControllerBase
+{
+    [HttpGet("contract-margin")]
+    public async Task<ActionResult<ApiResponse<ContractMargin>>> Margin(long id) => Ok(await svc.MarginAsync(id));
+    [HttpPut("target-cost")]
+    public async Task<ActionResult<ApiResponse<TargetCostResult>>> TargetCost(long id, TargetCostInput input) => Ok(await svc.SetTargetCostAsync(id, input));
+}
+
 [Route("api/est-calc-templates")]
 public sealed class CalcTemplatesController(CalcTemplateService svc) : ApiControllerBase
 {
