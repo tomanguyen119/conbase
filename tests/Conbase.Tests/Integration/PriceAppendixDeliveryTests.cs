@@ -13,7 +13,7 @@ namespace Conbase.Tests.Integration;
 [Collection("api")]
 public class PriceAppendixDeliveryTests(ConbaseFactory f)
 {
-    private static DateOnly Today => DateOnly.FromDateTime(DateTime.Today);
+    private static DateOnly Today => Conbase.Infrastructure.Services.SystemClock.BusinessDate(DateTime.UtcNow);
 
     private async Task<int> NotificationsAsync(long userId, string entity, long entityId)
     {

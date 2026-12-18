@@ -36,7 +36,7 @@ public class ExpenseRequestTests(ConbaseFactory f)
         }));
         var engineerUser = await TestData.CreateUserAsync(f, admin, "kscp", [("SITE_ENGINEER", "PROJECT", project.Id)]);
         var engineer = await f.LoginAsync(engineerUser.UserName, TestData.Password);
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = Conbase.Infrastructure.Services.SystemClock.BusinessDate(DateTime.UtcNow);
         var bill = TestData.Unique("HD");
 
         // ---- the site engineer writes the electricity bill of their project (not of another project, not company overhead)
@@ -131,7 +131,7 @@ public class ExpenseRequestTests(ConbaseFactory f)
         // an invoice date without a number is refused
         Assert.Equal(HttpStatusCode.BadRequest, (await accountant.PostAsync<ExpenseRequestDetail>(Url, new
         {
-            projectId = (long?)null, partnerId = landlord.Id, category = "RENT", invoiceDate = DateTime.Today.ToString("yyyy-MM-dd"), description = "X",
+            projectId = (long?)null, partnerId = landlord.Id, category = "RENT", invoiceDate = Conbase.Infrastructure.Services.SystemClock.BusinessDate(DateTime.UtcNow).ToString("yyyy-MM-dd"), description = "X",
             subtotalAmount = 1m, vatAmount = 0m,
         })).Status);
 

@@ -15,7 +15,7 @@ namespace Conbase.Tests.Integration;
 public class ArInvoiceTests(ConbaseFactory f)
 {
     private const string Url = "/api/ar-invoices";
-    private static readonly string Today = DateOnly.FromDateTime(DateTime.Today).ToString("yyyy-MM-dd");
+    private static readonly string Today = Conbase.Infrastructure.Services.SystemClock.BusinessDate(DateTime.UtcNow).ToString("yyyy-MM-dd");
 
     private static object Invoice(long projectId, long partnerId, long? contractId, long? claimId, string no, decimal subtotal, decimal vat,
         string series = "C26TAA", string? rowVersion = null) =>
@@ -60,7 +60,7 @@ public class ArInvoiceTests(ConbaseFactory f)
         Assert.Equal(HttpStatusCode.BadRequest, (await accountant.PostAsync<ArInvoiceDetail>(Url, new
         {
             projectId = project.Id, partnerId = project.InvestorPartnerId, invoiceNo = TestData.Unique("HD"),
-            invoiceDate = DateOnly.FromDateTime(DateTime.Today).AddDays(1).ToString("yyyy-MM-dd"), subtotalAmount = 1_000_000m, vatAmount = 0m,
+            invoiceDate = Conbase.Infrastructure.Services.SystemClock.BusinessDate(DateTime.UtcNow).AddDays(1).ToString("yyyy-MM-dd"), subtotalAmount = 1_000_000m, vatAmount = 0m,
         })).Status);
         Assert.Equal(HttpStatusCode.BadRequest, (await accountant.PostAsync<ArInvoiceDetail>(Url,
             Invoice(project.Id, project.InvestorPartnerId, null, null, TestData.Unique("HD"), 1_000_000m, 1_000_001m))).Status);

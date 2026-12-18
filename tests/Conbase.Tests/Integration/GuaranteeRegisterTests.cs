@@ -16,7 +16,7 @@ namespace Conbase.Tests.Integration;
 public class GuaranteeRegisterTests(ConbaseFactory f)
 {
     private const string Url = "/api/guarantees";
-    private static readonly DateOnly Today = DateOnly.FromDateTime(DateTime.Today);
+    private static readonly DateOnly Today = Conbase.Infrastructure.Services.SystemClock.BusinessDate(DateTime.UtcNow);
     private static string D(DateOnly d) => d.ToString("yyyy-MM-dd");
 
     private static async Task<ContractDetail> ContractAsync(ApiClient admin, string type, long projectId, long partnerId) =>

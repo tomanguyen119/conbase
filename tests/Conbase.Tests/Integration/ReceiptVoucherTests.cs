@@ -16,8 +16,8 @@ namespace Conbase.Tests.Integration;
 public class ReceiptVoucherTests(ConbaseFactory f)
 {
     private const string Url = "/api/receipt-vouchers";
-    private static readonly string Today = DateOnly.FromDateTime(DateTime.Today).ToString("yyyy-MM-dd");
-    private static readonly string Tomorrow = DateOnly.FromDateTime(DateTime.Today.AddDays(1)).ToString("yyyy-MM-dd");
+    private static readonly string Today = Conbase.Infrastructure.Services.SystemClock.BusinessDate(DateTime.UtcNow).ToString("yyyy-MM-dd");
+    private static readonly string Tomorrow = Conbase.Infrastructure.Services.SystemClock.BusinessDate(DateTime.UtcNow).AddDays(1).ToString("yyyy-MM-dd");
 
     private static object Voucher(long partnerId, long bankId, string reference, params (long ReceivableId, decimal Amount)[] lines) =>
         new { partnerId, bankAccountId = bankId, receiptDate = Today, bankReference = reference, description = "Khách chuyển khoản",

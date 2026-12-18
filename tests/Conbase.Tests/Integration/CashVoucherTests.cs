@@ -15,7 +15,7 @@ namespace Conbase.Tests.Integration;
 public class CashVoucherTests(ConbaseFactory f)
 {
     private const string Url = "/api/cash-vouchers";
-    private static readonly DateOnly TodayDate = DateOnly.FromDateTime(DateTime.Today);
+    private static readonly DateOnly TodayDate = Conbase.Infrastructure.Services.SystemClock.BusinessDate(DateTime.UtcNow);
     private static readonly string Today = TodayDate.ToString("yyyy-MM-dd");
 
     private static async Task<decimal> BalanceAsync(ApiClient api, long id) =>
