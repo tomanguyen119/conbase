@@ -49,5 +49,6 @@ Bộ đọc MT940 (`src/Conbase.Application/Finance/Mt940Parser.cs`) và bộ đ
 |---|---|---|---|---|
 | Phông Manrope (`@fontsource-variable/manrope`) | 5.3.2 | **SIL OFL-1.1** | Phông tiêu đề / chữ logo "ConBase" (`font-display`), đóng gói cục bộ, có bộ ký tự tiếng Việt; **không sửa** phông | Được nhúng và phân phối kèm phần mềm thương mại; giữ văn bản giấy phép (`/third-party/manrope-OFL.txt`, nguồn `web/public/third-party/`); không bán riêng tệp phông; nếu sửa phải đổi tên |
 | Phông Inter (`@fontsource-variable/inter`) | 5.x | SIL OFL-1.1 | Phông nội dung (đã dùng từ trước) | Như trên |
+| `lucide-react` (Lucide Contributors; phần gốc Feather – Cole Bemis) | theo `web/package.json` | ISC (phần Feather: MIT) | Bộ icon giao diện; bộ icon điều hướng ConBase (`brandIcons.ts`) dùng lại hình học lucide và tô màu thương hiệu | Giữ thông báo bản quyền (ghi ở đầu `brandIcons.ts`) |
 
 Logo/biểu trưng ConBase (`web/src/components/brand/ConbaseLogo.tsx`, `web/public/favicon.svg`) là tài sản thương hiệu của chủ sở hữu ConBase, vẽ lại dạng vector theo bảng nhận diện do khách hàng cung cấp.

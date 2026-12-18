@@ -1,6 +1,6 @@
 import { NavLink } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { CheckSquare, FolderKanban, Home, ListTodo } from 'lucide-react';
+import * as BI from '../components/brand/brandIcons';
 import { cx } from '../design-system';
 import { dashboardApi } from '../services/api';
 
@@ -9,10 +9,10 @@ export function BottomNav() {
   const summary = useQuery({ queryKey: ['dashboard'], queryFn: dashboardApi.summary, staleTime: 60_000 });
   const pending = summary.data?.myPendingApprovals ?? 0;
   const items = [
-    { to: '/', label: 'Trang chủ', icon: Home, end: true },
-    { to: '/projects', label: 'Dự án', icon: FolderKanban },
-    { to: '/notifications', label: 'Công việc', icon: ListTodo },
-    { to: '/approvals', label: 'Phê duyệt', icon: CheckSquare, badge: pending },
+    { to: '/', label: 'Trang chủ', icon: BI.Home, end: true },
+    { to: '/projects', label: 'Dự án', icon: BI.FolderKanban },
+    { to: '/notifications', label: 'Công việc', icon: BI.ListTodo },
+    { to: '/approvals', label: 'Phê duyệt', icon: BI.CheckSquare, badge: pending },
   ];
   return (
     <nav aria-label="Điều hướng nhanh" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden">

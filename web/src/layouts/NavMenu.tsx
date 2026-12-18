@@ -13,13 +13,13 @@ const styles = {
     search: 'border-white/10 bg-white/5 text-white placeholder:text-slate-400 focus:border-primary focus:bg-white/10',
     head: 'text-slate-400 hover:bg-white/5 hover:text-white',
     link: 'hover:bg-white/10 hover:text-white', active: 'bg-white/15 text-white shadow-[inset_3px_0_0_#FF8A00]',
-    star: 'text-slate-500 hover:text-amber-300', starOn: 'text-amber-300', muted: 'text-slate-400',
+    star: 'text-slate-500 hover:text-amber-300', starOn: 'text-amber-300', muted: 'text-slate-400', icon: '',
   },
   light: {
     search: 'border-line bg-canvas text-ink placeholder:text-ink-muted focus:border-primary focus:bg-surface',
     head: 'text-ink-muted hover:bg-slate-100 hover:text-ink',
     link: 'text-ink hover:bg-slate-100', active: 'bg-primary-soft text-primary',
-    star: 'text-slate-400 hover:text-amber-500', starOn: 'text-amber-500', muted: 'text-ink-muted',
+    star: 'text-slate-400 hover:text-amber-500', starOn: 'text-amber-500', muted: 'text-ink-muted', icon: 'text-primary',
   },
 } as const;
 
@@ -31,7 +31,7 @@ function Item({ item, variant, onNavigate, pinned }: { item: NavItem; variant: V
     <li className="group/item relative">
       <NavLink to={item.to} end={item.end} onClick={onNavigate}
         className={({ isActive }) => cx('flex min-h-[40px] items-center gap-3 rounded-lg py-2 pl-3 pr-10 text-sm font-medium transition-colors', isActive ? st.active : st.link)}>
-        <item.icon className="h-5 w-5 shrink-0" aria-hidden />
+        <item.icon className={cx('h-5 w-5 shrink-0', st.icon)} aria-hidden />
         <span id={nameId} className="min-w-0 flex-1 truncate">{item.label}</span>
       </NavLink>
       {/* the button's name stays generic (it must not read like a form label such as "Kỳ kế toán"); the item it acts on is its description */}

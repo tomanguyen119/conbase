@@ -1,5 +1,6 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { FolderKanban, KeyRound, LogOut } from 'lucide-react';
+import { LogOut } from 'lucide-react';
+import * as BI from '../components/brand/brandIcons';
 import { cx } from '../design-system';
 import { useAuth } from '../stores/authStore';
 import { queryClient } from '../services/queryClient';
@@ -15,8 +16,8 @@ export function ClientLayout() {
   const logout = useAuth(s => s.logout);
   const nav = useNavigate();
   const items = [
-    { to: '/client', label: 'Dự án của tôi', icon: FolderKanban, end: true },
-    { to: '/client/account', label: 'Tài khoản', icon: KeyRound },
+    { to: '/client', label: 'Dự án của tôi', icon: BI.FolderKanban, end: true },
+    { to: '/client/account', label: 'Tài khoản', icon: BI.KeyRound },
   ];
   return (
     <div className="min-h-screen bg-canvas">

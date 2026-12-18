@@ -246,6 +246,12 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 - Rollback: `database/rollback/V093__workflow_design_alignment.down.sql` – **bị chặn (THROW 50093)** khi đã có bước `LINE_MANAGER`/`QUORUM`, điều kiện, tùy chọn khác mặc định, ảnh chụp dữ liệu hoặc lịch sử `SKIP`; đã thử trên bản sao.
 - Giới hạn: tối đa 10 điều kiện/bước, 50 giá trị/điều kiện, 50 task/lần duyệt hàng loạt; chưa có canvas kéo thả, node song song/rẽ nhánh, webhook, duyệt một chạm qua email, lịch làm việc cho SLA, trả lại bước trước; QUORUM: một từ chối kết thúc quy trình.
 
+### 1ab. Kiểm thử rollback chuỗi V091 → V086 (đợt WM3–WM6, watermark, xuất tệp)
+- Thực hiện trên DB thử dựng mới tới V091 qua API (không đụng DB thật): chạy lần lượt các file `.down.sql` V091, V090, V089, V088, V087, V086 – tất cả thành công (rc=0); số bảng ngoài `dbo` giảm 377 → 372 → 367 → 366 → 365 → 360 → 358; `rpt.vw_ProjectTask` trở về 21 cột như trước V086.
+- Xóa các dòng `dbo.SchemaVersion` ≥ 86 rồi khởi động lại API: áp lại đủ 6 migration, số bảng trở lại 377 – migration và rollback khớp hai chiều. DB thử đã xóa sau kiểm thử.
+- V092 (lịch làm việc) và V093 (quy trình duyệt) được kiểm thử rollback riêng (THROW 50092/50093 khi còn dữ liệu; chạy lại được).
+- Lưu ý vận hành: rollback theo thứ tự ngược số phiên bản; sau rollback thủ công phải xóa dòng tương ứng trong `dbo.SchemaVersion`.
+
 ## 2. Rủi ro & biện pháp
 
 | Rủi ro | Mức | Biện pháp |

@@ -1,5 +1,6 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { Building2, FileText, FolderUp, KeyRound, LogOut, ShoppingCart } from 'lucide-react';
+import { LogOut } from 'lucide-react';
+import * as BI from '../components/brand/brandIcons';
 import { cx } from '../design-system';
 import { useAuth } from '../stores/authStore';
 import { queryClient } from '../services/queryClient';
@@ -15,11 +16,11 @@ export function PortalLayout() {
   const logout = useAuth(s => s.logout);
   const nav = useNavigate();
   const items = [
-    { to: '/portal', label: 'Yêu cầu báo giá', short: 'Báo giá', icon: FileText, end: true },
-    { to: '/portal/orders', label: 'Đơn đặt hàng', short: 'Đơn hàng', icon: ShoppingCart },
-    { to: '/portal/files', label: 'Tài liệu', short: 'Tài liệu', icon: FolderUp },
-    { to: '/portal/profile', label: 'Hồ sơ năng lực', short: 'Hồ sơ', icon: Building2 },
-    { to: '/portal/account', label: 'Tài khoản', short: 'Tài khoản', icon: KeyRound },
+    { to: '/portal', label: 'Yêu cầu báo giá', short: 'Báo giá', icon: BI.FileText, end: true },
+    { to: '/portal/orders', label: 'Đơn đặt hàng', short: 'Đơn hàng', icon: BI.ShoppingCart },
+    { to: '/portal/files', label: 'Tài liệu', short: 'Tài liệu', icon: BI.FolderUp },
+    { to: '/portal/profile', label: 'Hồ sơ năng lực', short: 'Hồ sơ', icon: BI.Building2 },
+    { to: '/portal/account', label: 'Tài khoản', short: 'Tài khoản', icon: BI.KeyRound },
   ];
   return (
     <div className="min-h-screen bg-canvas">

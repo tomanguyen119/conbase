@@ -3,6 +3,8 @@ import { render } from '@testing-library/react';
 import { ConbaseLogo, ConbaseMark } from '../components/brand/ConbaseLogo';
 import { ModuleConstruction, ModuleProject, ModuleReport, moduleIcons } from '../components/brand/moduleIcons';
 import { navGroups } from '../layouts/navigation';
+import * as BI from '../components/brand/brandIcons';
+import { launcherApps } from '../modules/unified/apps';
 
 describe('ConBase brand', () => {
   it('logo: wordmark is "ConBase", mark is decorative unless titled', () => {
@@ -41,5 +43,17 @@ describe('ConBase brand', () => {
     expect(item('/projects').icon).toBe(ModuleProject);
     const used = new Set(navGroups.flatMap(g => [g.icon, ...g.items.map(i => i.icon)]));
     for (const m of moduleIcons) expect(used.has(m.icon)).toBe(true);
+  });
+
+  it('every menu and app-launcher icon comes from the ConBase set (module icons or brand-coloured icons), each with an orange accent', () => {
+    const brand = new Set<unknown>([...moduleIcons.map(m => m.icon), ...BI.brandIconNames.map(n => BI[n])]);
+    const used = [...navGroups.flatMap(g => [g.icon, ...g.items.map(i => i.icon)]), ...launcherApps.map(a => a.icon)];
+    const foreign = used.filter(i => !brand.has(i)).map(i => (i as { displayName?: string }).displayName);
+    expect(foreign).toEqual([]);
+    for (const n of BI.brandIconNames) {
+      const Icon = BI[n];
+      const svg = render(<Icon aria-hidden />).container.querySelector('svg')!;
+      expect(svg.innerHTML, n).toContain('var(--icon-accent, #FF8A00)');
+    }
   });
 });
