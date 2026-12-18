@@ -2,7 +2,9 @@ using Conbase.Application.Construction;
 using Conbase.Application.Documents;
 using Conbase.Application.Finance;
 using Conbase.Shared;
+using Conbase.Api.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
+using Sec = Conbase.Application.Security;
 
 namespace Conbase.Api.Controllers;
 
@@ -42,11 +44,13 @@ public sealed class FieldIntelligenceController(FieldIssueService svc) : ApiCont
         Created(await svc.AddProjectPhotoAsync(projectId, form.Meta(), form.Incoming()));
 
     [HttpGet("site-photos/{id:long}/file")]
-    public async Task<IActionResult> PhotoFile(long id)
+    public async Task<ExportActionResult> PhotoFile(long id)
     {
-        var file = await svc.PhotoFileAsync(id);
-        Response.Headers.CacheControl = "private, max-age=300";
-        return File(file.Content, file.ContentType, file.FileName);
+        var file = await svc.PhotoFileAsync(id); // project view permission + project scope of the photo
+        await using var _ = file.Content;
+        return await this.ExportAsync(new Sec.ExportRequest(Sec.ExportModules.Construction, Sec.ExportDocumentTypes.SitePhoto,
+            Sec.ExportFormats.FromFileName(file.FileName), file.FileName, file.DocumentCode, "ops.SitePhoto", id, file.ProjectId,
+            Sec.ExportFiles.ClassificationOf(file.Confidentiality), Purpose: Sec.ExportPurposes.Download), () => Sec.ExportFiles.ReadAsync(file));
     }
 
     public sealed class PhotoForm

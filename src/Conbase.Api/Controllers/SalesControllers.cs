@@ -1,7 +1,9 @@
 using Conbase.Application.Estimates;
 using Conbase.Application.Sales;
 using Conbase.Shared;
+using Conbase.Api.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
+using Sec = Conbase.Application.Security;
 
 namespace Conbase.Api.Controllers;
 
@@ -78,11 +80,11 @@ public sealed class EstimatesController(EstimateService svc, EstimateReportServi
     [HttpGet("{id:long}/exports")] public async Task<ActionResult<ApiResponse<IReadOnlyList<EstimateExportDto>>>> Exports(long id) => Ok(await reports.ExportsAsync(id));
     /// <summary>Excel / PDF made on the server from the estimate's snapshot (format xlsx | pdf; report FULL | SUMMARY | DETAIL | RESOURCES).</summary>
     [HttpGet("{id:long}/export")]
-    public async Task<IActionResult> Export(long id, [FromQuery] string? format, [FromQuery] string? report)
+    public async Task<ExportActionResult> Export(long id, [FromQuery] string? format, [FromQuery] string? report)
     {
-        var f = await reports.ExportAsync(id, format, report);
+        var f = await reports.ExportAsync(id, format, report); // the service runs the Export Security Pipeline after its checks
         Response.Headers["X-Content-SHA256"] = f.Sha256;
-        return File(f.Content, f.ContentType, f.FileName);
+        return this.SendExport(f.Result);
     }
 
     [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<EstimateDto>>> Get(long id) => Ok(await svc.GetEstimateDtoAsync(id));

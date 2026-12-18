@@ -257,6 +257,7 @@ public class EstimationTests(ConbaseFactory f, ITestOutputHelper output)
         // ---- Excel export: lines, takeoff lines (deduction negative), total
         var resp = await qs.Http.GetAsync($"/api/boqs/{v2.Id}/export.xlsx");
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        Assert.Contains(f.Exports.For("ESTIMATE", v2.Id), x => x.Request.DocumentType == "BOQ_SHEET"); // docs/27
         Assert.Equal("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", resp.Content.Headers.ContentType!.MediaType);
         using (var wb = new XLWorkbook(new MemoryStream(await resp.Content.ReadAsByteArrayAsync())))
         {

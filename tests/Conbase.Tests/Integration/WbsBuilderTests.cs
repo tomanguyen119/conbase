@@ -168,6 +168,7 @@ public class WbsBuilderTests(ConbaseFactory f)
 
         // ---- Excel: export, change, preview, apply; errors write nothing
         var xlsx = await pm.Http.GetByteArrayAsync($"/api/projects/{target.Id}/wbs/export");
+        Assert.Contains(f.Exports.For("CONSTRUCTION", target.Id), x => x.Request.DocumentType == "WBS" && x.Request.RowCount > 0); // docs/27
         byte[] edited;
         using (var wb = new XLWorkbook(new MemoryStream(xlsx)))
         {

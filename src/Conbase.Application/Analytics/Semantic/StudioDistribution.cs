@@ -37,7 +37,6 @@ public sealed record ExportJobResult(string Status, string? Message, string? Rep
     string? StorageKey, long? FileSize, string? Sha256, int DeniedSections, DateTime? ExpiresAt);
 /// <summary>A job the worker claimed, with the identity it must run as (read from core.AppUser at claim time).</summary>
 public sealed record ClaimedExportJob(long Id, long TenantId, long CompanyId, long UserId, bool IsTenantAdmin);
-public sealed record ExportDownload(Stream Content, string FileName, string ContentType);
 
 /// <param name="TimeOfDay">HH:mm, Vietnam time (UTC+7).</param>
 /// <param name="DayOfWeek">WEEKLY: 1 = Monday … 7 = Sunday.</param>
@@ -289,7 +288,7 @@ public static class ScheduleCalendar
 /// download it. A template export uses one of the requester's own analysed Excel templates.
 /// </summary>
 public sealed class StudioExportService(IStudioDistributionRepository repo, IStudioReportRepository reports, IStudioTemplateRepository templates,
-    IAuthorizationService authz, ICurrentUser me, IAuditService audit, IFileStorage storage, IClock clock)
+    IAuthorizationService authz, ICurrentUser me, IAuditService audit, IFileStorage storage, IClock clock, Security.IExportSecurityPipeline pipeline)
 {
     public const int MaxPendingPerUser = 5, ListSize = 50;
     private static readonly JsonSerializerOptions Json = AnalyticsService.Json;
@@ -351,16 +350,33 @@ public sealed class StudioExportService(IStudioDistributionRepository repo, IStu
         return ToDto(row, clock.UtcNow);
     }
 
-    public async Task<ExportDownload> DownloadAsync(long id, CancellationToken ct)
+    /// <summary>
+    /// The requester's own file, handed over through the Export Security Pipeline at download time (policy, watermark and export audit apply
+    /// to the person downloading, with the policy in force now). The background job only stores the file privately; its e-mail holds a link.
+    /// </summary>
+    public async Task<Security.ExportResult> DownloadAsync(long id, CancellationToken ct)
     {
         await EnsureViewAsync(authz);
         var row = await repo.GetExportJobAsync(me.TenantId, me.UserId, id) ?? throw new NotFoundException("Tệp xuất", id);
         if (row.Status != "DONE" || row.StorageKey is null) throw ValidationException.For("id", "Tệp chưa sẵn sàng để tải.");
         if (row.ExpiresAt is { } exp && exp <= clock.UtcNow) throw ValidationException.For("id", "Tệp đã hết hạn tải – hãy xuất lại báo cáo.");
-        var stream = await storage.OpenReadAsync(row.StorageKey, ct);
-        await repo.IncrementDownloadAsync(row.Id);
-        await audit.WriteAsync("DOWNLOAD", "rpt.ExportJob", row.Id, null, new { row.ReportId, row.FileName, row.Sha256 });
-        return new ExportDownload(stream, row.FileName ?? $"BaoCao{ExportFormats.Extension(row.Format)}", row.ContentType ?? ExportFormats.ContentType(row.Format));
+        var fileName = row.FileName ?? $"BaoCao{ExportFormats.Extension(row.Format)}";
+        var request = new Security.ExportRequest(Security.ExportModules.ReportStudio,
+            row.ScheduleId is null ? Security.ExportDocumentTypes.StudioReport : Security.ExportDocumentTypes.StudioScheduledReport,
+            Security.ExportFormats.FromFileName(fileName), fileName, $"RPT-{row.ReportId}", "rpt.ExportJob", row.Id);
+        return await pipeline.ExportAsync(request, async () =>
+        {
+            byte[] content;
+            await using (var stream = await storage.OpenReadAsync(row.StorageKey, ct))
+            using (var ms = new MemoryStream())
+            {
+                await stream.CopyToAsync(ms, ct);
+                content = ms.ToArray();
+            }
+            await repo.IncrementDownloadAsync(row.Id);
+            await audit.WriteAsync("DOWNLOAD", "rpt.ExportJob", row.Id, null, new { row.ReportId, row.FileName, row.Sha256 });
+            return new Security.ExportFile(content, row.ContentType ?? ExportFormats.ContentType(row.Format), fileName);
+        });
     }
 
     internal static ExportJobDto ToDto(ExportJobRow r, DateTime now) =>

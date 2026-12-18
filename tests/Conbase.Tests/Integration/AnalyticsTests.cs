@@ -179,6 +179,8 @@ public class AnalyticsTests(ConbaseFactory f)
         Assert.Equal("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xlsx.Content.Headers.ContentType!.MediaType);
         using (var db = f.OpenDb())
             Assert.Equal(2, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM core.AuditLog WHERE EntityName = N'rpt.Report' AND EntityId = @id AND Action = N'EXPORT'", new { id = csvReport.Id }));
+        // docs/27: both files went through the Export Security Pipeline with the row count known
+        Assert.Equal(["CSV", "XLSX"], f.Exports.For("REPORT", csvReport.Id).Select(x => x.Request.Format).Order().ToArray());
 
         await pm.OkAsync(pm.DeleteAsync<bool>($"/api/reports/{report.Id}"));
         Assert.Equal(HttpStatusCode.NotFound, (await accApi.GetAsync<ReportDetail>($"/api/reports/{report.Id}")).Status);

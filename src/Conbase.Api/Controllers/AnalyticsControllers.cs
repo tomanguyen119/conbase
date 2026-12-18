@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Text;
+using Conbase.Api.Infrastructure;
 using Conbase.Application.Analytics;
 using Conbase.Shared;
+using Sec = Conbase.Application.Security;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Conbase.Api.Controllers;
@@ -29,37 +31,40 @@ public sealed class ReportsController(ReportService svc) : ApiControllerBase
 
     /// <summary>XLSX (typed cells) or CSV (UTF-8 BOM, formula-like cells neutralised).</summary>
     [HttpGet("{id:long}/export")]
-    public async Task<IActionResult> Export(long id, [FromServices] Conbase.Application.Identity.ExportGuard guard, [FromQuery] string format = "xlsx")
+    public async Task<ExportActionResult> Export(long id, [FromServices] Conbase.Application.Identity.ExportGuard guard, [FromQuery] string format = "xlsx")
     {
         await guard.EnsureAsync();
         var (report, result) = await svc.ExportAsync(id);
-        await guard.RecordAsync($"report:{id}.{(format.Equals("csv", StringComparison.OrdinalIgnoreCase) ? "csv" : "xlsx")}", result.Rows.Count);
-        var name = $"BaoCao_{id}_{DateTime.UtcNow:yyyyMMdd}";
-        if (format.Equals("csv", StringComparison.OrdinalIgnoreCase))
+        var csv = format.Equals("csv", StringComparison.OrdinalIgnoreCase);
+        var name = $"BaoCao_{id}_{DateTime.UtcNow:yyyyMMdd}" + (csv ? ".csv" : ".xlsx");
+        var request = new Sec.ExportRequest(Sec.ExportModules.Report, Sec.ExportDocumentTypes.ReportData, csv ? Sec.ExportFormats.Csv : Sec.ExportFormats.Xlsx,
+            name, $"RPT-{report.Id}", "rpt.Report", report.Id, RowCount: result.Rows.Count);
+        return await this.ExportAsync(request, async () =>
         {
-            var sb = new StringBuilder();
-            sb.AppendLine(string.Join(',', result.Columns.Select(c => Csv(c.Label))));
-            foreach (var row in result.Rows)
-                sb.AppendLine(string.Join(',', row.Select(v => v switch
-                {
-                    null => "",
-                    decimal d => d.ToString(CultureInfo.InvariantCulture),
-                    long or int => Convert.ToString(v, CultureInfo.InvariantCulture)!,
-                    bool b => b ? "1" : "0",
-                    _ => Csv(v.ToString()!),
-                })));
-            return File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv; charset=utf-8", name + ".csv");
-        }
-        var file = Excel.File("BaoCao", result.Columns.Select(c => c.Label).ToArray(), result.Rows.Select(r => r.Select((v, i) => v switch
-        {
-            string s when result.Columns[i].DataType == "DATE" && DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) => (object?)d,
-            long l => (decimal)l,
-            int n => (decimal)n,
-            _ => v,
-        }).ToArray()));
-        file.FileDownloadName = name + ".xlsx";
-        _ = report;
-        return file;
+            await guard.RecordAsync($"report:{id}.{(csv ? "csv" : "xlsx")}", result.Rows.Count);
+            if (csv)
+            {
+                var sb = new StringBuilder();
+                sb.AppendLine(string.Join(',', result.Columns.Select(c => Csv(c.Label))));
+                foreach (var row in result.Rows)
+                    sb.AppendLine(string.Join(',', row.Select(v => v switch
+                    {
+                        null => "",
+                        decimal d => d.ToString(CultureInfo.InvariantCulture),
+                        long or int => Convert.ToString(v, CultureInfo.InvariantCulture)!,
+                        bool b => b ? "1" : "0",
+                        _ => Csv(v.ToString()!),
+                    })));
+                return new Sec.ExportFile(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv; charset=utf-8", name);
+            }
+            return Excel.Build("BaoCao", result.Columns.Select(c => c.Label).ToArray(), result.Rows.Select(r => r.Select((v, i) => v switch
+            {
+                string s when result.Columns[i].DataType == "DATE" && DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) => (object?)d,
+                long l => (decimal)l,
+                int n => (decimal)n,
+                _ => v,
+            }).ToArray()), name);
+        });
     }
 
     private static string Csv(string s)
@@ -242,12 +247,12 @@ public sealed class StudioExportsController(Conbase.Application.Analytics.Semant
     [HttpGet("exports/{id:long}")] public async Task<ActionResult<ApiResponse<Conbase.Application.Analytics.Semantic.ExportJobDto>>> Get(long id) => Ok(await svc.GetAsync(id));
 
     [HttpGet("exports/{id:long}/download")]
-    public async Task<IActionResult> Download(long id, [FromServices] Conbase.Application.Identity.ExportGuard guard, CancellationToken ct)
+    public async Task<ExportActionResult> Download(long id, [FromServices] Conbase.Application.Identity.ExportGuard guard, CancellationToken ct)
     {
         await guard.EnsureAsync();
-        var f = await svc.DownloadAsync(id, ct);
-        await guard.RecordAsync($"studio-export:{id}:{f.FileName}");
-        return File(f.Content, f.ContentType, f.FileName);
+        var result = await svc.DownloadAsync(id, ct); // the service runs the Export Security Pipeline for the requester's own file
+        await guard.RecordAsync($"studio-export:{id}:{result.File.FileName}");
+        return this.SendExport(result);
     }
 }
 

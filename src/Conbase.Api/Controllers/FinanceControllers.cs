@@ -2,7 +2,9 @@ using Conbase.Application.Finance;
 using Conbase.Application.Rfqs;
 using Conbase.Shared;
 using Microsoft.AspNetCore.Authorization;
+using Conbase.Api.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
+using Sec = Conbase.Application.Security;
 using Microsoft.AspNetCore.RateLimiting;
 
 namespace Conbase.Api.Controllers;
@@ -233,10 +235,12 @@ public sealed class BudgetsController(BudgetService svc) : ApiControllerBase
     public async Task<ActionResult<ApiResponse<BudgetDetail>>> FromEstimate(long id, BudgetFromEstimateInput input) => Ok(await svc.FromEstimateAsync(id, input));
 
     [HttpGet("budgets/{id:long}/export")]
-    public async Task<IActionResult> Export(long id)
+    public async Task<ExportActionResult> Export(long id)
     {
-        var (headers, rows, no) = await svc.ExportAsync(id);
-        return Excel.File("Ngân sách " + no, headers, rows);
+        var (headers, rows, no) = await svc.ExportAsync(id); // budget view permission + project scope
+        var name = Excel.FileName("Ngân sách " + no);
+        return await this.ExportAsync(new Sec.ExportRequest(Sec.ExportModules.Finance, Sec.ExportDocumentTypes.Budget, Sec.ExportFormats.Xlsx, name, no,
+            "fin.Budget", id, RowCount: rows.Count), () => Task.FromResult(Excel.Build("Ngân sách " + no, headers, rows, name)));
     }
 
     /// <summary>Checks (apply=false) or loads (apply=true) an Excel / CSV file into a draft budget. Nothing is written when a row has an error.</summary>

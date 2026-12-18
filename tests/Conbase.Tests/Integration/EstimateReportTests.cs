@@ -214,6 +214,7 @@ public class EstimateReportTests(ConbaseFactory f)
         var xbytes = await xlsx.Content.ReadAsByteArrayAsync();
         var sha = Convert.ToHexString(SHA256.HashData(xbytes)).ToLowerInvariant();
         Assert.Equal(sha, xlsx.Headers.GetValues("X-Content-SHA256").Single());
+        Assert.Contains(f.Exports.For("ESTIMATE", e.Id), x => x.Request is { DocumentType: "ESTIMATE_REPORT", Format: "XLSX" } && x.Produced); // docs/27
         using (var wb = new XLWorkbook(new MemoryStream(xbytes)))
         {
             var text = string.Join("\n", wb.Worksheets.First().CellsUsed().Select(c => c.GetString()));

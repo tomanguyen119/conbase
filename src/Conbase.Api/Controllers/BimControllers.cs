@@ -1,7 +1,9 @@
 using Conbase.Application.Bim;
 using Conbase.Application.Documents;
 using Conbase.Shared;
+using Conbase.Api.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
+using Sec = Conbase.Application.Security;
 
 namespace Conbase.Api.Controllers;
 
@@ -42,10 +44,15 @@ public sealed class BimController(BimModelService models, BimMappingService mapp
 
     /// <summary>The IFC file of a processed version, for the browser viewer (streamed, range requests allowed).</summary>
     [HttpGet("bim/models/{id:long}/versions/{versionId:long}/file")]
-    public async Task<IActionResult> File(long id, long versionId)
+    public async Task<ExportActionResult> VersionFile(long id, long versionId)
     {
-        var file = await models.VersionFileAsync(id, versionId);
-        return File(file.Content, "application/octet-stream", file.FileName, enableRangeProcessing: true);
+        var file = await models.VersionFileAsync(id, versionId); // BIM view permission, company / project scope, version READY
+        await using var _ = file.Content;
+        // the original IFC bytes: the pipeline audits and applies the download policy but never changes the IFC structure
+        return await this.ExportAsync(new Sec.ExportRequest(Sec.ExportModules.Bim, Sec.ExportDocumentTypes.IfcModel, Sec.ExportFormats.Ifc, file.FileName,
+                file.DocumentCode, "bim.ModelVersion", versionId, file.ProjectId, Sec.ExportFiles.ClassificationOf(file.Confidentiality),
+                Purpose: Sec.ExportPurposes.Download),
+            () => Sec.ExportFiles.ReadAsync(file, "application/octet-stream"), enableRangeProcessing: true);
     }
 
     [HttpGet("bim/models/{id:long}/compare")]

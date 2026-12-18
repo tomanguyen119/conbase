@@ -5,6 +5,8 @@ using Conbase.Application.Notifications;
 using Conbase.Application.Partners;
 using Conbase.Application.Projects;
 using Conbase.Application.Workflow;
+using Conbase.Api.Infrastructure;
+using Conbase.Application.Security;
 using Conbase.Shared;
 using Microsoft.AspNetCore.Mvc;
 
@@ -25,20 +27,25 @@ public sealed class PartnersController(PartnerService svc) : ApiControllerBase
     [HttpPost("{id:long}/bank-accounts")] public async Task<ActionResult<ApiResponse<PartnerDetail>>> AddBank(long id, BankAccountInput input) => Ok(await svc.AddBankAccountAsync(id, input));
 
     [HttpGet("export")]
-    public async Task<IActionResult> Export([FromQuery] PartnerQuery q, [FromServices] Conbase.Application.Identity.ExportGuard guard)
+    public async Task<ExportActionResult> Export([FromQuery] PartnerQuery q, [FromServices] Conbase.Application.Identity.ExportGuard guard)
     {
         await guard.EnsureAsync();
         q.Page = 1; q.PageSize = 200;
         var rows = new List<PartnerListItem>();
         PagedResult<PartnerListItem> page;
         do { page = await svc.ListAsync(q); rows.AddRange(page.Items); q.Page++; } while (rows.Count < page.Total && rows.Count < 50_000);
-        await guard.RecordAsync("partners.xlsx", rows.Count);
-        return Excel.File("DoiTac", ["Mã", "Tên đối tác", "MST", "Điện thoại", "Email", "Vai trò", "Trạng thái"], rows.Select(r => new object?[]
-        {
-            r.PartnerCode, r.PartnerName, r.TaxCode, r.Phone, r.Email,
-            string.Join(", ", new[] { r.IsInvestor ? "Chủ đầu tư" : null, r.IsCustomer ? "Khách hàng" : null, r.IsSupplier ? "NCC" : null, r.IsSubcontractor ? "Thầu phụ" : null }.Where(x => x is not null)),
-            r.Status,
-        }));
+        var name = Excel.FileName("DoiTac");
+        return await this.ExportAsync(new ExportRequest(ExportModules.Partner, ExportDocumentTypes.PartnerList, ExportFormats.Xlsx, name, RowCount: rows.Count),
+            async () =>
+            {
+                await guard.RecordAsync("partners.xlsx", rows.Count);
+                return Excel.Build("DoiTac", ["Mã", "Tên đối tác", "MST", "Điện thoại", "Email", "Vai trò", "Trạng thái"], rows.Select(r => new object?[]
+                {
+                    r.PartnerCode, r.PartnerName, r.TaxCode, r.Phone, r.Email,
+                    string.Join(", ", new[] { r.IsInvestor ? "Chủ đầu tư" : null, r.IsCustomer ? "Khách hàng" : null, r.IsSupplier ? "NCC" : null, r.IsSubcontractor ? "Thầu phụ" : null }.Where(x => x is not null)),
+                    r.Status,
+                }), name);
+            });
     }
 }
 
@@ -66,20 +73,25 @@ public sealed class ProjectsController(ProjectService svc) : ApiControllerBase
     public async Task<ActionResult<ApiResponse<bool>>> RemoveMember(long id, long memberId) { await svc.RemoveMemberAsync(id, memberId); return Ok(true); }
 
     [HttpGet("export")]
-    public async Task<IActionResult> Export([FromQuery] ProjectQuery q, [FromServices] Conbase.Application.Identity.ExportGuard guard)
+    public async Task<ExportActionResult> Export([FromQuery] ProjectQuery q, [FromServices] Conbase.Application.Identity.ExportGuard guard)
     {
         await guard.EnsureAsync();
         q.Page = 1; q.PageSize = 200;
         var rows = new List<ProjectListItem>();
         PagedResult<ProjectListItem> page;
         do { page = await svc.ListAsync(q); rows.AddRange(page.Items); q.Page++; } while (rows.Count < page.Total && rows.Count < 50_000);
-        await guard.RecordAsync("projects.xlsx", rows.Count);
-        return Excel.File("DuAn", ["Mã dự án", "Tên dự án", "Chủ đầu tư", "Giá trị HĐ", "Ngân sách", "Tiến độ %", "Bắt đầu", "Kết thúc dự kiến", "Giám đốc DA", "Trạng thái"],
-            rows.Select(r => new object?[]
+        var name = Excel.FileName("DuAn");
+        return await this.ExportAsync(new ExportRequest(ExportModules.Project, ExportDocumentTypes.ProjectList, ExportFormats.Xlsx, name, RowCount: rows.Count),
+            async () =>
             {
-                r.ProjectCode, r.ProjectName, r.InvestorName, r.ContractValue, r.BudgetAmount, r.ProgressPercent,
-                r.StartDate?.ToDateTime(TimeOnly.MinValue), r.PlannedEndDate?.ToDateTime(TimeOnly.MinValue), r.ProjectManagerName, r.Status,
-            }));
+                await guard.RecordAsync("projects.xlsx", rows.Count);
+                return Excel.Build("DuAn", ["Mã dự án", "Tên dự án", "Chủ đầu tư", "Giá trị HĐ", "Ngân sách", "Tiến độ %", "Bắt đầu", "Kết thúc dự kiến", "Giám đốc DA", "Trạng thái"],
+                    rows.Select(r => new object?[]
+                    {
+                        r.ProjectCode, r.ProjectName, r.InvestorName, r.ContractValue, r.BudgetAmount, r.ProgressPercent,
+                        r.StartDate?.ToDateTime(TimeOnly.MinValue), r.PlannedEndDate?.ToDateTime(TimeOnly.MinValue), r.ProjectManagerName, r.Status,
+                    }), name);
+            });
     }
 }
 
@@ -131,10 +143,13 @@ public sealed class DocumentsController(DocumentService svc) : ApiControllerBase
     }
 
     [HttpGet("{id:long}/download")]
-    public async Task<IActionResult> Download(long id, [FromQuery] int? version)
+    public async Task<ExportActionResult> Download(long id, [FromQuery] int? version)
     {
-        var file = await svc.DownloadAsync(id, version);
-        return File(file.Content, file.ContentType, file.FileName);
+        var file = await svc.DownloadAsync(id, version); // permission, company / project scope, RESTRICTED rule
+        await using var _ = file.Content;
+        return await this.ExportAsync(new ExportRequest(ExportModules.Document, ExportDocumentTypes.Document, ExportFormats.FromFileName(file.FileName),
+            file.FileName, file.DocumentCode, "doc.Document", id, file.ProjectId, ExportFiles.ClassificationOf(file.Confidentiality),
+            Purpose: ExportPurposes.Download), () => ExportFiles.ReadAsync(file));
     }
 
     public sealed class UploadForm
@@ -182,9 +197,12 @@ public sealed class MyPreferencesController(Conbase.Application.Preferences.User
     [HttpDelete("{key}")] public async Task<ActionResult<ApiResponse<bool>>> Reset(string key) => Ok(await svc.ResetAsync(key));
 }
 
+/// <summary>Plain list workbook (typed cells, text never as a formula). The file only reaches a caller through ExportResults.</summary>
 internal static class Excel
 {
-    public static FileContentResult File(string sheet, string[] headers, IEnumerable<object?[]> rows)
+    public static string FileName(string sheet) => $"{sheet}_{DateTime.UtcNow:yyyyMMddHHmm}.xlsx";
+
+    public static ExportFile Build(string sheet, string[] headers, IEnumerable<object?[]> rows, string fileName)
     {
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add(sheet);
@@ -211,9 +229,8 @@ internal static class Excel
         ws.Columns().AdjustToContents(1, Math.Min(r, 200));
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
-        return new FileContentResult(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-        {
-            FileDownloadName = $"{sheet}_{DateTime.UtcNow:yyyyMMddHHmm}.xlsx",
-        };
+        return new ExportFile(ms.ToArray(), XlsxContentType, fileName);
     }
+
+    public const string XlsxContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 }
