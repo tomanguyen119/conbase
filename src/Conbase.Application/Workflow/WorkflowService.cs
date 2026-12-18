@@ -302,7 +302,7 @@ public sealed class WorkflowService(
                 throw new BusinessRuleException("NO_BRANCH", $"Quy trình không có nhánh phù hợp tại “{route.StoppedAt}” cho chứng từ này.");
             if (route.Outcome == "REJECTED")
                 throw new BusinessRuleException("ROUTE_REJECTED", $"Theo quy trình phê duyệt, chứng từ này đi tới “{route.StoppedAt}” – không thể trình duyệt.");
-            await repo.SetRouteAsync(instanceId, GraphRules.SerializeRoute(route.Steps.Select(r => r.NodeId).ToList()));
+            await repo.SetRouteAsync(instanceId, GraphRules.SerializeRoute(GraphRules.NewState(route)));
         }
         else if (steps.Any(s => s.Conditions.Count > 0))
         {
@@ -312,7 +312,9 @@ public sealed class WorkflowService(
         }
         await repo.InsertHistoryAsync(me.TenantId, instanceId, null, WorkflowActions.Submit, me.UserId, null);
         var instance = (await repo.GetInstanceAsync(me.TenantId, instanceId))!;
-        var started = await ActivateNextStepAsync(instance, steps, 0, req.BranchId);
+        var started = await LoadRouteAsync(instance, steps) is { } state
+            ? !await AdvanceGraphAsync(instance, steps, state, req.BranchId) // reaching the approved end at once means no approval step applies
+            : await ActivateNextStepAsync(instance, steps, 0, req.BranchId);
         if (!started) throw new BusinessRuleException("NO_APPLICABLE_STEP", "Không có bước phê duyệt áp dụng cho giá trị chứng từ này.");
         await audit.WriteAsync("SUBMIT", "wf.WorkflowInstance", instanceId, null, req);
         return instanceId;
@@ -332,10 +334,10 @@ public sealed class WorkflowService(
     private async Task<long> ActCoreAsync(long taskId, ActRequest req)
     {
         var action = (req.Action ?? "").ToUpperInvariant();
-        if (action is not (WorkflowActions.Approve or WorkflowActions.Reject or WorkflowActions.Return or WorkflowActions.Delegate))
+        if (action is not (WorkflowActions.Approve or WorkflowActions.Reject or WorkflowActions.Return or WorkflowActions.Delegate or WorkflowActions.ReturnPrevious))
             throw ValidationException.For("action", "Hành động không hợp lệ.");
         var comment = AdminService.Optional(req.Comment, "comment", 2000);
-        if (action is WorkflowActions.Return && comment is null)
+        if (action is WorkflowActions.Return or WorkflowActions.ReturnPrevious && comment is null)
             throw ValidationException.For("comment", "Vui lòng nhập lý do.");
 
         return await db.InTransactionAsync(async () =>
@@ -357,6 +359,8 @@ public sealed class WorkflowService(
                 throw ValidationException.For("comment", "Vui lòng nhập lý do.");
             if (action == WorkflowActions.Return && !step.AllowReturn)
                 throw new BusinessRuleException("RETURN_NOT_ALLOWED", "Bước này không cho phép trả lại người trình.");
+            if (action == WorkflowActions.ReturnPrevious && !step.AllowReturn)
+                throw new BusinessRuleException("RETURN_NOT_ALLOWED", "Bước này không cho phép trả lại.");
 
             async Task Close(string status)
             {
@@ -375,23 +379,38 @@ public sealed class WorkflowService(
                     var newTask = await repo.InsertTaskAsync(me.TenantId, instance.Id, task.StepId, task.StepNo, to, me.UserId, task.DueAt, me.UserId);
                     await repo.InsertHistoryAsync(me.TenantId, instance.Id, task.Id, WorkflowActions.Delegate, me.UserId, comment);
                     await notifications.NotifyAsync(me.TenantId, [to], "APPROVAL", $"Được ủy quyền phê duyệt: {instance.Title}", comment, "wf.WorkflowTask", newTask);
+                    await notifications.PushAsync(me.TenantId, [to], $"Được ủy quyền phê duyệt: {instance.Title}", step.StepName, ApprovalsUrl);
+                    await notifications.EmailAsync(me.TenantId, [to], $"[ConBase] Được ủy quyền phê duyệt: {instance.Title}",
+                        ApprovalEmailBody(instance, step.StepName, "Bạn được ủy quyền phê duyệt chứng từ sau.", comment), true);
                     break;
 
                 case WorkflowActions.Approve:
                     await Close(WorkflowStatus.Approved);
                     await repo.InsertHistoryAsync(me.TenantId, instance.Id, task.Id, WorkflowActions.Approve, me.UserId, comment);
-                    var stepTasks = (await repo.GetTasksAsync(instance.Id)).Where(t => t.StepNo == task.StepNo).ToList();
+                    var stepTasks = (await repo.GetTasksAsync(instance.Id)).Where(t => t.StepNo == task.StepNo && !t.IsSuperseded).ToList();
                     var siblings = stepTasks.Where(t => t.Id != task.Id && t.Status == WorkflowStatus.Pending).ToList();
                     var approved = stepTasks.Count(t => t.Status == WorkflowStatus.Approved);
                     if (!WorkflowRules.StepComplete(step.ApprovalMode, step.QuorumCount, approved, siblings.Count)) break; // wait for the other approvers
                     foreach (var s in siblings) await repo.UpdateTaskAsync(s.Id, WorkflowStatus.Skipped, null, now, me.UserId);
-                    if (!await ActivateNextStepAsync(instance, steps, task.StepNo, null))
+                    bool finished;
+                    if (await LoadRouteAsync(instance, steps) is { } state)
+                    {
+                        // a diagram: this node is passed; the nodes that now have every taken input passed go on (a join waits for all branches)
+                        state.Done.Add(step.NodeId!);
+                        finished = await AdvanceGraphAsync(instance, steps, state, null);
+                    }
+                    else finished = !await ActivateNextStepAsync(instance, steps, task.StepNo, null);
+                    if (finished)
                     {
                         await repo.UpdateInstanceAsync(instance.Id, task.StepNo, WorkflowStatus.Approved, now, me.UserId);
                         if (Handler(instance.DocumentType) is { } approvedHandler)
                             await approvedHandler.OnApprovedAsync(instance with { Status = WorkflowStatus.Approved });
-                        await notifications.NotifyAsync(me.TenantId, [instance.SubmittedBy], "APPROVAL", $"Đã phê duyệt: {instance.Title}", comment, instance.DocumentType, instance.DocumentId);
+                        await NotifyRequesterAsync(instance, $"Đã phê duyệt: {instance.Title}", comment, "Chứng từ của bạn đã được phê duyệt.");
                     }
+                    break;
+
+                case WorkflowActions.ReturnPrevious:
+                    await ReturnToPreviousStepAsync(instance, steps, step, task, comment!, now, Close);
                     break;
 
                 case WorkflowActions.Reject:
@@ -407,8 +426,8 @@ public sealed class WorkflowService(
                         if (final == WorkflowStatus.Rejected) await h.OnRejectedAsync(instance with { Status = final });
                         else await h.OnReturnedAsync(instance with { Status = final });
                     }
-                    await notifications.NotifyAsync(me.TenantId, [instance.SubmittedBy], "APPROVAL",
-                        final == WorkflowStatus.Rejected ? $"Bị từ chối: {instance.Title}" : $"Yêu cầu bổ sung: {instance.Title}", comment, instance.DocumentType, instance.DocumentId);
+                    await NotifyRequesterAsync(instance, final == WorkflowStatus.Rejected ? $"Bị từ chối: {instance.Title}" : $"Yêu cầu bổ sung: {instance.Title}", comment,
+                        final == WorkflowStatus.Rejected ? "Chứng từ của bạn bị từ chối." : "Chứng từ của bạn được trả lại để bổ sung.");
                     break;
             }
             await audit.WriteAsync(action, "wf.WorkflowTask", task.Id, task with { RowVersion = [] }, new { action, comment, req.DelegateToUserId });
@@ -550,86 +569,227 @@ public sealed class WorkflowService(
         return approvers;
     }
 
-    /// <summary>Finds the next step (after <paramref name="afterStepNo"/>) whose amount threshold and condition apply and creates its tasks.</summary>
-    /// <remarks>For a diagram (V094) the candidates are the nodes of the route fixed at submission after the current step: notify nodes send their
-    /// notification on the way, approval nodes are activated like linear steps.</remarks>
+    private const string ApprovalsUrl = "/approvals", NotificationsUrl = "/notifications";
+
+    /// <summary>The subject snapshot, read once per decision.</summary>
+    private sealed class SubjectCache { public IReadOnlyDictionary<string, string?>? Values; }
+
+    /// <summary>Linear definitions: finds the next step (after <paramref name="afterStepNo"/>) whose amount threshold and condition apply and creates its tasks.</summary>
     private async Task<bool> ActivateNextStepAsync(InstanceRow instance, IReadOnlyList<StepDto> steps, int afterStepNo, long? branchId)
     {
+        var cache = new SubjectCache();
+        foreach (var step in steps.Where(s => s.StepNo > afterStepNo).OrderBy(s => s.StepNo))
+            if (await TryActivateStepAsync(instance, step, branchId, cache, true)) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Creates the tasks of one step and notifies its approvers (in-app, Web Push on their registered devices, e-mail when they opted in).
+    /// With <paramref name="allowSkip"/> the step is passed instead (returns false) when the amount is below its threshold, its condition is false
+    /// or – SkipIfApproved – its approvers already approved this request (superseded tasks do not count). A step sent back to
+    /// (return to the previous step) is activated without those checks.
+    /// </summary>
+    private async Task<bool> TryActivateStepAsync(InstanceRow instance, StepDto step, long? branchId, SubjectCache cache, bool allowSkip,
+        string? title = null, string? lead = null, string? comment = null)
+    {
+        if (allowSkip)
+        {
+            if (step.MinAmount is { } min && (instance.Amount ?? 0) < min) return false;
+            if (step.Conditions.Count > 0)
+            {
+                cache.Values ??= await repo.GetSubjectSnapshotAsync(instance.Id) is { } json
+                    ? WorkflowConditions.ParseSubject(json)
+                    : await SubjectValuesAsync(instance.DocumentType, null, instance.Amount, instance.ProjectId, instance.SubmittedBy, null);
+                if (!WorkflowConditions.Evaluate(step.Conditions, cache.Values).Ok)
+                {
+                    await repo.InsertHistoryAsync(me.TenantId, instance.Id, null, WorkflowActions.Skip, null,
+                        $"Bước {step.StepNo} – {step.StepName}: bỏ qua vì không thỏa điều kiện ({step.ConditionText}).");
+                    return false;
+                }
+            }
+        }
+
+        var approvers = await ResolveApproversAsync(step, instance.CompanyId, branchId, instance.ProjectId, instance.SubmittedBy);
+        if (approvers.Count == 0)
+            throw new BusinessRuleException("NO_APPROVER", $"Bước '{step.StepName}' không xác định được người phê duyệt hợp lệ.");
+        if (step.ApprovalMode == "QUORUM" && approvers.Count < (step.QuorumCount ?? 1))
+            throw new BusinessRuleException("QUORUM_UNREACHABLE",
+                $"Bước '{step.StepName}' cần {step.QuorumCount} người duyệt nhưng chỉ có {approvers.Count} người phù hợp.");
+
+        if (allowSkip && step.SkipIfApproved)
+        {
+            // who already approved this request (the delegate and the person they acted for both count; work sent back does not)
+            var done = new HashSet<long>();
+            foreach (var t in (await repo.GetTasksAsync(instance.Id)).Where(t => t.Status == WorkflowStatus.Approved && !t.IsSuperseded))
+            {
+                done.Add(t.AssigneeUserId);
+                if (t.DelegatedFromUserId is { } f) done.Add(f);
+            }
+            if (approvers.Count(done.Contains) >= WorkflowRules.Required(step.ApprovalMode, step.QuorumCount, approvers.Count))
+            {
+                await repo.InsertHistoryAsync(me.TenantId, instance.Id, null, WorkflowActions.AutoApprove, null,
+                    $"Bước {step.StepNo} – {step.StepName}: người duyệt đã duyệt ở bước trước.");
+                return false;
+            }
+        }
+
         var today = clock.Today;
-        IReadOnlyDictionary<string, string?>? subject = null;
-        var route = GraphRules.ParseRoute(await repo.GetRouteAsync(instance.Id));
-        IEnumerable<(StepDto? Step, GraphNode? Node)> items;
-        if (route.Count > 0)
+        var due = step.SlaHours is { } sla ? clock.UtcNow.AddHours(sla) : (DateTime?)null;
+        var notify = new List<long>();
+        foreach (var original in approvers)
+        {
+            var assignee = await repo.ActiveDelegateAsync(me.TenantId, original, instance.DocumentType, today) ?? original;
+            if (assignee == instance.SubmittedBy) assignee = original;
+            await repo.InsertTaskAsync(me.TenantId, instance.Id, step.Id, step.StepNo, assignee, assignee == original ? null : original, due, me.UserId);
+            notify.Add(assignee);
+        }
+        await repo.UpdateInstanceAsync(instance.Id, step.StepNo, WorkflowStatus.Pending, null, me.UserId);
+        title ??= $"Chờ phê duyệt: {instance.Title}";
+        await notifications.NotifyAsync(me.TenantId, notify, "APPROVAL", title, comment ?? step.StepName, "wf.WorkflowInstance", instance.Id);
+        await notifications.PushAsync(me.TenantId, notify, title, step.StepName, ApprovalsUrl);
+        await notifications.EmailAsync(me.TenantId, notify, $"[ConBase] {title}",
+            ApprovalEmailBody(instance, step.StepName, lead ?? "Có chứng từ đang chờ bạn phê duyệt.", comment), true);
+        return true;
+    }
+
+    /// <summary>The submitter is told the outcome: in-app, Web Push, and e-mail when they opted in.</summary>
+    private async Task NotifyRequesterAsync(InstanceRow instance, string title, string? comment, string lead)
+    {
+        await notifications.NotifyAsync(me.TenantId, [instance.SubmittedBy], "APPROVAL", title, comment, instance.DocumentType, instance.DocumentId);
+        await notifications.PushAsync(me.TenantId, [instance.SubmittedBy], title, comment, NotificationsUrl);
+        await notifications.EmailAsync(me.TenantId, [instance.SubmittedBy], $"[ConBase] {title}", ApprovalEmailBody(instance, null, lead, comment), true);
+    }
+
+    /// <summary>Plain-text e-mail body. No link that grants access (outbox bodies are stored in clear): the reader signs in as usual.</summary>
+    private static string ApprovalEmailBody(InstanceRow instance, string? stepName, string lead, string? comment)
+    {
+        var lines = new List<string> { lead, "", $"Chứng từ: {(instance.DocumentNo is { Length: > 0 } no ? no + " – " : "")}{instance.Title}" };
+        if (instance.Amount is { } amount) lines.Add($"Giá trị: {amount.ToString("#,##0.##", CultureInfo.GetCultureInfo("vi-VN"))}");
+        if (stepName is not null) lines.Add($"Bước: {stepName}");
+        if (comment is not null) lines.Add($"Ý kiến: {comment}");
+        lines.Add("");
+        lines.Add("Đăng nhập ConBase, mục Phê duyệt, để xem và xử lý.");
+        lines.Add("Bạn nhận email này vì đã bật “Nhận email về phê duyệt” trong Tài khoản của tôi, hoặc quy trình duyệt cấu hình gửi email.");
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>
+    /// The route state of a diagram request, null for a linear one. A V094 route (one path, no progress stored) is read as: every node before
+    /// the current step has been passed.
+    /// </summary>
+    private async Task<RouteState?> LoadRouteAsync(InstanceRow instance, IReadOnlyList<StepDto> steps)
+    {
+        var state = GraphRules.ParseRoute(await repo.GetRouteAsync(instance.Id));
+        if (state is { Legacy: true })
+        {
+            var current = steps.FirstOrDefault(s => s.StepNo == instance.CurrentStepNo)?.NodeId;
+            var index = current is null ? 0 : Math.Max(0, state.Nodes.IndexOf(current));
+            foreach (var id in state.Nodes.Take(index)) state.Done.Add(id);
+        }
+        return state;
+    }
+
+    /// <summary>
+    /// Diagram requests (V094 / V095): passes every node whose taken inputs are all passed – start, condition, parallel and join nodes pass at once,
+    /// notify nodes send their notification, approval nodes get their tasks (or pass when "skip if already approved" applies). Parallel branches
+    /// therefore run side by side and a join waits for all of them. Saves the progress; returns true once the approved end is reached.
+    /// </summary>
+    private async Task<bool> AdvanceGraphAsync(InstanceRow instance, IReadOnlyList<StepDto> steps, RouteState state, long? branchId)
+    {
+        var graph = await repo.GetGraphAsync(instance.DefinitionId) ?? throw new InvalidOperationException("Routed instance without a diagram.");
+        var nodes = graph.Nodes!.ToDictionary(n => n.Id);
+        var stepOfNode = steps.Where(s => s.NodeId is not null).ToDictionary(s => s.NodeId!);
+        var active = (await repo.GetTasksAsync(instance.Id)).Where(t => t.Status == WorkflowStatus.Pending && !t.IsSuperseded).Select(t => t.StepId).ToHashSet();
+        var cache = new SubjectCache();
+        var finished = false;
+        bool progress;
+        do
+        {
+            progress = false;
+            foreach (var id in state.Nodes)
+            {
+                if (finished || !state.Ready(id)) continue;
+                var node = nodes[id];
+                switch (node.Type)
+                {
+                    case GraphRules.Approval:
+                        var step = stepOfNode[id];
+                        if (active.Contains(step.Id)) continue; // waiting for its approvers
+                        if (await TryActivateStepAsync(instance, step, branchId, cache, true)) { active.Add(step.Id); continue; }
+                        break; // passed without tasks
+                    case GraphRules.Notify:
+                        await SendNodeNotificationAsync(instance, node, branchId);
+                        break;
+                    case GraphRules.Approved:
+                        finished = true;
+                        break;
+                    case GraphRules.Rejected:
+                        throw new InvalidOperationException("A routed request reached a rejected end.");
+                }
+                state.Done.Add(id);
+                progress = true;
+            }
+        } while (progress && !finished);
+        await repo.SetRouteAsync(instance.Id, GraphRules.SerializeRoute(state with { Legacy = false }));
+        if (!finished && active.Count == 0) throw new InvalidOperationException("Diagram request has no pending step and did not reach an end.");
+        return finished;
+    }
+
+    /// <summary>
+    /// V095 return to the previous approval step: the actor's task is closed as RETURNED (siblings SKIPPED), the tasks of this step and of the
+    /// previous step stop counting (IsSuperseded), and the previous step gets new tasks for its approvers. The previous step is the last earlier
+    /// step a person approved (linear), or the approval node reached walking back along the route through condition / notify nodes (diagram) –
+    /// never across a parallel split or a join. The request stays pending; the document handler is not called.
+    /// </summary>
+    private async Task ReturnToPreviousStepAsync(InstanceRow instance, IReadOnlyList<StepDto> steps, StepDto step, TaskRow task, string comment,
+        DateTime now, Func<string, Task> close)
+    {
+        var tasks = await repo.GetTasksAsync(instance.Id);
+        bool ApprovedByPeople(StepDto s) => tasks.Any(t => t.StepId == s.Id && t.Status == WorkflowStatus.Approved && !t.IsSuperseded);
+        var state = await LoadRouteAsync(instance, steps);
+        StepDto? target = null;
+        var reopen = new List<string>();
+        if (state is null)
+        {
+            target = steps.Where(s => s.StepNo < task.StepNo).OrderByDescending(s => s.StepNo).FirstOrDefault(ApprovedByPeople);
+        }
+        else
         {
             var graph = await repo.GetGraphAsync(instance.DefinitionId) ?? throw new InvalidOperationException("Routed instance without a diagram.");
             var nodes = graph.Nodes!.ToDictionary(n => n.Id);
             var stepOfNode = steps.Where(s => s.NodeId is not null).ToDictionary(s => s.NodeId!);
-            var from = afterStepNo == 0 ? 0 : route.ToList().IndexOf(steps.First(s => s.StepNo == afterStepNo).NodeId!) + 1;
-            items = route.Skip(from).Select(id => nodes[id]).Where(n => n.Type is GraphRules.Approval or GraphRules.Notify)
-                .Select(n => n.Type == GraphRules.Approval ? ((StepDto?)stepOfNode[n.Id], (GraphNode?)null) : (null, n)).ToList();
+            var current = step.NodeId!;
+            while (target is null)
+            {
+                var preds = state.Predecessors(current).ToList();
+                if (preds.Count != 1) break;
+                var prev = nodes[preds[0]];
+                if (prev.Type is GraphRules.Parallel or GraphRules.Join)
+                    throw new BusinessRuleException("RETURN_ACROSS_PARALLEL",
+                        "Không thể trả về bước trước qua nút song song / gộp nhánh. Dùng “Trả lại” để trả chứng từ về người trình.");
+                if (prev.Type is not (GraphRules.Approval or GraphRules.Condition or GraphRules.Notify)) break; // start
+                reopen.Add(prev.Id);
+                if (prev.Type == GraphRules.Approval && ApprovedByPeople(stepOfNode[prev.Id])) target = stepOfNode[prev.Id];
+                current = prev.Id;
+            }
         }
-        else items = steps.Where(s => s.StepNo > afterStepNo).OrderBy(s => s.StepNo).Select(s => ((StepDto?)s, (GraphNode?)null)).ToList();
+        if (target is null)
+            throw new BusinessRuleException("RETURN_NO_PREVIOUS", "Chưa có bước duyệt nào trước bước này. Dùng “Trả lại” để trả chứng từ về người trình.");
 
-        foreach (var (candidate, notifyNode) in items)
+        await close(WorkflowStatus.Returned);
+        foreach (var s in tasks.Where(t => t.StepId == task.StepId && t.Id != task.Id && t.Status == WorkflowStatus.Pending && !t.IsSuperseded))
+            await repo.UpdateTaskAsync(s.Id, WorkflowStatus.Skipped, null, now, me.UserId);
+        await repo.SupersedeStepTasksAsync(instance.Id, [task.StepId, target.Id], me.UserId);
+        await repo.InsertHistoryAsync(me.TenantId, instance.Id, task.Id, WorkflowActions.ReturnPrevious, me.UserId,
+            $"Trả về bước {target.StepNo} – {target.StepName}: {comment}");
+        if (state is not null)
         {
-            if (notifyNode is not null)
-            {
-                await SendNodeNotificationAsync(instance, notifyNode, branchId);
-                continue;
-            }
-            var step = candidate!;
-            if (step.MinAmount is { } min && (instance.Amount ?? 0) < min) continue;
-            if (step.Conditions.Count > 0)
-            {
-                subject ??= await repo.GetSubjectSnapshotAsync(instance.Id) is { } json
-                    ? WorkflowConditions.ParseSubject(json)
-                    : await SubjectValuesAsync(instance.DocumentType, null, instance.Amount, instance.ProjectId, instance.SubmittedBy, null);
-                if (!WorkflowConditions.Evaluate(step.Conditions, subject).Ok)
-                {
-                    await repo.InsertHistoryAsync(me.TenantId, instance.Id, null, WorkflowActions.Skip, null,
-                        $"Bước {step.StepNo} – {step.StepName}: bỏ qua vì không thỏa điều kiện ({step.ConditionText}).");
-                    continue;
-                }
-            }
-
-            var approvers = await ResolveApproversAsync(step, instance.CompanyId, branchId, instance.ProjectId, instance.SubmittedBy);
-            if (approvers.Count == 0)
-                throw new BusinessRuleException("NO_APPROVER", $"Bước '{step.StepName}' không xác định được người phê duyệt hợp lệ.");
-            if (step.ApprovalMode == "QUORUM" && approvers.Count < (step.QuorumCount ?? 1))
-                throw new BusinessRuleException("QUORUM_UNREACHABLE",
-                    $"Bước '{step.StepName}' cần {step.QuorumCount} người duyệt nhưng chỉ có {approvers.Count} người phù hợp.");
-
-            if (step.SkipIfApproved)
-            {
-                // who already approved this request (the delegate and the person they acted for both count)
-                var done = new HashSet<long>();
-                foreach (var t in (await repo.GetTasksAsync(instance.Id)).Where(t => t.Status == WorkflowStatus.Approved))
-                {
-                    done.Add(t.AssigneeUserId);
-                    if (t.DelegatedFromUserId is { } f) done.Add(f);
-                }
-                if (approvers.Count(done.Contains) >= WorkflowRules.Required(step.ApprovalMode, step.QuorumCount, approvers.Count))
-                {
-                    await repo.InsertHistoryAsync(me.TenantId, instance.Id, null, WorkflowActions.AutoApprove, null,
-                        $"Bước {step.StepNo} – {step.StepName}: người duyệt đã duyệt ở bước trước.");
-                    continue;
-                }
-            }
-
-            var due = step.SlaHours is { } sla ? clock.UtcNow.AddHours(sla) : (DateTime?)null;
-            var notify = new List<long>();
-            foreach (var original in approvers)
-            {
-                var assignee = await repo.ActiveDelegateAsync(me.TenantId, original, instance.DocumentType, today) ?? original;
-                if (assignee == instance.SubmittedBy) assignee = original;
-                await repo.InsertTaskAsync(me.TenantId, instance.Id, step.Id, step.StepNo, assignee, assignee == original ? null : original, due, me.UserId);
-                notify.Add(assignee);
-            }
-            await repo.UpdateInstanceAsync(instance.Id, step.StepNo, WorkflowStatus.Pending, null, me.UserId);
-            await notifications.NotifyAsync(me.TenantId, notify, "APPROVAL", $"Chờ phê duyệt: {instance.Title}", step.StepName, "wf.WorkflowInstance", instance.Id);
-            return true;
+            foreach (var id in reopen) state.Done.Remove(id);
+            state.Done.Remove(step.NodeId!);
+            await repo.SetRouteAsync(instance.Id, GraphRules.SerializeRoute(state with { Legacy = false }));
         }
-        return false;
+        await TryActivateStepAsync(instance, target, null, new SubjectCache(), false, $"Trả về để duyệt lại: {instance.Title}",
+            $"Chứng từ được trả về bước “{target.StepName}” để bạn xem xét lại.", comment);
     }
 
     /// <summary>Recipients of a notify node: the submitter, the holders of a role in the document's scope, one person (V094).</summary>
@@ -645,11 +805,18 @@ public sealed class WorkflowService(
 
     private async Task SendNodeNotificationAsync(InstanceRow instance, GraphNode node, long? branchId)
     {
-        var users = await NotifyRecipientsAsync(node.Notify!, instance.CompanyId, branchId, instance.ProjectId, instance.SubmittedBy);
-        var title = $"{node.Notify!.Message ?? GraphRules.Label(node)}: {instance.Title}";
+        var n = node.Notify!;
+        var users = await NotifyRecipientsAsync(n, instance.CompanyId, branchId, instance.ProjectId, instance.SubmittedBy);
+        var title = $"{n.Message ?? GraphRules.Label(node)}: {instance.Title}";
+        if (title.Length > 250) title = title[..250];
         if (users.Count > 0)
-            await notifications.NotifyAsync(me.TenantId, users, "APPROVAL", title.Length > 250 ? title[..250] : title, null, "wf.WorkflowInstance", instance.Id);
-        await repo.InsertHistoryAsync(me.TenantId, instance.Id, null, WorkflowActions.Notify, null, $"{GraphRules.Label(node)}: gửi thông báo tới {users.Count} người.");
+        {
+            await notifications.NotifyAsync(me.TenantId, users, "APPROVAL", title, null, "wf.WorkflowInstance", instance.Id);
+            if (n.Push) await notifications.PushAsync(me.TenantId, users, title, null, ApprovalsUrl);
+            if (n.Email) await notifications.EmailAsync(me.TenantId, users, $"[ConBase] {title}", ApprovalEmailBody(instance, null, n.Message ?? GraphRules.Label(node), null), false);
+        }
+        var channels = "trong ứng dụng" + (n.Email ? ", email" : "") + (n.Push ? ", thông báo đẩy" : "");
+        await repo.InsertHistoryAsync(me.TenantId, instance.Id, null, WorkflowActions.Notify, null, $"{GraphRules.Label(node)}: gửi thông báo ({channels}) tới {users.Count} người.");
     }
 
     // ------------------------------------------------------------ simulation (read only)

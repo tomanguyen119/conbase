@@ -1,4 +1,4 @@
-import { CheckCircle2, CircleDot, Clock, CornerUpLeft, Send, XCircle, Ban, UserCheck, Bell, SkipForward } from 'lucide-react';
+import { CheckCircle2, CircleDot, Clock, CornerUpLeft, Send, XCircle, Ban, UserCheck, Bell, SkipForward, Undo2, Megaphone } from 'lucide-react';
 import { WorkflowStatusBadge } from '../../components/StatusBadge';
 import { cx } from '../../design-system';
 import type { InstanceDetail } from '../../types/api';
@@ -11,6 +11,7 @@ const icons: Record<string, { icon: typeof Send; color: string }> = {
   CANCEL: { icon: Ban, color: 'text-ink-muted bg-slate-100' }, DELEGATE: { icon: UserCheck, color: 'text-info bg-info-soft' },
   REMIND: { icon: Bell, color: 'text-warning bg-warning-soft' }, ESCALATE: { icon: Bell, color: 'text-danger bg-danger-soft' },
   AUTO_APPROVE: { icon: CheckCircle2, color: 'text-success bg-success-soft' }, SKIP: { icon: SkipForward, color: 'text-ink-muted bg-slate-100' },
+  NOTIFY: { icon: Megaphone, color: 'text-info bg-info-soft' }, RETURN_PREVIOUS: { icon: Undo2, color: 'text-warning bg-warning-soft' },
 };
 
 /** Approval route (steps + assignees) and immutable history of a workflow instance. */
@@ -32,8 +33,11 @@ export function InstanceTimeline({ instance }: { instance: InstanceDetail }) {
           {steps.map(no => {
             const all = instance.tasks.filter(t => t.stepNo === no);
             // Any-one-of steps fan out to every holder of the role: once someone acted, list the others as one summary line.
-            const skipped = all.filter(t => t.status === 'SKIPPED');
-            const tasks = all.filter(t => t.status !== 'SKIPPED');
+            // Tasks of an earlier round that was sent back (V095 "trả về bước trước") are kept for the record but no longer count.
+            const earlier = all.filter(t => t.isSuperseded && t.status !== 'SKIPPED');
+            const live = all.filter(t => !t.isSuperseded);
+            const skipped = live.filter(t => t.status === 'SKIPPED');
+            const tasks = live.filter(t => t.status !== 'SKIPPED');
             const current = instance.status === 'PENDING' && no === instance.currentStepNo;
             return (
               <li key={no} className={cx('rounded-lg border p-3', current ? 'border-primary bg-primary-soft/50' : 'border-line')}>
@@ -47,6 +51,15 @@ export function InstanceTimeline({ instance }: { instance: InstanceDetail }) {
                       <span>{t.assigneeName}</span>
                       <span className="flex items-center gap-2 text-xs text-ink-muted">
                         {t.actedAt ? fmtDateTime(t.actedAt) : t.dueAt ? `Hạn ${fmtDateTime(t.dueAt)}` : ''}
+                        <WorkflowStatusBadge status={t.status} />
+                      </span>
+                    </li>
+                  ))}
+                  {earlier.map(t => (
+                    <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 text-sm text-ink-muted">
+                      <span className="line-through decoration-slate-300">{t.assigneeName}</span>
+                      <span className="flex items-center gap-2 text-xs">
+                        {t.actedAt ? fmtDateTime(t.actedAt) : ''} <span>(lượt trước – đã trả về)</span>
                         <WorkflowStatusBadge status={t.status} />
                       </span>
                     </li>

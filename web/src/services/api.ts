@@ -103,3 +103,13 @@ export const preferenceApi = {
   save: (key: string, value: unknown) => http.put<{ key: string; value: unknown; updatedAt: string | null }>(`/api/me/preferences/${encodeURIComponent(key)}`, value),
   reset: (key: string) => http.del<boolean>(`/api/me/preferences/${encodeURIComponent(key)}`),
 };
+
+/** Web Push on this browser (V095). Tenant and user come from the session; the server checks the push service host and the keys. */
+export interface PushDevice { id: number; host: string; userAgent: string | null; createdAt: string; lastSuccessAt: string | null; thisDevice: boolean }
+export const pushApi = {
+  config: () => http.get<{ enabled: boolean; publicKey: string | null }>('/api/push/config'),
+  devices: (endpoint: string | null) => http.post<PushDevice[]>('/api/push/subscriptions/list', { endpoint }),
+  subscribe: (s: { endpoint: string; p256dh: string; auth: string; userAgent: string | null }) => http.post<number>('/api/push/subscriptions', s),
+  unsubscribe: (endpoint: string) => http.post<boolean>('/api/push/subscriptions/remove', { endpoint }),
+  revoke: (id: number) => http.del<boolean>(`/api/push/subscriptions/${id}`),
+};

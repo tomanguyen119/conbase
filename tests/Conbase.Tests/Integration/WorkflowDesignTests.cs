@@ -457,7 +457,7 @@ public class WorkflowDesignTests(ConbaseFactory f)
         // Ngân sách: H1 → (notify R + H3) → H2 → approved; H3 never gets a task
         var (estA, instA) = await SubmitEstimateAsync(c, "BUDGET", 5m);
         await using (var db = f.OpenDb())
-            Assert.Equal("[\"start\",\"c1\",\"a1\",\"n1\",\"a2\",\"ok\"]", await db.ExecuteScalarAsync<string>("SELECT RouteJson FROM wf.WorkflowInstance WHERE Id = @instA", new { instA }));
+            Assert.StartsWith("{\"nodes\":[\"start\",\"c1\",\"a1\",\"n1\",\"a2\",\"ok\"]", await db.ExecuteScalarAsync<string>("SELECT RouteJson FROM wf.WorkflowInstance WHERE Id = @instA", new { instA }));
         Assert.Equal(1, Assert.Single(await Tasks(c.H1Api), t => t.InstanceId == instA).StepNo);
         await Commercial.ApproveAsync(c.H1Api, instA);
         await using (var db = f.OpenDb())
@@ -500,5 +500,183 @@ public class WorkflowDesignTests(ConbaseFactory f)
         Assert.Contains(revised.Warnings, w => w.Contains("ROUTE_REJECTED"));
         Assert.Empty(revised.Steps);
         Assert.Equal("Trường hợp khác", Sim("TENDER").Route!.Single(r => r.NodeId == "c1").Branch);
+    }
+
+    // ------------------------------------------------------------------ V095: parallel branches, return to the previous step, e-mail / push
+
+    private static async Task<ApiClient.Result<InstanceDetail>> ActAsync(ApiClient api, long instanceId, string action, string? comment)
+    {
+        var task = Assert.Single(await Tasks(api), t => t.InstanceId == instanceId);
+        return await api.PostAsync<InstanceDetail>($"/api/workflow/tasks/{task.TaskId}/act", new { action, comment });
+    }
+
+    /// <summary>start → p1 (Kỹ thuật | Tài chính) ; Kỹ thuật → a1 (H1) ; Tài chính → n1 (R: in-app + e-mail + push) → a2 (H2) ; a1, a2 → j1 → a3 (H3) → ok.</summary>
+    private static object ParallelDiagram(Ctx c, string code, string? joinTarget = null) => new
+    {
+        workflowCode = code, workflowName = "Dự toán – song song " + code, documentType = "COST_ESTIMATE", projectId = c.Project.Id, priority = 0, isActive = true,
+        steps = Array.Empty<object>(),
+        graph = new
+        {
+            nodes = new object[]
+            {
+                new { id = "start", type = "start", x = 0, y = 0 },
+                new { id = "p1", type = "parallel", x = 0, y = 150, name = "Duyệt song song", branches = new object[] { new { id = "t", label = "Kỹ thuật" }, new { id = "f", label = "Tài chính" } } },
+                new { id = "a1", type = "approval", x = -150, y = 300, name = "Kỹ thuật duyệt", step = new { stepName = "x", approvalMode = "ANY", approverType = "LINE_MANAGER", managerLevel = 1, allowReturn = true } },
+                new { id = "n1", type = "notify", x = 150, y = 300, name = "Báo người trình", notify = new { toRequester = true, message = "Đang duyệt tài chính", email = true, push = true } },
+                new { id = "a2", type = "approval", x = 150, y = 450, name = "Tài chính duyệt", step = new { stepName = "x", approvalMode = "ANY", approverType = "USER", approverUserId = c.H2.Id, allowReturn = true } },
+                new { id = "j1", type = "join", x = 0, y = 600, name = "Gộp nhánh" },
+                new { id = "a3", type = "approval", x = 0, y = 750, name = "Tổng giám đốc duyệt", step = new { stepName = "x", approvalMode = "ANY", approverType = "USER", approverUserId = c.H3.Id, allowReturn = true } },
+                new { id = "ok", type = "approved", x = 0, y = 900 },
+            },
+            edges = new object[]
+            {
+                new { source = "start", target = "p1" },
+                new { source = "p1", sourceHandle = "t", target = "a1" },
+                new { source = "p1", sourceHandle = "f", target = "n1" },
+                new { source = "n1", target = "a2" },
+                new { source = "a1", target = "j1" },
+                new { source = "a2", target = joinTarget ?? "j1" },
+                new { source = "j1", target = "a3" },
+                new { source = "a3", target = "ok" },
+            },
+        },
+    };
+
+    [Fact]
+    public async Task Parallel_branches_run_side_by_side_and_the_join_waits_for_both_with_email_and_push_on_the_way()
+    {
+        var c = await SetupAsync();
+        // a branch that never meets the others at the join is refused
+        var bad = await c.Admin.PostAsync<DefinitionDto>("/api/workflow/definitions", ParallelDiagram(c, TestData.Unique("WFP"), joinTarget: "ok"));
+        Assert.Equal(HttpStatusCode.BadRequest, bad.Status);
+        Assert.Contains("Gộp nhánh", bad.Error!.Message);
+
+        var def = await c.Admin.OkAsync(c.Admin.PostAsync<DefinitionDto>("/api/workflow/definitions", ParallelDiagram(c, TestData.Unique("WFP"))));
+        Assert.True(def.Graph!.Nodes!.Single(n => n.Id == "n1").Notify!.Email);
+        // the requester has a registered browser: push messages are queued for them
+        await using (var db = f.OpenDb())
+            await db.ExecuteAsync("""
+                INSERT core.PushSubscription(TenantId, UserId, Endpoint, EndpointHash, P256dh, Auth)
+                SELECT TenantId, Id, N'https://fcm.googleapis.com/fcm/send/' + CONVERT(nvarchar(20), Id), HASHBYTES('SHA2_256', CONVERT(nvarchar(20), Id) + N'wfp'),
+                       'BPk', 'AAAAAAAAAAAAAAAAAAAAAA' FROM core.AppUser WHERE Id = @id
+                """, new { id = c.R.Id });
+
+        var (est, inst) = await SubmitEstimateAsync(c, "BUDGET", 5m);
+        // both branches are active at once; the step after the join is not
+        Assert.Single(await Tasks(c.H1Api), t => t.InstanceId == inst);
+        Assert.Single(await Tasks(c.H2Api), t => t.InstanceId == inst);
+        Assert.DoesNotContain(await Tasks(c.H3Api), t => t.InstanceId == inst);
+        await using (var db = f.OpenDb())
+        {
+            var outbox = (await db.QueryAsync<(string Channel, string Recipient, string Subject, string Body)>(
+                "SELECT Channel, Recipient, Subject, Body FROM core.OutboxMessage WHERE Subject LIKE N'%Đang duyệt tài chính:%' AND (Recipient = @email OR Recipient = @uid)",
+                new { email = c.R.Email, uid = c.R.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) })).ToList();
+            Assert.Contains(outbox, o => o.Channel == "EMAIL" && o.Recipient == c.R.Email && o.Body.Contains("Đăng nhập ConBase"));
+            var push = Assert.Single(outbox, o => o.Channel == "PUSH");
+            using var json = System.Text.Json.JsonDocument.Parse(push.Body);
+            Assert.Equal("/approvals", json.RootElement.GetProperty("url").GetString());
+        }
+
+        // Tài chính finishes first: the join still waits for Kỹ thuật
+        await Commercial.ApproveAsync(c.H2Api, inst);
+        Assert.DoesNotContain(await Tasks(c.H3Api), t => t.InstanceId == inst);
+        Assert.Single(await Tasks(c.H1Api), t => t.InstanceId == inst);
+        // the first step of a branch cannot go back across the split
+        var across = await ActAsync(c.H1Api, inst, "RETURN_PREVIOUS", "Xem lại");
+        Assert.Equal(("RETURN_ACROSS_PARALLEL", HttpStatusCode.UnprocessableEntity), (across.Error!.Code, across.Status));
+        await Commercial.ApproveAsync(c.H1Api, inst);
+        Assert.Single(await Tasks(c.H3Api), t => t.InstanceId == inst);
+        // the step after the join cannot go back across it either
+        var afterJoin = await ActAsync(c.H3Api, inst, "RETURN_PREVIOUS", "Xem lại");
+        Assert.Equal("RETURN_ACROSS_PARALLEL", afterJoin.Error!.Code);
+        await Commercial.ApproveAsync(c.H3Api, inst);
+        Assert.Equal("APPROVED", (await c.RApi.OkAsync(c.RApi.GetAsync<EstimateDto>($"/api/estimates/{est}"))).Status);
+
+        // the simulation shows both branches on the route
+        var sim = await c.Admin.OkAsync(c.Admin.PostAsync<SimulationResult>("/api/workflow/simulate", new
+        {
+            documentType = "COST_ESTIMATE", amount = 2_000_000m, projectId = c.Project.Id, requesterUserId = c.R.Id, definitionId = def.Id,
+            values = new Dictionary<string, string> { ["estimateType"] = "BUDGET" },
+        }));
+        Assert.Equal(("APPROVED", true), (sim.Outcome, sim.CanSubmit));
+        Assert.Equal(["start", "p1", "a1", "n1", "a2", "j1", "a3", "ok"], sim.Route!.Select(r => r.NodeId));
+    }
+
+    [Fact]
+    public async Task Return_to_previous_step_reopens_it_for_its_approvers_and_keeps_the_history()
+    {
+        var c = await SetupAsync();
+        // H1 wants e-mails about approvals
+        await c.H1Api.OkAsync(c.H1Api.PutAsync<Conbase.Application.Preferences.UserPreferenceDto>("/api/me/preferences/notify.channels", new { emailApproval = true }));
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.H1Api.PutAsync<Conbase.Application.Preferences.UserPreferenceDto>("/api/me/preferences/notify.channels", new { emailApproval = "x" })).Status);
+        await SaveAsync(c, TestData.Unique("WFR"),
+        [
+            new { stepNo = 1, stepName = "Trưởng phòng", approvalMode = "ANY", approverType = "LINE_MANAGER", managerLevel = 1, allowReturn = true },
+            new { stepNo = 2, stepName = "Giám đốc khối", approvalMode = "ANY", approverType = "LINE_MANAGER", managerLevel = 2, allowReturn = true, skipIfApproved = true },
+            new { stepNo = 3, stepName = "Tổng giám đốc", approvalMode = "ANY", approverType = "USER", approverUserId = c.H3.Id, allowReturn = true },
+        ]);
+        var (est, inst) = await SubmitEstimateAsync(c, "TENDER", 5m);
+        // the first step has nothing before it
+        var first = await ActAsync(c.H1Api, inst, "RETURN_PREVIOUS", "Xem lại");
+        Assert.Equal(("RETURN_NO_PREVIOUS", HttpStatusCode.UnprocessableEntity), (first.Error!.Code, first.Status));
+        await Commercial.ApproveAsync(c.H1Api, inst);
+
+        // a reason is required
+        Assert.Equal(HttpStatusCode.BadRequest, (await ActAsync(c.H2Api, inst, "RETURN_PREVIOUS", null)).Status);
+        var back = await c.H2Api.OkAsync(ActAsync(c.H2Api, inst, "RETURN_PREVIOUS", "Thiếu bảng khối lượng chi tiết"));
+        Assert.Equal("PENDING", back.Status);
+        Assert.Equal(1, back.CurrentStepNo);
+        Assert.Contains(back.History, h => h.Action == "RETURN_PREVIOUS" && h.Comment!.Contains("Trả về bước 1 – Trưởng phòng: Thiếu bảng khối lượng"));
+        Assert.Contains(back.Tasks, t => t.StepNo == 2 && t.Status == "RETURNED" && t.IsSuperseded);
+        Assert.Contains(back.Tasks, t => t.StepNo == 1 && t.Status == "APPROVED" && t.IsSuperseded);
+        Assert.Equal("PENDING_APPROVAL", (await c.RApi.OkAsync(c.RApi.GetAsync<EstimateDto>($"/api/estimates/{est}"))).Status);
+        Assert.Empty(await Tasks(c.H2Api));
+        var again = Assert.Single(await Tasks(c.H1Api), t => t.InstanceId == inst);
+        Assert.Equal(1, again.StepNo);
+        await using (var db = f.OpenDb())
+            Assert.Equal(1, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM core.OutboxMessage WHERE Channel = N'EMAIL' AND Recipient = @e AND Subject LIKE N'%Trả về để duyệt lại%'",
+                new { e = c.H1.Email }));
+
+        // approved again: step 2 is asked again (the earlier approval no longer counts) and the request finishes normally
+        await Commercial.ApproveAsync(c.H1Api, inst);
+        Assert.Single(await Tasks(c.H2Api), t => t.InstanceId == inst);
+        await Commercial.ApproveAsync(c.H2Api, inst);
+        await Commercial.ApproveAsync(c.H3Api, inst);
+        Assert.Equal("APPROVED", (await c.RApi.OkAsync(c.RApi.GetAsync<EstimateDto>($"/api/estimates/{est}"))).Status);
+    }
+
+    [Fact]
+    public async Task Return_to_previous_step_on_a_diagram_walks_back_through_notify_nodes()
+    {
+        var c = await SetupAsync();
+        await c.Admin.OkAsync(c.Admin.PostAsync<DefinitionDto>("/api/workflow/definitions", Diagram(c, TestData.Unique("WFG"))));
+        var (est, inst) = await SubmitEstimateAsync(c, "BUDGET", 5m);
+        await Commercial.ApproveAsync(c.H1Api, inst);
+        var back = await c.H2Api.OkAsync(ActAsync(c.H2Api, inst, "RETURN_PREVIOUS", "Cần trưởng phòng xem lại"));
+        Assert.Equal(1, back.CurrentStepNo);
+        Assert.Single(await Tasks(c.H1Api), t => t.InstanceId == inst);
+        Assert.DoesNotContain(await Tasks(c.H2Api), t => t.InstanceId == inst);
+        await Commercial.ApproveAsync(c.H1Api, inst);
+        // the notify node is passed again on the way to H2
+        Assert.Equal(1, back.History.Count(h => h.Action == "NOTIFY"));
+        var detail = await c.RApi.OkAsync(c.RApi.GetAsync<InstanceDetail>($"/api/workflow/instances/{inst}"));
+        Assert.Equal(2, detail.History.Count(h => h.Action == "NOTIFY"));
+        await Commercial.ApproveAsync(c.H2Api, inst);
+        Assert.Equal("APPROVED", (await c.RApi.OkAsync(c.RApi.GetAsync<EstimateDto>($"/api/estimates/{est}"))).Status);
+    }
+
+    [Fact]
+    public async Task Push_devices_are_registered_per_user_and_validated()
+    {
+        var c = await SetupAsync();
+        var cfg = await c.RApi.OkAsync(c.RApi.GetAsync<Conbase.Application.Notifications.PushConfigDto>("/api/push/config"));
+        // the test server has no VAPID keys: push is off and registration is refused with a clear message
+        Assert.False(cfg.Enabled);
+        Assert.Null(cfg.PublicKey);
+        var sub = await c.RApi.PostAsync<long>("/api/push/subscriptions", new { endpoint = "https://fcm.googleapis.com/fcm/send/abc", p256dh = "x", auth = "y" });
+        Assert.Equal(("PUSH_DISABLED", HttpStatusCode.UnprocessableEntity), (sub.Error!.Code, sub.Status));
+        Assert.Empty(await c.RApi.OkAsync(c.RApi.PostAsync<List<Conbase.Application.Notifications.PushDeviceDto>>("/api/push/subscriptions/list", new { endpoint = (string?)null })));
+        Assert.False(await c.RApi.OkAsync(c.RApi.PostAsync<bool>("/api/push/subscriptions/remove", new { endpoint = "https://fcm.googleapis.com/fcm/send/abc" })));
+        Assert.Equal(HttpStatusCode.NotFound, (await c.RApi.DeleteAsync<bool>("/api/push/subscriptions/999999999")).Status);
     }
 }

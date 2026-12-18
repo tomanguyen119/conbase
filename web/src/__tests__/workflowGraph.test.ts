@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  autoLayout, checkGraph, COL, ROW, ELSE, fromLinear, newNodeData, outputs, starterGraph, stepNumbers, toWorkflowGraph, topoOrder, type EditorGraph,
+  autoLayout, checkGraph, COL, ROW, ELSE, fromDefinition, fromLinear, newNodeData, outputs, starterGraph, stepNumbers, toWorkflowGraph, topoOrder, type EditorGraph,
 } from '../modules/workflow/graph';
 import type { ConditionField, StepDto } from '../types/platform';
 
@@ -105,5 +105,58 @@ describe('workflow diagram editor model', () => {
     expect(at.a1!.x).toBeLessThan(at.c!.x); // first branch to the left
     expect(at.a2!.x).toBeGreaterThan(at.c!.x); // "else" to the right
     expect(at.n!.y).toBe(4 * ROW);
+  });
+
+  // V095 – parallel branches (split / join) and notify e-mail / push.
+  const parallelGraph = (): EditorGraph => ({
+    nodes: [{ id: 's', x: 0, y: 0, data: newNodeData('start') },
+      { id: 'p', x: 0, y: 170, data: { ...newNodeData('parallel'), branches: [{ id: 'k1', label: 'Kỹ thuật', conditions: [] }, { id: 'k2', label: 'Tài chính', conditions: [] }] } },
+      { id: 'a1', x: -150, y: 340, data: { ...newNodeData('approval'), name: 'Kỹ thuật duyệt' } }, { id: 'a2', x: 150, y: 340, data: { ...newNodeData('approval'), name: 'Tài chính duyệt' } },
+      { id: 'j', x: 0, y: 510, data: newNodeData('join') }, { id: 'ok', x: 0, y: 680, data: newNodeData('approved') }],
+    edges: [{ id: '1', source: 's', sourceHandle: null, target: 'p' }, { id: '2', source: 'p', sourceHandle: 'k1', target: 'a1' }, { id: '3', source: 'p', sourceHandle: 'k2', target: 'a2' },
+      { id: '4', source: 'a1', sourceHandle: null, target: 'j' }, { id: '5', source: 'a2', sourceHandle: null, target: 'j' }, { id: '6', source: 'j', sourceHandle: null, target: 'ok' }],
+  });
+
+  it('a parallel node starts with two branches, one output each and no "else"; a join has one output', () => {
+    const d = newNodeData('parallel');
+    expect(d.branches).toHaveLength(2);
+    const g = parallelGraph();
+    expect(outputs(g.nodes[1]!)).toEqual(['k1', 'k2']);
+    expect(outputs(g.nodes[4]!)).toEqual([null]);
+    expect(checkGraph(g)).toEqual([]);
+  });
+
+  it('sends parallel branches without conditions and keeps the join', () => {
+    const out = toWorkflowGraph(parallelGraph(), fields);
+    if (typeof out === 'string') throw new Error(out);
+    expect(out.nodes.find(n => n.id === 'p')).toMatchObject({ type: 'parallel', branches: [{ id: 'k1', label: 'Kỹ thuật', conditions: [] }, { id: 'k2', label: 'Tài chính', conditions: [] }] });
+    expect(out.nodes.find(n => n.id === 'j')).toMatchObject({ type: 'join' });
+    expect(out.edges).toContainEqual({ source: 'p', sourceHandle: 'k2', target: 'a2' });
+  });
+
+  it('refuses a parallel node with one branch, without its join, or with an unnamed branch', () => {
+    const g = parallelGraph();
+    g.nodes[1]!.data.branches = [{ id: 'k1', label: 'Kỹ thuật', conditions: [] }];
+    expect(checkGraph({ ...g, edges: g.edges.filter(e => e.id !== '3') }).map(i => i.message)).toContain('“Duyệt song song” cần ít nhất hai nhánh song song.');
+    const noJoin = parallelGraph();
+    noJoin.nodes = noJoin.nodes.filter(n => n.id !== 'j');
+    noJoin.edges = [...noJoin.edges.filter(e => e.target !== 'j' && e.source !== 'j'), { id: '7', source: 'a1', sourceHandle: null, target: 'ok' }, { id: '8', source: 'a2', sourceHandle: null, target: 'ok' }];
+    expect(checkGraph(noJoin).map(i => i.message)).toContain('Mỗi nút Song song cần đúng một nút Gộp nhánh nơi các nhánh gặp lại nhau.');
+    const unnamed = parallelGraph();
+    unnamed.nodes[1]!.data.branches![1]!.label = ' ';
+    expect(toWorkflowGraph(unnamed, fields)).toBe('“Duyệt song song”: mỗi nhánh cần tên.');
+  });
+
+  it('round-trips a saved diagram with parallel branches and notify e-mail / push flags', () => {
+    const g = parallelGraph();
+    g.nodes.push({ id: 'n', x: 0, y: 600, data: { ...newNodeData('notify'), notify: { toRequester: true, roleId: '', userId: null, userName: null, message: 'Đã duyệt', email: true, push: false } } });
+    g.edges = g.edges.map(e => (e.id === '6' ? { ...e, target: 'n' } : e)).concat({ id: '9', source: 'n', sourceHandle: null, target: 'ok' });
+    const out = toWorkflowGraph(g, fields);
+    if (typeof out === 'string') throw new Error(out);
+    expect(out.nodes.find(n => n.id === 'n')!.notify).toEqual({ toRequester: true, roleId: null, userId: null, message: 'Đã duyệt', email: true, push: false });
+    const back = fromDefinition({ steps: [], graph: out } as never);
+    expect(back.nodes.find(n => n.id === 'p')!.data.branches!.map(b => b.label)).toEqual(['Kỹ thuật', 'Tài chính']);
+    expect(back.nodes.find(n => n.id === 'n')!.data.notify).toMatchObject({ email: true, push: false, message: 'Đã duyệt' });
+    expect(checkGraph(back)).toEqual([]);
   });
 });

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, CheckCircle2, CornerUpLeft, ExternalLink, X, XCircle } from 'lucide-react';
+import { Check, CheckCircle2, CornerUpLeft, ExternalLink, X, XCircle, Undo2 } from 'lucide-react';
 import { Button, Card, Checkbox, ErrorState, Field, Modal, PageLoader, Select, Tabs, cx } from '../../design-system';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
@@ -18,10 +18,11 @@ import { fmtDateTime, fmtMoney } from '../../utils/format';
 import { documentType, sourceLink } from '../../utils/labels';
 
 
-type Act = 'APPROVE' | 'REJECT' | 'RETURN';
+type Act = 'APPROVE' | 'REJECT' | 'RETURN' | 'RETURN_PREVIOUS';
 const actMeta: Record<Act, { title: string; label: string; tone: 'success' | 'danger' | 'primary'; msg: string; reason: boolean }> = {
   APPROVE: { title: 'Phê duyệt', label: 'Phê duyệt', tone: 'success', msg: 'Xác nhận phê duyệt chứng từ này. Nếu là bước cuối, chứng từ sẽ được hoàn tất và các phân hệ liên quan được cập nhật.', reason: false },
   RETURN: { title: 'Trả lại', label: 'Trả lại', tone: 'primary', msg: 'Chứng từ được trả về người trình để chỉnh sửa và trình lại.', reason: true },
+  RETURN_PREVIOUS: { title: 'Trả về bước trước', label: 'Trả về bước trước', tone: 'primary', msg: 'Chứng từ quay lại bước duyệt liền trước để người duyệt bước đó xem xét lại. Kết quả duyệt trước đó của bước này và bước trước không còn hiệu lực.', reason: true },
   REJECT: { title: 'Từ chối', label: 'Từ chối', tone: 'danger', msg: 'Từ chối sẽ kết thúc quy trình phê duyệt của chứng từ này.', reason: true },
 };
 const invalidate = ['wf-tasks', 'wf-instance', 'dashboard', 'project', 'projects', 'wf-doc', 'notif-unread'];
@@ -32,7 +33,7 @@ function TaskDialog({ task, onClose }: { task: TaskListItem | null; onClose: () 
   const q = useQuery({ queryKey: ['wf-instance', task?.instanceId], queryFn: () => workflowApi.instance(task!.instanceId), enabled: !!task });
   const pending = task?.status === 'PENDING';
   const link = task ? sourceLink(task.documentType, task.documentId) : null;
-  const reasonRequired = act === 'RETURN' || (act === 'REJECT' && (task?.requireCommentOnReject ?? true));
+  const reasonRequired = act === 'RETURN' || act === 'RETURN_PREVIOUS' || (act === 'REJECT' && (task?.requireCommentOnReject ?? true));
   return (
     <>
       <Modal open={!!task && !act} onClose={onClose} size="lg" title={task?.title ?? task?.documentNo ?? 'Chứng từ'} description={task ? `${documentType[task.documentType] ?? task.documentType} · ${task.documentNo ?? ''} · Bước ${task.stepNo}: ${task.stepName}` : undefined}
@@ -40,6 +41,7 @@ function TaskDialog({ task, onClose }: { task: TaskListItem | null; onClose: () 
           {link && <Link to={link} onClick={onClose} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium text-primary hover:bg-primary-soft sm:mr-auto"><ExternalLink className="h-4 w-4" />Mở chứng từ gốc</Link>}
           {pending && <>
             {task.allowReturn !== false && <Button variant="secondary" icon={<CornerUpLeft className="h-4 w-4" />} onClick={() => setAct('RETURN')}>Trả lại</Button>}
+            {task.allowReturn !== false && task.stepNo > 1 && <Button variant="secondary" icon={<Undo2 className="h-4 w-4" />} onClick={() => setAct('RETURN_PREVIOUS')}>Trả về bước trước</Button>}
             <Button variant="danger" icon={<X className="h-4 w-4" />} onClick={() => setAct('REJECT')}>Từ chối</Button>
             <Button variant="success" icon={<Check className="h-4 w-4" />} onClick={() => setAct('APPROVE')}>Phê duyệt</Button>
           </>}
@@ -53,7 +55,7 @@ function TaskDialog({ task, onClose }: { task: TaskListItem | null; onClose: () 
           requireReason={reasonRequired} reasonLabel={act === 'APPROVE' ? 'Ý kiến (không bắt buộc)' : reasonRequired ? 'Lý do' : 'Lý do (không bắt buộc)'}
           onConfirm={async reason => {
             await workflowApi.act(task.taskId, act, reason || null);
-            toast.success(act === 'APPROVE' ? 'Đã phê duyệt.' : act === 'REJECT' ? 'Đã từ chối.' : 'Đã trả lại.');
+            toast.success(act === 'APPROVE' ? 'Đã phê duyệt.' : act === 'REJECT' ? 'Đã từ chối.' : act === 'RETURN_PREVIOUS' ? 'Đã trả về bước trước.' : 'Đã trả lại.');
             invalidate.forEach(k => qc.invalidateQueries({ queryKey: [k] }));
             onClose();
           }} />

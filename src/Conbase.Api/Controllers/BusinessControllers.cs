@@ -204,6 +204,22 @@ public sealed class MyPreferencesController(Conbase.Application.Preferences.User
     [HttpDelete("{key}")] public async Task<ActionResult<ApiResponse<bool>>> Reset(string key) => Ok(await svc.ResetAsync(key));
 }
 
+/// <summary>Web Push on the caller's own devices (V095). Tenant and user come from the token.</summary>
+[Route("api/push")]
+public sealed class PushController(Conbase.Application.Notifications.PushSubscriptionService svc) : ApiControllerBase
+{
+    [HttpGet("config")] public ActionResult<ApiResponse<Conbase.Application.Notifications.PushConfigDto>> Config() => Ok(svc.Config());
+    /// <summary>The caller's active devices; <paramref name="endpoint"/> marks this browser's own entry.</summary>
+    [HttpPost("subscriptions/list")][RequestSizeLimit(4_096)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<Conbase.Application.Notifications.PushDeviceDto>>>> List([FromBody] Conbase.Application.Notifications.PushUnsubscribeInput? current) =>
+        Ok(await svc.ListAsync(current?.Endpoint));
+    [HttpPost("subscriptions")][RequestSizeLimit(4_096)]
+    public async Task<ActionResult<ApiResponse<long>>> Subscribe([FromBody] Conbase.Application.Notifications.PushSubscribeInput input) => Ok(await svc.SubscribeAsync(input));
+    [HttpPost("subscriptions/remove")][RequestSizeLimit(4_096)]
+    public async Task<ActionResult<ApiResponse<bool>>> Unsubscribe([FromBody] Conbase.Application.Notifications.PushUnsubscribeInput input) => Ok(await svc.UnsubscribeAsync(input));
+    [HttpDelete("subscriptions/{id:long}")] public async Task<ActionResult<ApiResponse<bool>>> Revoke(long id) => Ok(await svc.RevokeAsync(id));
+}
+
 /// <summary>Plain list workbook (typed cells, text never as a formula). The file only reaches a caller through ExportResults.</summary>
 internal static class Excel
 {

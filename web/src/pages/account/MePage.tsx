@@ -9,6 +9,7 @@ import { HttpError } from '../../services/http';
 import { useAuth } from '../../stores/authStore';
 import { initials } from '../../utils/format';
 import { checkPassword } from '../../utils/validation';
+import { NotificationSettings } from '../../modules/push/NotificationSettings';
 
 export function ChangePasswordForm() {
   const reset = useAuth(s => s.reset);
@@ -71,7 +72,7 @@ export default function MePage() {
           <Button variant="secondary" className="text-danger" icon={<LogOut className="h-4 w-4" />} onClick={async () => { await logout(); nav('/login', { replace: true }); }}>Đăng xuất</Button>
         </CardBody>
       </Card>
-      <div className="mb-4"><Tabs idPrefix="me" value={tab} onChange={k => setSp({ tab: k }, { replace: true })} items={[{ key: 'profile', label: 'Công ty & quyền' }, { key: 'password', label: 'Đổi mật khẩu' }]} /></div>
+      <div className="mb-4"><Tabs idPrefix="me" value={tab} onChange={k => setSp({ tab: k }, { replace: true })} items={[{ key: 'profile', label: 'Công ty & quyền' }, { key: 'password', label: 'Đổi mật khẩu' }, { key: 'notifications', label: 'Thông báo' }]} /></div>
       {tab === 'profile' ? (
         <div className="grid gap-4 lg:grid-cols-2">
           <Card>
@@ -89,7 +90,7 @@ export default function MePage() {
             </CardBody>
           </Card>
         </div>
-      ) : <Card><CardBody><ChangePasswordForm /></CardBody></Card>}
+      ) : tab === 'notifications' ? <NotificationSettings /> : <Card><CardBody><ChangePasswordForm /></CardBody></Card>}
     </>
   );
 }

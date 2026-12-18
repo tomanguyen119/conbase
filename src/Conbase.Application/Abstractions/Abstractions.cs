@@ -100,6 +100,20 @@ public interface INotificationService
     /// </summary>
     Task<int> NotifyOnceAsync(long tenantId, IEnumerable<long> userIds, string dedupKey, string category, string title, string? body, string? entityName,
         long? entityId, CancellationToken ct = default);
+
+    /// <summary>
+    /// V095: queues a Web Push message (core.OutboxMessage channel PUSH) for each user who has at least one active registered device
+    /// (core.PushSubscription); users without a device are skipped. <paramref name="url"/> is an in-app path opened when the notification is clicked.
+    /// The message is end-to-end encrypted for each device by the push dispatcher.
+    /// </summary>
+    Task PushAsync(long tenantId, IEnumerable<long> userIds, string title, string? body, string url, CancellationToken ct = default);
+
+    /// <summary>
+    /// V095: queues a plain-text e-mail (core.OutboxMessage channel EMAIL) to each active user with an address. With
+    /// <paramref name="onlyIfOptedIn"/> only users who turned on "e-mail me about approvals" (core.UserPreference notify.channels) receive it.
+    /// Never put passwords, codes, tokens or links that grant access in the body: outbox bodies are stored in clear.
+    /// </summary>
+    Task EmailAsync(long tenantId, IEnumerable<long> userIds, string subject, string body, bool onlyIfOptedIn, CancellationToken ct = default);
 }
 
 /// <summary>

@@ -75,7 +75,9 @@ export interface TaskListItem {
 export interface BulkActItem { taskId: number; ok: boolean; code: string | null; message: string; instanceStatus: string | null }
 export interface BulkActResult { succeeded: number; failed: number; items: BulkActItem[] }
 export interface HistoryItem { id: number; createdAt: string; action: string; actorUserId: number | null; actorName: string | null; comment: string | null; stepNo: number | null }
-export interface TaskDetailItem { id: number; stepNo: number; stepName: string; assigneeUserId: number; assigneeName: string; status: string; dueAt: string | null; actedAt: string | null; comment: string | null }
+export interface TaskDetailItem { id: number; stepNo: number; stepName: string; assigneeUserId: number; assigneeName: string; status: string; dueAt: string | null; actedAt: string | null; comment: string | null;
+  /** V095: the step was sent back to a previous step afterwards – kept for the history, no longer counted. */
+  isSuperseded?: boolean }
 export interface InstanceDetail {
   id: number; documentType: string; documentId: number; documentNo: string | null; title: string | null; amount: number | null; projectId: number | null;
   currentStepNo: number; status: string; submittedBy: number; submittedByName: string; submittedAt: string; completedAt: string | null;

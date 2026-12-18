@@ -16,6 +16,10 @@ public sealed record StoredPreference(string PrefValue, DateTime? UpdatedAt);
 public sealed record NavLayout(int Version, IReadOnlyList<NavLayoutGroup> Groups, IReadOnlyList<string> Hidden);
 public sealed record NavLayoutGroup(string Key, string? Label, IReadOnlyList<string> Items);
 
+/// <summary>V095: extra channels for the user's own notifications. EmailApproval: also e-mail me when a document waits for my approval
+/// (and when my request is decided). Web Push is turned on per device (core.PushSubscription), not here.</summary>
+public sealed record NotifyChannels(bool EmailApproval);
+
 public interface IUserPreferenceRepository
 {
     Task<StoredPreference?> GetAsync(long tenantId, long userId, string key);
@@ -26,7 +30,7 @@ public interface IUserPreferenceRepository
 /// <summary>Per-user preferences. Tenant and user are always the authenticated caller's: a user reads and writes only their own rows.</summary>
 public sealed partial class UserPreferenceService(IUserPreferenceRepository repo, ICurrentUser me, IClock clock)
 {
-    public const string NavLayoutKey = "nav.layout";
+    public const string NavLayoutKey = "nav.layout", NotifyChannelsKey = "notify.channels";
     public const int MaxGroups = 20, MaxItemsPerGroup = 60, MaxHidden = 200, MaxLabel = 60, MaxPath = 100, MaxBytes = 16_384;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -50,12 +54,22 @@ public sealed partial class UserPreferenceService(IUserPreferenceRepository repo
     {
         RequireKnown(key);
         if (value.ValueKind != JsonValueKind.Object) throw ValidationException.For("value", "Cấu hình phải là một đối tượng JSON.");
-        if (value.GetRawText().Length > MaxBytes) throw ValidationException.For("value", "Cấu hình menu quá lớn.");
-        NavLayout? layout;
-        try { layout = value.Deserialize<NavLayout>(Json); }
-        catch (JsonException) { throw ValidationException.For("value", "Cấu hình menu không đúng định dạng."); }
-        var clean = CleanNavLayout(layout);
-        var json = JsonSerializer.Serialize(clean, Json);
+        if (value.GetRawText().Length > MaxBytes) throw ValidationException.For("value", "Cấu hình quá lớn.");
+        string json;
+        if (key == NotifyChannelsKey)
+        {
+            // only known fields, booleans only
+            if (!value.TryGetProperty("emailApproval", out var email) || email.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                throw ValidationException.For("emailApproval", "Thiếu lựa chọn nhận email.");
+            json = JsonSerializer.Serialize(new NotifyChannels(email.GetBoolean()), Json);
+        }
+        else
+        {
+            NavLayout? layout;
+            try { layout = value.Deserialize<NavLayout>(Json); }
+            catch (JsonException) { throw ValidationException.For("value", "Cấu hình menu không đúng định dạng."); }
+            json = JsonSerializer.Serialize(CleanNavLayout(layout), Json);
+        }
         var now = clock.UtcNow;
         await repo.SaveAsync(me.TenantId, me.UserId, key, json, now);
         using var doc = JsonDocument.Parse(json);
@@ -70,7 +84,7 @@ public sealed partial class UserPreferenceService(IUserPreferenceRepository repo
 
     private static void RequireKnown(string key)
     {
-        if (key != NavLayoutKey) throw ValidationException.For("key", "Loại cấu hình không được hỗ trợ.");
+        if (key is not (NavLayoutKey or NotifyChannelsKey)) throw ValidationException.For("key", "Loại cấu hình không được hỗ trợ.");
     }
 
     /// <summary>Checks the shape and limits and returns a normalized copy (trimmed labels, no duplicates). Unknown paths are kept:

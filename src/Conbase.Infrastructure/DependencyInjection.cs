@@ -44,6 +44,7 @@ public static class DependencyInjection
         Bind<FileStorageOptions>("Storage");
         Bind<SeedOptions>("Seed");
         Bind<SmtpOptions>("Smtp");
+        Bind<Conbase.Application.Notifications.PushOptions>("Push"); // Web Push (V095): VAPID keys from configuration only
         Bind<JobOptions>("Jobs");
         Bind<Ai.SecretOptions>("Security");
         Bind<Conbase.Application.Identity.IdentityOptions>("Security:Identity");
@@ -64,6 +65,8 @@ public static class DependencyInjection
 
         services.AddMemoryCache();
         services.AddHttpClient(Ai.LlmClient.HttpClientName, c => { c.Timeout = TimeSpan.FromSeconds(120); c.MaxResponseContentBufferSize = outbound.MaxResponseBytes; })
+            .ConfigurePrimaryHttpMessageHandler(() => OutboundGuard.Handler(outbound));
+        services.AddHttpClient(PushDispatcher.HttpClientName, c => { c.Timeout = TimeSpan.FromSeconds(20); c.MaxResponseContentBufferSize = 64 * 1024; })
             .ConfigurePrimaryHttpMessageHandler(() => OutboundGuard.Handler(outbound));
         services.AddSingleton<Conbase.Application.Ai.ISecretProtector, Ai.AesGcmSecretProtector>();
         services.AddScoped<Conbase.Application.Ai.ILlmClient, Ai.LlmClient>();
@@ -120,6 +123,8 @@ public static class DependencyInjection
         services.AddScoped<IDashboardRepository, DashboardRepository>();
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<Conbase.Application.Preferences.IUserPreferenceRepository, UserPreferenceRepository>();
+        services.AddScoped<IPushSubscriptionRepository, PushSubscriptionRepository>();
+        services.AddScoped<PushSubscriptionService>();
         services.AddScoped<IMaterialRepository, MaterialRepository>();
         services.AddScoped<IUomConversionReader, MaterialRepository>();
         services.AddScoped<IVendorRepository, VendorRepository>();
@@ -212,6 +217,7 @@ public static class DependencyInjection
         services.AddSingleton<Conbase.Application.Analytics.Semantic.IReportExporter, Exports.ReportExporter>();
 
         services.AddHostedService<OutboxDispatcher>();
+        services.AddHostedService<PushDispatcher>(); // Web Push (V095); idle unless Push:Vapid* is configured
         services.AddHostedService<WorkflowSlaMonitor>();
         services.AddHostedService<HrOnlineSyncScheduler>();
         services.AddHostedService<BankConnectionScheduler>();

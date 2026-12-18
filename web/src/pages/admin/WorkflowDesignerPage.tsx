@@ -6,7 +6,7 @@ import {
   type Connection, type Edge, type EdgeChange, type NodeChange,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { ArrowLeft, Bell, CheckCircle2, GitBranch, LayoutGrid, PlayCircle, Plus, Redo2, Trash2, Undo2, UserCheck, XCircle, Eraser, ArrowUp, ArrowDown } from 'lucide-react';
+import { ArrowLeft, Bell, CheckCircle2, GitBranch, GitFork, GitMerge, LayoutGrid, PlayCircle, Plus, Redo2, Trash2, Undo2, UserCheck, XCircle, Eraser, ArrowUp, ArrowDown } from 'lucide-react';
 import { Alert, Button, Checkbox, ErrorState, Field, Input, PageLoader, Select, Textarea, toast } from '../../design-system';
 import { EntityPicker, ProjectPicker } from '../../components/EntityPicker';
 import { HttpError } from '../../services/http';
@@ -34,6 +34,8 @@ const emptyInfo: InfoForm = { code: '', name: '', type: 'PURCHASE_REQUEST', scop
 const palette: { type: GraphNodeType; icon: typeof UserCheck; hint: string; cls: string }[] = [
   { type: 'approval', icon: UserCheck, hint: 'Một cấp duyệt', cls: 'text-primary' },
   { type: 'condition', icon: GitBranch, hint: 'Rẽ nhánh theo dữ liệu chứng từ', cls: 'text-brand-orange-ink' },
+  { type: 'parallel', icon: GitFork, hint: 'Các nhánh duyệt cùng lúc', cls: 'text-violet-700' },
+  { type: 'join', icon: GitMerge, hint: 'Chờ mọi nhánh song song xong', cls: 'text-violet-700' },
   { type: 'notify', icon: Bell, hint: 'Báo tin, không chờ duyệt', cls: 'text-primary' },
   { type: 'approved', icon: CheckCircle2, hint: 'Kết thúc – được duyệt', cls: 'text-success' },
   { type: 'rejected', icon: XCircle, hint: 'Kết thúc – không cho trình', cls: 'text-danger' },
@@ -167,14 +169,14 @@ function Designer({ def }: { def?: DefinitionDto }) {
         // below the selected node; under a condition, below the branch that will get the new node
         const outs = outputs({ id: from.id, x: 0, y: 0, data: from.data });
         const free = outs.findIndex(h => h !== ELSE && !cur.edges.some(e => e.source === from.id && (e.sourceHandle ?? null) === h));
-        const k = from.data.type === 'condition' && free > 0 ? free - (outs.length - 1) / 2 : 0;
+        const k = (from.data.type === 'condition' || from.data.type === 'parallel') && free > 0 ? free - (outs.length - 1) / 2 : 0;
         position = { x: from.position.x + k * COL, y: from.position.y + ROW };
       } else {
         const maxY = Math.max(0, ...cur.nodes.map(n => n.position.y));
         position = { x: 0, y: maxY + ROW };
       }
     }
-    const nid = newId(type === 'approval' ? 'a' : type === 'condition' ? 'c' : type === 'notify' ? 'n' : type === 'approved' ? 'ok' : 'no');
+    const nid = newId({ approval: 'a', condition: 'c', notify: 'n', approved: 'ok', rejected: 'no', parallel: 'p', join: 'j', start: 's' }[type]);
     commit();
     const data0 = newNodeData(type, approvals);
     const node: DesignerNode = { id: nid, type, position, data: data0, selected: true, ariaLabel: `${nodeTypeLabel[type]}: ${data0.name}` };
@@ -259,7 +261,8 @@ function Designer({ def }: { def?: DefinitionDto }) {
 
   const displayEdges = useMemo(() => edges.map(e => {
     const src = nodes.find(n => n.id === e.source);
-    const label = src?.data.type === 'condition' ? (e.sourceHandle === ELSE ? 'Trường hợp khác' : src.data.branches?.find(b => b.id === e.sourceHandle)?.label) : undefined;
+    const label = src?.data.type === 'condition' || src?.data.type === 'parallel'
+      ? (e.sourceHandle === ELSE ? 'Trường hợp khác' : src.data.branches?.find(b => b.id === e.sourceHandle)?.label) : undefined;
     const on = route?.edges.has(e.id);
     const dim = route != null && !on;
     const color = e.selected ? '#0B3D91' : on ? '#FF8A00' : '#94A3B8';
@@ -455,7 +458,7 @@ function NodePanel({ node, stepNo, fields, roleOptions, canSeeRoles, setData, ou
           <Checkbox label="Cho phép trả lại người trình" checked={d.step.allowReturn} onChange={v => setStep({ allowReturn: v })} />
           <Checkbox label="Bắt buộc ghi lý do khi từ chối" checked={d.step.requireCommentOnReject} onChange={v => setStep({ requireCommentOnReject: v })} />
         </div>
-        <p className="text-xs text-ink-muted">Duyệt: đi tiếp theo đường nối. Từ chối hoặc trả lại: yêu cầu kết thúc tại bước này.</p>
+        <p className="text-xs text-ink-muted">Duyệt: đi tiếp theo đường nối. Từ chối hoặc trả lại người trình: yêu cầu kết thúc tại bước này. “Cho phép trả lại” cũng cho phép trả về bước duyệt trước (không qua nút song song / gộp nhánh).</p>
       </>}
       {t === 'condition' && <>
         <p className="text-xs text-ink-muted">Các nhánh được xét từ trên xuống; chứng từ đi theo nhánh đầu tiên thỏa <b>mọi</b> điều kiện của nhánh. Không khớp nhánh nào thì đi “Trường hợp khác”.</p>
@@ -479,6 +482,21 @@ function NodePanel({ node, stepNo, fields, roleOptions, canSeeRoles, setData, ou
         <Button size="sm" variant="secondary" icon={<Plus className="h-4 w-4" />} disabled={branches.length >= MAX_BRANCHES}
           onClick={() => setBranches([...branches, newBranch(branches.length + 1)])}>Thêm nhánh</Button>
       </>}
+      {t === 'parallel' && <>
+        <p className="text-xs text-ink-muted">Mọi nhánh bắt đầu cùng lúc. Các nhánh phải gặp lại nhau ở <b>một</b> nút Gộp nhánh; chứng từ đi tiếp khi mọi nhánh đã duyệt xong. Trong nhánh có thể đặt bước duyệt, điều kiện, thông báo.</p>
+        <ol className="space-y-2">
+          {branches.map((b, i) => (
+            <li key={b.id} className="flex items-center gap-1">
+              <Input aria-label={`Tên nhánh song song ${i + 1}`} value={b.label} maxLength={100} onChange={e => setBranches(branches.map(x => (x.id === b.id ? { ...x, label: e.target.value } : x)), `${b.id}:label`)} />
+              <Button size="sm" variant="ghost" aria-label={`Xóa nhánh song song ${i + 1}`} disabled={branches.length <= 2} icon={<Trash2 className="h-4 w-4" />}
+                onClick={() => setBranches(branches.filter(x => x.id !== b.id))} />
+            </li>
+          ))}
+        </ol>
+        <Button size="sm" variant="secondary" icon={<Plus className="h-4 w-4" />} disabled={branches.length >= MAX_BRANCHES}
+          onClick={() => setBranches([...branches, newBranch(branches.length + 1)])}>Thêm nhánh</Button>
+      </>}
+      {t === 'join' && <p className="text-sm text-ink-muted">Chờ tới khi mọi nhánh của nút Song song (các nhánh thực sự đi qua) đã xong rồi mới đi tiếp. Nối các nhánh vào đây và nối một đường ra.</p>}
       {t === 'notify' && d.notify && <>
         <Checkbox label="Gửi cho người trình" checked={d.notify.toRequester} onChange={v => setData({ notify: { ...d.notify!, toRequester: v } })} />
         <Field label="Gửi cho vai trò" hint="Người có vai trò trong phạm vi của chứng từ"><Select value={d.notify.roleId} onChange={e => setData({ notify: { ...d.notify!, roleId: e.target.value } })}>
@@ -487,7 +505,11 @@ function NodePanel({ node, stepNo, fields, roleOptions, canSeeRoles, setData, ou
           onChange={(uid, label) => setData({ notify: { ...d.notify!, userId: uid, userName: label } })} /></Field>
         <Field label="Nội dung" hint="Trống = dùng tên nút. Tiêu đề chứng từ được thêm vào sau."><Textarea value={d.notify.message} maxLength={200} rows={2}
           onChange={e => setData({ notify: { ...d.notify!, message: e.target.value } }, 'msg')} /></Field>
-        <p className="text-xs text-ink-muted">Thông báo trong ứng dụng, gửi khi chứng từ đi qua nút này rồi đi tiếp ngay (không chờ).</p>
+        <div className="flex flex-col">
+          <Checkbox label="Gửi email" checked={d.notify.email} onChange={v => setData({ notify: { ...d.notify!, email: v } })} />
+          <Checkbox label="Gửi thông báo đẩy (trên thiết bị đã bật)" checked={d.notify.push} onChange={v => setData({ notify: { ...d.notify!, push: v } })} />
+        </div>
+        <p className="text-xs text-ink-muted">Luôn có thông báo trong ứng dụng; email gửi tới người nhận có địa chỉ email, thông báo đẩy tới thiết bị họ đã bật trong “Tài khoản của tôi”. Gửi khi chứng từ đi qua nút này rồi đi tiếp ngay (không chờ).</p>
       </>}
       {t === 'approved' && <p className="text-sm text-ink-muted">Khi tới nút này chứng từ được duyệt xong.</p>}
       {t === 'rejected' && <p className="text-sm text-ink-muted">Chứng từ đi tới nút này sẽ không được trình duyệt (hệ thống báo lý do cho người trình).</p>}

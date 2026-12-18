@@ -169,7 +169,7 @@ public sealed class WorkflowRepository(IDbSession db) : RepositoryBase(db), IWor
             OUTPUT inserted.Id VALUES (@tenantId, @instanceId, @stepId, @stepNo, @assignee, @delegatedFrom, @dueAt, @userId)
             """, new { tenantId, instanceId, stepId, stepNo, assignee, delegatedFrom, dueAt, userId });
 
-    private const string TaskSelect = "SELECT Id, InstanceId, StepId, StepNo, AssigneeUserId, DelegatedFromUserId, DueAt, ActedAt, Comment, Status, RowVersion FROM wf.WorkflowTask";
+    private const string TaskSelect = "SELECT Id, InstanceId, StepId, StepNo, AssigneeUserId, DelegatedFromUserId, DueAt, ActedAt, Comment, Status, RowVersion, IsSuperseded FROM wf.WorkflowTask";
 
     public Task<TaskRow?> GetTaskForUpdateAsync(long tenantId, long taskId) =>
         FirstAsync<TaskRow>(TaskSelect.Replace("FROM wf.WorkflowTask", "FROM wf.WorkflowTask WITH (UPDLOCK, ROWLOCK)") + " WHERE TenantId = @tenantId AND Id = @taskId", new { tenantId, taskId });
@@ -193,6 +193,12 @@ public sealed class WorkflowRepository(IDbSession db) : RepositoryBase(db), IWor
     public Task CancelPendingTasksAsync(long instanceId, string newStatus, long userId) =>
         ExecAsync("UPDATE wf.WorkflowTask SET Status = @newStatus, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE InstanceId = @instanceId AND Status = N'PENDING'",
             new { instanceId, newStatus, userId });
+
+    public Task SupersedeStepTasksAsync(long instanceId, IReadOnlyCollection<long> stepIds, long userId) =>
+        ExecAsync("""
+            UPDATE wf.WorkflowTask SET IsSuperseded = 1, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            WHERE InstanceId = @instanceId AND StepId IN @stepIds AND IsSuperseded = 0 AND Status <> N'PENDING'
+            """, new { instanceId, stepIds, userId });
 
     public Task InsertHistoryAsync(long tenantId, long instanceId, long? taskId, string action, long? actorId, string? comment) =>
         ExecAsync("INSERT wf.WorkflowHistory(TenantId, InstanceId, TaskId, Action, ActorUserId, Comment) VALUES (@tenantId, @instanceId, @taskId, @action, @actorId, @comment)",
@@ -364,7 +370,7 @@ public sealed class WorkflowRepository(IDbSession db) : RepositoryBase(db), IWor
             SELECT i.Id, i.DocumentType, i.DocumentId, i.DocumentNo, i.Title, i.Amount, i.ProjectId, i.CurrentStepNo, i.Status, i.SubmittedBy,
                    u.FullName AS SubmittedByName, i.SubmittedAt, i.CompletedAt
             FROM wf.WorkflowInstance i JOIN core.AppUser u ON u.Id = i.SubmittedBy WHERE i.TenantId = @tenantId AND i.Id = @instanceId;
-            SELECT t.Id, t.StepNo, s.StepName, t.AssigneeUserId, u.FullName AS AssigneeName, t.Status, t.DueAt, t.ActedAt, t.Comment
+            SELECT t.Id, t.StepNo, s.StepName, t.AssigneeUserId, u.FullName AS AssigneeName, t.Status, t.DueAt, t.ActedAt, t.Comment, t.IsSuperseded
             FROM wf.WorkflowTask t JOIN wf.WorkflowStep s ON s.Id = t.StepId JOIN core.AppUser u ON u.Id = t.AssigneeUserId
             WHERE t.InstanceId = @instanceId ORDER BY t.StepNo, t.Id;
             SELECT h.Id, h.CreatedAt, h.Action, h.ActorUserId, u.FullName AS ActorName, h.Comment, t.StepNo

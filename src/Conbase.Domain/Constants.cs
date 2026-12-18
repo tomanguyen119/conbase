@@ -67,6 +67,8 @@ public static class WorkflowActions
     public const string Skip = "SKIP";
     /// <summary>A notify node of a diagram definition sent its notification (V094).</summary>
     public const string Notify = "NOTIFY";
+    /// <summary>V095: an approver sent the request back to the previous approval step (action and history).</summary>
+    public const string ReturnPrevious = "RETURN_PREVIOUS";
 }
 
 public static class DocumentTypes

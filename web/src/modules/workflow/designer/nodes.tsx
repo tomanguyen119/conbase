@@ -1,6 +1,6 @@
 import { createContext, memo, useContext, type ReactNode } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
-import { Bell, CheckCircle2, GitBranch, Play, UserCheck, XCircle } from 'lucide-react';
+import { Bell, CheckCircle2, GitBranch, GitFork, GitMerge, Mail, Play, Smartphone, UserCheck, XCircle } from 'lucide-react';
 import { approverSummary, ELSE, type NodeData } from '../graph';
 import { approverType } from '../../../utils/labels';
 
@@ -85,6 +85,45 @@ export const NotifyNode = memo(function NotifyNode({ id, data, selected }: NodeP
       <In />
       <div className="flex items-center gap-2 text-sm font-semibold text-ink"><Bell className="h-4 w-4 shrink-0 text-primary" aria-hidden /><span className="truncate">{data.name || 'Gửi thông báo'}</span></div>
       <p className="mt-0.5 truncate text-xs text-ink-muted">{who ? `Tới: ${who}` : 'Chưa chọn người nhận'}</p>
+      {(t?.email || t?.push) && (
+        <p className="mt-0.5 flex items-center gap-2 text-xs text-ink-muted">
+          {t.email && <span className="inline-flex items-center gap-1"><Mail className="h-3 w-3" aria-hidden />Email</span>}
+          {t.push && <span className="inline-flex items-center gap-1"><Smartphone className="h-3 w-3" aria-hidden />Đẩy</span>}
+        </p>
+      )}
+      <Out />
+    </Shell>
+  );
+});
+
+/** Parallel split (V095): every branch starts at once; one exit per branch along the bottom edge. */
+export const ParallelNode = memo(function ParallelNode({ id, data, selected }: NodeProps<DesignerNode>) {
+  const rows = (data.branches ?? []).map(b => ({ id: b.id, label: b.label || 'Nhánh' }));
+  return (
+    <Shell id={id} selected={selected} className={`${rows.length > 3 ? 'w-[26rem]' : 'w-64'} rounded-lg border border-violet-300 bg-surface shadow-sm`}>
+      <In />
+      <div className="flex items-center gap-2 rounded-t-lg bg-violet-50 px-3 py-2 text-ink">
+        <GitFork className="h-4 w-4 shrink-0 text-violet-700" aria-hidden />
+        <span className="truncate text-sm font-semibold">{data.name || 'Song song'}</span>
+      </div>
+      <ul className="flex gap-1 p-2 text-xs">
+        {rows.map(r => (
+          <li key={r.id} className="relative min-w-0 flex-1 rounded border border-violet-300 bg-violet-50 px-1.5 py-1 text-center text-ink">
+            <span className="block truncate" title={r.label}>{r.label}</span>
+            <Handle type="source" id={r.id} position={Position.Bottom} className={`${handleCls} !-bottom-[15px] !bg-violet-600`} />
+          </li>
+        ))}
+      </ul>
+    </Shell>
+  );
+});
+
+/** Join (V095): waits until every branch of its parallel node that was taken is finished. */
+export const JoinNode = memo(function JoinNode({ id, data, selected }: NodeProps<DesignerNode>) {
+  return (
+    <Shell id={id} selected={selected} className="flex w-44 items-center justify-center gap-2 rounded-full border border-violet-300 bg-violet-50 px-3 py-2 text-sm font-semibold text-ink shadow-sm">
+      <In />
+      <GitMerge className="h-4 w-4 shrink-0 text-violet-700" aria-hidden /><span className="truncate">{data.name || 'Gộp nhánh'}</span>
       <Out />
     </Shell>
   );
@@ -110,4 +149,5 @@ export const RejectedNode = memo(function RejectedNode({ id, data, selected }: N
   );
 });
 
-export const nodeTypes = { start: StartNode, approval: ApprovalNode, condition: ConditionNode, notify: NotifyNode, approved: ApprovedNode, rejected: RejectedNode };
+export const nodeTypes = { start: StartNode, approval: ApprovalNode, condition: ConditionNode, notify: NotifyNode, approved: ApprovedNode, rejected: RejectedNode,
+  parallel: ParallelNode, join: JoinNode };

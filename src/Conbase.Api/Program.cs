@@ -17,6 +17,15 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 
+// operator step (V095): print a new VAPID key pair for Web Push to the console (not to the log) and exit; store it in Push:VapidPublicKey /
+// Push:VapidPrivateKey of the server's secret configuration
+if (args.Contains("--generate-vapid-keys", StringComparer.OrdinalIgnoreCase))
+{
+    var (vapidPublic, vapidPrivate) = Conbase.Infrastructure.Services.WebPushCrypto.GenerateVapidKeys();
+    Console.WriteLine($"Push__VapidPublicKey={vapidPublic}");
+    Console.WriteLine($"Push__VapidPrivateKey={vapidPrivate}");
+    return;
+}
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddHttpContextAccessor();

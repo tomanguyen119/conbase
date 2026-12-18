@@ -807,7 +807,7 @@ Tham chiếu duy nhất: HrOnline v2 `docs/architecture/WORKFLOW_ARCHITECTURE.md
 - ~~Canvas đồ thị kéo thả, node điều kiện rẽ nhánh~~ → đã làm ở V094 (§18b); node song song tách/nhập, set-field, gọi API, chờ, quy trình con.
 - Webhook / outbox sự kiện ra ngoài; duyệt một chạm qua email hoặc push.
 - Lịch làm việc cho SLA (giờ hành chính, ngày nghỉ); `onTimeout` tự từ chối; leo thang lên quản lý trực tiếp.
-- Trả lại bước trước (hiện chỉ trả về người trình); người duyệt theo chức danh, theo giá trị trường, theo biểu thức.
+- ~~Trả lại bước trước~~ (V095 §18c); người duyệt theo chức danh, theo giá trị trường, theo biểu thức.
 - Phạm vi theo pháp nhân / nhóm nhân viên (Conbase dùng công ty / chi nhánh / dự án).
 - QUORUM: một người từ chối là kết thúc instance (chưa có ngưỡng từ chối riêng).
 
@@ -849,5 +849,42 @@ Yêu cầu: thiết kế lại màn hình thiết lập quy trình duyệt theo 
 - E2E `web/e2e/workflow-hronline.e2e.cjs`: vẽ sơ đồ 3 bước 2 điều kiện bằng giao diện (bấm bảng nút, ô chọn, kéo dây, kéo-thả nút, phím Delete), mô phỏng + tô đường đi, lưu, mở lại, điện thoại; rồi duyệt thật 2 BOQ qua hộp duyệt (trưởng phòng, hội đồng 2/3 trên điện thoại).
 
 ### Giới hạn
-- Chưa có nhánh song song (tách/nhập), set-field, gọi API, chờ, quy trình con; thông báo chỉ trong ứng dụng (chưa email/push); trả lại bước trước chưa có.
+- ~~Nhánh song song, email/push, trả lại bước trước~~ → đã làm ở V095 (§18c). Còn chưa có nhánh song song (tách/nhập), set-field, gọi API, chờ, quy trình con; thông báo chỉ trong ứng dụng (chưa email/push); trả lại bước trước chưa có.
+
+## 18c. V095 – Nhánh song song, trả về bước trước, thông báo email / đẩy (18/12/2026)
+
+Yêu cầu: bỏ ba giới hạn của V094 – nhánh song song, thông báo qua email/push (trước chỉ trong ứng dụng), trả lại về bước trước.
+
+### Nhánh song song
+- Nút mới `parallel` (“Song song”, 2..10 nhánh có tên, không có điều kiện) và `join` (“Gộp nhánh”). Mọi nhánh chạy cùng lúc; nút Gộp nhánh chỉ đi tiếp khi **mọi** nhánh đã tới nó.
+- Kiểm tra khi lưu (máy chủ): không nối thẳng Song song → Gộp nhánh; vùng giữa hai nút không chứa nút kết thúc và không lồng Song song khác; mọi nhánh gặp nhau ở đúng một Gộp nhánh; không có đường nối từ ngoài vào giữa vùng; Gộp nhánh chỉ nhận đường nối từ trong vùng; mỗi Gộp nhánh thuộc đúng một Song song. Trong nhánh được dùng Điều kiện, Bước duyệt, Gửi thông báo.
+- Trạng thái đường đi (`RouteJson`, nay `nvarchar(max)`) đổi sang `{"nodes":[…],"edges":[[a,b]…],"done":[…]}`: nút sẵn sàng khi chưa xong và mọi nút nguồn của các đường nối đã đi tới nó đều xong. Bắt đầu / Điều kiện / Song song / Gộp nhánh đi qua ngay; Gửi thông báo gửi rồi đi tiếp; Bước duyệt tạo việc (hoặc tự duyệt nếu `SkipIfApproved`); tới Đã duyệt là kết thúc. Yêu cầu đang chạy theo định dạng V094 (danh sách nút) vẫn được đọc (các nút trước bước hiện tại coi là xong).
+- Hộp duyệt: mỗi nhánh có việc riêng, cùng lúc; từ chối ở một nhánh kết thúc yêu cầu như trước.
+
+### Trả về bước trước
+- Hành động mới `RETURN_PREVIOUS` (“Trả về bước trước”) – bắt buộc lý do, bước phải bật “Cho phép trả lại” (`RETURN_NOT_ALLOWED`).
+- Bước đích: quy trình danh sách → bước gần nhất phía trước có lượt duyệt `APPROVED` còn hiệu lực; sơ đồ → đi ngược theo đường đã đi, qua nút Điều kiện / Gửi thông báo; gặp Song song / Gộp nhánh → 422 `RETURN_ACROSS_PARALLEL` (không trả về xuyên nhánh song song); không có bước trước → 422 `RETURN_NO_PREVIOUS` (dùng “Trả lại” để trả người trình).
+- Hiệu ứng (một giao dịch): việc của người trả → `RETURNED`, việc cùng bước của người khác → `SKIPPED`; lượt duyệt cũ của bước hiện tại và bước đích được đánh dấu `wf.WorkflowTask.IsSuperseded = 1` (giữ để đối chiếu, không còn tính); lịch sử `RETURN_PREVIOUS` “Trả về bước N – tên: lý do”; bước đích được kích hoạt lại (không tự duyệt bỏ qua), người duyệt nhận thông báo “Trả về để duyệt lại: …”.
+- Dòng thời gian: lượt cũ hiện mờ, gạch tên, ghi “(lượt trước – đã trả về)”.
+
+### Thông báo email / đẩy
+- Trong ứng dụng: như cũ, luôn bật.
+- Email: người dùng tự bật ở **Cá nhân → Thông báo** (tùy chọn `notify.channels` = `{"emailApproval": true}`, mặc định tắt) → nhận email khi có chứng từ chờ mình duyệt, khi được ủy quyền và khi yêu cầu mình trình được duyệt/từ chối/trả lại. Nút “Gửi thông báo” trên sơ đồ có ô “Gửi email” (gửi cho người nhận có email, không cần tự bật). Email là văn bản thuần, chỉ tiêu đề + tóm tắt, **không kèm đường dẫn đăng nhập**; đi qua hàng đợi `core.OutboxMessage` (kênh `EMAIL`) như các email khác.
+- Đẩy (Web Push, chuẩn RFC 8291 aes128gcm + RFC 8292 VAPID ES256, chỉ dùng thư viện mã hóa có sẵn của .NET – không thêm thư viện): người dùng bật **trên từng trình duyệt** (Cá nhân → Thông báo → “Bật trên thiết bị này”). Đăng ký lưu ở `core.PushSubscription` (tối đa 10 thiết bị/người, quá thì thu hồi thiết bị cũ nhất `REPLACED`); chỉ nhận endpoint `https` thuộc dịch vụ đẩy trong danh sách cho phép (`Push:AllowedHosts`: FCM, Mozilla, Windows, Apple). Đăng xuất gỡ đăng ký của trình duyệt đó.
+- Gửi: hàng đợi `OutboxMessage` kênh `PUSH`, `PushDispatcher` (dịch vụ nền) giữ lô 50 tin/lần; 2xx → `SENT`; 404/410 → thu hồi thiết bị `EXPIRED`; 429/408/5xx/lỗi mạng → thử lại có giãn cách, tối đa 5 lần; 4xx khác → đếm lỗi, 5 lần → thu hồi `FAILED`. `LastError` chỉ ghi mã trạng thái; khóa và nội dung không ghi log. Nội dung đẩy: tiêu đề + tóm tắt + đường dẫn trong trang (`/approvals`, `/notifications`); service worker `public/sw.js` chỉ hiển thị thông báo và mở trang cùng origin – không cache, không chặn request.
+- Audit: `PUSH_SUBSCRIBE` / `PUSH_UNSUBSCRIBE` (chỉ ghi tên máy chủ dịch vụ đẩy, không ghi endpoint/khóa).
+
+### Migration & rollback
+- `V095__workflow_parallel_return_push.sql`: `wf.WorkflowTask.IsSuperseded`; `wf.WorkflowInstance.RouteJson` → `nvarchar(max)`; CHECK hành động lịch sử + `RETURN_PREVIOUS`; CHECK kênh outbox + `PUSH`; chỉ mục `IX_core_OutboxMessage_Pending`; bảng mới `core.PushSubscription` (SchemaGuard 379). Chạy lại được.
+- Rollback `database/rollback/V095__workflow_parallel_return_push.down.sql`: chặn (THROW 50095) khi còn sơ đồ có Song song/Gộp nhánh, yêu cầu theo định dạng đường đi mới, lượt duyệt bị thay thế, lịch sử `RETURN_PREVIOUS`, tin `PUSH` hoặc thiết bị đã đăng ký. Đã thử trên bản sao DB dev: down bị chặn (50095) → dọn dữ liệu trên bản sao → down → down chạy lại → kiểm tra cột/bảng/CHECK đã về V094 → up.
+
+### Kiểm tra
+- Unit `WorkflowParallelAndPushTests` (kiểm tra vùng song song, định tuyến, đọc/ghi trạng thái đường đi + định dạng cũ, kiểm tra đăng ký đẩy, mã hóa/giải mã aes128gcm, JWT VAPID), `WorkflowGraphTests`.
+- Integration `WorkflowDesignTests` (song song chạy đồng thời + gộp; trả về bước trước trên danh sách và trên sơ đồ; đăng ký thiết bị + tin đẩy vào hàng đợi), `PushDispatchTests` (bộ gửi chạy bằng tài khoản runtime với dịch vụ đẩy giả: tiêu đề aes128gcm/VAPID, giải mã được nội dung, 2xx → `SENT`, 410 → thiết bị `EXPIRED`, không còn thiết bị → `FAILED`).
+- Vitest `workflowGraph.test.ts` (+4: nút Song song/Gộp nhánh, chuyển đổi qua lại, cờ email/đẩy).
+- E2E `web/e2e/workflow-v095.e2e.cjs`: sơ đồ quản lý → kiểm tra → song song (Kỹ thuật | Tài chính) → gộp; trả về bước trước bằng giao diện (bắt buộc lý do), dòng thời gian, duyệt lại; hai nhánh có việc cùng lúc, trả về trong nhánh bị chặn; duyệt hết → BOQ đã duyệt; tab Thông báo trên điện thoại.
+
+### Giới hạn
+- Không trả về xuyên vùng song song; không lồng song song; trong nhánh song song không dùng Đã duyệt / Không duyệt.
+- Thông báo đẩy cần HTTPS và khóa VAPID cấu hình ở máy chủ; iPhone/iPad cần thêm trang vào Màn hình chính (iOS 16.4+). Chưa có duyệt một chạm từ email/đẩy (phải mở ứng dụng để duyệt).
 

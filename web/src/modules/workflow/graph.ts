@@ -10,11 +10,11 @@ export interface StepForm {
   escalateRoleId: string; skipIfApproved: boolean; managerLevel: string; quorum: string; allowReturn: boolean; requireCommentOnReject: boolean;
 }
 export interface BranchForm { id: string; label: string; conditions: CondForm[] }
-export interface NotifyForm { toRequester: boolean; roleId: string; userId: number | null; userName: string | null; message: string }
+export interface NotifyForm { toRequester: boolean; roleId: string; userId: number | null; userName: string | null; message: string; email: boolean; push: boolean }
 /** A type alias (not an interface) so it satisfies React Flow's Record<string, unknown> node data constraint. */
 export type NodeData = { type: GraphNodeType; name: string; step?: StepForm; branches?: BranchForm[]; notify?: NotifyForm };
 export interface EditorNode { id: string; x: number; y: number; data: NodeData }
-/** sourceHandle: the branch id or "else" for condition nodes, null otherwise. */
+/** sourceHandle: the branch id or "else" for condition nodes, the branch id for parallel nodes, null otherwise. */
 export interface EditorEdge { id: string; source: string; sourceHandle: string | null; target: string }
 export interface EditorGraph { nodes: EditorNode[]; edges: EditorEdge[] }
 
@@ -24,6 +24,7 @@ export const MAX_APPROVALS = 30;
 export const MAX_BRANCHES = 10;
 export const nodeTypeLabel: Record<GraphNodeType, string> = {
   start: 'Bắt đầu', approval: 'Bước duyệt', condition: 'Điều kiện', notify: 'Gửi thông báo', approved: 'Đã duyệt', rejected: 'Không duyệt',
+  parallel: 'Song song', join: 'Gộp nhánh',
 };
 
 let seq = 0;
@@ -39,7 +40,9 @@ export function newNodeData(type: GraphNodeType, approvals = 0): NodeData {
   switch (type) {
     case 'approval': return { type, name: `Bước duyệt ${approvals + 1}`, step: newStepForm() };
     case 'condition': return { type, name: 'Điều kiện', branches: [newBranch(1)] };
-    case 'notify': return { type, name: 'Gửi thông báo', notify: { toRequester: true, roleId: '', userId: null, userName: null, message: '' } };
+    case 'notify': return { type, name: 'Gửi thông báo', notify: { toRequester: true, roleId: '', userId: null, userName: null, message: '', email: false, push: true } };
+    case 'parallel': return { type, name: 'Duyệt song song', branches: [newBranch(1), newBranch(2)] };
+    case 'join': return { type, name: 'Gộp nhánh' };
     default: return { type, name: nodeTypeLabel[type] };
   }
 }
@@ -72,9 +75,10 @@ export function fromDefinition(def: DefinitionDto, userNames: (id: number) => st
         const saved = stepByNode.get(n.id);
         data.step = stepToForm(n.step as StepInput, saved?.approverUserName ?? (n.step.approverUserId ? userNames(n.step.approverUserId) : null));
       }
-      if (n.type === 'condition') data.branches = (n.branches ?? []).map(b => ({ id: b.id, label: b.label, conditions: b.conditions.map(toCondForm) }));
+      if (n.type === 'condition' || n.type === 'parallel')
+        data.branches = (n.branches ?? []).map(b => ({ id: b.id, label: b.label, conditions: (b.conditions ?? []).map(toCondForm) }));
       if (n.type === 'notify' && n.notify) data.notify = { toRequester: n.notify.toRequester, roleId: n.notify.roleId?.toString() ?? '', userId: n.notify.userId,
-        userName: n.notify.userId ? userNames(n.notify.userId) : null, message: n.notify.message ?? '' };
+        userName: n.notify.userId ? userNames(n.notify.userId) : null, message: n.notify.message ?? '', email: n.notify.email ?? false, push: n.notify.push ?? false };
       return { id: n.id, x: n.x, y: n.y, data };
     }),
     edges: def.graph.edges.map(e => ({ id: edgeId(e.source, e.sourceHandle), source: e.source, sourceHandle: e.sourceHandle, target: e.target })),
@@ -200,9 +204,11 @@ export function stepNumbers(g: EditorGraph): Map<string, number> {
   return m;
 }
 
-/** Output handles of a node: one per branch + "else" for conditions, one (null) for start / approval / notify, none for ends. */
+/** Output handles of a node: one per branch + "else" for conditions, one per branch for parallel nodes, one (null) for start / approval / notify / join,
+ * none for ends. */
 export function outputs(n: EditorNode): (string | null)[] {
   if (n.data.type === 'condition') return [...(n.data.branches ?? []).map(b => b.id), ELSE];
+  if (n.data.type === 'parallel') return (n.data.branches ?? []).map(b => b.id);
   if (n.data.type === 'approved' || n.data.type === 'rejected') return [];
   return [null];
 }
@@ -220,6 +226,10 @@ export function checkGraph(g: EditorGraph): Issue[] {
   if (approvals === 0) issues.push({ message: 'Sơ đồ cần ít nhất một bước duyệt.' });
   if (approvals > MAX_APPROVALS) issues.push({ message: `Tối đa ${MAX_APPROVALS} bước duyệt.` });
   if (g.nodes.length > MAX_NODES) issues.push({ message: `Tối đa ${MAX_NODES} nút.` });
+  for (const n of g.nodes.filter(x => x.data.type === 'parallel'))
+    if ((n.data.branches ?? []).length < 2) issues.push({ nodeId: n.id, message: `“${label(n)}” cần ít nhất hai nhánh song song.` });
+  const parallels = g.nodes.filter(n => n.data.type === 'parallel').length, joins = g.nodes.filter(n => n.data.type === 'join').length;
+  if (parallels !== joins) issues.push({ message: 'Mỗi nút Song song cần đúng một nút Gộp nhánh nơi các nhánh gặp lại nhau.' });
   for (const n of g.nodes) {
     for (const h of outputs(n)) {
       if (h === ELSE) continue; // optional
@@ -285,10 +295,17 @@ export function toWorkflowGraph(g: EditorGraph, fields: ConditionField[]): Workf
       nodes.push({ ...base, branches });
       continue;
     }
+    if (n.data.type === 'parallel') {
+      const list = n.data.branches ?? [];
+      if (list.some(b => !b.label.trim())) return `“${label}”: mỗi nhánh cần tên.`;
+      nodes.push({ ...base, branches: list.map(b => ({ id: b.id, label: b.label.trim(), conditions: [] })) });
+      continue;
+    }
     if (n.data.type === 'notify') {
       const t = n.data.notify!;
       if (!t.toRequester && !t.roleId && !t.userId) return `“${label}”: chọn người nhận thông báo.`;
-      nodes.push({ ...base, notify: { toRequester: t.toRequester, roleId: t.roleId ? Number(t.roleId) : null, userId: t.userId, message: t.message.trim() || null } });
+      nodes.push({ ...base, notify: { toRequester: t.toRequester, roleId: t.roleId ? Number(t.roleId) : null, userId: t.userId, message: t.message.trim() || null,
+        email: t.email, push: t.push } });
       continue;
     }
     nodes.push(base);

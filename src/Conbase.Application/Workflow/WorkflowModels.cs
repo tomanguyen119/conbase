@@ -29,7 +29,7 @@ public sealed record DefinitionCandidate(long Id, long? CompanyId, long? BranchI
 public sealed record InstanceRow(long Id, long CompanyId, long DefinitionId, string DocumentType, long DocumentId, string? DocumentNo, string? Title,
     decimal? Amount, long? ProjectId, int CurrentStepNo, long SubmittedBy, DateTime SubmittedAt, DateTime? CompletedAt, string Status);
 public sealed record TaskRow(long Id, long InstanceId, long StepId, int StepNo, long AssigneeUserId, long? DelegatedFromUserId, DateTime? DueAt,
-    DateTime? ActedAt, string? Comment, string Status, byte[] RowVersion);
+    DateTime? ActedAt, string? Comment, string Status, byte[] RowVersion, bool IsSuperseded = false);
 
 public sealed record SubmitRequest(string DocumentType, long DocumentId, string? DocumentNo, string Title, decimal? Amount, long? ProjectId, long? BranchId);
 
@@ -76,8 +76,9 @@ public sealed record HistoryItem(long Id, DateTime CreatedAt, string Action, lon
 public sealed record InstanceDetail(long Id, string DocumentType, long DocumentId, string? DocumentNo, string? Title, decimal? Amount, long? ProjectId,
     int CurrentStepNo, string Status, long SubmittedBy, string SubmittedByName, DateTime SubmittedAt, DateTime? CompletedAt,
     IReadOnlyList<TaskDetailItem> Tasks, IReadOnlyList<HistoryItem> History);
+/// <param name="IsSuperseded">V095: the step was sent back to a previous step afterwards – kept for the history, no longer counted.</param>
 public sealed record TaskDetailItem(long Id, int StepNo, string StepName, long AssigneeUserId, string AssigneeName, string Status, DateTime? DueAt,
-    DateTime? ActedAt, string? Comment);
+    DateTime? ActedAt, string? Comment, bool IsSuperseded = false);
 
 /// <summary>Minimal colleague card for picking a delegate (no e-mail/phone: visible to every internal user).</summary>
 public sealed record UserPick(long Id, string FullName, string UserName);
@@ -125,6 +126,8 @@ public interface IWorkflowRepository
     Task<IReadOnlyList<TaskRow>> GetTasksAsync(long instanceId);
     Task UpdateTaskAsync(long taskId, string status, string? comment, DateTime? actedAt, long userId);
     Task CancelPendingTasksAsync(long instanceId, string newStatus, long userId);
+    /// <summary>V095 return to the previous step: the tasks of these steps no longer count (kept for the history).</summary>
+    Task SupersedeStepTasksAsync(long instanceId, IReadOnlyCollection<long> stepIds, long userId);
     Task InsertHistoryAsync(long tenantId, long instanceId, long? taskId, string action, long? actorId, string? comment);
     // approver resolution
     Task<IReadOnlyList<long>> UsersInRoleForContextAsync(long tenantId, long roleId, long companyId, long? branchId, long? projectId, DateOnly today);

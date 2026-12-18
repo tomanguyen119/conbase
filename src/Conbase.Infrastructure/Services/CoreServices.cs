@@ -122,6 +122,30 @@ public sealed class NotificationService(IDbSession db) : RepositoryBase(db), INo
         return created;
     }
 
+    public async Task PushAsync(long tenantId, IEnumerable<long> userIds, string title, string? body, string url, CancellationToken ct = default)
+    {
+        if (!url.StartsWith('/') || url.StartsWith("//")) throw new ArgumentException("url must be an in-app path.", nameof(url));
+        var payload = System.Text.Json.JsonSerializer.Serialize(new { title = Trunc(title, 200), body = Trunc(body, 500), url });
+        foreach (var uid in userIds.Distinct())
+            await ExecAsync("""
+                INSERT core.OutboxMessage(TenantId, Channel, Recipient, Subject, Body)
+                SELECT @tenantId, N'PUSH', CONVERT(nvarchar(20), @uid), @title, @payload
+                WHERE EXISTS (SELECT 1 FROM core.PushSubscription WHERE TenantId = @tenantId AND UserId = @uid AND RevokedAt IS NULL)
+                """, new { tenantId, uid, title = Trunc(title, 255), payload });
+    }
+
+    public async Task EmailAsync(long tenantId, IEnumerable<long> userIds, string subject, string body, bool onlyIfOptedIn, CancellationToken ct = default)
+    {
+        foreach (var uid in userIds.Distinct())
+            await ExecAsync("""
+                INSERT core.OutboxMessage(TenantId, Channel, Recipient, Subject, Body)
+                SELECT u.TenantId, N'EMAIL', u.Email, @subject, @body FROM core.AppUser u
+                WHERE u.TenantId = @tenantId AND u.Id = @uid AND u.IsDeleted = 0 AND u.Status = N'ACTIVE' AND LEN(u.Email) > 3
+                  AND (@onlyIfOptedIn = 0 OR EXISTS (SELECT 1 FROM core.UserPreference p WHERE p.TenantId = u.TenantId AND p.UserId = u.Id
+                       AND p.PrefKey = N'notify.channels' AND JSON_VALUE(p.PrefValue, '$.emailApproval') = 'true'))
+                """, new { tenantId, uid, subject = Trunc(subject, 255), body = Trunc(body, 8000), onlyIfOptedIn });
+    }
+
     private static string? Trunc(string? s, int n) => s is null || s.Length <= n ? s : s[..n];
 }
 

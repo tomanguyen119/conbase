@@ -20,7 +20,7 @@ export const workflowStatus: Record<string, { label: string; tone: Tone }> = {
 };
 export const workflowAction: Record<string, string> = {
   SUBMIT: 'Trình duyệt', APPROVE: 'Phê duyệt', REJECT: 'Từ chối', RETURN: 'Trả lại', DELEGATE: 'Ủy quyền', CANCEL: 'Hủy', COMMENT: 'Bình luận', REMIND: 'Nhắc hạn', ESCALATE: 'Chuyển cấp',
-  AUTO_APPROVE: 'Tự duyệt (đã duyệt ở bước trước)', SKIP: 'Bỏ qua bước (không thỏa điều kiện)',
+  AUTO_APPROVE: 'Tự duyệt (đã duyệt ở bước trước)', SKIP: 'Bỏ qua bước (không thỏa điều kiện)', NOTIFY: 'Gửi thông báo', RETURN_PREVIOUS: 'Trả về bước trước',
 };
 export const documentType: Record<string, string> = {
   PROJECT_ACTIVATION: 'Kích hoạt dự án', PURCHASE_REQUEST: 'Đề nghị mua hàng', PURCHASE_ORDER: 'Đơn mua hàng', PAYMENT_PLAN: 'Kế hoạch thanh toán', QUOTE_AWARD: 'Chọn nhà cung cấp',

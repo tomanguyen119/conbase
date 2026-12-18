@@ -64,7 +64,7 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 | Method | Đường dẫn | Quyền |
 |---|---|---|
 | GET / POST | `/definitions` | `wf.definition.manage` – lưu là tạo phiên bản mới; kiểm tra vai trò/người duyệt/vai trò leo thang thuộc tenant, leo thang cần SLA, phạm vi (công ty/chi nhánh/dự án) tồn tại. Bước (V093) có thêm `managerLevel` (1..5, bắt buộc với `LINE_MANAGER`), `quorumCount` (mode `QUORUM`, chỉ với `ROLE`), `conditions[] {field, operator: eq|ne|gt|ge|lt|le|in, values[]}` (chỉ trường trong `/condition-fields`), `allowReturn`, `requireCommentOnReject` (mặc định `true`) |
-| | | V094: `graph {nodes[{id, type: start|approval|condition|notify|approved|rejected, x, y, name, step?, branches?[{id, label, conditions[]}], notify?{toRequester, roleId, userId, message}}], edges[{source, sourceHandle (id nhánh / "else" / null), target}]}` – có `graph` thì `steps` bỏ qua, bước duyệt lấy từ nút `approval` (đánh số theo sơ đồ, `stepName` bắt buộc); sơ đồ sai → 400 kèm lỗi bằng chữ. Kết quả GET có `graph`, `scopeLabel`, bước có `nodeId`. Trình duyệt theo sơ đồ: 422 `NO_BRANCH` / `ROUTE_REJECTED`. `POST /simulate` trả thêm `route[] {nodeId, type, name, branch}` và `outcome` (APPROVED / REJECTED / NO_BRANCH) |
+| | | V094: `graph {nodes[{id, type: start|approval|condition|notify|approved|rejected|parallel|join (V095), x, y, name, step?, branches?[{id, label, conditions[]}], notify?{toRequester, roleId, userId, message, email, push (V095)}}], edges[{source, sourceHandle (id nhánh / "else" / null), target}]}` – có `graph` thì `steps` bỏ qua, bước duyệt lấy từ nút `approval` (đánh số theo sơ đồ, `stepName` bắt buộc); sơ đồ sai → 400 kèm lỗi bằng chữ. Kết quả GET có `graph`, `scopeLabel`, bước có `nodeId`. Trình duyệt theo sơ đồ: 422 `NO_BRANCH` / `ROUTE_REJECTED`. `POST /simulate` trả thêm `route[] {nodeId, type, name, branch}` và `outcome` (APPROVED / REJECTED / NO_BRANCH) |
 | GET | `/condition-fields?documentType=` | `wf.definition.manage` – trường điều kiện được phép cho loại chứng từ |
 | POST | `/simulate` `{documentType, definitionId?, draft?, amount?, projectId?, branchId?, requesterUserId?, values?, documentId?}` | `wf.definition.manage`; chứng từ có sẵn cần thêm `wf.instance.view` hoặc xem được chứng từ (khác → 404). Chỉ đọc |
 | GET | `/simulate/documents?documentType=&search=` | `wf.definition.manage` – chứng từ để chọn khi mô phỏng |
@@ -76,7 +76,7 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 | POST | `/delegations/{id}/cancel` | người ủy quyền hoặc `wf.delegation.manage` (người khác → 404) |
 | GET | `/tasks?box=inbox|done&documentType=&overdue=` | đăng nhập – nhiệm vụ của chính mình; mỗi dòng có `allowReturn`, `allowDelegate`, `requireCommentOnReject` |
 | POST | `/tasks/bulk-act` `{action: APPROVE|REJECT, comment, taskIds[1..50]}` | như `/act` cho từng task, xử lý độc lập; trả `{succeeded, failed, items:[{taskId, ok, code, message, instanceStatus}]}`; `REJECT` bắt buộc lý do |
-| POST | `/tasks/{taskId}/act` | chỉ người được giao; `{action: APPROVE|REJECT|RETURN|DELEGATE, comment, delegateToUserId}`; người trình không thể duyệt; `RETURN` bị chặn khi bước tắt `allowReturn` (`RETURN_NOT_ALLOWED`); task đã được người khác xử lý → 409 `TASK_CLOSED` |
+| POST | `/tasks/{taskId}/act` | chỉ người được giao; `{action: APPROVE|REJECT|RETURN|RETURN_PREVIOUS|DELEGATE, comment, delegateToUserId}`; `RETURN_PREVIOUS` (V095) bắt buộc lý do, trả về bước duyệt liền trước (422 `RETURN_NO_PREVIOUS`, `RETURN_ACROSS_PARALLEL`); người trình không thể duyệt; `RETURN` bị chặn khi bước tắt `allowReturn` (`RETURN_NOT_ALLOWED`); task đã được người khác xử lý → 409 `TASK_CLOSED` |
 | GET | `/instances/{id}` | người tham gia hoặc `wf.instance.view` |
 | POST | `/instances/{id}/cancel` | chỉ người trình |
 | GET | `/documents/{documentType}/{documentId}` | người tham gia, `wf.instance.view`, hoặc xem được chứng từ gốc (ngược lại trả `null`) |
@@ -95,7 +95,12 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 | GET | `/api/dashboard/summary` | đăng nhập (số liệu dự án theo phạm vi `prj.project.view`) |
 | GET | `/api/notifications?unreadOnly=` | đăng nhập (của chính mình) |
 | POST | `/api/notifications/read`, `/api/notifications/{id}/read` | đăng nhập |
-| GET · PUT · DELETE | `/api/me/preferences/{key}` | đăng nhập – chỉ đọc/ghi của chính mình (tenant và người dùng lấy từ phiên, không nhận từ client). Khóa hợp lệ: `nav.layout`. PUT kiểm tra ở máy chủ: `version = 1`, ≤ 20 nhóm, mã nhóm `[a-z0-9-]` ≤ 40, tên ≤ 60 ký tự, ≤ 60 chức năng/nhóm, đường dẫn dạng `/…` (≤ 100), không trùng giữa các nhóm, body ≤ 16 KB; trường lạ bị bỏ. DELETE = khôi phục menu mặc định. Cấu hình menu chỉ đổi cách hiển thị – không cấp quyền |
+| GET · PUT · DELETE | `/api/me/preferences/{key}` | đăng nhập – chỉ đọc/ghi của chính mình (tenant và người dùng lấy từ phiên, không nhận từ client). Khóa hợp lệ: `nav.layout`, `notify.channels` (V095: `{emailApproval: bool}` – bắt buộc boolean). PUT kiểm tra ở máy chủ: `version = 1`, ≤ 20 nhóm, mã nhóm `[a-z0-9-]` ≤ 40, tên ≤ 60 ký tự, ≤ 60 chức năng/nhóm, đường dẫn dạng `/…` (≤ 100), không trùng giữa các nhóm, body ≤ 16 KB; trường lạ bị bỏ. DELETE = khôi phục menu mặc định. Cấu hình menu chỉ đổi cách hiển thị – không cấp quyền |
+| GET | `/api/push/config` | đăng nhập – `{enabled, publicKey}` (khóa công khai VAPID) |
+| POST | `/api/push/subscriptions/list` `{endpoint?}` | đăng nhập – thiết bị đang bật của chính mình (`thisDevice` đánh dấu trình duyệt gửi endpoint) |
+| POST | `/api/push/subscriptions` `{endpoint, p256dh, auth, userAgent}` | đăng nhập – đăng ký trình duyệt này; endpoint `https` thuộc `Push:AllowedHosts`, khóa P-256 65 byte, auth 16 byte (400); máy chủ chưa bật → 422 `PUSH_DISABLED`; tối đa 10 thiết bị (cũ nhất bị thay); audit `PUSH_SUBSCRIBE` |
+| POST | `/api/push/subscriptions/remove` `{endpoint}` | đăng nhập – gỡ trình duyệt này (của chính mình) |
+| DELETE | `/api/push/subscriptions/{id}` | đăng nhập – gỡ một thiết bị của chính mình (của người khác → 404) |
 | GET | `/health` | công khai – kiểm tra kết nối CSDL |
 
 Đường dẫn `/api/*` không tồn tại trả 404 JSON (không trả trang SPA).

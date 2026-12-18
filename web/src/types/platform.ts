@@ -39,14 +39,15 @@ export interface StepDto {
 export type StepInput = Omit<StepDto, 'id' | 'approverRoleName' | 'approverUserName' | 'conditionText' | 'nodeId'>;
 
 /** V094 – approval workflow drawn as a diagram (shared workflow-engine design §2.1 "Graph"). */
-export type GraphNodeType = 'start' | 'approval' | 'condition' | 'notify' | 'approved' | 'rejected';
+export type GraphNodeType = 'start' | 'approval' | 'condition' | 'notify' | 'approved' | 'rejected' | 'parallel' | 'join';
 export interface GraphBranch { id: string; label: string; conditions: StepCondition[]; conditionText?: string | null }
-export interface GraphNotify { toRequester: boolean; roleId: number | null; userId: number | null; message: string | null }
+/** email / push (V095): also queue an e-mail and a Web Push message to the recipients. */
+export interface GraphNotify { toRequester: boolean; roleId: number | null; userId: number | null; message: string | null; email?: boolean; push?: boolean }
 export interface GraphNode {
   id: string; type: GraphNodeType; x: number; y: number; name: string | null;
   step?: StepInput | null; branches?: GraphBranch[] | null; notify?: GraphNotify | null;
 }
-/** sourceHandle: condition nodes – the branch id or "else"; other nodes – null. */
+/** sourceHandle: condition nodes – the branch id or "else"; parallel nodes – the branch id; other nodes – null. */
 export interface GraphEdge { source: string; sourceHandle: string | null; target: string }
 export interface WorkflowGraph { nodes: GraphNode[]; edges: GraphEdge[] }
 /** One node a submission passes; branch = the branch label taken at a condition node. */

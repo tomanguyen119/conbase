@@ -252,6 +252,19 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 - Rollback: `database/rollback/V094__workflow_graph_designer.down.sql` – **bị chặn (THROW 50094)** khi còn định nghĩa dạng sơ đồ, yêu cầu đã định tuyến hoặc lịch sử `NOTIFY`; đã thử trên bản sao DB dev (chặn → dọn dữ liệu trên bản sao → down → down lại → up). Chạy bằng `sqlcmd -b -I`, sau đó xóa dòng `dbo.SchemaVersion` 94. Rollback ứng dụng: hoàn nguyên commit (định nghĩa sơ đồ khi đó không mở được bằng bản cũ – phải lưu lại dạng danh sách trước).
 - Rủi ro: quy trình đã lưu dạng sơ đồ là dữ liệu duyệt thật – không tự động chuyển đổi hay xóa khi rollback.
 
+### 1ad. Nhánh song song, trả về bước trước, email / đẩy V095
+- Đã có: nút Song song / Gộp nhánh trên sơ đồ, hành động “Trả về bước trước”, email phê duyệt theo lựa chọn của từng người, thông báo đẩy Web Push theo thiết bị (xem `docs/19-construction-estimation.md` §18c).
+- Triển khai DB: `V095__workflow_parallel_return_push.sql` (chạy lại được; thêm 1 bảng `core.PushSubscription` – SchemaGuard 379). Chạy bằng tài khoản `conbase_migrator` như các migration khác; `conbase_app` cần SELECT/INSERT/UPDATE trên bảng mới: trên dev, kiểm thử bộ gửi chạy bằng tài khoản runtime đã đọc/ghi được; nếu production cấp quyền theo từng bảng thay vì theo vai trò/schema thì phải cấp thêm cho `core.PushSubscription`.
+- Cấu hình (không bắt buộc – thiếu khóa thì thông báo đẩy tắt, mọi thứ khác chạy bình thường):
+  1. Sinh khóa VAPID **trên máy chủ**: `dotnet Conbase.Api.dll --generate-vapid-keys` → in ra `Push__VapidPublicKey=…` và `Push__VapidPrivateKey=…`.
+  2. Đặt hai giá trị vào cấu hình bí mật của site (biến môi trường của app pool / user secrets) cùng `Push__Subject=mailto:<hộp thư quản trị>`; **không** đưa khóa riêng vào appsettings trong mã nguồn, không dán vào chat/ticket.
+  3. Đổi khóa = đăng ký cũ không còn dùng được (dịch vụ đẩy từ chối, máy chủ tự thu hồi sau 5 lần lỗi); người dùng cần bấm lại “Bật trên thiết bị này” – trình duyệt tự hủy đăng ký cũ có khóa khác rồi đăng ký mới.
+  4. Máy chủ cần đi ra HTTPS tới dịch vụ đẩy: `fcm.googleapis.com`, `updates.push.services.mozilla.com`, `*.push.services.mozilla.com`, `*.notify.windows.com`, `web.push.apple.com` (danh sách `Push:AllowedHosts`). Trang phải chạy qua HTTPS (conbase.hronline.vn đã có).
+  5. Email: dùng cấu hình gửi email hiện có (outbox `EMAIL`); không cần thêm gì.
+- Web: thêm `sw.js` ở gốc site (phục vụ như tệp tĩnh, không cache dữ liệu). CSP hiện tại đã cho `worker-src 'self'`.
+- Rollback: `database/rollback/V095__workflow_parallel_return_push.down.sql` – **bị chặn (THROW 50095)** khi đã có dữ liệu dùng tính năng mới (sơ đồ song song, đường đi định dạng mới, lượt duyệt bị trả về, lịch sử `RETURN_PREVIOUS`, tin `PUSH`, thiết bị đăng ký); đã thử trên bản sao DB dev (chặn → dọn dữ liệu trên bản sao → down → down lại → up). Chạy bằng `sqlcmd -b -I`, sau đó xóa dòng `dbo.SchemaVersion` 95. Rollback ứng dụng: hoàn nguyên commit; yêu cầu đang chạy theo định dạng mới không đọc được bằng bản cũ – phải hoàn tất hoặc hủy trước.
+- Rủi ro: dịch vụ đẩy bên thứ ba có thể chậm/không giao – thông báo trong ứng dụng vẫn là kênh chính; email/đẩy chỉ là kênh bổ sung. Khóa VAPID riêng lộ → kẻ khác gửi được thông báo tới thiết bị đã đăng ký: xử lý bằng cách đổi khóa (bước 3).
+
 ### 1ab. Kiểm thử rollback chuỗi V091 → V086 (đợt WM3–WM6, watermark, xuất tệp)
 - Thực hiện trên DB thử dựng mới tới V091 qua API (không đụng DB thật): chạy lần lượt các file `.down.sql` V091, V090, V089, V088, V087, V086 – tất cả thành công (rc=0); số bảng ngoài `dbo` giảm 377 → 372 → 367 → 366 → 365 → 360 → 358; `rpt.vw_ProjectTask` trở về 21 cột như trước V086.
 - Xóa các dòng `dbo.SchemaVersion` ≥ 86 rồi khởi động lại API: áp lại đủ 6 migration, số bảng trở lại 377 – migration và rollback khớp hai chiều. DB thử đã xóa sau kiểm thử.

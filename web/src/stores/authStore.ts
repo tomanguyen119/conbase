@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { authApi } from '../services/api';
 import { http } from '../services/http';
 import { tokenStore } from '../services/tokenStore';
+import { disablePush } from '../modules/push/push';
 import type { Me } from '../types/api';
 import type { LoginResponse } from '../types/security';
 
@@ -61,6 +62,7 @@ export const useAuth = create<AuthState>((set, get) => ({
     set({ me, companyId, status: 'authenticated' });
   },
   async logout() {
+    await disablePush(); // this browser stops receiving the signed-out user's notifications
     try { await authApi.logout(); } catch { /* server unreachable: still clear locally */ }
     get().reset();
   },
