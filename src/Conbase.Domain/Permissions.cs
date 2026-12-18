@@ -360,6 +360,8 @@ public static class Permissions
         public const string MonitorView = "sec.monitor.view";
         /// <summary>Acknowledge/resolve security alerts; revoke other users' sessions; reset a user's second factor.</summary>
         public const string IncidentManage = "sec.incident.manage";
+        /// <summary>Watermark settings (V090): policy versions, templates, rules, logos, preview. Tenant admins have it implicitly.</summary>
+        public const string WatermarkManage = "sec.watermark.manage";
         // Export Security Pipeline (V091)
         /// <summary>Bảo mật → Lịch sử xuất tài liệu: the export log of the tenant (search, statistics, export of the log) and every export approval request.</summary>
         public const string ExportAudit = "sec.export.audit";

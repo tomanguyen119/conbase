@@ -70,13 +70,32 @@ public sealed record WatermarkDecision(bool Apply, string Text, string? HeaderTe
 {
     public static WatermarkDecision None(string? note = null) =>
         new(false, "", null, null, WatermarkStyle.Default, null, null, null, note is null ? [] : [note]);
+
+    // Watermark Service (V090) – additive details used by the format appliers and the export audit; defaults keep older callers valid.
+    /// <summary>Classification the decision was made for (PUBLIC / INTERNAL / CONFIDENTIAL / HIGHLY_CONFIDENTIAL).</summary>
+    public string? Classification { get; init; }
+    /// <summary>Embed an invisible mark (document metadata / custom properties / image comment) – see <see cref="InvisibleMark"/>.</summary>
+    public bool Invisible { get; init; }
+    /// <summary>Non-secret trace string written as metadata when <see cref="Invisible"/> is on (tenant, user id, time, policy version).</summary>
+    public string? InvisibleMark { get; init; }
+    /// <summary>Spec §35 "Enable Audit Tracking": whether views/downloads/exports under this decision should be written to the export audit.</summary>
+    public bool AuditTracking { get; init; } = true;
+    /// <summary>Exporter's display name and export time (server clock) for sidecars of formats without a visual watermark (CSV, IFC).</summary>
+    public string? ExportedBy { get; init; }
+    public DateTime? ExportedAt { get; init; }
 }
+
+/// <summary>Result of applying a watermark: the file (the SAME instance when nothing was changed), whether a mark was applied, and notes for the user.</summary>
+public sealed record WatermarkApplication(ExportFile File, bool Applied, IReadOnlyList<string> Notes);
 
 /// <summary>Visual settings of a watermark. Position: CENTER, TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT, DIAGONAL_REPEAT, FULL_PAGE_PATTERN.</summary>
 public sealed record WatermarkStyle(string FontFamily, double FontSize, string ColorHex, double Opacity, double RotationDegrees, string Position,
     double SpacingX, double SpacingY, byte[]? Logo, string? LogoContentType)
 {
     public static readonly WatermarkStyle Default = new("Inter", 28, "#64748B", 0.15, -35, "DIAGONAL_REPEAT", 260, 180, null, null);
+
+    /// <summary>OVERLAY (over the content) or BACKGROUND (under it, where the format allows) – additive, V090.</summary>
+    public string Layer { get; init; } = "OVERLAY";
 }
 
 /// <summary>Watermark shown over sensitive screens (decided by the server for the signed-in user; not a screenshot block).</summary>
@@ -90,6 +109,13 @@ public interface IWatermarkService
     /// <summary>Applies a decision to a file according to its format. Must not break the file (formulas, charts, layout, IFC structure);
     /// when an element cannot be preserved or the format has no visual watermark, the file is returned unchanged with a note / sidecar.</summary>
     ExportFile Apply(ExportFile file, string format, WatermarkDecision decision);
+
+    /// <summary>Same as <see cref="Apply"/> but also says whether a mark was applied and why not (additive, V090).</summary>
+    WatermarkApplication ApplyDetailed(ExportFile file, string format, WatermarkDecision decision)
+    {
+        var result = Apply(file, format, decision);
+        return new(result, !ReferenceEquals(result, file), []);
+    }
 
     /// <summary>UI watermark for the current user (null = off).</summary>
     Task<UiWatermark?> ForUiAsync();

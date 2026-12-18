@@ -55,6 +55,7 @@ public static class DependencyInjection
         Bind<Conbase.Application.Analytics.Semantic.StudioDistributionOptions>("Studio");
         Bind<Conbase.Application.Benchmark.BenchmarkOptions>("Benchmark");
         Bind<Integrations.SePayOptions>("Integrations:SePay");
+        Bind<Conbase.Application.Security.WatermarkOptions>("Security:Watermark"); // Watermark Service (V090): operator kill switch
         // Export Security Pipeline (V091): signed download links use their own key, derived from the JWT key when not configured
         var exportOptions = Bind<Conbase.Application.Security.ExportSecurityOptions>("Security:Export");
         if (string.IsNullOrWhiteSpace(exportOptions.DownloadTokenKey) && config["Jwt:SigningKey"] is { Length: > 0 } jwtKey)
@@ -78,6 +79,9 @@ public static class DependencyInjection
         services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
         services.AddSingleton<ITokenService, TokenService>();
         services.AddSingleton<IFileStorage, LocalFileStorage>();
+        // Watermark Service (V090): policy repository + format appliers (PDF, XLSX, DOCX, PPTX, PNG/JPG, CSV/IFC sidecars)
+        services.AddScoped<Conbase.Application.Security.IWatermarkRepository, WatermarkRepository>();
+        services.AddSingleton<Conbase.Application.Security.IWatermarkApplier, Watermarks.WatermarkApplier>();
         services.AddSingleton<MigrationRunner>();
         services.AddSingleton<Security.SecretRotation>();
         services.AddSingleton<Bootstrapper>();

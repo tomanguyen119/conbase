@@ -40,12 +40,13 @@ public sealed class ExportSecurityPipeline(
         var decision = ExportPolicyEvaluator.Evaluate(await repo.PoliciesAsync(actor.TenantId, activeOnly: true),
             new ExportFacts(request.Module, request.DocumentType, classification, request.Format, request.Purpose, roles));
 
+        var watermarked = false; // what the watermark service actually did (ApplyDetailed), not only what was decided
         Task<long> Audit(string result, string? reason, ExportPolicyDto? policy, WatermarkDecision? wm = null, ExportFile? delivered = null,
             string? sha = null, long? approvalId = null, IReadOnlyList<string>? notes = null) =>
             repo.InsertAuditAsync(new ExportAuditEntry(actor.TenantId, actor.CompanyId, actor.UserId, actor.IsSystem ? "SYSTEM" : "USER", actor.Detail,
                 request.Module, request.DocumentType, request.Format, request.Purpose, classification, Trim(delivered?.FileName ?? request.FileName, 260)!,
                 Trim(request.DocumentCode, 100), Trim(request.EntityName, 100), request.EntityId, request.ProjectId, result, reason, policy?.Id,
-                policy?.VersionNo, wm?.PolicyId, wm?.PolicyVersion, wm?.TemplateId, wm?.Apply == true && result == ExportAuditResults.Success,
+                policy?.VersionNo, wm?.PolicyId, wm?.PolicyVersion, wm?.TemplateId, watermarked && result == ExportAuditResults.Success,
                 request.RowCount, delivered?.Content.LongLength, sha, approvalId, notes is { Count: > 0 } ? Trim(string.Join(" | ", notes), 1000) : null,
                 Trim(me.IpAddress, 64), actor.IsSystem ? null : me.SessionId, Trim(me.CorrelationId, 64)));
 
@@ -122,7 +123,13 @@ public sealed class ExportSecurityPipeline(
             wm = await watermark.ResolveAsync(new WatermarkScope(request.Module, request.DocumentType, request.Format, classification, request.Purpose,
                 request.DocumentCode, now));
             notes.AddRange(wm.Notes);
-            if (wm.Apply) file = watermark.Apply(file, request.Format, wm);
+            if (wm.Apply)
+            {
+                var applied = watermark.ApplyDetailed(file, request.Format, wm);
+                file = applied.File;
+                watermarked = applied.Applied;
+                notes.AddRange(applied.Notes);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -163,8 +170,11 @@ public sealed class ExportSecurityPipeline(
         // 8. audit + security event (never the content: name, size and hash only)
         var sha = Convert.ToHexString(SHA256.HashData(file.Content)).ToLowerInvariant();
         var governing = grantId is not null ? decision.ApprovalRule : decision.MfaRule ?? decision.MaxSizeRule ?? decision.MaxRowsRule;
-        var auditId = await Audit(ExportAuditResults.Success, grantId is null ? null : ExportReasons.ApprovalGrantUsed, governing, wm, file, sha, grantId, auditNotes);
-        if (grantId is { } used) await repo.LinkApprovalGrantAuditAsync(used, auditId);
+        // "Enable Audit Tracking" off (watermark policy) only silences successful on-screen previews; exports, downloads, prints, refusals and
+        // failures are always recorded (export control evidence, spec §41 "Export Audit").
+        long? auditId = wm?.AuditTracking == false && request.Purpose == ExportPurposes.Preview && grantId is null ? null
+            : await Audit(ExportAuditResults.Success, grantId is null ? null : ExportReasons.ApprovalGrantUsed, governing, wm, file, sha, grantId, auditNotes);
+        if (grantId is { } used && auditId is { } aid) await repo.LinkApprovalGrantAuditAsync(used, aid);
         if (!actor.IsSystem && request.Purpose == ExportPurposes.Export && !actorContext.SecurityEventByCaller)
         {
             var resource = Trim($"{request.Module}/{request.DocumentType}:{file.FileName}", 300);
@@ -174,7 +184,7 @@ public sealed class ExportSecurityPipeline(
         }
 
         // 9. return
-        return new ExportResult(file, auditId, classification, wm?.Apply == true, notes);
+        return new ExportResult(file, auditId, classification, watermarked, notes);
     }
 
     /// <summary>What the export screen needs before the user clicks: allowed, classification, MFA / approval, CSV warning, limits.</summary>

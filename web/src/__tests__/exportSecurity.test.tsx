@@ -156,7 +156,8 @@ describe('Lịch sử xuất tài liệu', () => {
 describe('navigation', () => {
   it('puts the export screens in the "Bảo mật" group, gated by their permissions, and no group exceeds 10 items', () => {
     const g = navGroups.find(x => x.key === 'security')!;
-    expect(g.items.map(i => [i.to, i.perms])).toEqual([['/security/export-log', [P.sec.exportAudit]], ['/security/export-policies', [P.sec.exportManage]]]);
+    expect(g.items.map(i => [i.to, i.perms])).toEqual([['/security/export-log', [P.sec.exportAudit]], ['/security/export-policies', [P.sec.exportManage]],
+      ['/settings/security/watermark', [P.sec.watermarkManage]]]);
     for (const x of navGroups) expect(x.items.length).toBeLessThanOrEqual(10);
   });
 });

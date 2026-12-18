@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { Save, Search, ShieldCheck } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Checkbox, ErrorState, Field, Input, Select, Skeleton, Textarea, toast } from '../../design-system';
 import { PageHeader } from '../../components/PageHeader';
@@ -19,9 +20,11 @@ const cancelled = (e: unknown) => e instanceof HttpError && e.error.code === 'ST
 export default function SecurityPolicyPage() {
   const canPolicy = useCan(P.sec.policyManage);
   const canIncident = useCan(P.sec.incidentManage);
+  const canWatermark = useCan(P.sec.watermarkManage); // Watermark (V090)
   return (
     <>
-      <PageHeader title="Chính sách bảo mật" subtitle="Xác thực hai lớp, phiên đăng nhập, thiết bị và giới hạn truy cập của doanh nghiệp." />
+      <PageHeader title="Chính sách bảo mật" subtitle="Xác thực hai lớp, phiên đăng nhập, thiết bị và giới hạn truy cập của doanh nghiệp."
+        actions={canWatermark ? <Link to="/settings/security/watermark" className="inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-medium text-ink ring-1 ring-inset ring-line hover:bg-slate-50">Cấu hình watermark</Link> : undefined} />
       <div className="space-y-4">
         {canPolicy && <PolicyForm />}
         {(canPolicy || canIncident) && <UsersMfa canIncident={canIncident} />}

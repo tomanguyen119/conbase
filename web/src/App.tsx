@@ -208,6 +208,8 @@ const SecurityMonitorPage = lazy(() => import('./pages/security/SecurityMonitorP
 // Export Security Pipeline (V091): Bảo mật → Lịch sử xuất tài liệu / Chính sách xuất tài liệu
 const ExportAuditPage = lazy(() => import('./pages/security/ExportAuditPage'));
 const ExportPolicyPage = lazy(() => import('./pages/security/ExportPolicyPage'));
+// Watermark (V090)
+const WatermarkSettingsPage = lazy(() => import('./pages/security/WatermarkSettingsPage'));
 const QrApprovePage = lazy(() => import('./pages/security/QrApprovePage'));
 const QrScanPage = lazy(() => import('./pages/security/QrScanPage'));
 const ForgotPasswordPage = lazy(() => import('./pages/auth/PasswordResetPages').then(m => ({ default: m.ForgotPasswordPage })));
@@ -474,6 +476,7 @@ const router = createBrowserRouter([
         { path: 'notifications', element: S(<NotificationsPage />) },
         { path: 'me', element: S(<MePage />) },
         { path: 'settings/security', element: S(<SecurityCenterPage />) },
+        { path: 'settings/security/watermark', element: S(<Gate perm={P.sec.watermarkManage}><WatermarkSettingsPage /></Gate>) }, // Watermark (V090)
         { path: 'settings/menu', element: S(<MenuSettingsPage />) },
         { path: 'admin/security-policy', element: S(<Gate perm={[P.sec.policyManage, P.sec.incidentManage]}><SecurityPolicyPage /></Gate>) },
         { path: 'admin/security-monitor', element: S(<Gate perm={[P.sec.monitorView, P.sec.incidentManage]}><SecurityMonitorPage /></Gate>) },

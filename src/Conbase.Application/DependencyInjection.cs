@@ -23,7 +23,10 @@ public static class DependencyInjection
         services.AddScoped<AuthService>();
         services.AddScoped<TenantSiteResolver>();
         // Export Security Pipeline + Watermark (spec N): pass-through defaults, replaced by the real implementations
-        services.AddScoped<Security.IWatermarkService, Security.NoWatermarkService>();
+        // Watermark Service (V090) replaces the pass-through NoWatermarkService
+        services.AddScoped<Security.WatermarkService>();
+        services.AddScoped<Security.IWatermarkService>(sp => sp.GetRequiredService<Security.WatermarkService>());
+        services.AddScoped<Security.WatermarkSettingsService>();
         // Export Security Pipeline (V091): the real pipeline + export control / DLP administration, approvals and signed download links
         services.AddScoped<Security.ExportSecurityPipeline>();
         services.AddScoped<Security.IExportSecurityPipeline>(sp => sp.GetRequiredService<Security.ExportSecurityPipeline>());
