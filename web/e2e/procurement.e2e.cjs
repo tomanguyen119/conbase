@@ -116,7 +116,8 @@ const idFrom = (page, seg) => Number(new URL(page.url()).pathname.split(`/${seg}
   boq = await api(token, 'POST', `/api/boqs/${boq.id}/items`, { itemNo: 'A', itemType: 'SECTION', description: 'Phần móng', quantity: 0, unitPrice: 0, sortOrder: 1 });
   const sectionId = boq.items[0].id;
   boq = await api(token, 'POST', `/api/boqs/${boq.id}/items`, { parentItemId: sectionId, itemNo: 'A.1', itemType: 'WORK', description: 'Bê tông móng M300', uomId: m3.id, quantity: 100, unitPrice: 2_000_000, sortOrder: 2 });
-  boq = await api(dir, 'POST', `/api/boqs/${boq.id}/approve`);
+  await approve(dir, (await api(token, 'POST', `/api/boqs/${boq.id}/submit-review`, { note: null })).reviewInstanceId);
+  boq = await api(token, 'GET', `/api/boqs/${boq.id}`);
   const supplier = await vendor(token, `NCC Thép E2E ${run}`, 'SUPPLIER');
   const sub = await vendor(token, `Thầu phụ bê tông E2E ${run}`, 'SUBCONTRACTOR');
   step(`setup: project ${project.projectCode}, director ${dirName}, supplier ${supplier.user}, subcontractor ${sub.user}, BOQ ${boq.boqNo} approved`);

@@ -16,8 +16,8 @@ import { approvalMode, approverType, documentType } from '../../utils/labels';
 
 const pickUsers = async (q: string) => (await workflowConfigApi.candidates(q)).map(u => ({ id: u.id, label: u.fullName, sub: u.userName }));
 
-interface StepForm { stepName: string; approvalMode: string; approverType: string; roleId: string; userId: number | null; userName: string | null; minAmount: string; sla: string; allowDelegate: boolean; escalateRoleId: string }
-const newStep = (): StepForm => ({ stepName: '', approvalMode: 'ANY', approverType: 'ROLE', roleId: '', userId: null, userName: null, minAmount: '', sla: '24', allowDelegate: true, escalateRoleId: '' });
+interface StepForm { stepName: string; approvalMode: string; approverType: string; roleId: string; userId: number | null; userName: string | null; minAmount: string; sla: string; allowDelegate: boolean; escalateRoleId: string; skipIfApproved: boolean }
+const newStep = (): StepForm => ({ stepName: '', approvalMode: 'ANY', approverType: 'ROLE', roleId: '', userId: null, userName: null, minAmount: '', sla: '24', allowDelegate: true, escalateRoleId: '', skipIfApproved: false });
 
 function DefinitionDialog({ open, onClose, initial }: { open: boolean; onClose: () => void; initial?: DefinitionDto }) {
   const qc = useQueryClient();
@@ -39,7 +39,7 @@ function DefinitionDialog({ open, onClose, initial }: { open: boolean; onClose: 
       min: initial.minAmount?.toString() ?? '', max: initial.maxAmount?.toString() ?? '', priority: String(initial.priority) });
     setSteps(initial.steps.map(s => ({ stepName: s.stepName, approvalMode: s.approvalMode, approverType: s.approverType, roleId: s.approverRoleId?.toString() ?? '',
       userId: s.approverUserId, userName: s.approverUserName, minAmount: s.minAmount?.toString() ?? '', sla: s.slaHours?.toString() ?? '', allowDelegate: s.allowDelegate,
-      escalateRoleId: s.escalateToRoleId?.toString() ?? '' })));
+      escalateRoleId: s.escalateToRoleId?.toString() ?? '', skipIfApproved: s.skipIfApproved ?? false })));
   }, [open, initial]); // eslint-disable-line react-hooks/exhaustive-deps
   const setStep = (i: number, patch: Partial<StepForm>) => setSteps(s => s.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const move = (i: number, d: number) => setSteps(s => { const n = [...s]; [n[i], n[i + d]] = [n[i + d], n[i]]; return n; });
@@ -55,7 +55,7 @@ function DefinitionDialog({ open, onClose, initial }: { open: boolean; onClose: 
       out.push({ stepNo: i + 1, stepName: s.stepName.trim(), approvalMode: s.approvalMode, approverType: s.approverType,
         approverRoleId: s.approverType === 'ROLE' ? Number(s.roleId) : null, approverUserId: s.approverType === 'USER' ? s.userId : null,
         minAmount: s.minAmount ? parseNumber(s.minAmount) : null, slaHours: s.sla ? Number(s.sla) : null, allowDelegate: s.allowDelegate,
-        escalateToRoleId: s.escalateRoleId ? Number(s.escalateRoleId) : null });
+        escalateToRoleId: s.escalateRoleId ? Number(s.escalateRoleId) : null, skipIfApproved: s.skipIfApproved });
     }
     if (f.scope === 'BRANCH' && !f.branchId) return setErr('Chọn chi nhánh áp dụng.');
     if (f.scope === 'PROJECT' && !f.projectId) return setErr('Chọn dự án áp dụng.');
@@ -115,6 +115,8 @@ function DefinitionDialog({ open, onClose, initial }: { open: boolean; onClose: 
               <Field label="Leo thang tới vai trò" hint="Báo khi quá 2 lần SLA"><Select value={s.escalateRoleId} onChange={e => setStep(i, { escalateRoleId: e.target.value })}>
                 <option value="">— Không leo thang —</option>{roleOptions}</Select></Field>
               <div className="flex items-end pb-2"><Checkbox label="Cho phép ủy quyền" checked={s.allowDelegate} onChange={v => setStep(i, { allowDelegate: v })} /></div>
+              <div className="flex items-end pb-2 sm:col-span-2"><Checkbox label="Tự bỏ qua nếu người duyệt đã duyệt ở bước trước" checked={s.skipIfApproved}
+                onChange={v => setStep(i, { skipIfApproved: v })} /></div>
             </div>
           </li>
         ))}
@@ -166,6 +168,7 @@ export default function WorkflowConfigPage() {
                             {s.stepNo}. {s.stepName} – {s.approverType === 'ROLE' ? s.approverRoleName : s.approverType === 'USER' ? s.approverUserName : approverType[s.approverType]}
                             {s.minAmount != null && <span className="text-ink-muted"> (≥ {fmtMoney(s.minAmount)})</span>}
                             {s.slaHours != null && <span className="text-ink-muted"> · {s.slaHours}h</span>}
+                            {s.skipIfApproved && <span className="text-ink-muted"> · bỏ qua nếu đã duyệt</span>}
                           </li>
                         ))}
                       </ol>

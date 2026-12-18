@@ -32,7 +32,7 @@ internal static class Procurement
         {
             parentItemId = section.Id, itemNo = "A.2", itemType = "WORK", description = "Bê tông lót M100", uomId = m3.Id, quantity = 20m, unitPrice = 1_200_000m, sortOrder = 3,
         }));
-        return await director.OkAsync(director.PostAsync<BoqDetail>($"/api/boqs/{boq.Id}/approve", null));
+        return await EstimateReview.ApproveBoqAsync(admin, director, boq.Id);
     }
 
     /// <summary>Invite → issue → quote → close → open → award → approve (by the director).</summary>

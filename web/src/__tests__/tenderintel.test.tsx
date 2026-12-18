@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { BidTab, PricingTab, RequirementCard } from '../modules/tenderintel/TenderIntelTabs';
 import { BoqImportDialog } from '../modules/tenderintel/BoqIntelPanel';
 import { valueText } from '../modules/tenderintel/labels';
-import { documentApi } from '../services/api';
+import { documentApi, workflowApi } from '../services/api';
 import { tenderIntelApi } from '../services/tenderIntelApi';
 import { useAuth } from '../stores/authStore';
 import { P } from '../types/permissions';
@@ -60,30 +60,41 @@ describe('tender requirement card', () => {
 const evaluation = (over: Partial<BidEvaluationDto> = {}): BidEvaluationDto => ({
   id: 9, tenderPackageId: 1, evaluationNo: 1, status: 'DRAFT', score: 62, assessedWeightPct: 100, recommendation: 'CONDITIONAL_BID',
   reasons: ['Điểm tổng 62/100 nằm giữa ngưỡng dự thầu có điều kiện và ngưỡng dự thầu.'], conditions: ['Năng lực tài chính: 2/5 – cần phương án.'],
-  decision: null, decisionNote: null, decidedByName: null, decidedAt: null, createdAt: '2026-12-01T00:00:00Z', createdByName: 'An', rowVersion: 'AA==',
+  decision: null, decisionNote: null, decidedByName: null, decidedAt: null, createdAt: '2026-12-01T00:00:00Z', createdByName: 'An', rowVersion: 'AA==', workflowInstanceId: null,
   scores: [{ id: 1, criterionId: 11, code: 'C01', name: 'Năng lực tài chính', weight: 100, isKnockout: true, sortOrder: 10, score: 2, suggestedScore: 2, facts: '3 khoản phải thu quá hạn', note: null }],
   ...over,
 });
 
 describe('Bid / No-Bid tab', () => {
-  it('explains the recommendation and lets only an approver record the decision', async () => {
+  it('explains the recommendation; the evaluator proposes the decision to the approval workflow with a reason', async () => {
     vi.spyOn(tenderIntelApi, 'evaluations').mockResolvedValue([evaluation()]);
-    useAuth.setState({ me: me([P.tnd.view, P.tnd.bidEvaluate]) });
+    useAuth.setState({ me: me([P.tnd.view]) });
     const { unmount } = mount(<BidTab tenderId={1} />);
     expect(await screen.findByText('Dự thầu có điều kiện')).toBeInTheDocument();
     expect(screen.getByText(/nằm giữa ngưỡng/)).toBeInTheDocument();
     expect(screen.getByText('3 khoản phải thu quá hạn')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Quyết định dự thầu' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Trình duyệt: dự thầu' })).toBeNull();
     expect(screen.getByText(/AI và hệ thống chỉ khuyến nghị/)).toBeInTheDocument();
     unmount();
 
-    useAuth.setState({ me: me([P.tnd.view, P.tnd.bidEvaluate, P.tnd.bidApprove]) });
-    const decide = vi.spyOn(tenderIntelApi, 'decide').mockResolvedValue(evaluation({ status: 'DECIDED', decision: 'BID' }));
+    useAuth.setState({ me: me([P.tnd.view, P.tnd.bidEvaluate]) });
+    const decide = vi.spyOn(tenderIntelApi, 'decide').mockResolvedValue(evaluation({ status: 'PENDING_APPROVAL', decision: 'BID', workflowInstanceId: 5 }));
     mount(<BidTab tenderId={1} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Quyết định dự thầu' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Ghi quyết định' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Trình duyệt: dự thầu' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Trình duyệt' }));
     expect(await screen.findByText('Vui lòng nhập lý do.')).toBeInTheDocument();
     expect(decide).not.toHaveBeenCalled();
+  });
+
+  it('a proposed decision waits for the workflow and shows its approval card', async () => {
+    vi.spyOn(tenderIntelApi, 'evaluations').mockResolvedValue([evaluation({ status: 'PENDING_APPROVAL', decision: 'NO_BID', decisionNote: 'Thiếu năng lực', workflowInstanceId: 5 })]);
+    const doc = vi.spyOn(workflowApi, 'forDocument').mockResolvedValue(null);
+    useAuth.setState({ me: me([P.tnd.view, P.tnd.bidEvaluate]) });
+    mount(<BidTab tenderId={1} />);
+    expect(await screen.findByText(/đang chờ duyệt theo quy trình/)).toBeInTheDocument();
+    expect(screen.getByText('Quy trình phê duyệt quyết định')).toBeInTheDocument();
+    await waitFor(() => expect(doc).toHaveBeenCalledWith('BID_DECISION', 9));
+    expect(screen.queryByRole('button', { name: 'Trình duyệt: dự thầu' })).toBeNull();
   });
 });
 
@@ -98,10 +109,10 @@ const scenario = (over: Partial<PricingScenarioDto> = {}): PricingScenarioDto =>
 });
 const floorRow = (over: Partial<BidFloorDto> = {}): BidFloorDto => ({
   id: 9, kind: 'FLOOR', floorId: null, amount: 1_200_000_000, basis: 'Giá thành + chi phí chung tối thiểu', scenarioId: null, scenarioName: null, status: 'PENDING',
-  requestedBy: 2, requestedByName: 'QS', requestedAt: '2026-12-01T00:00:00Z', decidedBy: null, decidedByName: null, decidedAt: null, decisionNote: null, rowVersion: 'AQ==', ...over,
+  requestedBy: 2, requestedByName: 'QS', requestedAt: '2026-12-01T00:00:00Z', decidedBy: null, decidedByName: null, decidedAt: null, decisionNote: null, rowVersion: 'AQ==', workflowInstanceId: null, ...over,
 });
 const floors = (over: Partial<BidFloorOverview> = {}): BidFloorOverview => ({
-  tenderPackageId: 1, current: null, pending: null, exceptions: [], history: [], lowestAllowed: null, canRequest: true, canApprove: false, userId: 1, ...over,
+  tenderPackageId: 1, current: null, pending: null, exceptions: [], history: [], lowestAllowed: null, canRequest: true, userId: 1, ...over,
 });
 const pricing = (s: PricingScenarioDto[]): TenderPricingDto => ({
   tenderPackageId: 1, estimatedValue: 1_290_000_000, plannedBudget: 0, approvedBidPrice: null, estimates: [{ id: 3, estimateNo: 'DT-01', status: 'APPROVED', directCost: 1_000_000_000, totalAmount: 0, lines: 2 }],
@@ -150,27 +161,26 @@ describe('pricing tab', () => {
     expect(screen.getByRole('button', { name: 'Đề nghị ngoại lệ' })).toBeInTheDocument();
   });
 
-  it('the requester cannot approve own floor; another approver can, rejecting needs a reason', async () => {
+  it('a pending floor is decided in the approval workflow: no approve button here, the requester may withdraw it', async () => {
     vi.spyOn(tenderIntelApi, 'pricing').mockResolvedValue(pricing([scenario()]));
-    vi.spyOn(tenderIntelApi, 'bidFloor').mockResolvedValue(floors({ pending: floorRow({ requestedBy: 1 }), canApprove: true }));
+    const doc = vi.spyOn(workflowApi, 'forDocument').mockResolvedValue(null);
+    vi.spyOn(tenderIntelApi, 'bidFloor').mockResolvedValue(floors({ pending: floorRow({ requestedBy: 1, workflowInstanceId: 4 }) }));
     useAuth.setState({ me: me([P.tnd.view, P.tnd.pricingView, P.tnd.pricingManage, P.tnd.bidFloorApprove]) });
     const { unmount } = mount(<PricingTab tenderId={1} preparing onProposed={vi.fn()} />);
-    expect(await screen.findByText(/người khác phải duyệt/)).toBeInTheDocument();
+    expect(await screen.findByText(/Đang chờ duyệt theo quy trình phê duyệt/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Duyệt' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Hủy đề xuất' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Từ chối' })).toBeNull();
+    await waitFor(() => expect(doc).toHaveBeenCalledWith('BID_FLOOR', 9));
+    const cancel = vi.spyOn(tenderIntelApi, 'cancelFloor').mockResolvedValue(floors());
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy đề xuất' }));
+    await waitFor(() => expect(cancel).toHaveBeenCalledWith(9, 'AQ=='));
     unmount();
 
-    vi.spyOn(tenderIntelApi, 'bidFloor').mockResolvedValue(floors({ pending: floorRow(), canApprove: true }));
-    const approve = vi.spyOn(tenderIntelApi, 'approveFloor').mockResolvedValue(floors({ current: floorRow({ status: 'APPROVED' }), canApprove: true }));
-    const reject = vi.spyOn(tenderIntelApi, 'rejectFloor').mockResolvedValue(floors());
+    // someone else's request: no withdraw button
+    vi.spyOn(tenderIntelApi, 'bidFloor').mockResolvedValue(floors({ pending: floorRow({ workflowInstanceId: 4 }) }));
     mount(<PricingTab tenderId={1} preparing onProposed={vi.fn()} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Từ chối' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByRole('button', { name: 'Từ chối' })).toBeDisabled();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Hủy bỏ' }));
-    expect(reject).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Duyệt' }));
-    await waitFor(() => expect(approve).toHaveBeenCalledWith(9, null, 'AQ=='));
+    expect(await screen.findByText(/Đang chờ duyệt theo quy trình phê duyệt/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Hủy đề xuất' })).toBeNull();
   });
 });
 

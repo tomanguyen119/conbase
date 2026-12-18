@@ -55,7 +55,6 @@ public sealed class BoqsController(EstimateService svc) : ApiControllerBase
     [HttpPost("{id:long}/items")] public async Task<ActionResult<ApiResponse<BoqDetail>>> AddItem(long id, BoqItemInput input) => Ok(await svc.AddItemAsync(id, input));
     [HttpPut("{id:long}/items/{itemId:long}")] public async Task<ActionResult<ApiResponse<BoqDetail>>> UpdateItem(long id, long itemId, BoqItemInput input) => Ok(await svc.UpdateItemAsync(id, itemId, input));
     [HttpDelete("{id:long}/items/{itemId:long}")] public async Task<ActionResult<ApiResponse<BoqDetail>>> RemoveItem(long id, long itemId) => Ok(await svc.RemoveItemAsync(id, itemId));
-    [HttpPost("{id:long}/approve")] public async Task<ActionResult<ApiResponse<BoqDetail>>> Approve(long id) => Ok(await svc.ApproveAsync(id));
     [HttpPost("{id:long}/lock")] public async Task<ActionResult<ApiResponse<BoqDetail>>> Lock(long id) => Ok(await svc.LockAsync(id));
     [HttpPost("{id:long}/versions")] public async Task<ActionResult<ApiResponse<BoqDetail>>> NewVersion(long id, [FromBody] NewVersionInput? input) => Ok(await svc.NewVersionAsync(id, input?.BoqType, input?.RevisionNote));
     [HttpGet("cost-codes")] public async Task<ActionResult<ApiResponse<IReadOnlyList<CostCodeDto>>>> CostCodes() => Ok(await svc.CostCodesAsync());
@@ -69,7 +68,7 @@ public sealed class BoqsController(EstimateService svc) : ApiControllerBase
 }
 
 [Route("api/estimates")]
-public sealed class EstimatesController(EstimateService svc, EstimateReportService reports) : ApiControllerBase
+public sealed class EstimatesController(EstimateService svc, EstimateReportService reports, EstimateReviewService review) : ApiControllerBase
 {
     [HttpGet("{id:long}/report")] public async Task<ActionResult<ApiResponse<EstimateReport>>> Report(long id) => Ok(await reports.ReportAsync(id));
     /// <summary>Resources of the estimate: type MATERIAL | LABOR | EQUIPMENT | FUEL | SUPPLY | OTHER, groupBy all | section, uom=base to convert.</summary>
@@ -86,9 +85,12 @@ public sealed class EstimatesController(EstimateService svc, EstimateReportServi
         return File(f.Content, f.ContentType, f.FileName);
     }
 
+    [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<EstimateDto>>> Get(long id) => Ok(await svc.GetEstimateDtoAsync(id));
     [HttpPost] public async Task<ActionResult<ApiResponse<EstimateDto>>> Create(EstimateInput input) => Created(await svc.CreateEstimateAsync(input));
-    [HttpPost("{id:long}/approve")] public async Task<ActionResult<ApiResponse<EstimateDto>>> Approve(long id) => Ok(await svc.DecideEstimateAsync(id, true));
-    [HttpPost("{id:long}/reject")] public async Task<ActionResult<ApiResponse<EstimateDto>>> Reject(long id) => Ok(await svc.DecideEstimateAsync(id, false));
+    /// <summary>Submits the estimate to the COST_ESTIMATE approval workflow (decided in the approval inbox).</summary>
+    [HttpPost("{id:long}/submit")]
+    public async Task<ActionResult<ApiResponse<EstimateDto>>> Submit(long id, [FromBody] EstimateSubmitInput? input) =>
+        Ok(await review.SubmitEstimateAsync(id, input ?? new EstimateSubmitInput(null)));
     [HttpGet("{id:long}/cost-lines")] public async Task<ActionResult<ApiResponse<EstimateCostSummary>>> CostLines(long id) => Ok(await svc.CostSummaryAsync(id));
     [HttpGet("{id:long}/compare/{otherId:long}")]
     public async Task<ActionResult<ApiResponse<EstimateCompareResult>>> Compare(long id, long otherId) => Ok(await svc.CompareEstimatesAsync(id, otherId));

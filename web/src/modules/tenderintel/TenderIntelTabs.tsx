@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, BookOpenCheck, Check, FileSearch, FileUp, Gavel, Plus, Quote, RefreshCcw, RotateCcw, Scale, Settings2, X } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Checkbox, EmptyState, ErrorState, Field, Input, Modal, PageLoader, Select, Textarea, toast } from '../../design-system';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { ApprovalCard } from '../purchasing/shared';
 import { useCan } from '../../hooks/usePermission';
 import { tenderIntelApi } from '../../services/tenderIntelApi';
 import { HttpError } from '../../services/http';
@@ -372,7 +373,7 @@ function CriteriaDialog({ open, onClose }: { open: boolean; onClose: () => void 
 
 function EvaluationCard({ e, onChanged }: { e: BidEvaluationDto; onChanged: () => void }) {
   const canScore = useCan(P.tnd.bidEvaluate);
-  const canDecide = useCan(P.tnd.bidApprove);
+  const canDecide = canScore; // V081: the evaluator proposes; the approval workflow decides
   const draft = e.status === 'DRAFT';
   const [scores, setScores] = useState<Record<number, { score: string; note: string }>>({});
   const [busy, setBusy] = useState(false);
@@ -414,7 +415,11 @@ function EvaluationCard({ e, onChanged }: { e: BidEvaluationDto; onChanged: () =
             {e.reasons.length > 0 && <div><p className="text-sm font-medium">Lý do</p><ul className="mt-1 list-disc space-y-1 pl-5 text-sm" aria-label="Lý do khuyến nghị">{e.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul></div>}
             {e.conditions.length > 0 && <div><p className="text-sm font-medium">Điều kiện kèm theo</p><ul className="mt-1 list-disc space-y-1 pl-5 text-sm">{e.conditions.map((r, i) => <li key={i}>{r}</li>)}</ul></div>}
           </div>)}
-        {e.decision && (
+        {e.decision && e.status === 'PENDING_APPROVAL' && (
+          <Alert tone="info">
+            Đề xuất: <strong>{e.decision === 'BID' ? 'Dự thầu' : 'Không dự thầu'}</strong> – đang chờ duyệt theo quy trình{e.decisionNote ? `. ${e.decisionNote}` : ''}
+          </Alert>)}
+        {e.decision && e.status !== 'PENDING_APPROVAL' && (
           <Alert tone={e.decision === 'BID' ? 'success' : 'warning'}>
             Quyết định: <strong>{e.decision === 'BID' ? 'Dự thầu' : 'Không dự thầu'}</strong> – {e.decidedByName} · {fmtDateTime(e.decidedAt)}{e.decisionNote ? `. ${e.decisionNote}` : ''}
           </Alert>)}
@@ -452,16 +457,17 @@ function EvaluationCard({ e, onChanged }: { e: BidEvaluationDto; onChanged: () =
           <div className="flex flex-wrap gap-2">
             {canScore && <Button loading={busy} disabled={!dirty} onClick={save}>Lưu điểm</Button>}
             {canDecide && <>
-              <Button variant="secondary" icon={<Gavel className="h-4 w-4" />} disabled={dirty} onClick={() => setDeciding('BID')}>Quyết định dự thầu</Button>
-              <Button variant="ghost" disabled={dirty} onClick={() => setDeciding('NO_BID')}>Quyết định không dự thầu</Button>
+              <Button variant="secondary" icon={<Gavel className="h-4 w-4" />} disabled={dirty} onClick={() => setDeciding('BID')}>Trình duyệt: dự thầu</Button>
+              <Button variant="ghost" disabled={dirty} onClick={() => setDeciding('NO_BID')}>Trình duyệt: không dự thầu</Button>
             </>}
           </div>)}
-        {draft && !canDecide && <p className="text-xs text-ink-muted">Quyết định dự thầu do người có quyền phê duyệt thực hiện. AI và hệ thống chỉ khuyến nghị.</p>}
+        {draft && <p className="text-xs text-ink-muted">Quyết định dự thầu được duyệt theo quy trình phê duyệt nhiều bước đã cấu hình; người trình không tự duyệt. AI và hệ thống chỉ khuyến nghị.</p>}
+        {e.workflowInstanceId && <ApprovalCard type="BID_DECISION" id={e.id} title="Quy trình phê duyệt quyết định" />}
       </CardBody>
-      <ConfirmDialog open={!!deciding} onClose={() => setDeciding(null)} requireReason reasonLabel="Lý do quyết định"
-        title={deciding === 'BID' ? 'Quyết định dự thầu' : 'Quyết định không dự thầu'} confirmLabel="Ghi quyết định" tone={deciding === 'NO_BID' ? 'danger' : 'primary'}
-        message={`Khuyến nghị hiện tại: ${rec?.label ?? 'chưa có'}. Quyết định được ghi tên người quyết định và không sửa được.`}
-        onConfirm={async r => { await tenderIntelApi.decide(e.id, deciding!, r, e.rowVersion); toast.success('Đã ghi quyết định.'); onChanged(); }} />
+      <ConfirmDialog open={!!deciding} onClose={() => setDeciding(null)} requireReason reasonLabel="Lý do đề xuất"
+        title={deciding === 'BID' ? 'Trình duyệt quyết định dự thầu' : 'Trình duyệt quyết định không dự thầu'} confirmLabel="Trình duyệt" tone={deciding === 'NO_BID' ? 'danger' : 'primary'}
+        message={`Khuyến nghị hiện tại: ${rec?.label ?? 'chưa có'}. Đề xuất đi theo quy trình phê duyệt; khi được duyệt, quyết định ghi tên người duyệt và không sửa được.`}
+        onConfirm={async r => { await tenderIntelApi.decide(e.id, deciding!, r, e.rowVersion); toast.success('Đã trình duyệt quyết định.'); onChanged(); }} />
     </Card>
   );
 }
@@ -712,8 +718,6 @@ function FloorRequestDialog({ tenderId, kind, floor, scenarios, open, onClose, o
 }
 
 function FloorRow({ r, o, onChanged }: { r: BidFloorDto; o: BidFloorOverview; onChanged: (o: BidFloorOverview) => void }) {
-  const [rejecting, setRejecting] = useState(false);
-  const [note, setNote] = useState('');
   const st = floorStatus[r.status];
   const mine = r.requestedBy === o.userId;
   const act = async (fn: () => Promise<BidFloorOverview>, msg: string) => {
@@ -731,19 +735,11 @@ function FloorRow({ r, o, onChanged }: { r: BidFloorDto; o: BidFloorOverview; on
         {r.decidedAt && <> · {r.status === 'REJECTED' ? 'Từ chối' : 'Duyệt'}: {r.decidedByName ?? '—'} · {fmtDateTime(r.decidedAt)}</>}
         {r.decisionNote && <> · “{r.decisionNote}”</>}
       </p>
-      {r.status === 'PENDING' && <div className="flex flex-wrap gap-2 pt-1">
-        {o.canApprove && !mine && <>
-          <Button size="sm" icon={<Check className="h-4 w-4" />} onClick={() => act(() => tenderIntelApi.approveFloor(r.id, null, r.rowVersion), 'Đã duyệt.')}>Duyệt</Button>
-          <Button size="sm" variant="secondary" icon={<X className="h-4 w-4" />} onClick={() => { setNote(''); setRejecting(true); }}>Từ chối</Button>
-        </>}
-        {o.canApprove && mine && <span className="text-xs text-ink-muted">Bạn là người đề xuất – người khác phải duyệt.</span>}
+      {r.status === 'PENDING' && <div className="flex flex-wrap items-center gap-2 pt-1">
+        <span className="text-xs text-ink-muted">Đang chờ duyệt theo quy trình phê duyệt (hộp phê duyệt); người đề xuất không tự duyệt.</span>
         {mine && <Button size="sm" variant="ghost" onClick={() => act(() => tenderIntelApi.cancelFloor(r.id, r.rowVersion), 'Đã hủy đề xuất.')}>Hủy đề xuất</Button>}
       </div>}
-      <Modal open={rejecting} onClose={() => setRejecting(false)} title="Từ chối đề xuất" size="sm"
-        footer={<><Button variant="secondary" onClick={() => setRejecting(false)}>Hủy bỏ</Button>
-          <Button disabled={!note.trim()} onClick={async () => { await act(() => tenderIntelApi.rejectFloor(r.id, note.trim(), r.rowVersion), 'Đã từ chối.'); setRejecting(false); }}>Từ chối</Button></>}>
-        <Field label="Lý do" required><Textarea value={note} maxLength={1000} onChange={e => setNote(e.target.value)} /></Field>
-      </Modal>
+      {r.status === 'PENDING' && r.workflowInstanceId && <ApprovalCard type="BID_FLOOR" id={r.id} title="Quy trình phê duyệt" />}
     </li>
   );
 }

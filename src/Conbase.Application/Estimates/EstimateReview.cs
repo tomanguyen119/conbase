@@ -30,12 +30,13 @@ public interface IEstimateReviewRepository
 }
 
 /// <summary>
-/// Review of estimate dossier versions (docs/19 §5.9, V080): the version is submitted to the ESTIMATE_VERSION workflow (est.boq.manage, scope of the
-/// project or tender), cannot be edited while pending, and on approval is locked with a fingerprint of its content. Rejected / returned / cancelled it goes
-/// back to draft. The workflow keeps who acted and when; the submitter cannot approve (workflow rule) and neither can the author of the version.
+/// Review of BOQs (docs/19 §5.9, V080/V081) – versions of estimate dossiers and BOQs outside a dossier alike: the BOQ is submitted to the ESTIMATE_VERSION
+/// workflow (est.boq.manage, scope of the project or tender), cannot be edited while pending, and on approval is locked with a fingerprint of its content.
+/// Rejected / returned / cancelled it goes back to draft. The workflow keeps who acted and when; the submitter cannot approve (workflow rule) and neither
+/// can the author of the BOQ. Cost estimates calculated on an approved BOQ go through the COST_ESTIMATE workflow (<see cref="SubmitEstimateAsync"/>).
 /// </summary>
 public sealed class EstimateReviewService(IEstimateReviewRepository repo, EstimateService estimates, ICurrentUser me, IDbSession db, IAuditService audit,
-    WorkflowService workflow, IAuthorizationService authz)
+    WorkflowService workflow, IAuthorizationService authz, IEstimateRepository estimateRepo)
 {
     public async Task<EstimateReviewDto> GetAsync(long boqId)
     {
@@ -49,13 +50,13 @@ public sealed class EstimateReviewService(IEstimateReviewRepository repo, Estima
     {
         var b = await estimates.EditableHeadAsync(boqId);
         var h = (await repo.HeadAsync(me.TenantId, b.Id))!;
-        if (h.EstimateFileId is null)
-            throw new BusinessRuleException("NOT_IN_DOSSIER", "Chỉ trình duyệt phiên bản trong hồ sơ dự toán; BOQ ngoài hồ sơ được duyệt trực tiếp.");
-        if (!h.HasLines) throw new BusinessRuleException("BOQ_EMPTY", "Phiên bản chưa có dòng khối lượng.");
+        if (!h.HasLines) throw new BusinessRuleException("BOQ_EMPTY", "BOQ chưa có dòng khối lượng.");
         var note = AdminService.Optional(input.Note, "note", 1000);
         await db.InTransactionAsync(async () =>
         {
-            var title = $"Phiên bản dự toán {h.BoqNo} – {h.BoqName} (phương án {h.VariantCode} v{h.VersionNo})";
+            var title = h.EstimateFileId is null
+                ? $"BOQ {h.BoqNo} – {h.BoqName} (phiên bản {h.VersionNo})"
+                : $"Phiên bản dự toán {h.BoqNo} – {h.BoqName} (phương án {h.VariantCode} v{h.VersionNo})";
             if (note is not null) title = $"{title}: {note}";
             if (title.Length > 255) title = title[..255];
             var instanceId = await workflow.SubmitAsync(new SubmitRequest(DocumentTypes.EstimateVersion, h.Id, h.BoqNo, title, h.TotalAmount, h.ProjectId, null));
@@ -78,7 +79,70 @@ public sealed class EstimateReviewService(IEstimateReviewRepository repo, Estima
         return new EstimateReviewDto(h.Id, h.Status, h.IsLocked, h.EstimateFileId is not null, h.CreatedBy, h.ReviewInstanceId, h.SubmittedBy, h.SubmittedByName,
             h.SubmittedAt, h.ApprovedBy, h.ApprovedByName, h.ApprovedAt, h.ApprovedTotal, h.TotalAmount, integrity,
             h.ApprovedHash is { Length: > 0 } ? Convert.ToHexString(h.ApprovedHash) : null, current,
-            canManage && h.EstimateFileId is not null && h.Status == BoqStatus.Draft && !h.IsLocked && h.HasLines);
+            canManage && h.Status == BoqStatus.Draft && !h.IsLocked && h.HasLines);
+    }
+
+    /// <summary>
+    /// Submits a cost estimate to the COST_ESTIMATE workflow (est.estimate.manage). R1 is checked here and again at final approval: the BOQ must be
+    /// approved or locked and unchanged since the estimate was calculated.
+    /// </summary>
+    public async Task<EstimateDto> SubmitEstimateAsync(long estimateId, EstimateSubmitInput input)
+    {
+        var e = await estimates.EstimateForAsync(estimateId, Permissions.Estimate.Manage);
+        if (e.Status != "DRAFT") throw new BusinessRuleException("INVALID_STATUS", "Dự toán đã trình duyệt hoặc đã được xử lý.");
+        await estimates.EnsureApprovableAsync(e.Id);
+        var note = AdminService.Optional(input.Note, "note", 1000);
+        await db.InTransactionAsync(async () =>
+        {
+            var title = $"Dự toán chi phí {e.EstimateNo}";
+            if (note is not null) title = $"{title}: {note}";
+            if (title.Length > 255) title = title[..255];
+            var instanceId = await workflow.SubmitAsync(new SubmitRequest(DocumentTypes.CostEstimate, e.Id, e.EstimateNo, title, e.TotalAmount, e.ProjectId, null));
+            if (!await estimateRepo.SubmitEstimateAsync(e.Id, instanceId, me.UserId))
+                throw new ConflictException("Dự toán vừa được người khác cập nhật. Tải lại rồi thử lại.", "CONCURRENCY_CONFLICT");
+            await audit.WriteAsync("SUBMIT", "est.Estimate", e.Id, new { e.Status }, new { Status = "PENDING_APPROVAL", instanceId, e.TotalAmount, note });
+        });
+        return (await estimateRepo.GetEstimateDtoAsync(me.TenantId, e.Id))!;
+    }
+}
+
+/// <summary>Workflow callbacks of COST_ESTIMATE: approved → APPROVED (R1 checked again; the author cannot approve); rejected → REJECTED;
+/// returned / cancelled → DRAFT (the author may correct the rates or make a new estimate and submit again).</summary>
+public sealed class CostEstimateHandler(IEstimateRepository repo, EstimateService estimates, IAuditService audit, ICurrentUser me) : IWorkflowDocumentHandler
+{
+    public string DocumentType => DocumentTypes.CostEstimate;
+
+    public async Task<bool> CanViewDocumentAsync(long documentId)
+    {
+        try { await estimates.EnsureEstimateVisibleAsync(documentId); return true; }
+        catch (AppException) { return false; }
+    }
+
+    private async Task<EstimateRow> PendingAsync(InstanceRow instance)
+    {
+        var e = await repo.GetEstimateAsync(me.TenantId, instance.CompanyId, instance.DocumentId) ?? throw new NotFoundException("Dự toán", instance.DocumentId);
+        if (e.Status != "PENDING_APPROVAL" || e.WorkflowInstanceId != instance.Id)
+            throw new BusinessRuleException("INVALID_STATUS", "Dự toán không ở trạng thái chờ duyệt của quy trình này.");
+        return e;
+    }
+
+    public async Task OnApprovedAsync(InstanceRow instance)
+    {
+        var e = await PendingAsync(instance);
+        if (e.CreatedBy == me.UserId) throw new ForbiddenException("Người lập dự toán không được tự phê duyệt.");
+        await estimates.EnsureApprovableAsync(e.Id);
+        await SetAsync(e, instance, "APPROVED", "APPROVE");
+    }
+
+    public async Task OnRejectedAsync(InstanceRow instance) => await SetAsync(await PendingAsync(instance), instance, "REJECTED", "REJECT");
+    public async Task OnReturnedAsync(InstanceRow instance) => await SetAsync(await PendingAsync(instance), instance, "DRAFT", "WORKFLOW_RETURNED");
+    public async Task OnCancelledAsync(InstanceRow instance) => await SetAsync(await PendingAsync(instance), instance, "DRAFT", "WORKFLOW_CANCELLED");
+
+    private async Task SetAsync(EstimateRow e, InstanceRow instance, string status, string action)
+    {
+        if (!await repo.DecideEstimateAsync(e.Id, instance.Id, status, me.UserId))
+            throw new ConflictException("Dự toán vừa được người khác cập nhật. Tải lại rồi thử lại.", "CONCURRENCY_CONFLICT");
+        await audit.WriteAsync(action, "est.Estimate", e.Id, new { e.Status }, new { Status = status, WorkflowInstanceId = instance.Id, e.TotalAmount });
     }
 }
 

@@ -107,7 +107,8 @@ async function noOverflow(p, where) {
   let boq = await api(token, 'POST', '/api/boqs', { boqName: 'BOQ hợp đồng CĐT', boqType: 'CONTRACT', projectId: pid, currencyCode: 'VND' });
   boq = await api(token, 'POST', `/api/boqs/${boq.id}/items`, { itemNo: 'A', itemType: 'SECTION', description: 'Phần móng', quantity: 0, unitPrice: 0, sortOrder: 1 });
   boq = await api(token, 'POST', `/api/boqs/${boq.id}/items`, { parentItemId: boq.items[0].id, itemNo: 'A.1', itemType: 'WORK', description: 'Bê tông móng M300', uomId: m3.id, quantity: 100, unitPrice: 2_000_000, sortOrder: 2 });
-  boq = await api(dir, 'POST', `/api/boqs/${boq.id}/approve`);
+  await approve(dir, (await api(token, 'POST', `/api/boqs/${boq.id}/submit-review`, { note: null })).reviewInstanceId);
+  boq = await api(token, 'GET', `/api/boqs/${boq.id}`);
   let contract = await api(token, 'POST', '/api/contracts', {
     contractType: 'INVESTOR', projectId: pid, partnerId: investor.id, contractName: `Thi công trường học S9 ${run}`, signedDate: day(-80), currencyCode: 'VND',
     originalValue: 0, vatRate: 8, advancePercent: 0, retentionPercent: 5, warrantyMonths: 12, pricingType: 'UNIT_PRICE',

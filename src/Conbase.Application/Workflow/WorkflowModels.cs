@@ -2,13 +2,14 @@ using Conbase.Shared;
 
 namespace Conbase.Application.Workflow;
 
+/// <param name="SkipIfApproved">Pass the step automatically when its approver already approved an earlier step of the same request (V081).</param>
 public sealed record StepInput(int StepNo, string StepName, string ApprovalMode, string ApproverType, long? ApproverRoleId, long? ApproverUserId,
-    decimal? MinAmount, int? SlaHours, bool AllowDelegate, long? EscalateToRoleId);
+    decimal? MinAmount, int? SlaHours, bool AllowDelegate, long? EscalateToRoleId, bool SkipIfApproved = false);
 public sealed record DefinitionInput(string WorkflowCode, string WorkflowName, string DocumentType, long? CompanyId, long? BranchId, long? ProjectId,
     decimal? MinAmount, decimal? MaxAmount, int Priority, bool IsActive, IReadOnlyList<StepInput> Steps);
 
 public sealed record StepDto(long Id, int StepNo, string StepName, string ApprovalMode, string ApproverType, long? ApproverRoleId, string? ApproverRoleName,
-    long? ApproverUserId, string? ApproverUserName, decimal? MinAmount, int? SlaHours, bool AllowDelegate, long? EscalateToRoleId);
+    long? ApproverUserId, string? ApproverUserName, decimal? MinAmount, int? SlaHours, bool AllowDelegate, long? EscalateToRoleId, bool SkipIfApproved);
 public sealed record DefinitionDto(long Id, string WorkflowCode, string WorkflowName, string DocumentType, long? CompanyId, long? BranchId, long? ProjectId,
     decimal? MinAmount, decimal? MaxAmount, int Priority, int VersionNo, bool IsActive, IReadOnlyList<StepDto> Steps);
 
@@ -86,6 +87,9 @@ public interface IWorkflowRepository
     Task<IReadOnlyList<long>> UsersInRoleForContextAsync(long tenantId, long roleId, long companyId, long? branchId, long? projectId, DateOnly today);
     Task<long?> ProjectManagerAsync(long tenantId, long projectId);
     Task<long?> DepartmentHeadOfUserAsync(long tenantId, long userId);
+    /// <summary>Line manager: the head of the user's department, or – when the user heads it (or it has no head) – the head of the nearest parent
+    /// department headed by someone else. With <paramref name="skipOwnDepartment"/> the search starts at the parent department.</summary>
+    Task<long?> ManagerAboveAsync(long tenantId, long userId, bool skipOwnDepartment);
     Task<long?> ActiveDelegateAsync(long tenantId, long fromUserId, string documentType, DateOnly today);
     Task<bool> IsActiveInternalUserAsync(long tenantId, long userId);
     /// <summary>True when the user works in the company (core.UserCompany).</summary>

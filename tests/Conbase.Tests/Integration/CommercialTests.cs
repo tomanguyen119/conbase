@@ -387,8 +387,7 @@ public class TenderAndEstimateTests(ConbaseFactory f)
             parentItemId = section.Id, itemNo = "A.2", itemType = "WORK", description = "Bê tông lót M100", uomId = m3.Id, quantity = 20m, unitPrice = 1_200_000m, sortOrder = 3,
         }));
         Assert.Equal(120m * 1_850_000m + 20m * 1_200_000m, boq.TotalAmount);
-        Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsync<BoqDetail>($"/api/boqs/{boq.Id}/approve", null)).Status);
-        boq = await director.OkAsync(director.PostAsync<BoqDetail>($"/api/boqs/{boq.Id}/approve", null));
+        boq = await EstimateReview.ApproveBoqAsync(admin, director, boq.Id);
         Assert.Equal("APPROVED", boq.Status);
         Assert.Equal("BOQ_LOCKED", (await admin.PostAsync<BoqDetail>($"/api/boqs/{boq.Id}/items", new
         {
@@ -400,7 +399,7 @@ public class TenderAndEstimateTests(ConbaseFactory f)
         Assert.Equal(EstimateService.EstimateTotal(boq.TotalAmount, 6.5m, 5.5m, 8m), est.TotalAmount);
         var unapproved = await admin.PostAsync<TenderDetail>($"/api/tenders/{tender.Id}/price-revisions", new { estimateId = est.Id, bidPrice = 1m, discountPct = 0m });
         Assert.Equal(HttpStatusCode.BadRequest, unapproved.Status);
-        await director.OkAsync(director.PostAsync<EstimateDto>($"/api/estimates/{est.Id}/approve", null));
+        await EstimateReview.ApproveEstimateAsync(admin, director, est.Id);
 
         // bid price → TENDER_PRICE workflow → approved price becomes the package bid price
         var priced = await admin.OkAsync(admin.PostAsync<TenderDetail>($"/api/tenders/{tender.Id}/price-revisions", new
@@ -464,7 +463,7 @@ public class TenderAndEstimateTests(ConbaseFactory f)
             parentItemId = b.Items[0].Id, itemNo = "1.1", itemType = "WORK", description = "Sơn nước", uomId = m2.Id, quantity = 500m, unitPrice = 65_000m, sortOrder = 2,
         }));
         Assert.Equal("ITEM_IN_USE", (await admin.DeleteAsync<BoqDetail>($"/api/boqs/{boqMine.Id}/items/{b.Items[0].Id}")).Error!.Code);
-        await director.OkAsync(director.PostAsync<BoqDetail>($"/api/boqs/{boqMine.Id}/approve", null));
+        await EstimateReview.ApproveBoqAsync(admin, director, boqMine.Id);
         var v2 = await admin.OkAsync(admin.PostAsync<BoqDetail>($"/api/boqs/{boqMine.Id}/versions", new { boqType = "BASELINE" }));
         Assert.Equal(2, v2.VersionNo);
         Assert.Equal(boqMine.BoqNo, v2.BoqNo);

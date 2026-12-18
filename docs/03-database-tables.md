@@ -892,12 +892,13 @@ Bước phê duyệt (tuần tự theo StepNo; song song trong một bước v�
 | StepNo | int |  |  |  |
 | StepName | nvarchar(255) |  |  |  |
 | ApprovalMode | nvarchar(30) |  | 'ANY' | ANY · ALL |
-| ApproverType | nvarchar(30) |  |  | ROLE · USER · PROJECT_MANAGER · DEPARTMENT_HEAD · REQUESTER_MANAGER |
+| ApproverType | nvarchar(30) |  |  | ROLE · USER · PROJECT_MANAGER · DEPARTMENT_HEAD · REQUESTER_MANAGER · PARENT_DEPARTMENT_HEAD (V081) |
 | ApproverRoleId | bigint | ✓ |  | → `core.Role` |
 | ApproverUserId | bigint | ✓ |  | → `core.AppUser` |
 | MinAmount | decimal(19,4) | ✓ |  |  |
 | SlaHours | int | ✓ |  |  |
 | AllowDelegate | bit |  | 1 |  |
+| SkipIfApproved | bit |  | 0 | V081: tự duyệt bước khi người duyệt đã duyệt ở bước trước (`AUTO_APPROVE`) |
 | EscalateToRoleId | bigint | ✓ |  | → `core.Role` |
 
 **Unique:** (DefinitionId, StepNo)

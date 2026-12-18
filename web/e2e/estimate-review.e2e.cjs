@@ -74,8 +74,8 @@ const noOverflow = async (page, what) => {
     line('s1', '1', 'SECTION', 'Phần móng E2E', 0, 0, 1), line('w1', '1.1', 'WORK', 'Bê tông móng E2E', 10, 1_000_000, 2, 's1'),
     line('w2', '1.2', 'WORK', 'Đào đất E2E', 30, 100_000, 3, 's1')] });
   const direct = await call(dirToken, 'POST', `/api/boqs/${boqId}/approve`);
-  assert(direct.status === 422 && direct.body.error.code === 'USE_REVIEW', `direct approval refused (${direct.status})`);
-  step(`API: hồ sơ ${file.fileNo} (13.000.000); duyệt trực tiếp bị từ chối USE_REVIEW`);
+  assert(direct.status === 404, `no direct approval endpoint any more (${direct.status})`);
+  step(`API: hồ sơ ${file.fileNo} (13.000.000); không còn API duyệt trực tiếp (chỉ qua quy trình phê duyệt)`);
 
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, locale: 'vi-VN' });

@@ -52,6 +52,12 @@ async function pick(scope, label, text) {
 const loginApi = async (user, pass) => (await api('', 'POST', '/api/auth/login', { tenantCode: TENANT, userName: user, password: pass })).accessToken;
 const idFrom = (page, seg) => Number(new URL(page.url()).pathname.split(`/${seg}/`)[1]);
 
+async function approve(dirToken, instanceId) {
+  const tasks = await api(dirToken, 'GET', '/api/workflow/tasks?pageSize=200');
+  const t = tasks.items.find(x => x.instanceId === instanceId);
+  assert(t, `director has a task for instance ${instanceId}`);
+  await api(dirToken, 'POST', `/api/workflow/tasks/${t.taskId}/act`, { action: 'APPROVE', comment: 'Đồng ý (E2E)' });
+}
 (async () => {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: 'vi-VN' });
@@ -76,7 +82,8 @@ const idFrom = (page, seg) => Number(new URL(page.url()).pathname.split(`/${seg}
   const section = boq.items[0].id;
   boq = await api(token, 'POST', `/api/boqs/${boq.id}/items`, { parentItemId: section, itemNo: 'A.1', itemType: 'WORK', description: 'Bê tông móng M300', uomId: m3.id, quantity: 100, unitPrice: 2_000_000, sortOrder: 2 });
   boq = await api(token, 'POST', `/api/boqs/${boq.id}/items`, { parentItemId: section, itemNo: 'A.2', itemType: 'WORK', description: 'Bê tông lót M100', uomId: m3.id, quantity: 20, unitPrice: 1_200_000, sortOrder: 3 });
-  boq = await api(dir, 'POST', `/api/boqs/${boq.id}/approve`);
+  await approve(dir, (await api(token, 'POST', `/api/boqs/${boq.id}/submit-review`, { note: null })).reviewInstanceId);
+  boq = await api(token, 'GET', `/api/boqs/${boq.id}`);
   step(`setup: project ${project.projectCode}, estimate ${boq.boqNo} approved`);
 
   // ---- 1. Menu → Thi công → Dự toán thi công & BOQ-------------------------------------------------------------------------------------

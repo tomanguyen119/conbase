@@ -26,9 +26,11 @@ export interface BidCriteriaDto { configured: boolean; criteria: BidCriterionDto
 export type Recommendation = 'BID' | 'CONDITIONAL_BID' | 'NO_BID' | 'INSUFFICIENT_DATA';
 export interface BidScoreDto { id: number; criterionId: number; code: string; name: string; weight: number; isKnockout: boolean; sortOrder: number; score: number | null; suggestedScore: number | null; facts: string | null; note: string | null }
 export interface BidEvaluationDto {
-  id: number; tenderPackageId: number; evaluationNo: number; status: 'DRAFT' | 'DECIDED' | 'SUPERSEDED'; score: number | null; assessedWeightPct: number; recommendation: Recommendation | null;
+  id: number; tenderPackageId: number; evaluationNo: number; status: 'DRAFT' | 'PENDING_APPROVAL' | 'DECIDED' | 'SUPERSEDED'; score: number | null; assessedWeightPct: number; recommendation: Recommendation | null;
   reasons: string[]; conditions: string[]; decision: 'BID' | 'NO_BID' | null; decisionNote: string | null; decidedByName: string | null; decidedAt: string | null;
   createdAt: string; createdByName: string | null; rowVersion: string; scores: BidScoreDto[];
+  /** V081: the BID_DECISION approval request, once proposed. */
+  workflowInstanceId: number | null;
 }
 
 export interface PricingFigures {
@@ -60,10 +62,12 @@ export interface BidFloorDto {
   id: number; kind: 'FLOOR' | 'EXCEPTION'; floorId: number | null; amount: number; basis: string; scenarioId: number | null; scenarioName: string | null;
   status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUPERSEDED' | 'CANCELLED'; requestedBy: number; requestedByName: string | null; requestedAt: string;
   decidedBy: number | null; decidedByName: string | null; decidedAt: string | null; decisionNote: string | null; rowVersion: string;
+  /** V081: the BID_FLOOR approval request. */
+  workflowInstanceId: number | null;
 }
 export interface BidFloorOverview {
   tenderPackageId: number; current: BidFloorDto | null; pending: BidFloorDto | null; exceptions: BidFloorDto[]; history: BidFloorDto[];
-  lowestAllowed: number | null; canRequest: boolean; canApprove: boolean; userId: number;
+  lowestAllowed: number | null; canRequest: boolean; userId: number;
 }
 export interface BidFloorInput { amount: number; basis: string; scenarioId: number | null }
 

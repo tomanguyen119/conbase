@@ -27,6 +27,7 @@ function watch(page, tag) {
   page.on('response', r => { if (r.status() >= 500) problems.push(`[${tag}] ${r.status()} ${r.url()}`); });
 }
 const step = s => console.log(`✔ ${s}`);
+const assert = (c, msg) => { if (!c) throw new Error(`ASSERT: ${msg}`); };
 const shot = (p, name, full = false) => p.screenshot({ path: `${OUT}/${name}.png`, fullPage: full });
 
 async function login(page, user, pass) {
@@ -312,13 +313,27 @@ async function pick(page, label, text, option) {
   await toastText(page, 'Đã lập dự toán');
   await shot(page, 'p2-12-boq-estimate', true);
   const boqUrl = page.url();
-  await dp.goto(boqUrl);
-  await dp.getByRole('button', { name: 'Duyệt BOQ' }).click();
-  await dp.getByRole('dialog').getByRole('button', { name: 'Duyệt' }).click();
-  await toastText(dp, 'Đã cập nhật');
-  await dp.getByRole('button', { name: 'Duyệt', exact: true }).first().click();
-  await toastText(dp, 'Đã duyệt dự toán');
-  step('opportunity → tender → BOQ (section + item, total recalculated) → estimate approved by director');
+  // V081: the BOQ and then the estimate go through the configured approval workflow; the director decides in the approval inbox
+  const approveInInbox = async (text) => {
+    await dp.goto(`${BASE}/approvals`);
+    await dp.locator('tbody tr', { hasText: text }).first().click();
+    await dp.getByRole('button', { name: 'Phê duyệt', exact: true }).click();
+    await dp.getByRole('dialog', { name: 'Phê duyệt' }).getByLabel(/Ý kiến/).fill('Đồng ý.');
+    await dp.getByRole('dialog', { name: 'Phê duyệt' }).getByRole('button', { name: 'Phê duyệt' }).click();
+    await toastText(dp, 'Đã phê duyệt');
+  };
+  assert(await page.getByRole('button', { name: 'Duyệt BOQ' }).count() === 0, 'no direct BOQ approval');
+  await page.getByTestId('estimate-review').getByRole('button', { name: 'Trình duyệt' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Trình duyệt' }).click();
+  await toastText(page, 'Đã trình duyệt');
+  await approveInInbox('BOQ dự thầu phần móng');
+  await page.goto(boqUrl);
+  await page.getByRole('row').filter({ hasText: 'Nháp' }).getByRole('button', { name: 'Trình duyệt' }).click();
+  await toastText(page, 'Đã trình duyệt dự toán');
+  await approveInInbox('Dự toán chi phí');
+  await page.goto(boqUrl);
+  await page.getByText('Đã duyệt').first().waitFor();
+  step('opportunity → tender → BOQ (section + item, total recalculated) → BOQ and estimate approved by director through the workflow');
   await page.goto(tenderUrl);
   await page.getByRole('button', { name: 'Trình giá' }).click();
   d = page.getByRole('dialog');

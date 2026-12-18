@@ -195,7 +195,7 @@ public class EstimationTests(ConbaseFactory f, ITestOutputHelper output)
         // ---- R1: an estimate on a draft becomes stale when the BOQ changes; approval needs an approved, unchanged BOQ
         var est = await qs.OkAsync(qs.PostAsync<EstimateDto>("/api/estimates", new { boqId, estimateType = "BUDGET", overheadPct = 5m, profitPct = 5m, vatPct = 8m }));
         Assert.False(est.IsStale);
-        Assert.Equal("BOQ_NOT_APPROVED", (await director.PostAsync<EstimateDto>($"/api/estimates/{est.Id}/approve", null)).Error!.Code);
+        Assert.Equal("BOQ_NOT_APPROVED", (await qs.PostAsync<EstimateDto>($"/api/estimates/{est.Id}/submit", new { note = (string?)null })).Error!.Code);
         var w3Now = (await qs.OkAsync(qs.GetAsync<BoqSheet>($"/api/boqs/{boqId}/sheet"))).Rows.Single(r => r.Id == w3.Id);
         var changed = await qs.OkAsync(qs.PostAsync<BoqBatchResult>($"/api/boqs/{boqId}/items/batch",
             new { baseRevision = priced.ContentRevision, upserts = new[] { Upd(w3Now, qty: 6m) } }));
@@ -204,10 +204,10 @@ public class EstimationTests(ConbaseFactory f, ITestOutputHelper output)
         Assert.Equal(file.Id, detail.EstimateFileId);
         Assert.Equal(("A", changed.ContentRevision), (detail.VariantCode, detail.ContentRevision));
         await EstimateReview.ApproveVersionAsync(qs, director, boqId);
-        Assert.Equal("ESTIMATE_STALE", (await director.PostAsync<EstimateDto>($"/api/estimates/{est.Id}/approve", null)).Error!.Code);
+        Assert.Equal("ESTIMATE_STALE", (await qs.PostAsync<EstimateDto>($"/api/estimates/{est.Id}/submit", new { note = (string?)null })).Error!.Code);
         var est2 = await qs.OkAsync(qs.PostAsync<EstimateDto>("/api/estimates", new { boqId, estimateType = "BUDGET", overheadPct = 5m, profitPct = 5m, vatPct = 8m }));
         Assert.Equal(changed.TotalAmount, est2.DirectCost);
-        Assert.Equal("APPROVED", (await director.OkAsync(director.PostAsync<EstimateDto>($"/api/estimates/{est2.Id}/approve", null))).Status);
+        Assert.Equal("APPROVED", (await EstimateReview.ApproveEstimateAsync(qs, director, est2.Id)).Status);
         // approved: the sheet and the takeoff are read-only
         Assert.False((await qs.OkAsync(qs.GetAsync<BoqSheet>($"/api/boqs/{boqId}/sheet"))).Editable);
         Assert.Equal("BOQ_LOCKED", (await qs.PutAsync<TakeoffSaveResult>($"/api/boqs/{boqId}/items/{w1.Id}/takeoff", new { baseRevision = changed.ContentRevision, lines = Array.Empty<object>() })).Error!.Code);

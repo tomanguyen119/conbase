@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Calculator, CheckCircle2, Copy, Edit3, Lock, Plus, Table2, Trash2 } from 'lucide-react';
+import { Calculator, Copy, Edit3, Lock, Plus, Send, Table2, Trash2 } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, ErrorState, Field, IconButton, Input, Modal, PageLoader, Select, cx, toast } from '../../design-system';
 import { PageHeader } from '../../components/PageHeader';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -10,8 +10,8 @@ import { useCan } from '../../hooks/usePermission';
 import { boqApi, estimateApi, materialApi } from '../../services/commercialApi';
 import { constructionApi } from '../../services/operationsApi';
 import { HttpError } from '../../services/http';
-import { useAuth } from '../../stores/authStore';
 import { EstimateReviewCard } from '../../modules/estimation/EstimateReview';
+import { ApprovalCard } from '../../modules/purchasing/shared';
 import { useCrumb } from '../../stores/breadcrumbStore';
 import type { BoqDetail, BoqItemDto, EstimateDto } from '../../types/commercial';
 import { P } from '../../types/permissions';
@@ -122,30 +122,30 @@ export default function BoqDetailPage() {
   const id = Number(useParams().id);
   const nav = useNavigate();
   const qc = useQueryClient();
-  const me = useAuth(s => s.me);
   const canManage = useCan(P.est.boqManage);
   const canEstimate = useCan(P.est.estimateManage);
-  const canApprove = useCan(P.est.estimateApprove);
   const q = useQuery({ queryKey: ['boq', id], queryFn: () => boqApi.get(id) });
   const rows = useMemo(() => (q.data ? flatten(q.data.items) : []), [q.data]);
   const [itemDlg, setItemDlg] = useState<{ open: boolean; item: BoqItemDto | null }>({ open: false, item: null });
   const [remove, setRemove] = useState<BoqItemDto | null>(null);
-  const [confirm, setConfirm] = useState<null | 'approve' | 'lock' | 'version'>(null);
+  const [confirm, setConfirm] = useState<null | 'lock' | 'version'>(null);
   const [estOpen, setEstOpen] = useState(false);
   const [costOf, setCostOf] = useState<EstimateDto | null>(null);
   useCrumb(`/boqs/${id}`, q.data ? `${q.data.boqNo} v${q.data.versionNo}` : undefined);
   if (q.isLoading) return <PageLoader />;
   if (q.error || !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const b = q.data;
-  const set = (d: BoqDetail) => { qc.setQueryData(['boq', d.id], d); qc.invalidateQueries({ queryKey: ['boqs'] }); };
+  const set = (d: BoqDetail) => { qc.setQueryData(['boq', d.id], d); qc.invalidateQueries({ queryKey: ['boqs'] }); qc.invalidateQueries({ queryKey: ['boq-review', d.id] }); };
   const editable = canManage && b.status === 'DRAFT' && !b.isLocked;
   const showWbs = b.boqType === 'CONSTRUCTION' || b.items.some(i => i.wbsItemId);
-  const decide = async (estId: number, approve: boolean) => {
-    try { await (approve ? estimateApi.approve(estId) : estimateApi.reject(estId)); qc.invalidateQueries({ queryKey: ['boq', id] }); toast.success(approve ? 'Đã duyệt dự toán.' : 'Đã từ chối dự toán.'); }
-    catch (e) { toast.error(e); }
+  const submitEstimate = async (estId: number) => {
+    try {
+      await estimateApi.submit(estId, null);
+      qc.invalidateQueries({ queryKey: ['boq', id] }); qc.invalidateQueries({ queryKey: ['wf-doc'] });
+      toast.success('Đã trình duyệt dự toán theo quy trình phê duyệt.');
+    } catch (e) { toast.error(e); }
   };
   const confirmCfg = {
-    approve: { title: 'Duyệt BOQ', msg: 'Sau khi duyệt, BOQ không sửa được; thay đổi phải tạo phiên bản mới. Người lập không được tự duyệt.', label: 'Duyệt', run: () => boqApi.approve(id) },
     lock: { title: 'Khóa BOQ', msg: 'BOQ bị khóa làm căn cứ cho hợp đồng/ngân sách.', label: 'Khóa', run: () => boqApi.lock(id) },
     version: { title: 'Tạo phiên bản mới', msg: 'Sao chép toàn bộ cây hạng mục sang phiên bản mới (Nháp). Phiên bản hiện tại chuyển sang "Đã thay thế".', label: 'Tạo phiên bản', run: () => boqApi.newVersion(id, null) },
   } as const;
@@ -157,18 +157,17 @@ export default function BoqDetailPage() {
           {b.sourceBoqId && <> · <Link className="text-primary hover:underline" to={`/boqs/${b.sourceBoqId}`}>phiên bản trước</Link></>}</>}
         actions={<>
           <Link to={`/boqs/${b.id}/sheet`} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><Table2 className="h-4 w-4" aria-hidden />Bảng dự toán</Link>
-          {canApprove && !b.estimateFileId && b.status === 'DRAFT' && b.createdBy !== me?.userId && <Button variant="success" icon={<CheckCircle2 className="h-4 w-4" />} onClick={() => setConfirm('approve')}>Duyệt BOQ</Button>}
           {canManage && b.status === 'APPROVED' && <Button variant="secondary" icon={<Lock className="h-4 w-4" />} onClick={() => setConfirm('lock')}>Khóa</Button>}
           {canManage && (b.status === 'APPROVED' || b.status === 'LOCKED') && <Button variant="secondary" icon={<Copy className="h-4 w-4" />} onClick={() => setConfirm('version')}>Phiên bản mới</Button>}
           {canEstimate && b.status !== 'SUPERSEDED' && <Button icon={<Calculator className="h-4 w-4" />} onClick={() => setEstOpen(true)}>Lập dự toán</Button>}
         </>} />
       {b.status === 'SUPERSEDED' && <Alert tone="warning" className="mb-4">Phiên bản này đã được thay thế – chỉ xem.</Alert>}
       <div className="space-y-4">
-        {b.estimateFileId && <EstimateReviewCard boqId={b.id} onChanged={() => qc.invalidateQueries({ queryKey: ['boq', id] })} />}
+        <EstimateReviewCard boqId={b.id} onChanged={() => qc.invalidateQueries({ queryKey: ['boq', id] })} />
         <Card>
           <CardHeader title={<span>Bảng khối lượng · <span className="tabular-nums">{fmtMoney(b.totalAmount, b.currencyCode)}</span></span>}
             actions={editable && <div className="flex flex-wrap gap-2">
-              <BoqImportButton boq={b} onImported={() => qc.invalidateQueries({ queryKey: ['boq', id] })} />
+              <BoqImportButton boq={b} onImported={() => { qc.invalidateQueries({ queryKey: ['boq', id] }); qc.invalidateQueries({ queryKey: ['boq-review', id] }); }} />
               <Button size="sm" variant="secondary" icon={<Plus className="h-4 w-4" />} onClick={() => setItemDlg({ open: true, item: null })}>Thêm dòng</Button>
             </div>} />
           {rows.length === 0 ? <EmptyState title="BOQ trống" description="Thêm hạng mục (Section) rồi các dòng công tác/vật tư bên trong, hoặc nhập từ tệp Excel." /> : (
@@ -202,7 +201,7 @@ export default function BoqDetailPage() {
         </Card>
         {b.items.length > 0 && <BoqCheckCard boqId={b.id} />}
         <Card>
-          <CardHeader title="Dự toán" subtitle="Dự toán được người khác người lập phê duyệt; gói thầu chỉ dùng dự toán đã duyệt để trình giá." />
+          <CardHeader title="Dự toán" subtitle="Dự toán được trình duyệt theo quy trình phê duyệt đã cấu hình (người lập không tự duyệt); gói thầu chỉ dùng dự toán đã duyệt để trình giá." />
           {b.estimates.length === 0 ? <EmptyState title="Chưa lập dự toán" /> : (
             <div className="overflow-x-auto"><table className="w-full text-left text-sm">
               <caption className="sr-only">Dự toán</caption>
@@ -220,12 +219,14 @@ export default function BoqDetailPage() {
                   <td className="px-3 py-2 text-right tabular-nums">{fmtNumber(e.vatAmount)}<p className="text-xs text-ink-muted">{e.vatPct}%</p></td>
                   <td className="px-3 py-2 text-right font-semibold tabular-nums">{fmtNumber(e.totalAmount)}</td>
                   <td className="px-3 py-2"><Badge tone={estimateStatus[e.status]?.tone}>{estimateStatus[e.status]?.label ?? e.status}</Badge></td>
-                  <td className="whitespace-nowrap px-3 py-2 text-right">{canApprove && e.status === 'DRAFT' && e.createdBy !== me?.userId && <>
-                    <Button size="sm" variant="success" onClick={() => decide(e.id, true)}>Duyệt</Button> <Button size="sm" variant="ghost" onClick={() => decide(e.id, false)}>Từ chối</Button></>}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right">{canEstimate && e.status === 'DRAFT' && !e.isStale && (b.status === 'APPROVED' || b.status === 'LOCKED') &&
+                    <Button size="sm" icon={<Send className="h-4 w-4" />} onClick={() => submitEstimate(e.id)}>Trình duyệt</Button>}</td>
                 </tr>))}</tbody>
             </table></div>
           )}
         </Card>
+        {b.estimates.filter(e => e.workflowInstanceId && e.status === 'PENDING_APPROVAL').map(e => (
+          <ApprovalCard key={e.id} type="COST_ESTIMATE" id={e.id} title={`Quy trình phê duyệt dự toán ${e.estimateNo}`} />))}
       </div>
       <ItemDialog boq={b} item={itemDlg.item} open={itemDlg.open} onClose={() => setItemDlg({ open: false, item: null })} onSaved={set} />
       {estOpen && <EstimateCalcDialog boq={b} open onClose={() => setEstOpen(false)} />}

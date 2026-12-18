@@ -5,6 +5,7 @@ using Conbase.Application.Ai;
 using Conbase.Application.Contracts;
 using Conbase.Application.Documents;
 using Conbase.Application.Sales;
+using Conbase.Application.Workflow;
 using Conbase.Domain;
 using Conbase.Shared;
 using V = Conbase.Application.Tenders.TenderIntelValues;
@@ -49,10 +50,10 @@ public sealed record BidScoreDto(long Id, long CriterionId, string Code, string 
     string? Facts, string? Note);
 public sealed record BidEvaluationDto(long Id, long TenderPackageId, int EvaluationNo, string Status, decimal? Score, decimal AssessedWeightPct, string? Recommendation,
     IReadOnlyList<string> Reasons, IReadOnlyList<string> Conditions, string? Decision, string? DecisionNote, string? DecidedByName, DateTime? DecidedAt,
-    DateTime CreatedAt, string? CreatedByName, string RowVersion, IReadOnlyList<BidScoreDto> Scores);
+    DateTime CreatedAt, string? CreatedByName, string RowVersion, IReadOnlyList<BidScoreDto> Scores, long? WorkflowInstanceId);
 public sealed record BidEvaluationRow(long Id, long TenantId, long CompanyId, long TenderPackageId, int EvaluationNo, string Status, decimal? Score,
     decimal AssessedWeightPct, string? Recommendation, string? Rationale, string? Conditions, string? Decision, string? DecisionNote, string? DecidedByName,
-    DateTime? DecidedAt, DateTime CreatedAt, string? CreatedByName, byte[] RowVersion);
+    DateTime? DecidedAt, DateTime CreatedAt, string? CreatedByName, byte[] RowVersion, long? WorkflowInstanceId, long CreatedBy);
 public sealed record BidScoreRow(long Id, long EvaluationId, long CriterionId, string CriterionCode, string CriterionName, decimal Weight, bool IsKnockout,
     int SortOrder, int? Score, int? SuggestedScore, string? Facts, string? Note);
 public sealed record NewBidScore(long CriterionId, string Code, string Name, decimal Weight, bool IsKnockout, int SortOrder, int? SuggestedScore, string? Facts);
@@ -133,7 +134,12 @@ public interface ITenderIntelRepository
     Task SetScoreAsync(long evaluationId, long criterionId, int? score, string? note);
     Task SetFactsAsync(long evaluationId, long criterionId, int? suggested, string? facts);
     Task<bool> SetOutcomeAsync(long id, decimal? score, decimal assessedPct, string recommendation, string rationale, string? conditions, byte[] rowVersion, long userId);
-    Task<bool> DecideAsync(long id, string decision, string note, byte[] rowVersion, long userId);
+    /// <summary>DRAFT → PENDING_APPROVAL with the proposed decision and its workflow request (only if the row version still matches).</summary>
+    Task<bool> ProposeAsync(long id, string decision, string note, long instanceId, byte[] rowVersion, long userId);
+    /// <summary>PENDING_APPROVAL → DECIDED by the workflow <paramref name="instanceId"/>.</summary>
+    Task<bool> DecideAsync(long id, long instanceId, long userId);
+    /// <summary>PENDING_APPROVAL → DRAFT (decision cleared) when the workflow rejects, returns or is cancelled.</summary>
+    Task<bool> BackToDraftAsync(long id, long instanceId, long userId);
     Task<TenderFactsRow> FactsAsync(long tenantId, long companyId, TiPackage p, DateOnly today);
 
     Task<IReadOnlyList<PricingScenarioRow>> ScenariosAsync(long packageId);
@@ -410,7 +416,7 @@ public sealed class TenderReaderService(ITenderIntelRepository repo, TenderIntel
 
 // ====================================================================== Bid / No-Bid
 public sealed class BidDecisionService(ITenderIntelRepository repo, TenderIntelAccess access, ICurrentUser me, IAuthorizationService authz, IDbSession db,
-    IAuditService audit, IClock clock, IBusinessEvents events)
+    IAuditService audit, IClock clock, Workflow.WorkflowService workflow)
 {
     public async Task<BidCriteriaDto> CriteriaAsync()
     {
@@ -460,7 +466,7 @@ public sealed class BidDecisionService(ITenderIntelRepository repo, TenderIntelA
         (e.Conditions ?? "").Split(Splitter, StringSplitOptions.RemoveEmptyEntries), e.Decision, e.DecisionNote, e.DecidedByName, e.DecidedAt, e.CreatedAt,
         e.CreatedByName, Convert.ToBase64String(e.RowVersion),
         scores.Where(s => s.EvaluationId == e.Id).OrderBy(s => s.SortOrder).Select(s => new BidScoreDto(s.Id, s.CriterionId, s.CriterionCode, s.CriterionName,
-            s.Weight, s.IsKnockout, s.SortOrder, s.Score, s.SuggestedScore, s.Facts, s.Note)).ToList());
+            s.Weight, s.IsKnockout, s.SortOrder, s.Score, s.SuggestedScore, s.Facts, s.Note)).ToList(), e.WorkflowInstanceId);
 
     public async Task<IReadOnlyList<BidEvaluationDto>> ListAsync(long packageId)
     {
@@ -488,7 +494,7 @@ public sealed class BidDecisionService(ITenderIntelRepository repo, TenderIntelA
     {
         var p = await access.PackageAsync(packageId, Permissions.Tender.BidEvaluate);
         TenderIntelAccess.Open(p);
-        if ((await repo.EvaluationsAsync(p.Id)).Any(e => e.Status == "DRAFT"))
+        if ((await repo.EvaluationsAsync(p.Id)).Any(e => e.Status is "DRAFT" or "PENDING_APPROVAL"))
             throw new ConflictException("Gói thầu đang có một đánh giá Bid/No-Bid chưa quyết định.", "EVALUATION_OPEN");
         var facts = await FactsAsync(p);
         var id = await db.InTransactionAsync(async () =>
@@ -569,12 +575,15 @@ public sealed class BidDecisionService(ITenderIntelRepository repo, TenderIntelA
         return await ReloadAsync(id);
     }
 
-    /// <summary>The Bid / No-Bid DECISION belongs to an authorised person (tnd.bid.approve) – the recommendation never decides by itself.</summary>
+    /// <summary>
+    /// The evaluator proposes the Bid / No-Bid decision with its basis and submits it to the BID_DECISION approval workflow (steps configured in
+    /// Quy trình phê duyệt). The decision takes effect only when the workflow approves it – the recommendation never decides by itself.
+    /// </summary>
     public async Task<BidEvaluationDto> DecideAsync(long id, BidDecisionInput input)
     {
-        var (e, p) = await EvaluationForAsync(id, Permissions.Tender.BidApprove);
+        var (e, p) = await EvaluationForAsync(id, Permissions.Tender.BidEvaluate);
         TenderIntelAccess.Open(p);
-        if (e.Status != "DRAFT") throw new BusinessRuleException("INVALID_STATUS", "Đánh giá đã có quyết định.");
+        if (e.Status != "DRAFT") throw new BusinessRuleException("INVALID_STATUS", "Đánh giá đã trình duyệt hoặc đã có quyết định.");
         if (input.Decision is not ("BID" or "NO_BID")) throw ValidationException.For("decision", "Quyết định là BID hoặc NO_BID.");
         var note = AdminService.Required(input.Note, "note", 1000);
         if (e.Recommendation == V.Insufficient && input.Decision == "BID" && note.Length < 20)
@@ -582,11 +591,12 @@ public sealed class BidDecisionService(ITenderIntelRepository repo, TenderIntelA
         var rv = ContractIntelAccess.Rv(input.RowVersion);
         await db.InTransactionAsync(async () =>
         {
-            if (!await repo.DecideAsync(id, input.Decision, note, rv, me.UserId)) throw ContractIntelAccess.Stale("Đánh giá");
-            await audit.WriteAsync("DECIDE", "tnd.BidEvaluation", id, new { e.Recommendation, e.Score }, new { input.Decision, note });
-            await events.PublishAsync(Conbase.Application.AiOs.BusinessEventTypes.TenderBidDecided, "tnd.TenderPackage", p.Id,
-                new { packageId = p.Id, evaluationId = id, decision = input.Decision, recommendation = e.Recommendation, score = e.Score }, p.ProjectId,
-                $"Tender.BidDecided:{id}");
+            var what = input.Decision == "BID" ? "Dự thầu" : "Không dự thầu";
+            var title = $"{what} – gói thầu {p.PackageCode} {p.PackageName} (đánh giá số {e.EvaluationNo})";
+            if (title.Length > 255) title = title[..255];
+            var instanceId = await workflow.SubmitAsync(new SubmitRequest(DocumentTypes.BidDecision, id, p.PackageCode, title, p.EstimatedValue, p.ProjectId, null));
+            if (!await repo.ProposeAsync(id, input.Decision, note, instanceId, rv, me.UserId)) throw ContractIntelAccess.Stale("Đánh giá");
+            await audit.WriteAsync("SUBMIT_DECISION", "tnd.BidEvaluation", id, new { e.Recommendation, e.Score }, new { input.Decision, note, instanceId });
         });
         return await ReloadAsync(id);
     }
@@ -803,5 +813,51 @@ public sealed class TenderPricingService(ITenderIntelRepository repo, TenderInte
             await audit.WriteAsync(status == "ARCHIVED" ? "ARCHIVE" : "RESTORE", "tnd.PricingScenario", id, new { row.Status }, new { Status = status });
         });
         return await OneAsync(id, p);
+    }
+}
+
+/// <summary>Workflow callbacks of BID_DECISION: approved → DECIDED (the last approver is recorded and the decision is published); rejected, returned or
+/// cancelled → back to DRAFT without a decision.</summary>
+public sealed class BidDecisionHandler(ITenderIntelRepository repo, TenderIntelAccess access, ICurrentUser me, IAuditService audit, IBusinessEvents events)
+    : Workflow.IWorkflowDocumentHandler
+{
+    public string DocumentType => DocumentTypes.BidDecision;
+
+    public async Task<bool> CanViewDocumentAsync(long documentId)
+    {
+        var e = await repo.EvaluationAsync(me.TenantId, documentId);
+        if (e is null) return false;
+        try { await access.PackageAsync(e.TenderPackageId, Permissions.Tender.View); return true; }
+        catch (AppException) { return false; }
+    }
+
+    private async Task<BidEvaluationRow> PendingAsync(Workflow.InstanceRow instance)
+    {
+        var e = await repo.EvaluationAsync(me.TenantId, instance.DocumentId) ?? throw new NotFoundException("Đánh giá Bid/No-Bid", instance.DocumentId);
+        if (e.Status != "PENDING_APPROVAL" || e.WorkflowInstanceId != instance.Id)
+            throw new BusinessRuleException("INVALID_STATUS", "Đánh giá không ở trạng thái chờ duyệt của quy trình này.");
+        return e;
+    }
+
+    public async Task OnApprovedAsync(Workflow.InstanceRow instance)
+    {
+        var e = await PendingAsync(instance);
+        if (!await repo.DecideAsync(e.Id, instance.Id, me.UserId)) throw ContractIntelAccess.Stale("Đánh giá");
+        await audit.WriteAsync("DECIDE", "tnd.BidEvaluation", e.Id, new { e.Status, e.Recommendation, e.Score },
+            new { e.Decision, e.DecisionNote, WorkflowInstanceId = instance.Id });
+        await events.PublishAsync(Conbase.Application.AiOs.BusinessEventTypes.TenderBidDecided, "tnd.TenderPackage", e.TenderPackageId,
+            new { packageId = e.TenderPackageId, evaluationId = e.Id, decision = e.Decision, recommendation = e.Recommendation, score = e.Score },
+            instance.ProjectId, $"Tender.BidDecided:{e.Id}");
+    }
+
+    public Task OnRejectedAsync(Workflow.InstanceRow instance) => BackAsync(instance, "WORKFLOW_REJECTED");
+    public Task OnReturnedAsync(Workflow.InstanceRow instance) => BackAsync(instance, "WORKFLOW_RETURNED");
+    public Task OnCancelledAsync(Workflow.InstanceRow instance) => BackAsync(instance, "WORKFLOW_CANCELLED");
+
+    private async Task BackAsync(Workflow.InstanceRow instance, string action)
+    {
+        var e = await PendingAsync(instance);
+        if (!await repo.BackToDraftAsync(e.Id, instance.Id, me.UserId)) throw ContractIntelAccess.Stale("Đánh giá");
+        await audit.WriteAsync(action, "tnd.BidEvaluation", e.Id, new { e.Status, e.Decision }, new { Status = "DRAFT", WorkflowInstanceId = instance.Id });
     }
 }

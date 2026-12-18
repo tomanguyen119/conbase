@@ -46,6 +46,12 @@ const noOverflow = async (page, what) => {
   assert(w <= 1, `${what}: page scrolls sideways by ${w}px`);
 };
 
+async function approve(dirToken, instanceId) {
+  const tasks = await api(dirToken, 'GET', '/api/workflow/tasks?pageSize=200');
+  const t = tasks.items.find(x => x.instanceId === instanceId);
+  assert(t, `director has a task for instance ${instanceId}`);
+  await api(dirToken, 'POST', `/api/workflow/tasks/${t.taskId}/act`, { action: 'APPROVE', comment: 'Đồng ý (E2E)' });
+}
 (async () => {
   const token = await loginApi(ADMIN, ADMIN_PASS);
   const s = Date.now().toString().slice(-6);
@@ -128,22 +134,36 @@ const noOverflow = async (page, what) => {
       departmentId: null, projectId: null, validFrom: null, validTo: null });
     await api(await loginApi(qsName, 'Temp#Pass12345'), 'POST', '/api/auth/change-password', { currentPassword: 'Temp#Pass12345', newPassword: NEW_PASS });
     const qs = await loginApi(qsName, NEW_PASS);
+    // the approver must exist when the request is submitted: the workflow assigns its tasks at that moment
+    const dirName = `gdgs${s}`;
+    const dirUser = await api(token, 'POST', '/api/admin/users', { userName: dirName, fullName: 'Giám đốc giá sàn E2E', email: `${dirName}@example.vn`, phone: null, password: 'Temp#Pass12345',
+      userType: 'INTERNAL', partnerId: null, departmentId: null, hrOnlineEmployeeRef: null, companyIds: me.companies.map(c => c.id) });
+    await api(token, 'POST', `/api/admin/users/${dirUser.id}/roles`, { roleId: roles.find(r => r.roleCode === 'DIRECTOR').id, scopeType: 'TENANT', companyId: null, branchId: null,
+      departmentId: null, projectId: null, validFrom: null, validTo: null });
+    await api(await loginApi(dirName, 'Temp#Pass12345'), 'POST', '/api/auth/change-password', { currentPassword: 'Temp#Pass12345', newPassword: NEW_PASS });
+    const dir = await loginApi(dirName, NEW_PASS);
     const floorReq = await api(qs, 'POST', `/api/tenders/${tender.id}/bid-floor`, { amount: 4_700_000_000, basis: 'Giá thành nội bộ + chi phí chung tối thiểu (thử nghiệm)', scenarioId: sc.id });
-    const selfApprove = await call(qs, 'POST', `/api/bid-floors/${floorReq.pending.id}/approve`, { note: null, rowVersion: floorReq.pending.rowVersion });
-    assert(selfApprove.status === 403, `QS has no approve permission (${selfApprove.status})`);
+    // V081: no direct approval endpoint – the floor goes through the BID_FLOOR approval workflow
+    const direct = await call(qs, 'POST', `/api/bid-floors/${floorReq.pending.id}/approve`, { note: null, rowVersion: floorReq.pending.rowVersion });
+    assert(direct.status === 404, `no direct approval endpoint (${direct.status})`);
+    assert(floorReq.pending.workflowInstanceId, 'the floor request has an approval workflow');
 
     await page.goto(`${BASE}/tenders/${tender.id}`);
     await page.getByRole('tab', { name: 'Kịch bản giá' }).click();
     const floorCard = page.getByTestId('bid-floor');
-    await floorCard.getByText('Chờ duyệt').waitFor();
+    await floorCard.getByText('Chờ duyệt').first().waitFor();
     await page.getByText('Chiết khấu thương mại 3%').waitFor();
-    await floorCard.getByRole('button', { name: 'Duyệt' }).click();
-    await floorCard.getByText('Đã duyệt').waitFor();
+    await floorCard.getByText(/Đang chờ duyệt theo quy trình phê duyệt/).waitFor();
+    assert(await floorCard.getByRole('button', { name: 'Duyệt' }).count() === 0, 'no approve button on the tender page');
+    await approve(dir, floorReq.pending.workflowInstanceId);
+    await page.reload();
+    await page.getByRole('tab', { name: 'Kịch bản giá' }).click();
+    await floorCard.getByText('Đã duyệt').first().waitFor();
     await page.getByText(/không trình được nếu chưa có ngoại lệ/).waitFor();
     await page.screenshot({ path: path.join(OUT, 'internal-03-bid-floor.png'), fullPage: true });
     const refused = await call(token, 'POST', `/api/pricing-scenarios/${sc.id}/propose-price`, { discountPct: 0, reason: null });
     assert(refused.status === 422 && refused.body.error.code === 'BID_BELOW_FLOOR', `propose below the floor refused (${refused.status})`);
-    step('UI: QS đề xuất giá sàn 4.700.000.000, admin duyệt; kịch bản 4.609.440.000 (chiết khấu 3%) bị cảnh báo đỏ, trình giá bị chặn BID_BELOW_FLOOR');
+    step('UI: QS đề xuất giá sàn 4.700.000.000, giám đốc duyệt trong quy trình BID_FLOOR; kịch bản 4.609.440.000 (chiết khấu 3%) bị cảnh báo đỏ, trình giá bị chặn BID_BELOW_FLOOR');
 
     // admin asks for an exception: own request cannot be approved by the same person
     await floorCard.getByRole('button', { name: 'Đề nghị ngoại lệ' }).click();
@@ -152,9 +172,10 @@ const noOverflow = async (page, what) => {
     await ex.getByLabel(/Lý do ngoại lệ/).fill('Chủ đầu tư chiến lược (thử nghiệm E2E)');
     await ex.getByRole('button', { name: 'Gửi đề xuất' }).click();
     await ex.waitFor({ state: 'hidden' });
-    await floorCard.getByText(/người khác phải duyệt/).waitFor();
+    await floorCard.getByText(/Đang chờ duyệt theo quy trình phê duyệt/).waitFor();
     assert(await floorCard.getByRole('button', { name: 'Duyệt' }).count() === 0, 'the requester sees no approve button');
-    step('UI: admin đề nghị ngoại lệ 4.600.000.000 – không tự duyệt được (cần người khác)');
+    await floorCard.getByRole('button', { name: 'Hủy đề xuất' }).waitFor();
+    step('UI: admin đề nghị ngoại lệ 4.600.000.000 – chờ quy trình, không tự duyệt được, chỉ hủy được');
 
     // ---- mobile ------------------------------------------------------------------------------------------------------------------
     const m = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'vi-VN', isMobile: true, hasTouch: true });

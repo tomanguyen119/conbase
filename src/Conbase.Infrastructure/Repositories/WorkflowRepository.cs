@@ -95,9 +95,9 @@ public sealed class WorkflowRepository(IDbSession db) : RepositoryBase(db), IWor
 
     public Task InsertStepAsync(long tenantId, long definitionId, StepInput s, long userId) =>
         ExecAsync("""
-            INSERT wf.WorkflowStep(TenantId, DefinitionId, StepNo, StepName, ApprovalMode, ApproverType, ApproverRoleId, ApproverUserId, MinAmount, SlaHours, AllowDelegate, EscalateToRoleId, CreatedBy)
-            VALUES (@tenantId, @definitionId, @StepNo, @StepName, @ApprovalMode, @ApproverType, @ApproverRoleId, @ApproverUserId, @MinAmount, @SlaHours, @AllowDelegate, @EscalateToRoleId, @userId)
-            """, new { tenantId, definitionId, s.StepNo, s.StepName, s.ApprovalMode, s.ApproverType, s.ApproverRoleId, s.ApproverUserId, s.MinAmount, s.SlaHours, s.AllowDelegate, s.EscalateToRoleId, userId });
+            INSERT wf.WorkflowStep(TenantId, DefinitionId, StepNo, StepName, ApprovalMode, ApproverType, ApproverRoleId, ApproverUserId, MinAmount, SlaHours, AllowDelegate, EscalateToRoleId, SkipIfApproved, CreatedBy)
+            VALUES (@tenantId, @definitionId, @StepNo, @StepName, @ApprovalMode, @ApproverType, @ApproverRoleId, @ApproverUserId, @MinAmount, @SlaHours, @AllowDelegate, @EscalateToRoleId, @SkipIfApproved, @userId)
+            """, new { tenantId, definitionId, s.StepNo, s.StepName, s.ApprovalMode, s.ApproverType, s.ApproverRoleId, s.ApproverUserId, s.MinAmount, s.SlaHours, s.AllowDelegate, s.EscalateToRoleId, s.SkipIfApproved, userId });
 
     public async Task<IReadOnlyList<DefinitionCandidate>> FindCandidatesAsync(long tenantId, string documentType, decimal? amount) =>
         (await QueryAsync<DefinitionCandidate>("""
@@ -109,7 +109,7 @@ public sealed class WorkflowRepository(IDbSession db) : RepositoryBase(db), IWor
     public async Task<IReadOnlyList<StepDto>> GetStepsAsync(long definitionId) =>
         (await QueryAsync<StepDto>("""
             SELECT s.Id, s.StepNo, s.StepName, s.ApprovalMode, s.ApproverType, s.ApproverRoleId, r.RoleName AS ApproverRoleName, s.ApproverUserId,
-                   u.FullName AS ApproverUserName, s.MinAmount, s.SlaHours, s.AllowDelegate, s.EscalateToRoleId
+                   u.FullName AS ApproverUserName, s.MinAmount, s.SlaHours, s.AllowDelegate, s.EscalateToRoleId, s.SkipIfApproved
             FROM wf.WorkflowStep s LEFT JOIN core.Role r ON r.Id = s.ApproverRoleId LEFT JOIN core.AppUser u ON u.Id = s.ApproverUserId
             WHERE s.DefinitionId = @definitionId ORDER BY s.StepNo
             """, new { definitionId })).ToList();
@@ -193,6 +193,22 @@ public sealed class WorkflowRepository(IDbSession db) : RepositoryBase(db), IWor
 
     public Task<long?> DepartmentHeadOfUserAsync(long tenantId, long userId) =>
         FirstAsync<long?>("SELECT d.HeadUserId FROM core.AppUser u JOIN core.Department d ON d.Id = u.DepartmentId WHERE u.TenantId = @tenantId AND u.Id = @userId", new { tenantId, userId });
+
+    public Task<long?> ManagerAboveAsync(long tenantId, long userId, bool skipOwnDepartment) =>
+        FirstAsync<long?>("""
+            WITH chain AS (
+                SELECT d.Id, d.ParentDepartmentId, d.HeadUserId, 0 AS Depth
+                FROM core.AppUser u JOIN core.Department d ON d.Id = u.DepartmentId AND d.TenantId = u.TenantId
+                WHERE u.TenantId = @tenantId AND u.Id = @userId
+                UNION ALL
+                SELECT p.Id, p.ParentDepartmentId, p.HeadUserId, c.Depth + 1
+                FROM chain c JOIN core.Department p ON p.Id = c.ParentDepartmentId AND p.TenantId = @tenantId
+                WHERE c.Depth < 20)
+            SELECT TOP 1 c.HeadUserId FROM chain c
+            JOIN core.AppUser h ON h.Id = c.HeadUserId AND h.Status = N'ACTIVE' AND h.IsDeleted = 0
+            WHERE c.HeadUserId <> @userId AND (@skip = 0 OR c.Depth > 0)
+            ORDER BY c.Depth
+            """, new { tenantId, userId, skip = skipOwnDepartment });
 
     public Task<long?> ActiveDelegateAsync(long tenantId, long fromUserId, string documentType, DateOnly today) =>
         FirstAsync<long?>("""

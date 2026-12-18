@@ -9,7 +9,7 @@ import { fmtDateTime, fmtMoney } from '../../utils/format';
 import { boqStatus, qsFindingCode } from '../../utils/labels';
 import { ApprovalCard } from '../purchasing/shared';
 
-/** Submit a dossier version to the ESTIMATE_VERSION workflow (V080). */
+/** Submit a dossier version – or, since V081, any BOQ – to the ESTIMATE_VERSION workflow. */
 function SubmitDialog({ boqId, open, onClose, onDone }: { boqId: number; open: boolean; onClose: () => void; onDone: (r: EstimateReviewDto) => void }) {
   const [note, setNote] = useState('');
   const [err, setErr] = useState<string>();
@@ -37,11 +37,11 @@ export function EstimateReviewCard({ boqId, onChanged }: { boqId: number; onChan
   if (q.isLoading) return <Card><div className="flex items-center gap-2 p-4 text-sm text-ink-muted"><Spinner className="h-4 w-4" />Đang tải trạng thái duyệt…</div></Card>;
   if (q.error || !q.data) return null;
   const r = q.data;
-  if (!r.inDossier) return null;
   const st = boqStatus[r.status];
   return (
     <Card data-testid="estimate-review">
-      <CardHeader title="Phê duyệt phiên bản" subtitle="Phiên bản trong hồ sơ dự toán được duyệt qua quy trình phê duyệt; người lập không tự duyệt."
+      <CardHeader title={r.inDossier ? 'Phê duyệt phiên bản' : 'Phê duyệt BOQ'}
+        subtitle="Duyệt qua quy trình phê duyệt nhiều bước đã cấu hình (Quản trị › Quy trình phê duyệt); người lập không tự duyệt."
         actions={r.canSubmit && <Button size="sm" icon={<Send className="h-4 w-4" />} onClick={() => setOpen(true)}>Trình duyệt</Button>} />
       <div className="space-y-3 p-4 text-sm">
         <p className="flex flex-wrap items-center gap-2">Trạng thái <Badge tone={st?.tone}>{st?.label ?? r.status}</Badge>

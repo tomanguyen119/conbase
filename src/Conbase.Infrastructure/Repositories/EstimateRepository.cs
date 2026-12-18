@@ -65,7 +65,8 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
                e.TotalAmount, e.ApprovedAt, e.Status, e.CreatedBy, u.FullName AS CreatedByName, e.CreatedAt, b.Status AS BoqStatus, e.BoqContentRevision,
                CAST(CASE WHEN e.BoqContentRevision IS NULL THEN CASE WHEN e.DirectCost <> b.TotalAmount THEN 1 ELSE 0 END
                          WHEN e.BoqContentRevision <> b.ContentRevision THEN 1 ELSE 0 END AS bit) AS IsStale,
-               e.CalcTemplateId, ct.TemplateName AS CalcTemplateName, CAST(COALESCE(ct.IsCompat, 1) AS bit) AS CalcTemplateIsCompat
+               e.CalcTemplateId, ct.TemplateName AS CalcTemplateName, CAST(COALESCE(ct.IsCompat, 1) AS bit) AS CalcTemplateIsCompat,
+               e.WorkflowInstanceId
         FROM est.Estimate e JOIN est.Boq b ON b.Id = e.BoqId LEFT JOIN core.AppUser u ON u.Id = e.CreatedBy
         LEFT JOIN est.CalcTemplate ct ON ct.Id = e.CalcTemplateId
         """;
@@ -328,15 +329,21 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
                 i.VatPct, total, userId, revision = boq.ContentRevision });
 
     public Task<EstimateRow?> GetEstimateAsync(long tenantId, long companyId, long id) =>
-        FirstAsync<EstimateRow?>("SELECT Id, BoqId, Status, CreatedBy FROM est.Estimate WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @id AND IsDeleted = 0",
+        FirstAsync<EstimateRow?>("SELECT Id, BoqId, Status, CreatedBy, EstimateNo, TotalAmount, ProjectId, WorkflowInstanceId FROM est.Estimate WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @id AND IsDeleted = 0",
             new { tenantId, companyId, id });
 
     public Task<EstimateDto?> GetEstimateDtoAsync(long tenantId, long id) =>
         FirstAsync<EstimateDto?>($"{EstimateSelect} WHERE e.TenantId = @tenantId AND e.Id = @id AND e.IsDeleted = 0", new { tenantId, id });
 
-    public Task SetEstimateStatusAsync(long id, string status, long userId) =>
-        ExecAsync("""
+    public async Task<bool> SubmitEstimateAsync(long id, long instanceId, long userId) =>
+        await ExecAsync("""
+            UPDATE est.Estimate SET Status = N'PENDING_APPROVAL', WorkflowInstanceId = @instanceId, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            WHERE Id = @id AND Status = N'DRAFT'
+            """, new { id, instanceId, userId }) == 1;
+
+    public async Task<bool> DecideEstimateAsync(long id, long instanceId, string status, long userId) =>
+        await ExecAsync("""
             UPDATE est.Estimate SET Status = @status, ApprovedAt = CASE WHEN @status = N'APPROVED' THEN sysutcdatetime() END, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
-            WHERE Id = @id
-            """, new { id, status, userId });
+            WHERE Id = @id AND Status = N'PENDING_APPROVAL' AND WorkflowInstanceId = @instanceId
+            """, new { id, instanceId, status, userId }) == 1;
 }

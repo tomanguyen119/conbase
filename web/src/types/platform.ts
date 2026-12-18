@@ -22,6 +22,8 @@ export interface FiscalPeriodDto { id: number; periodCode: string; startDate: st
 export interface StepDto {
   id: number; stepNo: number; stepName: string; approvalMode: string; approverType: string; approverRoleId: number | null; approverRoleName: string | null;
   approverUserId: number | null; approverUserName: string | null; minAmount: number | null; slaHours: number | null; allowDelegate: boolean; escalateToRoleId: number | null;
+  /** V081: passed automatically when its approver already approved an earlier step of the same request. */
+  skipIfApproved: boolean;
 }
 export type StepInput = Omit<StepDto, 'id' | 'approverRoleName' | 'approverUserName'>;
 export interface DefinitionDto {

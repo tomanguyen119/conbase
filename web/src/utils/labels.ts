@@ -26,6 +26,7 @@ export const documentType: Record<string, string> = {
   CONTRACT: 'Hợp đồng', BUDGET: 'Ngân sách', ACCEPTANCE: 'Nghiệm thu', PAYMENT_CLAIM: 'Hồ sơ thanh toán', FINAL_SETTLEMENT: 'Quyết toán hợp đồng', VARIATION: 'Phát sinh', ESTIMATE_ADJUSTMENT: 'Điều chỉnh dự toán', TENDER_PRICE: 'Giá dự thầu',
   SUPPLIER_PAYMENT: 'Đề nghị tạm ứng / thanh toán NCC', CONTRACT_APPENDIX: 'Phụ lục điều chỉnh giá', EXPENSE_REQUEST: 'Phiếu yêu cầu thanh toán chi phí',
   BOQ_MAPPING: 'Liên kết BOQ thương mại – thi công', COST_SETTLEMENT: 'Quyết toán chi phí WBS / dự án',
+  ESTIMATE_VERSION: 'Phiên bản dự toán / BOQ', COST_ESTIMATE: 'Dự toán chi phí', BID_FLOOR: 'Giá sàn / ngoại lệ giá sàn gói thầu', BID_DECISION: 'Quyết định dự thầu',
 };
 export const appendixStatus: Record<string, { label: string; tone: Tone }> = {
   DRAFT: { label: 'Nháp', tone: 'neutral' }, PENDING_APPROVAL: { label: 'Chờ duyệt', tone: 'info' }, APPROVED: { label: 'Đã duyệt', tone: 'success' },
@@ -64,7 +65,7 @@ export const scopeLabels: Record<string, string> = {
 const sourceRoutes: Record<string, string> = {
   PROJECT_ACTIVATION: '/projects', PURCHASE_REQUEST: '/purchase-requests', PURCHASE_ORDER: '/purchase-orders', SUPPLIER_PAYMENT: '/supplier-payments', CONTRACT: '/contracts', VARIATION: '/variations',
   TENDER_PRICE: '/tenders', CONTRACT_APPENDIX: '/contract-appendices', EXPENSE_REQUEST: '/expense-requests', BOQ_MAPPING: '/boq-mappings',
-  COST_SETTLEMENT: '/cost-settlements',
+  COST_SETTLEMENT: '/cost-settlements', ESTIMATE_VERSION: '/boqs',
 };
 export const sourceLink = (type: string, id: number) => (sourceRoutes[type] ? `${sourceRoutes[type]}/${id}` : null);
 export const partnerStatus: Record<string, string> = { ACTIVE: 'Hoạt động', INACTIVE: 'Ngừng giao dịch', BLACKLISTED: 'Danh sách đen' };
@@ -163,7 +164,7 @@ export const allocationRule: Record<string, string> = {
 export const boqItemType: Record<string, string> = {
   SECTION: 'Hạng mục', WORK: 'Công tác', MATERIAL: 'Vật tư', LABOR: 'Nhân công', EQUIPMENT: 'Máy thi công', PROVISIONAL: 'Tạm tính',
 };
-export const estimateStatus: L = { DRAFT: { label: 'Chờ duyệt', tone: 'warning' }, APPROVED: { label: 'Đã duyệt', tone: 'success' }, REJECTED: { label: 'Từ chối', tone: 'danger' } };
+export const estimateStatus: L = { DRAFT: { label: 'Nháp', tone: 'neutral' }, PENDING_APPROVAL: { label: 'Chờ duyệt', tone: 'warning' }, APPROVED: { label: 'Đã duyệt', tone: 'success' }, REJECTED: { label: 'Từ chối', tone: 'danger' } };
 export const estimateType: Record<string, string> = { TENDER: 'Dự thầu', BUDGET: 'Ngân sách', REVISED: 'Điều chỉnh' };
 /** Estimating library (V076). */
 export const legalDocKind: Record<string, string> = {
@@ -398,6 +399,7 @@ export const orgStatus: Record<string, { label: string; tone: Tone }> = {
 };
 export const approverType: Record<string, string> = {
   ROLE: 'Theo vai trò', USER: 'Người cụ thể', PROJECT_MANAGER: 'Quản lý dự án', DEPARTMENT_HEAD: 'Trưởng phòng người trình', REQUESTER_MANAGER: 'Quản lý trực tiếp người trình',
+  PARENT_DEPARTMENT_HEAD: 'Trưởng đơn vị cấp trên (khối / ban)',
 };
 export const approvalMode: Record<string, string> = { ANY: 'Một người duyệt là đủ', ALL: 'Tất cả phải duyệt' };
 export const syncStatus: Record<string, { label: string; tone: Tone }> = {

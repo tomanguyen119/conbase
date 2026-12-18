@@ -65,7 +65,7 @@ public class BoqMappingTests(ConbaseFactory f)
             itemNo = "K1", itemType = "WORK", description = "Bê tông móng", uomId = m3.Id, quantity = 50m, unitPrice = 4_000_000m, sortOrder = 1, wbsItemId = w1.Id,
         }));
         Assert.Equal(w1.Id, kBoq.Items.Single(i => i.ItemNo == "K1").WbsItemId);
-        kBoq = await director.OkAsync(director.PostAsync<BoqDetail>($"/api/boqs/{kBoq.Id}/approve", null));
+        kBoq = await EstimateReview.ApproveBoqAsync(admin, director, kBoq.Id);
         // a construction BOQ never becomes a commercial one through a new version
         Assert.NotNull((await admin.PostAsync<BoqDetail>($"/api/boqs/{kBoq.Id}/versions", new { boqType = "CONTRACT" })).Error);
         var k2 = kBoq.Items.Single(i => i.ItemNo == "K2");
@@ -75,7 +75,7 @@ public class BoqMappingTests(ConbaseFactory f)
         var cBoq = await admin.OkAsync(admin.PostAsync<BoqDetail>("/api/boqs", new { boqName = "BOQ hợp đồng", boqType = "CONTRACT", projectId = project.Id, currencyCode = "VND" }));
         cBoq = await ItemAsync(admin, cBoq.Id, "C1", 100m, 10_000_000m, m3.Id, null, 1);
         cBoq = await ItemAsync(admin, cBoq.Id, "C2", 10m, 50_000_000m, m3.Id, null, 2);
-        cBoq = await director.OkAsync(director.PostAsync<BoqDetail>($"/api/boqs/{cBoq.Id}/approve", null));
+        cBoq = await EstimateReview.ApproveBoqAsync(admin, director, cBoq.Id);
         var c1 = cBoq.Items.Single(i => i.ItemNo == "C1");
         var c2 = cBoq.Items.Single(i => i.ItemNo == "C2");
         var contract = await admin.OkAsync(admin.PostAsync<ContractDetail>("/api/contracts", new
@@ -164,7 +164,7 @@ public class BoqMappingTests(ConbaseFactory f)
 
         // ---- the commercial BOQ is revised: alert, then v2 copies the lines onto the new BOQ lines
         var cBoq2 = await admin.OkAsync(admin.PostAsync<BoqDetail>($"/api/boqs/{cBoq.Id}/versions", new { boqType = (string?)null }));
-        cBoq2 = await director.OkAsync(director.PostAsync<BoqDetail>($"/api/boqs/{cBoq2.Id}/approve", null));
+        cBoq2 = await EstimateReview.ApproveBoqAsync(admin, director, cBoq2.Id);
         overview = await admin.OkAsync(admin.GetAsync<BoqMappingOverview>(url));
         Assert.Contains(overview.Alerts, a => a.Code == "COMMERCIAL_BOQ_REVISED");
         var v2 = await admin.OkAsync(admin.PostAsync<BoqMappingDetail>(url, new { copyCurrent = true }));

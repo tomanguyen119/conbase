@@ -61,6 +61,8 @@ public static class WorkflowActions
     public const string Comment = "COMMENT";
     public const string Remind = "REMIND";
     public const string Escalate = "ESCALATE";
+    /// <summary>A step passed automatically because its approver already approved an earlier step (wf.WorkflowStep.SkipIfApproved, V081).</summary>
+    public const string AutoApprove = "AUTO_APPROVE";
 }
 
 public static class DocumentTypes
@@ -92,10 +94,17 @@ public static class DocumentTypes
     public const string CostSettlement = "COST_SETTLEMENT";
     /// <summary>A version of an estimate dossier (est.Boq with EstimateFileId, V080): approved, it is locked with a content fingerprint.</summary>
     public const string EstimateVersion = "ESTIMATE_VERSION";
+    /// <summary>Internal bid floor of a tender package or an exception to it (tnd.BidFloor, V081).</summary>
+    public const string BidFloor = "BID_FLOOR";
+    /// <summary>Proposed Bid / No-Bid decision of a tender assessment (tnd.BidEvaluation, V081).</summary>
+    public const string BidDecision = "BID_DECISION";
+    /// <summary>Cost estimate calculated on a BOQ (est.Estimate, V081).</summary>
+    public const string CostEstimate = "COST_ESTIMATE";
 
     public static readonly string[] All =
         [ProjectActivation, PurchaseRequest, PurchaseOrder, PaymentPlan, QuoteAward, Contract, Budget, Acceptance, Variation, EstimateAdjustment, TenderPrice,
-         PaymentClaim, FinalSettlement, ContractClaim, SupplierPayment, ContractAppendix, ExpenseRequest, BoqMapping, CostSettlement, EstimateVersion];
+         PaymentClaim, FinalSettlement, ContractClaim, SupplierPayment, ContractAppendix, ExpenseRequest, BoqMapping, CostSettlement, EstimateVersion,
+         BidFloor, BidDecision, CostEstimate];
 }
 
 public static class DocumentCategories

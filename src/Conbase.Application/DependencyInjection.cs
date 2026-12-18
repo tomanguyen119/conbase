@@ -38,6 +38,7 @@ public static class DependencyInjection
         services.AddScoped<AdminService>();
         services.AddScoped<PartnerService>();
         services.AddScoped<WorkflowService>();
+        services.AddScoped<WorkflowObsoleteCanceller>();
         services.AddScoped<DocumentService>();
         services.AddScoped<ProjectService>();
         services.AddScoped<DashboardService>();
@@ -69,7 +70,10 @@ public static class DependencyInjection
         services.AddScoped<BoqMappingService>();
         services.AddScoped<IWorkflowDocumentHandler, BoqMappingHandler>();
         services.AddScoped<IWorkflowDocumentHandler, EstimateVersionHandler>();
+        services.AddScoped<IWorkflowDocumentHandler, CostEstimateHandler>();
         services.AddScoped<IWorkflowDocumentHandler, TenderPriceHandler>();
+        services.AddScoped<IWorkflowDocumentHandler, Tenders.BidFloorHandler>();
+        services.AddScoped<IWorkflowDocumentHandler, Tenders.BidDecisionHandler>();
         services.AddScoped<LedgerService>();
         services.AddScoped<LedgerPoster>();
         services.AddScoped<Finance.CostAllocationService>();

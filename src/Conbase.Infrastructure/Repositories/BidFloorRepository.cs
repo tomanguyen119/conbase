@@ -9,7 +9,7 @@ public sealed class BidFloorRepository(IDbSession db) : RepositoryBase(db), IBid
 {
     private const string Select = """
         SELECT f.Id, f.TenantId, f.TenderPackageId, f.Kind, f.FloorId, f.Amount, f.Basis, f.ScenarioId, s.ScenarioName, f.Status, f.RequestedBy,
-               ru.FullName AS RequestedByName, f.RequestedAt, f.DecidedBy, du.FullName AS DecidedByName, f.DecidedAt, f.DecisionNote, f.RowVersion
+               ru.FullName AS RequestedByName, f.RequestedAt, f.DecidedBy, du.FullName AS DecidedByName, f.DecidedAt, f.DecisionNote, f.RowVersion, f.WorkflowInstanceId
         FROM tnd.BidFloor f
         LEFT JOIN tnd.PricingScenario s ON s.Id = f.ScenarioId
         LEFT JOIN core.AppUser ru ON ru.Id = f.RequestedBy
@@ -30,11 +30,20 @@ public sealed class BidFloorRepository(IDbSession db) : RepositoryBase(db), IBid
             OUTPUT INSERTED.Id VALUES (@tenantId, @companyId, @packageId, @kind, @floorId, @amount, @basis, @scenarioId, @userId)
             """, new { tenantId, companyId, packageId, kind, floorId, amount, basis, scenarioId, userId });
 
-    public async Task<bool> DecideAsync(long id, string status, long userId, string? note, byte[] rowVersion) =>
+    public Task SetInstanceAsync(long id, long instanceId) =>
+        ExecAsync("UPDATE tnd.BidFloor SET WorkflowInstanceId = @instanceId WHERE Id = @id AND Status = N'PENDING'", new { id, instanceId });
+
+    public async Task<bool> DecideAsync(long id, long instanceId, string status, long userId) =>
         await ExecAsync("""
-            UPDATE tnd.BidFloor SET Status = @status, DecidedBy = @userId, DecidedAt = SYSUTCDATETIME(), DecisionNote = @note
-            WHERE Id = @id AND Status = N'PENDING' AND RowVersion = @rowVersion AND RequestedBy <> @userId
-            """, new { id, status, userId, note, rowVersion }) == 1;
+            UPDATE tnd.BidFloor SET Status = @status, DecidedBy = @userId, DecidedAt = SYSUTCDATETIME()
+            WHERE Id = @id AND Status = N'PENDING' AND WorkflowInstanceId = @instanceId AND RequestedBy <> @userId
+            """, new { id, instanceId, status, userId }) == 1;
+
+    public async Task<IReadOnlyList<long>> PendingExceptionsAsync(long packageId) =>
+        (await QueryAsync<long>("""
+            SELECT e.Id FROM tnd.BidFloor e JOIN tnd.BidFloor f ON f.Id = e.FloorId
+            WHERE f.TenderPackageId = @packageId AND f.Kind = N'FLOOR' AND f.Status = N'APPROVED' AND e.Status = N'PENDING'
+            """, new { packageId })).ToList();
 
     public Task SupersedeAsync(long packageId) =>
         ExecAsync("""
@@ -44,9 +53,8 @@ public sealed class BidFloorRepository(IDbSession db) : RepositoryBase(db), IBid
             UPDATE tnd.BidFloor SET Status = N'SUPERSEDED' WHERE TenderPackageId = @packageId AND Kind = N'FLOOR' AND Status = N'APPROVED';
             """, new { packageId });
 
-    public async Task<bool> CancelAsync(long id, byte[] rowVersion) =>
-        await ExecAsync("UPDATE tnd.BidFloor SET Status = N'CANCELLED' WHERE Id = @id AND Status = N'PENDING' AND RowVersion = @rowVersion",
-            new { id, rowVersion }) == 1;
+    public async Task<bool> CancelAsync(long id) =>
+        await ExecAsync("UPDATE tnd.BidFloor SET Status = N'CANCELLED' WHERE Id = @id AND Status = N'PENDING'", new { id }) == 1;
 
     public async Task<BidFloorCheck> CheckAsync(long tenantId, long packageId) =>
         (await FirstAsync<BidFloorCheck?>("""

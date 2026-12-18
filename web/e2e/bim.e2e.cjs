@@ -130,7 +130,7 @@ async function modelRendered(page) {
   let boq = await api(token, 'POST', '/api/boqs', { boqName: 'BOQ kết cấu', boqType: 'CONTRACT', projectId: project.id, currencyCode: 'VND' });
   boq = await api(token, 'POST', `/api/boqs/${boq.id}/items`, { itemNo: 'A', itemType: 'SECTION', description: 'Phần khung', quantity: 0, unitPrice: 0, sortOrder: 1 });
   boq = await api(token, 'POST', `/api/boqs/${boq.id}/items`, { parentItemId: boq.items[0].id, itemNo: 'A.1', itemType: 'WORK', description: 'Bê tông cột M300', uomId: m3.id, quantity: 4, unitPrice: 2_500_000, sortOrder: 2 });
-  await api(dir, 'POST', `/api/boqs/${boq.id}/approve`);
+  await approve(dir, (await api(token, 'POST', `/api/boqs/${boq.id}/submit-review`, { note: null })).reviewInstanceId);
   const eng = await user(token, `kss5${run}`, 'Kỹ sư hiện trường S5', 'SITE_ENGINEER', roles, companies);
   step(`setup: project ${project.projectCode} active, WBS K1 (±30 days), approved BOQ A.1, engineer`);
 

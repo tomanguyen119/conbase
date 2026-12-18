@@ -60,17 +60,13 @@ public sealed class TenderIntelligenceController(TenderReaderService reader, Bid
     [HttpPost("pricing-scenarios/{id:long}/propose-price")]
     public async Task<ActionResult<ApiResponse<TenderDetail>>> Propose(long id, ProposePriceInput input) => Ok(await pricing.ProposeAsync(id, input));
 
-    // internal bid floor (V079): requested by one person, approved by another with tnd.bidfloor.approve
+    // internal bid floor (V079): requested here, approved through the BID_FLOOR workflow (V081)
     [HttpGet("tenders/{id:long}/bid-floor")]
     public async Task<ActionResult<ApiResponse<BidFloorOverview>>> BidFloor(long id) => Ok(await floors.GetAsync(id));
     [HttpPost("tenders/{id:long}/bid-floor")]
     public async Task<ActionResult<ApiResponse<BidFloorOverview>>> RequestFloor(long id, BidFloorInput input) => Ok(await floors.RequestFloorAsync(id, input));
     [HttpPost("tenders/{id:long}/bid-floor/exceptions")]
     public async Task<ActionResult<ApiResponse<BidFloorOverview>>> RequestException(long id, BidFloorInput input) => Ok(await floors.RequestExceptionAsync(id, input));
-    [HttpPost("bid-floors/{id:long}/approve")]
-    public async Task<ActionResult<ApiResponse<BidFloorOverview>>> ApproveFloor(long id, BidFloorDecisionInput input) => Ok(await floors.DecideAsync(id, true, input));
-    [HttpPost("bid-floors/{id:long}/reject")]
-    public async Task<ActionResult<ApiResponse<BidFloorOverview>>> RejectFloor(long id, BidFloorDecisionInput input) => Ok(await floors.DecideAsync(id, false, input));
     [HttpPost("bid-floors/{id:long}/cancel")]
     public async Task<ActionResult<ApiResponse<BidFloorOverview>>> CancelFloor(long id, BidFloorDecisionInput input) => Ok(await floors.CancelAsync(id, input));
 }

@@ -47,6 +47,7 @@ export const recommendation: L = {
 
 export const evaluationStatus: L = {
   DRAFT: { label: 'Đang đánh giá', tone: 'info' },
+  PENDING_APPROVAL: { label: 'Chờ duyệt quyết định', tone: 'warning' },
   DECIDED: { label: 'Đã quyết định', tone: 'success' },
   SUPERSEDED: { label: 'Đã thay thế', tone: 'neutral' },
 };

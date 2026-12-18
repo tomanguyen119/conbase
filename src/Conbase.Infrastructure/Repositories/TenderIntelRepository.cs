@@ -157,7 +157,8 @@ public sealed class TenderIntelRepository(IDbSession db) : RepositoryBase(db), I
 
     private const string EvalSql = """
         SELECT e.Id, e.TenantId, e.CompanyId, e.TenderPackageId, e.EvaluationNo, e.Status, e.Score, e.AssessedWeightPct, e.Recommendation, e.Rationale,
-               e.Conditions, e.Decision, e.DecisionNote, d.FullName AS DecidedByName, e.DecidedAt, e.CreatedAt, c.FullName AS CreatedByName, e.RowVersion
+               e.Conditions, e.Decision, e.DecisionNote, d.FullName AS DecidedByName, e.DecidedAt, e.CreatedAt, c.FullName AS CreatedByName, e.RowVersion,
+               e.WorkflowInstanceId, e.CreatedBy
         FROM tnd.BidEvaluation e LEFT JOIN core.AppUser d ON d.Id = e.DecidedBy LEFT JOIN core.AppUser c ON c.Id = e.CreatedBy
         """;
 
@@ -217,12 +218,24 @@ public sealed class TenderIntelRepository(IDbSession db) : RepositoryBase(db), I
             WHERE Id = @id AND Status = N'DRAFT' AND RowVersion = @rowVersion
             """, new { id, score, assessedPct, recommendation, rationale, conditions, rowVersion, userId }) == 1;
 
-    public async Task<bool> DecideAsync(long id, string decision, string note, byte[] rowVersion, long userId) =>
+    public async Task<bool> ProposeAsync(long id, string decision, string note, long instanceId, byte[] rowVersion, long userId) =>
         await ExecAsync("""
-            UPDATE tnd.BidEvaluation SET Status = N'DECIDED', Decision = @decision, DecisionNote = @note, DecidedBy = @userId, DecidedAt = SYSUTCDATETIME(),
+            UPDATE tnd.BidEvaluation SET Status = N'PENDING_APPROVAL', Decision = @decision, DecisionNote = @note, WorkflowInstanceId = @instanceId,
                 UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
             WHERE Id = @id AND Status = N'DRAFT' AND RowVersion = @rowVersion
-            """, new { id, decision, note, rowVersion, userId }) == 1;
+            """, new { id, decision, note, instanceId, rowVersion, userId }) == 1;
+
+    public async Task<bool> DecideAsync(long id, long instanceId, long userId) =>
+        await ExecAsync("""
+            UPDATE tnd.BidEvaluation SET Status = N'DECIDED', DecidedBy = @userId, DecidedAt = SYSUTCDATETIME(), UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+            WHERE Id = @id AND Status = N'PENDING_APPROVAL' AND WorkflowInstanceId = @instanceId
+            """, new { id, instanceId, userId }) == 1;
+
+    public async Task<bool> BackToDraftAsync(long id, long instanceId, long userId) =>
+        await ExecAsync("""
+            UPDATE tnd.BidEvaluation SET Status = N'DRAFT', Decision = NULL, DecisionNote = NULL, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+            WHERE Id = @id AND Status = N'PENDING_APPROVAL' AND WorkflowInstanceId = @instanceId
+            """, new { id, instanceId, userId }) == 1;
 
     /// <summary>Counts only – receivable amounts of the investor are never returned to the tender screen.</summary>
     public Task<TenderFactsRow> FactsAsync(long tenantId, long companyId, TiPackage p, DateOnly today) => FirstAsync<TenderFactsRow>("""

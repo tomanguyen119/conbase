@@ -9,6 +9,9 @@ namespace Conbase.Application.Workflow;
 /// <summary>
 /// Shared approval engine (Module 17): sequential steps, parallel approvers inside a step (ANY / ALL),
 /// amount thresholds, delegation, return-for-revision, rejection, SLA due dates and full history.
+/// Approvers per step: a role (in the document's company / branch / project scope), a named person, the project manager, the head of the submitter's
+/// department, the submitter's line manager (the head of their department, or above it when they head it themselves) or the head of the parent department.
+/// A step can be passed automatically when its approver already approved an earlier step of the same request (SkipIfApproved, history AUTO_APPROVE).
 /// Segregation of duties: the submitter can never approve their own document.
 /// </summary>
 public sealed class WorkflowService(
@@ -16,7 +19,7 @@ public sealed class WorkflowService(
     INotificationService notifications, IEnumerable<IWorkflowDocumentHandler> handlers)
 {
     private static readonly string[] ApprovalModes = ["ANY", "ALL"];
-    private static readonly string[] ApproverTypes = ["ROLE", "USER", "PROJECT_MANAGER", "DEPARTMENT_HEAD", "REQUESTER_MANAGER"];
+    private static readonly string[] ApproverTypes = ["ROLE", "USER", "PROJECT_MANAGER", "DEPARTMENT_HEAD", "REQUESTER_MANAGER", "PARENT_DEPARTMENT_HEAD"];
 
     // ------------------------------------------------------------ definitions
     public async Task<IReadOnlyList<DefinitionDto>> ListDefinitionsAsync()
@@ -323,13 +326,37 @@ public sealed class WorkflowService(
                 case "PROJECT_MANAGER":
                     if (instance.ProjectId is { } p && await repo.ProjectManagerAsync(me.TenantId, p) is { } pm) approvers.Add(pm);
                     break;
-                default: // DEPARTMENT_HEAD, REQUESTER_MANAGER
+                case "REQUESTER_MANAGER":
+                    if (await repo.ManagerAboveAsync(me.TenantId, instance.SubmittedBy, false) is { } manager) approvers.Add(manager);
+                    break;
+                case "PARENT_DEPARTMENT_HEAD":
+                    if (await repo.ManagerAboveAsync(me.TenantId, instance.SubmittedBy, true) is { } upper) approvers.Add(upper);
+                    break;
+                default: // DEPARTMENT_HEAD
                     if (await repo.DepartmentHeadOfUserAsync(me.TenantId, instance.SubmittedBy) is { } head) approvers.Add(head);
                     break;
             }
             approvers.Remove(instance.SubmittedBy); // segregation of duties
             if (approvers.Count == 0)
                 throw new BusinessRuleException("NO_APPROVER", $"Bước '{step.StepName}' không xác định được người phê duyệt hợp lệ.");
+
+            if (step.SkipIfApproved)
+            {
+                // who already approved this request (the delegate and the person they acted for both count)
+                var done = new HashSet<long>();
+                foreach (var t in (await repo.GetTasksAsync(instance.Id)).Where(t => t.Status == WorkflowStatus.Approved))
+                {
+                    done.Add(t.AssigneeUserId);
+                    if (t.DelegatedFromUserId is { } f) done.Add(f);
+                }
+                var passed = step.ApprovalMode == "ALL" ? approvers.All(done.Contains) : approvers.Any(done.Contains);
+                if (passed)
+                {
+                    await repo.InsertHistoryAsync(me.TenantId, instance.Id, null, WorkflowActions.AutoApprove, null,
+                        $"Bước {step.StepNo} – {step.StepName}: người duyệt đã duyệt ở bước trước.");
+                    continue;
+                }
+            }
 
             var due = step.SlaHours is { } sla ? clock.UtcNow.AddHours(sla) : (DateTime?)null;
             var notify = new List<long>();

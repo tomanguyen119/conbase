@@ -20,6 +20,22 @@ internal static class EstimateReview
         await Commercial.ApproveAsync(approver, sent.ReviewInstanceId!.Value);
         return await submitter.OkAsync(submitter.GetAsync<EstimateReviewDto>($"/api/boqs/{boqId}/review"));
     }
+
+    /// <summary>Approves any BOQ (in a dossier or not) through the ESTIMATE_VERSION workflow (V081: no direct approval) and returns it.</summary>
+    public static async Task<BoqDetail> ApproveBoqAsync(ApiClient submitter, ApiClient approver, long boqId)
+    {
+        await ApproveVersionAsync(submitter, approver, boqId);
+        return await submitter.OkAsync(submitter.GetAsync<BoqDetail>($"/api/boqs/{boqId}"));
+    }
+
+    /// <summary>Submits a cost estimate to the COST_ESTIMATE workflow (V081) and approves it as <paramref name="approver"/>.</summary>
+    public static async Task<EstimateDto> ApproveEstimateAsync(ApiClient submitter, ApiClient approver, long estimateId)
+    {
+        var sent = await submitter.OkAsync(submitter.PostAsync<EstimateDto>($"/api/estimates/{estimateId}/submit", new { note = (string?)null }));
+        Assert.Equal("PENDING_APPROVAL", sent.Status);
+        await Commercial.ApproveAsync(approver, sent.WorkflowInstanceId!.Value);
+        return await submitter.OkAsync(submitter.GetAsync<EstimateDto>($"/api/estimates/{estimateId}"));
+    }
 }
 
 /// <summary>
@@ -65,9 +81,8 @@ public class EstimateReviewTests(ConbaseFactory f)
         }));
         Assert.Equal(23_000_000m, saved.TotalAmount);
 
-        // no direct approval of a dossier version
-        var direct = await director.PostAsync<BoqDetail>($"/api/boqs/{boqId}/approve", null);
-        Assert.Equal((HttpStatusCode.UnprocessableEntity, "USE_REVIEW"), (direct.Status, direct.Error!.Code));
+        // no direct approval of a BOQ any more (V081): every approval goes through the configured workflow
+        Assert.Equal(HttpStatusCode.NotFound, (await director.PostAsync<BoqDetail>($"/api/boqs/{boqId}/approve", null)).Status);
         var state = await qs.OkAsync(qs.GetAsync<EstimateReviewDto>($"/api/boqs/{boqId}/review"));
         Assert.Equal(("DRAFT", true, "NONE", true), (state.Status, state.CanSubmit, state.Integrity, state.InDossier));
 
@@ -165,10 +180,18 @@ public class EstimateReviewTests(ConbaseFactory f)
         Assert.Equal((await qs.OkAsync(qs.GetAsync<BoqSheet>($"/api/boqs/{v2.Id}/sheet"))).ContentRevision,
             (await qs.OkAsync(qs.GetAsync<BoqSheet>($"/api/boqs/{v2.Id}/sheet"))).ContentRevision);
 
-        // a BOQ outside any dossier keeps its direct approval and cannot be submitted to the review
+        // a BOQ outside any dossier goes through the same review workflow (V081); an empty one cannot be submitted
         var plain = await qs.OkAsync(qs.PostAsync<BoqDetail>("/api/boqs", new { boqName = "BOQ ngoài hồ sơ", boqType = "CONTRACT", projectId = project.Id, currencyCode = "VND" }));
-        Assert.Equal("NOT_IN_DOSSIER", (await qs.PostAsync<EstimateReviewDto>($"/api/boqs/{plain.Id}/submit-review", new { note = (string?)null })).Error!.Code);
         Assert.False((await qs.OkAsync(qs.GetAsync<EstimateReviewDto>($"/api/boqs/{plain.Id}/review"))).InDossier);
+        Assert.Equal("BOQ_EMPTY", (await qs.PostAsync<EstimateReviewDto>($"/api/boqs/{plain.Id}/submit-review", new { note = (string?)null })).Error!.Code);
+        await qs.OkAsync(qs.PostAsync<BoqDetail>($"/api/boqs/{plain.Id}/items", new
+        {
+            itemNo = "1", itemType = "WORK", description = "Bê tông lót", uomId = m3, quantity = 2m, unitPrice = 900_000m, sortOrder = 1,
+        }));
+        var plainSent = await qs.OkAsync(qs.PostAsync<EstimateReviewDto>($"/api/boqs/{plain.Id}/submit-review", new { note = (string?)null }));
+        Assert.Equal("PENDING_APPROVAL", plainSent.Status);
+        await Commercial.ApproveAsync(director, plainSent.ReviewInstanceId!.Value);
+        Assert.Equal("APPROVED", (await qs.OkAsync(qs.GetAsync<BoqDetail>($"/api/boqs/{plain.Id}"))).Status);
 
         // the submitter gets no approval task even when also a director; another director approves
         var both = await TestData.CreateUserAsync(f, admin, "qsdir", [("QS", "PROJECT", project.Id), ("DIRECTOR", "TENANT", null)]);

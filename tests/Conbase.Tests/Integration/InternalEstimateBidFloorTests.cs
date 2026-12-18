@@ -2,6 +2,8 @@ using System.Net;
 using Conbase.Application.Estimates;
 using Conbase.Application.Sales;
 using Conbase.Application.Tenders;
+using Conbase.Application.Workflow;
+using Conbase.Shared;
 using Conbase.Tests.Infrastructure;
 using Dapper;
 using Microsoft.Data.SqlClient;
@@ -173,18 +175,26 @@ public class InternalEstimateBidFloorTests(ConbaseFactory f)
         Assert.NotNull(ov.Pending);
         Assert.Null(ov.Current);
         Assert.Equal(HttpStatusCode.Conflict, (await qs.PostAsync<BidFloorOverview>($"{url}/bid-floor", floorBody)).Status);
-        Assert.Equal(HttpStatusCode.Forbidden, (await qs.PostAsync<BidFloorOverview>($"/api/bid-floors/{ov.Pending!.Id}/approve",
+        // V081: the floor is decided in the configured approval workflow (BID_FLOOR), never by a direct endpoint
+        Assert.NotNull(ov.Pending!.WorkflowInstanceId);
+        Assert.Equal(HttpStatusCode.NotFound, (await qs.PostAsync<BidFloorOverview>($"/api/bid-floors/{ov.Pending.Id}/approve",
             new { rowVersion = ov.Pending.RowVersion })).Status);
+        Assert.DoesNotContain((await qs.OkAsync(qs.GetAsync<PagedResult<TaskListItem>>("/api/workflow/tasks?pageSize=200"))).Items,
+            t => t.InstanceId == ov.Pending.WorkflowInstanceId);
         // the database refuses a decision by the requester even if the service were bypassed
         await using (var db = new SqlConnection(f.ConnectionString))
             await Assert.ThrowsAsync<SqlException>(() => db.ExecuteAsync(
                 "UPDATE tnd.BidFloor SET Status = N'APPROVED', DecidedBy = RequestedBy, DecidedAt = SYSUTCDATETIME() WHERE Id = @id", new { id = ov.Pending.Id }));
         // the admin (who has the approve permission) asks for an exception... not before a floor is in force
         Assert.Equal("NO_FLOOR", (await admin.PostAsync<BidFloorOverview>($"{url}/bid-floor/exceptions", new { amount = 1m, basis = "x" })).Error!.Code);
-        Assert.Equal(HttpStatusCode.BadRequest, (await director.PostAsync<BidFloorOverview>($"/api/bid-floors/{ov.Pending.Id}/reject",
-            new { rowVersion = ov.Pending.RowVersion })).Status);
-        ov = await director.OkAsync(director.PostAsync<BidFloorOverview>($"/api/bid-floors/{ov.Pending.Id}/approve",
-            new { note = "Đồng ý", rowVersion = ov.Pending.RowVersion }));
+        var floorTask = (await director.OkAsync(director.GetAsync<PagedResult<TaskListItem>>("/api/workflow/tasks?pageSize=200"))).Items
+            .Single(t => t.InstanceId == ov.Pending.WorkflowInstanceId);
+        Assert.Equal(("BID_FLOOR", ov.Pending.Id, 4_700_000_000m), (floorTask.DocumentType, floorTask.DocumentId, floorTask.Amount));
+        // a rejection needs a reason
+        Assert.Equal(HttpStatusCode.BadRequest, (await director.PostAsync<InstanceDetail>($"/api/workflow/tasks/{floorTask.TaskId}/act",
+            new { action = "REJECT", comment = " " })).Status);
+        await Commercial.ApproveAsync(director, ov.Pending.WorkflowInstanceId!.Value);
+        ov = await qs.OkAsync(qs.GetAsync<BidFloorOverview>($"{url}/bid-floor"));
         Assert.Equal((4_700_000_000m, "APPROVED"), (ov.Current!.Amount, ov.Current.Status));
         Assert.Equal(4_700_000_000m, ov.LowestAllowed);
 
@@ -204,7 +214,8 @@ public class InternalEstimateBidFloorTests(ConbaseFactory f)
         ov = await qs.OkAsync(qs.PostAsync<BidFloorOverview>($"{url}/bid-floor/exceptions",
             new { amount = 4_600_000_000m, basis = "Chủ đầu tư chiến lược, gói thầu mở thị trường", scenarioId = (long?)sc.Id }));
         var exc = ov.Exceptions.Single(e => e.Status == "PENDING");
-        ov = await director.OkAsync(director.PostAsync<BidFloorOverview>($"/api/bid-floors/{exc.Id}/approve", new { rowVersion = exc.RowVersion }));
+        await Commercial.ApproveAsync(director, exc.WorkflowInstanceId!.Value);
+        ov = await qs.OkAsync(qs.GetAsync<BidFloorOverview>($"{url}/bid-floor"));
         Assert.Equal(4_600_000_000m, ov.LowestAllowed);
         pricing = await qs.OkAsync(qs.GetAsync<TenderPricingDto>($"{url}/pricing"));
         var flagged = pricing.Scenarios.Single(s => s.Id == sc.Id);
@@ -215,16 +226,34 @@ public class InternalEstimateBidFloorTests(ConbaseFactory f)
         var rev = Assert.Single(proposed.Revisions);
         Assert.Equal((4_609_440_000m, 3m), (rev.BidPrice, rev.DiscountPct));
 
+        // an exception still waiting when a new floor is approved is withdrawn together with its approval
+        ov = await qs.OkAsync(qs.PostAsync<BidFloorOverview>($"{url}/bid-floor/exceptions",
+            new { amount = 4_550_000_000m, basis = "Đề nghị theo giá sàn cũ", scenarioId = (long?)sc.Id }));
+        var oldExc = ov.Exceptions.Single(e => e.Status == "PENDING");
+
         // a new approved floor supersedes the old one and its exceptions; the requester can never approve own request
         ov = await admin.OkAsync(admin.PostAsync<BidFloorOverview>($"{url}/bid-floor", floorBody with { amount = 4_500_000_000m }));
         var pend = ov.Pending!;
         Assert.Equal(HttpStatusCode.Forbidden, (await qs.PostAsync<BidFloorOverview>($"/api/bid-floors/{pend.Id}/cancel", new { rowVersion = pend.RowVersion })).Status);
-        Assert.Equal("SELF_APPROVAL", (await admin.PostAsync<BidFloorOverview>($"/api/bid-floors/{pend.Id}/approve", new { rowVersion = pend.RowVersion })).Error!.Code);
-        ov = await director.OkAsync(director.PostAsync<BidFloorOverview>($"/api/bid-floors/{pend.Id}/approve", new { rowVersion = pend.RowVersion }));
+        Assert.DoesNotContain((await admin.OkAsync(admin.GetAsync<PagedResult<TaskListItem>>("/api/workflow/tasks?pageSize=200"))).Items,
+            t => t.InstanceId == pend.WorkflowInstanceId);
+        await Commercial.ApproveAsync(director, pend.WorkflowInstanceId!.Value);
+        ov = await admin.OkAsync(admin.GetAsync<BidFloorOverview>($"{url}/bid-floor"));
         Assert.Equal(4_500_000_000m, ov.Current!.Amount);
         Assert.Empty(ov.Exceptions);
         Assert.Contains(ov.History, h => h.Kind == "FLOOR" && h.Status == "SUPERSEDED");
         Assert.Contains(ov.History, h => h.Kind == "EXCEPTION" && h.Status == "SUPERSEDED");
+        Assert.Contains(ov.History, h => h.Id == oldExc.Id && h.Status == "CANCELLED");
+        var oldInstance = await qs.OkAsync(qs.GetAsync<InstanceDetail>($"/api/workflow/instances/{oldExc.WorkflowInstanceId}"));
+        Assert.Equal("CANCELLED", oldInstance.Status);
+        Assert.DoesNotContain((await director.OkAsync(director.GetAsync<PagedResult<TaskListItem>>("/api/workflow/tasks?pageSize=200"))).Items,
+            t => t.InstanceId == oldExc.WorkflowInstanceId);
+
+        // a floor request can be withdrawn by its requester: the workflow is cancelled and the request with it
+        ov = await qs.OkAsync(qs.PostAsync<BidFloorOverview>($"{url}/bid-floor", floorBody with { amount = 4_400_000_000m }));
+        ov = await qs.OkAsync(qs.PostAsync<BidFloorOverview>($"/api/bid-floors/{ov.Pending!.Id}/cancel", new { note = "Lập lại" }));
+        Assert.Null(ov.Pending);
+        Assert.Equal(4_500_000_000m, ov.Current!.Amount);
 
         // floors are price data: hidden from roles without pricing view
         var viewer = await f.LoginAsync((await TestData.CreateUserAsync(f, admin, "vwf", [("VIEWER", "COMPANY", null)])).UserName, TestData.Password);

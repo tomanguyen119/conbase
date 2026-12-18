@@ -162,7 +162,7 @@ public sealed class InternalEstimateController(InternalEstimateService svc) : Ap
     public async Task<ActionResult<ApiResponse<TargetCostResult>>> TargetCost(long id, TargetCostInput input) => Ok(await svc.SetTargetCostAsync(id, input));
 }
 
-/// <summary>Review of estimate dossier versions (V080): state with the approval fingerprint check, submission to the ESTIMATE_VERSION workflow, QS review.</summary>
+/// <summary>Review of BOQs – dossier versions and BOQs outside a dossier (V080/V081): state with the approval fingerprint check, submission to the ESTIMATE_VERSION workflow, QS review.</summary>
 [Route("api/boqs/{id:long}")]
 public sealed class EstimateReviewController(EstimateReviewService svc, EstimateQsService qs) : ApiControllerBase
 {

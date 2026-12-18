@@ -7,6 +7,7 @@ using Conbase.Application.Documents;
 using Conbase.Application.Estimates;
 using Conbase.Application.Sales;
 using Conbase.Application.Tenders;
+using Conbase.Application.Workflow;
 using Conbase.Infrastructure.Jobs;
 using Conbase.Shared;
 using Conbase.Tests.Infrastructure;
@@ -286,13 +287,20 @@ public class TenderIntelligenceTests(ConbaseFactory f)
         Assert.StartsWith("Tiêu chí loại trừ", knocked.Reasons[0]);
         scored = await sales.OkAsync(sales.PutAsync<BidEvaluationDto>($"/api/bid-evaluations/{e.Id}", Scores(knocked, 4)));
 
-        // the evaluator cannot decide; the director must give a reason
-        Assert.Equal(HttpStatusCode.Forbidden, (await sales.PostAsync<BidEvaluationDto>($"/api/bid-evaluations/{e.Id}/decide",
-            new { decision = "BID", note = "Dự thầu", rowVersion = scored.RowVersion })).Status);
-        Assert.Equal(HttpStatusCode.BadRequest, (await director.PostAsync<BidEvaluationDto>($"/api/bid-evaluations/{e.Id}/decide",
+        // V081: the evaluator proposes the decision (with a reason) to the BID_DECISION approval workflow; the approver decides there
+        Assert.Equal(HttpStatusCode.BadRequest, (await sales.PostAsync<BidEvaluationDto>($"/api/bid-evaluations/{e.Id}/decide",
             new { decision = "BID", rowVersion = scored.RowVersion })).Status);
-        var decided = await director.OkAsync(director.PostAsync<BidEvaluationDto>($"/api/bid-evaluations/{e.Id}/decide",
+        var proposed = await sales.OkAsync(sales.PostAsync<BidEvaluationDto>($"/api/bid-evaluations/{e.Id}/decide",
             new { decision = "BID", note = "Đủ năng lực, biên lợi nhuận chấp nhận được", rowVersion = scored.RowVersion }));
+        Assert.Equal(("PENDING_APPROVAL", "BID"), (proposed.Status, proposed.Decision));
+        Assert.Null(proposed.DecidedByName);
+        Assert.Equal("INVALID_STATUS", (await sales.PutAsync<BidEvaluationDto>($"/api/bid-evaluations/{e.Id}", Scores(proposed, 3))).Error!.Code);
+        // no second open assessment while one waits for approval; the proposer has no approval task
+        Assert.Equal(HttpStatusCode.Conflict, (await sales.PostAsync<BidEvaluationDto>(url, null)).Status);
+        Assert.DoesNotContain((await sales.OkAsync(sales.GetAsync<PagedResult<TaskListItem>>("/api/workflow/tasks?pageSize=200"))).Items,
+            t => t.InstanceId == proposed.WorkflowInstanceId);
+        await Commercial.ApproveAsync(director, proposed.WorkflowInstanceId!.Value);
+        var decided = (await sales.OkAsync(sales.GetAsync<List<BidEvaluationDto>>(url))).Single(x => x.Id == e.Id);
         Assert.Equal(("DECIDED", "BID"), (decided.Status, decided.Decision));
         Assert.NotNull(decided.DecidedByName);
         Assert.Equal("INVALID_STATUS", (await sales.PutAsync<BidEvaluationDto>($"/api/bid-evaluations/{e.Id}", Scores(decided, 3))).Error!.Code);
@@ -406,7 +414,7 @@ public class TenderIntelligenceTests(ConbaseFactory f)
         {
             itemNo = "1", itemType = "WORK", description = "Bê tông móng", uomId = m3.Id, quantity = 100m, unitPrice = 2_000_000m, sortOrder = 1,
         }));
-        boq = await director.OkAsync(director.PostAsync<BoqDetail>($"/api/boqs/{boq.Id}/approve", null));
+        boq = await EstimateReview.ApproveBoqAsync(admin, director, boq.Id);
         var est = await admin.OkAsync(admin.PostAsync<EstimateDto>("/api/estimates", new { boqId = boq.Id, estimateType = "TENDER", overheadPct = 0m, profitPct = 0m, vatPct = 8m }));
         var fromEst = await qs.OkAsync(qs.PostAsync<PricingScenarioDto>($"{url}/pricing-scenarios", body with
         {

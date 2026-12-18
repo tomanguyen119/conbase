@@ -31,7 +31,8 @@ public sealed record BoqItemDto(long Id, long? ParentItemId, string ItemNo, stri
 public sealed record EstimateDto(long Id, string EstimateNo, string EstimateType, long? ProjectId, long? TenderPackageId, long BoqId, string BoqNo, int VersionNo,
     decimal DirectCost, decimal OverheadPct, decimal ProfitPct, decimal VatPct, decimal OverheadAmount, decimal ProfitAmount, decimal VatAmount,
     decimal TotalAmount, DateTime? ApprovedAt, string Status, long? CreatedBy, string? CreatedByName, DateTime CreatedAt, string? BoqStatus = null,
-    int? BoqContentRevision = null, bool IsStale = false, long? CalcTemplateId = null, string? CalcTemplateName = null, bool CalcTemplateIsCompat = true);
+    int? BoqContentRevision = null, bool IsStale = false, long? CalcTemplateId = null, string? CalcTemplateName = null, bool CalcTemplateIsCompat = true,
+    long? WorkflowInstanceId = null);
 
 public sealed record BoqDetail(long Id, string BoqNo, string BoqName, string BoqType, long? ProjectId, string? ProjectCode, string? ProjectName,
     long? TenderPackageId, string? PackageCode, string? PackageName, long? SourceBoqId, int VersionNo, string CurrencyCode, decimal TotalAmount, bool IsLocked,
@@ -83,7 +84,8 @@ public sealed class BoqItemLookups
     public Dictionary<long, long?> Parents { get; init; } = [];
 }
 public sealed record MaterialUom(long BaseUomId, string Status);
-public sealed record EstimateRow(long Id, long BoqId, string Status, long? CreatedBy);
+public sealed record EstimateRow(long Id, long BoqId, string Status, long? CreatedBy, string EstimateNo, decimal TotalAmount, long? ProjectId,
+    long? WorkflowInstanceId);
 
 public interface IEstimateRepository
 {
@@ -129,7 +131,10 @@ public interface IEstimateRepository
     Task<long> InsertEstimateAsync(long tenantId, long companyId, string estimateNo, BoqHead boq, EstimateInput input, decimal total, long userId);
     Task<EstimateRow?> GetEstimateAsync(long tenantId, long companyId, long id);
     Task<EstimateDto?> GetEstimateDtoAsync(long tenantId, long id);
-    Task SetEstimateStatusAsync(long id, string status, long userId);
+    /// <summary>DRAFT → PENDING_APPROVAL with its workflow request.</summary>
+    Task<bool> SubmitEstimateAsync(long id, long instanceId, long userId);
+    /// <summary>PENDING_APPROVAL of workflow <paramref name="instanceId"/> → APPROVED (approval time set) / REJECTED / DRAFT.</summary>
+    Task<bool> DecideEstimateAsync(long id, long instanceId, string status, long userId);
 }
 
 /// <summary>
@@ -137,7 +142,7 @@ public interface IEstimateRepository
 /// Project BOQs follow the project data scope; tender BOQs require tender access as well.
 /// </summary>
 public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit,
-    INumberingService numbering, IClock clock, ICalcTemplateRepository calc, IEstimateSnapshotRepository snapshots)
+    INumberingService numbering, ICalcTemplateRepository calc, IEstimateSnapshotRepository snapshots)
 {
     /// <summary>CONSTRUCTION (V066): the construction BOQ of a project (lines by WBS), separate from the commercial (contract) BOQ.
     /// DESIGN, INVESTMENT, SETTLEMENT (V075) exist only inside an estimate dossier.</summary>
@@ -278,25 +283,6 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
             await repo.DeleteItemAsync(itemId);
             await repo.RecalculateAsync(boqId);
             await audit.WriteAsync("REMOVE_ITEM", "est.Boq", boqId, item, null);
-        });
-        return (await repo.GetAsync(me.TenantId, me.CompanyId, boqId))!;
-    }
-
-    /// <summary>Approval needs est.estimate.approve and a different person from the BOQ author. A version of an estimate dossier is approved only through
-    /// the review workflow (V080, <see cref="EstimateReviewService"/>).</summary>
-    public async Task<BoqDetail> ApproveAsync(long boqId)
-    {
-        var head = await AccessAsync(boqId, Permissions.Estimate.Approve);
-        if (head.EstimateFileId is not null)
-            throw new BusinessRuleException("USE_REVIEW", "Phiên bản trong hồ sơ dự toán được duyệt qua quy trình phê duyệt – hãy dùng \"Trình duyệt\".");
-        if (head.Status != BoqStatus.Draft) throw new BusinessRuleException("INVALID_STATUS", "Chỉ duyệt BOQ ở trạng thái Nháp.");
-        if (head.CreatedBy == me.UserId) throw new ForbiddenException("Người lập BOQ không được tự phê duyệt.");
-        var detail = (await repo.GetAsync(me.TenantId, me.CompanyId, boqId))!;
-        if (detail.Items.All(i => i.ItemType == "SECTION")) throw new BusinessRuleException("BOQ_EMPTY", "BOQ chưa có dòng khối lượng.");
-        await db.InTransactionAsync(async () =>
-        {
-            await repo.SetStatusAsync(boqId, BoqStatus.Approved, null, me.UserId);
-            await audit.WriteAsync("APPROVE", "est.Boq", boqId, new { head.Status }, new { Status = BoqStatus.Approved, head.TotalAmount });
         });
         return (await repo.GetAsync(me.TenantId, me.CompanyId, boqId))!;
     }
@@ -674,29 +660,31 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
         catch (System.Text.Json.JsonException) { return []; }
     }
 
-    /// <summary>Approve / reject an estimate. Approval (R1) needs the BOQ approved or locked and unchanged since the estimate was calculated.</summary>
-    public async Task<EstimateDto> DecideEstimateAsync(long id, bool approve)
+    /// <summary>The estimate for <paramref name="permission"/>: the permission, the company and the project scope / tender access of its BOQ.</summary>
+    public async Task<EstimateRow> EstimateForAsync(long id, string permission)
     {
-        await authz.EnsurePermissionAsync(Permissions.Estimate.Approve);
+        await authz.EnsurePermissionAsync(permission);
         var e = await repo.GetEstimateAsync(me.TenantId, me.CompanyId, id) ?? throw new NotFoundException("Dự toán", id);
-        _ = await AccessAsync(e.BoqId, Permissions.Estimate.BoqView);
-        if (e.Status != "DRAFT") throw new BusinessRuleException("INVALID_STATUS", "Dự toán đã được xử lý.");
-        if (e.CreatedBy == me.UserId) throw new ForbiddenException("Người lập dự toán không được tự phê duyệt.");
-        if (approve)
-        {
-            var dto = (await repo.GetEstimateDtoAsync(me.TenantId, id))!;
-            if (dto.IsStale)
-                throw new BusinessRuleException("ESTIMATE_STALE", "BOQ đã thay đổi sau khi lập dự toán này – số liệu không còn khớp. Hãy lập lại dự toán trên BOQ hiện tại.");
-            if (dto.BoqStatus is not (BoqStatus.Approved or BoqStatus.Locked))
-                throw new BusinessRuleException("BOQ_NOT_APPROVED", "BOQ chưa được duyệt – duyệt BOQ trước khi duyệt dự toán.");
-        }
-        var status = approve ? "APPROVED" : "REJECTED";
-        await db.InTransactionAsync(async () =>
-        {
-            await repo.SetEstimateStatusAsync(id, status, me.UserId);
-            await audit.WriteAsync(approve ? "APPROVE" : "REJECT", "est.Estimate", id, new { e.Status }, new { Status = status, at = clock.UtcNow });
-        });
-        return (await repo.GetEstimateDtoAsync(me.TenantId, id))!;
+        try { _ = await AccessAsync(e.BoqId, Permissions.Estimate.BoqView); }
+        catch (NotFoundException) { throw new NotFoundException("Dự toán", id); }
+        return e;
+    }
+
+    /// <summary>One estimate (est.boq.view and access to its BOQ) – used by the approval inbox to show the document.</summary>
+    public async Task<EstimateDto> GetEstimateDtoAsync(long id)
+    {
+        var e = await EstimateForAsync(id, Permissions.Estimate.BoqView);
+        return (await repo.GetEstimateDtoAsync(me.TenantId, e.Id))!;
+    }
+
+    /// <summary>R1: an estimate goes to approval – and is approved – only on an approved or locked BOQ that has not changed since it was calculated.</summary>
+    public async Task EnsureApprovableAsync(long id)
+    {
+        var dto = await repo.GetEstimateDtoAsync(me.TenantId, id) ?? throw new NotFoundException("Dự toán", id);
+        if (dto.IsStale)
+            throw new BusinessRuleException("ESTIMATE_STALE", "BOQ đã thay đổi sau khi lập dự toán này – số liệu không còn khớp. Hãy lập lại dự toán trên BOQ hiện tại.");
+        if (dto.BoqStatus is not (BoqStatus.Approved or BoqStatus.Locked))
+            throw new BusinessRuleException("BOQ_NOT_APPROVED", "BOQ chưa được duyệt – duyệt BOQ trước khi duyệt dự toán.");
     }
 
     // ------------------------------------------------------------ helpers

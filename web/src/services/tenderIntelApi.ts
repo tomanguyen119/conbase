@@ -33,6 +33,7 @@ export const tenderIntelApi = {
   score: (id: number, scores: { criterionId: number; score: number | null; note: string | null }[], rowVersion: string) =>
     http.put<BidEvaluationDto>(`/api/bid-evaluations/${id}`, { scores, rowVersion }),
   refreshFacts: (id: number) => http.post<BidEvaluationDto>(`/api/bid-evaluations/${id}/refresh-facts`, null),
+  /** V081: proposes the decision to the BID_DECISION approval workflow (decided in the approval inbox). */
   decide: (id: number, decision: 'BID' | 'NO_BID', note: string, rowVersion: string) => http.post<BidEvaluationDto>(`/api/bid-evaluations/${id}/decide`, { decision, note, rowVersion }),
 
   pricing: (tenderId: number) => http.get<TenderPricingDto>(`/api/tenders/${tenderId}/pricing`),
@@ -45,8 +46,6 @@ export const tenderIntelApi = {
   bidFloor: (tenderId: number) => http.get<BidFloorOverview>(`/api/tenders/${tenderId}/bid-floor`),
   requestFloor: (tenderId: number, i: BidFloorInput) => http.post<BidFloorOverview>(`/api/tenders/${tenderId}/bid-floor`, i),
   requestFloorException: (tenderId: number, i: BidFloorInput) => http.post<BidFloorOverview>(`/api/tenders/${tenderId}/bid-floor/exceptions`, i),
-  approveFloor: (id: number, note: string | null, rowVersion: string) => http.post<BidFloorOverview>(`/api/bid-floors/${id}/approve`, { note, rowVersion }),
-  rejectFloor: (id: number, note: string, rowVersion: string) => http.post<BidFloorOverview>(`/api/bid-floors/${id}/reject`, { note, rowVersion }),
   cancelFloor: (id: number, rowVersion: string) => http.post<BidFloorOverview>(`/api/bid-floors/${id}/cancel`, { note: null, rowVersion }),
 
   boqAnalysis: (boqId: number) => http.get<BoqAnalysisDto>(`/api/boqs/${boqId}/analysis`),

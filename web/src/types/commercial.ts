@@ -209,6 +209,8 @@ export interface EstimateDto {
   boqStatus?: string | null; boqContentRevision?: number | null; isStale?: boolean;
   /** V077: the cost summary template used (null + compat = the former fixed formula). */
   calcTemplateId?: number | null; calcTemplateName?: string | null; calcTemplateIsCompat?: boolean;
+  /** V081: the COST_ESTIMATE approval request, once submitted. */
+  workflowInstanceId?: number | null;
 }
 export interface BoqDetail {
   id: number; boqNo: string; boqName: string; boqType: string; projectId: number | null; projectCode: string | null; projectName: string | null; tenderPackageId: number | null;

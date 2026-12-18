@@ -123,7 +123,6 @@ export const boqApi = {
   addItem: (id: number, i: BoqItemInput) => http.post<BoqDetail>(`/api/boqs/${id}/items`, i),
   updateItem: (id: number, itemId: number, i: BoqItemInput) => http.put<BoqDetail>(`/api/boqs/${id}/items/${itemId}`, i),
   removeItem: (id: number, itemId: number) => http.del<BoqDetail>(`/api/boqs/${id}/items/${itemId}`),
-  approve: (id: number) => http.post<BoqDetail>(`/api/boqs/${id}/approve`),
   lock: (id: number) => http.post<BoqDetail>(`/api/boqs/${id}/lock`),
   newVersion: (id: number, boqType: string | null) => http.post<BoqDetail>(`/api/boqs/${id}/versions`, { boqType }),
   costCodes: () => http.get<CostCodeDto[]>('/api/boqs/cost-codes'),
@@ -150,8 +149,9 @@ export const estimateApi = {
   create: (i: EstimateCalcInput) => http.post<EstimateDto>('/api/estimates', i),
   costLines: (id: number) => http.get<EstimateCostSummary>(`/api/estimates/${id}/cost-lines`),
   compare: (id: number, otherId: number) => http.get<EstimateCompareResult>(`/api/estimates/${id}/compare/${otherId}`),
-  approve: (id: number) => http.post<EstimateDto>(`/api/estimates/${id}/approve`),
-  reject: (id: number) => http.post<EstimateDto>(`/api/estimates/${id}/reject`),
+  get: (id: number) => http.get<EstimateDto>(`/api/estimates/${id}`),
+  /** V081: submits the estimate to the COST_ESTIMATE approval workflow (decided in the approval inbox). */
+  submit: (id: number, note: string | null) => http.post<EstimateDto>(`/api/estimates/${id}/submit`, { note }),
   report: (id: number) => http.get<EstimateReport>(`/api/estimates/${id}/report`),
   resources: (id: number, p: { type?: ResourceType; groupBy?: 'all' | 'section'; uom?: 'base' }) =>
     http.get<ResourceSummary>(`/api/estimates/${id}/resources`, p),

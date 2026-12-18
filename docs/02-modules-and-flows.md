@@ -197,7 +197,7 @@ flowchart LR
 2. Kỳ kế toán: “Tạo 12 kỳ” cho một năm → khóa sổ lần lượt theo tháng (không bỏ qua kỳ trước) → khi cần điều chỉnh, người có `core.period.reopen` mở lại kỳ khóa gần nhất kèm lý do (nhật ký `REOPEN_PERIOD`). Mọi chứng từ tài chính có ngày trong kỳ khóa bị từ chối `PERIOD_CLOSED`.
 
 ### Quy trình phê duyệt
-1. Thiết kế quy trình theo loại chứng từ + phạm vi (công ty/chi nhánh/dự án) + khoảng giá trị + ưu tiên; mỗi bước: người duyệt (vai trò, người cụ thể, quản lý dự án, trưởng phòng, quản lý trực tiếp), ANY/ALL, ngưỡng giá trị của bước, SLA, vai trò leo thang.
+1. Thiết kế quy trình theo loại chứng từ + phạm vi (công ty/chi nhánh/dự án) + khoảng giá trị + ưu tiên; mỗi bước: người duyệt (vai trò, người cụ thể, quản lý dự án, trưởng phòng, quản lý trực tiếp của người trình, V081 trưởng đơn vị cấp trên – đi ngược cây phòng ban), ANY/ALL, V081 *tự bỏ qua nếu người duyệt đã duyệt ở bước trước* (lịch sử `AUTO_APPROVE`), ngưỡng giá trị của bước, SLA, vai trò leo thang.
 2. Lưu = phiên bản mới; chứng từ đang duyệt giữ phiên bản cũ. Tắt quy trình không ảnh hưởng chứng từ đang duyệt.
 3. Quá SLA: nhắc người duyệt (tối đa 3 lần, cách ≥ 4 giờ); quá 2 lần SLA: báo một lần cho vai trò leo thang (lịch sử `ESCALATE`), không tự duyệt.
 4. Ủy quyền: trong thời gian ủy quyền (theo loại chứng từ hoặc tất cả), bước duyệt **mới** của người ủy quyền giao cho người nhận (`DelegatedFromUserId`); nếu người nhận chính là người trình thì vẫn giao cho người ủy quyền.

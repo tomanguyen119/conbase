@@ -157,8 +157,10 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 | POST | `/api/boqs/cost-codes/{codeId}/active` `{isActive}` – ngừng dùng cả nhánh / dùng lại một mã (422 `PARENT_INACTIVE` khi mã cha đang ngừng); trả cả danh sách | `est.boq.manage` |
 | DELETE | `/api/boqs/cost-codes/{codeId}` – xóa mềm; 422 `COST_CODE_HAS_CHILDREN`, `COST_CODE_IN_USE` (thông báo nêu nơi dùng, đếm theo mọi khóa ngoại trỏ tới mã) | `est.boq.manage` |
 | POST | `/api/boqs/cost-codes/defaults` – nạp 11 nhóm CBS mặc định còn thiếu, không ghi đè; trả `{added, skipped, items}` | `est.boq.manage` |
-| POST | `/api/boqs/{id}/approve` | `est.estimate.approve` |
-| POST | `/api/estimates`, `/{id}/approve`, `/{id}/reject` | `est.estimate.manage` / `est.estimate.approve` |
+| ~~POST~~ | V081: **bỏ** `/api/boqs/{id}/approve` (404). BOQ độc lập trình duyệt qua `GET /api/boqs/{id}/review` + `POST /api/boqs/{id}/submit-review` (loại chứng từ `ESTIMATE_VERSION`), duyệt trong hộp phê duyệt nhiều bước | — |
+| POST | `/api/estimates` | `est.estimate.manage` |
+| GET | V081 `/api/estimates/{id}` | `est.boq.view` (+ phạm vi dự án) |
+| POST | V081 `/api/estimates/{id}/submit` `{note}` – trình duyệt dự toán (loại `COST_ESTIMATE`) theo quy trình nhiều bước; 422 `BOQ_NOT_APPROVED`, `ESTIMATE_STALE`, `NO_APPROVER`. Bỏ `/{id}/approve`, `/{id}/reject` (404): duyệt / từ chối / trả lại trong hộp phê duyệt; người lập không tự duyệt | `est.estimate.manage` |
 
 ## Mua hàng – `/api/purchase-requests`, `/api/purchase-orders`
 | Method | Đường dẫn | Quyền (+ phạm vi dự án) |
@@ -801,7 +803,7 @@ Quy tắc đồng bộ: phòng ban khớp theo `ref` (phòng ban cùng mã chưa
 | GET/POST | `/tenders/{id}/bid-evaluations` | view / `tnd.bid.evaluate` | Tạo lượt mới (409 nếu còn lượt nháp) |
 | PUT | `/bid-evaluations/{id}` | `tnd.bid.evaluate` | `{scores:[{criterionId, score 0–5, note}], rowVersion}` |
 | POST | `/bid-evaluations/{id}/refresh-facts` | `tnd.bid.evaluate` | Cập nhật dữ kiện hệ thống |
-| POST | `/bid-evaluations/{id}/decide` | `tnd.bid.approve` | `{decision: BID/NO_BID, note, rowVersion}` |
+| POST | `/bid-evaluations/{id}/decide` | `tnd.bid.evaluate` | V081: **đề xuất** `{decision: BID/NO_BID, note (bắt buộc), rowVersion}` → trạng thái `PENDING_APPROVAL`, trình quy trình `BID_DECISION`; duyệt → `DECIDED`, từ chối/trả lại/hủy → `DRAFT`. Đang chờ duyệt thì không sửa điểm (422 `INVALID_STATUS`) |
 | GET | `/tenders/{id}/pricing` | `tnd.pricing.view` | Dự toán của gói, kịch bản, giá đối thủ đã ghi nhận |
 | POST | `/tenders/{id}/pricing-scenarios` | `tnd.pricing.manage` | `{scenarioName, scenarioType, estimateId, lines, companyOverheadPct, contingencyPct, insurancePct, profitPct, vatPct, note}` |
 | PUT | `/pricing-scenarios/{id}` | `tnd.pricing.manage` | Cần `rowVersion` |

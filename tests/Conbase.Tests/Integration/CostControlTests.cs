@@ -84,7 +84,7 @@ public class CostControlTests(ConbaseFactory f)
             await cn.ExecuteAsync("""
                 UPDATE est.BoqItem SET WbsItemId = CASE ItemNo WHEN N'A.1' THEN @foundation ELSE @frame END WHERE BoqId = @boq AND ItemNo IN (N'A.1', N'A.2')
                 """, new { foundation = foundation.Id, frame = frame.Id, boq = boq.Id });
-        boq = await director.OkAsync(director.PostAsync<BoqDetail>($"/api/boqs/{boq.Id}/approve", null));
+        boq = await EstimateReview.ApproveBoqAsync(admin, director, boq.Id);
         var est = await admin.OkAsync(admin.PostAsync<EstimateDto>("/api/estimates", new { boqId = boq.Id, estimateType = "BUDGET", overheadPct = 5m, profitPct = 5m, vatPct = 8m }));
 
         var budget = await accountant.OkAsync(accountant.PostAsync<BudgetDetail>($"/api/projects/{project.Id}/budgets", null));
@@ -92,7 +92,7 @@ public class CostControlTests(ConbaseFactory f)
         Assert.Empty(await accountant.OkAsync(accountant.GetAsync<List<BudgetEstimateOption>>($"/api/projects/{project.Id}/budget-estimates")));
         Assert.Equal("ESTIMATE_NOT_APPROVED", (await accountant.PostAsync<BudgetDetail>($"/api/budgets/{budget.Id}/from-estimate",
             new { estimateId = est.Id, defaultCostCodeId = other.Id, rowVersion = budget.RowVersion })).Error!.Code);
-        await director.OkAsync(director.PostAsync<EstimateDto>($"/api/estimates/{est.Id}/approve", null));
+        await EstimateReview.ApproveEstimateAsync(admin, director, est.Id);
         Assert.Equal(est.Id, (await accountant.OkAsync(accountant.GetAsync<List<BudgetEstimateOption>>($"/api/projects/{project.Id}/budget-estimates"))).Single().Id);
         // the site engineer does not manage budgets
         Assert.Equal(HttpStatusCode.Forbidden, (await eng.PostAsync<BudgetDetail>($"/api/budgets/{budget.Id}/from-estimate",

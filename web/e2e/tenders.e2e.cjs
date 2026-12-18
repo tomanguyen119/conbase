@@ -263,15 +263,21 @@ const BOQ_CSV = [
   assert(evals[0].score === 80 && evals[0].recommendation === 'CONDITIONAL_BID' && evals[0].reasons.length > 0 && evals[0].conditions.length > 0 && evals[0].decision === null,
     `scored 80 with a mandatory requirement not met → CONDITIONAL_BID with reasons and conditions, not decided by the system (got ${evals[0].score} ${evals[0].recommendation})`);
   await shot(page, 's4-04-bid-evaluation', true);
-  await page.getByRole('button', { name: 'Quyết định dự thầu' }).click();
+  await page.getByRole('button', { name: 'Trình duyệt: dự thầu' }).click();
   dlg = page.getByRole('dialog');
   await dlg.getByRole('textbox').fill('Dự thầu, liên danh để đáp ứng kinh nghiệm hợp đồng tương tự');
-  await dlg.getByRole('button', { name: 'Ghi quyết định' }).click();
-  await toastText(page, 'Đã ghi quyết định');
+  await dlg.getByRole('button', { name: 'Trình duyệt' }).click();
+  await toastText(page, 'Đã trình duyệt quyết định');
+  await page.getByText('đang chờ duyệt theo quy trình', { exact: false }).waitFor();
+  evals = await api(token, 'GET', `/api/tenders/${tender.id}/bid-evaluations`);
+  assert(evals[0].status === 'PENDING_APPROVAL' && evals[0].decision === 'BID' && evals[0].workflowInstanceId && !evals[0].decidedByName, 'decision proposed to the BID_DECISION workflow');
+  await approve(dir, evals[0].workflowInstanceId);
+  await page.reload();
+  await page.getByRole('tab', { name: 'Bid / No-Bid' }).click();
   await page.getByText('Quyết định:', { exact: false }).waitFor();
   evals = await api(token, 'GET', `/api/tenders/${tender.id}/bid-evaluations`);
-  assert(evals[0].status === 'DECIDED' && evals[0].decision === 'BID' && evals[0].decidedByName, 'decision recorded by a person');
-  step(`Bid/No-Bid: ${ev.scores.length} criteria scored 4/5 → 80 điểm but "Dự thầu có điều kiện" because a mandatory requirement is not met (reasons + condition shown) → decision recorded by the admin with a reason`);
+  assert(evals[0].status === 'DECIDED' && evals[0].decision === 'BID' && evals[0].decidedByName, 'decision approved by another person in the workflow');
+  step(`Bid/No-Bid: ${ev.scores.length} criteria scored 4/5 → 80 điểm but "Dự thầu có điều kiện" because a mandatory requirement is not met (reasons + condition shown) → decision proposed with a reason and approved by the director in the BID_DECISION workflow`);
 
   // ---- 4. BOQ import – "BOQ thiếu đơn vị" (UI) ------------------------------------------------------------------------------------
   const boq = await api(token, 'POST', '/api/boqs', { boqName: 'BOQ mời thầu', boqType: 'TENDER', tenderPackageId: tender.id, currencyCode: 'VND' });
@@ -300,9 +306,12 @@ const BOQ_CSV = [
   await shot(page, 's4-06-boq-check', true);
   step('BOQ CSV: row without unit shown with the issue and NOT auto-filled; imported only after "TAN" was chosen; unknown unit "hộp" skipped; check flags the missing price');
 
-  boqNow = await api(dir, 'POST', `/api/boqs/${boq.id}/approve`);
+  await approve(dir, (await api(token, 'POST', `/api/boqs/${boq.id}/submit-review`, { note: null })).reviewInstanceId);
+
+  boqNow = await api(token, 'GET', `/api/boqs/${boq.id}`);
   let est = await api(token, 'POST', '/api/estimates', { boqId: boq.id, estimateType: 'TENDER', overheadPct: 0, profitPct: 0, vatPct: 8 });
-  est = await api(dir, 'POST', `/api/estimates/${est.id}/approve`);
+  await approve(dir, (await api(token, 'POST', `/api/estimates/${est.id}/submit`, { note: null })).workflowInstanceId);
+  est = await api(token, 'GET', `/api/estimates/${est.id}`);
   assert(est.status === 'APPROVED', 'estimate approved by the director');
 
   // ---- 5. Pricing scenario + propose (UI) -----------------------------------------------------------------------------------------

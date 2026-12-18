@@ -610,7 +610,7 @@ DROP nằm trong cùng một batch, trong transaction. Chưa triển khai produc
   - Trình giá theo kịch bản dùng chiết khấu của kịch bản. Gửi kèm chiết khấu khác → 400.
 - **Giá sàn nội bộ** (giá gồm VAT, như giá trình duyệt):
   - Đề xuất: người có `tnd.pricing.manage` đề xuất giá sàn, kèm căn cứ và kịch bản tham chiếu (nếu có).
-  - Duyệt: người khác có `tnd.bidfloor.approve` duyệt hoặc từ chối. Từ chối phải có lý do.
+  - Duyệt: từ V081 qua **quy trình phê duyệt nhiều bước** (loại chứng từ `BID_FLOOR`, xem §18); người đề xuất không nhận việc duyệt của chính mình. Từ chối / trả lại phải có ý kiến. (V079: một cấp bởi người có `tnd.bidfloor.approve` – nay quyền này không còn dùng.)
   - Bốn mắt (four-eyes), kiểm ở ba nơi:
     - service → 422 `SELF_APPROVAL`;
     - câu `UPDATE` của repository;
@@ -629,7 +629,7 @@ DROP nằm trong cùng một batch, trong transaction. Chưa triển khai produc
 - **API**:
   - Dự toán: `GET /api/estimate-files/{id}/contract-sources`, `POST /api/estimate-files/{id}/variants` (thêm `fromContractBoqId`),
     `GET /api/boqs/{id}/contract-margin`, `PUT /api/boqs/{id}/target-cost`.
-  - Giá sàn: `GET|POST /api/tenders/{id}/bid-floor`, `POST /api/tenders/{id}/bid-floor/exceptions`, `POST /api/bid-floors/{id}/approve|reject|cancel`.
+  - Giá sàn: `GET|POST /api/tenders/{id}/bid-floor`, `POST /api/tenders/{id}/bid-floor/exceptions`, `POST /api/bid-floors/{id}/cancel` (V081: bỏ `approve|reject`, duyệt trong hộp phê duyệt).
 - **Giao diện**:
   - trang `/boqs/{id}/contract-margin` “Lãi kế hoạch”, có ô chi phí mục tiêu, lọc dòng lỗ / phát sinh / thiếu, breadcrumb “Lãi kế hoạch”;
   - nút “Lãi kế hoạch” trên phiên bản của hồ sơ nội bộ;
@@ -668,7 +668,7 @@ Dữ liệu thử có tiền tố `E2E` / `T…`, không phải định mức, g
 - Lãi kế hoạch so sánh **chi phí trực tiếp** (thành tiền BOQ) hai bên, chưa gồm chi phí chung / lợi nhuận của bảng tổng hợp kinh phí. Muốn so cả giá trị
   hợp đồng sau thuế thì xem bảng tổng hợp kinh phí của từng dự toán (giai đoạn 5).
 - Dự toán nội bộ lập trước V079 không có liên kết HĐ: không tự ghép theo số thứ tự / tên (dễ ghép sai), cần lập lại phương án từ HĐ.
-- Giá sàn không qua luồng wf cấu hình được: duyệt một cấp bởi người có quyền `tnd.bidfloor.approve`. Nếu cần nhiều cấp sẽ chuyển sang wf ở giai đoạn sau.
+- ~~Giá sàn không qua luồng wf cấu hình được~~ – đã chuyển sang wf ở V081 (§18).
 
 ## 17. Nghiệm thu giai đoạn 7 – Phê duyệt phiên bản dự toán, khóa, so sánh đầy đủ, kiểm tra QS chỉ đọc (18/12/2026)
 
@@ -755,3 +755,30 @@ Dữ liệu thử có tiền tố `E2E`, không phải định mức, giá hay t
 
 Khi chạy cả bộ E2E liên tục trên máy dev, giới hạn tần suất được nâng **chỉ bằng biến môi trường của tiến trình API dev**
 (`RateLimit__AuthPerMinute`, `RateLimit__PerMinute`); cấu hình trong mã nguồn và production giữ nguyên.
+
+## 18. V081 – Mọi phê duyệt dự toán / dự thầu theo quy trình nhiều bước (18/12/2026)
+
+**Giả định:** yêu cầu "duyệt theo quy trình được setup nhiều bước như HrOnline". Không có tài liệu thiết kế của HrOnline trong mã nguồn này, nên thiết kế theo mô hình duyệt nhiều cấp phổ biến của hệ thống nhân sự: duyệt theo **cấp quản lý của người trình** (trưởng phòng → trưởng khối/ban), cấu hình được số bước, và **tự bỏ qua** bước mà người duyệt đã duyệt ở bước trước. Cần đối chiếu lại với HrOnline thực tế khi có tài liệu.
+
+### Trước / sau
+
+| Chứng từ | Trước V081 | Sau V081 |
+|---|---|---|
+| BOQ độc lập | `POST /api/boqs/{id}/approve`, một cấp | Thẻ *Phê duyệt BOQ* → trình `ESTIMATE_VERSION` (có dấu vân tay nội dung như phiên bản hồ sơ) |
+| Dự toán (`est.Estimate`) | `approve` / `reject` một cấp | `POST /api/estimates/{id}/submit` → `COST_ESTIMATE`; trạng thái `PENDING_APPROVAL`; duyệt lại kiểm tra BOQ đã duyệt và dự toán không cũ |
+| Quyết định dự thầu / không dự thầu | `tnd.bid.approve` quyết ngay | Người chấm (`tnd.bid.evaluate`) đề xuất → `BID_DECISION`; duyệt → `DECIDED` |
+| Giá sàn & ngoại lệ | `approve` / `reject` một cấp | `BID_FLOOR`; duyệt giá sàn mới tự hủy các ngoại lệ còn chờ (wf `CANCELLED`, báo người đề xuất) |
+
+### Engine
+- Loại người duyệt mới `PARENT_DEPARTMENT_HEAD` (trưởng đơn vị cấp trên). `REQUESTER_MANAGER` nay đi ngược cây phòng ban: trưởng phòng của người trình; nếu người trình chính là trưởng phòng thì lên trưởng đơn vị cha (tối đa 20 cấp, bỏ qua người bị khóa).
+- Cờ bước `SkipIfApproved`: người duyệt của bước đã duyệt ở bước trước → bước tự duyệt, lịch sử `AUTO_APPROVE` (người thực hiện để trống, có ghi chú).
+- Không tìm được người duyệt (sau khi loại người trình) → 422 `NO_APPROVER`, chứng từ giữ nguyên nháp.
+- Mỗi loại chứng từ mới có quy trình mặc định 1 bước (vai trò DIRECTOR); quản trị cấu hình thêm bước ở *Cấu hình quy trình*.
+
+### Migration & rollback
+- `V081__multilevel_approvals.sql`: `wf.WorkflowStep.SkipIfApproved`; CHECK loại người duyệt và hành động lịch sử; `tnd.BidFloor.WorkflowInstanceId`, `tnd.BidEvaluation.WorkflowInstanceId` + trạng thái `PENDING_APPROVAL`; nới CHECK chờ duyệt của `est.Boq`; chỉ mục.
+- Rollback `database/rollback/V081__multilevel_approvals.down.sql`: chặn (50081) khi đã có dữ liệu dùng tính năng mới; sau đó `DELETE dbo.SchemaVersion WHERE Version = 81`. Đã thử trên CSDL dựng mới: down → up → down (chạy lại được).
+
+### Kiểm tra
+- `MultiLevelApprovalTests`: hai cấp theo cây phòng ban; trưởng phòng tự trình → bước 1 lên trưởng khối, bước 2 `AUTO_APPROVE`; thiếu trưởng khối → `NO_APPROVER`.
+- Toàn bộ backend 896/896; Vitest 555/555; E2E thương mại, dự toán, giá sàn, dự thầu và các luồng liên quan chạy lại đạt.
