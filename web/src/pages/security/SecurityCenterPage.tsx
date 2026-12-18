@@ -13,6 +13,9 @@ import { HttpError } from '../../services/http';
 import { securityApi } from '../../services/securityApi';
 import { createCredential, passkeyError, passkeySupported } from '../../services/webauthn';
 import { useAuth } from '../../stores/authStore';
+// Watermark (V090): link for administrators
+import { useCan } from '../../hooks/usePermission';
+import { P } from '../../types/permissions';
 import { fmtDateTime } from '../../utils/format';
 import type { SecurityOverview, TotpSetupResponse } from '../../types/security';
 import { RecoveryCodesDialog } from './RecoveryCodesDialog';
@@ -33,9 +36,11 @@ export default function SecurityCenterPage() {
   const tab = sp.get('tab') ?? 'overview';
   const ov = useQuery({ queryKey: ['sec', 'overview'], queryFn: securityApi.overview });
   const me = useAuth(s => s.me);
+  const canWatermark = useCan(P.sec.watermarkManage); // Watermark (V090)
   return (
     <>
-      <PageHeader title="Bảo mật tài khoản" subtitle="Xác thực hai lớp, passkey, phiên đăng nhập và thiết bị của bạn." />
+      <PageHeader title="Bảo mật tài khoản" subtitle="Xác thực hai lớp, passkey, phiên đăng nhập và thiết bị của bạn."
+        actions={canWatermark ? <Link to="/settings/security/watermark" className="inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-medium text-ink ring-1 ring-inset ring-line hover:bg-slate-50">Watermark</Link> : undefined} />
       {me?.mfaEnrollRequired && (
         <Alert tone="warning" className="mb-4">
           Doanh nghiệp yêu cầu xác thực hai lớp. Hãy thiết lập ứng dụng xác thực, mã qua email hoặc passkey để tiếp tục sử dụng hệ thống.

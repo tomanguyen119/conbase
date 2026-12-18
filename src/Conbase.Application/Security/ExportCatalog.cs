@@ -10,7 +10,7 @@ public static class ExportModules
 {
     public const string Partner = "PARTNER", Project = "PROJECT", Document = "DOCUMENT", Report = "REPORT", ReportStudio = "REPORT_STUDIO",
         Bim = "BIM", ClientPortal = "CLIENT_PORTAL", SupplierPortal = "SUPPLIER_PORTAL", Construction = "CONSTRUCTION", Estimate = "ESTIMATE",
-        EstimateLibrary = "ESTIMATE_LIBRARY", Finance = "FINANCE", Work = "WORK";
+        EstimateLibrary = "ESTIMATE_LIBRARY", Finance = "FINANCE", Work = "WORK", Security = "SECURITY";
 }
 
 public static class ExportDocumentTypes
@@ -18,7 +18,7 @@ public static class ExportDocumentTypes
     public const string PartnerList = "PARTNER_LIST", ProjectList = "PROJECT_LIST", Document = "DOCUMENT", ReportData = "REPORT_DATA",
         StudioReport = "STUDIO_REPORT", StudioScheduledReport = "STUDIO_SCHEDULED_REPORT", IfcModel = "IFC_MODEL", PublishedFile = "PUBLISHED_FILE",
         PortalFile = "PORTAL_FILE", SitePhoto = "SITE_PHOTO", Wbs = "WBS", EstimateReport = "ESTIMATE_REPORT", BoqSheet = "BOQ_SHEET",
-        ImportTemplate = "IMPORT_TEMPLATE", Budget = "BUDGET", TaskAttachment = "TASK_ATTACHMENT";
+        ImportTemplate = "IMPORT_TEMPLATE", Budget = "BUDGET", TaskAttachment = "TASK_ATTACHMENT", WatermarkLogo = "WATERMARK_LOGO";
 }
 
 /// <summary>One kind of file Conbase delivers. SuggestedClassification is only a suggestion for the admin's classification rules: the module
@@ -45,6 +45,7 @@ public static class ExportCatalog
         new(ExportModules.EstimateLibrary, ExportDocumentTypes.ImportTemplate, "Mẫu nhập định mức / bộ giá (chỉ tiêu đề cột)", "XLSX", ExportPurposes.Download, DocumentClassifications.Public),
         new(ExportModules.Finance, ExportDocumentTypes.Budget, "Ngân sách dự án", "XLSX", ExportPurposes.Export, DocumentClassifications.Confidential),
         new(ExportModules.Work, ExportDocumentTypes.TaskAttachment, "Tệp đính kèm công việc", "Mọi định dạng cho phép", ExportPurposes.Download, "Theo mức bảo mật của tài liệu"),
+        new(ExportModules.Security, ExportDocumentTypes.WatermarkLogo, "Logo watermark (xem trong trang cài đặt)", "PNG, JPG", ExportPurposes.Download, DocumentClassifications.Internal),
     ];
 }
 

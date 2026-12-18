@@ -27,7 +27,7 @@ Chính sách xuất, phân loại tài liệu, watermark và nhật ký xuất (
    INTERNAL → INTERNAL, CONFIDENTIAL → CONFIDENTIAL, RESTRICTED → HIGHLY_CONFIDENTIAL). Còn lại để `null` để quy tắc phân loại của quản trị quyết
    định; cột "Gợi ý phân loại" dưới đây chỉ là gợi ý khi cấu hình quy tắc.
 
-## 2. Bảng kiểm kê (15 endpoint + 1 luồng nền)
+## 2. Bảng kiểm kê (16 endpoint + 1 luồng nền)
 
 Mã module / loại tài liệu nằm trong `src/Conbase.Application/Security/ExportCatalog.cs` (`ExportModules`, `ExportDocumentTypes`, `ExportCatalog.Points`).
 
@@ -48,6 +48,7 @@ Mã module / loại tài liệu nằm trong `src/Conbase.Application/Security/Ex
 | 13 | `/api/est-library/templates/{kind}.xlsx` | ESTIMATE_LIBRARY · IMPORT_TEMPLATE | XLSX (chỉ tiêu đề cột) | DOWNLOAD | PUBLIC | `est.library.view` | 0 | Controller |
 | 14 | `/api/budgets/{id}/export` | FINANCE · BUDGET | XLSX | EXPORT | CONFIDENTIAL | `fin.budget.view` + phạm vi dự án | Có | Controller |
 | 15 | `/api/work/tasks/{id}/attachments/{documentId}` | WORK · TASK_ATTACHMENT | theo tệp | DOWNLOAD | theo `Confidentiality` của tài liệu | `prj.task.view` + công việc nhìn thấy được + tệp thuộc công việc | – | Controller |
+| 16 | `/api/security/watermark/assets/{id}/content` (V090) | SECURITY · WATERMARK_LOGO | PNG, JPG | DOWNLOAD | INTERNAL | `sec.watermark.manage` + cùng tenant | – | Controller |
 | N | Luồng nền Report Studio (`ReportDistributionProcessor`) – xuất theo yêu cầu và gửi theo lịch | REPORT_STUDIO | XLSX, PDF, CSV, XLSX theo mẫu | – | – | chạy **với quyền của chính người nhận** lúc chạy | – | Không trao tệp: xem dưới |
 
 Luồng nền Report Studio: tệp được lập với quyền của người nhận và **chỉ lưu riêng** trong kho lưu trữ (không URL công khai); e-mail **chỉ chứa
@@ -71,7 +72,7 @@ phải gắn với người thực sự tải). Không có chỗ nào trong Conb
 - `tests/Conbase.Tests/Unit/ExportArchitectureTests.cs`
   - Reflection: mọi action trả JSON envelope `ApiResponse` hoặc `ExportActionResult`; trả `IActionResult`/`FileResult` khác là **trượt**
     (allow-list có lý do: 2 action SePay webhook). Không action nào khai báo kiểu `FileResult`.
-  - Danh sách action trả tệp phải **đúng bằng** 15 endpoint của bảng §2 (thêm endpoint mới mà không kiểm kê là trượt).
+  - Danh sách action trả tệp phải **đúng bằng** 16 endpoint của bảng §2 (thêm endpoint mới mà không kiểm kê là trượt).
   - Quét mã nguồn `src/Conbase.Api`: `File(`, `PhysicalFile(`, `new FileContentResult/FileStreamResult/PhysicalFileResult/VirtualFileResult`,
     `Results.File/Stream/Bytes`, `SendFileAsync`, `Response.Body.Write`, `UseStaticFiles`, `UseFileServer`, `UseDirectoryBrowser`… ngoài helper
     là trượt; allow-list chỉ gồm 3 dòng phục vụ SPA trong `Program.cs`. Có test tự kiểm biểu thức quét.

@@ -114,6 +114,7 @@ public class ExportArchitectureTests
             "StudioExportsController.Download", "BimController.VersionFile", "ClientPortalController.Download", "FieldIntelligenceController.PhotoFile",
             "EstimatesController.Export", "BoqSheetController.Export", "PortalController.Download", "WbsBuilderController.Export",
             "WorkManagementController.AttachmentFile", "BudgetsController.Export", "EstimateLibraryController.Template",
+            "WatermarkController.AssetContent", // V090 logo preview (sec.watermark.manage)
         ];
         var actual = Actions().Where(m => Unwrap(m.ReturnType) == typeof(ExportActionResult))
             .Select(m => $"{m.DeclaringType!.Name}.{m.Name}").OrderBy(x => x).ToList();
