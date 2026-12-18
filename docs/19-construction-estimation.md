@@ -1,0 +1,319 @@
+# 19 – ConBase Construction Estimation: báo cáo hiện trạng & kiến trúc mở rộng
+
+> Giai đoạn 1 (audit + thiết kế). **Chưa có thay đổi mã nguồn hay database.** Chờ duyệt trước khi lập trình giai đoạn 2.
+> Phạm vi: lập, tính, phân tích, kiểm tra, quản lý và phê duyệt **dự toán**. Không mở rộng sang thi công (nhật ký, công trường, giao việc,
+> chấm công, xuất nhập kho thực tế, tiến độ, nghiệm thu thực tế, quản lý thầu phụ khi thực hiện).
+
+## 0. Nguyên tắc thiết kế
+
+1. **Mở rộng, không viết lại.** `est.Boq` / `est.BoqItem` đang được ~10 bảng nghiệp vụ khác tham chiếu (hợp đồng, phát sinh, đề nghị mua, đơn hàng,
+   gói thầu phụ, nghiệm thu, tiến độ, ánh xạ BOQ, ngân sách). Giữ nguyên khóa, cột và API hiện có; chỉ **thêm** cột / bảng.
+2. **Không trùng lặp.** Đơn vị tính = `mat.Uom` / `mat.UomConversion`; vật tư mua hàng = `mat.Material` (tài nguyên dự toán chỉ *liên kết* tới);
+   CBS = `est.CostCode`; WBS = `prj.WbsItem`; quy trình duyệt = `wf.*`; tệp đính kèm = `doc.*`; kịch bản giá thầu = `tnd.PricingScenario`;
+   xuất Excel = ClosedXML (đã dùng); AI = AI Gateway / AI OS hiện có.
+3. **Pháp lý là dữ liệu, không phải mã.** Không hard-code công thức, tỷ lệ hay mã định mức của bất kỳ văn bản nào. Mẫu tính, bộ định mức, bộ giá
+   đều gắn với văn bản (số hiệu, hiệu lực, trạng thái) và do người có thẩm quyền nhập / duyệt.
+4. **Ảnh chụp (snapshot) khi áp dụng.** Khi chọn định mức / bộ giá / mẫu tính cho một phiên bản dự toán, giá trị được **chép** vào phiên bản kèm nguồn.
+   Thư viện thay đổi sau đó **không** tự cập nhật phiên bản đã có; muốn cập nhật phải bấm “Cập nhật từ thư viện” và xem trước chênh lệch.
+5. **Tiền và khối lượng dùng `decimal`** (SQL `decimal(19,4)` tiền, `decimal(19,6)` khối lượng / hao phí, `decimal(9,4)` tỷ lệ), không dùng `float`.
+   Làm tròn theo quy tắc của mẫu tính, áp dụng ở một chỗ duy nhất (Calculation Engine).
+6. Mọi API kiểm tra quyền + phạm vi dự án phía máy chủ; tenant/công ty lấy từ danh tính; mọi ghi có transaction + audit log; không log dữ liệu nhạy cảm.
+
+## 1. Hiện trạng (Current Architecture)
+
+| Lớp | Thành phần | Ghi chú |
+|---|---|---|
+| API | `BoqsController` (`/api/boqs`), `EstimatesController` (`/api/estimates`), `BoqIntelligenceController` (`/api/boqs/{id}/analysis`, `/import/preview`, `/import`), `BoqMappingController` (`/api/projects/{id}/boq-mapping`, `/profitability`, `/change-orders`), `TenderIntelligenceController` (kịch bản giá) | Không có stored procedure trong toàn hệ thống (Dapper + SQL trong repository). |
+| Ứng dụng | `Estimates/Estimates.cs` (`EstimateService` – BOQ, dòng, phiên bản, duyệt, khóa, CBS, dự toán), `Estimates/BoqMapping.cs`, `Tenders/BoqIntelligence.cs` (kiểm tra thiếu dữ liệu, gợi ý ĐVT/giá lịch sử, nhập tệp có xem trước), `Tenders/TenderIntelligence.cs` (`TenderPricingService`, `Pricing.Compute`) | |
+| Hạ tầng | `EstimateRepository`, `BoqMappingRepository`, `TenderIntelRepository`, đọc `est.*` ở 20+ repository khác | |
+| Giao diện | `pages/boqs/BoqListPage.tsx`, `BoqDetailPage.tsx` (bảng + hộp thoại sửa từng dòng, hộp thoại “Lập dự toán”), `pages/catalog/CostCodePage.tsx` (CBS), `modules/estimates/*` (thẻ BOQ trong dự án/gói thầu, ánh xạ, lợi nhuận), `modules/tenderintel/BoqIntelPanel.tsx` (kiểm tra + nhập tệp), tab *Kịch bản giá* của gói thầu | Menu: Thi công → “Dự toán thi công & BOQ”. |
+| Quyền | `est.boq.view`, `est.boq.manage`, `est.estimate.manage`, `est.estimate.approve`; `tnd.pricing.*` | |
+
+## 2. Hiện trạng database (Current Database Schema)
+
+| Bảng | Nội dung chính |
+|---|---|
+| `est.Boq` | BoqNo, BoqName, BoqType (TENDER / CONTRACT / BASELINE / VARIATION / CONSTRUCTION), ProjectId **hoặc** TenderPackageId, SourceBoqId, VersionNo, CurrencyId, TotalAmount, IsLocked, Status (DRAFT / APPROVED / LOCKED / SUPERSEDED) |
+| `est.BoqItem` | Cây (ParentItemId), ItemNo, ItemType (SECTION / WORK / MATERIAL / LABOR / EQUIPMENT / PROVISIONAL), Description, Specification, UomId, Quantity `decimal(19,6)`, UnitPrice `decimal(19,4)`, Amount (cột tính PERSISTED), MaterialId, WbsItemId, CostCodeId, SourceItemId, SortOrder |
+| `est.Estimate` | EstimateNo, EstimateType (TENDER / BUDGET / REVISED), BoqId, VersionNo, DirectCost, OverheadPct, ProfitPct, VatPct, TotalAmount, WorkflowInstanceId, Status (DRAFT / PENDING_APPROVAL / APPROVED / REJECTED / SUPERSEDED) |
+| `est.EstimateLine` | EstimateId, BoqItemId, CostElement, MaterialId, CostCodeId, UomId, NormQuantity, Quantity, UnitCost, Amount (tính) – **thiết kế sẵn cho phân tích hao phí nhưng chưa có mã nào ghi vào** |
+| `est.CostCode` | CBS phân cấp (V061: trực tiếp/gián tiếp, cố định/biến đổi, ĐVT, quy tắc phân bổ) |
+| `est.BoqMapping` / `Line` | Liên kết BOQ thương mại ↔ BOQ thi công / WBS (V066) |
+| `tnd.PricingScenario` / `Line` | Kịch bản giá dự thầu theo nhóm chi phí (V013) |
+| `mat.Material`, `mat.Uom`, `mat.UomConversion`, `mat.PriceHistory` | Danh mục vật tư mua hàng; lịch sử giá vật tư (QUOTATION / PURCHASE_ORDER / MANUAL / MARKET) – không có địa phương, văn bản, VAT, kỳ áp dụng; không có giá nhân công / ca máy |
+
+## 3. Tính năng đang có (Existing Features)
+
+| Nhóm | Đã có | Đánh giá |
+|---|---|---|
+| BOQ | Tạo BOQ cho dự án / gói thầu, cây hạng mục, thêm/sửa/xóa dòng (kiểm tra ĐVT, vật tư, mã chi phí, WBS), tổng tự tính | Dùng được; nhập từng dòng qua hộp thoại |
+| Nhập tệp | Excel/CSV có xem trước, gợi ý ĐVT, không tự bịa đơn giá, tối đa 5.000 dòng | Tốt về an toàn dữ liệu; chậm với tệp lớn (xem §4) |
+| Phiên bản | Tạo phiên bản mới (chép cây, bản cũ SUPERSEDED), duyệt (khác người lập), khóa | Chưa có so sánh phiên bản |
+| Dự toán | `est.Estimate` = BOQ × (chi phí chung, lợi nhuận, VAT) – một công thức cố định; duyệt / từ chối | Rất sơ khai |
+| CBS | Cây mã chi phí, bộ mặc định 11 nhóm, ngừng dùng theo nhánh | Tốt, dùng lại |
+| Kiểm tra BOQ (AI) | Dòng thiếu ĐVT/giá/mã, gợi ý ĐVT, so giá lịch sử (cảnh báo lệch > 25%, cần ≥ 3 mẫu) | Tốt, mở rộng thành AI QS |
+| Ánh xạ / lợi nhuận | BOQ thương mại ↔ thi công/WBS, lợi nhuận theo WBS/dòng/hợp đồng, Change Order | Tốt, giữ nguyên |
+| Giá thầu | Kịch bản (cạnh tranh / mục tiêu / an toàn / rủi ro), tính giá chào theo nhóm chi phí + % | Chưa có giá sàn nội bộ / cảnh báo |
+| Ngân sách | Lập ngân sách từ dự toán đã duyệt (V064) | Đang đọc `est.EstimateLine` (luôn rỗng) → rơi về dòng BOQ |
+
+## 4. Lỗi, rủi ro kỹ thuật phát hiện (Technical Risks)
+
+| # | Mức | Phát hiện | Hệ quả |
+|---|---|---|---|
+| R1 | Cao | Dự toán (`est.Estimate`) được lập trên **BOQ còn nháp** (chỉ chặn SUPERSEDED). `DirectCost` chép một lần từ `Boq.TotalAmount`; sửa BOQ sau đó **không** cập nhật dự toán. | Dự toán đã duyệt có thể lệch BOQ mà không có cảnh báo. Sẽ sửa ở giai đoạn 2 (chỉ lập trên phiên bản đã chốt hoặc tính lại + cảnh báo “dự toán cũ hơn BOQ”). |
+| R2 | Cao | Công thức tổng hợp cứng `(D + D×CPC + (D+CPC)×LN) × (1+VAT)`, làm tròn cố định 4 chữ số, không lưu căn cứ / mẫu tính. | Không đáp ứng các loại hồ sơ khác nhau; không tái lập được kết quả khi quy định đổi. |
+| R3 | Cao | Không có định mức, thành phần hao phí, bộ giá nhân công / ca máy; `est.EstimateLine` không có mã ghi. | Không phân tích được đơn giá, không tổng hợp vật tư / nhân công / máy. Ngân sách và “vật tư kế hoạch vs xuất kho” (Cost Intelligence) không có dữ liệu định mức thật. |
+| R4 | Trung bình | `GET /api/boqs/{id}` và **mọi** thao tác sửa dòng trả về toàn bộ BOQ; giao diện vẽ mọi dòng (không ảo hóa). | BOQ 10.000–50.000 dòng sẽ chậm / treo trình duyệt. |
+| R5 | Trung bình | Nhập tệp kiểm tra trùng số hiệu + ĐVT + vật tư **từng dòng** (≈ 4–6 truy vấn/dòng → ~25.000 truy vấn cho 5.000 dòng) trong một transaction dài. | Chậm, giữ khóa lâu. Giai đoạn 2 chuyển sang kiểm tra theo lô + ghi theo lô. |
+| R6 | Trung bình | `est.Estimate.WorkflowInstanceId` có nhưng duyệt trực tiếp; trạng thái `PENDING_APPROVAL` không dùng. | Không có luồng Review; không thống nhất với BOQ_MAPPING (đã dùng `wf`). |
+| R7 | Trung bình | Không lưu diễn giải khối lượng (công thức, kích thước, vị trí, bản vẽ) – chỉ lưu Quantity cuối. | Không kiểm tra / thẩm định được khối lượng. |
+| R8 | Thấp | `est.Estimate.EstimateType` (3 loại) không khớp 7 loại hồ sơ yêu cầu; BoqType và EstimateType chồng nghĩa. | Cần chuẩn hóa khái niệm (xem §5.1). |
+| R9 | Thông tin | Không xác minh được hiệu lực các văn bản nêu trong yêu cầu (TT 36/37/38/2026/TT-BXD) từ môi trường này (trang tra cứu chặn truy cập tự động). | Hệ thống **không** nạp sẵn nội dung văn bản; người dùng nhập văn bản + kiểm tra hiệu lực trước khi dùng (§5.4). |
+
+## 5. Kiến trúc đề xuất (Proposed Architecture)
+
+### 5.1 Mô hình khái niệm
+
+```
+Hồ sơ dự toán (est.EstimateFile)            – 1 dự án / gói thầu có nhiều hồ sơ, mỗi hồ sơ một loại
+ └─ Phương án (Variant: A, B, C…)           – so sánh phương án trong cùng hồ sơ
+     └─ Phiên bản (est.Boq, VersionNo)       – DÙNG LẠI bảng BOQ hiện có làm “bảng dự toán” của phiên bản
+         ├─ Dòng công tác (est.BoqItem)      – thêm: mã hiệu định mức, nguồn KL, hệ số, đơn giá phân tích
+         │   ├─ Diễn giải KL (est.TakeoffLine)         – công thức + tham số + vị trí + bản vẽ
+         │   └─ Thành phần hao phí (est.BoqItemResource) – snapshot từ định mức + giá áp dụng + nguồn
+         └─ Lần tính (est.Estimate)          – DÙNG LẠI: kết quả Calculation Engine của phiên bản
+             ├─ Bảng tổng hợp kinh phí (est.EstimateCostLine) – snapshot mẫu tính + giá trị từng khoản
+             └─ Tổng hợp hao phí (est.EstimateLine) – DÙNG LẠI bảng có sẵn: tài nguyên × khối lượng
+Thư viện: văn bản pháp lý · tài nguyên · bộ định mức (Nhà nước / địa phương / doanh nghiệp / dự án) · bộ giá · mẫu tính
+```
+
+Ánh xạ loại hồ sơ ↔ loại BOQ hiện có (không đổi dữ liệu cũ):
+
+| Loại hồ sơ | `EstimateFile.FileType` | `Boq.BoqType` | Ghi chú |
+|---|---|---|---|
+| Dự toán thiết kế | DESIGN | DESIGN (mới) | |
+| Tổng mức đầu tư | INVESTMENT | INVESTMENT (mới) | **Tắt mặc định** – bật nếu doanh nghiệp làm tư vấn/chủ đầu tư |
+| Dự toán dự thầu | TENDER | TENDER | Gắn gói thầu |
+| Dự toán hợp đồng | CONTRACT | CONTRACT | |
+| Dự toán thi công nội bộ | INTERNAL | CONSTRUCTION | Kế thừa (chép) từ hợp đồng, không ghi đè |
+| Dự toán điều chỉnh | ADJUSTMENT | VARIATION | |
+| Dự toán quyết toán | SETTLEMENT | SETTLEMENT (mới) | Chỉ khối lượng/đơn giá quyết toán, **không** gắn nghiệm thu thực tế |
+
+BOQ cũ (không có hồ sơ) vẫn hoạt động; giai đoạn 2 có lệnh **tùy chọn** “gom vào hồ sơ” (tạo `EstimateFile` cho chuỗi phiên bản cũ theo `BoqNo`, không sửa dòng).
+`est.EstimateTypeConfig` cấu hình theo từng loại: cột hiển thị, bắt buộc định mức hay không, mẫu tính mặc định, bộ báo cáo, có / không có VAT –
+để mỗi loại có biểu mẫu riêng, không ép chung.
+
+### 5.2 Các engine (thuần C#, không phụ thuộc DB, kiểm thử đơn vị đầy đủ)
+
+| Engine | Trách nhiệm |
+|---|---|
+| `FormulaEvaluator` | Bộ phân tích biểu thức an toàn (không `eval`): số, `+ - * / ^ ()`, biến `D1 D2 D3 N` và mã khoản (`VL`, `NC`, `M`, `T`…), hàm `ROUND MIN MAX IF ABS`. Cùng đặc tả cho TypeScript (xem trước tức thì), máy chủ là nguồn đúng. Giới hạn độ dài / độ sâu, phát hiện vòng lặp tham chiếu. |
+| `TakeoffCalculator` | Diễn giải KL → khối lượng dòng (tổng các dòng diễn giải, dòng trừ âm), làm tròn theo cấu hình. |
+| `UnitPriceAnalyzer` | Hao phí × đơn giá tài nguyên × hệ số (Kvl, Knc, Kmtc) → đơn giá VL / NC / M của dòng; nguồn giá theo thứ tự ưu tiên bộ giá của phiên bản. |
+| `CostSummaryCalculator` | Chạy mẫu tính (danh sách khoản có công thức, tỷ lệ, quy tắc làm tròn, nhóm chi phí, thuế) trên tổng VL/NC/M → bảng tổng hợp kinh phí. |
+| `ResourceAggregator` | Gom tài nguyên trùng mã, quy đổi ĐVT (`mat.UomConversion`), hao hụt theo cấu hình → tổng hợp vật liệu / nhân công / máy / nhiên liệu / vật tư phụ theo hạng mục và toàn công trình. |
+| `EstimateComparer` | So sánh hai phiên bản / phương án / lần tính: khối lượng, đơn giá, định mức, công thức, tổng giá trị (khớp dòng theo `SourceItemId`, rồi mã hiệu + tên). |
+
+Mỗi lần tính lưu: mẫu tính (phiên bản), bộ giá, quy tắc làm tròn, tổng kiểm (hash) dữ liệu đầu vào → **tái lập được** và so sánh trước/sau.
+
+### 5.3 Thư viện định mức (4 nguồn)
+
+- `est.NormSet`: SourceType `GOVERNMENT / LOCAL / ENTERPRISE / PROJECT`, mã bộ, tên, `LegalDocumentId`, phiên bản, hiệu lực từ–đến, địa bàn, `ParentSetId`
+  (kế thừa), `ProjectId` (chỉ PROJECT), trạng thái `DRAFT / PUBLISHED / RETIRED`.
+- `est.Norm` (mã hiệu, tên công tác, ĐVT, chương/mục, ghi chú kỹ thuật, `SourceNormId` khi kế thừa / điều chỉnh, khóa tìm kiếm không dấu) và
+  `est.NormComponent` (`ResourceId`, loại VL / NC / M, hao phí `decimal(19,6)`, ĐVT).
+- **Bộ GOVERNMENT / LOCAL đã phát hành là chỉ đọc** (kiểm tra ở service + trigger chặn UPDATE/DELETE khi bộ ở trạng thái PUBLISHED). Doanh nghiệp tạo bộ
+  ENTERPRISE kế thừa → sửa hao phí trên bản kế thừa; lịch sử thay đổi qua audit + cột nguồn.
+- Nhập Excel có xem trước + kiểm tra trùng / thiếu tài nguyên; **dữ liệu định mức do doanh nghiệp cung cấp** (tệp công bố chính thức hoặc tệp có bản quyền
+  hợp lệ) – hệ thống không tự tải hay sinh định mức.
+- Tra cứu: theo mã (tiền tố), theo tên (không dấu, nhiều từ), gần đúng (n-gram trong ứng dụng; có thể bật Full-Text Search của SQL Server sau). So sánh
+  cùng mã giữa các nguồn.
+
+### 5.4 Văn bản pháp lý
+
+`est.LegalDocument`: số hiệu, tên, loại (Luật / Nghị định / Thông tư / Quyết định / Công bố địa phương), cơ quan ban hành, ngày ban hành, hiệu lực từ–đến,
+trạng thái (`EFFECTIVE / PARTIALLY_AMENDED / EXPIRED / NOT_YET_EFFECTIVE`), văn bản sửa đổi / thay thế (`ReplacedById`), tệp (`doc.Document`),
+người xác nhận hiệu lực + ngày xác nhận. Khi dùng bộ định mức / giá / mẫu tính gắn văn bản hết hiệu lực → cảnh báo (không chặn hồ sơ cũ).
+**Các văn bản 2026 nêu trong yêu cầu phải được người có thẩm quyền nhập và xác nhận hiệu lực thực tế trước khi dùng (R9).**
+
+### 5.5 Thư viện giá
+
+- `est.Resource`: mã tài nguyên, tên, loại (VẬT LIỆU / NHÂN CÔNG / MÁY / NHIÊN LIỆU / VẬT TƯ PHỤ / KHÁC), ĐVT, `MaterialId` (liên kết danh mục vật tư mua
+  hàng, tùy chọn), bậc thợ / nhóm, thông số máy, định mức nhiên liệu của ca máy (để tách nhiên liệu khi tổng hợp).
+- `est.PriceSet`: loại nguồn `GOV_PUBLISHED / MARKET_SURVEY / SUPPLIER_QUOTE / ENTERPRISE_PLANNED / PROJECT_INTERNAL`, tỉnh / khu vực, kỳ áp dụng, văn bản
+  nguồn, ngày công bố, trạng thái `DRAFT / PUBLISHED / ARCHIVED` (đã phát hành → chỉ đọc). Báo giá NCC có thể tạo bộ giá từ `mat.PriceHistory` (không chép trùng tay).
+- `est.ResourcePrice`: bộ giá × tài nguyên → đơn giá trước thuế, VAT %, ghi chú. Duy nhất (bộ, tài nguyên).
+- Phiên bản dự toán chọn **danh sách bộ giá theo thứ tự ưu tiên** (`est.BoqPriceSource`). Đổi bộ giá / cập nhật hàng loạt: **xem trước** chênh lệch từng dòng
+  và tổng → xác nhận → ghi trong một transaction + audit.
+
+### 5.6 Phân tích đơn giá
+
+Chọn mã hiệu → chép thành phần hao phí vào `est.BoqItemResource` (nguồn: bộ định mức, mã, phiên bản) → giá lấy theo ưu tiên bộ giá (lưu `ResourcePriceId`
+hoặc “nhập tay” kèm lý do) → Chi phí = Hao phí × Đơn giá × Hệ số. Cho phép: đổi bộ giá, hệ số, sửa hao phí (nếu loại hồ sơ cho phép, có lý do), thêm thành
+phần riêng, **lưu thành định mức nội bộ** (tạo/ cập nhật bộ ENTERPRISE hoặc PROJECT ở trạng thái nháp), so sánh đơn giá giữa phương án. Mọi điều chỉnh có
+`AdjustedBy/At/Reason` + audit.
+
+### 5.7 Tổng hợp kinh phí (Calculation Template)
+
+- `est.CalcTemplate` (tên, loại hồ sơ áp dụng, văn bản căn cứ, phiên bản, quy tắc làm tròn mặc định, cấu hình thuế, trạng thái; **đã dùng thì không sửa** –
+  tạo phiên bản mới) + `est.CalcTemplateLine` (mã khoản, tên, nhóm chi phí, công thức, tỷ lệ tham số, làm tròn, hiển thị / ẩn, thứ tự).
+- Hệ thống **không** cài sẵn tỷ lệ chi phí chung / thu nhập chịu thuế tính trước / dự phòng… Chỉ cung cấp **một mẫu khung** (các khoản VL, NC, M, T, C, TL,
+  GTGT, Gdp… với tỷ lệ để trống) để QS điền theo văn bản đã xác nhận.
+- Mẫu tính hiện tại (công thức cứng R2) được chuyển thành mẫu “Mặc định (tương thích)” để dự toán cũ tính lại ra đúng số cũ (kiểm thử hồi quy).
+
+### 5.8 Dự toán thi công nội bộ & dự toán dự thầu
+
+- **Nội bộ (INTERNAL)**: tạo từ phiên bản hợp đồng (chép dòng, `SourceItemId` trỏ về dòng hợp đồng, **không ghi đè** gốc); điều chỉnh biện pháp, định mức
+  doanh nghiệp, năng suất giả định (hệ số hao phí NC/M), giá vật tư/nhân công/máy dự kiến; giá thành mục tiêu; so sánh với hợp đồng → biên lợi nhuận dự kiến
+  theo dòng / hạng mục. Kết quả đưa sang ngân sách bằng chức năng V064 *Lập ngân sách từ dự toán* (nay có `est.EstimateLine` thật).
+- **Dự thầu (TENDER)**: BOQ dự thầu, đơn giá chào, giá thành nội bộ (từ hồ sơ INTERNAL/phương án), chi phí gián tiếp, dự phòng, chiết giảm thương mại, biên
+  lợi nhuận, nhiều kịch bản (mở rộng `tnd.PricingScenario` thêm `EstimateFileId`, `CommercialDiscountPct`). **Giá sàn nội bộ** (`tnd.BidFloor`: giá trị, người
+  duyệt, ngày) – giá chào thấp hơn sàn → cảnh báo đỏ + không cho trình giá nếu chưa có phê duyệt ngoại lệ. Phân tích đối thủ chỉ dùng dữ liệu đã có hợp pháp
+  (`tnd.Competitor`, kết quả công khai).
+
+### 5.9 Phiên bản & phê duyệt
+
+- Phiên bản V1, V2… (+ “bản điều chỉnh” = phiên bản có `RevisionOf`). Mỗi phiên bản giữ khối lượng, diễn giải, mã định mức, hao phí, đơn giá, nguồn giá,
+  mẫu tính, giá trị, người tạo, thời điểm.
+- Quy trình **Draft → Review → Approved → Locked** dùng engine `wf` (loại chứng từ mới `ESTIMATE_VERSION`), người lập không tự duyệt. Approved/Locked:
+  mọi thay đổi bị chặn ở service **và** kiểm tra trạng thái trong câu lệnh ghi; thư viện thay đổi không ảnh hưởng.
+- So sánh phiên bản/phương án: khối lượng, đơn giá, định mức, công thức, tổng giá trị – trên màn hình và xuất Excel.
+
+### 5.10 Báo cáo & xuất
+
+Bảng tổng hợp dự toán, chi tiết, phân tích đơn giá, tổng hợp vật liệu / nhân công / máy, tổng hợp kinh phí, chênh lệch phương án, so sánh phiên bản, nguồn dữ
+liệu. Excel (ClosedXML), in / PDF qua trang in HTML (như các bản in hiện có, trình duyệt “Lưu PDF”), mẫu tùy chỉnh qua Report Studio (đăng ký view `rpt.vw_Estimate*`).
+**Mọi báo cáo đọc từ kết quả đã lưu của lần tính** (`est.Estimate` + dòng snapshot), không tính lại khi xuất → không lệch số đã duyệt; tệp xuất ghi số phiên bản,
+lần tính, trạng thái và tổng kiểm.
+
+### 5.11 AI QS
+
+Công cụ chỉ đọc đăng ký trong AI Gateway / AI OS: tìm mã hiệu phù hợp, gợi ý định mức, phân tích nội dung công việc, KL bất thường (so diễn giải, so dự án
+tương tự), công tác thiếu (so mẫu hạng mục), hao phí bất thường (so bộ gốc), so giá (thư viện + lịch sử mua), giải thích chênh lệch (dùng `EstimateComparer`),
+đề xuất tiết kiệm, soạn thuyết minh, đọc BOQ Excel / PDF (dùng bộ đọc hiện có). Mỗi gợi ý trả về **căn cứ** (mã, nguồn, dòng tài liệu) + **độ tin cậy**;
+người dùng bấm áp dụng qua API thường (có quyền + audit). AI không duyệt, không sửa thư viện gốc.
+
+### 5.12 Hiệu năng
+
+- Dòng BOQ đọc theo trang / theo nhánh cây (`GET …/items?parentId=&offset=&limit=`), API sửa trả về **dòng đã sửa + tổng mới**, không trả cả BOQ.
+- Lưu theo lô (`PATCH …/items` nhiều dòng, một transaction, kiểm tra theo lô bằng truy vấn tập hợp); nhập tệp kiểm tra theo lô.
+- Engine tính trong bộ nhớ theo phiên bản (50.000 dòng × ~10 thành phần ≈ 500.000 bản ghi) – mục tiêu < 5 giây; ghi kết quả bằng `SqlBulkCopy` vào bảng snapshot.
+- Chỉ mục: `BoqItem(BoqId, ParentItemId, SortOrder)`, `BoqItemResource(BoqItemId)`, `Norm(NormSetId, NormCode)`, `ResourcePrice(PriceSetId, ResourceId)` duy nhất,
+  khóa tìm kiếm không dấu.
+- Giao diện: bảng ảo hóa (virtual scrolling), tự lưu có kiểm soát (gom thay đổi, lưu sau 1–2 giây hoặc khi rời dòng, khóa lạc quan theo RowVersion), cảnh báo
+  chưa lưu khi rời trang.
+
+## 6. ERD
+
+```mermaid
+erDiagram
+    EstimateFile ||--o{ Boq : "phiên bản (VersionNo, Variant)"
+    EstimateFile }o--|| EstimateTypeConfig : "loại hồ sơ"
+    Boq ||--o{ BoqItem : "dòng"
+    Boq ||--o{ BoqPriceSource : "bộ giá áp dụng (ưu tiên)"
+    Boq ||--o{ Estimate : "lần tính"
+    BoqItem ||--o{ TakeoffLine : "diễn giải khối lượng"
+    BoqItem ||--o{ BoqItemResource : "thành phần hao phí (snapshot)"
+    BoqItem }o--o| Norm : "mã hiệu định mức"
+    Estimate ||--o{ EstimateCostLine : "tổng hợp kinh phí (snapshot)"
+    Estimate ||--o{ EstimateLine : "tổng hợp hao phí (snapshot)"
+    Estimate }o--|| CalcTemplate : "mẫu tính (phiên bản)"
+    CalcTemplate ||--o{ CalcTemplateLine : "khoản chi phí"
+    NormSet ||--o{ Norm : ""
+    NormSet }o--o| NormSet : "kế thừa"
+    NormSet }o--o| LegalDocument : "căn cứ"
+    Norm ||--o{ NormComponent : "hao phí"
+    NormComponent }o--|| Resource : ""
+    BoqItemResource }o--|| Resource : ""
+    BoqItemResource }o--o| ResourcePrice : "giá áp dụng"
+    PriceSet ||--o{ ResourcePrice : ""
+    PriceSet }o--o| LegalDocument : "nguồn công bố"
+    BoqPriceSource }o--|| PriceSet : ""
+    Resource }o--o| Material : "mat.Material (tùy chọn)"
+    CalcTemplate }o--o| LegalDocument : "căn cứ"
+    EstimateFile }o--o| Project : "prj.Project"
+    EstimateFile }o--o| TenderPackage : "tnd.TenderPackage"
+    PricingScenario }o--o| EstimateFile : "tnd (mở rộng)"
+    TenderPackage ||--o| BidFloor : "giá sàn nội bộ"
+```
+
+Bảng mới (schema `est` trừ khi ghi khác): `EstimateFile`, `EstimateTypeConfig`, `TakeoffLine`, `BoqItemResource`, `BoqPriceSource`, `EstimateCostLine`,
+`LegalDocument`, `Resource`, `NormSet`, `Norm`, `NormComponent`, `PriceSet`, `ResourcePrice`, `CalcTemplate`, `CalcTemplateLine`, `tnd.BidFloor`.
+Cột thêm: `est.Boq` (`EstimateFileId`, `VariantCode`, `RevisionOf`, `CalcTemplateId`, `WorkflowInstanceId`, trạng thái `REVIEW`), `est.BoqItem` (`NormId`,
+`NormCode`, `QuantitySource` MANUAL/TAKEOFF, `PriceSource` MANUAL/ANALYSIS, `MaterialCost/LaborCost/EquipmentCost` đơn giá thành phần, `Coefficients`),
+`est.Estimate` (`CalcTemplateId`, `InputHash`, `RunNo`, `IsCurrent`), `est.EstimateLine` (`ResourceId`, `ItemGroup`), `tnd.PricingScenario`
+(`EstimateFileId`, `CommercialDiscountPct`).
+
+## 7. Danh sách API (dự kiến)
+
+| Nhóm | Endpoint |
+|---|---|
+| Hồ sơ | `GET/POST /api/estimate-files`, `GET/PUT /api/estimate-files/{id}`, `POST …/{id}/variants`, `POST …/{id}/versions` (từ phiên bản / phương án / hồ sơ khác), `GET …/{id}/compare?a=&b=` |
+| Phiên bản (BOQ) | giữ toàn bộ `/api/boqs/*`; thêm `GET /api/boqs/{id}/items?parentId=&offset=&limit=&search=`, `PATCH /api/boqs/{id}/items` (lô), `POST …/items/reorder`, `POST …/submit` (Review), `GET …/export.xlsx`, `POST …/refresh-library/preview` + `…/apply` |
+| Diễn giải KL | `GET/PUT /api/boq-items/{itemId}/takeoff`, `POST /api/formulas/evaluate` (kiểm tra cú pháp) |
+| Phân tích đơn giá | `GET/PUT /api/boq-items/{itemId}/analysis`, `POST …/analysis/apply-norm`, `POST …/analysis/save-as-norm` |
+| Tính toán | `POST /api/boqs/{id}/calculate` (tạo lần tính), `GET /api/estimates/{id}` (kinh phí + hao phí), `GET /api/estimates/{id}/compare/{otherId}`, `POST /api/estimates/{id}/approve|reject` (giữ) |
+| Tổng hợp | `GET /api/estimates/{id}/resources?type=&groupBy=section|all`, `GET …/resources/export.xlsx` |
+| Định mức | `GET/POST /api/norm-sets`, `POST …/{id}/inherit`, `POST …/{id}/publish|retire`, `POST …/{id}/import/preview` + `…/import`, `GET /api/norms?search=&setIds=`, `GET /api/norms/{id}`, `GET /api/norms/compare?code=` |
+| Tài nguyên / giá | `GET/POST /api/estimate-resources`, `GET/POST /api/price-sets`, `POST …/{id}/import/preview` + `…/import`, `POST …/{id}/publish`, `POST /api/boqs/{id}/price-sources` + `…/preview` |
+| Văn bản | `GET/POST/PUT /api/legal-documents`, `POST …/{id}/verify` |
+| Mẫu tính | `GET/POST /api/calc-templates`, `POST …/{id}/versions`, `POST …/{id}/test` (chạy thử trên số mẫu) |
+| Dự thầu | mở rộng `/api/tender-intel/{packageId}/pricing*`; `GET/PUT /api/tenders/{id}/bid-floor`, `POST …/bid-floor/approve` |
+| AI QS | `POST /api/ai/qs/{tool}` (suggest-norm, check-quantities, missing-items, explain-variance, draft-narrative, read-boq) – trả gợi ý + căn cứ + độ tin cậy |
+
+Quyền mới: `est.library.view`, `est.library.manage` (định mức / giá / tài nguyên / văn bản), `est.library.publish` (phát hành bộ Nhà nước/địa phương),
+`est.template.manage`, `tnd.bidfloor.approve`. Giữ `est.boq.*`, `est.estimate.*`, `tnd.pricing.*`.
+
+## 8. Giao diện đề xuất (desktop-first)
+
+| # | Màn hình | Bố cục chính |
+|---|---|---|
+| 1 | Danh sách hồ sơ dự toán | Lọc theo dự án / loại / trạng thái / người lập; cột mã, tên, loại, dự án, phiên bản hiện hành, giá trị, trạng thái |
+| 2 | Chi tiết hồ sơ | Thông tin chung (chủ đầu tư, địa điểm, nguồn vốn, loại/cấp công trình, người lập/kiểm tra/duyệt), phương án × phiên bản, lịch sử duyệt |
+| 3 | Bảng dự toán / bóc tách | **Ba khung**: cây WBS/hạng mục (trái) · lưới dòng công tác ảo hóa kiểu Excel (giữa: STT, mã hiệu, tên, ĐVT, KL, đơn giá VL/NC/M, thành tiền) · bảng phụ (phải): diễn giải KL (công thức, D1, D2, D3, N, vị trí, bản vẽ) hoặc phân tích đơn giá. Phím tắt (Enter/Tab/F2, Ctrl+C/V nhiều dòng, Ctrl+D fill, Ctrl+Z/Y, Ctrl+F mã hiệu, Insert/Delete dòng), dán từ Excel, tự lưu + chỉ báo “Đã lưu / Đang lưu / Chưa lưu” |
+| 4 | Tra cứu định mức | Ô tìm (mã / tên / gần đúng) + lọc nguồn; danh sách + chi tiết hao phí; so sánh nguồn; nút “Áp vào dòng” |
+| 5 | Thư viện giá | Bộ giá (loại nguồn, địa phương, kỳ, văn bản) → bảng giá tài nguyên; nhập Excel; phát hành |
+| 6 | Phân tích đơn giá | Thành phần hao phí, giá, hệ số, nguồn từng ô; lưu thành định mức nội bộ; so sánh phương án |
+| 7 | Tổng hợp hao phí | Tab vật liệu / nhân công / máy / nhiên liệu / vật tư phụ; theo hạng mục hoặc toàn công trình; quy đổi ĐVT; xuất Excel |
+| 8 | Tổng hợp kinh phí | Bảng khoản chi phí theo mẫu tính (công thức hiển thị), lần tính, so sánh trước/sau |
+| 9 | Dự toán thi công nội bộ | Như (3) + cột so sánh hợp đồng, biên lợi nhuận dự kiến, giá thành mục tiêu |
+| 10 | Dự toán dự thầu | BOQ dự thầu, đơn giá chào vs giá thành, kịch bản, giá sàn + cảnh báo |
+| 11 | So sánh phương án / phiên bản | Bảng chênh lệch theo dòng + tổng, lọc chỉ dòng thay đổi |
+| 12 | Thẩm định & phê duyệt | Danh sách chờ duyệt, xem số liệu đã khóa của lần tính, ý kiến thẩm định, duyệt / trả lại |
+| 13 | AI QS | Khung bên trong (3)/(6): gợi ý + căn cứ + độ tin cậy, nút áp dụng từng gợi ý |
+
+Menu: nhóm mới **Dự toán** (≤ 10 mục): Hồ sơ dự toán · Tra cứu định mức · Thư viện giá · Tài nguyên · Văn bản pháp lý · Mẫu tổng hợp kinh phí · Thẩm định & phê duyệt.
+Mục cũ “Dự toán thi công & BOQ” chuyển vào nhóm này (đường dẫn cũ giữ nguyên).
+
+## 9. Roadmap triển khai (Migration Plan)
+
+| GĐ | Nội dung | Migration | Kết quả nghiệm thu |
+|---|---|---|---|
+| 1 | Audit + thiết kế (tài liệu này) | – | Báo cáo được duyệt |
+| 2 | Hồ sơ dự toán, cấu hình loại, phương án; BOQ phân trang + lưu theo lô + lưới ảo hóa; diễn giải KL + FormulaEvaluator; nhập/xuất Excel theo lô; so sánh KL giữa phiên bản; sửa R1, R4, R5 | V075 (EstimateFile, EstimateTypeConfig, TakeoffLine, cột Boq/BoqItem) | Tạo hồ sơ nhiều phiên bản/phương án; bóc tách 10.000 dòng mượt; công thức lưu + tính đúng; R1 không tái hiện |
+| 3 | Văn bản pháp lý, tài nguyên, bộ định mức 4 nguồn (kế thừa, chỉ đọc bộ gốc), bộ giá 5 loại, nhập Excel có xem trước, tra cứu | V076 | Không sửa được bộ Nhà nước đã phát hành; tra cứu gần đúng; nhập 20.000 định mức |
+| 4 | Phân tích đơn giá (snapshot), Calculation Engine + mẫu tính + làm tròn + thuế; mẫu “tương thích” cho dự toán cũ; tính lại + so sánh trước/sau; bộ giá áp dụng + cập nhật hàng loạt có xem trước | V077 | Kiểm thử engine (định mức, đổi bộ giá, làm tròn, thuế); dự toán cũ tính lại ra đúng số cũ |
+| 5 | Tổng hợp hao phí (gom, quy đổi, hao hụt), bộ báo cáo, xuất Excel/in, view Report Studio; `est.EstimateLine` có dữ liệu → ngân sách V064 dùng được | V078 | Tổng hợp khớp tổng phân tích đơn giá; báo cáo = số lần tính đã lưu |
+| 6 | Dự toán thi công nội bộ (kế thừa hợp đồng, biên lợi nhuận) + dự thầu (kịch bản mở rộng, chiết giảm, giá sàn + cảnh báo) | V079 | Không ghi đè dữ liệu gốc; cảnh báo giá dưới sàn |
+| 7 | Phiên bản & quy trình Review (wf), khóa, so sánh đầy đủ, AI QS | V080 | Approved không đổi khi thư viện đổi; AI chỉ gợi ý có căn cứ |
+
+Mỗi giai đoạn: thiết kế chi tiết → migration + **rollback** (THROW nếu mất dữ liệu) → API (quyền + phạm vi + audit) → UI → kiểm thử (đơn vị engine, tích hợp,
+dữ liệu lớn, hồi quy) → E2E → tài liệu nghiệm thu (bảng trước/sau) → commit. Không đổi dữ liệu production; triển khai qua `deploy.ps1` khi được duyệt.
+
+Kiểm thử bắt buộc xuyên suốt: đổi mã định mức, đổi bộ giá, đổi khối lượng, tạo phiên bản mới, điều chỉnh định mức doanh nghiệp, tính lại, làm tròn, thuế và
+chi phí theo mẫu, xuất Excel (số khớp lần tính), khóa phiên bản; dữ liệu lớn 50.000 dòng; hồi quy các module đang đọc `est.*`.
+
+## 10. Phạm vi ảnh hưởng
+
+- **Không đổi**: khóa / cột hiện có của `est.Boq`, `est.BoqItem`, `est.Estimate`, `est.EstimateLine`; API `/api/boqs/*`, `/api/estimates/*` giữ tương thích
+  (chỉ thêm trường tùy chọn). Các module đọc BOQ (hợp đồng, phát sinh, mua hàng, gói thầu phụ, nghiệm thu, tiến độ, ánh xạ, ngân sách, Cost Intelligence,
+  BIM, dòng tiền) tiếp tục chạy; có kiểm thử hồi quy cho từng nơi.
+- **Thay đổi hành vi có chủ đích**: (R1) không lập dự toán trên BOQ nháp nếu không tính lại; ngân sách V064 sẽ lấy hao phí thật khi lần tính có `EstimateLine`.
+- **Không thuộc phạm vi**: mọi nghiệp vụ thi công thực tế liệt kê ở đầu tài liệu.
+
+## 11. Cần anh/chị quyết định trước giai đoạn 2
+
+1. Có bật loại hồ sơ **Tổng mức đầu tư** không (mặc định tắt)?
+2. Nguồn dữ liệu định mức / giá ban đầu: tệp công bố chính thức do doanh nghiệp cung cấp, hay tệp xuất từ phần mềm dự toán đang dùng (cần xác nhận quyền sử dụng)?
+3. PDF: dùng trang in HTML + “Lưu PDF” của trình duyệt (như hiện nay) – hay cần tạo PDF phía máy chủ (phải chọn thêm thư viện có giấy phép phù hợp)?
+4. Người xác nhận hiệu lực văn bản pháp lý (vai trò nào)?
