@@ -249,7 +249,7 @@ Mỗi giai đoạn không phá chức năng đang chạy.
 - **Kế hoạch mua hàng**: sau khi phiếu yêu cầu vật tư được duyệt, người phụ trách mua hàng lập kế hoạch từ các dòng còn phải mua, giao từng dòng cho nhân viên phòng vật tư (gợi ý theo nhóm vật tư) và chọn cách mua: mời báo giá / theo HĐ nguyên tắc / mua trực tiếp. Ban hành → mỗi người được thông báo và thấy việc của mình. Tiến độ dòng tự tính từ RFQ / đơn hàng, không nhập tay.
 - **Hợp đồng nguyên tắc**: HĐ nhà cung cấp có bảng đơn giá (và hạn mức nếu cần). Đơn hàng tham chiếu HĐ lấy đúng giá đã ký; vượt KL tối đa hoặc hạn mức, quá hạn hiệu lực, khác NCC/tiền tệ đều bị chặn ở máy chủ. HĐ nguyên tắc không ghi sổ cam kết và không nghiệm thu / thanh toán theo HĐ – chi phí đi theo từng đơn hàng, nên không bị tính hai lần. Mua ít thì vẫn lên đơn trực tiếp, không cần HĐ.
 - **Thủ kho**: đơn hàng có kho nhận; khi duyệt và khi gửi NCC, thủ kho của kho đó được thông báo; màn hình "Đơn hàng chờ nhận" là nơi bắt đầu phiếu nhập.
-- Chưa làm (đợt sau): phụ lục điều chỉnh giá HĐ nguyên tắc; theo dõi đợt giao hàng.
+- ~~Chưa làm (đợt sau): phụ lục điều chỉnh giá HĐ nguyên tắc; theo dõi đợt giao hàng.~~ Đã có: phụ lục giá HĐ nguyên tắc (V034) và theo dõi đợt giao hàng `pur.Delivery`.
 
 ## 11. Đợt Mua hàng 2 (V033)
 
