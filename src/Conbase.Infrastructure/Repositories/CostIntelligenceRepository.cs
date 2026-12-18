@@ -136,8 +136,14 @@ public sealed class CostIntelligenceRepository(IDbSession db) : RepositoryBase(d
                 ORDER BY e.VersionNo DESC, e.ApprovedAt DESC),
             planned AS (
                 -- only lines in the material's base unit can be compared with issued base quantities
-                SELECT l.MaterialId, SUM(l.Quantity) AS Qty FROM est.EstimateLine l JOIN est ON est.Id = l.EstimateId JOIN mat.Material m ON m.Id = l.MaterialId
-                WHERE l.MaterialId IS NOT NULL AND l.UomId = m.BaseUomId GROUP BY l.MaterialId),
+                -- hand-priced material lines and (V078) material resources of analysed lines
+                SELECT x.MaterialId, SUM(x.Qty) AS Qty FROM (
+                    SELECT l.MaterialId, l.Quantity AS Qty FROM est.EstimateLine l JOIN est ON est.Id = l.EstimateId JOIN mat.Material m ON m.Id = l.MaterialId
+                    WHERE l.MaterialId IS NOT NULL AND l.UomId = m.BaseUomId
+                    UNION ALL
+                    SELECT r.MaterialId, r.Quantity FROM est.EstimateResource r JOIN est ON est.Id = r.EstimateId JOIN mat.Material m ON m.Id = r.MaterialId
+                    WHERE r.MaterialId IS NOT NULL AND r.UomId = m.BaseUomId) x
+                GROUP BY x.MaterialId),
             issued AS (
                 SELECT dl.MaterialId, SUM(CASE WHEN d.DocType = N'ISSUE' THEN dl.BaseQuantity ELSE -dl.BaseQuantity END) AS Qty
                 FROM inv.StockDocumentLine dl JOIN inv.StockDocument d ON d.Id = dl.DocumentId

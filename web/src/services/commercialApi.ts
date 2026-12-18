@@ -1,7 +1,7 @@
 import { http } from './http';
 import type { ListParams, PagedResult, ProjectDetail, ProjectInput } from '../types/api';
 import type { BidBondInput, GuaranteeDetail } from '../types/procurement';
-import type { EstimateCalcInput, EstimateCompareResult, EstimateCostSummary } from '../types/estimation';
+import type { EstimateCalcInput, EstimateCompareResult, EstimateCostSummary, EstimateExportDto, EstimateReport, EstimateReportCode, ResourceSummary, ResourceType } from '../types/estimation';
 import type {
   ActivityDto, ActivityInput, ApproveRegistrationResult, BoqDetail, BoqItemInput, BoqListItem, BrandDto, CategoryDto, ComparisonDto, CostCodeDefaultsResult, CostCodeDto, CostCodeInput, DuplicateCandidate,
   EstimateDto, EvaluationInput, ExpiringDocumentDto, GroupDto, LegalDocumentInput, ManualPriceInput, ManufacturerDto, MaterialCatalog, MaterialCodeInput, MaterialDetail,
@@ -152,4 +152,10 @@ export const estimateApi = {
   compare: (id: number, otherId: number) => http.get<EstimateCompareResult>(`/api/estimates/${id}/compare/${otherId}`),
   approve: (id: number) => http.post<EstimateDto>(`/api/estimates/${id}/approve`),
   reject: (id: number) => http.post<EstimateDto>(`/api/estimates/${id}/reject`),
+  report: (id: number) => http.get<EstimateReport>(`/api/estimates/${id}/report`),
+  resources: (id: number, p: { type?: ResourceType; groupBy?: 'all' | 'section'; uom?: 'base' }) =>
+    http.get<ResourceSummary>(`/api/estimates/${id}/resources`, p),
+  exports: (id: number) => http.get<EstimateExportDto[]>(`/api/estimates/${id}/exports`),
+  exportFile: (id: number, format: 'xlsx' | 'pdf', report: EstimateReportCode) =>
+    http.download(`/api/estimates/${id}/export`, { format, report }, `du-toan-${id}.${format}`),
 };

@@ -108,6 +108,7 @@ public static class DependencyInjection
         services.AddScoped<IBoqSheetRepository, BoqSheetRepository>();
         services.AddScoped<IAnalysisRepository, AnalysisRepository>();
         services.AddScoped<ICalcTemplateRepository, CalcTemplateRepository>();
+        services.AddScoped<IEstimateSnapshotRepository, EstimateSnapshotRepository>();
         services.AddScoped<IEstimateFileRepository, EstimateFileRepository>();
         services.AddScoped<ILibraryRepository, LibraryRepository>();
         services.AddScoped<Conbase.Application.Purchasing.IPurchaseRequestRepository, PurchaseRequestRepository>();

@@ -182,7 +182,7 @@ phần riêng, **lưu thành định mức nội bộ** (tạo/ cập nhật b�
 ### 5.10 Báo cáo & xuất
 
 Bảng tổng hợp dự toán, chi tiết, phân tích đơn giá, tổng hợp vật liệu / nhân công / máy, tổng hợp kinh phí, chênh lệch phương án, so sánh phiên bản, nguồn dữ
-liệu. Excel (ClosedXML), in / PDF qua trang in HTML (như các bản in hiện có, trình duyệt “Lưu PDF”), mẫu tùy chỉnh qua Report Studio (đăng ký view `rpt.vw_Estimate*`).
+liệu. Excel và PDF tạo trên máy chủ (quyết định §11.3, đã làm ở giai đoạn 5 – §15), mẫu tùy chỉnh qua Report Studio (đăng ký view `rpt.vw_Estimate*`).
 **Mọi báo cáo đọc từ kết quả đã lưu của lần tính** (`est.Estimate` + dòng snapshot), không tính lại khi xuất → không lệch số đã duyệt; tệp xuất ghi số phiên bản,
 lần tính, trạng thái và tổng kiểm.
 
@@ -483,3 +483,75 @@ Dữ liệu trong E2E / kiểm thử là dữ liệu thử có tiền tố `E2E`
 - Cột Chung / Lợi nhuận / VAT trên bảng dự toán của trang BOQ là của công thức cũ; dự toán theo mẫu khác hiển thị 0 ở các cột này — xem chi tiết bằng
   “Tổng hợp kinh phí” (bấm số dự toán).
 - Tổng hợp tài nguyên toàn BOQ, báo cáo, Excel / PDF: giai đoạn 5.
+
+## 15. Nghiệm thu giai đoạn 5 – Tổng hợp tài nguyên, báo cáo, xuất Excel / PDF (18/12/2026)
+
+Migration **V078** `estimate_resources_reports`; rollback `database/rollback/V078__estimate_resources_reports.down.sql`. Rollback bị chặn (THROW 50078)
+khi đã có tài nguyên, dòng chi phí trực tiếp, lịch sử xuất hoặc mã kiểm tra của dự toán, hoặc khi đã có báo cáo / widget / chỉ tiêu / chính sách trường
+dùng hai nguồn mới. Kiểm tra (guard) và DROP nằm trong cùng một batch. Chưa triển khai production.
+
+### 15.1 Thiết kế
+
+| Bảng / cột | Vai trò |
+|---|---|
+| `est.EstimateLine` + `ItemNo`, `UomText`, `SortOrder`, `SectionItemId` / `SectionNo` / `SectionName`, `PriceSource` | Dòng chi phí trực tiếp của dự toán. Dòng có phân tích tách thành dòng VL / NC / M; dòng giá tay giữ nguyên một dòng. Tổng các dòng **bằng đúng** chi phí trực tiếp của dự toán, kiểm tra khi lập. |
+| Bỏ `FK_est_EstimateLine_BoqItemId` | Dòng BOQ vẫn xóa / sửa được sau khi đã lập dự toán. Dự toán chỉ giữ tham chiếu. |
+| `est.EstimateResource` | Tài nguyên của từng công tác lúc lập dự toán: mã, tên, ĐVT, khối lượng × hao phí, giá, nguồn giá, hệ số, nhiên liệu / ca máy. Chỉ có FK tới tenant và dự toán. |
+| `est.Estimate.SnapshotHash` | SHA-256 do SQL tính trên tiêu đề + dòng + tài nguyên + các khoản tổng hợp. Mỗi lần xem / xuất đều tính lại để so. |
+| `est.EstimateExport` | Lịch sử xuất: định dạng, loại báo cáo, tên file, SHA-256 của file, mã kiểm tra số liệu, trạng thái dự toán, người, thời điểm. |
+| `rpt.vw_EstimateResource`, `rpt.vw_EstimateCost` | Nguồn Report Studio `ESTIMATE_RESOURCE` / `ESTIMATE_COST` (quyền `est.boq.view`, nối PROJECT, chiều PROJECT / TIME). |
+
+- **Bản chụp lập cùng transaction với dự toán**. Mọi báo cáo và file xuất đọc từ bản chụp, không tính lại theo BOQ / thư viện hiện tại. Thư viện hoặc BOQ
+  đổi sau đó không làm đổi số của dự toán đã lập.
+- **Làm tròn**: dòng VL / NC / M của một công tác được đối chiếu với thành tiền của công tác. Phần chênh làm tròn dồn vào thành phần lớn nhất, không bao giờ âm.
+  Tài nguyên tính theo giá tài nguyên **trước** hệ số điều chỉnh. Bảng “Đối chiếu với phân tích đơn giá” cho thấy chênh lệch theo từng thành phần (do hệ
+  số và làm tròn) và phần của dòng giá tay.
+- **Tổng hợp tài nguyên**: theo loại (VL, NC, máy, nhiên liệu, vật tư phụ, khác) và theo toàn công trình hoặc theo hạng mục. Có thể quy đổi về ĐVT cơ sở
+  của vật tư bằng hệ số quy đổi có sẵn (`UomConverter`), nếu không quy đổi được thì ghi chú. Nhiên liệu suy ra từ ca máy × định mức nhiên liệu / ca và
+  không có thành tiền, để không tính trùng với giá ca máy. Nếu cùng một tài nguyên có nhiều giá thì đơn giá để trống (“nhiều giá”).
+- **Hao hụt**: hệ thống **không** tự thêm tỷ lệ hao hụt. Hao phí lấy từ định mức / phân tích (định mức nhà nước đã gồm hao hụt thi công). Hao hụt khác
+  thì QS nhập vào hao phí và ghi lý do (giai đoạn 4).
+- **Xuất file trên máy chủ** (quyết định §11.3): dùng `ReportExporter` có sẵn (Excel và PDF A4 ngang, font DejaVu nhúng), không thêm thư viện. Có 4 loại:
+  hồ sơ đầy đủ, tổng hợp kinh phí, dự toán chi tiết, tổng hợp tài nguyên. File ghi số dự toán, phiên bản, trạng thái, BOQ, dự án, mẫu, người / ngày lập
+  và mã kiểm tra số liệu. Response có header `X-Content-SHA256`. Tên file: `{số}_v{phiên bản}_{loại}_{yyyyMMdd-HHmm}`.
+- **Chặn xuất**: dự toán lập trước V078 (không có bản chụp) → 422 `ESTIMATE_NO_SNAPSHOT`. Số liệu không khớp mã kiểm tra (bị sửa ngoài ứng dụng) →
+  422 `SNAPSHOT_MISMATCH`, có ghi audit. Trang báo cáo hiện cảnh báo đỏ và ẩn nút xuất.
+- **Quyền / phạm vi**: `est.boq.view` và phạm vi dữ liệu của BOQ (`EnsureEstimateVisibleAsync`). Ngoài phạm vi → 404.
+- **API**: `GET /api/estimates/{id}/report`, `…/resources?type&groupBy=all|section&uom=base`, `…/exports`, `…/export?format=xlsx|pdf&report=…`.
+- **Giao diện**: trang `/estimates/{id}` có 4 tab: Tổng hợp kinh phí, Dự toán chi tiết, Tổng hợp tài nguyên, Lịch sử xuất file. Mở trang từ hộp “Tổng hợp
+  kinh phí” của dự toán, bằng liên kết “Báo cáo, tài nguyên & xuất file”.
+- **Dùng lại**: các chức năng sau đọc thêm từ bản chụp:
+  - `CostIntelligence` (khối lượng vật tư dự kiến): `EstimateLine` + `EstimateResource`, chỉ ĐVT cơ sở;
+  - V064 “Ngân sách từ dự toán”: `LEFT JOIN` dòng BOQ, vì dòng BOQ có thể đã bị xóa.
+
+### 15.2 Trước / sau
+
+| Hạng mục | Trước | Sau |
+|---|---|---|
+| Số liệu dự toán đã lập | Chỉ có tổng + các khoản | Có thêm dòng chi phí trực tiếp VL / NC / M, tài nguyên từng công tác, mã kiểm tra SHA-256 |
+| Tổng hợp vật liệu / nhân công / máy | Không có | Theo loại, theo toàn công trình / hạng mục, quy đổi ĐVT cơ sở, nhiên liệu từ ca máy, đối chiếu với phân tích |
+| Xuất dự toán | Chỉ xuất bảng BOQ ra Excel (giai đoạn 2) | Excel / PDF từ máy chủ, 4 loại báo cáo, có mã kiểm tra, ghi lịch sử kèm SHA-256 của file |
+| Report Studio | Không có nguồn dự toán | 2 nguồn `ESTIMATE_RESOURCE`, `ESTIMATE_COST` |
+| Xóa dòng BOQ sau khi lập dự toán | Bị FK chặn (lỗi 500 / 422) | Xóa được, dự toán giữ bản chụp |
+| Breadcrumb | — | “Dự toán › số dự toán”, không có liên kết hỏng `/estimates` |
+
+### 15.3 Kiểm thử đã chạy
+
+| Bộ | Kết quả |
+|---|---|
+| Backend toàn bộ (`dotnet test`) | **875/875**. Thêm 6 unit `EstimateSnapshotTests` (thứ tự cây, hạng mục gốc, tách VL / NC / M khớp thành tiền, dồn làm tròn không âm, tài nguyên, dòng giá tay) và 2 tích hợp `EstimateReportTests`. Phần tích hợp kiểm: tổng dòng = chi phí trực tiếp, mã kiểm tra, báo cáo theo hạng mục, tài nguyên / quy đổi bao → kg / nhiên liệu / đối chiếu, gom theo hạng mục, lỗi 400, xóa dòng BOQ sau khi lập, view rpt, xuất xlsx / pdf + header SHA, lịch sử, người ngoài phạm vi 404, sửa số liệu → `SNAPSHOT_MISMATCH`, dự toán cũ → `ESTIMATE_NO_SNAPSHOT`. |
+| `SchemaGuardTests` | 348 bảng |
+| Rollback V078 (CSDL bản sao) | Có dữ liệu: bị chặn, kể cả khi chạy không có `-b`. Xóa dữ liệu thử: down OK (348 → 346 bảng, FK được khôi phục, bỏ đăng ký nguồn rpt). Up lại OK (348 bảng, 2 nguồn). Bản sao đã xóa. |
+| Frontend `tsc`, `eslint`, `vite build` | Sạch |
+| Vitest | **542/542**. Thêm 3: số liệu khớp mã + nút xuất + breadcrumb không link `/estimates` + tab chi tiết; số liệu không khớp → ẩn nút xuất; dự toán cũ → chỉ tab tổng hợp. |
+| E2E `web/e2e/estimate-report.e2e.cjs` | Đạt. Luồng: định mức + bộ giá thử → phân tích → lập dự toán → mở báo cáo từ hộp dự toán → mã kiểm tra khớp, chi phí trực tiếp 8.155.000 → chi tiết VL 379.500 / NC 426.000 + dòng giá tay → tài nguyên VL 2.300 kg, NC 14,2 công, đối chiếu → xuất Excel + PDF (file hợp lệ, lịch sử có SHA-256) → điện thoại không tràn ngang. |
+| E2E hồi quy | `estimate-analysis`, `estimation`, `estimate`: đạt |
+
+Dữ liệu thử có tiền tố `E2E` / `T…`, không phải định mức, giá hay tỷ lệ thật.
+
+### 15.4 Còn lại / ghi chú
+
+- Dự toán lập trước V078 không có bản chụp: chỉ xem được tổng hợp kinh phí và không xuất được file có mã kiểm tra. Muốn có đủ báo cáo thì lập lại dự toán
+  (không tự dựng bản chụp từ BOQ hiện tại, vì BOQ có thể đã khác lúc lập).
+- PDF dùng font DejaVu, dạng bảng; chưa có mẫu trình bày theo biểu mẫu riêng của doanh nghiệp. Mẫu tùy chỉnh làm qua Report Studio với 2 nguồn mới.
+- So sánh phiên bản đầy đủ (khối lượng, đơn giá, định mức) và khóa sau duyệt: giai đoạn 7.

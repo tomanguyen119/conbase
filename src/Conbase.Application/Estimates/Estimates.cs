@@ -137,7 +137,7 @@ public interface IEstimateRepository
 /// Project BOQs follow the project data scope; tender BOQs require tender access as well.
 /// </summary>
 public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit,
-    INumberingService numbering, IClock clock, ICalcTemplateRepository calc)
+    INumberingService numbering, IClock clock, ICalcTemplateRepository calc, IEstimateSnapshotRepository snapshots)
 {
     /// <summary>CONSTRUCTION (V066): the construction BOQ of a project (lines by WBS), separate from the commercial (contract) BOQ.
     /// DESIGN, INVESTMENT, SETTLEMENT (V075) exist only inside an estimate dossier.</summary>
@@ -530,6 +530,12 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
             });
             await calc.SetEstimateCalcAsync(newId, templateId, json, hash);
             await calc.InsertCostLinesAsync(me.TenantId, newId, run.Lines);
+            // V078: the direct cost lines and resources are written with the estimate; reports and exports read only this snapshot
+            var (lines, resources) = EstimateSnapshot.Build(await snapshots.ItemsAsync(head.Id), await snapshots.ComponentsAsync(head.Id));
+            if (lines.Sum(l => l.Amount) != head.TotalAmount)
+                throw new InvalidOperationException("Estimate snapshot differs from the BOQ total.");
+            await snapshots.InsertAsync(me.TenantId, newId, lines, resources, me.UserId);
+            await snapshots.SetHashAsync(newId, await snapshots.ComputeHashAsync(newId));
             await audit.WriteAsync("CREATE", "est.Estimate", newId, null,
                 new { input.BoqId, input.EstimateType, templateId, run.TemplateName, run.Rates, head.TotalAmount, total = run.Total, hash });
             return newId;
@@ -567,6 +573,14 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
         var e = await repo.GetEstimateAsync(me.TenantId, me.CompanyId, estimateId) ?? throw new NotFoundException("Dự toán", estimateId);
         _ = await AccessAsync(e.BoqId, Permissions.Estimate.BoqView);
         return await SummaryAsync(estimateId);
+    }
+
+    /// <summary>Checks that the caller may see the estimate (BOQ view permission and the project scope / tender access of its BOQ).</summary>
+    public async Task EnsureEstimateVisibleAsync(long estimateId)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Estimate.BoqView);
+        var e = await repo.GetEstimateAsync(me.TenantId, me.CompanyId, estimateId) ?? throw new NotFoundException("Dự toán", estimateId);
+        _ = await AccessAsync(e.BoqId, Permissions.Estimate.BoqView);
     }
 
     /// <summary>Two estimates side by side, line by line (by line code): templates, rates and amounts.</summary>

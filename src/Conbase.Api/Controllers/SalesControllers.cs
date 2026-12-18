@@ -69,8 +69,23 @@ public sealed class BoqsController(EstimateService svc) : ApiControllerBase
 }
 
 [Route("api/estimates")]
-public sealed class EstimatesController(EstimateService svc) : ApiControllerBase
+public sealed class EstimatesController(EstimateService svc, EstimateReportService reports) : ApiControllerBase
 {
+    [HttpGet("{id:long}/report")] public async Task<ActionResult<ApiResponse<EstimateReport>>> Report(long id) => Ok(await reports.ReportAsync(id));
+    /// <summary>Resources of the estimate: type MATERIAL | LABOR | EQUIPMENT | FUEL | SUPPLY | OTHER, groupBy all | section, uom=base to convert.</summary>
+    [HttpGet("{id:long}/resources")]
+    public async Task<ActionResult<ApiResponse<ResourceSummary>>> Resources(long id, [FromQuery] string? type, [FromQuery] string? groupBy, [FromQuery] string? uom) =>
+        Ok(await reports.ResourcesAsync(id, type, groupBy, uom == "base"));
+    [HttpGet("{id:long}/exports")] public async Task<ActionResult<ApiResponse<IReadOnlyList<EstimateExportDto>>>> Exports(long id) => Ok(await reports.ExportsAsync(id));
+    /// <summary>Excel / PDF made on the server from the estimate's snapshot (format xlsx | pdf; report FULL | SUMMARY | DETAIL | RESOURCES).</summary>
+    [HttpGet("{id:long}/export")]
+    public async Task<IActionResult> Export(long id, [FromQuery] string? format, [FromQuery] string? report)
+    {
+        var f = await reports.ExportAsync(id, format, report);
+        Response.Headers["X-Content-SHA256"] = f.Sha256;
+        return File(f.Content, f.ContentType, f.FileName);
+    }
+
     [HttpPost] public async Task<ActionResult<ApiResponse<EstimateDto>>> Create(EstimateInput input) => Created(await svc.CreateEstimateAsync(input));
     [HttpPost("{id:long}/approve")] public async Task<ActionResult<ApiResponse<EstimateDto>>> Approve(long id) => Ok(await svc.DecideEstimateAsync(id, true));
     [HttpPost("{id:long}/reject")] public async Task<ActionResult<ApiResponse<EstimateDto>>> Reject(long id) => Ok(await svc.DecideEstimateAsync(id, false));

@@ -891,7 +891,7 @@ public sealed class BudgetRepository(IDbSession db) : RepositoryBase(db), IBudge
             -- the estimate's own cost lines when it has any; otherwise its direct cost is its BOQ (as est.Estimate.DirectCost): the BOQ items but sections
             IF EXISTS (SELECT 1 FROM est.EstimateLine WHERE EstimateId = @estimateId)
                 SELECT COALESCE(el.CostCodeId, bi.CostCodeId) AS CostCodeId, bi.WbsItemId, SUM(el.Amount) AS Amount
-                FROM est.EstimateLine el JOIN est.BoqItem bi ON bi.Id = el.BoqItemId
+                FROM est.EstimateLine el LEFT JOIN est.BoqItem bi ON bi.Id = el.BoqItemId
                 WHERE el.EstimateId = @estimateId GROUP BY COALESCE(el.CostCodeId, bi.CostCodeId), bi.WbsItemId;
             ELSE
                 SELECT bi.CostCodeId, bi.WbsItemId, SUM(bi.Amount) AS Amount

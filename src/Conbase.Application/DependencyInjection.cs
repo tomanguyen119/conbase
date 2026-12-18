@@ -57,6 +57,7 @@ public static class DependencyInjection
         services.AddScoped<TenderResultService>();
         services.AddScoped<Finance.LiquidationService>();
         services.AddScoped<EstimateService>();
+        services.AddScoped<EstimateReportService>();
         services.AddScoped<BoqSheetService>();
         services.AddScoped<UnitPriceAnalysisService>();
         services.AddScoped<CalcTemplateService>();

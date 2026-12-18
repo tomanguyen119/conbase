@@ -198,7 +198,7 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
     public async Task<bool> ItemHasChildrenOrUsageAsync(long itemId) =>
         await ScalarAsync<int>("""
             SELECT CASE WHEN EXISTS (SELECT 1 FROM est.BoqItem WHERE ParentItemId = @itemId) OR EXISTS (SELECT 1 FROM est.BoqItem WHERE SourceItemId = @itemId)
-                OR EXISTS (SELECT 1 FROM est.EstimateLine WHERE BoqItemId = @itemId) OR EXISTS (SELECT 1 FROM sub.WorkPackageItem WHERE BoqItemId = @itemId)
+                OR EXISTS (SELECT 1 FROM sub.WorkPackageItem WHERE BoqItemId = @itemId)
                 OR EXISTS (SELECT 1 FROM pur.PurchasePlanLine WHERE BoqItemId = @itemId) OR EXISTS (SELECT 1 FROM pur.PurchaseRequestLine WHERE BoqItemId = @itemId)
                 OR EXISTS (SELECT 1 FROM pur.RfqLine WHERE BoqItemId = @itemId) OR EXISTS (SELECT 1 FROM pur.PurchaseOrderLine WHERE BoqItemId = @itemId)
                 OR EXISTS (SELECT 1 FROM est.BoqMappingLine WHERE CommercialBoqItemId = @itemId OR ConstructionBoqItemId = @itemId)

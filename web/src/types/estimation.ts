@@ -159,3 +159,37 @@ export interface EstimateCostSummary {
 }
 export interface EstimateCompareLine { lineCode: string; lineName: string; amountA: number | null; amountB: number | null; rateA: number | null; rateB: number | null; delta: number }
 export interface EstimateCompareResult { a: EstimateDto; b: EstimateDto; lines: EstimateCompareLine[]; deltaTotal: number }
+
+// ------------------------------------------------------------------ V078: estimate snapshot, reports, resource summary, exports
+export interface EstimateReportHead {
+  id: number; estimateNo: string; estimateType: string; versionNo: number; status: string; boqId: number; boqNo: string; boqName: string;
+  projectId: number | null; projectCode: string | null; projectName: string | null; packageCode: string | null; currencyCode: string;
+  directCost: number; totalAmount: number; createdAt: string; createdByName: string | null; approvedAt: string | null; snapshotHash: string | null;
+  templateName: string | null; templateVersion: number | null; isStale: boolean;
+}
+export interface EstimateDetailRow {
+  boqItemId: number; itemNo: string; description: string; uomText: string | null; quantity: number; material: number; labor: number; equipment: number;
+  other: number; unitPrice: number; amount: number; priceSource: string;
+}
+export interface EstimateDetailSection { sectionItemId: number | null; sectionNo: string | null; sectionName: string | null; rows: EstimateDetailRow[]; amount: number }
+export interface EstimateReport {
+  head: EstimateReportHead; hasSnapshot: boolean; snapshotVerified: boolean; costLines: CalcLineResult[]; costTotal: number;
+  sections: EstimateDetailSection[]; elements: { costElement: string; amount: number }[]; directTotal: number;
+}
+export type ResourceType = 'MATERIAL' | 'LABOR' | 'EQUIPMENT' | 'FUEL' | 'SUPPLY' | 'OTHER';
+export interface ResourceSummaryRow {
+  resourceType: ResourceType; resourceCode: string; resourceName: string; uomText: string; quantity: number; unitPrice: number | null; amount: number;
+  mixedPrices: boolean; lines: number; materialCode: string | null; baseQuantity: number | null; baseUomCode: string | null; convertNote: string | null; derived: boolean;
+}
+export interface ResourceSummaryGroup { sectionItemId: number | null; sectionNo: string | null; sectionName: string | null; rows: ResourceSummaryRow[]; amount: number }
+export interface ResourceReconciliation { componentType: string; resourceAmount: number; analysisAmount: number; difference: number }
+export interface ResourceSummary {
+  estimateId: number; estimateNo: string; hasSnapshot: boolean; type: ResourceType | null; groupBy: 'all' | 'section'; convertToBase: boolean;
+  types: { resourceType: ResourceType; resources: number; amount: number }[]; groups: ResourceSummaryGroup[]; reconciliation: ResourceReconciliation[];
+  manualLinesAmount: number;
+}
+export type EstimateReportCode = 'FULL' | 'SUMMARY' | 'DETAIL' | 'RESOURCES';
+export interface EstimateExportDto {
+  id: number; format: 'XLSX' | 'PDF'; reportCode: EstimateReportCode; fileName: string; fileSha256: string; snapshotHash: string; byteSize: number;
+  estimateStatus: string; createdAt: string; createdByName: string | null;
+}

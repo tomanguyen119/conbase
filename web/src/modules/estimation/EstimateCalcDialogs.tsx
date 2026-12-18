@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Eye, FileBarChart } from 'lucide-react';
 import { Alert, Badge, Button, Field, Input, Modal, PageLoader, Select, cx, toast } from '../../design-system';
 import { estimateApi } from '../../services/commercialApi';
 import { analysisApi, calcTemplateApi } from '../../services/estimationApi';
@@ -134,7 +135,9 @@ export function EstimateCostDialog({ estimate, others, currency, onClose }: { es
   return (
     <Modal open onClose={onClose} size="lg" title={`Tổng hợp kinh phí · ${estimate.estimateNo}`}
       description={s ? `Mẫu: ${s.templateName}${s.isLegacy ? ' – dự toán lập trước khi có mẫu, các khoản được dựng lại theo công thức tương thích.' : ''}` : undefined}
-      footer={<Button variant="secondary" onClick={onClose}>Đóng</Button>}>
+      footer={<><Link to={`/estimates/${estimate.id}`} className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-primary hover:bg-primary/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+        <FileBarChart className="h-4 w-4" aria-hidden />Báo cáo, tài nguyên &amp; xuất file</Link>
+        <Button variant="secondary" onClick={onClose}>Đóng</Button></>}>
       {lines.isLoading || !s ? (lines.error ? <Alert tone="danger">{lines.error instanceof Error ? lines.error.message : String(lines.error)}</Alert> : <PageLoader />) : (
         <>
           <div className="overflow-x-auto">

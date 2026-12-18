@@ -85,6 +85,7 @@ const EstimateTypesPage = lazy(() => import('./pages/estimation/EstimateTypesPag
 const EstimateSheetPage = lazy(() => import('./pages/estimation/EstimateSheetPage'));
 const BoqComparePage = lazy(() => import('./pages/estimation/BoqComparePage'));
 const CalcTemplateListPage = lazy(() => import('./pages/estimation/CalcTemplatePages').then(m => ({ default: m.CalcTemplateListPage })));
+const EstimateReportPage = lazy(() => import('./pages/estimation/EstimateReportPage'));
 const CalcTemplateDetailPage = lazy(() => import('./pages/estimation/CalcTemplatePages').then(m => ({ default: m.CalcTemplateDetailPage })));
 const LegalDocsPage = lazy(() => import('./pages/estimation/library/LegalDocsPage'));
 const EstResourcesPage = lazy(() => import('./pages/estimation/library/ResourcesPage'));
@@ -421,6 +422,7 @@ const router = createBrowserRouter([
         { path: 'estimate-files/:id', element: S(<Gate perm={P.est.boqView}><EstimateFileDetailPage /></Gate>) },
         { path: 'est-calc-templates', element: S(<Gate perm={P.est.boqView}><CalcTemplateListPage /></Gate>) },
         { path: 'est-calc-templates/:id', element: S(<Gate perm={P.est.boqView}><CalcTemplateDetailPage /></Gate>) },
+        { path: 'estimates/:id', element: S(<Gate perm={P.est.boqView}><EstimateReportPage /></Gate>) },
         { path: 'est-library', element: <Navigate to="/est-library/norm-lookup" replace /> },
         { path: 'est-library/norm-lookup', element: S(<Gate perm={P.est.libraryView}><NormLookupPage /></Gate>) },
         { path: 'est-library/norm-sets', element: S(<Gate perm={P.est.libraryView}><NormSetListPage /></Gate>) },

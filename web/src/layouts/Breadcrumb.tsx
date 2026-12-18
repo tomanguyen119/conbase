@@ -4,7 +4,7 @@ import { useBreadcrumbLabel } from '../stores/breadcrumbStore';
 import { pathTitles, routeTitles } from './navigation';
 
 /** Path segments that have no page of their own (shown as text, not as a link). */
-const noPage = new Set(['/admin', '/bim', '/bim/models']);
+const noPage = new Set(['/admin', '/bim', '/bim/models', '/estimates']);
 
 export function Breadcrumb() {
   const { pathname } = useLocation();
@@ -20,7 +20,7 @@ export function Breadcrumb() {
           const label = labels[href] ?? pathTitles[href] ?? routeTitles[p] ?? (/^\d+$/.test(p) ? `#${p}` : p);
           const last = i === parts.length - 1;
           return (
-            <li key={href} className="flex min-w-0 items-center gap-1">
+            <li key={href} className={`flex items-center gap-1 ${!last && noPage.has(href) ? 'shrink-0' : 'min-w-0'}`}>
               <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
               {last || noPage.has(href)
                 ? <span aria-current={last ? 'page' : undefined} className={last ? 'truncate font-medium text-ink' : 'whitespace-nowrap text-ink-muted'}>{label}</span>
