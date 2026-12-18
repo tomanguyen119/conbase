@@ -8,8 +8,11 @@ export interface ExportPreflight {
   warning: string | null; maxRows: number | null; maxFileSize: number | null; denyMessage: string | null;
 }
 export interface ExportRoleOption { id: number; roleCode: string; roleName: string }
+/** One kind of file Conbase delivers (shared export inventory); suggestedClassification is only a hint for the admin's rules. */
+export interface ExportPoint { module: string; documentType: string; name: string; formats: string; purpose: string; suggestedClassification: string }
 export interface ExportCatalog {
   modules: { module: string; documentTypes: string[] }[];
+  points: ExportPoint[];
   formats: string[]; purposes: string[]; classifications: Classification[]; actions: PolicyAction[]; roles: ExportRoleOption[];
 }
 export interface ClassificationRule {

@@ -25,22 +25,24 @@ public sealed class ExportPolicyService(IExportSecurityRepository repo, ICurrent
     private static readonly string[] Purposes = [ExportPurposes.Export, ExportPurposes.Print, ExportPurposes.Download, ExportPurposes.Preview];
 
     /// <summary>Module codes used by the shared contract and the modules routed through the pipeline (suggestions; any valid code is accepted).</summary>
-    public static readonly string[] KnownModules = ["FINANCE", "ESTIMATE", "REPORT_STUDIO", "DOCUMENT", "BIM", "WORK", "SECURITY"];
+    /// <summary>Module codes of the shared export inventory (<see cref="ExportCatalog"/>).</summary>
+    public static readonly string[] KnownModules = ExportCatalog.Points.Select(p => p.Module).Distinct().ToArray();
 
     private static byte[]? Rv(string? rowVersion) => string.IsNullOrWhiteSpace(rowVersion) ? null : Convert.FromBase64String(rowVersion);
 
     // ---- catalogue -------------------------------------------------------------------------------------------------------------------------
 
-    public async Task<ExportCatalog> CatalogAsync()
+    public async Task<ExportPolicyOptions> CatalogAsync()
     {
         if (!await authz.HasPermissionAsync(Permissions.Security.ExportManage) && !await authz.HasPermissionAsync(Permissions.Security.ExportAudit))
             throw new ForbiddenException();
         var seen = await repo.KnownDocumentTypesAsync(me.TenantId);
-        var modules = KnownModules.Concat(seen.Select(s => s.Module)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(m => m)
-            .Select(m => new ExportCatalogModule(m, seen.Where(s => string.Equals(s.Module, m, StringComparison.OrdinalIgnoreCase))
-                .Select(s => s.DocumentType).Distinct().OrderBy(x => x).ToList()))
+        var known = ExportCatalog.Points.Select(p => (p.Module, p.DocumentType)).Concat(seen).ToList();
+        var modules = known.Select(k => k.Module).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(m => m)
+            .Select(m => new ExportCatalogModule(m, known.Where(s => string.Equals(s.Module, m, StringComparison.OrdinalIgnoreCase))
+                .Select(s => s.DocumentType).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList()))
             .ToList();
-        return new ExportCatalog(modules, ExportFormats.All, Purposes, DocumentClassifications.All, ExportPolicyActions.All, await repo.RolesAsync(me.TenantId));
+        return new ExportPolicyOptions(modules, ExportCatalog.Points, ExportFormats.All, Purposes, DocumentClassifications.All, ExportPolicyActions.All, await repo.RolesAsync(me.TenantId));
     }
 
     // ---- classification rules --------------------------------------------------------------------------------------------------------------

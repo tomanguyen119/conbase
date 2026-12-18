@@ -86,6 +86,7 @@ describe('export guards (EXPORT_* codes of the Export Security Pipeline)', () =>
 
 const catalog: ExportCatalog = {
   modules: [{ module: 'SECURITY', documentTypes: ['EXPORT_AUDIT_LOG'] }, { module: 'FINANCE', documentTypes: [] }],
+  points: [{ module: 'SECURITY', documentType: 'EXPORT_AUDIT_LOG', name: 'Lịch sử xuất tài liệu', formats: 'XLSX, CSV', purpose: 'EXPORT', suggestedClassification: 'CONFIDENTIAL' }],
   formats: ['PDF', 'XLSX', 'CSV'], purposes: ['EXPORT', 'PRINT'], classifications: ['PUBLIC', 'INTERNAL', 'CONFIDENTIAL', 'HIGHLY_CONFIDENTIAL'],
   actions: ['ALLOW', 'DENY', 'REQUIRE_MFA', 'REQUIRE_APPROVAL', 'MAX_ROWS', 'MAX_FILE_SIZE'], roles: [{ id: 7, roleCode: 'ACC', roleName: 'Kế toán' }],
 };

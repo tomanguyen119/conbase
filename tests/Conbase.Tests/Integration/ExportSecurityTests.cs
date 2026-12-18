@@ -75,8 +75,15 @@ public class ExportSecurityTests(ConbaseFactory f)
     [Fact]
     public void The_real_pipeline_replaces_the_pass_through_default()
     {
+        // the test host wraps the registered pipeline in RecordingExportPipeline (ExportRecorder.Decorate); the registration itself is the real one
+        var services = new ServiceCollection();
+        Conbase.Application.DependencyInjection.AddConbaseApplication(services);
+        var d = services.Last(x => x.ServiceType == typeof(IExportSecurityPipeline));
+        Assert.NotNull(d.ImplementationFactory);
+        Assert.Contains(services, x => x.ServiceType == typeof(ExportSecurityPipeline));
+        Assert.DoesNotContain(services, x => x.ServiceType == typeof(IExportSecurityPipeline) && x.ImplementationType == typeof(PassThroughExportPipeline));
         using var scope = f.Services.CreateScope();
-        Assert.IsType<ExportSecurityPipeline>(scope.ServiceProvider.GetRequiredService<IExportSecurityPipeline>());
+        Assert.IsType<ExportSecurityPipeline>(scope.ServiceProvider.GetRequiredService<ExportSecurityPipeline>());
     }
 
     [Fact]
@@ -86,7 +93,7 @@ public class ExportSecurityTests(ConbaseFactory f)
         var (status, body, res) = await GetFileAsync(admin, AuditExport + "?format=xlsx");
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Equal("CONFIDENTIAL", res.Headers.GetValues("X-Export-Classification").Single());
-        Assert.Equal("0", res.Headers.GetValues("X-Export-Watermarked").Single()); // no watermark service configured in this branch → none applied
+        Assert.Equal("false", res.Headers.GetValues("X-Export-Watermarked").Single()); // no watermark service configured in this branch → none applied
         var auditId = long.Parse(res.Headers.GetValues("X-Export-Audit-Id").Single());
 
         var row = Assert.Single(await AuditRowsAsync(tenantId));
@@ -172,10 +179,10 @@ public class ExportSecurityTests(ConbaseFactory f)
         Assert.All(logB.Items, r => Assert.DoesNotContain(rowsA, x => x.Id == r.Id));
         Assert.Single(await AuditRowsAsync(tenantB));
         // the catalog offers the tenant's own roles only (policy managers need no core.role.view)
-        var catA = await a.OkAsync(a.GetAsync<ExportCatalog>("/api/security/exports/catalog"));
+        var catA = await a.OkAsync(a.GetAsync<ExportPolicyOptions>("/api/security/exports/catalog"));
         Assert.Contains(catA.Roles, r => r.Id == viewerRoleId);
         Assert.Contains(catA.Modules, m => m.Module == "SECURITY" && m.DocumentTypes.Contains("EXPORT_AUDIT_LOG"));
-        Assert.DoesNotContain((await b.OkAsync(b.GetAsync<ExportCatalog>("/api/security/exports/catalog"))).Roles, r => r.Id == viewerRoleId);
+        Assert.DoesNotContain((await b.OkAsync(b.GetAsync<ExportPolicyOptions>("/api/security/exports/catalog"))).Roles, r => r.Id == viewerRoleId);
         // B sees nothing of A's policies and cannot change them (404, no existence leak)
         Assert.Empty(await b.OkAsync(b.GetAsync<List<PolicyChangeDto>>($"/api/security/exports/policies/{deny.Id}/history")));
         Assert.DoesNotContain(await b.OkAsync(b.GetAsync<List<ExportPolicyDto>>("/api/security/exports/policies")), x => x.Id == deny.Id);
@@ -460,19 +467,18 @@ public class ExportSecurityTests(ConbaseFactory f)
             await entry.CopyToAsync(ms);
             Assert.Equal(csv, ms.ToArray()); // the CSV itself is untouched: no watermark row at the top
         }
-        // an IFC with a manifest produced by the module itself (no watermark decided) is zipped the same way, the model bytes unchanged
+        // an IFC is delivered unchanged (the in-app viewers load it from the same URL): its manifest is NOT zipped, it is recorded in the audit
         var ifc = "ISO-10303-21;\nHEADER;"u8.ToArray();
         var p2 = ActivatorUtilities.CreateInstance<ExportSecurityPipeline>(scope.ServiceProvider, new FakeMe(tenantId, companyId, userId),
             new RecordingWatermark(apply: false));
         var r2 = await p2.ExportAsync(new ExportRequest("BIM", "IFC_MODEL", ExportFormats.Ifc, "Model.ifc", Purpose: ExportPurposes.Download),
-            () => Task.FromResult(new ExportFile(ifc, "application/x-step", "Model.ifc", [new ExportFile("{}"u8.ToArray(), "application/json", "Model.manifest.json")])));
-        using (var zip = new ZipArchive(new MemoryStream(r2.File.Content)))
-        {
-            using var entry = zip.GetEntry("Model.ifc")!.Open();
-            using var ms = new MemoryStream();
-            await entry.CopyToAsync(ms);
-            Assert.Equal(ifc, ms.ToArray());
-        }
+            () => Task.FromResult(new ExportFile(ifc, "application/x-step", "Model.ifc", [new ExportFile("{\"by\":\"u\"}"u8.ToArray(), "application/json", "Model.manifest.json")])));
+        Assert.Equal(("Model.ifc", "application/x-step", ifc), (r2.File.FileName, r2.File.ContentType, r2.File.Content));
+        Assert.Null(r2.File.Sidecars);
+        // a CSV without a sidecar (no README asked by the policy) stays a plain CSV
+        var r3 = await p2.ExportAsync(new ExportRequest("FINANCE", "BANK_BOOK", ExportFormats.Csv, "Plain.csv"),
+            () => Task.FromResult(new ExportFile(csv, "text/csv", "Plain.csv")));
+        Assert.Equal(("Plain.csv", csv), (r3.File.FileName, r3.File.Content));
 
         // produce fails → FAILED row, the original exception reaches the caller
         var boom = await Assert.ThrowsAsync<BusinessRuleException>(() => pipeline.ExportAsync(
@@ -485,11 +491,15 @@ public class ExportSecurityTests(ConbaseFactory f)
             () => Task.FromResult(new ExportFile([1], "application/pdf", "y.pdf"))));
 
         var rows = await AuditRowsAsync(tenantId);
-        Assert.Equal(["SUCCESS", "SUCCESS", "FAILED", "FAILED"], rows.Select(x => x.Result).ToArray());
+        Assert.Equal(["SUCCESS", "SUCCESS", "SUCCESS", "FAILED", "FAILED"], rows.Select(x => x.Result).ToArray());
         Assert.Equal("SoNganHang.zip", rows[0].FileName);
         Assert.Contains(".zip", rows[0].Notes);
-        Assert.Equal(("NO_DATA", "WATERMARK_FAILED"), (rows[2].ReasonCode!, rows[3].ReasonCode!));
-        Assert.Null(rows[2].FileSha256);
+        Assert.Equal("Model.ifc", rows[1].FileName);
+        Assert.Contains("Manifest Model.manifest.json", rows[1].Notes);
+        Assert.Contains("{\"by\":\"u\"}", rows[1].Notes);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(ifc)).ToLowerInvariant(), rows[1].FileSha256);
+        Assert.Equal(("NO_DATA", "WATERMARK_FAILED"), (rows[3].ReasonCode!, rows[4].ReasonCode!));
+        Assert.Null(rows[3].FileSha256);
     }
 
     [Fact]
@@ -558,7 +568,7 @@ public class ExportSecurityTests(ConbaseFactory f)
         var res = await anonymous.Http.GetAsync($"/api/files/signed/{token}");
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         Assert.Equal("%PDF-1.4", await res.Content.ReadAsStringAsync());
-        Assert.Equal("no-store", res.Headers.CacheControl?.ToString());
+        Assert.True(res.Headers.CacheControl?.NoStore);
         var row = Assert.Single(await AuditRowsAsync(tenantId));
         Assert.Equal(("USER", user.Id, "SUCCESS"), (row.ActorType, row.UserId!.Value, row.Result));
         Assert.Contains("liên kết", row.ActorDetail);

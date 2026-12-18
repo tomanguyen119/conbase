@@ -49,6 +49,7 @@ public class StudioDistributionTests(ConbaseFactory f)
     {
         var res = await api.Http.GetAsync($"/api/studio/exports/{jobId}/download");
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.True(res.Headers.Contains("X-Export-Watermarked")); // sent through the Export Security Pipeline (docs/27)
         return await res.Content.ReadAsByteArrayAsync();
     }
 

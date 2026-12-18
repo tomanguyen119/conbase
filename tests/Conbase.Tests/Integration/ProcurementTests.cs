@@ -539,6 +539,7 @@ public class PortalFileTests(ConbaseFactory f)
         var dl = await portalA.Http.GetAsync($"/api/portal/files/{up.Id}/download");
         Assert.Equal(HttpStatusCode.OK, dl.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await portalB.Http.GetAsync($"/api/portal/files/{up.Id}/download")).StatusCode);
+        Assert.Single(f.Exports.For("SUPPLIER_PORTAL", up.Id)); // docs/27: only the owner's download reached the pipeline
 
         // a disguised executable is refused by content sniffing
         var fake = new MultipartFormDataContent { { new ByteArrayContent("MZ\0\0binary"u8.ToArray()), "file", "virus.pdf" } };

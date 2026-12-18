@@ -147,7 +147,7 @@ builder.Services.AddRateLimiter(o =>
 
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .WithOrigins(builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [])
-    .AllowAnyHeader().AllowAnyMethod().WithExposedHeaders("Content-Disposition")));
+    .AllowAnyHeader().AllowAnyMethod().WithExposedHeaders(["Content-Disposition", "X-Content-SHA256", .. ExportResults.ExposedHeaders])));
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
@@ -165,6 +165,9 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+// stored files are never static files (spec N §41): refuse to start with the storage root inside the web root
+StorageExposureCheck.Ensure(app.Services.GetRequiredService<Conbase.Infrastructure.Services.FileStorageOptions>().RootPath, app.Environment.WebRootPath,
+    app.Environment.ContentRootPath);
 
 // ---------------------------------------------------------------- database migration + bootstrap
 var dbOptions = app.Services.GetRequiredService<DatabaseOptions>();
@@ -225,7 +228,8 @@ app.Use(async (ctx, next) =>
             h["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
                 + "font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'";
         if (ctx.Request.IsHttps) h["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";
-        if (ctx.Request.Path.StartsWithSegments("/api")) h["Cache-Control"] = "no-store";
+        // file responses (ExportResults) already say "private, no-store"
+        if (ctx.Request.Path.StartsWithSegments("/api") && !h.CacheControl.ToString().Contains("no-store")) h["Cache-Control"] = "no-store";
         return Task.CompletedTask;
     });
     await next();

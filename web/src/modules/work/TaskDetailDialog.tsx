@@ -13,6 +13,8 @@ import { fmtDate, fmtDateTime, fmtNumber } from '../../utils/format';
 import { newRequestId } from '../intelligence/offlineQueue';
 import { dueTone, isOpen, memberRole, renderMentions, taskCategory, taskPriority } from './labels';
 import { TaskFormDialog } from './TaskFormDialog';
+import { TaskAiActions, TaskAiDialog } from './WorkAiPanels';
+import { TaskLinksTab } from './TaskLinksTab';
 
 const errText = (e: unknown) => (e instanceof HttpError ? e.message : String(e));
 const fileSize = (n: number) => (n >= 1_048_576 ? `${fmtNumber(Math.round(n / 104_857.6) / 10)} MB` : `${fmtNumber(Math.max(1, Math.round(n / 1024)))} KB`);
@@ -230,6 +232,7 @@ export function TaskDetailDialog({ taskId, onClose }: { taskId: number | null; o
   const [tab, setTab] = useState('overview');
   const [edit, setEdit] = useState(false); const [sub, setSub] = useState(false); const [del, setDel] = useState(false);
   const [busyWatch, setBusyWatch] = useState(false);
+  const [ai, setAi] = useState<'breakdown' | 'status' | null>(null);
   const me = useAuth(s => s.me);
   const changed = (t: TaskDetail) => { qc.setQueryData(['work-task', t.task.id], t); void qc.invalidateQueries({ queryKey: ['work'] }); };
   const close = () => { setTab('overview'); onClose(); };
@@ -245,7 +248,9 @@ export function TaskDetailDialog({ taskId, onClose }: { taskId: number | null; o
   const tabs = d ? [
     { key: 'overview', label: 'Chi tiết' }, { key: 'subtasks', label: 'Việc con', count: d.subtasks.length },
     { key: 'checklist', label: 'Kiểm tra', count: d.checklist.length }, { key: 'members', label: 'Thành viên', count: d.members.length },
-    { key: 'comments', label: 'Bình luận', count: d.comments.length }, { key: 'files', label: 'Tệp', count: d.attachments.length }, { key: 'history', label: 'Lịch sử' },
+    { key: 'comments', label: 'Bình luận', count: d.comments.length }, { key: 'files', label: 'Tệp', count: d.attachments.length },
+    { key: 'links', label: 'Liên kết' }, // phase 6 (V089): construction records
+    { key: 'history', label: 'Lịch sử' },
   ] : [];
 
   return (
@@ -266,7 +271,7 @@ export function TaskDetailDialog({ taskId, onClose }: { taskId: number | null; o
           <div className="space-y-4">
             <Tabs idPrefix="wt" label="Các mục của công việc" items={tabs} value={tab} onChange={setTab} />
             <div role="tabpanel" id={`wt-panel-${tab}`} aria-labelledby={`wt-${tab}`}>
-              {tab === 'overview' && <Overview key={d.task.rowVersion} d={d} onChanged={changed} />}
+              {tab === 'overview' && <div className="space-y-4"><Overview key={d.task.rowVersion} d={d} onChanged={changed} /><TaskAiActions d={d} onOpen={setAi} /></div>}
               {tab === 'subtasks' && (
                 <div className="space-y-2">
                   <ul className="divide-y divide-line rounded-lg border border-line">
@@ -285,6 +290,7 @@ export function TaskDetailDialog({ taskId, onClose }: { taskId: number | null; o
               {tab === 'members' && <Members d={d} onChanged={changed} />}
               {tab === 'comments' && <Comments d={d} onChanged={changed} />}
               {tab === 'files' && <Files d={d} onChanged={changed} />}
+              {tab === 'links' && <TaskLinksTab d={d} />}
               {tab === 'history' && (
                 <ol className="space-y-2">
                   {d.history.map(h => (
@@ -297,6 +303,7 @@ export function TaskDetailDialog({ taskId, onClose }: { taskId: number | null; o
           </div>
         )}
       </Modal>
+      {d && <TaskAiDialog task={d} kind={ai} onClose={() => setAi(null)} onApplied={() => { void q.refetch(); void qc.invalidateQueries({ queryKey: ['work'] }); }} />}
       {d && <TaskFormDialog open={edit} onClose={() => setEdit(false)} task={d} onSaved={changed} />}
       {d && <TaskFormDialog open={sub} onClose={() => setSub(false)} projectId={d.task.projectId} projectLabel={`${d.task.projectCode} – ${d.task.projectName}`}
         parentTaskId={d.task.id} onSaved={() => { void q.refetch(); void qc.invalidateQueries({ queryKey: ['work'] }); }} />}

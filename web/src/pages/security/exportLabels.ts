@@ -18,8 +18,16 @@ export const ACTION: Record<PolicyAction, { label: string; tone: Tone; hint: str
   MAX_ROWS: { label: 'Giới hạn số dòng', tone: 'info', hint: 'Số dòng tối đa của một lần xuất.' },
   MAX_FILE_SIZE: { label: 'Giới hạn dung lượng', tone: 'info', hint: 'Dung lượng tối đa của tệp (byte).' },
 };
+/** Module codes of the shared export inventory (src/Conbase.Application/Security/ExportCatalog.cs). */
 export const MODULE: Record<string, string> = {
-  FINANCE: 'Tài chính – kế toán', ESTIMATE: 'Dự toán', REPORT_STUDIO: 'Báo cáo', DOCUMENT: 'Tài liệu', BIM: 'BIM', WORK: 'Công việc', SECURITY: 'Bảo mật',
+  PARTNER: 'Đối tác', PROJECT: 'Dự án', DOCUMENT: 'Tài liệu', REPORT: 'Báo cáo tự lập', REPORT_STUDIO: 'Report Studio', BIM: 'BIM',
+  CLIENT_PORTAL: 'Cổng chủ đầu tư', SUPPLIER_PORTAL: 'Cổng nhà cung cấp', CONSTRUCTION: 'Thi công', ESTIMATE: 'Dự toán',
+  ESTIMATE_LIBRARY: 'Thư viện dự toán', FINANCE: 'Tài chính – kế toán', WORK: 'Công việc', SECURITY: 'Bảo mật',
+};
+/** "Name (CODE)" of a document type from the export inventory, the bare code when it is not inventoried. */
+export const docTypeLabel = (points: { module: string; documentType: string; name: string }[] | undefined, module: string, documentType: string) => {
+  const p = points?.find(x => x.module === module && x.documentType === documentType);
+  return p ? `${p.name} (${documentType})` : documentType;
 };
 export const PURPOSE: Record<string, string> = { EXPORT: 'Xuất tệp', PRINT: 'In', DOWNLOAD: 'Tải xuống', PREVIEW: 'Xem trước' };
 export const REASON: Record<string, string> = {

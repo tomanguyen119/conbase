@@ -16,6 +16,7 @@ import {
   analysisStatus, claimActions, claimStatus, claimTypes, clauseStatus, clauseTypes, clauseValue, eventStatus, eventTypes, evidenceTypes, highlight,
   milestoneStatus, milestoneTypes, noticeBadge, obligationStatus, parties, textSource, units,
 } from './labels';
+import { RecordTasksButton } from '../work/RecordTasksPanel';
 
 const READABLE = ['.pdf', '.docx', '.txt'];
 const today = () => new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
@@ -339,6 +340,8 @@ export function ObligationsTab({ contractId }: { contractId: number }) {
                 <Button size="sm" variant="secondary" onClick={() => setOb({ o, to: 'DONE' })}>Đã thực hiện</Button>
                 <Button size="sm" variant="ghost" onClick={() => setOb({ o, to: 'WAIVED' })}>Miễn</Button></>}
               {canManage && o.status !== 'OPEN' && <Button size="sm" variant="ghost" onClick={() => setOb({ o, to: 'OPEN' })}>Mở lại</Button>}
+              {/* Work Management phase 6: tasks linked to this obligation */}
+              <RecordTasksButton entityName="ctr.Obligation" entityId={o.id} label={o.title} />
             </li>))}</ul>)}
       </Card>
       <Card>

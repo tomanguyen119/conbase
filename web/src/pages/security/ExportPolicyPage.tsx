@@ -12,7 +12,7 @@ import { fmtDateTime, fmtNumber } from '../../utils/format';
 import type {
   Classification, ClassificationRule, ClassificationRuleInput, ExportCatalog, ExportPolicy, ExportPolicyInput, PolicyAction, PolicyChange,
 } from '../../types/exportSecurity';
-import { ACTION, CLASSIFICATION, lbl, MODULE, PURPOSE } from './exportLabels';
+import { ACTION, CLASSIFICATION, docTypeLabel, lbl, MODULE, PURPOSE } from './exportLabels';
 
 const TABS = ['policies', 'classifications'] as const;
 type TabKey = (typeof TABS)[number];
@@ -181,10 +181,10 @@ function PolicyForm({ catalog, value, onClose, onSaved }: { catalog: ExportCatal
               <option value="">Mọi phân hệ</option>{catalog.modules.map(m => <option key={m.module} value={m.module}>{lbl(MODULE, m.module)}</option>)}
             </Select>
           </Field>
-          <Field label="Loại tài liệu" hint="Mã loại tài liệu, vd. AUDIT_LOG, BOQ_EXCEL." error={errors.documentType}>
+          <Field label="Loại tài liệu" hint="Mã loại tài liệu, vd. EXPORT_AUDIT_LOG, BOQ_SHEET." error={errors.documentType}>
             <Input list="expol-doctypes" value={f.documentType} disabled={!f.module} maxLength={60}
               onChange={e => set('documentType', e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, ''))} />
-            <datalist id="expol-doctypes">{docTypes.map(d => <option key={d} value={d} />)}</datalist>
+            <datalist id="expol-doctypes">{docTypes.map(d => <option key={d} value={d}>{docTypeLabel(catalog.points, f.module, d)}</option>)}</datalist>
           </Field>
           <Field label="Mức bảo mật" error={errors.classification}>
             <Select value={f.classification} onChange={e => set('classification', e.target.value)}>
@@ -241,7 +241,7 @@ function Classifications({ catalog }: { catalog: ExportCatalog }) {
                 <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium">{lbl(MODULE, r.module)}{r.documentType ? ` · ${r.documentType}` : ' · cả phân hệ'}</span>
+                      <span className="font-medium">{lbl(MODULE, r.module)}{r.documentType ? ` · ${docTypeLabel(catalog.points, r.module, r.documentType)}` : ' · cả phân hệ'}</span>
                       <Badge tone={CLASSIFICATION[r.classification]?.tone ?? 'neutral'}>{CLASSIFICATION[r.classification]?.label ?? r.classification}</Badge>
                       {!r.isActive && <Badge>Tạm tắt</Badge>}
                       {r.isSystem && <Badge tone="primary">Hệ thống</Badge>}
@@ -278,6 +278,8 @@ function ClassificationForm({ catalog, value, onClose, onSaved }: { catalog: Exp
   const [err, setErr] = useState<string>();
   const [busy, setBusy] = useState(false);
   const docTypes = catalog.modules.find(m => m.module === f.module)?.documentTypes ?? [];
+  const point = catalog.points.find(p => p.module === f.module && p.documentType === f.documentType);
+  const suggested = point && (catalog.classifications as string[]).includes(point.suggestedClassification) ? point.suggestedClassification as Classification : null;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!f.module) { setErrors({ module: 'Chọn phân hệ.' }); return; }
@@ -310,9 +312,10 @@ function ClassificationForm({ catalog, value, onClose, onSaved }: { catalog: Exp
           <Field label="Loại tài liệu" hint="Để trống: cả phân hệ." error={errors.documentType}>
             <Input list="excls-doctypes" value={f.documentType} disabled={!f.module} maxLength={60}
               onChange={e => setF(x => ({ ...x, documentType: e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '') }))} />
-            <datalist id="excls-doctypes">{docTypes.map(d => <option key={d} value={d} />)}</datalist>
+            <datalist id="excls-doctypes">{docTypes.map(d => <option key={d} value={d}>{docTypeLabel(catalog.points, f.module, d)}</option>)}</datalist>
           </Field>
-          <Field label="Mức bảo mật" required error={errors.classification} className="sm:col-span-2">
+          <Field label="Mức bảo mật" required error={errors.classification} className="sm:col-span-2"
+            hint={point ? `${point.name}: ${suggested ? `đề xuất ${CLASSIFICATION[suggested].label}` : point.suggestedClassification}.` : undefined}>
             <Select value={f.classification} onChange={e => setF(x => ({ ...x, classification: e.target.value as Classification }))}>
               {catalog.classifications.map(c => <option key={c} value={c}>{CLASSIFICATION[c]?.label ?? c}</option>)}
             </Select>

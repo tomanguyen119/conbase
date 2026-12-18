@@ -11,6 +11,7 @@ import type { AiProvider } from '../../types/analytics';
 import { fmtDate, fmtNumber, parseNumber } from '../../utils/format';
 import { aiProvider } from '../../utils/labels';
 import { today } from '../../modules/purchasing/shared';
+import { WorkAiSettingCard } from '../../modules/work/WorkAiPanels';
 
 const currentPeriod = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
 const nextPeriod = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
@@ -184,6 +185,7 @@ export default function AiAdminPage() {
             )}
         </Card>
         <BudgetCard />
+        <WorkAiSettingCard />
         <UsageCard />
       </div>
       <ProviderDialog open={dialog.open} initial={dialog.p} onClose={() => setDialog({ open: false })} />

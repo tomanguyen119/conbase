@@ -99,6 +99,7 @@ public class IntelligenceTests(ConbaseFactory f)
         Assert.Equal(HttpStatusCode.Forbidden, (await eng.PostAsync<FieldIssueDetail>($"/api/field-issues/{issue.Id}/verify", new { note = "ok" })).Status);
         var file = await eng.SendAsync<object>(new HttpRequestMessage(HttpMethod.Get, $"/api/site-photos/{before.Id}/file"));
         Assert.Equal(HttpStatusCode.OK, file.Status);
+        Assert.Contains(f.Exports.For("CONSTRUCTION", before.Id), x => x.Request.DocumentType == "SITE_PHOTO"); // docs/27
         issue = await admin.OkAsync(admin.PostAsync<FieldIssueDetail>($"/api/field-issues/{issue.Id}/verify", new { note = "Đã kiểm tra hiện trường" }));
         Assert.Equal("VERIFIED", issue.Status);
 

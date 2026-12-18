@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Conbase.Api.Infrastructure;
 using Conbase.Application.Abstractions;
 using Conbase.Application.Security;
 using Conbase.Shared;
@@ -22,7 +23,7 @@ public sealed class ExportSecurityController(ExportSecurityPipeline pipeline, Ex
         Ok(await pipeline.PreflightAsync((module ?? "").ToUpperInvariant(), (documentType ?? "").ToUpperInvariant(), (format ?? "").ToUpperInvariant(),
             (purpose ?? "").ToUpperInvariant()));
 
-    [HttpGet("catalog")] public async Task<ActionResult<ApiResponse<ExportCatalog>>> Catalog() => Ok(await svc.CatalogAsync());
+    [HttpGet("catalog")] public async Task<ActionResult<ApiResponse<ExportPolicyOptions>>> Catalog() => Ok(await svc.CatalogAsync());
 
     // ---- classification rules
     [HttpGet("classifications")]
@@ -65,17 +66,16 @@ public sealed class ExportSecurityController(ExportSecurityPipeline pipeline, Ex
 
     /// <summary>The export log itself, as XLSX or CSV – through the pipeline like every other export (SECURITY / EXPORT_AUDIT_LOG).</summary>
     [HttpGet("audit/export")]
-    public async Task<IActionResult> ExportAudit([FromQuery] ExportAuditQuery q, [FromServices] IExportSecurityPipeline exports, [FromQuery] string format = "xlsx")
+    public async Task<ExportActionResult> ExportAudit([FromQuery] ExportAuditQuery q, [FromQuery] string format = "xlsx")
     {
         var csv = format.Equals("csv", StringComparison.OrdinalIgnoreCase);
         var rows = await svc.AuditRowsForExportAsync(q); // permission sec.export.audit is checked here, before the pipeline
         if (rows.Count > ExportPolicyService.MaxAuditExportRows)
             throw new BusinessRuleException("EXPORT_TOO_MANY_ROWS", $"Tối đa {ExportPolicyService.MaxAuditExportRows:N0} dòng mỗi lần xuất. Hãy lọc theo thời gian.");
         var name = $"LichSuXuatTaiLieu_{DateTime.UtcNow.AddHours(7):yyyyMMdd_HHmm}";
-        var request = new ExportRequest("SECURITY", "EXPORT_AUDIT_LOG", csv ? ExportFormats.Csv : ExportFormats.Xlsx, name + (csv ? ".csv" : ".xlsx"),
+        var request = new ExportRequest(ExportModules.Security, ExportDocumentTypes.ExportAuditLog, csv ? ExportFormats.Csv : ExportFormats.Xlsx, name + (csv ? ".csv" : ".xlsx"),
             RowCount: rows.Count, Classification: DocumentClassifications.Confidential);
-        var result = await exports.ExportAsync(request, () => Task.FromResult(csv ? AuditCsv(rows, request.FileName) : AuditXlsx(rows, request.FileName)));
-        return this.ExportFile(result);
+        return await this.ExportAsync(request, () => Task.FromResult(csv ? AuditCsv(rows, request.FileName) : AuditXlsx(rows, request.FileName)));
     }
 
     // ---- approval requests
@@ -98,7 +98,7 @@ public sealed class ExportSecurityController(ExportSecurityPipeline pipeline, Ex
     ];
 
     private static ExportFile AuditXlsx(IReadOnlyList<ExportAuditRow> rows, string fileName) =>
-        new(Excel.File("LichSuXuat", Headers, rows.Select(Cells)).FileContents, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
+        Excel.Build("LichSuXuat", Headers, rows.Select(Cells), fileName);
 
     private static ExportFile AuditCsv(IReadOnlyList<ExportAuditRow> rows, string fileName)
     {
@@ -125,26 +125,13 @@ public sealed class SignedDownloadController(DownloadTokenService tokens, IEnume
     ExportActorContext actorContext) : ApiControllerBase
 {
     [AllowAnonymous, HttpGet("{token}")]
-    public async Task<IActionResult> Download(string token)
+    public async Task<ExportActionResult> Download(string token)
     {
         var grant = await tokens.RedeemAsync(token);
         var handler = handlers.FirstOrDefault(h => h.Resource == grant.Resource) ?? throw new NotFoundException("Liên kết tải", "—");
         system.ActAsRecipient(grant.TenantId, grant.CompanyId, grant.UserId, grant.IsTenantAdmin);
         actorContext.MarkSignedLink();
-        Response.Headers.CacheControl = "no-store";
-        Response.Headers["Referrer-Policy"] = "no-referrer";
-        return this.ExportFile(await handler.DownloadAsync(grant.Key));
-    }
-}
-
-public static class ExportFileResults
-{
-    /// <summary>Sends a pipeline result: the file plus non-secret headers the screen may show (classification, watermark yes/no, audit id).</summary>
-    public static FileContentResult ExportFile(this ControllerBase c, ExportResult r)
-    {
-        c.Response.Headers["X-Export-Audit-Id"] = r.AuditId?.ToString(CultureInfo.InvariantCulture) ?? "";
-        if (r.Classification is { } cls) c.Response.Headers["X-Export-Classification"] = cls;
-        c.Response.Headers["X-Export-Watermarked"] = r.Watermarked ? "1" : "0";
-        return c.File(r.File.Content, r.File.ContentType, r.File.FileName);
+        Response.Headers["Referrer-Policy"] = "no-referrer"; // Cache-Control: no-store is set by ExportResults
+        return this.SendExport(await handler.DownloadAsync(grant.Key));
     }
 }

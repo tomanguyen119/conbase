@@ -15,6 +15,7 @@ import { P } from '../../types/permissions';
 import { fmtDate, fmtDateTime } from '../../utils/format';
 import { fieldQueue, flushQueue, isTransient, newRequestId, type QueuedPhoto, type QueuedReport } from './offlineQueue';
 import { issueProblems, issueSeverity, issueStatus, issueTypes, photoStage, resolveProblem, severities, assignInput } from './labels';
+import { RecordTasksPanel } from '../work/RecordTasksPanel';
 
 const sender = {
   createIssue: (projectId: number, input: FieldIssueInput) => fieldApi.create(projectId, input),
@@ -146,6 +147,7 @@ function IssueDialog({ id, onClose }: { id: number | null; onClose: () => void }
           {d.resolution && <p className="text-sm"><span className="text-ink-muted">Biện pháp: </span>{d.resolution}</p>}
           {d.statusNote && <Alert tone="info">{d.statusNote}</Alert>}
           {d.photos.length > 0 && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{d.photos.map(p => <PhotoThumb key={p.id} photo={p} />)}</div>}
+          <RecordTasksPanel entityName="ops.FieldIssue" entityId={d.id} />
 
           {working && canManage && (
             <div className="flex flex-wrap items-end gap-2">

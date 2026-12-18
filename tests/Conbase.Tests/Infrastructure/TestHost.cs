@@ -81,6 +81,7 @@ public sealed class ConbaseFactory : WebApplicationFactory<Program>, IAsyncLifet
             s.AddHttpClient("bankapi").ConfigurePrimaryHttpMessageHandler(() => new FakeBankApiHandler(Bank)); // no bank is ever called
             s.AddSingleton<Conbase.Application.Identity.ISecurityMailer>(Mail); // codes and reset links are captured, never sent
             s.AddSingleton<Microsoft.AspNetCore.Hosting.IStartupFilter, TestClientIpFilter>(); // TestServer has no client address
+            ExportRecorder.Decorate(s, Exports); // export inventory (docs/27): every file a test downloads is recorded as a pipeline call
         });
     }
 
@@ -88,6 +89,7 @@ public sealed class ConbaseFactory : WebApplicationFactory<Program>, IAsyncLifet
     public FakeHrOnline Hr { get; } = new();
     public FakeBankApi Bank { get; } = new();
     public CapturingMailer Mail { get; } = new();
+    public ExportRecorder Exports { get; } = new();
 
     public Task InitializeAsync()
     {

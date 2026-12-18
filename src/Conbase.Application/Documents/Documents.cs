@@ -28,7 +28,9 @@ public sealed record EntityOwner(long? CompanyId, long? ProjectId);
 public sealed record UploadMeta(string Title, string Category, long? ProjectId, long? PartnerId, string Confidentiality, string? Tags,
     string? Description, string? EntityName, long? EntityId);
 public sealed record IncomingFile(string FileName, string ContentType, long Length, Func<Stream> Open);
-public sealed record FileDownload(Stream Content, string FileName, string ContentType);
+/// <summary>An opened stored file. DocumentCode / Confidentiality / ProjectId describe it for the export pipeline (classification, audit).</summary>
+public sealed record FileDownload(Stream Content, string FileName, string ContentType, string? DocumentCode = null, string? Confidentiality = null,
+    long? ProjectId = null);
 
 public interface IDocumentRepository
 {
@@ -173,7 +175,8 @@ public sealed class DocumentService(IDocumentRepository repo, IFileStorage stora
         var doc = await repo.GetAsync(me.TenantId, me.CompanyId, documentId) ?? throw new NotFoundException("Tài liệu", documentId);
         var version = await repo.GetVersionAsync(me.TenantId, documentId, doc.CurrentVersionNo) ?? throw new NotFoundException("Phiên bản", doc.CurrentVersionNo);
         var key = await repo.GetStorageKeyAsync(version.Id) ?? throw new NotFoundException("Tệp", version.Id);
-        return new FileDownload(await storage.OpenReadAsync(key, CancellationToken.None), version.FileName, version.ContentType);
+        return new FileDownload(await storage.OpenReadAsync(key, CancellationToken.None), version.FileName, version.ContentType, doc.DocumentNo,
+            doc.Confidentiality, doc.ProjectId);
     }
 
     public async Task<DocumentDetail> UploadVersionAsync(long documentId, IncomingFile file, string? changeNote)
@@ -201,7 +204,8 @@ public sealed class DocumentService(IDocumentRepository repo, IFileStorage stora
         var version = await repo.GetVersionAsync(me.TenantId, documentId, versionNo ?? doc.CurrentVersionNo) ?? throw new NotFoundException("Phiên bản", versionNo ?? 0);
         var key = await repo.GetStorageKeyAsync(version.Id) ?? throw new NotFoundException("Tệp", version.Id);
         await audit.WriteAsync("DOWNLOAD", "doc.Document", documentId, null, new { version.VersionNo });
-        return new FileDownload(await storage.OpenReadAsync(key, CancellationToken.None), version.FileName, version.ContentType);
+        return new FileDownload(await storage.OpenReadAsync(key, CancellationToken.None), version.FileName, version.ContentType, doc.DocumentNo,
+            doc.Confidentiality, doc.ProjectId);
     }
 
     /// <summary>
@@ -235,7 +239,7 @@ public sealed class DocumentService(IDocumentRepository repo, IFileStorage stora
         var version = await repo.GetVersionAsync(tenantId, documentId, 1) ?? throw new NotFoundException("Tệp", documentId);
         var key = await repo.GetStorageKeyAsync(version.Id) ?? throw new NotFoundException("Tệp", documentId);
         await audit.WriteAsync("PORTAL_DOWNLOAD", "doc.Document", documentId, null, new { partnerId });
-        return new FileDownload(await storage.OpenReadAsync(key, CancellationToken.None), f.FileName, f.ContentType);
+        return new FileDownload(await storage.OpenReadAsync(key, CancellationToken.None), f.FileName, f.ContentType, f.DocumentNo);
     }
 
     /// <summary>

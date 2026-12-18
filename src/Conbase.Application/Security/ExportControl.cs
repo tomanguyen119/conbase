@@ -62,6 +62,11 @@ public sealed class ExportActorContext
     /// MFA requirement cannot be met through a link).</summary>
     public bool SignedLink { get; private set; }
     public void MarkSignedLink() => SignedLink = true;
+
+    /// <summary>Set by <see cref="Identity.ExportGuard.EnsureAsync"/>: the endpoint records its own DATA_EXPORT security event (and volume
+    /// detection) through the guard, so the pipeline does not record a second one for the same file.</summary>
+    public bool SecurityEventByCaller { get; private set; }
+    public void MarkSecurityEventByCaller() => SecurityEventByCaller = true;
 }
 
 // ---- models -----------------------------------------------------------------------------------------------------------------------------
@@ -90,7 +95,9 @@ public sealed record ExportPreflight(bool Allowed, string Classification, bool R
     long? MaxRows, long? MaxFileSize, string? DenyMessage);
 
 public sealed record ExportCatalogModule(string Module, IReadOnlyList<string> DocumentTypes);
-public sealed record ExportCatalog(IReadOnlyList<ExportCatalogModule> Modules, IReadOnlyList<string> Formats, IReadOnlyList<string> Purposes,
+/// <summary>Choices of the export policy screens: modules / document types (the shared <see cref="ExportCatalog"/> plus codes seen in this tenant),
+/// the known export points with their suggested classification, formats, purposes, classifications, actions and the tenant's roles.</summary>
+public sealed record ExportPolicyOptions(IReadOnlyList<ExportCatalogModule> Modules, IReadOnlyList<ExportPoint> Points, IReadOnlyList<string> Formats, IReadOnlyList<string> Purposes,
     IReadOnlyList<string> Classifications, IReadOnlyList<string> Actions, IReadOnlyList<ExportRoleOption> Roles);
 public sealed record ExportRoleOption(long Id, string RoleCode, string RoleName);
 

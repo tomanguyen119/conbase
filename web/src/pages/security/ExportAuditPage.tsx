@@ -14,7 +14,7 @@ import { P } from '../../types/permissions';
 import { fmtDate, fmtDateTime, fmtFileSize, fmtNumber } from '../../utils/format';
 import { SERIES } from '../../modules/analytics/spec';
 import type { Classification, ExportApprovalRow, ExportAuditFilter, ExportAuditRow, ExportResultCode } from '../../types/exportSecurity';
-import { APPROVAL_STATUS, CLASSIFICATION, lbl, MODULE, PURPOSE, REASON, RESULT } from './exportLabels';
+import { APPROVAL_STATUS, CLASSIFICATION, docTypeLabel, lbl, MODULE, PURPOSE, REASON, RESULT } from './exportLabels';
 
 const TABS = ['log', 'approvals'] as const;
 type TabKey = (typeof TABS)[number];
@@ -86,7 +86,7 @@ function Log() {
           <option value="">Tất cả</option>{catalog.data?.modules.map(m => <option key={m.module} value={m.module}>{lbl(MODULE, m.module)}</option>)}
         </Select></Field>
         <Field label="Loại tài liệu"><Select value={f.documentType} disabled={!docTypes.length} onChange={e => set('documentType', e.target.value)}>
-          <option value="">Tất cả</option>{docTypes.map(d => <option key={d} value={d}>{d}</option>)}
+          <option value="">Tất cả</option>{docTypes.map(d => <option key={d} value={d}>{docTypeLabel(catalog.data?.points, f.module, d)}</option>)}
         </Select></Field>
         <Field label="Định dạng"><Select value={f.format} onChange={e => set('format', e.target.value)}>
           <option value="">Tất cả</option>{catalog.data?.formats.map(x => <option key={x} value={x}>{x}</option>)}

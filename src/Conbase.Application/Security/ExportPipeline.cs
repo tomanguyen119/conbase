@@ -15,7 +15,7 @@ namespace Conbase.Application.Security;
 /// 2 identity + tenant from <see cref="ICurrentUser"/> (or the <see cref="SystemActor"/> of a background job) – never from the client;
 /// 3 the module has already checked its own data permission (it calls the pipeline only after that);
 /// 4 classification (tenant/system rules, module proposal, default INTERNAL); 5 export policy (deny, step-up, max rows, MFA, approval);
-/// 6 the module produces the file; 7 watermark through <see cref="IWatermarkService"/>; sidecars (CSV README, IFC manifest) are zipped with the file;
+/// 6 the module produces the file; 7 watermark through <see cref="IWatermarkService"/>; sidecars are zipped with the file (never for IFC / previews: the manifest goes to the audit);
 /// 8 audit row in sec.ExportAuditLog for EVERY attempt – allowed, refused, failed, waiting for approval – with the SHA-256 of what was delivered;
 /// 9 the file is returned. Defaults keep today's behaviour: no policy = allowed, no rule = INTERNAL, audit always on.
 /// Do not call it inside a database transaction: a refusal throws, and the caller's rollback would also discard the approval request it created.
@@ -132,11 +132,23 @@ public sealed class ExportSecurityPipeline(
             throw;
         }
 
-        // sidecars (CSV README, IFC manifest …) travel with the file in one archive
+        // sidecars (CSV README when the watermark policy asks for one, IFC manifest …). An IFC model is delivered unchanged – the in-app IFC
+        // viewers load it from the same URL – so its manifest is recorded in the audit instead of zipped; other formats get one .zip.
+        var auditNotes = new List<string>(notes);
         if (file.Sidecars is { Count: > 0 } sidecars)
         {
-            file = Zip(file, sidecars);
-            notes.Add($"Tệp được nén kèm {sidecars.Count} tệp mô tả (.zip).");
+            if (KeepUnzipped(request))
+            {
+                file = file with { Sidecars = null };
+                auditNotes.AddRange(sidecars.Select(DescribeSidecar));
+                notes.Add("Mô hình được giao nguyên vẹn; thông tin nhận diện (manifest) được ghi vào nhật ký xuất.");
+            }
+            else
+            {
+                file = Zip(file, sidecars);
+                notes.Add($"Tệp được nén kèm {sidecars.Count} tệp mô tả (.zip).");
+                auditNotes.Add(notes[^1]);
+            }
         }
 
         // 5f. max file size – of what would actually be delivered
@@ -151,9 +163,9 @@ public sealed class ExportSecurityPipeline(
         // 8. audit + security event (never the content: name, size and hash only)
         var sha = Convert.ToHexString(SHA256.HashData(file.Content)).ToLowerInvariant();
         var governing = grantId is not null ? decision.ApprovalRule : decision.MfaRule ?? decision.MaxSizeRule ?? decision.MaxRowsRule;
-        var auditId = await Audit(ExportAuditResults.Success, grantId is null ? null : ExportReasons.ApprovalGrantUsed, governing, wm, file, sha, grantId, notes);
+        var auditId = await Audit(ExportAuditResults.Success, grantId is null ? null : ExportReasons.ApprovalGrantUsed, governing, wm, file, sha, grantId, auditNotes);
         if (grantId is { } used) await repo.LinkApprovalGrantAuditAsync(used, auditId);
-        if (!actor.IsSystem && request.Purpose == ExportPurposes.Export)
+        if (!actor.IsSystem && request.Purpose == ExportPurposes.Export && !actorContext.SecurityEventByCaller)
         {
             var resource = Trim($"{request.Module}/{request.DocumentType}:{file.FileName}", 300);
             await events.WriteAsync(new SecurityEventEntry("DATA_EXPORT", "SUCCESS", "INFO", actor.TenantId, actor.UserId, me.IpAddress,
@@ -247,6 +259,25 @@ public sealed class ExportSecurityPipeline(
         if (r.Classification is not null && !DocumentClassifications.All.Contains(r.Classification))
             throw ValidationException.For("classification", "Mức độ bảo mật không hợp lệ.");
         if (r.RowCount is < 0) throw ValidationException.For("rowCount", "Số dòng không hợp lệ.");
+    }
+
+    /// <summary>IFC (structure must not change; viewers stream it) and previews are never wrapped in an archive.</summary>
+    public static bool KeepUnzipped(ExportRequest r) => r.Format == ExportFormats.Ifc || r.Purpose == ExportPurposes.Preview;
+
+    /// <summary>Audit text of a sidecar that was not delivered: name, size, SHA-256 and – for a short UTF-8 text manifest – its first lines.</summary>
+    public static string DescribeSidecar(ExportFile f)
+    {
+        var sha = Convert.ToHexString(SHA256.HashData(f.Content)).ToLowerInvariant();
+        var head = $"Manifest {f.FileName} ({f.Content.Length} B, SHA-256 {sha})";
+        if (f.Content.Length is 0 or > 4096) return head;
+        try
+        {
+            var text = new System.Text.UTF8Encoding(false, true).GetString(f.Content).Trim('\uFEFF', ' ', '\r', '\n');
+            if (text.Any(c => char.IsControl(c) && c is not '\r' and not '\n' and not '\t')) return head;
+            text = System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ");
+            return head + ": " + (text.Length > 300 ? text[..300] + "…" : text);
+        }
+        catch (System.Text.DecoderFallbackException) { return head; }
     }
 
     /// <summary>One .zip with the file and its sidecars (names made unique; the archive is named after the file).</summary>

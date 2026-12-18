@@ -1,7 +1,9 @@
 using Conbase.Application.ClientPortal;
 using Conbase.Application.Documents;
 using Conbase.Shared;
+using Conbase.Api.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
+using Sec = Conbase.Application.Security;
 
 namespace Conbase.Api.Controllers;
 
@@ -55,10 +57,13 @@ public sealed class ClientPortalController(ClientPortalService svc) : ApiControl
 
     /// <summary>Downloads a published document version, a published photo or a published BIM model file.</summary>
     [HttpGet("projects/{projectId:long}/files/{publicationId:long}")]
-    public async Task<IActionResult> Download(long projectId, long publicationId, [FromQuery] int? version)
+    public async Task<ExportActionResult> Download(long projectId, long publicationId, [FromQuery] int? version)
     {
-        var f = await svc.DownloadAsync(projectId, publicationId, version);
-        return File(f.Content, f.ContentType, f.FileName);
+        var f = await svc.DownloadAsync(projectId, publicationId, version); // the client's granted project + an ACTIVE publication, else 404
+        await using var _ = f.Content;
+        return await this.ExportAsync(new Sec.ExportRequest(Sec.ExportModules.ClientPortal, Sec.ExportDocumentTypes.PublishedFile,
+            Sec.ExportFormats.FromFileName(f.FileName), f.FileName, null, "cpt.Publication", publicationId, projectId, Purpose: Sec.ExportPurposes.Download),
+            () => Sec.ExportFiles.ReadAsync(f));
     }
 
     [HttpGet("projects/{projectId:long}/models")]
