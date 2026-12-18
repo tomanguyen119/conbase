@@ -12,13 +12,17 @@ public sealed record StepInput(int StepNo, string StepName, string ApprovalMode,
     decimal? MinAmount, int? SlaHours, bool AllowDelegate, long? EscalateToRoleId, bool SkipIfApproved = false,
     int? ManagerLevel = null, int? QuorumCount = null, IReadOnlyList<StepCondition>? Conditions = null, bool AllowReturn = true, bool RequireCommentOnReject = true);
 public sealed record DefinitionInput(string WorkflowCode, string WorkflowName, string DocumentType, long? CompanyId, long? BranchId, long? ProjectId,
-    decimal? MinAmount, decimal? MaxAmount, int Priority, bool IsActive, IReadOnlyList<StepInput> Steps);
+    decimal? MinAmount, decimal? MaxAmount, int Priority, bool IsActive, IReadOnlyList<StepInput> Steps, WorkflowGraph? Graph = null);
 
 public sealed record StepDto(long Id, int StepNo, string StepName, string ApprovalMode, string ApproverType, long? ApproverRoleId, string? ApproverRoleName,
     long? ApproverUserId, string? ApproverUserName, decimal? MinAmount, int? SlaHours, bool AllowDelegate, long? EscalateToRoleId, bool SkipIfApproved,
-    int? ManagerLevel, int? QuorumCount, IReadOnlyList<StepCondition> Conditions, string? ConditionText, bool AllowReturn, bool RequireCommentOnReject);
+    int? ManagerLevel, int? QuorumCount, IReadOnlyList<StepCondition> Conditions, string? ConditionText, bool AllowReturn, bool RequireCommentOnReject,
+    string? NodeId = null);
+/// <param name="ScopeLabel">Project "code – name" or branch name of the scope (null = whole company).</param>
+/// <param name="Graph">V094: the diagram of a definition drawn in the workflow designer (null = a linear definition saved before V094 or by the API).</param>
 public sealed record DefinitionDto(long Id, string WorkflowCode, string WorkflowName, string DocumentType, long? CompanyId, long? BranchId, long? ProjectId,
-    decimal? MinAmount, decimal? MaxAmount, int Priority, int VersionNo, bool IsActive, IReadOnlyList<StepDto> Steps);
+    decimal? MinAmount, decimal? MaxAmount, int Priority, int VersionNo, bool IsActive, IReadOnlyList<StepDto> Steps, WorkflowGraph? Graph = null,
+    string? ScopeLabel = null);
 
 public sealed record DefinitionCandidate(long Id, long? CompanyId, long? BranchId, long? ProjectId, int Priority);
 
@@ -64,7 +68,7 @@ public sealed record SimulatedStep(int StepNo, string StepName, string Status, s
     int? SlaHours, string? ConditionText, IReadOnlyList<SimulatedApprover> Approvers);
 public sealed record SimulationResult(long? DefinitionId, string WorkflowCode, string WorkflowName, int? VersionNo, bool IsDraft, long RequesterUserId,
     string RequesterName, decimal? Amount, long? ProjectId, IReadOnlyDictionary<string, string?> Subject, bool CanSubmit, IReadOnlyList<string> Warnings,
-    IReadOnlyList<SimulatedStep> Steps);
+    IReadOnlyList<SimulatedStep> Steps, IReadOnlyList<RouteStep>? Route = null, string? Outcome = null);
 /// <summary>A document that has been submitted at least once, for "simulate from an existing document".</summary>
 public sealed record SimulationDocument(long DocumentId, string? DocumentNo, string? Title, decimal? Amount, string Status, DateTime SubmittedAt);
 
@@ -103,7 +107,7 @@ public interface IWorkflowRepository
     Task<int> NextVersionAsync(long tenantId, string workflowCode);
     Task<long> InsertDefinitionAsync(long tenantId, DefinitionInput input, int version, long userId);
     Task DeactivateDefinitionAsync(long tenantId, long id, long userId);
-    Task InsertStepAsync(long tenantId, long definitionId, StepInput step, string? conditionJson, string? conditionText, long userId);
+    Task InsertStepAsync(long tenantId, long definitionId, StepInput step, string? conditionJson, string? conditionText, long userId, string? nodeId = null);
     Task<IReadOnlyList<DefinitionCandidate>> FindCandidatesAsync(long tenantId, string documentType, decimal? amount);
     Task<IReadOnlyList<StepDto>> GetStepsAsync(long definitionId);
     Task<bool> HasPendingAsync(long tenantId, string documentType, long documentId);
@@ -133,6 +137,10 @@ public interface IWorkflowRepository
     Task<IReadOnlyList<long>> DepartmentHeadsUpAsync(long tenantId, long userId);
     Task<long?> UserDepartmentAsync(long tenantId, long userId);
     Task SetSubjectSnapshotAsync(long instanceId, string json);
+    /// <summary>V094: the node ids a submission of a diagram definition passes, fixed at submission.</summary>
+    Task SetRouteAsync(long instanceId, string json);
+    Task<string?> GetRouteAsync(long instanceId);
+    Task<WorkflowGraph?> GetGraphAsync(long definitionId);
     Task<string?> GetSubjectSnapshotAsync(long instanceId);
     /// <summary>Names by id for kind user | project | department, limited to the tenant (unknown ids are missing from the result).</summary>
     Task<IReadOnlyDictionary<long, string>> NamesAsync(long tenantId, string kind, IReadOnlyCollection<long> ids);

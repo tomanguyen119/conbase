@@ -44,51 +44,57 @@ export function describeConditions(conds: CondForm[], fields: ConditionField[], 
   }).filter(Boolean).join(' và ');
 }
 
-/** Safe step conditions: a fixed list of fields and operators, combined with AND (no free-form expressions). */
-export function ConditionEditor({ fields, value, onChange, stepNo }: { fields: ConditionField[]; value: CondForm[]; onChange: (v: CondForm[]) => void; stepNo: number }) {
+/**
+ * Safe step conditions: a fixed list of fields and operators, combined with AND (no free-form expressions).
+ * <paramref name="subject"/> names what the clauses belong to in labels ("bước 2", "nhánh 1"); <paramref name="compact"/> stacks the inputs (side panels).
+ */
+export function ConditionEditor({ fields, value, onChange, stepNo, subject, emptyText, compact }: {
+  fields: ConditionField[]; value: CondForm[]; onChange: (v: CondForm[]) => void; stepNo?: number; subject?: string; emptyText?: string; compact?: boolean;
+}) {
+  const of = subject ?? `bước ${stepNo ?? 1}`;
   const departments = useQuery({ queryKey: ['org-departments'], queryFn: orgApi.departments, enabled: fields.some(f => f.type === 'department') && value.some(c => fields.find(f => f.field === c.field)?.type === 'department'), retry: false });
   const set = (i: number, patch: Partial<CondForm>) => onChange(value.map((c, j) => (j === i ? { ...c, ...patch } : c)));
   const deptName = (id: string) => departments.data?.find(d => String(d.id) === id)?.departmentName;
   const text = describeConditions(value, fields, (f, v) => (f.type === 'department' ? deptName(v) : undefined));
   return (
     <fieldset className="rounded-md border border-dashed border-line p-3">
-      <legend className="px-1 text-sm font-medium text-ink">Điều kiện áp dụng bước {stepNo}</legend>
-      {value.length === 0 && <p className="text-sm text-ink-muted">Không có điều kiện – bước luôn áp dụng (trừ ngưỡng giá trị ở trên).</p>}
+      <legend className="px-1 text-sm font-medium text-ink">Điều kiện áp dụng {of}</legend>
+      {value.length === 0 && <p className="text-sm text-ink-muted">{emptyText ?? 'Không có điều kiện – bước luôn áp dụng (trừ ngưỡng giá trị ở trên).'}</p>}
       <ol className="space-y-3">
         {value.map((c, i) => {
           const f = fields.find(x => x.field === c.field);
           const multi = c.operator === 'in';
           const n = i + 1;
           return (
-            <li key={i} className="grid gap-2 sm:grid-cols-[minmax(0,12rem)_minmax(0,10rem)_minmax(0,1fr)_auto] sm:items-start">
-              <Select aria-label={`Trường điều kiện ${n} của bước ${stepNo}`} value={c.field}
+            <li key={i} className={compact ? 'flex flex-col gap-2 border-b border-line pb-3 last:border-0 [&>button]:self-end' : 'grid gap-2 sm:grid-cols-[minmax(0,12rem)_minmax(0,14rem)_minmax(0,1fr)_auto] sm:items-start'}>
+              <Select aria-label={`Trường điều kiện ${n} của ${of}`} value={c.field}
                 onChange={e => set(i, { field: e.target.value, operator: 'eq', values: [], labels: {}, raw: false })}>
                 {fields.map(x => <option key={x.field} value={x.field}>{x.label}</option>)}
               </Select>
-              <Select aria-label={`Phép so sánh ${n} của bước ${stepNo}`} value={c.operator}
+              <Select aria-label={`Phép so sánh ${n} của ${of}`} value={c.operator}
                 onChange={e => set(i, { operator: e.target.value, values: e.target.value === 'in' ? c.values : c.values.slice(0, 1) })}>
                 {operatorsFor(f?.type).map(o => <option key={o} value={o}>{conditionOperator[o]?.symbol} ({conditionOperator[o]?.label})</option>)}
               </Select>
               <div className="min-w-0">
                 {f?.type === 'number' && (
-                  <Input aria-label={`Giá trị điều kiện ${n} của bước ${stepNo}`} inputMode="decimal" placeholder={multi ? 'Ví dụ: 1.000.000; 2.000.000' : 'Ví dụ: 50.000.000'}
+                  <Input aria-label={`Giá trị điều kiện ${n} của ${of}`} inputMode="decimal" placeholder={multi ? 'Ví dụ: 1.000.000; 2.000.000' : 'Ví dụ: 50.000.000'}
                     value={multi ? c.values.map(v => shown(c, v)).join('; ') : c.values[0] != null ? shown(c, c.values[0]) : ''}
                     onChange={e => set(i, { raw: false, values: multi ? e.target.value.split(';').map(v => v.trim()) : [e.target.value] })} />
                 )}
                 {f?.type === 'enum' && (multi
-                  ? <div role="group" aria-label={`Giá trị điều kiện ${n} của bước ${stepNo}`} className="flex flex-wrap gap-x-4">
+                  ? <div role="group" aria-label={`Giá trị điều kiện ${n} của ${of}`} className="flex flex-wrap gap-x-4">
                       {f.options?.map(o => <Checkbox key={o.value} label={o.label} checked={c.values.includes(o.value)}
                         onChange={on => set(i, { values: on ? [...c.values, o.value] : c.values.filter(v => v !== o.value) })} />)}
                     </div>
-                  : <Select aria-label={`Giá trị điều kiện ${n} của bước ${stepNo}`} value={c.values[0] ?? ''} onChange={e => set(i, { values: [e.target.value] })}>
+                  : <Select aria-label={`Giá trị điều kiện ${n} của ${of}`} value={c.values[0] ?? ''} onChange={e => set(i, { values: [e.target.value] })}>
                       <option value="">— Chọn —</option>{f.options?.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                     </Select>)}
                 {f?.type === 'department' && (multi
-                  ? <div role="group" aria-label={`Giá trị điều kiện ${n} của bước ${stepNo}`} className="max-h-40 overflow-y-auto rounded-md border border-line px-2">
+                  ? <div role="group" aria-label={`Giá trị điều kiện ${n} của ${of}`} className="max-h-40 overflow-y-auto rounded-md border border-line px-2">
                       {departments.data?.map(d => <div key={d.id}><Checkbox label={d.departmentName} checked={c.values.includes(String(d.id))}
                         onChange={on => set(i, { values: on ? [...c.values, String(d.id)] : c.values.filter(v => v !== String(d.id)) })} /></div>)}
                     </div>
-                  : <Select aria-label={`Giá trị điều kiện ${n} của bước ${stepNo}`} value={c.values[0] ?? ''} onChange={e => set(i, { values: [e.target.value] })}>
+                  : <Select aria-label={`Giá trị điều kiện ${n} của ${of}`} value={c.values[0] ?? ''} onChange={e => set(i, { values: [e.target.value] })}>
                       <option value="">— Chọn phòng ban —</option>{departments.data?.map(d => <option key={d.id} value={d.id}>{d.departmentName}</option>)}
                     </Select>)}
                 {f?.type === 'project' && (
@@ -104,7 +110,7 @@ export function ConditionEditor({ fields, value, onChange, stepNo }: { fields: C
                         ))}
                       </ul>
                     )}
-                    <Field label={`${multi ? 'Thêm dự án' : 'Dự án'} – điều kiện ${n} của bước ${stepNo}`} className="[&>label]:sr-only">
+                    <Field label={`${multi ? 'Thêm dự án' : 'Dự án'} – điều kiện ${n} của ${of}`} className="[&>label]:sr-only">
                       <ProjectPicker value={multi ? null : c.values[0] ? Number(c.values[0]) : null} valueLabel={multi ? null : c.values[0] ? c.labels[c.values[0]] ?? `#${c.values[0]}` : null}
                         onChange={(id, label) => {
                           if (id == null) { if (!multi) set(i, { values: [] }); return; }
@@ -115,7 +121,7 @@ export function ConditionEditor({ fields, value, onChange, stepNo }: { fields: C
                   </div>
                 )}
               </div>
-              <Button size="sm" variant="ghost" aria-label={`Xóa điều kiện ${n} của bước ${stepNo}`} icon={<Trash2 className="h-4 w-4" />}
+              <Button size="sm" variant="ghost" aria-label={`Xóa điều kiện ${n} của ${of}`} icon={<Trash2 className="h-4 w-4" />}
                 onClick={() => onChange(value.filter((_, j) => j !== i))} />
             </li>
           );

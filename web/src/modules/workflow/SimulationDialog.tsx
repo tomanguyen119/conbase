@@ -11,6 +11,8 @@ import { approvalMode, approverType, documentType, simulationStatus } from '../.
 
 const pickUsers = async (q: string) => (await workflowConfigApi.candidates(q)).map(u => ({ id: u.id, label: u.fullName, sub: u.userName }));
 
+const routeTypeLabel: Record<string, string> = { start: 'Bắt đầu', approval: 'Bước duyệt', condition: 'Điều kiện', notify: 'Gửi thông báo', approved: 'Đã duyệt', rejected: 'Không duyệt' };
+
 /** Result of a simulation: the path, why steps are skipped, expected approvers after delegation, SLA. */
 export function SimulationResultView({ result }: { result: SimulationResult }) {
   return (
@@ -22,6 +24,19 @@ export function SimulationResultView({ result }: { result: SimulationResult }) {
         {' · '}Người trình: <b>{result.requesterName}</b>{result.amount != null && <> · Giá trị: <b>{fmtMoney(result.amount)}</b></>}
       </p>
       <Alert tone={result.canSubmit ? 'success' : 'danger'}>{result.canSubmit ? 'Chứng từ trình được: mọi bước có người duyệt.' : 'Chứng từ sẽ không trình được với dữ liệu này.'}</Alert>
+      {result.route && result.route.length > 0 && (
+        <div>
+          <h3 className="mb-1 text-sm font-semibold text-ink">Đường đi trên sơ đồ</h3>
+          <ol className="flex flex-wrap items-center gap-1 text-sm" aria-label="Đường đi trên sơ đồ">
+            {result.route.map((r, i) => (
+              <li key={r.nodeId} className="flex items-center gap-1">
+                {i > 0 && <span aria-hidden className="text-ink-muted">→</span>}
+                <span className="rounded-md bg-slate-100 px-2 py-0.5 text-ink">{r.name ?? routeTypeLabel[r.type] ?? r.type}{r.branch && <span className="text-ink-muted"> ({r.branch})</span>}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
       {result.warnings.length > 0 && <ul className="list-disc space-y-1 pl-5 text-sm text-ink">{result.warnings.map(w => <li key={w}>{w}</li>)}</ul>}
       <ol className="space-y-2" aria-label="Các bước dự kiến">
         {result.steps.map(s => {
@@ -57,7 +72,9 @@ export function SimulationResultView({ result }: { result: SimulationResult }) {
  * "Mô phỏng": choose a document type and sample values (or a document already submitted once) and see the path a submission would take.
  * Read only on the server (no instance, task, notification or audit). With <paramref name="draft"/> the unsaved definition from the editor is used.
  */
-export function SimulationDialog({ open, onClose, draft, initialType }: { open: boolean; onClose: () => void; draft?: DefinitionInput | null; initialType?: string }) {
+export function SimulationDialog({ open, onClose, draft, initialType, onResult }: {
+  open: boolean; onClose: () => void; draft?: DefinitionInput | null; initialType?: string; onResult?: (r: SimulationResult) => void;
+}) {
   const types = useQuery({ queryKey: ['wf-doc-types'], queryFn: workflowConfigApi.documentTypes, enabled: open, staleTime: 3_600_000 });
   const [type, setType] = useState(initialType ?? draft?.documentType ?? 'PURCHASE_REQUEST');
   const docType = draft?.documentType ?? type;
@@ -80,9 +97,10 @@ export function SimulationDialog({ open, onClose, draft, initialType }: { open: 
     if (mode === 'document' && !doc.id) return setErr('Chọn chứng từ đã trình.');
     setBusy(true);
     try {
-      setResult(await workflowConfigApi.simulate(mode === 'document'
+      const r = await workflowConfigApi.simulate(mode === 'document'
         ? { documentType: docType, documentId: doc.id, draft: draft ?? null }
-        : { documentType: docType, amount: amt, projectId: project.id, requesterUserId: requester.id, values, draft: draft ?? null }));
+        : { documentType: docType, amount: amt, projectId: project.id, requesterUserId: requester.id, values, draft: draft ?? null });
+      setResult(r); onResult?.(r);
     } catch (e) { setErr(e instanceof HttpError ? e.message : String(e)); } finally { setBusy(false); }
   };
 

@@ -33,8 +33,24 @@ export interface StepDto {
   conditionText: string | null;
   allowReturn: boolean;
   requireCommentOnReject: boolean;
+  /** V094: the approval node of the diagram this step belongs to (null = linear definition). */
+  nodeId?: string | null;
 }
-export type StepInput = Omit<StepDto, 'id' | 'approverRoleName' | 'approverUserName' | 'conditionText'>;
+export type StepInput = Omit<StepDto, 'id' | 'approverRoleName' | 'approverUserName' | 'conditionText' | 'nodeId'>;
+
+/** V094 – approval workflow drawn as a diagram (shared workflow-engine design §2.1 "Graph"). */
+export type GraphNodeType = 'start' | 'approval' | 'condition' | 'notify' | 'approved' | 'rejected';
+export interface GraphBranch { id: string; label: string; conditions: StepCondition[]; conditionText?: string | null }
+export interface GraphNotify { toRequester: boolean; roleId: number | null; userId: number | null; message: string | null }
+export interface GraphNode {
+  id: string; type: GraphNodeType; x: number; y: number; name: string | null;
+  step?: StepInput | null; branches?: GraphBranch[] | null; notify?: GraphNotify | null;
+}
+/** sourceHandle: condition nodes – the branch id or "else"; other nodes – null. */
+export interface GraphEdge { source: string; sourceHandle: string | null; target: string }
+export interface WorkflowGraph { nodes: GraphNode[]; edges: GraphEdge[] }
+/** One node a submission passes; branch = the branch label taken at a condition node. */
+export interface RouteStep { nodeId: string; type: GraphNodeType; name: string | null; branch: string | null }
 /** Operators: eq, ne, gt, ge, lt, le, in. */
 export interface StepCondition { field: string; operator: string; values: string[] }
 export interface ConditionOption { value: string; label: string }
@@ -54,15 +70,22 @@ export interface SimulatedStep {
 export interface SimulationResult {
   definitionId: number | null; workflowCode: string; workflowName: string; versionNo: number | null; isDraft: boolean; requesterUserId: number; requesterName: string;
   amount: number | null; projectId: number | null; subject: Record<string, string | null>; canSubmit: boolean; warnings: string[]; steps: SimulatedStep[];
+  /** V094 diagram: the nodes passed and APPROVED | REJECTED | NO_BRANCH. */
+  route?: RouteStep[] | null; outcome?: string | null;
 }
 export interface SimulationDocument { documentId: number; documentNo: string | null; title: string | null; amount: number | null; status: string; submittedAt: string }
 export interface DefinitionDto {
   id: number; workflowCode: string; workflowName: string; documentType: string; companyId: number | null; branchId: number | null; projectId: number | null;
   minAmount: number | null; maxAmount: number | null; priority: number; versionNo: number; isActive: boolean; steps: StepDto[];
+  /** V094: the diagram (null = linear definition). */
+  graph?: WorkflowGraph | null;
+  /** Project "code – name" or branch name of the scope. */
+  scopeLabel?: string | null;
 }
 export interface DefinitionInput {
   workflowCode: string; workflowName: string; documentType: string; companyId: number | null; branchId: number | null; projectId: number | null;
   minAmount: number | null; maxAmount: number | null; priority: number; isActive: boolean; steps: StepInput[];
+  graph?: WorkflowGraph | null;
 }
 
 export interface UserPick { id: number; fullName: string; userName: string }

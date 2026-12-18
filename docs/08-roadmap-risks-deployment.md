@@ -244,7 +244,13 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 - Đã có: người duyệt quản lý cấp 1..5, mode QUORUM, điều kiện theo bước (danh sách trắng), tùy chọn trả lại / bắt buộc lý do từ chối, mô phỏng, hộp duyệt có SLA, bộ lọc và duyệt hàng loạt; chống tranh chấp khi duyệt đồng thời (xem `docs/19-construction-estimation.md` §18a).
 - Triển khai: `V093__workflow_design_alignment.sql` chạy lại được, chỉ thêm cột/CHECK (không thêm bảng); định nghĩa cũ giữ nguyên hành vi.
 - Rollback: `database/rollback/V093__workflow_design_alignment.down.sql` – **bị chặn (THROW 50093)** khi đã có bước `LINE_MANAGER`/`QUORUM`, điều kiện, tùy chọn khác mặc định, ảnh chụp dữ liệu hoặc lịch sử `SKIP`; đã thử trên bản sao.
-- Giới hạn: tối đa 10 điều kiện/bước, 50 giá trị/điều kiện, 50 task/lần duyệt hàng loạt; chưa có canvas kéo thả, node song song/rẽ nhánh, webhook, duyệt một chạm qua email, lịch làm việc cho SLA, trả lại bước trước; QUORUM: một từ chối kết thúc quy trình.
+- Giới hạn: tối đa 10 điều kiện/bước, 50 giá trị/điều kiện, 50 task/lần duyệt hàng loạt; (canvas kéo thả + rẽ nhánh: xem 1ac – V094); chưa có node song song, webhook, duyệt một chạm qua email, lịch làm việc cho SLA, trả lại bước trước; QUORUM: một từ chối kết thúc quy trình.
+
+### 1ac. Quy trình duyệt dạng sơ đồ V094
+- Đã có: trình thiết kế sơ đồ kéo thả `/admin/workflows/:id` (bước duyệt, điều kiện rẽ nhánh, gửi thông báo, Đã duyệt / Không duyệt), mô phỏng tô đường đi; định tuyến tính một lần khi trình (`RouteJson`); định nghĩa dạng danh sách cũ chạy như trước (xem `docs/19-construction-estimation.md` §18b).
+- Triển khai: `V094__workflow_graph_designer.sql` chạy lại được, chỉ thêm cột/CHECK (không thêm bảng; SchemaGuard vẫn 378). Không cần cấu hình mới. Web thêm thư viện `@xyflow/react` 12.12.1 (MIT) – đóng gói trong bản build, tải riêng khi mở màn hình thiết kế.
+- Rollback: `database/rollback/V094__workflow_graph_designer.down.sql` – **bị chặn (THROW 50094)** khi còn định nghĩa dạng sơ đồ, yêu cầu đã định tuyến hoặc lịch sử `NOTIFY`; đã thử trên bản sao DB dev (chặn → dọn dữ liệu trên bản sao → down → down lại → up). Chạy bằng `sqlcmd -b -I`, sau đó xóa dòng `dbo.SchemaVersion` 94. Rollback ứng dụng: hoàn nguyên commit (định nghĩa sơ đồ khi đó không mở được bằng bản cũ – phải lưu lại dạng danh sách trước).
+- Rủi ro: quy trình đã lưu dạng sơ đồ là dữ liệu duyệt thật – không tự động chuyển đổi hay xóa khi rollback.
 
 ### 1ab. Kiểm thử rollback chuỗi V091 → V086 (đợt WM3–WM6, watermark, xuất tệp)
 - Thực hiện trên DB thử dựng mới tới V091 qua API (không đụng DB thật): chạy lần lượt các file `.down.sql` V091, V090, V089, V088, V087, V086 – tất cả thành công (rc=0); số bảng ngoài `dbo` giảm 377 → 372 → 367 → 366 → 365 → 360 → 358; `rpt.vw_ProjectTask` trở về 21 cột như trước V086.

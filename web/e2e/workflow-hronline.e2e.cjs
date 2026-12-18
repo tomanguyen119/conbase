@@ -2,9 +2,10 @@
  * V093 – approval workflow aligned with the shared workflow-engine design (HrOnline v2 WORKFLOW_ARCHITECTURE.md), end to end against a running stack:
  *   BASE_URL=http://localhost:5173 ADMIN_USER=admin ADMIN_PASS=... node e2e/workflow-hronline.e2e.cjs
  * Setup by API: an active project, a department tree (Ban giám đốc T ⊃ Phòng dự toán M ∋ requester R), a fresh role with three council members.
- * Admin (desktop, UI): Quy trình duyệt → new 3-step workflow for "Phiên bản dự toán / BOQ" on the project – line manager level 1, a council
- * "đủ 2 người" with a condition on the amount, line manager level 2 only above 1 billion – simulates the unsaved draft (path, skipped step in words,
- * approvers), saves it, and simulates again from the page with sample values. R submits two real BOQs (API). M (desktop) filters the inbox, reads the
+ * Admin (desktop, UI, V094 diagram designer): Quy trình duyệt → new diagram for "Phiên bản dự toán / BOQ" on the project – line manager level 1 →
+ * condition "≥ 1 triệu" → council "đủ 2 người" → condition "> 1 tỷ" → line manager level 2; both "else" lines to Đã duyệt (one by the select, one by
+ * dragging a line); a palette node dragged in and left unconnected is reported and deleted with the Delete key. Simulates the unsaved draft (path
+ * on the diagram highlighted), saves it, simulates again from the page and reopens the saved diagram; the designer on a phone does not overflow. R submits two real BOQs (API). M (desktop) filters the inbox, reads the
  * SLA as text and approves both in bulk (per-item result). A council member on a phone approves both in bulk; a second member does the same → the
  * quorum is reached and both BOQs are approved (API check), the third member's tasks are closed. Fails on console errors, unexpected 4xx/5xx or
  * horizontal overflow on the phone; screenshots in e2e/screenshots.
@@ -77,7 +78,6 @@ async function pick(scope, label, text) {
   await box.fill(text);
   await scope.page().getByRole('option', { name: new RegExp(text) }).first().click();
 }
-const stepItem = (dlg, n) => dlg.getByRole('listitem').filter({ has: dlg.page().getByRole('textbox', { name: `Tên bước ${n}`, exact: true }) });
 
 (async () => {
   // ------------------------------------------------------------------ setup (API)
@@ -110,53 +110,90 @@ const stepItem = (dlg, n) => dlg.getByRole('listitem').filter({ has: dlg.page().
 
   const browser = await chromium.launch();
   try {
-    // ------------------------------------------------------------------ admin configures the workflow (desktop UI)
-    const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, locale: 'vi-VN' });
+    // ------------------------------------------------------------------ admin draws the workflow in the diagram designer (desktop UI)
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, locale: 'vi-VN' });
     const page = await ctx.newPage();
     watch(page, 'admin');
     await login(page, ADMIN, ADMIN_PASS);
     await page.goto(`${BASE}/admin/workflows`);
     await page.getByRole('heading', { name: 'Quy trình duyệt' }).first().waitFor();
     await page.getByRole('button', { name: 'Thêm quy trình' }).click();
-    const dlg = page.getByRole('dialog', { name: 'Thêm quy trình phê duyệt' });
-    await dlg.getByLabel(/^Mã quy trình/).fill(`DT3C${run}`);
-    await dlg.getByLabel(/^Tên quy trình/).fill(`Dự toán 3 cấp E2E ${run}`);
-    await dlg.getByLabel(/^Loại chứng từ/).selectOption('ESTIMATE_VERSION');
-    await dlg.getByLabel('Phạm vi áp dụng').selectOption('PROJECT');
-    await pick(dlg, 'Dự án', project.projectCode);
+    await page.waitForURL(/\/admin\/workflows\/new$/);
+    await page.getByRole('heading', { name: 'Thiết kế quy trình mới' }).waitFor();
+    const panel = page.getByRole('complementary', { name: 'Thuộc tính' });
+    const canvas = page.getByRole('region', { name: 'Sơ đồ quy trình' });
+    const node = text => canvas.locator('.react-flow__node').filter({ hasText: text }).first();
+    const nodeId = async text => node(text).getAttribute('data-id');
+    const add = async type => page.getByRole('complementary', { name: 'Thành phần sơ đồ' }).getByRole('button', { name: new RegExp(`^${type}`) }).click();
 
-    // step 1: line manager level 1
-    await dlg.getByRole('textbox', { name: 'Tên bước 1', exact: true }).fill('Quản lý trực tiếp');
-    const s1 = stepItem(dlg, 1);
-    await s1.getByLabel('Người duyệt', { exact: true }).selectOption('LINE_MANAGER');
-    await s1.getByLabel('Cấp quản lý').selectOption('1');
-    // step 2: council, 2 of 3, only from 1.000.000
-    await dlg.getByRole('button', { name: 'Thêm bước' }).click();
-    await dlg.getByRole('textbox', { name: 'Tên bước 2', exact: true }).fill('Hội đồng thẩm định');
-    const s2 = stepItem(dlg, 2);
-    await s2.getByLabel('Người duyệt', { exact: true }).selectOption('ROLE');
-    await s2.getByLabel('Vai trò', { exact: true }).selectOption({ label: `Hội đồng duyệt E2E ${run}` });
-    await s2.getByLabel('Cách duyệt').selectOption('QUORUM');
-    await s2.getByLabel('Số người cần duyệt').fill('2');
-    await s2.getByLabel('Cho phép trả lại người trình').uncheck();
-    await s2.getByRole('button', { name: 'Thêm điều kiện' }).click();
-    await s2.getByRole('combobox', { name: 'Phép so sánh 1 của bước 2' }).selectOption('ge');
-    await s2.getByRole('textbox', { name: 'Giá trị điều kiện 1 của bước 2' }).fill('1.000.000');
-    await s2.getByText('Giá trị chứng từ ≥ 1.000.000').waitFor();
-    // step 3: line manager level 2, only above 1 billion
-    await dlg.getByRole('button', { name: 'Thêm bước' }).click();
-    await dlg.getByRole('textbox', { name: 'Tên bước 3', exact: true }).fill('Giám đốc khối');
-    const s3 = stepItem(dlg, 3);
-    await s3.getByLabel('Người duyệt', { exact: true }).selectOption('LINE_MANAGER');
-    await s3.getByLabel('Cấp quản lý').selectOption('2');
-    await s3.getByRole('button', { name: 'Thêm điều kiện' }).click();
-    await s3.getByRole('combobox', { name: 'Phép so sánh 1 của bước 3' }).selectOption('gt');
-    await s3.getByRole('textbox', { name: 'Giá trị điều kiện 1 của bước 3' }).fill('1.000.000.000');
-    await shot(page, '01-editor');
-    step('trình thiết kế: 3 bước – quản lý cấp 1, hội đồng đủ 2 người (điều kiện ≥ 1.000.000, không trả lại), quản lý cấp 2 khi > 1 tỷ');
+    // general info (nothing selected)
+    await panel.getByRole('heading', { name: 'Thông tin chung' }).waitFor();
+    await panel.getByLabel(/^Mã quy trình/).fill(`DT3C${run}`);
+    await panel.getByLabel(/^Tên quy trình/).fill(`Dự toán 3 cấp E2E ${run}`);
+    await panel.getByLabel(/^Loại chứng từ/).selectOption('ESTIMATE_VERSION');
+    await panel.getByLabel('Phạm vi áp dụng').selectOption('PROJECT');
+    await pick(panel, 'Dự án', project.projectCode);
+    await panel.getByText('Sơ đồ hợp lệ về cấu trúc.').waitFor();
 
-    // simulate the unsaved draft
-    await dlg.getByRole('button', { name: 'Mô phỏng bản nháp' }).click();
+    // step 1 (starter node): line manager level 1
+    await node('Bước duyệt 1').click();
+    await panel.getByLabel(/^Tên bước/).fill('Quản lý trực tiếp');
+    assert(await panel.getByLabel('Người duyệt', { exact: true }).inputValue() === 'LINE_MANAGER', 'new step defaults to the line manager');
+    await panel.getByLabel('Cấp quản lý').selectOption('1');
+    // condition after step 1 (inserted into its line): amount ≥ 1.000.000
+    await add('Điều kiện');
+    await panel.getByLabel(/^Tên hiển thị/).fill('Giá trị chứng từ');
+    await panel.getByRole('textbox', { name: 'Tên nhánh 1' }).fill('Từ 1 triệu');
+    await panel.getByRole('button', { name: 'Thêm điều kiện' }).click();
+    await panel.getByRole('combobox', { name: 'Phép so sánh 1 của nhánh 1' }).selectOption('ge');
+    await panel.getByRole('textbox', { name: 'Giá trị điều kiện 1 của nhánh 1' }).fill('1.000.000');
+    // council on the branch: 2 of 3, no return
+    await add('Bước duyệt');
+    await panel.getByLabel(/^Tên bước/).fill('Hội đồng thẩm định');
+    await panel.getByLabel('Người duyệt', { exact: true }).selectOption('ROLE');
+    await panel.getByLabel(/^Vai trò/).first().selectOption({ label: `Hội đồng duyệt E2E ${run}` });
+    await panel.getByLabel('Cách duyệt').selectOption('QUORUM');
+    await panel.getByLabel('Số người cần duyệt').fill('2');
+    await panel.getByLabel('Cho phép trả lại người trình').uncheck();
+    // second condition: above 1 billion → line manager level 2
+    await add('Điều kiện');
+    await panel.getByLabel(/^Tên hiển thị/).fill('Trên 1 tỷ?');
+    await panel.getByRole('textbox', { name: 'Tên nhánh 1' }).fill('Trên 1 tỷ');
+    await panel.getByRole('button', { name: 'Thêm điều kiện' }).click();
+    await panel.getByRole('combobox', { name: 'Phép so sánh 1 của nhánh 1' }).selectOption('gt');
+    await panel.getByRole('textbox', { name: 'Giá trị điều kiện 1 của nhánh 1' }).fill('1.000.000.000');
+    await add('Bước duyệt');
+    await panel.getByLabel(/^Tên bước/).fill('Giám đốc khối');
+    await panel.getByLabel('Cấp quản lý').selectOption('2');
+    step('vẽ sơ đồ: bấm bảng nút để chèn điều kiện / bước duyệt sau nút đang chọn, nhập thuộc tính ở bảng bên phải');
+
+    // "else" of the first condition via the keyboard-friendly select, of the second by dragging a line between the handles
+    await node('Giá trị chứng từ').click();
+    await panel.getByLabel('Trường hợp khác → tới').selectOption({ label: 'Đã duyệt' });
+    const okId = await nodeId('Đã duyệt');
+    const c2 = await nodeId('Trên 1 tỷ?');
+    await canvas.locator(`.react-flow__node[data-id="${c2}"] .react-flow__handle[data-handleid="else"]`)
+      .dragTo(canvas.locator(`.react-flow__node[data-id="${okId}"] .react-flow__handle.target`));
+    await canvas.locator('.react-flow__edge').filter({ hasText: 'Trường hợp khác' }).nth(1).waitFor();
+    // a node dragged in from the palette, left unconnected, is reported, then removed with the Delete key
+    await page.getByRole('complementary', { name: 'Thành phần sơ đồ' }).getByRole('button', { name: /^Gửi thông báo/ }).dragTo(canvas, { targetPosition: { x: 200, y: 60 } });
+    await panel.getByText('“Gửi thông báo” chưa nối tới bước tiếp theo.').waitFor({ timeout: 5000 }).catch(async () => {
+      await canvas.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } });
+      await panel.getByText('“Gửi thông báo” chưa nối tới bước tiếp theo.').waitFor();
+    });
+    await canvas.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } });
+    await panel.getByRole('button', { name: /Gửi thông báo.*không nằm trên đường đi/ }).click();
+    await page.keyboard.press('Delete');
+    await canvas.locator('.react-flow__node').filter({ hasText: 'Gửi thông báo' }).waitFor({ state: 'detached' });
+    await canvas.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } });
+    await panel.getByText('Sơ đồ hợp lệ về cấu trúc.').waitFor();
+    await page.getByRole('button', { name: 'Sắp xếp tự động' }).click();
+    await sleep(500);
+    await shot(page, '01-designer', false);
+    step('nối “Trường hợp khác” bằng ô chọn và bằng kéo dây; nút kéo từ bảng vào mà chưa nối bị báo lỗi, xóa bằng phím Delete; sắp xếp tự động');
+
+    // simulate the unsaved draft: 13 million → step 1, council; the second condition goes "else"
+    await page.getByRole('button', { name: 'Mô phỏng', exact: true }).click();
     const sim = page.getByRole('dialog', { name: 'Mô phỏng bản nháp' });
     await sim.getByLabel('Giá trị chứng từ (VND)').fill('13.000.000');
     await pick(sim, 'Dự án', project.projectCode);
@@ -166,22 +203,30 @@ const stepItem = (dlg, n) => dlg.getByRole('listitem').filter({ has: dlg.page().
     await res.getByText('Chứng từ trình được: mọi bước có người duyệt.').waitFor();
     await res.getByText('bản nháp chưa lưu', { exact: false }).waitFor();
     const steps = res.getByRole('list', { name: 'Các bước dự kiến' }).getByRole('listitem').filter({ hasText: /^Bước \d/ });
-    assert(await steps.count() === 3, 'three simulated steps');
+    assert(await steps.count() === 2, `two approval steps on the path (got ${await steps.count()})`);
     await res.getByRole('list', { name: 'Người duyệt dự kiến bước 1' }).getByText(M.fullName).waitFor();
     for (const a of A) await res.getByRole('list', { name: 'Người duyệt dự kiến bước 2' }).getByText(a.fullName).waitFor();
     await res.getByText(/cần 2\/3 người/).waitFor();
-    await res.getByText('Bỏ qua – không thỏa điều kiện').waitFor();
-    await res.getByText(/Không thỏa điều kiện: Giá trị chứng từ > 1\.000\.000\.000/).waitFor();
-    await shot(page, '02-simulate-draft');
+    const path1 = res.getByRole('list', { name: 'Đường đi trên sơ đồ' });
+    await path1.getByText('(Từ 1 triệu)').waitFor();
+    await path1.getByText('(Trường hợp khác)').waitFor();
+    await shot(page, '02-simulate-draft', false);
     await sim.getByRole('button', { name: 'Đóng' }).last().click();
-    step('mô phỏng bản nháp: bước 1 → trưởng phòng, bước 2 → 3 thành viên (cần 2/3), bước 3 bỏ qua kèm lý do bằng chữ');
+    await page.getByText('Đường đi mô phỏng được tô màu cam').waitFor();
+    assert(await node('Giám đốc khối').locator('.opacity-35').count() === 1, 'a step off the simulated path is dimmed');
+    assert(await node('Hội đồng thẩm định').locator('.opacity-35').count() === 0, 'a step on the path is not dimmed');
+    await shot(page, '03-route-highlight', false);
+    step('mô phỏng bản nháp: đường đi Bắt đầu → quản lý → “Từ 1 triệu” → hội đồng (2/3) → “Trường hợp khác” → Đã duyệt, tô màu trên sơ đồ');
 
-    await dlg.getByRole('button', { name: 'Tạo quy trình' }).click();
+    await page.getByRole('button', { name: 'Tạo quy trình' }).click();
     await page.getByRole('status').filter({ hasText: 'Đã tạo quy trình.' }).first().waitFor();
+    await page.waitForURL(/\/admin\/workflows$/);
     await page.getByText(`Dự toán 3 cấp E2E ${run}`).waitFor();
-    await page.getByText(/khi Giá trị chứng từ ≥ 1\.000\.000/).first().waitFor();
+    await page.getByText('Sơ đồ · 3 bước duyệt · 2 điều kiện').first().waitFor();
     await page.getByText('(đủ 2 người)').first().waitFor();
-    step('đã lưu: danh sách hiển thị điều kiện dạng câu và “đủ 2 người”');
+    await page.getByText(`Dự án ${project.projectCode}`, { exact: false }).first().waitFor();
+    await shot(page, '04-list');
+    step('đã lưu: danh sách hiện tên dự án, “Sơ đồ · 3 bước duyệt · 2 điều kiện”, “đủ 2 người”');
 
     // page-level simulation with sample values above 1 billion → step 3 applies (T)
     await page.getByRole('button', { name: 'Mô phỏng', exact: true }).click();
@@ -193,10 +238,34 @@ const stepItem = (dlg, n) => dlg.getByRole('listitem').filter({ has: dlg.page().
     await sim2.getByRole('button', { name: 'Chạy mô phỏng' }).click();
     await sim2.getByRole('list', { name: 'Người duyệt dự kiến bước 3' }).getByText(T.fullName).waitFor();
     await sim2.getByText(`DT3C${run}`.toUpperCase(), { exact: false }).waitFor();
-    await shot(page, '03-simulate-saved');
+    await sim2.getByRole('list', { name: 'Đường đi trên sơ đồ' }).getByText('(Trên 1 tỷ)').waitFor();
     await sim2.getByRole('button', { name: 'Đóng' }).last().click();
-    step('mô phỏng từ trang (giá trị 2 tỷ): bước 3 → giám đốc khối');
+    step('mô phỏng từ trang (giá trị 2 tỷ): đi nhánh “Trên 1 tỷ”, bước 3 → giám đốc khối');
+
+    // reopen the saved diagram
+    await page.getByRole('button', { name: `Sửa sơ đồ Dự toán 3 cấp E2E ${run}` }).click();
+    await page.waitForURL(/\/admin\/workflows\/\d+$/);
+    await node('Hội đồng thẩm định').waitFor();
+    await canvas.locator('.react-flow__edge').filter({ hasText: 'Trên 1 tỷ' }).waitFor();
+    assert(await panel.getByLabel(/^Mã quy trình/).isDisabled(), 'code is kept for a new version');
+    await shot(page, '05-reopen', false);
+    await page.locator('#main').getByRole('link', { name: 'Quy trình duyệt' }).click();
+    await page.waitForURL(/\/admin\/workflows$/);
+    step('mở lại sơ đồ đã lưu: nút, nhánh và nhãn đường nối giữ nguyên');
     await ctx.close();
+
+    // designer on a phone: panels stack, no horizontal overflow
+    const phone = await browser.newContext({ ...devices['iPhone 13'], locale: 'vi-VN' });
+    const pp0 = await phone.newPage();
+    watch(pp0, 'admin-phone');
+    await login(pp0, ADMIN, ADMIN_PASS);
+    await pp0.goto(`${BASE}/admin/workflows/new`);
+    await pp0.getByRole('heading', { name: 'Thiết kế quy trình mới' }).waitFor();
+    await pp0.locator('.react-flow__node').first().waitFor();
+    await noOverflow(pp0, 'designer (phone)');
+    await shot(pp0, '06-designer-phone');
+    await phone.close();
+    step('màn hình thiết kế trên điện thoại: các bảng xếp chồng, không tràn ngang');
 
     // ------------------------------------------------------------------ R submits two real BOQs (API)
     const m3 = (await api(token, 'GET', '/api/materials/catalog')).uoms.find(u => u.uomCode.toUpperCase() === 'M3');
@@ -226,14 +295,14 @@ const stepItem = (dlg, n) => dlg.getByRole('listitem').filter({ has: dlg.page().
     await mp.getByRole('row').filter({ hasText: boqs[0].name }).first().waitFor();
     for (const b of boqs) await mp.getByRole('row').filter({ hasText: b.name }).getByRole('checkbox').check();
     await mp.getByText('Đã chọn 2 chứng từ').waitFor();
-    await shot(mp, '04-inbox-selected');
+    await shot(mp, '07-inbox-selected');
     await mp.getByRole('button', { name: 'Phê duyệt 2 mục' }).click();
     const conf = mp.getByRole('dialog', { name: 'Phê duyệt 2 chứng từ' });
     await conf.getByLabel(/Ý kiến/).fill('Đồng ý hàng loạt (E2E)');
     await conf.getByRole('button', { name: 'Phê duyệt tất cả' }).click();
     const rdlg = mp.getByRole('dialog', { name: 'Kết quả xử lý hàng loạt' });
     await rdlg.getByText('2 thành công · 0 không thực hiện được').waitFor();
-    await shot(mp, '05-bulk-result');
+    await shot(mp, '08-bulk-result');
     await rdlg.getByRole('button', { name: 'Đóng' }).last().click();
     step('trưởng phòng: lọc loại chứng từ / quá hạn, SLA bằng chữ, chọn 2 và phê duyệt hàng loạt – kết quả từng mục');
     await mctx.close();
@@ -253,13 +322,13 @@ const stepItem = (dlg, n) => dlg.getByRole('listitem').filter({ has: dlg.page().
       for (let k = 0; k < n; k++) await boxes.nth(k).check();
       await pp.getByText(`Đã chọn ${n} chứng từ`).waitFor();
       await noOverflow(pp, 'inbox with selection (phone)');
-      if (i === 0) await shot(pp, '06-phone-selected');
+      if (i === 0) await shot(pp, '09-phone-selected');
       await pp.getByRole('button', { name: `Phê duyệt ${n} mục` }).click();
       await pp.getByRole('dialog', { name: `Phê duyệt ${n} chứng từ` }).getByRole('button', { name: 'Phê duyệt tất cả' }).click();
       const r = pp.getByRole('dialog', { name: 'Kết quả xử lý hàng loạt' });
       await r.getByText(`${n} thành công · 0 không thực hiện được`).waitFor();
       await noOverflow(pp, 'bulk result (phone)');
-      if (i === 1) await shot(pp, '07-phone-result');
+      if (i === 1) await shot(pp, '10-phone-result');
       await r.getByRole('button', { name: 'Đóng' }).last().click();
       await pctx.close();
     }
@@ -271,13 +340,13 @@ const stepItem = (dlg, n) => dlg.getByRole('listitem').filter({ has: dlg.page().
       assert(d.status === 'APPROVED', `${b.name}: approved (got ${d.status})`);
       assert(d.tasks.filter(t => t.stepNo === 2 && t.status === 'APPROVED').length === 2, 'two council approvals');
       assert(d.tasks.some(t => t.stepNo === 2 && t.status === 'SKIPPED'), 'third council task closed');
-      assert(d.history.some(h => h.action === 'SKIP'), 'step 3 skipped by its condition (history SKIP)');
+      assert(!d.tasks.some(t => t.stepNo === 3), 'step 3 is not on the path of a document below 1 billion');
       const rv = await api(token, 'GET', `/api/boqs/${b.id}/review`);
       assert(rv.status === 'APPROVED', `${b.name}: BOQ approved (got ${rv.status})`);
     }
     const left = (await api(A[2].token, 'GET', '/api/workflow/tasks?pageSize=200')).items.filter(t => boqs.some(b => b.instanceId === t.instanceId));
     assert(left.length === 0, 'the third member has nothing left to approve');
-    step('kết quả: 2 BOQ đã duyệt (đủ 2/3), việc của thành viên thứ 3 đóng, bước 3 bỏ qua theo điều kiện (lịch sử SKIP)');
+    step('kết quả: 2 BOQ đã duyệt (đủ 2/3), việc của thành viên thứ 3 đóng, bước 3 không nằm trên đường đi (nhánh “Trường hợp khác”)');
 
     // ------------------------------------------------------------------ cleanup: switch the E2E workflow off (other E2E runs pick active projects)
     for (const d of (await api(token, 'GET', '/api/workflow/definitions')).filter(x => x.workflowCode === `DT3C${run}` && x.isActive))

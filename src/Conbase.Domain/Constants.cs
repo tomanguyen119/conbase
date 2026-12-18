@@ -65,6 +65,8 @@ public static class WorkflowActions
     public const string AutoApprove = "AUTO_APPROVE";
     /// <summary>A step skipped because its condition was false (wf.WorkflowStep.ConditionJson, V093).</summary>
     public const string Skip = "SKIP";
+    /// <summary>A notify node of a diagram definition sent its notification (V094).</summary>
+    public const string Notify = "NOTIFY";
 }
 
 public static class DocumentTypes

@@ -35,38 +35,85 @@ public sealed class WorkflowService(
     public async Task<DefinitionDto> SaveDefinitionAsync(DefinitionInput input)
     {
         await authz.EnsurePermissionAsync(Permissions.Workflow.DefinitionManage);
-        var (code, name, steps) = await ValidateDefinitionAsync(input);
+        var (code, name, steps, graph) = await ValidateDefinitionAsync(input);
 
         return await db.InTransactionAsync(async () =>
         {
             var version = await repo.NextVersionAsync(me.TenantId, code);
             foreach (var old in (await repo.ListDefinitionsAsync(me.TenantId)).Where(d => d.WorkflowCode == code && d.IsActive))
                 await repo.DeactivateDefinitionAsync(me.TenantId, old.Id, me.UserId);
-            var id = await repo.InsertDefinitionAsync(me.TenantId, input with { WorkflowCode = code, WorkflowName = name }, version, me.UserId);
+            var id = await repo.InsertDefinitionAsync(me.TenantId, input with { WorkflowCode = code, WorkflowName = name, Graph = graph }, version, me.UserId);
             foreach (var s in steps.OrderBy(s => s.Step.StepNo))
-                await repo.InsertStepAsync(me.TenantId, id, s.Step, WorkflowConditions.Serialize(s.Conditions), s.ConditionText, me.UserId);
+                await repo.InsertStepAsync(me.TenantId, id, s.Step, WorkflowConditions.Serialize(s.Conditions), s.ConditionText, me.UserId, s.NodeId);
             var created = (await repo.GetDefinitionAsync(me.TenantId, id))!;
             await audit.WriteAsync("CREATE", "wf.WorkflowDefinition", id, null, created);
             return created;
         });
     }
 
-    private sealed record ValidStep(StepInput Step, IReadOnlyList<StepCondition> Conditions, string? ConditionText);
+    private sealed record ValidStep(StepInput Step, IReadOnlyList<StepCondition> Conditions, string? ConditionText, string? NodeId = null);
 
-    /// <summary>All checks of a definition (used by save and by the simulation of an unsaved draft). Normalises step options.</summary>
-    private async Task<(string Code, string Name, IReadOnlyList<ValidStep> Steps)> ValidateDefinitionAsync(DefinitionInput input)
+    /// <summary>
+    /// All checks of a definition (used by save and by the simulation of an unsaved draft). Normalises step options.
+    /// A definition is either linear (<see cref="DefinitionInput.Steps"/>) or a diagram (<see cref="DefinitionInput.Graph"/>, V094): for a diagram the
+    /// steps are its approval nodes, numbered in diagram order, and the returned graph carries the readable text of every branch.
+    /// </summary>
+    private async Task<(string Code, string Name, IReadOnlyList<ValidStep> Steps, WorkflowGraph? Graph)> ValidateDefinitionAsync(DefinitionInput input)
     {
         var code = AdminService.NormalizeCode(input.WorkflowCode, "workflowCode");
         var name = AdminService.Required(input.WorkflowName, "workflowName");
         if (!DocumentTypes.All.Contains(input.DocumentType)) throw ValidationException.For("documentType", "Loại chứng từ không hợp lệ.");
         if (input.MinAmount is { } mi && input.MaxAmount is { } ma && ma < mi) throw ValidationException.For("maxAmount", "Giá trị tối đa phải ≥ tối thiểu.");
+        if (input.Priority is < 0 or > 1000) throw ValidationException.For("priority", "Độ ưu tiên từ 0 đến 1000.");
+        if (!await repo.ScopeExistsAsync(me.TenantId, input.CompanyId, input.BranchId, input.ProjectId))
+            throw ValidationException.For("companyId", "Phạm vi áp dụng (công ty/chi nhánh/dự án) không hợp lệ.");
+        var fields = ConditionFieldsFor(input.DocumentType);
+        var result = new List<ValidStep>();
+
+        if (input.Graph is not null)
+        {
+            var (graph, order) = GraphRules.Validate(input.Graph, fields);
+            for (var i = 0; i < order.Count; i++)
+                result.Add(await ValidateStepAsync(order[i].Step! with { StepNo = i + 1 }, fields) with { NodeId = order[i].Id });
+            var nodes = new List<GraphNode>();
+            foreach (var n in graph.Nodes!)
+            {
+                if (n.Type == GraphRules.Condition)
+                {
+                    var branches = new List<GraphBranch>();
+                    foreach (var b in n.Branches!)
+                        branches.Add(b with { ConditionText = WorkflowConditions.Describe(b.Conditions!, fields, await ConditionNamesAsync(b.Conditions!, fields, true)) });
+                    nodes.Add(n with { Branches = branches });
+                    continue;
+                }
+                if (n.Type == GraphRules.Approval)
+                {
+                    nodes.Add(n with { Step = result.First(r => r.NodeId == n.Id).Step });
+                    continue;
+                }
+                if (n.Notify is { } nt)
+                {
+                    if (nt.RoleId is { } role && !await repo.RoleExistsAsync(me.TenantId, role))
+                        throw ValidationException.For("graph.nodes", $"Vai trò nhận thông báo của “{GraphRules.Label(n)}” không tồn tại.");
+                    if (nt.UserId is { } u && !await repo.IsActiveInternalUserAsync(me.TenantId, u))
+                        throw ValidationException.For("graph.nodes", $"Người nhận thông báo của “{GraphRules.Label(n)}” phải là người dùng nội bộ đang hoạt động.");
+                }
+                nodes.Add(n);
+            }
+            return (code, name, result, graph with { Nodes = nodes });
+        }
+
         var steps = input.Steps ?? [];
         if (steps.Count == 0) throw ValidationException.For("steps", "Quy trình cần ít nhất một bước.");
         if (steps.Select(s => s.StepNo).Distinct().Count() != steps.Count || steps.Any(s => s.StepNo < 1))
             throw ValidationException.For("steps", "Số thứ tự bước phải duy nhất và ≥ 1.");
-        var fields = ConditionFieldsFor(input.DocumentType);
-        var result = new List<ValidStep>();
-        foreach (var s in steps)
+        foreach (var s in steps) result.Add(await ValidateStepAsync(s, fields));
+        return (code, name, result, null);
+    }
+
+    /// <summary>Checks of one approval step (linear step or approval node of a diagram).</summary>
+    private async Task<ValidStep> ValidateStepAsync(StepInput s, IReadOnlyList<ConditionField> fields)
+    {
         {
             AdminService.Required(s.StepName, "steps.stepName");
             if (!WorkflowRules.ApprovalModes.Contains(s.ApprovalMode)) throw ValidationException.For("steps.approvalMode", "Chế độ phê duyệt không hợp lệ.");
@@ -99,12 +146,8 @@ public sealed class WorkflowService(
                 QuorumCount = s.ApprovalMode == "QUORUM" ? s.QuorumCount : null,
                 Conditions = conditions,
             };
-            result.Add(new ValidStep(normalized, conditions, WorkflowConditions.Describe(conditions, fields, names)));
+            return new ValidStep(normalized, conditions, WorkflowConditions.Describe(conditions, fields, names));
         }
-        if (input.Priority is < 0 or > 1000) throw ValidationException.For("priority", "Độ ưu tiên từ 0 đến 1000.");
-        if (!await repo.ScopeExistsAsync(me.TenantId, input.CompanyId, input.BranchId, input.ProjectId))
-            throw ValidationException.For("companyId", "Phạm vi áp dụng (công ty/chi nhánh/dự án) không hợp lệ.");
-        return (code, name, result);
     }
 
     /// <summary>Fields a step condition may use for a document type: amount, project, requester's department + what the handler declares.</summary>
@@ -247,8 +290,21 @@ public sealed class WorkflowService(
         // the instance pins this definition version (DefinitionId): later edits create a new version and never change running requests
         var steps = await repo.GetStepsAsync(def.Id);
         var now = clock.UtcNow;
+        var graph = await repo.GetGraphAsync(def.Id);
         var instanceId = await repo.InsertInstanceAsync(me.TenantId, me.CompanyId, def.Id, req, 0, me.UserId, now);
-        if (steps.Any(s => s.Conditions.Count > 0))
+        if (graph is not null)
+        {
+            // a diagram: the path is fixed now from the condition branches, on the values as they are at submission
+            var subject = await SubjectValuesAsync(req.DocumentType, req.DocumentId, req.Amount, req.ProjectId, me.UserId, null);
+            await repo.SetSubjectSnapshotAsync(instanceId, WorkflowConditions.SerializeSubject(subject));
+            var route = GraphRules.Route(graph, subject);
+            if (route.Outcome == "NO_BRANCH")
+                throw new BusinessRuleException("NO_BRANCH", $"Quy trình không có nhánh phù hợp tại “{route.StoppedAt}” cho chứng từ này.");
+            if (route.Outcome == "REJECTED")
+                throw new BusinessRuleException("ROUTE_REJECTED", $"Theo quy trình phê duyệt, chứng từ này đi tới “{route.StoppedAt}” – không thể trình duyệt.");
+            await repo.SetRouteAsync(instanceId, GraphRules.SerializeRoute(route.Steps.Select(r => r.NodeId).ToList()));
+        }
+        else if (steps.Any(s => s.Conditions.Count > 0))
         {
             // conditions read the values as they were at submission (later edits of the document do not re-route a running request)
             var subject = await SubjectValuesAsync(req.DocumentType, req.DocumentId, req.Amount, req.ProjectId, me.UserId, null);
@@ -495,12 +551,33 @@ public sealed class WorkflowService(
     }
 
     /// <summary>Finds the next step (after <paramref name="afterStepNo"/>) whose amount threshold and condition apply and creates its tasks.</summary>
+    /// <remarks>For a diagram (V094) the candidates are the nodes of the route fixed at submission after the current step: notify nodes send their
+    /// notification on the way, approval nodes are activated like linear steps.</remarks>
     private async Task<bool> ActivateNextStepAsync(InstanceRow instance, IReadOnlyList<StepDto> steps, int afterStepNo, long? branchId)
     {
         var today = clock.Today;
         IReadOnlyDictionary<string, string?>? subject = null;
-        foreach (var step in steps.Where(s => s.StepNo > afterStepNo).OrderBy(s => s.StepNo))
+        var route = GraphRules.ParseRoute(await repo.GetRouteAsync(instance.Id));
+        IEnumerable<(StepDto? Step, GraphNode? Node)> items;
+        if (route.Count > 0)
         {
+            var graph = await repo.GetGraphAsync(instance.DefinitionId) ?? throw new InvalidOperationException("Routed instance without a diagram.");
+            var nodes = graph.Nodes!.ToDictionary(n => n.Id);
+            var stepOfNode = steps.Where(s => s.NodeId is not null).ToDictionary(s => s.NodeId!);
+            var from = afterStepNo == 0 ? 0 : route.ToList().IndexOf(steps.First(s => s.StepNo == afterStepNo).NodeId!) + 1;
+            items = route.Skip(from).Select(id => nodes[id]).Where(n => n.Type is GraphRules.Approval or GraphRules.Notify)
+                .Select(n => n.Type == GraphRules.Approval ? ((StepDto?)stepOfNode[n.Id], (GraphNode?)null) : (null, n)).ToList();
+        }
+        else items = steps.Where(s => s.StepNo > afterStepNo).OrderBy(s => s.StepNo).Select(s => ((StepDto?)s, (GraphNode?)null)).ToList();
+
+        foreach (var (candidate, notifyNode) in items)
+        {
+            if (notifyNode is not null)
+            {
+                await SendNodeNotificationAsync(instance, notifyNode, branchId);
+                continue;
+            }
+            var step = candidate!;
             if (step.MinAmount is { } min && (instance.Amount ?? 0) < min) continue;
             if (step.Conditions.Count > 0)
             {
@@ -555,6 +632,26 @@ public sealed class WorkflowService(
         return false;
     }
 
+    /// <summary>Recipients of a notify node: the submitter, the holders of a role in the document's scope, one person (V094).</summary>
+    private async Task<HashSet<long>> NotifyRecipientsAsync(GraphNotify n, long companyId, long? branchId, long? projectId, long requester)
+    {
+        var users = new HashSet<long>();
+        if (n.ToRequester) users.Add(requester);
+        if (n.RoleId is { } role)
+            foreach (var u in await repo.UsersInRoleForContextAsync(me.TenantId, role, companyId, branchId, projectId, clock.Today)) users.Add(u);
+        if (n.UserId is { } user && await repo.IsActiveInternalUserAsync(me.TenantId, user)) users.Add(user);
+        return users;
+    }
+
+    private async Task SendNodeNotificationAsync(InstanceRow instance, GraphNode node, long? branchId)
+    {
+        var users = await NotifyRecipientsAsync(node.Notify!, instance.CompanyId, branchId, instance.ProjectId, instance.SubmittedBy);
+        var title = $"{node.Notify!.Message ?? GraphRules.Label(node)}: {instance.Title}";
+        if (users.Count > 0)
+            await notifications.NotifyAsync(me.TenantId, users, "APPROVAL", title.Length > 250 ? title[..250] : title, null, "wf.WorkflowInstance", instance.Id);
+        await repo.InsertHistoryAsync(me.TenantId, instance.Id, null, WorkflowActions.Notify, null, $"{GraphRules.Label(node)}: gửi thông báo tới {users.Count} người.");
+    }
+
     // ------------------------------------------------------------ simulation (read only)
     /// <summary>Documents of a type that went through approval at least once (for "simulate from an existing document").</summary>
     public async Task<IReadOnlyList<SimulationDocument>> SimulationDocumentsAsync(string documentType, string? search)
@@ -603,14 +700,15 @@ public sealed class WorkflowService(
         // definition: unsaved draft, a chosen version, or the one a submission would pick
         long? defId = null; string code, name; int? version = null; var draft = false;
         IReadOnlyList<StepDto> steps;
+        WorkflowGraph? graph;
         if (req.Draft is { } d)
         {
             if (d.DocumentType != type) throw ValidationException.For("draft.documentType", "Bản nháp khác loại chứng từ đang mô phỏng.");
-            var (c, n, valid) = await ValidateDefinitionAsync(d);
-            (code, name, draft) = (c, n, true);
+            var (c, n, valid, g) = await ValidateDefinitionAsync(d);
+            (code, name, draft, graph) = (c, n, true, g);
             steps = valid.Select((v, i) => new StepDto(-(i + 1), v.Step.StepNo, v.Step.StepName, v.Step.ApprovalMode, v.Step.ApproverType, v.Step.ApproverRoleId, null,
                 v.Step.ApproverUserId, null, v.Step.MinAmount, v.Step.SlaHours, v.Step.AllowDelegate, v.Step.EscalateToRoleId, v.Step.SkipIfApproved,
-                v.Step.ManagerLevel, v.Step.QuorumCount, v.Conditions, v.ConditionText, v.Step.AllowReturn, v.Step.RequireCommentOnReject)).OrderBy(x => x.StepNo).ToList();
+                v.Step.ManagerLevel, v.Step.QuorumCount, v.Conditions, v.ConditionText, v.Step.AllowReturn, v.Step.RequireCommentOnReject, v.NodeId)).OrderBy(x => x.StepNo).ToList();
             if ((d.MinAmount is { } mi && (amount ?? 0) < mi) || (d.MaxAmount is { } ma && (amount ?? 0) > ma))
                 warnings.Add("Giá trị mẫu nằm ngoài khoảng giá trị áp dụng của quy trình này – khi trình thật, hệ thống sẽ chọn quy trình khác.");
         }
@@ -634,7 +732,20 @@ public sealed class WorkflowService(
                 return new SimulationResult(null, "", "", null, false, requester, requesterName0, amount, projectId, subject, false,
                     [$"Chưa cấu hình quy trình phê duyệt phù hợp cho loại chứng từ này (phạm vi / giá trị) – trình duyệt sẽ bị từ chối (NO_WORKFLOW)."], []);
             }
-            (defId, code, name, version, steps) = (def.Id, def.WorkflowCode, def.WorkflowName, def.VersionNo, def.Steps);
+            (defId, code, name, version, steps, graph) = (def.Id, def.WorkflowCode, def.WorkflowName, def.VersionNo, def.Steps, def.Graph);
+        }
+
+        // a diagram: only the approval nodes on the route this subject takes, in route order (V094)
+        GraphRoute? route = null;
+        if (graph is not null)
+        {
+            route = GraphRules.Route(graph, subject);
+            var onRoute = route.Steps.Select(r => r.NodeId).ToList();
+            steps = steps.Where(s => s.NodeId is not null && onRoute.Contains(s.NodeId)).OrderBy(s => onRoute.IndexOf(s.NodeId!)).ToList();
+            if (route.Outcome == "NO_BRANCH")
+                warnings.Add($"“{route.StoppedAt}”: không có nhánh phù hợp và chưa nối “Trường hợp khác” – trình duyệt sẽ bị từ chối (NO_BRANCH).");
+            if (route.Outcome == "REJECTED")
+                warnings.Add($"Theo sơ đồ, chứng từ này đi tới “{route.StoppedAt}” – trình duyệt sẽ bị từ chối (ROUTE_REJECTED).");
         }
 
         var result = new List<SimulatedStep>();
@@ -692,10 +803,12 @@ public sealed class WorkflowService(
 
         var blocking = result.FirstOrDefault(r => r.Status is "NO_APPROVER" or "QUORUM_UNREACHABLE");
         if (blocking is not null) warnings.Add($"Bước {blocking.StepNo} – {blocking.StepName}: {blocking.Reason}");
-        if (result.All(r => r.Status is "SKIPPED_AMOUNT" or "SKIPPED_CONDITION"))
+        if (route is null && result.All(r => r.Status is "SKIPPED_AMOUNT" or "SKIPPED_CONDITION"))
             warnings.Add("Mọi bước đều bị bỏ qua – trình duyệt sẽ bị từ chối (NO_APPLICABLE_STEP).");
-        var canSubmit = blocking is null && result.Any(r => r.Status == "ACTIVE");
+        if (route is { Outcome: "APPROVED" } && result.Count == 0)
+            warnings.Add("Đường đi không qua bước duyệt nào – trình duyệt sẽ bị từ chối (NO_APPLICABLE_STEP).");
+        var canSubmit = blocking is null && result.Any(r => r.Status == "ACTIVE") && route is null or { Outcome: "APPROVED" };
         return new SimulationResult(defId, code, name, version, draft, requester, userNames.GetValueOrDefault(requester, $"#{requester}"), amount, projectId, subject,
-            canSubmit, warnings, result);
+            canSubmit, warnings, result, route?.Steps, route?.Outcome);
     }
 }

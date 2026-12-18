@@ -403,7 +403,7 @@ export const orgStatus: Record<string, { label: string; tone: Tone }> = {
 };
 export const approverType: Record<string, string> = {
   ROLE: 'Theo vai trò', USER: 'Người cụ thể', PROJECT_MANAGER: 'Quản lý dự án', DEPARTMENT_HEAD: 'Trưởng phòng người trình', REQUESTER_MANAGER: 'Quản lý trực tiếp người trình',
-  PARENT_DEPARTMENT_HEAD: 'Trưởng đơn vị cấp trên (khối / ban)', LINE_MANAGER: 'Quản lý trực tiếp cấp n',
+  PARENT_DEPARTMENT_HEAD: 'Trưởng đơn vị cấp trên (khối / ban)', LINE_MANAGER: 'Quản lý trực tiếp (theo cấp)',
 };
 export const approvalMode: Record<string, string> = { ANY: 'Một người duyệt là đủ', ALL: 'Tất cả phải duyệt', QUORUM: 'Đủ n người duyệt' };
 /** V093 condition operators (shown as symbols with a readable name for screen readers). */

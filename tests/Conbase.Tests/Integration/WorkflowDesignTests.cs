@@ -397,4 +397,108 @@ public class WorkflowDesignTests(ConbaseFactory f)
         var hist = await c.RApi.OkAsync(c.RApi.GetAsync<InstanceDetail>($"/api/workflow/instances/{i1}"));
         Assert.Contains(hist.History, h => h.Action == "REJECT" && h.Comment == "Đơn giá chưa hợp lý");
     }
+
+    /// <summary>V094 diagram: start → condition (Ngân sách | Điều chỉnh | else) ; Ngân sách → H1 → notify (R + H3) → H2 → approved ;
+    /// Điều chỉnh → "Không duyệt" ; else → H3 (named person) → approved.</summary>
+    private static object Diagram(Ctx c, string code, bool cycle = false) => new
+    {
+        workflowCode = code, workflowName = "Dự toán – sơ đồ " + code, documentType = "COST_ESTIMATE", projectId = c.Project.Id, priority = 0, isActive = true,
+        steps = Array.Empty<object>(),
+        graph = new
+        {
+            nodes = new object[]
+            {
+                new { id = "start", type = "start", x = 0, y = 0 },
+                new
+                {
+                    id = "c1", type = "condition", x = 150, y = 0, name = "Loại dự toán",
+                    branches = new object[]
+                    {
+                        new { id = "b1", label = "Ngân sách", conditions = new[] { new { field = "estimateType", @operator = "eq", values = new[] { "BUDGET" } } } },
+                        new { id = "b2", label = "Điều chỉnh", conditions = new[] { new { field = "estimateType", @operator = "eq", values = new[] { "REVISED" } } } },
+                    },
+                },
+                new { id = "a1", type = "approval", x = 300, y = 0, name = "Trưởng phòng duyệt", step = new { stepName = "x", approvalMode = "ANY", approverType = "LINE_MANAGER", managerLevel = 1, slaHours = 24, allowDelegate = true } },
+                new { id = "n1", type = "notify", x = 400, y = 0, name = "Báo người trình", notify = new { toRequester = true, userId = c.H3.Id, message = "Đã qua trưởng phòng" } },
+                new { id = "a2", type = "approval", x = 500, y = 0, name = "Giám đốc khối duyệt", step = new { stepName = "x", approvalMode = "ANY", approverType = "LINE_MANAGER", managerLevel = 2, allowDelegate = true } },
+                new { id = "a3", type = "approval", x = 300, y = 200, name = "Tổng giám đốc duyệt", step = new { stepName = "x", approvalMode = "ANY", approverType = "USER", approverUserId = c.H3.Id, allowDelegate = true } },
+                new { id = "ok", type = "approved", x = 700, y = 0 },
+                new { id = "no", type = "rejected", x = 300, y = 400 },
+            },
+            edges = new object[]
+            {
+                new { source = "start", target = "c1" },
+                new { source = "c1", sourceHandle = "b1", target = "a1" },
+                new { source = "c1", sourceHandle = "b2", target = "no" },
+                new { source = "c1", sourceHandle = "else", target = "a3" },
+                new { source = "a1", target = "n1" },
+                new { source = "n1", target = "a2" },
+                new { source = "a2", target = cycle ? "a1" : "ok" },
+                new { source = "a3", target = "ok" },
+            },
+        },
+    };
+
+    [Fact]
+    public async Task A_diagram_routes_each_document_by_its_condition_branch_notifies_on_the_way_and_refuses_a_rejected_branch()
+    {
+        var c = await SetupAsync();
+        var bad = await c.Admin.PostAsync<DefinitionDto>("/api/workflow/definitions", Diagram(c, TestData.Unique("WFG"), cycle: true));
+        Assert.Equal(HttpStatusCode.BadRequest, bad.Status);
+        Assert.True(bad.Error!.Message.Contains("vòng lặp"), bad.Body);
+
+        var def = await c.Admin.OkAsync(c.Admin.PostAsync<DefinitionDto>("/api/workflow/definitions", Diagram(c, TestData.Unique("WFG"))));
+        Assert.NotNull(def.Graph);
+        // approval nodes become steps numbered in diagram order: a1 (x 300, y 0), a3 (x 300, y 200), a2 (x 500)
+        Assert.Equal([("a1", 1, "Trưởng phòng duyệt"), ("a3", 2, "Tổng giám đốc duyệt"), ("a2", 3, "Giám đốc khối duyệt")],
+            def.Steps.Select(s => (s.NodeId!, s.StepNo, s.StepName)));
+        Assert.Equal("Loại dự toán = Ngân sách", def.Graph!.Nodes!.Single(n => n.Id == "c1").Branches![0].ConditionText);
+
+        // Ngân sách: H1 → (notify R + H3) → H2 → approved; H3 never gets a task
+        var (estA, instA) = await SubmitEstimateAsync(c, "BUDGET", 5m);
+        await using (var db = f.OpenDb())
+            Assert.Equal("[\"start\",\"c1\",\"a1\",\"n1\",\"a2\",\"ok\"]", await db.ExecuteScalarAsync<string>("SELECT RouteJson FROM wf.WorkflowInstance WHERE Id = @instA", new { instA }));
+        Assert.Equal(1, Assert.Single(await Tasks(c.H1Api), t => t.InstanceId == instA).StepNo);
+        await Commercial.ApproveAsync(c.H1Api, instA);
+        await using (var db = f.OpenDb())
+        {
+            var notified = (await db.QueryAsync<long>("SELECT UserId FROM core.Notification WHERE EntityName = N'wf.WorkflowInstance' AND EntityId = @instA AND Title LIKE N'Đã qua trưởng phòng:%'",
+                new { instA })).Order().ToList();
+            Assert.Equal(new[] { c.R.Id, c.H3.Id }.Order(), notified);
+        }
+        Assert.Equal(3, Assert.Single(await Tasks(c.H2Api), t => t.InstanceId == instA).StepNo);
+        Assert.DoesNotContain(await Tasks(c.H3Api), t => t.InstanceId == instA);
+        await Commercial.ApproveAsync(c.H2Api, instA);
+        Assert.Equal("APPROVED", (await c.RApi.OkAsync(c.RApi.GetAsync<EstimateDto>($"/api/estimates/{estA}"))).Status);
+        var hist = await c.RApi.OkAsync(c.RApi.GetAsync<InstanceDetail>($"/api/workflow/instances/{instA}"));
+        Assert.Contains(hist.History, h => h.Action == "NOTIFY" && h.Comment!.Contains("2 người"));
+
+        // else branch (Dự thầu): straight to the named person H3
+        var (_, instB) = await SubmitEstimateAsync(c, "TENDER", 5m);
+        Assert.Equal(2, Assert.Single(await Tasks(c.H3Api), t => t.InstanceId == instB).StepNo);
+        Assert.DoesNotContain(await Tasks(c.H1Api), t => t.InstanceId == instB);
+
+        // Điều chỉnh leads to "Không duyệt": the submission is refused and nothing is left pending
+        var e = await c.RApi.OkAsync(c.RApi.PostAsync<EstimateDto>("/api/estimates", new { boqId = c.BoqId, estimateType = "REVISED", overheadPct = 5m, profitPct = 5m, vatPct = 8m }));
+        var refused = await c.RApi.PostAsync<EstimateDto>($"/api/estimates/{e.Id}/submit", new { note = (string?)null });
+        Assert.Equal(("ROUTE_REJECTED", HttpStatusCode.UnprocessableEntity), (refused.Error!.Code, refused.Status));
+        Assert.Equal("DRAFT", (await c.RApi.OkAsync(c.RApi.GetAsync<EstimateDto>($"/api/estimates/{e.Id}"))).Status);
+
+        // simulation shows the same route, the branch taken and only the steps on it
+        SimulationResult Sim(string type) => c.Admin.OkAsync(c.Admin.PostAsync<SimulationResult>("/api/workflow/simulate", new
+        {
+            documentType = "COST_ESTIMATE", amount = 2_000_000m, projectId = c.Project.Id, requesterUserId = c.R.Id, definitionId = def.Id,
+            values = new Dictionary<string, string> { ["estimateType"] = type },
+        })).GetAwaiter().GetResult();
+        var budget = Sim("BUDGET");
+        Assert.Equal(("APPROVED", true), (budget.Outcome, budget.CanSubmit));
+        Assert.Equal(["Trưởng phòng duyệt", "Giám đốc khối duyệt"], budget.Steps.Select(s => s.StepName));
+        Assert.Equal("Ngân sách", budget.Route!.Single(r => r.NodeId == "c1").Branch);
+        Assert.Equal(["start", "c1", "a1", "n1", "a2", "ok"], budget.Route!.Select(r => r.NodeId));
+        var revised = Sim("REVISED");
+        Assert.Equal(("REJECTED", false), (revised.Outcome, revised.CanSubmit));
+        Assert.Contains(revised.Warnings, w => w.Contains("ROUTE_REJECTED"));
+        Assert.Empty(revised.Steps);
+        Assert.Equal("Trường hợp khác", Sim("TENDER").Route!.Single(r => r.NodeId == "c1").Branch);
+    }
 }

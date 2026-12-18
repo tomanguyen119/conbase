@@ -43,6 +43,7 @@ const AuditPage = lazy(() => import('./pages/admin/AuditPage'));
 const OrgPage = lazy(() => import('./pages/admin/OrgPage'));
 const PeriodsPage = lazy(() => import('./pages/admin/PeriodsPage'));
 const WorkflowConfigPage = lazy(() => import('./pages/admin/WorkflowConfigPage'));
+const WorkflowDesignerPage = lazy(() => import('./pages/admin/WorkflowDesignerPage'));
 const HrOnlinePage = lazy(() => import('./pages/admin/HrOnlinePage'));
 const DelegationsPage = lazy(() => import('./pages/approvals/DelegationsPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
@@ -493,6 +494,7 @@ const router = createBrowserRouter([
         { path: 'admin/org', element: S(<Gate perm={P.core.companyView}><OrgPage /></Gate>) },
         { path: 'admin/periods', element: S(<Gate perm={P.core.periodManage}><PeriodsPage /></Gate>) },
         { path: 'admin/workflows', element: S(<Gate perm={P.wf.definitionManage}><WorkflowConfigPage /></Gate>) },
+        { path: 'admin/workflows/:id', element: S(<Gate perm={P.wf.definitionManage}><WorkflowDesignerPage /></Gate>) },
         { path: 'admin/hronline', element: S(<Gate perm={P.core.integrationManage}><HrOnlinePage /></Gate>) },
         { path: 'delegations', element: S(<DelegationsPage />) },
         { path: '*', element: S(<NotFoundPage />) },

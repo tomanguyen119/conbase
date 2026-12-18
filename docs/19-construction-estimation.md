@@ -804,7 +804,7 @@ Tham chiếu duy nhất: HrOnline v2 `docs/architecture/WORKFLOW_ARCHITECTURE.md
 | Hộp duyệt thống nhất | **Mới** – huy hiệu SLA (còn lại / quá hạn, dạng chữ), lọc loại chứng từ + quá hạn, duyệt hàng loạt (mỗi task xử lý độc lập, trả kết quả từng mục; từ chối hàng loạt bắt buộc lý do) |
 
 ### Còn thiếu (ngoài phạm vi lần này)
-- Canvas đồ thị kéo thả (React Flow); node song song tách/nhập, node điều kiện rẽ nhánh, set-field, gọi API, chờ, quy trình con.
+- ~~Canvas đồ thị kéo thả, node điều kiện rẽ nhánh~~ → đã làm ở V094 (§18b); node song song tách/nhập, set-field, gọi API, chờ, quy trình con.
 - Webhook / outbox sự kiện ra ngoài; duyệt một chạm qua email hoặc push.
 - Lịch làm việc cho SLA (giờ hành chính, ngày nghỉ); `onTimeout` tự từ chối; leo thang lên quản lý trực tiếp.
 - Trả lại bước trước (hiện chỉ trả về người trình); người duyệt theo chức danh, theo giá trị trường, theo biểu thức.
@@ -818,3 +818,36 @@ Tham chiếu duy nhất: HrOnline v2 `docs/architecture/WORKFLOW_ARCHITECTURE.md
 ### Kiểm tra
 - `WorkflowRulesTests` (unit: điều kiện, cấp quản lý, quorum), `WorkflowDesignTests` (integration: line manager + điều kiện + quorum với hai người duyệt đồng thời – một thắng; thiết kế sai bị từ chối; tương thích ngược + ghim phiên bản; mô phỏng không ghi dữ liệu; lọc hộp duyệt + duyệt hàng loạt có lỗi từng mục).
 - Vitest `workflowDesign.test.tsx`; E2E `web/e2e/workflow-hronline.e2e.cjs` (thiết kế, mô phỏng, hộp duyệt trên máy tính và điện thoại).
+
+## 18b. V094 – Thiết kế quy trình duyệt dạng sơ đồ (18/12/2026)
+
+Yêu cầu: thiết kế lại màn hình thiết lập quy trình duyệt theo kiểu sơ đồ kéo thả (nút Bắt đầu → Điều kiện → Bước duyệt → Đã duyệt), tham khảo HrOnline v2 `WORKFLOW_ARCHITECTURE.md` (GraphJson, React Flow, bảng thuộc tính, mô phỏng tô đường đi). Giao diện là của Conbase (màu thương hiệu ConBase), không sao chép nhận diện của sản phẩm khác.
+
+### Mô hình
+- `wf.WorkflowDefinition.GraphJson` lưu sơ đồ `{nodes, edges}`. Loại nút: `start` (đúng 1), `approval` (một cấp duyệt – đủ tùy chọn của V093: vai trò / người / quản lý cấp n / ANY-ALL-QUORUM / SLA / leo thang / ủy quyền / trả lại / bắt buộc lý do), `condition` (1..10 nhánh xét theo thứ tự, mỗi nhánh nhiều điều kiện nối AND – cùng danh sách trắng trường/toán tử V093; nhánh đầu tiên thỏa thì đi; không khớp → đường “Trường hợp khác” nếu có), `notify` (thông báo trong ứng dụng tới người trình / vai trò trong phạm vi / người cụ thể, đi tiếp ngay, lịch sử `NOTIFY`), `approved`, `rejected`.
+- Quy tắc kiểm tra khi lưu (máy chủ, `GraphRules.Validate`): không vòng lặp, mọi nút đi được từ Bắt đầu, mỗi đầu ra đúng một đường nối (trừ “Trường hợp khác” – tùy chọn), không nối vào Bắt đầu, có ≥ 1 bước duyệt và ≥ 1 nút Đã duyệt; tối đa 80 nút, 200 đường nối, 30 bước duyệt. Sơ đồ không song song (một chứng từ đi đúng một đường).
+- Mỗi nút duyệt vẫn được lưu thành một dòng `wf.WorkflowStep` (cột mới `NodeId`), đánh số theo thứ tự tô-pô (hòa thì theo vị trí) → hộp duyệt, SLA, ủy quyền, báo cáo dùng lại nguyên cơ chế cũ.
+- Khi trình: tính đường đi một lần trên ảnh chụp dữ liệu (`SubjectSnapshotJson`), lưu `wf.WorkflowInstance.RouteJson` (danh sách nút). Không có nhánh phù hợp và không có “Trường hợp khác” → 422 `NO_BRANCH`; đi tới nút Không duyệt → 422 `ROUTE_REJECTED` (chứng từ giữ nguyên trạng thái nháp); đường đi không qua bước duyệt nào → `NO_APPLICABLE_STEP`.
+- Duyệt: đi tiếp theo đường nối; từ chối / trả lại kết thúc yêu cầu như trước. Định nghĩa dạng danh sách cũ (`GraphJson` NULL) chạy như cũ; mở bằng trình thiết kế thì được chuyển thành sơ đồ tương đương (bước có điều kiện → nút điều kiện + “Trường hợp khác” bỏ qua bước), lưu là tạo phiên bản mới.
+
+### Màn hình `/admin/workflows/:id` (`new` = tạo mới)
+- Bên trái: bảng nút (Bước duyệt, Điều kiện, Gửi thông báo, Đã duyệt, Không duyệt) – kéo vào sơ đồ, hoặc bấm để chèn ngay sau nút đang chọn (nút đã nối thì nút mới được chèn vào giữa đường nối).
+- Giữa: canvas React Flow (`@xyflow/react`, MIT), luồng từ trên xuống, nhánh điều kiện tỏa trái → phải theo thứ tự xét; nối dây bằng kéo; Delete xóa nút/dây (không xóa được Bắt đầu); Hoàn tác / Làm lại; Sắp xếp tự động; phóng to/thu nhỏ.
+- Bên phải: bảng thuộc tính theo nút đang chọn; không chọn gì → Thông tin chung (mã, tên, loại chứng từ, phạm vi, ưu tiên, khoảng giá trị) + danh sách lỗi sơ đồ bằng chữ (bấm để tới nút). Mỗi đầu ra có ô chọn “Bước tiếp theo” – thao tác được hoàn toàn bằng bàn phím, không cần kéo dây.
+- Mô phỏng bản nháp: kết quả có “Đường đi trên sơ đồ” (kèm nhánh đã đi) và tô cam đường đi trên canvas, làm mờ phần còn lại (“Bỏ tô”).
+- Phiên bản đã tắt mở ở chế độ chỉ xem. Rời trang khi còn thay đổi chưa lưu phải xác nhận.
+- Danh sách quy trình: hiện tên dự án / chi nhánh (thay cho “Dự án #id”), tóm tắt “Sơ đồ · n bước duyệt · m điều kiện”, nút “Sửa sơ đồ” / “Xem sơ đồ”.
+- Điện thoại: ba vùng xếp chồng, không tràn ngang (E2E kiểm tra).
+
+### Migration & rollback
+- `V094__workflow_graph_designer.sql`: `wf.WorkflowDefinition.GraphJson` (+CHECK ISJSON), `wf.WorkflowStep.NodeId`, `wf.WorkflowInstance.RouteJson` (+CHECK ISJSON), CHECK hành động lịch sử thêm `NOTIFY`. Không thêm bảng; chạy lại được.
+- Rollback `database/rollback/V094__workflow_graph_designer.down.sql`: chặn (THROW 50094) khi còn định nghĩa dạng sơ đồ, yêu cầu đã định tuyến hoặc lịch sử `NOTIFY`. Đã thử trên bản sao DB dev: down bị chặn → dọn dữ liệu trên bản sao → down → down chạy lại → up. Chạy bằng `sqlcmd -b -I`.
+
+### Kiểm tra
+- Unit `WorkflowGraphTests` (24: thứ tự bước, định tuyến, 18 kiểu sơ đồ sai); integration `WorkflowDesignTests` (sơ đồ: vòng lặp bị từ chối 400, đánh số bước, định tuyến theo nhánh, thông báo, `ROUTE_REJECTED`, mô phỏng). Toàn bộ backend: 1168/1168.
+- Vitest `workflowGraph.test.ts` (mô hình, bố cục), `workflowDesigner.test.tsx` (màn hình, danh sách, đường đi mô phỏng).
+- E2E `web/e2e/workflow-hronline.e2e.cjs`: vẽ sơ đồ 3 bước 2 điều kiện bằng giao diện (bấm bảng nút, ô chọn, kéo dây, kéo-thả nút, phím Delete), mô phỏng + tô đường đi, lưu, mở lại, điện thoại; rồi duyệt thật 2 BOQ qua hộp duyệt (trưởng phòng, hội đồng 2/3 trên điện thoại).
+
+### Giới hạn
+- Chưa có nhánh song song (tách/nhập), set-field, gọi API, chờ, quy trình con; thông báo chỉ trong ứng dụng (chưa email/push); trả lại bước trước chưa có.
+

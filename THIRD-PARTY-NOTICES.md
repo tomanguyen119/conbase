@@ -43,6 +43,17 @@ Bộ đọc IFC phía máy chủ (`src/Conbase.Application/Bim/IfcStepReader.cs`
 
 Bộ đọc MT940 (`src/Conbase.Application/Finance/Mt940Parser.cs`) và bộ đọc HTML / XML Spreadsheet 2003 mang đuôi .xls là mã của Conbase.
 
+## Thiết kế quy trình duyệt dạng sơ đồ (V094, web)
+
+| Thư viện | Phiên bản | Giấy phép | Cách dùng | Nghĩa vụ |
+|---|---|---|---|---|
+| `@xyflow/react` (React Flow – webkid GmbH) | 12.12.1 (ghim chính xác) | MIT | Canvas sơ đồ quy trình duyệt (nút, đường nối, phóng to, kéo thả) | Giữ thông báo bản quyền; ẩn dòng ghi công trên canvas (`proOptions.hideAttribution`) được giấy phép MIT cho phép |
+| `@xyflow/system` | 0.0.84 (đi kèm) | MIT | Lõi của React Flow | Giữ thông báo bản quyền |
+| `zustand` | 4.5.7 (đi kèm) | MIT | Kho trạng thái nội bộ của React Flow | Giữ thông báo bản quyền |
+| `classcat` | 5.0.5 (đi kèm) | MIT | Ghép tên lớp CSS | Giữ thông báo bản quyền |
+| `d3-zoom`, `d3-drag`, `d3-selection`, `d3-interpolate`, `d3-color`, `d3-dispatch`, `d3-timer`, `d3-transition` | 3.x (đi kèm) | ISC | Phóng to / kéo trên canvas | Giữ thông báo bản quyền |
+| `d3-ease` | 3.0.2 (đi kèm) | BSD-3-Clause | Đường cong chuyển động khi phóng to | Giữ thông báo bản quyền; không dùng tên tác giả để quảng bá |
+
 ## Nhận diện thương hiệu ConBase (web)
 
 | Tài nguyên | Phiên bản | Giấy phép | Cách dùng | Nghĩa vụ |
