@@ -192,11 +192,14 @@ const confirm = async (page, name) => { await page.getByRole('dialog').getByRole
   await d.getByLabel('Mã WBS').fill('M1');
   await d.getByLabel('Tên hạng mục').fill('Bê tông móng');
   await d.getByLabel('Trọng số').fill('3');
+  await d.getByRole('combobox', { name: 'Người phụ trách' }).fill(ADMIN);
+  await d.getByRole('option').filter({ hasText: ADMIN }).first().click();
   await d.getByRole('button', { name: 'Lưu' }).click();
   await page.getByText('M1 · Bê tông móng').waitFor();
   const wbs = await api(token, 'GET', `/api/projects/${project.id}/wbs`);
   const m1 = wbs.items.find(i => i.wbsCode === 'M1');
   assert(m1 && m1.isLeaf && m1.level === 2 && wbs.items.find(i => i.wbsCode === 'M').isLeaf === false, 'M1 is a leaf under M');
+  assert(m1.responsibleUserId != null, 'M1 has the person responsible chosen in the staff picker');
   const entry = await api(eng, 'POST', `/api/projects/${project.id}/progress`, { wbsItemId: m1.id, progressPercent: 40, note: 'Đổ xong móng M1–M4' });
   await api(eng, 'POST', `/api/progress-entries/${entry.id}/submit`);
   const self = await call(eng, 'POST', `/api/progress-entries/${entry.id}/verify`);

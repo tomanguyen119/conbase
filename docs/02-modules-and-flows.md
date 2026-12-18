@@ -74,7 +74,7 @@ Tải lên (whitelist phần mở rộng + kiểm tra magic bytes, ≤ 50 MB, t�
 ### Giới hạn đã biết (chuyển sang giai đoạn sau)
 - Chưa có truy cập RFQ qua đường link cho NCC chưa có tài khoản. *Rà soát 18/12/2026: giữ nguyên có chủ đích* – NCC đăng ký qua cổng công khai, được duyệt và có tài khoản riêng (đổi mật khẩu lần đầu) rồi mới xem RFQ; không phát hành đường link vô danh tới dữ liệu báo giá.
 - ~~Định mức chi tiết chưa có giao diện~~ Đã có: thư viện định mức (V076) và phân tích đơn giá theo hao phí trên bảng dự toán (V077) – xem docs/19.
-- ~~Giao việc hồ sơ thầu nhập tên người phụ trách tự do, chưa có bộ chọn người dùng.~~ Đã có (18/12/2026): bộ chọn người dùng nội bộ (`GET /api/lookups/staff`, chỉ tài khoản nội bộ gọi được) cho việc chuẩn bị gói thầu và người phụ trách nghĩa vụ hợp đồng.
+- ~~Giao việc hồ sơ thầu nhập tên người phụ trách tự do, chưa có bộ chọn người dùng.~~ Đã có (18/12/2026): bộ chọn người dùng nội bộ (`GET /api/lookups/staff`, chỉ tài khoản nội bộ gọi được) cho việc chuẩn bị gói thầu, người phụ trách nghĩa vụ hợp đồng và người phụ trách hạng mục WBS.
 - Tenant tạo trước giai đoạn 2: vai trò DIRECTOR không tự nhận thêm quyền mới (`mat.code.verify`, `pur.rfq.open`…) – quản trị cần gán trong **Vai trò**.
 
 ## Luồng đã chạy thật (giai đoạn 3)

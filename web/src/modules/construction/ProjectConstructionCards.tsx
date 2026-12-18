@@ -6,6 +6,7 @@ import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorStat
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { LabelBadge } from '../../components/StatusBadge';
 import { PartnerPicker } from '../../components/PartnerPicker';
+import { UserPicker } from '../../components/EntityPicker';
 import { useCan } from '../../hooks/usePermission';
 import { useAuth } from '../../stores/authStore';
 import { boqApi } from '../../services/commercialApi';
@@ -43,6 +44,7 @@ function WbsDialog({ projectId, open, onClose, item, parent, items }: { projectI
   const [f, setF] = useState(() => item
     ? { parentId: item.parentId ? String(item.parentId) : '', code: item.wbsCode, name: item.wbsName, start: item.plannedStart ?? '', end: item.plannedEnd ?? '', weight: String(item.weight), milestone: item.isMilestone, sort: String(item.sortOrder), nodeType: item.nodeType ?? '', description: item.description ?? '' }
     : { parentId: parent ? String(parent.id) : '', code: '', name: '', start: '', end: '', weight: '1', milestone: false, sort: '', nodeType: '', description: '' });
+  const [resp, setResp] = useState<{ id: number | null; label: string | null }>(() => ({ id: item?.responsibleUserId ?? null, label: item?.responsibleName ?? null }));
   const [suggesting, setSuggesting] = useState(false);
   const suggest = async () => {
     setSuggesting(true);
@@ -59,7 +61,7 @@ function WbsDialog({ projectId, open, onClose, item, parent, items }: { projectI
     setErrs(fe); if (Object.keys(fe).length) return;
     setBusy(true);
     try {
-      const body = { parentId: f.parentId ? Number(f.parentId) : null, wbsCode: f.code.trim(), wbsName: f.name.trim(), sortOrder: parseNumber(f.sort), plannedStart: f.start || null, plannedEnd: f.end || null, weight: w!, responsibleUserId: item?.responsibleUserId ?? null, isMilestone: f.milestone, nodeType: f.nodeType.trim() || null, description: f.description.trim() || null };
+      const body = { parentId: f.parentId ? Number(f.parentId) : null, wbsCode: f.code.trim(), wbsName: f.name.trim(), sortOrder: parseNumber(f.sort), plannedStart: f.start || null, plannedEnd: f.end || null, weight: w!, responsibleUserId: resp.id, isMilestone: f.milestone, nodeType: f.nodeType.trim() || null, description: f.description.trim() || null };
       if (item) await constructionApi.updateWbs(projectId, item.id, body); else await constructionApi.createWbs(projectId, body);
       qc.invalidateQueries({ queryKey: ['progress', projectId] }); qc.invalidateQueries({ queryKey: ['project', projectId] });
       toast.success(item ? 'Đã cập nhật hạng mục.' : 'Đã thêm hạng mục.'); onClose();
@@ -83,6 +85,7 @@ function WbsDialog({ projectId, open, onClose, item, parent, items }: { projectI
           <datalist id="wbs-node-types"><option value="Giai đoạn" /><option value="Hạng mục" /><option value="Công việc" /><option value="Gói thầu" /></datalist></Field>
         <Field label="Bắt đầu kế hoạch" error={errs.plannedStart}><Input type="date" value={f.start} onChange={e => setF({ ...f, start: e.target.value })} /></Field>
         <Field label="Kết thúc kế hoạch" error={errs.plannedEnd}><Input type="date" value={f.end} onChange={e => setF({ ...f, end: e.target.value })} /></Field>
+        <Field label="Người phụ trách" error={errs.responsibleUserId}><UserPicker value={resp.id} valueLabel={resp.label} onChange={(id, label) => setResp({ id, label })} /></Field>
         <Field label="Thứ tự" error={errs.sortOrder}><Input inputMode="numeric" value={f.sort} onChange={e => setF({ ...f, sort: e.target.value })} /></Field>
         <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" className="h-4 w-4 rounded border-line" checked={f.milestone} onChange={e => setF({ ...f, milestone: e.target.checked })} />Mốc quan trọng</label>
         <Field label="Mô tả" error={errs.description} className="sm:col-span-2"><Textarea value={f.description} maxLength={1000} onChange={e => setF({ ...f, description: e.target.value })} /></Field>
