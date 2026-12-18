@@ -9,6 +9,7 @@ import { ClientLayout } from './layouts/ClientLayout';
 import { useAuth } from './stores/authStore';
 import { setMfaEnrollmentRequiredHandler, setPasswordChangeRequiredHandler, setSessionExpiredHandler } from './services/http';
 import { GlobalStepUp } from './pages/security/stepUp';
+import { GlobalExportNotice } from './pages/security/exportNotice'; // Export Security Pipeline (V091)
 import LoginPage from './pages/auth/LoginPage';
 import ForcePasswordChange from './pages/account/ForcePasswordChange';
 import { useCan } from './hooks/usePermission';
@@ -204,6 +205,9 @@ const PaymentOrderListPage = lazy(() => import('./pages/finance/PaymentPages').t
 const SecurityCenterPage = lazy(() => import('./pages/security/SecurityCenterPage'));
 const SecurityPolicyPage = lazy(() => import('./pages/security/SecurityPolicyPage'));
 const SecurityMonitorPage = lazy(() => import('./pages/security/SecurityMonitorPage'));
+// Export Security Pipeline (V091): Bảo mật → Lịch sử xuất tài liệu / Chính sách xuất tài liệu
+const ExportAuditPage = lazy(() => import('./pages/security/ExportAuditPage'));
+const ExportPolicyPage = lazy(() => import('./pages/security/ExportPolicyPage'));
 const QrApprovePage = lazy(() => import('./pages/security/QrApprovePage'));
 const QrScanPage = lazy(() => import('./pages/security/QrScanPage'));
 const ForgotPasswordPage = lazy(() => import('./pages/auth/PasswordResetPages').then(m => ({ default: m.ForgotPasswordPage })));
@@ -473,6 +477,9 @@ const router = createBrowserRouter([
         { path: 'settings/menu', element: S(<MenuSettingsPage />) },
         { path: 'admin/security-policy', element: S(<Gate perm={[P.sec.policyManage, P.sec.incidentManage]}><SecurityPolicyPage /></Gate>) },
         { path: 'admin/security-monitor', element: S(<Gate perm={[P.sec.monitorView, P.sec.incidentManage]}><SecurityMonitorPage /></Gate>) },
+        // Export Security Pipeline (V091)
+        { path: 'security/export-log', element: S(<Gate perm={P.sec.exportAudit}><ExportAuditPage /></Gate>) },
+        { path: 'security/export-policies', element: S(<Gate perm={P.sec.exportManage}><ExportPolicyPage /></Gate>) },
         { path: 'admin/users', element: S(<Gate perm={P.core.userView}><UsersPage /></Gate>) },
         { path: 'admin/roles', element: S(<Gate perm={P.core.roleView}><RolesPage /></Gate>) },
         { path: 'admin/audit', element: S(<Gate perm={P.core.auditView}><AuditPage /></Gate>) },
@@ -500,6 +507,7 @@ export default function App() {
       <RouterProvider router={router} />
       <Toaster />
       <GlobalStepUp />
+      <GlobalExportNotice />
     </QueryClientProvider>
   );
 }

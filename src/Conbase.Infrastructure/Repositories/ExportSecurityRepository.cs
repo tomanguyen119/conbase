@@ -109,6 +109,9 @@ public sealed class ExportSecurityRepository(IDbSession db, DatabaseOptions opti
     public async Task<bool> RoleExistsAsync(long tenantId, long roleId) =>
         await ScalarAsync<int>("SELECT COUNT(*) FROM core.Role WHERE Id = @roleId AND TenantId = @tenantId AND IsDeleted = 0", new { tenantId, roleId }) > 0;
 
+    public async Task<IReadOnlyList<ExportRoleOption>> RolesAsync(long tenantId) =>
+        (await QueryAsync<ExportRoleOption>("SELECT Id, RoleCode, RoleName FROM core.Role WHERE TenantId = @tenantId AND IsDeleted = 0 ORDER BY RoleName", new { tenantId })).AsList();
+
     public Task InsertChangeAsync(long tenantId, string entityType, long entityId, int versionNo, string changeType, string snapshotJson, long? userId) =>
         ExecAsync("""
             INSERT sec.ExportPolicyChange (TenantId, EntityType, EntityId, VersionNo, ChangeType, SnapshotJson, ChangedBy)

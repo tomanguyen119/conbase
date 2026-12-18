@@ -171,6 +171,11 @@ public class ExportSecurityTests(ConbaseFactory f)
         var logB = await b.OkAsync(b.GetAsync<PagedResult<ExportAuditRow>>("/api/security/exports/audit?pageSize=200"));
         Assert.All(logB.Items, r => Assert.DoesNotContain(rowsA, x => x.Id == r.Id));
         Assert.Single(await AuditRowsAsync(tenantB));
+        // the catalog offers the tenant's own roles only (policy managers need no core.role.view)
+        var catA = await a.OkAsync(a.GetAsync<ExportCatalog>("/api/security/exports/catalog"));
+        Assert.Contains(catA.Roles, r => r.Id == viewerRoleId);
+        Assert.Contains(catA.Modules, m => m.Module == "SECURITY" && m.DocumentTypes.Contains("EXPORT_AUDIT_LOG"));
+        Assert.DoesNotContain((await b.OkAsync(b.GetAsync<ExportCatalog>("/api/security/exports/catalog"))).Roles, r => r.Id == viewerRoleId);
         // B sees nothing of A's policies and cannot change them (404, no existence leak)
         Assert.Empty(await b.OkAsync(b.GetAsync<List<PolicyChangeDto>>($"/api/security/exports/policies/{deny.Id}/history")));
         Assert.DoesNotContain(await b.OkAsync(b.GetAsync<List<ExportPolicyDto>>("/api/security/exports/policies")), x => x.Id == deny.Id);

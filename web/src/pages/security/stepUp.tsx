@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { Alert, Button, Field, Input, Modal } from '../../design-system';
-import { HttpError, setStepUpHandler } from '../../services/http';
+import { HttpError, setStepUpHandler, type StepUpRequest } from '../../services/http';
 import { securityApi } from '../../services/securityApi';
 
 /**
@@ -41,21 +41,27 @@ export function useStepUp(canUseCode: boolean) {
  */
 export function GlobalStepUp() {
   const [open, setOpen] = useState(false);
+  const [req, setReq] = useState<StepUpRequest>({});
   const pending = useRef<((ok: boolean) => void) | null>(null);
   useEffect(() => {
-    setStepUpHandler(() => new Promise<boolean>(resolve => {
+    setStepUpHandler(r => new Promise<boolean>(resolve => {
       pending.current?.(false);
       pending.current = resolve;
+      setReq(r ?? {});
       setOpen(true);
     }));
     return () => { setStepUpHandler(null); pending.current?.(false); pending.current = null; };
   }, []);
   const finish = (ok: boolean) => { setOpen(false); const r = pending.current; pending.current = null; r?.(ok); };
-  return <StepUpDialog open={open} canUseCode onClose={() => finish(false)} onConfirmed={() => finish(true)} />;
+  // the export policy needs a second factor: only the authenticator code counts (a password step-up is refused again by the server)
+  return <StepUpDialog key={req.secondFactor ? 'mfa' : 'pwd'} open={open} canUseCode secondFactor={req.secondFactor} reason={req.reason}
+    onClose={() => finish(false)} onConfirmed={() => finish(true)} />;
 }
 
-function StepUpDialog({ open, canUseCode, onClose, onConfirmed }: { open: boolean; canUseCode: boolean; onClose: () => void; onConfirmed: () => void }) {
-  const [mode, setMode] = useState<'password' | 'code'>('password');
+function StepUpDialog({ open, canUseCode, secondFactor, reason, onClose, onConfirmed }: {
+  open: boolean; canUseCode: boolean; secondFactor?: boolean; reason?: string; onClose: () => void; onConfirmed: () => void;
+}) {
+  const [mode, setMode] = useState<'password' | 'code'>(secondFactor ? 'code' : 'password');
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
@@ -71,15 +77,16 @@ function StepUpDialog({ open, canUseCode, onClose, onConfirmed }: { open: boolea
     } catch (x) { setErr(x instanceof HttpError ? (Object.values(x.fieldErrors)[0] ?? x.message) : 'Không xác nhận được.'); setBusy(false); }
   };
   return (
-    <Modal open={open} onClose={() => { reset(); onClose(); }} size="sm" title="Xác nhận lại danh tính"
-      description="Thao tác nhạy cảm cần xác nhận trong vòng 5 phút gần nhất.">
+    <Modal open={open} onClose={() => { reset(); onClose(); }} size="sm" title={secondFactor ? 'Xác thực hai lớp trước khi xuất' : 'Xác nhận lại danh tính'}
+      description={secondFactor ? 'Chính sách xuất tài liệu yêu cầu mã từ ứng dụng xác thực trong vòng 5 phút gần nhất.' : 'Thao tác nhạy cảm cần xác nhận trong vòng 5 phút gần nhất.'}>
       <form onSubmit={submit} noValidate className="space-y-4">
+        {secondFactor && reason && !err && <Alert tone="info">{reason}</Alert>}
         {err && <Alert tone="danger">{err}</Alert>}
         {mode === 'password'
           ? <Field label="Mật khẩu hiện tại" required><Input type="password" autoComplete="current-password" value={value} onChange={e => setValue(e.target.value)} autoFocus /></Field>
           : <Field label="Mã từ ứng dụng xác thực" required><Input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={value} onChange={e => setValue(e.target.value.replace(/\D/g, ''))} autoFocus /></Field>}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {canUseCode
+          {canUseCode && !secondFactor
             ? <button type="button" className="text-sm font-medium text-primary hover:underline" onClick={() => { setMode(m => (m === 'password' ? 'code' : 'password')); setValue(''); setErr(undefined); }}>
                 {mode === 'password' ? 'Dùng mã ứng dụng xác thực' : 'Dùng mật khẩu'}
               </button>

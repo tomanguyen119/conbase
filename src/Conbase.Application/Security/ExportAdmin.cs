@@ -40,7 +40,7 @@ public sealed class ExportPolicyService(IExportSecurityRepository repo, ICurrent
             .Select(m => new ExportCatalogModule(m, seen.Where(s => string.Equals(s.Module, m, StringComparison.OrdinalIgnoreCase))
                 .Select(s => s.DocumentType).Distinct().OrderBy(x => x).ToList()))
             .ToList();
-        return new ExportCatalog(modules, ExportFormats.All, Purposes, DocumentClassifications.All, ExportPolicyActions.All);
+        return new ExportCatalog(modules, ExportFormats.All, Purposes, DocumentClassifications.All, ExportPolicyActions.All, await repo.RolesAsync(me.TenantId));
     }
 
     // ---- classification rules --------------------------------------------------------------------------------------------------------------

@@ -91,7 +91,8 @@ public sealed record ExportPreflight(bool Allowed, string Classification, bool R
 
 public sealed record ExportCatalogModule(string Module, IReadOnlyList<string> DocumentTypes);
 public sealed record ExportCatalog(IReadOnlyList<ExportCatalogModule> Modules, IReadOnlyList<string> Formats, IReadOnlyList<string> Purposes,
-    IReadOnlyList<string> Classifications, IReadOnlyList<string> Actions);
+    IReadOnlyList<string> Classifications, IReadOnlyList<string> Actions, IReadOnlyList<ExportRoleOption> Roles);
+public sealed record ExportRoleOption(long Id, string RoleCode, string RoleName);
 
 public sealed record ExportAuditEntry(long TenantId, long? CompanyId, long? UserId, string ActorType, string? ActorDetail, string Module, string DocumentType,
     string ExportFormat, string Purpose, string Classification, string FileName, string? DocumentCode, string? EntityName, long? EntityId, long? ProjectId,
@@ -155,6 +156,7 @@ public interface IExportSecurityRepository
     Task<bool> UpdatePolicyAsync(long tenantId, long id, ExportPolicyInput i, byte[]? rowVersion, long userId);
     Task<bool> DeletePolicyAsync(long tenantId, long id, byte[]? rowVersion, long userId);
     Task<bool> RoleExistsAsync(long tenantId, long roleId);
+    Task<IReadOnlyList<ExportRoleOption>> RolesAsync(long tenantId);
 
     Task InsertChangeAsync(long tenantId, string entityType, long entityId, int versionNo, string changeType, string snapshotJson, long? userId);
     Task<IReadOnlyList<PolicyChangeDto>> ChangesAsync(long tenantId, string entityType, long entityId);
