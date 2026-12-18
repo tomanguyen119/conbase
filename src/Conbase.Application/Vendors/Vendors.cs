@@ -9,7 +9,7 @@ using Conbase.Shared;
 namespace Conbase.Application.Vendors;
 
 // ------------------------------------------------------------------ DTOs
-public sealed record VendorRegistrationInput(string TenantCode, string CompanyName, string TaxCode, string Email, string? Phone, string? Address,
+public sealed record VendorRegistrationInput(string? TenantCode, string CompanyName, string TaxCode, string Email, string? Phone, string? Address,
     string VendorType, string? Description);
 public sealed record VendorRegistrationReceipt(string RegistrationNo, string Message);
 
@@ -109,7 +109,9 @@ public sealed partial class VendorService(
     /// </summary>
     public async Task<VendorRegistrationReceipt> RegisterAsync(VendorRegistrationInput input)
     {
-        var tenantCode = AdminService.Required(input.TenantCode, "tenantCode");
+        // V083: the enterprise comes from the registration link (resolved by the API), not from a typed code
+        if (string.IsNullOrWhiteSpace(input.TenantCode)) throw new ValidationException(Conbase.Application.Auth.TenantSiteResolver.NoEnterprise);
+        var tenantCode = input.TenantCode.Trim();
         var taxCode = (input.TaxCode ?? "").Trim();
         if (!TaxCodeRegex().IsMatch(taxCode)) throw ValidationException.For("taxCode", "Mã số thuế gồm 10 chữ số (hoặc 10 số + '-' + 3 số chi nhánh).");
         if (!VendorTypes.Contains(input.VendorType)) throw ValidationException.For("vendorType", "Loại đăng ký không hợp lệ.");

@@ -6,10 +6,11 @@ import { HttpError } from '../../services/http';
 import { signInApi } from '../../services/securityApi';
 import { checkPassword } from '../../utils/validation';
 import { AuthShell } from './LoginPage';
+import { SiteNotice, useSite } from './site';
 
 /** Always answers the same way, whether or not the account exists (no account enumeration). */
 export function ForgotPasswordPage() {
-  const [tenant, setTenant] = useState(() => localStorage.getItem('conbase.tenant') ?? '');
+  const site = useSite();
   const [who, setWho] = useState('');
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
@@ -18,16 +19,16 @@ export function ForgotPasswordPage() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const f: Record<string, string> = {};
-    if (!tenant.trim()) f.tenantCode = 'Nhập mã doanh nghiệp.';
     if (!who.trim()) f.userNameOrEmail = 'Nhập tên đăng nhập hoặc email.';
     setFe(f); setErr(undefined);
     if (Object.keys(f).length) return;
     setBusy(true);
-    try { await signInApi.forgotPassword(tenant.trim(), who.trim()); setSent(true); }
+    try { await signInApi.forgotPassword(who.trim()); setSent(true); }
     catch (x) { setErr(x instanceof HttpError ? x.message : 'Không kết nối được máy chủ.'); if (x instanceof HttpError) setFe(x.fieldErrors); } finally { setBusy(false); }
   };
   return (
     <AuthShell title="Quên mật khẩu" subtitle="Nhận liên kết đặt lại mật khẩu qua email đã đăng ký.">
+      <SiteNotice site={site} />
       {sent ? (
         <Alert tone="success" className="mt-6">
           Nếu thông tin khớp với một tài khoản đang hoạt động, email hướng dẫn đã được gửi. Liên kết có hiệu lực 30 phút và chỉ dùng một lần.
@@ -35,7 +36,6 @@ export function ForgotPasswordPage() {
       ) : (
         <form onSubmit={submit} noValidate className="mt-6 space-y-4">
           {err && <Alert tone="danger">{err}</Alert>}
-          <Field label="Mã doanh nghiệp" required error={fe.tenantCode}><Input autoComplete="organization" value={tenant} onChange={e => setTenant(e.target.value)} /></Field>
           <Field label="Tên đăng nhập hoặc email" required error={fe.userNameOrEmail}><Input autoComplete="username" value={who} onChange={e => setWho(e.target.value)} autoFocus /></Field>
           <Button type="submit" size="lg" block loading={busy} icon={<Send className="h-4 w-4" />}>Gửi liên kết</Button>
         </form>

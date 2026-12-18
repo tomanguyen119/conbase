@@ -4,11 +4,13 @@ import type {
   PagedResult, PartnerDetail, PartnerInput, PartnerListItem, PermissionDto, ProjectDetail, ProjectInput, ProjectListItem, RoleDetail, RoleDto,
   TaskListItem, UserDetail, UserListItem,
 } from '../types/api';
-import type { LoginResponse } from '../types/security';
+import type { LoginResponse, SiteInfo } from '../types/security';
 import type { UserPick } from '../types/platform';
 
 export const authApi = {
-  login: (tenantCode: string, userName: string, password: string) => http.post<LoginResponse>('/api/auth/login', { tenantCode, userName, password }),
+  /** The enterprise is taken from the link (host name) by the server: no enterprise code is sent. */
+  login: (userName: string, password: string) => http.post<LoginResponse>('/api/auth/login', { userName, password }),
+  site: () => http.get<SiteInfo>('/api/auth/site'),
   /** The refresh cookie is sent automatically and cleared by the server. */
   logout: () => http.post<boolean>('/api/auth/logout', {}),
   me: () => http.get<Me>('/api/auth/me'),

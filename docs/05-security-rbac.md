@@ -8,6 +8,7 @@
 ## Xác thực
 | Cơ chế | Chi tiết |
 |---|---|
+| Doanh nghiệp (tenant) khi đăng nhập | (V083) Lấy từ **đường link** – tên miền của yêu cầu tra trong `core.TenantHost`; người dùng không nhập mã doanh nghiệp. `tenantCode` client gửi chỉ được xác nhận, không được ghi đè (khác link → 400). Sau đăng nhập tenant luôn lấy từ token (claim `tid`), không từ client. Link chưa gán → 400, không đoán doanh nghiệp. `/api/auth/site` chỉ trả tên doanh nghiệp, giới hạn tần suất như refresh |
 | Mật khẩu | PBKDF2-SHA256, 210.000 vòng, salt riêng; chính sách ≥ 10 ký tự, có hoa/thường/số/ký tự đặc biệt |
 | Khóa tài khoản | 5 lần sai → khóa 15 phút; mọi lần đăng nhập ghi `core.LoginLog` |
 | Access token | JWT HS256 15 phút, claim `uid, tid, tad, sst` (security stamp); key ≥ 32 byte, API từ chối khởi động nếu thiếu |

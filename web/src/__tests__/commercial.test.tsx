@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { estimateTotal } from '../utils/estimate';
 import VendorRegisterPage from '../pages/public/VendorRegisterPage';
+import { authApi } from '../services/api';
 import { ExpiryBadge } from '../modules/vendors/VendorPanels';
 
 describe('estimateTotal', () => {
@@ -27,11 +28,11 @@ describe('ExpiryBadge', () => {
 });
 
 describe('VendorRegisterPage', () => {
+  beforeEach(() => { vi.spyOn(authApi, 'site').mockResolvedValue({ resolved: true, tenantName: 'Công ty Mua B' }); });
   afterEach(() => vi.restoreAllMocks());
   it('validates the tax code before calling the API', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     render(<MemoryRouter><VendorRegisterPage /></MemoryRouter>);
-    fireEvent.change(screen.getByLabelText(/Mã doanh nghiệp bên mua/), { target: { value: 'T1' } });
     fireEvent.change(screen.getByLabelText(/Tên đơn vị/), { target: { value: 'Công ty A' } });
     fireEvent.change(screen.getByLabelText(/Mã số thuế/), { target: { value: '123' } });
     fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: 'a@b.vn' } });
@@ -42,7 +43,7 @@ describe('VendorRegisterPage', () => {
   it('shows the registration number returned by the server', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ success: true, data: { registrationNo: 'DK-20261213-ABC123', message: 'Đã nhận hồ sơ.' } }), { status: 200 }));
     render(<MemoryRouter><VendorRegisterPage /></MemoryRouter>);
-    fireEvent.change(screen.getByLabelText(/Mã doanh nghiệp bên mua/), { target: { value: 'T1' } });
+    expect(await screen.findByText('Công ty Mua B')).toBeInTheDocument(); // the buyer comes from the link, never typed
     fireEvent.change(screen.getByLabelText(/Tên đơn vị/), { target: { value: 'Công ty A' } });
     fireEvent.change(screen.getByLabelText(/Mã số thuế/), { target: { value: '0312345678' } });
     fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: 'a@b.vn' } });

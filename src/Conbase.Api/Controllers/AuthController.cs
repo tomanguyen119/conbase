@@ -57,15 +57,22 @@ public sealed record OptionalRefreshRequest(string? RefreshToken);
 
 [Route("api/auth")]
 public sealed class AuthController(
-    AuthService auth, MfaService mfa, PasskeyService passkeys, QrLoginService qr, PasswordResetService reset, ICurrentUser me,
+    AuthService auth, MfaService mfa, PasskeyService passkeys, QrLoginService qr, PasswordResetService reset, ICurrentUser me, TenantSiteResolver sites,
     Conbase.Application.Abstractions.IAuthorizationService authz) : ApiControllerBase
 {
     private ClientInfo Client => AuthCookies.Client(HttpContext);
 
+    /// <summary>V083: the enterprise of this link (from the request's host); an enterprise code sent by the client may only confirm it.</summary>
+    private Task<string?> TenantCodeAsync(string? requested) => sites.TenantCodeAsync(Request.Host.Host, requested);
+
+    /// <summary>Which enterprise this sign-in link belongs to (name only), for the sign-in screens. Anonymous; every sign-in page load asks, so it shares the page-load cap ("refresh"), not the sign-in one.</summary>
+    [HttpGet("site"), AllowAnonymous, EnableRateLimiting("refresh")]
+    public async Task<ActionResult<ApiResponse<TenantSiteDto>>> Site() => Ok(await sites.DescribeAsync(Request.Host.Host));
+
     [HttpPost("login"), AllowAnonymous, EnableRateLimiting("auth")]
     public async Task<ActionResult<ApiResponse<LoginResponse>>> Login(LoginRequest req)
     {
-        var r = await auth.LoginAsync(req, Client);
+        var r = await auth.LoginAsync(req with { TenantCode = await TenantCodeAsync(req.TenantCode) }, Client);
         return Ok(AuthCookies.Apply(HttpContext, r.Response, r.DeviceKey));
     }
 
@@ -133,12 +140,12 @@ public sealed class AuthController(
 
     [HttpPost("passkey/options"), AllowAnonymous, EnableRateLimiting("auth")]
     public async Task<ActionResult<ApiResponse<WebAuthnOptionsResponse>>> PasskeyOptions(PasskeyLoginOptionsRequest? req) =>
-        Ok(await passkeys.LoginOptionsAsync(req ?? new PasskeyLoginOptionsRequest(null), Client));
+        Ok(await passkeys.LoginOptionsAsync(new PasskeyLoginOptionsRequest(await TenantCodeAsync(req?.TenantCode)), Client));
 
     [HttpPost("passkey/login"), AllowAnonymous, EnableRateLimiting("auth")]
     public async Task<ActionResult<ApiResponse<LoginResponse>>> PasskeyLogin(PasskeyLoginRequest req)
     {
-        var r = await passkeys.LoginAsync(req, Client);
+        var r = await passkeys.LoginAsync(req with { TenantCode = await TenantCodeAsync(req.TenantCode) }, Client);
         return Ok(AuthCookies.Apply(HttpContext, r.Response, r.DeviceKey));
     }
 
@@ -146,7 +153,7 @@ public sealed class AuthController(
 
     [HttpPost("qr/start"), AllowAnonymous, EnableRateLimiting("auth")]
     public async Task<ActionResult<ApiResponse<QrStartResponse>>> QrStart(QrStartRequest? req) =>
-        Ok(await qr.StartAsync(req ?? new QrStartRequest(null), Client));
+        Ok(await qr.StartAsync(new QrStartRequest(await TenantCodeAsync(req?.TenantCode)), Client));
 
     [HttpPost("qr/poll"), AllowAnonymous, EnableRateLimiting("qrpoll")]
     public async Task<ActionResult<ApiResponse<QrPollResponse>>> QrPoll(QrPollRequest req)
@@ -163,7 +170,7 @@ public sealed class AuthController(
     [HttpPost("password/forgot"), AllowAnonymous, EnableRateLimiting("auth")]
     public async Task<ActionResult<ApiResponse<bool>>> Forgot(ForgotPasswordRequest req)
     {
-        await reset.ForgotAsync(req, Client);
+        await reset.ForgotAsync(req with { TenantCode = await TenantCodeAsync(req.TenantCode) }, Client);
         return Ok(true); // same answer whether or not the account exists
     }
 

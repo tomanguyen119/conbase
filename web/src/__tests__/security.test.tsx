@@ -79,10 +79,12 @@ describe('web session (refresh token only in an HttpOnly cookie)', () => {
 });
 
 describe('LoginPage', () => {
-  beforeEach(() => useAuth.setState({ me: null, status: 'anonymous' }));
+  beforeEach(() => {
+    useAuth.setState({ me: null, status: 'anonymous' });
+    vi.spyOn(authApi, 'site').mockResolvedValue({ resolved: true, tenantName: 'Công ty Xây dựng A' });
+  });
 
   const fillPassword = () => {
-    fireEvent.change(screen.getByLabelText(/Mã doanh nghiệp/), { target: { value: 'T1' } });
     fireEvent.change(screen.getByLabelText(/Tên đăng nhập/), { target: { value: 'admin' } });
     fireEvent.change(screen.getByLabelText(/^Mật khẩu/), { target: { value: 'Secret#12345' } });
     fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập' }));
@@ -101,6 +103,21 @@ describe('LoginPage', () => {
     await waitFor(() => expect(useAuth.getState().status).toBe('authenticated'));
     expect(verify).toHaveBeenCalledWith({ mfaToken: 'mt', method: 'TOTP', code: '123456', rememberDevice: false });
     expect(tokenStore.accessToken).toBe('after-mfa');
+  });
+
+  it('takes the enterprise from the link: no enterprise code field, the company is named, the API gets no code', async () => {
+    const login = vi.spyOn(authApi, 'login').mockResolvedValue({ ...session(), accessToken: null, mfaRequired: true, mfaToken: 'mt', mfaMethods: ['TOTP'] });
+    wrap(<LoginPage />, '/login');
+    expect(await screen.findByText('Công ty Xây dựng A')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Mã doanh nghiệp/)).not.toBeInTheDocument();
+    fillPassword();
+    await waitFor(() => expect(login).toHaveBeenCalledWith('admin', 'Secret#12345'));
+  });
+
+  it('explains a link that belongs to no enterprise', async () => {
+    vi.spyOn(authApi, 'site').mockResolvedValue({ resolved: false, tenantName: null });
+    wrap(<LoginPage />, '/login');
+    expect(await screen.findByText(/chưa được gán cho doanh nghiệp nào/)).toBeInTheDocument();
   });
 
   it('switches to a recovery code', async () => {

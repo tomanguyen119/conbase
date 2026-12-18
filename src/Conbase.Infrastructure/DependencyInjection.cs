@@ -40,6 +40,7 @@ public static class DependencyInjection
         if (string.IsNullOrWhiteSpace(dbOptions.ConnectionString)) throw new InvalidOperationException("Database:ConnectionString is required.");
         Bind<JwtOptions>("Jwt");
         Bind<AuthOptions>("Auth");
+        Bind<TenancyOptions>("Tenancy");
         Bind<FileStorageOptions>("Storage");
         Bind<SeedOptions>("Seed");
         Bind<SmtpOptions>("Smtp");
@@ -84,6 +85,7 @@ public static class DependencyInjection
         services.AddScoped<IAuthorizationService, AuthorizationService>();
 
         services.AddScoped<IAuthRepository, AuthRepository>();
+        services.AddScoped<ITenantSiteRepository, TenantSiteRepository>();
         services.AddScoped<Conbase.Application.Identity.ISecurityRepository, SecurityRepository>();
         services.AddScoped<Conbase.Application.Identity.ISecurityMonitorRepository, SecurityMonitorRepository>();
         services.AddSingleton<Conbase.Application.Identity.ISessionStateCache, MemorySessionStateCache>();

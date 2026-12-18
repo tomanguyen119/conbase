@@ -13,8 +13,8 @@ public sealed class PasswordResetService(
 {
     public async Task ForgotAsync(ForgotPasswordRequest req, ClientInfo client)
     {
-        if (string.IsNullOrWhiteSpace(req.TenantCode) || string.IsNullOrWhiteSpace(req.UserNameOrEmail))
-            throw new ValidationException("Vui lòng nhập mã doanh nghiệp và tên đăng nhập hoặc e-mail.");
+        if (string.IsNullOrWhiteSpace(req.TenantCode)) throw new ValidationException(Conbase.Application.Auth.TenantSiteResolver.NoEnterprise);
+        if (string.IsNullOrWhiteSpace(req.UserNameOrEmail)) throw new ValidationException("Vui lòng nhập tên đăng nhập hoặc e-mail.");
         var user = await auth.FindForLoginAsync(req.TenantCode.Trim(), req.UserNameOrEmail.Trim());
         if (user is null || user.Status != "ACTIVE" || user.IsLocked || user.TenantStatus != "ACTIVE") return;
         var contact = await repo.ContactAsync(user.Id);

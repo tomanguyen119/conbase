@@ -17,7 +17,7 @@ public class ApiSurfaceTests
     [
         "AuthController.Login", "AuthController.Refresh", "AuthController.Logout", "AuthController.VerifyMfa", "AuthController.SendMfaEmail",
         "AuthController.MfaPasskeyOptions", "AuthController.PasskeyOptions", "AuthController.PasskeyLogin", "AuthController.QrStart",
-        "AuthController.QrPoll", "AuthController.QrCancel", "AuthController.Forgot", "AuthController.Reset",
+        "AuthController.QrPoll", "AuthController.QrCancel", "AuthController.Forgot", "AuthController.Reset", "AuthController.Site",
         "PublicController.Register",
         // SePay webhook: authenticated by the per-connection API key (SHA-256 hash lookup), rate limited, optional IP allowlist.
         "SePayWebhookController.Receive", "SePayWebhookController.ReceiveSigned",

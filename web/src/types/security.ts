@@ -2,6 +2,9 @@
 export type MfaMethod = 'TOTP' | 'EMAIL' | 'RECOVERY' | 'PASSKEY';
 
 /** A sign-in answer: either a session (accessToken) or the next step (mfaRequired). The refresh token never reaches the web app. */
+/** GET /api/auth/site: the enterprise the current link (host name) belongs to (V083). */
+export interface SiteInfo { resolved: boolean; tenantName: string | null }
+
 export interface LoginResponse {
   accessToken: string | null; accessTokenExpiresAt: string | null; refreshToken: string | null; refreshTokenExpiresAt: string | null;
   mfaRequired: boolean; mfaToken: string | null; mfaMethods: MfaMethod[] | null; mfaEnrollRequired: boolean; emailHint: string | null;

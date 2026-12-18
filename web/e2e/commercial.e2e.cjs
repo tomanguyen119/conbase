@@ -32,7 +32,6 @@ const shot = (p, name, full = false) => p.screenshot({ path: `${OUT}/${name}.png
 
 async function login(page, user, pass) {
   await page.goto(`${BASE}/login`);
-  await page.getByLabel('Mã doanh nghiệp').fill(TENANT);
   await page.getByLabel('Tên đăng nhập').fill(user);
   await page.getByLabel(/^Mật khẩu\*?$/).fill(pass);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
@@ -127,7 +126,6 @@ async function pick(page, label, text, option) {
   const vendors = [{ name: `Công ty Thép An Phát ${run}`, tax: `03${run}01`, price: '17850' }, { name: `Công ty Thép Bình Minh ${run}`, tax: `03${run}02`, price: '16990' }];
   for (const v of vendors) {
     await ap.goto(`${BASE}/vendor-registration`);
-    await ap.getByLabel(/Mã doanh nghiệp bên mua/).fill(TENANT);
     await ap.getByLabel(/Tên đơn vị/).fill(v.name);
     await ap.getByLabel(/Mã số thuế/).fill(v.tax);
     await ap.getByLabel(/^Email/).fill(`ncc${v.tax}@example.vn`);

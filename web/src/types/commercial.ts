@@ -47,7 +47,7 @@ export interface DuplicateCandidate { id: number; materialCode: string; material
 
 // ---- Vendors / supplier portal ---------------------------------------------------------------------------------
 export interface VendorRegistrationInput {
-  tenantCode: string; companyName: string; taxCode: string; email: string; phone: string | null; address: string | null; vendorType: string; description: string | null;
+  companyName: string; taxCode: string; email: string; phone: string | null; address: string | null; vendorType: string; description: string | null;
 }
 export interface VendorRegistrationReceipt { registrationNo: string; message: string }
 export interface VendorRegistrationDto {

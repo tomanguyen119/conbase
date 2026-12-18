@@ -56,7 +56,7 @@ Khả năng truy cập (WCAG 2.2 AA): tương phản màu theo bảng trên, vù
 ## Màn hình đã có (dữ liệu thật qua API)
 | Đường dẫn | Màn hình | Quyền cần |
 |---|---|---|
-| `/login` | Đăng nhập (mã doanh nghiệp, hiện/ẩn mật khẩu, thông báo lỗi) | – |
+| `/login` | Đăng nhập (V083: **không có ô mã doanh nghiệp** – mỗi doanh nghiệp một đường link; trang hiện tên doanh nghiệp của link, link chưa gán thì cảnh báo; hiện/ẩn mật khẩu, thông báo lỗi). Quên mật khẩu và đăng ký nhà cung cấp cũng lấy doanh nghiệp từ link | – |
 | (tự động) | Đổi mật khẩu bắt buộc | – |
 | `/` | Bảng điều khiển: chờ tôi duyệt (quá hạn SLA), dự án đang thi công, tổng giá trị HĐ/ngân sách, dự án chậm; biểu đồ theo trạng thái; danh sách cần chú ý | đăng nhập (phần dự án cần `prj.project.view`) |
 | `/projects` | Danh sách dự án + lọc + xuất Excel | `prj.project.view` |

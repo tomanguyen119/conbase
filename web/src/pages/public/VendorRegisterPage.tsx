@@ -6,13 +6,13 @@ import { vendorApi } from '../../services/commercialApi';
 import { HttpError } from '../../services/http';
 import type { VendorRegistrationReceipt } from '../../types/commercial';
 import { vendorType } from '../../utils/labels';
-
-const TENANT_KEY = 'conbase.tenant';
+import { SiteNotice, useSite } from '../auth/site';
 
 /** Public self-registration for suppliers / subcontractors. Creates only a registration request; a buyer reviews it before any account exists. */
 export default function VendorRegisterPage() {
   useEffect(() => { document.title = 'Đăng ký nhà cung cấp · CONBASE'; }, []);
-  const [f, setF] = useState({ tenantCode: localStorage.getItem(TENANT_KEY) ?? '', companyName: '', taxCode: '', email: '', phone: '', address: '', vendorType: 'SUPPLIER', description: '' });
+  const site = useSite();
+  const [f, setF] = useState({ companyName: '', taxCode: '', email: '', phone: '', address: '', vendorType: 'SUPPLIER', description: '' });
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [err, setErr] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -20,7 +20,6 @@ export default function VendorRegisterPage() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const fe: Record<string, string> = {};
-    if (!f.tenantCode.trim()) fe.tenantCode = 'Nhập mã doanh nghiệp bên mua.';
     if (!f.companyName.trim()) fe.companyName = 'Nhập tên đơn vị.';
     if (!/^\d{10}(-\d{3})?$/.test(f.taxCode.trim())) fe.taxCode = 'Mã số thuế gồm 10 chữ số (hoặc 10 số + "-" + 3 số với chi nhánh).';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) fe.email = 'Email không hợp lệ.';
@@ -29,7 +28,7 @@ export default function VendorRegisterPage() {
     setBusy(true);
     try {
       setDone(await vendorApi.register({
-        tenantCode: f.tenantCode.trim(), companyName: f.companyName.trim(), taxCode: f.taxCode.trim(), email: f.email.trim(), phone: f.phone.trim() || null,
+        companyName: f.companyName.trim(), taxCode: f.taxCode.trim(), email: f.email.trim(), phone: f.phone.trim() || null,
         address: f.address.trim() || null, vendorType: f.vendorType, description: f.description.trim() || null,
       }));
     } catch (x) { if (x instanceof HttpError) { setErrs(x.fieldErrors); setErr(x.message); } else setErr(String(x)); } finally { setBusy(false); }
@@ -56,7 +55,8 @@ export default function VendorRegisterPage() {
             ) : (
               <form onSubmit={submit} noValidate className="grid gap-4 sm:grid-cols-2">
                 {err && <Alert tone="danger" className="sm:col-span-2">{err}</Alert>}
-                <Field label="Mã doanh nghiệp bên mua" required error={errs.tenantCode} hint="Do bên mua cung cấp."><Input value={f.tenantCode} onChange={e => setF({ ...f, tenantCode: e.target.value })} autoComplete="off" /></Field>
+                {site?.resolved && site.tenantName && <p className="text-sm text-ink-muted sm:col-span-2">Bên mua: <strong className="text-ink">{site.tenantName}</strong></p>}
+                {site && !site.resolved && <div className="sm:col-span-2"><SiteNotice site={site} /></div>}
                 <Field label="Loại" error={errs.vendorType}><Select value={f.vendorType} onChange={e => setF({ ...f, vendorType: e.target.value })}>{Object.entries(vendorType).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
                 <Field label="Tên đơn vị" required error={errs.companyName} className="sm:col-span-2"><Input value={f.companyName} onChange={e => setF({ ...f, companyName: e.target.value })} autoComplete="organization" /></Field>
                 <Field label="Mã số thuế" required error={errs.taxCode}><Input inputMode="numeric" value={f.taxCode} onChange={e => setF({ ...f, taxCode: e.target.value })} /></Field>

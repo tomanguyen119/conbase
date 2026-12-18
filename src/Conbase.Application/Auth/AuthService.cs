@@ -20,8 +20,9 @@ public sealed class AuthService(
 
     public async Task<AuthOutcome> LoginAsync(LoginRequest req, ClientInfo client)
     {
-        if (string.IsNullOrWhiteSpace(req.TenantCode) || string.IsNullOrWhiteSpace(req.UserName) || string.IsNullOrEmpty(req.Password))
-            throw new ValidationException("Vui lòng nhập mã doanh nghiệp, tên đăng nhập và mật khẩu.");
+        if (string.IsNullOrWhiteSpace(req.TenantCode)) throw new ValidationException(TenantSiteResolver.NoEnterprise);
+        if (string.IsNullOrWhiteSpace(req.UserName) || string.IsNullOrEmpty(req.Password))
+            throw new ValidationException("Vui lòng nhập tên đăng nhập và mật khẩu.");
 
         var user = await repo.FindForLoginAsync(req.TenantCode.Trim(), req.UserName.Trim());
         // Always run one PBKDF2 verification so response time does not reveal whether the account exists (anti-enumeration).

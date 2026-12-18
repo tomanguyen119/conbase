@@ -55,6 +55,19 @@ Doanh nghiệp thuê bao (tenant) – gốc cô lập dữ liệu
 
 **Unique:** (TenantCode)
 
+### `core.TenantHost` <sub>sys</sub>
+(V083) Đường link đăng nhập của doanh nghiệp: mỗi doanh nghiệp đăng nhập trên tên miền riêng, màn hình đăng nhập **không hỏi mã doanh nghiệp** – API lấy tenant từ tên miền của yêu cầu. Một doanh nghiệp có thể có nhiều link; một link chỉ thuộc một doanh nghiệp.
+
+| Cột | Kiểu | Null | Mặc định | Tham chiếu / Ràng buộc |
+|---|---|---|---|---|
+| Id | bigint identity | | | PK |
+| TenantId | bigint |  |  | → `core.Tenant` |
+| HostName | nvarchar(253) `Latin1_General_100_BIN2` |  |  | chữ thường, không cổng, không dấu chấm đầu/cuối, chỉ `a-z 0-9 . -` (CHECK) |
+| IsActive | bit |  | 1 | 0 = tạm ngừng link (đăng nhập trên link báo *chưa được gán*) |
+| CreatedAt | datetime2(3) |  | sysutcdatetime() |  |
+
+**Unique:** (HostName) · **Index:** (TenantId). Migration không thêm dòng nào: gán link ở production là bước vận hành (`13-deployment-guide.md` §7). Rollback: `database/rollback/V083__tenant_host.down.sql` (mất các dòng gán link; ứng dụng trước V083 lại hỏi mã doanh nghiệp).
+
 ### `core.Currency` <sub>sys</sub>
 Tiền tệ (ISO 4217)
 

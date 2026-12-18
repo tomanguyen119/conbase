@@ -12,7 +12,8 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 ## Xác thực – `/api/auth`
 | Method | Đường dẫn | Quyền | Ghi chú |
 |---|---|---|---|
-| POST | `/login` | công khai | `{tenantCode, userName, password}` → access + refresh token |
+| GET | `/site` | công khai (giới hạn như `refresh`) | (V083) `{resolved, tenantName}` – doanh nghiệp của đường link đang mở (theo tên miền); `resolved=false` khi link chưa gán |
+| POST | `/login` | công khai | `{userName, password}` → access + refresh token. **Doanh nghiệp lấy từ đường link** (`core.TenantHost`, tên miền của yêu cầu; V083). `tenantCode` cũ vẫn nhận nhưng chỉ để xác nhận: khác doanh nghiệp của link → 400 *Đường dẫn này thuộc doanh nghiệp khác*; link chưa gán và không gửi mã → 400 *chưa được gán cho doanh nghiệp nào*. Cùng quy tắc cho `/passkey/options`, `/passkey/login`, `/qr/start`, `/password/forgot` và `POST /api/public/vendor-registrations` |
 | POST | `/refresh` | công khai | xoay vòng refresh token |
 | POST | `/logout` | công khai | thu hồi refresh token |
 | GET | `/me` | đăng nhập | hồ sơ, công ty được truy cập, danh sách quyền |
@@ -108,7 +109,7 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 ## Nhà cung cấp – `/api/public`, `/api/vendors`
 | Method | Đường dẫn | Quyền |
 |---|---|---|
-| POST | `/api/public/vendor-registrations` | *công khai* (giới hạn tần suất) – `{tenantCode, companyName, taxCode, email, …}` |
+| POST | `/api/public/vendor-registrations` | *công khai* (giới hạn tần suất) – `{companyName, taxCode, email, …}` – bên mua lấy từ đường link (V083) |
 | GET | `/api/vendors/registrations`, `/api/vendors`, `/{partnerId}`, `/expiring-documents?days=` | `sup.vendor.view` |
 | POST | `/registrations/{id}/approve` (→ mật khẩu tạm, trả về một lần), `/registrations/{id}/reject` | `sup.vendor.approve` |
 | PUT / POST / DELETE | `/{partnerId}/profile`, `/legal-documents[/{docId}]`, `/materials[/{id}]`, `/trades` | `sup.vendor.manage` |

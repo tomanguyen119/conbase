@@ -13,13 +13,12 @@ export const signInApi = {
     http.post<LoginResponse>('/api/auth/mfa/verify', b),
   sendMfaEmail: (mfaToken: string) => http.post<boolean>('/api/auth/mfa/email', { mfaToken }),
   mfaPasskeyOptions: (mfaToken: string) => http.post<WebAuthnOptionsResponse>('/api/auth/mfa/passkey-options', { mfaToken }),
-  passkeyOptions: (tenantCode?: string) => http.post<WebAuthnOptionsResponse>('/api/auth/passkey/options', { tenantCode: tenantCode || null }),
-  passkeyLogin: (tenantCode: string | undefined, assertion: PasskeyAssertion) =>
-    http.post<LoginResponse>('/api/auth/passkey/login', { tenantCode: tenantCode || null, assertion }),
-  qrStart: (tenantCode?: string) => http.post<QrStartResponse>('/api/auth/qr/start', { tenantCode: tenantCode || null }),
+  passkeyOptions: () => http.post<WebAuthnOptionsResponse>('/api/auth/passkey/options', {}),
+  passkeyLogin: (assertion: PasskeyAssertion) => http.post<LoginResponse>('/api/auth/passkey/login', { assertion }),
+  qrStart: () => http.post<QrStartResponse>('/api/auth/qr/start', {}),
   qrPoll: (pollSecret: string) => http.post<QrPollResponse>('/api/auth/qr/poll', { pollSecret }),
   qrCancel: (pollSecret: string) => http.post<string>('/api/auth/qr/cancel', { pollSecret }),
-  forgotPassword: (tenantCode: string, userNameOrEmail: string) => http.post<boolean>('/api/auth/password/forgot', { tenantCode, userNameOrEmail }),
+  forgotPassword: (userNameOrEmail: string) => http.post<boolean>('/api/auth/password/forgot', { userNameOrEmail }),
   resetPassword: (token: string, newPassword: string) => http.post<boolean>('/api/auth/password/reset', { token, newPassword }),
 };
 

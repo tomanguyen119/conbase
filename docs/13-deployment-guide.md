@@ -82,3 +82,25 @@ Khi khởi động ngoài Development, API ghi cảnh báo `Configuration: …` 
 1. Dừng API mới, khởi động lại bản trước (artefact cũ).
 2. Nếu migration mới không tương thích ngược: chạy `database/rollback/V0xx__*.down.sql` theo thứ tự ngược **bằng tài khoản migration**, sau khi đã có bản sao lưu ngay trước đó.
 3. Trường hợp dữ liệu hỏng: khôi phục theo `14-backup-recovery.md` §4 (cần phê duyệt – không tự ý ghi đè CSDL production).
+
+## 7. Đường link đăng nhập theo doanh nghiệp (V083)
+
+Từ V083, màn hình đăng nhập (mật khẩu, QR, passkey), quên mật khẩu và đăng ký nhà cung cấp **không còn ô mã doanh nghiệp**. Mỗi doanh nghiệp đăng nhập trên đường link riêng; API lấy doanh nghiệp từ tên miền của yêu cầu (`Host`), tra trong `core.TenantHost`.
+
+**Bắt buộc ngay sau khi chạy V083 trên production**, nếu không người dùng sẽ thấy *“Đường dẫn này chưa được gán cho doanh nghiệp nào”*. Cần phê duyệt vì đây là thay đổi dữ liệu production. Chạy bằng tài khoản migration, sau khi đã sao lưu:
+
+```sql
+-- 1) xem mã doanh nghiệp hiện có (chỉ đọc)
+SELECT Id, TenantCode, TenantName, Status FROM core.Tenant;
+-- 2) gán link cho đúng doanh nghiệp (thay <MÃ_DOANH_NGHIỆP>; tên miền viết thường, không https://, không cổng)
+INSERT core.TenantHost (TenantId, HostName)
+SELECT Id, N'conbase.hronline.vn' FROM core.Tenant WHERE TenantCode = N'<MÃ_DOANH_NGHIỆP>';
+-- 3) kiểm tra: GET https://conbase.hronline.vn/api/auth/site → {"resolved":true,"tenantName":"…"}
+```
+
+* Doanh nghiệp mới: thêm một dòng `core.TenantHost` cho tên miền riêng của doanh nghiệp đó (DNS + chứng chỉ + binding IIS cho tên miền đó, và thêm tên miền vào `AllowedHosts`).
+* Tạm ngừng một link: `UPDATE core.TenantHost SET IsActive = 0 WHERE HostName = N'…'` (không xóa dữ liệu doanh nghiệp).
+* Phương án tạm thay cho bước 2 khi chỉ có **một** doanh nghiệp: biến môi trường `Tenancy__DefaultTenantCode=<MÃ_DOANH_NGHIỆP>` – mọi tên miền chưa gán đều thuộc doanh nghiệp này. Không dùng khi có từ hai doanh nghiệp trở lên.
+* Ứng dụng di động/khách cũ còn gửi `tenantCode` vẫn đăng nhập được trên link chưa gán; trên link đã gán, mã khác doanh nghiệp của link bị từ chối (400).
+* Tên miền lấy từ header `Host` (IIS in-process: có sẵn). Header `X-Forwarded-Host` **không** được tin. Đặt API sau reverse proxy khác thì proxy phải giữ nguyên `Host`.
+* Môi trường Development: `Seed:Hosts` (`localhost`, `127.0.0.1`) tự gán cho doanh nghiệp mẫu.

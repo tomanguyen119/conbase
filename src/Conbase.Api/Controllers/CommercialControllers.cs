@@ -49,11 +49,12 @@ public sealed class MaterialsController(MaterialService svc) : ApiControllerBase
 [Route("api/public")]
 [AllowAnonymous]
 [Produces("application/json")]
-public sealed class PublicController(VendorService svc) : ControllerBase
+public sealed class PublicController(VendorService svc, Conbase.Application.Auth.TenantSiteResolver sites) : ControllerBase
 {
     [HttpPost("vendor-registrations"), EnableRateLimiting("auth")]
     public async Task<ActionResult<ApiResponse<VendorRegistrationReceipt>>> Register(VendorRegistrationInput input) =>
-        StatusCode(201, ApiResponse<VendorRegistrationReceipt>.Ok(await svc.RegisterAsync(input), HttpContext.TraceIdentifier));
+        StatusCode(201, ApiResponse<VendorRegistrationReceipt>.Ok(
+            await svc.RegisterAsync(input with { TenantCode = await sites.TenantCodeAsync(Request.Host.Host, input.TenantCode) }), HttpContext.TraceIdentifier));
 }
 
 [Route("api/vendors")]

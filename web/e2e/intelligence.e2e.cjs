@@ -48,7 +48,6 @@ async function login(page, user, pass) {
   // the session is an HttpOnly cookie shared by every tab of a context: drop the previous user's before signing in as another
   await page.context().clearCookies();
   await page.goto(`${BASE}/login`);
-  await page.getByLabel('Mã doanh nghiệp').fill(TENANT);
   await page.getByLabel('Tên đăng nhập').fill(user);
   await page.getByLabel(/^Mật khẩu\*?$/).fill(pass);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();

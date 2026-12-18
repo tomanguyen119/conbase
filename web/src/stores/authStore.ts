@@ -13,7 +13,7 @@ interface AuthState {
   companyId: number | null;
   bootstrap: () => Promise<void>;
   /** Password step. Returns the server answer: a session (signed in) or the next step (second factor). */
-  login: (tenant: string, user: string, password: string) => Promise<LoginResponse>;
+  login: (user: string, password: string) => Promise<LoginResponse>;
   /** Completes any sign-in step that returned a session (password, second factor, passkey, QR). */
   finish: (r: LoginResponse) => Promise<boolean>;
   logout: () => Promise<void>;
@@ -43,8 +43,8 @@ export const useAuth = create<AuthState>((set, get) => ({
     }
     try { await get().reloadMe(); } catch { tokenStore.clear(); set({ status: 'anonymous', me: null }); }
   },
-  async login(tenant, user, password) {
-    const r = await authApi.login(tenant.trim(), user.trim(), password);
+  async login(user, password) {
+    const r = await authApi.login(user.trim(), password);
     await get().finish(r);
     return r;
   },

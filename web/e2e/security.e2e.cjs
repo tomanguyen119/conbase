@@ -66,7 +66,6 @@ async function api(pathname, { method = 'GET', body, token } = {}) {
 }
 async function passwordStep(page, user, pass) {
   await page.goto(`${BASE}/login`);
-  await page.getByLabel('Mã doanh nghiệp').fill(TENANT);
   await page.getByLabel('Tên đăng nhập').fill(user);
   await page.getByLabel(/^Mật khẩu\*?$/).fill(pass);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();

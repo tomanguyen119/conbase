@@ -19,7 +19,7 @@ const END: Partial<Record<QrStatus, string>> = {
  * Desktop side of QR sign-in. The QR holds only a one-time code (no token); this browser alone holds the poll secret that
  * collects the session after the signed-in phone approves with the matching number.
  */
-export function QrLoginPanel({ tenantCode, onDone, onError }: { tenantCode?: string; onDone: (r: LoginResponse) => Promise<void>; onError: (m: string | undefined) => void }) {
+export function QrLoginPanel({ onDone, onError }: { onDone: (r: LoginResponse) => Promise<void>; onError: (m: string | undefined) => void }) {
   const [qr, setQr] = useState<QrStartResponse | null>(null);
   const [status, setStatus] = useState<QrStatus | 'STARTING'>('STARTING');
   const [left, setLeft] = useState(0);
@@ -28,15 +28,15 @@ export function QrLoginPanel({ tenantCode, onDone, onError }: { tenantCode?: str
   finish.current = onDone;
   const active = status === 'PENDING' || status === 'SCANNED';
 
-  /** A code that arrives after its panel was torn down (React StrictMode re-mount, tenant changed mid-request) is cancelled, never shown. */
+  /** A code that arrives after its panel was torn down (React StrictMode re-mount) is cancelled, never shown. */
   const start = useCallback(async (disposed?: () => boolean) => {
     onError(undefined); setStatus('STARTING'); setQr(null);
     try {
-      const r = await signInApi.qrStart(tenantCode);
+      const r = await signInApi.qrStart();
       if (disposed?.()) { void signInApi.qrCancel(r.pollSecret).catch(() => undefined); return; }
       live.current = r.pollSecret; setQr(r); setStatus('PENDING'); setLeft(r.expiresInSeconds);
     } catch (e) { onError(e instanceof HttpError ? e.message : 'Không tạo được mã QR.'); setStatus('EXPIRED'); }
-  }, [tenantCode, onError]);
+  }, [onError]);
 
   useEffect(() => {
     let disposed = false;

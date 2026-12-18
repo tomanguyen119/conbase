@@ -71,7 +71,6 @@ async function api(pathname, opts) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: 'vi-VN' });
   const page = await ctx.newPage(); watch(page, 'admin');
   await page.goto(`${BASE}/login`);
-  await page.getByLabel('Mã doanh nghiệp').fill(TENANT);
   await page.getByLabel('Tên đăng nhập').fill(ADMIN);
   await page.getByLabel(/^Mật khẩu\*?$/).fill(ADMIN_PASS);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();

@@ -9,8 +9,8 @@ import { getAssertion, passkeyError, passkeySupported } from '../../services/web
 import type { LoginResponse } from '../../types/security';
 import { MfaStep } from './MfaStep';
 import { QrLoginPanel } from './QrLoginPanel';
+import { SiteNotice, useSite } from './site';
 
-const TENANT_KEY = 'conbase.tenant';
 type Mode = 'password' | 'qr' | 'passkey';
 
 export function AuthShell({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
@@ -56,7 +56,7 @@ export default function LoginPage() {
   const loc = useLocation();
   const from = (loc.state as { from?: string })?.from ?? '/';
   const [mode, setMode] = useState<Mode>('password');
-  const [tenant, setTenant] = useState(() => localStorage.getItem(TENANT_KEY) ?? '');
+  const site = useSite();
   const [user, setUser] = useState('');
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
@@ -69,7 +69,6 @@ export default function LoginPage() {
 
   const done = async (r: LoginResponse) => {
     if (r.mfaRequired) { setChallenge(r); setPassword(''); return; }
-    if (tenant.trim()) localStorage.setItem(TENANT_KEY, tenant.trim());
     if (await finish(r)) nav(from, { replace: true });
   };
   const fail = (err: unknown) => {
@@ -80,25 +79,24 @@ export default function LoginPage() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const fe: Record<string, string> = {};
-    if (!tenant.trim()) fe.tenantCode = 'Nhập mã doanh nghiệp.';
     if (!user.trim()) fe.userName = 'Nhập tên đăng nhập.';
     if (!password) fe.password = 'Nhập mật khẩu.';
     setFieldErr(fe); setError(undefined);
     if (Object.keys(fe).length) return;
     setBusy(true);
     try {
-      const r = await login(tenant, user, password);
+      const r = await login(user, password);
       if (r.mfaRequired) { setChallenge(r); setPassword(''); }
-      else { localStorage.setItem(TENANT_KEY, tenant.trim()); nav(from, { replace: true }); }
+      else nav(from, { replace: true });
     } catch (err) { fail(err); } finally { setBusy(false); }
   };
 
   const passkey = async () => {
     setError(undefined); setBusy(true);
     try {
-      const options = await signInApi.passkeyOptions(tenant.trim() || undefined);
+      const options = await signInApi.passkeyOptions();
       const assertion = await getAssertion(options);
-      await done(await signInApi.passkeyLogin(tenant.trim() || undefined, assertion));
+      await done(await signInApi.passkeyLogin(assertion));
     } catch (err) { if (err instanceof HttpError) fail(err); else setError(passkeyError(err)); } finally { setBusy(false); }
   };
 
@@ -111,7 +109,8 @@ export default function LoginPage() {
   }
 
   return (
-    <AuthShell title="Đăng nhập" subtitle="Sử dụng tài khoản được quản trị viên cấp.">
+    <AuthShell title="Đăng nhập" subtitle={site?.resolved && site.tenantName ? <>Doanh nghiệp: <strong className="text-ink">{site.tenantName}</strong></> : 'Sử dụng tài khoản được quản trị viên cấp.'}>
+      <SiteNotice site={site} />
       <div className="mt-5">
         <Tabs idPrefix="login" value={mode} onChange={k => { setMode(k as Mode); setError(undefined); }}
           items={[{ key: 'password', label: 'Tài khoản & mật khẩu' }, { key: 'qr', label: 'Mã QR' }, { key: 'passkey', label: 'Passkey' }]} />
@@ -120,11 +119,8 @@ export default function LoginPage() {
       <div role="tabpanel" id={`login-panel-${mode}`} aria-labelledby={`login-${mode}`}>
         {mode === 'password' && (
           <form onSubmit={submit} className="mt-6 space-y-4" noValidate>
-            <Field label="Mã doanh nghiệp" required error={fieldErr.tenantCode}>
-              <Input autoComplete="organization" value={tenant} onChange={e => setTenant(e.target.value)} placeholder="VD: DEMO" />
-            </Field>
             <Field label="Tên đăng nhập" required error={fieldErr.userName}>
-              <Input autoComplete="username" value={user} onChange={e => setUser(e.target.value)} autoFocus={!!tenant} />
+              <Input autoComplete="username" value={user} onChange={e => setUser(e.target.value)} autoFocus />
             </Field>
             <Field label="Mật khẩu" required error={fieldErr.password}>
               <div className="relative">
@@ -137,14 +133,11 @@ export default function LoginPage() {
             <p className="text-right text-sm"><Link to="/forgot-password" className="font-medium text-primary hover:underline">Quên mật khẩu?</Link></p>
           </form>
         )}
-        {mode === 'qr' && <QrLoginPanel tenantCode={tenant.trim() || undefined} onDone={done} onError={setError} />}
+        {mode === 'qr' && <QrLoginPanel onDone={done} onError={setError} />}
         {mode === 'passkey' && (
           <div className="mt-6 space-y-4">
             <p className="text-sm text-ink-muted">Dùng vân tay, khuôn mặt, mã PIN thiết bị hoặc khóa bảo mật đã đăng ký trong mục Bảo mật tài khoản.</p>
             {!passkeySupported() && <Alert tone="info">Trình duyệt hoặc kết nối hiện tại không hỗ trợ passkey (cần HTTPS).</Alert>}
-            <Field label="Mã doanh nghiệp" hint="Không bắt buộc – giúp kiểm tra đúng doanh nghiệp.">
-              <Input autoComplete="organization" value={tenant} onChange={e => setTenant(e.target.value)} placeholder="VD: DEMO" />
-            </Field>
             <Button size="lg" block loading={busy} disabled={!passkeySupported()} icon={<Fingerprint className="h-4 w-4" />} onClick={passkey}>Đăng nhập bằng passkey</Button>
           </div>
         )}

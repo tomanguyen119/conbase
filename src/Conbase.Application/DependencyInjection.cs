@@ -21,6 +21,7 @@ public static class DependencyInjection
     public static IServiceCollection AddConbaseApplication(this IServiceCollection services)
     {
         services.AddScoped<AuthService>();
+        services.AddScoped<TenantSiteResolver>();
         services.AddScoped<Identity.SecurityPolicyService>();
         services.AddScoped<Identity.SecurityEvents>();
         services.AddScoped<Identity.SessionIssuer>();

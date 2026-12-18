@@ -1,6 +1,7 @@
 namespace Conbase.Application.Auth;
 
-public sealed record LoginRequest(string TenantCode, string UserName, string Password);
+/// <summary>TenantCode is optional since V083: the enterprise comes from the link (TenantSiteResolver).</summary>
+public sealed record LoginRequest(string? TenantCode, string UserName, string Password);
 public sealed record RefreshRequest(string RefreshToken);
 public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 

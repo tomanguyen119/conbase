@@ -60,7 +60,6 @@ const loginApi = async (user, pass) => (await api('', 'POST', '/api/auth/login',
 async function login(page, user, pass, companyId) {
   await page.goto(`${BASE}/login`);
   await page.evaluate(id => localStorage.setItem('conbase.company', String(id)), companyId);
-  await page.getByLabel('Mã doanh nghiệp').fill(TENANT);
   await page.getByLabel('Tên đăng nhập').fill(user);
   await page.getByLabel(/^Mật khẩu\*?$/).fill(pass);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();

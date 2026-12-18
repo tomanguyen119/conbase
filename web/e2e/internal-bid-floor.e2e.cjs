@@ -35,7 +35,6 @@ async function api(token, method, url, body) {
 const loginApi = async (user, pass) => (await api('', 'POST', '/api/auth/login', { tenantCode: TENANT, userName: user, password: pass })).accessToken;
 async function login(page) {
   await page.goto(`${BASE}/login`);
-  await page.getByLabel('Mã doanh nghiệp').fill(TENANT);
   await page.getByLabel('Tên đăng nhập').fill(ADMIN);
   await page.getByLabel(/^Mật khẩu\*?$/).fill(ADMIN_PASS);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
@@ -182,7 +181,6 @@ async function approve(dirToken, instanceId) {
     const mp = await m.newPage();
     watch(mp, 'mobile');
     await mp.goto(`${BASE}/login`);
-    await mp.getByLabel('Mã doanh nghiệp').fill(TENANT);
     await mp.getByLabel('Tên đăng nhập').fill(ADMIN);
     await mp.getByLabel(/^Mật khẩu\*?$/).fill(ADMIN_PASS);
     await mp.getByRole('button', { name: 'Đăng nhập' }).click();

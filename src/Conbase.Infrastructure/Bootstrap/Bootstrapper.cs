@@ -12,6 +12,8 @@ public sealed class SeedOptions
     /// <summary>Creates the first tenant/company/admin when the database has no tenant. Disable after go-live.</summary>
     public bool Enabled { get; set; }
     public string TenantCode { get; set; } = "DEMO";
+    /// <summary>V083: sign-in links (host names) of the seeded tenant, mapped at start-up when missing (development).</summary>
+    public string[] Hosts { get; set; } = [];
     public string TenantName { get; set; } = "Doanh nghiệp mẫu";
     public string CompanyCode { get; set; } = "HQ";
     public string CompanyName { get; set; } = "Công ty mẹ";
@@ -232,7 +234,7 @@ public sealed class Bootstrapper(DatabaseOptions db, SeedOptions seed, IPassword
         if (!seed.Enabled) return;
         await using var conn = new SqlConnection(db.ConnectionString);
         await conn.OpenAsync();
-        if (await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM core.Tenant") > 0) return;
+        if (await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM core.Tenant") > 0) { await SeedHostsAsync(conn); return; }
         if (string.IsNullOrWhiteSpace(seed.AdminPassword) || seed.AdminPassword.Length < 10)
             throw new InvalidOperationException("Seed:AdminPassword must be configured (≥ 10 chars) to bootstrap the first tenant.");
 
@@ -250,6 +252,21 @@ public sealed class Bootstrapper(DatabaseOptions db, SeedOptions seed, IPassword
         await CreateTenantDefaultsAsync(conn, tx, tenantId, adminId);
         await tx.CommitAsync();
         logger.LogWarning("Bootstrapped tenant {Tenant} with admin user {User}. Change the admin password and disable Seed:Enabled.", seed.TenantCode, seed.AdminUserName);
+        await SeedHostsAsync(conn);
+    }
+
+    /// <summary>Maps Seed:Hosts to the seeded tenant when the host is not mapped yet (never moves a host of another tenant).</summary>
+    private async Task SeedHostsAsync(SqlConnection conn)
+    {
+        foreach (var raw in seed.Hosts)
+        {
+            if (Conbase.Application.Auth.TenantSiteResolver.NormalizeHost(raw) is not { } host) continue;
+            await conn.ExecuteAsync("""
+                INSERT core.TenantHost(TenantId, HostName)
+                SELECT t.Id, @host FROM core.Tenant t
+                WHERE t.TenantCode = @code AND NOT EXISTS (SELECT 1 FROM core.TenantHost WHERE HostName = @host)
+                """, new { host, code = seed.TenantCode });
+        }
     }
 
     /// <summary>System roles + default approval workflows for a new tenant.</summary>

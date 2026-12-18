@@ -75,7 +75,7 @@ public sealed record QrCodeRequest(string Code);
 public sealed record QrApproveRequest(string Code, int MatchNumber);
 public sealed record QrScanResponse(string? RequestIp, string? Device, DateTime RequestedAt, DateTime ExpiresAt, IReadOnlyList<int> NumberChoices);
 
-public sealed record ForgotPasswordRequest(string TenantCode, string UserNameOrEmail);
+public sealed record ForgotPasswordRequest(string? TenantCode, string UserNameOrEmail);
 public sealed record ResetPasswordRequest(string Token, string NewPassword);
 
 public sealed record SecurityOverview(
