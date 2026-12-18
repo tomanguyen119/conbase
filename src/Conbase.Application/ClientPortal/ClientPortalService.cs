@@ -212,7 +212,7 @@ public sealed class ClientPortalService(ClientContext ctx, IClientPortalReposito
         var f = await repo.PublishedFileAsync(projectId, publicationId, versionNo) ?? throw new NotFoundException("Tệp", publicationId);
         await audit.WriteAsync("CLIENT_DOWNLOAD", "cpt.Publication", publicationId, null, new { projectId, f.DocumentId, versionNo, f.FileName });
         await LogAsync(projectId, "DOWNLOAD", "PUBLICATION", publicationId, f.FileName);
-        return new FileDownload(await storage.OpenReadAsync(f.StorageKey, CancellationToken.None), f.FileName, f.ContentType);
+        return new FileDownload(await storage.OpenReadAsync(f.StorageKey, CancellationToken.None), f.FileName, f.ContentType, ProjectId: projectId);
     }
 
     /// <summary>Investor sends a document to the contractor (REVIEWER/APPROVER). It becomes a project document and a CLIENT-origin publication.</summary>

@@ -2,7 +2,9 @@ using Conbase.Application.Construction;
 using Conbase.Application.Equipment;
 using Conbase.Application.Rfqs;
 using Conbase.Shared;
+using Conbase.Api.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
+using Sec = Conbase.Application.Security;
 
 namespace Conbase.Api.Controllers;
 
@@ -117,7 +119,13 @@ public sealed class WbsBuilderController(WbsBuilderService svc) : ApiControllerB
     [HttpPost("save-template")] public async Task<ActionResult<ApiResponse<WbsTemplateDetail>>> SaveTemplate(long projectId, WbsTemplateInput input) => Created(await svc.SaveTemplateAsync(projectId, input));
 
     [HttpGet("export")]
-    public async Task<IActionResult> Export(long projectId) => Excel.File("WBS", WbsBuilderService.ExcelHeaders, await svc.ExportRowsAsync(projectId));
+    public async Task<ExportActionResult> Export(long projectId)
+    {
+        var rows = await svc.ExportRowsAsync(projectId); // project view permission + project scope
+        var name = Excel.FileName("WBS");
+        return await this.ExportAsync(new Sec.ExportRequest(Sec.ExportModules.Construction, Sec.ExportDocumentTypes.Wbs, Sec.ExportFormats.Xlsx, name,
+            null, "prj.Project", projectId, projectId, RowCount: rows.Count), () => Task.FromResult(Excel.Build("WBS", WbsBuilderService.ExcelHeaders, rows, name)));
+    }
 
     /// <summary>Checks (apply=false) or imports (apply=true) an Excel / CSV file with the export's columns. Nothing is written when a row has an error.</summary>
     [HttpPost("import")][RequestSizeLimit(10_000_000)]

@@ -1,7 +1,9 @@
 using Conbase.Application.Documents;
 using Conbase.Application.Work;
 using Conbase.Shared;
+using Conbase.Api.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
+using Sec = Conbase.Application.Security;
 
 namespace Conbase.Api.Controllers;
 
@@ -58,11 +60,13 @@ public sealed class WorkManagementController(WorkTaskService svc) : ApiControlle
         Ok(await svc.AddAttachmentAsync(id, form.Incoming()));
 
     [HttpGet("tasks/{id:long}/attachments/{documentId:long}")]
-    public async Task<IActionResult> AttachmentFile(long id, long documentId)
+    public async Task<ExportActionResult> AttachmentFile(long id, long documentId)
     {
-        var file = await svc.AttachmentFileAsync(id, documentId);
-        Response.Headers.CacheControl = "private, no-store";
-        return File(file.Content, file.ContentType, file.FileName);
+        var file = await svc.AttachmentFileAsync(id, documentId); // task visible to the caller + the document is attached to it, else 404
+        await using var _ = file.Content;
+        return await this.ExportAsync(new Sec.ExportRequest(Sec.ExportModules.Work, Sec.ExportDocumentTypes.TaskAttachment,
+            Sec.ExportFormats.FromFileName(file.FileName), file.FileName, file.DocumentCode, "doc.Document", documentId, file.ProjectId,
+            Sec.ExportFiles.ClassificationOf(file.Confidentiality), Purpose: Sec.ExportPurposes.Download), () => Sec.ExportFiles.ReadAsync(file));
     }
 
     public sealed class AttachmentForm

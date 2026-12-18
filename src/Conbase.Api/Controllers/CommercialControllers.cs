@@ -3,7 +3,9 @@ using Conbase.Application.Rfqs;
 using Conbase.Application.Vendors;
 using Conbase.Shared;
 using Microsoft.AspNetCore.Authorization;
+using Conbase.Api.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
+using Sec = Conbase.Application.Security;
 using Microsoft.AspNetCore.RateLimiting;
 
 namespace Conbase.Api.Controllers;
@@ -119,10 +121,13 @@ public sealed class PortalController(VendorPortalService vendor, PortalRfqServic
     }
 
     [HttpGet("files/{id:long}/download")]
-    public async Task<IActionResult> Download(long id)
+    public async Task<ExportActionResult> Download(long id)
     {
-        var f = await files.DownloadAsync(id);
-        return File(f.Content, f.ContentType, f.FileName);
+        var f = await files.DownloadAsync(id); // only the portal partner's own files, else 404
+        await using var _ = f.Content;
+        return await this.ExportAsync(new Sec.ExportRequest(Sec.ExportModules.SupplierPortal, Sec.ExportDocumentTypes.PortalFile,
+            Sec.ExportFormats.FromFileName(f.FileName), f.FileName, f.DocumentCode, "doc.Document", id, Purpose: Sec.ExportPurposes.Download),
+            () => Sec.ExportFiles.ReadAsync(f));
     }
 
     public sealed class PortalFileForm

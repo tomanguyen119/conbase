@@ -131,6 +131,7 @@ public class CostControlTests(ConbaseFactory f)
         // ---- Excel export: one column per phased month
         var file = await accountant.Http.GetAsync($"/api/budgets/{budget.Id}/export");
         Assert.Equal(HttpStatusCode.OK, file.StatusCode);
+        Assert.Single(f.Exports.For("FINANCE", budget.Id)); // docs/27: through the Export Security Pipeline
         using (var wb = new XLWorkbook(new MemoryStream(await file.Content.ReadAsByteArrayAsync())))
         {
             var ws = wb.Worksheets.First();

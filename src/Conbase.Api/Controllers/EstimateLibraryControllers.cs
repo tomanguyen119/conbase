@@ -2,7 +2,9 @@ using ClosedXML.Excel;
 using Conbase.Application.Documents;
 using Conbase.Application.Estimates;
 using Conbase.Shared;
+using Conbase.Api.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
+using Sec = Conbase.Application.Security;
 
 namespace Conbase.Api.Controllers;
 
@@ -103,9 +105,16 @@ public sealed class EstimateLibraryController(LibraryService svc) : ApiControlle
 
     /// <summary>Empty import template (headers only): <c>norms</c> or <c>prices</c>.</summary>
     [HttpGet("templates/{kind}.xlsx")]
-    public async Task<IActionResult> Template(string kind)
+    public async Task<ExportActionResult> Template(string kind)
     {
-        var headers = await svc.TemplateHeadersAsync(kind);
+        var headers = await svc.TemplateHeadersAsync(kind); // library permission; unknown kind refused
+        var fileName = $"mau-{kind}.xlsx";
+        return await this.ExportAsync(new Sec.ExportRequest(Sec.ExportModules.EstimateLibrary, Sec.ExportDocumentTypes.ImportTemplate, Sec.ExportFormats.Xlsx,
+            fileName, RowCount: 0, Purpose: Sec.ExportPurposes.Download), () => Task.FromResult(BuildTemplate(kind, headers, fileName)));
+    }
+
+    private static Sec.ExportFile BuildTemplate(string kind, IReadOnlyList<string> headers, string fileName)
+    {
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add(kind == "norms" ? "Dinh muc" : "Bo gia");
         for (var c = 0; c < headers.Count; c++) ws.Cell(1, c + 1).Value = headers[c];
@@ -113,7 +122,7 @@ public sealed class EstimateLibraryController(LibraryService svc) : ApiControlle
         ws.Columns().AdjustToContents();
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
-        return File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"mau-{kind}.xlsx");
+        return new Sec.ExportFile(ms.ToArray(), Excel.XlsxContentType, fileName);
     }
 
     private static IReadOnlyList<long>? ParseIds(string? csv)

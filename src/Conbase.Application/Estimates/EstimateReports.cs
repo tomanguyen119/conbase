@@ -186,7 +186,8 @@ public sealed record ResourceSummary(long EstimateId, string EstimateNo, bool Ha
 
 public sealed record EstimateExportDto(long Id, string Format, string ReportCode, string FileName, string FileSha256, string SnapshotHash, int ByteSize,
     string EstimateStatus, DateTime CreatedAt, string? CreatedByName);
-public sealed record EstimateExportFile(byte[] Content, string ContentType, string FileName, string Sha256);
+/// <summary>The delivered file (it went through the Export Security Pipeline) and the SHA-256 of exactly those bytes, as recorded in est.EstimateExport.</summary>
+public sealed record EstimateExport(Security.ExportResult Result, string Sha256);
 
 /// <summary>
 /// Reports of an estimate (docs/19 §5.10): every number comes from the snapshot written when the estimate was made – nothing is recalculated. Exports
@@ -194,7 +195,7 @@ public sealed record EstimateExportFile(byte[] Content, string ContentType, stri
 /// no longer matches its hash, and are logged with the SHA-256 of the file.
 /// </summary>
 public sealed class EstimateReportService(IEstimateSnapshotRepository repo, EstimateService estimates, ICurrentUser me, IAuthorizationService authz,
-    IReportExporter exporter, UomConverter converter, IAuditService audit, IClock clock)
+    IReportExporter exporter, UomConverter converter, IAuditService audit, IClock clock, Security.IExportSecurityPipeline pipeline)
 {
     public static readonly string[] ResourceTypes = ["MATERIAL", "LABOR", "EQUIPMENT", "FUEL", "SUPPLY", "OTHER"];
     public static readonly string[] ReportCodes = ["FULL", "SUMMARY", "DETAIL", "RESOURCES"];
@@ -358,7 +359,7 @@ public sealed class EstimateReportService(IEstimateSnapshotRepository repo, Esti
         return await repo.ExportsAsync(id);
     }
 
-    public async Task<EstimateExportFile> ExportAsync(long id, string? format, string? report)
+    public async Task<EstimateExport> ExportAsync(long id, string? format, string? report)
     {
         var fmt = (format ?? "").ToUpperInvariant();
         if (fmt is not ("XLSX" or "PDF")) throw ValidationException.For("format", "Định dạng xuất là xlsx hoặc pdf.");
@@ -376,14 +377,23 @@ public sealed class EstimateReportService(IEstimateSnapshotRepository repo, Esti
         }
         var resources = code is "FULL" or "RESOURCES" ? await BuildResourcesAsync(head, null, "all", true) : null;
         var now = clock.UtcNow;
-        var doc = Document(data, resources, code, await repo.UserNameAsync(me.UserId) ?? "", now);
-        var content = fmt == "XLSX" ? exporter.Xlsx(doc) : exporter.Pdf(doc);
-        var sha = System.Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
         var fileName = $"{Safe(head.EstimateNo)}_v{head.VersionNo}_{code}_{(now + ExportDocument.VietnamOffset):yyyyMMdd-HHmm}.{fmt.ToLowerInvariant()}";
-        await repo.InsertExportAsync(me.TenantId, id, fmt, code, fileName, sha, head.SnapshotHash, content.Length, head.Status, me.UserId);
+        // permission, scope and snapshot checks are done: the pipeline applies export policy, watermark and the export audit
+        var request = new Security.ExportRequest(Security.ExportModules.Estimate, Security.ExportDocumentTypes.EstimateReport,
+            fmt == "XLSX" ? Security.ExportFormats.Xlsx : Security.ExportFormats.Pdf, fileName, head.EstimateNo, "est.Estimate", id, head.ProjectId);
+        var result = await pipeline.ExportAsync(request, async () =>
+        {
+            var doc = Document(data, resources, code, await repo.UserNameAsync(me.UserId) ?? "", now);
+            var content = fmt == "XLSX" ? exporter.Xlsx(doc) : exporter.Pdf(doc);
+            return new Security.ExportFile(content, fmt == "XLSX" ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "application/pdf",
+                fileName);
+        });
+        // the register holds the hash of the bytes actually delivered (after any watermark)
+        var delivered = result.File.Content;
+        var sha = System.Convert.ToHexString(SHA256.HashData(delivered)).ToLowerInvariant();
+        await repo.InsertExportAsync(me.TenantId, id, fmt, code, fileName, sha, head.SnapshotHash, delivered.Length, head.Status, me.UserId);
         await audit.WriteAsync("EXPORT", "est.Estimate", id, null, new { format = fmt, report = code, fileName, sha256 = sha, head.SnapshotHash });
-        return new EstimateExportFile(content, fmt == "XLSX" ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "application/pdf",
-            fileName, sha);
+        return new EstimateExport(result, sha);
     }
 
     private static string Safe(string s) => new(s.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_').ToArray());

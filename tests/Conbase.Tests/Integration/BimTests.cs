@@ -245,6 +245,10 @@ public class BimTests(ConbaseFactory f)
         var file = await admin.Http.GetAsync($"/api/bim/models/{model.Id}/versions/{v1.Id}/file");
         Assert.Equal(HttpStatusCode.OK, file.StatusCode);
         Assert.StartsWith("ISO-10303-21", await file.Content.ReadAsStringAsync());
+        // export inventory (docs/27): the IFC is handed out through the Export Security Pipeline, unchanged, as a DOWNLOAD
+        var ifc = Assert.Single(f.Exports.For("BIM", v1.Id));
+        Assert.Equal(("IFC_MODEL", "IFC", "DOWNLOAD", "bim.ModelVersion"), (ifc.Request.DocumentType, ifc.Request.Format, ifc.Request.Purpose, ifc.Request.EntityName));
+        Assert.True(ifc.Produced);
     }
 
     [Fact]

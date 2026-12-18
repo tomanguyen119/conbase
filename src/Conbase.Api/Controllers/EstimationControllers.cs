@@ -1,7 +1,9 @@
 using ClosedXML.Excel;
 using Conbase.Application.Estimates;
 using Conbase.Shared;
+using Conbase.Api.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
+using Sec = Conbase.Application.Security;
 
 namespace Conbase.Api.Controllers;
 
@@ -46,9 +48,17 @@ public sealed class BoqSheetController(BoqSheetService svc) : ApiControllerBase
 
     /// <summary>The sheet as .xlsx: lines (and, with <c>takeoff=true</c>, their takeoff lines under them). Text cells are written as text, never as formulas.</summary>
     [HttpGet("export.xlsx")]
-    public async Task<IActionResult> Export(long id, [FromQuery] bool takeoff = true)
+    public async Task<ExportActionResult> Export(long id, [FromQuery] bool takeoff = true)
     {
-        var (sheet, lines) = await svc.ExportDataAsync(id, takeoff);
+        var (sheet, lines) = await svc.ExportDataAsync(id, takeoff); // BOQ view permission + scope
+        var fileName = $"{sheet.BoqNo}-v{sheet.VersionNo}.xlsx";
+        return await this.ExportAsync(new Sec.ExportRequest(Sec.ExportModules.Estimate, Sec.ExportDocumentTypes.BoqSheet, Sec.ExportFormats.Xlsx, fileName,
+            sheet.BoqNo, "est.Boq", sheet.BoqId, RowCount: sheet.Rows.Count + lines.Count), () => Task.FromResult(BuildBoqWorkbook(sheet, lines, fileName)));
+    }
+
+    private static Sec.ExportFile BuildBoqWorkbook(Conbase.Application.Estimates.BoqSheet sheet,
+        IReadOnlyList<(long BoqItemId, Conbase.Application.Estimates.TakeoffLineDto Line)> lines, string fileName)
+    {
         var byItem = lines.GroupBy(l => l.BoqItemId).ToDictionary(g => g.Key, g => g.Select(x => x.Line).ToList());
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("Du toan");
@@ -96,7 +106,7 @@ public sealed class BoqSheetController(BoqSheetService svc) : ApiControllerBase
         foreach (var c in new[] { 1, 2, 4, 5, 6, 7, 8 }) ws.Column(c).AdjustToContents(headerRow, Math.Min(r, headerRow + 300));
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
-        return File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"{sheet.BoqNo}-v{sheet.VersionNo}.xlsx");
+        return new Sec.ExportFile(ms.ToArray(), Excel.XlsxContentType, fileName);
     }
 }
 

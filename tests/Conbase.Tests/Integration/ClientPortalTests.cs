@@ -120,6 +120,9 @@ public class ClientPortalTests(ConbaseFactory f)
         Assert.Equal(HttpStatusCode.NotFound, (await c.Api.GetAsync<object>($"{Base(project.Id)}/files/{otherPub.Id}")).Status);
         Assert.Equal(HttpStatusCode.NotFound, (await c.Api.GetAsync<object>($"{Base(project.Id)}/documents/{otherPub.Id}")).Status);
         Assert.Equal(Pdf, await BytesAsync(c.Api, $"{Base(project.Id)}/files/{ownPub.Id}"));
+        // docs/27: the external user's download went through the Export Security Pipeline; the 404s above never reached it
+        Assert.Contains(f.Exports.For("CLIENT_PORTAL", ownPub.Id), x => x.Request.ProjectId == project.Id && x.Produced);
+        Assert.Empty(f.Exports.For("CLIENT_PORTAL", otherPub.Id));
 
         // every internal API answers 403 for an investor account, whatever the screen shows
         foreach (var url in new[]
