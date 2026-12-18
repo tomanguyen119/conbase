@@ -215,6 +215,8 @@ public sealed class Bootstrapper(DatabaseOptions db, SeedOptions seed, IPassword
         ("BID_FLOOR", "Phê duyệt giá sàn / ngoại lệ giá sàn gói thầu", DocumentTypes.BidFloor, "Ban lãnh đạo phê duyệt giá sàn"),
         ("BID_DECISION", "Phê duyệt quyết định dự thầu / không dự thầu", DocumentTypes.BidDecision, "Ban lãnh đạo phê duyệt quyết định dự thầu"),
         ("COST_ESTIMATE", "Phê duyệt dự toán chi phí", DocumentTypes.CostEstimate, "Ban lãnh đạo phê duyệt dự toán"),
+        // Export Security Pipeline (V091): exports an export policy marks "require approval"
+        ("EXPORT_REQUEST", "Phê duyệt xuất tài liệu", DocumentTypes.ExportRequest, "Ban lãnh đạo phê duyệt xuất tài liệu"),
     ];
 
     private static async Task<long> CreateRoleAsync(SqlConnection conn, SqlTransaction tx, long tenantId, long adminId, string code, string name, string desc,

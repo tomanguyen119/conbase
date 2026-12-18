@@ -360,6 +360,11 @@ public static class Permissions
         public const string MonitorView = "sec.monitor.view";
         /// <summary>Acknowledge/resolve security alerts; revoke other users' sessions; reset a user's second factor.</summary>
         public const string IncidentManage = "sec.incident.manage";
+        // Export Security Pipeline (V091)
+        /// <summary>Bảo mật → Lịch sử xuất tài liệu: the export log of the tenant (search, statistics, export of the log) and every export approval request.</summary>
+        public const string ExportAudit = "sec.export.audit";
+        /// <summary>Bảo mật → Chính sách xuất tài liệu: document classification rules and export policies (allow / deny / MFA / approval / limits).</summary>
+        public const string ExportManage = "sec.export.manage";
     }
 
     /// <summary>Who must use a second factor under the tenant rules "admins", "finance" and "sensitive configuration".</summary>

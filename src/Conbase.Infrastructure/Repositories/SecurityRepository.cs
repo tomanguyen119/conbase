@@ -169,9 +169,9 @@ public sealed class SecurityRepository(IDbSession db) : RepositoryBase(db), ISec
             ORDER BY CASE WHEN s.SessionId = @current THEN 0 ELSE 1 END, s.LastSeenAt DESC
             """, new { userId, current })).ToList();
 
-    public Task SetStepUpAsync(Guid sessionId, DateTime until) =>
-        ExecAsync("UPDATE sec.UserSession SET StepUpUntil = @until, UpdatedAt = sysutcdatetime() WHERE SessionId = @sessionId AND RevokedAt IS NULL",
-            new { sessionId, until });
+    public Task SetStepUpAsync(Guid sessionId, DateTime until, string? method = null) =>
+        ExecAsync("UPDATE sec.UserSession SET StepUpUntil = @until, StepUpMethod = @method, UpdatedAt = sysutcdatetime() WHERE SessionId = @sessionId AND RevokedAt IS NULL",
+            new { sessionId, until, method });
 
     public async Task<IReadOnlyList<Guid>> ClearEnrollRequiredAsync(long userId) =>
         (await QueryAsync<Guid>("""

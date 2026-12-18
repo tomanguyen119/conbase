@@ -100,11 +100,13 @@ public static class DocumentTypes
     public const string BidDecision = "BID_DECISION";
     /// <summary>Cost estimate calculated on a BOQ (est.Estimate, V081).</summary>
     public const string CostEstimate = "COST_ESTIMATE";
+    /// <summary>Export that an export policy requires to be approved first (sec.ExportApprovalRequest, V091).</summary>
+    public const string ExportRequest = "EXPORT_REQUEST";
 
     public static readonly string[] All =
         [ProjectActivation, PurchaseRequest, PurchaseOrder, PaymentPlan, QuoteAward, Contract, Budget, Acceptance, Variation, EstimateAdjustment, TenderPrice,
          PaymentClaim, FinalSettlement, ContractClaim, SupplierPayment, ContractAppendix, ExpenseRequest, BoqMapping, CostSettlement, EstimateVersion,
-         BidFloor, BidDecision, CostEstimate];
+         BidFloor, BidDecision, CostEstimate, ExportRequest];
 }
 
 public static class DocumentCategories

@@ -270,7 +270,8 @@ public interface ISecurityRepository
     Task<IReadOnlyList<Guid>> RevokeSessionsAsync(long userId, string reason, Guid? only = null, Guid? except = null, long? deviceId = null);
     Task<IReadOnlyList<Guid>> ActiveSessionsOldestFirstAsync(long userId);
     Task<IReadOnlyList<SessionView>> ListSessionsAsync(long userId, Guid? current);
-    Task SetStepUpAsync(Guid sessionId, DateTime until);
+    /// <param name="method">How it was confirmed (PASSWORD / TOTP …), V091: "MFA before export" needs a second factor.</param>
+    Task SetStepUpAsync(Guid sessionId, DateTime until, string? method = null);
     Task<IReadOnlyList<Guid>> ClearEnrollRequiredAsync(long userId);
 
     // MFA
