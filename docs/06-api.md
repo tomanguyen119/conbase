@@ -161,7 +161,7 @@ Swagger đầy đủ (schema request/response): `GET /swagger` khi `Swagger:Enab
 | GET | `/api/tenders`, `/{id}` | `tnd.package.view` |
 | POST / PUT / DELETE | `/api/tenders[/{id}]`, `/tasks[/{taskId}][/status]`, `/competitors[/{id}]`, `/submit`, `/opened`, `/result`, `/cancel` | `tnd.package.manage` |
 | POST | `/api/tenders/{id}/price-revisions` → workflow `TENDER_PRICE` (duyệt cần `tnd.price.approve`) | `tnd.package.manage` |
-| POST | `/api/tenders/{id}/project` (thân như tạo dự án) – **khởi tạo dự án từ gói thầu đã trúng** chưa có dự án; CĐT và cơ hội lấy theo gói thầu (giá trị gửi lên bị bỏ qua); gói thầu trỏ tới dự án mới; 409 `TENDER_HAS_PROJECT` nếu đã có. HĐ có `tenderPackageId` phải thuộc dự án của gói thầu và ký với bên mời thầu | `tnd.package.manage` + `prj.project.create` |
+| POST | `/api/tenders/{id}/project` (thân như tạo dự án) – **khởi tạo dự án từ gói thầu đã trúng** chưa có dự án; CĐT và cơ hội lấy theo gói thầu (giá trị gửi lên bị bỏ qua); gói thầu trỏ tới dự án mới, cơ hội của gói ghi `convertedProjectId` (nếu chưa có); 409 `TENDER_HAS_PROJECT` nếu đã có. HĐ có `tenderPackageId` phải thuộc dự án của gói thầu và ký với bên mời thầu | `tnd.package.manage` + `prj.project.create` |
 | GET | `/api/boqs?projectId=&tenderPackageId=&owner=PROJECT\|TENDER&boqType=&status=&search=`, `/{id}`, `/cost-codes` | `est.boq.view` (+ phạm vi; BOQ dự thầu cần thêm `tnd.package.view`) |
 | POST / PUT / DELETE | `/api/boqs`, `/{id}/items[/{itemId}]`, `/{id}/lock`, `/{id}/versions`, `/cost-codes` | `est.boq.manage` |
 | POST / PUT | V061 CBS: `/api/boqs/cost-codes` và `/cost-codes/{codeId}` thân `{costCode, costName, parentId, costElement, description, costBehavior: DIRECT\|INDIRECT, variability: FIXED\|VARIABLE, defaultUomId, allocationRule: NONE\|VALUE\|RATIO\|QUANTITY\|TIME\|FACTOR, isTimeRelated, sortOrder, rowVersion (PUT)}` – trường sau `costElement` không bắt buộc (client cũ vẫn chạy). Lỗi: 400 mã cha là chính mã / mã con, mã cha ngừng dùng, giá trị sai; 409 rowVersion; 422 `COST_CODE_IN_USE` khi đổi **mã** đã dùng. GET trả thêm các thuộc tính, `defaultUomCode`, `rowVersion`, sắp theo `sortOrder`, mã | `est.boq.manage` |
@@ -542,13 +542,13 @@ Chỉ đơn đã duyệt trở đi (không nháp / chờ duyệt / hủy). Giá 
 | Method | Đường dẫn | Quyền |
 |---|---|---|
 | GET | `/api/contracts[?projectId=&direction=&contractType=&status=]`, `/{id}` | `ctr.contract.view` |
-| POST / PUT | `/api/contracts`, `/from-award/{awardId}`, `/{id}` (Nháp) | `ctr.contract.manage` |
+| POST / PUT | `/api/contracts`, `/from-award/{awardId}`, `/{id}` (Nháp). Gói thầu phụ đã hủy → 422 `PACKAGE_CANCELLED` | `ctr.contract.manage` |
 | POST | `/api/price-appendices/contract/{contractId}` – phụ lục điều chỉnh giá HĐ nguyên tắc đang hiệu lực `{signedDate, effectiveDate, newExpiryDate, newCeiling, description, items:[{materialId, unitPrice, vatRate, maxQuantity, note}]}`; mỗi HĐ chỉ một phụ lục nháp / chờ duyệt (`APPENDIX_OPEN`), HĐ thường → `NOT_FRAMEWORK` | `ctr.contract.manage` |
 | GET / PUT | `/api/price-appendices/{id}` (sửa khi Nháp); POST `/{id}/submit` (quy trình `CONTRACT_APPENDIX`), `/{id}/cancel` `{reason}` | `ctr.contract.view` / `ctr.contract.manage` |
 | POST | `/{id}/submit` → workflow `CONTRACT` (duyệt: `ctr.contract.approve`) | `ctr.contract.manage` |
 | POST | `/{id}/status` `{status, reason}` – TERMINATED cần `ctr.contract.approve` | `ctr.contract.manage` |
 | POST | `/{id}/guarantees`, `/{id}/guarantees/{gid}/release` (giải tỏa đi qua cùng quy tắc của `/api/guarantees`) | `ctr.contract.manage` |
-| POST | `/{id}/variations` (HĐ đang hiệu lực) | `ctr.contract.manage` |
+| POST | `/{id}/variations` (HĐ đang hiệu lực). HĐ có bảng khối lượng: mỗi dòng phải gắn hạng mục – hạng mục của HĐ, hoặc hạng mục BOQ đã duyệt của dự án chưa có trong HĐ (khi duyệt thành dòng HĐ mới: KL HĐ 0, KL phát sinh, đơn giá phát sinh; không được cắt giảm); dòng gõ tay → 422 `VARIATION_NEEDS_BOQ_ITEM`. HĐ trọn gói: dòng mới bỏ trống hạng mục | `ctr.contract.manage` |
 | GET / PUT | `/api/variations/{id}` | `ctr.contract.view` / `manage` |
 | POST | `/api/variations/{id}/submit` → workflow `VARIATION` (duyệt: `ctr.variation.approve`), `/{id}/cancel` | `ctr.contract.manage` |
 

@@ -279,6 +279,10 @@ public sealed class TenderRepository(IDbSession db) : RepositoryBase(db), ITende
         await ExecAsync("UPDATE tnd.TenderPackage SET ProjectId = @projectId, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id AND ProjectId IS NULL",
             new { id, projectId, userId }) == 1;
 
+    public async Task<bool> LinkOpportunityProjectAsync(long opportunityId, long projectId, long userId) =>
+        await ExecAsync("UPDATE crm.Opportunity SET ConvertedProjectId = @projectId, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @opportunityId AND ConvertedProjectId IS NULL",
+            new { opportunityId, projectId, userId }) == 1;
+
     public Task SetResultAsync(long id, string status, DateOnly resultDate, string? note, long userId) =>
         ExecAsync(History + "UPDATE tnd.TenderPackage SET Status = @status, ResultDate = @resultDate, ResultNote = @note, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id",
             new { id, status, resultDate = (DateOnly?)resultDate, note, userId, price = (decimal?)null });

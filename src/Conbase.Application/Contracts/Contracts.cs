@@ -80,7 +80,7 @@ public sealed record BoqItemRef(long Id, string ItemNo, string Description, long
 public sealed record ContractLineRow(long Id, long BoqItemId, decimal ContractQuantity, decimal VariationQuantity, decimal AcceptedQuantity);
 public sealed record VariationHeadRow(long Id, long TenantId, long CompanyId, long ContractId, long ProjectId, string VariationNo, string Title, decimal ProposedAmount,
     int TimeImpactDays, string Status, long? CreatedBy);
-public sealed record VariationLineRow(long? BoqItemId, decimal Quantity, decimal Amount);
+public sealed record VariationLineRow(long? BoqItemId, decimal Quantity, decimal Amount, decimal UnitPrice = 0);
 public sealed record TenderRef(long Id, string Status, long? ProjectId, long InvestorPartnerId);
 public sealed record CleanContractLine(long BoqItemId, decimal Quantity, decimal UnitPrice);
 public sealed record CleanVariationLine(long? BoqItemId, string Description, long? UomId, decimal Quantity, decimal UnitPrice);
@@ -111,6 +111,7 @@ public interface IContractRepository
     Task<bool> AwardHasActiveContractAsync(long awardId, long? excludeId);
     Task<bool> AwardHasActivePoAsync(long awardId);
     Task<bool> WorkPackageHasActiveContractAsync(long workPackageId, long? excludeId);
+    Task<string?> WorkPackageStatusAsync(long tenantId, long workPackageId);
     Task<long> InsertAsync(long tenantId, long companyId, string contractNo, string direction, ContractInput i, long currencyId, long userId);
     Task<bool> UpdateAsync(long id, string contractNo, ContractInput i, long currencyId, byte[] rowVersion, long userId);
     Task ReplaceLinesAsync(long tenantId, long contractId, IReadOnlyList<CleanContractLine> lines, long userId);
@@ -418,15 +419,33 @@ public sealed class ContractService(
             long? uom = l.UomId;
             if (l.BoqItemId is { } bid)
             {
-                var cl = contractLines.FirstOrDefault(x => x.BoqItemId == bid)
-                         ?? throw ValidationException.For($"lines[{n}].boqItemId", "Hạng mục không thuộc hợp đồng – phát sinh hạng mục mới thì bỏ trống hạng mục.");
-                var after = cl.ContractQuantity + cl.VariationQuantity + l.Quantity;
-                if (after < 0 || after < cl.AcceptedQuantity)
-                    throw new BusinessRuleException("VARIATION_BELOW_ACCEPTED", $"Dòng {n + 1}: khối lượng sau phát sinh nhỏ hơn khối lượng hợp đồng/đã nghiệm thu.");
-                var item = await repo.BoqItemAsync(me.TenantId, c.ProjectId, bid);
-                desc ??= item?.Description;
-                uom ??= item?.UomId;
+                if (i.Lines.Count(x => x.BoqItemId == bid) > 1) throw ValidationException.For($"lines[{n}].boqItemId", "Mỗi hạng mục chỉ xuất hiện một lần trong phát sinh.");
+                var cl = contractLines.FirstOrDefault(x => x.BoqItemId == bid);
+                if (cl is null)
+                {
+                    // a new item of a contract with a bill of quantities: it must be an item of the project's approved BOQ, so that on approval it becomes
+                    // a contract line that can be accepted, paid and settled
+                    if (contractLines.Count == 0)
+                        throw ValidationException.For($"lines[{n}].boqItemId", "Hợp đồng trọn gói không có bảng khối lượng – phát sinh hạng mục mới thì bỏ trống hạng mục.");
+                    var newItem = await repo.BoqItemAsync(me.TenantId, c.ProjectId, bid)
+                                  ?? throw ValidationException.For($"lines[{n}].boqItemId", "Hạng mục phải thuộc BOQ đã duyệt của dự án.");
+                    if (l.Quantity < 0) throw ValidationException.For($"lines[{n}].quantity", "Hạng mục chưa có trong hợp đồng – không thể cắt giảm.");
+                    desc ??= newItem.Description;
+                    uom ??= newItem.UomId;
+                }
+                else
+                {
+                    var after = cl.ContractQuantity + cl.VariationQuantity + l.Quantity;
+                    if (after < 0 || after < cl.AcceptedQuantity)
+                        throw new BusinessRuleException("VARIATION_BELOW_ACCEPTED", $"Dòng {n + 1}: khối lượng sau phát sinh nhỏ hơn khối lượng hợp đồng/đã nghiệm thu.");
+                    var item = await repo.BoqItemAsync(me.TenantId, c.ProjectId, bid);
+                    desc ??= item?.Description;
+                    uom ??= item?.UomId;
+                }
             }
+            else if (contractLines.Count > 0)
+                throw new BusinessRuleException("VARIATION_NEEDS_BOQ_ITEM",
+                    $"Dòng {n + 1}: hợp đồng có bảng khối lượng – hạng mục phát sinh phải chọn hạng mục trong BOQ đã duyệt của dự án để nghiệm thu và thanh toán được.");
             if (desc is null) throw ValidationException.For($"lines[{n}].description", "Nhập nội dung hạng mục phát sinh.");
             lines.Add(new CleanVariationLine(l.BoqItemId, desc, uom, l.Quantity, l.UnitPrice));
         }
@@ -518,6 +537,8 @@ public sealed class ContractService(
         {
             if (i.ContractType != "SUBCONTRACT") throw ValidationException.For("workPackageId", "Chỉ hợp đồng thầu phụ gắn gói thầu phụ.");
             if (await repo.WorkPackageHasActiveContractAsync(wp, id)) throw new ConflictException("Gói thầu phụ đã có hợp đồng.", "PACKAGE_HAS_CONTRACT");
+            if (await repo.WorkPackageStatusAsync(me.TenantId, wp) == "CANCELLED")
+                throw new BusinessRuleException("PACKAGE_CANCELLED", "Gói thầu phụ đã hủy – không lập hợp đồng cho gói này.");
         }
 
         var lines = new List<CleanContractLine>();

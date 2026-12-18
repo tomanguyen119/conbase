@@ -50,6 +50,7 @@ public interface ITenderRepository
     Task SetResultAsync(long id, string status, DateOnly resultDate, string? note, long userId);
     /// <summary>Attaches the project created from a won package. False when the package already has a project (concurrent call).</summary>
     Task<bool> AttachProjectAsync(long id, long projectId, long userId);
+    Task<bool> LinkOpportunityProjectAsync(long opportunityId, long projectId, long userId);
     Task SetApprovedPriceAsync(long id, decimal price, DateTime approvedAt, long userId);
     Task<bool> OpportunityInCompanyAsync(long tenantId, long companyId, long id);
 
@@ -251,6 +252,9 @@ public sealed class TenderService(ITenderRepository repo, IPartnerRepository par
             var p = await projects.CreateAsync(input with { InvestorPartnerId = t.InvestorPartnerId, OpportunityId = t.OpportunityId });
             if (!await repo.AttachProjectAsync(id, p.Id, me.UserId)) throw new ConflictException("Gói thầu vừa được gắn dự án khác. Vui lòng tải lại.", "TENDER_HAS_PROJECT");
             await audit.WriteAsync("CREATE_PROJECT", "tnd.TenderPackage", id, new { ProjectId = (long?)null }, new { ProjectId = p.Id, p.ProjectCode });
+            // the opportunity of the package records the project it turned into (unless it already points to one)
+            if (t.OpportunityId is { } oid && await repo.LinkOpportunityProjectAsync(oid, p.Id, me.UserId))
+                await audit.WriteAsync("CONVERT", "crm.Opportunity", oid, new { ConvertedProjectId = (long?)null }, new { ConvertedProjectId = p.Id, p.ProjectCode });
             return p;
         });
     }

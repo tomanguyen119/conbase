@@ -265,6 +265,19 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
 - Rollback: `database/rollback/V095__workflow_parallel_return_push.down.sql` – **bị chặn (THROW 50095)** khi đã có dữ liệu dùng tính năng mới (sơ đồ song song, đường đi định dạng mới, lượt duyệt bị trả về, lịch sử `RETURN_PREVIOUS`, tin `PUSH`, thiết bị đăng ký); đã thử trên bản sao DB dev (chặn → dọn dữ liệu trên bản sao → down → down lại → up). Chạy bằng `sqlcmd -b -I`, sau đó xóa dòng `dbo.SchemaVersion` 95. Rollback ứng dụng: hoàn nguyên commit; yêu cầu đang chạy theo định dạng mới không đọc được bằng bản cũ – phải hoàn tất hoặc hủy trước.
 - Rủi ro: dịch vụ đẩy bên thứ ba có thể chậm/không giao – thông báo trong ứng dụng vẫn là kênh chính; email/đẩy chỉ là kênh bổ sung. Khóa VAPID riêng lộ → kẻ khác gửi được thông báo tới thiết bị đã đăng ký: xử lý bằng cách đổi khóa (bước 3).
 
+### 1ae. Số chứng từ duy nhất theo công ty – V096 (phát hiện khi chạy mô phỏng toàn luồng)
+- Lỗi: bộ đánh số `core.NumberSequence` cấp số theo **công ty**, nhưng 5 bảng lại khóa duy nhất theo **tenant** – công ty thứ hai trong cùng tenant luôn nhận lại số `…-00001`,
+  bị 409 `DUPLICATE`, giao dịch hoàn lại nên bộ đếm không tăng → **không bao giờ lập được** biên bản sai lệch giao nhận, đề nghị thanh toán NCC, phiếu yêu cầu thanh toán
+  chi phí, yêu cầu duyệt xuất tệp, biên bản thanh lý hợp đồng (quyết toán HĐ kẹt ở bước duyệt cuối). Tenant chỉ có một công ty không gặp lỗi.
+- Triển khai DB: `V096__document_number_per_company.sql` – đổi khóa duy nhất của `inv.ReceiptDiscrepancy`, `fin.SupplierPaymentRequest`, `fin.ExpenseRequest`,
+  `sec.ExportApprovalRequest` sang `(CompanyId, số)` như đơn mua hàng / hợp đồng; thêm `ctr.Liquidation.CompanyId` (lấy từ hợp đồng, NOT NULL, FK) và khóa
+  `(CompanyId, LiquidationNo)`. Không đổi dữ liệu ngoài việc điền `CompanyId`; số cũ đã duy nhất theo tenant nên chắc chắn duy nhất theo công ty. Không thêm bảng
+  (SchemaGuard vẫn 379). Chạy bằng `conbase_migrator`.
+- Rollback: `database/rollback/V096__document_number_per_company.down.sql` – **bị chặn (THROW 50096)** khi hai công ty của một tenant đã dùng cùng một số (không thể quay
+  về khóa theo tenant nếu không đánh số lại chứng từ đã phát hành). Đã thử trên bản sao DB dev: down → down lại (chạy lại được) → up → tạo số trùng giữa hai công ty
+  → down bị chặn, không thay đổi gì; bản sao đã xóa. Chạy bằng `sqlcmd -b -I`, sau đó xóa dòng `dbo.SchemaVersion` 96.
+- Kiểm thử: `DocumentNumberScopeTests` – mọi khóa duy nhất dạng (TenantId, …No) trên bảng có CompanyId bị coi là lỗi.
+
 ### 1ab. Kiểm thử rollback chuỗi V091 → V086 (đợt WM3–WM6, watermark, xuất tệp)
 - Thực hiện trên DB thử dựng mới tới V091 qua API (không đụng DB thật): chạy lần lượt các file `.down.sql` V091, V090, V089, V088, V087, V086 – tất cả thành công (rc=0); số bảng ngoài `dbo` giảm 377 → 372 → 367 → 366 → 365 → 360 → 358; `rpt.vw_ProjectTask` trở về 21 cột như trước V086.
 - Xóa các dòng `dbo.SchemaVersion` ≥ 86 rồi khởi động lại API: áp lại đủ 6 migration, số bảng trở lại 377 – migration và rollback khớp hai chiều. DB thử đã xóa sau kiểm thử.

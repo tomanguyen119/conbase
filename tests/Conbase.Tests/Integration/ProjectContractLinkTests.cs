@@ -33,9 +33,13 @@ public class ProjectContractLinkTests(ConbaseFactory f)
         var director = await Commercial.DirectorAsync(f, admin);
         var investor = await TestData.CreateInvestorAsync(admin);
         var otherInvestor = await TestData.CreateInvestorAsync(admin);
+        var opp = await admin.OkAsync(admin.PostAsync<OpportunityDetail>("/api/crm/opportunities", new
+        {
+            opportunityName = "Cơ hội " + TestData.Unique("O"), customerPartnerId = investor.Id, estimatedValue = 50_000_000_000m, winProbability = 50m,
+        }));
         var tender = await admin.OkAsync(admin.PostAsync<TenderDetail>("/api/tenders", new
         {
-            packageName = "Gói xây lắp " + TestData.Unique("T"), investorPartnerId = investor.Id, estimatedValue = 50_000_000_000m, plannedBudget = 0m,
+            packageName = "Gói xây lắp " + TestData.Unique("T"), opportunityId = opp.Id, investorPartnerId = investor.Id, estimatedValue = 50_000_000_000m, plannedBudget = 0m,
             bidSecurityAmount = 0m, submissionDeadline = DateTime.UtcNow.AddDays(5), contractType = "LUMP_SUM",
         }));
 
@@ -50,6 +54,9 @@ public class ProjectContractLinkTests(ConbaseFactory f)
         Assert.Null(project.InvestorContract);
         Assert.Equal(project.Id, (await admin.OkAsync(admin.GetAsync<TenderDetail>($"/api/tenders/{tender.Id}"))).ProjectId);
         Assert.Equal("TENDER_HAS_PROJECT", (await admin.PostAsync<ProjectDetail>($"/api/tenders/{tender.Id}/project", ProjectBody(investor.Id, "lần 2"))).Error!.Code);
+        // the opportunity records the project it turned into
+        Assert.Equal(opp.Id, project.OpportunityId);
+        Assert.Equal(project.Id, (await admin.OkAsync(admin.GetAsync<OpportunityDetail>($"/api/crm/opportunities/{opp.Id}"))).ConvertedProjectId);
 
         // contract for the package: must be on the package's project and with the package's investor
         var elsewhere = await TestData.CreateProjectAsync(admin, investor.Id);

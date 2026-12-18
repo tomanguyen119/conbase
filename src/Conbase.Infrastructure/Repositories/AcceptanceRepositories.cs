@@ -414,8 +414,9 @@ public sealed class ClaimRepository(IDbSession db) : RepositoryBase(db), IClaimR
                        Status = @status, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
                 WHERE ContractId = @contractId AND Status <> N'APPROVED'
             ELSE
-                INSERT ctr.Liquidation(TenantId, ContractId, LiquidationDate, FinalValue, PaidAmount, RetentionAmount, Note, Status, CreatedBy)
-                VALUES (@tenantId, @contractId, @date, @finalValue, @paid, @retention, @note, @status, @userId)
+                INSERT ctr.Liquidation(TenantId, CompanyId, ContractId, LiquidationDate, FinalValue, PaidAmount, RetentionAmount, Note, Status, CreatedBy)
+                SELECT @tenantId, c.CompanyId, @contractId, @date, @finalValue, @paid, @retention, @note, @status, @userId
+                FROM ctr.Contract c WHERE c.Id = @contractId AND c.TenantId = @tenantId
             """, new { tenantId, contractId, date, finalValue, paid, retention, note, status, userId });
 
     public Task<string?> LiquidationNoteAsync(long contractId) =>

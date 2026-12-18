@@ -208,6 +208,78 @@ public class PurchasingTests(ConbaseFactory f)
 public class ContractTests(ConbaseFactory f)
 {
     [Fact]
+    public async Task A_variation_item_of_the_project_boq_not_yet_on_the_contract_becomes_a_contract_line_that_can_be_accepted()
+    {
+        var admin = await f.LoginAsync();
+        var director = await Commercial.DirectorAsync(f, admin);
+        var project = await Fin.ActiveProjectAsync(f, admin, director);
+        var boq = await Procurement.ApprovedBoqAsync(admin, director, project.Id);
+        var concrete = boq.Items.Single(i => i.ItemNo == "A.1");
+        var lean = boq.Items.Single(i => i.ItemNo == "A.2");
+        var (sub, subPortal) = await Commercial.SupplierAsync(f, admin, "Thầu phụ phát sinh", "SUBCONTRACTOR");
+        var wp = await admin.OkAsync(admin.PostAsync<WorkPackageDetail>("/api/work-packages", new
+        {
+            projectId = project.Id, packageName = "Bê tông móng", scopeOfWork = "Thi công bê tông móng", items = new[] { new { boqItemId = concrete.Id, quantity = 10m } },
+        }));
+        var rfq = await admin.OkAsync(admin.PostAsync<RfqDetail>($"/api/work-packages/{wp.Id}/rfq", new { deadlineAt = DateTime.UtcNow.AddDays(5), currencyCode = "VND" }));
+        var award = await Procurement.AwardAsync(admin, director, rfq, sub.PartnerId, subPortal, 1_500_000m);
+        var contract = await admin.OkAsync(admin.PostAsync<ContractDetail>($"/api/contracts/from-award/{award.Id}", new { signedDate = "2026-12-01" }));
+        contract = await admin.OkAsync(admin.PostAsync<ContractDetail>($"/api/contracts/{contract.Id}/submit", null));
+        await Commercial.ApproveAsync(director, contract.WorkflowInstanceId!.Value);
+        Assert.Equal(15_000_000m, (await admin.OkAsync(admin.GetAsync<ContractDetail>($"/api/contracts/{contract.Id}"))).CurrentValue);
+
+        // a new item not on the contract cannot be cut, and appears once
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync<VariationDetail>($"/api/contracts/{contract.Id}/variations", new
+        {
+            title = "Cắt hạng mục chưa có", variationType = "OMISSION", timeImpactDays = 0,
+            lines = new object[] { new { boqItemId = (long?)lean.Id, quantity = -1m, unitPrice = 1_000_000m } },
+        })).Status);
+        var variation = await admin.OkAsync(admin.PostAsync<VariationDetail>($"/api/contracts/{contract.Id}/variations", new
+        {
+            title = "Bổ sung bê tông lót", variationType = "ADDITION", timeImpactDays = 0,
+            lines = new object[] { new { boqItemId = (long?)lean.Id, quantity = 5m, unitPrice = 1_100_000m } },
+        }));
+        Assert.Equal(5_500_000m, variation.ProposedAmount);
+        variation = await admin.OkAsync(admin.PostAsync<VariationDetail>($"/api/variations/{variation.Id}/submit", null));
+        await Commercial.ApproveAsync(director, variation.WorkflowInstanceId!.Value);
+
+        contract = await admin.OkAsync(admin.GetAsync<ContractDetail>($"/api/contracts/{contract.Id}"));
+        var added = contract.Lines.Single(l => l.BoqItemId == lean.Id);
+        Assert.Equal((0m, 5m, 1_100_000m), (added.ContractQuantity, added.VariationQuantity, added.UnitPrice));
+        Assert.Equal(20_500_000m, contract.CurrentValue);
+        Assert.Equal(contract.CurrentValue, contract.Lines.Sum(l => (l.ContractQuantity + l.VariationQuantity) * l.UnitPrice)); // lines carry the whole value
+
+        // …and the new line is accepted like any other
+        var acceptance = await Fin.ApprovedAcceptanceAsync(admin, director, "SUBCONTRACTOR", project.Id, contract.Id, lean.Id, 5m);
+        Assert.Equal("APPROVED", acceptance.Status);
+        Assert.Equal(5m, (await admin.OkAsync(admin.GetAsync<ContractDetail>($"/api/contracts/{contract.Id}"))).Lines.Single(l => l.BoqItemId == lean.Id).AcceptedQuantity);
+    }
+
+    [Fact]
+    public async Task A_cancelled_work_package_cannot_be_contracted_from_its_award()
+    {
+        var admin = await f.LoginAsync();
+        var director = await Commercial.DirectorAsync(f, admin);
+        var investor = await TestData.CreateInvestorAsync(admin);
+        var project = await TestData.CreateProjectAsync(admin, investor.Id);
+        var boq = await Procurement.ApprovedBoqAsync(admin, director, project.Id);
+        var concrete = boq.Items.Single(i => i.ItemNo == "A.1");
+        var (sub, subPortal) = await Commercial.SupplierAsync(f, admin, "Thầu phụ gói hủy", "SUBCONTRACTOR");
+        var wp = await admin.OkAsync(admin.PostAsync<WorkPackageDetail>("/api/work-packages", new
+        {
+            projectId = project.Id, packageName = "Bê tông móng (hủy)", scopeOfWork = "Thi công bê tông móng",
+            items = new[] { new { boqItemId = concrete.Id, quantity = 10m } },
+        }));
+        var rfq = await admin.OkAsync(admin.PostAsync<RfqDetail>($"/api/work-packages/{wp.Id}/rfq", new { deadlineAt = DateTime.UtcNow.AddDays(5), currencyCode = "VND" }));
+        var award = await Procurement.AwardAsync(admin, director, rfq, sub.PartnerId, subPortal, 1_500_000m);
+        Assert.Equal("CANCELLED", (await admin.OkAsync(admin.PostAsync<WorkPackageDetail>($"/api/work-packages/{wp.Id}/cancel", new { reason = "Chủ đầu tư bỏ hạng mục" }))).Status);
+
+        var refused = await admin.PostAsync<ContractDetail>($"/api/contracts/from-award/{award.Id}", new { contractName = "HĐ gói đã hủy" });
+        Assert.Equal(("PACKAGE_CANCELLED", HttpStatusCode.UnprocessableEntity), (refused.Error!.Code, refused.Status));
+        Assert.Equal(0, (await admin.OkAsync(admin.GetAsync<PagedResult<ContractListItem>>($"/api/contracts?projectId={project.Id}"))).Items.Count);
+    }
+
+    [Fact]
     public async Task Work_package_to_subcontract_rfq_to_contract_with_variation_keeps_contract_value_and_ledger_in_step()
     {
         var admin = await f.LoginAsync();
@@ -304,30 +376,33 @@ public class ContractTests(ConbaseFactory f)
             lines = new[] { new { boqItemId = (long?)concrete.Id, description = (string?)null, uomId = (long?)null, quantity = -81m, unitPrice = 1_500_000m } },
         });
         Assert.Equal("VARIATION_BELOW_ACCEPTED", below.Error!.Code);
+        // a free-text item cannot go on a contract with a bill of quantities: it could never be accepted, paid or settled
+        var freeText = await admin.PostAsync<VariationDetail>($"/api/contracts/{contract.Id}/variations", new
+        {
+            title = "Ván khuôn bổ sung", variationType = "ADDITION", timeImpactDays = 0,
+            lines = new object[] { new { boqItemId = (long?)null, description = "Ván khuôn bổ sung", quantity = 1m, unitPrice = 5_000_000m } },
+        });
+        Assert.Equal("VARIATION_NEEDS_BOQ_ITEM", freeText.Error!.Code);
         var variation = await admin.OkAsync(admin.PostAsync<VariationDetail>($"/api/contracts/{contract.Id}/variations", new
         {
             title = "Bổ sung bê tông giằng móng", variationType = "ADDITION", reason = "Thay đổi thiết kế", timeImpactDays = 15,
-            lines = new object[]
-            {
-                new { boqItemId = (long?)concrete.Id, quantity = 10m, unitPrice = 1_500_000m },
-                new { boqItemId = (long?)null, description = "Ván khuôn bổ sung", quantity = 1m, unitPrice = 5_000_000m },
-            },
+            lines = new object[] { new { boqItemId = (long?)concrete.Id, quantity = 10m, unitPrice = 1_500_000m } },
         }));
         Assert.Equal("PS-01", variation.VariationNo);
-        Assert.Equal(20_000_000m, variation.ProposedAmount);
+        Assert.Equal(15_000_000m, variation.ProposedAmount);
         variation = await admin.OkAsync(admin.PostAsync<VariationDetail>($"/api/variations/{variation.Id}/submit", null));
         await Commercial.ApproveAsync(director, variation.WorkflowInstanceId!.Value);
 
         contract = await admin.OkAsync(admin.GetAsync<ContractDetail>($"/api/contracts/{contract.Id}"));
-        Assert.Equal(20_000_000m, contract.ApprovedVariationValue);
-        Assert.Equal(170_000_000m, contract.CurrentValue);
+        Assert.Equal(15_000_000m, contract.ApprovedVariationValue);
+        Assert.Equal(165_000_000m, contract.CurrentValue);
         Assert.Equal(new DateOnly(2026, 10, 15), contract.ExpiryDate);
         Assert.Equal(10m, contract.Lines.Single(l => l.BoqItemId == concrete.Id).VariationQuantity);
         var appendix = Assert.Single(contract.Appendices);
-        Assert.Equal(("PL-01", "VARIATION", "APPROVED", 20_000_000m), (appendix.AppendixNo, appendix.AppendixType, appendix.Status, appendix.ValueChange));
+        Assert.Equal(("PL-01", "VARIATION", "APPROVED", 15_000_000m), (appendix.AppendixNo, appendix.AppendixType, appendix.Status, appendix.ValueChange));
         Assert.Equal(contract.CurrentValue, contract.LedgerCommitted);
         var summary = await Procurement.SummaryAsync(admin, project.Id);
-        Assert.Equal(170_000_000m, summary.CommittedCost);
+        Assert.Equal(165_000_000m, summary.CommittedCost);
         Assert.True(summary.ContractReconciled);
         Assert.Equal(summary.ContractCommittedDocuments, summary.ContractCommittedLedger);
 

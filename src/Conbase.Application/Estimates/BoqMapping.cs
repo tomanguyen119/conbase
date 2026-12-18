@@ -123,7 +123,7 @@ public static class BoqMappingCalc
     {
         var errors = new List<string>();
         var keys = new HashSet<(long, long?, long?)>();
-        var allocated = new Dictionary<long, decimal>();
+        var allocated = new Dictionary<long, (decimal Amount, int Lines)>();
         for (var i = 0; i < lines.Count; i++)
         {
             var l = lines[i];
@@ -148,12 +148,17 @@ public static class BoqMappingCalc
             if (l.Value is { } v && decimal.Round(v, 4) != v) errors.Add($"Dòng {n}: giá trị tối đa 4 chữ số thập phân.");
             if (l.Quantity is { } q && decimal.Round(q, 6) != q) errors.Add($"Dòng {n}: khối lượng tối đa 6 chữ số thập phân.");
             var a = Allocate(l.Method, l.Rate, l.Value, l.Quantity, c.Amount, c.UnitPrice, decimals);
-            allocated[c.Id] = allocated.GetValueOrDefault(c.Id) + a;
+            var (sum, count) = allocated.GetValueOrDefault(c.Id);
+            allocated[c.Id] = (sum + a, count + 1);
         }
-        foreach (var (id, a) in allocated)
+        var vi = System.Globalization.CultureInfo.GetCultureInfo("vi-VN");
+        foreach (var (id, (a, count)) in allocated)
         {
             var c = commercial[id];
-            if (a > c.Amount) errors.Add($"Dòng thương mại {c.ItemNo}: tổng liên kết {a:N0} vượt giá trị dòng {c.Amount:N0}.");
+            // each allocation is rounded to the currency's decimals (half a unit at most), so mapping 100% of an unrounded line amount is not an excess
+            var tolerance = count * 0.5m / (decimal)Math.Pow(10, decimals);
+            if (a - c.Amount > tolerance)
+                errors.Add($"Dòng thương mại {c.ItemNo}: tổng liên kết {a.ToString("N0", vi)} vượt giá trị dòng {Round(c.Amount, decimals).ToString("N0", vi)}.");
         }
         return errors;
     }

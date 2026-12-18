@@ -45,6 +45,21 @@ public class BoqMappingCalcTests
     }
 
     [Fact]
+    public void Mapping_all_of_an_unrounded_line_is_not_an_excess_but_a_real_excess_is_refused()
+    {
+        // 3 × 411,5226 = 1.234,5678 đ – the line amount keeps 4 decimals, allocations are rounded to whole đồng
+        var commercial = new Dictionary<long, CommercialItemRow> { [1] = C(1, 3, 411.5226m) };
+        var construction = new Dictionary<long, ConstructionItemRow> { [10] = K(10, 7), [11] = K(11, 8), [12] = K(12, 9) };
+        var wbs = new HashSet<long> { 7, 8, 9 };
+        Assert.Empty(BoqMappingCalc.Validate([L(1, 10, null, "RATIO", rate: 100)], commercial, construction, wbs, 0));                     // 1.235
+        Assert.Empty(BoqMappingCalc.Validate([L(1, 10, null, "RATIO", rate: 50), L(1, 11, null, "RATIO", rate: 50)], commercial, construction, wbs, 0));
+        Assert.Empty(BoqMappingCalc.Validate([L(1, 10, null, "RATIO", rate: 33.3334m), L(1, 11, null, "RATIO", rate: 33.3333m),
+            L(1, 12, null, "RATIO", rate: 33.3333m)], commercial, construction, wbs, 0));
+        var excess = Assert.Single(BoqMappingCalc.Validate([L(1, 10, null, "VALUE", value: 1_236m)], commercial, construction, wbs, 0));
+        Assert.Contains("1.236 vượt giá trị dòng 1.235", excess);                                                                      // vi-VN digits
+    }
+
+    [Fact]
     public void Variation_follows_the_allocated_share_and_the_last_target_takes_the_rounding_rest()
     {
         var items = new[] { C(1, 1, 900), C(2, 1, 100) };

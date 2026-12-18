@@ -198,6 +198,9 @@ public sealed class ContractRepository(IDbSession db, IClock clock) : Repository
     public async Task<bool> AwardHasActivePoAsync(long awardId) =>
         await ScalarAsync<int>("SELECT COUNT(*) FROM pur.PurchaseOrder WHERE RfqAwardId = @awardId AND IsDeleted = 0 AND Status <> N'CANCELLED'", new { awardId }) > 0;
 
+    public Task<string?> WorkPackageStatusAsync(long tenantId, long workPackageId) =>
+        FirstAsync<string?>("SELECT Status FROM sub.WorkPackage WHERE TenantId = @tenantId AND Id = @workPackageId", new { tenantId, workPackageId });
+
     public async Task<bool> WorkPackageHasActiveContractAsync(long workPackageId, long? excludeId) =>
         await ScalarAsync<int>("""
             SELECT COUNT(*) FROM ctr.Contract WHERE WorkPackageId = @workPackageId AND IsDeleted = 0 AND Status <> N'CANCELLED' AND (@excludeId IS NULL OR Id <> @excludeId)
@@ -359,7 +362,7 @@ public sealed class ContractRepository(IDbSession db, IClock clock) : Repository
     }
 
     public async Task<IReadOnlyList<VariationLineRow>> VariationLinesAsync(long variationId) =>
-        (await QueryAsync<VariationLineRow>("SELECT BoqItemId, Quantity, Amount FROM ctr.VariationLine WHERE VariationId = @variationId", new { variationId })).ToList();
+        (await QueryAsync<VariationLineRow>("SELECT BoqItemId, Quantity, Amount, UnitPrice FROM ctr.VariationLine WHERE VariationId = @variationId", new { variationId })).ToList();
 
     public Task SetVariationStatusAsync(long id, string status, long userId) =>
         ExecAsync("UPDATE ctr.Variation SET Status = @status, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId WHERE Id = @id", new { id, status, userId });
@@ -371,11 +374,16 @@ public sealed class ContractRepository(IDbSession db, IClock clock) : Repository
 
     public async Task<long> ApplyVariationAsync(long tenantId, VariationHeadRow v, IReadOnlyList<VariationLineRow> lines, long userId)
     {
+        // a variation item not yet on the contract becomes a contract line (contract quantity 0, the variation quantity at the variation's price)
         foreach (var l in lines.Where(l => l.BoqItemId is not null))
             await ExecAsync("""
-                UPDATE ctr.ContractLine SET VariationQuantity = VariationQuantity + @Quantity, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
-                WHERE ContractId = @contractId AND BoqItemId = @BoqItemId
-                """, new { contractId = v.ContractId, l.BoqItemId, l.Quantity, userId });
+                IF EXISTS (SELECT 1 FROM ctr.ContractLine WITH (UPDLOCK, HOLDLOCK) WHERE ContractId = @contractId AND BoqItemId = @BoqItemId)
+                    UPDATE ctr.ContractLine SET VariationQuantity = VariationQuantity + @Quantity, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+                    WHERE ContractId = @contractId AND BoqItemId = @BoqItemId
+                ELSE IF EXISTS (SELECT 1 FROM ctr.ContractLine WHERE ContractId = @contractId)
+                    INSERT ctr.ContractLine(TenantId, ContractId, BoqItemId, ContractQuantity, VariationQuantity, UnitPrice, AcceptedQuantity, CreatedBy)
+                    VALUES (@tenantId, @contractId, @BoqItemId, 0, @Quantity, @UnitPrice, 0, @userId)
+                """, new { tenantId, contractId = v.ContractId, l.BoqItemId, l.Quantity, l.UnitPrice, userId });
         await ExecAsync("""
             UPDATE ctr.Contract SET ApprovedVariationValue = ApprovedVariationValue + @amount,
                 ExpiryDate = CASE WHEN ExpiryDate IS NOT NULL AND @days <> 0 THEN DATEADD(day, @days, ExpiryDate) ELSE ExpiryDate END,

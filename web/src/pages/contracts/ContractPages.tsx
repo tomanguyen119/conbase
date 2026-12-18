@@ -343,6 +343,12 @@ function VariationFormDialog({ contract, variation, open, onClose, onSaved }: { 
   const [lines, setLines] = useState<VLine[]>([]);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  // a contract with a bill of quantities takes new items only from the project's approved BOQ (they become contract lines on approval);
+  // free-text items are for lump-sum contracts, accepted by value
+  const byLines = contract.lines.length > 0;
+  const boq = useApprovedBoqItems(open && byLines ? contract.projectId : null);
+  const onContract = new Set(contract.lines.map(cl => cl.boqItemId));
+  const newItems = (boq.data ?? []).filter(b => !onContract.has(b.id));
   useLayoutEffect(() => {
     if (!open) return;
     setErrs({});
@@ -365,7 +371,9 @@ function VariationFormDialog({ contract, variation, open, onClose, onSaved }: { 
   };
   return (
     <Modal open={open} onClose={onClose} size="xl" title={variation ? `Sửa phát sinh ${variation.variationNo}` : `Lập phát sinh – HĐ ${contract.contractNo}`}
-      description="Khối lượng âm là cắt giảm. Dòng gắn hạng mục hợp đồng sẽ điều chỉnh khối lượng hạng mục khi được duyệt; dòng mới chỉ điều chỉnh giá trị."
+      description={byLines
+        ? 'Khối lượng âm là cắt giảm. Hạng mục mới chọn trong BOQ đã duyệt của dự án và thành dòng hợp đồng khi được duyệt, để nghiệm thu và thanh toán được.'
+        : 'Khối lượng âm là cắt giảm. Hợp đồng trọn gói: dòng mới điều chỉnh giá trị hợp đồng.'}
       footer={<><span className="mr-auto text-sm text-ink-muted">Giá trị phát sinh: <b className="tabular-nums text-ink">{fmtMoney(total, contract.currencyCode)}</b></span><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={busy} onClick={save}>Lưu nháp</Button></>}>
       {errs._ && <Alert tone="danger" className="mb-3">{errs._}</Alert>}
       <div className="grid gap-4 sm:grid-cols-6">
@@ -381,9 +389,15 @@ function VariationFormDialog({ contract, variation, open, onClose, onSaved }: { 
         const upd = (p: Partial<VLine>) => setLines(ls => ls.map(x => (x.key === l.key ? { ...x, ...p } : x)));
         return (
           <li key={l.key} className="grid gap-2 rounded-lg border border-line p-2 sm:grid-cols-12">
-            <Field label={`Dòng ${i + 1} – hạng mục HĐ`} className="sm:col-span-4" error={errs[`lines[${i}].boqItemId`]}>
-              <Select value={l.boqItemId} onChange={e => { const cl = contract.lines.find(x => x.boqItemId === Number(e.target.value)); upd({ boqItemId: e.target.value, unitPrice: l.unitPrice || (cl ? String(cl.unitPrice) : '') }); }}>
-                <option value="">— Hạng mục mới —</option>{contract.lines.map(cl => <option key={cl.boqItemId} value={cl.boqItemId}>{cl.itemNo} {cl.description}</option>)}
+            <Field label={`Dòng ${i + 1} – hạng mục`} className="sm:col-span-4" error={errs[`lines[${i}].boqItemId`]}>
+              <Select value={l.boqItemId} onChange={e => {
+                const id = Number(e.target.value);
+                const price = contract.lines.find(x => x.boqItemId === id)?.unitPrice ?? newItems.find(x => x.id === id)?.unitPrice;
+                upd({ boqItemId: e.target.value, unitPrice: l.unitPrice || (price != null ? String(price) : '') });
+              }}>
+                <option value="">{byLines ? '— Chọn —' : '— Hạng mục mới —'}</option>
+                {byLines && <optgroup label="Hạng mục của hợp đồng">{contract.lines.map(cl => <option key={cl.boqItemId} value={cl.boqItemId}>{cl.itemNo} {cl.description}</option>)}</optgroup>}
+                {byLines && newItems.length > 0 && <optgroup label="Hạng mục BOQ chưa có trong hợp đồng">{newItems.map(b => <option key={b.id} value={b.id}>{b.itemNo} {b.description} ({b.uomCode ?? '—'})</option>)}</optgroup>}
               </Select>
             </Field>
             <Field label="Nội dung" className="sm:col-span-4" error={errs[`lines[${i}].description`]}><Input value={l.description} onChange={e => upd({ description: e.target.value })} placeholder={l.boqItemId ? 'Theo hạng mục' : 'Bắt buộc'} /></Field>
