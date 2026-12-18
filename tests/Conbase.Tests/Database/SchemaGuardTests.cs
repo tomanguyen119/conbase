@@ -162,7 +162,8 @@ public class SchemaGuardTests(ConbaseFactory f)
     {
         await using var db = f.OpenDb();
         Assert.True(await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.SchemaVersion") >= 4);
-        Assert.Equal(358, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM sys.tables WHERE schema_id <> SCHEMA_ID('dbo')"));
+        // 358 + 5 watermark tables (V090: sec.WatermarkPolicy, WatermarkPolicyVersion, WatermarkTemplate, WatermarkRule, WatermarkAsset)
+        Assert.Equal(363, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM sys.tables WHERE schema_id <> SCHEMA_ID('dbo')"));
         // every FK column is indexed (except audit columns)
         var unindexed = await db.ExecuteScalarAsync<int>("""
             SELECT COUNT(*) FROM sys.foreign_key_columns fkc

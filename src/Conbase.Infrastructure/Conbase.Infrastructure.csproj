@@ -18,6 +18,13 @@
     <PackageReference Include="PdfPig" Version="0.1.16" />
   </ItemGroup>
 
+  <!-- Watermark Service (V090): PNG/JPG watermarks. SkiaSharp is MIT; the native Linux build without fontconfig dependency runs on any Linux
+       server, the Windows native assets come with SkiaSharp itself (IIS). No System.Drawing (unsupported outside Windows). -->
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp" Version="3.119.1" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.119.1" />
+  </ItemGroup>
+
   <!-- Security Phase 5: pins for transitive packages that NuGet marks deprecated (SqlClient 5.2 brings Azure.Identity 1.11 / MSAL 4.61 /
        IdentityModel 6.35, JwtBearer 8.0 brings IdentityModel 7.1.2 "CriticalBugs"). One IdentityModel version across the app. All MIT.
        Azure.Identity stays at 1.17.x: 1.18+ requires Microsoft.Extensions 10.x, which does not belong in a .NET 8 app.

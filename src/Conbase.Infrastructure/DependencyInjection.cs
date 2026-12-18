@@ -55,6 +55,7 @@ public static class DependencyInjection
         Bind<Conbase.Application.Analytics.Semantic.StudioDistributionOptions>("Studio");
         Bind<Conbase.Application.Benchmark.BenchmarkOptions>("Benchmark");
         Bind<Integrations.SePayOptions>("Integrations:SePay");
+        Bind<Conbase.Application.Security.WatermarkOptions>("Security:Watermark"); // Watermark Service (V090): operator kill switch
 
         services.AddMemoryCache();
         services.AddHttpClient(Ai.LlmClient.HttpClientName, c => { c.Timeout = TimeSpan.FromSeconds(120); c.MaxResponseContentBufferSize = outbound.MaxResponseBytes; })
@@ -73,6 +74,9 @@ public static class DependencyInjection
         services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
         services.AddSingleton<ITokenService, TokenService>();
         services.AddSingleton<IFileStorage, LocalFileStorage>();
+        // Watermark Service (V090): policy repository + format appliers (PDF, XLSX, DOCX, PPTX, PNG/JPG, CSV/IFC sidecars)
+        services.AddScoped<Conbase.Application.Security.IWatermarkRepository, WatermarkRepository>();
+        services.AddSingleton<Conbase.Application.Security.IWatermarkApplier, Watermarks.WatermarkApplier>();
         services.AddSingleton<MigrationRunner>();
         services.AddSingleton<Security.SecretRotation>();
         services.AddSingleton<Bootstrapper>();
