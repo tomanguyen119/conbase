@@ -22,7 +22,12 @@ public sealed class SeedOptions
     public string AdminPassword { get; set; } = "";
 }
 
-/// <summary>Standard role templates created for every new tenant (editable afterwards, flagged IsSystem).</summary>
+/// <summary>
+/// Standard role templates created for every new tenant (editable afterwards, flagged IsSystem).
+/// A permission that ALREADY exists and is added to a template here reaches NEW tenants only: the upgrade of a running tenant grants
+/// a template only the permissions registered for the first time by that upgrade (see <see cref="Bootstrapper.SyncPermissionsAsync"/>),
+/// so administrators of existing tenants assign such permissions themselves (docs/05-security-rbac.md – "Vai trò mẫu").
+/// </summary>
 public static class RoleTemplates
 {
     public static readonly (string Code, string Name, string Description, Func<string, bool> Includes)[] All =
@@ -30,7 +35,8 @@ public static class RoleTemplates
         ("DIRECTOR", "Ban lãnh đạo", "Xem toàn bộ, phê duyệt cấp cao", p => p.EndsWith(".view") || p.EndsWith(".approve") || p.StartsWith("rpt.") || p == "ai.assistant.use" || p == "wf.instance.view" || p == Permissions.Ai.ActionConfirm
             || p is Permissions.Rfq.Open or Permissions.Material.VerifyCode or Permissions.Acceptance.ClaimCertify or Permissions.Tender.CriteriaManage
                 or Permissions.Estimate.LegalVerify),
-        ("PROJECT_MANAGER", "Giám đốc dự án", "Quản lý dự án được phân công", p => p.StartsWith("prj.") && p != Permissions.Project.Create && p != Permissions.WorkTask.Config
+        // 18/12/2026 (mô phỏng toàn luồng): GĐ dự án tạo dự án (kích hoạt vẫn qua PROJECT_ACTIVATION), lập gói thầu phụ và hợp đồng (duyệt qua CONTRACT / VARIATION)
+        ("PROJECT_MANAGER", "Giám đốc dự án", "Quản lý dự án được phân công", p => p.StartsWith("prj.") && p != Permissions.WorkTask.Config
             && p != Permissions.WorkTime.Manage // V086: reopening approved timesheets stays with administrators
             || p.StartsWith("bim.") || p == Permissions.Benchmark.View || p is Permissions.Sustainability.View or Permissions.Sustainability.ActivityManage
             || p.StartsWith("cpt.") || p.StartsWith("intel.")
@@ -41,11 +47,12 @@ public static class RoleTemplates
                 or Permissions.Equipment.View or Permissions.Acceptance.ClaimView or Permissions.Finance.ReportView or Permissions.Finance.ProfitView
                 or Permissions.Finance.CashflowView or Permissions.Report.View or Permissions.Report.Manage or Permissions.Report.DashboardManage
             || p is Permissions.Contract.ClauseAnalyze or Permissions.Contract.ClauseConfirm or Permissions.Contract.ObligationManage
-                or Permissions.Contract.EventManage or Permissions.Contract.ClaimManage or Permissions.Contract.ClaimSubmit),
+                or Permissions.Contract.EventManage or Permissions.Contract.ClaimManage or Permissions.Contract.ClaimSubmit
+            || p is Permissions.Contract.Manage or Permissions.Subcontract.PackageManage),
         ("WAREHOUSE", "Kho – Thiết bị", "Thủ kho: nhập xuất, chuyển kho, kiểm kê; quản lý thiết bị, nhật ký máy, chi phí vận hành",
             p => p.StartsWith("inv.") || p.StartsWith("eqp.")
             || p is Permissions.Material.View or Permissions.Purchase.OrderView or Permissions.Project.View or Permissions.WorkTask.View or Permissions.Core.PartnerView
-                or Permissions.Document.View or Permissions.Document.Upload),
+                or Permissions.Document.View or Permissions.Document.Upload or Permissions.Estimate.BoqView), // BOQ: read only
         ("PROCUREMENT", "Phòng mua hàng", "Mua hàng, báo giá, nhà cung cấp", p => p.StartsWith("pur.") && !p.EndsWith(".approve") && p != Permissions.Rfq.Open || p.StartsWith("mat.material")
             || p is Permissions.Vendor.View or Permissions.Vendor.Manage or Permissions.Estimate.BoqView
             || p is Permissions.Subcontract.PackageView or Permissions.Subcontract.PackageManage or Permissions.Contract.View or Permissions.Contract.Manage
@@ -68,7 +75,10 @@ public static class RoleTemplates
                 or Permissions.Purchase.OrderView or Permissions.Inventory.StockView or Permissions.Equipment.View
                 or Permissions.Acceptance.View or Permissions.Acceptance.ClaimView or Permissions.Acceptance.ClaimCertify
                 or Permissions.Report.View or Permissions.Report.Manage or Permissions.Report.DashboardManage or Permissions.Ai.Use
-                or Permissions.Benchmark.View or Permissions.Sustainability.View or Permissions.Intelligence.View),
+                or Permissions.Benchmark.View or Permissions.Sustainability.View or Permissions.Intelligence.View
+            // 18/12/2026: guarantees (issue / extend / release) and final settlement – liquidation of contracts are checked with ctr.contract.manage
+            // (no narrower permission exists); closing periods (core.period.manage) – reopening (core.period.reopen) stays with administrators
+            || p is Permissions.Contract.Manage or Permissions.Core.PeriodManage),
         // four-eyes: the engineer reports; confirming diaries and verifying progress belongs to the project manager
         ("SITE_ENGINEER", "Kỹ sư công trường", "Nhật ký, khối lượng, sự cố, ảnh hiện trường", p => p.StartsWith("ops.")
             && p is not (Permissions.Construction.DiaryConfirm or Permissions.Construction.ProgressVerify or Permissions.Construction.IssueVerify
@@ -77,7 +87,8 @@ public static class RoleTemplates
                 or Permissions.Purchase.RequestView or Permissions.Equipment.View or Permissions.Acceptance.View or Permissions.Bim.View
                 or Permissions.Sustainability.View or Permissions.Sustainability.ActivityManage or Permissions.ClientPortal.View
                 or Permissions.Intelligence.View or Permissions.Finance.ExpenseView or Permissions.Finance.ExpenseCreate
-                or Permissions.WorkTime.Log), // V086: engineers type their own hours
+                or Permissions.WorkTime.Log // V086: engineers type their own hours
+                or Permissions.Estimate.BoqView or Permissions.Contract.View), // read only: BOQ, and the contract an acceptance is made against
         // least-privilege role for the procurement pilot agents (assigned to agent identities only; read + draft purchase requests)
         ("AI_AGENT_PROCUREMENT", "AI – Agent mua hàng", "Quyền tối thiểu cho agent mua hàng: đọc vật tư, tồn kho, dự án, chi phí, nhà cung cấp; lập đề nghị mua NHÁP",
             p => p is Permissions.Material.View or Permissions.Inventory.StockView or Permissions.Project.View or Permissions.Finance.LedgerView
@@ -118,7 +129,9 @@ public static class RoleTemplates
                 or Permissions.Core.PartnerView or Permissions.Document.View or Permissions.Document.Upload or Permissions.Benchmark.View),
         ("VIEWER", "Chỉ xem", "Chỉ xem dữ liệu nghiệp vụ trong phạm vi (không gồm quản trị hệ thống)",
             p => p.EndsWith(".view") && (!p.StartsWith("core.") || p == Permissions.Core.PartnerView) && p != Permissions.Workflow.InstanceView && !p.StartsWith("ai.")
-                && p != Permissions.Tender.PricingView),
+                && p != Permissions.Tender.PricingView
+                // sensitive report fields (unit / bid prices) follow the same rule as tnd.pricing.view; the security monitor is administration
+                && p != Permissions.Report.SensitiveView && !p.StartsWith("sec.")),
     ];
 }
 

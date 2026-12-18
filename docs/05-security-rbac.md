@@ -23,7 +23,7 @@
 Quyền hiệu lực = ⋃ (Vai trò × Phạm vi dữ liệu) của các RoleAssignment còn hiệu lực
 ```
 - **Quyền**: `module.feature.action` (ví dụ `prj.project.approve`) – danh mục trong `Conbase.Domain.Permissions`, tự đồng bộ vào `core.Permission` khi khởi động.
-- **Vai trò**: tập quyền (tenant tự tạo; 6 vai trò mẫu: DIRECTOR – Ban lãnh đạo, PROJECT_MANAGER, PROCUREMENT, ACCOUNTANT, SITE_ENGINEER, VIEWER).
+- **Vai trò**: tập quyền (tenant tự tạo; vai trò mẫu tạo khi lập doanh nghiệp – xem *Vai trò mẫu* dưới đây; nguồn: `RoleTemplates` trong `Bootstrapper.cs`).
 - **Phạm vi** (gán kèm vai trò, có hiệu lực từ–đến):
 
 | Phạm vi | Dữ liệu dự án nhìn thấy |
@@ -37,6 +37,32 @@ Quyền hiệu lực = ⋃ (Vai trò × Phạm vi dữ liệu) của các RoleAs
 | OWN | Bản ghi do chính mình tạo |
 
 Phạm vi được dịch thành điều kiện SQL tham số hóa (`ScopeSql.ProjectPredicate`) áp vào danh sách, chi tiết, xuất Excel, dashboard và tìm kiếm.
+
+### Vai trò mẫu (cập nhật 18/12/2026 theo mô phỏng toàn luồng)
+Vai trò mẫu (`IsSystem`) được tạo **một lần** khi lập doanh nghiệp mới; sau đó quản trị tenant tự sửa. Khi nâng cấp, bước đồng bộ quyền lúc khởi động
+(`Bootstrapper.SyncPermissionsAsync`) **chỉ** cấp cho vai trò mẫu các quyền **mới đăng ký lần đầu** trong đợt nâng cấp đó – không bao giờ thêm quyền đã có sẵn,
+không cấp lại quyền quản trị đã gỡ. Vì vậy thay đổi dưới đây **chỉ áp cho doanh nghiệp tạo mới**; doanh nghiệp đang chạy (kể cả production) giữ nguyên vai trò
+(không migration nào sửa quyền vai trò).
+
+| Vai trò mẫu | Quyền bổ sung (18/12/2026) | Lý do (nghiệp vụ) | Không cấp (giữ tối thiểu quyền) |
+|---|---|---|---|
+| ACCOUNTANT – Tài chính kế toán (gồm kế toán trưởng) | `ctr.contract.manage`, `core.period.manage` | Lập / gia hạn / giải tỏa bảo lãnh HĐ, lập quyết toán – thanh lý HĐ (các màn này kiểm `ctr.contract.manage`, chưa có quyền hẹp hơn); tạo và khóa kỳ kế toán | `core.period.reopen` (mở lại kỳ – quản trị), mọi quyền `.approve` |
+| PROJECT_MANAGER – Giám đốc dự án | `prj.project.create`, `sub.package.manage`, `ctr.contract.manage` | Tạo dự án (kích hoạt vẫn qua `PROJECT_ACTIVATION`), lập gói thầu phụ, lập hợp đồng / phát sinh (duyệt qua `CONTRACT` / `VARIATION`) | `ctr.contract.approve`, `ctr.variation.approve`, `tnd.package.manage` (nên chưa tự *khởi tạo dự án từ gói thầu trúng* – cần cả `tnd.package.manage`) |
+| SITE_ENGINEER – Kỹ sư / chỉ huy trưởng | `est.boq.view`, `ctr.contract.view` | Xem BOQ; chọn hợp đồng khi lập biên bản nghiệm thu | Ghi BOQ / HĐ |
+| WAREHOUSE – Kho | `est.boq.view` | Xem BOQ (đối chiếu vật tư) | Ghi BOQ |
+| PROCUREMENT, SALES | (đã có `ctr.contract.manage`; PROCUREMENT đã có `est.boq.view`) | – | – |
+| VIEWER – Chỉ xem | **bỏ** `rpt.sensitive.view` và `sec.*` (`sec.monitor.view`) | Trường nhạy cảm của báo cáo (đơn giá, giá dự thầu) theo cùng nguyên tắc với `tnd.pricing.view` vốn đã loại; giám sát bảo mật là quản trị hệ thống | Mọi quyền không kết thúc `.view` |
+
+Lưu ý: `est.boq.view` cho xem cả đơn giá / giá trị BOQ và dự toán (không có chế độ che giá) – kỹ sư/kho thấy giá trị BOQ trong 5D, không thấy ngân sách,
+cam kết, chi phí thực tế.
+
+**Hướng dẫn quản trị doanh nghiệp đang chạy tự gán** (*Quản trị → Vai trò*, cần `core.role.manage`; người gán phải đang có quyền đó – chống leo thang):
+1. Mở vai trò *Tài chính kế toán* → tích `ctr.contract.manage` (nếu muốn kế toán quản lý bảo lãnh, quyết toán – thanh lý HĐ) và `core.period.manage` (nếu kế toán
+   trưởng tự tạo/khóa kỳ). Có thể tạo vai trò riêng *Kế toán trưởng* thay vì sửa vai trò chung.
+2. *Giám đốc dự án* → tích `prj.project.create`, `sub.package.manage`, `ctr.contract.manage` nếu GĐDA lập dự án, gói thầu phụ, hợp đồng.
+3. *Kỹ sư công trường* → `est.boq.view`, `ctr.contract.view`; *Kho – Thiết bị* → `est.boq.view`.
+4. *Chỉ xem* → cân nhắc **bỏ** `rpt.sensitive.view` và `sec.monitor.view`.
+5. Lưu; thay đổi ghi `core.AuditLog` (UPDATE `core.Role`). Người dùng đăng nhập lại (hoặc làm mới phiên) để nhận quyền mới.
 
 - **Quản trị tenant** (`IsTenantAdmin`) có toàn quyền trong tenant nhưng **vẫn không** được tự duyệt chứng từ mình trình.
 - **Người dùng NCC/thầu phụ** (`UserType`) bắt buộc gắn `PartnerId`; dữ liệu cổng NCC lọc theo đối tác.
@@ -221,12 +247,13 @@ Quyền mới: `ops.issue.report`, `ops.issue.manage`, `ops.issue.verify`, `fin.
 ## Quy tắc Project Digital Twin (S5)
 | Quy tắc | Cách thực thi | Kiểm thử |
 |---|---|---|
-| Phân quyền S5 | `bim.model.view` (xem mô hình, 4D), `bim.model.manage` (tạo mô hình, tải/xử lý lại phiên bản), `bim.mapping.manage` (liên kết, gán lại, gỡ). PM: toàn bộ; QS: xem + liên kết; kỹ sư hiện trường: chỉ xem. Phụ thuộc WBS cần `prj.wbs.manage`; 5D cần xem BOQ + ngân sách + sổ chi phí; đối chiếu khối lượng cần xem BOQ | `BimTests` (kỹ sư 403 khi tải/liên kết/gỡ/phụ thuộc/5D), E2E |
+| Phân quyền S5 | `bim.model.view` (xem mô hình, 4D), `bim.model.manage` (tạo mô hình, tải/xử lý lại phiên bản), `bim.mapping.manage` (liên kết, gán lại, gỡ). PM: toàn bộ; QS: xem + liên kết; kỹ sư hiện trường: chỉ xem. Phụ thuộc WBS cần `prj.wbs.manage`; 5D hiện từng cột theo quyền xem BOQ / ngân sách / sổ chi phí; đối chiếu khối lượng cần xem BOQ | `BimTests` (kỹ sư 403 khi tải/liên kết/gỡ/phụ thuộc; 5D chỉ cột BOQ), E2E |
 | Phạm vi dự án | Mọi thao tác qua `BimAccess`: quyền + `EnsureProjectAccess` của dự án chứa mô hình; danh sách mô hình lọc theo phạm vi; PM dự án khác → 404 | `BimTests` |
 | Không lẫn dữ liệu giữa doanh nghiệp/công ty | Mọi bảng `bim.*` có TenantId + CompanyId, mọi truy vấn lọc theo cả hai; tenant khác → 404 | `BimTests` (tenant chéo) |
-| Liên kết chỉ tới đối tượng được xem | Mỗi loại đích cần quyền xem riêng (PO cần `pur.order.view`…); đích phải cùng dự án (`BIM_TARGET_OTHER_PROJECT`); khi đọc, đích người dùng không được xem bị **che** (`hidden`, không trả mã/tên); tài liệu mật hiện “(tài liệu bảo mật)” | `BimTests` (kỹ sư thấy liên kết BOQ bị che; QS 403 với PO) |
+| Liên kết chỉ tới đối tượng được xem | Mỗi loại đích cần quyền xem riêng (PO cần `pur.order.view`…); đích phải cùng dự án (`BIM_TARGET_OTHER_PROJECT`); khi đọc, đích người dùng không được xem bị **che** (`hidden`, không trả mã/tên); tài liệu mật hiện “(tài liệu bảo mật)” | `BimTests` (người chỉ xem mô hình thấy liên kết BOQ bị che; QS 403 với PO) |
 | Không xử lý IFC lớn trong HTTP | Yêu cầu tải chỉ ghi luồng tệp + tạo job; đọc/ghi CSDL ở job nền (`BimProcessingWorker`) | `BimTests` (30 000 cấu kiện), `IfcReaderTests` (mô hình sinh theo luồng) |
 | Tệp lỗi không để lại rác | Kiểm tra đuôi + đầu tệp khi tải (400); lỗi đọc → `FAILED`, xóa dữ liệu dở theo lô; Revit gốc bị từ chối | `BimTests` (tệp cắt ngang, PDF đổi đuôi, `.rvt`), `IfcReaderTests` |
+| Tệp không có cấu kiện không thay phiên bản hiện hành | Đọc được nhưng 0 cấu kiện → phiên bản `FAILED` với lý do (`BIM_NO_ELEMENTS`), không ghi dữ liệu, không làm phiên bản hiện hành; liên kết ERP giữ `ACTIVE` (không bị `ORPHANED`) | `BimTests.An_ifc_file_without_elements_…` |
 | Khóa ERP không phải GlobalId | Bảng ERP giữ `Id` riêng; `bim.ElementMapping` lưu (ModelId, GlobalId, TargetType, TargetId) – GlobalId chỉ để so khớp | Lược đồ V014 |
 | Không mất liên kết khi đổi phiên bản | Liên kết chuyển theo GlobalId; cấu kiện mất → `ORPHANED` (không xóa), quay lại → `RESTORED`; mọi thay đổi ghi `bim.MappingChange` | `BimTests` (v1→v2→v3→v4), E2E |
 | Không tự gán lại | Gợi ý chỉ để người chọn; gán lại/gỡ cần `bim.mapping.manage`, gỡ bắt buộc lý do; agent không có công cụ ghi | `BimTests`, Vitest, E2E |

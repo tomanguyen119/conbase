@@ -394,8 +394,10 @@ function VariationFormDialog({ contract, variation, open, onClose, onSaved }: { 
             <Field label={`Dòng ${i + 1} – hạng mục`} className="sm:col-span-4" error={errs[`lines[${i}].boqItemId`]}>
               <Select value={l.boqItemId} onChange={e => {
                 const id = Number(e.target.value);
-                const price = contract.lines.find(x => x.boqItemId === id)?.unitPrice ?? newItems.find(x => x.id === id)?.unitPrice;
-                upd({ boqItemId: e.target.value, unitPrice: l.unitPrice || (price != null ? String(price) : '') });
+                // an item already on the contract keeps the contract unit price (VARIATION_PRICE_MISMATCH); a new BOQ item starts from the estimate price
+                const onLine = contract.lines.find(x => x.boqItemId === id)?.unitPrice;
+                const price = onLine ?? newItems.find(x => x.id === id)?.unitPrice;
+                upd({ boqItemId: e.target.value, unitPrice: onLine != null ? String(onLine) : l.unitPrice || (price != null ? String(price) : '') });
               }}>
                 <option value="">{byLines ? '— Chọn —' : '— Hạng mục mới —'}</option>
                 {byLines && <optgroup label="Hạng mục của hợp đồng">{contract.lines.map(cl => <option key={cl.boqItemId} value={cl.boqItemId}>{cl.itemNo} {cl.description}</option>)}</optgroup>}

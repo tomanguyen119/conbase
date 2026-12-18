@@ -317,6 +317,17 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
   → down bị chặn, không thay đổi gì; bản sao đã xóa. Chạy bằng `sqlcmd -b -I`, sau đó xóa dòng `dbo.SchemaVersion` 96.
 - Kiểm thử: `DocumentNumberScopeTests` – mọi khóa duy nhất dạng (TenantId, …No) trên bảng có CompanyId bị coi là lỗi.
 
+### 1af. Vai trò mẫu, IFC rỗng, đơn giá phát sinh (phát hiện khi chạy mô phỏng toàn luồng) – không migration
+- **Vai trò mẫu** (`RoleTemplates`): ACCOUNTANT + `ctr.contract.manage`, `core.period.manage`; PROJECT_MANAGER + `prj.project.create`, `sub.package.manage`,
+  `ctr.contract.manage`; SITE_ENGINEER + `est.boq.view`, `ctr.contract.view`; WAREHOUSE + `est.boq.view`; VIEWER bỏ `rpt.sensitive.view`, `sec.*`.
+  **Chỉ doanh nghiệp tạo mới** nhận; doanh nghiệp đang chạy (production) **không đổi** khi nâng cấp – quản trị tự gán theo hướng dẫn ở
+  `docs/05-security-rbac.md` (*Vai trò mẫu*). Test: `RoleTemplateTests` (tenant mới có quyền; đồng bộ quyền khi nâng cấp không thêm).
+- **BIM**: tệp IFC 0 cấu kiện → phiên bản `FAILED` (`BIM_NO_ELEMENTS`), không thay phiên bản hiện hành → liên kết ERP không còn bị `ORPHANED` hàng loạt.
+  Phiên bản rỗng đã thành hiện hành trước bản sửa: tải lại phiên bản đúng (liên kết `RESTORED` theo GlobalId).
+- **Phát sinh HĐ**: hạng mục đã có trong HĐ phải dùng đơn giá dòng HĐ (422 `VARIATION_PRICE_MISMATCH` khi lưu / trình / duyệt). Phát sinh nháp cũ có đơn giá
+  khác sẽ bị chặn khi trình/duyệt – sửa đơn giá về đơn giá HĐ hoặc tách thành hạng mục BOQ riêng. HĐ đã lệch từ trước (Σ dòng ≠ giá trị hiện hành) không tự sửa.
+- Rollback: hoàn nguyên commit (không có thay đổi CSDL).
+
 ### 1ab. Kiểm thử rollback chuỗi V091 → V086 (đợt WM3–WM6, watermark, xuất tệp)
 - Thực hiện trên DB thử dựng mới tới V091 qua API (không đụng DB thật): chạy lần lượt các file `.down.sql` V091, V090, V089, V088, V087, V086 – tất cả thành công (rc=0); số bảng ngoài `dbo` giảm 377 → 372 → 367 → 366 → 365 → 360 → 358; `rpt.vw_ProjectTask` trở về 21 cột như trước V086.
 - Xóa các dòng `dbo.SchemaVersion` ≥ 86 rồi khởi động lại API: áp lại đủ 6 migration, số bảng trở lại 377 – migration và rollback khớp hai chiều. DB thử đã xóa sau kiểm thử.

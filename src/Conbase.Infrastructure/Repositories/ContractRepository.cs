@@ -314,7 +314,7 @@ public sealed class ContractRepository(IDbSession db, IClock clock) : Repository
 
     public async Task<IReadOnlyList<ContractLineRow>> LineRowsAsync(long contractId) =>
         (await QueryAsync<ContractLineRow>("""
-            SELECT Id, BoqItemId, ContractQuantity, VariationQuantity, AcceptedQuantity FROM ctr.ContractLine WHERE ContractId = @contractId
+            SELECT Id, BoqItemId, ContractQuantity, VariationQuantity, AcceptedQuantity, UnitPrice FROM ctr.ContractLine WHERE ContractId = @contractId
             """, new { contractId })).ToList();
 
     public Task SetWorkPackageContractAsync(long workPackageId, long contractId, long userId) =>

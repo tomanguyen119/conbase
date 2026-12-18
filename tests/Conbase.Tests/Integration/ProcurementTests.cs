@@ -260,6 +260,63 @@ public class ContractTests(ConbaseFactory f)
     }
 
     [Fact]
+    public async Task A_variation_on_a_contract_line_keeps_the_contract_price_so_the_lines_always_add_up_to_the_current_value()
+    {
+        var admin = await f.LoginAsync();
+        var director = await Commercial.DirectorAsync(f, admin);
+        var project = await Fin.ActiveProjectAsync(f, admin, director);
+        var boq = await Procurement.ApprovedBoqAsync(admin, director, project.Id);
+        var concrete = boq.Items.Single(i => i.ItemNo == "A.1");
+        var lean = boq.Items.Single(i => i.ItemNo == "A.2");
+        var (sub, subPortal) = await Commercial.SupplierAsync(f, admin, "Thầu phụ đơn giá", "SUBCONTRACTOR");
+        var wp = await admin.OkAsync(admin.PostAsync<WorkPackageDetail>("/api/work-packages", new
+        {
+            projectId = project.Id, packageName = "Bê tông móng", scopeOfWork = "Thi công bê tông móng", items = new[] { new { boqItemId = concrete.Id, quantity = 10m } },
+        }));
+        var rfq = await admin.OkAsync(admin.PostAsync<RfqDetail>($"/api/work-packages/{wp.Id}/rfq", new { deadlineAt = DateTime.UtcNow.AddDays(5), currencyCode = "VND" }));
+        var award = await Procurement.AwardAsync(admin, director, rfq, sub.PartnerId, subPortal, 1_500_000m);
+        var contract = await admin.OkAsync(admin.PostAsync<ContractDetail>($"/api/contracts/from-award/{award.Id}", new { signedDate = "2026-12-01" }));
+        contract = await admin.OkAsync(admin.PostAsync<ContractDetail>($"/api/contracts/{contract.Id}/submit", null));
+        await Commercial.ApproveAsync(director, contract.WorkflowInstanceId!.Value);
+
+        object Body(long boqItemId, decimal qty, decimal price) => new
+        {
+            title = "Phát sinh", variationType = qty > 0 ? "ADDITION" : "OMISSION", timeImpactDays = 0,
+            lines = new object[] { new { boqItemId = (long?)boqItemId, quantity = qty, unitPrice = price } },
+        };
+        // an item already on the contract: another price is refused (422 with the way to do it), on create and on update
+        var mismatch = await admin.PostAsync<VariationDetail>($"/api/contracts/{contract.Id}/variations", Body(concrete.Id, 5m, 1_600_000m));
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "VARIATION_PRICE_MISMATCH"), (mismatch.Status, mismatch.Error!.Code));
+        Assert.Contains("1.500.000", mismatch.Error.Message.Replace(",", "."));
+        Assert.Contains("BOQ", mismatch.Error.Message);
+        var ok = await admin.OkAsync(admin.PostAsync<VariationDetail>($"/api/contracts/{contract.Id}/variations", Body(concrete.Id, 5m, 1_500_000m)));
+        Assert.Equal("VARIATION_PRICE_MISMATCH", (await admin.PutAsync<VariationDetail>($"/api/variations/{ok.Id}", new
+        {
+            title = "Phát sinh", variationType = "ADDITION", timeImpactDays = 0, rowVersion = ok.RowVersion,
+            lines = new object[] { new { boqItemId = (long?)concrete.Id, quantity = 5m, unitPrice = 1m } },
+        })).Error!.Code);
+
+        // two drafts take the same new BOQ item at different prices: the first approved fixes the line's price, the second cannot be submitted
+        var first = await admin.OkAsync(admin.PostAsync<VariationDetail>($"/api/contracts/{contract.Id}/variations", Body(lean.Id, 4m, 1_100_000m)));
+        var second = await admin.OkAsync(admin.PostAsync<VariationDetail>($"/api/contracts/{contract.Id}/variations", Body(lean.Id, 2m, 1_250_000m)));
+        foreach (var v in new[] { ok, first })
+        {
+            var s = await admin.OkAsync(admin.PostAsync<VariationDetail>($"/api/variations/{v.Id}/submit", null));
+            await Commercial.ApproveAsync(director, s.WorkflowInstanceId!.Value);
+        }
+        Assert.Equal("VARIATION_PRICE_MISMATCH", (await admin.PostAsync<VariationDetail>($"/api/variations/{second.Id}/submit", null)).Error!.Code);
+        // a cut of the line at its contract price is fine
+        var cut = await admin.OkAsync(admin.PostAsync<VariationDetail>($"/api/contracts/{contract.Id}/variations", Body(lean.Id, -1m, 1_100_000m)));
+        cut = await admin.OkAsync(admin.PostAsync<VariationDetail>($"/api/variations/{cut.Id}/submit", null));
+        await Commercial.ApproveAsync(director, cut.WorkflowInstanceId!.Value);
+
+        contract = await admin.OkAsync(admin.GetAsync<ContractDetail>($"/api/contracts/{contract.Id}"));
+        Assert.Equal(15_000_000m + 7_500_000m + 4_400_000m - 1_100_000m, contract.CurrentValue);
+        Assert.Equal(contract.CurrentValue, contract.Lines.Sum(l => (l.ContractQuantity + l.VariationQuantity) * l.UnitPrice));
+        Assert.Equal(contract.CurrentValue, contract.LedgerCommitted);
+    }
+
+    [Fact]
     public async Task A_cancelled_work_package_cannot_be_contracted_from_its_award()
     {
         var admin = await f.LoginAsync();
@@ -485,12 +542,17 @@ public class ContractTests(ConbaseFactory f)
         var list = await pm.OkAsync(pm.GetAsync<PagedResult<ContractListItem>>("/api/contracts?pageSize=200"));
         Assert.Contains(list.Items, c => c.Id == main.Id);
         Assert.DoesNotContain(list.Items, c => c.Id == supply.Id);
-        // PM may view but not create contracts
-        Assert.Equal(HttpStatusCode.Forbidden, (await pm.PostAsync<ContractDetail>("/api/contracts", new
+        // template 18/12/2026: the PM drafts contracts of their own project only (approval stays with CONTRACT); a site engineer may view but not create
+        object Draft(long projectId) => new
         {
-            contractType = "SUPPLY", projectId = mine.Id, partnerId = supplier.PartnerId, contractName = "x", currencyCode = "VND", originalValue = 1m, vatRate = 0m,
+            contractType = "SUPPLY", projectId, partnerId = supplier.PartnerId, contractName = "x", currencyCode = "VND", originalValue = 1m, vatRate = 0m,
             advancePercent = 0m, retentionPercent = 0m, warrantyMonths = 0, pricingType = "LUMP_SUM",
-        })).Status);
+        };
+        Assert.Contains((await pm.PostAsync<ContractDetail>("/api/contracts", Draft(other.Id))).Status, new[] { HttpStatusCode.Forbidden, HttpStatusCode.NotFound });
+        var engUser = await TestData.CreateUserAsync(f, admin, "ctks", [("SITE_ENGINEER", "PROJECT", mine.Id)]);
+        var eng = await f.LoginAsync(engUser.UserName, TestData.Password);
+        await eng.OkAsync(eng.GetAsync<ContractDetail>($"/api/contracts/{main.Id}"));
+        Assert.Equal(HttpStatusCode.Forbidden, (await eng.PostAsync<ContractDetail>("/api/contracts", Draft(mine.Id))).Status);
         // a draft can be cancelled, never deleted
         supply = await admin.OkAsync(admin.PostAsync<ContractDetail>($"/api/contracts/{supply.Id}/status", new { status = "CANCELLED", reason = "Đổi NCC" }));
         Assert.Equal("CANCELLED", supply.Status);
