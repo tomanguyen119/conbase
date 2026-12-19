@@ -428,9 +428,16 @@ async function carbonPart(code, log) {
   const ensureFactor = async (fc, body) => {
     const ex = (await esg.get('/api/esg/emission-factors')).find(f => f.factorCode === fc && f.status === 'ACTIVE');
     if (ex) return ex.id;
-    const r = await esg.post('/api/esg/emission-factors', { factorCode: fc, ...base, ...body,
+    const r = await esg.raw('POST', '/api/esg/emission-factors', { factorCode: fc, ...base, ...body,
       source: '(mô phỏng) Hệ số giả lập cho kiểm thử – KHÔNG phải hệ số công bố', method: body.method ?? 'Dữ liệu hoạt động × hệ số (mô phỏng)', note: '(mô phỏng)' });
-    return r.factor?.id ?? r.id;
+    // dự án khác chạy song song vừa tạo cùng mã (vật tư dùng chung) → dùng hệ số đó
+    if (r.status === 409 && r.json?.error?.code === 'ESG_FACTOR_CODE_EXISTS') {
+      const again = (await esg.get('/api/esg/emission-factors')).find(f => f.factorCode === fc && f.status === 'ACTIVE');
+      if (again) return again.id;
+    }
+    if (r.status >= 300) throw new sim.SimError(r.status, r.json?.error?.code, r.json?.error?.message, 'POST', '/api/esg/emission-factors');
+    const d = r.json?.data;
+    return d?.factor?.id ?? d?.id;
   };
   await sim.step(log, 'esg nhập hệ số (mô phỏng): điện lưới, diesel', async () => {
     out.factorIds.elec = await ensureFactor('SIM-EF-DIEN', { name: 'Điện lưới (mô phỏng)', activityType: 'ELECTRICITY', subType: 'LUOI_DIEN_SIM', unit: 'KWH', value: 0.68, boundary: 'GRID_AVERAGE' });
