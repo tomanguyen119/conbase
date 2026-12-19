@@ -10,9 +10,11 @@ namespace Conbase.Infrastructure.Repositories;
 /// <summary>Shared SQL fragments for the purchasing module.</summary>
 internal static class PurchaseSql
 {
-    /// <summary>Quantity of a request line held by purchase orders that are not cancelled (drafts included).</summary>
+    /// <summary>Quantity of a request line held by purchase orders that are not cancelled (drafts included).
+    /// V100: both sides FORCESEEK – the order lines are found by PrLineId first and each order head by its key, the same order as creating /
+    /// editing an order (lines, then head); reading heads first deadlocked with an order being saved.</summary>
     public const string PrLineReserved = """
-        ISNULL((SELECT SUM(pol.Quantity) FROM pur.PurchaseOrderLine pol JOIN pur.PurchaseOrder po ON po.Id = pol.PoId
+        ISNULL((SELECT SUM(pol.Quantity) FROM pur.PurchaseOrderLine pol WITH (FORCESEEK) JOIN pur.PurchaseOrder po WITH (FORCESEEK) ON po.Id = pol.PoId
                 WHERE pol.PrLineId = l.Id AND po.Status <> N'CANCELLED' AND po.IsDeleted = 0 AND (@excludePoId IS NULL OR po.Id <> @excludePoId)), 0)
         """;
 }
@@ -79,9 +81,9 @@ public sealed class PurchaseRequestRepository(IDbSession db) : RepositoryBase(db
             FROM pur.Rfq q WHERE q.PurchaseRequestId = @id AND q.IsDeleted = 0 ORDER BY q.Id;
 
             SELECT po.Id, po.PoNo AS No, sp.PartnerName AS Title, po.Status, po.TotalAmount AS Amount
-            FROM pur.PurchaseOrder po JOIN core.Partner sp ON sp.Id = po.SupplierPartnerId
-            WHERE po.IsDeleted = 0 AND EXISTS (SELECT 1 FROM pur.PurchaseOrderLine pol JOIN pur.PurchaseRequestLine l ON l.Id = pol.PrLineId
-                                               WHERE pol.PoId = po.Id AND l.PrId = @id)
+            FROM pur.PurchaseOrder po WITH (FORCESEEK) JOIN core.Partner sp ON sp.Id = po.SupplierPartnerId
+            WHERE po.IsDeleted = 0 AND po.Id IN (SELECT pol.PoId FROM pur.PurchaseRequestLine l JOIN pur.PurchaseOrderLine pol WITH (FORCESEEK) ON pol.PrLineId = l.Id
+                                                 WHERE l.PrId = @id) -- V100: dòng đơn hàng trước, đầu đơn sau (cùng thứ tự với lưu đơn hàng)
             ORDER BY po.Id;
             """, new { tenantId, id, excludePoId = (long?)null });
         var r = await g.ReadFirstOrDefaultAsync<DetailRow>();
@@ -155,7 +157,7 @@ public sealed class PurchaseRequestRepository(IDbSession db) : RepositoryBase(db
     public async Task<IReadOnlyList<PrLineRemaining>> RemainingLinesAsync(long prId, long? excludePoId = null) =>
         (await QueryAsync<PrLineRemaining>($"""
             SELECT l.Id, l.PrId, l.MaterialId, l.UomId, l.Description, l.Quantity, {PurchaseSql.PrLineReserved} AS Reserved, l.BoqItemId, l.CostCodeId
-            FROM pur.PurchaseRequestLine l WHERE l.PrId = @prId ORDER BY l.[LineNo]
+            FROM pur.PurchaseRequestLine l WITH (FORCESEEK) WHERE l.PrId = @prId ORDER BY l.[LineNo] -- chỉ dòng của đề nghị này (V100)
             """, new { prId, excludePoId })).ToList();
 
     public Task<int> ActivePoCountAsync(long prId) =>
@@ -171,10 +173,14 @@ public sealed class PurchaseRequestRepository(IDbSession db) : RepositoryBase(db
     public async Task ApplyOrderedAsync(IReadOnlyList<(long PrLineId, decimal Delta)> deltas, long userId)
     {
         if (deltas.Count == 0) return;
-        foreach (var (lineId, delta) in deltas)
+        var lineIds = deltas.Select(d => d.PrLineId).Distinct().ToList();
+        // V100: hai đơn hàng lập cùng lúc từng deadlock – mỗi bên khóa dòng / đề nghị của mình rồi quét bảng đề nghị mua chạm của bên kia.
+        // Nay: lấy danh sách đề nghị trước, khóa chúng theo thứ tự Id (seek theo danh sách), cập nhật dòng theo thứ tự Id, cập nhật trạng thái theo danh sách.
+        var prIds = (await QueryAsync<long>("SELECT DISTINCT PrId FROM pur.PurchaseRequestLine WHERE Id IN @lineIds", new { lineIds })).Order().ToList();
+        await ExecAsync("SELECT Id FROM pur.PurchaseRequest WITH (UPDLOCK, HOLDLOCK) WHERE Id IN @prIds ORDER BY Id", new { prIds });
+        foreach (var (lineId, delta) in deltas.OrderBy(d => d.PrLineId))
             await ExecAsync("UPDATE pur.PurchaseRequestLine SET OrderedQuantity = OrderedQuantity + @delta, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @lineId",
                 new { lineId, delta, userId });
-        var lineIds = deltas.Select(d => d.PrLineId).Distinct().ToList();
         await ExecAsync("""
             UPDATE r SET Status = CASE
                     WHEN NOT EXISTS (SELECT 1 FROM pur.PurchaseRequestLine x WHERE x.PrId = r.Id AND x.OrderedQuantity < x.Quantity) THEN N'ORDERED'
@@ -182,8 +188,8 @@ public sealed class PurchaseRequestRepository(IDbSession db) : RepositoryBase(db
                     ELSE N'APPROVED' END,
                 UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
             FROM pur.PurchaseRequest r
-            WHERE r.Id IN (SELECT PrId FROM pur.PurchaseRequestLine WHERE Id IN @lineIds) AND r.Status IN (N'APPROVED', N'PARTIALLY_ORDERED', N'ORDERED')
-            """, new { lineIds, userId });
+            WHERE r.Id IN @prIds AND r.Status IN (N'APPROVED', N'PARTIALLY_ORDERED', N'ORDERED')
+            """, new { prIds, userId });
     }
 }
 
@@ -302,7 +308,7 @@ public sealed class PurchaseOrderRepository(IDbSession db) : RepositoryBase(db),
     public async Task<IReadOnlyList<AwardLineRemaining>> AwardRemainingAsync(long awardId, long? excludePoId) =>
         (await QueryAsync<AwardLineRemaining>("""
             SELECT al.Id, al.AwardId, al.RfqLineId, rl.MaterialId, rl.Description, rl.UomId, al.Quantity, al.UnitPrice, ql.VatRate,
-                   ISNULL((SELECT SUM(pol.Quantity) FROM pur.PurchaseOrderLine pol JOIN pur.PurchaseOrder po ON po.Id = pol.PoId
+                   ISNULL((SELECT SUM(pol.Quantity) FROM pur.PurchaseOrderLine pol WITH (FORCESEEK) JOIN pur.PurchaseOrder po WITH (FORCESEEK) ON po.Id = pol.PoId
                            WHERE pol.AwardLineId = al.Id AND po.Status <> N'CANCELLED' AND po.IsDeleted = 0 AND (@excludePoId IS NULL OR po.Id <> @excludePoId)), 0) AS Reserved,
                    rl.PrLineId, rl.BoqItemId
             FROM pur.RfqAwardLine al JOIN pur.RfqLine rl ON rl.Id = al.RfqLineId JOIN pur.QuotationLine ql ON ql.Id = al.QuotationLineId

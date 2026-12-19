@@ -350,6 +350,26 @@ Mỗi phân hệ chỉ được coi là xong khi: dữ liệu + nghiệp vụ + 
   trong khi giao dịch kia chờ khóa phạm vi của dự án này.
 - **Nạp CBS mặc định đồng thời** (`POST /api/boqs/cost-codes/defaults`): hai người bấm cùng lúc trên doanh nghiệp mới → 409 trùng mã. Nay tuần tự theo tenant
   bằng `sp_getapplock` trong giao dịch (cùng cách với đồng bộ carbon) – mọi lần gọi thành công, mỗi mã đúng một lần (test `Loading_default_cbs_concurrently_is_idempotent`).
+- **V100 (lần mô phỏng thứ 6)**: 19 deadlock còn lại cùng kiểu ở bảng khác – thêm chỉ mục bao phủ `fin.Budget (ProjectId, Id)` (lập/duyệt ngân sách:
+  `HasOpenDraftAsync` UPDLOCK HOLDLOCK quét PK → khóa phạm vi ngân sách mọi dự án), `ctr.ContractLine (ContractId, Id)`, `pay.PaymentPlanLine (PlanId, Id)`,
+  `prj.TimeEntry (TimesheetId, Id)`, `pur.Delivery (PoId, Id)`, `sub.WorkPackage (ProjectId, Id)`, `ops.ProgressEntry (ProjectId, WbsItemId, EntryDate, Id)`. Trong mã: cây WBS (`WbsAsync`) và vân tay
+  BOQ đọc bằng `FORCESEEK`; các `INSERT … SELECT` sao chép BOQ / lưu bộ giá dùng `OPTION (LOOP JOIN)` để kiểm tra khóa ngoại bằng seek (trước đây kế hoạch
+  semi-join quét `PK_est_Boq` và chạm BOQ khác đang bị khóa); cập nhật trạng thái đề nghị mua lấy danh sách đề nghị trước, khóa theo thứ tự Id và cập nhật theo danh sách (trước đây UPDATE
+  quét bảng đề nghị mua với khóa U, chạm đề nghị của đơn hàng khác)); ghi sổ phiếu nhập theo đơn hàng khóa đầu đơn hàng trước rồi mới
+  khóa dòng (bằng seek) – cùng thứ tự với lập/sửa đợt giao hàng (trước đây nhập kho và lập đợt giao cùng đơn khóa ngược thứ tự).
+  Mô phỏng lần 9 thêm hai chỉ mục: `sub.WorkPackageItem (BoqItemId, Id)` cho kiểm tra khối lượng BOQ còn lại khi lập gói thầu phụ
+  (khóa theo hạng mục BOQ, nay bằng seek – trước quét khóa chính, các GĐDA lập gói cùng lúc khóa vòng nhau) và `pur.RfqAward (RfqId, Id)`;
+  chèn dòng đề xuất trúng thầu RFQ dùng `OPTION (LOOP JOIN)`. Mô phỏng lần 10: dòng đơn hàng có chỉ mục bao phủ theo đơn (`PoId`) và theo
+  dòng đề nghị mua (`PrLineId`), dòng đợt giao theo dòng đơn hàng; đọc dòng đơn hàng khi nhập kho / lập đợt giao dùng `FORCESEEK`;
+  chấm điểm báo giá RFQ (MERGE `pur.BidEvaluation`) dùng chỉ mục duy nhất (báo giá, người chấm) thay vì quét khóa chính.
+  Mô phỏng lần 11: khối lượng "đã đặt" của dòng đề nghị mua / dòng trúng thầu tìm dòng đơn hàng trước rồi mới tới đầu đơn (`FORCESEEK`
+  hai phía) – cùng thứ tự với lưu đơn hàng (dòng rồi đầu đơn); danh sách đơn hàng của một đề nghị mua cũng lấy từ dòng đơn hàng theo
+  `PrLineId` rồi mới đọc đầu đơn; trước đây xem đề nghị mua khi đang lưu đơn hàng bị deadlock.
+  Mô phỏng lần 13 (lần đầu cả 10 dự án tới phân hệ Carbon cùng lúc): mọi giao dịch ghi Carbon (hệ số phát thải, bản ghi hoạt động,
+  loại nhiên liệu thiết bị) lấy applock đồng bộ carbon của doanh nghiệp trước tiên – trước đây tạo hệ số / đổi nhiên liệu thiết bị khóa
+  hệ số / thiết bị rồi mới chờ applock trong khi lần đồng bộ đang giữ applock lại chờ đọc chính các dòng đó.
+  Mô phỏng lần 14: cấp số chứng từ (MERGE `core.NumberSequence`, dùng chung cho mọi loại chứng từ) khóa theo chỉ mục duy nhất
+  (doanh nghiệp, mã dãy số, kỳ) thay vì khóa dải trên khóa chính; xóa dòng phiếu kho khi lưu phiếu dùng seek theo phiếu. Rollback: `database/rollback/V100__concurrency_covering_indexes_2.down.sql` (đã chạy thử down → up).
 - **Còn theo dõi**: log API ghi `deadlocked` nếu còn gặp; người dùng thao tác lại là được (giao dịch bị hủy đã rollback trọn vẹn).
 - Test: `WorkflowConcurrencyTests` (12 phiếu duyệt song song + đọc song song; kiểm tra định nghĩa chỉ mục). Rollback: `database/rollback/V099__concurrency_covering_indexes.down.sql`
   (đã chạy thử down → up trên CSDL dev). Thời gian tạo chỉ mục tỷ lệ với số dòng – nên chạy ngoài giờ làm việc.

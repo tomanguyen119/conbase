@@ -47,6 +47,7 @@ public sealed class AnalysisRepository(IDbSession db) : RepositoryBase(db), IAna
         await ExecAsync("""
             INSERT est.BoqPriceSource (TenantId, BoqId, PriceSetId, Priority, CreatedBy)
             SELECT @tenantId, @boqId, CAST(j.value AS bigint), CAST(j.[key] AS int) + 1, @userId FROM OPENJSON(@ids) j
+            OPTION (LOOP JOIN) -- khóa ngoại kiểm tra bằng seek, không quét est.Boq của BOQ khác đang bị khóa (V100)
             """, new { tenantId, boqId, userId, ids = JsonSerializer.Serialize(priceSetIds) });
     }
 

@@ -328,7 +328,7 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
 
     public async Task ReplaceLinesAsync(long tenantId, long docId, IReadOnlyList<CleanStockLine> lines, long userId)
     {
-        await ExecAsync("DELETE inv.StockDocumentLine WHERE DocumentId = @docId", new { docId }); // line serials go with their lines (cascade)
+        await ExecAsync("DELETE l FROM inv.StockDocumentLine l WITH (FORCESEEK) WHERE l.DocumentId = @docId", new { docId }); // line serials go with their lines (cascade); V100: seek, không quét dòng của phiếu khác
         var n = 0;
         foreach (var l in lines)
         {
@@ -458,11 +458,16 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
             WHERE po.TenantId = @tenantId AND po.CompanyId = @companyId AND po.Id = @poId AND po.IsDeleted = 0
             """, new { tenantId, companyId, poId });
 
-    public async Task<IReadOnlyList<PoLineRef>> PoLinesAsync(long poId, bool forUpdate = false) =>
-        (await QueryAsync<PoLineRef>($"""
+    public async Task<IReadOnlyList<PoLineRef>> PoLinesAsync(long poId, bool forUpdate = false)
+    {
+        // V100: ghi sổ phiếu nhập khóa đầu đơn hàng trước (cùng thứ tự với lập / sửa đợt giao hàng – LockPoAsync), rồi khóa dòng của đúng đơn đó bằng seek.
+        // Trước đây chỉ khóa dòng (quét PK) → nhập kho đơn A và lập đợt giao đơn A/B cùng lúc deadlock (RangeX-X trên PK_pur_PurchaseOrderLine / X trên pur.Delivery).
+        if (forUpdate) await ExecAsync("SELECT Id FROM pur.PurchaseOrder WITH (UPDLOCK, ROWLOCK) WHERE Id = @poId", new { poId });
+        return (await QueryAsync<PoLineRef>($"""
             SELECT Id, [LineNo], MaterialId, UomId, Quantity, UnitPrice, ReceivedQuantity, ReturnedQuantity, BoqItemId, CostCodeId, Description, BaseFactor
-            FROM pur.PurchaseOrderLine {(forUpdate ? "WITH (UPDLOCK, HOLDLOCK)" : "")} WHERE PoId = @poId ORDER BY [LineNo]
+            FROM pur.PurchaseOrderLine {(forUpdate ? "WITH (UPDLOCK, HOLDLOCK, FORCESEEK)" : "WITH (FORCESEEK)")} WHERE PoId = @poId ORDER BY [LineNo]
             """, new { poId })).ToList();
+    }
 
     /// <summary>Guarded increment: never above the ordered quantity net of returns.</summary>
     public async Task<bool> AddPoReceivedAsync(long poLineId, decimal quantity, long userId) =>

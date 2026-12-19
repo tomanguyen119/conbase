@@ -130,7 +130,8 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
                 CoefMaterial, CoefLabor, CoefEquipment, ContractItemId)
             SELECT @tenantId, @toBoqId, NULL, ItemNo, ItemType, Description, Specification, UomId, Quantity, UnitPrice, MaterialId, WbsItemId, CostCodeId, Id, SortOrder, @userId,
                 WorkCode, QuantitySource, Note, PriceSource, NormId, MaterialCost, LaborCost, EquipmentCost, CoefMaterial, CoefLabor, CoefEquipment, ContractItemId
-            FROM est.BoqItem WHERE BoqId = @fromBoqId;
+            FROM est.BoqItem WHERE BoqId = @fromBoqId
+            OPTION (LOOP JOIN); -- khóa ngoại kiểm tra bằng seek, không quét est.Boq của BOQ khác đang bị khóa (V100)
             -- V079: an internal estimate keeps its contract version and target cost in its next versions / copied variants
             UPDATE t SET ContractBoqId = COALESCE(t.ContractBoqId, f.ContractBoqId), TargetCost = COALESCE(t.TargetCost, f.TargetCost)
             FROM est.Boq t JOIN est.Boq f ON f.Id = @fromBoqId WHERE t.Id = @toBoqId;
@@ -141,6 +142,7 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
             SELECT @tenantId, n.Id, t.SortOrder, t.Description, t.Formula, t.D1, t.D2, t.D3, t.[Count], t.Result, t.IsDeduction, t.Floor, t.Zone, t.SubZone, t.ComponentType,
                 t.DrawingRef, t.Note, @userId
             FROM est.TakeoffLine t JOIN est.BoqItem n ON n.SourceItemId = t.BoqItemId AND n.BoqId = @toBoqId
+            OPTION (LOOP JOIN)
             """, new { tenantId, toBoqId, userId });
         // V077: the unit price analysis of each line and the price books applied to the BOQ
         await ExecAsync("""
@@ -148,10 +150,12 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
                 PriceMode, PriceSetId, PriceSetCode, ManualReason, AdjustReason, SortOrder, CreatedBy)
             SELECT @tenantId, n.Id, r.ResourceId, r.ComponentType, r.ResourceCode, r.ResourceName, r.UomText, r.NormConsumption, r.Consumption, r.UnitPrice,
                 r.PriceMode, r.PriceSetId, r.PriceSetCode, r.ManualReason, r.AdjustReason, r.SortOrder, @userId
-            FROM est.BoqItemResource r JOIN est.BoqItem n ON n.SourceItemId = r.BoqItemId AND n.BoqId = @toBoqId;
+            FROM est.BoqItemResource r JOIN est.BoqItem n ON n.SourceItemId = r.BoqItemId AND n.BoqId = @toBoqId
+            OPTION (LOOP JOIN);
             INSERT est.BoqPriceSource(TenantId, BoqId, PriceSetId, Priority, CreatedBy)
             SELECT @tenantId, @toBoqId, s.PriceSetId, s.Priority, @userId FROM est.BoqPriceSource s
-            WHERE s.BoqId = @fromBoqId AND NOT EXISTS (SELECT 1 FROM est.BoqPriceSource x WHERE x.BoqId = @toBoqId);
+            WHERE s.BoqId = @fromBoqId AND NOT EXISTS (SELECT 1 FROM est.BoqPriceSource x WHERE x.BoqId = @toBoqId)
+            OPTION (LOOP JOIN);
             """, new { tenantId, fromBoqId, toBoqId, userId });
         await ExecAsync("""
             UPDATE n SET ParentItemId = np.Id

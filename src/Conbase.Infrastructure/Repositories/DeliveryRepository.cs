@@ -61,7 +61,7 @@ public sealed class DeliveryRepository(IDbSession db) : RepositoryBase(db), IDel
         SELECT pl.Id AS PoLineId, pl.[LineNo], m.MaterialCode, pl.Quantity, pl.ReceivedQuantity - pl.ReturnedQuantity AS NetReceived,
                ISNULL((SELECT SUM(dl.PlannedQuantity) FROM pur.DeliveryLine dl JOIN pur.Delivery d ON d.Id = dl.DeliveryId
                        WHERE dl.PoLineId = pl.Id AND d.Status IN ({Open}) AND (@excludeDeliveryId IS NULL OR d.Id <> @excludeDeliveryId)), 0) AS PlannedElsewhere
-        FROM pur.PurchaseOrderLine pl JOIN mat.Material m ON m.Id = pl.MaterialId
+        FROM pur.PurchaseOrderLine pl WITH (FORCESEEK) JOIN mat.Material m ON m.Id = pl.MaterialId
         WHERE pl.PoId = @poId
         """, new { poId, excludeDeliveryId })).ToList();
 

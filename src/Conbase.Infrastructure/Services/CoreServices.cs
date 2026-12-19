@@ -62,7 +62,7 @@ public sealed class NumberingService(IDbSession db, ICurrentUser me, IClock cloc
         if (Db.Transaction is null) throw new InvalidOperationException("Numbering must run inside a transaction.");
         var period = clock.Today.Year.ToString();
         var row = await FirstAsync<(long Value, short Padding, string Prefix)>("""
-            MERGE core.NumberSequence WITH (UPDLOCK, HOLDLOCK) AS t
+            MERGE core.NumberSequence WITH (UPDLOCK, HOLDLOCK, INDEX(UX_core_NumberSequence_1)) AS t
             USING (SELECT @CompanyId AS CompanyId, @Code AS SequenceCode, @Period AS PeriodKey) AS s
                ON t.CompanyId = s.CompanyId AND t.SequenceCode = s.SequenceCode AND t.PeriodKey = s.PeriodKey
             WHEN MATCHED THEN UPDATE SET CurrentValue = t.CurrentValue + 1, UpdatedAt = sysutcdatetime()
@@ -77,7 +77,7 @@ public sealed class NumberingService(IDbSession db, ICurrentUser me, IClock cloc
     {
         if (Db.Transaction is null) throw new InvalidOperationException("Numbering must run inside a transaction.");
         await ExecAsync("""
-            MERGE core.NumberSequence WITH (UPDLOCK, HOLDLOCK) AS t
+            MERGE core.NumberSequence WITH (UPDLOCK, HOLDLOCK, INDEX(UX_core_NumberSequence_1)) AS t
             USING (SELECT @CompanyId AS CompanyId, @Code AS SequenceCode, @Period AS PeriodKey) AS s
                ON t.CompanyId = s.CompanyId AND t.SequenceCode = s.SequenceCode AND t.PeriodKey = s.PeriodKey
             WHEN MATCHED AND t.CurrentValue < @Value THEN UPDATE SET CurrentValue = @Value, UpdatedAt = sysutcdatetime()

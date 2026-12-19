@@ -65,6 +65,20 @@ public class WorkflowConcurrencyTests(ConbaseFactory f)
             ("ctr.ContractAdjustment|Contract", new[] { "ContractId" }, new[] { "Amount" }),
             ("pur.PurchaseRequestLine|Pr", new[] { "PrId", "Id" }, new[] { "Quantity", "OrderedQuantity" }),     // trạng thái đề nghị mua
             ("tnd.TenderPackage|OpportunityId", new[] { "OpportunityId" }, new[] { "PackageCode", "PackageName", "BidPrice", "Status", "IsDeleted" }), // ghi kết quả thầu
+            // V100 (mô phỏng lần 6)
+            ("fin.Budget|Project", new[] { "ProjectId", "Id" }, new[] { "IsDeleted", "Status", "IsCurrent", "VersionNo" }),       // lập / duyệt ngân sách
+            ("ctr.ContractLine|Contract", new[] { "ContractId", "Id" }, new[] { "ContractQuantity", "UnitPrice" }),                // nghiệm thu
+            ("pay.PaymentPlanLine|Plan", new[] { "PlanId", "Id" }, new[] { "ProposedAmount", "ApprovedAmount", "Status" }),       // tổng kế hoạch chi
+            ("prj.TimeEntry|Sheet", new[] { "TimesheetId", "Id" }, new[] { "Hours" }),                                            // tổng giờ chấm công
+            ("pur.Delivery|Po", new[] { "PoId", "Id" }, new[] { "Status", "StockDocumentId" }),                                   // tự đóng đợt giao
+            ("sub.WorkPackage|Project", new[] { "ProjectId", "Id" }, Array.Empty<string>()),                                       // lập gói thầu phụ
+            ("ops.ProgressEntry|Project", new[] { "ProjectId", "WbsItemId", "EntryDate", "Id" }, new[] { "ProgressPercent", "IsDeleted", "Status" }),
+            ("sub.WorkPackageItem|Boq", new[] { "BoqItemId", "Id" }, new[] { "WorkPackageId", "Quantity" }),                  // khối lượng BOQ còn lại khi lập gói thầu phụ
+            ("pur.RfqAward|Rfq", new[] { "RfqId", "Id" }, new[] { "IsDeleted", "Status", "PartnerId" }),                         // đề xuất trúng thầu RFQ
+            ("pur.PurchaseOrderLine|Po", new[] { "PoId", "Id" }, new[] { "LineNo", "MaterialId", "UomId", "Quantity", "UnitPrice", "VatRate", "Amount", "PrLineId",
+                "AwardLineId", "BoqItemId", "CostCodeId", "ReceivedQuantity", "ReturnedQuantity", "InvoicedQuantity", "BaseFactor", "Description" }),       // dòng đơn hàng theo đơn
+            ("pur.PurchaseOrderLine|PrLine", new[] { "PrLineId", "Id" }, new[] { "PoId", "Quantity" }),                                  // đã đặt theo dòng đề nghị mua
+            ("pur.DeliveryLine|PoLine", new[] { "PoLineId", "Id" }, new[] { "DeliveryId", "PlannedQuantity" }),                          // đã lên kế hoạch giao
         })
         {
             var table = spec.Split('|')[0];

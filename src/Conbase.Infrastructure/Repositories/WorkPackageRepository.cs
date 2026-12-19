@@ -82,7 +82,7 @@ public sealed class WorkPackageRepository(IDbSession db) : RepositoryBase(db), I
     public Task<BoqItemAvailability?> BoqItemAsync(long tenantId, long projectId, long boqItemId, long? excludePackageId) =>
         FirstAsync<BoqItemAvailability?>("""
             SELECT bi.Id, bi.ItemNo, bi.Description, bi.UomId, bi.Quantity, bi.UnitPrice,
-                   ISNULL((SELECT SUM(i.Quantity) FROM sub.WorkPackageItem i WITH (UPDLOCK, HOLDLOCK) JOIN sub.WorkPackage w ON w.Id = i.WorkPackageId
+                   ISNULL((SELECT SUM(i.Quantity) FROM sub.WorkPackageItem i WITH (UPDLOCK, HOLDLOCK, FORCESEEK) JOIN sub.WorkPackage w ON w.Id = i.WorkPackageId
                            WHERE i.BoqItemId = bi.Id AND w.IsDeleted = 0 AND w.Status <> N'CANCELLED'
                              AND (@excludePackageId IS NULL OR w.Id <> @excludePackageId)), 0) AS UsedElsewhere
             FROM est.BoqItem bi JOIN est.Boq b ON b.Id = bi.BoqId

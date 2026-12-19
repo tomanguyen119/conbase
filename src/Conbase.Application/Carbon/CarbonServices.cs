@@ -87,6 +87,7 @@ public sealed partial class CarbonService(ICarbonRepository repo, ICurrentUser m
 
         var id = await db.InTransactionAsync(async () =>
         {
+            await repo.AcquireSyncLockAsync(me.TenantId, me.CompanyId); // V100: cùng thứ tự khóa với đồng bộ / tính lại carbon
             if (await repo.FactorCodeExistsAsync(me.TenantId, me.CompanyId, i.FactorCode!))
                 throw new ConflictException($"Mã hệ số {i.FactorCode} đã tồn tại.", "ESG_FACTOR_CODE_EXISTS");
             var newId = await repo.InsertFactorAsync(me.TenantId, me.CompanyId, i, me.UserId);
@@ -162,6 +163,7 @@ public sealed partial class CarbonService(ICarbonRepository repo, ICurrentUser m
         var reason = AdminService.Required(input.Reason, "reason", 500);
         await db.InTransactionAsync(async () =>
         {
+            await repo.AcquireSyncLockAsync(me.TenantId, me.CompanyId); // V100: cùng thứ tự khóa với đồng bộ / tính lại carbon
             await repo.RetireFactorAsync(id, reason, null, me.UserId);
             await audit.WriteAsync("ESG_FACTOR_RETIRE", "esg.EmissionFactor", id, new { f.Status }, new { Status = "RETIRED", reason });
             // records that used it now report "missing factor" (or pick up another factor) – never silently keep the old value
@@ -183,6 +185,7 @@ public sealed partial class CarbonService(ICarbonRepository repo, ICurrentUser m
         var note = AdminService.Optional(input.Note, "note", 1000);
         await db.InTransactionAsync(async () =>
         {
+            await repo.AcquireSyncLockAsync(me.TenantId, me.CompanyId); // V100: cùng thứ tự khóa với đồng bộ / tính lại carbon
             await repo.VerifyFactorAsync(id, docId, note, me.UserId);
             await audit.WriteAsync("ESG_FACTOR_VERIFY", "esg.EmissionFactor", id, new { f.VerificationStatus },
                 new { VerificationStatus = CarbonValues.Verified, documentId = docId, note });
@@ -226,6 +229,7 @@ public sealed partial class CarbonService(ICarbonRepository repo, ICurrentUser m
         var (i, scope, category) = await ValidateActivityAsync(projectId, input);
         var id = await db.InTransactionAsync(async () =>
         {
+            await repo.AcquireSyncLockAsync(me.TenantId, me.CompanyId); // V100: cùng thứ tự khóa với đồng bộ / tính lại carbon
             var no = await numbering.NextAsync("ESG_ACTIVITY", "CA");
             var newId = await repo.InsertActivityAsync(me.TenantId, me.CompanyId, projectId, no, i, scope, category, CarbonValues.Manual, null, null, null, me.UserId);
             await audit.WriteAsync("ESG_ACTIVITY_CREATE", "esg.ActivityRecord", newId, null, new { projectId, no, i, scope, category });
@@ -243,6 +247,7 @@ public sealed partial class CarbonService(ICarbonRepository repo, ICurrentUser m
         var (i, scope, category) = await ValidateActivityAsync(a.ProjectId, input);
         await db.InTransactionAsync(async () =>
         {
+            await repo.AcquireSyncLockAsync(me.TenantId, me.CompanyId); // V100: cùng thứ tự khóa với đồng bộ / tính lại carbon
             await repo.UpdateActivityAsync(id, i, scope, category, me.UserId);
             await audit.WriteAsync("ESG_ACTIVITY_UPDATE", "esg.ActivityRecord", id,
                 new { a.ActivityType, a.Scope, a.ScopeCategory, a.ActivityDate, a.Quantity, a.Unit, a.SubType, a.FuelType, a.DocumentId, a.DataQuality },
@@ -264,6 +269,7 @@ public sealed partial class CarbonService(ICarbonRepository repo, ICurrentUser m
         var reason = AdminService.Required(input.Reason, "reason", 500);
         await db.InTransactionAsync(async () =>
         {
+            await repo.AcquireSyncLockAsync(me.TenantId, me.CompanyId); // V100: cùng thứ tự khóa với đồng bộ / tính lại carbon
             await repo.VoidActivityAsync(id, reason, me.UserId);
             await audit.WriteAsync("ESG_ACTIVITY_VOID", "esg.ActivityRecord", id, new { a.Status, a.EmissionKg }, new { Status = "VOID", reason });
             return 0;
@@ -284,6 +290,7 @@ public sealed partial class CarbonService(ICarbonRepository repo, ICurrentUser m
         var note = AdminService.Optional(input.Note, "note", 1000);
         await db.InTransactionAsync(async () =>
         {
+            await repo.AcquireSyncLockAsync(me.TenantId, me.CompanyId); // V100: cùng thứ tự khóa với đồng bộ / tính lại carbon
             await repo.VerifyActivityAsync(id, me.UserId);
             await audit.WriteAsync("ESG_ACTIVITY_VERIFY", "esg.ActivityRecord", id, new { a.VerificationStatus },
                 new { VerificationStatus = CarbonValues.Verified, evidence = a.SourceType == CarbonValues.Manual ? a.DocumentNo : a.SourceRef, note });
@@ -521,6 +528,7 @@ public sealed partial class CarbonService(ICarbonRepository repo, ICurrentUser m
         if (fuel == e.FuelType) return e;
         await db.InTransactionAsync(async () =>
         {
+            await repo.AcquireSyncLockAsync(me.TenantId, me.CompanyId); // V100: cùng thứ tự khóa với đồng bộ / tính lại carbon
             await repo.SetEquipmentFuelAsync(id, fuel, me.UserId);
             await audit.WriteAsync("EQUIPMENT_FUEL_TYPE", "eqp.Equipment", id, new { e.FuelType }, new { FuelType = fuel });
             // usage records copy the fuel type: bring them up to date (system-derived data only)

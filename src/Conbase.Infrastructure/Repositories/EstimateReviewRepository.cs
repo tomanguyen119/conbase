@@ -16,13 +16,13 @@ public sealed class EstimateReviewRepository(IDbSession db) : RepositoryBase(db)
             (SELECT i.Id, i.ParentItemId, i.ItemNo, i.ItemType, i.Description, i.Specification, i.UomId, i.Quantity, i.UnitPrice, i.Amount, i.WorkCode,
                     i.QuantitySource, i.PriceSource, i.NormId, i.MaterialCost, i.LaborCost, i.EquipmentCost, i.CoefMaterial, i.CoefLabor, i.CoefEquipment,
                     i.MaterialId, i.CostCodeId, i.WbsItemId
-             FROM est.BoqItem i WHERE i.BoqId = @boqId ORDER BY i.Id FOR JSON PATH, INCLUDE_NULL_VALUES),
+             FROM est.BoqItem i WITH (FORCESEEK) WHERE i.BoqId = @boqId ORDER BY i.Id FOR JSON PATH, INCLUDE_NULL_VALUES),
             N'|',
             (SELECT r.BoqItemId, r.ResourceId, r.ComponentType, r.NormConsumption, r.Consumption, r.UnitPrice, r.PriceMode, r.PriceSetId
-             FROM est.BoqItemResource r JOIN est.BoqItem i ON i.Id = r.BoqItemId WHERE i.BoqId = @boqId ORDER BY r.Id FOR JSON PATH, INCLUDE_NULL_VALUES),
+             FROM est.BoqItemResource r JOIN est.BoqItem i WITH (FORCESEEK) ON i.Id = r.BoqItemId WHERE i.BoqId = @boqId ORDER BY r.Id FOR JSON PATH, INCLUDE_NULL_VALUES),
             N'|',
             (SELECT t.BoqItemId, t.Formula, t.D1, t.D2, t.D3, t.[Count], t.Result, t.IsDeduction
-             FROM est.TakeoffLine t JOIN est.BoqItem i ON i.Id = t.BoqItemId WHERE i.BoqId = @boqId ORDER BY t.Id FOR JSON PATH, INCLUDE_NULL_VALUES)))
+             FROM est.TakeoffLine t JOIN est.BoqItem i WITH (FORCESEEK) ON i.Id = t.BoqItemId WHERE i.BoqId = @boqId ORDER BY t.Id FOR JSON PATH, INCLUDE_NULL_VALUES)))
         """;
 
     public Task<ReviewHead?> HeadAsync(long tenantId, long boqId) =>

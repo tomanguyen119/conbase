@@ -85,7 +85,7 @@ public sealed class RfqRepository(IDbSession db) : RepositoryBase(db), IRfqRepos
             WHERE q.RfqId = @id AND q.IsLatest = 1 ORDER BY q.SubmittedAt;
 
             SELECT a.Id, a.QuotationId, a.PartnerId, pa.PartnerName, a.AwardedAmount, a.Reason, a.Status, a.WorkflowInstanceId, a.ApprovedAt, a.CreatedAt
-            FROM pur.RfqAward a JOIN core.Partner pa ON pa.Id = a.PartnerId WHERE a.RfqId = @id AND a.IsDeleted = 0 ORDER BY a.Id DESC;
+            FROM pur.RfqAward a WITH (FORCESEEK) JOIN core.Partner pa ON pa.Id = a.PartnerId WHERE a.RfqId = @id AND a.IsDeleted = 0 ORDER BY a.Id DESC;
             """, new { tenantId, id, visible = pricesVisible });
         var r = await g.ReadFirstOrDefaultAsync<DetailRow>();
         if (r is null) return null;
@@ -257,7 +257,7 @@ public sealed class RfqRepository(IDbSession db) : RepositoryBase(db), IRfqRepos
 
     public Task UpsertEvaluationAsync(long tenantId, long rfqId, QuotationRow q, decimal priceScore, EvaluationInput i, decimal total, long userId) =>
         ExecAsync("""
-            MERGE pur.BidEvaluation WITH (HOLDLOCK) AS t
+            MERGE pur.BidEvaluation WITH (HOLDLOCK, INDEX(UX_pur_BidEvaluation_1)) AS t -- V100: khóa dải theo (báo giá, người chấm), không quét khóa chính
             USING (SELECT @quotationId AS QuotationId, @userId AS EvaluatorUserId) AS s ON t.QuotationId = s.QuotationId AND t.EvaluatorUserId = s.EvaluatorUserId
             WHEN MATCHED THEN UPDATE SET PriceScore = @priceScore, CapabilityScore = @CapabilityScore, ExperienceScore = @ExperienceScore, ScheduleScore = @ScheduleScore,
                 QualityScore = @QualityScore, HistoryScore = @HistoryScore, TotalScore = @total, Note = @Note, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
@@ -281,6 +281,7 @@ public sealed class RfqRepository(IDbSession db) : RepositoryBase(db), IRfqRepos
         await ExecAsync("""
             INSERT pur.RfqAwardLine(TenantId, AwardId, RfqLineId, QuotationLineId, Quantity, UnitPrice, CreatedBy)
             SELECT @tenantId, @id, ql.RfqLineId, ql.Id, ql.Quantity, ql.UnitPrice, @userId FROM pur.QuotationLine ql WHERE ql.QuotationId = @quotationId AND ql.Quantity > 0
+            OPTION (LOOP JOIN) -- V100: kiểm tra khóa ngoại tới pur.RfqAward bằng seek, không quét đề xuất của RFQ khác
             """, new { tenantId, id, quotationId = q.Id, userId });
         return id;
     }

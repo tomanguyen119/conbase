@@ -36,7 +36,7 @@ public sealed class ConstructionRepository(IDbSession db) : RepositoryBase(db), 
                    (SELECT COUNT(*) FROM ops.ProgressEntry e WHERE e.WbsItemId = w.Id AND e.IsDeleted = 0 AND e.Status IN (N'DRAFT', N'SUBMITTED')) AS PendingEntries,
                    (SELECT COUNT(*) FROM ops.ProgressEntry e WHERE e.WbsItemId = w.Id AND e.IsDeleted = 0 AND e.Status = N'VERIFIED') AS VerifiedEntries,
                    w.NodeType, w.Status, w.Description, w.IsCostBearing
-            FROM prj.WbsItem w LEFT JOIN core.AppUser u ON u.Id = w.ResponsibleUserId
+            FROM prj.WbsItem w WITH (FORCESEEK) LEFT JOIN core.AppUser u ON u.Id = w.ResponsibleUserId -- seek theo dự án: không chạm WBS dự án khác đang bị khóa (V100)
             WHERE w.ProjectId = @projectId ORDER BY w.SortOrder, w.WbsCode
             """, new { projectId })).ToList();
 

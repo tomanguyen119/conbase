@@ -317,7 +317,7 @@ public sealed class CarbonRepository(IDbSession db) : RepositoryBase(db), ICarbo
         ExecAsync("""
             DECLARE @r int;
             EXEC @r = sp_getapplock @Resource = @res, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 60000;
-            IF @r < 0 THROW 50001, N'Đang có một lần đồng bộ carbon khác cho doanh nghiệp này.', 1;
+            IF @r < 0 THROW 50001, N'Đang có một lần đồng bộ / tính lại carbon khác cho doanh nghiệp này. Vui lòng thử lại sau.', 1;
             """, new { res = $"esg:{tenantId}:{companyId}" });
 
     public async Task<IReadOnlyList<(long TenantId, long CompanyId)>> CompaniesWithSourcesAsync() =>
