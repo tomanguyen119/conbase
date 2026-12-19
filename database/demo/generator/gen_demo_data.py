@@ -40,6 +40,9 @@ SKIP = {
 }
 # fixed values per table; ai.Provider: one INACTIVE placeholder without a key (the AI pages show "cần nhập lại khóa")
 SPECIAL = {
+    # published / retired books are read-only (V076 triggers): every book is created as a draft, its lines are added, then PUBLISH_BOOKS publishes part
+    'est.NormSet': {'Status': "N'DRAFT'"},
+    'est.PriceSet': {'Status': "N'DRAFT'"},
     'ai.Provider': {'ProviderCode': "N'COMPATIBLE'", 'DisplayName': "N'Nhà cung cấp AI mẫu (chưa có khóa – không hoạt động)'",
                     'BaseUrl': 'NULL', 'ApiKeyEncrypted': "N''", 'DefaultModel': "N'(chưa cấu hình)'", 'SmallModel': 'NULL',
                     'LargeModel': 'NULL', 'IsActive': '0'},
@@ -430,7 +433,7 @@ def str_expr(t, c, enums, samples, uniq_cols):
             return 'NULL'
         return f"CONVERT(varchar(64), HASHBYTES('SHA2_256', CONCAT({q(tk + name)}, n.n)), 2)"
     if re.search('json$', ln) or JSONISH.search(name) or any(f"isjson([{name}])" in ch['definition'] for ch in t['checks']):
-        return "N'[]'" if re.search('(list|items|tools|delegates|steps|conditions?|rules|evidence|factors|mapping)json$|warnings$', ln) else "N'{}'"
+        return "N'[]'" if re.search('(list|items|tools|delegates|steps|conditions?|rules|evidence|factors|mapping)json$|warnings(json)?$', ln) else "N'{}'"
     if ln in ('globalid',):
         return "LEFT(REPLACE(CONVERT(varchar(36), NEWID()), '-', ''), 22)"
     if ln in ('currency', 'currencycode'): return "N'VND'"
@@ -586,8 +589,24 @@ def emit(S, rels, samples, order):
         w(table_insert(t, rels[k], samples, step, len(todo)))
         if k in parents:
             w(pick_list(t, parents[k]))
+    w(PUBLISH_BOOKS)
     w(FOOTER)
     return '\n'.join(out)
+
+# runs after every table is filled: a published norm / price book no longer accepts lines (V076 triggers), so books start as drafts
+PUBLISH_BOOKS = """GO
+-- publish part of the norm and price books now that their lines exist (updating a book does not fire the line triggers)
+DECLARE @TenantId bigint = (SELECT TenantId FROM #ctx);
+BEGIN TRY
+    UPDATE est.NormSet SET Status = CASE Id % 3 WHEN 0 THEN N'PUBLISHED' WHEN 1 THEN N'RETIRED' ELSE N'DRAFT' END
+    WHERE TenantId = @TenantId AND Status = N'DRAFT';
+    UPDATE est.PriceSet SET Status = CASE Id % 3 WHEN 0 THEN N'PUBLISHED' WHEN 1 THEN N'ARCHIVED' ELSE N'DRAFT' END
+    WHERE TenantId = @TenantId AND Status = N'DRAFT';
+END TRY
+BEGIN CATCH
+    PRINT N'Không phát hành được bộ định mức / bộ giá mẫu: ' + ERROR_MESSAGE();
+END CATCH;
+"""
 
 def pick_name(k, gen_only=False):
     return '#p_' + k.replace('.', '_') + ('_gen' if gen_only else '')
@@ -736,7 +755,10 @@ def table_insert(t, rel, samples, step, total):
         exprs[nm] = e
     cl = ', '.join(f'[{c}]' for c in ins_cols)
     sel = ',\n        '.join(f"{exprs[c]} AS [{c}]" for c in ins_cols)
-    checks = [f"CASE WHEN ({ch['definition']}) THEN 1 WHEN NOT ({ch['definition']}) THEN 0 ELSE 1 END = 1" for ch in t['checks']]
+    # The identity Id does not exist yet when rows are filtered: a CHECK such as "ParentId <> Id" (not its own parent) compares with a new key that is
+    # larger than every existing one, so any referenced row satisfies it – evaluate it with an Id that matches nothing.
+    defs = [ch['definition'].replace('[Id]', 'CAST(-1 AS bigint)') for ch in t['checks']]
+    checks = [f"CASE WHEN ({d}) THEN 1 WHEN NOT ({d}) THEN 0 ELSE 1 END = 1" for d in defs]
     notnull = [f"[{c}] IS NOT NULL" for c in ins_cols if not t['colmap'][c]['nullable']]
     where1 = ' AND '.join(checks + notnull) or '1 = 1'
     dedupe, exists = [], []
