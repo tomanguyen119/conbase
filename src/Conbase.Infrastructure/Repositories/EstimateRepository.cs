@@ -222,15 +222,15 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
     public async Task<BoqItemLookups> LookupsAsync(long tenantId, long boqId, long? projectId, IEnumerable<long> materialIds, IEnumerable<long> wbsIds)
     {
         // id lists go as JSON (OPENJSON): no 2,100-parameter limit for large imports
-        var materials = System.Text.Json.JsonSerializer.Serialize(materialIds.Distinct().ToArray());
-        var wbs = System.Text.Json.JsonSerializer.Serialize(wbsIds.Distinct().ToArray());
-        using var g = await MultiAsync("""
+        var materials = SqlCompat.ToJson(materialIds.Distinct().ToArray());
+        var wbs = SqlCompat.ToJson(wbsIds.Distinct().ToArray());
+        using var g = await MultiAsync($"""
             SELECT Id, ItemNo, ItemType, ParentItemId FROM est.BoqItem WHERE BoqId = @boqId;
             SELECT Id FROM mat.Uom WHERE TenantId IS NULL OR TenantId = @tenantId;
-            SELECT m.Id, m.BaseUomId, m.Status FROM mat.Material m JOIN OPENJSON(@materials) j ON CAST(j.value AS bigint) = m.Id
+            SELECT m.Id, m.BaseUomId, m.Status FROM mat.Material m JOIN {SqlCompat.OpenJson("@materials")} j ON CAST(j.value AS bigint) = m.Id
             WHERE m.TenantId = @tenantId AND m.IsDeleted = 0;
             SELECT Id FROM est.CostCode WHERE TenantId = @tenantId AND IsDeleted = 0 AND IsActive = 1;
-            SELECT w.Id, w.Status FROM prj.WbsItem w JOIN OPENJSON(@wbs) j ON CAST(j.value AS bigint) = w.Id
+            SELECT w.Id, w.Status FROM prj.WbsItem w JOIN {SqlCompat.OpenJson("@wbs")} j ON CAST(j.value AS bigint) = w.Id
             WHERE w.TenantId = @tenantId AND w.ProjectId = @projectId;
             """, new { tenantId, boqId, projectId, materials, wbs });
         var items = (await g.ReadAsync<(long Id, string ItemNo, string ItemType, long? ParentItemId)>()).ToList();

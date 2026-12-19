@@ -19,11 +19,11 @@ BEGIN
     THROW 50091, @msg, 1;
 END
 GO
-DROP TABLE IF EXISTS sec.ExportAuditLog;
-DROP TABLE IF EXISTS sec.ExportApprovalRequest;
-DROP TABLE IF EXISTS sec.ExportPolicyChange;
-DROP TABLE IF EXISTS sec.ExportPolicy;
-DROP TABLE IF EXISTS sec.DocumentClassificationRule;
+IF OBJECT_ID(N'sec.ExportAuditLog', N'U') IS NOT NULL DROP TABLE sec.ExportAuditLog;
+IF OBJECT_ID(N'sec.ExportApprovalRequest', N'U') IS NOT NULL DROP TABLE sec.ExportApprovalRequest;
+IF OBJECT_ID(N'sec.ExportPolicyChange', N'U') IS NOT NULL DROP TABLE sec.ExportPolicyChange;
+IF OBJECT_ID(N'sec.ExportPolicy', N'U') IS NOT NULL DROP TABLE sec.ExportPolicy;
+IF OBJECT_ID(N'sec.DocumentClassificationRule', N'U') IS NOT NULL DROP TABLE sec.DocumentClassificationRule;
 GO
 IF COL_LENGTH(N'sec.UserSession', N'StepUpMethod') IS NOT NULL ALTER TABLE sec.UserSession DROP COLUMN StepUpMethod;
 GO

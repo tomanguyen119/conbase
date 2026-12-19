@@ -19,7 +19,7 @@ BEGIN
     THROW 50088, @msg, 1;
 END
 GO
-DROP TABLE IF EXISTS ai.WorkDraft;
+IF OBJECT_ID(N'ai.WorkDraft', N'U') IS NOT NULL DROP TABLE ai.WorkDraft;
 GO
 IF COL_LENGTH(N'ai.Setting', N'WorkAssistEnabled') IS NOT NULL ALTER TABLE ai.Setting DROP COLUMN WorkAssistEnabled;
 GO

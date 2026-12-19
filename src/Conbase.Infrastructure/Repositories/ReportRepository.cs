@@ -384,11 +384,38 @@ public sealed class ReportRepository(IDbSession db) : RepositoryBase(db), IRepor
         "UPDATE rpt.ReportTemplate SET MappingJson = @mappingJson, UpdatedAt = SYSUTCDATETIME() WHERE Id = @id AND IsDeleted = 0", new { id, mappingJson });
 
     public async Task<IReadOnlyList<TemplateListItem>> ListTemplatesAsync(long tenantId, long userId, int take) =>
+        SqlCompat.Legacy ? await ListTemplatesLegacyAsync(tenantId, userId, take) :
         (await QueryAsync<TemplateListItem>("""
         SELECT TOP (@take) Id, FileName, SourceKind, Status,
                (SELECT COUNT(*) FROM OPENJSON(LayoutJson, '$.blocks')) AS BlockCount, CreatedAt
         FROM rpt.ReportTemplate WHERE TenantId = @tenantId AND CreatedBy = @userId AND IsDeleted = 0 ORDER BY CreatedAt DESC, Id DESC
         """, new { tenantId, userId, take })).ToList();
+
+    /// <summary>SQL Server 2014 (no OPENJSON): the number of layout blocks is counted in C#.</summary>
+    private async Task<IReadOnlyList<TemplateListItem>> ListTemplatesLegacyAsync(long tenantId, long userId, int take) =>
+        (await QueryAsync<(long Id, string FileName, string SourceKind, string Status, string? LayoutJson, DateTime CreatedAt)>("""
+        SELECT TOP (@take) Id, FileName, SourceKind, Status, LayoutJson, CreatedAt
+        FROM rpt.ReportTemplate WHERE TenantId = @tenantId AND CreatedBy = @userId AND IsDeleted = 0 ORDER BY CreatedAt DESC, Id DESC
+        """, new { tenantId, userId, take }))
+        .Select(r => new TemplateListItem(r.Id, r.FileName, r.SourceKind, r.Status, CountBlocks(r.LayoutJson), r.CreatedAt)).ToList();
+
+    private static int CountBlocks(string? layoutJson)
+    {
+        if (string.IsNullOrWhiteSpace(layoutJson)) return 0;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(layoutJson);
+            return doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object && doc.RootElement.TryGetProperty("blocks", out var b)
+                ? b.ValueKind switch
+                {
+                    System.Text.Json.JsonValueKind.Array => b.GetArrayLength(),
+                    System.Text.Json.JsonValueKind.Object => b.EnumerateObject().Count(),
+                    _ => 0,
+                }
+                : 0;
+        }
+        catch (System.Text.Json.JsonException) { return 0; }
+    }
 
     public Task DeleteTemplateAsync(long id, long userId) => ExecAsync(
         "UPDATE rpt.ReportTemplate SET IsDeleted = 1, UpdatedAt = SYSUTCDATETIME() WHERE Id = @id AND CreatedBy = @userId", new { id, userId });

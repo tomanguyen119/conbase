@@ -49,12 +49,14 @@ public sealed class ClaimDocumentRepository(IDbSession db) : RepositoryBase(db),
             ? """
               SELECT (SELECT COUNT(*) FROM acp.PaymentClaimAcceptance WHERE ClaimId = @claimId) AS Acceptances,
                      (SELECT COUNT(*) FROM fin.ArInvoice WHERE PaymentClaimId = @claimId AND Status = N'POSTED' AND IsDeleted = 0) AS Invoices,
-                     (SELECT STRING_AGG(InvoiceNo, N', ') FROM fin.ArInvoice WHERE PaymentClaimId = @claimId AND Status = N'POSTED' AND IsDeleted = 0) AS InvoiceNos
+                     STUFF((SELECT N', ' + InvoiceNo FROM fin.ArInvoice WHERE PaymentClaimId = @claimId AND Status = N'POSTED' AND IsDeleted = 0
+                            FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'') AS InvoiceNos
               """
             : """
               SELECT (SELECT COUNT(*) FROM acp.PaymentClaimAcceptance WHERE ClaimId = @claimId) AS Acceptances,
                      (SELECT COUNT(*) FROM fin.ApInvoice WHERE PaymentClaimId = @claimId AND Status = N'POSTED' AND IsDeleted = 0) AS Invoices,
-                     (SELECT STRING_AGG(InvoiceNo, N', ') FROM fin.ApInvoice WHERE PaymentClaimId = @claimId AND Status = N'POSTED' AND IsDeleted = 0) AS InvoiceNos
+                     STUFF((SELECT N', ' + InvoiceNo FROM fin.ApInvoice WHERE PaymentClaimId = @claimId AND Status = N'POSTED' AND IsDeleted = 0
+                            FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'') AS InvoiceNos
               """, new { claimId }))!;
 }
 
@@ -79,11 +81,14 @@ public sealed class ReconciliationRepository(IDbSession db) : RepositoryBase(db)
         var inv = direction == "REVENUE" ? "fin.ArInvoice" : "fin.ApInvoice";
         return (await QueryAsync<ReconClaim>($"""
             SELECT pc.Id AS ClaimId, pc.ClaimNo, pc.PeriodNo, pc.ClaimDate, pc.Status, pc.GrossAmount, pc.VatAmount, pc.NetAmount, pc.CertifiedAmount,
-                   (SELECT STRING_AGG(a.AcceptanceNo, N', ') FROM acp.PaymentClaimAcceptance x JOIN acp.Acceptance a ON a.Id = x.AcceptanceId WHERE x.ClaimId = pc.Id) AS AcceptanceNos,
-                   ISNULL(i.Cnt, 0) AS InvoiceCount, i.Nos AS InvoiceNos, ISNULL(i.Sub, 0) AS InvoiceSubtotal, ISNULL(i.Vat, 0) AS InvoiceVat,
+                   STUFF((SELECT N', ' + a.AcceptanceNo FROM acp.PaymentClaimAcceptance x JOIN acp.Acceptance a ON a.Id = x.AcceptanceId WHERE x.ClaimId = pc.Id
+                          FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'') AS AcceptanceNos,
+                   ISNULL(i.Cnt, 0) AS InvoiceCount,
+                   STUFF((SELECT N', ' + InvoiceNo FROM {inv} WHERE PaymentClaimId = pc.Id AND Status = N'POSTED' AND IsDeleted = 0
+                          FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'') AS InvoiceNos, ISNULL(i.Sub, 0) AS InvoiceSubtotal, ISNULL(i.Vat, 0) AS InvoiceVat,
                    COALESCE(py.Amount, rv.Amount) AS DebtAmount, COALESCE(py.PaidAmount, rv.ReceivedAmount) AS DebtSettled
             FROM acp.PaymentClaim pc
-            OUTER APPLY (SELECT COUNT(*) AS Cnt, STRING_AGG(InvoiceNo, N', ') AS Nos, SUM(SubtotalAmount) AS Sub, SUM(VatAmount) AS Vat
+            OUTER APPLY (SELECT COUNT(*) AS Cnt, SUM(SubtotalAmount) AS Sub, SUM(VatAmount) AS Vat
                          FROM {inv} WHERE PaymentClaimId = pc.Id AND Status = N'POSTED' AND IsDeleted = 0) i
             LEFT JOIN fin.Payable py ON py.PaymentClaimId = pc.Id AND py.IsDeleted = 0 AND py.Status <> N'CANCELLED'
             LEFT JOIN fin.Receivable rv ON rv.PaymentClaimId = pc.Id AND rv.IsDeleted = 0 AND rv.Status <> N'CANCELLED'

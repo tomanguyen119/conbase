@@ -18,10 +18,10 @@ BEGIN
 END
 GO
 UPDATE rpt.DataSource SET IsActive = 0 WHERE SourceCode = N'TIMESHEET';
-DROP VIEW IF EXISTS rpt.vw_TimeEntry;
+IF OBJECT_ID(N'rpt.vw_TimeEntry', N'V') IS NOT NULL DROP VIEW rpt.vw_TimeEntry;
 GO
-DROP TABLE IF EXISTS prj.TimeEntry;
-DROP TABLE IF EXISTS prj.Timesheet;
+IF OBJECT_ID(N'prj.TimeEntry', N'U') IS NOT NULL DROP TABLE prj.TimeEntry;
+IF OBJECT_ID(N'prj.Timesheet', N'U') IS NOT NULL DROP TABLE prj.Timesheet;
 GO
 DELETE s FROM wf.WorkflowStep s JOIN wf.WorkflowDefinition d ON d.Id = s.DefinitionId
 WHERE d.DocumentType = N'TIMESHEET' AND NOT EXISTS (SELECT 1 FROM wf.WorkflowInstance i WHERE i.DefinitionId = d.Id);

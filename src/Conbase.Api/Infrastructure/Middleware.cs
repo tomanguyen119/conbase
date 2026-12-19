@@ -28,6 +28,19 @@ public sealed class ErrorHandlingMiddleware(RequestDelegate next, ILogger<ErrorH
             logger.LogWarning(ex, "Constraint violation");
             await WriteAsync(ctx, 422, new ApiError("CONSTRAINT_VIOLATION", "Dữ liệu vi phạm ràng buộc nghiệp vụ hoặc tham chiếu."));
         }
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number == 1205)
+        {
+            // deadlock victim: SQL Server rolled back the transaction (or statement) it was running. If the request had already committed
+            // its work (the deadlock hit a later read), the work is saved and sending it again would repeat it: say so and do not invite a retry.
+            var saved = ctx.RequestServices.GetService<Conbase.Infrastructure.Data.DbSession>()?.CommittedTransactions > 0;
+            logger.LogWarning("Deadlock victim {TraceId} {Method} {Path} afterCommit={Saved}", ctx.TraceIdentifier, ctx.Request.Method, ctx.Request.Path, saved);
+            if (saved)
+                await WriteAsync(ctx, 503, new ApiError("DB_DEADLOCK_AFTER_SAVE",
+                    "Thao tác đã được lưu nhưng việc tải lại kết quả bị gián đoạn do nhiều thao tác chạy cùng lúc. Vui lòng tải lại trang để xem dữ liệu mới nhất."));
+            else
+                await WriteAsync(ctx, 503, new ApiError("DB_DEADLOCK",
+                    "Hệ thống đang xử lý nhiều thao tác cùng lúc nên thao tác này đã bị hủy, chưa được lưu. Vui lòng thử lại."), retryAfterSeconds: 1);
+        }
         catch (BadHttpRequestException ex)
         {
             await WriteAsync(ctx, ex.StatusCode, new ApiError("BAD_REQUEST", "Yêu cầu không hợp lệ."));
@@ -43,11 +56,12 @@ public sealed class ErrorHandlingMiddleware(RequestDelegate next, ILogger<ErrorH
         }
     }
 
-    public static async Task WriteAsync(HttpContext ctx, int status, ApiError error)
+    public static async Task WriteAsync(HttpContext ctx, int status, ApiError error, int? retryAfterSeconds = null)
     {
         if (ctx.Response.HasStarted) return;
         ctx.Response.Clear();
         ctx.Response.StatusCode = status;
+        if (retryAfterSeconds is { } s) ctx.Response.Headers.RetryAfter = s.ToString(System.Globalization.CultureInfo.InvariantCulture);
         await ctx.Response.WriteAsJsonAsync(new ApiResponse<object>(false, null, error, ctx.TraceIdentifier));
     }
 }

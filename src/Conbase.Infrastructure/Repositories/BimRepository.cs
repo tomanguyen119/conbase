@@ -14,9 +14,9 @@ namespace Conbase.Infrastructure.Repositories;
 public sealed class BimRepository(IDbSession db) : RepositoryBase(db), IBimRepository
 {
     private static DateOnly? D(DateTime? d) => d is { } x ? DateOnly.FromDateTime(x) : null;
-    private static string Json(IEnumerable<string> values) => JsonSerializer.Serialize(values);
-    private static string JsonIds(IEnumerable<long> values) => JsonSerializer.Serialize(values);
-    private const string GuidList = "(SELECT CAST(j.value AS varchar(22)) COLLATE Latin1_General_100_BIN2 FROM OPENJSON(@guids) j)";
+    private static SqlCompat.ListParameter Json(IEnumerable<string> values) => SqlCompat.ToJson(values);
+    private static SqlCompat.ListParameter JsonIds(IEnumerable<long> values) => SqlCompat.ToJson(values);
+    private static string GuidList => $"(SELECT CAST(j.value AS varchar(22)) COLLATE Latin1_General_100_BIN2 FROM {SqlCompat.OpenJson("@guids")} j)";
 
     // ================================================================ models & versions
     private static readonly string ModelSelect = $"""
@@ -556,14 +556,14 @@ public sealed class BimRepository(IDbSession db) : RepositoryBase(db), IBimRepos
 
     // ================================================================ cost (5D)
     public async Task<IReadOnlyList<BoqLineRow>> BoqLinesAsync(long tenantId, long companyId, long projectId, IReadOnlyCollection<long>? onlyIds = null) =>
-        (await QueryAsync<BoqLineRow>("""
+        (await QueryAsync<BoqLineRow>($"""
             SELECT i.Id, i.BoqId, b.BoqNo, i.ItemNo, i.Description, u.UomCode, i.Quantity, i.Amount, i.WbsItemId, i.CostCodeId
             FROM est.BoqItem i JOIN est.Boq b ON b.Id = i.BoqId LEFT JOIN mat.Uom u ON u.Id = i.UomId
             WHERE b.TenantId = @tenantId AND b.CompanyId = @companyId AND b.ProjectId = @projectId AND b.IsDeleted = 0 AND i.ItemType <> N'SECTION'
               AND ((@ids IS NULL AND b.Status IN (N'APPROVED', N'LOCKED'))
-                   OR (@ids IS NOT NULL AND i.Id IN (SELECT CAST(j.value AS bigint) FROM OPENJSON(@ids) j)))
+                   OR (@ids IS NOT NULL AND i.Id IN (SELECT CAST(j.value AS bigint) FROM {SqlCompat.OpenJson("@ids")} j)))
             ORDER BY b.Id, i.SortOrder, i.Id
-            """, new { tenantId, companyId, projectId, ids = onlyIds is null ? null : JsonIds(onlyIds) })).ToList();
+            """, new { tenantId, companyId, projectId, ids = onlyIds is null ? SqlCompat.NullList : JsonIds(onlyIds) })).ToList();
 
     public async Task<IReadOnlyList<BudgetLineRow>> BudgetLinesAsync(long tenantId, long projectId) => (await QueryAsync<BudgetLineRow>("""
         SELECT l.Id, l.CostCodeId, l.WbsItemId, l.Amount FROM fin.BudgetLine l JOIN fin.Budget b ON b.Id = l.BudgetId
@@ -579,7 +579,7 @@ public sealed class BimRepository(IDbSession db) : RepositoryBase(db), IBimRepos
 
     public async Task<IReadOnlyList<(long Id, string Code, string Name)>> CostCodesAsync(long tenantId, IReadOnlyCollection<long> ids) =>
         ids.Count == 0 ? [] : (await QueryAsync<(long, string, string)>(
-            "SELECT Id, CostCode, CostName FROM est.CostCode WHERE TenantId = @tenantId AND Id IN (SELECT CAST(j.value AS bigint) FROM OPENJSON(@ids) j)",
+            $"SELECT Id, CostCode, CostName FROM est.CostCode WHERE TenantId = @tenantId AND Id IN (SELECT CAST(j.value AS bigint) FROM {SqlCompat.OpenJson("@ids")} j)",
             new { tenantId, ids = JsonIds(ids) })).ToList();
 }
 

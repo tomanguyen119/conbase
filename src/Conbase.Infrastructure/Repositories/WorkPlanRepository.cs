@@ -93,14 +93,14 @@ public sealed class WorkPlanRepository(IDbSession db) : RepositoryBase(db), IWor
         UNION SELECT p.ProjectManagerUserId FROM prj.Project p WHERE p.Id = @projectId AND p.ProjectManagerUserId IS NOT NULL
         """, new { projectId });
 
-    public Task<IReadOnlyList<WorkloadPersonRow>> PeopleAsync(long tenantId, IReadOnlyCollection<long> userIds, long? departmentId) => Q<WorkloadPersonRow>("""
+    public Task<IReadOnlyList<WorkloadPersonRow>> PeopleAsync(long tenantId, IReadOnlyCollection<long> userIds, long? departmentId) => Q<WorkloadPersonRow>($"""
         SELECT u.Id AS UserId, u.FullName, h.EmployeeCode, d.DepartmentName, h.JobTitle, h.Status AS HrStatus, h.TerminationDate
         FROM core.AppUser u
         LEFT JOIN core.HrEmployee h ON h.TenantId = u.TenantId AND h.UserId = u.Id
         LEFT JOIN core.Department d ON d.Id = u.DepartmentId AND d.IsDeleted = 0
-        WHERE u.TenantId = @tenantId AND u.Id IN (SELECT CAST(value AS bigint) FROM STRING_SPLIT(@ids, N','))
+        WHERE u.TenantId = @tenantId AND u.Id IN (SELECT CAST(value AS bigint) FROM {SqlCompat.SplitCsv("@ids")} s)
           AND (@departmentId IS NULL OR u.DepartmentId = @departmentId)
-        """, new { tenantId, ids = string.Join(',', userIds), departmentId });
+        """, new { tenantId, ids = SqlCompat.Csv(string.Join(',', userIds)), departmentId });
 
     public Task<IReadOnlyList<LoggedRow>> LoggedAsync(long tenantId, long companyId, IReadOnlyCollection<long> userIds, DateOnly from, DateOnly to, long? projectId,
         ProjectScope scope, long userId) => Q<LoggedRow>($"""
@@ -109,11 +109,11 @@ public sealed class WorkPlanRepository(IDbSession db) : RepositoryBase(db), IWor
         JOIN prj.Timesheet s ON s.Id = e.TimesheetId
         JOIN prj.Project p ON p.Id = e.ProjectId
         WHERE e.TenantId = @tenantId AND s.CompanyId = @companyId AND e.WorkDate BETWEEN @from AND @to
-          AND e.UserId IN (SELECT CAST(value AS bigint) FROM STRING_SPLIT(@ids, N','))
+          AND e.UserId IN (SELECT CAST(value AS bigint) FROM {SqlCompat.SplitCsv("@ids")} s)
           AND (@projectId IS NULL OR e.ProjectId = @projectId)
           AND {ScopeSql.ProjectPredicate}
         GROUP BY e.UserId, e.WorkDate
-        """, ScopeSql.Params(scope, userId, new { tenantId, companyId, from, to, projectId, ids = string.Join(',', userIds) }));
+        """, ScopeSql.Params(scope, userId, new { tenantId, companyId, from, to, projectId, ids = SqlCompat.Csv(string.Join(',', userIds)) }));
 
     public async Task<bool> HrLinkedAsync(long tenantId) =>
         await ScalarAsync<int>("SELECT CASE WHEN EXISTS (SELECT 1 FROM core.HrEmployee WHERE TenantId = @tenantId AND UserId IS NOT NULL) THEN 1 ELSE 0 END",

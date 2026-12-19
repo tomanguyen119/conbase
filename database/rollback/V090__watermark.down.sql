@@ -18,9 +18,9 @@ BEGIN
     THROW 50090, @msg, 1;
 END
 GO
-DROP TABLE IF EXISTS sec.WatermarkRule;
-DROP TABLE IF EXISTS sec.WatermarkTemplate;
-DROP TABLE IF EXISTS sec.WatermarkPolicyVersion;
-DROP TABLE IF EXISTS sec.WatermarkPolicy;
-DROP TABLE IF EXISTS sec.WatermarkAsset;
+IF OBJECT_ID(N'sec.WatermarkRule', N'U') IS NOT NULL DROP TABLE sec.WatermarkRule;
+IF OBJECT_ID(N'sec.WatermarkTemplate', N'U') IS NOT NULL DROP TABLE sec.WatermarkTemplate;
+IF OBJECT_ID(N'sec.WatermarkPolicyVersion', N'U') IS NOT NULL DROP TABLE sec.WatermarkPolicyVersion;
+IF OBJECT_ID(N'sec.WatermarkPolicy', N'U') IS NOT NULL DROP TABLE sec.WatermarkPolicy;
+IF OBJECT_ID(N'sec.WatermarkAsset', N'U') IS NOT NULL DROP TABLE sec.WatermarkAsset;
 GO

@@ -28,10 +28,12 @@ public class ReportSqlTests
         Assert.Contains("FROM [rpt].[vw_Project]", sql);
         Assert.Contains("[TenantId] = @tenantId", sql);
         Assert.Contains("[CompanyId] = @companyId", sql);
-        Assert.Contains("STRING_SPLIT(@projectIds", sql);
+        // SQL Server 2016+: STRING_SPLIT; SQL Server 2014 (SqlCompat.Legacy, process-wide): the same list as an xml parameter
+        Assert.Contains(Conbase.Infrastructure.Data.SqlCompat.Legacy ? "@projectIds.nodes(" : "STRING_SPLIT(@projectIds", sql);
         Assert.Contains("GROUP BY", sql);
         Assert.DoesNotContain("50%", sql);
-        Assert.Equal("3,4", p.Get<string>("projectIds"));
+        var ids = p.Get<object>("projectIds").ToString();
+        Assert.Equal(Conbase.Infrastructure.Data.SqlCompat.Legacy ? "<a><i _k=\"0\">3</i><i _k=\"1\">4</i></a>" : "3,4", ids);
         Assert.Equal(1001, p.Get<int>("top"));
         Assert.Contains(p.ParameterNames, n => n.StartsWith('f'));
         Assert.Contains("%50[%][_]x%", p.ParameterNames.Select(n => p.Get<object>(n)?.ToString()));

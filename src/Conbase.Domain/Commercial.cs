@@ -40,11 +40,16 @@ public static partial class MaterialKey
         return NonAlnum().Replace(sb.ToString().Normalize(NormalizationForm.FormC), " ").Trim();
     }
 
-    /// <summary>Identity of a material: name + specification + brand + base unit. Max 450 chars (unique index).</summary>
+    /// <summary>
+    /// Longest key: the unique index (TenantId 8 bytes + key in nvarchar) must stay within 900 bytes, the SQL Server 2014 index-key limit (V101).
+    /// </summary>
+    public const int MaxLength = 446;
+
+    /// <summary>Identity of a material: name + specification + brand + base unit. Max <see cref="MaxLength"/> chars (unique index).</summary>
     public static string Build(string name, string? specification, long? brandId, long baseUomId)
     {
         var key = $"{Normalize(name)}|{Normalize(specification)}|{brandId?.ToString(CultureInfo.InvariantCulture) ?? "-"}|{baseUomId.ToString(CultureInfo.InvariantCulture)}";
-        return key.Length <= 450 ? key : key[..450];
+        return key.Length <= MaxLength ? key : key[..MaxLength];
     }
 }
 

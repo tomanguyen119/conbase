@@ -27,10 +27,10 @@ public sealed class AnalysisRepository(IDbSession db) : RepositoryBase(db), IAna
             """, new { itemId })).ToList();
 
     public async Task<IReadOnlyList<ResourceRef>> ResourcesAsync(long tenantId, IReadOnlyCollection<long> ids) =>
-        ids.Count == 0 ? [] : (await QueryAsync<ResourceRef>("""
+        ids.Count == 0 ? [] : (await QueryAsync<ResourceRef>($"""
             SELECT r.Id, r.ResourceCode, r.ResourceName, r.ResourceType, r.UomText FROM est.Resource r
-            WHERE r.TenantId = @tenantId AND r.Id IN (SELECT CAST(value AS bigint) FROM OPENJSON(@ids))
-            """, new { tenantId, ids = JsonSerializer.Serialize(ids.Distinct()) })).ToList();
+            WHERE r.TenantId = @tenantId AND r.Id IN (SELECT CAST(j.value AS bigint) FROM {SqlCompat.OpenJson("@ids")} j)
+            """, new { tenantId, ids = SqlCompat.ToJson(ids.Distinct()) })).ToList();
 
     public async Task<IReadOnlyList<BoqPriceSourceDto>> PriceSourcesAsync(long boqId) =>
         (await QueryAsync<BoqPriceSourceDto>("""
@@ -44,42 +44,40 @@ public sealed class AnalysisRepository(IDbSession db) : RepositoryBase(db), IAna
     {
         await ExecAsync("DELETE FROM est.BoqPriceSource WHERE BoqId = @boqId", new { boqId });
         if (priceSetIds.Count == 0) return;
-        await ExecAsync("""
+        await ExecAsync($"""
             INSERT est.BoqPriceSource (TenantId, BoqId, PriceSetId, Priority, CreatedBy)
-            SELECT @tenantId, @boqId, CAST(j.value AS bigint), CAST(j.[key] AS int) + 1, @userId FROM OPENJSON(@ids) j
+            SELECT @tenantId, @boqId, CAST(j.value AS bigint), CAST(j.[key] AS int) + 1, @userId FROM {SqlCompat.OpenJson("@ids")} j
             OPTION (LOOP JOIN) -- khóa ngoại kiểm tra bằng seek, không quét est.Boq của BOQ khác đang bị khóa (V100)
-            """, new { tenantId, boqId, userId, ids = JsonSerializer.Serialize(priceSetIds) });
+            """, new { tenantId, boqId, userId, ids = SqlCompat.ToJson(priceSetIds) });
     }
 
     public async Task<IReadOnlyList<ResolvedPrice>> ResolvePricesAsync(IReadOnlyCollection<long> resourceIds, IReadOnlyList<long> priceSetIds)
     {
         if (resourceIds.Count == 0 || priceSetIds.Count == 0) return [];
-        return (await QueryAsync<ResolvedPrice>("""
-            WITH sets AS (SELECT CAST(value AS bigint) AS PriceSetId, CAST([key] AS int) AS Priority FROM OPENJSON(@sets)),
+        return (await QueryAsync<ResolvedPrice>($"""
+            WITH sets AS (SELECT CAST(j.value AS bigint) AS PriceSetId, CAST(j.[key] AS int) AS Priority FROM {SqlCompat.OpenJson("@sets")} j),
             hits AS (
                 SELECT rp.ResourceId, rp.PriceSetId, s.SetCode, rp.UnitPrice, ROW_NUMBER() OVER (PARTITION BY rp.ResourceId ORDER BY st.Priority) AS rn
                 FROM est.ResourcePrice rp JOIN sets st ON st.PriceSetId = rp.PriceSetId JOIN est.PriceSet s ON s.Id = rp.PriceSetId
-                WHERE rp.ResourceId IN (SELECT CAST(value AS bigint) FROM OPENJSON(@resources)))
+                WHERE rp.ResourceId IN (SELECT CAST(r.value AS bigint) FROM {SqlCompat.OpenJson("@resources")} r))
             SELECT ResourceId, PriceSetId, SetCode, UnitPrice FROM hits WHERE rn = 1
-            """, new { sets = JsonSerializer.Serialize(priceSetIds), resources = JsonSerializer.Serialize(resourceIds.Distinct()) })).ToList();
+            """, new { sets = SqlCompat.ToJson(priceSetIds), resources = SqlCompat.ToJson(resourceIds.Distinct()) })).ToList();
     }
+
+    private const string ComponentPayloadColumns =
+        "ResourceId bigint '$.ResourceId', ComponentType nvarchar(20) '$.ComponentType', ResourceCode nvarchar(50) '$.ResourceCode', ResourceName nvarchar(500) '$.ResourceName', UomText nvarchar(50) '$.UomText', NormConsumption decimal(19,6) '$.NormConsumption', Consumption decimal(19,6) '$.Consumption', UnitPrice decimal(19,4) '$.UnitPrice', PriceMode nvarchar(10) '$.PriceMode', PriceSetId bigint '$.PriceSetId', PriceSetCode nvarchar(50) '$.PriceSetCode', ManualReason nvarchar(500) '$.ManualReason', AdjustReason nvarchar(500) '$.AdjustReason', SortOrder int '$.SortOrder'";
 
     public async Task ReplaceComponentsAsync(long tenantId, long itemId, IReadOnlyList<AnalysisComponentWrite> components, long userId)
     {
         await ExecAsync("DELETE FROM est.BoqItemResource WHERE BoqItemId = @itemId", new { itemId });
         if (components.Count == 0) return;
-        await ExecAsync("""
+        await ExecAsync($"""
             INSERT est.BoqItemResource (TenantId, BoqItemId, ResourceId, ComponentType, ResourceCode, ResourceName, UomText, NormConsumption, Consumption, UnitPrice,
                 PriceMode, PriceSetId, PriceSetCode, ManualReason, AdjustReason, SortOrder, CreatedBy)
             SELECT @tenantId, @itemId, j.ResourceId, j.ComponentType, j.ResourceCode, j.ResourceName, j.UomText, j.NormConsumption, j.Consumption, j.UnitPrice,
                 j.PriceMode, j.PriceSetId, j.PriceSetCode, j.ManualReason, j.AdjustReason, j.SortOrder, @userId
-            FROM OPENJSON(@payload) WITH (
-                ResourceId bigint '$.ResourceId', ComponentType nvarchar(20) '$.ComponentType', ResourceCode nvarchar(50) '$.ResourceCode',
-                ResourceName nvarchar(500) '$.ResourceName', UomText nvarchar(50) '$.UomText', NormConsumption decimal(19,6) '$.NormConsumption',
-                Consumption decimal(19,6) '$.Consumption', UnitPrice decimal(19,4) '$.UnitPrice', PriceMode nvarchar(10) '$.PriceMode',
-                PriceSetId bigint '$.PriceSetId', PriceSetCode nvarchar(50) '$.PriceSetCode', ManualReason nvarchar(500) '$.ManualReason',
-                AdjustReason nvarchar(500) '$.AdjustReason', SortOrder int '$.SortOrder') j
-            """, new { tenantId, itemId, userId, payload = JsonSerializer.Serialize(components) });
+            FROM {SqlCompat.OpenJson("@payload", ComponentPayloadColumns)} j
+            """, new { tenantId, itemId, userId, payload = SqlCompat.ToJson(components) });
     }
 
     public Task SetItemAnalysisAsync(long itemId, string priceSource, long? normId, UnitCost? cost, decimal coefMaterial, decimal coefLabor,
@@ -104,12 +102,14 @@ public sealed class AnalysisRepository(IDbSession db) : RepositoryBase(db), IAna
             WHERE i.BoqId = @boqId AND i.PriceSource = N'ANALYSIS' ORDER BY r.BoqItemId, r.SortOrder, r.Id
             """, new { boqId })).ToList();
 
+    private const string PricePayloadColumns =
+        "Id bigint '$.Id', UnitPrice decimal(19,4) '$.UnitPrice', PriceSetId bigint '$.PriceSetId', PriceSetCode nvarchar(50) '$.PriceSetCode'";
+
     public Task UpdateComponentPricesAsync(IReadOnlyList<ComponentPriceWrite> rows, long userId) =>
-        ExecAsync("""
+        ExecAsync($"""
             UPDATE r SET UnitPrice = j.UnitPrice, PriceSetId = j.PriceSetId, PriceSetCode = j.PriceSetCode, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
             FROM est.BoqItemResource r
-            JOIN OPENJSON(@payload) WITH (Id bigint '$.Id', UnitPrice decimal(19,4) '$.UnitPrice', PriceSetId bigint '$.PriceSetId',
-                PriceSetCode nvarchar(50) '$.PriceSetCode') j ON j.Id = r.Id
+            JOIN {SqlCompat.OpenJson("@payload", PricePayloadColumns)} j ON j.Id = r.Id
             WHERE r.PriceMode = N'PRICESET'
-            """, new { userId, payload = JsonSerializer.Serialize(rows) });
+            """, new { userId, payload = SqlCompat.ToJson(rows) });
 }

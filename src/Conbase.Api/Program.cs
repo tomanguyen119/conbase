@@ -189,6 +189,9 @@ if (dbOptions.AutoMigrate || migrateOnly)
     app.Logger.LogInformation("Database migrations applied: {Count}", applied);
     if (migrateOnly) return;
 }
+// SQL Server 2014 support: choose the statements once, before any request (SqlCompat)
+SqlCompat.Configure(await SqlCompat.DetectAsync(dbOptions.ConnectionString, dbOptions.SqlCompatibility));
+if (SqlCompat.Legacy) app.Logger.LogWarning("SQL Server 2014 compatibility mode: JSON lists are sent as XML (SqlCompat). SQL Server 2014 no longer receives security updates.");
 // key rotation step: re-encrypt stored secrets with the current Security:SecretKey, then exit
 if (args.Contains("--rotate-secrets", StringComparer.OrdinalIgnoreCase))
 {

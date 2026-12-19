@@ -72,6 +72,8 @@ public sealed class ConbaseFactory : WebApplicationFactory<Program>, IAsyncLifet
             ["Security:WebAuthn:RpId"] = "conbase.test",
             ["Security:WebAuthn:Origins:0"] = "https://conbase.test",
         };
+        // CONBASE_TEST_SQLCOMPAT=legacy runs the SQL Server 2014 statements on any server (docs/13-deployment-guide.md, "SQL Server 2014")
+        if (Environment.GetEnvironmentVariable("CONBASE_TEST_SQLCOMPAT") is { Length: > 0 } compat) settings["Database:SqlCompatibility"] = compat;
         foreach (var (key, value) in settings) builder.UseSetting(key, value);
         // the AI provider is never called for real in tests
         builder.ConfigureTestServices(s =>

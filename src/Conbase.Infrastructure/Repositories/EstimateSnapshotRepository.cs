@@ -29,38 +29,36 @@ public sealed class EstimateSnapshotRepository(IDbSession db) : RepositoryBase(d
             WHERE bi.BoqId = @boqId AND bi.ItemType <> N'SECTION' AND bi.PriceSource = N'ANALYSIS'
             """, new { boqId })).ToList();
 
+    private const string LineColumns = "BoqItemId bigint, CostElement nvarchar(30), MaterialId bigint, CostCodeId bigint, Description nvarchar(1000), UomId bigint, NormQuantity decimal(19,6), Quantity decimal(19,6), UnitCost decimal(19,4), ItemNo nvarchar(50), UomText nvarchar(50), SortOrder int, SectionItemId bigint, SectionNo nvarchar(50), SectionName nvarchar(1000), PriceSource nvarchar(10)";
+
+    private const string ResourceColumns = "BoqItemId bigint, ItemNo nvarchar(50), ItemDescription nvarchar(1000), SectionItemId bigint, SectionNo nvarchar(50), SectionName nvarchar(1000), ResourceId bigint, ComponentType nvarchar(20), ResourceType nvarchar(20), ResourceCode nvarchar(50), ResourceName nvarchar(500), UomText nvarchar(50), UomId bigint, MaterialId bigint, ItemQuantity decimal(19,6), Consumption decimal(19,6), Quantity decimal(28,6), UnitPrice decimal(19,4), Amount decimal(19,4), Coefficient decimal(9,4), PriceMode nvarchar(10), PriceSetCode nvarchar(50), FuelResourceId bigint, FuelCode nvarchar(50), FuelName nvarchar(500), FuelUomText nvarchar(50), FuelPerShift decimal(19,6), SortOrder int";
+
     public async Task InsertAsync(long tenantId, long estimateId, IReadOnlyList<SnapshotLine> lines, IReadOnlyList<SnapshotResource> resources, long userId)
     {
         // in chunks: a 20 000-line BOQ stays well inside one statement's limits
         foreach (var chunk in lines.Chunk(2000))
-            await ExecAsync("""
+            await ExecAsync($"""
                 INSERT est.EstimateLine (TenantId, EstimateId, BoqItemId, CostElement, MaterialId, CostCodeId, Description, UomId, NormQuantity, Quantity, UnitCost,
                     ItemNo, UomText, SortOrder, SectionItemId, SectionNo, SectionName, PriceSource, CreatedBy)
                 SELECT @tenantId, @estimateId, j.BoqItemId, j.CostElement, j.MaterialId, j.CostCodeId, j.Description, j.UomId, j.NormQuantity, j.Quantity, j.UnitCost,
                     j.ItemNo, j.UomText, j.SortOrder, j.SectionItemId, j.SectionNo, j.SectionName, j.PriceSource, @userId
-                FROM OPENJSON(@payload) WITH (BoqItemId bigint, CostElement nvarchar(30), MaterialId bigint, CostCodeId bigint, Description nvarchar(1000),
-                    UomId bigint, NormQuantity decimal(19,6), Quantity decimal(19,6), UnitCost decimal(19,4), ItemNo nvarchar(50), UomText nvarchar(50),
-                    SortOrder int, SectionItemId bigint, SectionNo nvarchar(50), SectionName nvarchar(1000), PriceSource nvarchar(10)) j
-                """, new { tenantId, estimateId, userId, payload = JsonSerializer.Serialize(chunk) });
+                FROM {SqlCompat.OpenJson("@payload", LineColumns)} j
+                """, new { tenantId, estimateId, userId, payload = SqlCompat.ToJson(chunk) });
         foreach (var chunk in resources.Chunk(2000))
-            await ExecAsync("""
+            await ExecAsync($"""
                 INSERT est.EstimateResource (TenantId, EstimateId, BoqItemId, ItemNo, ItemDescription, SectionItemId, SectionNo, SectionName, ResourceId, ComponentType,
                     ResourceType, ResourceCode, ResourceName, UomText, UomId, MaterialId, ItemQuantity, Consumption, Quantity, UnitPrice, Amount, Coefficient,
                     PriceMode, PriceSetCode, FuelResourceId, FuelCode, FuelName, FuelUomText, FuelPerShift, SortOrder)
                 SELECT @tenantId, @estimateId, j.BoqItemId, j.ItemNo, j.ItemDescription, j.SectionItemId, j.SectionNo, j.SectionName, j.ResourceId, j.ComponentType,
                     j.ResourceType, j.ResourceCode, j.ResourceName, j.UomText, j.UomId, j.MaterialId, j.ItemQuantity, j.Consumption, j.Quantity, j.UnitPrice,
                     j.Amount, j.Coefficient, j.PriceMode, j.PriceSetCode, j.FuelResourceId, j.FuelCode, j.FuelName, j.FuelUomText, j.FuelPerShift, j.SortOrder
-                FROM OPENJSON(@payload) WITH (BoqItemId bigint, ItemNo nvarchar(50), ItemDescription nvarchar(1000), SectionItemId bigint, SectionNo nvarchar(50),
-                    SectionName nvarchar(1000), ResourceId bigint, ComponentType nvarchar(20), ResourceType nvarchar(20), ResourceCode nvarchar(50),
-                    ResourceName nvarchar(500), UomText nvarchar(50), UomId bigint, MaterialId bigint, ItemQuantity decimal(19,6), Consumption decimal(19,6),
-                    Quantity decimal(28,6), UnitPrice decimal(19,4), Amount decimal(19,4), Coefficient decimal(9,4), PriceMode nvarchar(10),
-                    PriceSetCode nvarchar(50), FuelResourceId bigint, FuelCode nvarchar(50), FuelName nvarchar(500), FuelUomText nvarchar(50),
-                    FuelPerShift decimal(19,6), SortOrder int) j
-                """, new { tenantId, estimateId, payload = JsonSerializer.Serialize(chunk) });
+                FROM {SqlCompat.OpenJson("@payload", ResourceColumns)} j
+                """, new { tenantId, estimateId, payload = SqlCompat.ToJson(chunk) });
     }
 
     /// <summary>One definition of the snapshot fingerprint, used when the estimate is made and before every export.</summary>
     public async Task<string> ComputeHashAsync(long estimateId) =>
+        SqlCompat.Legacy ? Convert.ToHexString(await RowsSha256Async(new { estimateId }, LegacyHashQueries)).ToLowerInvariant() :
         (await ScalarAsync<string>("""
             SELECT LOWER(CONVERT(char(64), HASHBYTES('SHA2_256', CONCAT(
                 (SELECT e.EstimateNo, e.VersionNo, e.BoqId, e.DirectCost, e.TotalAmount, e.CalcTemplateId, e.InputHash FROM est.Estimate e WHERE e.Id = @estimateId
@@ -74,6 +72,23 @@ public sealed class EstimateSnapshotRepository(IDbSession db) : RepositoryBase(d
                 (SELECT c.SortOrder, c.LineCode, c.LineName, c.Formula, c.RatePct, c.Amount, c.IsVisible
                  FROM est.EstimateCostLine c WHERE c.EstimateId = @estimateId ORDER BY c.SortOrder, c.Id FOR JSON PATH))), 2))
             """, new { estimateId }))!;
+
+    /// <summary>SQL Server 2014 (no FOR JSON, HASHBYTES capped at 8000 bytes): the same four row sets, hashed in C#.</summary>
+    private static readonly string[] LegacyHashQueries =
+    [
+        "SELECT e.EstimateNo, e.VersionNo, e.BoqId, e.DirectCost, e.TotalAmount, e.CalcTemplateId, e.InputHash FROM est.Estimate e WHERE e.Id = @estimateId",
+        """
+        SELECT l.BoqItemId, l.CostElement, l.ItemNo, l.Description, l.UomText, l.NormQuantity, l.Quantity, l.UnitCost, l.Amount, l.CostCodeId,
+               l.MaterialId, l.SectionItemId, l.SortOrder, l.PriceSource
+        FROM est.EstimateLine l WHERE l.EstimateId = @estimateId ORDER BY l.Id
+        """,
+        """
+        SELECT r.BoqItemId, r.ResourceId, r.ResourceType, r.ResourceCode, r.ResourceName, r.UomText, r.ItemQuantity, r.Consumption, r.Quantity,
+               r.UnitPrice, r.Amount, r.Coefficient, r.FuelCode, r.FuelPerShift
+        FROM est.EstimateResource r WHERE r.EstimateId = @estimateId ORDER BY r.Id
+        """,
+        "SELECT c.SortOrder, c.LineCode, c.LineName, c.Formula, c.RatePct, c.Amount, c.IsVisible FROM est.EstimateCostLine c WHERE c.EstimateId = @estimateId ORDER BY c.SortOrder, c.Id",
+    ];
 
     public Task SetHashAsync(long estimateId, string hash) =>
         ExecAsync("UPDATE est.Estimate SET SnapshotHash = @hash WHERE Id = @estimateId", new { estimateId, hash });

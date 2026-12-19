@@ -20,18 +20,18 @@ END
 GO
 UPDATE rpt.DataSource SET IsActive = 0 WHERE SourceCode = N'TASK';
 GO
-DROP VIEW IF EXISTS rpt.vw_ProjectTask;
+IF OBJECT_ID(N'rpt.vw_ProjectTask', N'V') IS NOT NULL DROP VIEW rpt.vw_ProjectTask;
 GO
 IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_core_Notification_DedupKey' AND object_id = OBJECT_ID(N'core.Notification'))
     DROP INDEX UX_core_Notification_DedupKey ON core.Notification;
 IF COL_LENGTH(N'core.Notification', N'DedupKey') IS NOT NULL ALTER TABLE core.Notification DROP COLUMN DedupKey;
 GO
-DROP TABLE IF EXISTS prj.TaskComment;
-DROP TABLE IF EXISTS prj.TaskChecklistItem;
-DROP TABLE IF EXISTS prj.TaskMember;
-DROP TABLE IF EXISTS prj.TaskStatusHistory;
-DROP TABLE IF EXISTS prj.TaskTransition;
-DROP TABLE IF EXISTS prj.TaskStatus;
+IF OBJECT_ID(N'prj.TaskComment', N'U') IS NOT NULL DROP TABLE prj.TaskComment;
+IF OBJECT_ID(N'prj.TaskChecklistItem', N'U') IS NOT NULL DROP TABLE prj.TaskChecklistItem;
+IF OBJECT_ID(N'prj.TaskMember', N'U') IS NOT NULL DROP TABLE prj.TaskMember;
+IF OBJECT_ID(N'prj.TaskStatusHistory', N'U') IS NOT NULL DROP TABLE prj.TaskStatusHistory;
+IF OBJECT_ID(N'prj.TaskTransition', N'U') IS NOT NULL DROP TABLE prj.TaskTransition;
+IF OBJECT_ID(N'prj.TaskStatus', N'U') IS NOT NULL DROP TABLE prj.TaskStatus;
 GO
 IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_prj_ProjectTask_ParentTaskId' AND object_id = OBJECT_ID(N'prj.ProjectTask')) DROP INDEX IX_prj_ProjectTask_ParentTaskId ON prj.ProjectTask;
 IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_prj_ProjectTask_ProjectId' AND object_id = OBJECT_ID(N'prj.ProjectTask')) DROP INDEX IX_prj_ProjectTask_ProjectId ON prj.ProjectTask;

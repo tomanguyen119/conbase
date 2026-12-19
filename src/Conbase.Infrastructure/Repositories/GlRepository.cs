@@ -602,8 +602,9 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
         var items = await QueryAsync<GlEntryListItem>($"""
             SELECT e.Id, e.EntryNo, e.EntryDate, e.Kind, e.SourceType, e.SourceId, e.SourceNo, e.Description, e.TotalAmount,
                    CAST(CASE WHEN EXISTS (SELECT 1 FROM gl.JournalEntry r WHERE r.ReversesId = e.Id) THEN 1 ELSE 0 END AS bit) AS Reversed,
-                   (SELECT STRING_AGG(z.Txt, N'; ') FROM (SELECT TOP 6 CASE WHEN l.Debit > 0 THEN N'Nợ ' ELSE N'Có ' END + a.Code AS Txt
-                        FROM gl.JournalLine l JOIN gl.Account a ON a.Id = l.AccountId WHERE l.EntryId = e.Id ORDER BY l.[LineNo]) z) AS Accounts
+                   STUFF((SELECT N'; ' + z.Txt FROM (SELECT TOP 6 l.[LineNo], CASE WHEN l.Debit > 0 THEN N'Nợ ' ELSE N'Có ' END + a.Code AS Txt
+                        FROM gl.JournalLine l JOIN gl.Account a ON a.Id = l.AccountId WHERE l.EntryId = e.Id ORDER BY l.[LineNo]) z ORDER BY z.[LineNo]
+                        FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'') AS Accounts
             FROM gl.JournalEntry e WHERE {where} ORDER BY {order} OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
             """, p);
         return new PagedResult<GlEntryListItem>(items.ToList(), q.Page, q.PageSize, total);
@@ -662,8 +663,9 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
             """, p);
         var rows = (await QueryAsync<GlLedgerRow>($"""
             SELECT TOP (@max) e.Id AS EntryId, e.EntryNo, e.EntryDate, e.SourceNo, ISNULL(l.Description, e.Description) AS Description,
-                   (SELECT STRING_AGG(z.Code, N', ') FROM (SELECT DISTINCT oa.Code FROM gl.JournalLine o JOIN gl.Account oa ON oa.Id = o.AccountId
-                        WHERE o.EntryId = e.Id AND o.Id <> l.Id AND ((l.Debit > 0 AND o.Credit > 0) OR (l.Credit > 0 AND o.Debit > 0))) z) AS ContraAccounts,
+                   STUFF((SELECT N', ' + z.Code FROM (SELECT DISTINCT oa.Code FROM gl.JournalLine o JOIN gl.Account oa ON oa.Id = o.AccountId
+                        WHERE o.EntryId = e.Id AND o.Id <> l.Id AND ((l.Debit > 0 AND o.Credit > 0) OR (l.Credit > 0 AND o.Debit > 0))) z
+                        FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'') AS ContraAccounts,
                    l.Debit, l.Credit, pt.PartnerName, pj.ProjectCode
             FROM gl.JournalLine l JOIN gl.JournalEntry e ON e.Id = l.EntryId JOIN gl.Account a ON a.Id = l.AccountId
             LEFT JOIN core.Partner pt ON pt.Id = l.PartnerId LEFT JOIN prj.Project pj ON pj.Id = l.ProjectId

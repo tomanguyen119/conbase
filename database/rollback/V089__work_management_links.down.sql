@@ -16,5 +16,5 @@ BEGIN
     THROW 50089, @msg, 1;
 END
 GO
-DROP TABLE IF EXISTS prj.TaskLink;
+IF OBJECT_ID(N'prj.TaskLink', N'U') IS NOT NULL DROP TABLE prj.TaskLink;
 GO

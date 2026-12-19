@@ -33,7 +33,11 @@ ALTER TABLE wf.WorkflowHistory ADD CONSTRAINT CK_wf_WorkflowHistory_Action
     CHECK (Action IN (N'SUBMIT', N'APPROVE', N'REJECT', N'RETURN', N'DELEGATE', N'ESCALATE', N'CANCEL', N'COMMENT', N'REMIND', N'AUTO_APPROVE', N'SKIP', N'NOTIFY'));
 IF OBJECT_ID(N'wf.CK_wf_WorkflowInstance_RouteJson', N'C') IS NOT NULL ALTER TABLE wf.WorkflowInstance DROP CONSTRAINT CK_wf_WorkflowInstance_RouteJson;
 ALTER TABLE wf.WorkflowInstance ALTER COLUMN RouteJson nvarchar(4000) NULL;
-ALTER TABLE wf.WorkflowInstance ADD CONSTRAINT CK_wf_WorkflowInstance_RouteJson CHECK (RouteJson IS NULL OR ISJSON(RouteJson) = 1);
+-- ISJSON is SQL Server 2016+; on SQL Server 2014 the migration prelude's dbo.ConbaseIsJson stands in for it (as in the migrated V095)
+IF OBJECT_ID(N'dbo.ConbaseIsJson', N'FN') IS NOT NULL
+    EXEC (N'ALTER TABLE wf.WorkflowInstance ADD CONSTRAINT CK_wf_WorkflowInstance_RouteJson CHECK (RouteJson IS NULL OR dbo.ConbaseIsJson(RouteJson) = 1)');
+ELSE
+    EXEC (N'ALTER TABLE wf.WorkflowInstance ADD CONSTRAINT CK_wf_WorkflowInstance_RouteJson CHECK (RouteJson IS NULL OR ISJSON(RouteJson) = 1)');
 IF OBJECT_ID(N'wf.DF_wf_WorkflowTask_IsSuperseded', N'D') IS NOT NULL ALTER TABLE wf.WorkflowTask DROP CONSTRAINT DF_wf_WorkflowTask_IsSuperseded;
 IF COL_LENGTH(N'wf.WorkflowTask', N'IsSuperseded') IS NOT NULL ALTER TABLE wf.WorkflowTask DROP COLUMN IsSuperseded;
 COMMIT;

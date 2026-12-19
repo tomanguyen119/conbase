@@ -137,13 +137,37 @@ public sealed class NotificationService(IDbSession db) : RepositoryBase(db), INo
     public async Task EmailAsync(long tenantId, IEnumerable<long> userIds, string subject, string body, bool onlyIfOptedIn, CancellationToken ct = default)
     {
         foreach (var uid in userIds.Distinct())
+        {
+            var optInCheck = onlyIfOptedIn;
+            if (onlyIfOptedIn && SqlCompat.Legacy)
+            {
+                // SQL Server 2014 (no JSON_VALUE): the preference is read here
+                if (!EmailApprovalOptedIn(await ScalarAsync<string?>(
+                        "SELECT TOP 1 PrefValue FROM core.UserPreference WHERE TenantId = @tenantId AND UserId = @uid AND PrefKey = N'notify.channels'",
+                        new { tenantId, uid }))) continue;
+                optInCheck = false;
+            }
             await ExecAsync("""
                 INSERT core.OutboxMessage(TenantId, Channel, Recipient, Subject, Body)
                 SELECT u.TenantId, N'EMAIL', u.Email, @subject, @body FROM core.AppUser u
                 WHERE u.TenantId = @tenantId AND u.Id = @uid AND u.IsDeleted = 0 AND u.Status = N'ACTIVE' AND LEN(u.Email) > 3
                   AND (@onlyIfOptedIn = 0 OR EXISTS (SELECT 1 FROM core.UserPreference p WHERE p.TenantId = u.TenantId AND p.UserId = u.Id
                        AND p.PrefKey = N'notify.channels' AND JSON_VALUE(p.PrefValue, '$.emailApproval') = 'true'))
-                """, new { tenantId, uid, subject = Trunc(subject, 255), body = Trunc(body, 8000), onlyIfOptedIn });
+                """, new { tenantId, uid, subject = Trunc(subject, 255), body = Trunc(body, 8000), onlyIfOptedIn = optInCheck });
+        }
+    }
+
+    /// <summary>The JSON_VALUE(PrefValue, '$.emailApproval') = 'true' test: a JSON true or the string "true".</summary>
+    private static bool EmailApprovalOptedIn(string? prefValue)
+    {
+        if (string.IsNullOrWhiteSpace(prefValue)) return false;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(prefValue);
+            return doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object && doc.RootElement.TryGetProperty("emailApproval", out var v)
+                && (v.ValueKind == System.Text.Json.JsonValueKind.True || (v.ValueKind == System.Text.Json.JsonValueKind.String && v.GetString() == "true"));
+        }
+        catch (System.Text.Json.JsonException) { return false; }
     }
 
     private static string? Trunc(string? s, int n) => s is null || s.Length <= n ? s : s[..n];

@@ -107,11 +107,25 @@ const SUPPLIERS = [
   for (const [key, fullName, title, dept, roleCodes] of PEOPLE) {
     if (st.users[key]) continue;
     const userName = `ht.${key}`;
-    const u = await admin.post('/api/admin/users', { userName, fullName, email: `${userName}@hungthinh-sim.example.vn`, phone: null, password: sim.secret('temp'),
-      userType: 'INTERNAL', partnerId: null, departmentId: st.departments[dept].id, hrOnlineEmployeeRef: null, companyIds: [companyId] });
-    for (const code of roleCodes)
+    let u;
+    try {
+      u = await admin.post('/api/admin/users', { userName, fullName, email: `${userName}@hungthinh-sim.${sim.MAIL_TLD}`, phone: null, password: sim.secret('temp'),
+        userType: 'INTERNAL', partnerId: null, departmentId: st.departments[dept].id, hrOnlineEmployeeRef: null, companyIds: [companyId] });
+    } catch (e) {
+      // chạy lại sau khi lần trước dừng giữa chừng: người dùng đã tạo nhưng chưa kịp ghi vào state → admin đặt lại mật khẩu tạm rồi đi tiếp
+      if (e.code !== 'DUPLICATE_USER') throw e;
+      const found = (await admin.get(`/api/admin/users?search=${encodeURIComponent(userName)}&pageSize=50`)).items.find(x => x.userName.toLowerCase() === userName);
+      if (!found) throw e;
+      await admin.post(`/api/admin/users/${found.id}/reset-password`, { newPassword: sim.secret('temp') });
+      u = found;
+    }
+    const had = new Set(((await admin.get(`/api/admin/users/${u.id}`)).roles ?? []).filter(r => r.scopeType === 'COMPANY' && r.companyId === companyId).map(r => r.roleCode));
+    for (const code of roleCodes) {
+      if (had.has(code)) continue; // vai trò đã gán ở lần chạy trước
       await admin.post(`/api/admin/users/${u.id}/roles`, { roleId: roleId(code), scopeType: 'COMPANY', companyId, branchId: null, departmentId: null, projectId: null, validFrom: null, validTo: null });
-    const t = await sim.raw('POST', '/api/auth/login', { body: { tenantCode: 'DEMO', userName, password: sim.secret('temp') } });
+    }
+    const t = await sim.raw('POST', '/api/auth/login', { body: { tenantCode: sim.TENANT, userName, password: sim.secret('temp') } });
+    if (t.status !== 200 || !t.json?.data?.accessToken) throw new Error(`đăng nhập ${userName}: ${t.status} ${t.json?.error?.code ?? ''}`);
     const ch = await sim.raw('POST', '/api/auth/change-password', { token: t.json.data.accessToken, body: { currentPassword: sim.secret('temp'), newPassword: PASS } });
     if (ch.status !== 200) throw new Error(`đổi mật khẩu ${userName}: ${ch.status}`);
     await sim.updateState(s => { s.users[key] = { id: u.id, userName, password: PASS, fullName, title, dept, roles: roleCodes }; });

@@ -29,7 +29,7 @@ BEGIN
     THROW 50092, @msg, 1;
 END
 GO
-DROP TABLE IF EXISTS prj.WorkCalendarDay;
+IF OBJECT_ID(N'prj.WorkCalendarDay', N'U') IS NOT NULL DROP TABLE prj.WorkCalendarDay;
 GO
 IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_prj_TaskRecurrence_HolidayPolicy')
     ALTER TABLE prj.TaskRecurrence DROP CONSTRAINT CK_prj_TaskRecurrence_HolidayPolicy;

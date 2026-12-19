@@ -28,6 +28,13 @@ public sealed partial class MigrationRunner(DatabaseOptions options, ILogger<Mig
                 Version int NOT NULL PRIMARY KEY, ScriptName nvarchar(255) NOT NULL, Checksum char(64) NOT NULL,
                 AppliedAt datetime2(3) NOT NULL DEFAULT sysutcdatetime());
             """);
+        // SQL Server 2014: the original scripts are rewritten batch by batch (LegacyMigrationRewriter); the checksum stays the one of the original file
+        var legacy = await SqlCompat.DetectAsync(options.EffectiveMigrationConnectionString, options.SqlCompatibility, ct);
+        if (legacy)
+        {
+            logger.LogInformation("SQL Server 2014 compatibility: migrations are rewritten for this server");
+            foreach (var p in LegacyMigrationRewriter.Prelude) await conn.ExecuteAsync(new CommandDefinition(p, cancellationToken: ct));
+        }
         var applied = (await conn.QueryAsync<(int Version, string Checksum)>("SELECT Version, Checksum FROM dbo.SchemaVersion"))
             .ToDictionary(x => x.Version, x => x.Checksum);
 
@@ -53,7 +60,8 @@ public sealed partial class MigrationRunner(DatabaseOptions options, ILogger<Mig
             logger.LogInformation("Applying migration {Script}", s.File);
             await using var tx = (SqlTransaction)await conn.BeginTransactionAsync(ct);
             foreach (var batch in GoRegex().Split(sql).Where(b => !string.IsNullOrWhiteSpace(b)))
-                await conn.ExecuteAsync(new CommandDefinition(batch, transaction: tx, commandTimeout: 600, cancellationToken: ct));
+                foreach (var part in legacy ? LegacyMigrationRewriter.Rewrite(batch) : [batch])
+                    await conn.ExecuteAsync(new CommandDefinition(part, transaction: tx, commandTimeout: 600, cancellationToken: ct));
             await conn.ExecuteAsync("INSERT dbo.SchemaVersion(Version, ScriptName, Checksum) VALUES (@v, @n, @c)",
                 new { v = s.Version, n = s.File, c = checksum }, tx);
             await tx.CommitAsync(ct);

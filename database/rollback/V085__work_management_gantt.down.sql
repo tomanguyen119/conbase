@@ -15,8 +15,8 @@ BEGIN
     THROW 50085, @msg, 1;
 END
 GO
-DROP TABLE IF EXISTS prj.TaskBaselineItem;
-DROP TABLE IF EXISTS prj.TaskDependency;
+IF OBJECT_ID(N'prj.TaskBaselineItem', N'U') IS NOT NULL DROP TABLE prj.TaskBaselineItem;
+IF OBJECT_ID(N'prj.TaskDependency', N'U') IS NOT NULL DROP TABLE prj.TaskDependency;
 GO
 IF OBJECT_ID(N'prj.CK_prj_ProjectTask_Milestone', N'C') IS NOT NULL ALTER TABLE prj.ProjectTask DROP CONSTRAINT CK_prj_ProjectTask_Milestone;
 IF OBJECT_ID(N'prj.DF_prj_ProjectTask_IsMilestone', N'D') IS NOT NULL ALTER TABLE prj.ProjectTask DROP CONSTRAINT DF_prj_ProjectTask_IsMilestone;

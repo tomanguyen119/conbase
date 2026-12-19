@@ -83,13 +83,16 @@ public sealed class CalcTemplateRepository(IDbSession db) : RepositoryBase(db), 
     {
         await ExecAsync("DELETE FROM est.CalcTemplateLine WHERE TemplateId = @templateId", new { templateId });
         if (lines.Count == 0) return;
-        await ExecAsync("""
+        // sort order computed here (not from OPENJSON [key]) so the same statement runs on SQL Server 2014 (SqlCompat)
+        await ExecAsync($"""
             INSERT est.CalcTemplateLine (TemplateId, SortOrder, LineCode, LineName, Formula, RatePct, RoundDecimals, IsVisible, Note)
-            SELECT @templateId, (CAST(j.[key] AS int) + 1) * 10, v.LineCode, v.LineName, v.Formula, v.RatePct, v.RoundDecimals, v.IsVisible, v.Note
-            FROM OPENJSON(@payload) j
-            CROSS APPLY OPENJSON(j.value) WITH (LineCode nvarchar(20) '$.LineCode', LineName nvarchar(300) '$.LineName', Formula nvarchar(500) '$.Formula',
-                RatePct decimal(9,4) '$.RatePct', RoundDecimals tinyint '$.RoundDecimals', IsVisible bit '$.IsVisible', Note nvarchar(500) '$.Note') v
-            """, new { templateId, payload = JsonSerializer.Serialize(lines) });
+            SELECT @templateId, v.SortOrder, v.LineCode, v.LineName, v.Formula, v.RatePct, v.RoundDecimals, v.IsVisible, v.Note
+            FROM {SqlCompat.OpenJson("@payload", "SortOrder int '$.SortOrder', LineCode nvarchar(20) '$.LineCode', LineName nvarchar(300) '$.LineName', Formula nvarchar(500) '$.Formula', RatePct decimal(9,4) '$.RatePct', RoundDecimals tinyint '$.RoundDecimals', IsVisible bit '$.IsVisible', Note nvarchar(500) '$.Note'")} v
+            """, new
+        {
+            templateId,
+            payload = SqlCompat.ToJson(lines.Select((l, i) => new { SortOrder = (i + 1) * 10, l.LineCode, l.LineName, l.Formula, l.RatePct, l.RoundDecimals, l.IsVisible, l.Note })),
+        });
     }
 
     public async Task<bool> SetStatusAsync(long id, string status, byte[] rowVersion, long userId) =>
@@ -140,12 +143,11 @@ public sealed class CalcTemplateRepository(IDbSession db) : RepositoryBase(db), 
             new { estimateId, templateId, inputs, hash });
 
     public Task InsertCostLinesAsync(long tenantId, long estimateId, IReadOnlyList<CalcLineResult> lines) =>
-        ExecAsync("""
+        ExecAsync($"""
             INSERT est.EstimateCostLine (TenantId, EstimateId, SortOrder, LineCode, LineName, Formula, RatePct, Amount, IsVisible)
             SELECT @tenantId, @estimateId, j.SortOrder, j.LineCode, j.LineName, j.Formula, j.RatePct, ROUND(j.Amount, 4), j.IsVisible
-            FROM OPENJSON(@payload) WITH (SortOrder int '$.SortOrder', LineCode nvarchar(20) '$.LineCode', LineName nvarchar(300) '$.LineName',
-                Formula nvarchar(500) '$.Formula', RatePct decimal(9,4) '$.RatePct', Amount decimal(38,10) '$.Amount', IsVisible bit '$.IsVisible') j
-            """, new { tenantId, estimateId, payload = JsonSerializer.Serialize(lines) });
+            FROM {SqlCompat.OpenJson("@payload", "SortOrder int '$.SortOrder', LineCode nvarchar(20) '$.LineCode', LineName nvarchar(300) '$.LineName', Formula nvarchar(500) '$.Formula', RatePct decimal(9,4) '$.RatePct', Amount decimal(38,10) '$.Amount', IsVisible bit '$.IsVisible'")} j
+            """, new { tenantId, estimateId, payload = SqlCompat.ToJson(lines) });
 
     public Task<EstimateCalcRow?> EstimateCalcAsync(long tenantId, long companyId, long estimateId) =>
         FirstAsync<EstimateCalcRow?>("""

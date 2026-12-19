@@ -82,11 +82,11 @@ DELETE s FROM rpt.DataSource s WHERE s.Id IN (SELECT Id FROM @src)
     AND NOT EXISTS (SELECT 1 FROM rpt.Dimension d WHERE d.HomeSourceId = s.Id) AND NOT EXISTS (SELECT 1 FROM rpt.Measure m WHERE m.DataSourceId = s.Id);
 COMMIT;
 GO
-DROP VIEW IF EXISTS rpt.vw_TaskStatusChange;
-DROP VIEW IF EXISTS rpt.vw_TaskDependency;
+IF OBJECT_ID(N'rpt.vw_TaskStatusChange', N'V') IS NOT NULL DROP VIEW rpt.vw_TaskStatusChange;
+IF OBJECT_ID(N'rpt.vw_TaskDependency', N'V') IS NOT NULL DROP VIEW rpt.vw_TaskDependency;
 GO
--- the V084 definition (V087 only appended columns)
-CREATE OR ALTER VIEW rpt.vw_ProjectTask AS
+-- the V084 definition (V087 only appended columns); ALTER (not CREATE OR ALTER): SQL Server 2014, the view exists since V084
+ALTER VIEW rpt.vw_ProjectTask AS
 SELECT t.TenantId, t.CompanyId, t.ProjectId, p.ProjectCode, p.ProjectName, t.TaskNo, t.Title, t.Priority,
        t.Status AS StatusCategory, ISNULL(s.StatusName, t.StatusCode) AS StatusName, w.WbsCode,
        u.FullName AS AssigneeName, t.StartDate, t.DueDate, CAST(t.CompletedAt AS date) AS CompletedDate,
@@ -114,9 +114,9 @@ GO
 IF COL_LENGTH(N'prj.ProjectTask', N'TemplateId') IS NOT NULL ALTER TABLE prj.ProjectTask DROP COLUMN TemplateId;
 IF COL_LENGTH(N'prj.ProjectTask', N'RecurrenceOccurrenceId') IS NOT NULL ALTER TABLE prj.ProjectTask DROP COLUMN RecurrenceOccurrenceId;
 GO
-DROP TABLE IF EXISTS prj.TaskRecurrenceOccurrence;
-DROP TABLE IF EXISTS prj.TaskRecurrence;
-DROP TABLE IF EXISTS prj.TaskTemplateChecklistItem;
-DROP TABLE IF EXISTS prj.TaskTemplateItem;
-DROP TABLE IF EXISTS prj.TaskTemplate;
+IF OBJECT_ID(N'prj.TaskRecurrenceOccurrence', N'U') IS NOT NULL DROP TABLE prj.TaskRecurrenceOccurrence;
+IF OBJECT_ID(N'prj.TaskRecurrence', N'U') IS NOT NULL DROP TABLE prj.TaskRecurrence;
+IF OBJECT_ID(N'prj.TaskTemplateChecklistItem', N'U') IS NOT NULL DROP TABLE prj.TaskTemplateChecklistItem;
+IF OBJECT_ID(N'prj.TaskTemplateItem', N'U') IS NOT NULL DROP TABLE prj.TaskTemplateItem;
+IF OBJECT_ID(N'prj.TaskTemplate', N'U') IS NOT NULL DROP TABLE prj.TaskTemplate;
 GO

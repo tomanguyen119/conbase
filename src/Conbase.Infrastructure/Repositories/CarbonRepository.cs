@@ -12,8 +12,8 @@ namespace Conbase.Infrastructure.Repositories;
 /// </summary>
 public sealed class CarbonRepository(IDbSession db) : RepositoryBase(db), ICarbonRepository
 {
-    private static string Ids(IReadOnlyCollection<long> ids) => string.Join(',', ids);
-    private const string InIds = "(SELECT CAST(value AS bigint) FROM STRING_SPLIT(@idList, ','))";
+    private static SqlCompat.ListParameter Ids(IReadOnlyCollection<long> ids) => SqlCompat.Csv(string.Join(',', ids));
+    private static string InIds => $"(SELECT CAST(s.value AS bigint) FROM {SqlCompat.SplitCsv("@idList")} s)";
 
     // ------------------------------------------------------------------ catalogue
     public async Task<IReadOnlyList<Option>> MaterialCategoriesAsync(long tenantId) =>

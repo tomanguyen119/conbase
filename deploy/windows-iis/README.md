@@ -203,6 +203,12 @@ Có thể dựng thêm một site demo trên cùng máy chủ, tách riêng hoà
 Sau đó nạp dữ liệu mẫu bằng `database/demo/seed-demo-data.sql`.
 Xem các bước tại [database/demo/README.md](../../database/demo/README.md).
 
+### 10a. Windows Server 2016 + SQL Server 2014 và dữ liệu 10 dự án
+
+Cài chính thức trên WS2016 + SQL 2014 Standard: [HUONG-DAN-CAI-DAT-WS2016-SQL2014.md](HUONG-DAN-CAI-DAT-WS2016-SQL2014.md), cấu hình `conbase-ws2016-sql2014.settings.psd1`.
+Dữ liệu vận hành đầy đủ cho 10 dự án được nạp qua API thật bằng `nap-du-lieu-10-du-an.ps1` (cần gói build với
+`build-release.ps1 -NodeZip <node-vX-win-x64.zip>`, có `SHASUMS256.txt` cạnh zip – gói có thêm thư mục `dataloader\`).
+
 ## 11. Giới hạn đã biết
 
 * Script đã được kiểm tra cú pháp bằng parser PowerShell. `build-release.ps1` đã chạy thật trên máy build. Các lệnh IIS (`Microsoft.Web.Administration`, `Install-WindowsFeature`, `icacls`, DPAPI) **chưa** chạy được trong môi trường phát triển (Linux), nên **chạy thử toàn bộ quy trình trên máy chủ staging** trước khi dùng cho production.

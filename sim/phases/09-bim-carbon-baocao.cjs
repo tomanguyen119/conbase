@@ -16,7 +16,8 @@ const path = require('path');
 const sim = require('../lib.cjs');
 const { makeIfc } = require('../fixtures/make-ifc.cjs');
 
-const IFC_DIR = path.join(__dirname, '..', 'fixtures', 'ifc');
+const IFC_DIR = process.env.SIM_IFC_DIR ? path.resolve(process.env.SIM_IFC_DIR) : path.join(__dirname, '..', 'fixtures', 'ifc'); // SIM_IFC_DIR: nơi ghi IFC sinh ra
+fs.mkdirSync(IFC_DIR, { recursive: true });
 const BUGS = path.join(process.env.SIM_OUT ? path.resolve(process.env.SIM_OUT) : path.join(__dirname, '..', 'out'), 'bugs-bim.md');
 const FIND = path.join(process.env.SIM_OUT ? path.resolve(process.env.SIM_OUT) : path.join(__dirname, '..', 'out'), 'findings-bim.jsonl');
 fs.mkdirSync(IFC_DIR, { recursive: true });

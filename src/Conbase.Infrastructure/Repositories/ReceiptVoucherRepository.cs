@@ -82,9 +82,9 @@ public sealed class ReceiptVoucherRepository(IDbSession db) : RepositoryBase(db)
         var items = await QueryAsync<ReceiptVoucherListItem>($"""
             SELECT v.Id, v.VoucherNo, v.ReceiptDate, v.PartnerId, pt.PartnerName, v.BankAccountId, b.AccountCode AS BankAccountCode, v.BankReference, v.Amount,
                    (SELECT COUNT(*) FROM pay.ReceiptAllocation a WHERE a.VoucherId = v.Id) AS Allocations,
-                   (SELECT STRING_AGG(x.ProjectCode, N', ') WITHIN GROUP (ORDER BY x.ProjectCode)
+                   STUFF((SELECT N', ' + x.ProjectCode
                     FROM (SELECT DISTINCT p.ProjectCode FROM pay.ReceiptAllocation a JOIN fin.Receivable r ON r.Id = a.ReceivableId
-                          JOIN prj.Project p ON p.Id = r.ProjectId WHERE a.VoucherId = v.Id) x) AS Projects,
+                          JOIN prj.Project p ON p.Id = r.ProjectId WHERE a.VoucherId = v.Id) x ORDER BY x.ProjectCode FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'') AS Projects,
                    v.Description, v.Status, {Unallocated} AS Unallocated, b.AccountType
             {From} WHERE {where} ORDER BY {order}, v.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
             """, p);

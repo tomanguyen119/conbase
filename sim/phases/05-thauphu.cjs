@@ -60,7 +60,7 @@ function portal(partnerId) {
   let token = null;
   const acc = () => sim.state().subPortal[partnerId];
   const login = async () => {
-    const r = await sim.raw('POST', '/api/auth/login', { body: { tenantCode: 'DEMO', userName: acc().userName, password: acc().password } });
+    const r = await sim.raw('POST', '/api/auth/login', { body: { tenantCode: sim.TENANT, userName: acc().userName, password: acc().password } });
     if (r.status !== 200) throw new sim.SimError(r.status, r.json?.error?.code, r.json?.error?.message, 'POST', '/api/auth/login');
     token = r.json.data.accessToken;
   };
@@ -108,7 +108,7 @@ async function setupShared(log) {
     for (const sp of st.partners.subcontractors) {
       if (sim.state().subPortal?.[sp.id]) continue;
       const taxCode = '03' + String(sp.id).padStart(8, '0').slice(-8);
-      const email = `tp${sp.id}@thauphu-sim.example.vn`;
+      const email = `tp${sp.id}@thauphu-sim.${sim.MAIL_TLD}`;
       let p = await mh2.get(`/api/partners/${sp.id}`);
       if (!p.taxCode || !p.email) {
         p = await mh2.put(`/api/partners/${sp.id}`, { partnerCode: p.partnerCode, partnerName: p.partnerName, shortName: p.shortName ?? null, partnerType: p.partnerType,
@@ -116,7 +116,7 @@ async function setupShared(log) {
           email: p.email ?? email, website: p.website ?? null, legalRepresentative: p.legalRepresentative ?? 'Giám đốc (mô phỏng)', isCustomer: p.isCustomer, isInvestor: p.isInvestor,
           isSupplier: p.isSupplier, isSubcontractor: p.isSubcontractor, isCompetitor: p.isCompetitor, note: p.note ?? null, status: p.status, rowVersion: p.rowVersion });
       }
-      const reg = await sim.raw('POST', '/api/public/vendor-registrations', { body: { tenantCode: 'DEMO', companyName: p.partnerName, taxCode: p.taxCode, email: p.email,
+      const reg = await sim.raw('POST', '/api/public/vendor-registrations', { body: { tenantCode: sim.TENANT, companyName: p.partnerName, taxCode: p.taxCode, email: p.email,
         phone: p.phone ?? '0274000000', address: p.address ?? null, vendorType: 'SUBCONTRACTOR', description: 'Đăng ký thầu phụ (mô phỏng)' } });
       if (reg.status !== 201 && reg.status !== 200) throw new sim.SimError(reg.status, reg.json?.error?.code, reg.json?.error?.message, 'POST', '/api/public/vendor-registrations');
       const regs = (await pgd.get(`/api/vendors/registrations?search=${p.taxCode}&pageSize=20`)).items.filter(x => x.status === 'SUBMITTED');
@@ -125,7 +125,7 @@ async function setupShared(log) {
       const ok = await pgd.post(`/api/vendors/registrations/${regs[0].id}/approve`, { createPortalUser: true, userName, fullName: `Đại diện ${p.partnerName}` });
       if (ok.partnerId !== sp.id) throw new Error(`hồ sơ ${p.taxCode} gắn vào đối tác #${ok.partnerId}, mong đợi #${sp.id}`);
       const password = sim.secret('subPortal');
-      const t = await sim.raw('POST', '/api/auth/login', { body: { tenantCode: 'DEMO', userName: ok.portalUserName, password: ok.temporaryPassword } });
+      const t = await sim.raw('POST', '/api/auth/login', { body: { tenantCode: sim.TENANT, userName: ok.portalUserName, password: ok.temporaryPassword } });
       const ch = await sim.raw('POST', '/api/auth/change-password', { token: t.json?.data?.accessToken, body: { currentPassword: ok.temporaryPassword, newPassword: password } });
       if (ch.status !== 200) throw new Error(`đổi mật khẩu cổng ${userName}: ${ch.status}`);
       await sim.updateState(s => { s.subPortal ??= {}; s.subPortal[sp.id] = { userName: ok.portalUserName, password, userId: ok.portalUserId, taxCode: p.taxCode, name: p.partnerName }; });

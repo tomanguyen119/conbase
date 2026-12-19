@@ -288,7 +288,8 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
             SELECT l.Id, l.[LineNo], l.MaterialId, m.MaterialCode, m.MaterialName, u.UomCode, l.Quantity, l.UnitCost, l.Amount, l.LotId, lo.LotNo,
                    lo.ExpiryDate AS LotExpiryDate, l.PoLineId, l.BoqItemId, bi.ItemNo AS BoqItemNo, l.CostCodeId, cc.CostCode, l.QcStatus, l.Note,
                    eu.UomCode AS EntryUomCode, l.EntryQuantity, l.ConversionFactor,
-                   (SELECT STRING_AGG(CAST(ls.SerialNo AS nvarchar(max)), CHAR(10)) WITHIN GROUP (ORDER BY ls.Id) FROM inv.StockDocumentLineSerial ls WHERE ls.DocumentLineId = l.Id) AS SerialText
+                   STUFF((SELECT CHAR(10) + CAST(ls.SerialNo AS nvarchar(max)) FROM inv.StockDocumentLineSerial ls WHERE ls.DocumentLineId = l.Id ORDER BY ls.Id
+                          FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 1, N'') AS SerialText
             FROM inv.StockDocumentLine l JOIN mat.Material m ON m.Id = l.MaterialId JOIN mat.Uom u ON u.Id = l.UomId LEFT JOIN inv.Lot lo ON lo.Id = l.LotId
             LEFT JOIN mat.Uom eu ON eu.Id = l.EntryUomId
             LEFT JOIN est.BoqItem bi ON bi.Id = l.BoqItemId LEFT JOIN est.CostCode cc ON cc.Id = l.CostCodeId
@@ -423,7 +424,8 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
         (await QueryAsync<StockLineRow>("""
             SELECT l.Id, l.[LineNo], l.MaterialId, l.LotId, l.UomId, l.Quantity, l.UnitCost, l.PoLineId, l.BoqItemId, l.CostCodeId, l.Note, l.EntryUomId,
                    l.EntryQuantity, l.ConversionFactor,
-                   (SELECT STRING_AGG(CAST(ls.SerialNo AS nvarchar(max)), CHAR(10)) WITHIN GROUP (ORDER BY ls.Id) FROM inv.StockDocumentLineSerial ls WHERE ls.DocumentLineId = l.Id) AS SerialText
+                   STUFF((SELECT CHAR(10) + CAST(ls.SerialNo AS nvarchar(max)) FROM inv.StockDocumentLineSerial ls WHERE ls.DocumentLineId = l.Id ORDER BY ls.Id
+                          FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 1, N'') AS SerialText
             FROM inv.StockDocumentLine l WHERE l.DocumentId = @docId ORDER BY l.[LineNo]
             """, new { docId })).ToList();
 

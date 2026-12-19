@@ -14,8 +14,8 @@ namespace Conbase.Infrastructure.Repositories;
 /// </summary>
 public sealed class IntelligenceRepository(IDbSession db) : RepositoryBase(db), IIntelligenceRepository
 {
-    private static string Ids(IReadOnlyCollection<long> ids) => string.Join(',', ids);
-    private const string InIds = "(SELECT CAST(value AS bigint) FROM STRING_SPLIT(@idList, ','))";
+    private static SqlCompat.ListParameter Ids(IReadOnlyCollection<long> ids) => SqlCompat.Csv(string.Join(',', ids));
+    private static string InIds => $"(SELECT CAST(s.value AS bigint) FROM {SqlCompat.SplitCsv("@idList")} s)";
 
     private const string ProjectColumns = """
         p.Id, p.TenantId, p.CompanyId, p.ProjectCode, p.ProjectName, p.Status, p.StartDate, p.PlannedEndDate, ISNULL(p.ProgressPercent, 0) AS ProgressPercent,
@@ -95,7 +95,7 @@ public sealed class IntelligenceRepository(IDbSession db) : RepositoryBase(db), 
     public async Task<HashSet<long>> ProjectIdsInScopeAsync(long tenantId, long companyId, ProjectScope scope, long userId, IReadOnlyCollection<long>? among = null)
     {
         if (scope.IsEmpty || among is { Count: 0 }) return [];
-        var dp = ScopeSql.Params(scope, userId, new { tenantId, companyId, idList = among is null ? null : Ids(among), filter = among is not null });
+        var dp = ScopeSql.Params(scope, userId, new { tenantId, companyId, idList = among is null ? SqlCompat.NullList : Ids(among), filter = among is not null });
         return (await QueryAsync<long>($"""
             SELECT p.Id FROM prj.Project p
             WHERE p.TenantId = @tenantId AND p.CompanyId = @companyId AND p.IsDeleted = 0 AND {ScopeSql.ProjectPredicate}
@@ -248,11 +248,11 @@ public sealed class IntelligenceRepository(IDbSession db) : RepositoryBase(db), 
 
     private sealed record Existing(long Id, string Status);
 
-    public Task<int> ResolveMissingRecommendationsAsync(long projectId, IReadOnlyCollection<string> fingerprints, DateTime now) => ExecAsync("""
+    public Task<int> ResolveMissingRecommendationsAsync(long projectId, IReadOnlyCollection<string> fingerprints, DateTime now) => ExecAsync($"""
         UPDATE intel.Recommendation SET Status = N'RESOLVED', ResolvedAt = @now
         WHERE ProjectId = @projectId AND Status IN (N'OPEN', N'ACKNOWLEDGED')
-          AND Fingerprint NOT IN (SELECT value FROM STRING_SPLIT(@fps, ','))
-        """, new { projectId, fps = string.Join(',', fingerprints), now });
+          AND Fingerprint NOT IN (SELECT s.value FROM {SqlCompat.SplitCsv("@fps")} s)
+        """, new { projectId, fps = SqlCompat.Csv(string.Join(',', fingerprints)), now });
 
     private static readonly string RecommendationColumns = $"""
         r.Id, r.TenantId, r.CompanyId, r.ProjectId, p.ProjectCode, p.ProjectName, r.RuleCode, r.Fingerprint, r.Severity, r.Title, r.Explanation, r.ActionText,

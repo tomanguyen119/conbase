@@ -13,6 +13,10 @@
 
   Backend tests need SQL Server: run them in CI / staging (-RunBackendTests runs `dotnet test` here).
 
+  -NodeZip <node-vX-win-x64.zip> adds dataloader\ (sim\ scripts + that portable Node.js + node.sha256) for
+  deploy\nap-du-lieu-10-du-an.ps1. SHASUMS256.txt from the same nodejs.org/dist/<version>/ folder must sit next to the zip:
+  the zip's SHA-256 is checked against it here and again on the server before extracting.
+
 .EXAMPLE
   pwsh ./deploy/windows-iis/build-release.ps1
   powershell -ExecutionPolicy Bypass -File .\deploy\windows-iis\build-release.ps1 -RunBackendTests
@@ -23,7 +27,8 @@ param(
     [string] $Runtime = 'win-x64',
     [switch] $SkipWebChecks,
     [switch] $RunBackendTests,
-    [switch] $AllowDirty
+    [switch] $AllowDirty,
+    [string] $NodeZip
 )
 $ErrorActionPreference = 'Stop'
 # $PSScriptRoot is empty in param defaults (and sometimes at all) under `powershell -File` on Windows PowerShell 5.1
@@ -128,6 +133,30 @@ foreach ($d in 'backup', 'rollback', 'security') {
 $kit = Join-Path $stage 'deploy'
 New-Item -ItemType Directory -Path $kit | Out-Null
 Get-ChildItem $here -File | Where-Object { $_.Name -ne 'conbase.settings.psd1' } | Copy-Item -Destination $kit
+
+# data loader (10 sample projects through the real API) – optional
+if ($NodeZip) {
+    Step 'Bộ nạp dữ liệu (dataloader/)'
+    $nz = (Resolve-Path $NodeZip).Path
+    $nzName = Split-Path $nz -Leaf
+    if ($nzName -notmatch '^node-v\d+\.\d+\.\d+-win-x64\.zip$') { throw "NodeZip phải là node-vX.Y.Z-win-x64.zip (nhận $nzName)." }
+    $shasums = Join-Path (Split-Path $nz -Parent) 'SHASUMS256.txt'
+    if (-not (Test-Path $shasums)) { throw "Thiếu SHASUMS256.txt cạnh $nzName (tải cùng thư mục trên nodejs.org/dist)." }
+    $line = @(Get-Content $shasums | Where-Object { $_ -match "^[0-9a-f]{64}\s+$([regex]::Escape($nzName))$" })
+    if ($line.Count -ne 1) { throw "SHASUMS256.txt không có dòng cho $nzName." }
+    $want = ($line[0] -split '\s+')[0].ToUpperInvariant()
+    $got = (Get-FileHash $nz -Algorithm SHA256).Hash
+    if ($got -ne $want) { throw "SHA-256 của $nzName không khớp SHASUMS256.txt." }
+    $dl = Join-Path $stage 'dataloader'
+    $dlSim = Join-Path $dl 'sim'
+    New-Item -ItemType Directory -Path (Join-Path $dlSim 'phases'), (Join-Path $dlSim 'fixtures') -Force | Out-Null
+    $simSrc = Join-Path $repo 'sim'
+    foreach ($f in 'lib.cjs', 'seed.cjs', 'run.cjs', 'BRIEF.md') { Copy-Item (Join-Path $simSrc $f) $dlSim }
+    Get-ChildItem (Join-Path $simSrc 'phases') -File -Filter '*.cjs' | Copy-Item -Destination (Join-Path $dlSim 'phases')
+    Copy-Item (Join-Path $simSrc 'fixtures/make-ifc.cjs') (Join-Path $dlSim 'fixtures')   # state*.json, out*/ and generated IFC never ship
+    Copy-Item $nz $dl
+    Set-Content -Path (Join-Path $dl 'node.sha256') -Value "$want  $nzName" -Encoding ASCII
+}
 
 $zip = Join-Path $Output "conbase-$version.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }

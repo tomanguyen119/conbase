@@ -146,8 +146,8 @@ public sealed class EstimateFileRepository(IDbSession db) : RepositoryBase(db), 
             """, new { companyId, boqId })).ToList();
 
     public Task AttachChainAsync(IReadOnlyCollection<long> boqIds, long fileId, string variantCode, string? variantName, long userId) =>
-        ExecAsync("""
+        ExecAsync($"""
             UPDATE b SET EstimateFileId = @fileId, VariantCode = @variantCode, VariantName = @variantName, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
-            FROM est.Boq b JOIN OPENJSON(@ids) j ON CAST(j.value AS bigint) = b.Id WHERE b.EstimateFileId IS NULL
-            """, new { fileId, variantCode, variantName, userId, ids = JsonSerializer.Serialize(boqIds) });
+            FROM est.Boq b JOIN {SqlCompat.OpenJson("@ids")} j ON CAST(j.value AS bigint) = b.Id WHERE b.EstimateFileId IS NULL
+            """, new { fileId, variantCode, variantName, userId, ids = SqlCompat.ToJson(boqIds) });
 }

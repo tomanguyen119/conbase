@@ -12,15 +12,27 @@ const fs = require('fs');
 const path = require('path');
 
 const BASE = process.env.SIM_BASE || 'http://localhost:5080';
-const TENANT = 'DEMO';
+const TENANT = process.env.SIM_TENANT || 'DEMO'; // SIM_TENANT: mã doanh nghiệp đích (mặc định DEMO)
+// Đuôi miền e-mail của người dùng/đối tác mô phỏng. Máy chủ thật có gửi thư: đặt SIM_MAIL_TLD=invalid (TLD dành riêng, RFC 2606) để không thư nào tới hộp thư có thật.
+const MAIL_TLD = process.env.SIM_MAIL_TLD || 'example.vn';
 const STATE = process.env.SIM_STATE ? path.resolve(process.env.SIM_STATE) : path.join(__dirname, 'state.json'); // SIM_STATE: chạy lượt mới trên CSDL khác
 const LOG_DIR = process.env.SIM_OUT ? path.resolve(process.env.SIM_OUT) : path.join(__dirname, 'out');
 fs.mkdirSync(LOG_DIR, { recursive: true });
 
+/** Bản sao body với mọi trường mật khẩu/token/bí mật bị che – không bao giờ để mật khẩu lọt vào log hay bản in lỗi. */
+const SENSITIVE = /pass(word)?|token|secret|otp|apikey|key$/i;
+function redact(v) {
+  if (Array.isArray(v)) return v.map(redact);
+  if (v && typeof v === 'object' && !(v instanceof Blob) && !(v instanceof FormData))
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, SENSITIVE.test(k) && x != null ? '***' : redact(x)]));
+  return v;
+}
 class SimError extends Error {
   constructor(status, code, message, method, url, body) {
     super(`${method} ${url} → ${status} ${code ?? ''} ${message ?? ''}`.trim());
-    Object.assign(this, { status, code, apiMessage: message, method, url, body });
+    Object.assign(this, { status, code, apiMessage: message, method, url });
+    // body (đã che) không liệt kê khi node in lỗi chưa bắt (util.inspect bỏ thuộc tính non-enumerable)
+    Object.defineProperty(this, 'body', { value: redact(body), enumerable: false });
   }
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -49,13 +61,19 @@ async function raw(method, url, { token, companyId, body, form } = {}) {
   if (companyId) headers['X-Company-Id'] = String(companyId);
   let payload;
   if (form) payload = form; else if (body !== undefined) { headers['Content-Type'] = 'application/json'; payload = JSON.stringify(body); }
+  const t0 = Date.now();
   for (let attempt = 0; ; attempt++) {
     let r;
     try { r = await fetch(BASE + url, { method, headers, body: payload }); }
     catch (e) { if (attempt < 4) { await sleep(500 * (attempt + 1)); continue; } throw e; }
-    if (r.status === 429 && attempt < 6) { await sleep(Number(r.headers.get('retry-after') || 5) * 1000); continue; }
+    // 429: giới hạn tần suất của máy chủ (đăng nhập RateLimit:AuthPerMinute lần/phút/IP, mặc định 20) – không nới giới hạn mà chờ rồi thử lại,
+    // tối đa 5 phút; độ trễ ngẫu nhiên để các dự án chạy song song không cùng thử lại một lúc
+    if (r.status === 429 && Date.now() - t0 < 300_000) { await sleep((Number(r.headers.get('retry-after') || 5) + Math.random() * 10) * 1000); continue; }
     const ct = r.headers.get('content-type') || '';
     const json = ct.includes('json') ? await r.json().catch(() => null) : null;
+    // 503 DB_DEADLOCK: SQL Server chọn yêu cầu này làm nạn nhân deadlock và đã hủy giao dịch → gửi lại (tối đa 3 lần).
+    // DB_DEADLOCK_AFTER_SAVE: thao tác ĐÃ lưu, chỉ bước đọc lại bị hủy → không gửi lại (sẽ lặp thao tác), trả lỗi cho pha xử lý.
+    if (r.status === 503 && json?.error?.code === 'DB_DEADLOCK' && attempt < 3) { await sleep((Number(r.headers.get('retry-after') || 1) + attempt) * 1000); continue; }
     const bin = !ct.includes('json') ? Buffer.from(await r.arrayBuffer()) : null;
     return { status: r.status, json, bin, headers: r.headers };
   }
@@ -162,4 +180,4 @@ function secret(name) {
   try { const cur = fs.existsSync(STATE) ? state() : {}; cur.secrets ??= {}; cur.secrets[name] ??= v; saveState(cur); return cur.secrets[name]; } finally { fs.rmdirSync(lock); }
 }
 
-module.exports = { secret, BASE, SimError, state, saveState, updateState, as, keyOfUserId, approveAll, logger, step, sleep, vnd, today, raw };
+module.exports = { secret, BASE, TENANT, MAIL_TLD, SimError, state, saveState, updateState, as, keyOfUserId, approveAll, logger, step, sleep, vnd, today, raw };

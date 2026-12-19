@@ -368,9 +368,9 @@ public sealed class TenderResultRepository(IDbSession db) : RepositoryBase(db), 
             """, new { tenantId, companyId, from, to, investorId, max })).ToList();
 
     public async Task<IReadOnlyList<TenderCompetitorRow>> CompetitorsAsync(IReadOnlyCollection<long> packageIds) =>
-        (await QueryAsync<TenderCompetitorRow>("""
+        (await QueryAsync<TenderCompetitorRow>($"""
             SELECT c.TenderPackageId, c.PartnerId, COALESCE(pt.PartnerName, c.CompetitorName) AS CompetitorName, c.BidPrice, c.IsWinner
             FROM tnd.Competitor c LEFT JOIN core.Partner pt ON pt.Id = c.PartnerId
-            WHERE c.TenderPackageId IN (SELECT CAST(value AS bigint) FROM STRING_SPLIT(@ids, ','))
-            """, new { ids = string.Join(',', packageIds) })).ToList();
+            WHERE c.TenderPackageId IN (SELECT CAST(value AS bigint) FROM {SqlCompat.SplitCsv("@ids")} s)
+            """, new { ids = SqlCompat.Csv(string.Join(',', packageIds)) })).ToList();
 }

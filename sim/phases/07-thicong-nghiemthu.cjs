@@ -671,8 +671,8 @@ module.exports = {
         let created = sim.state().projects[code].portal?.clientUserName ? { userName: sim.state().projects[code].portal.clientUserName } : null;
         if (!created) {
           const userName = `cdt.${String(code).toLowerCase().replace(/[^a-z0-9]/g, '')}.${projectId}`;
-          created = await pm.post(`/api/projects/${projectId}/client-portal/users`, { userName, fullName: `Đại diện ${plan.investor ?? 'CĐT'}`.slice(0, 100), email: `${userName}@cdt-sim.example.vn`, phone: null, accessRole: 'APPROVER', canViewFinance: true, validTo: null });
-          const l1 = await sim.raw('POST', '/api/auth/login', { body: { tenantCode: 'DEMO', userName: created.userName, password: created.temporaryPassword } });
+          created = await pm.post(`/api/projects/${projectId}/client-portal/users`, { userName, fullName: `Đại diện ${plan.investor ?? 'CĐT'}`.slice(0, 100), email: `${userName}@cdt-sim.${sim.MAIL_TLD}`, phone: null, accessRole: 'APPROVER', canViewFinance: true, validTo: null });
+          const l1 = await sim.raw('POST', '/api/auth/login', { body: { tenantCode: sim.TENANT, userName: created.userName, password: created.temporaryPassword } });
           const ch = await sim.raw('POST', '/api/auth/change-password', { token: l1.json?.data?.accessToken, body: { currentPassword: created.temporaryPassword, newPassword: PASS } });
           if (ch.status !== 200) throw new Error(`CĐT đổi mật khẩu lần đầu: ${ch.status}`);
           await save(p => { p.portal = { enabled: true, clientUserName: created.userName, clientPassword: PASS, clientUserId: created.userId }; });
@@ -686,7 +686,7 @@ module.exports = {
           summary: `Tiến độ lũy kế ${sim.state().projects[code].progress?.percent ?? '?'}%. Đã nghiệm thu ${(sim.state().projects[code].acceptances ?? []).length} đợt (mô phỏng).`, nextSteps: 'Hoàn thiện hồ sơ hoàn công, chuẩn bị bàn giao (mô phỏng)' });
         const repId = rep.id ?? rep.header?.id;
         rep = await pm.post(`/api/projects/${projectId}/client-portal/reports/${repId}/publish`);
-        const login = await sim.raw('POST', '/api/auth/login', { body: { tenantCode: 'DEMO', userName: created.userName, password: PASS } });
+        const login = await sim.raw('POST', '/api/auth/login', { body: { tenantCode: sim.TENANT, userName: created.userName, password: PASS } });
         const tok = login.json?.data?.accessToken;
         const seen = {};
         for (const part of ['overview', 'progress', 'milestones', 'acceptances', 'finance', 'photos', 'reports']) {

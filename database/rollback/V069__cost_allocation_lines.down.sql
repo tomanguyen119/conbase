@@ -14,7 +14,8 @@ IF COL_LENGTH(N'fin.CostAllocation', N'SourceLineId') IS NOT NULL
 GO
 BEGIN TRANSACTION;
 -- the V063 function (own split = the document split)
-EXEC (N'CREATE OR ALTER FUNCTION fin.fn_ProjectCostAllocated (@tenantId bigint, @projectId bigint, @decimals int)
+-- ALTER (not CREATE OR ALTER): SQL Server 2014; the function exists since V063
+EXEC (N'ALTER FUNCTION fin.fn_ProjectCostAllocated (@tenantId bigint, @projectId bigint, @decimals int)
 RETURNS TABLE
 AS RETURN
     WITH e AS (

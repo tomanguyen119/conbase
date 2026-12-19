@@ -191,10 +191,10 @@ public sealed class AiRepository(IDbSession db) : RepositoryBase(db), IAiReposit
         """, new { id, userId, targetId, resultJson });
 
     public async Task<bool> RejectAsync(long id, long userId, string? reason) => await ExecAsync("""
-        UPDATE ai.ActionProposal SET Status = N'REJECTED', ResultJson = CASE WHEN @reason IS NULL THEN NULL ELSE (SELECT @reason AS reason FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) END,
+        UPDATE ai.ActionProposal SET Status = N'REJECTED', ResultJson = @reasonJson,
             UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
         WHERE Id = @id AND Status = N'PROPOSED' AND IsDeleted = 0
-        """, new { id, userId, reason }) == 1;
+        """, new { id, userId, reasonJson = AiOsRepository.ReasonJson(reason) }) == 1;
 
     public Task ExpireAsync(long tenantId, DateTime createdBefore) => ExecAsync("""
         UPDATE ai.ActionProposal SET Status = N'EXPIRED', UpdatedAt = SYSUTCDATETIME()

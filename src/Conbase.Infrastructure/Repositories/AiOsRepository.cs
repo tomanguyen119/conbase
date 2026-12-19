@@ -86,12 +86,38 @@ public sealed class AiOsRepository(IDbSession db) : RepositoryBase(db), IAiOsRep
             """, new { tenantId, since })).ToDictionary(r => r.Key, r => (r.A, r.B));
 
     public async Task<IReadOnlyDictionary<string, int>> ToolUsageByAgentsAsync(long tenantId) =>
+        SqlCompat.Legacy ? await ToolUsageByAgentsLegacyAsync(tenantId) :
         (await QueryAsync<KeyCount2>("""
             SELECT CAST(j.value AS nvarchar(80)) AS [Key], COUNT(DISTINCT a.Id) AS A, 0 AS B
             FROM ai.Agent a JOIN ai.AgentVersion v ON v.Id = a.CurrentVersionId CROSS APPLY OPENJSON(v.AllowedToolsJson) j
             WHERE a.TenantId = @tenantId AND a.IsDeleted = 0 AND a.Status <> N'RETIRED'
             GROUP BY CAST(j.value AS nvarchar(80))
             """, new { tenantId })).ToDictionary(r => r.Key, r => r.A);
+
+    /// <summary>SQL Server 2014 (no OPENJSON): the same count, reading each agent's tool list in C#.</summary>
+    private async Task<IReadOnlyDictionary<string, int>> ToolUsageByAgentsLegacyAsync(long tenantId)
+    {
+        var rows = await QueryAsync<(long AgentId, string? Tools)>("""
+            SELECT a.Id, v.AllowedToolsJson
+            FROM ai.Agent a JOIN ai.AgentVersion v ON v.Id = a.CurrentVersionId
+            WHERE a.TenantId = @tenantId AND a.IsDeleted = 0 AND a.Status <> N'RETIRED'
+            """, new { tenantId });
+        var agents = new Dictionary<string, HashSet<long>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (agentId, tools) in rows)
+        {
+            if (string.IsNullOrWhiteSpace(tools)) continue;
+            using var doc = JsonDocument.Parse(tools);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array) continue;
+            foreach (var t in doc.RootElement.EnumerateArray())
+            {
+                var code = t.ValueKind == JsonValueKind.String ? t.GetString() : t.GetRawText();
+                if (string.IsNullOrEmpty(code)) continue;
+                if (code.Length > 80) code = code[..80];
+                (agents.TryGetValue(code, out var set) ? set : agents[code] = []).Add(agentId);
+            }
+        }
+        return agents.ToDictionary(kv => kv.Key, kv => kv.Value.Count, StringComparer.OrdinalIgnoreCase);
+    }
 
     public Task<ToolExecRow?> ToolExecByKeyAsync(long tenantId, string key) => FirstAsync<ToolExecRow>("""
         SELECT Id, Status, OutputJson, ProposalId FROM ai.ToolExecution WHERE TenantId = @tenantId AND IdempotencyKey = @key
@@ -128,9 +154,9 @@ public sealed class AiOsRepository(IDbSession db) : RepositoryBase(db), IAiOsRep
         INSERT ai.ActionProposal(TenantId, ConversationId, UserId, ActionType, TargetEntity, Title, Rationale, PayloadJson, RequiredPermission, Status, RunId, StepId,
             RiskLevel, PolicyReason)
         OUTPUT INSERTED.Id
-        VALUES (@tenantId, NULL, NULL, N'WORKFLOW_GATE', N'ai.AgentRun', @title, @body, (SELECT @runId AS runId, @stepId AS stepId FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
+        VALUES (@tenantId, NULL, NULL, N'WORKFLOW_GATE', N'ai.AgentRun', @title, @body, @gateJson,
             @requiredPermission, N'PROPOSED', @runId, @stepId, N'MEDIUM', N'Bước phê duyệt của quy trình tự động')
-        """, new { tenantId, runId, stepId, title = Cut(title, 255), body, requiredPermission });
+        """, new { tenantId, runId, stepId, title = Cut(title, 255), body, requiredPermission, gateJson = JsonSerializer.Serialize(new { runId, stepId }) });
 
     // ================================================================== gateway: usage, cache, cost
     public async Task<(long Tokens, decimal Cost)> AgentUsageAsync(long agentId, DateTime since)
@@ -391,9 +417,9 @@ public sealed class AiOsRepository(IDbSession db) : RepositoryBase(db), IAiOsRep
         UPDATE ai.AgentRun SET Status = N'CANCELLED', Error = @reason, FinishedAt = @now, LockedUntil = NULL, UpdatedAt = @now
         OUTPUT INSERTED.Id INTO @runs
         WHERE AgentId = @agentId AND Status IN (N'QUEUED', N'RUNNING', N'WAITING_APPROVAL');
-        UPDATE ai.ActionProposal SET Status = N'REJECTED', ResultJson = (SELECT @reason AS reason FOR JSON PATH, WITHOUT_ARRAY_WRAPPER), UpdatedAt = @now
+        UPDATE ai.ActionProposal SET Status = N'REJECTED', ResultJson = @reasonJson, UpdatedAt = @now
         WHERE RunId IN (SELECT Id FROM @runs) AND Status = N'PROPOSED';
-        """, new { agentId, reason = Cut(reason, 2000), now });
+        """, new { agentId, reason = Cut(reason, 2000), reasonJson = ReasonJson(Cut(reason, 2000)), now });
 
     public Task SetIdentityLockedAsync(long userId, bool locked, long updatedBy) => ExecAsync("""
         UPDATE core.AppUser SET IsLocked = @locked, SecurityStamp = NEWID(), UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @updatedBy
@@ -638,12 +664,9 @@ public sealed class AiOsRepository(IDbSession db) : RepositoryBase(db), IAiOsRep
         var args = new { tenantIds, now, today, week, month = today.ToString("yyyy-MM", CultureInfo.InvariantCulture) };
         var sql = eventType switch
         {
-            BusinessEventTypes.InventoryBelowMinimum => """
+            BusinessEventTypes.InventoryBelowMinimum => $"""
                 SELECT TOP (500) w.TenantId, w.CompanyId, N'inv.MinStockLevel' AS EntityType, m.Id AS EntityId, w.ProjectId,
-                    (SELECT w.Id AS warehouseId, w.WarehouseCode AS warehouseCode, w.ProjectId AS projectId, m.MaterialId AS materialId,
-                            mt.MaterialCode AS materialCode, mt.MaterialName AS materialName, ISNULL(q.Qty, 0) AS quantity, m.MinQuantity AS minQuantity,
-                            m.ReorderQuantity AS reorderQuantity
-                     FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) AS PayloadJson,
+                    {SqlCompat.JsonObject(("warehouseId", "w.Id", SqlCompat.JsonKind.Number), ("warehouseCode", "w.WarehouseCode", SqlCompat.JsonKind.String), ("projectId", "w.ProjectId", SqlCompat.JsonKind.Number), ("materialId", "m.MaterialId", SqlCompat.JsonKind.Number), ("materialCode", "mt.MaterialCode", SqlCompat.JsonKind.String), ("materialName", "mt.MaterialName", SqlCompat.JsonKind.String), ("quantity", "ISNULL(q.Qty, 0)", SqlCompat.JsonKind.Number), ("minQuantity", "m.MinQuantity", SqlCompat.JsonKind.Number), ("reorderQuantity", "m.ReorderQuantity", SqlCompat.JsonKind.Number))} AS PayloadJson,
                     CONCAT(N'inv:', w.Id, N':', m.MaterialId, N':', @week) AS IdempotencyKey
                 FROM inv.MinStockLevel m
                 JOIN inv.Warehouse w ON w.Id = m.WarehouseId AND w.IsDeleted = 0 AND w.Status = N'ACTIVE'
@@ -652,43 +675,34 @@ public sealed class AiOsRepository(IDbSession db) : RepositoryBase(db), IAiOsRep
                 WHERE m.TenantId IN @tenantIds AND ISNULL(q.Qty, 0) < m.MinQuantity
                 ORDER BY m.Id
                 """,
-            BusinessEventTypes.ContractExpiring => """
+            BusinessEventTypes.ContractExpiring => $"""
                 SELECT TOP (500) c.TenantId, c.CompanyId, N'ctr.Contract' AS EntityType, c.Id AS EntityId, c.ProjectId,
-                    (SELECT c.Id AS contractId, c.ContractNo AS contractNo, c.ContractName AS contractName, c.ProjectId AS projectId, c.PartnerId AS partnerId,
-                            c.ExpiryDate AS expiryDate, DATEDIFF(day, @today, c.ExpiryDate) AS daysLeft
-                     FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) AS PayloadJson,
+                    {SqlCompat.JsonObject(("contractId", "c.Id", SqlCompat.JsonKind.Number), ("contractNo", "c.ContractNo", SqlCompat.JsonKind.String), ("contractName", "c.ContractName", SqlCompat.JsonKind.String), ("projectId", "c.ProjectId", SqlCompat.JsonKind.Number), ("partnerId", "c.PartnerId", SqlCompat.JsonKind.Number), ("expiryDate", "c.ExpiryDate", SqlCompat.JsonKind.Date), ("daysLeft", "DATEDIFF(day, @today, c.ExpiryDate)", SqlCompat.JsonKind.Number))} AS PayloadJson,
                     CONCAT(N'ctr:', c.Id, N':', CONVERT(nvarchar(10), c.ExpiryDate, 23)) AS IdempotencyKey
                 FROM ctr.Contract c
                 WHERE c.TenantId IN @tenantIds AND c.IsDeleted = 0 AND c.Status = N'ACTIVE' AND c.ExpiryDate >= @today AND c.ExpiryDate <= DATEADD(day, 30, @today)
                 ORDER BY c.ExpiryDate, c.Id
                 """,
-            BusinessEventTypes.PaymentDue => """
+            BusinessEventTypes.PaymentDue => $"""
                 SELECT TOP (500) p.TenantId, p.CompanyId, N'fin.Payable' AS EntityType, p.Id AS EntityId, p.ProjectId,
-                    (SELECT p.Id AS payableId, p.PayableNo AS payableNo, p.PartnerId AS partnerId, p.ProjectId AS projectId, p.ContractId AS contractId,
-                            p.DueDate AS dueDate, p.OpenAmount AS openAmount, DATEDIFF(day, @today, p.DueDate) AS daysLeft
-                     FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) AS PayloadJson,
+                    {SqlCompat.JsonObject(("payableId", "p.Id", SqlCompat.JsonKind.Number), ("payableNo", "p.PayableNo", SqlCompat.JsonKind.String), ("partnerId", "p.PartnerId", SqlCompat.JsonKind.Number), ("projectId", "p.ProjectId", SqlCompat.JsonKind.Number), ("contractId", "p.ContractId", SqlCompat.JsonKind.Number), ("dueDate", "p.DueDate", SqlCompat.JsonKind.Date), ("openAmount", "p.OpenAmount", SqlCompat.JsonKind.Number), ("daysLeft", "DATEDIFF(day, @today, p.DueDate)", SqlCompat.JsonKind.Number))} AS PayloadJson,
                     CONCAT(N'pay:', p.Id, N':', CONVERT(nvarchar(10), p.DueDate, 23)) AS IdempotencyKey
                 FROM fin.Payable p
                 WHERE p.TenantId IN @tenantIds AND p.IsDeleted = 0 AND p.Status IN (N'OPEN', N'PARTIALLY_PAID') AND p.OpenAmount > 0
                   AND p.DueDate <= DATEADD(day, 7, @today) AND p.DueDate >= DATEADD(day, -30, @today)
                 ORDER BY p.DueDate, p.Id
                 """,
-            BusinessEventTypes.TaskOverdue => """
+            BusinessEventTypes.TaskOverdue => $"""
                 SELECT TOP (500) t.TenantId, i.CompanyId, N'wf.WorkflowTask' AS EntityType, t.Id AS EntityId, i.ProjectId,
-                    (SELECT t.Id AS taskId, t.InstanceId AS instanceId, i.DocumentType AS documentType, i.DocumentId AS documentId, i.DocumentNo AS documentNo,
-                            t.AssigneeUserId AS assigneeUserId, t.DueAt AS dueAt, DATEDIFF(hour, t.DueAt, @now) AS hoursOverdue
-                     FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) AS PayloadJson,
+                    {SqlCompat.JsonObject(("taskId", "t.Id", SqlCompat.JsonKind.Number), ("instanceId", "t.InstanceId", SqlCompat.JsonKind.Number), ("documentType", "i.DocumentType", SqlCompat.JsonKind.String), ("documentId", "i.DocumentId", SqlCompat.JsonKind.Number), ("documentNo", "i.DocumentNo", SqlCompat.JsonKind.String), ("assigneeUserId", "t.AssigneeUserId", SqlCompat.JsonKind.Number), ("dueAt", "t.DueAt", SqlCompat.JsonKind.DateTime), ("hoursOverdue", "DATEDIFF(hour, t.DueAt, @now)", SqlCompat.JsonKind.Number))} AS PayloadJson,
                     CONCAT(N'task:', t.Id) AS IdempotencyKey
                 FROM wf.WorkflowTask t JOIN wf.WorkflowInstance i ON i.Id = t.InstanceId
                 WHERE t.TenantId IN @tenantIds AND t.Status = N'PENDING' AND t.DueAt IS NOT NULL AND t.DueAt < @now
                 ORDER BY t.DueAt, t.Id
                 """,
-            BusinessEventTypes.ProjectBudgetExceeded => """
+            BusinessEventTypes.ProjectBudgetExceeded => $"""
                 SELECT TOP (500) p.TenantId, p.CompanyId, N'prj.Project' AS EntityType, p.Id AS EntityId, p.Id AS ProjectId,
-                    (SELECT p.Id AS projectId, p.ProjectCode AS projectCode, p.ProjectName AS projectName, p.BudgetAmount AS budgetAmount,
-                            c.Committed AS committedCost, c.Committed - p.BudgetAmount AS overAmount,
-                            CAST(ROUND((c.Committed - p.BudgetAmount) * 100.0 / p.BudgetAmount, 2) AS decimal(9,2)) AS overPercent
-                     FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) AS PayloadJson,
+                    {SqlCompat.JsonObject(("projectId", "p.Id", SqlCompat.JsonKind.Number), ("projectCode", "p.ProjectCode", SqlCompat.JsonKind.String), ("projectName", "p.ProjectName", SqlCompat.JsonKind.String), ("budgetAmount", "p.BudgetAmount", SqlCompat.JsonKind.Number), ("committedCost", "c.Committed", SqlCompat.JsonKind.Number), ("overAmount", "c.Committed - p.BudgetAmount", SqlCompat.JsonKind.Number), ("overPercent", "CAST(ROUND((c.Committed - p.BudgetAmount) * 100.0 / p.BudgetAmount, 2) AS decimal(9,2))", SqlCompat.JsonKind.Number))} AS PayloadJson,
                     CONCAT(N'budget:', p.Id, N':', @month) AS IdempotencyKey
                 FROM prj.Project p
                 CROSS APPLY (SELECT ISNULL(SUM(l.Amount), 0) AS Committed FROM fin.ProjectLedger l
@@ -951,10 +965,10 @@ public sealed class AiOsRepository(IDbSession db) : RepositoryBase(db), IAiOsRep
         """, new { runId })).ToList();
 
     public Task RejectRunProposalsAsync(long runId, long userId, string reason) => ExecAsync("""
-        UPDATE ai.ActionProposal SET Status = N'REJECTED', ResultJson = (SELECT @reason AS reason FOR JSON PATH, WITHOUT_ARRAY_WRAPPER), UpdatedAt = SYSUTCDATETIME(),
+        UPDATE ai.ActionProposal SET Status = N'REJECTED', ResultJson = @reasonJson, UpdatedAt = SYSUTCDATETIME(),
             UpdatedBy = @userId
         WHERE RunId = @runId AND Status = N'PROPOSED' AND IsDeleted = 0
-        """, new { runId, userId, reason });
+        """, new { runId, userId, reasonJson = ReasonJson(reason) });
 
     public Task<long> InsertStepAsync(long tenantId, long runId, int stepNo, string key, string type, long? agentId, long? versionId, string? inputJson, int attempt) =>
         ScalarAsync<long>("""
@@ -1102,6 +1116,10 @@ public sealed class AiOsRepository(IDbSession db) : RepositoryBase(db), IAiOsRep
     }
 
     // ================================================================== helpers
+    /// <summary><c>{"reason": …}</c> written in C# (FOR JSON is not available on SQL Server 2014); non-ASCII text kept readable as FOR JSON does.</summary>
+    internal static string? ReasonJson(string? reason) => reason is null ? null
+        : JsonSerializer.Serialize(new { reason }, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+
     private static string? Cut(string? s, int max) => s is null ? null : s.Length > max ? s[..max] : s;
 
     /// <summary>Stored JSON as an element; text that is not JSON (e.g. a delegated task) is returned as a JSON string.</summary>

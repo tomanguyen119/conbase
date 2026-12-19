@@ -17,7 +17,7 @@ public sealed class BoqSheetRepository(IDbSession db) : RepositoryBase(db), IBoq
         LEFT JOIN prj.WbsItem w ON w.Id = i.WbsItemId
         """;
 
-    private static string Json(IEnumerable<long> ids) => JsonSerializer.Serialize(ids.Distinct().ToArray());
+    private static SqlCompat.ListParameter Json(IEnumerable<long> ids) => SqlCompat.ToJson(ids.Distinct().ToArray());
 
     public Task<BoqSheetHead?> HeadAsync(long boqId) =>
         FirstAsync<BoqSheetHead?>("""
@@ -39,7 +39,7 @@ public sealed class BoqSheetRepository(IDbSession db) : RepositoryBase(db), IBoq
     {
         if (ids.Count == 0) return [];
         return (await QueryAsync<BoqSheetRow>($"""
-            {RowSelect} JOIN OPENJSON(@ids) j ON CAST(j.value AS bigint) = i.Id WHERE i.BoqId = @boqId ORDER BY i.SortOrder, i.ItemNo, i.Id
+            {RowSelect} JOIN {SqlCompat.OpenJson("@ids")} j ON CAST(j.value AS bigint) = i.Id WHERE i.BoqId = @boqId ORDER BY i.SortOrder, i.ItemNo, i.Id
             """, new { boqId, ids = Json(ids) })).ToList();
     }
 
@@ -56,27 +56,29 @@ public sealed class BoqSheetRepository(IDbSession db) : RepositoryBase(db), IBoq
     public async Task<IReadOnlyList<long>> ItemsInUseAsync(IReadOnlyCollection<long> ids)
     {
         if (ids.Count == 0) return [];
-        const string sql = """
+        var list = SqlCompat.OpenJson("@ids").Replace("'", "''");
+        var sql = $"""
             DECLARE @q nvarchar(max);
-            SELECT @q = STRING_AGG(CAST(N'SELECT ' + QUOTENAME(c.name) + N' AS Id FROM ' + QUOTENAME(s.name) + N'.' + QUOTENAME(t.name)
-                    + N' WHERE ' + QUOTENAME(c.name) + N' IN (SELECT CAST(value AS bigint) FROM OPENJSON(@ids))' AS nvarchar(max)), N' UNION ')
+            SELECT @q = STUFF((SELECT N' UNION ' + CAST(N'SELECT ' + QUOTENAME(c.name) + N' AS Id FROM ' + QUOTENAME(s.name) + N'.' + QUOTENAME(t.name)
+                    + N' WHERE ' + QUOTENAME(c.name) + N' IN (SELECT CAST(j.value AS bigint) FROM {list} j)' AS nvarchar(max))
             FROM sys.foreign_key_columns fkc
             JOIN sys.tables t ON t.object_id = fkc.parent_object_id
             JOIN sys.schemas s ON s.schema_id = t.schema_id
             JOIN sys.columns c ON c.object_id = fkc.parent_object_id AND c.column_id = fkc.parent_column_id
             WHERE fkc.referenced_object_id = OBJECT_ID(N'est.BoqItem')
               AND NOT (t.object_id IN (OBJECT_ID(N'est.TakeoffLine'), OBJECT_ID(N'est.BoqItemResource')))
-              AND NOT (t.object_id = OBJECT_ID(N'est.BoqItem') AND c.name = N'ParentItemId');
+              AND NOT (t.object_id = OBJECT_ID(N'est.BoqItem') AND c.name = N'ParentItemId')
+            FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 7, N'');
             IF @q IS NULL SELECT CAST(0 AS bigint) AS Id WHERE 1 = 0;
-            ELSE EXEC sp_executesql @q, N'@ids nvarchar(max)', @ids = @ids;
+            ELSE EXEC sp_executesql @q, N'@ids {SqlCompat.ListParameterType}', @ids = @ids;
             """;
         return (await QueryAsync<long>(sql, new { ids = Json(ids) })).Distinct().ToList();
     }
 
     public Task DeleteItemsAsync(long boqId, IReadOnlyCollection<long> ids) =>
-        ExecAsync("""
+        ExecAsync($"""
             DECLARE @set TABLE (Id bigint PRIMARY KEY);
-            INSERT @set SELECT DISTINCT CAST(value AS bigint) FROM OPENJSON(@ids);
+            INSERT @set SELECT DISTINCT CAST(j.value AS bigint) FROM {SqlCompat.OpenJson("@ids")} j;
             DELETE t FROM est.TakeoffLine t JOIN @set s ON s.Id = t.BoqItemId;
             DELETE r FROM est.BoqItemResource r JOIN @set s ON s.Id = r.BoqItemId;
             UPDATE i SET ParentItemId = NULL FROM est.BoqItem i JOIN @set s ON s.Id = i.Id WHERE i.BoqId = @boqId;
@@ -84,8 +86,8 @@ public sealed class BoqSheetRepository(IDbSession db) : RepositoryBase(db), IBoq
             """, new { boqId, ids = Json(ids) });
 
     public Task TemporaryItemNosAsync(long boqId, IReadOnlyCollection<long> ids) =>
-        ExecAsync("""
-            UPDATE i SET ItemNo = CONCAT(N'~tmp~', i.Id) FROM est.BoqItem i JOIN OPENJSON(@ids) j ON CAST(j.value AS bigint) = i.Id WHERE i.BoqId = @boqId
+        ExecAsync($"""
+            UPDATE i SET ItemNo = CONCAT(N'~tmp~', i.Id) FROM est.BoqItem i JOIN {SqlCompat.OpenJson("@ids")} j ON CAST(j.value AS bigint) = i.Id WHERE i.BoqId = @boqId
             """, new { boqId, ids = Json(ids) });
 
     public Task<long> InsertItemAsync(long tenantId, long boqId, BoqItemInput i, string? workCode, string? note, long userId) =>
@@ -127,25 +129,28 @@ public sealed class BoqSheetRepository(IDbSession db) : RepositoryBase(db), IBoq
         .Select(t => (t.BoqItemId, new TakeoffLineDto(t.Id, t.SortOrder, t.Description, t.Formula, t.D1, t.D2, t.D3, t.Count, t.Result, t.IsDeduction, t.Floor,
             t.Zone, t.SubZone, t.ComponentType, t.DrawingRef, t.Note))).ToList();
 
+    private const string TakeoffPayloadColumns = """
+                sort int '$.sort', Description nvarchar(500) '$.Description', Formula nvarchar(500) '$.Formula', D1 decimal(19,6) '$.D1', D2 decimal(19,6) '$.D2',
+                D3 decimal(19,6) '$.D3', [Count] decimal(19,6) '$.Count', Result decimal(19,6) '$.Result', IsDeduction bit '$.IsDeduction',
+                Floor nvarchar(100) '$.Floor', Zone nvarchar(100) '$.Zone', SubZone nvarchar(100) '$.SubZone', ComponentType nvarchar(100) '$.ComponentType',
+                DrawingRef nvarchar(255) '$.DrawingRef', Note nvarchar(1000) '$.Note'
+                """;
+
     public async Task ReplaceTakeoffAsync(long tenantId, long itemId, IReadOnlyList<(TakeoffLineInput Line, decimal Result)> lines, long userId)
     {
         await ExecAsync("DELETE FROM est.TakeoffLine WHERE BoqItemId = @itemId", new { itemId });
         if (lines.Count == 0) return;
-        var payload = JsonSerializer.Serialize(lines.Select((x, i) => new
+        var payload = SqlCompat.ToJson(lines.Select((x, i) => new
         {
             sort = (i + 1) * 10, x.Line.Description, x.Line.Formula, x.Line.D1, x.Line.D2, x.Line.D3, x.Line.Count, x.Result, x.Line.IsDeduction, x.Line.Floor,
             x.Line.Zone, x.Line.SubZone, x.Line.ComponentType, x.Line.DrawingRef, x.Line.Note,
         }));
-        await ExecAsync("""
+        await ExecAsync($"""
             INSERT est.TakeoffLine(TenantId, BoqItemId, SortOrder, Description, Formula, D1, D2, D3, [Count], Result, IsDeduction, Floor, Zone, SubZone, ComponentType,
                 DrawingRef, Note, CreatedBy)
             SELECT @tenantId, @itemId, j.sort, j.Description, j.Formula, j.D1, j.D2, j.D3, j.[Count], j.Result, j.IsDeduction, j.Floor, j.Zone, j.SubZone, j.ComponentType,
                 j.DrawingRef, j.Note, @userId
-            FROM OPENJSON(@payload) WITH (
-                sort int '$.sort', Description nvarchar(500) '$.Description', Formula nvarchar(500) '$.Formula', D1 decimal(19,6) '$.D1', D2 decimal(19,6) '$.D2',
-                D3 decimal(19,6) '$.D3', [Count] decimal(19,6) '$.Count', Result decimal(19,6) '$.Result', IsDeduction bit '$.IsDeduction',
-                Floor nvarchar(100) '$.Floor', Zone nvarchar(100) '$.Zone', SubZone nvarchar(100) '$.SubZone', ComponentType nvarchar(100) '$.ComponentType',
-                DrawingRef nvarchar(255) '$.DrawingRef', Note nvarchar(1000) '$.Note') j
+            FROM {SqlCompat.OpenJson("@payload", TakeoffPayloadColumns)} j
             """, new { tenantId, itemId, userId, payload });
     }
 

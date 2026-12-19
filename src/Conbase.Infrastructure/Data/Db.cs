@@ -17,6 +17,8 @@ public sealed class DatabaseOptions
     public string EffectiveMigrationConnectionString => string.IsNullOrWhiteSpace(MigrationConnectionString) ? ConnectionString : MigrationConnectionString;
     public bool AutoMigrate { get; set; } = true;
     public int CommandTimeoutSeconds { get; set; } = 30;
+    /// <summary>auto (default): SQL Server 2014 statements when the server or the database compatibility level is below 2016 (130); legacy / modern force them (SqlCompat).</summary>
+    public string? SqlCompatibility { get; set; }
 }
 
 /// <summary>One SQL connection per scope; nested InTransactionAsync calls join the outer transaction.</summary>
@@ -40,6 +42,10 @@ public sealed class DbSession(DatabaseOptions options) : IDbSession, IAsyncDispo
 
     public IDbTransaction? Transaction => _transaction;
 
+    /// <summary>Outer transactions committed in this scope. A request that fails after one has committed (e.g. as deadlock victim
+    /// of a later read) has already saved its work: the error response must not tell the client to send it again.</summary>
+    public int CommittedTransactions { get; private set; }
+
     public async Task<T> InTransactionAsync<T>(Func<Task<T>> work, IsolationLevel isolation = IsolationLevel.ReadCommitted, CancellationToken ct = default)
     {
         if (_transaction is not null) return await work();
@@ -49,6 +55,7 @@ public sealed class DbSession(DatabaseOptions options) : IDbSession, IAsyncDispo
         {
             var result = await work();
             await _transaction.CommitAsync(ct);
+            CommittedTransactions++;
             return result;
         }
         catch
@@ -103,13 +110,15 @@ public abstract class RepositoryBase(IDbSession db)
     {
         const string sql = """
             DECLARE @q nvarchar(max);
-            SELECT @q = STRING_AGG(CAST(N'SELECT N''' + s.name + N'.' + t.name + N''' AS TableName, COUNT_BIG(*) AS Cnt FROM ' + QUOTENAME(s.name) + N'.'
-                    + QUOTENAME(t.name) + N' WHERE ' + QUOTENAME(c.name) + N' = @id' AS nvarchar(max)), N' UNION ALL ')
+            -- FOR XML PATH concatenation (not STRING_AGG): SQL Server 2014 support
+            SELECT @q = STUFF((SELECT N' UNION ALL ' + CAST(N'SELECT N''' + s.name + N'.' + t.name + N''' AS TableName, COUNT_BIG(*) AS Cnt FROM ' + QUOTENAME(s.name) + N'.'
+                    + QUOTENAME(t.name) + N' WHERE ' + QUOTENAME(c.name) + N' = @id' AS nvarchar(max))
             FROM sys.foreign_key_columns fkc
             JOIN sys.tables t ON t.object_id = fkc.parent_object_id
             JOIN sys.schemas s ON s.schema_id = t.schema_id
             JOIN sys.columns c ON c.object_id = fkc.parent_object_id AND c.column_id = fkc.parent_column_id
-            WHERE fkc.referenced_object_id = OBJECT_ID(@table) AND fkc.parent_object_id <> fkc.referenced_object_id;
+            WHERE fkc.referenced_object_id = OBJECT_ID(@table) AND fkc.parent_object_id <> fkc.referenced_object_id
+            FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 11, N'');
             IF @q IS NULL SELECT CAST(N'' AS nvarchar(300)) AS TableName, CAST(0 AS bigint) AS [Count] WHERE 1 = 0;
             ELSE
             BEGIN
@@ -119,6 +128,38 @@ public abstract class RepositoryBase(IDbSession db)
             """;
         return (await QueryAsync<ReferenceCount>(sql, new { table, id })).ToList();
     }
+
+    /// <summary>
+    /// SQL Server 2014 path of a content fingerprint (no FOR JSON, HASHBYTES input capped at 8000 bytes): runs each query, writes every row as a JSON object
+    /// (columns in select order, nulls included), joins the row sets with '|' and hashes the UTF-8 bytes with SHA-256. Only compared with fingerprints made
+    /// the same way on the same database.
+    /// </summary>
+    protected async Task<byte[]> RowsSha256Async(object p, params string[] queries)
+    {
+        using var buffer = new MemoryStream();
+        for (var q = 0; q < queries.Length; q++)
+        {
+            if (q > 0) buffer.WriteByte((byte)'|');
+            var rows = await QueryAsync(queries[q], p);
+            using var w = new System.Text.Json.Utf8JsonWriter(buffer);
+            w.WriteStartArray();
+            foreach (IDictionary<string, object?> row in rows)
+            {
+                w.WriteStartObject();
+                foreach (var (k, v) in row)
+                {
+                    w.WritePropertyName(k);
+                    System.Text.Json.JsonSerializer.Serialize(w, v, v?.GetType() ?? typeof(object));
+                }
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+            w.Flush();
+        }
+        return System.Security.Cryptography.SHA256.HashData(buffer.ToArray());
+    }
+
+    private Task<IEnumerable<dynamic>> QueryAsync(string sql, object? p) => Db.Connection.QueryAsync(sql, p, Db.Transaction);
 
     protected static string? Like(string? search) =>
         string.IsNullOrWhiteSpace(search) ? null : "%" + search.Trim().Replace("[", "[[]").Replace("%", "[%]").Replace("_", "[_]") + "%";

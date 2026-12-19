@@ -45,12 +45,43 @@ public sealed class EstimateReviewRepository(IDbSession db) : RepositoryBase(db)
             WHERE Id = @boqId AND Status = N'DRAFT' AND IsLocked = 0
             """, new { boqId, instanceId, userId }));
 
-    public async Task ApproveAsync(long boqId, long userId) =>
+    /// <summary>SQL Server 2014 (no FOR JSON): the same three row sets, hashed in C# – see <see cref="RepositoryBase.RowsSha256Async"/>.</summary>
+    private static readonly string[] LegacyFingerprintQueries =
+    [
+        """
+        SELECT i.Id, i.ParentItemId, i.ItemNo, i.ItemType, i.Description, i.Specification, i.UomId, i.Quantity, i.UnitPrice, i.Amount, i.WorkCode,
+               i.QuantitySource, i.PriceSource, i.NormId, i.MaterialCost, i.LaborCost, i.EquipmentCost, i.CoefMaterial, i.CoefLabor, i.CoefEquipment,
+               i.MaterialId, i.CostCodeId, i.WbsItemId
+        FROM est.BoqItem i WITH (FORCESEEK) WHERE i.BoqId = @boqId ORDER BY i.Id
+        """,
+        """
+        SELECT r.BoqItemId, r.ResourceId, r.ComponentType, r.NormConsumption, r.Consumption, r.UnitPrice, r.PriceMode, r.PriceSetId
+        FROM est.BoqItemResource r JOIN est.BoqItem i WITH (FORCESEEK) ON i.Id = r.BoqItemId WHERE i.BoqId = @boqId ORDER BY r.Id
+        """,
+        """
+        SELECT t.BoqItemId, t.Formula, t.D1, t.D2, t.D3, t.[Count], t.Result, t.IsDeduction
+        FROM est.TakeoffLine t JOIN est.BoqItem i WITH (FORCESEEK) ON i.Id = t.BoqItemId WHERE i.BoqId = @boqId ORDER BY t.Id
+        """,
+    ];
+
+    public async Task ApproveAsync(long boqId, long userId)
+    {
+        if (SqlCompat.Legacy)
+        {
+            var hash = await FingerprintAsync(boqId);
+            Ensure(await ExecAsync("""
+                UPDATE est.Boq SET Status = N'APPROVED', IsLocked = 1, ReviewApprovedBy = @userId, ReviewApprovedAt = sysutcdatetime(), ReviewApprovedTotal = TotalAmount,
+                       ReviewApprovedHash = @hash, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+                WHERE Id = @boqId AND Status = N'PENDING_APPROVAL'
+                """, new { boqId, userId, hash }));
+            return;
+        }
         Ensure(await ExecAsync($"""
             UPDATE est.Boq SET Status = N'APPROVED', IsLocked = 1, ReviewApprovedBy = @userId, ReviewApprovedAt = sysutcdatetime(), ReviewApprovedTotal = TotalAmount,
                    ReviewApprovedHash = {Fingerprint}, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
             WHERE Id = @boqId AND Status = N'PENDING_APPROVAL'
             """, new { boqId, userId }));
+    }
 
     public async Task BackToDraftAsync(long boqId, long userId) =>
         Ensure(await ExecAsync("""
@@ -58,7 +89,9 @@ public sealed class EstimateReviewRepository(IDbSession db) : RepositoryBase(db)
             WHERE Id = @boqId AND Status = N'PENDING_APPROVAL'
             """, new { boqId, userId }));
 
-    public async Task<byte[]> FingerprintAsync(long boqId) => (await ScalarAsync<byte[]>($"SELECT {Fingerprint}", new { boqId }))!;
+    public async Task<byte[]> FingerprintAsync(long boqId) =>
+        SqlCompat.Legacy ? await RowsSha256Async(new { boqId }, LegacyFingerprintQueries)
+                         : (await ScalarAsync<byte[]>($"SELECT {Fingerprint}", new { boqId }))!;
 
     private static void Ensure(int rows)
     {

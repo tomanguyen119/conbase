@@ -169,9 +169,9 @@ public sealed class LibraryRepository(IDbSession db) : RepositoryBase(db), ILibr
             new { tenantId })).ToList();
 
     public async Task<int> CountResourcesAsync(long tenantId, IReadOnlyCollection<long> ids) =>
-        ids.Count == 0 ? 0 : await ScalarAsync<int>("""
-            SELECT COUNT(*) FROM est.Resource r JOIN (SELECT DISTINCT CAST(value AS bigint) AS Id FROM OPENJSON(@ids)) j ON j.Id = r.Id WHERE r.TenantId = @tenantId
-            """, new { tenantId, ids = JsonSerializer.Serialize(ids) });
+        ids.Count == 0 ? 0 : await ScalarAsync<int>($"""
+            SELECT COUNT(*) FROM est.Resource r JOIN (SELECT DISTINCT CAST(x.value AS bigint) AS Id FROM {SqlCompat.OpenJson("@ids")} x) j ON j.Id = r.Id WHERE r.TenantId = @tenantId
+            """, new { tenantId, ids = SqlCompat.ToJson(ids) });
 
     public async Task<int> MaxCodeNumberAsync(long tenantId, string prefix) =>
         await ScalarAsync<int?>("""
@@ -184,15 +184,15 @@ public sealed class LibraryRepository(IDbSession db) : RepositoryBase(db), ILibr
         var result = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         foreach (var chunk in rows.Chunk(ChunkRows))
         {
-            var json = JsonSerializer.Serialize(chunk.Select(r => new
+            var json = SqlCompat.ToJson(chunk.Select(r => new
             {
                 c = r.ResourceCode, n = r.ResourceName, t = r.ResourceType, u = r.UomText, uid = r.UomId, k = Cut(r.SearchKey, 700),
             }));
-            var ids = await QueryAsync<(string Code, long Id)>("""
+            var ids = await QueryAsync<(string Code, long Id)>($"""
                 INSERT est.Resource (TenantId, ResourceCode, ResourceName, ResourceType, UomText, UomId, SearchKey, CreatedBy)
                 OUTPUT inserted.ResourceCode, inserted.Id
                 SELECT @tenantId, j.c, j.n, j.t, j.u, j.uid, j.k, @userId
-                FROM OPENJSON(@json) WITH (c nvarchar(50), n nvarchar(500), t nvarchar(20), u nvarchar(30), uid bigint, k nvarchar(700)) j
+                FROM {SqlCompat.OpenJson("@json", "c nvarchar(50), n nvarchar(500), t nvarchar(20), u nvarchar(30), uid bigint, k nvarchar(700)")} j
                 """, new { tenantId, json, userId });
             foreach (var (code, id) in ids) result[code] = id;
         }
@@ -384,15 +384,15 @@ public sealed class LibraryRepository(IDbSession db) : RepositoryBase(db), ILibr
             """, new { normId, i.NormCode, i.WorkName, i.UomText, uomId, i.Chapter, i.WorkContent, i.TechNote, searchKey = Cut(searchKey, 1300), userId });
 
     public Task ReplaceComponentsAsync(long normId, IReadOnlyList<NormComponentInput> components) =>
-        ExecAsync("""
+        ExecAsync($"""
             DELETE FROM est.NormComponent WHERE NormId = @normId;
             INSERT est.NormComponent (NormId, ResourceId, ComponentType, Consumption, SortOrder, Note)
             SELECT @normId, j.r, j.t, j.q, j.o, j.n
-            FROM OPENJSON(@json) WITH (r bigint, t nvarchar(20), q decimal(19,6), o int, n nvarchar(255)) j
+            FROM {SqlCompat.OpenJson("@json", "r bigint, t nvarchar(20), q decimal(19,6), o int, n nvarchar(255)")} j
             """, new
         {
             normId,
-            json = JsonSerializer.Serialize(components.Select((c, k) => new { r = c.ResourceId, t = c.ComponentType, q = c.Consumption, o = (k + 1) * 10, n = c.Note })),
+            json = SqlCompat.ToJson(components.Select((c, k) => new { r = c.ResourceId, t = c.ComponentType, q = c.Consumption, o = (k + 1) * 10, n = c.Note })),
         });
 
     public async Task<bool> NormReferencedAsync(long normId) =>
@@ -413,30 +413,29 @@ public sealed class LibraryRepository(IDbSession db) : RepositoryBase(db), ILibr
     {
         foreach (var chunk in rows.Chunk(ChunkNorms))
         {
-            var normsJson = JsonSerializer.Serialize(chunk.Select(n => new
+            var normsJson = SqlCompat.ToJson(chunk.Select(n => new
             {
                 c = n.NormCode, w = n.WorkName, u = n.UomText, uid = n.UomId, ch = n.Chapter, wc = n.WorkContent, k = Cut(n.SearchKey, 1300),
             }));
-            await ExecAsync("""
+            await ExecAsync($"""
                 MERGE est.Norm AS t
-                USING (SELECT * FROM OPENJSON(@json) WITH (c nvarchar(50), w nvarchar(1000), u nvarchar(30), uid bigint, ch nvarchar(255), wc nvarchar(4000),
-                       k nvarchar(1300))) AS s ON t.NormSetId = @setId AND t.NormCode = s.c
+                USING (SELECT * FROM {SqlCompat.OpenJson("@json", "c nvarchar(50), w nvarchar(1000), u nvarchar(30), uid bigint, ch nvarchar(255), wc nvarchar(4000), k nvarchar(1300)")} AS jx) AS s ON t.NormSetId = @setId AND t.NormCode = s.c
                 WHEN MATCHED THEN UPDATE SET WorkName = s.w, UomText = s.u, UomId = s.uid, Chapter = s.ch, WorkContent = s.wc, SearchKey = s.k,
                     UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
                 WHEN NOT MATCHED THEN INSERT (NormSetId, NormCode, WorkName, UomText, UomId, Chapter, WorkContent, SearchKey, UpdatedBy)
                     VALUES (@setId, s.c, s.w, s.u, s.uid, s.ch, s.wc, s.k, @userId);
                 """, new { json = normsJson, setId, userId });
-            var codesJson = JsonSerializer.Serialize(chunk.Select(n => n.NormCode));
-            var compsJson = JsonSerializer.Serialize(chunk.SelectMany(n => n.Components.Select(c => new
+            var codesJson = SqlCompat.ToJson(chunk.Select(n => n.NormCode));
+            var compsJson = SqlCompat.ToJson(chunk.SelectMany(n => n.Components.Select(c => new
             {
                 c = n.NormCode, r = c.ResourceId, t = c.ComponentType, q = c.Consumption, o = c.SortOrder,
             })));
-            await ExecAsync("""
+            await ExecAsync($"""
                 DELETE c FROM est.NormComponent c JOIN est.Norm n ON n.Id = c.NormId
-                JOIN OPENJSON(@codes) j ON j.value = n.NormCode WHERE n.NormSetId = @setId;
+                JOIN {SqlCompat.OpenJson("@codes")} j ON j.value = n.NormCode WHERE n.NormSetId = @setId;
                 INSERT est.NormComponent (NormId, ResourceId, ComponentType, Consumption, SortOrder)
                 SELECT n.Id, j.r, j.t, j.q, j.o
-                FROM OPENJSON(@comps) WITH (c nvarchar(50), r bigint, t nvarchar(20), q decimal(19,6), o int) j
+                FROM {SqlCompat.OpenJson("@comps", "c nvarchar(50), r bigint, t nvarchar(20), q decimal(19,6), o int")} j
                 JOIN est.Norm n ON n.NormSetId = @setId AND n.NormCode = j.c;
                 """, new { codes = codesJson, comps = compsJson, setId });
         }
@@ -452,11 +451,11 @@ public sealed class LibraryRepository(IDbSession db) : RepositoryBase(db), ILibr
     private static string SetFilter(IReadOnlyList<long>? setIds, bool includeDraft, DynamicParameters p)
     {
         p.Add("allSets", setIds is null || setIds.Count == 0);
-        p.Add("setIds", JsonSerializer.Serialize(setIds ?? []));
+        p.Add("setIds", SqlCompat.ToJson(setIds ?? []));
         p.Add("includeDraft", includeDraft);
-        return """
+        return $"""
             s.TenantId = @tenantId AND s.IsDeleted = 0 AND (s.Status = N'PUBLISHED' OR @includeDraft = 1)
-            AND (@allSets = 1 OR s.Id IN (SELECT CAST(value AS bigint) FROM OPENJSON(@setIds)))
+            AND (@allSets = 1 OR s.Id IN (SELECT CAST(sj.value AS bigint) FROM {SqlCompat.OpenJson("@setIds")} sj))
             """;
     }
 
@@ -501,13 +500,13 @@ public sealed class LibraryRepository(IDbSession db) : RepositoryBase(db), ILibr
             ORDER BY CASE s.SourceType WHEN N'GOVERNMENT' THEN 1 WHEN N'LOCAL' THEN 2 WHEN N'ENTERPRISE' THEN 3 ELSE 4 END, s.SetCode
             """, new { tenantId, code })).ToList();
         if (heads.Count == 0) return [];
-        var comps = (await QueryAsync<SideComponent>("""
+        var comps = (await QueryAsync<SideComponent>($"""
             SELECT c.NormId, c.Id, c.ResourceId, r.ResourceCode, r.ResourceName, r.ResourceType, r.UomText, c.ComponentType, c.Consumption, c.SortOrder, c.Note,
                    sc.Consumption AS SourceConsumption
             FROM est.NormComponent c JOIN est.Resource r ON r.Id = c.ResourceId JOIN est.Norm n ON n.Id = c.NormId
             LEFT JOIN est.NormComponent sc ON sc.NormId = n.SourceNormId AND sc.ResourceId = c.ResourceId
-            WHERE c.NormId IN (SELECT CAST(value AS bigint) FROM OPENJSON(@ids)) ORDER BY c.SortOrder, c.Id
-            """, new { ids = JsonSerializer.Serialize(heads.Select(h => h.NormId)) })).ToList();
+            WHERE c.NormId IN (SELECT CAST(j.value AS bigint) FROM {SqlCompat.OpenJson("@ids")} j) ORDER BY c.SortOrder, c.Id
+            """, new { ids = SqlCompat.ToJson(heads.Select(h => h.NormId)) })).ToList();
         return heads.Select(h => new NormCompareSide(h.NormId, h.NormSetId, h.SetCode, h.SourceType, h.SetStatus, h.WorkName, h.UomText,
             comps.Where(c => c.NormId == h.NormId).Select(c => new NormComponentDto(c.Id, c.ResourceId, c.ResourceCode, c.ResourceName, c.ResourceType,
                 c.UomText, c.ComponentType, c.Consumption, c.SortOrder, c.Note, c.SourceConsumption)).ToList())).ToList();
@@ -628,24 +627,24 @@ public sealed class LibraryRepository(IDbSession db) : RepositoryBase(db), ILibr
     {
         var n = 0;
         foreach (var chunk in rows.Chunk(5000))
-            n += await ExecAsync("""
+            n += await ExecAsync($"""
                 MERGE est.ResourcePrice AS t
-                USING (SELECT * FROM OPENJSON(@json) WITH (r bigint, p decimal(19,4), v decimal(9,4), n nvarchar(255))) AS s
+                USING (SELECT * FROM {SqlCompat.OpenJson("@json", "r bigint, p decimal(19,4), v decimal(9,4), n nvarchar(255)")} AS jx) AS s
                     ON t.PriceSetId = @setId AND t.ResourceId = s.r
                 WHEN MATCHED THEN UPDATE SET UnitPrice = s.p, VatPct = s.v, Note = s.n, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
                 WHEN NOT MATCHED THEN INSERT (PriceSetId, ResourceId, UnitPrice, VatPct, Note, UpdatedBy) VALUES (@setId, s.r, s.p, s.v, s.n, @userId);
                 """, new
             {
-                setId, userId, json = JsonSerializer.Serialize(chunk.Select(x => new { r = x.ResourceId, p = x.UnitPrice, v = x.VatPct, n = x.Note })),
+                setId, userId, json = SqlCompat.ToJson(chunk.Select(x => new { r = x.ResourceId, p = x.UnitPrice, v = x.VatPct, n = x.Note })),
             });
         return n;
     }
 
     /// <summary>Removes the prices of the given resources from the book.</summary>
     public Task<int> DeletePricesAsync(long setId, IReadOnlyCollection<long> ids) =>
-        ExecAsync("""
-            DELETE FROM est.ResourcePrice WHERE PriceSetId = @setId AND ResourceId IN (SELECT CAST(value AS bigint) FROM OPENJSON(@ids))
-            """, new { setId, ids = JsonSerializer.Serialize(ids) });
+        ExecAsync($"""
+            DELETE FROM est.ResourcePrice WHERE PriceSetId = @setId AND ResourceId IN (SELECT CAST(j.value AS bigint) FROM {SqlCompat.OpenJson("@ids")} j)
+            """, new { setId, ids = SqlCompat.ToJson(ids) });
 
     public Task<int> PriceCountAsync(long setId) =>
         ScalarAsync<int>("SELECT COUNT(*) FROM est.ResourcePrice WHERE PriceSetId = @setId", new { setId });

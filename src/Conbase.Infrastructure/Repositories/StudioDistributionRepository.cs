@@ -126,12 +126,12 @@ public sealed class StudioDistributionRepository(IDbSession db) : RepositoryBase
     public Task DeleteScheduleAsync(long id) => ExecAsync(
         "UPDATE rpt.ReportSchedule SET IsDeleted = 1, IsActive = 0, NextRunAt = NULL, UpdatedAt = SYSUTCDATETIME() WHERE Id = @id", new { id });
 
-    public Task SetRecipientsAsync(long scheduleId, IReadOnlyList<long> userIds) => ExecAsync("""
-        DELETE rpt.ScheduleRecipient WHERE ScheduleId = @scheduleId AND UserId NOT IN (SELECT value FROM OPENJSON(@ids) WITH (value bigint '$'));
+    public Task SetRecipientsAsync(long scheduleId, IReadOnlyList<long> userIds) => ExecAsync($"""
+        DELETE rpt.ScheduleRecipient WHERE ScheduleId = @scheduleId AND UserId NOT IN (SELECT value FROM {SqlCompat.OpenJson("@ids", "value bigint '$'")} v);
         INSERT rpt.ScheduleRecipient (ScheduleId, UserId)
-        SELECT @scheduleId, x.value FROM OPENJSON(@ids) WITH (value bigint '$') x
+        SELECT @scheduleId, x.value FROM {SqlCompat.OpenJson("@ids", "value bigint '$'")} x
         WHERE NOT EXISTS (SELECT 1 FROM rpt.ScheduleRecipient r WHERE r.ScheduleId = @scheduleId AND r.UserId = x.value);
-        """, new { scheduleId, ids = System.Text.Json.JsonSerializer.Serialize(userIds) });
+        """, new { scheduleId, ids = SqlCompat.ToJson(userIds) });
 
     public async Task<IReadOnlyList<(long ScheduleId, ScheduleRecipientDto Recipient)>> RecipientsAsync(IReadOnlyList<long> scheduleIds)
     {

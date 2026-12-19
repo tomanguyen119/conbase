@@ -134,7 +134,8 @@ public class CommercialRuleTests
         Assert.Equal(MaterialKey.Build("Thép D10", "CB300-V", null, 5), MaterialKey.Build("THEP d10", "cb300 v", null, 5));
         Assert.NotEqual(MaterialKey.Build("Thép D10", "CB300-V", null, 5), MaterialKey.Build("Thép D10", "CB300-V", null, 6));
         Assert.NotEqual(MaterialKey.Build("Thép D10", "CB300-V", 1, 5), MaterialKey.Build("Thép D10", "CB300-V", 2, 5));
-        Assert.True(MaterialKey.Build(new string('a', 600), null, null, 1).Length <= 450);
+        Assert.Equal(MaterialKey.MaxLength, MaterialKey.Build(new string('a', 600), null, null, 1).Length);
+        Assert.True(8 + 2 * MaterialKey.MaxLength <= 900);   // unique index TenantId + key within the SQL Server 2014 limit (V101)
     }
 
     [Theory]

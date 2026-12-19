@@ -78,8 +78,8 @@ public static partial class ReportSql
             var pc = $"v.{Ident(s.ProjectColumn)}";
             var withProject = projectIds is null ? $"{pc} IS NOT NULL"
                 : projectIds.Count == 0 ? "1 = 0"
-                : $"{pc} IN (SELECT CAST(value AS bigint) FROM STRING_SPLIT(@projectIds, ','))";
-            if (projectIds is { Count: > 0 }) p.Add("projectIds", string.Join(',', projectIds), DbType.String, size: -1);
+                : $"{pc} IN (SELECT CAST(s.value AS bigint) FROM {SqlCompat.SplitCsv("@projectIds")} s)";
+            if (projectIds is { Count: > 0 }) p.Add("projectIds", SqlCompat.Csv(string.Join(',', projectIds)));   // nvarchar(max) / xml
             where.Add(allowNoProject ? $"({pc} IS NULL OR {withProject})" : $"({withProject})");
         }
 

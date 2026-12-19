@@ -81,7 +81,7 @@ const r2 = n => Math.round(n * 100) / 100;
 const fmt = n => `${(n / 1e9).toFixed(3)} tỷ`;
 
 // ---------------------------------------------------------------- khóa riêng của phase (thiết lập dùng chung, nhiều dự án chạy song song)
-const LOCK = path.join(__dirname, '..', 'state.p06.lock');
+const LOCK = path.join(path.dirname(process.env.SIM_STATE ? path.resolve(process.env.SIM_STATE) : path.join(__dirname, '..', 'state.json')), 'state.p06.lock'); // cạnh tệp state (thư mục cài đặt có thể chỉ đọc)
 async function withLock(fn) {
   for (let i = 0; ; i++) {
     try { fs.mkdirSync(LOCK); break; } catch { if (i > 2400) throw new Error('p06 lock timeout'); await sim.sleep(250); }
@@ -96,7 +96,7 @@ function portal(partnerId) {
   const u = sim.state().procurement.supplierPortal[partnerId];
   let token = null;
   const login = async () => {
-    const r = await sim.raw('POST', '/api/auth/login', { body: { tenantCode: 'DEMO', userName: u.userName, password: u.password } });
+    const r = await sim.raw('POST', '/api/auth/login', { body: { tenantCode: sim.TENANT, userName: u.userName, password: u.password } });
     if (r.status !== 200) throw new sim.SimError(r.status, r.json?.error?.code, r.json?.error?.message, 'POST', '/api/auth/login');
     token = r.json.data.accessToken;
   };
@@ -157,7 +157,7 @@ async function ensureShared(log) {
         const p = await admin.get(`/api/partners/${s.id}`);
         if (!p.email) {
           await admin.put(`/api/partners/${s.id}`, { partnerCode: p.partnerCode, partnerName: p.partnerName, shortName: p.shortName ?? null, partnerType: p.partnerType, taxCode: p.taxCode ?? null,
-            address: p.address ?? 'Bình Dương (mô phỏng)', countryId: p.countryId ?? null, phone: p.phone ?? null, email: `ncc${i + 1}.${run}@hungthinh-sim.example.vn`, website: null,
+            address: p.address ?? 'Bình Dương (mô phỏng)', countryId: p.countryId ?? null, phone: p.phone ?? null, email: `ncc${i + 1}.${run}@hungthinh-sim.${sim.MAIL_TLD}`, website: null,
             legalRepresentative: null, isCustomer: p.isCustomer, isInvestor: p.isInvestor, isSupplier: true, isSubcontractor: p.isSubcontractor, isCompetitor: p.isCompetitor,
             note: 'NCC mô phỏng', status: 'ACTIVE', rowVersion: p.rowVersion });
         }
@@ -169,9 +169,9 @@ async function ensureShared(log) {
         }
         if (!P.supplierPortal[s.id]) {
           const userName = `ht.ncc${i + 1}.${run}`;
-          const u = await admin.post('/api/admin/users', { userName, fullName: `Đại diện ${s.name}`, email: `${userName}@hungthinh-sim.example.vn`, phone: null, password: sim.secret('temp'),
+          const u = await admin.post('/api/admin/users', { userName, fullName: `Đại diện ${s.name}`, email: `${userName}@hungthinh-sim.${sim.MAIL_TLD}`, phone: null, password: sim.secret('temp'),
             userType: 'SUPPLIER', partnerId: s.id, departmentId: null, hrOnlineEmployeeRef: null, companyIds: [st.company.id] });
-          const t = await sim.raw('POST', '/api/auth/login', { body: { tenantCode: 'DEMO', userName, password: sim.secret('temp') } });
+          const t = await sim.raw('POST', '/api/auth/login', { body: { tenantCode: sim.TENANT, userName, password: sim.secret('temp') } });
           const ch = await sim.raw('POST', '/api/auth/change-password', { token: t.json?.data?.accessToken, body: { currentPassword: sim.secret('temp'), newPassword: PORTAL_PASS } });
           if (ch.status !== 200) throw new Error(`đổi mật khẩu cổng NCC ${userName}: ${ch.status}`);
           P.supplierPortal[s.id] = { userId: u.id, userName, password: PORTAL_PASS };

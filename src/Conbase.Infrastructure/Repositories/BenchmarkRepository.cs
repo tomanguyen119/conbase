@@ -293,23 +293,23 @@ public sealed class BenchmarkRepository(IDbSession db) : RepositoryBase(db), IBe
             VALUES (@tenantId, @companyId, @asOf, @trigger, 1, @userId);
             """, new { tenantId, companyId, asOf, trigger, userId });
 
+    private const string ObservationColumns =
+        "DefinitionCode nvarchar(50), ProjectId bigint, PartnerId bigint, Status nvarchar(10), Value decimal(28,6), Numerator decimal(28,6), Denominator decimal(28,6), SourceCount int, ExclusionReason nvarchar(300), PeriodFrom date, PeriodTo date, ProjectStatus nvarchar(20), ProjectTypeCode nvarchar(50), AreaBand nvarchar(10), ValueBand nvarchar(10), Region nvarchar(20), StartYear int, PricingType nvarchar(20), DeliveryMethod nvarchar(30), GrossFloorArea decimal(18,2)";
+
     public async Task InsertObservationsAsync(long tenantId, long companyId, long dataSetId, IReadOnlyList<ObservationRow> rows)
     {
         // set-based insert from a JSON array (one round trip per chunk)
         foreach (var chunk in rows.Chunk(2000))
         {
-            var json = JsonSerializer.Serialize(chunk);
-            await ExecAsync("""
+            var json = SqlCompat.ToJson(chunk);
+            await ExecAsync($"""
                 INSERT bmk.Observation(TenantId, CompanyId, DataSetId, DefinitionCode, ProjectId, PartnerId, Status, Value, Numerator, Denominator, SourceCount,
                     ExclusionReason, PeriodFrom, PeriodTo, ProjectStatus, ProjectTypeCode, AreaBand, ValueBand, Region, StartYear, PricingType, DeliveryMethod,
                     GrossFloorArea)
                 SELECT @tenantId, @companyId, @dataSetId, j.DefinitionCode, j.ProjectId, j.PartnerId, j.Status, j.Value, j.Numerator, j.Denominator, j.SourceCount,
                        j.ExclusionReason, j.PeriodFrom, j.PeriodTo, j.ProjectStatus, j.ProjectTypeCode, j.AreaBand, j.ValueBand, j.Region, j.StartYear,
                        j.PricingType, j.DeliveryMethod, j.GrossFloorArea
-                FROM OPENJSON(@json) WITH (DefinitionCode nvarchar(50), ProjectId bigint, PartnerId bigint, Status nvarchar(10), Value decimal(28,6),
-                    Numerator decimal(28,6), Denominator decimal(28,6), SourceCount int, ExclusionReason nvarchar(300), PeriodFrom date, PeriodTo date,
-                    ProjectStatus nvarchar(20), ProjectTypeCode nvarchar(50), AreaBand nvarchar(10), ValueBand nvarchar(10), Region nvarchar(20), StartYear int,
-                    PricingType nvarchar(20), DeliveryMethod nvarchar(30), GrossFloorArea decimal(18,2)) j
+                FROM {SqlCompat.OpenJson("@json", ObservationColumns)} j
                 """, new { tenantId, companyId, dataSetId, json });
         }
     }
@@ -454,19 +454,18 @@ public sealed class BenchmarkRepository(IDbSession db) : RepositoryBase(db), IBe
         var n = 0;
         foreach (var chunk in rows.Chunk(2000))
         {
-            var json = JsonSerializer.Serialize(chunk.Select(r => new
+            var json = SqlCompat.ToJson(chunk.Select(r => new
             {
                 r.ProjectKey, r.Code, r.Category, r.Row.ProjectTypeCode, r.Row.AreaBand, r.Row.ValueBand, r.Row.Region, r.Row.StartYear, r.Row.Value,
             }));
-            await ExecAsync("""
+            await ExecAsync($"""
                 DELETE i FROM bmk.IndustryObservation i
-                JOIN OPENJSON(@json) WITH (ProjectKey char(64), Code nvarchar(50)) j ON j.ProjectKey = i.ProjectKey AND j.Code = i.DefinitionCode
+                JOIN {SqlCompat.OpenJson("@json", "ProjectKey char(64), Code nvarchar(50)")} j ON j.ProjectKey = i.ProjectKey AND j.Code = i.DefinitionCode
                 WHERE i.CompanyKey = @companyKey;
                 INSERT bmk.IndustryObservation(ContributorKey, CompanyKey, ProjectKey, DefinitionCode, Category, Value, ProjectTypeCode, AreaBand, ValueBand,
                     Region, StartYear, ContributedOn)
                 SELECT @contributorKey, @companyKey, j.ProjectKey, j.Code, j.Category, j.Value, j.ProjectTypeCode, j.AreaBand, j.ValueBand, j.Region, j.StartYear, @on
-                FROM OPENJSON(@json) WITH (ProjectKey char(64), Code nvarchar(50), Category nvarchar(20), Value decimal(28,6), ProjectTypeCode nvarchar(50),
-                    AreaBand nvarchar(10), ValueBand nvarchar(10), Region nvarchar(20), StartYear int) j;
+                FROM {SqlCompat.OpenJson("@json", "ProjectKey char(64), Code nvarchar(50), Category nvarchar(20), Value decimal(28,6), ProjectTypeCode nvarchar(50), AreaBand nvarchar(10), ValueBand nvarchar(10), Region nvarchar(20), StartYear int")} j;
                 """, new { json, contributorKey, companyKey, on });
             n += chunk.Length;
         }

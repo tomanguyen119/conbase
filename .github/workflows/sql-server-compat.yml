@@ -1,0 +1,63 @@
+# Backend test suite on a real SQL Server 2014 Express (and 2022 Express as the control on the same Windows runner):
+# migrations V001.. from an empty database, then every integration test, exactly as `dotnet test` runs locally.
+# docs/13-deployment-guide.md, "SQL Server 2014".
+name: sql-server-compat
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master, sql2014-compat]
+    paths: ['src/**', 'database/**', 'tests/**', '.github/workflows/sql-server-compat.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  backend-tests:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        sql: ['2014', '2022']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+
+      - name: Install SQL Server ${{ matrix.sql }} Express
+        shell: powershell
+        run: |
+          if ('${{ matrix.sql }}' -eq '2014') { choco install mssqlserver2014express -y --no-progress } else { choco install sql-server-express -y --no-progress }
+          if ($LASTEXITCODE) { exit 1 }
+          Get-Service 'MSSQL*' | Format-Table Name, Status -AutoSize
+
+      - name: Mixed-mode sign-in (the tests' runtime login uses a SQL password) and a per-run sa password
+        shell: powershell
+        run: |
+          # throw-away password for this runner only, never stored
+          $pw = 'Ci#' + [guid]::NewGuid().ToString('N') + 'x1'
+          "::add-mask::$pw"
+          $c = New-Object System.Data.SqlClient.SqlConnection 'Server=.\SQLEXPRESS;Integrated Security=True'
+          $c.Open()
+          $cmd = $c.CreateCommand()
+          $cmd.CommandText = "SELECT CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(50))"; "SQL Server version: $($cmd.ExecuteScalar())"
+          $cmd.CommandText = "EXEC xp_instance_regwrite N'HKEY_LOCAL_MACHINE', N'Software\Microsoft\MSSQLServer\MSSQLServer', N'LoginMode', REG_DWORD, 2"; [void]$cmd.ExecuteNonQuery()
+          $cmd.CommandText = "ALTER LOGIN sa WITH PASSWORD = N'$pw', CHECK_POLICY = OFF; ALTER LOGIN sa ENABLE;"; [void]$cmd.ExecuteNonQuery()
+          $c.Close()
+          Restart-Service 'MSSQL$SQLEXPRESS' -Force
+          Start-Sleep -Seconds 10
+          "CONBASE_TEST_SQL=Server=.\SQLEXPRESS;User Id=sa;Password=$pw;TrustServerCertificate=true;Encrypt=true" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $v = New-Object System.Data.SqlClient.SqlConnection "Server=.\SQLEXPRESS;User Id=sa;Password=$pw"
+          $v.Open(); $q = $v.CreateCommand(); $q.CommandText = 'SELECT @@VERSION'; $q.ExecuteScalar(); $v.Close()
+
+      - name: Build
+        run: dotnet build tests/Conbase.Tests -c Release -nologo
+
+      - name: Unit + integration tests (migrations from an empty database on every test host)
+        run: dotnet test tests/Conbase.Tests -c Release --no-build -nologo --logger "trx;LogFileName=results.trx" --results-directory test-results
+
+      - name: Test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'backend-tests-sql${{ matrix.sql }}', path: test-results, retention-days: 7 }
