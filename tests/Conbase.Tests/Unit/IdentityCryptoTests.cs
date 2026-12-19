@@ -111,4 +111,18 @@ public class IdentityCryptoTests
         Assert.Equal("a••••@x.vn", MfaService.MaskEmail("abcde@x.vn"));
         Assert.Null(MfaService.MaskEmail("bad"));
     }
+
+    /// <summary>An ES256 passkey whose point is not on P-256 is a validation error on every OS – Windows CNG throws
+    /// PlatformNotSupportedException there, Linux CryptographicException; neither may reach the client as a 500.</summary>
+    [Fact]
+    public void A_passkey_key_off_the_curve_is_refused_as_invalid()
+    {
+        var cose = new List<byte> { 0xA5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20 };
+        cose.AddRange(Enumerable.Repeat((byte)1, 32));
+        cose.AddRange(new byte[] { 0x22, 0x58, 0x20 });
+        cose.AddRange(Enumerable.Repeat((byte)2, 32));
+        var import = typeof(WebAuthn).GetMethod("ImportKey", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var ex = Assert.Throws<System.Reflection.TargetInvocationException>(() => import.Invoke(null, [cose.ToArray()]));
+        Assert.IsType<ValidationException>(ex.InnerException);
+    }
 }

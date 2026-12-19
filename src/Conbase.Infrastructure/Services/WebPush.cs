@@ -246,7 +246,7 @@ public sealed class PushDispatcher(DatabaseOptions db, PushOptions push, JobOpti
         }
         catch (HttpRequestException) { return (SendKind.Retry, "network"); }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested) { return (SendKind.Retry, "timeout"); }
-        catch (Exception ex) when (ex is ArgumentException or FormatException or CryptographicException) { return (SendKind.Failed, "keys"); }
+        catch (Exception ex) when (ex is ArgumentException or FormatException or CryptographicException or PlatformNotSupportedException) { return (SendKind.Failed, "keys"); } // invalid key: PlatformNotSupportedException on Windows CNG
     }
 
     private static Task Revoke(SqlConnection conn, long id, string reason) =>

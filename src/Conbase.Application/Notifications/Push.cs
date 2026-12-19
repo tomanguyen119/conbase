@@ -85,7 +85,8 @@ public static class WebPushRules
         {
             using var ec = ECDiffieHellman.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP256, Q = new ECPoint { X = key[1..33], Y = key[33..] } });
         }
-        catch (CryptographicException) { throw ValidationException.For("keys", "Khóa đăng ký thông báo đẩy không hợp lệ."); }
+        // not a point on P-256: CryptographicException on Linux, PlatformNotSupportedException (wrapping it) on Windows CNG
+        catch (Exception ex) when (ex is CryptographicException or PlatformNotSupportedException) { throw ValidationException.For("keys", "Khóa đăng ký thông báo đẩy không hợp lệ."); }
         return (uri, ToBase64Url(key), ToBase64Url(auth));
     }
 }

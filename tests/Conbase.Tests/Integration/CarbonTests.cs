@@ -347,10 +347,11 @@ public class CarbonTests(ConbaseFactory f)
             Assert.Contains("esg.carbon.view", perms);
             Assert.DoesNotContain(perms, p => p.StartsWith("esg.") && p != "esg.carbon.view");
             Assert.DoesNotContain(perms, p => p.EndsWith(".manage") || p.EndsWith(".approve") || p.EndsWith(".verify"));
+            // tool lists read in C# (SQL Server 2014 has no OPENJSON)
             var tools = (await db.QueryAsync<string>("""
-                SELECT t.value FROM ai.Agent a JOIN ai.AgentVersion v ON v.AgentId = a.Id CROSS APPLY OPENJSON(v.AllowedToolsJson) t
+                SELECT v.AllowedToolsJson FROM ai.Agent a JOIN ai.AgentVersion v ON v.AgentId = a.Id
                 WHERE a.AgentCode = N'SUSTAINABILITY_AGENT'
-                """)).ToList();
+                """)).SelectMany(j => System.Text.Json.JsonSerializer.Deserialize<List<string>>(j) ?? []).ToList();
             Assert.All(tools, t => Assert.StartsWith("esg.", t));
         }
     }

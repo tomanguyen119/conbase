@@ -124,4 +124,14 @@ public class SqlCompatTests
     [Fact]
     public void Only_arrays_can_be_sent_as_lists() =>
         Assert.Throws<NotSupportedException>(() => SqlCompat.JsonToXml("{\"a\":1}"));
+
+    /// <summary>The guard behind CONBASE_TEST_SQLCOMPAT=legacy (Infrastructure/Sql2014Guard.cs): a 2016+ function anywhere in a statement
+    /// is caught – SQL Server 2014 compiles the whole statement, also a branch switched off by a parameter.</summary>
+    [Fact]
+    public void Sql2014_guard_finds_2016_functions_outside_strings_and_comments()
+    {
+        Assert.Equal("JSON_VALUE", Conbase.Tests.Infrastructure.Sql2014Guard.Find("SELECT 1 WHERE (@off = 0 OR JSON_VALUE(p, '$.a') = 'true')"));
+        Assert.NotNull(Conbase.Tests.Infrastructure.Sql2014Guard.Find("SELECT TRIM (x) FROM t"));
+        Assert.Null(Conbase.Tests.Infrastructure.Sql2014Guard.Find("SELECT LTRIM(RTRIM(x)), N'OPENJSON(' AS s -- STRING_AGG\n FROM t /* FOR JSON */"));
+    }
 }

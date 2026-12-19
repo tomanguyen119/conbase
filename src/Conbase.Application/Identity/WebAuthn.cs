@@ -209,13 +209,16 @@ public static class WebAuthn
         {
             if (m.GetValueOrDefault(-1L) as long? != 1 || m.GetValueOrDefault(-2L) is not byte[] { Length: 32 } x || m.GetValueOrDefault(-3L) is not byte[] { Length: 32 } y)
                 throw Invalid("Khóa EC không hợp lệ (cần P-256).");
-            return ECDsa.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP256, Q = new ECPoint { X = x, Y = y } });
+            try { return ECDsa.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP256, Q = new ECPoint { X = x, Y = y } }); }
+            // not a point on P-256: CryptographicException on Linux, PlatformNotSupportedException (wrapping it) on Windows CNG
+            catch (Exception ex) when (ex is CryptographicException or PlatformNotSupportedException) { throw Invalid("Khóa EC không hợp lệ (cần P-256)."); }
         }
         if (kty == 3 && alg == Rs256)
         {
             if (m.GetValueOrDefault(-1L) is not byte[] n || n.Length < 256 || m.GetValueOrDefault(-2L) is not byte[] e) throw Invalid("Khóa RSA không hợp lệ (tối thiểu 2048 bit).");
             var rsa = RSA.Create();
-            rsa.ImportParameters(new RSAParameters { Modulus = n, Exponent = e });
+            try { rsa.ImportParameters(new RSAParameters { Modulus = n, Exponent = e }); }
+            catch (CryptographicException) { rsa.Dispose(); throw Invalid("Khóa RSA không hợp lệ (tối thiểu 2048 bit)."); }
             return rsa;
         }
         throw Invalid("Loại khóa không được hỗ trợ.");

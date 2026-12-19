@@ -218,19 +218,24 @@ public class AiOsTests(ConbaseFactory f)
         var site = await Ops.WarehouseAsync(admin, "SITE", project.Id);
         await admin.OkAsync(admin.PutAsync<WarehouseDetail>($"/api/warehouses/{site.Id}/min-levels", new { materialId = cement.Id, minQuantity = 100m, reorderQuantity = 200m }));
         var dispatcher = f.Services.GetRequiredService<AiEventDispatcher>();
-        const string belowMin = "SELECT COUNT(*) FROM ai.BusinessEvent WHERE EventType = N'Inventory.BelowMinimum' AND JSON_VALUE(PayloadJson, '$.warehouseId') = @Wh AND JSON_VALUE(PayloadJson, '$.materialId') = @Mat";
-        var args = new { Wh = site.Id.ToString(), Mat = cement.Id.ToString() };
+        // payloads read in C# (SQL Server 2014 has no JSON_VALUE)
+        async Task<int> BelowMinAsync()
+        {
+            using var db = f.OpenDb();
+            return (await db.QueryAsync<string>("SELECT PayloadJson FROM ai.BusinessEvent WHERE EventType = N'Inventory.BelowMinimum'"))
+                .Count(p => JsonProp(p, "warehouseId") == site.Id.ToString() && JsonProp(p, "materialId") == cement.Id.ToString());
+        }
         using (var db = f.OpenDb()) // nobody listens yet (other tests may have left subscribers: silence them for this check)
             await db.ExecuteAsync("UPDATE ai.AgentSubscription SET IsActive = 0 WHERE EventType = N'Inventory.BelowMinimum'; UPDATE ai.AutomationWorkflow SET Status = N'PAUSED' WHERE EventType = N'Inventory.BelowMinimum' AND Status = N'ACTIVE'");
         await dispatcher.ScanAsync(CancellationToken.None);
-        using (var db = f.OpenDb()) Assert.Equal(0, await db.ExecuteScalarAsync<int>(belowMin, args)); // no subscriber → nothing is emitted
+        Assert.Equal(0, await BelowMinAsync()); // no subscriber → nothing is emitted
         var sub = await admin.OkAsync(admin.PostAsync<SubscriptionDto>($"/api/ai/os/agents/{agent.Id}/subscriptions", new
         {
             eventType = "Inventory.BelowMinimum", conditions = new[] { new { path = "payload.materialId", op = "EQ", value = cement.Id } }, instruction = "Kiểm tra tồn kho",
         }));
         await dispatcher.ScanAsync(CancellationToken.None);
         await dispatcher.ScanAsync(CancellationToken.None);
-        using (var db = f.OpenDb()) Assert.Equal(1, await db.ExecuteScalarAsync<int>(belowMin, args));
+        Assert.Equal(1, await BelowMinAsync());
         await admin.OkAsync(admin.DeleteAsync<bool>($"/api/ai/os/subscriptions/{sub.Id}"));
         await ConfigureAsync(admin); // leave nothing pending for other tests
     }
@@ -322,11 +327,12 @@ public class AiOsTests(ConbaseFactory f)
 
         // the scanner sees stock 0 < 50 and emits the event; the workflow runs four steps and stops at the person
         await f.Services.GetRequiredService<AiEventDispatcher>().ScanAsync(CancellationToken.None);
-        using (var db = f.OpenDb()) // only this warehouse's event is relevant to the scripted conversation
-            await db.ExecuteAsync("""
-                UPDATE ai.BusinessEvent SET Status = N'NO_SUBSCRIBER'
-                WHERE Status = N'PENDING' AND NOT (EventType = N'Inventory.BelowMinimum' AND JSON_VALUE(PayloadJson, '$.warehouseId') = @Wh)
-                """, new { Wh = site.Id.ToString() });
+        using (var db = f.OpenDb()) // only this warehouse's event is relevant to the scripted conversation (payload read in C#: no JSON_VALUE on SQL Server 2014)
+        {
+            var pending = await db.QueryAsync<(long Id, string EventType, string PayloadJson)>("SELECT Id, EventType, PayloadJson FROM ai.BusinessEvent WHERE Status = N'PENDING'");
+            var others = pending.Where(e => !(e.EventType == "Inventory.BelowMinimum" && JsonProp(e.PayloadJson, "warehouseId") == site.Id.ToString())).Select(e => e.Id).ToList();
+            await db.ExecuteAsync("UPDATE ai.BusinessEvent SET Status = N'NO_SUBSCRIBER' WHERE Id IN @others", new { others });
+        }
         f.Llm.ChatTool("inv_list_shortages", new { warehouseId = site.Id }, "m1");
         f.Llm.ChatTool("ai_submit_result", Submit("Thiếu cát", new { projectId = project.Id, warehouseId = site.Id, items = new[] { new { materialId = sand.Id, quantity = 120 } } }), "m2");
         f.Llm.ChatTool("fin_project_cost_summary", new { projectId = project.Id }, "f1");
@@ -376,5 +382,15 @@ public class AiOsTests(ConbaseFactory f)
         // leave the pilot paused so it does not react to other tests' events
         await admin.OkAsync(admin.PutAsync<WorkflowDto>($"/api/ai/os/workflows/{workflow.Id}/status", new { status = "PAUSED" }));
         foreach (var a in agents) await admin.OkAsync(admin.PostAsync<AgentDetail>($"/api/ai/os/agents/{a.Id}/pause", new { reason = "kết thúc kiểm thử" }));
+    }
+
+    /// <summary>A top-level property of a JSON object as text (JSON_VALUE semantics for strings and numbers), or null.</summary>
+    private static string? JsonProp(string? json, string name)
+    {
+        if (string.IsNullOrEmpty(json)) return null;
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        return doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object && doc.RootElement.TryGetProperty(name, out var v)
+            ? v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : v.ValueKind is System.Text.Json.JsonValueKind.Object or System.Text.Json.JsonValueKind.Array ? null : v.GetRawText()
+            : null;
     }
 }

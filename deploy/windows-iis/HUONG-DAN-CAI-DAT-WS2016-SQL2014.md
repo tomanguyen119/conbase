@@ -17,7 +17,7 @@ Hướng dẫn từng bước cho **một máy chủ Windows Server 2016**: IIS 
 >   **Windows Server 2016 hết hỗ trợ mở rộng 1/2027.** Hệ thống chạy được, nhưng phải: không mở cổng 1433 ra Internet, cài đủ bản vá
 >   cuối cùng (Bước 6), và lên kế hoạch nâng lên Windows Server 2022 + SQL Server 2019/2022.
 > - Trên SQL 2014, ứng dụng tự chuyển sang **chế độ tương thích SQL 2014** (thay JSON/STRING_SPLIT/STRING_AGG bằng XML, tính dấu vân tay
->   dự toán trong ứng dụng). Toàn bộ 1.213 kiểm thử backend và bộ nạp 10 dự án đã chạy ở chế độ này. Giới hạn còn lại: `docs/13-deployment-guide.md` mục 8.
+>   dự toán trong ứng dụng). Toàn bộ 1.215 kiểm thử backend và bộ nạp 10 dự án đã chạy ở chế độ này. Giới hạn còn lại: `docs/13-deployment-guide.md` mục 8.
 > - **Không gửi mật khẩu, khóa, chuỗi kết nối, token, khóa SePay hay khóa VAPID qua chat/e-mail.** Mọi bí mật nhập trực tiếp trên máy chủ.
 
 Mọi lệnh PowerShell chạy trong **Windows PowerShell 5.1** (không dùng PowerShell 7), mở bằng **Run as Administrator**.

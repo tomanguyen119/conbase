@@ -125,7 +125,12 @@ Conbase chạy được trên SQL Server 2014 (bản 12.x, khuyến nghị SP3 +
 
 - `tests/Conbase.Tests/Unit/SqlCompatTests.cs`: mọi lô migration sau khi viết lại và mọi kịch bản rollback không còn cú pháp 2016+.
 - Toàn bộ bộ kiểm thử backend chạy ở chế độ 2014 trên SQL mới hơn: `CONBASE_TEST_SQLCOMPAT=legacy dotnet test tests/Conbase.Tests`.
-- Trên SQL Server 2014 Express thật: workflow `.github/workflows/sql-server-compat.yml` (Windows, ma trận 2014 / 2022).
+  SQL mới hơn ở mức tương thích 120 vẫn hiểu `JSON_VALUE`, `TRIM`, `STRING_AGG`… nên ở chế độ này `tests/Conbase.Tests/Infrastructure/Sql2014Guard.cs`
+  kiểm mọi câu lệnh trước khi gửi và báo lỗi nếu còn hàm 2016+ (ngoài chuỗi ký tự và chú thích). Cần thiết vì SQL 2014 biên dịch cả câu lệnh:
+  hàm 2016+ nằm trong nhánh bị tắt bằng tham số vẫn làm câu lệnh lỗi. Lỗi kiểu này đã gặp trên SQL 2014 thật (gửi email duyệt theo tùy chọn người dùng).
+- Trên SQL Server 2014 Express thật: workflow `.github/workflows/sql-server-compat.yml` (Windows, ma trận 2014 / 2022). Ngoài lỗi trên, lượt chạy đầu
+  còn tìm ra lỗi chỉ có trên Windows: khóa EC không hợp lệ (thông báo đẩy, passkey) ném `PlatformNotSupportedException` thay vì `CryptographicException`
+  → trước đây thành 500; nay là lỗi kiểm tra 400.
 - Diễn tập cài đặt: CSDL mức tương thích 120, tài khoản migration / runtime tách riêng, `--migrate` 101/101, chế độ Production (giới hạn đăng nhập 20/phút/IP),
   bộ nạp `deploy/windows-iis/nap-du-lieu-10-du-an.ps1` (cùng `sim/`): 10/10 dự án chạy hết mọi pha.
 

@@ -328,10 +328,11 @@ public class UnifiedIntelligenceTests(ConbaseFactory f)
                 """)).ToList();
             Assert.Contains(Conbase.Domain.Permissions.Intelligence.View, perms);
             Assert.All(perms, p => Assert.EndsWith(".view", p));
+            // tool lists read in C# (SQL Server 2014 has no OPENJSON)
             var tools = (await db.QueryAsync<string>("""
-                SELECT t.value FROM ai.Agent a JOIN ai.AgentVersion v ON v.AgentId = a.Id CROSS APPLY OPENJSON(v.AllowedToolsJson) t
+                SELECT v.AllowedToolsJson FROM ai.Agent a JOIN ai.AgentVersion v ON v.AgentId = a.Id
                 WHERE a.AgentCode = N'UNIFIED_INTELLIGENCE_AGENT'
-                """)).ToList();
+                """)).SelectMany(j => System.Text.Json.JsonSerializer.Deserialize<List<string>>(j) ?? []).ToList();
             Assert.Contains("intel.project_overview", tools);
             Assert.DoesNotContain(tools, t => t.Contains("create") || t.Contains("approve") || t.Contains("update"));
         }

@@ -147,13 +147,17 @@ public sealed class NotificationService(IDbSession db) : RepositoryBase(db), INo
                         new { tenantId, uid }))) continue;
                 optInCheck = false;
             }
-            await ExecAsync("""
+            // SQL Server 2014 compiles the whole statement: JSON_VALUE must not appear in it at all, even behind @onlyIfOptedIn = 0
+            const string insert = """
                 INSERT core.OutboxMessage(TenantId, Channel, Recipient, Subject, Body)
                 SELECT u.TenantId, N'EMAIL', u.Email, @subject, @body FROM core.AppUser u
                 WHERE u.TenantId = @tenantId AND u.Id = @uid AND u.IsDeleted = 0 AND u.Status = N'ACTIVE' AND LEN(u.Email) > 3
-                  AND (@onlyIfOptedIn = 0 OR EXISTS (SELECT 1 FROM core.UserPreference p WHERE p.TenantId = u.TenantId AND p.UserId = u.Id
-                       AND p.PrefKey = N'notify.channels' AND JSON_VALUE(p.PrefValue, '$.emailApproval') = 'true'))
-                """, new { tenantId, uid, subject = Trunc(subject, 255), body = Trunc(body, 8000), onlyIfOptedIn = optInCheck });
+                """;
+            const string optedIn = """
+                  AND EXISTS (SELECT 1 FROM core.UserPreference p WHERE p.TenantId = u.TenantId AND p.UserId = u.Id
+                       AND p.PrefKey = N'notify.channels' AND JSON_VALUE(p.PrefValue, '$.emailApproval') = 'true')
+                """;
+            await ExecAsync(optInCheck ? insert + optedIn : insert, new { tenantId, uid, subject = Trunc(subject, 255), body = Trunc(body, 8000) });
         }
     }
 
