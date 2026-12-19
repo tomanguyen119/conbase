@@ -1,6 +1,6 @@
 # Dữ liệu mẫu cho CSDL demo
 
-`seed-demo-data.sql` nạp **khoảng 66.000 dòng dữ liệu mẫu tiếng Việt** vào **244 bảng** của một CSDL CONBASE **dành riêng cho demo**: dự án, đối tác, vật tư, kho, hợp đồng, mua hàng, nghiệm thu, thanh toán, nhật ký công trường, chất lượng, an toàn, thiết bị, BIM, carbon, đấu thầu, báo cáo, AI…
+`seed-demo-data.sql` nạp **khoảng 93.000 dòng dữ liệu mẫu tiếng Việt** vào **346 bảng** của một CSDL CONBASE **dành riêng cho demo**: dự án, đối tác, vật tư, kho, hợp đồng, mua hàng, nghiệm thu, thanh toán, nhật ký công trường, chất lượng, an toàn, thiết bị, BIM, carbon, đấu thầu, báo cáo, AI…
 Dữ liệu đúng khóa ngoại, ràng buộc CHECK và chỉ mục duy nhất. Tất cả thuộc tenant và công ty đầu tiên.
 
 > **Không chạy script này trên CSDL đang có dữ liệu thật.** Script tự từ chối khi:
