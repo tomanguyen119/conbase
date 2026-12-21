@@ -171,3 +171,42 @@ Rủi ro còn lại (nén phản hồi ~46–50 MB, timeout proxy ≥120 s, khó
 | Web `tsc -p tsconfig.app.json` / vitest | 0 lỗi / 748/748 PASS |
 
 Rollback: V121 bằng tài khoản migration (xóa index mới, tạo lại index cũ); không ảnh hưởng dữ liệu.
+
+## Đợt 6 – Sửa lỗi P12/P26/P33, vòng đời dự án, tổ đội & chấm công, ITP/điểm dừng, nén phản hồi (BAD-027…032)
+
+| Agent | Nội dung | Migration | Quyết định | Changelog |
+|---|---|---|---|---|
+| D6-02 | Bút toán nghiệm thu mang mã chi phí của dòng BOQ (HĐ/phát sinh/quyết toán chỉ khi mọi dòng cùng mã); khóa quyết toán WBS chặn **mọi** nguồn chi phí (bỏ danh sách SettlementGated – nay chặn cả phiếu chi, khấu hao, quyết toán PO, giao thẳng); mọi lần trình duyệt lưu chi nhánh trên `wf.WorkflowInstance.BranchId` | V122 | BAD-027, 028, 029 | `changelog/D6-02.md` |
+| D6-03 | Yêu cầu thay đổi (Change Request) duyệt qua wf, baseline tiến độ có trạng thái duyệt + baseline hiện hành, so sánh lệch tiến độ, kế hoạch tuần; điều kiện đóng dự án cấu hình được (3 điều kiện mới mặc định tắt); checklist hoàn công + bàn giao gắn phê duyệt cổng khách hàng | V123, V124 | BAD-030 (4) | `changelog/D6-03.md` |
+| D6-04 | Ca, tổ đội, thành viên, chấm công hiện trường (duyệt qua wf); giao việc trên công việc dự án; `acceptance.quantityCap` theo HĐ thầu phụ (mặc định WARN); chi phí nhân công khoán từ chấm công (mặc định tắt) | V125, V126 | BAD-030 (1), (2) | `changelog/D6-04.md` |
+| D6-05 | Kế hoạch ITP + điểm dừng; `quality.itpEnforcement` (mặc định WARN) cảnh báo/chặn nghiệm thu; CPM dùng chung theo lịch làm việc cho Gantt và 4D; mẫu dashboard theo vai trò QS / vật tư / kỹ thuật | V127 | BAD-030 (3) | `changelog/D6-05.md` |
+| D6-06 | Nén phản hồi brotli/gzip trong ứng dụng (tắt được bằng `ResponseCompression:Enabled`), không nén `/api/auth`, `/api/portal`, `/api/client-portal` | – | BAD-032 | `changelog/D6-06.md` |
+
+Thay đổi hành vi người dùng sẽ thấy:
+- Độ trôi (float) trên Gantt và 4D nay tính bằng **ngày làm việc** theo lịch công ty (mặc định thứ Hai–thứ Sáu), trước đây là ngày lịch – cùng một tiến độ có thể hiện float nhỏ hơn.
+- Khóa quyết toán WBS nay chặn cả phiếu chi phân bổ dự án, khấu hao, quyết toán PO có chênh lệch dương; chạy khấu hao toàn công ty hoặc quyết toán PO bị từ chối cả lô nếu một dự án trong đó đã quyết toán.
+- HĐ chi phí mà mọi dòng cùng một mã chi phí nay ghi mã đó vào bút toán COMMITTED → dự án đặt `BudgetOverrunRule = BLOCK` sẽ kiểm ngân sách theo mã này (mặc định `NONE` không đổi).
+- Bút toán lịch sử, yêu cầu duyệt đang chờ, baseline cũ (chuyển thành APPROVED, bản mới nhất là hiện hành) không bị tính lại.
+
+Việc quản trị cần làm trên tenant đang chạy (vai trò mẫu chỉ áp khi tạo tenant mới):
+- Cấp `rpt.report.view` cho vai trò QS, WAREHOUSE, SITE_ENGINEER nếu muốn họ xem dashboard theo vai trò.
+- Cấp quyền mới `prj.change.manage`, `prj.closeout.manage`, `ops.crew.manage`, `ops.attendance.manage`, quyền ITP cho các vai trò phù hợp.
+
+Cần xác minh căn cứ (chưa đặt sẵn giá trị):
+- Thành phần hồ sơ hoàn công, thời hạn bảo hành tối thiểu theo loại/cấp công trình (Luật Xây dựng, nghị định hiện hành về quản lý chất lượng công trình) – công ty tự nhập.
+- Dữ liệu cá nhân thành viên tổ đội (Nghị định 13/2023/NĐ-CP về bảo vệ dữ liệu cá nhân) – hiện chỉ lưu tối thiểu, không bắt buộc CCCD.
+
+Việc còn tồn (chưa duyệt, không làm):
+- WBS của bút toán HĐ/phát sinh/quyết toán khi HĐ chưa phân bổ vẫn "chưa phân bổ" (G-2).
+- Change Request chỉ áp ngày + trọng số (WBS không có cột khối lượng); khối lượng/giá trị lưu làm căn cứ.
+- Mã lỗi đóng dự án: chỉ điều kiện cũ chặn → `PROJECT_HAS_OPEN_ITEMS` (giữ tương thích); có điều kiện mới chặn → `PROJECT_CLOSE_BLOCKED`.
+
+### Kết quả kiểm thử (mã sau gộp D6-02…D6-06)
+| Kiểm tra | Kết quả |
+|---|---|
+| Backend toàn bộ – thường | 1403 PASS, 0 FAIL, 1 skip |
+| Backend toàn bộ – SQL 2014 legacy | 1403 PASS, 0 FAIL, 1 skip |
+| Nhóm test liên quan (SchemaGuard, ModuleCatalog, PermissionNaming, Acceptance*, SiteCrew*, Itp*, HoldPoint*, Cpm*, Gantt*, RoleDashboard*, ProjectLifecycle*, Dot6*, SqlCompat, CostSettlement*, Workflow*) – thường / legacy | 186/186 / 186/186 PASS |
+| Web `tsc -p tsconfig.app.json` / vitest | 0 lỗi / 776/776 PASS |
+
+Rollback: V122…V127 có file `.down.sql`; mỗi file từ chối chạy (THROW 50122…50127) khi đã có dữ liệu nghiệp vụ mới để không làm mất dữ liệu.

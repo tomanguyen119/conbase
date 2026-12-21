@@ -19,9 +19,9 @@ Ngân sách được lập trên ô WBS × CBS (`fin.BudgetLine.WbsItemId`, `Cos
 3. Cổng trước khi ghi (`CostAllocation.cs:441-558`):
    - `EnsureCostBearingAsync`: không ghi vào WBS đặt "không nhận chi phí" (V069).
    - `EnsureWbsAsync`: dự án `MissingWbsRule = BLOCK` → nguồn **Blockable** không có WBS và không có phân bổ bị chặn. Mặc định `WARN` (V063:78).
-   - `EnsureSettlementAsync`: nguồn **SettlementGated** không ghi vào phạm vi đã quyết toán.
+   - `EnsureSettlementAsync`: từ BAD-028 (Đợt 6, D6-02) **mọi** dòng chi phí mới (COST, COMMITTED/INCURRED, số tiền > 0) ghi qua `LedgerPoster`, bất kể nguồn, không được ghi vào phạm vi đã quyết toán; nơi ghi xác định theo thứ tự của hàm phân bổ (phân bổ dòng → phân bổ chứng từ → WBS trên dòng → kế thừa HĐ/PO – `CostPolicyGate.LandingWbs`). Dòng đảo (âm) vẫn được ghi.
    - `EnsureBudgetAsync`: `BudgetOverrunRule = BLOCK` (mặc định `NONE`, V064:34) – **chỉ** dòng `Stage = COMMITTED` của nguồn Blockable (`CostAllocation.cs:484-485`).
-   - Blockable = PO, CONTRACT, VARIATION, STOCK, ACCEPTANCE, SETTLEMENT, AP_INVOICE, EXPENSE (`CostAllocation.cs:30-31`); SettlementGated = Blockable + EQUIPMENT + LABOR (`:39`);
+   - Blockable = PO, CONTRACT, VARIATION, STOCK, ACCEPTANCE, SETTLEMENT, AP_INVOICE, EXPENSE (`CostAllocation.cs:30-31`); danh sách SettlementGated đã bỏ ở BAD-028;
      nguồn phân bổ được = PO, CONTRACT, VARIATION, STOCK, EQUIPMENT, ACCEPTANCE, LABOR, SETTLEMENT, AP_INVOICE, EXPENSE, CASH_VOUCHER, EQUIPMENT_DEPRECIATION (`:21-23`).
 
 ## 2. Ma trận nguồn ghi sổ (toàn bộ đường ghi trong `src/`)
@@ -32,20 +32,20 @@ Danh sách lấy từ mọi lời gọi `LedgerPoster.PostAsync/PostAtAsync` (`L
 | # | Nguồn (SourceType) | Category / Stage | CBS (CostCodeId) | WBS (WbsItemId) | Đối tác | Bằng chứng | fn / cổng |
 |---|---|---|---|---|---|---|---|
 | 1 | PO | COST / COMMITTED | theo dòng PO; dòng điều chỉnh (−AdjustmentId) = null | **null** (dòng PO có `BoqItemId` → `est.BoqItem.WbsItemId` nhưng không dùng) | NCC | `Purchasing/PurchaseOrders.cs:506-509` | LINE/OWN nếu có phân bổ, còn lại NONE; Blockable |
-| 2 | PO_SETTLEMENT | COST / COMMITTED (điều chỉnh) + INCURRED (giao thẳng, chênh lệch giá) | theo dòng PO; dòng tổng (line 0) = null | null | NCC | `Finance/SupplierPayments.cs:531-555` | PO (kế thừa đơn hàng, V110); ngoài mọi cổng (không thuộc Blockable/SettlementGated) |
-| 3 | CONTRACT (HĐ chi phí, không nguyên tắc) | COST hoặc REVENUE / COMMITTED = OriginalValue | **null** | **null** | Bên HĐ | `Contracts/Contracts.cs:648-650` | OWN nếu HĐ được phân bổ, còn lại NONE; Blockable |
+| 2 | PO_SETTLEMENT | COST / COMMITTED (điều chỉnh) + INCURRED (giao thẳng, chênh lệch giá) | theo dòng PO; dòng tổng (line 0) = null | null | NCC | `Finance/SupplierPayments.cs:531-555` | PO (kế thừa đơn hàng, V110); ngoài cổng thiếu WBS/ngân sách; qua cổng quyết toán từ BAD-028 |
+| 3 | CONTRACT (HĐ chi phí, không nguyên tắc) | COST hoặc REVENUE / COMMITTED = OriginalValue | **null**, trừ khi mọi dòng HĐ cùng một mã (BAD-027) | **null** | Bên HĐ | `Contracts/Contracts.cs:648-650` | OWN nếu HĐ được phân bổ, còn lại NONE; Blockable |
 | 4 | VARIATION | COST/REVENUE / COMMITTED = ProposedAmount | null | null | Bên HĐ | `Contracts.cs:697-700` | OWN → CONTRACT → NONE; Blockable |
 | 5 | SETTLEMENT (quyết toán HĐ) | COST/REVENUE / COMMITTED = AcceptedValue − CurrentValue | null | null | Bên HĐ | `Finance/Claims.cs:502-504` | OWN → CONTRACT → NONE; Blockable |
-| 6 | ACCEPTANCE | COST/REVENUE / INCURRED theo dòng | **null** (dòng nghiệm thu có `BoqItemId` → `BoqItem.CostCodeId` nhưng không dùng) | `acp.Acceptance.WbsItemId` (đầu phiếu) | Bên HĐ | `Finance/Acceptance.cs:772-790` | OWN → DOCUMENT (nếu có WBS: **không** kế thừa CBS của HĐ) → CONTRACT; Blockable |
+| 6 | ACCEPTANCE | COST/REVENUE / INCURRED theo dòng | theo mã chi phí của dòng BOQ sau dòng HĐ (BAD-027, D6-02); trước Đợt 6 = null, bút toán cũ không sửa | `acp.Acceptance.WbsItemId` (đầu phiếu) | Bên HĐ | `Finance/Acceptance.cs:772-790` | OWN → DOCUMENT (nếu có WBS: **không** kế thừa CBS của HĐ) → CONTRACT; Blockable |
 | 7 | STOCK (ISSUE, RETURN_FROM_SITE, DAMAGE, ADJUSTMENT) | COST / INCURRED | theo dòng phiếu | `inv.StockDocument.WbsItemId` (đầu phiếu) | – | `Inventory/Inventory.cs:711-716`; loại `Domain/Operations.cs:28` | LINE/OWN → DOCUMENT → NONE; Blockable |
 | 8 | AP_INVOICE (không PO, không hồ sơ TT; hoặc chênh lệch với phiếu nhập) | COST / INCURRED | **null** (`fin.ApInvoice` không có cột CostCodeId/WbsItemId) | null | NCC | `Finance/Debts.cs:451-455` | OWN → NONE; Blockable |
 | 9 | EXPENSE (phiếu YC thanh toán chi phí) | COST / INCURRED (trước VAT) | `fin.ExpenseRequest.CostCodeId` | **null** (bảng không có WBS) | NCC | `Finance/Expenses.cs:318-319` | OWN → NONE; Blockable |
-| 10 | LABOR (HrOnline / nhập tay) | COST / INCURRED | theo dòng nhập (nếu có); không dòng → null | theo dòng nhập (nếu có) | – | `Finance/Budgets.cs:617-620` | LINE/OWN → DOCUMENT → NONE; SettlementGated, ngoài cổng thiếu WBS/ngân sách |
+| 10 | LABOR (HrOnline / nhập tay) | COST / INCURRED | theo dòng nhập (nếu có); không dòng → null | theo dòng nhập (nếu có) | – | `Finance/Budgets.cs:617-620` | LINE/OWN → DOCUMENT → NONE; cổng quyết toán, ngoài cổng thiếu WBS/ngân sách |
 | 11 | EQUIPMENT – chi phí nhập tay | COST / INCURRED | tùy chọn | tùy chọn | – | `Equipment/Equipment.cs:774-776` | như 10 |
-| 12 | EQUIPMENT – đơn giá ngày (điều động) | COST / INCURRED | **null** | **null** (`eqp.Assignment` không có WBS) | – | `Equipment.cs:578-579` | OWN → NONE; SettlementGated |
-| 13 | EQUIPMENT – chi phí bảo dưỡng | COST / INCURRED | null | null | – | `Equipment.cs:726-727` | OWN → NONE; SettlementGated |
-| 14 | EQUIPMENT_DEPRECIATION | COST / INCURRED (chia theo ngày điều động) | null | null | – | `Equipment/Depreciation.cs:176-177` | OWN → NONE; không qua cổng nào |
-| 15 | CASH_VOUCHER (phiếu chi khác phân bổ dự án) | COST / INCURRED **và** SETTLED | `pay.CashVoucherAllocation.CostCodeId` | null (bảng phân bổ không có WBS – V044:15-29) | – | `Finance/CashVouchers.cs:456-459` | OWN → NONE; không qua cổng nào |
+| 12 | EQUIPMENT – đơn giá ngày (điều động) | COST / INCURRED | **null** | **null** (`eqp.Assignment` không có WBS) | – | `Equipment.cs:578-579` | OWN → NONE; cổng quyết toán |
+| 13 | EQUIPMENT – chi phí bảo dưỡng | COST / INCURRED | null | null | – | `Equipment.cs:726-727` | OWN → NONE; cổng quyết toán |
+| 14 | EQUIPMENT_DEPRECIATION | COST / INCURRED (chia theo ngày điều động) | null | null | – | `Equipment/Depreciation.cs:176-177` | OWN → NONE; cổng quyết toán từ BAD-028 (chỉ chặn khi đã phân bổ vào WBS/dự án đã quyết toán) |
+| 15 | CASH_VOUCHER (phiếu chi khác phân bổ dự án) | COST / INCURRED **và** SETTLED | `pay.CashVoucherAllocation.CostCodeId` | null (bảng phân bổ không có WBS – V044:15-29) | – | `Finance/CashVouchers.cs:456-459` | OWN → NONE; cổng quyết toán từ BAD-028 (chỉ chặn khi đã phân bổ vào WBS/dự án đã quyết toán) |
 | 16 | PAYMENT (lệnh chi xác nhận) | COST / SETTLED | null | null | Đối tác công nợ | `Finance/Payments.cs:500-502` | Ngoài fn (fn chỉ COMMITTED/INCURRED) |
 | 17 | RECEIPT_VOUCHER | REVENUE / SETTLED | null | null | Khách | `Finance/ReceiptVouchers.cs:373-374` | Ngoài fn |
 | 18 | AR_INVOICE ("bán khác") | REVENUE / INCURRED | null | null | Khách | `Finance/ArInvoices.cs:364-366` | Ngoài fn |
