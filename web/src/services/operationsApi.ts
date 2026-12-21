@@ -1,7 +1,7 @@
 import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
 import type {
-  BalanceItem, SerialItem, SerialMove, DiaryDetail, DiscrepancyDetail, DiscrepancyInput, DiscrepancyListItem, DiscrepancyPoInfo, DiscrepancyResolveInput, DiaryInput, DiaryListItem, EquipmentDetail, EquipmentInput, EquipmentListItem, IncidentDto, InspectionDto, MovementSummaryRow, NcrDto,
+  BalanceItem, SerialItem, SerialMove, DiaryDetail, SiteEquipmentDto, DiscrepancyDetail, DiscrepancyInput, DiscrepancyListItem, DiscrepancyPoInfo, DiscrepancyResolveInput, DiaryInput, DiaryListItem, EquipmentDetail, EquipmentInput, EquipmentListItem, IncidentDto, InspectionDto, MovementSummaryRow, NcrDto,
   PendingReceiptItem, ProgressEntryDto, ProgressInput, ProjectProgress, SafetyDto, StockCard, StockCountDetail, StockCountListItem, StockDocDetail, StockDocInput, StockDocListItem,
   StockReconciliation, WarehouseDetail, WarehouseInput, WarehouseListItem, WbsInput, WbsBaselineDto, WbsBuildResult, WbsCompareResult, WbsCopyInput, WbsFromBoqInput,
   WbsImportResult, WbsMoveItem, WbsSettingDto, WbsTemplateDetail, WbsTemplateDto, AssetCountDetail, AssetCountInput, AssetCountLineInput, AssetCountListItem,
@@ -94,6 +94,7 @@ export const constructionApi = {
   submitDiary: (id: number) => http.post<DiaryDetail>(`/api/site-diaries/${id}/submit`),
   confirmDiary: (id: number) => http.post<DiaryDetail>(`/api/site-diaries/${id}/confirm`),
   returnDiary: (id: number, reason: string) => http.post<DiaryDetail>(`/api/site-diaries/${id}/return`, { reason }),
+  siteEquipment: (projectId: number, date: string) => http.get<SiteEquipmentDto[]>(`/api/projects/${projectId}/diary-equipment`, { date }),
   inspections: (projectId: number, p: ListParams) => http.get<PagedResult<InspectionDto>>(`/api/projects/${projectId}/inspections`, p),
   createInspection: (projectId: number, i: { inspectionType: string; wbsItemId: number | null; stockDocumentId: number | null; inspectionDate: string | null; inspectorUserId: number | null; findings: string | null }) =>
     http.post<InspectionDto>(`/api/projects/${projectId}/inspections`, i),

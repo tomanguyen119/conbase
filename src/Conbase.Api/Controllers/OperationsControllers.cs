@@ -22,6 +22,7 @@ public sealed class ProjectOperationsController(ConstructionService svc) : ApiCo
 
     [HttpGet("diaries")] public async Task<ActionResult<ApiResponse<PagedResult<DiaryListItem>>>> Diaries(long projectId, [FromQuery] ListQuery q) => Ok(await svc.ListDiariesAsync(projectId, q));
     [HttpPost("diaries")] public async Task<ActionResult<ApiResponse<DiaryDetail>>> CreateDiary(long projectId, DiaryInput input) => Created(await svc.CreateDiaryAsync(projectId, input));
+    [HttpGet("diary-equipment")] public async Task<ActionResult<ApiResponse<IReadOnlyList<SiteEquipmentDto>>>> DiaryEquipment(long projectId, [FromQuery] DateOnly? date) => Ok(await svc.SiteEquipmentAsync(projectId, date));
 
     [HttpGet("inspections")] public async Task<ActionResult<ApiResponse<PagedResult<InspectionDto>>>> Inspections(long projectId, [FromQuery] OpsQuery q) => Ok(await svc.ListInspectionsAsync(projectId, q));
     [HttpPost("inspections")] public async Task<ActionResult<ApiResponse<InspectionDto>>> CreateInspection(long projectId, InspectionInput input) => Created(await svc.CreateInspectionAsync(projectId, input));

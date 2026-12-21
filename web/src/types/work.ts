@@ -52,7 +52,10 @@ export interface GanttTask {
   assigneeName: string | null; startDate: string | null; dueDate: string | null; isMilestone: boolean; progressPercent: number; actualStart: string | null;
   completedDate: string | null; forecastStart: string | null; forecastDue: string | null; forecastLate: boolean; baselineStart: string | null; baselineDue: string | null;
   isCritical: boolean; totalFloat: number | null; sortOrder: number; locked: boolean; rowVersion: string;
+  /** W2-08: WBS link and where the progress comes from – WBS (verified WBS progress, one way), MANUAL (hand update after the last sync), LINKED (nothing synced yet). */
+  wbsItemId?: number | null; wbsCode?: string | null; progressSource?: GanttProgressSource | null; wbsSyncedAt?: string | null; actualEnd?: string | null;
 }
+export type GanttProgressSource = 'WBS' | 'MANUAL' | 'LINKED';
 export interface GanttDependency { id: number; predecessorTaskId: number; successorTaskId: number; dependencyType: DependencyType; lagDays: number; violated: boolean }
 export interface GanttBaseline { id: number; baselineNo: number; baselineName: string; createdAt: string; taskCount: number }
 export interface GanttProjectMilestone { id: number; milestoneName: string; plannedDate: string; actualDate: string | null; status: string }

@@ -10,7 +10,18 @@ namespace Conbase.Application.Work;
 public sealed record GanttTask(long Id, string? TaskNo, string Title, long? ParentTaskId, string StatusCode, string StatusName, string Category,
     string? AssigneeName, DateOnly? StartDate, DateOnly? DueDate, bool IsMilestone, decimal ProgressPercent, DateOnly? ActualStart, DateOnly? CompletedDate,
     DateOnly? ForecastStart, DateOnly? ForecastDue, bool ForecastLate, DateOnly? BaselineStart, DateOnly? BaselineDue, bool IsCritical, int? TotalFloat,
-    int SortOrder, bool Locked, string RowVersion);
+    int SortOrder, bool Locked, string RowVersion, long? WbsItemId = null, string? WbsCode = null, string? ProgressSource = null, DateTime? WbsSyncedAt = null,
+    DateOnly? ActualEnd = null)
+{
+    /// <summary>W2-08 (D5) source of the task's progress: WBS = taken from the verified WBS progress (one way), MANUAL = updated by hand after the last
+    /// sync (kept until "Đồng bộ lại từ WBS"), LINKED = linked to a WBS item, nothing synced yet; null = not linked.</summary>
+    public const string SourceWbs = "WBS", SourceManual = "MANUAL", SourceLinked = "LINKED";
+
+    public static string? Source(long? wbsItemId, DateTime? syncedAt, DateTime? manualAt) =>
+        wbsItemId is null ? null
+        : manualAt is { } m && (syncedAt is not { } s0 || m >= s0) ? SourceManual
+        : syncedAt is not null ? SourceWbs : SourceLinked;
+}
 public sealed record GanttDependency(long Id, long PredecessorTaskId, long SuccessorTaskId, string DependencyType, int LagDays, bool Violated);
 public sealed record GanttBaseline(long Id, int BaselineNo, string BaselineName, DateTime CreatedAt, int TaskCount);
 public sealed record GanttProjectMilestone(long Id, string MilestoneName, DateOnly PlannedDate, DateOnly? ActualDate, string Status);
@@ -35,11 +46,14 @@ public sealed record GanttRow(long Id, string? TaskNo, string Title, long? Paren
     DateTime? CompletedAt, int SortOrder, string RowVersion);
 public sealed record GanttDependencyRow(long Id, long PredecessorTaskId, long SuccessorTaskId, string DependencyType, int LagDays);
 public sealed record GanttBaselineDate(long TaskId, DateOnly? StartDate, DateOnly? DueDate);
+/// <summary>W2-08 (D5): WBS link and sync marks of a task (V115).</summary>
+public sealed record GanttWbsSync(long TaskId, long? WbsItemId, string? WbsCode, DateOnly? ActualEnd, DateTime? WbsSyncedAt, DateTime? ProgressManualAt);
 
 public interface IGanttRepository
 {
     Task<IReadOnlyList<GanttRow>> TasksAsync(long tenantId, long projectId, int max);
     Task<IReadOnlyList<GanttDependencyRow>> DependenciesAsync(long projectId);
+    Task<IReadOnlyList<GanttWbsSync>> WbsSyncAsync(long tenantId, long projectId);
     Task<IReadOnlyList<GanttBaseline>> BaselinesAsync(long projectId);
     Task<IReadOnlyList<GanttBaselineDate>> BaselineDatesAsync(long projectId, long baselineId);
     Task<IReadOnlyList<GanttProjectMilestone>> ProjectMilestonesAsync(long projectId);
@@ -287,16 +301,19 @@ public sealed class GanttService(IGanttRepository repo, IConstructionRepository 
         var baselines = await repo.BaselinesAsync(projectId);
         if (baselineId is { } b && baselines.All(x => x.Id != b)) throw new NotFoundException("Phiên bản kế hoạch", b);
         var baseDates = baselineId is { } bid ? (await repo.BaselineDatesAsync(projectId, bid)).ToDictionary(x => x.TaskId) : [];
+        var sync = (await repo.WbsSyncAsync(me.TenantId, projectId)).ToDictionary(x => x.TaskId);
         var tasks = list.Select(r =>
         {
             var f = forecast[r.Id];
             (DateOnly Start, DateOnly Due)? fd = f.Dated ? GanttEngine.Dates(f.S!.Value, f.E!.Value) : null;
             var c = cpm.TryGetValue(r.Id, out var x) ? x : null;
             baseDates.TryGetValue(r.Id, out var bd);
+            sync.TryGetValue(r.Id, out var ws);
             return new GanttTask(r.Id, r.TaskNo, r.Title, r.ParentTaskId, r.StatusCode, r.StatusName, r.Category, r.AssigneeName, r.StartDate, r.DueDate,
                 r.IsMilestone, r.ProgressPercent, r.ActualStart, r.CompletedAt is { } done ? DateOnly.FromDateTime(done) : null, fd?.Start, fd?.Due,
                 fd is { } fx && r.DueDate is { } due && fx.Due > due && !Closed(r.Category), bd?.StartDate, bd?.DueDate, c is { Float: <= 0 }, c?.Float,
-                r.SortOrder, Closed(r.Category), r.RowVersion);
+                r.SortOrder, Closed(r.Category), r.RowVersion, ws?.WbsItemId, ws?.WbsCode, GanttTask.Source(ws?.WbsItemId, ws?.WbsSyncedAt, ws?.ProgressManualAt),
+                ws?.WbsSyncedAt, ws?.ActualEnd);
         }).ToList();
         var deps2 = deps.Select(d => new GanttDependency(d.Id, d.PredecessorTaskId, d.SuccessorTaskId, d.DependencyType, d.LagDays,
             !GanttEngine.Satisfied(new(d.PredecessorTaskId, d.SuccessorTaskId, d.DependencyType, d.LagDays), nodes[d.PredecessorTaskId], nodes[d.SuccessorTaskId])))

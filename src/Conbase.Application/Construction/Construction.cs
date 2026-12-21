@@ -44,13 +44,31 @@ public sealed record BoqQuantity(long Id, string ItemNo, decimal Quantity, decim
 public sealed record DiaryListItem(long Id, DateOnly DiaryDate, string? WeatherMorning, string? WeatherAfternoon, int ManpowerCount, string? WorkSummary,
     string Status, string? CreatedByName, string? ConfirmedByName);
 public sealed record ManpowerDto(long Id, long? PartnerId, string? PartnerName, string TradeName, int HeadCount);
+/// <summary>W2-08 (D8): <see cref="Equipment"/> = structured equipment on site (optional; <see cref="EquipmentSummary"/> free text stays);
+/// <see cref="Warnings"/> = equipment recorded without an assignment to the project on the diary date.</summary>
 public sealed record DiaryDetail(long Id, long ProjectId, string ProjectCode, string ProjectName, DateOnly DiaryDate, string? WeatherMorning,
     string? WeatherAfternoon, decimal? TemperatureC, int ManpowerCount, string? EquipmentSummary, string? WorkSummary, string? Issues, string? Instructions,
     long? CreatedBy, string? CreatedByName, long? ConfirmedBy, string? ConfirmedByName, DateTime? ConfirmedAt, string Status, string RowVersion,
-    IReadOnlyList<ManpowerDto> Manpower, IReadOnlyList<ProgressEntryDto> Progress);
+    IReadOnlyList<ManpowerDto> Manpower, IReadOnlyList<ProgressEntryDto> Progress, IReadOnlyList<DiaryEquipmentDto>? Equipment = null,
+    IReadOnlyList<string>? Warnings = null);
 public sealed record ManpowerInput(long? PartnerId, string TradeName, int HeadCount);
+/// <summary><c>Equipment</c>: null = keep the diary's equipment list as it is (older clients); an empty list clears it.</summary>
 public sealed record DiaryInput(DateOnly DiaryDate, string? WeatherMorning, string? WeatherAfternoon, decimal? TemperatureC, string? EquipmentSummary,
-    string? WorkSummary, string? Issues, string? Instructions, IReadOnlyList<ManpowerInput>? Manpower, string? RowVersion = null);
+    string? WorkSummary, string? Issues, string? Instructions, IReadOnlyList<ManpowerInput>? Manpower, string? RowVersion = null,
+    IReadOnlyList<DiaryEquipmentInput>? Equipment = null);
+/// <summary>
+/// W2-08 (D8): one piece of equipment on site that day. <c>Assigned</c> = an assignment of the equipment to the project covers the diary date (read live);
+/// <c>AssignmentId</c> = that assignment. Machine hours are not kept here: <c>UsageHours</c>/<c>FuelLiters</c> come from the day's eqp.UsageLog.
+/// </summary>
+public sealed record DiaryEquipmentDto(long Id, long EquipmentId, string EquipmentCode, string EquipmentName, long? AssignmentId, bool Assigned,
+    decimal? UsageHours, decimal? FuelLiters, string? Note);
+/// <summary><c>CreateUsageLog</c>: also record the day's machine hours (eqp.UsageLog) – only for equipment assigned that day, once per day.</summary>
+public sealed record DiaryEquipmentInput(long EquipmentId, string? Note, bool CreateUsageLog = false, decimal? Hours = null, decimal? FuelLiters = null,
+    string? OperatorName = null);
+/// <summary>Equipment assigned to the project on a day (diary picker).</summary>
+public sealed record SiteEquipmentDto(long EquipmentId, string EquipmentCode, string EquipmentName, long AssignmentId, DateOnly FromDate, DateOnly? ToDate,
+    string AssignmentStatus, decimal? UsageHours);
+public sealed record EquipmentRef(long Id, string EquipmentCode, string EquipmentName);
 public sealed record DiaryHead(long Id, long ProjectId, DateOnly DiaryDate, long? CreatedBy, string Status);
 
 // ---- quality, safety, incidents ----------------------------------------------------------------------------------------------
@@ -153,6 +171,20 @@ public interface IConstructionRepository
     Task<bool> UpdateDiaryAsync(long id, DiaryInput i, int manpower, byte[] rowVersion, long userId);
     Task ReplaceManpowerAsync(long tenantId, long diaryId, IReadOnlyList<ManpowerInput> lines, long userId);
     Task<bool> SetDiaryStatusAsync(long id, string from, string to, long userId, bool confirm = false);
+    // W2-08 (D8): structured equipment of a diary
+    Task<IReadOnlyList<SiteEquipmentDto>> SiteEquipmentAsync(long projectId, DateOnly date);
+    Task<EquipmentRef?> EquipmentAsync(long tenantId, long companyId, long equipmentId);
+    /// <summary>The assignment (ACTIVE or RETURNED, not PLANNED) of the equipment to the project that covers the date.</summary>
+    Task<long?> AssignmentOnAsync(long equipmentId, long projectId, DateOnly date);
+    Task ReplaceDiaryEquipmentAsync(long tenantId, long diaryId, IReadOnlyList<(DiaryEquipmentInput Line, long? AssignmentId)> lines, long userId);
+    Task<bool> UsageExistsAsync(long equipmentId, long projectId, DateOnly date);
+    Task<long> InsertUsageAsync(long tenantId, long equipmentId, long projectId, DateOnly date, DiaryEquipmentInput i, long userId);
+    // W2-08 (D5): one-way WBS → task sync
+    /// <summary>
+    /// Copies the WBS item's progress and actual start / end onto the tasks linked to it that are open leaf tasks (no live subtask) and not updated by
+    /// hand since their last sync (ProgressManualAt ≥ WbsSyncedAt, or set by hand and never synced). Returns the ids of the tasks updated.
+    /// </summary>
+    Task<IReadOnlyList<long>> SyncWbsTasksAsync(long wbsItemId, long userId);
     // quality
     Task<PagedResult<InspectionDto>> ListInspectionsAsync(long projectId, OpsQuery q);
     Task<InspectionDto?> InspectionAsync(long id);
@@ -431,6 +463,9 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
             // BUG-10: a 0% report does not start the item
             await repo.SetWbsActualsAsync(wbs.Id, wbs.ActualStart ?? (row.ProgressPercent > 0 ? row.EntryDate : null), row.ProgressPercent >= 100 ? row.EntryDate : null);
             await RecomputeAsync(row.ProjectId);
+            // W2-08 (D5): one way WBS → Gantt tasks linked to this item (never task → WBS)
+            foreach (var taskId in await repo.SyncWbsTasksAsync(wbs.Id, me.UserId))
+                await audit.WriteAsync("WBS_SYNC", "prj.ProjectTask", taskId, null, new { wbsItemId = wbs.Id, progressEntryId = id, row.ProgressPercent });
             await audit.WriteAsync("VERIFY", "ops.ProgressEntry", id, new { row.Status }, new { Status = ProgressStatus.Verified });
             await events.PublishAsync(AiOs.BusinessEventTypes.ProjectProgressUpdated, "ops.ProgressEntry", id,
                 new { progressEntryId = id, projectId = row.ProjectId, wbsItemId = row.WbsItemId, progressPercent = row.ProgressPercent, entryDate = row.EntryDate },
@@ -530,23 +565,25 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
     public async Task<DiaryDetail> GetDiaryAsync(long id)
     {
         var d = await DiaryAccessAsync(id, Permissions.Project.View);
-        return (await repo.DiaryAsync(me.TenantId, d.Id))!;
+        return await LoadDiaryAsync(d.Id);
     }
 
     public async Task<DiaryDetail> CreateDiaryAsync(long projectId, DiaryInput input)
     {
         await ProjectAccessAsync(projectId, Permissions.Construction.DiaryManage, requireOpen: true);
         var (clean, lines) = await ValidateDiaryAsync(input);
+        var equipment = await ValidateDiaryEquipmentAsync(projectId, clean.DiaryDate, clean.Equipment);
         var id = await db.InTransactionAsync(async () =>
         {
             if (await repo.DiaryDateExistsAsync(projectId, clean.DiaryDate, null))
                 throw new ConflictException($"Đã có nhật ký ngày {clean.DiaryDate:dd/MM/yyyy}.", "DUPLICATE_DIARY");
             var newId = await repo.InsertDiaryAsync(me.TenantId, me.CompanyId, projectId, clean, lines.Sum(l => l.HeadCount), me.UserId);
             await repo.ReplaceManpowerAsync(me.TenantId, newId, lines, me.UserId);
+            await SaveDiaryEquipmentAsync(newId, projectId, clean.DiaryDate, equipment);
             await audit.WriteAsync("CREATE", "ops.SiteDiary", newId, null, clean);
             return newId;
         });
-        return (await repo.DiaryAsync(me.TenantId, id))!;
+        return await LoadDiaryAsync(id);
     }
 
     public async Task<DiaryDetail> UpdateDiaryAsync(long id, DiaryInput input)
@@ -554,6 +591,7 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
         var d = await DiaryAccessAsync(id, Permissions.Construction.DiaryManage);
         if (d.Status != DiaryStatus.Draft) throw new BusinessRuleException("INVALID_STATUS", "Chỉ sửa nhật ký ở trạng thái Nháp.");
         var (clean, lines) = await ValidateDiaryAsync(input);
+        var equipment = await ValidateDiaryEquipmentAsync(d.ProjectId, clean.DiaryDate, clean.Equipment);
         var rv = Partners.PartnerService.ParseRowVersion(input.RowVersion);
         await db.InTransactionAsync(async () =>
         {
@@ -562,9 +600,10 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
             if (!await repo.UpdateDiaryAsync(id, clean, lines.Sum(l => l.HeadCount), rv, me.UserId))
                 throw new ConflictException("Nhật ký đã được người khác cập nhật. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
             await repo.ReplaceManpowerAsync(me.TenantId, id, lines, me.UserId);
+            await SaveDiaryEquipmentAsync(id, d.ProjectId, clean.DiaryDate, equipment);
             await audit.WriteAsync("UPDATE", "ops.SiteDiary", id, d, clean);
         });
-        return (await repo.DiaryAsync(me.TenantId, id))!;
+        return await LoadDiaryAsync(id);
     }
 
     public async Task<DiaryDetail> SubmitDiaryAsync(long id)
@@ -580,7 +619,7 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
         var project = await repo.ProjectAsync(me.TenantId, me.CompanyId, d.ProjectId);
         if (project?.ManagerUserId is { } pm && pm != me.UserId)
             await notifications.NotifyAsync(me.TenantId, [pm], "DIARY", $"Nhật ký ngày {d.DiaryDate:dd/MM/yyyy} chờ xác nhận", null, "ops.SiteDiary", id);
-        return (await repo.DiaryAsync(me.TenantId, id))!;
+        return await LoadDiaryAsync(id);
     }
 
     public async Task<DiaryDetail> ConfirmDiaryAsync(long id)
@@ -594,7 +633,7 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
                 throw new ConflictException("Nhật ký vừa thay đổi trạng thái.", "CONCURRENCY_CONFLICT");
             await audit.WriteAsync("CONFIRM", "ops.SiteDiary", id, new { d.Status }, new { Status = DiaryStatus.Confirmed });
         });
-        return (await repo.DiaryAsync(me.TenantId, id))!;
+        return await LoadDiaryAsync(id);
     }
 
     public async Task<DiaryDetail> ReturnDiaryAsync(long id, ReasonInput input)
@@ -610,7 +649,78 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
         });
         if (d.CreatedBy is { } c)
             await notifications.NotifyAsync(me.TenantId, [c], "DIARY", $"Nhật ký ngày {d.DiaryDate:dd/MM/yyyy} được trả lại", reason, "ops.SiteDiary", id);
-        return (await repo.DiaryAsync(me.TenantId, id))!;
+        return await LoadDiaryAsync(id);
+    }
+
+    /// <summary>W2-08 (D8): equipment assigned to the project on <paramref name="date"/> (default today) – the diary's equipment picker.</summary>
+    public async Task<IReadOnlyList<SiteEquipmentDto>> SiteEquipmentAsync(long projectId, DateOnly? date)
+    {
+        await ProjectAccessAsync(projectId, Permissions.Project.View);
+        return await repo.SiteEquipmentAsync(projectId, date ?? clock.Today);
+    }
+
+    private async Task<DiaryDetail> LoadDiaryAsync(long id)
+    {
+        var d = (await repo.DiaryAsync(me.TenantId, id))!;
+        var warnings = (d.Equipment ?? []).Where(e => !e.Assigned)
+            .Select(e => $"Thiết bị {e.EquipmentCode} – {e.EquipmentName} không có điều động vào dự án ngày {d.DiaryDate:dd/MM/yyyy}.").ToList();
+        return d with { Warnings = warnings };
+    }
+
+    private sealed record DiaryEquipmentLine(DiaryEquipmentInput Line, EquipmentRef Equipment, long? AssignmentId);
+
+    /// <summary>
+    /// W2-08 (D8): structured equipment of a diary (null = unchanged). Equipment without an assignment to the project that day is accepted with a warning;
+    /// the day's machine hours (eqp.UsageLog) can only be created for assigned equipment, by someone who manages equipment on the project.
+    /// </summary>
+    private async Task<IReadOnlyList<DiaryEquipmentLine>?> ValidateDiaryEquipmentAsync(long projectId, DateOnly date, IReadOnlyList<DiaryEquipmentInput>? list)
+    {
+        if (list is null) return null;
+        if (list.Count > 100) throw ValidationException.For("equipment", "Tối đa 100 thiết bị mỗi nhật ký.");
+        if (list.Select(l => l.EquipmentId).Distinct().Count() != list.Count) throw ValidationException.For("equipment", "Một thiết bị chỉ ghi một lần trong nhật ký.");
+        var result = new List<DiaryEquipmentLine>();
+        var canLogUsage = (bool?)null;
+        for (var n = 0; n < list.Count; n++)
+        {
+            var l = list[n];
+            var eq = await repo.EquipmentAsync(me.TenantId, me.CompanyId, l.EquipmentId)
+                ?? throw ValidationException.For($"equipment[{n}].equipmentId", "Thiết bị không tồn tại.");
+            var assignment = await repo.AssignmentOnAsync(eq.Id, projectId, date);
+            var clean = l with { Note = AdminService.Optional(l.Note, $"equipment[{n}].note", 500), OperatorName = AdminService.Optional(l.OperatorName, $"equipment[{n}].operatorName", 150) };
+            if (l.CreateUsageLog)
+            {
+                if (assignment is null)
+                    throw ValidationException.For($"equipment[{n}].createUsageLog",
+                        $"Thiết bị {eq.EquipmentCode} không có điều động vào dự án ngày {date:dd/MM/yyyy} – không ghi được giờ máy.");
+                if (l.Hours is not { } h || h < 0 || h > 24) throw ValidationException.For($"equipment[{n}].hours", "Số giờ máy phải từ 0 đến 24.");
+                if (l.FuelLiters is < 0 or > 100000) throw ValidationException.For($"equipment[{n}].fuelLiters", "Nhiên liệu không hợp lệ.");
+                canLogUsage ??= await authz.HasPermissionAsync(Permissions.Equipment.Manage) && await ProjectScopeAsync(projectId, Permissions.Equipment.Manage);
+                if (canLogUsage != true) throw new ForbiddenException("Cần quyền quản lý thiết bị của dự án để ghi giờ máy từ nhật ký.");
+            }
+            result.Add(new DiaryEquipmentLine(clean, eq, assignment));
+        }
+        return result;
+    }
+
+    private async Task<bool> ProjectScopeAsync(long projectId, string permission)
+    {
+        try { await authz.EnsureProjectAccessAsync(projectId, permission); return true; }
+        catch (ForbiddenException) { return false; }
+        catch (NotFoundException) { return false; }
+    }
+
+    private async Task SaveDiaryEquipmentAsync(long diaryId, long projectId, DateOnly date, IReadOnlyList<DiaryEquipmentLine>? lines)
+    {
+        if (lines is null) return;
+        await repo.ReplaceDiaryEquipmentAsync(me.TenantId, diaryId, lines.Select(l => (l.Line, l.AssignmentId)).ToList(), me.UserId);
+        foreach (var l in lines.Where(l => l.Line.CreateUsageLog))
+        {
+            // one machine-hours log per equipment, project and day (UX_eqp_UsageLog_1): an existing one is kept, never duplicated
+            if (await repo.UsageExistsAsync(l.Equipment.Id, projectId, date)) continue;
+            var usageId = await repo.InsertUsageAsync(me.TenantId, l.Equipment.Id, projectId, date, l.Line, me.UserId);
+            await audit.WriteAsync("USAGE", "eqp.Equipment", l.Equipment.Id, null,
+                new { usageId, UsageDate = date, l.Line.Hours, l.Line.FuelLiters, l.Line.OperatorName, l.Line.Note, siteDiaryId = diaryId });
+        }
     }
 
     private async Task<(DiaryInput, IReadOnlyList<ManpowerInput>)> ValidateDiaryAsync(DiaryInput i)

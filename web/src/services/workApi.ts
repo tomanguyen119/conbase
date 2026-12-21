@@ -22,6 +22,8 @@ export const workApi = {
   status: (id: number, statusCode: string, rowVersion: string, note?: string | null, sortOrder?: number | null) =>
     http.post<TaskDetail>(`${t(id)}/status`, { statusCode, note: note ?? null, rowVersion, sortOrder: sortOrder ?? null }),
   progress: (id: number, progressPercent: number, rowVersion: string) => http.post<TaskDetail>(`${t(id)}/progress`, { progressPercent, rowVersion }),
+  /** W2-08: drop the hand-entered progress and follow the linked WBS item again (one way WBS → task). */
+  syncWbs: (id: number) => http.post<TaskDetail>(`${t(id)}/sync-wbs`),
   addMember: (id: number, userId: number, memberRole: TaskMemberRole) => http.post<TaskDetail>(`${t(id)}/members`, { userId, memberRole }),
   removeMember: (id: number, memberId: number) => http.del<TaskDetail>(`${t(id)}/members/${memberId}`),
   watch: (id: number) => http.post<TaskDetail>(`${t(id)}/watch`),

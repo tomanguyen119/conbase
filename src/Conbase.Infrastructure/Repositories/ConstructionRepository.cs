@@ -244,14 +244,25 @@ public sealed class ConstructionRepository(IDbSession db) : RepositoryBase(db), 
             FROM ops.SiteDiaryManpower m LEFT JOIN core.Partner pa ON pa.Id = m.PartnerId WHERE m.DiaryId = @id ORDER BY m.Id;
 
             {ProgressSelect} WHERE e.SiteDiaryId = @id AND e.IsDeleted = 0 ORDER BY e.Id;
+
+            SELECT de.Id, de.EquipmentId, eq.EquipmentCode, eq.EquipmentName, a.Id AS AssignmentId,
+                   CAST(CASE WHEN a.Id IS NULL THEN 0 ELSE 1 END AS bit) AS Assigned, u.Hours AS UsageHours, u.FuelLiters, de.Note
+            FROM ops.SiteDiaryEquipment de
+            JOIN ops.SiteDiary d ON d.Id = de.DiaryId
+            JOIN eqp.Equipment eq ON eq.Id = de.EquipmentId
+            OUTER APPLY (SELECT TOP 1 x.Id FROM eqp.Assignment x WHERE x.EquipmentId = de.EquipmentId AND x.ProjectId = d.ProjectId
+                         AND x.Status IN (N'ACTIVE', N'RETURNED') AND x.FromDate <= d.DiaryDate AND (x.ToDate IS NULL OR x.ToDate >= d.DiaryDate) ORDER BY x.Id DESC) a
+            LEFT JOIN eqp.UsageLog u ON u.EquipmentId = de.EquipmentId AND u.ProjectId = d.ProjectId AND u.UsageDate = d.DiaryDate
+            WHERE de.DiaryId = @id AND de.TenantId = @tenantId ORDER BY de.Id;
             """, new { tenantId, id });
         var r = await g.ReadFirstOrDefaultAsync<DiaryRow>();
         if (r is null) return null;
         var manpower = (await g.ReadAsync<ManpowerDto>()).ToList();
         var progress = (await g.ReadAsync<ProgressEntryDto>()).ToList();
+        var equipment = (await g.ReadAsync<DiaryEquipmentDto>()).ToList();
         return new DiaryDetail(r.Id, r.ProjectId, r.ProjectCode, r.ProjectName, r.DiaryDate, r.WeatherMorning, r.WeatherAfternoon, r.TemperatureC, r.ManpowerCount,
             r.EquipmentSummary, r.WorkSummary, r.Issues, r.Instructions, r.CreatedBy, r.CreatedByName, r.ConfirmedBy, r.ConfirmedByName, r.ConfirmedAt, r.Status,
-            r.RowVersion, manpower, progress);
+            r.RowVersion, manpower, progress, equipment);
     }
 
     public Task<DiaryHead?> DiaryHeadAsync(long tenantId, long companyId, long id, bool forUpdate = false) =>
@@ -300,6 +311,64 @@ public sealed class ConstructionRepository(IDbSession db) : RepositoryBase(db), 
                    ConfirmedAt = CASE WHEN @confirm = 1 THEN SYSUTCDATETIME() ELSE ConfirmedAt END, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
             WHERE Id = @id AND Status = @from
             """, new { id, from, to, userId, confirm }) == 1;
+
+    // ---- diary equipment (W2-08 / D8) ------------------------------------------------------------------------------------------
+
+    public async Task<IReadOnlyList<SiteEquipmentDto>> SiteEquipmentAsync(long projectId, DateOnly date) =>
+        (await QueryAsync<SiteEquipmentDto>("""
+            SELECT a.EquipmentId, eq.EquipmentCode, eq.EquipmentName, a.Id AS AssignmentId, a.FromDate, a.ToDate, a.Status AS AssignmentStatus, u.Hours AS UsageHours
+            FROM eqp.Assignment a
+            JOIN eqp.Equipment eq ON eq.Id = a.EquipmentId AND eq.TenantId = a.TenantId AND eq.IsDeleted = 0
+            LEFT JOIN eqp.UsageLog u ON u.EquipmentId = a.EquipmentId AND u.ProjectId = a.ProjectId AND u.UsageDate = @date
+            WHERE a.ProjectId = @projectId AND a.Status IN (N'ACTIVE', N'RETURNED') AND a.FromDate <= @date AND (a.ToDate IS NULL OR a.ToDate >= @date)
+            ORDER BY eq.EquipmentCode, a.Id
+            """, new { projectId, date })).ToList();
+
+    public Task<EquipmentRef?> EquipmentAsync(long tenantId, long companyId, long equipmentId) =>
+        FirstAsync<EquipmentRef?>("""
+            SELECT Id, EquipmentCode, EquipmentName FROM eqp.Equipment WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @equipmentId AND IsDeleted = 0
+            """, new { tenantId, companyId, equipmentId });
+
+    public Task<long?> AssignmentOnAsync(long equipmentId, long projectId, DateOnly date) =>
+        FirstAsync<long?>("""
+            SELECT TOP 1 Id FROM eqp.Assignment WHERE EquipmentId = @equipmentId AND ProjectId = @projectId AND Status IN (N'ACTIVE', N'RETURNED')
+              AND FromDate <= @date AND (ToDate IS NULL OR ToDate >= @date) ORDER BY Id DESC
+            """, new { equipmentId, projectId, date });
+
+    public async Task ReplaceDiaryEquipmentAsync(long tenantId, long diaryId, IReadOnlyList<(DiaryEquipmentInput Line, long? AssignmentId)> lines, long userId)
+    {
+        await ExecAsync("DELETE ops.SiteDiaryEquipment WHERE DiaryId = @diaryId", new { diaryId });
+        foreach (var (l, assignmentId) in lines)
+            await ExecAsync("""
+                INSERT ops.SiteDiaryEquipment(TenantId, DiaryId, EquipmentId, AssignmentId, Note, CreatedBy)
+                VALUES (@tenantId, @diaryId, @EquipmentId, @assignmentId, @Note, @userId)
+                """, new { tenantId, diaryId, l.EquipmentId, assignmentId, l.Note, userId });
+    }
+
+    public async Task<bool> UsageExistsAsync(long equipmentId, long projectId, DateOnly date) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM eqp.UsageLog WITH (UPDLOCK, HOLDLOCK) WHERE EquipmentId = @equipmentId AND ProjectId = @projectId AND UsageDate = @date",
+            new { equipmentId, projectId, date }) > 0;
+
+    public Task<long> InsertUsageAsync(long tenantId, long equipmentId, long projectId, DateOnly date, DiaryEquipmentInput i, long userId) =>
+        ScalarAsync<long>("""
+            INSERT eqp.UsageLog(TenantId, EquipmentId, ProjectId, UsageDate, Hours, FuelLiters, OperatorName, Note, CreatedBy)
+            OUTPUT inserted.Id
+            VALUES (@tenantId, @equipmentId, @projectId, @date, ISNULL(@Hours, 0), ISNULL(@FuelLiters, 0), @OperatorName, @Note, @userId)
+            """, new { tenantId, equipmentId, projectId, date, i.Hours, i.FuelLiters, i.OperatorName, i.Note, userId });
+
+    // ---- WBS → task sync (W2-08 / D5) --------------------------------------------------------------------------------------------
+
+    public async Task<IReadOnlyList<long>> SyncWbsTasksAsync(long wbsItemId, long userId) =>
+        (await QueryAsync<long>("""
+            UPDATE t SET ProgressPercent = w.ProgressPercent, ActualStart = ISNULL(w.ActualStart, t.ActualStart), ActualEnd = w.ActualEnd,
+                   WbsSyncedAt = SYSUTCDATETIME(), UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+            OUTPUT inserted.Id
+            FROM prj.ProjectTask t
+            JOIN prj.WbsItem w ON w.Id = t.WbsItemId
+            WHERE t.WbsItemId = @wbsItemId AND t.IsDeleted = 0 AND t.Status IN (N'TODO', N'IN_PROGRESS')
+              AND NOT EXISTS (SELECT 1 FROM prj.ProjectTask c WHERE c.ParentTaskId = t.Id AND c.IsDeleted = 0)
+              AND (t.ProgressManualAt IS NULL OR (t.WbsSyncedAt IS NOT NULL AND t.ProgressManualAt < t.WbsSyncedAt))
+            """, new { wbsItemId, userId })).ToList();
 
     // ---- quality ----------------------------------------------------------------------------------------------------------------
 

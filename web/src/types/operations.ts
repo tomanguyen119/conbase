@@ -111,10 +111,25 @@ export interface DiaryDetail {
   temperatureC: number | null; manpowerCount: number; equipmentSummary: string | null; workSummary: string | null; issues: string | null; instructions: string | null;
   createdBy: number | null; createdByName: string | null; confirmedBy: number | null; confirmedByName: string | null; confirmedAt: string | null; status: string;
   rowVersion: string; manpower: ManpowerDto[]; progress: ProgressEntryDto[];
+  /** W2-08: structured equipment on site (optional; the free text stays) and warnings for equipment without an assignment that day. */
+  equipment?: DiaryEquipmentDto[] | null; warnings?: string[] | null;
+}
+export interface DiaryEquipmentDto {
+  id: number; equipmentId: number; equipmentCode: string; equipmentName: string; assignmentId: number | null; assigned: boolean;
+  usageHours: number | null; fuelLiters: number | null; note: string | null;
+}
+export interface DiaryEquipmentInput {
+  equipmentId: number; note: string | null; createUsageLog?: boolean; hours?: number | null; fuelLiters?: number | null; operatorName?: string | null;
+}
+/** Equipment assigned to the project on a day (diary picker). */
+export interface SiteEquipmentDto {
+  equipmentId: number; equipmentCode: string; equipmentName: string; assignmentId: number; fromDate: string; toDate: string | null; assignmentStatus: string; usageHours: number | null;
 }
 export interface DiaryInput {
   diaryDate: string; weatherMorning: string | null; weatherAfternoon: string | null; temperatureC: number | null; equipmentSummary: string | null; workSummary: string | null;
   issues: string | null; instructions: string | null; manpower: { partnerId: number | null; tradeName: string; headCount: number }[]; rowVersion?: string | null;
+  /** Omitted = keep the diary's equipment list; [] clears it. */
+  equipment?: DiaryEquipmentInput[];
 }
 export interface InspectionDto {
   id: number; inspectionNo: string; inspectionType: string; wbsItemId: number | null; wbsCode: string | null; stockDocumentId: number | null; stockDocNo: string | null;
