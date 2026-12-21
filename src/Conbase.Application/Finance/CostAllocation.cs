@@ -30,6 +30,12 @@ public static class CostAllocationRules
     public static readonly string[] Blockable = [Ledger.SourcePo, Ledger.SourceContract, Ledger.SourceVariation, Ledger.SourceStock, Ledger.SourceAcceptance,
         Ledger.SourceSettlement, Ledger.SourceInvoice, Ledger.SourceExpense];
 
+    /// <summary>
+    /// M-04 (đợt 1): sources stopped by the settlement gate (WBS_SETTLED) – the blockable documents and equipment costs (operating costs and daily-rate
+    /// charges). Equipment costs carry no WBS of their own, so they stay outside the missing-WBS and budget gates (<see cref="Blockable"/>).
+    /// </summary>
+    public static readonly string[] SettlementGated = [.. Blockable, Ledger.SourceEquipment];
+
     /// <summary>Sources that take their contract's allocation when they have none of their own (and no WBS on the document).</summary>
     public static readonly string[] InheritFromContract = [Ledger.SourceAcceptance, Ledger.SourceVariation, Ledger.SourceSettlement];
 
@@ -439,7 +445,7 @@ public sealed class CostPolicyGate(ICostAllocationRepository repo)
     private async Task EnsureSettlementAsync(IReadOnlyList<LedgerPosting> postings)
     {
         var cost = postings.Where(p => p.Category == Ledger.Cost && p.Stage is Ledger.Committed or Ledger.Incurred && p.Amount > 0
-                                       && CostAllocationRules.Blockable.Contains(p.SourceType)).ToList();
+                                       && CostAllocationRules.SettlementGated.Contains(p.SourceType)).ToList();
         foreach (var project in cost.GroupBy(p => p.ProjectId))
         {
             var scopes = await repo.SettledScopesAsync(project.Key);

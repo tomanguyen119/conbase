@@ -98,6 +98,9 @@ public sealed class EquipmentController(EquipmentService svc) : ApiControllerBas
     [HttpPost("{id:long}/transfer")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> Transfer(long id, TransferInput input) => Ok(await svc.TransferAsync(id, input));
     [HttpPost("{id:long}/assign")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> Assign(long id, AssignInput input) => Ok(await svc.AssignAsync(id, input));
     [HttpPost("{id:long}/return")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> Return(long id, ReturnInput input) => Ok(await svc.ReturnAsync(id, input));
+    [HttpPost("{id:long}/start-assignment")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> StartAssignment(long id) => Ok(await svc.StartPlannedAsync(id));
+    [HttpPost("{id:long}/cancel-planned")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> CancelPlanned(long id) => Ok(await svc.CancelPlannedAsync(id));
+    [HttpPost("{id:long}/charge-rate")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> ChargeRate(long id, ChargeRateInput input) => Ok(await svc.ChargeRateAsync(id, input));
     [HttpPost("{id:long}/usage")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> Usage(long id, UsageInput input) => Created(await svc.LogUsageAsync(id, input));
     [HttpPost("{id:long}/maintenance")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> Maintenance(long id, MaintenanceInput input) => Created(await svc.PlanMaintenanceAsync(id, input));
     [HttpPost("maintenance/{maintenanceId:long}/complete")] public async Task<ActionResult<ApiResponse<EquipmentDetail>>> CompleteMaintenance(long maintenanceId, CompleteMaintenanceInput input) => Ok(await svc.CompleteMaintenanceAsync(maintenanceId, input));

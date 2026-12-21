@@ -219,7 +219,7 @@ public sealed class WbsBuilderService(ConstructionService construction, IConstru
             {
                 if (m.ParentId is not { } p) continue;
                 if (nodes[p].Status != "ACTIVE") throw ValidationException.For("items", $"{nodes[p].WbsCode} đang ngừng sử dụng – không thêm hạng mục con.");
-                if (await repo.WbsEntryCountAsync(p) > 0)
+                if (await repo.WbsLiveEntryCountAsync(p) > 0)
                     throw ValidationException.For("items", $"{nodes[p].WbsCode} đã có báo cáo tiến độ – chỉ hạng mục lá được báo cáo, không thêm hạng mục con.");
             }
             foreach (var m in input.Items)
@@ -247,6 +247,7 @@ public sealed class WbsBuilderService(ConstructionService construction, IConstru
         await db.InTransactionAsync(async () =>
         {
             await wbs.SetStatusAsync(projectId, ids, status, me.UserId);
+            await construction.RecomputeAsync(projectId); // M-10: a stopped branch leaves (and a resumed one re-enters) the progress weighting
             await audit.WriteAsync(status == "ACTIVE" ? "ACTIVATE" : "DEACTIVATE", "prj.WbsItem", id, new { node.Status }, new { status, ids });
         });
         return await construction.BuildProgressAsync(projectId);
@@ -283,7 +284,7 @@ public sealed class WbsBuilderService(ConstructionService construction, IConstru
         {
             var parent = existing.FirstOrDefault(n => n.Id == tp) ?? throw ValidationException.For("targetParentId", "Hạng mục cha không thuộc dự án.");
             if (parent.Status != "ACTIVE") throw ValidationException.For("targetParentId", "Hạng mục cha đang ngừng sử dụng.");
-            if (await repo.WbsEntryCountAsync(tp) > 0) throw ValidationException.For("targetParentId", "Hạng mục cha đã có báo cáo tiến độ – không thêm hạng mục con.");
+            if (await repo.WbsLiveEntryCountAsync(tp) > 0) throw ValidationException.For("targetParentId", "Hạng mục cha đã có báo cáo tiến độ – không thêm hạng mục con.");
             baseLevel = parent.Level;
         }
         var byKey = nodes.ToDictionary(n => n.Key);
@@ -491,7 +492,7 @@ public sealed class WbsBuilderService(ConstructionService construction, IConstru
             if (n.Parent is null || newCodes.Contains(n.Parent)) continue;
             if (!byCode.TryGetValue(n.Parent, out var p)) { errors.Add(new(n.Row, $"Mã cha {n.Parent} không có trong dự án hoặc trong tệp.")); continue; }
             if (p.Status != "ACTIVE") errors.Add(new(n.Row, $"Mã cha {n.Parent} đang ngừng sử dụng."));
-            else if (await repo.WbsEntryCountAsync(p.Id) > 0) errors.Add(new(n.Row, $"Mã cha {n.Parent} đã có báo cáo tiến độ – không thêm hạng mục con."));
+            else if (await repo.WbsLiveEntryCountAsync(p.Id) > 0) errors.Add(new(n.Row, $"Mã cha {n.Parent} đã có báo cáo tiến độ – không thêm hạng mục con."));
         }
         // depth and cycles among new rows
         var newByCode = newRows.ToDictionary(n => n.Code, StringComparer.OrdinalIgnoreCase);

@@ -149,7 +149,7 @@ public sealed class EquipmentRepository(IDbSession db) : RepositoryBase(db), IEq
     public Task<DateOnly?> LastMoveDateAsync(long equipmentId) =>
         FirstAsync<DateOnly?>("""
             SELECT MAX(d) FROM (SELECT MAX(TransferDate) d FROM eqp.Transfer WHERE EquipmentId = @equipmentId
-                                UNION ALL SELECT MAX(ISNULL(ToDate, FromDate)) FROM eqp.Assignment WHERE EquipmentId = @equipmentId) x
+                                UNION ALL SELECT MAX(ISNULL(ToDate, FromDate)) FROM eqp.Assignment WHERE EquipmentId = @equipmentId AND Status <> N'PLANNED') x
             """, new { equipmentId });
 
     public Task<long> InsertDisposalAsync(long tenantId, long companyId, long equipmentId, string no, DateOnly date, string method, long? buyerId, decimal proceeds,
@@ -270,11 +270,37 @@ public sealed class EquipmentRepository(IDbSession db) : RepositoryBase(db), IEq
               AND FromDate <= @date AND (ToDate IS NULL OR ToDate >= @date)
             """, new { equipmentId, projectId, date }) > 0;
 
-    public Task<long> InsertAssignmentAsync(long tenantId, long equipmentId, AssignInput i, DateOnly from, long userId) =>
+    public Task<long> InsertAssignmentAsync(long tenantId, long equipmentId, AssignInput i, DateOnly from, long userId, string status = "ACTIVE") =>
         ScalarAsync<long>("""
             INSERT eqp.Assignment(TenantId, EquipmentId, ProjectId, FromDate, DailyRate, ResponsibleUserId, Status, CreatedBy)
-            OUTPUT inserted.Id VALUES (@tenantId, @equipmentId, @ProjectId, @from, ISNULL(@DailyRate, 0), @ResponsibleUserId, N'ACTIVE', @userId)
-            """, new { tenantId, equipmentId, i.ProjectId, from, i.DailyRate, i.ResponsibleUserId, userId });
+            OUTPUT inserted.Id VALUES (@tenantId, @equipmentId, @ProjectId, @from, ISNULL(@DailyRate, 0), @ResponsibleUserId, @status, @userId)
+            """, new { tenantId, equipmentId, i.ProjectId, from, i.DailyRate, i.ResponsibleUserId, userId, status });
+
+    public Task<ActiveAssignment?> PlannedAssignmentAsync(long equipmentId) =>
+        FirstAsync<ActiveAssignment?>("SELECT TOP 1 Id, ProjectId, FromDate FROM eqp.Assignment WHERE EquipmentId = @equipmentId AND Status = N'PLANNED' ORDER BY Id",
+            new { equipmentId });
+
+    public async Task<bool> StartAssignmentAsync(long id, DateOnly from, long userId) =>
+        await ExecAsync("""
+            UPDATE eqp.Assignment SET Status = N'ACTIVE', FromDate = @from, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId WHERE Id = @id AND Status = N'PLANNED'
+            """, new { id, from, userId }) == 1;
+
+    public async Task<bool> DeletePlannedAssignmentAsync(long id) =>
+        await ExecAsync("DELETE eqp.Assignment WHERE Id = @id AND Status = N'PLANNED'", new { id }) == 1;
+
+    public Task<ChargeableAssignment?> ChargeableAsync(long assignmentId) =>
+        FirstAsync<ChargeableAssignment?>("""
+            SELECT a.Id, a.EquipmentId, a.ProjectId, a.FromDate, a.DailyRate, a.ChargeDailyRate,
+                   (SELECT MAX(c.PeriodTo) FROM eqp.OperatingCost c WHERE c.AssignmentId = a.Id) AS ChargedThrough
+            FROM eqp.Assignment a WITH (UPDLOCK, ROWLOCK) WHERE a.Id = @assignmentId
+            """, new { assignmentId });
+
+    public Task<long> InsertRateChargeAsync(long tenantId, long equipmentId, long projectId, long assignmentId, DateOnly from, DateOnly to, decimal amount,
+        string description, long userId) =>
+        ScalarAsync<long>("""
+            INSERT eqp.OperatingCost(TenantId, EquipmentId, ProjectId, CostDate, CostType, Amount, Description, AssignmentId, PeriodFrom, PeriodTo, CreatedBy)
+            OUTPUT inserted.Id VALUES (@tenantId, @equipmentId, @projectId, @to, N'RENTAL', @amount, @description, @assignmentId, @from, @to, @userId)
+            """, new { tenantId, equipmentId, projectId, assignmentId, from, to, amount, description, userId });
 
     public Task ReturnAssignmentAsync(long id, DateOnly to, long userId) =>
         ExecAsync("UPDATE eqp.Assignment SET ToDate = @to, Status = N'RETURNED', UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId WHERE Id = @id AND Status = N'ACTIVE'",

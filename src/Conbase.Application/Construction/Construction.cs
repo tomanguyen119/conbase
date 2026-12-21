@@ -36,7 +36,8 @@ public sealed record ProgressEntryDto(long Id, DateOnly EntryDate, long WbsItemI
 public sealed record ProgressInput(long WbsItemId, long? BoqItemId, DateOnly? EntryDate, decimal? Quantity, decimal ProgressPercent, long? SiteDiaryId, string? Note);
 public sealed record ProgressRow(long Id, long ProjectId, long WbsItemId, long? BoqItemId, DateOnly EntryDate, decimal Quantity, decimal ProgressPercent,
     long ReportedBy, string Status);
-public sealed record BoqQuantity(long Id, string ItemNo, decimal Quantity, decimal Reported);
+/// <summary><c>WbsItemId</c>: the WBS item the BOQ line is mapped to (null = not mapped, usable on any WBS item).</summary>
+public sealed record BoqQuantity(long Id, string ItemNo, decimal Quantity, decimal Reported, long? WbsItemId = null);
 
 // ---- site diary --------------------------------------------------------------------------------------------------------------
 
@@ -116,7 +117,12 @@ public interface IConstructionRepository
     Task<IReadOnlyList<WbsRow>> WbsRowsAsync(long projectId, bool forUpdate = false);
     Task<IReadOnlyList<LatestProgress>> LatestVerifiedAsync(long projectId);
     Task<bool> WbsCodeExistsAsync(long projectId, string code, long? excludeId);
+    /// <summary>Progress entries kept on the item (not deleted; rejected ones included) – an item with any of them cannot be removed.</summary>
     Task<int> WbsEntryCountAsync(long wbsItemId);
+    /// <summary>BUG-07: entries that make the item a reported leaf (draft, submitted or verified; not deleted) – such an item gets no child.</summary>
+    Task<int> WbsLiveEntryCountAsync(long wbsItemId);
+    /// <summary>BUG-07: physically removes the deleted drafts of an item that is being deleted.</summary>
+    Task PurgeDeletedProgressAsync(long wbsItemId);
     Task<long> InsertWbsAsync(long tenantId, long projectId, int level, WbsInput i, long userId);
     Task UpdateWbsAsync(long id, int level, WbsInput i, long userId);
     Task DeleteWbsAsync(long id);
@@ -212,7 +218,7 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
     {
         var items = await repo.WbsAsync(projectId);
         var (computed, leafPct) = Compute(items.Select(x => new WbsRow(x.Id, projectId, x.ParentId, x.WbsCode, x.Level, x.Weight, x.ProgressPercent, x.ActualStart,
-            x.ActualEnd, x.IsLeaf)).ToList(), await repo.LatestVerifiedAsync(projectId));
+            x.ActualEnd, x.IsLeaf, x.Status)).ToList(), await repo.LatestVerifiedAsync(projectId));
         var stored = await repo.ProjectProgressAsync(projectId);
         var reconciled = stored == computed.Project && items.All(i => computed.Items.GetValueOrDefault(i.Id) == i.ProgressPercent);
         return new ProjectProgress(projectId, stored, computed.Project, reconciled, items.Count(i => i.IsLeaf), items.Sum(i => i.VerifiedEntries), items);
@@ -220,7 +226,11 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
 
     private sealed record Computed(decimal Project, Dictionary<long, decimal> Items);
 
-    /// <summary>Leaf = latest verified entry; parent = Σ(weight × child) / Σ weight (equal weights when all are zero). Rounded to 2 decimals.</summary>
+    /// <summary>
+    /// Leaf = latest verified entry; parent = Σ(weight × child) / Σ weight (equal weights when all are zero). Rounded to 2 decimals.
+    /// M-10: a stopped (INACTIVE) item keeps its own figure but is left out of its parent's weighting – a branch stopped before it was done no longer
+    /// keeps the project below 100%. When every child of an item is stopped, all of them are weighted (the item shows the progress they reached).
+    /// </summary>
     private static (Computed, Dictionary<long, decimal>) Compute(IReadOnlyList<WbsRow> rows, IReadOnlyList<LatestProgress> latest)
     {
         Dictionary<long, decimal> leaf = latest.ToDictionary(x => x.WbsItemId, x => x.ProgressPercent);
@@ -236,7 +246,8 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
         decimal Weighted(IReadOnlyList<WbsRow> list)
         {
             if (list.Count == 0) return 0;
-            var values = list.Select(k => (k.Weight, Value: Of(k))).ToList();
+            var all = list.Select(k => (k.Weight, Value: Of(k), Active: k.Status == "ACTIVE")).ToList();
+            var values = all.Any(x => x.Active) ? all.Where(x => x.Active).ToList() : all;
             var total = values.Sum(x => x.Weight);
             var v = total == 0 ? values.Average(x => x.Value) : values.Sum(x => x.Weight * x.Value) / total;
             return Math.Round(v, 2, MidpointRounding.AwayFromZero);
@@ -295,7 +306,9 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
         if (!current.IsLeaf) throw new BusinessRuleException("WBS_HAS_CHILDREN", "Hạng mục còn hạng mục con.");
         await db.InTransactionAsync(async () =>
         {
+            // BUG-07: deleted drafts are not progress; they go with the item (their creation / deletion stays in the audit log)
             if (await repo.WbsEntryCountAsync(id) > 0) throw new BusinessRuleException("WBS_HAS_PROGRESS", "Hạng mục đã có báo cáo tiến độ – không xóa được.");
+            await repo.PurgeDeletedProgressAsync(id);
             var refs = await repo.WbsReferencesAsync(id);
             if (refs.Count > 0)
                 throw new BusinessRuleException("WBS_IN_USE",
@@ -332,7 +345,7 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
                 for (long? x = pid; x is { } xv; x = rows.GetValueOrDefault(xv)?.ParentId)
                     if (xv == current.Id) throw ValidationException.For("parentId", "Không chọn chính hạng mục hoặc hạng mục con làm cha.");
             }
-            if (await repo.WbsEntryCountAsync(pid) > 0) throw ValidationException.For("parentId", "Hạng mục cha đã có báo cáo tiến độ – chỉ hạng mục lá được báo cáo.");
+            if (await repo.WbsLiveEntryCountAsync(pid) > 0) throw ValidationException.For("parentId", "Hạng mục cha đã có báo cáo tiến độ – chỉ hạng mục lá được báo cáo.");
             level = parent.Level + 1;
             if (level > 10) throw ValidationException.For("parentId", "WBS tối đa 10 cấp.");
         }
@@ -368,7 +381,7 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
 
     public async Task<ProgressEntryDto> UpdateProgressAsync(long id, ProgressInput input)
     {
-        var row = await ProgressAccessAsync(id, Permissions.Construction.DiaryManage);
+        var row = await ProgressAccessAsync(id, Permissions.Construction.DiaryManage, requireOpen: true);
         if (row.Status != ProgressStatus.Draft) throw new BusinessRuleException("INVALID_STATUS", "Chỉ sửa báo cáo tiến độ ở trạng thái Nháp.");
         if (row.ReportedBy != me.UserId) throw new ForbiddenException("Chỉ người lập được sửa báo cáo tiến độ nháp.");
         await db.InTransactionAsync(async () =>
@@ -382,7 +395,7 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
 
     public async Task<ProgressEntryDto> SubmitProgressAsync(long id)
     {
-        var row = await ProgressAccessAsync(id, Permissions.Construction.DiaryManage);
+        var row = await ProgressAccessAsync(id, Permissions.Construction.DiaryManage, requireOpen: true);
         if (row.Status != ProgressStatus.Draft) throw new BusinessRuleException("INVALID_STATUS", "Báo cáo không ở trạng thái Nháp.");
         await db.InTransactionAsync(async () =>
         {
@@ -399,7 +412,7 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
     /// <summary>Verification by someone other than the reporter; the WBS item, its parents and the project progress are recomputed.</summary>
     public async Task<ProgressEntryDto> VerifyProgressAsync(long id)
     {
-        var row = await ProgressAccessAsync(id, Permissions.Construction.ProgressVerify);
+        var row = await ProgressAccessAsync(id, Permissions.Construction.ProgressVerify, requireOpen: true);
         if (row.Status != ProgressStatus.Submitted) throw new BusinessRuleException("INVALID_STATUS", "Báo cáo chưa được gửi xác nhận.");
         if (row.ReportedBy == me.UserId) throw new BusinessRuleException("FOUR_EYES", "Người báo cáo không tự xác nhận tiến độ của mình.");
         await db.InTransactionAsync(async () =>
@@ -415,7 +428,8 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
             if (last is { } l && row.EntryDate < l) throw new BusinessRuleException("PROGRESS_OUT_OF_ORDER", "Đã có báo cáo xác nhận với ngày sau ngày của báo cáo này.");
             if (!await repo.SetProgressStatusAsync(id, ProgressStatus.Submitted, ProgressStatus.Verified, me.UserId, verifiedBy: me.UserId))
                 throw new ConflictException("Báo cáo vừa thay đổi trạng thái.", "CONCURRENCY_CONFLICT");
-            await repo.SetWbsActualsAsync(wbs.Id, wbs.ActualStart ?? row.EntryDate, row.ProgressPercent >= 100 ? row.EntryDate : null);
+            // BUG-10: a 0% report does not start the item
+            await repo.SetWbsActualsAsync(wbs.Id, wbs.ActualStart ?? (row.ProgressPercent > 0 ? row.EntryDate : null), row.ProgressPercent >= 100 ? row.EntryDate : null);
             await RecomputeAsync(row.ProjectId);
             await audit.WriteAsync("VERIFY", "ops.ProgressEntry", id, new { row.Status }, new { Status = ProgressStatus.Verified });
             await events.PublishAsync(AiOs.BusinessEventTypes.ProjectProgressUpdated, "ops.ProgressEntry", id,
@@ -480,6 +494,9 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
         {
             var boq = await repo.BoqQuantityAsync(me.TenantId, projectId, bid, current?.Id)
                 ?? throw ValidationException.For("boqItemId", "Hạng mục BOQ phải thuộc BOQ đã duyệt của dự án.");
+            // M-11: a BOQ line mapped to a WBS item is reported on that item only; an unmapped line stays usable on any item (as before)
+            if (boq.WbsItemId is { } bw && bw != i.WbsItemId)
+                throw ValidationException.For("boqItemId", $"Hạng mục BOQ {boq.ItemNo} thuộc hạng mục WBS khác – chọn đúng hạng mục WBS của dòng BOQ.");
             if (boq.Reported + qty > boq.Quantity)
                 throw ValidationException.For("quantity", $"Khối lượng lũy kế {boq.Reported + qty:0.###} vượt khối lượng BOQ {boq.Quantity:0.###} của hạng mục {boq.ItemNo}.");
         }
@@ -488,11 +505,17 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
         return (date, qty);
     }
 
-    private async Task<ProgressRow> ProgressAccessAsync(long id, string permission)
+    /// <summary>BUG-08: <paramref name="requireOpen"/> – progress of a project on hold, completed, closed or cancelled cannot change.</summary>
+    private async Task<ProgressRow> ProgressAccessAsync(long id, string permission, bool requireOpen = false)
     {
         await authz.EnsurePermissionAsync(permission);
         var row = await repo.ProgressRowAsync(me.TenantId, me.CompanyId, id) ?? throw new NotFoundException("Báo cáo tiến độ", id);
         await authz.EnsureProjectAccessAsync(row.ProjectId, permission);
+        if (requireOpen)
+        {
+            var p = await repo.ProjectAsync(me.TenantId, me.CompanyId, row.ProjectId) ?? throw new NotFoundException("Dự án", row.ProjectId);
+            if (!Open.Contains(p.Status)) throw new BusinessRuleException("PROJECT_NOT_OPEN", "Dự án không ở trạng thái đang thực hiện.");
+        }
         return row;
     }
 
