@@ -493,7 +493,7 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
 
     public Task<BalanceRow?> LockBalanceAsync(long warehouseId, long materialId, long? lotId) =>
         FirstAsync<BalanceRow?>($"""
-            SELECT b.Id, b.Quantity, b.AvgUnitCost, b.TotalValue FROM inv.StockBalance b WITH (UPDLOCK, HOLDLOCK)
+            SELECT b.Id, b.Quantity, b.AvgUnitCost, b.TotalValue, b.QcHoldQuantity FROM inv.StockBalance b WITH (UPDLOCK, HOLDLOCK)
             WHERE b.WarehouseId = @warehouseId AND b.MaterialId = @materialId AND {LotMatch}
             """, new { warehouseId, materialId, lotId });
 
@@ -502,18 +502,32 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
             SELECT ISNULL(SUM(b.Quantity), 0) FROM inv.StockBalance b WHERE b.WarehouseId = @warehouseId AND b.MaterialId = @materialId AND {LotMatch}
             """, new { warehouseId, materialId, lotId });
 
+    public Task<decimal> QcHoldAsync(long warehouseId, long materialId, long? lotId) =>
+        ScalarAsync<decimal>($"""
+            SELECT ISNULL(SUM(b.QcHoldQuantity), 0) FROM inv.StockBalance b WHERE b.WarehouseId = @warehouseId AND b.MaterialId = @materialId AND {LotMatch}
+            """, new { warehouseId, materialId, lotId });
+
     public Task SaveBalanceAsync(long tenantId, long? balanceId, long warehouseId, long materialId, long? lotId, decimal quantity, decimal avgUnitCost,
-        decimal totalValue, long userId) =>
+        decimal totalValue, long userId, decimal qcHold = 0) =>
         balanceId is { } id
             ? ExecAsync("""
-                UPDATE inv.StockBalance SET Quantity = @quantity, AvgUnitCost = @avgUnitCost, TotalValue = @totalValue, LastMovementAt = SYSUTCDATETIME(),
-                       UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+                UPDATE inv.StockBalance SET Quantity = @quantity, AvgUnitCost = @avgUnitCost, TotalValue = @totalValue, QcHoldQuantity = @qcHold,
+                       LastMovementAt = SYSUTCDATETIME(), UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
                 WHERE Id = @id
-                """, new { id, quantity, avgUnitCost, totalValue, userId })
+                """, new { id, quantity, avgUnitCost, totalValue, qcHold, userId })
             : ExecAsync("""
                 INSERT inv.StockBalance(TenantId, WarehouseId, MaterialId, LotId, Quantity, AvgUnitCost, TotalValue, LastMovementAt, CreatedBy)
                 VALUES (@tenantId, @warehouseId, @materialId, @lotId, @quantity, @avgUnitCost, @totalValue, SYSUTCDATETIME(), @userId)
                 """, new { tenantId, warehouseId, materialId, lotId, quantity, avgUnitCost, totalValue, userId });
+
+    /// <summary>Net of posted issues and returns from site of the project (exact ledger values); a return being posted is still DRAFT and not counted.</summary>
+    public async Task<IssuedCost> ProjectIssuedAsync(long tenantId, long projectId, long materialId, long? wbsItemId) =>
+        (await FirstAsync<IssuedCost>("""
+            SELECT ISNULL(SUM(s.QtyOut - s.QtyIn), 0) AS Quantity, ISNULL(SUM(s.ValueOut - s.ValueIn), 0) AS Value
+            FROM inv.StockLedger s JOIN inv.StockDocumentLine l ON l.Id = s.DocumentLineId JOIN inv.StockDocument d ON d.Id = l.DocumentId
+            WHERE d.TenantId = @tenantId AND d.ProjectId = @projectId AND d.DocType IN (N'ISSUE', N'RETURN_FROM_SITE') AND d.Status = N'POSTED' AND d.IsDeleted = 0
+              AND s.MaterialId = @materialId AND (@wbsItemId IS NULL OR d.WbsItemId = @wbsItemId)
+            """, new { tenantId, projectId, materialId, wbsItemId }))!;
 
     public Task InsertMovementAsync(StockMovement m) =>
         ExecAsync("""
@@ -577,6 +591,29 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
         return new StockCountDetail(r.Id, r.CountNo, r.WarehouseId, r.WarehouseCode, r.WarehouseName, r.WarehouseProjectId, r.CountDate, r.Note, r.AdjustmentId,
             r.AdjustmentNo, r.Status, r.CreatedAt, lines) { CreatedBy = r.CreatedBy, WorkflowInstanceId = r.WorkflowInstanceId };
     }
+
+    public Task<bool> CountingAsync(long warehouseId) =>
+        ScalarAsync<bool>("""
+            SELECT CAST(CASE WHEN EXISTS (SELECT 1 FROM inv.StockCount sc WHERE sc.WarehouseId = @warehouseId AND sc.Status = N'COUNTING' AND sc.IsDeleted = 0)
+                        THEN 1 ELSE 0 END AS bit)
+            """, new { warehouseId });
+
+    public Task<bool> CountFrozenAsync(long warehouseId, long materialId, long? lotId) =>
+        ScalarAsync<bool>("""
+            SELECT CAST(CASE WHEN EXISTS (SELECT 1 FROM inv.StockCount sc JOIN inv.StockCountLine l ON l.CountId = sc.Id
+                WHERE sc.WarehouseId = @warehouseId AND sc.Status = N'PENDING_APPROVAL' AND sc.IsDeleted = 0 AND l.MaterialId = @materialId
+                  AND (l.LotId = @lotId OR (l.LotId IS NULL AND @lotId IS NULL)) AND l.DiffQuantity <> 0) THEN 1 ELSE 0 END AS bit)
+            """, new { warehouseId, materialId, lotId });
+
+    public Task RefreshCountLinesAsync(long countId, long warehouseId, long userId) =>
+        ExecAsync("""
+            UPDATE l SET SystemQuantity = x.Book, CountedQuantity = CASE WHEN l.CountedQuantity IS NULL THEN NULL ELSE l.CountedQuantity + x.Book - l.SystemQuantity END,
+                   UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+            FROM inv.StockCountLine l
+            CROSS APPLY (SELECT ISNULL((SELECT SUM(b.Quantity) FROM inv.StockBalance b WHERE b.WarehouseId = @warehouseId AND b.MaterialId = l.MaterialId
+                                        AND (b.LotId = l.LotId OR (b.LotId IS NULL AND l.LotId IS NULL))), 0) AS Book) x
+            WHERE l.CountId = @countId AND x.Book <> l.SystemQuantity
+            """, new { countId, warehouseId, userId });
 
     public Task SetCountWorkflowAsync(long id, long instanceId, long userId) =>
         ExecAsync("UPDATE inv.StockCount SET WorkflowInstanceId = @instanceId, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId WHERE Id = @id",
@@ -643,7 +680,7 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
             SELECT b.WarehouseId, w.WarehouseCode, w.WarehouseName, b.MaterialId, m.MaterialCode, m.MaterialName, u.UomCode, b.LotId, lo.LotNo,
                    lo.ExpiryDate AS LotExpiryDate, b.Quantity, b.AvgUnitCost, b.TotalValue, ml.MinQuantity,
                    CAST(CASE WHEN ml.MinQuantity IS NOT NULL AND (SELECT SUM(b2.Quantity) FROM inv.StockBalance b2 WHERE b2.WarehouseId = b.WarehouseId
-                        AND b2.MaterialId = b.MaterialId) < ml.MinQuantity THEN 1 ELSE 0 END AS bit) AS BelowMin, b.LastMovementAt
+                        AND b2.MaterialId = b.MaterialId) < ml.MinQuantity THEN 1 ELSE 0 END AS bit) AS BelowMin, b.LastMovementAt, b.QcHoldQuantity
             {from} WHERE {where} ORDER BY {order}, b.Id OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
             """, p);
         return new PagedResult<BalanceItem>(items.ToList(), q.Page, q.PageSize, total);

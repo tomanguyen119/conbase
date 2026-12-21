@@ -678,7 +678,10 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
         return (await repo.InspectionAsync(id))!;
     }
 
-    /// <summary>Records the result; for an incoming-material inspection the receipt's pending QC lines take the outcome.</summary>
+    /// <summary>
+    /// Records the result; for an incoming-material inspection the receipt's pending QC lines take the outcome (PASSED / CONDITIONAL / FAILED), and a
+    /// FAILED receipt's quantity still in the receiving warehouse is put on QC hold (V112).
+    /// </summary>
     public async Task<InspectionDto> CompleteInspectionAsync(long id, InspectionResultInput input)
     {
         await authz.EnsurePermissionAsync(Permissions.Construction.QualityManage);
@@ -691,7 +694,11 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
         await db.InTransactionAsync(async () =>
         {
             if (!await repo.CompleteInspectionAsync(id, input.Result, findings, me.UserId)) throw new ConflictException("Phiếu vừa thay đổi trạng thái.", "CONCURRENCY_CONFLICT");
-            if (h.StockDocumentId is { } sd) await repo.SetReceiptQcAsync(sd, input.Result == "FAIL" ? "FAILED" : "PASSED", me.UserId);
+            // Q3: FAIL holds the received quantity still in stock (not issuable); CONDITIONAL is issuable and kept as its own status – the condition is
+            // the inspection's findings (required above)
+            if (h.StockDocumentId is { } sd)
+                await repo.SetReceiptQcAsync(sd, input.Result switch { "FAIL" => Inventory.StockQc.Failed, "CONDITIONAL" => Inventory.StockQc.Conditional, _ => Inventory.StockQc.Passed },
+                    me.UserId);
             await audit.WriteAsync("COMPLETE", "ops.QualityInspection", id, new { h.Status }, new { input.Result, findings });
         });
         return (await repo.InspectionAsync(id))!;

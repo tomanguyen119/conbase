@@ -5,7 +5,9 @@ public static class WarehouseType
     public const string Central = "CENTRAL";
     public const string Site = "SITE";
     public const string Branch = "BRANCH";
-    public static readonly string[] All = [Central, Site, Branch];
+    /// <summary>V112 (Q3): quarantine warehouse for material that failed its incoming inspection – nothing is issued from it to a project.</summary>
+    public const string Quarantine = "QUARANTINE";
+    public static readonly string[] All = [Central, Site, Branch, Quarantine];
 }
 
 public static class StockDocType
@@ -41,7 +43,7 @@ public static class StockDocStatus
 public static class StockCountStatus
 {
     public const string Counting = "COUNTING";
-    /// <summary>V098: counted with differences, waiting for the STOCK_COUNT approval; the warehouse stays frozen.</summary>
+    /// <summary>V098: counted with differences, waiting for the STOCK_COUNT approval; the materials / lots with differences stay frozen (M-21).</summary>
     public const string PendingApproval = "PENDING_APPROVAL";
     public const string Completed = "COMPLETED";
     public const string Adjusted = "ADJUSTED";
