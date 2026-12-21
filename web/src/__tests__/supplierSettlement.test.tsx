@@ -142,4 +142,16 @@ describe('supplier payment request', () => {
     expect(await screen.findByText('Tình hình thanh toán đơn hàng')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Đề nghị quyết toán' })).not.toBeInTheDocument();
   });
+  it('W2-03: SETTLEMENT form shows the settlement warnings and the goods delivered straight to site, and can still be saved', async () => {
+    useAuth.setState({ me: me([P.pur.orderManage]) });
+    vi.spyOn(supplierPayApi, 'position').mockResolvedValue(position({
+      settlementBlockers: [], directSubtotal: 30_000_000,
+      settlementWarnings: ['Chênh lệch giá -1,000,000 sẽ ghi toàn bộ vào chi phí dự án khi quyết toán, trong khi hàng của đơn ước còn tồn kho 6,000,000.'],
+    }));
+    wrap(<SupplierPaymentFormPage />, '/supplier-payments/new?poId=5&type=SETTLEMENT');
+    expect(await screen.findByText(/ước còn tồn kho/)).toBeInTheDocument();
+    expect(screen.getByText('Lưu ý khi quyết toán:')).toBeInTheDocument();
+    expect(screen.getByText(/giao thẳng công trình/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Lưu nháp' })).not.toBeDisabled();
+  });
 });

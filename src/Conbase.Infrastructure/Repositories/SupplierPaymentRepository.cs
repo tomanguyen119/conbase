@@ -106,7 +106,8 @@ public sealed class SupplierPaymentRepository(IDbSession db) : RepositoryBase(db
                            AND (@excludeRequestId IS NULL OR r.Id <> @excludeRequestId)) AS LiveRequests,
                    CAST({PoMoneySql.AcceptedSubtotal} AS decimal(19,4)) AS AcceptedSubtotal,
                    ISNULL((SELECT SUM(x.ScheduledAmount) FROM fin.Payable x JOIN fin.ApInvoice i ON i.Id = x.ApInvoiceId
-                           WHERE i.PoId = po.Id AND x.IsDeleted = 0 AND x.Status <> N'CANCELLED'), 0) AS InvoiceScheduled
+                           WHERE i.PoId = po.Id AND x.IsDeleted = 0 AND x.Status <> N'CANCELLED'), 0) AS InvoiceScheduled,
+                   CAST({PoMoneySql.DirectSubtotal} AS decimal(19,4)) AS DirectSubtotal
             FROM pur.PurchaseOrder po {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} JOIN core.Partner pt ON pt.Id = po.SupplierPartnerId
             LEFT JOIN ctr.Contract ct ON ct.Id = po.ContractId
             WHERE po.TenantId = @tenantId AND po.Id = @poId AND po.IsDeleted = 0
@@ -129,11 +130,19 @@ public sealed class SupplierPaymentRepository(IDbSession db) : RepositoryBase(db
             WHERE x.Id = @payableId AND x.SourceType = N'AP_INVOICE' AND x.IsDeleted = 0 AND i.IsDeleted = 0
             """, new { payableId });
 
+    /// <summary>W2-03: quantity of an order line (alias <c>l</c>) matched by posted supplier invoices.</summary>
+    private const string MatchedQty = """
+        SELECT ISNULL(SUM(m.Quantity), 0) AS Qty FROM fin.ApInvoiceLineMatch m JOIN fin.ApInvoiceLine il ON il.Id = m.InvoiceLineId
+        JOIN fin.ApInvoice i ON i.Id = il.ApInvoiceId WHERE m.PoLineId = l.Id AND i.IsDeleted = 0 AND i.Status = N'POSTED'
+        """;
+
     public async Task<IReadOnlyList<string>> UncoveredShortfallsAsync(long poId) =>
-        (await QueryAsync<string>("""
+        (await QueryAsync<string>($"""
             SELECT m.MaterialName FROM pur.PurchaseOrderLine l JOIN mat.Material m ON m.Id = l.MaterialId
+            CROSS APPLY ({MatchedQty}) mq
             WHERE l.PoId = @poId
-              AND l.Quantity - (l.ReceivedQuantity - l.ReturnedQuantity)
+              -- W2-03: quantities delivered straight to site (matched by posted invoices beyond the receipts) count as delivered
+              AND l.Quantity - CASE WHEN mq.Qty > l.ReceivedQuantity - l.ReturnedQuantity THEN mq.Qty ELSE l.ReceivedQuantity - l.ReturnedQuantity END
                   > ISNULL((SELECT SUM(dl.IssueQuantity) FROM inv.ReceiptDiscrepancyLine dl JOIN inv.ReceiptDiscrepancy d ON d.Id = dl.DiscrepancyId
                             WHERE dl.PoLineId = l.Id AND d.IsDeleted = 0 AND d.Status = N'RESOLVED' AND dl.Resolution = N'RETURN'), 0)
             ORDER BY l.[LineNo]
@@ -209,15 +218,29 @@ public sealed class SupplierPaymentRepository(IDbSession db) : RepositoryBase(db
         ExecAsync("UPDATE fin.Payable SET SupplierPaymentRequestId = @requestId WHERE Id = @payableId", new { payableId, requestId });
 
     public async Task<IReadOnlyList<PoSettlementLine>> SettlementLinesAsync(long poId) =>
-        (await QueryAsync<PoSettlementLine>("""
+        (await QueryAsync<PoSettlementLine>($"""
             SELECT l.Id AS SourceLineId, l.[LineNo], l.CostCodeId, l.Description, l.Amount AS Committed,
-                   CAST((l.ReceivedQuantity - l.ReturnedQuantity) * l.UnitPrice AS decimal(19,4)) AS ReceivedValue
-            FROM pur.PurchaseOrderLine l WHERE l.PoId = @poId
+                   CAST((l.ReceivedQuantity - l.ReturnedQuantity) * l.UnitPrice AS decimal(19,4)) AS ReceivedValue,
+                   CAST(CASE WHEN mq.Qty > l.ReceivedQuantity - l.ReturnedQuantity THEN mq.Qty - (l.ReceivedQuantity - l.ReturnedQuantity) ELSE 0 END
+                        * l.UnitPrice AS decimal(19,4)) AS DirectValue
+            FROM pur.PurchaseOrderLine l CROSS APPLY ({MatchedQty}) mq WHERE l.PoId = @poId
             UNION ALL
-            SELECT -a.Id, 100000 + a.[LineNo], NULL, a.Description, a.Amount, CAST(0 AS decimal(19,4))
+            SELECT -a.Id, 100000 + a.[LineNo], NULL, a.Description, a.Amount, CAST(0 AS decimal(19,4)), CAST(0 AS decimal(19,4))
             FROM pur.PurchaseOrderAdjustment a WHERE a.PoId = @poId AND a.Amount <> 0
             ORDER BY 2
             """, new { poId })).ToList();
+
+    public Task<decimal> StockOnHandValueAsync(long poId) =>
+        ScalarAsync<decimal>("""
+            SELECT ISNULL(SUM(CASE WHEN st.Qty < l.ReceivedQuantity - l.ReturnedQuantity THEN st.Qty ELSE l.ReceivedQuantity - l.ReturnedQuantity END
+                              * l.UnitPrice), 0)
+            FROM pur.PurchaseOrderLine l
+            CROSS APPLY (SELECT ISNULL(SUM(b.Quantity), 0) / ISNULL(NULLIF(l.BaseFactor, 0), 1) AS Qty FROM inv.StockBalance b
+                         WHERE b.MaterialId = l.MaterialId AND b.Quantity > 0
+                           AND b.WarehouseId IN (SELECT sd.WarehouseId FROM inv.StockDocumentLine sdl JOIN inv.StockDocument sd ON sd.Id = sdl.DocumentId
+                                                 WHERE sdl.PoLineId = l.Id AND sd.DocType = N'RECEIPT' AND sd.Status = N'POSTED' AND sd.IsDeleted = 0)) st
+            WHERE l.PoId = @poId AND l.ReceivedQuantity - l.ReturnedQuantity > 0
+            """, new { poId });
 
     public Task SetPoSettledSubtotalAsync(long poId, decimal settledSubtotal, long userId) =>
         ExecAsync("UPDATE pur.PurchaseOrder SET SettledSubtotal = @settledSubtotal, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @poId",
@@ -226,6 +249,6 @@ public sealed class SupplierPaymentRepository(IDbSession db) : RepositoryBase(db
     public async Task<bool> ClosePoAsync(long poId, long userId) =>
         await ExecAsync("""
             UPDATE pur.PurchaseOrder SET Status = N'CLOSED', UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
-            WHERE Id = @poId AND Status IN (N'RECEIVED', N'PARTIALLY_RECEIVED') AND IsDeleted = 0
+            WHERE Id = @poId AND Status IN (N'RECEIVED', N'PARTIALLY_RECEIVED', N'APPROVED', N'SENT') AND IsDeleted = 0
             """, new { poId, userId }) == 1;
 }

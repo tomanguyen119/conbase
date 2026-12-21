@@ -248,6 +248,7 @@ export const ledgerSource: Record<string, string> = {
 export const allocationBasis: L = {
   OWN: { label: 'Đã phân bổ', tone: 'success' }, LINE: { label: 'Phân bổ theo dòng', tone: 'success' }, DOCUMENT: { label: 'WBS trên chứng từ', tone: 'info' }, CONTRACT: { label: 'Theo hợp đồng', tone: 'info' },
   NONE: { label: 'Chưa phân bổ', tone: 'warning' }, MIXED: { label: 'Một phần', tone: 'warning' },
+  PO: { label: 'Theo đơn hàng', tone: 'info' },
 };
 export const allocationMethod: Record<string, string> = {
   VALUE: 'Theo giá trị', RATIO: 'Theo tỷ lệ %', QUANTITY: 'Theo khối lượng', TIME: 'Theo thời gian', FACTOR: 'Theo hệ số',

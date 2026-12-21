@@ -561,7 +561,7 @@ export interface LiquidationInput { place: string | null; ownerRepName: string |
 // ---- V063 cost allocation to WBS / CBS ----------------------------------------------------------------------------------------------------------------------
 export type AllocationMethod = 'VALUE' | 'RATIO' | 'QUANTITY' | 'TIME' | 'FACTOR';
 /** OWN: own split · DOCUMENT: WBS on the document · CONTRACT: the contract's split · NONE: not allocated · MIXED: lines split differently. */
-export type AllocationBasis = 'OWN' | 'LINE' | 'DOCUMENT' | 'CONTRACT' | 'NONE' | 'MIXED';
+export type AllocationBasis = 'OWN' | 'LINE' | 'DOCUMENT' | 'CONTRACT' | 'PO' | 'NONE' | 'MIXED';
 export interface CostSourceDto {
   sourceType: string; sourceId: number; sourceNo: string | null; description: string | null; partnerName: string | null; posted: boolean;
   committed: number; incurred: number; unallocatedCommitted: number; unallocatedIncurred: number; basis: AllocationBasis; activeVersionNo: number | null;

@@ -51,6 +51,8 @@ public sealed record SupplierRequestDetail(long Id, string RequestNo, string Req
     string RowVersion, DateTime CreatedAt, long? CreatedBy, string? CreatedByName)
 {
     public IReadOnlyList<SupplierRequestItemDto> Items { get; init; } = [];
+    /// <summary>W2-03: warnings of a settlement not decided yet (see <see cref="PoPaymentPosition.SettlementWarnings"/>).</summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
 }
 
 /// <summary>Posted supplier-invoice payable of the order that still has an amount not yet planned or paid.</summary>
@@ -64,7 +66,8 @@ public sealed record OpenInvoicePayable(long PayableId, string PayableNo, string
 public sealed record PoPaymentPosition(long PoId, string PoNo, string PoStatus, long CompanyId, long ProjectId, long PartnerId, string PartnerName, long? ContractId,
     string? ContractNo, decimal OrderedSubtotal, decimal OrderedTotal, decimal ReceivedSubtotal, decimal DiscountValue, decimal InvoicedSubtotal, decimal InvoicedTotal,
     decimal AdvanceRequested, decimal AdvancePaid, decimal AdvanceUnpaid, decimal AdvanceRecovered, decimal AdvanceRecoveryPending, decimal InvoicePaid,
-    decimal InvoiceOpen, bool Settled, int OpenDiscrepancies, int LiveRequests, decimal AcceptedSubtotal = 0, decimal InvoiceScheduled = 0)
+    decimal InvoiceOpen, bool Settled, int OpenDiscrepancies, int LiveRequests, decimal AcceptedSubtotal = 0, decimal InvoiceScheduled = 0,
+    decimal DirectSubtotal = 0)
 {
     public decimal AdvanceOutstanding => AdvancePaid - AdvanceRecovered - AdvanceRecoveryPending;
     /// <summary>
@@ -78,11 +81,16 @@ public sealed record PoPaymentPosition(long PoId, string PoNo, string PoStatus, 
         : Math.Round(Math.Max(AcceptedSubtotal, 0) * InvoicedTotal / InvoicedSubtotal, 2, MidpointRounding.AwayFromZero);
     /// <summary>Cash already paid (or offset) and planned on the order's invoice payables.</summary>
     public decimal InvoiceCashUsed => InvoicePaid + InvoiceScheduled;
-    /// <summary>Received goods less resolved discounts: what the supplier may invoice in the end.</summary>
-    public decimal SettledSubtotal => ReceivedSubtotal - DiscountValue;
+    /// <summary>
+    /// Received goods, plus goods delivered straight to site (W2-03: quantities posted invoices matched beyond the receipts, <c>DirectSubtotal</c>),
+    /// less resolved discounts: what the supplier may invoice in the end.
+    /// </summary>
+    public decimal SettledSubtotal => ReceivedSubtotal + DirectSubtotal - DiscountValue;
     public IReadOnlyList<OpenInvoicePayable> OpenPayables { get; init; } = [];
     /// <summary>Why the order cannot be settled now (empty = settlement allowed).</summary>
     public IReadOnlyList<string> SettlementBlockers { get; init; } = [];
+    /// <summary>W2-03: what the settlement will post that the user should know before approving (does not stop it).</summary>
+    public IReadOnlyList<string> SettlementWarnings { get; init; } = [];
 }
 
 public sealed record SupplierRequestInput(string? RequestType, long PoId, DateOnly? RequestDate, DateOnly? DueDate, string? Description, decimal? Amount,
@@ -95,9 +103,11 @@ public sealed record SupplierRequestItemRow(long Id, long PayableId, decimal Amo
 public sealed record CleanRequestItem(long PayableId, decimal Amount, decimal Recovery);
 /// <summary>
 /// V104: a line of the order at settlement – order line (SourceLineId = line id) or adjustment line (−adjustment id): what it committed and the goods
-/// received net of returns at the order price (0 for an adjustment).
+/// received net of returns at the order price (0 for an adjustment). W2-03 <c>DirectValue</c>: goods delivered straight to site (quantity matched by
+/// posted invoices beyond the receipts) at the order price.
 /// </summary>
-public sealed record PoSettlementLine(long SourceLineId, int LineNo, long? CostCodeId, string? Description, decimal Committed, decimal ReceivedValue);
+public sealed record PoSettlementLine(long SourceLineId, int LineNo, long? CostCodeId, string? Description, decimal Committed, decimal ReceivedValue,
+    decimal DirectValue = 0);
 public sealed record SettlementSnapshot(decimal OrderedValue, decimal ReceivedValue, decimal DiscountValue, decimal InvoicedValue, decimal AdvancePaid, decimal PaidValue);
 public sealed record CleanSupplierRequest(string RequestType, long PoId, long ProjectId, long PartnerId, long? ContractId, DateOnly RequestDate, DateOnly? DueDate,
     string? Description, decimal Gross, decimal Recovery, SettlementSnapshot? Snapshot, IReadOnlyList<CleanRequestItem> Items);
@@ -129,6 +139,11 @@ public interface ISupplierPaymentRepository
     Task<IReadOnlyList<PoSettlementLine>> SettlementLinesAsync(long poId);
     /// <summary>V104: records the settled value (Σ posted invoices before VAT) of a closed order.</summary>
     Task SetPoSettledSubtotalAsync(long poId, decimal settledSubtotal, long userId);
+    /// <summary>
+    /// W2-03: estimate of the order's goods still in stock at the order price – per order line the smaller of the quantity received net of returns and
+    /// the quantity of the material now on hand in the warehouses that received it.
+    /// </summary>
+    Task<decimal> StockOnHandValueAsync(long poId);
 }
 
 /// <summary>
@@ -176,7 +191,16 @@ public sealed class SupplierPaymentService(ISupplierPaymentRepository repo, Supp
     public async Task<SupplierRequestDetail> GetAsync(long id)
     {
         var head = await HeadAsync(id, await ViewPermissionAsync());
-        return (await repo.GetAsync(me.TenantId, head.Id))!;
+        return await DetailAsync(head.Id);
+    }
+
+    /// <summary>W2-03: a settlement not decided yet carries the warnings of the order position (what approving it will post).</summary>
+    private async Task<SupplierRequestDetail> DetailAsync(long id)
+    {
+        var d = (await repo.GetAsync(me.TenantId, id))!;
+        if (d.RequestType != SupplierRequestType.Settlement || !SupplierRequestStatus.Live.Contains(d.Status)) return d;
+        var pos = await repo.PositionAsync(me.TenantId, d.PoId, d.Id);
+        return pos is null ? d : d with { Warnings = await rules.SettlementWarningsAsync(pos) };
     }
 
     /// <summary>Advance, invoices, payments and settlement readiness of an order (for the request form and the order screen).</summary>
@@ -209,7 +233,7 @@ public sealed class SupplierPaymentService(ISupplierPaymentRepository repo, Supp
             await audit.WriteAsync("CREATE", Entity, newId, null, new { no, clean.RequestType, pos.PoNo, clean.Gross, clean.Recovery, clean.Items });
             return newId;
         });
-        return (await repo.GetAsync(me.TenantId, id))!;
+        return await DetailAsync(id);
     }
 
     public async Task<SupplierRequestDetail> UpdateAsync(long id, SupplierRequestInput input)
@@ -226,7 +250,7 @@ public sealed class SupplierPaymentService(ISupplierPaymentRepository repo, Supp
             await repo.ReplaceItemsAsync(me.TenantId, id, clean.Items, me.UserId);
             await audit.WriteAsync("UPDATE", Entity, id, null, new { clean.Gross, clean.Recovery, clean.Items });
         });
-        return (await repo.GetAsync(me.TenantId, id))!;
+        return await DetailAsync(id);
     }
 
     /// <summary>Re-checks the request against the current order position (figures of a settlement are refreshed) and sends it for approval.</summary>
@@ -252,7 +276,7 @@ public sealed class SupplierPaymentService(ISupplierPaymentRepository repo, Supp
             await repo.SetWorkflowAsync(id, instanceId, me.UserId);
             await audit.WriteAsync("SUBMIT", Entity, id, new { head.Status }, new { Status = SupplierRequestStatus.PendingApproval, instanceId, clean.Gross, clean.Recovery });
         });
-        return (await repo.GetAsync(me.TenantId, id))!;
+        return await DetailAsync(id);
     }
 
     public async Task<SupplierRequestDetail> CancelAsync(long id, ReasonInput input)
@@ -285,21 +309,41 @@ public sealed class SupplierRequestRules(ISupplierPaymentRepository repo, ICurre
     public async Task<PoPaymentPosition> CompleteAsync(PoPaymentPosition pos, long? excludeRequestId)
     {
         var open = await repo.OpenPayablesAsync(pos.PoId, excludeRequestId);
-        return pos with { OpenPayables = open, SettlementBlockers = await SettlementBlockersAsync(pos, open) };
+        return pos with { OpenPayables = open, SettlementBlockers = await SettlementBlockersAsync(pos, open), SettlementWarnings = await SettlementWarningsAsync(pos) };
+    }
+
+    /// <summary>
+    /// W2-03 (rủi ro D1-05): the price variance of a settlement (invoices − goods received or delivered straight to site, at the order price) is posted
+    /// INCURRED as a whole, also for goods of the order still in stock. Their stock value stays at the order price: the stock is a weighted average per
+    /// warehouse / material / lot (D1-06), mixed with other receipts and transfers, and it feeds the general ledger – it cannot be revalued safely from
+    /// here. The user is warned instead, with an estimate of the goods still on hand.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> SettlementWarningsAsync(PoPaymentPosition p)
+    {
+        if (p.Settled) return [];
+        var variance = p.InvoicedSubtotal - p.ReceivedSubtotal - p.DirectSubtotal;
+        if (variance == 0) return [];
+        var onHand = await repo.StockOnHandValueAsync(p.PoId);
+        if (onHand <= 0) return [];
+        return [$"Chênh lệch giá {variance:N0} (hóa đơn so với giá đơn hàng của hàng đã nhận) sẽ ghi toàn bộ vào chi phí dự án khi quyết toán, trong khi hàng "
+                + $"của đơn ước còn tồn kho {onHand:N0} (theo giá đơn hàng). Giá trị tồn kho không được điều chỉnh: khi xuất phần hàng này, chi phí tính theo "
+                + "giá nhập kho – kiểm tra lại nếu hàng tồn được chuyển sang dự án khác hoặc trả lại nhà cung cấp."];
     }
 
     private async Task<IReadOnlyList<string>> SettlementBlockersAsync(PoPaymentPosition p, IReadOnlyList<OpenInvoicePayable> open)
     {
         var b = new List<string>();
         if (p.Settled) { b.Add("Đơn hàng đã quyết toán."); return b; }
-        if (p.PoStatus is not (PoStatus.Received or PoStatus.PartiallyReceived)) b.Add("Đơn hàng chưa nhận hàng.");
+        // W2-03: an order delivered entirely straight to site (invoices matched, never received into a warehouse) is settled from its approved state
+        if (p.PoStatus is not (PoStatus.Received or PoStatus.PartiallyReceived)
+            && !(p.PoStatus is (PoStatus.Approved or PoStatus.Sent) && p.DirectSubtotal > 0)) b.Add("Đơn hàng chưa nhận hàng.");
         if (p.OpenDiscrepancies > 0) b.Add($"Còn {p.OpenDiscrepancies} biên bản sai lệch giao nhận chưa xử lý xong.");
         if (p.LiveRequests > 0) b.Add($"Còn {p.LiveRequests} đề nghị tạm ứng/thanh toán đang nháp hoặc chờ duyệt.");
         var shortfalls = await repo.UncoveredShortfallsAsync(p.PoId);
         if (shortfalls.Count > 0)
             b.Add($"Còn {shortfalls.Count} dòng chưa nhận đủ mà chưa chốt bằng biên bản sai lệch (xử lý 'Trả lại / không giao bù'): {string.Join(", ", shortfalls.Take(3))}{(shortfalls.Count > 3 ? "…" : "")}.");
         if (p.InvoicedSubtotal > p.SettledSubtotal + 1)
-            b.Add($"Hóa đơn ({p.InvoicedSubtotal:N0}) vượt giá trị thực nhận sau giảm giá ({p.SettledSubtotal:N0}) – điều chỉnh hóa đơn trước khi quyết toán.");
+            b.Add($"Hóa đơn ({p.InvoicedSubtotal:N0}) vượt giá trị thực nhận (gồm hàng giao thẳng đã ghép hóa đơn) sau giảm giá ({p.SettledSubtotal:N0}) – điều chỉnh hóa đơn trước khi quyết toán.");
         else if (p.InvoicedSubtotal < p.SettledSubtotal - 1)
             b.Add($"Nhà cung cấp chưa xuất đủ hóa đơn: còn {p.SettledSubtotal - p.InvoicedSubtotal:N0} (chưa VAT).");
         if (p.AdvanceUnpaid > 0) b.Add($"Có tạm ứng đã duyệt nhưng chưa chi ({p.AdvanceUnpaid:N0}) – chi hoặc hủy công nợ tạm ứng trước khi quyết toán.");
@@ -367,7 +411,9 @@ public sealed class SupplierRequestRules(ISupplierPaymentRepository repo, ICurre
                     throw new BusinessRuleException("SETTLEMENT_BLOCKED", "Chưa thể quyết toán đơn hàng: " + string.Join(" ", full.SettlementBlockers));
                 var free = full.OpenPayables.Where(o => o.InRequestNo is null && o.Unscheduled > 0).ToList();
                 var recovery = Math.Max(full.AdvanceOutstanding, 0);
-                var snap = new SettlementSnapshot(pos.OrderedSubtotal, pos.ReceivedSubtotal, pos.DiscountValue, pos.InvoicedSubtotal, pos.AdvancePaid, pos.InvoicePaid);
+                // W2-03: "received" of the settlement includes the goods delivered straight to site
+                var snap = new SettlementSnapshot(pos.OrderedSubtotal, pos.ReceivedSubtotal + pos.DirectSubtotal, pos.DiscountValue, pos.InvoicedSubtotal,
+                    pos.AdvancePaid, pos.InvoicePaid);
                 return Clean(free.Sum(o => o.Unscheduled), recovery, Spread(free, recovery), snap);
             }
         }
@@ -453,26 +499,31 @@ public sealed class SupplierPaymentHandler(ISupplierPaymentRepository repo, IFin
     /// <summary>
     /// M-02 / M-06 (V104): a settled order costs exactly its posted invoices (before VAT). Per order line, in the order's currency:
     /// <list type="bullet">
-    /// <item>price variance = (invoiced − goods received at order prices) spread over the lines by received value: what the issues of these goods
-    /// (valued at the order price) do not carry – discounts, invoice price differences, the order's adjustment lines. Posted INCURRED on the line's CBS.</item>
-    /// <item>commitment adjustment = received value + variance − committed: brings COMMITTED down (short delivery, returns, discounts) to the invoiced
+    /// <item>W2-03 goods delivered straight to site = quantity matched by posted invoices beyond the receipts, at the order price: never went through a
+    /// warehouse, so no stock issue ever costs them – posted INCURRED here, once (the order is closed: no receipt can follow).</item>
+    /// <item>price variance = (invoiced − goods received − goods delivered straight to site, at order prices) spread over the lines by their goods value:
+    /// what the issues of these goods (valued at the order price) do not carry – discounts, invoice price differences, the order's adjustment lines.
+    /// Posted INCURRED on the line's CBS, as a whole (goods still in stock included – see <see cref="SupplierRequestRules.SettlementWarningsAsync"/>).</item>
+    /// <item>commitment adjustment = goods value + variance − committed: brings COMMITTED down (short delivery, returns, discounts) to the invoiced
     /// value; adjustment lines are folded into the variance, so their own commitment is released.</item>
     /// </list>
-    /// Source PO_SETTLEMENT / order / line: posted once (unique index of the ledger; a closed order cannot be settled again).
+    /// Source PO_SETTLEMENT / order / line: posted once (unique index of the ledger; a closed order cannot be settled again). The rows follow the order's
+    /// WBS split when read (V111, fin.fn_ProjectCostAllocated).
     /// </summary>
     private async Task SettleLedgerAsync(SupplierRequestHeadRow head, decimal invoiced)
     {
         var lines = await repo.SettlementLinesAsync(head.PoId);
-        var received = lines.Sum(l => l.ReceivedValue);
-        var variance = invoiced - received;
+        var goodsValue = lines.Sum(l => l.ReceivedValue + l.DirectValue);
+        var variance = invoiced - goodsValue;
         var shares = new Dictionary<long, decimal>();
-        var goods = lines.Where(l => l.ReceivedValue > 0).ToList();
+        var goods = lines.Where(l => l.ReceivedValue + l.DirectValue > 0).ToList();
         if (variance != 0 && goods.Count > 0)
         {
             var left = variance;
             for (var n = 0; n < goods.Count; n++)
             {
-                var share = n == goods.Count - 1 ? left : Math.Round(variance * goods[n].ReceivedValue / received, 2, MidpointRounding.AwayFromZero);
+                var share = n == goods.Count - 1 ? left
+                    : Math.Round(variance * (goods[n].ReceivedValue + goods[n].DirectValue) / goodsValue, 2, MidpointRounding.AwayFromZero);
                 shares[goods[n].SourceLineId] = share;
                 left -= share;
             }
@@ -481,13 +532,17 @@ public sealed class SupplierPaymentHandler(ISupplierPaymentRepository repo, IFin
         foreach (var l in lines)
         {
             var share = shares.GetValueOrDefault(l.SourceLineId);
-            var relief = l.ReceivedValue + share - l.Committed;
+            var relief = l.ReceivedValue + l.DirectValue + share - l.Committed;
             if (relief != 0)
                 postings.Add(new Purchasing.LedgerPosting(head.ProjectId, Ledger.Cost, Ledger.Committed, l.CostCodeId, head.PartnerId, relief, Ledger.SourcePoSettlement,
                     head.PoId, l.SourceLineId, $"{head.PoNo}: quyết toán – điều chỉnh cam kết dòng {l.LineNo} theo giá trị hóa đơn ({head.RequestNo})"));
-            if (share != 0)
-                postings.Add(new Purchasing.LedgerPosting(head.ProjectId, Ledger.Cost, Ledger.Incurred, l.CostCodeId, head.PartnerId, share, Ledger.SourcePoSettlement,
-                    head.PoId, l.SourceLineId, $"{head.PoNo}: quyết toán – chênh lệch giá hóa đơn so với giá nhập kho dòng {l.LineNo} ({head.RequestNo})"));
+            var incurred = l.DirectValue + share;
+            if (incurred != 0)
+                postings.Add(new Purchasing.LedgerPosting(head.ProjectId, Ledger.Cost, Ledger.Incurred, l.CostCodeId, head.PartnerId, incurred, Ledger.SourcePoSettlement,
+                    head.PoId, l.SourceLineId, l.DirectValue == 0
+                        ? $"{head.PoNo}: quyết toán – chênh lệch giá hóa đơn so với giá nhập kho dòng {l.LineNo} ({head.RequestNo})"
+                        : $"{head.PoNo}: quyết toán – hàng giao thẳng công trình dòng {l.LineNo} {l.DirectValue:N0}"
+                          + (share != 0 ? $", chênh lệch giá {share:N0}" : "") + $" ({head.RequestNo})"));
         }
         if (variance != 0 && goods.Count == 0)
         {

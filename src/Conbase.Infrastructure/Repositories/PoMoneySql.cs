@@ -37,6 +37,20 @@ internal static class PoMoneySql
                    WHERE d.PoId = po.Id AND d.IsDeleted = 0 AND d.Status = N'RESOLVED'), 0))
         """;
 
+    /// <summary>
+    /// W2-03: goods delivered straight to site, before VAT – per order line the quantity posted invoices matched beyond the quantity received net of
+    /// returns, at the order price (the part of <see cref="AcceptedSubtotal"/> that never went through a warehouse).
+    /// </summary>
+    public const string DirectSubtotal = """
+        ISNULL((SELECT SUM(CASE WHEN mq.Qty > l.ReceivedQuantity - l.ReturnedQuantity THEN mq.Qty - (l.ReceivedQuantity - l.ReturnedQuantity) ELSE 0 END
+                           * l.UnitPrice)
+                FROM pur.PurchaseOrderLine l
+                CROSS APPLY (SELECT ISNULL(SUM(m.Quantity), 0) AS Qty FROM fin.ApInvoiceLineMatch m JOIN fin.ApInvoiceLine il ON il.Id = m.InvoiceLineId
+                             JOIN fin.ApInvoice i ON i.Id = il.ApInvoiceId
+                             WHERE m.PoLineId = l.Id AND i.IsDeleted = 0 AND i.Status = N'POSTED') mq
+                WHERE l.PoId = po.Id), 0)
+        """;
+
     /// <summary>Receipt discrepancies not resolved yet (draft or confirmed).</summary>
     public const string OpenDiscrepancies =
         "(SELECT COUNT(*) FROM inv.ReceiptDiscrepancy d WHERE d.PoId = po.Id AND d.IsDeleted = 0 AND d.Status IN (N'DRAFT', N'CONFIRMED'))";
