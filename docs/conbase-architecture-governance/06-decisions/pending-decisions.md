@@ -98,3 +98,20 @@ Nguồn: `../02-business-process/*.md`, `../03-business-rules/*.md`. Đã đối
 | BAD-P33 | Phạm vi chi nhánh chỉ truyền cho PROJECT_ACTIVATION; 25 loại khác gửi BranchId = null | High | Lỗi: mọi lần trình lấy chi nhánh của dự án / chứng từ | Core (sửa lỗi) |
 | BAD-P34 | Quyền `*.approve` khai báo nhưng không dùng | Medium | Không thêm kiểm quyền song song với `wf` (tránh hai nguồn quyết định); đánh dấu "chỉ để gán vai trò mẫu" hoặc gỡ ở Đợt 5 khi làm lại vai trò mẫu | Core |
 | BAD-P35 | Business Rule Engine: chỉ AND, không nhóm OR, ít trường điều kiện, không khôi phục phiên bản, không chặn thao tác ngoài luồng duyệt | High | Mở rộng engine `wf` hiện có theo `03-business-rules/business-rule-engine.md` (nhóm AND/OR tương thích ngược, trường điều kiện do từng loại chứng từ khai báo, bảng quy tắc "điều kiện trước", khôi phục = lưu phiên bản cũ thành phiên bản mới, diff trong audit) – Đợt 5 | Configurable |
+
+## Đợt câu hỏi 4 – mặc định do Agent dự toán (Đợt 4, D4-01) tự chọn, cần chủ sản phẩm xác nhận
+
+Đã triển khai theo các mặc định dưới đây (commit gộp Đợt 4). Nếu chủ sản phẩm chọn khác, chỉ đổi mặc định – không cần đổi dữ liệu đã duyệt.
+
+| Mã | Mặc định đã áp dụng | Mức | Đề xuất |
+|---|---|---|---|
+| BAD-P36 | Biến đầu vào tổng mức đầu tư không bắt buộc để trống = 0; chỉ số giá luôn bắt buộc | Medium | Giữ |
+| BAD-P37 | Hao hụt chỉ áp cho vật liệu; để trống = theo định mức, nhập 0 khi định mức có hao hụt phải ghi lý do | Medium | Giữ |
+| BAD-P38 | Tính giá ca máy / nhân công chỉ trong bộ giá ENTERPRISE_PLANNED / PROJECT_INTERNAL ở trạng thái nháp, có PeriodFrom | Medium | Giữ (bộ giá nhà nước/thị trường/NCC là giá công bố, không tự tính) |
+| BAD-P39 | Giá trị thu hồi, phụ cấp để trống = 0; hệ số nhiên liệu phụ bắt buộc khi máy có định mức nhiên liệu | Low | Giữ |
+| BAD-P40 | Thành phần giá tính toán làm tròn 4 chữ số thập phân (không làm tròn đồng) | Low | Giữ; làm tròn đồng ở đơn giá tổng hợp như hiện nay |
+| BAD-P41 | Sửa tay giá đã tính được phép nhưng chặn công bố đến khi tính lại; sao chép bộ giá sao chép cả bảng tính | Medium | Giữ |
+| BAD-P42 | Chi phí chung đưa vào ngân sách mặc định không gắn WBS (như trước); có tùy chọn gắn WBS hoặc phân bổ theo chi phí trực tiếp | Medium | Giữ |
+
+**Cần xác minh căn cứ:** cách xác định chi phí dự phòng, phương pháp tính giá ca máy và đơn giá nhân công theo văn bản hướng dẫn
+hiện hành của Bộ Xây dựng – hệ thống chỉ cung cấp công thức do doanh nghiệp tự khai báo, không cài sẵn hệ số pháp định.
