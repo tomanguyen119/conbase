@@ -133,6 +133,8 @@ foreach ($d in 'backup', 'rollback', 'security') {
 $kit = Join-Path $stage 'deploy'
 New-Item -ItemType Directory -Path $kit | Out-Null
 Get-ChildItem $here -File | Where-Object { $_.Name -ne 'conbase.settings.psd1' } | Copy-Item -Destination $kit
+# one-command installer at the package root (same file as deploy\cai-dat.ps1): powershell -ExecutionPolicy Bypass -File .\cai-dat.ps1 -SqlInstance "."
+Copy-Item (Join-Path $here 'cai-dat.ps1') (Join-Path $stage 'cai-dat.ps1')
 
 # data loader (10 sample projects through the real API) – optional
 if ($NodeZip) {

@@ -8,6 +8,7 @@ Hướng dẫn từng bước cho **một máy chủ Windows Server 2016**: IIS 
 | Thư mục | Nội dung |
 |---|---|
 | `app\` | ứng dụng (API + giao diện), có `SHA256SUMS` để kiểm tra từng tệp |
+| `cai-dat.ps1` | cài / cập nhật bằng một lệnh (gọi các script trong `deploy\`) |
 | `deploy\` | bộ script: `install-iis.ps1`, `set-secrets.ps1`, `deploy.ps1`, `nap-du-lieu-10-du-an.ps1`, tệp cấu hình `conbase-ws2016-sql2014.settings.psd1`, hướng dẫn này |
 | `database\` | `backup\` (sao lưu/khôi phục), `rollback\` (gỡ từng migration), `security\` (login runtime) |
 | `dataloader\` | bộ nạp dữ liệu 10 dự án (`sim\`) + Node.js portable cho Windows (`node-v22…-win-x64.zip`, kèm mã SHA-256) |
@@ -21,6 +22,30 @@ Hướng dẫn từng bước cho **một máy chủ Windows Server 2016**: IIS 
 > - **Không gửi mật khẩu, khóa, chuỗi kết nối, token, khóa SePay hay khóa VAPID qua chat/e-mail.** Mọi bí mật nhập trực tiếp trên máy chủ.
 
 Mọi lệnh PowerShell chạy trong **Windows PowerShell 5.1** (không dùng PowerShell 7), mở bằng **Run as Administrator**.
+
+## Cài nhanh bằng một lệnh (`cai-dat.ps1`)
+
+Khi máy đã có: IIS + .NET 8 Hosting Bundle (Bước 3–4), chứng chỉ HTTPS cho `demo.conbase.vn` (Bước 5, win-acme), SQL Server 2014
+**đã cài SP3 + bản vá mới nhất** ở **Mixed Mode** (Bước 6.1–6.3), và tài khoản Windows đang dùng là **sysadmin** của SQL:
+
+```powershell
+# giải nén gói vào C:\conbase-kit\pkg, mở Windows PowerShell (Run as Administrator):
+cd C:\conbase-kit\pkg
+powershell -ExecutionPolicy Bypass -File .\cai-dat.ps1 -SqlInstance "."
+```
+
+Script tự làm Bước 6.4 → 9 và 11.1: tạo CSDL `Conbase`, login `conbase_migrator` (chỉ dùng khi deploy, lưu DPAPI) và `conbase_app` (runtime,
+không db_owner) với mật khẩu ngẫu nhiên; đặt khóa JWT/mã hóa/benchmark và mật khẩu admin đầu tiên vào application pool; chạy migration
+(127), chuyển site, kiểm tra `/health`; rồi tắt seed. **Không mật khẩu nào hiện trên màn hình hay log.** Bản sao các khóa mới và mật khẩu
+`admin` lần đầu (không có mật khẩu login SQL) nằm trong `Desktop\conbase-keys.txt` – chỉ Administrators đọc được: chuyển vào kho bí mật rồi xóa.
+
+- Chạy lại an toàn: bước nào đã có thì giữ nguyên. Cập nhật bản sau: giải nén gói mới, chạy lại đúng lệnh (tự sao lưu vào `D:\SqlBackup`,
+  hoặc thêm `-BackupDir <thư mục>`; SQL Express thêm `-NoCompression`).
+- Luôn chạy bằng **cùng một tài khoản Windows** (tệp `migration.secret` chỉ tài khoản tạo ra nó giải mã được).
+- Login đã có từ lần cài tay trước mà máy này không còn mật khẩu: thêm `-ResetLoginPasswords` (chỉ đặt lại hai login của CONBASE).
+- Việc vẫn do người làm: đổi mật khẩu `admin` + bật MFA, nạp dữ liệu 10 dự án (Bước 10, tùy chọn), lịch sao lưu (Bước 12).
+
+Các bước dưới đây là cách cài **từng bước bằng tay** (tương đương) và phần giải thích.
 
 ---
 
