@@ -125,15 +125,37 @@ public sealed class ProjectRepository(IDbSession db) : RepositoryBase(db), IProj
             WHERE Id = @id AND Status = @from AND IsDeleted = 0
             """, new { id, from, to, actualEndDate, userId }) == 1;
 
-    public async Task<ProjectOpenItems> OpenItemsAsync(long projectId) =>
-        await FirstAsync<ProjectOpenItems>("""
+    public async Task<ProjectOpenItems> OpenItemsAsync(long projectId)
+    {
+        // W2: the first 20 open documents of each kind are listed too (error details); the counts stay exact
+        using var g = await MultiAsync("""
             SELECT
                 (SELECT COUNT(*) FROM acp.Acceptance WHERE ProjectId = @projectId AND IsDeleted = 0 AND Status IN (N'DRAFT', N'PENDING_APPROVAL')) AS Acceptances,
                 (SELECT COUNT(*) FROM acp.PaymentClaim WHERE ProjectId = @projectId AND IsDeleted = 0 AND Status IN (N'DRAFT', N'PENDING_APPROVAL', N'SUBMITTED')) AS PaymentClaims,
                 (SELECT COUNT(*) FROM ops.NonConformance WHERE ProjectId = @projectId AND IsDeleted = 0 AND Status IN (N'OPEN', N'IN_PROGRESS')) AS Ncrs,
                 (SELECT COUNT(*) FROM acp.FinalSettlement s JOIN ctr.Contract c ON c.Id = s.ContractId
-                  WHERE c.ProjectId = @projectId AND s.IsDeleted = 0 AND s.Status IN (N'DRAFT', N'PENDING_APPROVAL')) AS FinalSettlements
-            """, new { projectId }) ?? new ProjectOpenItems(0, 0, 0, 0);
+                  WHERE c.ProjectId = @projectId AND s.IsDeleted = 0 AND s.Status IN (N'DRAFT', N'PENDING_APPROVAL')) AS FinalSettlements;
+
+            SELECT Kind, Id, DocNo, Status FROM (
+                SELECT TOP 20 N'acceptances' AS Kind, Id, AcceptanceNo AS DocNo, Status FROM acp.Acceptance
+                WHERE ProjectId = @projectId AND IsDeleted = 0 AND Status IN (N'DRAFT', N'PENDING_APPROVAL') ORDER BY Id
+            ) a
+            UNION ALL SELECT Kind, Id, DocNo, Status FROM (
+                SELECT TOP 20 N'paymentClaims' AS Kind, Id, ClaimNo AS DocNo, Status FROM acp.PaymentClaim
+                WHERE ProjectId = @projectId AND IsDeleted = 0 AND Status IN (N'DRAFT', N'PENDING_APPROVAL', N'SUBMITTED') ORDER BY Id
+            ) b
+            UNION ALL SELECT Kind, Id, DocNo, Status FROM (
+                SELECT TOP 20 N'ncrs' AS Kind, Id, NcrNo AS DocNo, Status FROM ops.NonConformance
+                WHERE ProjectId = @projectId AND IsDeleted = 0 AND Status IN (N'OPEN', N'IN_PROGRESS') ORDER BY Id
+            ) n
+            UNION ALL SELECT Kind, Id, DocNo, Status FROM (
+                SELECT TOP 20 N'finalSettlements' AS Kind, c.Id, c.ContractNo AS DocNo, s.Status FROM acp.FinalSettlement s JOIN ctr.Contract c ON c.Id = s.ContractId
+                WHERE c.ProjectId = @projectId AND s.IsDeleted = 0 AND s.Status IN (N'DRAFT', N'PENDING_APPROVAL') ORDER BY s.Id
+            ) f;
+            """, new { projectId });
+        var counts = await g.ReadFirstOrDefaultAsync<ProjectOpenItems>() ?? new ProjectOpenItems(0, 0, 0, 0);
+        return counts with { Items = (await g.ReadAsync<ProjectOpenItem>()).ToList() };
+    }
 
     public async Task<bool> IsInScopeAsync(long tenantId, long companyId, long id, ProjectScope scope, long userId) =>
         await ScalarAsync<int>($"SELECT COUNT(*) FROM prj.Project p WHERE p.TenantId = @tenantId AND p.CompanyId = @companyId AND p.Id = @id AND p.IsDeleted = 0 AND {ScopeSql.ProjectPredicate}",

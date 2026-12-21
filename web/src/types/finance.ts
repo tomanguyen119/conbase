@@ -130,6 +130,8 @@ export interface BudgetLineDto {
 export interface BudgetDetail {
   id: number; projectId: number; projectCode: string; projectName: string; budgetNo: string; versionNo: number; budgetType: string; totalAmount: number; isCurrent: boolean; workflowInstanceId: number | null; approvedAt: string | null; status: string; rowVersion: string; createdAt: string; createdBy: number | null; lines: BudgetLineDto[];
   estimateId: number | null; estimateNo: string | null;
+  /** W2: version / status of the source estimate; superseded = a newer version of its scope is approved (newest version number). */
+  estimateVersionNo?: number | null; estimateStatus?: string | null; estimateSuperseded?: boolean; estimateNewestVersionNo?: number | null;
 }
 export interface BudgetEstimateOption { id: number; estimateNo: string; estimateType: string; versionNo: number; directCost: number; approvedAt: string | null }
 export interface BudgetImportResult { applied: boolean; lines: number; total: number; phasedLines: number; errors: { row: number; message: string }[]; budget: BudgetDetail | null }

@@ -289,7 +289,12 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
                    lo.ExpiryDate AS LotExpiryDate, l.PoLineId, l.BoqItemId, bi.ItemNo AS BoqItemNo, l.CostCodeId, cc.CostCode, l.QcStatus, l.Note,
                    eu.UomCode AS EntryUomCode, l.EntryQuantity, l.ConversionFactor,
                    STUFF((SELECT CHAR(10) + CAST(ls.SerialNo AS nvarchar(max)) FROM inv.StockDocumentLineSerial ls WHERE ls.DocumentLineId = l.Id ORDER BY ls.Id
-                          FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 1, N'') AS SerialText
+                          FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 1, N'') AS SerialText,
+                   CASE WHEN l.QcStatus IN (N'CONDITIONAL', N'FAILED') THEN
+                       (SELECT TOP 1 qi.Findings FROM ops.QualityInspection qi
+                        WHERE qi.StockDocumentId = l.DocumentId AND qi.IsDeleted = 0 AND qi.Status = N'DONE'
+                          AND qi.Result = CASE l.QcStatus WHEN N'FAILED' THEN N'FAIL' ELSE N'CONDITIONAL' END
+                        ORDER BY qi.UpdatedAt DESC, qi.Id DESC) END AS QcFindings
             FROM inv.StockDocumentLine l JOIN mat.Material m ON m.Id = l.MaterialId JOIN mat.Uom u ON u.Id = l.UomId LEFT JOIN inv.Lot lo ON lo.Id = l.LotId
             LEFT JOIN mat.Uom eu ON eu.Id = l.EntryUomId
             LEFT JOIN est.BoqItem bi ON bi.Id = l.BoqItemId LEFT JOIN est.CostCode cc ON cc.Id = l.CostCodeId

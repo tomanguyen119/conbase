@@ -19,6 +19,7 @@ import { fmtDateTime, fmtMoney, fmtNumber, parseNumber } from '../../utils/forma
 import { EstimateCalcDialog, EstimateCostDialog } from '../../modules/estimation/EstimateCalcDialogs';
 import { BoqCheckCard, BoqImportButton } from '../../modules/tenderintel/BoqIntelPanel';
 import { boqItemType, boqStatus, boqType, estimateStatus, estimateType } from '../../utils/labels';
+import { estimateErrorMessage, newerApprovedVersion } from '../../modules/estimates/estimateVersions';
 
 interface Row { item: BoqItemDto; depth: number; total: number }
 /** Depth-first order by sortOrder; section totals are the sum of their descendants (sections themselves carry no amount). */
@@ -143,7 +144,7 @@ export default function BoqDetailPage() {
       await estimateApi.submit(estId, null);
       qc.invalidateQueries({ queryKey: ['boq', id] }); qc.invalidateQueries({ queryKey: ['wf-doc'] });
       toast.success('Đã trình duyệt dự toán theo quy trình phê duyệt.');
-    } catch (e) { toast.error(e); }
+    } catch (e) { toast.error(estimateErrorMessage(e)); }
   };
   const confirmCfg = {
     lock: { title: 'Khóa BOQ', msg: 'BOQ bị khóa làm căn cứ cho hợp đồng/ngân sách.', label: 'Khóa', run: () => boqApi.lock(id) },
@@ -206,12 +207,15 @@ export default function BoqDetailPage() {
             <div className="overflow-x-auto"><table className="w-full text-left text-sm">
               <caption className="sr-only">Dự toán</caption>
               <thead className="bg-slate-50 text-xs uppercase text-ink-muted"><tr><th className="px-3 py-2">Số</th><th className="px-3 py-2">Loại</th><th className="px-3 py-2 text-right">Trực tiếp</th><th className="px-3 py-2 text-right">Chung</th><th className="px-3 py-2 text-right">Lợi nhuận</th><th className="px-3 py-2 text-right">VAT</th><th className="px-3 py-2 text-right">Tổng</th><th className="px-3 py-2">Trạng thái</th><th className="px-3 py-2"><span className="sr-only">Thao tác</span></th></tr></thead>
-              <tbody className="divide-y divide-line">{b.estimates.map(e => (
-                <tr key={e.id}>
+              <tbody className="divide-y divide-line">{b.estimates.map(e => { const newer = newerApprovedVersion(e, b.estimates); return (
+                <tr key={e.id} className={e.status === 'SUPERSEDED' ? 'text-ink-muted' : undefined}>
                   <td className="px-3 py-2"><button type="button" className="font-medium text-primary hover:underline" onClick={() => setCostOf(e)}>{e.estimateNo}</button>
+                    <Badge tone="neutral" className="ml-2">v{e.versionNo}</Badge>
                     <p className="text-xs text-ink-muted">{e.createdByName} · {fmtDateTime(e.createdAt)}</p>
                     {e.calcTemplateName && !e.calcTemplateIsCompat && <p className="text-xs text-ink-muted">Mẫu {e.calcTemplateName}</p>}
-                    {e.isStale && <Badge tone="warning">BOQ đã thay đổi</Badge>}</td>
+                    {e.isStale && <Badge tone="warning">BOQ đã thay đổi</Badge>}
+                    {e.status === 'SUPERSEDED' && <p className="text-xs">Đã có phiên bản mới hơn được duyệt – chỉ còn để tra cứu.</p>}
+                    {newer != null && <p className="text-xs text-warning">Phiên bản cũ: v{newer} đã được duyệt – không trình/duyệt được nữa (từ chối hoặc trả lại).</p>}</td>
                   <td className="px-3 py-2">{estimateType[e.estimateType] ?? e.estimateType}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{fmtNumber(e.directCost)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{fmtNumber(e.overheadAmount)}<p className="text-xs text-ink-muted">{e.overheadPct}%</p></td>
@@ -219,9 +223,9 @@ export default function BoqDetailPage() {
                   <td className="px-3 py-2 text-right tabular-nums">{fmtNumber(e.vatAmount)}<p className="text-xs text-ink-muted">{e.vatPct}%</p></td>
                   <td className="px-3 py-2 text-right font-semibold tabular-nums">{fmtNumber(e.totalAmount)}</td>
                   <td className="px-3 py-2"><Badge tone={estimateStatus[e.status]?.tone}>{estimateStatus[e.status]?.label ?? e.status}</Badge></td>
-                  <td className="whitespace-nowrap px-3 py-2 text-right">{canEstimate && e.status === 'DRAFT' && !e.isStale && (b.status === 'APPROVED' || b.status === 'LOCKED') &&
+                  <td className="whitespace-nowrap px-3 py-2 text-right">{canEstimate && e.status === 'DRAFT' && !e.isStale && newer == null && (b.status === 'APPROVED' || b.status === 'LOCKED') &&
                     <Button size="sm" icon={<Send className="h-4 w-4" />} onClick={() => submitEstimate(e.id)}>Trình duyệt</Button>}</td>
-                </tr>))}</tbody>
+                </tr>); })}</tbody>
             </table></div>
           )}
         </Card>

@@ -81,6 +81,13 @@ public sealed record ProjectOpenItems(int Acceptances, int PaymentClaims, int Nc
 {
     public bool Any => Acceptances + PaymentClaims + Ncrs + FinalSettlements > 0;
 
+    /// <summary>W2: the open documents themselves (first ones of each kind) for the error details; empty when not read.</summary>
+    public IReadOnlyList<ProjectOpenItem> Items { get; init; } = [];
+
+    /// <summary>W2: error details – kind (acceptances / paymentClaims / ncrs / finalSettlements) → "id|số|trạng thái" (final settlement: id and số of its contract).</summary>
+    public IReadOnlyDictionary<string, string[]> Details() =>
+        Items.GroupBy(i => i.Kind).ToDictionary(g => g.Key, g => g.Select(i => $"{i.Id}|{i.DocNo}|{i.Status}").ToArray());
+
     public string Describe()
     {
         var parts = new List<string>();
@@ -91,6 +98,13 @@ public sealed record ProjectOpenItems(int Acceptances, int PaymentClaims, int Nc
         return string.Join(", ", parts);
     }
 }
+
+/// <summary>W2: one open document blocking completion / closing (<see cref="ProjectOpenItems.Details"/>).</summary>
+public sealed record ProjectOpenItem(string Kind, long Id, string DocNo, string Status);
+
+/// <summary>PROJECT_HAS_OPEN_ITEMS (422) with the open documents in the error details, so the client can list and link them.</summary>
+public sealed class ProjectHasOpenItemsException(string message, IReadOnlyDictionary<string, string[]> details)
+    : AppException("PROJECT_HAS_OPEN_ITEMS", message, 422, details);
 
 public sealed record InvestorContractCandidate(long Id, long ProjectId, string ContractNo, string ContractType, long PartnerId, string Status);
 
@@ -223,8 +237,8 @@ public sealed class ProjectService(
         await db.InTransactionAsync(async () =>
         {
             if (input.Status is ProjectStatus.Completed or ProjectStatus.Closed && await repo.OpenItemsAsync(id) is { Any: true } open)
-                throw new BusinessRuleException("PROJECT_HAS_OPEN_ITEMS",
-                    $"Không thể chuyển dự án sang {(input.Status == ProjectStatus.Completed ? "Hoàn thành" : "Đóng")}: còn {open.Describe()}.");
+                throw new ProjectHasOpenItemsException(
+                    $"Không thể chuyển dự án sang {(input.Status == ProjectStatus.Completed ? "Hoàn thành" : "Đóng")}: còn {open.Describe()}.", open.Details());
             if (!await repo.TransitionStatusAsync(id, p.Status, input.Status, input.Status == ProjectStatus.Completed ? clock.Today : null, me.UserId))
                 throw new ConflictException("Trạng thái dự án vừa được người khác thay đổi. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
             // A request to activate the project that is still pending must not re-open it once it is cancelled / on hold.

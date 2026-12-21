@@ -20,6 +20,7 @@ import { useCrumb } from '../../stores/breadcrumbStore';
 import type { ListParams } from '../../types/api';
 import { blank, splitSerials, type Line } from './stockLines';
 import { SerialsTab } from './SerialsTab';
+import { availableQty, failedLines, qcHold, qcLineNote, quarantineLines, supplierReturnLines } from './qcActions';
 import type { BalanceItem, StockCountListItem, StockDocDetail, StockDocInput, StockDocListItem, StockLineInput, WarehouseDetail, WarehouseListItem } from '../../types/operations';
 import { P } from '../../types/permissions';
 import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, parseNumber } from '../../utils/format';
@@ -185,12 +186,17 @@ function BalancesTab({ w }: { w: WarehouseDetail }) {
     { key: 'mat', header: 'Vật tư', sortKey: 'materialCode', cell: r => <div><p className="font-medium">{r.materialCode}</p><p className="text-xs text-ink-muted">{r.materialName}</p></div> },
     { key: 'lot', header: 'Lô', cell: r => r.lotNo ? <span>{r.lotNo}{r.lotExpiryDate ? <span className="block text-xs text-ink-muted">HSD {fmtDate(r.lotExpiryDate)}</span> : null}</span> : '—', hideBelow: 'md' },
     { key: 'qty', header: 'Tồn', sortKey: 'quantity', align: 'right', cell: r => <span className="whitespace-nowrap tabular-nums">{fmtNumber(r.quantity)} {r.uomCode}{r.belowMin && <Badge tone="danger" className="ml-2">Dưới tối thiểu</Badge>}</span> },
+    // Q3 (V105): failed-QC quantity is held – not issuable; only quarantine / return to supplier / write-off
+    { key: 'hold', header: 'SL khóa QC', align: 'right', cell: r => qcHold(r) > 0 ? <Badge tone="danger" className="tabular-nums">{fmtNumber(qcHold(r))}</Badge> : <span className="text-ink-muted">—</span> },
+    { key: 'avail', header: 'Khả dụng', align: 'right', cell: r => <span className={`whitespace-nowrap tabular-nums ${qcHold(r) > 0 ? 'font-medium' : ''}`}>{fmtNumber(availableQty(r))}</span> },
     { key: 'avg', header: 'Giá bình quân', align: 'right', cell: r => fmtNumber(r.avgUnitCost), hideBelow: 'lg' },
     { key: 'val', header: 'Giá trị', sortKey: 'totalValue', align: 'right', cell: r => <span className="whitespace-nowrap tabular-nums">{fmtMoney(r.totalValue)}</span> },
   ];
   return (
     <Card>
-      <CardHeader title="Tồn kho hiện thời" subtitle="Chọn một dòng để xem thẻ kho." />
+      <CardHeader title="Tồn kho hiện thời" subtitle={w.warehouseType === 'QUARANTINE'
+        ? 'Kho cách ly: hàng chỉ được trả nhà cung cấp, lập phiếu hủy hoặc chuyển sang kho cách ly khác. Chọn một dòng để xem thẻ kho.'
+        : 'Khả dụng = tồn − SL khóa QC (hàng không đạt kiểm tra chỉ chuyển kho cách ly / trả nhà cung cấp / hủy). Chọn một dòng để xem thẻ kho.'} />
       <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:items-center">
         <SearchBox value={(p.search as string) ?? ''} onChange={v => setP({ ...p, search: v || undefined, page: 1 })} placeholder="Tìm vật tư, lô…" label="Tìm tồn kho" />
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!p.belowMin} onChange={e => setP({ ...p, belowMin: e.target.checked || undefined, page: 1 })} className="h-4 w-4 rounded border-line" />Chỉ mặt hàng dưới tồn tối thiểu</label>
@@ -199,7 +205,8 @@ function BalancesTab({ w }: { w: WarehouseDetail }) {
         onRowClick={setCard} sort={p.sort as string} desc={p.desc as boolean} onSort={k => setP({ ...p, sort: k, desc: p.sort === k ? !p.desc : false })}
         onPage={pg => setP({ ...p, page: pg })} onPageSize={s => setP({ ...p, pageSize: s, page: 1 })} empty={<EmptyState title="Kho chưa có tồn" />}
         mobileCard={r => <div><div className="flex justify-between gap-2"><p className="truncate font-medium">{r.materialCode} · {r.materialName}</p><span className="whitespace-nowrap tabular-nums">{fmtNumber(r.quantity)} {r.uomCode}</span></div>
-          <p className="text-xs text-ink-muted">{r.lotNo ? `Lô ${r.lotNo} · ` : ''}{fmtMoney(r.totalValue)}{r.belowMin ? ' · dưới tối thiểu' : ''}</p></div>} />
+          <p className="text-xs text-ink-muted">{r.lotNo ? `Lô ${r.lotNo} · ` : ''}{fmtMoney(r.totalValue)}{r.belowMin ? ' · dưới tối thiểu' : ''}</p>
+          {qcHold(r) > 0 && <p className="text-xs text-danger">Khóa QC {fmtNumber(qcHold(r))} · khả dụng {fmtNumber(availableQty(r))} {r.uomCode}</p>}</div>} />
       <StockCardDialog warehouseId={w.id} item={card} onClose={() => setCard(null)} />
     </Card>
   );
@@ -406,7 +413,11 @@ function LotSelect({ warehouseId, materialId, value, onChange, label }: { wareho
   );
 }
 
-export interface StockDocDefaults { warehouseId?: number; docType?: string; projectId?: number; poId?: number; poNo?: string; lines?: Line[] }
+export interface StockDocDefaults {
+  warehouseId?: number; docType?: string; projectId?: number; poId?: number; poNo?: string; lines?: Line[];
+  /** Q3: transfer of failed-QC goods – the receiving warehouse must be a quarantine warehouse; the document type is fixed. */
+  quarantineOnly?: boolean; lockType?: boolean; reason?: string;
+}
 
 export function StockDocFormDialog({ open, onClose, doc, defaults, onSaved }: { open: boolean; onClose: () => void; doc?: StockDocDetail; defaults?: StockDocDefaults; onSaved: (d: StockDocDetail) => void }) {
   const qc = useQueryClient();
@@ -422,7 +433,7 @@ export function StockDocFormDialog({ open, onClose, doc, defaults, onSaved }: { 
       setF({ docType: doc.docType, warehouseId: String(doc.warehouseId), counterId: doc.counterWarehouseId ? String(doc.counterWarehouseId) : '', projectId: doc.projectId, projectLabel: doc.projectCode ? `${doc.projectCode} – ${doc.projectName}` : null, poId: doc.poId, docDate: doc.docDate, reason: doc.reason ?? '' });
       setLines(doc.lines.map(l => ({ key: blank().key, materialId: l.materialId, label: `${l.materialCode} – ${l.materialName}`, uom: l.entryUomCode ?? l.uomCode, quantity: String(l.entryQuantity ?? l.quantity), unitCost: l.unitCost ? String(l.unitCost) : '', lotId: l.lotId ? String(l.lotId) : '', lotNo: '', expiry: '', poLineId: l.poLineId, boqItemId: l.boqItemId, costCodeId: l.costCodeId, note: l.note ?? '', trackSerial: !!l.serialNos?.length, serials: (l.serialNos ?? []).join('\n') })));
     } else {
-      setF({ docType: defaults?.docType ?? 'ISSUE', warehouseId: defaults?.warehouseId ? String(defaults.warehouseId) : '', counterId: '', projectId: defaults?.projectId ?? null, projectLabel: null, poId: defaults?.poId ?? null, docDate: today(), reason: '' });
+      setF({ docType: defaults?.docType ?? 'ISSUE', warehouseId: defaults?.warehouseId ? String(defaults.warehouseId) : '', counterId: '', projectId: defaults?.projectId ?? null, projectLabel: null, poId: defaults?.poId ?? null, docDate: today(), reason: defaults?.reason ?? '' });
       setLines(defaults?.lines ?? [blank()]);
     }
     // defaults is read once per opening (callers pass a fresh object each render)
@@ -465,7 +476,9 @@ export function StockDocFormDialog({ open, onClose, doc, defaults, onSaved }: { 
       toast.success(doc ? 'Đã cập nhật chứng từ.' : `Đã lập ${saved.docNo} (nháp).`); onSaved(saved); onClose();
     } catch (e) { if (e instanceof HttpError) setErrs({ ...e.fieldErrors, _: e.message }); else toast.error(e); } finally { setBusy(false); }
   };
-  const types = doc || byPo ? [f.docType] : stockDocCreatable.filter(t => t !== 'RETURN_TO_SUPPLIER');
+  const types = doc || byPo || defaults?.lockType ? [f.docType] : stockDocCreatable.filter(t => t !== 'RETURN_TO_SUPPLIER');
+  const quarantineOnly = !doc && !!defaults?.quarantineOnly;
+  const counters = whs.data?.items.filter(w => w.id !== Number(f.warehouseId) && (!quarantineOnly || w.warehouseType === 'QUARANTINE')) ?? [];
   return (
     <Modal open={open} onClose={onClose} size="xl" title={doc ? `Sửa ${doc.docNo}` : `Lập chứng từ kho${defaults?.poNo ? ` theo ${defaults.poNo}` : ''}`}
       description="Chứng từ được lưu nháp; tồn kho và chi phí dự án chỉ thay đổi khi ghi sổ."
@@ -478,7 +491,7 @@ export function StockDocFormDialog({ open, onClose, doc, defaults, onSaved }: { 
           <Select value={f.warehouseId} disabled={!!doc} onChange={e => setF({ ...f, warehouseId: e.target.value })}><option value="">— Chọn —</option>{whs.data?.items.map(w => <option key={w.id} value={w.id}>{w.warehouseCode} – {w.warehouseName}</option>)}</Select>
         </Field>
         {f.docType === 'TRANSFER_OUT' && <Field label="Kho nhận" required error={errs.counterWarehouseId}>
-          <Select value={f.counterId} onChange={e => setF({ ...f, counterId: e.target.value })}><option value="">— Chọn —</option>{whs.data?.items.filter(w => w.id !== Number(f.warehouseId)).map(w => <option key={w.id} value={w.id}>{w.warehouseCode} – {w.warehouseName}</option>)}</Select>
+          <Select value={f.counterId} onChange={e => setF({ ...f, counterId: e.target.value })}><option value="">— Chọn —</option>{counters.map(w => <option key={w.id} value={w.id}>{w.warehouseCode} – {w.warehouseName}</option>)}</Select>
         </Field>}
         {needsProject && <Field label={f.docType === 'ISSUE' ? 'Xuất cho dự án' : 'Dự án trả lại'} required error={errs.projectId}>
           <ProjectPicker openOnly={f.docType === 'ISSUE'} value={f.projectId} valueLabel={f.projectLabel} onChange={(id, l) => setF({ ...f, projectId: id, projectLabel: l })} />
@@ -486,6 +499,8 @@ export function StockDocFormDialog({ open, onClose, doc, defaults, onSaved }: { 
         <Field label="Lý do / diễn giải" error={errs.reason} className="sm:col-span-2"><Input value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} maxLength={1000} /></Field>
       </div>
       {wh?.isCounting && <Alert tone="warning" className="mt-3">Kho đang kiểm kê – chứng từ chỉ ghi sổ được sau khi hoàn tất kiểm kê.</Alert>}
+      {quarantineOnly && whs.data && counters.length === 0 && <Alert tone="warning" className="mt-3">Chưa có kho cách ly đang hoạt động – tạo kho loại “Kho cách ly” ở danh sách kho trước.</Alert>}
+      {!doc && f.docType === 'RETURN_TO_SUPPLIER' && <p className="mt-3 text-xs text-ink-muted">Hàng đã chuyển sang kho cách ly: chọn kho cách ly ở ô “Kho” để trả nhà cung cấp từ kho đó.</p>}
       <div className="mb-2 mt-5 flex items-center justify-between"><h3 className="text-sm font-semibold">Dòng vật tư ({lines.length})</h3>
         {!byPo && <Button size="sm" variant="secondary" icon={<Plus className="h-4 w-4" />} onClick={() => setLines(ls => [...ls, blank()])}>Thêm dòng</Button>}</div>
       {errs.lines && <Alert tone="danger" className="mb-2">{errs.lines}</Alert>}
@@ -568,6 +583,8 @@ export function StockDocDetailPage() {
   const [edit, setEdit] = useState(false);
   const [posting, setPosting] = useState(false);
   const [cancel, setCancel] = useState(false);
+  const [qcAct, setQcAct] = useState<null | 'quarantine' | 'return'>(null);
+  const nav = useNavigate();
   const canPost = useCan(P.inv.stockPost);
   useCrumb(`/stock-documents/${id}`, q.data?.docNo);
   if (q.isLoading) return <PageLoader />;
@@ -576,10 +593,15 @@ export function StockDocDetailPage() {
   const draft = d.status === 'DRAFT';
   const refresh = () => { qc.invalidateQueries({ queryKey: ['stock-doc', id] }); qc.invalidateQueries({ queryKey: ['stock-docs'] }); qc.invalidateQueries({ queryKey: ['balances'] }); qc.invalidateQueries({ queryKey: ['stock-recon'] }); qc.invalidateQueries({ queryKey: ['cost-summary'] }); };
   const charges = ['ISSUE', 'RETURN_FROM_SITE', 'DAMAGE', 'ADJUSTMENT'].includes(d.docType) && d.projectId;
+  const failed = failedLines(d);
+  const returnable = supplierReturnLines(d);
   return (
     <>
       <PageHeader title={`${stockDocType[d.docType] ?? d.docType} ${d.docNo}`} meta={<><LabelBadge map={stockDocStatus} status={d.status} /><span className="text-sm text-ink-muted">{fmtDate(d.docDate)}</span></>}
-        actions={canPost && draft && <>
+        actions={canPost && failed.length > 0 ? <>
+          <Button variant="secondary" icon={<Warehouse className="h-4 w-4" />} onClick={() => setQcAct('quarantine')}>Chuyển kho cách ly</Button>
+          {returnable.length > 0 && <Button variant="secondary" icon={<Ban className="h-4 w-4" />} onClick={() => setQcAct('return')}>Trả nhà cung cấp</Button>}
+        </> : canPost && draft && <>
           <Button variant="secondary" icon={<Ban className="h-4 w-4" />} onClick={() => setCancel(true)}>Hủy nháp</Button>
           {d.docType !== 'TRANSFER_IN' && d.docType !== 'ADJUSTMENT' && <Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setEdit(true)}>Sửa</Button>}
           <Button icon={<BookOpenCheck className="h-4 w-4" />} onClick={() => setPosting(true)}>Ghi sổ</Button>
@@ -616,9 +638,18 @@ export function StockDocDetailPage() {
               {l.entryUomCode && l.entryQuantity != null && <span className="block text-xs text-ink-muted">Theo đơn: {fmtNumber(l.entryQuantity)} {l.entryUomCode} (1 {l.entryUomCode} = {fmtNumber(l.conversionFactor ?? 0)} {l.uomCode})</span>}</span>
             <span className="w-36 whitespace-nowrap text-right text-sm font-medium tabular-nums">{fmtMoney(Math.abs(l.amount))}</span>
             {l.qcStatus !== 'NA' && <LabelBadge map={qcStatus} status={l.qcStatus} />}
+            {qcLineNote(l) && <p className={`basis-full pl-9 text-xs ${l.qcStatus === 'FAILED' ? 'text-danger' : 'text-ink-muted'}`}>{qcLineNote(l)}</p>}
           </li>))}</ul>
       </Card>
       <StockDocFormDialog open={edit} onClose={() => setEdit(false)} doc={d} defaults={d.poId ? { poId: d.poId } : undefined} onSaved={() => refresh()} />
+      {failed.length > 0 && <Alert tone="danger" className="mt-4">
+        {failed.length} dòng không đạt kiểm tra chất lượng: hàng còn ở kho bị khóa (không xuất cho dự án, không chuyển sang kho thường). Xử lý bằng “Chuyển kho cách ly”
+        {returnable.length > 0 ? ' hoặc “Trả nhà cung cấp”' : ' (phiếu nhập không theo đơn mua nên không trả nhà cung cấp từ đây)'}; số lượng được kiểm lại khi ghi sổ.
+      </Alert>}
+      <StockDocFormDialog open={qcAct === 'quarantine'} onClose={() => setQcAct(null)} onSaved={x => nav(`/stock-documents/${x.id}`)}
+        defaults={{ docType: 'TRANSFER_OUT', warehouseId: d.warehouseId, quarantineOnly: true, lockType: true, reason: `Cách ly hàng không đạt QC của ${d.docNo}`, lines: quarantineLines(d) }} />
+      <StockDocFormDialog open={qcAct === 'return'} onClose={() => setQcAct(null)} onSaved={x => nav(`/stock-documents/${x.id}`)}
+        defaults={{ docType: 'RETURN_TO_SUPPLIER', warehouseId: d.warehouseId, poId: d.poId ?? undefined, poNo: d.poNo ?? undefined, reason: `Trả hàng không đạt QC của ${d.docNo}`, lines: returnable }} />
       <ConfirmDialog open={posting} onClose={() => setPosting(false)} title={`Ghi sổ ${d.docNo}`} confirmLabel="Ghi sổ"
         message={`Tồn kho được cập nhật và mỗi dòng tạo một bút toán sổ kho bất biến${charges ? '; giá trị vật tư được ghi vào chi phí dự án' : ''}${d.docType === 'TRANSFER_OUT' ? '; phiếu nhận chuyển kho được tạo và ghi sổ tự động' : ''}. Sau khi ghi sổ không sửa, không xóa được.`}
         onConfirm={async () => { await stockDocApi.post(d.id); toast.success('Đã ghi sổ.'); refresh(); }} />

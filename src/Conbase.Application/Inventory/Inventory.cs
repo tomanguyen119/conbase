@@ -80,7 +80,9 @@ public sealed record StockDocListItem(long Id, string DocNo, string DocType, Dat
 public sealed record StockLineDto(long Id, int LineNo, long MaterialId, string MaterialCode, string MaterialName, string UomCode, decimal Quantity,
     decimal UnitCost, decimal Amount, long? LotId, string? LotNo, DateOnly? LotExpiryDate, long? PoLineId, long? BoqItemId, string? BoqItemNo,
     long? CostCodeId, string? CostCode, string QcStatus, string? Note, string? EntryUomCode = null, decimal? EntryQuantity = null,
-    decimal? ConversionFactor = null, [property: System.Text.Json.Serialization.JsonIgnore] string? SerialText = null)
+    decimal? ConversionFactor = null, [property: System.Text.Json.Serialization.JsonIgnore] string? SerialText = null,
+    /// <summary>W2: findings of the completed incoming inspection of a CONDITIONAL (the condition) or FAILED (the reason) receipt line.</summary>
+    string? QcFindings = null)
 {
     /// <summary>V071: the serial numbers of the line (serial-managed materials).</summary>
     public IReadOnlyList<string>? SerialNos { get; init; } = StockSerials.Split(SerialText);

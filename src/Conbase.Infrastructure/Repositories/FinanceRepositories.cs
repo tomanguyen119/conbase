@@ -793,7 +793,7 @@ public sealed class BudgetRepository(IDbSession db) : RepositoryBase(db), IBudge
 
     private sealed record Head(long Id, long ProjectId, string ProjectCode, string ProjectName, string BudgetNo, int VersionNo, string BudgetType,
         decimal TotalAmount, bool IsCurrent, long? WorkflowInstanceId, DateTime? ApprovedAt, string Status, string RowVersion, DateTime CreatedAt, long? CreatedBy,
-        long? EstimateId, string? EstimateNo);
+        long? EstimateId, string? EstimateNo, int? EstimateVersionNo, string? EstimateStatus, int? EstimateNewestVersionNo);
     private sealed record LineRow(long Id, long CostCodeId, string CostCode, string CostName, long? WbsItemId, string? WbsCode, string? WbsName,
         string? Description, decimal Amount);
     private sealed record PeriodRow2(long BudgetLineId, DateOnly PeriodMonth, decimal Amount);
@@ -802,7 +802,12 @@ public sealed class BudgetRepository(IDbSession db) : RepositoryBase(db), IBudge
     {
         using var g = await MultiAsync($"""
             SELECT b.Id, b.ProjectId, p.ProjectCode, p.ProjectName, b.BudgetNo, b.VersionNo, b.BudgetType, b.TotalAmount, b.IsCurrent, b.WorkflowInstanceId,
-                   b.ApprovedAt, b.Status, {RowVersionB64("b.RowVersion")} AS RowVersion, b.CreatedAt, b.CreatedBy, b.EstimateId, e.EstimateNo
+                   b.ApprovedAt, b.Status, {RowVersionB64("b.RowVersion")} AS RowVersion, b.CreatedAt, b.CreatedBy, b.EstimateId, e.EstimateNo,
+                   e.VersionNo AS EstimateVersionNo, e.Status AS EstimateStatus,
+                   -- W2: newest approved version of the source estimate's scope (company, BOQ number, estimate type – as M-14 / EstimateRepository)
+                   (SELECT MAX(o.VersionNo) FROM est.Estimate o JOIN est.Boq ob ON ob.Id = o.BoqId JOIN est.Boq eb ON eb.Id = e.BoqId
+                    WHERE o.TenantId = e.TenantId AND o.CompanyId = e.CompanyId AND o.EstimateType = e.EstimateType AND ob.CompanyId = e.CompanyId
+                      AND ob.BoqNo = eb.BoqNo AND o.Id <> e.Id AND o.Status = N'APPROVED' AND o.IsDeleted = 0) AS EstimateNewestVersionNo
             FROM fin.Budget b JOIN prj.Project p ON p.Id = b.ProjectId LEFT JOIN est.Estimate e ON e.Id = b.EstimateId
             WHERE b.TenantId = @tenantId AND b.Id = @id AND b.IsDeleted = 0;
 
@@ -823,7 +828,13 @@ public sealed class BudgetRepository(IDbSession db) : RepositoryBase(db), IBudge
             Periods = periods[r.Id].Select(p => new BudgetPeriodInput(p.PeriodMonth.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture), p.Amount)).ToList(),
         }).ToList();
         return new BudgetDetail(h.Id, h.ProjectId, h.ProjectCode, h.ProjectName, h.BudgetNo, h.VersionNo, h.BudgetType, h.TotalAmount, h.IsCurrent,
-            h.WorkflowInstanceId, h.ApprovedAt, h.Status, h.RowVersion, h.CreatedAt, h.CreatedBy, lines, h.EstimateId, h.EstimateNo);
+            h.WorkflowInstanceId, h.ApprovedAt, h.Status, h.RowVersion, h.CreatedAt, h.CreatedBy, lines, h.EstimateId, h.EstimateNo)
+        {
+            EstimateVersionNo = h.EstimateVersionNo,
+            EstimateStatus = h.EstimateStatus,
+            EstimateSuperseded = h.EstimateStatus == "SUPERSEDED" || h.EstimateNewestVersionNo > h.EstimateVersionNo,
+            EstimateNewestVersionNo = h.EstimateNewestVersionNo > h.EstimateVersionNo ? h.EstimateNewestVersionNo : null,
+        };
     }
 
     public Task<BudgetRow?> CurrentAsync(long projectId) =>

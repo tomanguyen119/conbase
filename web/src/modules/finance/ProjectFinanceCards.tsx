@@ -15,6 +15,7 @@ import { budgetApi, financeLookupApi } from '../../services/financeApi';
 import { P } from '../../types/permissions';
 import { fmtDate, fmtDateTime, fmtMoney, parseNumber } from '../../utils/format';
 import { budgetStatus, budgetType } from '../../utils/labels';
+import { budgetSourceWarning } from '../estimates/estimateVersions';
 
 /** Budget versions: ORIGINAL, then REVISED copies of the current version. Only an approved version sets the project budget (single source). */
 export function ProjectBudgetCard({ projectId }: { projectId: number }) {
@@ -47,7 +48,7 @@ export function ProjectBudgetCard({ projectId }: { projectId: number }) {
         {openId == null ? null : detail.isLoading ? <PageLoader /> : !b ? <ErrorState error={detail.error} onRetry={() => detail.refetch()} /> : (
           <>
             <Card>
-              <CardHeader title={`${b.budgetNo} · v${b.versionNo}${b.estimateNo ? ` · từ dự toán ${b.estimateNo}` : ''}`} actions={<div className="flex flex-wrap justify-end gap-2">
+              <CardHeader title={`${b.budgetNo} · v${b.versionNo}${b.estimateNo ? ` · từ dự toán ${b.estimateNo}${b.estimateVersionNo != null ? ` v${b.estimateVersionNo}` : ''}` : ''}`} actions={<div className="flex flex-wrap justify-end gap-2">
                 {b.lines.length > 0 && <Button size="sm" variant="ghost" icon={<Download className="h-4 w-4" />}
                   onClick={() => void budgetApi.exportExcel(b.id, b.budgetNo).catch(e => act.setErr(e instanceof Error ? e.message : String(e)))}>Xuất Excel</Button>}
                 {canManage && b.status === 'DRAFT' && <>
@@ -56,6 +57,7 @@ export function ProjectBudgetCard({ projectId }: { projectId: number }) {
                   <Button size="sm" variant="secondary" icon={<FileSpreadsheet className="h-4 w-4" />} onClick={() => setDlg('import')}>Nhập Excel</Button>
                   <Button size="sm" variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setDlg('edit')}>Sửa dòng</Button>
                   <Button size="sm" icon={<Send className="h-4 w-4" />} disabled={b.lines.length === 0} onClick={() => setDlg('submit')}>Trình duyệt</Button></>}</div>} />
+              {budgetSourceWarning(b) && <Alert tone="warning" className="mx-4 mb-3">{budgetSourceWarning(b)}</Alert>}
               {b.lines.length === 0 ? <EmptyState title="Chưa có dòng ngân sách" /> : (
                 <div className="overflow-x-auto"><table className="w-full text-sm">
                   <caption className="sr-only">Dòng ngân sách</caption>

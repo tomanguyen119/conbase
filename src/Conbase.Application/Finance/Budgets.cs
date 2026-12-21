@@ -18,7 +18,15 @@ public sealed record BudgetLineDto(long Id, long CostCodeId, string CostCode, st
 public sealed record BudgetPeriodInput(string Month, decimal Amount);
 public sealed record BudgetDetail(long Id, long ProjectId, string ProjectCode, string ProjectName, string BudgetNo, int VersionNo, string BudgetType,
     decimal TotalAmount, bool IsCurrent, long? WorkflowInstanceId, DateTime? ApprovedAt, string Status, string RowVersion, DateTime CreatedAt, long? CreatedBy,
-    IReadOnlyList<BudgetLineDto> Lines, long? EstimateId = null, string? EstimateNo = null);
+    IReadOnlyList<BudgetLineDto> Lines, long? EstimateId = null, string? EstimateNo = null)
+{
+    /// <summary>W2 (read only): version / status of the source estimate; <c>EstimateSuperseded</c> – a newer version of its scope is approved
+    /// (<c>EstimateNewestVersionNo</c>). The budget keeps its link and amounts; the page warns.</summary>
+    public int? EstimateVersionNo { get; init; }
+    public string? EstimateStatus { get; init; }
+    public bool EstimateSuperseded { get; init; }
+    public int? EstimateNewestVersionNo { get; init; }
+}
 public sealed record BudgetLineInput(long CostCodeId, long? WbsItemId, string? Description, decimal Amount, IReadOnlyList<BudgetPeriodInput>? Periods = null);
 public sealed record BudgetInput(IReadOnlyList<BudgetLineInput> Lines, string? RowVersion = null);
 public sealed record BudgetRow(long Id, long TenantId, long CompanyId, long ProjectId, string BudgetNo, int VersionNo, decimal TotalAmount, bool IsCurrent,

@@ -30,6 +30,7 @@ import { InvestorContractCard } from '../../modules/projects/InvestorContractCar
 import { ProjectDiaryCard, ProjectProgressCard, ProjectQualityCard, ProjectSafetyCard, ProjectWarehouseCard } from '../../modules/construction/ProjectConstructionCards';
 import { adminApi, projectApi, workflowApi } from '../../services/api';
 import { HttpError } from '../../services/http';
+import { ProjectStatusDialog } from '../../modules/projects/ProjectStatusDialog';
 import { useCrumb } from '../../stores/breadcrumbStore';
 import type { ProjectDetail } from '../../types/api';
 import { projectTabGroups } from '../../modules/projects/projectTabs';
@@ -271,7 +272,7 @@ export default function ProjectDetailPage() {
       <ConfirmDialog open={submitOpen} onClose={() => setSubmitOpen(false)} title="Trình kích hoạt dự án" confirmLabel="Trình duyệt"
         message="Dự án sẽ được gửi theo quy trình phê duyệt PROJECT_ACTIVATION. Khi được duyệt, trạng thái chuyển sang Đang thi công. Yêu cầu: có Quản lý dự án, ngày khởi công và ngày hoàn thành kế hoạch."
         onConfirm={async () => { await projectApi.submitActivation(id); toast.success('Đã trình duyệt kích hoạt dự án.'); refresh(); setSp(s => { s.set('tab', 'approval'); return s; }, { replace: true }); }} />
-      <ConfirmDialog open={!!statusTo} onClose={() => setStatusTo(null)} title={`Chuyển sang “${projectStatus[statusTo ?? '']?.label ?? ''}”`} confirmLabel="Xác nhận"
+      <ProjectStatusDialog open={!!statusTo} projectId={id} onClose={() => setStatusTo(null)} title={`Chuyển sang “${projectStatus[statusTo ?? '']?.label ?? ''}”`}
         tone={statusTo === 'CANCELLED' ? 'danger' : 'primary'} requireReason={statusTo ? needsReason(statusTo) : false}
         message={`Trạng thái dự án ${p.projectCode} sẽ được chuyển từ “${projectStatus[p.status]?.label}” sang “${projectStatus[statusTo ?? '']?.label ?? ''}”. Thao tác được ghi nhật ký.`}
         onConfirm={async reason => { await projectApi.changeStatus(id, statusTo!, reason || null); toast.success('Đã chuyển trạng thái.'); refresh(); }} />
