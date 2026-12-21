@@ -10,7 +10,7 @@ import type { StockDocDetail, StockLineDto } from '../types/operations';
 
 const line = (o: Partial<StockLineDto>): StockLineDto => ({
   id: 1, lineNo: 1, materialId: 7, materialCode: 'THEP10', materialName: 'Thép D10', uomCode: 'KG', quantity: 1000, unitCost: 15_000, amount: 15_000_000,
-  lotId: 3, lotNo: 'L01', lotExpiryDate: null, poLineId: 11, boqItemId: null, costCodeId: 5, costCode: 'VL', qcStatus: 'PASSED', note: null, ...o,
+  lotId: 3, lotNo: 'L01', lotExpiryDate: null, poLineId: 11, boqItemId: null, boqItemNo: null, costCodeId: 5, costCode: 'VL', qcStatus: 'PASSED', note: null, ...o,
 });
 const doc = (lines: StockLineDto[], o: Partial<StockDocDetail> = {}) => ({ docType: 'RECEIPT', status: 'POSTED', poId: 9, lines, ...o });
 
