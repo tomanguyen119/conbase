@@ -255,7 +255,9 @@ module.exports = {
     let budget = await kt1.get(`/api/budgets/${wip.budgetId}`);
     if (budget.status === 'DRAFT' && !budget.estimateId)
       budget = await sim.step(log, 'kt1 lấy dự toán chi phí vào ngân sách (from-estimate)', () => kt1.post(`/api/budgets/${budget.id}/from-estimate`,
-        { estimateId: est.id, defaultCostCodeId: codes.QLCT ?? null, rowVersion: budget.rowVersion }), { required: true });
+        { estimateId: est.id, defaultCostCodeId: codes.QLCT ?? null, rowVersion: budget.rowVersion,
+          // yếu tố VL / NC / M của đơn giá phân tích → mã CBS (bắt buộc từ Đợt 1 – D1-04, như hộp thoại web)
+          elementCostCodes: { material: codes.VT ?? null, labor: codes.NC ?? null, equipment: codes.MTB ?? null, other: codes.KHAC ?? null } }), { required: true });
     if (budget.status === 'DRAFT' && !budget.lines.some(l => (l.periods ?? []).length)) {
       const ms = months(project.startDate ?? sim.today(14), project.plannedEndDate ?? sim.today(420));
       const nodeOrder = Object.values(wbs.nodes);
