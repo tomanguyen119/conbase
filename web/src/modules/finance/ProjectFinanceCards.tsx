@@ -8,6 +8,8 @@ import { useCan } from '../../hooks/usePermission';
 import { ApprovalCard, today } from '../purchasing/shared';
 import { Money } from './shared';
 import { needsLaborChoice, useFinAction } from './hooks';
+import { emptyLaborLine, laborBlockHint, laborCoverage, laborLinesError, laborLinesPayload, type LaborLineRow } from './labor';
+import { constructionApi } from '../../services/operationsApi';
 import { ProjectCostAllocationCard, ProjectWbsCostCard } from './CostAllocationCards';
 import { AcceptancePolicyCard, ProgressReconciliationCard } from './AcceptanceLinkCards';
 import { BudgetEditor, BudgetFromEstimateDialog, BudgetImportDialog, ForecastDialog, ProjectCostControlCard } from './CostControlCards';
@@ -127,47 +129,115 @@ export function ProjectCostReportCard({ projectId }: { projectId: number }) {
   );
 }
 
-/** Labour cost per fiscal period imported from HrOnline (payroll is not rebuilt here); each batch reference once. */
+/** Labour cost per fiscal period imported from HrOnline (payroll is not rebuilt here); each batch reference once. W2-02: optional WBS / cost code lines. */
 export function ProjectLaborCard({ projectId }: { projectId: number }) {
   const canImport = useCan(P.fin.costImport);
   const q = useQuery({ queryKey: ['labor', projectId], queryFn: () => budgetApi.labor(projectId) });
   const periods = useQuery({ queryKey: ['fin-periods'], queryFn: financeLookupApi.periods, enabled: canImport });
   const [open, setOpen] = useState(false);
+  const wbs = useQuery({ queryKey: ['wbs-progress', projectId], queryFn: () => constructionApi.progress(projectId), enabled: open, staleTime: 60_000 });
+  const codes = useQuery({ queryKey: ['fin-cost-codes'], queryFn: financeLookupApi.costCodes, enabled: open, staleTime: 300_000 });
   const [f, setF] = useState({ period: '', batch: '', count: '', amount: '', confirmSalary: false });
+  const [rows, setRows] = useState<LaborLineRow[]>([]);
   const a = useFinAction(() => setOpen(false));
+  const wbsItems = (wbs.data?.items ?? []).filter(i => i.status === 'ACTIVE' && i.isCostBearing !== false);
+  const codeItems = (codes.data ?? []).filter(c => c.isActive);
+  const upd = (i: number, p: Partial<LaborLineRow>) => setRows(rows.map((r, n) => n === i ? { ...r, ...p } : r));
   const submit = () => {
     const count = parseNumber(f.count), amount = parseNumber(f.amount);
     if (!f.period || !f.batch.trim()) return a.setErr('Chọn kỳ và nhập mã lô HrOnline.');
     if (!count || count <= 0 || !amount || amount <= 0) return a.setErr('Số lao động và chi phí phải > 0.');
+    const lineErr = laborLinesError(rows, amount);
+    if (lineErr) return a.setErr(lineErr);
     void a.run(() => budgetApi.importLabor(projectId, { fiscalPeriodId: Number(f.period), hrOnlineBatchRef: f.batch.trim(), employeeCount: count, amount,
-      confirmSalaryOverlap: f.confirmSalary }), 'Đã nhập chi phí nhân công.');
+      confirmSalaryOverlap: f.confirmSalary, lines: laborLinesPayload(rows) }), 'Đã nhập chi phí nhân công.');
   };
   const usable = (periods.data ?? []).filter(p => !p.isClosed && p.startDate <= today());
+  const hint = laborBlockHint(a.errCode);
   return (
     <Card>
       <CardHeader title="Chi phí nhân công (HrOnline)" actions={canImport && <Button size="sm" variant="secondary" icon={<Upload className="h-4 w-4" />}
-        onClick={() => { setF({ period: '', batch: '', count: '', amount: '', confirmSalary: false }); a.setErr(undefined); setOpen(true); }}>Nhập từ HrOnline</Button>} />
+        onClick={() => { setF({ period: '', batch: '', count: '', amount: '', confirmSalary: false }); setRows([]); a.setErr(undefined); setOpen(true); }}>Nhập từ HrOnline</Button>} />
       {q.isLoading ? <PageLoader /> : q.error ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : (q.data ?? []).length === 0
         ? <EmptyState title="Chưa nhập chi phí nhân công" description="Bảng lương do HrOnline quản lý; tại đây chỉ ghi nhận tổng chi phí nhân công theo kỳ vào chi phí dự án." /> : (
-          <ul className="divide-y divide-line">{q.data!.map(x => (
-            <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
-              <span><span className="font-medium">Kỳ {x.periodCode}</span> · lô {x.hrOnlineBatchRef} · {x.employeeCount} người</span>
-              <span className="text-right"><Money v={x.amount} /><br /><span className="text-xs text-ink-muted">{fmtDateTime(x.importedAt)} · {x.importedByName}</span></span>
-            </li>))}</ul>)}
-      <Modal open={open} onClose={() => setOpen(false)} size="sm" title="Nhập chi phí nhân công" description="Theo bảng tổng hợp đã chốt trên HrOnline. Mỗi mã lô chỉ nhập một lần cho mỗi kỳ."
+          <div className="overflow-x-auto"><table className="w-full text-sm" data-testid="labor-imports">
+            <caption className="sr-only">Lô chi phí nhân công</caption>
+            <thead className="bg-slate-50 text-left text-ink-muted"><tr><th scope="col" className="px-3 py-2">Kỳ · lô</th><th scope="col" className="px-3 py-2">WBS / mã chi phí (CBS)</th>
+              <th scope="col" className="px-3 py-2 text-right">Số tiền</th><th scope="col" className="px-3 py-2">Ghi nhận</th></tr></thead>
+            <tbody>{q.data!.map(x => (
+              <tr key={x.id} className="border-t border-line align-top">
+                <td className="px-3 py-2"><span className="font-medium">Kỳ {x.periodCode}</span> · lô {x.hrOnlineBatchRef} · {x.employeeCount} người</td>
+                <td className="px-3 py-2">{(x.lines ?? []).length === 0 ? <span className="text-ink-muted">—</span> : <ul className="space-y-0.5">{x.lines!.map(l => (
+                  <li key={l.sourceLineId}>{l.wbsItemId || l.costCodeId
+                    ? <>{l.wbsItemId ? `${l.wbsCode} – ${l.wbsName}` : 'Không WBS'}{l.costCodeId ? ` / ${l.costCode}` : ''}</>
+                    : <span className="text-amber-800">Chưa phân bổ</span>}{x.lines!.length > 1 && <> · <Money v={l.amount} /></>}</li>))}</ul>}</td>
+                <td className="px-3 py-2 text-right"><Money v={x.amount} /></td>
+                <td className="px-3 py-2 text-xs text-ink-muted">{fmtDateTime(x.importedAt)} · {x.importedByName}</td>
+              </tr>))}</tbody>
+          </table></div>)}
+      <Modal open={open} onClose={() => setOpen(false)} size="lg" title="Nhập chi phí nhân công" description="Theo bảng tổng hợp đã chốt trên HrOnline. Mỗi mã lô chỉ nhập một lần cho mỗi kỳ."
         footer={<><Button variant="secondary" onClick={() => setOpen(false)}>Hủy</Button><Button loading={a.busy} onClick={submit}>Ghi nhận</Button></>}>
-        {a.err && <Alert tone="danger" className="mb-3">{a.err}</Alert>}
+        {a.err && <Alert tone="danger" className="mb-3"><div data-testid="labor-error">{a.err}{hint && <><br /><span className="text-xs">{hint}</span></>}</div></Alert>}
         <div className="space-y-4">
           <Field label="Kỳ kế toán" required hint={usable.length === 0 ? 'Chưa có kỳ đang mở – liên hệ quản trị để khai báo kỳ.' : undefined}>
             <Select value={f.period} onChange={e => setF({ ...f, period: e.target.value })}><option value="">Chọn kỳ…</option>{usable.map(p => <option key={p.id} value={p.id}>{p.periodCode} ({fmtDate(p.startDate)} – {fmtDate(p.endDate)})</option>)}</Select></Field>
           <Field label="Mã lô HrOnline" required><Input value={f.batch} maxLength={100} onChange={e => setF({ ...f, batch: e.target.value })} /></Field>
           <Field label="Số lao động" required><Input inputMode="numeric" value={f.count} onChange={e => setF({ ...f, count: e.target.value })} /></Field>
           <Field label="Tổng chi phí nhân công" required><Input inputMode="decimal" value={f.amount} onChange={e => setF({ ...f, amount: e.target.value })} /></Field>
+          <div>
+            <p className="mb-1 text-sm font-medium">Phân bổ theo WBS / mã chi phí (tùy chọn)</p>
+            <p className="mb-2 text-xs text-ink-muted">Bỏ trống = ghi nhận “chưa phân bổ” và phân bổ sau ở Phân bổ chi phí. Nếu nhập, tổng các dòng phải bằng tổng chi phí.</p>
+            {rows.length > 0 && <table className="w-full text-sm"><thead className="text-left text-ink-muted"><tr><th scope="col" className="py-1 pr-2">Hạng mục WBS</th><th scope="col" className="py-1 pr-2">Mã chi phí (CBS)</th><th scope="col" className="py-1 pr-2 text-right">Số tiền</th><th /></tr></thead>
+              <tbody>{rows.map((r, i) => <tr key={i}>
+                <td className="py-1 pr-2"><Select aria-label={`Hạng mục WBS dòng ${i + 1}`} value={r.wbsItemId} onChange={e => upd(i, { wbsItemId: e.target.value })}>
+                  <option value="">— Không chọn —</option>{wbsItems.map(w => <option key={w.id} value={w.id}>{w.wbsCode} – {w.wbsName}</option>)}</Select></td>
+                <td className="py-1 pr-2"><Select aria-label={`Mã chi phí dòng ${i + 1}`} value={r.costCodeId} onChange={e => upd(i, { costCodeId: e.target.value })}>
+                  <option value="">— Không chọn —</option>{codeItems.map(c => <option key={c.id} value={c.id}>{c.costCode} – {c.costName}</option>)}</Select></td>
+                <td className="py-1 pr-2"><Input aria-label={`Số tiền dòng ${i + 1}`} inputMode="decimal" className="text-right" value={r.amount} onChange={e => upd(i, { amount: e.target.value })} /></td>
+                <td className="py-1"><Button size="sm" variant="ghost" aria-label={`Xóa dòng ${i + 1}`} onClick={() => setRows(rows.filter((_, n) => n !== i))}>Xóa</Button></td>
+              </tr>)}</tbody></table>}
+            <Button size="sm" variant="secondary" icon={<Plus className="h-4 w-4" />} onClick={() => setRows([...rows, emptyLaborLine()])}>Thêm dòng</Button>
+          </div>
           {needsLaborChoice(a.errCode) && <label className="flex items-start gap-2 text-sm" data-testid="confirm-salary-overlap">
             <input type="checkbox" className="mt-0.5 h-4 w-4" checked={f.confirmSalary} onChange={e => setF({ ...f, confirmSalary: e.target.checked })} />
             Tôi xác nhận chi phí nhân công này không trùng với lương đã phân bổ cho dự án qua phiếu chi lương của kỳ này.</label>}
         </div>
       </Modal>
+    </Card>
+  );
+}
+
+/**
+ * W2-02 (D7): person-days from the site diaries against the labour batches of the same fiscal period. Read only – figures are compared side by side,
+ * no unit rate is derived.
+ */
+export function ProjectLaborReconciliationCard({ projectId }: { projectId: number }) {
+  const [period, setPeriod] = useState('');
+  const periods = useQuery({ queryKey: ['fin-periods'], queryFn: financeLookupApi.periods, retry: false });
+  const q = useQuery({ queryKey: ['labor-reconciliation', projectId, period], queryFn: () => budgetApi.laborReconciliation(projectId, period ? Number(period) : undefined) });
+  const rows = q.data ?? [];
+  return (
+    <Card>
+      <CardHeader title="Đối chiếu công – tiền nhân công" actions={(periods.data ?? []).length > 0 && (
+        <Select aria-label="Kỳ đối chiếu" value={period} onChange={e => setPeriod(e.target.value)}>
+          <option value="">Mọi kỳ có số liệu</option>{periods.data!.map(p => <option key={p.id} value={p.id}>{p.periodCode}</option>)}</Select>)} />
+      <CardBody><p className="text-sm text-ink-muted">Người-ngày lấy từ nhân lực trên nhật ký công trường; chi phí lấy từ các lô nhân công đã ghi nhận trong kỳ. Chỉ đối chiếu số liệu, không tính đơn giá.</p></CardBody>
+      {q.isLoading ? <PageLoader /> : q.error ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : rows.length === 0 ? <EmptyState title="Chưa có nhật ký hoặc lô nhân công" /> : (
+        <div className="overflow-x-auto"><table className="w-full text-sm" data-testid="labor-reconciliation">
+          <caption className="sr-only">Đối chiếu người-ngày và chi phí nhân công theo kỳ</caption>
+          <thead className="bg-slate-50 text-left text-ink-muted"><tr>
+            {['Kỳ', 'Nhật ký đã xác nhận (ngày / người-ngày)', 'Nhật ký chưa xác nhận (ngày / người-ngày)', 'Lô nhân công (lô / lao động)', 'Chi phí nhân công', 'Tình trạng'].map((h, i) =>
+              <th key={h} scope="col" className={`px-3 py-2 ${i > 0 && i < 5 ? 'text-right' : ''}`}>{h}</th>)}</tr></thead>
+          <tbody>{rows.map(r => (
+            <tr key={r.fiscalPeriodId} className="border-t border-line">
+              <td className="px-3 py-2 font-medium">{r.periodCode}</td>
+              <td className="px-3 py-2 text-right tabular-nums">{r.confirmedDiaryDays} / {r.confirmedPersonDays}</td>
+              <td className="px-3 py-2 text-right tabular-nums">{r.unconfirmedDiaryDays} / {r.unconfirmedPersonDays}</td>
+              <td className="px-3 py-2 text-right tabular-nums">{r.laborBatches} / {r.laborEmployeeCount}</td>
+              <td className="px-3 py-2 text-right"><Money v={r.laborAmount} /></td>
+              <td className="px-3 py-2"><Badge tone={laborCoverage[r.coverage]?.tone ?? 'neutral'}>{laborCoverage[r.coverage]?.label ?? r.coverage}</Badge></td>
+            </tr>))}</tbody>
+        </table></div>)}
     </Card>
   );
 }
@@ -187,6 +257,7 @@ export function ProjectFinanceTab({ projectId }: { projectId: number }) {
       {canLedger && <ProjectCostAllocationCard projectId={projectId} />}
       {canBudget && <ProjectBudgetCard projectId={projectId} />}
       {canReport && <ProjectLaborCard projectId={projectId} />}
+      {canReport && <ProjectLaborReconciliationCard projectId={projectId} />}
       {/* W2-05: site / quality → acceptance rules of the project, and progress – site – acceptance reconciliation per WBS (D4) */}
       {canAcceptance && <ProgressReconciliationCard projectId={projectId} />}
       {canAcceptance && <AcceptancePolicyCard projectId={projectId} />}

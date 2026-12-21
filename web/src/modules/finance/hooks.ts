@@ -10,7 +10,8 @@ export const FINANCE_KEYS = ['acceptances', 'acceptance', 'claims', 'claim', 'pa
   'banks', 'bank', 'bank-txns', 'cost-summary', 'cost-report', 'budgets', 'budget', 'contract', 'settlement', 'ledger', 'wf-doc', 'ap-invoices', 'ap-invoice', 'ap-invoice-po-lines', 'po-matching',
   'ar-invoices', 'ar-invoice', 'receipt-vouchers', 'receipt-voucher', 'bank-statements', 'bank-statement', 'statement-lines', 'statement-candidates',
   'cash-vouchers', 'cash-voucher', 'cash-counts', 'cash-count', 'cash-count-schedules', 'cost-sources', 'cost-source', 'cost-breakdown', 'cost-policy',
-  'cost-control', 'cost-control-entries', 'cost-forecasts', 'budget-estimates', 'cost-settlements', 'cost-settlement'];
+  'cost-control', 'cost-control-entries', 'cost-forecasts', 'budget-estimates', 'cost-settlements', 'cost-settlement',
+  'labor', 'labor-reconciliation'];
 
 /** Runs a server action, shows the server's message inline on failure (409/422 carry business reasons), refreshes finance data on success. */
 export function useFinAction(onDone?: () => void) {

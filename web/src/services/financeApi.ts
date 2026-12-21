@@ -7,7 +7,7 @@ import type {
   CashCountDetail, CashCountInput, CashCountListItem, CashVoucherAllocationInput, AllocationProposal, AllocationProposalInput, CashCountScheduleDto, CashCountScheduleInput, CashVoucherDetail, CashVoucherInput, CashVoucherListItem, CashVoucherSummary,
   AcceptanceDetail, AcceptanceInput, AcceptanceSitePolicy, AcceptanceSitePolicyInput, AcceptanceSiteSuggestion, ProgressReconciliation, ArInvoiceDetail, ArInvoiceInput, ArInvoiceListItem, ArInvoiceSummary, ArVatRegister, UninvoicedClaim, AcceptanceListItem, ApInvoiceDetail, ApInvoiceInput, ApInvoiceListItem, ApInvoiceMatchesInput, PoLineForInvoice,
   BankAccountDto, BankAccountInput, BankBook, BankTxnDto, BankTxnInput,
-  BudgetDetail, BudgetLineInput, ExpenseRequestDetail, ExpenseRequestInput, ExpenseRequestListItem, BudgetListItem, ClaimDetail, ClaimInput, ContractReconciliation, LiquidationDto, LiquidationInput, ClaimListItem, ClaimPreview, CostReport, ForecastDto, LaborImportDto, PayableDetail,
+  BudgetDetail, BudgetLineInput, ExpenseRequestDetail, ExpenseRequestInput, ExpenseRequestListItem, BudgetListItem, ClaimDetail, ClaimInput, ContractReconciliation, LiquidationDto, LiquidationInput, ClaimListItem, ClaimPreview, CostReport, ForecastDto, LaborImportDto, LaborImportLineInput, LaborReconciliationRow, PayableDetail,
   PayableListItem, PaymentOrderDto, PlanDetail, PlanLineInput, PlanListItem, ReceivableDetail, ReceivableListItem, SettlementDetail,
   ReceiptVoucherDetail, ReceiptVoucherInput, ReceiptVoucherListItem, ReceiptVoucherSummary,
   BankStatementDetail, BankStatementListItem, StatementColumnMap, StatementLineCandidates, StatementLineDto, StatementPreview,
@@ -152,8 +152,12 @@ export const budgetApi = {
   },
   labor: (projectId: number) => http.get<LaborImportDto[]>(`/api/projects/${projectId}/labor-costs`),
   /** confirmSalaryOverlap (M-04): the user states this labour is not the salary already charged to the project by salary vouchers of the period. */
-  importLabor: (projectId: number, i: { fiscalPeriodId: number; hrOnlineBatchRef: string; employeeCount: number; amount: number; confirmSalaryOverlap?: boolean }) =>
+  importLabor: (projectId: number, i: { fiscalPeriodId: number; hrOnlineBatchRef: string; employeeCount: number; amount: number; confirmSalaryOverlap?: boolean;
+    lines?: LaborImportLineInput[] }) =>
     http.post<LaborImportDto[]>(`/api/projects/${projectId}/labor-costs`, i),
+  /** W2-02 (D7): site-diary person-days vs labour batches per fiscal period (all periods with either when no period is given). */
+  laborReconciliation: (projectId: number, fiscalPeriodId?: number) =>
+    http.get<LaborReconciliationRow[]>(`/api/projects/${projectId}/labor-reconciliation`, fiscalPeriodId ? { fiscalPeriodId } : undefined),
 };
 
 export const expenseApi = {

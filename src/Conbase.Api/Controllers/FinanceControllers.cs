@@ -270,6 +270,8 @@ public sealed class BudgetsController(BudgetService svc) : ApiControllerBase
 
     [HttpGet("projects/{projectId:long}/labor-costs")] public async Task<ActionResult<ApiResponse<IReadOnlyList<LaborImportDto>>>> Labor(long projectId) => Ok(await svc.LaborImportsAsync(projectId));
     [HttpPost("projects/{projectId:long}/labor-costs")] public async Task<ActionResult<ApiResponse<IReadOnlyList<LaborImportDto>>>> ImportLabor(long projectId, LaborImportInput input) => Created(await svc.ImportLaborAsync(projectId, input));
+    /// <summary>W2-02 (D7): site-diary person-days vs labour batches per fiscal period (read only).</summary>
+    [HttpGet("projects/{projectId:long}/labor-reconciliation")] public async Task<ActionResult<ApiResponse<IReadOnlyList<LaborReconciliationRow>>>> LaborReconciliation(long projectId, [FromQuery] long? fiscalPeriodId) => Ok(await svc.LaborReconciliationAsync(projectId, fiscalPeriodId));
 }
 
 /// <summary>V064 / V065 cost control of a project: WBS × CBS budget, commitment, actual, forecast, EAC, and the cost entries behind a cell.</summary>
