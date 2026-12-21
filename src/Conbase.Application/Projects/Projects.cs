@@ -51,6 +51,10 @@ public interface IProjectRepository
     Task<long> InsertAsync(long tenantId, long companyId, ProjectInput input, long currencyId, long userId);
     Task<bool> UpdateAsync(long tenantId, long companyId, long id, ProjectInput input, long currencyId, byte[] rowVersion, long userId);
     Task SetStatusAsync(long id, string status, DateOnly? actualEndDate, long userId);
+    /// <summary>Moves the project only while it is still in <paramref name="from"/>; false when someone else changed the status first.</summary>
+    Task<bool> TransitionStatusAsync(long id, string from, string to, DateOnly? actualEndDate, long userId);
+    /// <summary>Documents of the project that are not finished yet – they block COMPLETED / CLOSED.</summary>
+    Task<ProjectOpenItems> OpenItemsAsync(long projectId);
     Task<bool> IsInScopeAsync(long tenantId, long companyId, long id, ProjectScope scope, long userId);
     Task<long?> FindCurrencyIdAsync(string code);
     Task<bool> LookupValueValidAsync(long tenantId, long id, string typeCode);
@@ -69,11 +73,30 @@ public interface IProjectRepository
     Task SetInvestorContractAsync(long projectId, long? contractId, long userId);
 }
 
+/// <summary>
+/// Unfinished documents of a project: acceptances (DRAFT / PENDING_APPROVAL), payment claims (DRAFT / PENDING_APPROVAL / SUBMITTED),
+/// NCRs (OPEN / IN_PROGRESS) and final settlements of its contracts (DRAFT / PENDING_APPROVAL).
+/// </summary>
+public sealed record ProjectOpenItems(int Acceptances, int PaymentClaims, int Ncrs, int FinalSettlements)
+{
+    public bool Any => Acceptances + PaymentClaims + Ncrs + FinalSettlements > 0;
+
+    public string Describe()
+    {
+        var parts = new List<string>();
+        if (Acceptances > 0) parts.Add($"{Acceptances} biên bản nghiệm thu chưa duyệt");
+        if (PaymentClaims > 0) parts.Add($"{PaymentClaims} hồ sơ thanh toán chưa hoàn tất");
+        if (Ncrs > 0) parts.Add($"{Ncrs} NCR chưa đóng");
+        if (FinalSettlements > 0) parts.Add($"{FinalSettlements} quyết toán chưa duyệt");
+        return string.Join(", ", parts);
+    }
+}
+
 public sealed record InvestorContractCandidate(long Id, long ProjectId, string ContractNo, string ContractType, long PartnerId, string Status);
 
 public sealed class ProjectService(
     IProjectRepository repo, IPartnerRepository partners, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit,
-    INumberingService numbering, WorkflowService workflow, IClock clock, IBusinessEvents events)
+    INumberingService numbering, WorkflowService workflow, IClock clock, IBusinessEvents events, WorkflowObsoleteCanceller obsoleteWorkflow)
 {
     public async Task<PagedResult<ProjectListItem>> ListAsync(ProjectQuery q)
     {
@@ -199,7 +222,15 @@ public sealed class ProjectService(
         if (input.Status is ProjectStatus.Cancelled or ProjectStatus.OnHold && reason is null) throw ValidationException.For("reason", "Vui lòng nhập lý do.");
         await db.InTransactionAsync(async () =>
         {
-            await repo.SetStatusAsync(id, input.Status, input.Status == ProjectStatus.Completed ? clock.Today : null, me.UserId);
+            if (input.Status is ProjectStatus.Completed or ProjectStatus.Closed && await repo.OpenItemsAsync(id) is { Any: true } open)
+                throw new BusinessRuleException("PROJECT_HAS_OPEN_ITEMS",
+                    $"Không thể chuyển dự án sang {(input.Status == ProjectStatus.Completed ? "Hoàn thành" : "Đóng")}: còn {open.Describe()}.");
+            if (!await repo.TransitionStatusAsync(id, p.Status, input.Status, input.Status == ProjectStatus.Completed ? clock.Today : null, me.UserId))
+                throw new ConflictException("Trạng thái dự án vừa được người khác thay đổi. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
+            // A request to activate the project that is still pending must not re-open it once it is cancelled / on hold.
+            if (input.Status is ProjectStatus.Cancelled or ProjectStatus.OnHold)
+                await obsoleteWorkflow.CancelAsync(DocumentTypes.ProjectActivation, id,
+                    $"Dự án đã chuyển sang trạng thái {input.Status} – yêu cầu kích hoạt không còn hiệu lực. Lý do: {reason}");
             await audit.WriteAsync("CHANGE_STATUS", "prj.Project", id, new { p.Status }, new { input.Status, reason });
         });
         return (await repo.GetAsync(me.TenantId, me.CompanyId, id))!;
@@ -285,7 +316,9 @@ public sealed class ProjectActivationHandler(IProjectRepository repo, IAuditServ
 
     public async Task OnApprovedAsync(InstanceRow instance)
     {
-        await repo.SetStatusAsync(instance.DocumentId, ProjectStatus.Active, null, me.UserId);
+        // Only a project still in PLANNING can be activated: a cancelled / otherwise moved project is never brought back by an old request.
+        if (!await repo.TransitionStatusAsync(instance.DocumentId, ProjectStatus.Planning, ProjectStatus.Active, null, me.UserId))
+            throw new BusinessRuleException("INVALID_STATUS", "Dự án không còn ở trạng thái Lập kế hoạch – không thể kích hoạt theo yêu cầu này.");
         await audit.WriteAsync("ACTIVATE", "prj.Project", instance.DocumentId, new { Status = ProjectStatus.Planning }, new { Status = ProjectStatus.Active, WorkflowInstanceId = instance.Id });
     }
 

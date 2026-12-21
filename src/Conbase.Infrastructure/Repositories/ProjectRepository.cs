@@ -119,6 +119,22 @@ public sealed class ProjectRepository(IDbSession db) : RepositoryBase(db), IProj
         ExecAsync("UPDATE prj.Project SET Status = @status, ActualEndDate = COALESCE(@actualEndDate, ActualEndDate), UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id",
             new { id, status, actualEndDate, userId });
 
+    public async Task<bool> TransitionStatusAsync(long id, string from, string to, DateOnly? actualEndDate, long userId) =>
+        await ExecAsync("""
+            UPDATE prj.Project SET Status = @to, ActualEndDate = COALESCE(@actualEndDate, ActualEndDate), UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            WHERE Id = @id AND Status = @from AND IsDeleted = 0
+            """, new { id, from, to, actualEndDate, userId }) == 1;
+
+    public async Task<ProjectOpenItems> OpenItemsAsync(long projectId) =>
+        await FirstAsync<ProjectOpenItems>("""
+            SELECT
+                (SELECT COUNT(*) FROM acp.Acceptance WHERE ProjectId = @projectId AND IsDeleted = 0 AND Status IN (N'DRAFT', N'PENDING_APPROVAL')) AS Acceptances,
+                (SELECT COUNT(*) FROM acp.PaymentClaim WHERE ProjectId = @projectId AND IsDeleted = 0 AND Status IN (N'DRAFT', N'PENDING_APPROVAL', N'SUBMITTED')) AS PaymentClaims,
+                (SELECT COUNT(*) FROM ops.NonConformance WHERE ProjectId = @projectId AND IsDeleted = 0 AND Status IN (N'OPEN', N'IN_PROGRESS')) AS Ncrs,
+                (SELECT COUNT(*) FROM acp.FinalSettlement s JOIN ctr.Contract c ON c.Id = s.ContractId
+                  WHERE c.ProjectId = @projectId AND s.IsDeleted = 0 AND s.Status IN (N'DRAFT', N'PENDING_APPROVAL')) AS FinalSettlements
+            """, new { projectId }) ?? new ProjectOpenItems(0, 0, 0, 0);
+
     public async Task<bool> IsInScopeAsync(long tenantId, long companyId, long id, ProjectScope scope, long userId) =>
         await ScalarAsync<int>($"SELECT COUNT(*) FROM prj.Project p WHERE p.TenantId = @tenantId AND p.CompanyId = @companyId AND p.Id = @id AND p.IsDeleted = 0 AND {ScopeSql.ProjectPredicate}",
             ScopeSql.Params(scope, userId, new { tenantId, companyId, id })) > 0;
