@@ -113,8 +113,7 @@ public class EstimateReportTests(ConbaseFactory f)
             }));
             revision = result.ContentRevision;
         }
-        var estimate = await qs.OkAsync(qs.PostAsync<EstimateDto>("/api/estimates",
-            new { boqId, estimateType = "BUDGET", overheadPct = 6.5m, profitPct = 5.5m, vatPct = 8m }));
+        var estimate = await qs.OkAsync(qs.PostAsync<EstimateDto>("/api/estimates", await EstimateCalcKit.BodyAsync(qs, boqId, "BUDGET", 6.5m, 5.5m, 8m)));
         return new Setup(admin, qs, project.Id, boqId, cement.Id, res, estimate);
     }
 

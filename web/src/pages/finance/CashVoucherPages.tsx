@@ -372,7 +372,7 @@ function AllocationDialog({ open, v, onClose }: { open: boolean; v: CashVoucherD
     setErrs(e => Object.fromEntries(Object.entries(e).filter(([k]) => !(k in p) && k !== 'projects')));
   };
   const propose = async () => {
-    const fe = proposalErrors(prop, rows, v.amount);
+    const fe = proposalErrors(prop, rows, v.amount, v.currencyCode);
     setErrs(fe);
     if (Object.keys(fe).length) return;
     setProposing(true); a.setErr(undefined);
@@ -390,7 +390,7 @@ function AllocationDialog({ open, v, onClose }: { open: boolean; v: CashVoucherD
   };
   const total = allocationTotal(rows);
   const save = () => {
-    const fe = allocationErrors(rows, v.amount);
+    const fe = allocationErrors(rows, v.amount, v.currencyCode);
     setErrs(fe);
     if (Object.keys(fe).length) return;
     void a.run(() => cashVoucherApi.allocate(v.id, rows.length

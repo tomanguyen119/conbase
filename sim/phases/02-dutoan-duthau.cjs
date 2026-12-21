@@ -183,8 +183,8 @@ module.exports = {
 
     // ---- 9. lần tính dự toán dự thầu + duyệt COST_ESTIMATE
     if (!wip.estimateId) {
-      const e = await sim.step(log, 'qs2 tính dự toán dự thầu (chi phí chung 8,5%, lợi nhuận 6% – mô phỏng; VAT 10%)', () => qs2.post('/api/estimates',
-        { boqId, estimateType: 'TENDER', overheadPct: 8.5, profitPct: 6, vatPct: VAT }), { required: true });
+      const e = await sim.step(log, 'qs2 tính dự toán dự thầu (chi phí chung 8,5%, lợi nhuận 6% – mô phỏng; VAT 10%)', async () => qs2.post('/api/estimates',
+        await L.estimateBody(qs2, boqId, 'TENDER', 8.5, 6, VAT)), { required: true });
       await save({ estimateId: e.id, estimateNo: e.estimateNo });
     }
     let est = await qs2.get(`/api/estimates/${wip.estimateId}`);

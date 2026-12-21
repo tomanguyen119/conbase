@@ -244,10 +244,14 @@ public class EstimateAnalysisTests(ConbaseFactory f)
         var direct = result.TotalAmount;                       // 10 × 830 000 + 3 × 123 456.7891
         Assert.Equal(8_300_000m + 370_370.3673m, direct);
 
-        // ---- the compatible template (no template given) = the former formula, cost lines stored, preview shows before → after
-        var body = new { boqId, estimateType = "BUDGET", overheadPct = 6.5m, profitPct = 5.5m, vatPct = 8m };
+        // ---- Q5 (Đợt 2): no template given (the former formula with the client's %) is refused; a company template with the same formulas gives
+        // the former total, cost lines stored, preview shows before → after
+        var compatBody = new { boqId, estimateType = "BUDGET", overheadPct = 6.5m, profitPct = 5.5m, vatPct = 8m };
+        Assert.Equal("ESTIMATE_CALC_TEMPLATE_REQUIRED", (await qs.PostAsync<EstimateCalcPreview>($"/api/boqs/{boqId}/calculate/preview", compatBody)).Error?.Code);
+        Assert.Equal("ESTIMATE_CALC_TEMPLATE_REQUIRED", (await qs.PostAsync<EstimateDto>("/api/estimates", compatBody)).Error?.Code);
+        var body = await EstimateCalcKit.BodyAsync(qs, boqId, "BUDGET", 6.5m, 5.5m, 8m);
         var preview = await qs.OkAsync(qs.PostAsync<EstimateCalcPreview>($"/api/boqs/{boqId}/calculate/preview", body));
-        Assert.True(preview.IsCompat);
+        Assert.False(preview.IsCompat);
         Assert.Null(preview.PreviousEstimateId);
         Assert.Equal((8_300_000m, 330_000m * 10, 450_000m * 10, 50_000m * 10), (preview.Inputs["VL"] + preview.Inputs["NC"] + preview.Inputs["M"],
             preview.Inputs["VL"], preview.Inputs["NC"], preview.Inputs["M"]));
@@ -255,7 +259,7 @@ public class EstimateAnalysisTests(ConbaseFactory f)
         var expected = EstimateService.EstimateTotal(direct, 6.5m, 5.5m, 8m);
         Assert.Equal(expected, preview.Total);
         var e1 = await qs.OkAsync(qs.PostAsync<EstimateDto>("/api/estimates", body));
-        Assert.Equal((expected, "Mặc định (tương thích)", true), (e1.TotalAmount, e1.CalcTemplateName!, e1.CalcTemplateIsCompat));
+        Assert.Equal((expected, "Tổng hợp kinh phí (kiểm thử)", false), (e1.TotalAmount, e1.CalcTemplateName!, e1.CalcTemplateIsCompat));
         var lines1 = await qs.OkAsync(qs.GetAsync<EstimateCostSummary>($"/api/estimates/{e1.Id}/cost-lines"));
         Assert.False(lines1.IsLegacy);
         Assert.Equal(new[] { "TT", "C", "TL", "G", "GTGT", "GXD" }, lines1.Lines.Select(l => l.LineCode));
@@ -267,8 +271,8 @@ public class EstimateAnalysisTests(ConbaseFactory f)
         {
             await db.ExecuteAsync("""
                 DELETE FROM est.EstimateCostLine WHERE EstimateId = @id;
-                UPDATE est.Estimate SET CalcTemplateId = NULL, CalcInputs = NULL, InputHash = NULL WHERE Id = @id;
-                """, new { id = e1.Id });
+                UPDATE est.Estimate SET CalcTemplateId = NULL, CalcInputs = NULL, InputHash = NULL, OverheadPct = 6.5, ProfitPct = 5.5, VatPct = 8 WHERE Id = @id;
+                """, new { id = e1.Id }); // the % an estimate of the former formula kept
         }
         var legacy = await qs.OkAsync(qs.GetAsync<EstimateCostSummary>($"/api/estimates/{e1.Id}/cost-lines"));
         Assert.True(legacy.IsLegacy);
@@ -331,9 +335,10 @@ public class EstimateAnalysisTests(ConbaseFactory f)
         Assert.Equal(2, Assert.Single(list.Items).VersionNo);
         await qs.OkAsync(qs.DeleteAsync<bool>($"/api/est-calc-templates/{v2.Id}?rowVersion={Uri.EscapeDataString(v2.RowVersion)}"));
         Assert.Equal(1, (await qs.OkAsync(qs.GetAsync<CalcTemplateDto>($"/api/est-calc-templates/{t.Id}"))).UsedBy);
-        // the system's compatible template is read-only
-        var compat = (await qs.OkAsync(qs.GetAsync<PagedResult<CalcTemplateListItem>>("/api/est-calc-templates?pageSize=200"))).Items.Single(x => x.IsCompat);
-        Assert.Equal("TEMPLATE_SYSTEM", (await qs.PostAsync<CalcTemplateDto>($"/api/est-calc-templates/{compat.Id}/versions", null)).Error!.Code);
+        // the system's compatible template (kept for estimates made before Q5; no longer created by a new calculation) is read-only
+        var compat = (await qs.OkAsync(qs.GetAsync<PagedResult<CalcTemplateListItem>>("/api/est-calc-templates?pageSize=200"))).Items.FirstOrDefault(x => x.IsCompat);
+        if (compat is not null)
+            Assert.Equal("TEMPLATE_SYSTEM", (await qs.PostAsync<CalcTemplateDto>($"/api/est-calc-templates/{compat.Id}/versions", null)).Error!.Code);
 
         // ---- a new version copies the analysis, its coefficients and the price books
         await EstimateReview.ApproveVersionAsync(qs, c.Director, boqId);

@@ -57,7 +57,7 @@ public class BudgetFromEstimateTests(ConbaseFactory f)
                 WHERE BoqId = @boq AND ItemNo = N'A.1';
                 """, new { foundation = foundation.Id, frame = frame.Id, boq = boq.Id });
         boq = await EstimateReview.ApproveBoqAsync(admin, director, boq.Id);
-        var est = await admin.OkAsync(admin.PostAsync<EstimateDto>("/api/estimates", new { boqId = boq.Id, estimateType = "BUDGET", overheadPct = 5m, profitPct = 5m, vatPct = 8m }));
+        var est = await admin.OkAsync(admin.PostAsync<EstimateDto>("/api/estimates", await EstimateCalcKit.BodyAsync(admin, boq.Id, "BUDGET", 5m, 5m, 8m)));
         await EstimateReview.ApproveEstimateAsync(admin, director, est.Id);
         var budget = await accountant.OkAsync(accountant.PostAsync<BudgetDetail>($"/api/projects/{project.Id}/budgets", null));
         var url = $"/api/budgets/{budget.Id}/from-estimate";

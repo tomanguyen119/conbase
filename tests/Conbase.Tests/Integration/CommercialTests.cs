@@ -401,7 +401,7 @@ public class TenderAndEstimateTests(ConbaseFactory f)
         })).Error!.Code);
 
         // estimate: (direct + 6.5% overhead) + 5.5% profit, then 8% VAT
-        var est = await admin.OkAsync(admin.PostAsync<EstimateDto>("/api/estimates", new { boqId = boq.Id, estimateType = "TENDER", overheadPct = 6.5m, profitPct = 5.5m, vatPct = 8m }));
+        var est = await admin.OkAsync(admin.PostAsync<EstimateDto>("/api/estimates", await EstimateCalcKit.BodyAsync(admin, boq.Id, "TENDER", 6.5m, 5.5m, 8m)));
         Assert.Equal(EstimateService.EstimateTotal(boq.TotalAmount, 6.5m, 5.5m, 8m), est.TotalAmount);
         var unapproved = await admin.PostAsync<TenderDetail>($"/api/tenders/{tender.Id}/price-revisions", new { estimateId = est.Id, bidPrice = 1m, discountPct = 0m });
         Assert.Equal(HttpStatusCode.BadRequest, unapproved.Status);

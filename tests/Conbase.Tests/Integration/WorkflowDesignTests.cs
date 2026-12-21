@@ -69,7 +69,7 @@ public class WorkflowDesignTests(ConbaseFactory f)
 
     private static async Task<(long EstimateId, long InstanceId)> SubmitEstimateAsync(Ctx c, string type, decimal overhead)
     {
-        var e = await c.RApi.OkAsync(c.RApi.PostAsync<EstimateDto>("/api/estimates", new { boqId = c.BoqId, estimateType = type, overheadPct = overhead, profitPct = 5m, vatPct = 8m }));
+        var e = await c.RApi.OkAsync(c.RApi.PostAsync<EstimateDto>("/api/estimates", await EstimateCalcKit.BodyAsync(c.Admin, c.BoqId, type, overhead, 5m, 8m)));
         var sent = await c.RApi.OkAsync(c.RApi.PostAsync<EstimateDto>($"/api/estimates/{e.Id}/submit", new { note = (string?)null }));
         return (e.Id, sent.WorkflowInstanceId!.Value);
     }
@@ -161,7 +161,7 @@ public class WorkflowDesignTests(ConbaseFactory f)
 
         // QUORUM larger than the people who can approve → the request cannot start
         await SaveAsync(c, def.WorkflowCode, [new { stepNo = 1, stepName = "Hội đồng 5", approvalMode = "QUORUM", quorumCount = 5, approverType = "ROLE", approverRoleId = qRoleId, allowDelegate = true }]);
-        var e = await c.RApi.OkAsync(c.RApi.PostAsync<EstimateDto>("/api/estimates", new { boqId = c.BoqId, estimateType = "BUDGET", overheadPct = 3m, profitPct = 5m, vatPct = 8m }));
+        var e = await c.RApi.OkAsync(c.RApi.PostAsync<EstimateDto>("/api/estimates", await EstimateCalcKit.BodyAsync(c.Admin, c.BoqId, "BUDGET", 3m, 5m, 8m)));
         Assert.Equal("QUORUM_UNREACHABLE", (await c.RApi.PostAsync<EstimateDto>($"/api/estimates/{e.Id}/submit", new { note = (string?)null })).Error!.Code);
         Assert.Equal("DRAFT", (await c.RApi.OkAsync(c.RApi.GetAsync<EstimateDto>($"/api/estimates/{e.Id}"))).Status);
     }
@@ -479,7 +479,7 @@ public class WorkflowDesignTests(ConbaseFactory f)
         Assert.DoesNotContain(await Tasks(c.H1Api), t => t.InstanceId == instB);
 
         // Điều chỉnh leads to "Không duyệt": the submission is refused and nothing is left pending
-        var e = await c.RApi.OkAsync(c.RApi.PostAsync<EstimateDto>("/api/estimates", new { boqId = c.BoqId, estimateType = "REVISED", overheadPct = 5m, profitPct = 5m, vatPct = 8m }));
+        var e = await c.RApi.OkAsync(c.RApi.PostAsync<EstimateDto>("/api/estimates", await EstimateCalcKit.BodyAsync(c.Admin, c.BoqId, "REVISED", 5m, 5m, 8m)));
         var refused = await c.RApi.PostAsync<EstimateDto>($"/api/estimates/{e.Id}/submit", new { note = (string?)null });
         Assert.Equal(("ROUTE_REJECTED", HttpStatusCode.UnprocessableEntity), (refused.Error!.Code, refused.Status));
         Assert.Equal("DRAFT", (await c.RApi.OkAsync(c.RApi.GetAsync<EstimateDto>($"/api/estimates/{e.Id}"))).Status);

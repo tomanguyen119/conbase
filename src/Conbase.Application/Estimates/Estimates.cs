@@ -616,11 +616,12 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
         var elements = await calc.DirectElementsAsync(head.Id);
         var inputs = EstimateCalculator.Inputs(head.TotalAmount, elements.Material, elements.Labor, elements.Equipment);
         CalcTemplateRow? t = null;
-        if (input.CalcTemplateId is { } tid)
-        {
-            t = await calc.GetAsync(me.TenantId, tid) ?? throw ValidationException.For("calcTemplateId", "Mẫu tổng hợp kinh phí không tồn tại.");
-            if (t.Status != "ACTIVE") throw ValidationException.For("calcTemplateId", "Chỉ dùng mẫu đang áp dụng.");
-        }
+        // Q5 (Đợt 2): a new calculation always uses a cost summary template declared by the company – never the former fixed formula with % sent by
+        // the client (the system "compatible" template). Estimates already made that way stay readable / exportable (SummaryAsync).
+        if (input.CalcTemplateId is not { } tid) throw TemplateRequired();
+        t = await calc.GetAsync(me.TenantId, tid) ?? throw ValidationException.For("calcTemplateId", "Mẫu tổng hợp kinh phí không tồn tại.");
+        if (t.IsCompat) throw TemplateRequired();
+        if (t.Status != "ACTIVE") throw ValidationException.For("calcTemplateId", "Chỉ dùng mẫu đang áp dụng.");
         IReadOnlyList<CalcLineResult> lines;
         IReadOnlyDictionary<string, decimal> rates;
         if (t is null || t.IsCompat)
@@ -643,6 +644,9 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
         var total = Math.Round(lines[^1].Amount, 4, MidpointRounding.AwayFromZero);
         return new CalcRun(t?.Id, t?.TemplateName ?? "Mặc định (tương thích)", t?.VersionNo ?? 1, t is null || t.IsCompat, inputs, rates, lines, total);
     }
+
+    private static BusinessRuleException TemplateRequired() => new("ESTIMATE_CALC_TEMPLATE_REQUIRED",
+        "Chọn mẫu tổng hợp kinh phí do doanh nghiệp khai báo (Dự toán → Mẫu tổng hợp kinh phí) – không lập dự toán theo tỷ lệ điền sẵn.");
 
     private async Task<EstimateCostSummary> SummaryAsync(long estimateId)
     {

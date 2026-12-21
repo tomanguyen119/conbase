@@ -17,24 +17,25 @@ namespace Conbase.Tests.Integration;
 [Collection("api")]
 public class EstimateVersionTests(ConbaseFactory f)
 {
-    private static object Body(long boqId, string type = "BUDGET") => new { boqId, estimateType = type, overheadPct = 5m, profitPct = 5m, vatPct = 8m };
+    private static object Body(long template, long boqId, string type = "BUDGET") => EstimateCalcKit.Body(template, boqId, type, 5m, 5m, 8m);
 
     [Fact]
     public async Task New_estimate_of_the_same_scope_gets_the_next_version_and_its_approval_supersedes_the_previous_one()
     {
         var admin = await f.LoginAsync();
+        var tpl = await EstimateCalcKit.TemplateAsync(admin);
         var director = await Commercial.DirectorAsync(f, admin);
         var project = await Fin.ActiveProjectAsync(f, admin, director);
         var boq = await Procurement.ApprovedBoqAsync(admin, director, project.Id);
 
-        var e1 = await admin.OkAsync(admin.PostAsync<EstimateDto>("/api/estimates", Body(boq.Id)));
+        var e1 = await admin.OkAsync(admin.PostAsync<EstimateDto>("/api/estimates", Body(tpl, boq.Id)));
         Assert.Equal(1, e1.VersionNo);
         Assert.Equal("APPROVED", (await EstimateReview.ApproveEstimateAsync(admin, director, e1.Id)).Status);
 
-        var e2 = await admin.OkAsync(admin.PostAsync<EstimateDto>("/api/estimates", Body(boq.Id)));
+        var e2 = await admin.OkAsync(admin.PostAsync<EstimateDto>("/api/estimates", Body(tpl, boq.Id)));
         Assert.Equal(2, e2.VersionNo);
         // another estimate type is another scope: its own numbering, it supersedes nothing
-        var tender = await admin.OkAsync(admin.PostAsync<EstimateDto>("/api/estimates", Body(boq.Id, "TENDER")));
+        var tender = await admin.OkAsync(admin.PostAsync<EstimateDto>("/api/estimates", Body(tpl, boq.Id, "TENDER")));
         Assert.Equal(1, tender.VersionNo);
         // a draft of the newer version does not touch the approved one
         Assert.Equal("APPROVED", (await admin.OkAsync(admin.GetAsync<EstimateDto>($"/api/estimates/{e1.Id}"))).Status);
@@ -50,7 +51,7 @@ public class EstimateVersionTests(ConbaseFactory f)
         var v2 = await admin.OkAsync(admin.PostAsync<BoqDetail>($"/api/boqs/{boq.Id}/versions", new { boqType = (string?)null, revisionNote = "Điều chỉnh" }));
         Assert.Equal(boq.BoqNo, v2.BoqNo);
         await EstimateReview.ApproveBoqAsync(admin, director, v2.Id);
-        var e3 = await admin.OkAsync(admin.PostAsync<EstimateDto>("/api/estimates", Body(v2.Id)));
+        var e3 = await admin.OkAsync(admin.PostAsync<EstimateDto>("/api/estimates", Body(tpl, v2.Id)));
         Assert.Equal(3, e3.VersionNo);
         await EstimateReview.ApproveEstimateAsync(admin, director, e3.Id);
         Assert.Equal("SUPERSEDED", (await admin.OkAsync(admin.GetAsync<EstimateDto>($"/api/estimates/{e2.Id}"))).Status);
@@ -68,6 +69,7 @@ public class EstimateVersionTests(ConbaseFactory f)
     public async Task Estimate_made_while_the_boq_changes_underneath_is_a_409_conflict_not_a_500()
     {
         var admin = await f.LoginAsync();
+        var tpl = await EstimateCalcKit.TemplateAsync(admin);
         var director = await Commercial.DirectorAsync(f, admin);
         var project = await Fin.ActiveProjectAsync(f, admin, director);
         var boq = await Procurement.ApprovedBoqAsync(admin, director, project.Id);
@@ -75,7 +77,7 @@ public class EstimateVersionTests(ConbaseFactory f)
         await using (var db = new SqlConnection(f.ConnectionString))
             await db.ExecuteAsync("UPDATE est.BoqItem SET Quantity = Quantity + 1 WHERE BoqId = @id AND ItemNo = N'A.1'", new { id = boq.Id });
 
-        var r = await admin.PostAsync<EstimateDto>("/api/estimates", Body(boq.Id));
+        var r = await admin.PostAsync<EstimateDto>("/api/estimates", Body(tpl, boq.Id));
         Assert.Equal(HttpStatusCode.Conflict, r.Status);
         Assert.Equal("BOQ_CHANGED", r.Error!.Code);
         await using (var db = new SqlConnection(f.ConnectionString))
