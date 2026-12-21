@@ -168,7 +168,7 @@ function AssignDialog({ eq, open, onClose }: { eq: EquipmentDetail; open: boolea
       <div className="space-y-4">
         <Field label="Dự án" required><ProjectPicker openOnly value={f.projectId} valueLabel={f.label} onChange={(id, l) => setF({ ...f, projectId: id, label: l })} /></Field>
         <Field label="Từ ngày"><Input type="date" value={f.from} onChange={e => setF({ ...f, from: e.target.value })} /></Field>
-        <Field label="Đơn giá ngày (tham chiếu)" hint="Chỉ để tham chiếu; chi phí thực tế ghi ở mục Chi phí vận hành."><Input inputMode="decimal" value={f.rate} onChange={e => setF({ ...f, rate: e.target.value })} /></Field>
+        <Field label="Đơn giá ngày" hint="Tự ghi vào chi phí dự án (thuê máy) khi chốt kỳ và khi thu hồi. Để trống nếu chi phí thuê nhập tay ở mục Chi phí vận hành. Ngày bắt đầu ở tương lai chỉ lập kế hoạch – thiết bị vẫn sẵn sàng đến khi bắt đầu."><Input inputMode="decimal" value={f.rate} onChange={e => setF({ ...f, rate: e.target.value })} /></Field>
       </div>
     </Modal>
   );
@@ -381,6 +381,9 @@ export function EquipmentDetailPage() {
   const inUse = e.condition === 'IN_USE';
   const refresh = () => { qc.invalidateQueries({ queryKey: ['equipment-item', id] }); qc.invalidateQueries({ queryKey: ['equipment'] }); qc.invalidateQueries({ queryKey: ['cost-summary'] }); };
   const close = () => setDlg(null);
+  const act = async (fn: () => Promise<unknown>, ok: string) => {
+    try { await fn(); toast.success(ok); refresh(); } catch (x) { toast.error(x instanceof HttpError ? x.message : String(x)); }
+  };
   return (
     <>
       <PageHeader title={e.equipmentName}
@@ -465,7 +468,12 @@ export function EquipmentDetailPage() {
             <li key={x.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
               <div className="min-w-0 flex-1"><Link to={`/projects/${x.projectId}`} className="text-sm font-medium text-primary hover:underline">{x.projectCode} – {x.projectName}</Link>
                 <p className="text-xs text-ink-muted">{fmtDate(x.fromDate)} → {x.toDate ? fmtDate(x.toDate) : 'nay'}{x.dailyRate ? ` · ${fmtMoney(x.dailyRate)}/ngày` : ''}</p></div>
-              <Badge tone={x.status === 'ACTIVE' ? 'info' : 'neutral'}>{x.status === 'ACTIVE' ? 'Đang điều động' : 'Đã thu hồi'}</Badge>
+              <Badge tone={x.status === 'ACTIVE' ? 'info' : x.status === 'PLANNED' ? 'warning' : 'neutral'}>{x.status === 'ACTIVE' ? 'Đang điều động' : x.status === 'PLANNED' ? 'Kế hoạch' : 'Đã thu hồi'}</Badge>
+              {canManage && active && x.status === 'PLANNED' && <>
+                <Button size="sm" variant="secondary" disabled={inUse} onClick={() => act(() => equipmentApi.startAssignment(e.id), 'Đã bắt đầu điều động theo kế hoạch.')}>Bắt đầu</Button>
+                <Button size="sm" variant="ghost" onClick={() => act(() => equipmentApi.cancelPlanned(e.id), 'Đã hủy kế hoạch điều động.')}>Hủy kế hoạch</Button></>}
+              {canManage && active && x.status === 'ACTIVE' && x.dailyRate > 0 &&
+                <Button size="sm" variant="secondary" onClick={() => act(() => equipmentApi.chargeRate(e.id, null), 'Đã ghi chi phí đơn giá ngày đến hôm nay.')}>Ghi chi phí đến nay</Button>}
             </li>))}</ul>}</Card>}
         {tab === 'usage' && <Card><CardHeader title="Nhật ký máy" actions={canManage && inUse && <Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={() => setDlg('usage')}>Ghi nhật ký</Button>} />
           {e.usage.length === 0 ? <EmptyState title="Chưa có nhật ký máy" description="Nhật ký chỉ ghi được khi thiết bị đang điều động." /> : <ul className="divide-y divide-line">{e.usage.map(u => (

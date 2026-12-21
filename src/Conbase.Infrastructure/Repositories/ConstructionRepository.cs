@@ -71,7 +71,15 @@ public sealed class ConstructionRepository(IDbSession db) : RepositoryBase(db), 
             new { projectId, code, excludeId }) > 0;
 
     public Task<int> WbsEntryCountAsync(long wbsItemId) =>
-        ScalarAsync<int>("SELECT COUNT(*) FROM ops.ProgressEntry WHERE WbsItemId = @wbsItemId", new { wbsItemId });
+        ScalarAsync<int>("SELECT COUNT(*) FROM ops.ProgressEntry WHERE WbsItemId = @wbsItemId AND IsDeleted = 0", new { wbsItemId });
+
+    public Task<int> WbsLiveEntryCountAsync(long wbsItemId) =>
+        ScalarAsync<int>("""
+            SELECT COUNT(*) FROM ops.ProgressEntry WHERE WbsItemId = @wbsItemId AND IsDeleted = 0 AND Status IN (N'DRAFT', N'SUBMITTED', N'VERIFIED')
+            """, new { wbsItemId });
+
+    public Task PurgeDeletedProgressAsync(long wbsItemId) =>
+        ExecAsync("DELETE ops.ProgressEntry WHERE WbsItemId = @wbsItemId AND IsDeleted = 1 AND Status = N'DRAFT'", new { wbsItemId });
 
     public Task<long> InsertWbsAsync(long tenantId, long projectId, int level, WbsInput i, long userId) =>
         ScalarAsync<long>("""
@@ -165,7 +173,8 @@ public sealed class ConstructionRepository(IDbSession db) : RepositoryBase(db), 
         FirstAsync<BoqQuantity?>("""
             SELECT bi.Id, bi.ItemNo, bi.Quantity,
                    ISNULL((SELECT SUM(e.Quantity) FROM ops.ProgressEntry e WITH (UPDLOCK, HOLDLOCK) WHERE e.BoqItemId = bi.Id AND e.IsDeleted = 0
-                           AND e.Status IN (N'DRAFT', N'SUBMITTED', N'VERIFIED') AND (@excludeEntryId IS NULL OR e.Id <> @excludeEntryId)), 0) AS Reported
+                           AND e.Status IN (N'DRAFT', N'SUBMITTED', N'VERIFIED') AND (@excludeEntryId IS NULL OR e.Id <> @excludeEntryId)), 0) AS Reported,
+                   bi.WbsItemId
             FROM est.BoqItem bi JOIN est.Boq b ON b.Id = bi.BoqId
             WHERE bi.TenantId = @tenantId AND bi.Id = @boqItemId AND b.ProjectId = @projectId AND b.IsDeleted = 0 AND b.Status IN (N'APPROVED', N'LOCKED')
               AND bi.ItemType <> N'SECTION'

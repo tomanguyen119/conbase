@@ -89,6 +89,8 @@ public sealed record EquipmentInput(string? EquipmentCode, string EquipmentName,
     string? RowVersion = null, long? ContractId = null, long? WarehouseId = null, string? DepreciationMethod = null, decimal? TotalUnits = null);
 public sealed record AssignInput(long ProjectId, DateOnly? FromDate, decimal? DailyRate, long? ResponsibleUserId);
 public sealed record ReturnInput(DateOnly? ToDate, string? Condition, long? WarehouseId = null);
+/// <summary>M-20: charge the daily rate of the active assignment up to <c>ToDate</c> (default today; e.g. month end).</summary>
+public sealed record ChargeRateInput(DateOnly? ToDate);
 public sealed record TransferInput(long WarehouseId, DateOnly? TransferDate, string? Note);
 /// <summary>Disposal (V047). Only <c>reason</c> is required: the method defaults to SCRAP for an owned asset and RETURN_OWNER for a rented one.</summary>
 public sealed record DisposeInput(string? Reason, DateOnly? DisposalDate = null, string? Method = null, long? BuyerPartnerId = null, decimal? Proceeds = null,
@@ -105,6 +107,9 @@ public sealed record EquipmentRow(long Id, string EquipmentCode, string Conditio
 public sealed record ContractRef(long Id, string ContractType, long PartnerId, long ProjectId, string Status);
 public sealed record WarehouseRef(long Id, string Status, long? ProjectId);
 public sealed record ActiveAssignment(long Id, long ProjectId, DateOnly FromDate);
+/// <summary>M-20: an assignment with its daily rate and the last day already charged (null = nothing charged yet).</summary>
+public sealed record ChargeableAssignment(long Id, long EquipmentId, long ProjectId, DateOnly FromDate, decimal DailyRate, bool ChargeDailyRate,
+    DateOnly? ChargedThrough);
 public sealed record CostRow(long Id, long EquipmentId, long ProjectId, decimal Amount, bool Reversed);
 
 public static class EquipmentValues
@@ -194,7 +199,16 @@ public interface IEquipmentRepository
     Task<ActiveAssignment?> ActiveAssignmentAsync(long equipmentId);
     Task<DateOnly?> LastReturnDateAsync(long equipmentId);
     Task<bool> AssignedOnAsync(long equipmentId, long projectId, DateOnly date);
-    Task<long> InsertAssignmentAsync(long tenantId, long equipmentId, AssignInput i, DateOnly from, long userId);
+    Task<long> InsertAssignmentAsync(long tenantId, long equipmentId, AssignInput i, DateOnly from, long userId, string status = "ACTIVE");
+    /// <summary>BUG-07(E): the assignment planned for a later date (Status PLANNED), if any.</summary>
+    Task<ActiveAssignment?> PlannedAssignmentAsync(long equipmentId);
+    /// <summary>PLANNED → ACTIVE from <paramref name="from"/>; false when it is no longer planned.</summary>
+    Task<bool> StartAssignmentAsync(long id, DateOnly from, long userId);
+    Task<bool> DeletePlannedAssignmentAsync(long id);
+    /// <summary>M-20: the assignment locked for update, with the last day charged.</summary>
+    Task<ChargeableAssignment?> ChargeableAsync(long assignmentId);
+    Task<long> InsertRateChargeAsync(long tenantId, long equipmentId, long projectId, long assignmentId, DateOnly from, DateOnly to, decimal amount,
+        string description, long userId);
     Task ReturnAssignmentAsync(long id, DateOnly to, long userId);
     Task<bool> UsageExistsAsync(long equipmentId, long projectId, DateOnly date);
     Task InsertUsageAsync(long tenantId, long equipmentId, long projectId, DateOnly date, UsageInput i, long userId);
@@ -395,6 +409,21 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
         if (input.ResponsibleUserId is { } u && !await repo.InternalUserAsync(me.TenantId, u)) throw ValidationException.For("responsibleUserId", "Người phụ trách không hợp lệ.");
         var from = input.FromDate ?? clock.Today;
         if (from > clock.Today.AddDays(366)) throw ValidationException.For("fromDate", "Ngày điều động quá xa.");
+        if (from > clock.Today)
+        {
+            // BUG-07(E): an assignment starting later is only planned – the equipment stays where it is until the assignment is started
+            await db.InTransactionAsync(async () =>
+            {
+                var locked = (await repo.RowAsync(me.TenantId, me.CompanyId, id, forUpdate: true))!;
+                if (await repo.PlannedAssignmentAsync(id) is { } p)
+                    throw new BusinessRuleException("EQUIPMENT_ALREADY_PLANNED", $"Thiết bị đã có kế hoạch điều động từ {p.FromDate:dd/MM/yyyy} – bắt đầu hoặc hủy kế hoạch đó trước.");
+                if (await repo.LastReturnDateAsync(id) is { } last && from < last)
+                    throw ValidationException.For("fromDate", $"Ngày điều động phải từ {last:dd/MM/yyyy} (lần thu hồi gần nhất).");
+                var aid = await repo.InsertAssignmentAsync(me.TenantId, id, input, from, me.UserId, "PLANNED");
+                await audit.WriteAsync("PLAN_ASSIGN", "eqp.Equipment", id, new { locked.Condition }, new { assignmentId = aid, input.ProjectId, from });
+            });
+            return await LoadAsync(id);
+        }
         await db.InTransactionAsync(async () =>
         {
             var locked = (await repo.RowAsync(me.TenantId, me.CompanyId, id, forUpdate: true))!;
@@ -423,6 +452,7 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
         await db.InTransactionAsync(async () =>
         {
             await repo.RowAsync(me.TenantId, me.CompanyId, id, forUpdate: true);
+            await ChargeThroughAsync(row.EquipmentCode, a.Id, to); // M-20: the days not yet charged, up to the return date
             await repo.ReturnAssignmentAsync(a.Id, to, me.UserId);
             await repo.SetStateAsync(id, condition, row.Status, null, me.UserId);
             if (input.WarehouseId is { } wh)
@@ -433,6 +463,79 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
             await audit.WriteAsync("RETURN", "eqp.Equipment", id, new { row.Condition, a.ProjectId }, new { condition, to });
         });
         return await LoadAsync(id);
+    }
+
+    /// <summary>BUG-07(E): starts the planned assignment once its date has come and the equipment is available (from the later of the planned date
+    /// and the last return).</summary>
+    public async Task<EquipmentDetail> StartPlannedAsync(long id)
+    {
+        await ManageAsync(id);
+        var p = await repo.PlannedAssignmentAsync(id) ?? throw new BusinessRuleException("EQUIPMENT_NOT_PLANNED", "Thiết bị không có kế hoạch điều động.");
+        await ProjectAsync(p.ProjectId, requireOpen: true);
+        if (p.FromDate > clock.Today)
+            throw new BusinessRuleException("ASSIGNMENT_NOT_DUE", $"Kế hoạch điều động bắt đầu từ {p.FromDate:dd/MM/yyyy} – chưa đến ngày.");
+        await db.InTransactionAsync(async () =>
+        {
+            var locked = (await repo.RowAsync(me.TenantId, me.CompanyId, id, forUpdate: true))!;
+            if (locked.Condition != "AVAILABLE") throw new BusinessRuleException("EQUIPMENT_NOT_AVAILABLE", "Thiết bị không ở tình trạng sẵn sàng.");
+            var from = await repo.LastReturnDateAsync(id) is { } last && last > p.FromDate ? last : p.FromDate;
+            if (!await repo.StartAssignmentAsync(p.Id, from, me.UserId)) throw new ConflictException("Kế hoạch điều động vừa thay đổi.", "CONCURRENCY_CONFLICT");
+            await repo.SetStateAsync(id, "IN_USE", locked.Status, p.ProjectId, me.UserId);
+            await repo.SetWarehouseAsync(id, null, me.UserId);
+            await audit.WriteAsync("ASSIGN", "eqp.Equipment", id, new { locked.Condition }, new { assignmentId = p.Id, p.ProjectId, from, planned = p.FromDate });
+        });
+        return await LoadAsync(id);
+    }
+
+    public async Task<EquipmentDetail> CancelPlannedAsync(long id)
+    {
+        await ManageAsync(id);
+        var p = await repo.PlannedAssignmentAsync(id) ?? throw new BusinessRuleException("EQUIPMENT_NOT_PLANNED", "Thiết bị không có kế hoạch điều động.");
+        await authz.EnsureProjectAccessAsync(p.ProjectId, Permissions.Equipment.Manage);
+        await db.InTransactionAsync(async () =>
+        {
+            if (!await repo.DeletePlannedAssignmentAsync(p.Id)) throw new ConflictException("Kế hoạch điều động vừa thay đổi.", "CONCURRENCY_CONFLICT");
+            await audit.WriteAsync("CANCEL_PLAN_ASSIGN", "eqp.Equipment", id, new { assignmentId = p.Id, p.ProjectId, p.FromDate }, null);
+        });
+        return await LoadAsync(id);
+    }
+
+    /// <summary>
+    /// M-20: charges the daily rate of the active assignment for the days not yet charged up to <see cref="ChargeRateInput.ToDate"/> (period close,
+    /// e.g. month end). The return charges the rest. Each day is charged once; an assignment without a rate (or made before V106) charges nothing.
+    /// </summary>
+    public async Task<EquipmentDetail> ChargeRateAsync(long id, ChargeRateInput input)
+    {
+        var row = await ManageAsync(id);
+        var a = await repo.ActiveAssignmentAsync(id) ?? throw new BusinessRuleException("EQUIPMENT_NOT_ASSIGNED", "Thiết bị không đang điều động.");
+        await authz.EnsureProjectAccessAsync(a.ProjectId, Permissions.Equipment.Manage);
+        var to = input.ToDate ?? clock.Today;
+        if (to > clock.Today) throw ValidationException.For("toDate", "Ngày chốt không được ở tương lai.");
+        if (to < a.FromDate) throw ValidationException.For("toDate", "Ngày chốt phải từ ngày điều động.");
+        await db.InTransactionAsync(async () =>
+        {
+            await repo.RowAsync(me.TenantId, me.CompanyId, id, forUpdate: true);
+            await ChargeThroughAsync(row.EquipmentCode, a.Id, to);
+        });
+        return await LoadAsync(id);
+    }
+
+    /// <summary>Days from the day after the last charge (or the assignment start) to <paramref name="to"/> × daily rate → one RENTAL operating cost,
+    /// posted INCURRED on the project (source EQUIPMENT, through the cost gates) on <paramref name="to"/>. Nothing when already charged.</summary>
+    private async Task ChargeThroughAsync(string equipmentCode, long assignmentId, DateOnly to)
+    {
+        var a = await repo.ChargeableAsync(assignmentId);
+        if (a is null || !a.ChargeDailyRate || a.DailyRate <= 0) return;
+        var start = a.ChargedThrough is { } c ? c.AddDays(1) : a.FromDate;
+        if (to < start) return;
+        var days = to.DayNumber - start.DayNumber + 1;
+        var amount = a.DailyRate * days;
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var description = $"Đơn giá ngày {a.DailyRate.ToString("#,0.##", inv)} × {days} ngày ({start:dd/MM/yyyy} – {to:dd/MM/yyyy})";
+        var cid = await repo.InsertRateChargeAsync(me.TenantId, a.EquipmentId, a.ProjectId, a.Id, start, to, amount, description, me.UserId);
+        await ledger.PostAtAsync(me.TenantId, me.CompanyId, to, [new LedgerPosting(a.ProjectId, Ledger.Cost, Ledger.Incurred, null, null, amount,
+            Ledger.SourceEquipment, cid, cid, $"{equipmentCode}: RENTAL – {description}")]);
+        await audit.WriteAsync("CHARGE_RATE", "eqp.OperatingCost", cid, null, new { assignmentId, start, to, days, a.DailyRate, amount });
     }
 
     public async Task<EquipmentDetail> LogUsageAsync(long id, UsageInput input)

@@ -123,6 +123,9 @@ export const equipmentApi = {
   transfer: (id: number, i: { warehouseId: number; transferDate: string | null; note: string | null }) => http.post<EquipmentDetail>(`/api/equipment/${id}/transfer`, i),
   assign: (id: number, i: { projectId: number; fromDate: string | null; dailyRate: number | null; responsibleUserId: number | null }) => http.post<EquipmentDetail>(`/api/equipment/${id}/assign`, i),
   return: (id: number, i: { toDate: string | null; condition: string | null; warehouseId?: number | null }) => http.post<EquipmentDetail>(`/api/equipment/${id}/return`, i),
+  startAssignment: (id: number) => http.post<EquipmentDetail>(`/api/equipment/${id}/start-assignment`),
+  cancelPlanned: (id: number) => http.post<EquipmentDetail>(`/api/equipment/${id}/cancel-planned`),
+  chargeRate: (id: number, toDate: string | null) => http.post<EquipmentDetail>(`/api/equipment/${id}/charge-rate`, { toDate }),
   usage: (id: number, i: { usageDate: string | null; hours: number; fuelLiters: number | null; operatorName: string | null; note: string | null }) => http.post<EquipmentDetail>(`/api/equipment/${id}/usage`, i),
   planMaintenance: (id: number, i: { maintenanceType: string; plannedDate: string | null; vendorPartnerId: number | null; cost: number | null; description: string | null }) =>
     http.post<EquipmentDetail>(`/api/equipment/${id}/maintenance`, i),
