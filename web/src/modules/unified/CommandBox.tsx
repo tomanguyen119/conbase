@@ -54,8 +54,8 @@ export function CommandDialog({ onClose }: { onClose: () => void }) {
   return (
     <Modal open onClose={onClose} size="lg" title="Hỏi Conbase" description="Hỏi về dự án, lợi nhuận, hợp đồng, dòng tiền… Câu trả lời chỉ dùng dữ liệu bạn được xem.">
       <form onSubmit={e => { e.preventDefault(); void run(text); }} className="flex gap-2">
-        <Input ref={input} value={text} onChange={e => setText(e.target.value)} maxLength={500} aria-label="Câu hỏi" placeholder="Ví dụ: Dự án nào có nguy cơ thiếu tiền trong 30 ngày tới?" className="flex-1" />
-        <Button type="submit" loading={busy}>Hỏi</Button>
+        <Input ref={input} value={text} onChange={e => setText(e.target.value)} maxLength={500} aria-label="Câu hỏi" placeholder="Ví dụ: Dự án nào có nguy cơ thiếu tiền trong 30 ngày tới?" className="min-w-0 flex-1" />
+        <Button type="submit" loading={busy} className="shrink-0">Hỏi</Button>
       </form>
       {error && <Alert tone="danger" className="mt-3">{error}</Alert>}
       {!result && !!examples.data?.length && (
