@@ -274,6 +274,15 @@ public static class GlClosingRules
             shares[i] += 1;
             left -= 1;
         }
+        // Weights with fractions of a dong (a 154 balance of …603,5): whole-dong steps may not reach the amount; the rest goes to the room left
+        // under each weight, so the credit lines always add up to the amount (amount ≤ total weights is the caller's check).
+        for (var i = 0; i < weights.Count && left > 0; i++)
+        {
+            var take = Math.Min(left, weights[i] - shares[i]);
+            if (take <= 0) continue;
+            shares[i] += take;
+            left -= take;
+        }
         return shares;
     }
 }

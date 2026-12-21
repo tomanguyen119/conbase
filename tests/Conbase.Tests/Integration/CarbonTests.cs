@@ -317,6 +317,9 @@ public class CarbonTests(ConbaseFactory f)
         var target = await esg.OkAsync(esg.PostAsync<TargetDto>("/api/esg/targets", new { projectId = project.Id, targetYear = DateTime.UtcNow.Year, targetType = "ABSOLUTE", targetValue = 100m }));
         Assert.Equal("ACTIVE", target.Status);
         Assert.Equal(HttpStatusCode.BadRequest, (await esg.PostAsync<TargetDto>("/api/esg/targets", new { projectId = project.Id, targetYear = 2026, targetType = "NET_ZERO", targetValue = 0m })).Status);
+        // an ESG officer scoped to the whole company sets a company-wide target (not only a tenant-wide grant)
+        var companyTarget = await esg.OkAsync(esg.PostAsync<TargetDto>("/api/esg/targets", new { projectId = (long?)null, targetYear = DateTime.UtcNow.Year + 1, targetType = "ABSOLUTE", targetValue = 1000m }));
+        Assert.Null(companyTarget.ProjectId);
         var report = await esg.OkAsync(esg.PostAsync<ReportDto>("/api/esg/reports", new
         {
             title = "Báo cáo phát thải nháp", projectId = project.Id, periodFrom = start.ToString("yyyy-MM-dd"), periodTo = Today,

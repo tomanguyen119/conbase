@@ -189,6 +189,14 @@ public class ItpHoldPointTests(ConbaseFactory f)
         })).Status);
         Assert.Equal(HttpStatusCode.Forbidden, (await outsider.PutAsync<ItpSettingsDto>("/api/quality/itp/settings", new { itpEnforcement = "BLOCK" })).Status);
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsync<ItpSettingsDto>("/api/quality/itp/settings", new { itpEnforcement = "STOP" })).Status);
+        // a QA/QC engineer with the quality right on the whole company keeps company-wide plans
+        var companyQa = await f.LoginAsync((await TestData.CreateUserAsync(f, admin, "qacty", [("SITE_ENGINEER", "COMPANY", null)])).UserName, TestData.Password);
+        var shared = await companyQa.OkAsync(companyQa.PostAsync<ItpPlanDto>("/api/quality/itp/plans", new
+        {
+            projectId = (long?)null, workType = "MONG", planCode = "ITP-" + Guid.NewGuid().ToString("N")[..8], planName = "ITP dùng chung",
+            items = new[] { new { seqNo = 1, stepName = "Kiểm tra", pointType = "HOLD" } },
+        }));
+        Assert.True(shared.CanManage);
         var created = await admin.OkAsync(admin.PostAsync<ItpPlanDto>("/api/quality/itp/plans", body));
         Assert.True(created.CanManage);
         await admin.OkAsync(admin.DeleteAsync<bool>($"/api/quality/itp/plans/{created.Id}?rowVersion={Uri.EscapeDataString(created.RowVersion)}"));

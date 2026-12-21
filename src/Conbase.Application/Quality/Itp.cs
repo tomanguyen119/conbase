@@ -363,7 +363,7 @@ public sealed class ItpService(IItpRepository repo, HoldPointGate gate, IBusines
     private async Task<bool> CanManageAsync(long? projectId)
     {
         if (!await authz.HasPermissionAsync(Permissions.Construction.QualityManage)) return false;
-        if (projectId is null) return (await authz.GetProjectScopeAsync(Permissions.Construction.QualityManage)).All;
+        if (projectId is null) return (await authz.GetProjectScopeAsync(Permissions.Construction.QualityManage)).CoversCompany(me.CompanyId);
         try { await authz.EnsureProjectAccessAsync(projectId.Value, Permissions.Construction.QualityManage); return true; }
         catch (AppException) { return false; }
     }
@@ -372,7 +372,7 @@ public sealed class ItpService(IItpRepository repo, HoldPointGate gate, IBusines
     {
         if (projectId is { } p) { await ProjectAsync(p, Permissions.Construction.QualityManage); return; }
         await authz.EnsurePermissionAsync(Permissions.Construction.QualityManage);
-        if (!(await authz.GetProjectScopeAsync(Permissions.Construction.QualityManage)).All)
+        if (!(await authz.GetProjectScopeAsync(Permissions.Construction.QualityManage)).CoversCompany(me.CompanyId))
             throw new ForbiddenException("ITP dùng chung cả công ty cần quyền quản lý chất lượng trên toàn bộ dự án.");
     }
 

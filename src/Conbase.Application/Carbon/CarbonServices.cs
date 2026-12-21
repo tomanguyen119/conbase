@@ -717,7 +717,7 @@ public sealed partial class CarbonService(ICarbonRepository repo, ICurrentUser m
     {
         await authz.EnsurePermissionAsync(Permissions.Sustainability.ReportManage);
         if (input.ProjectId is { } pid) await authz.EnsureProjectAccessAsync(pid, Permissions.Sustainability.ReportManage);
-        else if (!(await authz.GetProjectScopeAsync(Permissions.Sustainability.ReportManage)).All)
+        else if (!(await authz.GetProjectScopeAsync(Permissions.Sustainability.ReportManage)).CoversCompany(me.CompanyId))
             throw new ForbiddenException("Mục tiêu toàn doanh nghiệp cần phạm vi dữ liệu toàn công ty.");
         if (input.TargetYear is not { } year || year < 2000 || year > 2100) throw ValidationException.For("targetYear", "Năm mục tiêu không hợp lệ.");
         if (input.Scope is { } sc && sc is < 1 or > 3) throw ValidationException.For("scope", "Scope chỉ là 1, 2 hoặc 3.");
@@ -756,7 +756,7 @@ public sealed partial class CarbonService(ICarbonRepository repo, ICurrentUser m
     {
         var ids = await VisibleProjectsAsync();
         if (projectId is { } pid) await authz.EnsureProjectAccessAsync(pid, Permissions.Sustainability.View);
-        var all = (await authz.GetProjectScopeAsync(Permissions.Sustainability.View)).All;
+        var all = (await authz.GetProjectScopeAsync(Permissions.Sustainability.View)).CoversCompany(me.CompanyId);
         return (await repo.ReportsAsync(me.TenantId, me.CompanyId, projectId, includeArchived))
             .Where(r => r.ProjectId is { } p ? ids.Contains(p) : all).ToList();
     }
@@ -766,7 +766,7 @@ public sealed partial class CarbonService(ICarbonRepository repo, ICurrentUser m
         await authz.EnsurePermissionAsync(Permissions.Sustainability.View);
         var r = await repo.ReportAsync(me.TenantId, me.CompanyId, id) ?? throw new NotFoundException("Báo cáo ESG", id);
         if (r.ProjectId is { } pid) await authz.EnsureProjectAccessAsync(pid, Permissions.Sustainability.View);
-        else if (!(await authz.GetProjectScopeAsync(Permissions.Sustainability.View)).All) throw new NotFoundException("Báo cáo ESG", id);
+        else if (!(await authz.GetProjectScopeAsync(Permissions.Sustainability.View)).CoversCompany(me.CompanyId)) throw new NotFoundException("Báo cáo ESG", id);
         return ToReport(r);
     }
 
@@ -787,7 +787,7 @@ public sealed partial class CarbonService(ICarbonRepository repo, ICurrentUser m
         }
         else
         {
-            if (!(await authz.GetProjectScopeAsync(Permissions.Sustainability.ReportManage)).All)
+            if (!(await authz.GetProjectScopeAsync(Permissions.Sustainability.ReportManage)).CoversCompany(me.CompanyId))
                 throw new ForbiddenException("Báo cáo toàn doanh nghiệp cần phạm vi dữ liệu toàn công ty.");
             ids = await VisibleProjectsAsync();
         }
@@ -834,7 +834,7 @@ public sealed partial class CarbonService(ICarbonRepository repo, ICurrentUser m
         await authz.EnsurePermissionAsync(Permissions.Sustainability.ReportManage);
         var r = await repo.ReportAsync(me.TenantId, me.CompanyId, id) ?? throw new NotFoundException("Báo cáo ESG", id);
         if (r.ProjectId is { } pid) await authz.EnsureProjectAccessAsync(pid, Permissions.Sustainability.ReportManage);
-        else if (!(await authz.GetProjectScopeAsync(Permissions.Sustainability.ReportManage)).All) throw new NotFoundException("Báo cáo ESG", id);
+        else if (!(await authz.GetProjectScopeAsync(Permissions.Sustainability.ReportManage)).CoversCompany(me.CompanyId)) throw new NotFoundException("Báo cáo ESG", id);
         if (r.Status != "ARCHIVED")
             await db.InTransactionAsync(async () =>
             {

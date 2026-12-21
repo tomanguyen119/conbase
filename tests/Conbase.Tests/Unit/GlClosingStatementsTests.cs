@@ -117,6 +117,8 @@ public class GlClosingStatementsTests
     [InlineData(10, new[] { 1.0, 1.0 }, new[] { 1.0, 1.0 })] // never more than a weight
     [InlineData(5, new[] { 3.0, 2.0 }, new[] { 3.0, 2.0 })]
     [InlineData(0, new[] { 3.0 }, new[] { 0.0 })]
+    [InlineData(6, new[] { 2.5, 3.5 }, new[] { 2.5, 3.5 })] // balances with fractions of a dong still add up to the amount
+    [InlineData(5, new[] { 2.5, 3.5 }, new[] { 2.0, 3.0 })]
     public void Spread_splits_whole_amounts_by_largest_remainder(int amount, double[] weights, double[] expected) =>
         Assert.Equal(expected.Select(e => (decimal)e), GlClosingRules.Spread(amount, weights.Select(w => (decimal)w).ToList()));
 

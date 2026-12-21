@@ -61,6 +61,8 @@ public sealed record ProjectScope(bool All, IReadOnlyList<long> CompanyIds, IRea
 {
     public static readonly ProjectScope Everything = new(true, [], [], [], false, false);
     public bool IsEmpty => !All && CompanyIds.Count == 0 && BranchIds.Count == 0 && ProjectIds.Count == 0 && !AssignedProjects && !Own;
+    /// <summary>Every project of the company: a tenant-wide grant, or a COMPANY grant on it. What company-level records (no project) need.</summary>
+    public bool CoversCompany(long companyId) => All || CompanyIds.Contains(companyId);
 }
 
 public interface IAuthorizationService

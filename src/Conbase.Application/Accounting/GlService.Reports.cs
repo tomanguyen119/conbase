@@ -105,7 +105,9 @@ public sealed partial class GlService
         var noPlan = new List<string>();
         // Suggestion: the whole work in progress of a project that recognised revenue in the period (WIP), or (E21, RATIO) the revenue of the period × the
         // planned cost ratio – cost of the accepted work; the accountant adjusts it. The work still in progress stays in 154.
-        decimal Suggest(long p)
+        // Whole dong, as a typed cost of sales must be: a work in progress of …603,5 suggests …603.
+        decimal Suggest(long p) => decimal.Floor(SuggestExact(p));
+        decimal SuggestExact(long p)
         {
             var rev = revenue.GetValueOrDefault(p);
             var w = wipByProject.GetValueOrDefault(p);
