@@ -22,7 +22,7 @@ public sealed class PrStockCheckRepository(IDbSession db) : RepositoryBase(db), 
                          FROM pur.PurchaseOrderLine pol JOIN pur.PurchaseOrder po ON po.Id = pol.PoId
                          WHERE pol.MaterialId = m.Id AND po.ProjectId = @projectId AND po.CompanyId = @companyId AND po.IsDeleted = 0
                            AND po.Status IN (N'DRAFT', N'PENDING_APPROVAL', N'APPROVED', N'SENT', N'PARTIALLY_RECEIVED')) oo
-            OUTER APPLY (SELECT SUM(CASE WHEN l.Quantity - r.Reserved > 0 THEN l.Quantity - r.Reserved ELSE 0 END) AS Qty
+            OUTER APPLY (SELECT SUM(CASE WHEN l.Quantity - r.Reserved - l.IssuedQuantity > 0 THEN l.Quantity - r.Reserved - l.IssuedQuantity ELSE 0 END) AS Qty
                          FROM pur.PurchaseRequestLine l JOIN pur.PurchaseRequest pr ON pr.Id = l.PrId
                          CROSS APPLY (SELECT {PurchaseSql.PrLineReserved} AS Reserved) r
                          WHERE l.MaterialId = m.Id AND pr.ProjectId = @projectId AND pr.CompanyId = @companyId AND pr.IsDeleted = 0

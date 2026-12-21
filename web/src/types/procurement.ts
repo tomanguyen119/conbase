@@ -5,19 +5,34 @@ export interface LinkedDocument { id: number; no: string; title: string; status:
 export interface PrListItem {
   id: number; prNo: string; projectId: number; projectCode: string; projectName: string; requestDate: string; requiredDate: string | null;
   requestedByName: string; estimatedAmount: number; lines: number; status: string;
+  /** W2-04: PURCHASE (đề nghị mua) / STOCK_ISSUE (đề nghị cấp vật tư từ kho). */
+  requestType?: string;
 }
 export interface PrLineDto {
   id: number; lineNo: number; materialId: number; materialCode: string; materialName: string; description: string | null; uomId: number; uomCode: string;
   quantity: number; estimatedUnitPrice: number; estimatedAmount: number; boqItemId: number | null; boqItemNo: string | null; costCodeId: number | null;
   costCode: string | null; requiredDate: string | null; orderedQuantity: number; reservedQuantity: number; remainingQuantity: number;
+  /** W2-04 (stock-issue requests): issued from the supply warehouse / still reserved there. */
+  issuedQuantity?: number; stockReservedQuantity?: number;
+}
+/** W2-04: BOQ norm (est.BoqItemResource × item quantity, same base unit) exceeded by issued + requested – a warning only. */
+export interface PrNormWarning {
+  lineNo: number; materialCode: string; materialName: string; uomCode: string; boqItemNo: string; normQuantity: number; issuedQuantity: number;
+  requestedQuantity: number; totalQuantity: number; excessQuantity: number;
 }
 export interface PrDetail {
   id: number; prNo: string; projectId: number; projectCode: string; projectName: string; requestDate: string; requiredDate: string | null; requestedBy: number;
   requestedByName: string; purpose: string | null; estimatedAmount: number; workflowInstanceId: number | null; status: string; rowVersion: string; createdAt: string;
   lines: PrLineDto[]; rfqs: LinkedDocument[]; purchaseOrders: LinkedDocument[];
+  /** W2-04 */
+  requestType?: string; supplyWarehouseId?: number | null; supplyWarehouseCode?: string | null; supplyWarehouseName?: string | null;
+  wbsItemId?: number | null; wbsCode?: string | null; stockIssues?: LinkedDocument[]; normWarnings?: PrNormWarning[];
 }
 export interface PrLineInput { materialId: number; description: string | null; quantity: number; estimatedUnitPrice: number | null; boqItemId: number | null; costCodeId: number | null; requiredDate: string | null }
-export interface PrInput { projectId: number; requestDate: string | null; requiredDate: string | null; purpose: string | null; lines: PrLineInput[]; rowVersion?: string | null }
+export interface PrInput {
+  projectId: number; requestDate: string | null; requiredDate: string | null; purpose: string | null; lines: PrLineInput[]; rowVersion?: string | null;
+  requestType?: string | null; supplyWarehouseId?: number | null; wbsItemId?: number | null;
+}
 
 export interface PoListItem {
   id: number; poNo: string; projectId: number; projectCode: string; projectName: string; supplierPartnerId: number; supplierName: string; orderDate: string;

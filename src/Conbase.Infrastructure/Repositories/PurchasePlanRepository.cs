@@ -111,7 +111,7 @@ public sealed class PurchasePlanRepository(IDbSession db) : RepositoryBase(db), 
             LEFT JOIN mat.Category cat ON cat.Id = m.CategoryId
             LEFT JOIN pur.BuyerRule br ON br.CompanyId = r.CompanyId AND br.CategoryId = m.CategoryId LEFT JOIN core.AppUser bu ON bu.Id = br.BuyerUserId
             WHERE r.TenantId = @tenantId AND r.CompanyId = @companyId AND r.ProjectId = @projectId AND r.IsDeleted = 0
-              AND r.Status IN (N'APPROVED', N'PARTIALLY_ORDERED') AND l.Quantity - {PurchaseSql.PrLineReserved} > 0 AND NOT {PlannedElsewhere}
+              AND r.Status IN (N'APPROVED', N'PARTIALLY_ORDERED') AND r.RequestType = N'PURCHASE' AND l.Quantity - {PurchaseSql.PrLineReserved} > 0 AND NOT {PlannedElsewhere}
             ORDER BY COALESCE(l.RequiredDate, r.RequiredDate), r.PrNo, l.[LineNo]
             """, new { tenantId, companyId, projectId, excludePlanId, excludePoId = (long?)null })).ToList();
 
@@ -120,7 +120,7 @@ public sealed class PurchasePlanRepository(IDbSession db) : RepositoryBase(db), 
             SELECT l.Id, l.PrId, r.PrNo, r.ProjectId, r.Status AS PrStatus, l.MaterialId, l.UomId, l.Quantity, {PurchaseSql.PrLineReserved} AS Reserved, l.BoqItemId,
                    CAST(CASE WHEN {PlannedElsewhere} THEN 1 ELSE 0 END AS bit) AS PlannedElsewhere
             FROM pur.PurchaseRequestLine l JOIN pur.PurchaseRequest r ON r.Id = l.PrId
-            WHERE l.TenantId = @tenantId AND r.CompanyId = @companyId AND l.Id = @prLineId AND r.IsDeleted = 0
+            WHERE l.TenantId = @tenantId AND r.CompanyId = @companyId AND l.Id = @prLineId AND r.IsDeleted = 0 AND r.RequestType = N'PURCHASE'
             """, new { tenantId, companyId, prLineId, excludePlanId, excludePoId = (long?)null });
 
     public async Task<bool> InternalUserAsync(long tenantId, long userId) =>

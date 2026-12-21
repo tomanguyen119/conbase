@@ -256,7 +256,7 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
 
     private const string DocHeadSelect = """
         SELECT d.Id, d.TenantId, d.CompanyId, d.DocNo, d.DocType, d.WarehouseId, d.CounterWarehouseId, d.ProjectId, d.PoId, d.PartnerId, d.WbsItemId,
-               d.StockCountId, d.DocDate, d.Reason, d.Status
+               d.StockCountId, d.DocDate, d.Reason, d.Status, d.PurchaseRequestId
         FROM inv.StockDocument d
         """;
 
@@ -270,7 +270,7 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
         long? WarehouseProjectId, long? CounterWarehouseId, string? CounterWarehouseName, long? TransferPairId, string? TransferPairNo, long? ProjectId,
         string? ProjectCode, string? ProjectName, long? PoId, string? PoNo, long? PartnerId, string? PartnerName, long? WbsItemId, string? WbsCode,
         long? StockCountId, string? CountNo, string? Reason, DateTime? PostedAt, string? PostedByName, string Status, string RowVersion, DateTime CreatedAt,
-        string? CreatedByName);
+        string? CreatedByName, long? PurchaseRequestId, string? PrNo);
 
     public async Task<StockDocDetail?> DocAsync(long tenantId, long id)
     {
@@ -278,8 +278,9 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
             SELECT d.Id, d.DocNo, d.DocType, d.DocDate, d.WarehouseId, w.WarehouseCode, w.WarehouseName, w.ProjectId AS WarehouseProjectId, d.CounterWarehouseId,
                    cw.WarehouseName AS CounterWarehouseName, d.TransferPairId, tp.DocNo AS TransferPairNo, d.ProjectId, p.ProjectCode, p.ProjectName, d.PoId,
                    po.PoNo, d.PartnerId, pa.PartnerName, d.WbsItemId, wi.WbsCode, d.StockCountId, sc.CountNo, d.Reason, d.PostedAt, pu.FullName AS PostedByName,
-                   d.Status, {RowVersionB64("d.RowVersion")} AS RowVersion, d.CreatedAt, cu.FullName AS CreatedByName
+                   d.Status, {RowVersionB64("d.RowVersion")} AS RowVersion, d.CreatedAt, cu.FullName AS CreatedByName, d.PurchaseRequestId, prq.PrNo
             FROM inv.StockDocument d JOIN inv.Warehouse w ON w.Id = d.WarehouseId LEFT JOIN inv.Warehouse cw ON cw.Id = d.CounterWarehouseId
+            LEFT JOIN pur.PurchaseRequest prq ON prq.Id = d.PurchaseRequestId
             LEFT JOIN inv.StockDocument tp ON tp.Id = d.TransferPairId LEFT JOIN prj.Project p ON p.Id = d.ProjectId
             LEFT JOIN pur.PurchaseOrder po ON po.Id = d.PoId LEFT JOIN core.Partner pa ON pa.Id = d.PartnerId LEFT JOIN prj.WbsItem wi ON wi.Id = d.WbsItemId
             LEFT JOIN inv.StockCount sc ON sc.Id = d.StockCountId LEFT JOIN core.AppUser pu ON pu.Id = d.PostedBy LEFT JOIN core.AppUser cu ON cu.Id = d.CreatedBy
@@ -289,7 +290,7 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
                    lo.ExpiryDate AS LotExpiryDate, l.PoLineId, l.BoqItemId, bi.ItemNo AS BoqItemNo, l.CostCodeId, cc.CostCode, l.QcStatus, l.Note,
                    eu.UomCode AS EntryUomCode, l.EntryQuantity, l.ConversionFactor,
                    STUFF((SELECT CHAR(10) + CAST(ls.SerialNo AS nvarchar(max)) FROM inv.StockDocumentLineSerial ls WHERE ls.DocumentLineId = l.Id ORDER BY ls.Id
-                          FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 1, N'') AS SerialText
+                          FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 1, N'') AS SerialText, l.PrLineId
             FROM inv.StockDocumentLine l JOIN mat.Material m ON m.Id = l.MaterialId JOIN mat.Uom u ON u.Id = l.UomId LEFT JOIN inv.Lot lo ON lo.Id = l.LotId
             LEFT JOIN mat.Uom eu ON eu.Id = l.EntryUomId
             LEFT JOIN est.BoqItem bi ON bi.Id = l.BoqItemId LEFT JOIN est.CostCode cc ON cc.Id = l.CostCodeId
@@ -303,6 +304,7 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
             r.WbsItemId, r.WbsCode, r.StockCountId, r.CountNo, r.Reason, r.PostedAt, r.PostedByName, r.Status, r.RowVersion, r.CreatedAt, r.CreatedByName,
             lines.Sum(l => Math.Abs(l.Amount)), lines)
         {
+            PurchaseRequestId = r.PurchaseRequestId, PrNo = r.PrNo,
             IncreaseAmount = lines.Where(l => l.Amount > 0).Sum(l => l.Amount),
             DecreaseAmount = -lines.Where(l => l.Amount < 0).Sum(l => l.Amount),
             NetAmount = lines.Sum(l => l.Amount),
@@ -310,14 +312,15 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
     }
 
     public Task<long> InsertDocAsync(long tenantId, long companyId, string docNo, string docType, long warehouseId, long? counterWarehouseId, long? projectId,
-        long? poId, long? partnerId, long? wbsItemId, long? stockCountId, DateOnly docDate, string? reason, long userId) =>
+        long? poId, long? partnerId, long? wbsItemId, long? stockCountId, DateOnly docDate, string? reason, long userId, long? purchaseRequestId = null) =>
         ScalarAsync<long>("""
             INSERT inv.StockDocument(TenantId, CompanyId, DocNo, DocType, WarehouseId, CounterWarehouseId, ProjectId, PoId, PartnerId, WbsItemId, StockCountId,
-                DocDate, Reason, Status, CreatedBy)
+                DocDate, Reason, Status, CreatedBy, PurchaseRequestId)
             OUTPUT inserted.Id
             VALUES (@tenantId, @companyId, @docNo, @docType, @warehouseId, @counterWarehouseId, @projectId, @poId, @partnerId, @wbsItemId, @stockCountId,
-                @docDate, @reason, N'DRAFT', @userId)
-            """, new { tenantId, companyId, docNo, docType, warehouseId, counterWarehouseId, projectId, poId, partnerId, wbsItemId, stockCountId, docDate, reason, userId });
+                @docDate, @reason, N'DRAFT', @userId, @purchaseRequestId)
+            """, new { tenantId, companyId, docNo, docType, warehouseId, counterWarehouseId, projectId, poId, partnerId, wbsItemId, stockCountId, docDate, reason, userId,
+                purchaseRequestId });
 
     public async Task<bool> UpdateDocAsync(long id, long? counterWarehouseId, long? projectId, long? wbsItemId, DateOnly docDate, string? reason, byte[] rowVersion,
         long userId) =>
@@ -335,12 +338,12 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
         {
             var lineId = await ScalarAsync<long>("""
                 INSERT inv.StockDocumentLine(TenantId, DocumentId, [LineNo], MaterialId, LotId, UomId, Quantity, BaseQuantity, UnitCost, PoLineId, BoqItemId,
-                    CostCodeId, QcStatus, Note, EntryUomId, EntryQuantity, ConversionFactor, CreatedBy)
+                    CostCodeId, QcStatus, Note, EntryUomId, EntryQuantity, ConversionFactor, CreatedBy, PrLineId)
                 OUTPUT inserted.Id
                 VALUES (@tenantId, @docId, @lineNo, @MaterialId, @LotId, @UomId, @Quantity, @Quantity, @UnitCost, @PoLineId, @BoqItemId, @CostCodeId,
-                    @QcStatus, @Note, @EntryUomId, @EntryQuantity, @ConversionFactor, @userId)
+                    @QcStatus, @Note, @EntryUomId, @EntryQuantity, @ConversionFactor, @userId, @PrLineId)
                 """, new { tenantId, docId, lineNo = ++n, l.MaterialId, l.LotId, l.UomId, l.Quantity, l.UnitCost, l.PoLineId, l.BoqItemId, l.CostCodeId,
-                l.QcStatus, l.Note, l.EntryUomId, l.EntryQuantity, l.ConversionFactor, userId });
+                l.QcStatus, l.Note, l.EntryUomId, l.EntryQuantity, l.ConversionFactor, userId, l.PrLineId });
             foreach (var sn in l.SerialNos ?? [])
                 await ExecAsync("INSERT inv.StockDocumentLineSerial(TenantId, DocumentLineId, SerialNo) VALUES (@tenantId, @lineId, @sn)", new { tenantId, lineId, sn });
         }
@@ -425,7 +428,7 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
             SELECT l.Id, l.[LineNo], l.MaterialId, l.LotId, l.UomId, l.Quantity, l.UnitCost, l.PoLineId, l.BoqItemId, l.CostCodeId, l.Note, l.EntryUomId,
                    l.EntryQuantity, l.ConversionFactor,
                    STUFF((SELECT CHAR(10) + CAST(ls.SerialNo AS nvarchar(max)) FROM inv.StockDocumentLineSerial ls WHERE ls.DocumentLineId = l.Id ORDER BY ls.Id
-                          FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 1, N'') AS SerialText
+                          FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 1, N'') AS SerialText, l.PrLineId
             FROM inv.StockDocumentLine l WHERE l.DocumentId = @docId ORDER BY l.[LineNo]
             """, new { docId })).ToList();
 
@@ -528,6 +531,26 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
             WHERE d.TenantId = @tenantId AND d.ProjectId = @projectId AND d.DocType IN (N'ISSUE', N'RETURN_FROM_SITE') AND d.Status = N'POSTED' AND d.IsDeleted = 0
               AND s.MaterialId = @materialId AND (@wbsItemId IS NULL OR d.WbsItemId = @wbsItemId)
             """, new { tenantId, projectId, materialId, wbsItemId }))!;
+
+    // W2-04: reservations for stock-issue requests sit on the lot-less row of (warehouse, material); callers hold the warehouse lock
+
+    public async Task<MaterialStock> MaterialStockAsync(long warehouseId, long materialId) =>
+        (await FirstAsync<MaterialStock>("""
+            SELECT ISNULL(SUM(b.Quantity), 0) AS Quantity, ISNULL(SUM(b.QcHoldQuantity), 0) AS QcHoldQuantity, ISNULL(SUM(b.ReservedQuantity), 0) AS ReservedQuantity
+            FROM inv.StockBalance b WHERE b.WarehouseId = @warehouseId AND b.MaterialId = @materialId
+            """, new { warehouseId, materialId }))!;
+
+    public Task AddReservedAsync(long tenantId, long warehouseId, long materialId, decimal delta, long userId) =>
+        ExecAsync("""
+            UPDATE inv.StockBalance SET ReservedQuantity = ReservedQuantity + @delta, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+            WHERE WarehouseId = @warehouseId AND MaterialId = @materialId AND LotId IS NULL;
+            IF @@ROWCOUNT = 0
+                INSERT inv.StockBalance(TenantId, WarehouseId, MaterialId, LotId, Quantity, ReservedQuantity, AvgUnitCost, TotalValue, CreatedBy)
+                VALUES (@tenantId, @warehouseId, @materialId, NULL, 0, @delta, 0, 0, @userId);
+            """, new { tenantId, warehouseId, materialId, delta, userId });
+
+    public Task<decimal> WarehouseReservedAsync(long warehouseId) =>
+        ScalarAsync<decimal>("SELECT ISNULL(SUM(ReservedQuantity), 0) FROM inv.StockBalance WHERE WarehouseId = @warehouseId", new { warehouseId });
 
     public Task InsertMovementAsync(StockMovement m) =>
         ExecAsync("""
@@ -680,7 +703,9 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
             SELECT b.WarehouseId, w.WarehouseCode, w.WarehouseName, b.MaterialId, m.MaterialCode, m.MaterialName, u.UomCode, b.LotId, lo.LotNo,
                    lo.ExpiryDate AS LotExpiryDate, b.Quantity, b.AvgUnitCost, b.TotalValue, ml.MinQuantity,
                    CAST(CASE WHEN ml.MinQuantity IS NOT NULL AND (SELECT SUM(b2.Quantity) FROM inv.StockBalance b2 WHERE b2.WarehouseId = b.WarehouseId
-                        AND b2.MaterialId = b.MaterialId) < ml.MinQuantity THEN 1 ELSE 0 END AS bit) AS BelowMin, b.LastMovementAt, b.QcHoldQuantity
+                        AND b2.MaterialId = b.MaterialId) < ml.MinQuantity THEN 1 ELSE 0 END AS bit) AS BelowMin, b.LastMovementAt, b.QcHoldQuantity,
+                   ISNULL((SELECT SUM(b3.ReservedQuantity) FROM inv.StockBalance b3 WHERE b3.WarehouseId = b.WarehouseId AND b3.MaterialId = b.MaterialId), 0)
+                       AS ReservedQuantity
             {from} WHERE {where} ORDER BY {order}, b.Id OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
             """, p);
         return new PagedResult<BalanceItem>(items.ToList(), q.Page, q.PageSize, total);

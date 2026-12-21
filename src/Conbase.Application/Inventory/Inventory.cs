@@ -80,7 +80,9 @@ public sealed record StockDocListItem(long Id, string DocNo, string DocType, Dat
 public sealed record StockLineDto(long Id, int LineNo, long MaterialId, string MaterialCode, string MaterialName, string UomCode, decimal Quantity,
     decimal UnitCost, decimal Amount, long? LotId, string? LotNo, DateOnly? LotExpiryDate, long? PoLineId, long? BoqItemId, string? BoqItemNo,
     long? CostCodeId, string? CostCode, string QcStatus, string? Note, string? EntryUomCode = null, decimal? EntryQuantity = null,
-    decimal? ConversionFactor = null, [property: System.Text.Json.Serialization.JsonIgnore] string? SerialText = null)
+    decimal? ConversionFactor = null, [property: System.Text.Json.Serialization.JsonIgnore] string? SerialText = null,
+    /// <summary>W2-04: the stock-issue request line this issue line delivers.</summary>
+    long? PrLineId = null)
 {
     /// <summary>V071: the serial numbers of the line (serial-managed materials).</summary>
     public IReadOnlyList<string>? SerialNos { get; init; } = StockSerials.Split(SerialText);
@@ -95,11 +97,18 @@ public sealed record StockDocDetail(long Id, string DocNo, string DocType, DateO
     public decimal IncreaseAmount { get; init; }
     public decimal DecreaseAmount { get; init; }
     public decimal NetAmount { get; init; }
+    /// <summary>W2-04: the stock-issue request the document issues against.</summary>
+    public long? PurchaseRequestId { get; init; }
+    public string? PrNo { get; init; }
 }
 public sealed record StockLineInput(long MaterialId, decimal Quantity, decimal? UnitCost, long? LotId, string? LotNo, DateOnly? LotExpiryDate,
-    long? PoLineId, long? BoqItemId, long? CostCodeId, string? Note, IReadOnlyList<string>? SerialNos = null);
+    long? PoLineId, long? BoqItemId, long? CostCodeId, string? Note, IReadOnlyList<string>? SerialNos = null, long? PrLineId = null);
+/// <summary>PurchaseRequestId (W2-04): an issue against an approved stock-issue request – every line names a request line (PrLineId).</summary>
 public sealed record StockDocInput(string DocType, long WarehouseId, long? CounterWarehouseId, long? ProjectId, long? PoId, long? WbsItemId,
-    DateOnly? DocDate, string? Reason, IReadOnlyList<StockLineInput> Lines, string? RowVersion = null);
+    DateOnly? DocDate, string? Reason, IReadOnlyList<StockLineInput> Lines, string? RowVersion = null, long? PurchaseRequestId = null);
+/// <summary>W2-04: draft issue from a stock-issue request. Lines omitted = everything still to issue (base unit).</summary>
+public sealed record IssueFromRequestLineInput(long PrLineId, decimal Quantity, long? LotId = null, IReadOnlyList<string>? SerialNos = null, string? Note = null);
+public sealed record IssueFromRequestInput(DateOnly? DocDate, string? Reason = null, IReadOnlyList<IssueFromRequestLineInput>? Lines = null);
 /// <summary>DeliveryId: receive one scheduled delivery of the order (its planned quantities); without it, everything still open.</summary>
 public sealed record ReceiptFromPoInput(long WarehouseId, DateOnly? DocDate, long? DeliveryId = null);
 
@@ -122,7 +131,9 @@ public sealed record BalanceItem(long WarehouseId, string WarehouseCode, string 
     string UomCode, long? LotId, string? LotNo, DateOnly? LotExpiryDate, decimal Quantity, decimal AvgUnitCost, decimal TotalValue, decimal? MinQuantity,
     bool BelowMin, DateTime? LastMovementAt,
     /// <summary>V105: part of the quantity held because its incoming inspection FAILED (Q3) – not issuable, only quarantined / returned / written off.</summary>
-    decimal QcHoldQuantity = 0);
+    decimal QcHoldQuantity = 0,
+    /// <summary>W2-04: quantity of the material (all lots) reserved at the warehouse for approved stock-issue requests.</summary>
+    decimal ReservedQuantity = 0);
 public sealed record StockCardRow(DateOnly MovementDate, long DocumentId, string DocNo, string DocType, string? LotNo, decimal QtyIn, decimal QtyOut,
     decimal UnitCost, decimal ValueIn, decimal ValueOut, decimal BalanceQty, decimal BalanceValue);
 public sealed record StockCard(long WarehouseId, string WarehouseName, long MaterialId, string MaterialCode, string MaterialName, string UomCode,
@@ -141,14 +152,15 @@ public sealed record WarehouseRow(long Id, long CompanyId, string WarehouseCode,
     bool IsCounting);
 public sealed record MaterialRef(long Id, string MaterialCode, string MaterialName, long BaseUomId, string Status, bool TrackSerial = false);
 public sealed record StockDocHead(long Id, long TenantId, long CompanyId, string DocNo, string DocType, long WarehouseId, long? CounterWarehouseId,
-    long? ProjectId, long? PoId, long? PartnerId, long? WbsItemId, long? StockCountId, DateOnly DocDate, string? Reason, string Status);
+    long? ProjectId, long? PoId, long? PartnerId, long? WbsItemId, long? StockCountId, DateOnly DocDate, string? Reason, string Status,
+    long? PurchaseRequestId = null);
 /// <summary>Quantity is in the material's base unit; EntryQuantity / EntryUomId: the order's unit the line was entered in (V070), null = base unit.</summary>
 public sealed record StockLineRow(long Id, int LineNo, long MaterialId, long? LotId, long UomId, decimal Quantity, decimal UnitCost, long? PoLineId,
     long? BoqItemId, long? CostCodeId, string? Note, long? EntryUomId = null, decimal? EntryQuantity = null, decimal? ConversionFactor = null,
-    string? SerialText = null);
+    string? SerialText = null, long? PrLineId = null);
 public sealed record CleanStockLine(long MaterialId, long UomId, decimal Quantity, decimal UnitCost, long? LotId, long? PoLineId, long? BoqItemId,
     long? CostCodeId, string QcStatus, string? Note, long? EntryUomId = null, decimal? EntryQuantity = null, decimal? ConversionFactor = null,
-    IReadOnlyList<string>? SerialNos = null);
+    IReadOnlyList<string>? SerialNos = null, long? PrLineId = null);
 
 /// <summary>Serial numbers travel as one text column (newline-separated) between the database and the line rows.</summary>
 public static class StockSerials
@@ -162,6 +174,11 @@ public sealed record PoRef(long Id, string PoNo, long ProjectId, long SupplierPa
 public sealed record PoLineRef(long Id, int LineNo, long MaterialId, long UomId, decimal Quantity, decimal UnitPrice, decimal ReceivedQuantity,
     decimal ReturnedQuantity, long? BoqItemId, long? CostCodeId, string? Description, decimal? BaseFactor = null);
 public sealed record BalanceRow(long Id, decimal Quantity, decimal AvgUnitCost, decimal TotalValue, decimal QcHoldQuantity = 0);
+/// <summary>W2-04: a material at a warehouse, all lots: on hand, held for failed QC, reserved for stock-issue requests. Free = what anyone may take.</summary>
+public sealed record MaterialStock(decimal Quantity, decimal QcHoldQuantity, decimal ReservedQuantity)
+{
+    public decimal Free => Quantity - QcHoldQuantity - ReservedQuantity;
+}
 /// <summary>Q6: net quantity and value of a material issued to a project (issues − returns from site, posted).</summary>
 public sealed record IssuedCost(decimal Quantity, decimal Value);
 
@@ -207,7 +224,7 @@ public interface IInventoryRepository
     Task<StockDocHead?> DocHeadAsync(long tenantId, long companyId, long id, bool forUpdate = false);
     Task<StockDocDetail?> DocAsync(long tenantId, long id);
     Task<long> InsertDocAsync(long tenantId, long companyId, string docNo, string docType, long warehouseId, long? counterWarehouseId, long? projectId,
-        long? poId, long? partnerId, long? wbsItemId, long? stockCountId, DateOnly docDate, string? reason, long userId);
+        long? poId, long? partnerId, long? wbsItemId, long? stockCountId, DateOnly docDate, string? reason, long userId, long? purchaseRequestId = null);
     Task<bool> UpdateDocAsync(long id, long? counterWarehouseId, long? projectId, long? wbsItemId, DateOnly docDate, string? reason, byte[] rowVersion, long userId);
     Task ReplaceLinesAsync(long tenantId, long docId, IReadOnlyList<CleanStockLine> lines, long userId);
     Task<IReadOnlyList<StockLineRow>> DocLinesAsync(long docId);
@@ -241,6 +258,10 @@ public interface IInventoryRepository
     /// <summary>Q6: what the project was issued of the material (net of returns), optionally for one WBS item.</summary>
     Task<IssuedCost> ProjectIssuedAsync(long tenantId, long projectId, long materialId, long? wbsItemId);
     Task InsertMovementAsync(StockMovement m);
+    // W2-04: reservations for stock-issue requests (kept on the lot-less balance row of the warehouse / material)
+    Task<MaterialStock> MaterialStockAsync(long warehouseId, long materialId);
+    Task AddReservedAsync(long tenantId, long warehouseId, long materialId, decimal delta, long userId);
+    Task<decimal> WarehouseReservedAsync(long warehouseId);
     // counts
     Task<PagedResult<StockCountListItem>> ListCountsAsync(long tenantId, long companyId, StockCountQuery q, ProjectScope scope, long userId);
     Task<CountHead?> CountHeadAsync(long tenantId, long companyId, long id, bool forUpdate = false);
@@ -273,7 +294,7 @@ public interface IInventoryRepository
 /// </summary>
 public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit,
     INumberingService numbering, LedgerPoster ledger, IAdminRepository admin, IClock clock, Purchasing.IDeliveryRepository deliveries,
-    Accounting.IExchangeRates rates, Materials.UomConverter converter)
+    Accounting.IExchangeRates rates, Materials.UomConverter converter, IPurchaseRequestRepository requests)
 {
     // ---- warehouses ----------------------------------------------------------------------------------------------------
 
@@ -334,6 +355,8 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
             var (qty, drafts) = await repo.WarehouseOpenItemsAsync(id);
             if (qty > 0) throw new BusinessRuleException("WAREHOUSE_NOT_EMPTY", "Kho còn tồn – chuyển hoặc xuất hết trước khi đóng.");
             if (drafts > 0) throw new BusinessRuleException("WAREHOUSE_HAS_DRAFTS", "Kho còn chứng từ nháp – ghi sổ hoặc hủy trước khi đóng.");
+            if (await repo.WarehouseReservedAsync(id) > 0)
+                throw new BusinessRuleException("WAREHOUSE_RESERVED", "Kho còn tồn giữ chỗ cho đề nghị cấp vật tư – đóng hoặc hủy các đề nghị đó trước.");
             if (w.IsCounting) throw new BusinessRuleException("WAREHOUSE_COUNTING", "Kho đang kiểm kê.");
             await repo.SetWarehouseStatusAsync(id, "ACTIVE", "CLOSED", me.UserId);
             await audit.WriteAsync("CLOSE", "inv.Warehouse", id, new { w.Status }, new { Status = "CLOSED" });
@@ -431,12 +454,37 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
             var v = await ValidateDocAsync(input, null);
             var no = await numbering.NextAsync("STOCK_" + (input.DocType == StockDocType.TransferOut ? "TRANSFER" : input.DocType), StockDocType.Prefix(input.DocType));
             var newId = await repo.InsertDocAsync(me.TenantId, me.CompanyId, no, input.DocType, input.WarehouseId, v.CounterWarehouseId, v.ProjectId, v.PoId,
-                v.PartnerId, input.WbsItemId, null, v.DocDate, v.Reason, me.UserId);
+                v.PartnerId, v.WbsItemId, null, v.DocDate, v.Reason, me.UserId, v.PurchaseRequestId);
             await repo.ReplaceLinesAsync(me.TenantId, newId, v.Lines, me.UserId);
             await audit.WriteAsync("CREATE", "inv.StockDocument", newId, null, new { no, input.DocType, v });
             return newId;
         });
         return (await repo.DocAsync(me.TenantId, id))!;
+    }
+
+    /// <summary>
+    /// W2-04: draft issue against an approved stock-issue request – from its supply warehouse, to its project and WBS item, each line naming its request
+    /// line (BOQ item and cost code inherited). Without lines: everything still to issue.
+    /// </summary>
+    public async Task<StockDocDetail> CreateIssueFromRequestAsync(long prId, IssueFromRequestInput input)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Inventory.StockPost);
+        var pr = await requests.GetHeadAsync(me.TenantId, me.CompanyId, prId) ?? throw new NotFoundException("Đề nghị cấp vật tư", prId);
+        await authz.EnsureProjectAccessAsync(pr.ProjectId, Permissions.Inventory.StockPost);
+        if (!pr.IsStockIssue) throw new BusinessRuleException("PR_NOT_STOCK_ISSUE", $"{pr.PrNo} là đề nghị mua – không xuất kho theo đề nghị này.");
+        if (pr.Status != PrStatus.Approved) throw new BusinessRuleException("PR_NOT_APPROVED", $"Đề nghị {pr.PrNo} chưa được duyệt hoặc đã đóng.");
+        var prLines = (await requests.IssueLinesAsync(prId)).ToDictionary(l => l.Id);
+        var given = input.Lines ?? [];
+        for (var n = 0; n < given.Count; n++)
+            if (!prLines.ContainsKey(given[n].PrLineId)) throw ValidationException.For($"lines[{n}].prLineId", $"Dòng phải thuộc đề nghị {pr.PrNo}.");
+        var picked = given.Count > 0
+            ? given.Select(g => new StockLineInput(prLines[g.PrLineId].MaterialId, g.Quantity, null, g.LotId, null, null, null, null, null,
+                g.Note, g.SerialNos, g.PrLineId)).ToList()
+            : prLines.Values.Where(l => l.Remaining > 0).OrderBy(l => l.LineNo)
+                .Select(l => new StockLineInput(l.MaterialId, l.Remaining, null, null, null, null, null, null, null, null, null, l.Id)).ToList();
+        if (picked.Count == 0) throw new BusinessRuleException("PR_FULLY_ISSUED", $"Đề nghị {pr.PrNo} đã được cấp đủ.");
+        return await CreateDocAsync(new StockDocInput(StockDocType.Issue, pr.SupplyWarehouseId!.Value, null, pr.ProjectId, null, pr.WbsItemId, input.DocDate,
+            input.Reason ?? $"Xuất kho theo đề nghị cấp vật tư {pr.PrNo}", picked, null, prId));
     }
 
     /// <summary>Draft goods receipt with the remaining (ordered − net received) quantity of every line of an approved purchase order.</summary>
@@ -478,13 +526,13 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
     {
         var head = await DocAccessAsync(id, Permissions.Inventory.StockPost);
         if (head.Status != StockDocStatus.Draft) throw new BusinessRuleException("INVALID_STATUS", "Chỉ sửa chứng từ kho ở trạng thái Nháp.");
-        if (input.DocType != head.DocType || input.WarehouseId != head.WarehouseId || input.PoId != head.PoId)
-            throw ValidationException.For("docType", "Không đổi loại chứng từ, kho hoặc đơn mua hàng của chứng từ.");
+        if (input.DocType != head.DocType || input.WarehouseId != head.WarehouseId || input.PoId != head.PoId || input.PurchaseRequestId != head.PurchaseRequestId)
+            throw ValidationException.For("docType", "Không đổi loại chứng từ, kho, đơn mua hàng hoặc đề nghị cấp vật tư của chứng từ.");
         var rv = Partners.PartnerService.ParseRowVersion(input.RowVersion);
         await db.InTransactionAsync(async () =>
         {
             var v = await ValidateDocAsync(input, head);
-            if (!await repo.UpdateDocAsync(id, v.CounterWarehouseId, v.ProjectId, input.WbsItemId, v.DocDate, v.Reason, rv, me.UserId))
+            if (!await repo.UpdateDocAsync(id, v.CounterWarehouseId, v.ProjectId, v.WbsItemId, v.DocDate, v.Reason, rv, me.UserId))
                 throw new ConflictException("Chứng từ đã được người khác cập nhật. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
             await repo.ReplaceLinesAsync(me.TenantId, id, v.Lines, me.UserId);
             await audit.WriteAsync("UPDATE", "inv.StockDocument", id, null, v);
@@ -519,8 +567,11 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
             if (locked.DocDate > clock.Today) throw ValidationException.For("docDate", "Không ghi sổ chứng từ có ngày trong tương lai.");
             if (await admin.IsDateInClosedPeriodAsync(me.TenantId, me.CompanyId, locked.DocDate))
                 throw new BusinessRuleException("PERIOD_CLOSED", $"Ngày {locked.DocDate:dd/MM/yyyy} thuộc kỳ kế toán đã khóa sổ.");
-            // CX-02: the warehouse is locked before re-validating, so stock-dependent checks (serial-free units) see what the posting will change
-            await repo.WarehouseAsync(me.TenantId, me.CompanyId, locked.WarehouseId, forUpdate: true);
+            // CX-02: the warehouse is locked before re-validating, so stock-dependent checks (serial-free units) see what the posting will change.
+            // BUG-05: a transfer posts into its destination too – both warehouses are locked up front in Id order, so A→B and B→A posted together
+            // queue on the same first lock instead of each holding one warehouse and waiting for the other (SQL deadlock).
+            foreach (var whId in new[] { locked.WarehouseId, locked.CounterWarehouseId ?? locked.WarehouseId }.Distinct().Order())
+                await repo.WarehouseAsync(me.TenantId, me.CompanyId, whId, forUpdate: true);
             // re-validate against the current state (warehouse open, project open, PO quantities)
             var dbLines = await repo.DocLinesAsync(id);
             var valid = await ValidateDocAsync(ToInput(locked, dbLines), locked, posting: true);
@@ -554,6 +605,18 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
         var holdLeaves = d.DocType is StockDocType.ReturnToSupplier or StockDocType.Damage || toQuarantine;
         var postings = new List<LedgerPosting>();
         if (d.PoId is { } poId) await repo.PoLinesAsync(poId, forUpdate: true); // serialise concurrent receipts of one order
+        // W2-04: an issue against a stock-issue request locks the request after the warehouse (the order of approval / cancel / close) and re-reads it
+        PrHeadRow? pr = null;
+        Dictionary<long, PrIssueLineRow> prLines = [];
+        if (d.PurchaseRequestId is { } prId)
+        {
+            pr = await requests.GetHeadAsync(me.TenantId, me.CompanyId, prId, forUpdate: true);
+            if (pr is null || !pr.IsStockIssue || pr.Status != PrStatus.Approved)
+                throw new BusinessRuleException("PR_NOT_APPROVED", $"Đề nghị cấp vật tư {pr?.PrNo} không còn ở trạng thái đã duyệt – không xuất theo đề nghị này.");
+            prLines = (await requests.IssueLinesAsync(prId, forUpdate: true)).ToDictionary(l => l.Id);
+        }
+        // W2-04: stock reserved for approved stock-issue requests is not issued nor transferred to anyone else (a transfer to quarantine moves held units)
+        var reservationBlocks = d.DocType == StockDocType.Issue || d.DocType == StockDocType.TransferOut && !toQuarantine;
         var moved = new List<decimal>(lines.Count);
         foreach (var l in lines)
         {
@@ -600,6 +663,15 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
                 if (holdBlocks && qty > onHand - hold)
                     throw new BusinessRuleException("QC_HOLD", $"Dòng {l.LineNo}: {hold:0.###} trong tồn {onHand:0.###} không đạt kiểm tra chất lượng – chỉ xuất được "
                         + $"{onHand - hold:0.###}. Hàng không đạt chỉ chuyển sang kho cách ly, trả nhà cung cấp hoặc lập phiếu hủy.");
+                if (reservationBlocks)
+                {
+                    // available = on hand − QC hold − reserved for others (all lots of the material); a line of the request itself may use its own reservation
+                    var own = l.PrLineId is { } opl && prLines.TryGetValue(opl, out var ownLine) ? ownLine.StockReservedQuantity : 0;
+                    var ms = await repo.MaterialStockAsync(d.WarehouseId, l.MaterialId);
+                    if (ms.ReservedQuantity > own && qty > ms.Free + own)
+                        throw new BusinessRuleException("STOCK_RESERVED", $"Dòng {l.LineNo}: {ms.ReservedQuantity - own:0.###} trong tồn {ms.Quantity:0.###} đang giữ chỗ cho đề nghị cấp vật tư"
+                            + $"{(ms.QcHoldQuantity > 0 ? $", {ms.QcHoldQuantity:0.###} không đạt QC" : "")} – chỉ xuất được {Math.Max(0, ms.Free + own):0.###}.");
+                }
                 unitCost = avg;
                 valueOut = qty == onHand ? total : Math.Round(qty * avg, 4); // last unit takes the remaining value – no residue
                 onHand -= qty; total -= valueOut;
@@ -614,6 +686,15 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
                 inbound ? qty : 0, inbound ? 0 : qty, unitCost, valueIn, valueOut, onHand));
             moved.Add(inbound ? valueIn : valueOut);
             if (unitCost != l.UnitCost) await repo.SetLineCostAsync(l.Id, unitCost);
+            if (l.PrLineId is { } issuedLine && prLines.TryGetValue(issuedLine, out var rl))
+            {
+                // W2-04: the request line is issued; its reservation shrinks by what left (never below zero) – guarded against issuing more than requested
+                var release = Math.Min(qty, rl.StockReservedQuantity);
+                if (!await requests.AddLineIssuedAsync(rl.Id, qty, release, me.UserId))
+                    throw new BusinessRuleException("ISSUE_EXCEEDS_REQUEST", $"Dòng {l.LineNo}: xuất {qty:0.###} vượt số lượng còn lại {rl.Remaining:0.###} của dòng {rl.LineNo} đề nghị {pr!.PrNo}.");
+                if (release > 0) await repo.AddReservedAsync(me.TenantId, d.WarehouseId, l.MaterialId, -release, me.UserId);
+                prLines[rl.Id] = rl with { IssuedQuantity = rl.IssuedQuantity + qty, StockReservedQuantity = rl.StockReservedQuantity - release };
+            }
             await ApplySerialsAsync(d, l);
 
             if (l.PoLineId is { } plId)
@@ -634,6 +715,12 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
             }
         }
         if (d.PoId is { } po) await RefreshPoStatusAsync(po);
+        if (pr is not null && prLines.Values.All(x => x.IssuedQuantity >= x.Quantity))
+        {
+            // W2-04: everything requested was issued – the request closes (nothing can still be reserved for it)
+            await requests.SetStatusAsync(pr.Id, PrStatus.Closed, me.UserId);
+            await audit.WriteAsync("ISSUED_CLOSE", "pur.PurchaseRequest", pr.Id, new { pr.Status }, new { Status = PrStatus.Closed, StockDocumentId = d.Id });
+        }
         if (!await repo.SetDocStatusAsync(d.Id, StockDocStatus.Draft, StockDocStatus.Posted, me.UserId, posted: true))
             throw new ConflictException("Chứng từ vừa thay đổi trạng thái.", "CONCURRENCY_CONFLICT");
         await ledger.PostAtAsync(me.TenantId, me.CompanyId, d.DocDate, postings);
@@ -668,12 +755,12 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
     }
 
     private sealed record ValidDoc(long? CounterWarehouseId, long? ProjectId, long? PoId, long? PartnerId, DateOnly DocDate, string? Reason,
-        IReadOnlyList<CleanStockLine> Lines);
+        IReadOnlyList<CleanStockLine> Lines, long? WbsItemId = null, long? PurchaseRequestId = null);
 
     private static StockDocInput ToInput(StockDocHead h, IReadOnlyList<StockLineRow> lines) =>
         new(h.DocType, h.WarehouseId, h.CounterWarehouseId, h.ProjectId, h.PoId, h.WbsItemId, h.DocDate, h.Reason,
             lines.Select(l => new StockLineInput(l.MaterialId, l.EntryQuantity ?? l.Quantity, l.UnitCost, l.LotId, null, null, l.PoLineId, l.BoqItemId, l.CostCodeId, l.Note,
-                StockSerials.Split(l.SerialText))).ToList());
+                StockSerials.Split(l.SerialText), l.PrLineId)).ToList(), null, h.PurchaseRequestId);
 
     private async Task<ValidDoc> ValidateDocAsync(StockDocInput i, StockDocHead? current, bool posting = false)
     {
@@ -751,7 +838,27 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
             if (w.ProjectId is { } own && own != pid && i.DocType is StockDocType.Issue or StockDocType.ReturnFromSite)
                 throw ValidationException.For("projectId", "Kho công trình chỉ xuất/nhận trả cho dự án của kho – dùng chuyển kho cho dự án khác.");
         }
-        if (i.WbsItemId is { } wbs && (projectId is null || !await repo.WbsItemOfProjectAsync(projectId.Value, wbs)))
+        // W2-04: an issue against a stock-issue request goes out of the request's warehouse, to its project and WBS item
+        var wbsItemId = i.WbsItemId;
+        PrHeadRow? request = null;
+        Dictionary<long, PrIssueLineRow> requestLines = [];
+        if (i.PurchaseRequestId is { } rqId)
+        {
+            if (i.DocType != StockDocType.Issue) throw ValidationException.For("purchaseRequestId", "Chỉ phiếu xuất kho được lập theo đề nghị cấp vật tư.");
+            request = await requests.GetHeadAsync(me.TenantId, me.CompanyId, rqId) ?? throw ValidationException.For("purchaseRequestId", "Đề nghị cấp vật tư không tồn tại.");
+            if (!request.IsStockIssue) throw ValidationException.For("purchaseRequestId", $"{request.PrNo} là đề nghị mua, không phải đề nghị cấp vật tư từ kho.");
+            if (request.Status != PrStatus.Approved)
+                throw new BusinessRuleException("PR_NOT_APPROVED", $"Đề nghị cấp vật tư {request.PrNo} chưa được duyệt hoặc đã đóng.");
+            if (request.SupplyWarehouseId != i.WarehouseId) throw ValidationException.For("warehouseId", $"Đề nghị {request.PrNo} được cấp từ kho khác.");
+            if (projectId != request.ProjectId) throw ValidationException.For("projectId", $"Đề nghị {request.PrNo} thuộc dự án khác.");
+            if (request.WbsItemId is { } rw)
+            {
+                if (wbsItemId is { } given && given != rw) throw ValidationException.For("wbsItemId", $"Phiếu xuất theo đề nghị {request.PrNo} nhận hạng mục WBS của đề nghị.");
+                wbsItemId = rw;
+            }
+            requestLines = (await requests.IssueLinesAsync(rqId)).ToDictionary(l => l.Id);
+        }
+        if (wbsItemId is { } wbs && (projectId is null || !await repo.WbsItemOfProjectAsync(projectId.Value, wbs)))
             throw ValidationException.For("wbsItemId", "Hạng mục WBS phải thuộc dự án của chứng từ.");
 
         if (i.Lines is null || i.Lines.Count == 0) throw ValidationException.For("lines", "Chứng từ phải có ít nhất một dòng.");
@@ -769,7 +876,15 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
                 throw ValidationException.For($"{f}.quantity", "Số lượng phải > 0.");
             decimal cost = 0;
             decimal? factor = null;
-            long? poLineId = null, boq = x.BoqItemId, costCode = x.CostCodeId, entryUom = null;
+            long? poLineId = null, boq = x.BoqItemId, costCode = x.CostCodeId, entryUom = null, prLineId = null;
+            if (request is not null)
+            {
+                if (x.PrLineId is not { } rl || !requestLines.TryGetValue(rl, out var reqLine)) throw ValidationException.For($"{f}.prLineId", $"Dòng phải thuộc đề nghị {request.PrNo}.");
+                if (reqLine.MaterialId != m.Id) throw ValidationException.For($"{f}.materialId", "Vật tư khác với dòng đề nghị.");
+                if (x.BoqItemId is { } xb && xb != reqLine.BoqItemId) throw ValidationException.For($"{f}.boqItemId", "Dòng xuất theo đề nghị nhận hạng mục BOQ của dòng đề nghị.");
+                prLineId = reqLine.Id; boq = reqLine.BoqItemId; costCode ??= reqLine.CostCodeId;
+            }
+            else if (x.PrLineId is not null) throw ValidationException.For($"{f}.prLineId", "Chứng từ không theo đề nghị cấp vật tư.");
             if (poId is not null)
             {
                 if (x.PoLineId is not { } pl || !poLines.TryGetValue(pl, out var pol)) throw ValidationException.For($"{f}.poLineId", "Dòng phải thuộc đơn mua hàng.");
@@ -827,7 +942,14 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
             }
             lines.Add(new CleanStockLine(m.Id, m.BaseUomId, baseQty, cost, lotId, poLineId, boq, costCode,
                 i.DocType == StockDocType.Receipt ? "PENDING" : "NA", AdminService.Optional(x.Note, $"{f}.note", 500),
-                entryUom, entryUom is null ? null : x.Quantity, factor, serials));
+                entryUom, entryUom is null ? null : x.Quantity, factor, serials, prLineId));
+        }
+        // W2-04: never more than what is still to issue on a request line (re-checked under lock when posting)
+        foreach (var g in lines.Where(l => l.PrLineId is not null).GroupBy(l => l.PrLineId!.Value))
+        {
+            var rl = requestLines[g.Key];
+            if (g.Sum(l => l.Quantity) > rl.Remaining)
+                throw new BusinessRuleException("ISSUE_EXCEEDS_REQUEST", $"Dòng {rl.LineNo} đề nghị {request!.PrNo}: xuất {g.Sum(l => l.Quantity):0.###} vượt số lượng còn lại {rl.Remaining:0.###}.");
         }
         // units given without serials must come from stock that has none (received before serials were recorded)
         foreach (var (mat, need) in untracked)
@@ -859,7 +981,21 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
                         + "Hàng không đạt chỉ chuyển sang kho cách ly, trả nhà cung cấp hoặc lập phiếu hủy.");
                 }
             }
-        return new ValidDoc(counter, projectId, poId, partnerId, date, reason, lines);
+        // W2-04: early feedback on stock reserved for stock-issue requests (per material, all lots); the request's own lines may use their reservation
+        if (!posting && (i.DocType == StockDocType.Issue
+                         || i.DocType == StockDocType.TransferOut && (await repo.WarehouseAsync(me.TenantId, me.CompanyId, counter!.Value))?.WarehouseType != WarehouseType.Quarantine))
+            foreach (var g in lines.GroupBy(l => l.MaterialId))
+            {
+                var ms = await repo.MaterialStockAsync(i.WarehouseId, g.Key);
+                var own = g.Where(l => l.PrLineId is not null).Select(l => l.PrLineId!.Value).Distinct().Sum(id => requestLines[id].StockReservedQuantity);
+                var need = g.Sum(l => Math.Abs(l.Quantity));
+                if (ms.ReservedQuantity > own && need > ms.Free + own)
+                {
+                    var m = (await repo.MaterialAsync(me.TenantId, g.Key))!;
+                    throw new BusinessRuleException("STOCK_RESERVED", $"{m.MaterialCode}: {ms.ReservedQuantity - own:0.###} trong tồn {ms.Quantity:0.###} đang giữ chỗ cho đề nghị cấp vật tư – chỉ xuất được {Math.Max(0, ms.Free + own):0.###}.");
+                }
+            }
+        return new ValidDoc(counter, projectId, poId, partnerId, date, reason, lines, wbsItemId, i.PurchaseRequestId);
     }
 
     /// <summary>

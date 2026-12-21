@@ -24,6 +24,9 @@ export const stockDocApi = {
   create: (i: StockDocInput) => http.post<StockDocDetail>('/api/stock-documents', i),
   pendingReceipts: (p: ListParams) => http.get<PagedResult<PendingReceiptItem>>('/api/stock-documents/pending-receipts', p),
   fromPo: (poId: number, i: { warehouseId: number; docDate: string | null; deliveryId?: number | null }) => http.post<StockDocDetail>(`/api/stock-documents/from-po/${poId}`, i),
+  /** W2-04: draft issue against an approved stock-issue request (lines omitted = everything still to issue). */
+  fromRequest: (prId: number, i: { docDate: string | null; reason?: string | null; lines?: { prLineId: number; quantity: number; lotId?: number | null }[] | null }) =>
+    http.post<StockDocDetail>(`/api/stock-documents/from-request/${prId}`, i),
   update: (id: number, i: StockDocInput) => http.put<StockDocDetail>(`/api/stock-documents/${id}`, i),
   post: (id: number) => http.post<StockDocDetail>(`/api/stock-documents/${id}/post`),
   cancel: (id: number, reason: string) => http.post<StockDocDetail>(`/api/stock-documents/${id}/cancel`, { reason }),
