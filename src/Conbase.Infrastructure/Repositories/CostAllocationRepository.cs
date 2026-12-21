@@ -388,4 +388,19 @@ public sealed class CostAllocationRepository(IDbSession db) : RepositoryBase(db)
             WHERE @contractId IS NOT NULL AND a.ProjectId = @projectId AND a.SourceType = N'CONTRACT' AND a.SourceId = @contractId AND a.Status = N'ACTIVE'
               AND a.SourceLineId IS NULL;
             """, new { projectId, sourceType, sourceId })).ToList();
+
+    public async Task<IReadOnlyList<CommitmentSplitRow>> CommitmentSplitsAsync(long projectId, string sourceType, long sourceId) =>
+        (await QueryAsync<CommitmentSplitRow>("""
+            DECLARE @contractId bigint = CASE @sourceType
+                WHEN N'ACCEPTANCE' THEN (SELECT ContractId FROM acp.Acceptance WHERE Id = @sourceId)
+                WHEN N'VARIATION' THEN (SELECT ContractId FROM ctr.Variation WHERE Id = @sourceId)
+                WHEN N'SETTLEMENT' THEN (SELECT ContractId FROM acp.FinalSettlement WHERE Id = @sourceId) END;
+            SELECT CASE WHEN a.SourceLineId IS NULL THEN N'OWN' ELSE N'LINE' END AS Kind, a.SourceLineId, l.CostCodeId, l.BasisValue
+            FROM fin.CostAllocation a JOIN fin.CostAllocationLine l ON l.AllocationId = a.Id
+            WHERE a.ProjectId = @projectId AND a.SourceType = @sourceType AND a.SourceId = @sourceId AND a.Status = N'ACTIVE'
+            UNION ALL
+            SELECT N'CONTRACT', NULL, l.CostCodeId, l.BasisValue FROM fin.CostAllocation a JOIN fin.CostAllocationLine l ON l.AllocationId = a.Id
+            WHERE @contractId IS NOT NULL AND a.ProjectId = @projectId AND a.SourceType = N'CONTRACT' AND a.SourceId = @contractId AND a.Status = N'ACTIVE'
+              AND a.SourceLineId IS NULL;
+            """, new { projectId, sourceType, sourceId })).ToList();
 }

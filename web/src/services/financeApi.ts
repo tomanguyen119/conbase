@@ -129,7 +129,11 @@ export const budgetApi = {
   forecasts: (projectId: number) => http.get<ForecastDto[]>(`/api/projects/${projectId}/cost-forecasts`),
   addForecast: (projectId: number, i: ForecastInput) => http.post<ForecastDto[]>(`/api/projects/${projectId}/cost-forecasts`, i),
   estimates: (projectId: number) => http.get<BudgetEstimateOption[]>(`/api/projects/${projectId}/budget-estimates`),
-  fromEstimate: (id: number, i: { estimateId: number; defaultCostCodeId: number | null; rowVersion: string }) => http.post<BudgetDetail>(`/api/budgets/${id}/from-estimate`, i),
+  fromEstimate: (id: number, i: {
+    estimateId: number; defaultCostCodeId: number | null; rowVersion: string;
+    elementCostCodes?: { material: number | null; labor: number | null; equipment: number | null; other: number | null };
+    indirectLines?: { lineCode: string; costCodeId: number }[];
+  }) => http.post<BudgetDetail>(`/api/budgets/${id}/from-estimate`, i),
   exportExcel: (id: number, budgetNo: string) => http.download(`/api/budgets/${id}/export`, undefined, `Ngan-sach-${budgetNo}.xlsx`),
   importExcel: (id: number, file: File, apply: boolean, rowVersion: string) => {
     const f = new FormData();

@@ -911,15 +911,29 @@ public sealed class BudgetRepository(IDbSession db) : RepositoryBase(db), IBudge
     public async Task<IReadOnlyList<EstimateCostRow>> EstimateCostAsync(long estimateId) =>
         (await QueryAsync<EstimateCostRow>("""
             -- the estimate's own cost lines when it has any; otherwise its direct cost is its BOQ (as est.Estimate.DirectCost): the BOQ items but sections
+            -- H-03: by cost element too; Analysed = the line is an element part of an item priced by unit price analysis (V078 snapshot PriceSource)
             IF EXISTS (SELECT 1 FROM est.EstimateLine WHERE EstimateId = @estimateId)
-                SELECT COALESCE(el.CostCodeId, bi.CostCodeId) AS CostCodeId, bi.WbsItemId, SUM(el.Amount) AS Amount
-                FROM est.EstimateLine el LEFT JOIN est.BoqItem bi ON bi.Id = el.BoqItemId
-                WHERE el.EstimateId = @estimateId GROUP BY COALESCE(el.CostCodeId, bi.CostCodeId), bi.WbsItemId;
+                SELECT x.CostCodeId, x.WbsItemId, SUM(x.Amount) AS Amount, x.CostElement, x.Analysed, cc.CostElement AS CostCodeElement
+                FROM (SELECT COALESCE(el.CostCodeId, bi.CostCodeId) AS CostCodeId, bi.WbsItemId, el.Amount, el.CostElement,
+                             CAST(CASE WHEN el.PriceSource = N'ANALYSIS' THEN 1 ELSE 0 END AS bit) AS Analysed
+                      FROM est.EstimateLine el LEFT JOIN est.BoqItem bi ON bi.Id = el.BoqItemId
+                      WHERE el.EstimateId = @estimateId) x
+                LEFT JOIN est.CostCode cc ON cc.Id = x.CostCodeId
+                GROUP BY x.CostCodeId, x.WbsItemId, x.CostElement, x.Analysed, cc.CostElement;
             ELSE
-                SELECT bi.CostCodeId, bi.WbsItemId, SUM(bi.Amount) AS Amount
+                SELECT bi.CostCodeId, bi.WbsItemId, SUM(bi.Amount) AS Amount, CAST(NULL AS nvarchar(30)) AS CostElement, CAST(0 AS bit) AS Analysed,
+                       CAST(NULL AS nvarchar(30)) AS CostCodeElement
                 FROM est.Estimate e JOIN est.BoqItem bi ON bi.BoqId = e.BoqId
                 WHERE e.Id = @estimateId AND bi.ItemType <> N'SECTION' GROUP BY bi.CostCodeId, bi.WbsItemId;
             """, new { estimateId })).ToList();
+
+    public async Task<IReadOnlyList<EstimateSummaryLine>> EstimateSummaryLinesAsync(long estimateId) =>
+        (await QueryAsync<EstimateSummaryLine>(
+            "SELECT LineCode, LineName, Amount FROM est.EstimateCostLine WHERE EstimateId = @estimateId ORDER BY SortOrder, Id", new { estimateId })).ToList();
+
+    public Task<string?> CostCodeElementAsync(long tenantId, long costCodeId) =>
+        ScalarAsync<string?>("SELECT CostElement FROM est.CostCode WHERE TenantId = @tenantId AND Id = @costCodeId AND IsActive = 1 AND IsDeleted = 0",
+            new { tenantId, costCodeId });
 
     public async Task<IReadOnlyList<CodeRef>> CostCodeRefsAsync(long tenantId) =>
         (await QueryAsync<CodeRef>("SELECT Id, CostCode AS Code, CostName AS Name, IsActive FROM est.CostCode WHERE TenantId = @tenantId AND IsDeleted = 0",

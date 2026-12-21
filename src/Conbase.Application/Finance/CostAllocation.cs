@@ -105,6 +105,11 @@ public sealed record ProjectCostPolicyDto(long ProjectId, string MissingWbsRule,
 public sealed record ProjectCostPolicyInput(string MissingWbsRule, string? RowVersion, string? BudgetOverrunRule = null, string? EacMethod = null);
 /// <summary>Current budget and commitment (after allocation) of a project, in total and per cost code – what a new commitment is checked against.</summary>
 public sealed record BudgetHeadroom(decimal Budget, decimal Committed, IReadOnlyDictionary<long, (string Code, decimal Budget, decimal Committed)> ByCode);
+/// <summary>
+/// M-22: a line of an allocation in force of a source – Kind LINE (split of one source line, <c>SourceLineId</c>), OWN (split of the whole document) or
+/// CONTRACT (the contract's split, inherited by an acceptance / variation / settlement without WBS) – with the cost code it re-codes to (null = keep).
+/// </summary>
+public sealed record CommitmentSplitRow(string Kind, long? SourceLineId, long? CostCodeId, decimal BasisValue);
 
 public sealed class CostSourceQuery
 {
@@ -159,6 +164,8 @@ public interface ICostAllocationRepository
     Task<IReadOnlyList<SettledScope>> SettledScopesAsync(long projectId);
     /// <summary>WBS items of the allocation in force of a source: its own (Kind OWN) or, for an acceptance / variation / settlement, its contract's (CONTRACT).</summary>
     Task<IReadOnlyList<(string Kind, long? WbsItemId)>> AllocationTargetsAsync(long projectId, string sourceType, long sourceId);
+    /// <summary>M-22: the lines of the allocations in force of a source (LINE / OWN) and, for an acceptance / variation / settlement, of its contract (CONTRACT).</summary>
+    Task<IReadOnlyList<CommitmentSplitRow>> CommitmentSplitsAsync(long projectId, string sourceType, long sourceId);
 }
 
 public sealed class CostAllocationService(ICostAllocationRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit)
@@ -478,9 +485,19 @@ public sealed class CostPolicyGate(ICostAllocationRepository repo)
         {
             if (await repo.BudgetOverrunRuleAsync(project.Key) != BudgetOverrunRules.Block) continue;
             if (await repo.BudgetHeadroomAsync(project.Key) is not { } h) continue;
-            foreach (var code in project.Where(p => p.CostCodeId is not null).GroupBy(p => p.CostCodeId!.Value))
+            // M-22: a commitment counts on the cost code(s) its allocation puts it on (as fin.fn_ProjectCostAllocated) – a contract / variation is
+            // posted without a code, its split decides
+            var byCode = new Dictionary<long, decimal>();
+            foreach (var source in project.GroupBy(p => (p.SourceType, p.SourceId)))
             {
-                var add = code.Sum(p => p.Amount);
+                var splits = await repo.CommitmentSplitsAsync(project.Key, source.Key.SourceType, source.Key.SourceId);
+                foreach (var p in source)
+                    foreach (var (code, amount) in CostCodeShares(p, splits))
+                        if (code is { } c) byCode[c] = byCode.GetValueOrDefault(c) + amount;
+            }
+            foreach (var code in byCode)
+            {
+                var add = code.Value;
                 var (name, budget, committed) = h.ByCode.TryGetValue(code.Key, out var c) ? c : (await CodeNameAsync(code.Key), 0m, 0m);
                 if (committed + add > budget)
                     throw new BusinessRuleException("BUDGET_EXCEEDED",
@@ -493,6 +510,21 @@ public sealed class CostPolicyGate(ICostAllocationRepository repo)
                     $"Vượt tổng ngân sách dự án: ngân sách {h.Budget:N0}, đã cam kết {h.Committed:N0}, chứng từ này {total:N0}. "
                     + "Điều chỉnh ngân sách (phiên bản mới) hoặc đổi quy tắc vượt ngân sách của dự án, rồi duyệt lại.");
         }
+    }
+
+    /// <summary>
+    /// Where a posting lands by cost code, following the allocation rules of fin.fn_ProjectCostAllocated: the split of its source line, else the
+    /// document split, else – an acceptance / variation / settlement posted without WBS – the contract's split; a split line without a code keeps the
+    /// posting's code. No split: the posting's own code.
+    /// </summary>
+    public static IEnumerable<(long? CostCodeId, decimal Amount)> CostCodeShares(LedgerPosting p, IReadOnlyList<CommitmentSplitRow> splits)
+    {
+        var lines = splits.Where(s => s.Kind == "LINE" && s.SourceLineId == p.SourceLineId).ToList();
+        if (lines.Count == 0) lines = splits.Where(s => s.Kind == "OWN").ToList();
+        if (lines.Count == 0 && p.WbsItemId is null) lines = splits.Where(s => s.Kind == "CONTRACT").ToList();
+        var total = lines.Sum(l => l.BasisValue);
+        if (lines.Count == 0 || total == 0) return [(p.CostCodeId, p.Amount)];
+        return lines.Select(l => (l.CostCodeId ?? p.CostCodeId, p.Amount * l.BasisValue / total)).ToList();
     }
 
     /// <summary>V069: new cost may not be written on a WBS item set not to receive cost (a summary / heading item). Reversals pass.</summary>

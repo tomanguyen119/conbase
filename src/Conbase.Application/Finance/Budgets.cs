@@ -38,9 +38,25 @@ public sealed record ForecastInput(long CostCodeId, decimal EstimateToComplete, 
 public sealed record ForecastDto(long Id, long CostCodeId, string CostCode, string CostName, DateOnly ForecastDate, decimal EstimateToComplete, string? Note,
     DateTime CreatedAt, string? CreatedByName, long? WbsItemId = null, string? WbsCode = null, string? WbsName = null, string Method = "MANUAL",
     decimal? RemainingQuantity = null, decimal? UnitCost = null);
-public sealed record BudgetFromEstimateInput(long EstimateId, long? DefaultCostCodeId, string? RowVersion);
+/// <summary>
+/// H-03: <c>ElementCostCodes</c> – the cost code of each cost element of the items priced by unit price analysis (required for the elements the estimate
+/// has, unless the item's own cost code is of that element); <c>IndirectLines</c> – cost summary lines of the estimate (e.g. "C" chi phí chung) taken
+/// in as budget lines without WBS on the given cost code.
+/// </summary>
+public sealed record BudgetFromEstimateInput(long EstimateId, long? DefaultCostCodeId, string? RowVersion, BudgetElementCostCodes? ElementCostCodes = null,
+    IReadOnlyList<BudgetIndirectLineInput>? IndirectLines = null);
+/// <summary>Cost code per cost element (vật liệu / nhân công / máy thi công / khác) of analysed estimate items.</summary>
+public sealed record BudgetElementCostCodes(long? Material = null, long? Labor = null, long? Equipment = null, long? Other = null);
+public sealed record BudgetIndirectLineInput(string LineCode, long CostCodeId);
+/// <summary>A cost summary line of an estimate (est.EstimateCostLine).</summary>
+public sealed record EstimateSummaryLine(string LineCode, string LineName, decimal Amount);
 public sealed record BudgetEstimateOption(long Id, string EstimateNo, string EstimateType, int VersionNo, decimal DirectCost, DateTime? ApprovedAt);
-public sealed record EstimateCostRow(long? CostCodeId, long? WbsItemId, decimal Amount);
+/// <summary>
+/// Direct cost of an estimate by (cost code, WBS item, cost element). <c>Analysed</c>: the element split comes from unit price analysis (the item's cost
+/// code was not chosen per element); <c>CostCodeElement</c>: the element of <c>CostCodeId</c>. Estimates without cost lines: element null, not analysed.
+/// </summary>
+public sealed record EstimateCostRow(long? CostCodeId, long? WbsItemId, decimal Amount, string? CostElement = null, bool Analysed = false,
+    string? CostCodeElement = null);
 public sealed record EstimateRef(long Id, string EstimateNo, long? ProjectId, string Status);
 public sealed record CodeRef(long Id, string Code, string Name, bool IsActive);
 public sealed record BudgetImportError(int Row, string Message);
@@ -78,6 +94,10 @@ public interface IBudgetRepository
     /// BOQ (sections excluded) – the same base as the estimate's direct cost.
     /// </summary>
     Task<IReadOnlyList<EstimateCostRow>> EstimateCostAsync(long estimateId);
+    /// <summary>H-03: the cost summary lines of an estimate (est.EstimateCostLine).</summary>
+    Task<IReadOnlyList<EstimateSummaryLine>> EstimateSummaryLinesAsync(long estimateId);
+    /// <summary>H-03: the cost element of an active cost code of the tenant; null when the code is not usable.</summary>
+    Task<string?> CostCodeElementAsync(long tenantId, long costCodeId);
     Task<IReadOnlyList<CodeRef>> CostCodeRefsAsync(long tenantId);
     Task<IReadOnlyList<CodeRef>> WbsRefsAsync(long projectId);
     Task<IReadOnlyList<ForecastDto>> ForecastsAsync(long projectId);
@@ -221,7 +241,10 @@ public sealed class BudgetService(IBudgetRepository repo, IAcceptanceRepository 
     /// <summary>
     /// Fills a draft budget from an approved estimate of the same project: the estimate's direct cost by (cost code, WBS item of the BOQ item) – its cost
     /// lines when it has any, else the items of its BOQ – rounded to the project currency. Lines without a cost code take <c>DefaultCostCodeId</c> – without one the fill is refused
-    /// with the amount concerned. Replaces the draft's lines (and their phasing); overhead, profit and VAT of the estimate are not cost budget.
+    /// with the amount concerned. H-03: the material / labour / equipment / other parts of items priced by unit price analysis go to the cost code mapped
+    /// for their element (<c>ElementCostCodes</c>) – the item's own code is kept for the part of its own element; a part without a code is refused
+    /// (ESTIMATE_ELEMENT_COST_CODE_MISSING). Estimates without such a split behave as before. Replaces the draft's lines (and their phasing); profit and
+    /// VAT of the estimate are not cost budget; overhead lines enter only when chosen (<c>IndirectLines</c>).
     /// </summary>
     public async Task<BudgetDetail> FromEstimateAsync(long id, BudgetFromEstimateInput input)
     {
@@ -233,15 +256,52 @@ public sealed class BudgetService(IBudgetRepository repo, IAcceptanceRepository 
         if (est.Status != "APPROVED") throw new BusinessRuleException("ESTIMATE_NOT_APPROVED", $"Dự toán {est.EstimateNo} chưa được duyệt.");
         if (input.DefaultCostCodeId is { } dc && !await repo.CostCodeUsableAsync(me.TenantId, me.CompanyId, dc))
             throw ValidationException.For("defaultCostCodeId", "Mã chi phí mặc định không hợp lệ.");
+        var map = input.ElementCostCodes ?? new BudgetElementCostCodes();
+        foreach (var (element, code, field) in new[]
+                 {
+                     ("MATERIAL", map.Material, "elementCostCodes.material"), ("LABOR", map.Labor, "elementCostCodes.labor"),
+                     ("EQUIPMENT", map.Equipment, "elementCostCodes.equipment"), ("OTHER", map.Other, "elementCostCodes.other"),
+                 })
+        {
+            if (code is not { } c) continue;
+            var codeElement = await repo.CostCodeElementAsync(me.TenantId, c) ?? throw ValidationException.For(field, "Mã chi phí không hợp lệ hoặc đang ngừng dùng.");
+            if (element != "OTHER" && codeElement != element)
+                throw ValidationException.For(field, $"Mã chi phí cho {ElementName(element)} phải thuộc yếu tố {ElementName(element)}.");
+        }
         var dec = await repo.ProjectDecimalsAsync(me.TenantId, row.ProjectId);
         var cost = await repo.EstimateCostAsync(est.Id);
-        var missing = cost.Where(c => c.CostCodeId is null).Sum(c => c.Amount);
-        if (missing > 0 && input.DefaultCostCodeId is null)
+        var plan = PlanFromEstimate(cost, map, input.DefaultCostCodeId);
+        if (plan.MissingElements.Count > 0)
+            throw new BusinessRuleException("ESTIMATE_ELEMENT_COST_CODE_MISSING",
+                $"Dự toán {est.EstimateNo} có đơn giá phân tích theo yếu tố – chọn mã chi phí cho: "
+                + string.Join("; ", plan.MissingElements.Select(m => $"{ElementName(m.Key)} {m.Value:N0}")) + ".");
+        if (plan.MissingDefault > 0)
             throw new BusinessRuleException("ESTIMATE_COST_CODE_MISSING",
-                $"Dự toán {est.EstimateNo} có {missing:N0} chi phí chưa gắn mã chi phí – chọn mã chi phí mặc định hoặc gắn mã trên dự toán / BOQ.");
-        var lines = cost.Select(c => c with { CostCodeId = c.CostCodeId ?? input.DefaultCostCodeId })
-            .GroupBy(c => (c.CostCodeId!.Value, c.WbsItemId))
-            .Select(g => new BudgetLineInput(g.Key.Value, g.Key.WbsItemId, $"Từ dự toán {est.EstimateNo}", Math.Round(g.Sum(c => c.Amount), dec)))
+                $"Dự toán {est.EstimateNo} có {plan.MissingDefault:N0} chi phí chưa gắn mã chi phí – chọn mã chi phí mặc định hoặc gắn mã trên dự toán / BOQ.");
+        var parts = plan.Parts.Select(p => (p.CostCodeId, p.WbsItemId, p.Amount, Description: $"Từ dự toán {est.EstimateNo}")).ToList();
+        var indirect = input.IndirectLines ?? [];
+        if (indirect.Count > 0)
+        {
+            if (indirect.Count > 20) throw ValidationException.For("indirectLines", "Tối đa 20 dòng chi phí gián tiếp.");
+            if (indirect.GroupBy(l => l.LineCode?.Trim() ?? "", StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1))
+                throw ValidationException.For("indirectLines", "Một dòng chi phí của dự toán được chọn hai lần.");
+            var summary = await repo.EstimateSummaryLinesAsync(est.Id);
+            var direct = cost.Sum(c => c.Amount);
+            foreach (var l in indirect)
+            {
+                var line = summary.FirstOrDefault(x => string.Equals(x.LineCode, l.LineCode?.Trim(), StringComparison.OrdinalIgnoreCase))
+                    ?? throw ValidationException.For("indirectLines", $"Dự toán {est.EstimateNo} không có dòng chi phí \"{l.LineCode}\".");
+                // the direct cost total, the pre-tax value or the total are not an indirect cost of the contractor
+                if (line.Amount >= direct)
+                    throw ValidationException.For("indirectLines", $"Dòng \"{line.LineCode} – {line.LineName}\" không phải chi phí gián tiếp (giá trị không nhỏ hơn chi phí trực tiếp).");
+                if (!await repo.CostCodeUsableAsync(me.TenantId, me.CompanyId, l.CostCodeId))
+                    throw ValidationException.For("indirectLines", $"Mã chi phí của dòng {line.LineCode} không hợp lệ hoặc đang ngừng dùng.");
+                if (line.Amount > 0) parts.Add((l.CostCodeId, null, line.Amount, $"{line.LineName} – dự toán {est.EstimateNo}"));
+            }
+        }
+        var lines = parts.GroupBy(p => (p.CostCodeId, p.WbsItemId))
+            .Select(g => new BudgetLineInput(g.Key.CostCodeId, g.Key.WbsItemId, g.Count() == 1 ? g.First().Description : $"Từ dự toán {est.EstimateNo}",
+                Math.Round(g.Sum(c => c.Amount), dec)))
             .Where(l => l.Amount > 0).ToList();
         if (lines.Count == 0) throw new BusinessRuleException("ESTIMATE_EMPTY", $"Dự toán {est.EstimateNo} chưa có chi phí trực tiếp.");
         foreach (var code in lines.Select(l => l.CostCodeId).Distinct())
@@ -253,9 +313,45 @@ public sealed class BudgetService(IBudgetRepository repo, IAcceptanceRepository 
             await repo.ReplaceLinesAsync(me.TenantId, id, lines, me.UserId);
             await repo.SetEstimateAsync(id, est.Id, me.UserId);
             await audit.WriteAsync("FROM_ESTIMATE", "fin.Budget", id, null,
-                new { estimateId = est.Id, est.EstimateNo, input.DefaultCostCodeId, lines = lines.Count, total = lines.Sum(l => l.Amount) });
+                new { estimateId = est.Id, est.EstimateNo, input.DefaultCostCodeId, input.ElementCostCodes, input.IndirectLines, lines = lines.Count, total = lines.Sum(l => l.Amount) });
         });
         return (await repo.GetAsync(me.TenantId, id))!;
+    }
+
+    private static string ElementName(string element) => element switch
+    {
+        "MATERIAL" => "vật liệu", "LABOR" => "nhân công", "EQUIPMENT" => "máy thi công", _ => "chi phí khác",
+    };
+
+    /// <summary>H-03: the direct cost of an estimate as (cost code, WBS item, amount) parts, and what has no cost code (by element / without default).</summary>
+    public sealed record EstimateBudgetPlan(IReadOnlyList<(long CostCodeId, long? WbsItemId, decimal Amount)> Parts,
+        IReadOnlyDictionary<string, decimal> MissingElements, decimal MissingDefault);
+
+    /// <summary>
+    /// H-03: an analysed part keeps the item's code when that code is of the part's element, else takes the code mapped for the element (missing → listed
+    /// by element); any other line keeps its code, else the default code (missing → <c>MissingDefault</c>).
+    /// </summary>
+    public static EstimateBudgetPlan PlanFromEstimate(IReadOnlyList<EstimateCostRow> cost, BudgetElementCostCodes map, long? defaultCostCodeId)
+    {
+        var parts = new List<(long, long?, decimal)>();
+        var missingElements = new Dictionary<string, decimal>();
+        decimal missingDefault = 0;
+        foreach (var c in cost)
+        {
+            if (c.Analysed && c.CostElement is { } element && !(c.CostCodeId is not null && c.CostCodeElement == element))
+            {
+                var mapped = element switch
+                {
+                    "MATERIAL" => map.Material, "LABOR" => map.Labor, "EQUIPMENT" => map.Equipment, _ => map.Other,
+                };
+                if (mapped is { } m) parts.Add((m, c.WbsItemId, c.Amount));
+                else if (c.Amount != 0) missingElements[element] = missingElements.GetValueOrDefault(element) + c.Amount;
+                continue;
+            }
+            if ((c.CostCodeId ?? defaultCostCodeId) is { } code) parts.Add((code, c.WbsItemId, c.Amount));
+            else missingDefault += c.Amount;
+        }
+        return new EstimateBudgetPlan(parts, missingElements, missingDefault);
     }
 
     // ------------------------------------------------------------------ Excel

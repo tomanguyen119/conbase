@@ -8,6 +8,14 @@ namespace Conbase.Application.Finance;
 // One row per (WBS item, cost code) that has a budget, a cost (allocated as in V063), a payment or a forecast. The by-code cost report is the sum of these
 // rows, so both screens always agree. Estimate at completion (EAC) of a row: incurred + the latest forecast of that row when there is one; otherwise the
 // project's EAC method (COMMITTED – the behaviour before V065 – BUDGET_REMAINING or CPI).
+//
+// Open commitment (H-02): a commitment and the actual cost that consumes it often sit in different cells (a contract committed without WBS, its
+// acceptances on a WBS item; an order allocated to one item, its material issued to another), so "max(committed, incurred) per cell" counted both.
+// The commitment is relieved per commitment pool instead: a contract with its variations / settlement adjustments and acceptances (C:{contract}); the
+// purchase orders of the project and its material issues / returns, per material (M:{material}); an order adjustment line (P:{order}) is never
+// relieved. Open commitment of a pool = max(committed − incurred, 0) (a negative-only pool – a discount – stays negative); it is spread over the
+// cells of the pool in proportion to their committed amount. Project EAC (COMMITTED) = incurred + Σ open commitment; cell EAC = cell incurred + the
+// cell's share of open commitment, so the rows still add up to the project figure. Without pool data a cell is its own pool (= max(C, I)).
 
 public static class EacMethods
 {
@@ -36,8 +44,12 @@ public static class ForecastMethods
 public sealed record CostControlRawRow(long? WbsItemId, string? WbsCode, string? WbsName, decimal? ProgressPercent, long? CostCodeId, string? CostCode,
     string? CostName, decimal Budget, decimal Committed, decimal Incurred, decimal Settled, decimal? ForecastEtc, DateOnly? ForecastDate, string? ForecastMethod);
 public sealed record CostControlMonthRaw(DateOnly Month, decimal Planned, decimal Incurred);
+/// <summary>Committed / incurred cost of one cell (after allocation) that belongs to one commitment pool (see the header: C:, M:, P:, S: keys).</summary>
+public sealed record CostControlCommitRaw(long? WbsItemId, long? CostCodeId, string PoolKey, decimal Committed, decimal Incurred);
+/// <summary><c>Commitments</c> null = no pool data: every cell is its own pool (EAC = max(committed, incurred), as before H-02).</summary>
 public sealed record CostControlData(string CurrencyCode, int Decimals, long? BudgetId, string? BudgetNo, string EacMethod, string BudgetOverrunRule,
-    decimal RevenueCommitted, decimal RevenueIncurred, decimal RevenueSettled, IReadOnlyList<CostControlRawRow> Rows, IReadOnlyList<CostControlMonthRaw> Months);
+    decimal RevenueCommitted, decimal RevenueIncurred, decimal RevenueSettled, IReadOnlyList<CostControlRawRow> Rows, IReadOnlyList<CostControlMonthRaw> Months,
+    IReadOnlyList<CostControlCommitRaw>? Commitments = null);
 
 /// <summary>
 /// <c>EarnedValue</c> = budget × WBS progress (rows on a WBS item with progress); <c>Cpi</c> = earned value ÷ incurred cost. <c>EacBasis</c>: FORECAST,
@@ -122,8 +134,14 @@ public static class CostControlCalc
             lines.OrderByDescending(l => l.ExtraCost).ToList(), notes);
     }
 
-    public static CostControlRow Row(CostControlRawRow r, string eacMethod, string overrunRule, bool hasBudget, int decimals)
+    /// <summary>
+    /// <paramref name="openCommitted"/>: the commitment of the row not yet consumed by actual cost (see the header); null = the row is its own pool,
+    /// max(committed − incurred, 0).
+    /// </summary>
+    public static CostControlRow Row(CostControlRawRow r, string eacMethod, string overrunRule, bool hasBudget, int decimals, decimal? openCommitted = null)
     {
+        // the cost the row is bound to reach: what is spent plus what is committed and not consumed yet
+        var bound = r.Incurred + (openCommitted ?? Math.Max(r.Committed - r.Incurred, 0));
         decimal? ev = r.WbsItemId is not null && r.ProgressPercent is > 0 && r.Budget > 0 ? Math.Round(r.Budget * r.ProgressPercent.Value / 100m, decimals) : null;
         decimal? cpi = ev is > 0 && r.Incurred > 0 ? Math.Round(ev.Value / r.Incurred, 4) : null;
         decimal eac;
@@ -132,12 +150,12 @@ public static class CostControlCalc
         else if (eacMethod == EacMethods.Cpi && ev is > 0 && r.Incurred > 0)
         {
             // BAC ÷ CPI = budget × incurred ÷ earned value; never below what is already committed or spent
-            eac = Math.Max(Math.Round(r.Budget * r.Incurred / ev.Value, decimals), Math.Max(r.Committed, r.Incurred));
+            eac = Math.Max(Math.Round(r.Budget * r.Incurred / ev.Value, decimals), bound);
             basis = EacMethods.Cpi;
         }
         else if (eacMethod is EacMethods.BudgetRemaining or EacMethods.Cpi)
-        { eac = Math.Max(r.Budget, Math.Max(r.Committed, r.Incurred)); basis = EacMethods.BudgetRemaining; }
-        else { eac = Math.Max(r.Committed, r.Incurred); basis = EacMethods.Committed; }
+        { eac = Math.Max(r.Budget, bound); basis = EacMethods.BudgetRemaining; }
+        else { eac = bound; basis = EacMethods.Committed; }
         var variance = r.Budget - eac;
         var over = overrunRule != BudgetOverrunRules.None && hasBudget && (variance < 0 || r.Committed > r.Budget);
         return new CostControlRow(r.WbsItemId, r.WbsCode, r.WbsName, r.ProgressPercent, r.CostCodeId, r.CostCode, r.CostName, r.Budget, r.Committed, r.Incurred,
@@ -146,7 +164,9 @@ public static class CostControlCalc
 
     public static CostControl Build(long projectId, CostControlData d)
     {
-        var rows = d.Rows.Select(r => Row(r, d.EacMethod, d.BudgetOverrunRule, d.BudgetId is not null, d.Decimals))
+        var open = d.Commitments is { } pools ? OpenCommitments(pools, d.Decimals) : null;
+        var rows = d.Rows.Select(r => Row(r, d.EacMethod, d.BudgetOverrunRule, d.BudgetId is not null, d.Decimals,
+                open is null ? null : open.GetValueOrDefault((r.WbsItemId, r.CostCodeId))))
             .OrderBy(r => r.WbsItemId is null ? 1 : 0).ThenBy(r => r.WbsCode, StringComparer.Ordinal)
             .ThenBy(r => r.CostCodeId is null ? 1 : 0).ThenBy(r => r.CostCode, StringComparer.Ordinal).ToList();
         decimal cumPlan = 0, cumInc = 0;
@@ -161,6 +181,34 @@ public static class CostControlCalc
         return new CostControl(projectId, d.CurrencyCode, d.BudgetId, d.BudgetNo, d.EacMethod, d.BudgetOverrunRule, budget, rows.Sum(r => r.Committed),
             rows.Sum(r => r.Incurred), rows.Sum(r => r.Settled), rows.Sum(r => r.EstimateToComplete), rows.Sum(r => r.EstimateAtCompletion),
             rows.Sum(r => r.Variance), budget - d.Months.Sum(m => m.Planned), rows.Count(r => r.OverBudget), rows, months);
+    }
+
+    /// <summary>
+    /// H-02: the open commitment of every cell. Per pool: open = max(committed − incurred, 0) when the pool commits a positive amount, else its
+    /// (negative or zero) commitment; spread over the cells holding the pool's commitment in proportion to it, rounded to the currency and the rounding
+    /// difference put on the largest share so the cells add up to the pool exactly.
+    /// </summary>
+    public static IReadOnlyDictionary<(long? WbsItemId, long? CostCodeId), decimal> OpenCommitments(IReadOnlyList<CostControlCommitRaw> pools, int decimals)
+    {
+        var result = new Dictionary<(long?, long?), decimal>();
+        foreach (var pool in pools.GroupBy(p => p.PoolKey, StringComparer.Ordinal))
+        {
+            var cells = pool.GroupBy(p => (p.WbsItemId, p.CostCodeId)).Select(g => (Key: g.Key, Committed: g.Sum(x => x.Committed)))
+                .Where(c => c.Committed != 0).ToList();
+            var committed = cells.Sum(c => c.Committed);
+            if (committed == 0) continue;
+            var open = committed > 0 ? Math.Max(committed - pool.Sum(p => p.Incurred), 0) : committed;
+            if (open == 0) continue;
+            var shares = cells.Select(c => (c.Key, Share: Math.Round(open * c.Committed / committed, decimals, MidpointRounding.AwayFromZero))).ToList();
+            var diff = open - shares.Sum(s => s.Share);
+            if (diff != 0)
+            {
+                var i = shares.FindIndex(s => Math.Abs(s.Share) == shares.Max(x => Math.Abs(x.Share)));
+                shares[i] = (shares[i].Key, shares[i].Share + diff);
+            }
+            foreach (var (key, share) in shares) result[key] = result.GetValueOrDefault(key) + share;
+        }
+        return result;
     }
 
     /// <summary>The by-code budget-vs-actual report: the cost control rows added up per cost code.</summary>
