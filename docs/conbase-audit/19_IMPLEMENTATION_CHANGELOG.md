@@ -148,3 +148,26 @@ Mẫu in theo tenant: chưa làm. Báo cáo hợp nhất là số liệu quản 
 | Mô phỏng 10 dự án (CSDL mới, legacy, mã trước Đợt 7) | 10/10 chạy hết – xem `08-validation/cross-module-validation.md` V-11 |
 
 Rollback: V120 → V119 bằng tài khoản migration; từ chối nếu đã có định nghĩa trường tùy chỉnh / đối tác gắn công ty liên kết.
+
+## D4-02 – Dự toán quy mô 100.000 dòng (BAD-026)
+
+| Nội dung | Migration | Changelog |
+|---|---|---|
+| Index phân trang bảng dự toán `IX_est_BoqItem_Sheet (BoqId, SortOrder, ItemNo, Id) INCLUDE (ItemType, Amount)` | V121 | `changelog/D4-02.md` |
+| Lưu/tính lại giá/duyệt chạy theo tập (set-based), snapshot qua `SqlBulkCopy` vào bảng tạm (thay chia khúc OPENJSON/XML) | – | `changelog/D4-02.md` |
+| Đọc bảng theo trang 20.000 dòng; xuất Excel đọc đủ mọi trang (trước đây dừng ở 50.000 dòng – lỗi) | – | `changelog/D4-02.md` |
+| `Database:CommandTimeoutSeconds` trước đây được đọc nhưng không áp dụng; nay áp cho mọi lệnh Dapper không tự đặt timeout (mặc định vẫn 30 giây) | – | `18_RISK_REGISTER.md` R-D402-3 |
+
+Thời gian ở 100.000 dòng (trước → sau, theo báo cáo của agent, đo trên container phát triển): lưu 64 → 14 s; đọc theo trang 13 → 2 s;
+tính lại giá 47 → 6,5 s; duyệt 18 → 5,6 s; tạo dự toán 36 → 17,7 s (SQL 2014 legacy 93 → 17,7 s).
+Rủi ro còn lại (nén phản hồi ~46–50 MB, timeout proxy ≥120 s, khóa leo thang/RCSI, giới hạn nhập 5.000 dòng/lô, cấu hình máy chủ): `18_RISK_REGISTER.md` R-D402-1…7 – các mục đổi cấu hình máy chủ cần phê duyệt.
+
+### Kết quả kiểm thử (mã sau gộp D4-02)
+| Kiểm tra | Kết quả |
+|---|---|
+| Backend toàn bộ – thường / SQL 2014 legacy | 1363 PASS, 1 FAIL, 1 skip (cả hai chế độ) – lỗi là test kiểm index còn kỳ vọng khóa cũ của `IX_est_BoqItem_Sheet`; đã sửa kỳ vọng theo V121 |
+| Nhóm test liên quan sau sửa (WorkflowConcurrency, SchemaGuard, SqlCompat, Estimate*, Boq*, ApiSurface) – thường / legacy | 127/127 PASS (1 skip = test quy mô bật bằng cờ) / 127/127 PASS |
+| Test quy mô 100.000 dòng `EstimateScaleTests` (`CONBASE_SCALE_TEST=1`), SQL 2014 legacy | PASS (2,4 phút) |
+| Web `tsc -p tsconfig.app.json` / vitest | 0 lỗi / 748/748 PASS |
+
+Rollback: V121 bằng tài khoản migration (xóa index mới, tạo lại index cũ); không ảnh hưởng dữ liệu.

@@ -57,7 +57,7 @@ public class WorkflowConcurrencyTests(ConbaseFactory f)
             ("wf.WorkflowHistory", new[] { "InstanceId", "Id" }, new[] { "TenantId", "TaskId", "Action", "ActorUserId", "Comment", "CreatedAt" }),
             // WbsRowsAsync(forUpdate) khóa phạm vi WBS của một dự án (UPDLOCK, HOLDLOCK): phải tìm theo dự án, không quét PK của cả bảng
             ("prj.WbsItem", new[] { "ProjectId", "Id" }, new[] { "ParentId", "WbsCode", "Level", "Weight", "ProgressPercent", "ActualStart", "ActualEnd", "Status" }),
-            ("est.BoqItem|Sheet", new[] { "BoqId", "SortOrder", "Id" }, new[] { "ItemType", "Amount" }),      // tổng BOQ sau mỗi lần lưu
+            ("est.BoqItem|Sheet", new[] { "BoqId", "SortOrder", "ItemNo", "Id" }, new[] { "ItemType", "Amount" }),      // tổng BOQ sau mỗi lần lưu + phân trang bảng (V121, D4-02)
             ("tnd.BidEvaluation|Package", new[] { "TenderPackageId", "Status" }, Array.Empty<string>()),    // thay thế đánh giá đã quyết định
             ("fin.BudgetLine|Budget", new[] { "BudgetId", "Id" }, new[] { "CostCodeId", "WbsItemId", "Description", "Amount" }),   // tổng ngân sách
             ("acp.AcceptanceLine|Acceptance", new[] { "AcceptanceId", "Id" }, new[] { "BoqItemId", "ContractLineId", "CurrentQuantity", "UnitPrice", "Amount" }),
