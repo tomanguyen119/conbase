@@ -431,7 +431,7 @@ export function StockDocFormDialog({ open, onClose, doc, defaults, onSaved }: { 
     setErrs({});
     if (doc) {
       setF({ docType: doc.docType, warehouseId: String(doc.warehouseId), counterId: doc.counterWarehouseId ? String(doc.counterWarehouseId) : '', projectId: doc.projectId, projectLabel: doc.projectCode ? `${doc.projectCode} – ${doc.projectName}` : null, poId: doc.poId, docDate: doc.docDate, reason: doc.reason ?? '' });
-      setLines(doc.lines.map(l => ({ key: blank().key, materialId: l.materialId, label: `${l.materialCode} – ${l.materialName}`, uom: l.entryUomCode ?? l.uomCode, quantity: String(l.entryQuantity ?? l.quantity), unitCost: l.unitCost ? String(l.unitCost) : '', lotId: l.lotId ? String(l.lotId) : '', lotNo: '', expiry: '', poLineId: l.poLineId, boqItemId: l.boqItemId, costCodeId: l.costCodeId, note: l.note ?? '', trackSerial: !!l.serialNos?.length, serials: (l.serialNos ?? []).join('\n') })));
+      setLines(doc.lines.map(l => ({ key: blank().key, materialId: l.materialId, label: `${l.materialCode} – ${l.materialName}`, uom: l.entryUomCode ?? l.uomCode, quantity: String(l.entryQuantity ?? l.quantity), unitCost: l.unitCost ? String(l.unitCost) : '', lotId: l.lotId ? String(l.lotId) : '', lotNo: '', expiry: '', poLineId: l.poLineId, boqItemId: l.boqItemId, costCodeId: l.costCodeId, note: l.note ?? '', trackSerial: !!l.serialNos?.length, serials: (l.serialNos ?? []).join('\n'), prLineId: l.prLineId ?? null })));
     } else {
       setF({ docType: defaults?.docType ?? 'ISSUE', warehouseId: defaults?.warehouseId ? String(defaults.warehouseId) : '', counterId: '', projectId: defaults?.projectId ?? null, projectLabel: null, poId: defaults?.poId ?? null, docDate: today(), reason: defaults?.reason ?? '' });
       setLines(defaults?.lines ?? [blank()]);
@@ -464,10 +464,11 @@ export function StockDocFormDialog({ open, onClose, doc, defaults, onSaved }: { 
       const body: StockDocInput = {
         docType: f.docType, warehouseId: Number(f.warehouseId), counterWarehouseId: f.counterId ? Number(f.counterId) : null, projectId: needsProject ? f.projectId : null,
         poId: f.poId, wbsItemId: null, docDate: f.docDate || null, reason: f.reason.trim() || null, rowVersion: doc?.rowVersion ?? null,
+        purchaseRequestId: doc?.purchaseRequestId ?? null, // W2-04: an issue against a stock-issue request keeps its request (WBS inherited by the server)
         lines: lines.map<StockLineInput>(l => ({
           materialId: l.materialId!, quantity: parseNumber(l.quantity)!, unitCost: manualReceipt || f.docType === 'RETURN_FROM_SITE' ? parseNumber(l.unitCost) : null,
           lotId: l.lotId ? Number(l.lotId) : null, lotNo: inbound && !l.lotId ? l.lotNo.trim() || null : null, lotExpiryDate: inbound && l.expiry ? l.expiry : null,
-          poLineId: l.poLineId, boqItemId: l.boqItemId, costCodeId: l.costCodeId, note: l.note.trim() || null,
+          poLineId: l.poLineId, boqItemId: l.boqItemId, costCodeId: l.costCodeId, note: l.note.trim() || null, prLineId: l.prLineId ?? null,
           serialNos: splitSerials(l.serials).length ? splitSerials(l.serials) : null,
         })),
       };
@@ -613,6 +614,8 @@ export function StockDocDetailPage() {
           {d.transferPairId && <Info label="Chứng từ đối ứng"><Link className="text-primary hover:underline" to={`/stock-documents/${d.transferPairId}`}>{d.transferPairNo}</Link></Info>}
           <Info label="Dự án">{d.projectId ? <Link className="text-primary hover:underline" to={`/projects/${d.projectId}`}>{d.projectCode} – {d.projectName}</Link> : null}</Info>
           {d.poId && <Info label="Đơn mua hàng"><Link className="text-primary hover:underline" to={`/purchase-orders/${d.poId}`}>{d.poNo}</Link></Info>}
+          {d.purchaseRequestId && <Info label="Đề nghị cấp vật tư"><Link className="text-primary hover:underline" to={`/purchase-requests/${d.purchaseRequestId}`}>{d.prNo}</Link></Info>}
+          {d.wbsCode && <Info label="Hạng mục WBS">{d.wbsCode}</Info>}
           {d.partnerName && <Info label="Nhà cung cấp">{d.partnerName}</Info>}
           {d.stockCountId && <Info label="Phiên kiểm kê"><Link className="text-primary hover:underline" to={`/stock-counts/${d.stockCountId}`}>{d.countNo}</Link></Info>}
           <Info label="Người lập">{d.createdByName} · {fmtDateTime(d.createdAt)}</Info>

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, CalendarRange, Edit3, FileSearch, Lock, Plus, Send, ShoppingCart, Trash2 } from 'lucide-react';
+import { Ban, CalendarRange, Edit3, FileSearch, Lock, PackageMinus, Plus, Send, ShoppingCart, Trash2 } from 'lucide-react';
 import { Alert, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, IconButton, Input, Modal, PageLoader, Select, Tabs, toast } from '../../design-system';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
@@ -16,9 +16,11 @@ import { useListState } from '../../hooks/useListState';
 import { ApprovalCard, Info, today, useApprovedBoqItems } from '../../modules/purchasing/shared';
 import { StockCheckCard, StockHint } from '../../modules/purchasing/StockCheck';
 import { qtyByMaterial } from '../../modules/purchasing/stockCoverage';
+import { NormWarnings, StockIssueLines } from '../../modules/purchasing/StockIssue';
+import { canIssueFrom, isStockIssue, requestTypes, STOCK_ISSUE, supplyWarehouses } from '../../modules/purchasing/stockIssue';
 import { boqApi } from '../../services/commercialApi';
 import { poApi, prApi } from '../../services/procurementApi';
-import { warehouseApi } from '../../services/operationsApi';
+import { constructionApi, stockDocApi, warehouseApi } from '../../services/operationsApi';
 import { HttpError } from '../../services/http';
 import { useAuth } from '../../stores/authStore';
 import { useCrumb } from '../../stores/breadcrumbStore';
@@ -46,22 +48,27 @@ const blank = (): Line => ({ key: ++seq, materialId: null, materialLabel: null, 
 
 export function PrFormDialog({ open, onClose, pr, projectId, onSaved }: { open: boolean; onClose: () => void; pr?: PrDetail; projectId?: number; onSaved: (p: PrDetail) => void }) {
   const qc = useQueryClient();
-  const [f, setF] = useState({ projectId: null as number | null, projectLabel: null as string | null, requiredDate: '', purpose: '' });
+  const [f, setF] = useState({ projectId: null as number | null, projectLabel: null as string | null, requiredDate: '', purpose: '', requestType: 'PURCHASE', warehouseId: '', wbsItemId: '' });
   const [lines, setLines] = useState<Line[]>([blank()]);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const boq = useApprovedBoqItems(open ? f.projectId : null);
   const costCodes = useQuery({ queryKey: ['cost-codes'], queryFn: boqApi.costCodes, staleTime: 300_000, enabled: open });
+  // W2-04: a stock-issue request names the warehouse that supplies it and (optionally) the WBS item receiving the material
+  const stockIssue = f.requestType === STOCK_ISSUE;
+  const whs = useQuery({ queryKey: ['warehouses', 'pick'], queryFn: () => warehouseApi.list({ pageSize: 200, status: 'ACTIVE' }), enabled: open && stockIssue });
+  const wbsItems = useQuery({ queryKey: ['work', 'wbs-options', f.projectId], queryFn: () => constructionApi.progress(f.projectId!), enabled: open && !!f.projectId, staleTime: 60_000 });
   useLayoutEffect(() => {
     if (!open) return;
     setErrs({});
     if (pr) {
-      setF({ projectId: pr.projectId, projectLabel: `${pr.projectCode} – ${pr.projectName}`, requiredDate: pr.requiredDate ?? '', purpose: pr.purpose ?? '' });
+      setF({ projectId: pr.projectId, projectLabel: `${pr.projectCode} – ${pr.projectName}`, requiredDate: pr.requiredDate ?? '', purpose: pr.purpose ?? '',
+        requestType: pr.requestType ?? 'PURCHASE', warehouseId: pr.supplyWarehouseId ? String(pr.supplyWarehouseId) : '', wbsItemId: pr.wbsItemId ? String(pr.wbsItemId) : '' });
       setLines(pr.lines.map(l => ({
         key: ++seq, materialId: l.materialId, materialLabel: `${l.materialCode} – ${l.materialName}`, description: l.description ?? '', quantity: String(l.quantity),
         price: String(l.estimatedUnitPrice), boqItemId: l.boqItemId ? String(l.boqItemId) : '', costCodeId: l.costCodeId ? String(l.costCodeId) : '', requiredDate: l.requiredDate ?? '',
       })));
-    } else { setF({ projectId: projectId ?? null, projectLabel: null, requiredDate: '', purpose: '' }); setLines([blank()]); }
+    } else { setF({ projectId: projectId ?? null, projectLabel: null, requiredDate: '', purpose: '', requestType: 'PURCHASE', warehouseId: '', wbsItemId: '' }); setLines([blank()]); }
   }, [open, pr, projectId]);
   const setLine = (key: number, patch: Partial<Line>) => setLines(ls => ls.map(l => (l.key === key ? { ...l, ...patch } : l)));
   // what the project already has or is getting for these materials – informative, refreshed as materials are picked
@@ -78,6 +85,7 @@ export function PrFormDialog({ open, onClose, pr, projectId, onSaved }: { open: 
   const save = async () => {
     const fe: Record<string, string> = {};
     if (!f.projectId) fe.projectId = 'Chọn dự án.';
+    if (stockIssue && !f.warehouseId) fe.supplyWarehouseId = 'Chọn kho cấp vật tư.';
     lines.forEach((l, i) => {
       if (!l.materialId) fe[`lines[${i}].materialId`] = 'Chọn vật tư';
       if (!(parseNumber(l.quantity)! > 0)) fe[`lines[${i}].quantity`] = 'Số lượng > 0';
@@ -88,6 +96,7 @@ export function PrFormDialog({ open, onClose, pr, projectId, onSaved }: { open: 
     try {
       const body = {
         projectId: f.projectId!, requestDate: null, requiredDate: f.requiredDate || null, purpose: f.purpose.trim() || null, rowVersion: pr?.rowVersion ?? null,
+        requestType: f.requestType, supplyWarehouseId: stockIssue && f.warehouseId ? Number(f.warehouseId) : null, wbsItemId: f.wbsItemId ? Number(f.wbsItemId) : null,
         lines: lines.map(l => ({
           materialId: l.materialId!, description: l.description.trim() || null, quantity: parseNumber(l.quantity)!, estimatedUnitPrice: l.price ? parseNumber(l.price) : null,
           boqItemId: l.boqItemId ? Number(l.boqItemId) : null, costCodeId: l.costCodeId ? Number(l.costCodeId) : null, requiredDate: l.requiredDate || null,
@@ -98,13 +107,31 @@ export function PrFormDialog({ open, onClose, pr, projectId, onSaved }: { open: 
     } catch (e) { if (e instanceof HttpError) setErrs({ ...e.fieldErrors, _: e.message }); else toast.error(e); } finally { setBusy(false); }
   };
   return (
-    <Modal open={open} onClose={onClose} size="xl" title={pr ? `Sửa ${pr.prNo}` : 'Tạo đề nghị mua hàng'}
-      description="Vật tư phải ở trạng thái Đang dùng. Đơn giá dự kiến bỏ trống sẽ lấy giá gần nhất trong lịch sử giá."
+    <Modal open={open} onClose={onClose} size="xl" title={pr ? `Sửa ${pr.prNo}` : stockIssue ? 'Tạo đề nghị cấp vật tư từ kho' : 'Tạo đề nghị mua hàng'}
+      description={stockIssue ? 'Sau khi duyệt, tồn kho của kho cấp được giữ chỗ cho đề nghị; thủ kho xuất theo từng dòng, đề nghị tự đóng khi cấp đủ.'
+        : 'Vật tư phải ở trạng thái Đang dùng. Đơn giá dự kiến bỏ trống sẽ lấy giá gần nhất trong lịch sử giá.'}
       footer={<><span className="mr-auto text-sm text-ink-muted">Dự kiến: <b className="tabular-nums text-ink">{fmtMoney(total)}</b></span><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={busy} onClick={save}>Lưu nháp</Button></>}>
       {errs._ && <Alert tone="danger" className="mb-3">{errs._}</Alert>}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Dự án" required error={errs.projectId} className="sm:col-span-2">
           {pr ? <Input value={f.projectLabel ?? ''} disabled /> : <ProjectPicker openOnly value={f.projectId} valueLabel={f.projectLabel} onChange={(id, l) => setF({ ...f, projectId: id, projectLabel: l })} />}
+        </Field>
+        <Field label="Loại đề nghị" error={errs.requestType}>
+          <Select value={f.requestType} disabled={!!pr} onChange={e => setF({ ...f, requestType: e.target.value })}>
+            {Object.entries(requestTypes).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </Select>
+        </Field>
+        {stockIssue ? (
+          <Field label="Kho cấp" required error={errs.supplyWarehouseId} hint="Kho công trình chỉ cấp cho dự án của kho.">
+            <Select value={f.warehouseId} onChange={e => setF({ ...f, warehouseId: e.target.value })}>
+              <option value="">— Chọn kho —</option>{supplyWarehouses(whs.data?.items ?? [], f.projectId).map(w => <option key={w.id} value={w.id}>{w.warehouseCode} – {w.warehouseName}</option>)}
+            </Select>
+          </Field>
+        ) : <div className="hidden sm:block" />}
+        <Field label="Hạng mục WBS nhận vật tư" error={errs.wbsItemId} hint={stockIssue ? 'Phiếu xuất theo đề nghị ghi chi phí vào hạng mục này.' : undefined}>
+          <Select value={f.wbsItemId} disabled={!f.projectId} onChange={e => setF({ ...f, wbsItemId: e.target.value })}>
+            <option value="">— Không gắn —</option>{(wbsItems.data?.items ?? []).filter(w => w.status === 'ACTIVE' || String(w.id) === f.wbsItemId).map(w => <option key={w.id} value={w.id}>{w.wbsCode} – {w.wbsName}</option>)}
+          </Select>
         </Field>
         <Field label="Cần hàng trước ngày" error={errs.requiredDate}><Input type="date" value={f.requiredDate} onChange={e => setF({ ...f, requiredDate: e.target.value })} /></Field>
         <Field label="Mục đích sử dụng" error={errs.purpose}><Input value={f.purpose} onChange={e => setF({ ...f, purpose: e.target.value })} maxLength={1000} /></Field>
@@ -150,6 +177,7 @@ export default function PrListPage() {
   const [open, setOpen] = useState(false);
   const columns: Column<PrListItem>[] = [
     { key: 'no', header: 'Số', sortKey: 'prNo', cell: r => <span className="font-medium text-primary">{r.prNo}</span> },
+    { key: 'type', header: 'Loại', cell: r => requestTypes[r.requestType ?? 'PURCHASE'], hideBelow: 'md' },
     { key: 'prj', header: 'Dự án', sortKey: 'projectName', cell: r => <div className="max-w-xs"><p className="truncate">{r.projectName}</p><p className="text-xs text-ink-muted">{r.projectCode}</p></div> },
     { key: 'by', header: 'Người đề nghị', cell: r => r.requestedByName, hideBelow: 'lg' },
     { key: 'date', header: 'Ngày', sortKey: 'requestDate', cell: r => fmtDate(r.requestDate), hideBelow: 'md' },
@@ -159,11 +187,14 @@ export default function PrListPage() {
   ];
   return (
     <>
-      <PageHeader title="Phiếu yêu cầu vật tư" subtitle="Công trường yêu cầu vật tư; phiếu được phê duyệt trước khi phòng vật tư lập yêu cầu báo giá hoặc đơn hàng nhà cung cấp."
+      <PageHeader title="Phiếu yêu cầu vật tư" subtitle="Công trường yêu cầu vật tư: đề nghị mua (phòng vật tư lập báo giá / đơn hàng) hoặc đề nghị cấp từ kho (giữ chỗ tồn khi duyệt, kho xuất theo đề nghị)."
         actions={<Can perm={P.pur.requestCreate}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Tạo đề nghị</Button></Can>} />
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:items-center">
           <SearchBox value={(params.search as string) ?? ''} onChange={v => update({ search: v })} placeholder="Tìm theo số, mục đích, dự án…" label="Tìm đề nghị mua hàng" />
+          <Select aria-label="Lọc theo loại đề nghị" value={(params.requestType as string) ?? ''} onChange={e => update({ requestType: e.target.value })} className="md:w-44">
+            <option value="">Mọi loại</option>{Object.entries(requestTypes).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </Select>
           <Select aria-label="Lọc theo trạng thái" value={(params.status as string) ?? ''} onChange={e => update({ status: e.target.value })} className="md:w-52">
             <option value="">Mọi trạng thái</option>{Object.entries(prStatus).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
           </Select>
@@ -295,6 +326,8 @@ export function PrDetailPage() {
   const canOrder = useCan(P.pur.orderManage);
   const canTasks = useCan(P.work.view); // phase 6 (V089): tasks following this request
   const [dlg, setDlg] = useState<null | 'edit' | 'submit' | 'cancel' | 'close' | 'rfq' | 'po'>(null);
+  const [issuing, setIssuing] = useState(false);
+  const canPostStock = useCan(P.inv.stockPost);
   const nav = useNavigate();
   useCrumb(`/purchase-requests/${id}`, q.data?.prNo);
   if (q.isLoading) return <PageLoader />;
@@ -302,10 +335,18 @@ export function PrDetailPage() {
   const pr = q.data;
   const set = (d: PrDetail) => { qc.setQueryData(['pr', id], d); qc.invalidateQueries({ queryKey: ['prs'] }); qc.invalidateQueries({ queryKey: ['wf-doc'] }); };
   const editable = (pr.status === 'DRAFT' || pr.status === 'REJECTED') && canCreate && (pr.requestedBy === me?.userId || me?.isTenantAdmin);
-  const hasRemaining = pr.lines.some(l => l.quantity - l.reservedQuantity > 0);
+  const stockIssue = isStockIssue(pr);
+  const hasRemaining = !stockIssue && pr.lines.some(l => l.quantity - l.reservedQuantity > 0);
+  const kind = stockIssue ? 'Đề nghị cấp vật tư' : 'Đề nghị mua hàng';
+  // W2-04: the storekeeper issues against the approved request (draft with everything still to issue; quantities / lots are corrected on the draft)
+  const issue = async () => {
+    setIssuing(true);
+    try { const d = await stockDocApi.fromRequest(pr.id, { docDate: null }); toast.success(`Đã lập ${d.docNo} (nháp).`); nav(`/stock-documents/${d.id}`); }
+    catch (e) { toast.error(e); } finally { setIssuing(false); }
+  };
   return (
     <>
-      <PageHeader title={`Đề nghị mua hàng ${pr.prNo}`} meta={<><LabelBadge map={prStatus} status={pr.status} dot /><span className="text-sm text-ink-muted">{pr.requestedByName} · {fmtDate(pr.requestDate)}</span></>}
+      <PageHeader title={`${kind} ${pr.prNo}`} meta={<><LabelBadge map={prStatus} status={pr.status} dot /><span className="text-sm text-ink-muted">{pr.requestedByName} · {fmtDate(pr.requestDate)}</span></>}
         subtitle={<>Dự án <Link to={`/projects/${pr.projectId}`} className="font-medium text-primary hover:underline">{pr.projectCode} – {pr.projectName}</Link></>}
         actions={<>
           {editable && <><Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setDlg('edit')}>Sửa</Button>
@@ -313,6 +354,7 @@ export function PrDetailPage() {
           {orderable(pr.status) && hasRemaining && canRfq && <Button variant="secondary" icon={<FileSearch className="h-4 w-4" />} onClick={() => setDlg('rfq')}>Mời báo giá</Button>}
           {orderable(pr.status) && hasRemaining && canOrder && <Button variant="secondary" icon={<CalendarRange className="h-4 w-4" />} onClick={() => nav(`/purchase-plans/new?projectId=${pr.projectId}&prId=${pr.id}`)}>Lập kế hoạch mua</Button>}
           {orderable(pr.status) && hasRemaining && canOrder && <Button icon={<ShoppingCart className="h-4 w-4" />} onClick={() => setDlg('po')}>Lập đơn mua</Button>}
+          {canIssueFrom(pr) && canPostStock && <Button icon={<PackageMinus className="h-4 w-4" />} loading={issuing} onClick={issue}>Xuất kho theo đề nghị</Button>}
           {orderable(pr.status) && canCreate && <Button variant="ghost" icon={<Lock className="h-4 w-4" />} onClick={() => setDlg('close')}>Đóng</Button>}
           {['DRAFT', 'REJECTED', 'APPROVED'].includes(pr.status) && canCreate && <Button variant="ghost" icon={<Ban className="h-4 w-4" />} onClick={() => setDlg('cancel')}>Hủy</Button>}
         </>} />
@@ -321,14 +363,21 @@ export function PrDetailPage() {
           <Info label="Giá trị dự kiến"><span className="tabular-nums">{fmtMoney(pr.estimatedAmount)}</span></Info>
           <Info label="Cần hàng trước">{fmtDate(pr.requiredDate)}</Info>
           <Info label="Mục đích">{pr.purpose}</Info>
-          <Info label="Chứng từ liên quan">{pr.rfqs.length} báo giá · {pr.purchaseOrders.length} đơn mua</Info>
+          {stockIssue
+            ? <Info label="Kho cấp">{pr.supplyWarehouseId ? <Link className="text-primary hover:underline" to={`/warehouses/${pr.supplyWarehouseId}`}>{pr.supplyWarehouseCode} – {pr.supplyWarehouseName}</Link> : null}</Info>
+            : <Info label="Chứng từ liên quan">{pr.rfqs.length} báo giá · {pr.purchaseOrders.length} đơn mua</Info>}
+          {pr.wbsCode && <Info label="Hạng mục WBS">{pr.wbsCode}</Info>}
         </dl>
       </CardBody></Card>
+      <NormWarnings warnings={pr.normWarnings} />
       <Tabs idPrefix="pr" value={tab} onChange={k => setSp(s => { s.set('tab', k); return s; }, { replace: true })}
-        items={[{ key: 'lines', label: 'Vật tư', count: pr.lines.length }, { key: 'links', label: 'Báo giá & đơn mua', count: pr.rfqs.length + pr.purchaseOrders.length }, { key: 'approval', label: 'Phê duyệt' },
+        items={[{ key: 'lines', label: 'Vật tư', count: pr.lines.length },
+          stockIssue ? { key: 'links', label: 'Phiếu xuất kho', count: pr.stockIssues?.length ?? 0 } : { key: 'links', label: 'Báo giá & đơn mua', count: pr.rfqs.length + pr.purchaseOrders.length },
+          { key: 'approval', label: 'Phê duyệt' },
           ...(canTasks ? [{ key: 'tasks', label: 'Công việc' }] : [])]} />
       <div role="tabpanel" id={`pr-panel-${tab}`} aria-labelledby={`pr-${tab}`} className="mt-4">
-        {tab === 'lines' && (
+        {tab === 'lines' && stockIssue && <StockIssueLines pr={pr} />}
+        {tab === 'lines' && !stockIssue && (
           <Card><div className="overflow-x-auto"><table className="w-full text-left text-sm">
             <caption className="sr-only">Vật tư đề nghị</caption>
             <thead className="bg-slate-50 text-xs uppercase text-ink-muted"><tr><th className="px-4 py-2">#</th><th className="px-4 py-2">Vật tư</th><th className="px-4 py-2">BOQ / mã CP</th>
@@ -345,7 +394,11 @@ export function PrDetailPage() {
           </table></div></Card>
         )}
         {tab === 'lines' && stockOpen(pr.status) && <PrStockSection pr={pr} />}
-        {tab === 'links' && (
+        {tab === 'links' && stockIssue && (
+          <Card><CardHeader title="Phiếu xuất kho theo đề nghị" />{!pr.stockIssues?.length ? <EmptyState title="Chưa có" /> : (
+            <ul className="divide-y divide-line">{pr.stockIssues.map(r => <li key={r.id} className="flex items-center gap-3 px-4 py-3"><Link to={`/stock-documents/${r.id}`} className="flex-1 font-medium hover:text-primary">{r.no} <span className="font-normal text-ink-muted">{r.title}</span></Link><span className="text-xs text-ink-muted">{r.status === 'POSTED' ? 'Đã ghi sổ' : r.status === 'DRAFT' ? 'Nháp' : 'Đã hủy'}</span></li>)}</ul>)}</Card>
+        )}
+        {tab === 'links' && !stockIssue && (
           <div className="grid gap-4 lg:grid-cols-2">
             <Card><CardHeader title="Yêu cầu báo giá" />{pr.rfqs.length === 0 ? <EmptyState title="Chưa có" /> : (
               <ul className="divide-y divide-line">{pr.rfqs.map(r => <li key={r.id} className="flex items-center gap-3 px-4 py-3"><Link to={`/rfqs/${r.id}`} className="flex-1 font-medium hover:text-primary">{r.no} <span className="font-normal text-ink-muted">{r.title}</span></Link><LabelBadge map={rfqStatus} status={r.status} /></li>)}</ul>)}</Card>
@@ -354,7 +407,7 @@ export function PrDetailPage() {
                 {r.amount != null && <span className="text-sm tabular-nums">{fmtMoney(r.amount)}</span>}<LabelBadge map={poStatus} status={r.status} /></li>)}</ul>)}</Card>
           </div>
         )}
-        {tab === 'approval' && <ApprovalCard type="PURCHASE_REQUEST" id={pr.id} title="Phê duyệt đề nghị mua hàng" />}
+        {tab === 'approval' && <ApprovalCard type="PURCHASE_REQUEST" id={pr.id} title={`Phê duyệt ${kind.toLowerCase()}`} />}
         {tab === 'tasks' && canTasks && <Card><CardBody><RecordTasksPanel entityName="pur.PurchaseRequest" entityId={pr.id} compact /></CardBody></Card>}
       </div>
       <PrFormDialog open={dlg === 'edit'} onClose={() => setDlg(null)} pr={pr} onSaved={set} />
@@ -362,9 +415,11 @@ export function PrDetailPage() {
       <PoFromPrDialog pr={pr} open={dlg === 'po'} onClose={() => setDlg(null)} />
       <ConfirmDialog open={dlg === 'submit'} onClose={() => setDlg(null)} title="Trình duyệt đề nghị" confirmLabel="Trình duyệt" message="Đề nghị được gửi theo quy trình PURCHASE_REQUEST và không sửa được cho đến khi bị trả lại hoặc từ chối."
         onConfirm={async () => { set(await prApi.submit(id)); toast.success('Đã trình duyệt.'); setSp(s => { s.set('tab', 'approval'); return s; }, { replace: true }); }} />
-      <ConfirmDialog open={dlg === 'close'} onClose={() => setDlg(null)} title="Đóng đề nghị" confirmLabel="Đóng" message="Khối lượng còn lại sẽ không được đặt hàng nữa. Các đơn đã lập vẫn giữ nguyên."
+      <ConfirmDialog open={dlg === 'close'} onClose={() => setDlg(null)} title="Đóng đề nghị" confirmLabel="Đóng"
+        message={stockIssue ? 'Phần chưa xuất sẽ không được cấp nữa và tồn đang giữ chỗ được trả lại kho. Phiếu xuất đã ghi sổ vẫn giữ nguyên.' : 'Khối lượng còn lại sẽ không được đặt hàng nữa. Các đơn đã lập vẫn giữ nguyên.'}
         onConfirm={async () => { set(await prApi.close(id)); toast.success('Đã đóng đề nghị.'); }} />
-      <ConfirmDialog open={dlg === 'cancel'} onClose={() => setDlg(null)} title="Hủy đề nghị" confirmLabel="Hủy đề nghị" tone="danger" requireReason message="Chỉ hủy được đề nghị chưa có đơn mua hàng. Đề nghị không bị xóa, chỉ chuyển sang Đã hủy."
+      <ConfirmDialog open={dlg === 'cancel'} onClose={() => setDlg(null)} title="Hủy đề nghị" confirmLabel="Hủy đề nghị" tone="danger" requireReason
+        message={stockIssue ? 'Chỉ hủy được đề nghị chưa xuất kho lần nào; tồn đang giữ chỗ được trả lại kho. Đề nghị không bị xóa, chỉ chuyển sang Đã hủy.' : 'Chỉ hủy được đề nghị chưa có đơn mua hàng. Đề nghị không bị xóa, chỉ chuyển sang Đã hủy.'}
         onConfirm={async r => { set(await prApi.cancel(id, r)); toast.success('Đã hủy đề nghị.'); }} />
       {pr.status === 'REJECTED' && <Alert tone="warning" className="mt-4">Đề nghị bị từ chối – xem lý do ở tab Phê duyệt, sửa và trình lại.</Alert>}
     </>

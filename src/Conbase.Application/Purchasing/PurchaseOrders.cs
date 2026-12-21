@@ -183,6 +183,7 @@ public sealed class PurchaseOrderService(
         var pr = await prs.GetHeadAsync(me.TenantId, me.CompanyId, prId) ?? throw new NotFoundException("Đề nghị mua", prId);
         await authz.EnsureProjectAccessAsync(pr.ProjectId, Permissions.Purchase.OrderManage);
         if (!PrStatus.Orderable.Contains(pr.Status)) throw new BusinessRuleException("PR_NOT_APPROVED", "Đề nghị mua chưa được duyệt hoặc đã đóng.");
+        if (pr.IsStockIssue) throw new BusinessRuleException("PR_STOCK_ISSUE", "Đề nghị cấp vật tư từ kho không lập đơn mua – kho xuất theo đề nghị."); // W2-04
         var detail = (await prs.GetAsync(me.TenantId, prId))!;
         var lines = detail.Lines.Where(l => l.RemainingQuantity > 0).ToList();
         if (lines.Count == 0) throw new BusinessRuleException("PR_NOTHING_TO_SOURCE", "Không còn khối lượng nào cần mua.");
@@ -473,6 +474,7 @@ public sealed class PurchaseOrderService(
         var pr = await prs.GetHeadAsync(me.TenantId, me.CompanyId, prId, forUpdate: true) ?? throw ValidationException.For($"lines[{n}].prLineId", "Đề nghị mua không tồn tại.");
         if (pr.ProjectId != projectId) throw ValidationException.For($"lines[{n}].prLineId", "Đề nghị mua thuộc dự án khác.");
         if (!PrStatus.Orderable.Contains(pr.Status)) throw new BusinessRuleException("PR_NOT_APPROVED", $"Đề nghị {pr.PrNo} chưa được duyệt hoặc đã đóng.");
+        if (pr.IsStockIssue) throw new BusinessRuleException("PR_STOCK_ISSUE", $"{pr.PrNo} là đề nghị cấp vật tư từ kho – không đặt mua theo đề nghị này."); // W2-04
         cache[prId] = await prs.RemainingLinesAsync(prId, poId);
         return prId;
     }

@@ -32,22 +32,27 @@ public sealed class PurchaseRequestRepository(IDbSession db) : RepositoryBase(db
         var where = $"""
             r.TenantId = @tenantId AND r.CompanyId = @companyId AND r.IsDeleted = 0 AND p.IsDeleted = 0
             AND (@projectId IS NULL OR r.ProjectId = @projectId) AND (@status IS NULL OR r.Status = @status)
+            AND (@requestType IS NULL OR r.RequestType = @requestType)
             AND (@search IS NULL OR r.PrNo LIKE @search OR r.Purpose LIKE @search OR p.ProjectName LIKE @search OR p.ProjectCode LIKE @search)
             AND {ScopeSql.ProjectPredicate}
             """;
         const string from = "FROM pur.PurchaseRequest r JOIN prj.Project p ON p.Id = r.ProjectId JOIN core.AppUser u ON u.Id = r.RequestedBy";
-        var p = ScopeSql.Params(scope, userId, new { tenantId, companyId, projectId = q.ProjectId, status = q.Status, search = Like(q.Search), q.Offset, q.PageSize });
+        var p = ScopeSql.Params(scope, userId, new { tenantId, companyId, projectId = q.ProjectId, status = q.Status, requestType = q.RequestType, search = Like(q.Search),
+            q.Offset, q.PageSize });
         var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) {from} WHERE {where}", p);
         var order = q.Sort is null || !Sorts.ContainsKey(q.Sort) ? "r.CreatedAt DESC" : q.ResolveSort(Sorts, "r.Id");
         var items = await QueryAsync<PrListItem>($"""
             SELECT r.Id, r.PrNo, r.ProjectId, p.ProjectCode, p.ProjectName, r.RequestDate, r.RequiredDate, u.FullName AS RequestedByName, r.EstimatedAmount,
-                   (SELECT COUNT(*) FROM pur.PurchaseRequestLine l WHERE l.PrId = r.Id) AS Lines, r.Status
+                   (SELECT COUNT(*) FROM pur.PurchaseRequestLine l WHERE l.PrId = r.Id) AS Lines, r.Status, r.RequestType
             {from} WHERE {where} ORDER BY {order}, r.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
             """, p);
         return new PagedResult<PrListItem>(items.ToList(), q.Page, q.PageSize, total);
     }
 
-    private const string HeadSelect = "SELECT r.Id, r.TenantId, r.CompanyId, r.PrNo, r.ProjectId, r.RequestedBy, r.EstimatedAmount, r.Status FROM pur.PurchaseRequest r";
+    private const string HeadSelect = """
+        SELECT r.Id, r.TenantId, r.CompanyId, r.PrNo, r.ProjectId, r.RequestedBy, r.EstimatedAmount, r.Status, r.RequestType, r.SupplyWarehouseId, r.WbsItemId
+        FROM pur.PurchaseRequest r
+        """;
 
     public Task<PrHeadRow?> GetHeadAsync(long tenantId, long companyId, long id, bool forUpdate = false) =>
         FirstAsync<PrHeadRow?>($"""
@@ -59,20 +64,23 @@ public sealed class PurchaseRequestRepository(IDbSession db) : RepositoryBase(db
         FirstAsync<PrHeadRow?>($"{HeadSelect} WHERE r.TenantId = @tenantId AND r.Id = @id AND r.IsDeleted = 0", new { tenantId, id });
 
     private sealed record DetailRow(long Id, string PrNo, long ProjectId, string ProjectCode, string ProjectName, DateOnly RequestDate, DateOnly? RequiredDate,
-        long RequestedBy, string RequestedByName, string? Purpose, decimal EstimatedAmount, long? WorkflowInstanceId, string Status, string RowVersion, DateTime CreatedAt);
+        long RequestedBy, string RequestedByName, string? Purpose, decimal EstimatedAmount, long? WorkflowInstanceId, string Status, string RowVersion, DateTime CreatedAt,
+        string RequestType, long? SupplyWarehouseId, string? SupplyWarehouseCode, string? SupplyWarehouseName, long? WbsItemId, string? WbsCode);
 
     public async Task<PrDetail?> GetAsync(long tenantId, long id)
     {
         using var g = await MultiAsync($"""
             SELECT r.Id, r.PrNo, r.ProjectId, p.ProjectCode, p.ProjectName, r.RequestDate, r.RequiredDate, r.RequestedBy, u.FullName AS RequestedByName,
-                   r.Purpose, r.EstimatedAmount, r.WorkflowInstanceId, r.Status, {RowVersionB64("r.RowVersion")} AS RowVersion, r.CreatedAt
+                   r.Purpose, r.EstimatedAmount, r.WorkflowInstanceId, r.Status, {RowVersionB64("r.RowVersion")} AS RowVersion, r.CreatedAt,
+                   r.RequestType, r.SupplyWarehouseId, sw.WarehouseCode AS SupplyWarehouseCode, sw.WarehouseName AS SupplyWarehouseName, r.WbsItemId, wi.WbsCode
             FROM pur.PurchaseRequest r JOIN prj.Project p ON p.Id = r.ProjectId JOIN core.AppUser u ON u.Id = r.RequestedBy
+            LEFT JOIN inv.Warehouse sw ON sw.Id = r.SupplyWarehouseId LEFT JOIN prj.WbsItem wi ON wi.Id = r.WbsItemId
             WHERE r.TenantId = @tenantId AND r.Id = @id AND r.IsDeleted = 0;
 
             SELECT l.Id, l.[LineNo], l.MaterialId, m.MaterialCode, m.MaterialName, l.Description, l.UomId, uo.UomCode, l.Quantity, l.EstimatedUnitPrice,
                    CAST(l.Quantity * l.EstimatedUnitPrice AS decimal(19,4)) AS EstimatedAmount, l.BoqItemId, bi.ItemNo AS BoqItemNo, l.CostCodeId, cc.CostCode,
                    l.RequiredDate, l.OrderedQuantity, {PurchaseSql.PrLineReserved} AS ReservedQuantity,
-                   l.Quantity - {PurchaseSql.PrLineReserved} AS RemainingQuantity
+                   l.Quantity - {PurchaseSql.PrLineReserved} AS RemainingQuantity, l.IssuedQuantity, l.StockReservedQuantity
             FROM pur.PurchaseRequestLine l JOIN mat.Material m ON m.Id = l.MaterialId JOIN mat.Uom uo ON uo.Id = l.UomId
             LEFT JOIN est.BoqItem bi ON bi.Id = l.BoqItemId LEFT JOIN est.CostCode cc ON cc.Id = l.CostCodeId
             WHERE l.PrId = @id ORDER BY l.[LineNo];
@@ -85,14 +93,23 @@ public sealed class PurchaseRequestRepository(IDbSession db) : RepositoryBase(db
             WHERE po.IsDeleted = 0 AND po.Id IN (SELECT pol.PoId FROM pur.PurchaseRequestLine l JOIN pur.PurchaseOrderLine pol WITH (FORCESEEK) ON pol.PrLineId = l.Id
                                                  WHERE l.PrId = @id) -- V100: dòng đơn hàng trước, đầu đơn sau (cùng thứ tự với lưu đơn hàng)
             ORDER BY po.Id;
+
+            SELECT d.Id, d.DocNo AS No, w.WarehouseName AS Title, d.Status, CAST(NULL AS decimal(19,4)) AS Amount
+            FROM inv.StockDocument d JOIN inv.Warehouse w ON w.Id = d.WarehouseId
+            WHERE d.PurchaseRequestId = @id AND d.IsDeleted = 0 ORDER BY d.Id;
             """, new { tenantId, id, excludePoId = (long?)null });
         var r = await g.ReadFirstOrDefaultAsync<DetailRow>();
         if (r is null) return null;
         var lines = (await g.ReadAsync<PrLineDto>()).ToList();
         var rfqs = (await g.ReadAsync<LinkedDocument>()).ToList();
         var pos = (await g.ReadAsync<LinkedDocument>()).ToList();
+        var issues = (await g.ReadAsync<LinkedDocument>()).ToList();
         return new PrDetail(r.Id, r.PrNo, r.ProjectId, r.ProjectCode, r.ProjectName, r.RequestDate, r.RequiredDate, r.RequestedBy, r.RequestedByName, r.Purpose,
-            r.EstimatedAmount, r.WorkflowInstanceId, r.Status, r.RowVersion, r.CreatedAt, lines, rfqs, pos);
+            r.EstimatedAmount, r.WorkflowInstanceId, r.Status, r.RowVersion, r.CreatedAt, lines, rfqs, pos)
+        {
+            RequestType = r.RequestType, SupplyWarehouseId = r.SupplyWarehouseId, SupplyWarehouseCode = r.SupplyWarehouseCode, SupplyWarehouseName = r.SupplyWarehouseName,
+            WbsItemId = r.WbsItemId, WbsCode = r.WbsCode, StockIssues = issues,
+        };
     }
 
     public Task<MaterialRef?> MaterialAsync(long tenantId, long materialId) =>
@@ -117,18 +134,22 @@ public sealed class PurchaseRequestRepository(IDbSession db) : RepositoryBase(db
             new { tenantId, costCodeId }) > 0;
 
     public Task<long> InsertAsync(long tenantId, long companyId, string prNo, long projectId, DateOnly requestDate, DateOnly? requiredDate, string? purpose,
-        decimal amount, long userId) =>
+        decimal amount, long userId, string requestType = PrRequestType.Purchase, long? supplyWarehouseId = null, long? wbsItemId = null) =>
         ScalarAsync<long>("""
-            INSERT pur.PurchaseRequest(TenantId, CompanyId, PrNo, ProjectId, RequestDate, RequiredDate, RequestedBy, Purpose, EstimatedAmount, Status, CreatedBy)
-            OUTPUT inserted.Id VALUES (@tenantId, @companyId, @prNo, @projectId, @requestDate, @requiredDate, @userId, @purpose, @amount, N'DRAFT', @userId)
-            """, new { tenantId, companyId, prNo, projectId, requestDate, requiredDate, purpose, amount, userId });
+            INSERT pur.PurchaseRequest(TenantId, CompanyId, PrNo, ProjectId, RequestDate, RequiredDate, RequestedBy, Purpose, EstimatedAmount, Status, CreatedBy,
+                RequestType, SupplyWarehouseId, WbsItemId)
+            OUTPUT inserted.Id VALUES (@tenantId, @companyId, @prNo, @projectId, @requestDate, @requiredDate, @userId, @purpose, @amount, N'DRAFT', @userId,
+                @requestType, @supplyWarehouseId, @wbsItemId)
+            """, new { tenantId, companyId, prNo, projectId, requestDate, requiredDate, purpose, amount, userId, requestType, supplyWarehouseId, wbsItemId });
 
-    public async Task<bool> UpdateAsync(long id, DateOnly requestDate, DateOnly? requiredDate, string? purpose, decimal amount, byte[] rowVersion, long userId) =>
+    public async Task<bool> UpdateAsync(long id, DateOnly requestDate, DateOnly? requiredDate, string? purpose, decimal amount, byte[] rowVersion, long userId,
+        long? supplyWarehouseId = null, long? wbsItemId = null) =>
         await ExecAsync("""
             UPDATE pur.PurchaseRequest SET RequestDate = @requestDate, RequiredDate = @requiredDate, Purpose = @purpose, EstimatedAmount = @amount,
+                SupplyWarehouseId = CASE WHEN RequestType = N'STOCK_ISSUE' THEN @supplyWarehouseId ELSE NULL END, WbsItemId = @wbsItemId,
                 Status = N'DRAFT', UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
             WHERE Id = @id AND RowVersion = @rowVersion AND Status IN (N'DRAFT', N'REJECTED') AND IsDeleted = 0
-            """, new { id, requestDate, requiredDate, purpose, amount, rowVersion, userId }) == 1;
+            """, new { id, requestDate, requiredDate, purpose, amount, rowVersion, userId, supplyWarehouseId, wbsItemId }) == 1;
 
     public async Task ReplaceLinesAsync(long tenantId, long prId, IReadOnlyList<CleanPrLine> lines, long userId)
     {
@@ -191,6 +212,58 @@ public sealed class PurchaseRequestRepository(IDbSession db) : RepositoryBase(db
             WHERE r.Id IN @prIds AND r.Status IN (N'APPROVED', N'PARTIALLY_ORDERED', N'ORDERED')
             """, new { prIds, userId });
     }
+
+    // ---- W2-04 (V112): stock-issue requests -------------------------------------------------------------------------------------
+
+    public async Task<bool> WbsItemOfProjectAsync(long projectId, long wbsItemId) =>
+        await ScalarAsync<int>("SELECT COUNT(*) FROM prj.WbsItem WHERE Id = @wbsItemId AND ProjectId = @projectId", new { projectId, wbsItemId }) > 0;
+
+    public Task<long?> BoqItemWbsAsync(long boqItemId) =>
+        FirstAsync<long?>("SELECT WbsItemId FROM est.BoqItem WHERE Id = @boqItemId", new { boqItemId });
+
+    public async Task<IReadOnlyList<PrIssueLineRow>> IssueLinesAsync(long prId, bool forUpdate = false) =>
+        (await QueryAsync<PrIssueLineRow>($"""
+            SELECT l.Id, l.PrId, l.[LineNo], l.MaterialId, l.Quantity, l.IssuedQuantity, l.StockReservedQuantity, l.BoqItemId, l.CostCodeId
+            FROM pur.PurchaseRequestLine l {(forUpdate ? "WITH (UPDLOCK, ROWLOCK, FORCESEEK)" : "WITH (FORCESEEK)")} WHERE l.PrId = @prId ORDER BY l.Id
+            """, new { prId })).ToList();
+
+    public Task SetLineReservedAsync(long lineId, decimal reserved, long userId) =>
+        ExecAsync("UPDATE pur.PurchaseRequestLine SET StockReservedQuantity = @reserved, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @lineId",
+            new { lineId, reserved, userId });
+
+    public async Task<bool> AddLineIssuedAsync(long lineId, decimal quantity, decimal released, long userId) =>
+        await ExecAsync("""
+            UPDATE pur.PurchaseRequestLine SET IssuedQuantity = IssuedQuantity + @quantity, StockReservedQuantity = StockReservedQuantity - @released,
+                   UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            WHERE Id = @lineId AND IssuedQuantity + @quantity <= Quantity AND StockReservedQuantity >= @released
+            """, new { lineId, quantity, released, userId }) == 1;
+
+    /// <summary>
+    /// Norm of a line = BOQ item quantity × Σ consumption of the item's MATERIAL resources that are this material in its base unit (est.BoqItemResource);
+    /// issued = posted issues − returns of the material to that BOQ item; requested = still to issue on the project's other submitted / approved
+    /// stock-issue requests of the material and BOQ item (+ this request's own when it is still open). Only lines with a norm and above it come back.
+    /// </summary>
+    public async Task<IReadOnlyList<PrNormWarning>> NormCheckAsync(long tenantId, long prId, bool includeSelf) =>
+        (await QueryAsync<PrNormWarning>("""
+            SELECT l.[LineNo], m.MaterialCode, m.MaterialName, u.UomCode, bi.ItemNo AS BoqItemNo,
+                   CAST(bi.Quantity * nr.Consumption AS decimal(19,6)) AS NormQuantity, CAST(ISNULL(iss.Qty, 0) AS decimal(19,6)) AS IssuedQuantity,
+                   CAST(ISNULL(oth.Qty, 0) + CASE WHEN @includeSelf = 1 THEN l.Quantity - l.IssuedQuantity ELSE 0 END AS decimal(19,6)) AS RequestedQuantity
+            FROM pur.PurchaseRequestLine l JOIN pur.PurchaseRequest r ON r.Id = l.PrId JOIN mat.Material m ON m.Id = l.MaterialId
+            JOIN mat.Uom u ON u.Id = m.BaseUomId JOIN est.BoqItem bi ON bi.Id = l.BoqItemId
+            CROSS APPLY (SELECT SUM(br.Consumption) AS Consumption FROM est.BoqItemResource br JOIN est.Resource rs ON rs.Id = br.ResourceId
+                         WHERE br.BoqItemId = l.BoqItemId AND br.ComponentType = N'MATERIAL' AND rs.MaterialId = l.MaterialId AND rs.UomId = m.BaseUomId) nr
+            OUTER APPLY (SELECT SUM(CASE WHEN d.DocType = N'ISSUE' THEN dl.BaseQuantity ELSE -dl.BaseQuantity END) AS Qty
+                         FROM inv.StockDocumentLine dl JOIN inv.StockDocument d ON d.Id = dl.DocumentId
+                         WHERE d.ProjectId = r.ProjectId AND d.IsDeleted = 0 AND d.Status = N'POSTED' AND d.DocType IN (N'ISSUE', N'RETURN_FROM_SITE')
+                           AND dl.MaterialId = l.MaterialId AND dl.BoqItemId = l.BoqItemId) iss
+            OUTER APPLY (SELECT SUM(x.Quantity - x.IssuedQuantity) AS Qty
+                         FROM pur.PurchaseRequestLine x JOIN pur.PurchaseRequest r2 ON r2.Id = x.PrId
+                         WHERE r2.ProjectId = r.ProjectId AND r2.Id <> r.Id AND r2.IsDeleted = 0 AND r2.RequestType = N'STOCK_ISSUE'
+                           AND r2.Status IN (N'PENDING_APPROVAL', N'APPROVED') AND x.MaterialId = l.MaterialId AND x.BoqItemId = l.BoqItemId) oth
+            WHERE l.PrId = @prId AND r.TenantId = @tenantId AND nr.Consumption IS NOT NULL
+              AND ISNULL(iss.Qty, 0) + ISNULL(oth.Qty, 0) + CASE WHEN @includeSelf = 1 THEN l.Quantity - l.IssuedQuantity ELSE 0 END > bi.Quantity * nr.Consumption
+            ORDER BY l.[LineNo]
+            """, new { tenantId, prId, includeSelf })).ToList();
 }
 
 public sealed class PurchaseOrderRepository(IDbSession db) : RepositoryBase(db), IPurchaseOrderRepository

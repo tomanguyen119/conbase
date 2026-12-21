@@ -108,6 +108,7 @@ public static class DependencyInjection
         services.AddScoped<Purchasing.PortalDeliveryService>();
         services.AddScoped<Purchasing.PoMatchService>();
         services.AddScoped<Purchasing.PrStockCheckService>();
+        services.AddScoped<Purchasing.StockIssueReservations>(); // W2-04
         services.AddScoped<IWorkflowDocumentHandler, Contracts.PriceAppendixHandler>();
         services.AddScoped<Contracts.ContractIntelAccess>();
         services.AddScoped<Ai.DocumentAiReader>();

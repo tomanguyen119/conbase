@@ -26,6 +26,8 @@ export interface StockLineDto {
   id: number; lineNo: number; materialId: number; materialCode: string; materialName: string; uomCode: string; quantity: number; unitCost: number; amount: number;
   lotId: number | null; lotNo: string | null; lotExpiryDate: string | null; poLineId: number | null; boqItemId: number | null; boqItemNo: string | null;
   costCodeId: number | null; costCode: string | null; qcStatus: string; note: string | null;
+  /** W2-04: the stock-issue request line this issue line delivers. */
+  prLineId?: number | null;
   /** V070: the order's unit the line was entered in (quantity above is in the base unit). */
   entryUomCode?: string | null; entryQuantity?: number | null; conversionFactor?: number | null;
   /** V071: serial numbers of the units on the line (serial-managed materials). */
@@ -41,10 +43,12 @@ export interface StockDocDetail {
   postedByName: string | null; status: string; rowVersion: string; createdAt: string; createdByName: string | null; totalAmount: number; lines: StockLineDto[];
   /** V098: value of increases / decreases and the net (signed) value; totalAmount = increase + decrease. */
   increaseAmount?: number; decreaseAmount?: number; netAmount?: number;
+  /** W2-04: the stock-issue request the issue was made from. */
+  purchaseRequestId?: number | null; prNo?: string | null;
 }
 export interface StockLineInput {
   materialId: number; quantity: number; unitCost: number | null; lotId: number | null; lotNo: string | null; lotExpiryDate: string | null; poLineId: number | null;
-  boqItemId: number | null; costCodeId: number | null; note: string | null; serialNos?: string[] | null;
+  boqItemId: number | null; costCodeId: number | null; note: string | null; serialNos?: string[] | null; prLineId?: number | null;
 }
 export interface SerialItem {
   id: number; materialId: number; materialCode: string; materialName: string; serialNo: string; status: string; warehouseId: number | null; warehouseCode: string | null;
@@ -53,7 +57,7 @@ export interface SerialItem {
 export interface SerialMove { documentId: number; docNo: string; docType: string; docDate: string; status: string; warehouseCode: string | null; projectCode: string | null }
 export interface StockDocInput {
   docType: string; warehouseId: number; counterWarehouseId: number | null; projectId: number | null; poId: number | null; wbsItemId: number | null; docDate: string | null;
-  reason: string | null; lines: StockLineInput[]; rowVersion?: string | null;
+  reason: string | null; lines: StockLineInput[]; rowVersion?: string | null; purchaseRequestId?: number | null;
 }
 export interface StockCountListItem { id: number; countNo: string; warehouseId: number; warehouseName: string; countDate: string; lines: number; diffLines: number; adjustmentId: number | null; adjustmentNo: string | null; status: string }
 export interface StockCountLineDto {
@@ -69,8 +73,8 @@ export interface StockCountDetail {
 export interface BalanceItem {
   warehouseId: number; warehouseCode: string; warehouseName: string; materialId: number; materialCode: string; materialName: string; uomCode: string; lotId: number | null;
   lotNo: string | null; lotExpiryDate: string | null; quantity: number; avgUnitCost: number; totalValue: number; minQuantity: number | null; belowMin: boolean; lastMovementAt: string | null;
-  /** V105: part of the quantity held because its incoming inspection FAILED (Q3) – not issuable; only quarantined, returned or written off. */
-  qcHoldQuantity?: number;
+  /** V105 / W2-04: held for failed QC (this lot) and reserved for stock-issue requests (the material at the warehouse, all lots). */
+  qcHoldQuantity?: number; reservedQuantity?: number;
 }
 export interface StockCardRow { movementDate: string; documentId: number; docNo: string; docType: string; lotNo: string | null; qtyIn: number; qtyOut: number; unitCost: number; valueIn: number; valueOut: number; balanceQty: number; balanceValue: number }
 export interface StockCard {
