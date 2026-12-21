@@ -115,3 +115,17 @@ Nguồn: `../02-business-process/*.md`, `../03-business-rules/*.md`. Đã đối
 
 **Cần xác minh căn cứ:** cách xác định chi phí dự phòng, phương pháp tính giá ca máy và đơn giá nhân công theo văn bản hướng dẫn
 hiện hành của Bộ Xây dựng – hệ thống chỉ cung cấp công thức do doanh nghiệp tự khai báo, không cài sẵn hệ số pháp định.
+
+## Đợt câu hỏi 5 – mặc định Đợt 5 (D5-01, cấu hình doanh nghiệp) cần chủ sản phẩm xác nhận
+
+| Mã | Mặc định đã áp dụng | Mức | Đề xuất |
+|---|---|---|---|
+| BAD-P43 | Quyền cấu hình tên `core.config.manage` (thay `admin.config` trong thiết kế, theo quy ước 3 phần) | Low | Giữ |
+| BAD-P44 | Phân hệ lõi không tắt được: quản trị, dự án, đối tác, quy trình duyệt; Vật tư và Tài liệu cũng tính là lõi | Medium | Giữ |
+| BAD-P45 | Chia 20 phân hệ, mỗi controller thuộc đúng 1 phân hệ (có test bắt buộc) | Medium | Giữ; rà lại danh sách khi có phân hệ mới |
+| BAD-P46 | Nội dung từng gói loại hình (phân hệ đề xuất, vai trò mẫu, danh mục, bộ đếm số chứng từ) | Medium | Chủ sản phẩm duyệt danh sách trong D5-01 §2 |
+| BAD-P47 | Quyền của từng vai trò mẫu; không vai trò mẫu nào có quyền duyệt, quản trị người dùng, mở lại kỳ | Medium | Giữ |
+| BAD-P48 | Áp gói không tắt phân hệ ngoài gói (chỉ báo INFO) | Low | Giữ |
+| BAD-P49 | "Chứng từ đang mở" khi tắt phân hệ = yêu cầu duyệt đang chờ | Low | Giữ |
+| BAD-P50 | Trạng thái bật/tắt lưu đệm 30 giây (chạy nhiều máy chủ có thể trễ tối đa 30 giây) | Low | Giữ |
+| BAD-P51 | Webhook SePay, đăng ký NCC công khai, tác vụ nền và công cụ trợ lý AI chưa bị chặn khi tắt phân hệ | Medium | Đợt sau: chặn tác vụ nền và công cụ AI theo cùng cài đặt |

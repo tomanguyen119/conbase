@@ -100,3 +100,32 @@ Migration: V109–V113 (mỗi bản có rollback trong `database/rollback/`). Qu
 
 ### Triển khai
 Như Đợt 1: `deploy.ps1` có sao lưu trước; migration V109–V113 chạy tự động. Rollback theo thứ tự ngược V113 → V109 bằng tài khoản migration. Dữ liệu cũ: lãi vay đã ghi 811, lô nhân công / chi phí thiết bị chưa phân bổ WBS giữ nguyên (xử lý thủ công theo changelog W2-01, W2-02, W2-07).
+
+## Đợt 2b, 3, 4, 5 (21/12/2026)
+
+| Nhóm | Nội dung | Migration | Changelog |
+|---|---|---|---|
+| D3-01 | Trung tâm quy trình nghiệp vụ (bản đồ, bước, truy vết chứng từ) – chỉ đọc, số liệu từ bảng thật | – | `changelog/D3-01.md` |
+| D4-01 | Dự toán: biến đầu vào tổng mức đầu tư, hao hụt vật liệu, tính giá ca máy / nhân công, chi phí chung vào ngân sách theo WBS | V114, V115 | `changelog/D4-01.md` |
+| W2b-A | BAD-018 thiết bị chặn đóng dự án; BAD-019 NCR có WBS; BAD-020 điều động có WBS; BAD-025 đối chiếu theo BOQ hợp đồng doanh thu | V116, V117 | `changelog/W2b-A.md` |
+| W2b-B | BAD-021 giao thẳng ghi chi phí khi công trường xác nhận; BAD-022 chênh lệch giá chia tồn/đã xuất; BAD-023 báo thiếu hàng giữ chỗ; AQ-04-01 đối chiếu 3 bên | V118 | `changelog/W2b-B.md` |
+| D5-01 | Cấu hình doanh nghiệp: loại hình + gói (xem trước rồi áp, chỉ thêm), bật/tắt phân hệ (403 MODULE_DISABLED, không mất dữ liệu), vai trò mẫu | – | `changelog/D5-01.md` |
+| D6-01 | Kiểm lại 4 lỗi vòng đời dự án – đã sửa ở Đợt 1, không đổi mã | – | `changelog/D6-01.md` |
+
+### Thay đổi khi gộp (người tổng hợp)
+- Đánh lại số migration liền nhau: W2b-A V117→V116, V118→V117; W2b-B V119→V118 (tên tệp, rollback, mã THROW, dòng SchemaVersion, chú thích, changelog).
+- Sửa lỗi kiểu TypeScript sót của D4-01 (agent kiểm bằng `tsc -p .` – không kiểm tệp nào).
+- `SchemaGuardTests`: số bảng 386 (V114 +1, V115 +2).
+
+### Kết quả kiểm thử
+| Kiểm tra | Kết quả |
+|---|---|
+| Backend toàn bộ sau Đợt 2b/3/4 – thường | 1345/1345 PASS |
+| Backend toàn bộ sau Đợt 2b/3/4 – SQL 2014 legacy | 1345/1345 PASS |
+| Backend toàn bộ sau gộp Đợt 5 | xem dòng bổ sung bên dưới |
+| Web `tsc -p tsconfig.app.json` / `tsconfig.node.json` | 0 lỗi / 0 lỗi |
+| Web vitest (sau Đợt 5) | 738/738 PASS |
+
+### Triển khai
+Migration V114–V118 chạy tự động khi deploy (sao lưu trước). Rollback theo thứ tự ngược V118 → V114 bằng tài khoản migration; mỗi rollback
+từ chối chạy nếu sẽ làm mất dữ liệu người dùng đã nhập. D5-01 không có migration; quyền mới `core.config.manage` được đồng bộ khi khởi động.
