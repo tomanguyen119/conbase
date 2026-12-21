@@ -180,7 +180,7 @@ const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 864000
     await d.getByLabel('Kiểu lặp').selectOption('DAILY');
     await d.getByLabel('Tạo trước (ngày)').fill('1');
     const today = vnToday();
-    await d.getByText(`5 lần tới: ${[0, 1, 2, 3, 4].map(n => fmt(addDays(today, n))).join(' · ')}`).waitFor();
+    await d.getByText(`5 lần tới (theo lịch, chưa xét ngày nghỉ): ${[0, 1, 2, 3, 4].map(n => fmt(addDays(today, n))).join(' · ')}`).waitFor();
     await d.getByText('Hằng ngày', { exact: true }).waitFor();
     await shot(a, 'wt-05-rule-dialog-desktop');
     await d.getByRole('button', { name: 'Lưu lịch lặp' }).click();
@@ -193,7 +193,7 @@ const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 864000
     await a.getByRole('button', { name: `Chi tiết ${ruleName}` }).click();
     d = a.getByRole('dialog', { name: ruleName });
     const occ = d.getByRole('table', { name: 'Các lần lặp đã tạo công việc' });
-    await occ.getByText(fmt(addDays(today, 1))).waitFor();
+    await occ.getByText(fmt(addDays(today, 1))).first().waitFor();
     assert(await occ.locator('tbody tr').count() === 2, 'two occurrences (today and tomorrow)');
     await shot(a, 'wt-06-rule-detail-desktop');
     await d.getByRole('button', { name: 'Đóng' }).last().click();
