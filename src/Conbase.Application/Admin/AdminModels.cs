@@ -1,3 +1,4 @@
+using Conbase.Application.Abstractions;
 using Conbase.Shared;
 
 namespace Conbase.Application.Admin;
@@ -36,12 +37,14 @@ public sealed record PermissionDto(long Id, string PermissionCode, string Module
 
 public sealed record LookupItem(long Id, string Code, string Name, int SortOrder);
 public sealed record AuditLogDto(long Id, DateTime CreatedAt, long? UserId, string? UserName, string Action, string EntityName, long? EntityId,
-    string? BeforeJson, string? AfterJson, string? IpAddress);
+    string? BeforeJson, string? AfterJson, string? IpAddress, long? CompanyId = null, long? ProjectId = null);
 public sealed class AuditQuery : ListQuery
 {
     public string? EntityName { get; set; }
     public long? EntityId { get; set; }
     public long? UserId { get; set; }
+    /// <summary>H-05: rows of one project (V120, core.AuditLog.ProjectId).</summary>
+    public long? ProjectId { get; set; }
     public DateTime? From { get; set; }
     public DateTime? To { get; set; }
 }
@@ -100,7 +103,8 @@ public interface IAdminRepository
     Task<IReadOnlyList<LookupItem>> ListCurrenciesAsync();
     Task<IReadOnlyList<LookupItem>> ListCountriesAsync();
     // audit
-    Task<PagedResult<AuditLogDto>> ListAuditAsync(long tenantId, AuditQuery q);
+    /// <summary>H-05: rows the caller may see under the data scope of core.audit.view (see <see cref="AuditScope"/>).</summary>
+    Task<PagedResult<AuditLogDto>> ListAuditAsync(long tenantId, AuditQuery q, ProjectScope scope, long userId);
     // fiscal periods
     Task<IReadOnlyList<FiscalPeriodDto>> ListPeriodsAsync(long tenantId, long companyId);
     Task<FiscalPeriodDto?> GetPeriodAsync(long tenantId, long companyId, long id);
@@ -109,4 +113,16 @@ public interface IAdminRepository
     Task SetPeriodClosedAsync(long tenantId, long companyId, long id, bool closed, long userId);
     Task<FiscalPeriodDto?> GetPeriodForUpdateAsync(long tenantId, long companyId, long id);
     Task<bool> IsDateInClosedPeriodAsync(long tenantId, long companyId, DateOnly date);
+}
+
+/// <summary>
+/// H-05 (A B-03): who sees which audit row. A tenant-wide scope (TENANT, or the tenant administrator) sees every row of the tenant. Any narrower
+/// scope sees a row of a project (ProjectId) when the project is in that scope, and a row without project when it belongs to a company of the
+/// scope (COMPANY). Rows about users, roles, grants, companies and security settings are tenant-level: tenant-wide scope only.
+/// </summary>
+public static class AuditScope
+{
+    public static readonly string[] TenantLevelEntities =
+        ["core.AppUser", "core.Role", "core.RoleAssignment", "core.Company", "core.Setting", "core.IntegrationEndpoint", "core.PushSubscription", "core.HrEmployee"];
+    public const string TenantLevelPrefix = "sec.";
 }

@@ -34,33 +34,69 @@ public sealed class AuditService(IDbSession db, ICurrentUser me) : RepositoryBas
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, // stored in DB (never rendered as HTML) – keep Vietnamese readable
     };
 
-    public Task WriteAsync(string action, string entityName, long? entityId, object? before, object? after, CancellationToken ct = default) =>
-        ExecAsync("""
-            INSERT core.AuditLog(TenantId, CompanyId, UserId, Action, EntityName, EntityId, BeforeJson, AfterJson, IpAddress, CorrelationId)
-            VALUES (@TenantId, @CompanyId, @UserId, @Action, @EntityName, @EntityId, @Before, @After, @Ip, @Corr)
+    public Task WriteAsync(string action, string entityName, long? entityId, object? before, object? after, CancellationToken ct = default)
+    {
+        var beforeJson = before is null ? null : JsonSerializer.Serialize(before, Json);
+        var afterJson = after is null ? null : JsonSerializer.Serialize(after, Json);
+        return ExecAsync("""
+            INSERT core.AuditLog(TenantId, CompanyId, ProjectId, UserId, Action, EntityName, EntityId, BeforeJson, AfterJson, IpAddress, CorrelationId)
+            VALUES (@TenantId, @CompanyId, @ProjectId, @UserId, @Action, @EntityName, @EntityId, @Before, @After, @Ip, @Corr)
             """,
             new
             {
                 me.TenantId,
                 CompanyId = me.CompanyId == 0 ? (long?)null : me.CompanyId,
+                ProjectId = ProjectOf(entityName, entityId, afterJson, beforeJson),
                 UserId = me.UserId == 0 ? (long?)null : me.UserId,
                 Action = action,
                 EntityName = entityName,
                 EntityId = entityId,
-                Before = before is null ? null : JsonSerializer.Serialize(before, Json),
-                After = after is null ? null : JsonSerializer.Serialize(after, Json),
+                Before = beforeJson,
+                After = afterJson,
                 Ip = me.IpAddress,
                 Corr = me.CorrelationId,
             });
+    }
+
+    /// <summary>
+    /// H-05 (V120): the project an audit row belongs to, so the audit log can follow project data scope – the project itself, or a top-level
+    /// "ProjectId" in the data after (else before) the change. Null when unknown: the row is then company-level (CompanyId).
+    /// </summary>
+    public static long? ProjectOf(string entityName, long? entityId, string? afterJson, string? beforeJson)
+    {
+        if (entityName == "prj.Project") return entityId;
+        return ProjectIdIn(afterJson) ?? ProjectIdIn(beforeJson);
+    }
+
+    private static long? ProjectIdIn(string? json)
+    {
+        if (json is null || !json.Contains("rojectId\"", StringComparison.Ordinal)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return null;
+            foreach (var p in doc.RootElement.EnumerateObject())
+                if (p.Name.Equals("ProjectId", StringComparison.OrdinalIgnoreCase))
+                    return p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt64(out var id) && id > 0 ? id : null;
+            return null;
+        }
+        catch (JsonException) { return null; }
+    }
 }
 
 /// <summary>Gap-free per company/year counters; UPDLOCK+HOLDLOCK serialises concurrent allocations within the caller's transaction.</summary>
 public sealed class NumberingService(IDbSession db, ICurrentUser me, IClock clock) : RepositoryBase(db), INumberingService
 {
-    public async Task<string> NextAsync(string sequenceCode, string prefix, CancellationToken ct = default)
+    public Task<string> NextAsync(string sequenceCode, string prefix, CancellationToken ct = default) => NextForYearAsync(sequenceCode, prefix, clock.Today.Year);
+
+    /// <summary>A B-04: the number of a document dated <paramref name="documentDate"/> is taken from the counter of that date's year.</summary>
+    public Task<string> NextAsync(string sequenceCode, string prefix, DateOnly documentDate, CancellationToken ct = default) =>
+        NextForYearAsync(sequenceCode, prefix, documentDate.Year);
+
+    private async Task<string> NextForYearAsync(string sequenceCode, string prefix, int year)
     {
         if (Db.Transaction is null) throw new InvalidOperationException("Numbering must run inside a transaction.");
-        var period = clock.Today.Year.ToString();
+        var period = year.ToString();
         var row = await FirstAsync<(long Value, short Padding, string Prefix)>("""
             MERGE core.NumberSequence WITH (UPDLOCK, HOLDLOCK, INDEX(UX_core_NumberSequence_1)) AS t
             USING (SELECT @CompanyId AS CompanyId, @Code AS SequenceCode, @Period AS PeriodKey) AS s

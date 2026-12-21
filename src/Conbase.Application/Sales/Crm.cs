@@ -68,8 +68,11 @@ public interface ICrmRepository
 }
 
 public sealed class CrmService(ICrmRepository repo, IPartnerRepository partners, ICurrentUser me, IAuthorizationService authz, IDbSession db,
-    IAuditService audit, INumberingService numbering)
+    IAuditService audit, INumberingService numbering, INotificationService notifications)
 {
+    /// <summary>M-19: tender statuses in which the package is still running – its result decides WON / LOST of the opportunity.</summary>
+    public static readonly string[] RunningTenderStatuses = [TenderStatus.Preparing, TenderStatus.PriceApproval, TenderStatus.Submitted, TenderStatus.Opened];
+
     private static readonly string[] ActivityTypes = ["CALL", "MEETING", "EMAIL", "VISIT", "TASK", "NOTE"];
 
     public async Task<PagedResult<OpportunityListItem>> ListAsync(OpportunityQuery q)
@@ -128,6 +131,10 @@ public sealed class CrmService(ICrmRepository repo, IPartnerRepository partners,
         if (!OpportunityStage.All.Contains(input.Stage)) throw ValidationException.For("stage", "Giai đoạn không hợp lệ.");
         if (OpportunityStage.Closed.Contains(o.Stage)) throw new BusinessRuleException("OPPORTUNITY_CLOSED", "Cơ hội đã kết thúc.");
         if (input.Stage == o.Stage) return o;
+        // M-19: while a linked tender package is running, WON / LOST come from its result (RecordResultAsync), never by hand
+        if (input.Stage is "WON" or "LOST" && o.Tenders.FirstOrDefault(t => RunningTenderStatuses.Contains(t.Status)) is { } running)
+            throw new BusinessRuleException("OPPORTUNITY_TENDER_ACTIVE",
+                $"Cơ hội đang có gói thầu {running.PackageCode} chưa có kết quả – kết quả Thắng/Thua được cập nhật khi ghi kết quả gói thầu.");
         var reason = AdminService.Optional(input.LostReason, "lostReason", 1000);
         if (input.Stage is "LOST" or "CANCELLED" && reason is null) throw ValidationException.For("lostReason", "Vui lòng nhập lý do.");
         if (input.ConvertedProjectId is { } pid)
@@ -144,12 +151,27 @@ public sealed class CrmService(ICrmRepository repo, IPartnerRepository partners,
         return (await repo.GetAsync(me.TenantId, me.CompanyId, id))!;
     }
 
-    /// <summary>Used by the tender module when the result of a linked tender is recorded.</summary>
-    internal async Task CloseFromTenderAsync(long opportunityId, bool won, string? note)
+    /// <summary>
+    /// Used by the tender module when the result of a linked tender is recorded. An open opportunity takes the result. M-19: an opportunity
+    /// already closed with the same result is left as it is; one closed with a DIFFERENT result (or cancelled) is not overwritten and not skipped
+    /// silently either – the conflict is written to the audit log (TENDER_RESULT_CONFLICT) and the opportunity owner is notified.
+    /// </summary>
+    internal async Task CloseFromTenderAsync(long opportunityId, bool won, string? note, long? tenderId = null, string? tenderCode = null)
     {
         var o = await repo.GetAsync(me.TenantId, me.CompanyId, opportunityId);
-        if (o is null || OpportunityStage.Closed.Contains(o.Stage)) return;
+        if (o is null) return;
         var stage = won ? "WON" : "LOST";
+        if (OpportunityStage.Closed.Contains(o.Stage))
+        {
+            if (o.Stage == stage) return;
+            await audit.WriteAsync("TENDER_RESULT_CONFLICT", "crm.Opportunity", opportunityId, new { o.Stage, o.LostReason },
+                new { TenderResult = stage, TenderPackageId = tenderId, PackageCode = tenderCode, note, OpportunityStage = o.Stage });
+            await notifications.NotifyAsync(me.TenantId, [o.OwnerUserId], "CRM",
+                $"Kết quả gói thầu {tenderCode} ({(won ? "Trúng thầu" : "Trượt thầu")}) khác kết quả cơ hội {o.OpportunityCode} ({o.Stage})",
+                "Cơ hội đã đóng trước khi có kết quả gói thầu nên không được cập nhật tự động. Vui lòng kiểm tra và điều chỉnh báo cáo kinh doanh.",
+                "crm.Opportunity", opportunityId);
+            return;
+        }
         await repo.SetStageAsync(opportunityId, stage, won ? null : note ?? "Trượt thầu", null, won ? 100m : 0m, me.UserId);
         await audit.WriteAsync("CHANGE_STAGE", "crm.Opportunity", opportunityId, new { o.Stage }, new { Stage = stage, source = "TENDER_RESULT" });
     }

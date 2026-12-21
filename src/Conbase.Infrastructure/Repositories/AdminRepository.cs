@@ -1,6 +1,7 @@
 using Conbase.Application.Abstractions;
 using Conbase.Application.Admin;
 using Conbase.Infrastructure.Data;
+using Conbase.Infrastructure.Services;
 using Conbase.Shared;
 
 namespace Conbase.Infrastructure.Repositories;
@@ -292,17 +293,29 @@ public sealed class AdminRepository(IDbSession db) : RepositoryBase(db), IAdminR
         (await QueryAsync<LookupItem>("SELECT Id, CountryCode AS Code, CountryName AS Name, 0 AS SortOrder FROM core.Country ORDER BY CountryName")).ToList();
 
     // ------------------------------------------------------------ audit
-    public async Task<PagedResult<AuditLogDto>> ListAuditAsync(long tenantId, AuditQuery q)
+    public async Task<PagedResult<AuditLogDto>> ListAuditAsync(long tenantId, AuditQuery q, ProjectScope scope, long userId)
     {
-        const string where = """
+        var where = """
             a.TenantId = @tenantId AND (@EntityName IS NULL OR a.EntityName = @EntityName) AND (@EntityId IS NULL OR a.EntityId = @EntityId)
-            AND (@UserId IS NULL OR a.UserId = @UserId) AND (@From IS NULL OR a.CreatedAt >= @From) AND (@To IS NULL OR a.CreatedAt < @To)
+            AND (@UserId IS NULL OR a.UserId = @UserId) AND (@ProjectId IS NULL OR a.ProjectId = @ProjectId)
+            AND (@From IS NULL OR a.CreatedAt >= @From) AND (@To IS NULL OR a.CreatedAt < @To)
             AND (@search IS NULL OR a.Action LIKE @search OR a.EntityName LIKE @search)
             """;
-        var p = new { tenantId, q.EntityName, q.EntityId, q.UserId, q.From, q.To, search = Like(q.Search), q.Offset, q.PageSize };
+        // H-05: narrower than the tenant → project rows of projects in scope, company rows of companies in scope, never tenant-level rows
+        if (!scope.All)
+            where += $"""
+
+                AND a.EntityName NOT IN @TenantLevel AND a.EntityName NOT LIKE @TenantLevelPrefix
+                AND ((a.ProjectId IS NOT NULL AND EXISTS (SELECT 1 FROM prj.Project p WHERE p.Id = a.ProjectId AND p.TenantId = a.TenantId
+                                                          AND {ScopeSql.ProjectPredicate}))
+                     OR (a.ProjectId IS NULL AND a.CompanyId IN @ScopeCompanyIds))
+                """;
+        var p = ScopeSql.Params(scope, userId, new { tenantId, q.EntityName, q.EntityId, q.UserId, q.ProjectId, q.From, q.To, search = Like(q.Search), q.Offset, q.PageSize });
+        p.Add("TenantLevel", AuditScope.TenantLevelEntities);
+        p.Add("TenantLevelPrefix", AuditScope.TenantLevelPrefix + "%");
         var total = await ScalarAsync<long>($"SELECT COUNT_BIG(*) FROM core.AuditLog a WHERE {where}", p);
         var items = await QueryAsync<AuditLogDto>($"""
-            SELECT a.Id, a.CreatedAt, a.UserId, u.FullName AS UserName, a.Action, a.EntityName, a.EntityId, a.BeforeJson, a.AfterJson, a.IpAddress
+            SELECT a.Id, a.CreatedAt, a.UserId, u.FullName AS UserName, a.Action, a.EntityName, a.EntityId, a.BeforeJson, a.AfterJson, a.IpAddress, a.CompanyId, a.ProjectId
             FROM core.AuditLog a LEFT JOIN core.AppUser u ON u.Id = a.UserId
             WHERE {where} ORDER BY a.Id DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
             """, p);

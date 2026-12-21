@@ -229,7 +229,7 @@ public sealed class TenderService(ITenderRepository repo, IPartnerRepository par
         await db.InTransactionAsync(async () =>
         {
             await repo.SetResultAsync(id, input.Result, input.ResultDate, note, me.UserId);
-            if (t.OpportunityId is { } oid) await crm.CloseFromTenderAsync(oid, input.Result == TenderStatus.Won, note);
+            if (t.OpportunityId is { } oid) await crm.CloseFromTenderAsync(oid, input.Result == TenderStatus.Won, note, id, t.PackageCode);
             await audit.WriteAsync("RESULT", "tnd.TenderPackage", id, new { t.Status }, new { input.Result, input.ResultDate, note });
         });
         return (await repo.GetAsync(me.TenantId, me.CompanyId, id))!;
