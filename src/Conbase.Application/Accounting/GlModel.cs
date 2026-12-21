@@ -77,7 +77,7 @@ public static class GlRoles
         new(PlResult, "Xác định kết quả kinh doanh", "911"),
         new(RetainedCurrent, "Lợi nhuận sau thuế chưa phân phối năm nay", "4212"),
         new(RetainedPrior, "Lợi nhuận sau thuế chưa phân phối lũy kế đến cuối năm trước", "4211"),
-        new(InterestExpense, "Chi phí lãi vay (chỉ tiêu 23 của B02-DN) – tài khoản chi tiết của 635", "6351"),
+        new(InterestExpense, "Chi phí lãi vay (phiếu chi trả lãi vay; chỉ tiêu 23 của B02-DN) – tài khoản chi tiết của 635", "6351"),
         new(FxGain, "Lãi chênh lệch tỷ giá (đánh giá lại số dư ngoại tệ cuối kỳ)", "515"),
         new(FxLoss, "Lỗ chênh lệch tỷ giá (đánh giá lại số dư ngoại tệ cuối kỳ)", "6352"),
     ];

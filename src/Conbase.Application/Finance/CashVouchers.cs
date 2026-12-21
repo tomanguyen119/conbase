@@ -413,11 +413,15 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
         }
         else if (lines.Count > 0 && (input.From is not null || input.To is not null))
             throw ValidationException.For("from", "Chỉ phân bổ theo chi phí / doanh thu mới có kỳ.");
+        // the lines are in the voucher's currency (its account's): at most that currency's decimals – a USD voucher is allocated in cents; the
+        // project ledger converts them to VND at the company's rate (LedgerPoster, V059) and keeps the USD amount
+        var (currency, places) = await VoucherCurrencyAsync(row);
         var seen = new HashSet<(long, long?)>();
         for (var i = 0; i < lines.Count; i++)
         {
             var l = lines[i];
-            if (l.Amount <= 0 || l.Amount != decimal.Round(l.Amount, 0)) throw ValidationException.For($"lines[{i}].amount", "Số tiền phải > 0 và là số nguyên đồng.");
+            if (l.Amount <= 0 || l.Amount != decimal.Round(l.Amount, places))
+                throw ValidationException.For($"lines[{i}].amount", "Số tiền phải > 0. " + AmountPlacesMessage("Số tiền phân bổ", currency, places));
             if (!seen.Add((l.ProjectId, l.CostCodeId))) throw ValidationException.For($"lines[{i}].projectId", "Dự án và mã chi phí bị lặp.");
             if (l.Note is { Length: > 500 }) throw ValidationException.For($"lines[{i}].note", "Ghi chú tối đa 500 ký tự.");
             if (l.Ratio is { } r && (r <= 0 || r > 1 || r != decimal.Round(r, AllocationSplit.RatioScale)))
@@ -431,7 +435,7 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
                 throw ValidationException.For($"lines[{i}].costCodeId", "Mã chi phí không hợp lệ.");
         }
         var total = lines.Sum(l => l.Amount);
-        if (total > row.Amount) throw ValidationException.For("lines", $"Tổng phân bổ ({total:N0}) vượt số tiền phiếu ({row.Amount:N0}).");
+        if (total > row.Amount) throw ValidationException.For("lines", $"Tổng phân bổ ({total.ToString("N" + places)}) vượt số tiền phiếu ({row.Amount.ToString("N" + places)} {currency}).");
         if (lines.Sum(l => l.Ratio ?? 0) > 1.0001m) throw ValidationException.For("lines", "Tổng tỷ lệ vượt 100%.");
         var clean = lines.Select(l => l with { Note = string.IsNullOrWhiteSpace(l.Note) ? null : l.Note.Trim() }).ToList();
 
@@ -476,8 +480,10 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
         var basis = input.Basis ?? "";
         if (!AllocationBasis.Proposable.Contains(basis)) throw ValidationException.For("basis", "Chọn cách phân bổ: tỷ lệ %, chi phí, doanh thu hoặc giá trị hợp đồng.");
         var amount = input.Amount ?? row.Amount;
-        if (amount <= 0 || amount != decimal.Round(amount, 0)) throw ValidationException.For("amount", "Số tiền phân bổ phải > 0 và là số nguyên đồng.");
-        if (amount > row.Amount) throw ValidationException.For("amount", $"Số tiền phân bổ vượt số tiền phiếu ({row.Amount:N0}).");
+        var (currency, places) = await VoucherCurrencyAsync(row);
+        if (amount <= 0 || amount != decimal.Round(amount, places))
+            throw ValidationException.For("amount", "Số tiền phân bổ phải > 0. " + AmountPlacesMessage("Số tiền phân bổ", currency, places));
+        if (amount > row.Amount) throw ValidationException.For("amount", $"Số tiền phân bổ vượt số tiền phiếu ({row.Amount.ToString("N" + places)} {currency}).");
         DateOnly? from = null, to = null;
         if (AllocationBasis.HasPeriod(basis))
         {
@@ -521,9 +527,11 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
             });
         if (weighted.Count > MaxAllocationLines)
             throw new BusinessRuleException("TOO_MANY_PROJECTS", $"Có {weighted.Count} dự án có căn cứ phân bổ – chọn tối đa {MaxAllocationLines} dự án.");
-        var parts = AllocationSplit.Split(amount, weighted.Select(x => x.Weight).ToList());
+        // split in the currency's smallest unit (đồng, cent…): the parts add up to the amount exactly
+        var unit = Pow10(places);
+        var parts = AllocationSplit.Split(amount * unit, weighted.Select(x => x.Weight).ToList());
         var lines = weighted.Select((x, i) => new AllocationProposalLine(x.Row.ProjectId, x.Row.ProjectCode, x.Row.ProjectName, input.CostCodeId,
-            x.Weight, parts[i].Ratio, parts[i].Amount)).Where(l => l.Amount > 0).ToList(); // a tiny share can round to 0 đồng: nothing to post
+            x.Weight, parts[i].Ratio, parts[i].Amount / unit)).Where(l => l.Amount > 0).ToList(); // a tiny share can round to 0 đồng: nothing to post
         return new AllocationProposal(basis, from, to, amount, weighted.Sum(x => x.Weight), lines);
     }
 
@@ -535,6 +543,20 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
             throw ValidationException.For("category", "Nội dung không hợp lệ.");
         if (q.Status is not null && !CashVoucherStatus.All.Contains(q.Status)) throw ValidationException.For("status", "Trạng thái không hợp lệ.");
         if (q.From is { } f && q.To is { } t && t < f) throw ValidationException.For("to", "Đến ngày phải sau từ ngày.");
+    }
+
+    /// <summary>Currency of the voucher (its account's) and its decimals (core.Currency.DecimalPlaces: VND 0, USD 2).</summary>
+    private async Task<(string Currency, int Places)> VoucherCurrencyAsync(CashVoucherRow row)
+    {
+        var account = await finance.BankAccountAsync(me.TenantId, row.BankAccountId) ?? throw new NotFoundException("Tài khoản", row.BankAccountId);
+        return (account.CurrencyCode, await repo.CurrencyDecimalsAsync(account.CurrencyCode));
+    }
+
+    private static decimal Pow10(int places)
+    {
+        var r = 1m;
+        for (var i = 0; i < places; i++) r *= 10m;
+        return r;
     }
 
     private const string NotAllocatableMessage =

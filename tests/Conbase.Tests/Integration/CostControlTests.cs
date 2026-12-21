@@ -85,7 +85,7 @@ public class CostControlTests(ConbaseFactory f)
                 UPDATE est.BoqItem SET WbsItemId = CASE ItemNo WHEN N'A.1' THEN @foundation ELSE @frame END WHERE BoqId = @boq AND ItemNo IN (N'A.1', N'A.2')
                 """, new { foundation = foundation.Id, frame = frame.Id, boq = boq.Id });
         boq = await EstimateReview.ApproveBoqAsync(admin, director, boq.Id);
-        var est = await admin.OkAsync(admin.PostAsync<EstimateDto>("/api/estimates", new { boqId = boq.Id, estimateType = "BUDGET", overheadPct = 5m, profitPct = 5m, vatPct = 8m }));
+        var est = await admin.OkAsync(admin.PostAsync<EstimateDto>("/api/estimates", await EstimateCalcKit.BodyAsync(admin, boq.Id, "BUDGET", 5m, 5m, 8m)));
 
         var budget = await accountant.OkAsync(accountant.PostAsync<BudgetDetail>($"/api/projects/{project.Id}/budgets", null));
         // an estimate not approved yet is refused, and is not offered

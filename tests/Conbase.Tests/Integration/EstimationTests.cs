@@ -193,7 +193,7 @@ public class EstimationTests(ConbaseFactory f, ITestOutputHelper output)
         Assert.False((await qs.OkAsync(qs.PostAsync<FormulaEvalResult>("/api/formulas/evaluate", new { formula = "1/0" }))).Ok);
 
         // ---- R1: an estimate on a draft becomes stale when the BOQ changes; approval needs an approved, unchanged BOQ
-        var est = await qs.OkAsync(qs.PostAsync<EstimateDto>("/api/estimates", new { boqId, estimateType = "BUDGET", overheadPct = 5m, profitPct = 5m, vatPct = 8m }));
+        var est = await qs.OkAsync(qs.PostAsync<EstimateDto>("/api/estimates", await EstimateCalcKit.BodyAsync(qs, boqId, "BUDGET", 5m, 5m, 8m)));
         Assert.False(est.IsStale);
         Assert.Equal("BOQ_NOT_APPROVED", (await qs.PostAsync<EstimateDto>($"/api/estimates/{est.Id}/submit", new { note = (string?)null })).Error!.Code);
         var w3Now = (await qs.OkAsync(qs.GetAsync<BoqSheet>($"/api/boqs/{boqId}/sheet"))).Rows.Single(r => r.Id == w3.Id);
@@ -205,7 +205,7 @@ public class EstimationTests(ConbaseFactory f, ITestOutputHelper output)
         Assert.Equal(("A", changed.ContentRevision), (detail.VariantCode, detail.ContentRevision));
         await EstimateReview.ApproveVersionAsync(qs, director, boqId);
         Assert.Equal("ESTIMATE_STALE", (await qs.PostAsync<EstimateDto>($"/api/estimates/{est.Id}/submit", new { note = (string?)null })).Error!.Code);
-        var est2 = await qs.OkAsync(qs.PostAsync<EstimateDto>("/api/estimates", new { boqId, estimateType = "BUDGET", overheadPct = 5m, profitPct = 5m, vatPct = 8m }));
+        var est2 = await qs.OkAsync(qs.PostAsync<EstimateDto>("/api/estimates", await EstimateCalcKit.BodyAsync(qs, boqId, "BUDGET", 5m, 5m, 8m)));
         Assert.Equal(changed.TotalAmount, est2.DirectCost);
         Assert.Equal("APPROVED", (await EstimateReview.ApproveEstimateAsync(qs, director, est2.Id)).Status);
         // approved: the sheet and the takeoff are read-only

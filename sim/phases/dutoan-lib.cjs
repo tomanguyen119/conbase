@@ -253,4 +253,30 @@ async function ensureLibraryCore(log) {
 const fmt = n => Math.round(n).toLocaleString('vi-VN');
 const instOf = x => (typeof x === 'object' && x !== null ? x.reviewInstanceId ?? x.workflowInstanceId ?? x.instanceId ?? x.id : x);
 
-module.exports = { PACKAGES, GROUPS, TYPES, EQUIP, typeOf, planOf, buildBoq, uomId, uoms, rowInput, editRow, saveBatches, ensureLibrary, fmt, instOf, rng };
+/**
+ * Q5 (Đợt 2): a new estimate needs a cost summary template declared by the company. The simulation uses one template of its own (rates given per
+ * calculation – simulated figures, not legal rates), found by code or created and activated once.
+ */
+const SIM_CALC_TEMPLATE = 'SIM-THKP-01';
+async function calcTemplateId(client) {
+  const found = (await client.get(`/api/est-calc-templates?search=${SIM_CALC_TEMPLATE}&pageSize=50`)).items
+    .filter(x => x.templateCode === SIM_CALC_TEMPLATE && x.status === 'ACTIVE').sort((a, b) => b.versionNo - a.versionNo)[0];
+  if (found) return found.id;
+  const t = await client.post('/api/est-calc-templates', { templateCode: SIM_CALC_TEMPLATE, templateName: 'Tổng hợp kinh phí (mô phỏng)', lines: [
+    { lineCode: 'TT', lineName: 'Chi phí trực tiếp', formula: 'T' },
+    { lineCode: 'C', lineName: 'Chi phí chung', formula: 'TT * RATE / 100' },
+    { lineCode: 'TL', lineName: 'Thu nhập chịu thuế tính trước', formula: '(TT + C) * RATE / 100' },
+    { lineCode: 'G', lineName: 'Giá trị trước thuế', formula: 'TT + C + TL' },
+    { lineCode: 'GTGT', lineName: 'Thuế GTGT', formula: 'G * RATE / 100' },
+    { lineCode: 'GXD', lineName: 'Tổng giá trị sau thuế', formula: 'G + GTGT' },
+  ] });
+  return (await client.post(`/api/est-calc-templates/${t.id}/activate`, { rowVersion: t.rowVersion })).id;
+}
+
+/** Body of POST /api/estimates on the simulation's template with the given overhead / profit / VAT %. */
+async function estimateBody(client, boqId, estimateType, overheadPct, profitPct, vatPct) {
+  return { boqId, estimateType, overheadPct: 0, profitPct: 0, vatPct: 0, calcTemplateId: await calcTemplateId(client), rates: { C: overheadPct, TL: profitPct, GTGT: vatPct } };
+}
+
+module.exports = { PACKAGES, GROUPS, TYPES, EQUIP, typeOf, planOf, buildBoq, uomId, uoms, rowInput, editRow, saveBatches, ensureLibrary, fmt, instOf, rng,
+  calcTemplateId, estimateBody };

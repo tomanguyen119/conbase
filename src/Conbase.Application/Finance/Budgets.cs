@@ -507,6 +507,7 @@ public sealed class BudgetService(IBudgetRepository repo, IAcceptanceRepository 
         var row = await RowAsync(id, Permissions.Finance.BudgetManage);
         if (row.Status != BudgetStatus.Draft) throw new BusinessRuleException("INVALID_STATUS", "Chỉ trình ngân sách ở trạng thái Nháp.");
         if (row.TotalAmount <= 0) throw new BusinessRuleException("BUDGET_EMPTY", "Ngân sách chưa có giá trị.");
+        await BudgetSourceEstimateGuard.EnsureNotSupersededAsync(repo, me.TenantId, id);
         await db.InTransactionAsync(async () =>
         {
             var instanceId = await workflow.SubmitAsync(new SubmitRequest(DocumentTypes.Budget, id, row.BudgetNo,
@@ -703,6 +704,7 @@ public sealed class BudgetHandler(IBudgetRepository repo, IAuditService audit, I
     {
         var b = await repo.RowAsync(me.TenantId, instance.DocumentId, forUpdate: true) ?? throw new NotFoundException("Ngân sách", instance.DocumentId);
         if (b.Status != BudgetStatus.PendingApproval) throw new BusinessRuleException("INVALID_STATUS", "Ngân sách không ở trạng thái chờ duyệt.");
+        await BudgetSourceEstimateGuard.EnsureNotSupersededAsync(repo, me.TenantId, b.Id);
         await repo.MakeCurrentAsync(b.ProjectId, b.Id, b.TotalAmount, me.UserId);
         await audit.WriteAsync("APPROVE", "fin.Budget", b.Id, new { b.Status }, new { Status = BudgetStatus.Approved, b.TotalAmount, WorkflowInstanceId = instance.Id });
     }
@@ -716,5 +718,21 @@ public sealed class BudgetHandler(IBudgetRepository repo, IAuditService audit, I
         var b = await repo.RowAsync(me.TenantId, instance.DocumentId) ?? throw new NotFoundException("Ngân sách", instance.DocumentId);
         await repo.SetStatusAsync(b.Id, status, me.UserId);
         await audit.WriteAsync("WORKFLOW_" + status, "fin.Budget", b.Id, new { b.Status }, new { Status = status, WorkflowInstanceId = instance.Id });
+    }
+}
+
+/// <summary>
+/// Đợt 2: a budget not yet approved that was filled from an estimate since superseded by a newer approved version (V106) is not submitted nor approved
+/// (BUDGET_SOURCE_ESTIMATE_SUPERSEDED) – the user fills it again from the current estimate. An approved budget is never touched.
+/// </summary>
+internal static class BudgetSourceEstimateGuard
+{
+    public static async Task EnsureNotSupersededAsync(IBudgetRepository repo, long tenantId, long budgetId)
+    {
+        if ((await repo.GetAsync(tenantId, budgetId))?.EstimateId is not { } estimateId) return;
+        var est = await repo.EstimateAsync(tenantId, estimateId);
+        if (est is { Status: "SUPERSEDED" })
+            throw new BusinessRuleException("BUDGET_SOURCE_ESTIMATE_SUPERSEDED",
+                $"Ngân sách được lập từ dự toán {est.EstimateNo} – dự toán này đã có phiên bản mới hơn được duyệt. Lấy lại số liệu từ dự toán hiện hành trước khi trình / duyệt.");
     }
 }

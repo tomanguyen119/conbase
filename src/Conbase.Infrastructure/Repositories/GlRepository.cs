@@ -51,8 +51,11 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
              ELSE CASE WHEN {CashCountOf} THEN N'SURPLUS' ELSE N'OTHER_INCOME' END END
         """;
 
+    /// <summary>D2-4: loan interest (LOAN_INTEREST) is a finance cost – the account the company maps to INTEREST_EXPENSE (635x of its chart), never 811;
+    /// without that mapping the voucher is reported (ROLE_MISSING), not posted.</summary>
     private static readonly string OutRole = $"""
         CASE v.Category WHEN N'BANK_FEE' THEN N'BANK_FEE' WHEN N'LOAN_REPAY' THEN N'LOAN' WHEN N'TAX' THEN N'TAX_PAYABLE' WHEN N'SALARY' THEN N'PAYROLL'
+             WHEN N'LOAN_INTEREST' THEN N'INTEREST_EXPENSE'
              WHEN N'DEPOSIT' THEN N'DEPOSIT' ELSE CASE WHEN {CashCountOf} THEN N'SHORTAGE' ELSE N'OTHER_EXPENSE' END END
         """;
 

@@ -66,7 +66,7 @@ public class MultiLevelApprovalTests(ConbaseFactory f)
         async Task<List<TaskListItem>> Tasks(ApiClient api) => (await api.OkAsync(api.GetAsync<PagedResult<TaskListItem>>("/api/workflow/tasks?pageSize=200"))).Items.ToList();
 
         // A: R submits → step 1 goes to H1 (R's department head), step 2 to H2 (head of the parent department)
-        var estA = await rApi.OkAsync(rApi.PostAsync<EstimateDto>("/api/estimates", new { boqId = boq.Id, estimateType = "BUDGET", overheadPct = 5m, profitPct = 5m, vatPct = 8m }));
+        var estA = await rApi.OkAsync(rApi.PostAsync<EstimateDto>("/api/estimates", await EstimateCalcKit.BodyAsync(admin, boq.Id, "BUDGET", 5m, 5m, 8m)));
         var sentA = await rApi.OkAsync(rApi.PostAsync<EstimateDto>($"/api/estimates/{estA.Id}/submit", new { note = (string?)null }));
         var instA = sentA.WorkflowInstanceId!.Value;
         Assert.DoesNotContain(await Tasks(h2Api), t => t.InstanceId == instA);
@@ -80,7 +80,7 @@ public class MultiLevelApprovalTests(ConbaseFactory f)
         Assert.DoesNotContain(detailA.History, h => h.Action == "AUTO_APPROVE");
 
         // B: H1 (who heads the requester's department) submits → step 1 goes to the next head above (H2); step 2 is H2 again → approved automatically
-        var estB = await h1Api.OkAsync(h1Api.PostAsync<EstimateDto>("/api/estimates", new { boqId = boq.Id, estimateType = "BUDGET", overheadPct = 4m, profitPct = 5m, vatPct = 8m }));
+        var estB = await h1Api.OkAsync(h1Api.PostAsync<EstimateDto>("/api/estimates", await EstimateCalcKit.BodyAsync(admin, boq.Id, "BUDGET", 4m, 5m, 8m)));
         var sentB = await h1Api.OkAsync(h1Api.PostAsync<EstimateDto>($"/api/estimates/{estB.Id}/submit", new { note = (string?)null }));
         var instB = sentB.WorkflowInstanceId!.Value;
         Assert.DoesNotContain(await Tasks(h1Api), t => t.InstanceId == instB);
@@ -95,7 +95,7 @@ public class MultiLevelApprovalTests(ConbaseFactory f)
         // C: no head above the requester → the chain cannot start and nothing changes
         await using (var db = f.OpenDb())
             await db.ExecuteAsync("UPDATE core.Department SET HeadUserId = NULL WHERE Id = @d", new { d = block.Id });
-        var estC = await h1Api.OkAsync(h1Api.PostAsync<EstimateDto>("/api/estimates", new { boqId = boq.Id, estimateType = "BUDGET", overheadPct = 3m, profitPct = 5m, vatPct = 8m }));
+        var estC = await h1Api.OkAsync(h1Api.PostAsync<EstimateDto>("/api/estimates", await EstimateCalcKit.BodyAsync(admin, boq.Id, "BUDGET", 3m, 5m, 8m)));
         var failed = await h1Api.PostAsync<EstimateDto>($"/api/estimates/{estC.Id}/submit", new { note = (string?)null });
         Assert.Equal("NO_APPROVER", failed.Error!.Code);
         Assert.Equal("DRAFT", (await h1Api.OkAsync(h1Api.GetAsync<EstimateDto>($"/api/estimates/{estC.Id}"))).Status);

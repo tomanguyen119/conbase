@@ -80,7 +80,7 @@ public sealed record TenderPricingDto(long TenderPackageId, decimal EstimatedVal
     IReadOnlyList<TenderEstimateRef> Estimates, IReadOnlyList<PricingScenarioDto> Scenarios, IReadOnlyList<CompetitorPrice> Competitors, IReadOnlyList<string> Notes);
 public sealed record PricingLineInput(string? Component, decimal Amount, string? Note);
 public sealed record PricingScenarioInput(string? ScenarioName, string? ScenarioType, long? EstimateId, IReadOnlyList<PricingLineInput>? Lines,
-    decimal CompanyOverheadPct, decimal ContingencyPct, decimal InsurancePct, decimal ProfitPct, decimal VatPct, string? Note, string? RowVersion = null,
+    decimal CompanyOverheadPct, decimal ContingencyPct, decimal InsurancePct, decimal ProfitPct, decimal? VatPct, string? Note, string? RowVersion = null,
     decimal CommercialDiscountPct = 0);
 public sealed record NewPricingScenario(string ScenarioName, string ScenarioType, long? EstimateId, decimal CompanyOverheadPct, decimal ContingencyPct,
     decimal InsurancePct, decimal ProfitPct, decimal VatPct, PricingFigures Figures, string? Note, decimal CommercialDiscountPct = 0);
@@ -709,7 +709,9 @@ public sealed class TenderPricingService(ITenderIntelRepository repo, TenderInte
         var name = AdminService.Required(i.ScenarioName, "scenarioName", 150);
         if (i.ScenarioType is null || !V.ScenarioTypes.Contains(i.ScenarioType)) throw ValidationException.For("scenarioType", "Loại kịch bản không hợp lệ.");
         if (await repo.ScenarioNameExistsAsync(p.Id, name, id)) throw new ConflictException("Tên kịch bản đã có trong gói thầu.", "DUPLICATE_NAME");
-        foreach (var (v, f) in new[] { (i.CompanyOverheadPct, "companyOverheadPct"), (i.ContingencyPct, "contingencyPct"), (i.InsurancePct, "insurancePct"), (i.VatPct, "vatPct") })
+        // VAT is required (Đợt 2): no rate is assumed – a scenario without it would price the bid without VAT; 0 % is a rate stated by the user
+        if (i.VatPct is not { } vat) throw ValidationException.For("vatPct", "Nhập thuế suất VAT (%) của gói thầu – hệ thống không tự điền.");
+        foreach (var (v, f) in new[] { (i.CompanyOverheadPct, "companyOverheadPct"), (i.ContingencyPct, "contingencyPct"), (i.InsurancePct, "insurancePct"), (vat, "vatPct") })
             if (v is < 0 or > 100) throw ValidationException.For(f, "Tỷ lệ từ 0 đến 100%.");
         if (i.ProfitPct is < -50 or > 100) throw ValidationException.For("profitPct", "Tỷ lệ lợi nhuận từ -50 đến 100%.");
         if (i.CommercialDiscountPct is < 0 or > 50) throw ValidationException.For("commercialDiscountPct", "Chiết giảm thương mại từ 0 đến 50%.");
@@ -737,8 +739,8 @@ public sealed class TenderPricingService(ITenderIntelRepository repo, TenderInte
         }
         if (lines.Sum(l => l.Amount) <= 0) throw ValidationException.For("lines", "Cần ít nhất một khoản chi phí (chọn dự toán hoặc nhập tay).");
         var comps = lines.ToDictionary(l => l.Component, l => l.Amount);
-        var fig = Pricing.Compute(comps, i.CompanyOverheadPct, i.ContingencyPct, i.InsurancePct, i.ProfitPct, i.VatPct, i.CommercialDiscountPct);
-        return (new NewPricingScenario(name, i.ScenarioType, i.EstimateId, i.CompanyOverheadPct, i.ContingencyPct, i.InsurancePct, i.ProfitPct, i.VatPct, fig,
+        var fig = Pricing.Compute(comps, i.CompanyOverheadPct, i.ContingencyPct, i.InsurancePct, i.ProfitPct, vat, i.CommercialDiscountPct);
+        return (new NewPricingScenario(name, i.ScenarioType, i.EstimateId, i.CompanyOverheadPct, i.ContingencyPct, i.InsurancePct, i.ProfitPct, vat, fig,
             AdminService.Optional(i.Note, "note", 1000), i.CommercialDiscountPct), lines);
     }
 

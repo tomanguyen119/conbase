@@ -97,14 +97,25 @@ export interface AllocationRow {
 }
 
 /** Problems of the allocation rows (same rules as the server), keyed `${row.key}.field` plus `total`; empty = OK. */
-export function allocationErrors(rows: AllocationRow[], voucherAmount: number): Record<string, string> {
+/**
+ * Amount of an allocation line / proposal in the voucher's currency: whole đồng for VND; a foreign-currency voucher (USD…) keeps its cents – the
+ * server checks the currency's exact decimals and converts the project cost to VND at the company's rate.
+ */
+function allocationAmountError(n: number | null, currency?: string): string | undefined {
+  if (!currency || currency === 'VND') return n != null && n > 0 && Number.isInteger(n) ? undefined : 'Số tiền phải > 0 và tính bằng đồng.';
+  if (n == null || n <= 0) return 'Số tiền phải > 0.';
+  return Math.abs(Math.round(n * 100) - n * 100) > 1e-6 ? `Số tiền (${currency}) tối đa 2 chữ số thập phân.` : undefined;
+}
+
+export function allocationErrors(rows: AllocationRow[], voucherAmount: number, currency?: string): Record<string, string> {
   const e: Record<string, string> = {};
   const seen = new Set<string>();
   let sum = 0;
   for (const r of rows) {
     if (!r.projectId) e[`${r.key}.projectId`] = 'Chọn dự án.';
     const n = parseNumber(r.amount);
-    if (n == null || n <= 0 || !Number.isInteger(n)) e[`${r.key}.amount`] = 'Số tiền phải > 0 và tính bằng đồng.';
+    const amountErr = allocationAmountError(n, currency);
+    if (amountErr || n == null) e[`${r.key}.amount`] = amountErr ?? 'Số tiền phải > 0 và tính bằng đồng.';
     else sum += n;
     if (r.projectId) {
       const k = `${r.projectId}|${r.costCodeId}`;
@@ -112,7 +123,8 @@ export function allocationErrors(rows: AllocationRow[], voucherAmount: number): 
       seen.add(k);
     }
   }
-  if (sum > voucherAmount) e.total = `Tổng phân bổ (${sum.toLocaleString('vi-VN')} ₫) vượt số tiền phiếu chi (${voucherAmount.toLocaleString('vi-VN')} ₫).`;
+  const unit = !currency || currency === 'VND' ? '₫' : currency;
+  if (sum > voucherAmount + 1e-9) e.total = `Tổng phân bổ (${sum.toLocaleString('vi-VN')} ${unit}) vượt số tiền phiếu chi (${voucherAmount.toLocaleString('vi-VN')} ${unit}).`;
   return e;
 }
 
@@ -146,11 +158,12 @@ export function percentOf(v: string | undefined): number | null {
 }
 
 /** Problems before asking for a proposal (same rules as the server), keyed by input name or `${row.key}.percent`; empty = OK. */
-export function proposalErrors(p: ProposalForm, rows: AllocationRow[], voucherAmount: number): Record<string, string> {
+export function proposalErrors(p: ProposalForm, rows: AllocationRow[], voucherAmount: number, currency?: string): Record<string, string> {
   const e: Record<string, string> = {};
   if (p.basis === 'MANUAL') e.basis = 'Chọn cách phân bổ theo tỷ lệ.';
   const amount = parseNumber(p.amount);
-  if (amount == null || amount <= 0 || !Number.isInteger(amount)) e.amount = 'Số tiền phân bổ phải > 0 và là số nguyên đồng.';
+  if (amount == null || amount <= 0 || (!currency || currency === 'VND' ? !Number.isInteger(amount) : allocationAmountError(amount, currency)))
+    e.amount = !currency || currency === 'VND' ? 'Số tiền phân bổ phải > 0 và là số nguyên đồng.' : `Số tiền phân bổ (${currency}) phải > 0, tối đa 2 chữ số thập phân.`;
   else if (amount > voucherAmount) e.amount = `Số tiền phân bổ vượt số tiền phiếu (${voucherAmount.toLocaleString('vi-VN')} ₫).`;
   if (basisHasPeriod(p.basis)) {
     if (!p.from) e.from = 'Nhập từ ngày.';

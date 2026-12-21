@@ -415,7 +415,7 @@ public class TenderIntelligenceTests(ConbaseFactory f)
             itemNo = "1", itemType = "WORK", description = "Bê tông móng", uomId = m3.Id, quantity = 100m, unitPrice = 2_000_000m, sortOrder = 1,
         }));
         boq = await EstimateReview.ApproveBoqAsync(admin, director, boq.Id);
-        var est = await admin.OkAsync(admin.PostAsync<EstimateDto>("/api/estimates", new { boqId = boq.Id, estimateType = "TENDER", overheadPct = 0m, profitPct = 0m, vatPct = 8m }));
+        var est = await admin.OkAsync(admin.PostAsync<EstimateDto>("/api/estimates", await EstimateCalcKit.BodyAsync(admin, boq.Id, "TENDER", 0m, 0m, 8m)));
         var fromEst = await qs.OkAsync(qs.PostAsync<PricingScenarioDto>($"{url}/pricing-scenarios", body with
         {
             scenarioName = "Theo dự toán", scenarioType = "SAFE", estimateId = (long?)est.Id,

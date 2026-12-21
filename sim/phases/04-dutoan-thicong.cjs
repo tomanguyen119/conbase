@@ -229,7 +229,7 @@ module.exports = {
 
     // ---- 4. lần tính dự toán chi phí (COST_ESTIMATE)
     if (!wip.costEstimateId) {
-      const e = await sim.step(log, 'qs2 tính dự toán chi phí thi công (BUDGET, không chung/LN/VAT)', () => qs2.post('/api/estimates', { boqId: iBoq, estimateType: 'BUDGET', overheadPct: 0, profitPct: 0, vatPct: 0 }), { required: true });
+      const e = await sim.step(log, 'qs2 tính dự toán chi phí thi công (BUDGET, không chung/LN/VAT)', async () => qs2.post('/api/estimates', await L.estimateBody(qs2, iBoq, 'BUDGET', 0, 0, 0)), { required: true });
       await save({ costEstimateId: e.id });
     }
     let est = await qs2.get(`/api/estimates/${wip.costEstimateId}`);
