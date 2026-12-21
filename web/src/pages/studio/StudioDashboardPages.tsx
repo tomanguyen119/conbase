@@ -29,12 +29,15 @@ function TemplatesDialog({ open, onClose }: { open: boolean; onClose: () => void
   const qc = useQueryClient();
   const t = useQuery({ queryKey: ['studio-dashboard-templates'], queryFn: studioApi.dashboardTemplates, enabled: open });
   const [names, setNames] = useState<Record<string, string>>({});
+  // D6-05: role dashboards – optionally assign the new dashboard to the template's audience role in the same step
+  const [assign, setAssign] = useState<Record<string, boolean>>({});
   const create = useMutation({
-    mutationFn: (x: DashboardTemplateDto) => studioApi.dashboardFromTemplate(x.code, names[x.code]?.trim() || undefined),
+    mutationFn: (x: DashboardTemplateDto) => studioApi.dashboardFromTemplate(x.code, names[x.code]?.trim() || undefined, !!assign[x.code]),
     onSuccess: r => {
       qc.invalidateQueries({ queryKey: ['studio-dashboards'] });
-      toast.success('Đã tạo dashboard từ mẫu.');
+      toast.success(r.assignedRoleCode ? `Đã tạo dashboard từ mẫu và gán cho vai trò ${r.assignedRoleCode}.` : 'Đã tạo dashboard từ mẫu.');
       if (r.omitted.length) toast.info(`Bỏ qua ${r.omitted.length} widget bạn không có quyền xem: ${r.omitted.map(o => o.split(':')[0]).join(', ')}.`);
+      for (const n of r.roleNotes ?? []) toast.info(n);
       nav(`/studio/dashboards/${r.dashboard.id}`);
     },
   });
@@ -57,6 +60,8 @@ function TemplatesDialog({ open, onClose }: { open: boolean; onClose: () => void
                 <Field label={`Tên dashboard – ${x.name}`} className="min-w-0 flex-1 basis-56">
                   <Input value={names[x.code] ?? ''} placeholder={x.name} onChange={e => setNames({ ...names, [x.code]: e.target.value })} />
                 </Field>
+                <label className="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" className="h-4 w-4 rounded border-line" checked={!!assign[x.code]}
+                  onChange={e => setAssign({ ...assign, [x.code]: e.target.checked })} />Gán cho vai trò {x.audienceRoleCode}</label>
                 <Button disabled={!x.widgets.some(w => w.available)} loading={create.isPending && create.variables?.code === x.code} onClick={() => create.mutate(x)}>Tạo từ mẫu này</Button>
               </div>
             </li>

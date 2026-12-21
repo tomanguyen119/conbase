@@ -9,7 +9,7 @@ namespace Conbase.Application.Bim;
 /// model-vs-BOQ quantity check. Everything is computed on read from the ERP – the model never writes progress, quantities or cost.
 /// </summary>
 public sealed class BimInsightService(IBimRepository repo, BimAccess access, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit,
-    IClock clock)
+    IClock clock, Scheduling.ScheduleCalendarProvider calendars)
 {
     private async Task<(BimModelRow Model, VersionRow Version)> ModelForProjectAsync(long projectId, long modelId)
     {
@@ -25,7 +25,7 @@ public sealed class BimInsightService(IBimRepository repo, BimAccess access, ICu
         var at = date ?? clock.Today;
         var wbs = await repo.WbsAsync(projectId);
         var states = FourDEngine.States(wbs, await repo.VerifiedProgressAsync(projectId), at, wbs.ToDictionary(w => w.Id, w => w.Weight));
-        var cpm = CriticalPathOf(wbs, await repo.DependenciesAsync(projectId));
+        var cpm = await CriticalPathOfAsync(wbs, await repo.DependenciesAsync(projectId));
         var facts = await repo.ElementFactsAsync(v.Id);
         var inVersion = facts.Select(f => f.GlobalId).ToHashSet(StringComparer.Ordinal);
         var links = (await repo.ActiveLinksAsync(m.Id)).Where(l => l.TargetType == "WBS" && inVersion.Contains(l.GlobalId) && states.ContainsKey(l.TargetId)).ToList();
@@ -51,12 +51,18 @@ public sealed class BimInsightService(IBimRepository repo, BimAccess access, ICu
             cpm.CriticalPath, cpm.Message, cpm.Start, cpm.Finish, notes);
     }
 
-    /// <summary>CPM over the leaf items and any item used in a dependency (a parent spanning its children is not a task of its own).</summary>
-    private static FourDEngine.CpmResult CriticalPathOf(IReadOnlyList<WbsScheduleRow> wbs, IReadOnlyList<DependencyRow> deps)
+    /// <summary>
+    /// CPM over the leaf items and any item used in a dependency (a parent spanning its children is not a task of its own) – in working days of the
+    /// company working calendar (D6-05).
+    /// </summary>
+    private async Task<FourDEngine.CpmResult> CriticalPathOfAsync(IReadOnlyList<WbsScheduleRow> wbs, IReadOnlyList<DependencyRow> deps)
     {
         var parents = wbs.Where(w => w.ParentId is not null).Select(w => w.ParentId!.Value).ToHashSet();
         var used = deps.SelectMany(d => new[] { d.PredecessorId, d.SuccessorId }).ToHashSet();
-        return FourDEngine.CriticalPath(wbs.Where(w => !parents.Contains(w.Id) || used.Contains(w.Id)).ToList(), deps);
+        var items = wbs.Where(w => !parents.Contains(w.Id) || used.Contains(w.Id)).ToList();
+        var dates = items.Where(i => i.PlannedStart is not null && i.PlannedEnd is not null)
+            .SelectMany(i => new[] { i.PlannedStart!.Value, i.PlannedEnd!.Value }).ToList();
+        return FourDEngine.CriticalPath(items, deps, await calendars.AxisAsync(me.TenantId, me.CompanyId, dates));
     }
 
     internal async Task<(IReadOnlyList<ElementWbsStatus>, string)> ElementScheduleAsync(BimModelRow m, VersionRow v, string globalId)

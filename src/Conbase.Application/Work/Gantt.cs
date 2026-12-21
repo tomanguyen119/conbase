@@ -69,8 +69,9 @@ public interface IGanttRepository
 
 /// <summary>
 /// Scheduling rules on a continuous day axis: a task occupies [S, E) with S = start day and E = due day + 1; a milestone is the point S = E = its day.
-/// FS: S(succ) ≥ E(pred) + lag · SS: S(succ) ≥ S(pred) + lag · FF: E(succ) ≥ E(pred) + lag · SF: E(succ) ≥ S(pred) + lag. Calendar days (no
-/// working calendar: no holiday data is available to Conbase yet). Tasks without both dates take no part. Moves are forward only.
+/// FS: S(succ) ≥ E(pred) + lag · SS: S(succ) ≥ S(pred) + lag · FF: E(succ) ≥ E(pred) + lag · SF: E(succ) ≥ S(pred) + lag. Link checks, cascades and the
+/// forecast use calendar days; the critical path (float, critical tasks) uses the company working calendar since D6-05 (shared CPM library).
+/// Tasks without both dates take no part. Moves are forward only.
 /// </summary>
 public static class GanttEngine
 {
@@ -126,19 +127,8 @@ public static class GanttEngine
 
     public static IReadOnlyList<long> TopoOrder(IReadOnlyCollection<long> ids, IReadOnlyList<Edge> edges)
     {
-        var indeg = ids.ToDictionary(i => i, _ => 0);
-        foreach (var e in edges) if (indeg.ContainsKey(e.Succ) && indeg.ContainsKey(e.Pred)) indeg[e.Succ]++;
-        var next = edges.Where(e => indeg.ContainsKey(e.Pred) && indeg.ContainsKey(e.Succ)).GroupBy(e => e.Pred).ToDictionary(g => g.Key, g => g.ToList());
-        var q = new Queue<long>(ids.Where(i => indeg[i] == 0));
-        var order = new List<long>(ids.Count);
-        while (q.Count > 0)
-        {
-            var n = q.Dequeue();
-            order.Add(n);
-            if (!next.TryGetValue(n, out var outs)) continue;
-            foreach (var e in outs) if (--indeg[e.Succ] == 0) q.Enqueue(e.Succ);
-        }
-        if (order.Count != ids.Count) throw new BusinessRuleException("DEPENDENCY_CYCLE", "Các phụ thuộc tạo thành vòng lặp.");
+        var (order, left) = Scheduling.CpmEngine.TopoOrder(ids.ToList(), edges.Select(e => new Scheduling.CpmEngine.Link(e.Pred, e.Succ, e.Type, e.Lag)).ToList());
+        if (left.Count > 0) throw new BusinessRuleException("DEPENDENCY_CYCLE", "Các phụ thuộc tạo thành vòng lặp.");
         return order;
     }
 
@@ -157,45 +147,20 @@ public static class GanttEngine
         return cur;
     }
 
-    /// <summary>Critical path method: early dates from each task's own start (start-no-earlier-than) and its links, late dates back from the latest finish.</summary>
-    public static Dictionary<long, Cpm> CriticalPath(IReadOnlyDictionary<long, Node> nodes, IReadOnlyList<Edge> edges)
+    /// <summary>
+    /// Critical path method (D6-05: the shared <see cref="Scheduling.CpmEngine"/>): early dates from each task's own start (start-no-earlier-than) and its
+    /// links, late dates back from the latest finish. With <paramref name="axis"/> (the company working calendar) durations, lags and float are counted
+    /// in working days and Es / Ef / Ls / Lf are working-day indexes; without it (or with every day working) they are calendar day numbers as before.
+    /// </summary>
+    public static Dictionary<long, Cpm> CriticalPath(IReadOnlyDictionary<long, Node> nodes, IReadOnlyList<Edge> edges, Scheduling.WorkingDayAxis? axis = null)
     {
-        var dated = nodes.Values.Where(n => n.Dated).ToDictionary(n => n.Id);
-        var links = edges.Where(e => dated.ContainsKey(e.Pred) && dated.ContainsKey(e.Succ)).ToList();
-        var order = TopoOrder(dated.Keys.ToList(), links);
-        var incoming = links.GroupBy(e => e.Succ).ToDictionary(g => g.Key, g => g.ToList());
-        var outgoing = links.GroupBy(e => e.Pred).ToDictionary(g => g.Key, g => g.ToList());
-        var es = new Dictionary<long, int>();
-        foreach (var id in order)
-        {
-            var n = dated[id];
-            var start = n.S!.Value;
-            if (incoming.TryGetValue(id, out var ins))
-                foreach (var e in ins) start = Math.Max(start, MinStart(e, new Node(e.Pred, es[e.Pred], es[e.Pred] + dated[e.Pred].Dur, false), n.Dur));
-            es[id] = start;
-        }
-        if (es.Count == 0) return [];
-        var finish = es.Max(kv => kv.Value + dated[kv.Key].Dur);
-        var lf = new Dictionary<long, int>();
-        foreach (var id in order.Reverse())
-        {
-            var dur = dated[id].Dur;
-            var late = finish;
-            if (outgoing.TryGetValue(id, out var outs))
-                foreach (var e in outs)
-                {
-                    var sLf = lf[e.Succ]; var sLs = sLf - dated[e.Succ].Dur;
-                    late = Math.Min(late, e.Type switch
-                    {
-                        "SS" => sLs - e.Lag + dur,
-                        "FF" => sLf - e.Lag,
-                        "SF" => sLf - e.Lag + dur,
-                        _ => sLs - e.Lag,
-                    });
-                }
-            lf[id] = late;
-        }
-        return order.ToDictionary(id => id, id => new Cpm(es[id], es[id] + dated[id].Dur, lf[id] - dated[id].Dur, lf[id]));
+        axis ??= Scheduling.WorkingDayAxis.AllDays;
+        var dated = nodes.Values.Where(n => n.Dated).ToList();
+        var ids = dated.Select(n => n.Id).ToHashSet();
+        var links = edges.Where(e => ids.Contains(e.Pred) && ids.Contains(e.Succ)).Select(e => new Scheduling.CpmEngine.Link(e.Pred, e.Succ, e.Type, e.Lag)).ToList();
+        var r = Scheduling.CpmEngine.Compute(dated.Select(n => Scheduling.CpmEngine.NodeOfDays(axis, n.Id, n.S!.Value, n.E!.Value)).ToList(), links);
+        if (r.Cycle.Count > 0) throw new BusinessRuleException("DEPENDENCY_CYCLE", "Các phụ thuộc tạo thành vòng lặp.");
+        return r.Times.ToDictionary(kv => kv.Key, kv => new Cpm(kv.Value.Es, kv.Value.Ef, kv.Value.Ls, kv.Value.Lf));
     }
 
     /// <summary>
@@ -246,7 +211,7 @@ public static class GanttEngine
 /// task's row version and refuses any change that leaves a link touching a changed task broken. Closed tasks are never moved.
 /// </summary>
 public sealed class GanttService(IGanttRepository repo, IConstructionRepository projects, ICurrentUser me, IAuthorizationService authz, IDbSession db,
-    IAuditService audit, INotificationService notifications, IClock clock)
+    IAuditService audit, INotificationService notifications, IClock clock, Scheduling.ScheduleCalendarProvider calendars)
 {
     private const int MaxTasks = 2000;
     private static readonly string[] Types = ["FS", "SS", "FF", "SF"];
@@ -280,6 +245,11 @@ public sealed class GanttService(IGanttRepository repo, IConstructionRepository 
     private static List<GanttEngine.Edge> Edges(IEnumerable<GanttDependencyRow> deps) =>
         deps.Select(d => new GanttEngine.Edge(d.PredecessorTaskId, d.SuccessorTaskId, d.DependencyType, d.LagDays)).ToList();
 
+    /// <summary>D6-05: the company working calendar around the dated tasks (float and critical tasks in working days).</summary>
+    private Task<Scheduling.WorkingDayAxis> AxisAsync(IEnumerable<GanttEngine.Node> nodes) =>
+        calendars.AxisAsync(me.TenantId, me.CompanyId, nodes.Where(n => n.Dated).SelectMany(n => new[] { DateOnly.FromDayNumber(n.S!.Value), DateOnly.FromDayNumber(n.E!.Value) })
+            .ToList());
+
     private static DateOnly? Finish(IEnumerable<GanttEngine.Node> nodes)
     {
         var ends = nodes.Where(n => n.Dated).Select(n => n.E == n.S ? n.E!.Value : n.E!.Value - 1).ToList();
@@ -296,7 +266,8 @@ public sealed class GanttService(IGanttRepository repo, IConstructionRepository 
         var deps = (await repo.DependenciesAsync(projectId)).Where(d => ids.Contains(d.PredecessorTaskId) && ids.Contains(d.SuccessorTaskId)).ToList();
         var edges = Edges(deps);
         var nodes = Nodes(list);
-        var cpm = GanttEngine.CriticalPath(nodes.Where(n => !n.Value.Locked).ToDictionary(), edges);
+        var open = nodes.Where(n => !n.Value.Locked).ToDictionary();
+        var cpm = GanttEngine.CriticalPath(open, edges, await AxisAsync(open.Values));
         var forecast = GanttEngine.Forecast(list, edges, clock.Today);
         var baselines = await repo.BaselinesAsync(projectId);
         if (baselineId is { } b && baselines.All(x => x.Id != b)) throw new NotFoundException("Phiên bản kế hoạch", b);
@@ -386,7 +357,8 @@ public sealed class GanttService(IGanttRepository repo, IConstructionRepository 
         }).OrderBy(c => byId[c.TaskId].SortOrder).ToList();
         var touched = changed.Select(c => c.TaskId).ToHashSet();
         if (input.NewDependency is { } nd) { touched.Add(nd.PredecessorTaskId); touched.Add(nd.SuccessorTaskId); }
-        var cpm = GanttEngine.CriticalPath(after.Where(n => !n.Value.Locked).ToDictionary(), edges);
+        var open = after.Where(n => !n.Value.Locked).ToDictionary();
+        var cpm = GanttEngine.CriticalPath(open, edges, await AxisAsync(open.Values));
         return new GanttPreview(changed, Violations(after, edges.Where(e => touched.Contains(e.Pred) || touched.Contains(e.Succ)), byId),
             Finish(before.Values.Where(n => !n.Locked)), Finish(after.Values.Where(n => !n.Locked)),
             cpm.Where(kv => kv.Value.Float <= 0).Select(kv => kv.Key).ToList());

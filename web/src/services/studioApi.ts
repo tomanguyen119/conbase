@@ -46,7 +46,8 @@ export const studioApi = {
   runDashboard: (id: number, state: DashboardRunState) => http.post<StudioDashboardRun>(`/api/studio/dashboards/${id}/run`, state),
   previewDashboard: (definition: StudioDashboardDefinition, state: DashboardRunState) => http.post<StudioDashboardRun>('/api/studio/dashboards/preview', { definition, state }),
   dashboardTemplates: () => http.get<DashboardTemplateDto[]>('/api/studio/dashboards/templates'),
-  dashboardFromTemplate: (templateCode: string, dashboardName?: string) => http.post<DashboardFromTemplateResult>('/api/studio/dashboards/from-template', { templateCode, dashboardName }),
+  dashboardFromTemplate: (templateCode: string, dashboardName?: string, assignToAudienceRole = false) =>
+    http.post<DashboardFromTemplateResult>('/api/studio/dashboards/from-template', { templateCode, dashboardName, assignToAudienceRole }),
   aiGenerate: (input: StudioAiInput) => http.post<StudioAiResult>('/api/studio/ai/generate', input),
   aiHistory: () => http.get<AiGenerationRow[]>('/api/studio/ai/history'),
 

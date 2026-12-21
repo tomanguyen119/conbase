@@ -101,7 +101,7 @@ export const constructionApi = {
   returnDiary: (id: number, reason: string) => http.post<DiaryDetail>(`/api/site-diaries/${id}/return`, { reason }),
   siteEquipment: (projectId: number, date: string) => http.get<SiteEquipmentDto[]>(`/api/projects/${projectId}/diary-equipment`, { date }),
   inspections: (projectId: number, p: ListParams) => http.get<PagedResult<InspectionDto>>(`/api/projects/${projectId}/inspections`, p),
-  createInspection: (projectId: number, i: { inspectionType: string; wbsItemId: number | null; stockDocumentId: number | null; inspectionDate: string | null; inspectorUserId: number | null; findings: string | null }) =>
+  createInspection: (projectId: number, i: { inspectionType: string; wbsItemId: number | null; stockDocumentId: number | null; inspectionDate: string | null; inspectorUserId: number | null; findings: string | null; itpItemId?: number | null }) =>
     http.post<InspectionDto>(`/api/projects/${projectId}/inspections`, i),
   completeInspection: (id: number, i: { result: string; findings: string | null }) => http.post<InspectionDto>(`/api/inspections/${id}/complete`, i),
   ncrs: (projectId: number, p: ListParams) => http.get<PagedResult<NcrDto>>(`/api/projects/${projectId}/ncrs`, p),

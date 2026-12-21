@@ -126,7 +126,11 @@ export interface StudioDashboardRun {
 export interface DashboardVersionRow { version: number; dashboardName: string; changeNote: string | null; createdAt: string; createdByName: string | null }
 export interface TemplateWidgetInfo { title: string; type: string; available: boolean; reason: string | null }
 export interface DashboardTemplateDto { code: string; name: string; description: string; audienceRoleCode: string; audience: string; widgets: TemplateWidgetInfo[] }
-export interface DashboardFromTemplateResult { dashboard: StudioDashboardDetail; omitted: string[] }
+export interface DashboardFromTemplateResult {
+  dashboard: StudioDashboardDetail; omitted: string[];
+  /** D6-05: the audience role the dashboard was assigned to, and what the assignment could not do (no such role; the role cannot open reports yet). */
+  assignedRoleCode?: string | null; roleNotes?: string[] | null;
+}
 
 // ------------------------------------------------------------------ Phase 4: AI generator
 export type AiTargetKind = 'REPORT' | 'DASHBOARD';

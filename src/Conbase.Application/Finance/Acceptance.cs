@@ -42,6 +42,10 @@ public sealed record AcceptanceDetail(long Id, string AcceptanceNo, string Accep
     public string? QuantityCapRule { get; init; }
     /// <summary>V126 (D6-04): per BOQ item of a subcontract acceptance, the site quantity verified for this contract and what it has accepted.</summary>
     public IReadOnlyList<ContractSiteLine> ContractSite { get; init; } = [];
+    /// <summary>D6-05 (V127): company setting quality.itpEnforcement (NONE / WARN / BLOCK) – set while the acceptance is a draft or waiting for approval.</summary>
+    public string? ItpEnforcement { get; init; }
+    /// <summary>D6-05: ITP steps not passed on the acceptance's WBS (children included) – empty when NONE or when no ITP applies.</summary>
+    public IReadOnlyList<Quality.HoldPointStatus> HoldPointWarnings { get; init; } = [];
 }
 /// <summary>
 /// V098: figures to spread a contract's adjustment lines over its measured acceptances. LinesBase: contract line value (quantity × price, without
@@ -315,6 +319,14 @@ internal static class AcceptanceGuards
             "Dự án đặt chính sách chặn nghiệm thu – đóng NCR hoặc kiểm tra lại đạt trước khi nghiệm thu.");
     }
 
+    /// <summary>D6-05: the WBS items an acceptance covers for the ITP hold points – its own WBS and the WBS of its BOQ items (children are expanded later).</summary>
+    public static async Task<IReadOnlyList<long>> HoldPointWbsAsync(IAcceptanceRepository repo, long? wbsItemId, IEnumerable<long?> boqItemIds)
+    {
+        var wbs = (await repo.BoqItemWbsAsync(boqItemIds.Where(x => x is not null).Select(x => x!.Value).Distinct().ToList())).ToList();
+        if (wbsItemId is { } w) wbs.Add(w);
+        return wbs.Distinct().ToList();
+    }
+
     public static IEnumerable<(long, decimal)> BoqLines(IEnumerable<AcceptanceLineRow> lines) =>
         lines.Where(l => l.BoqItemId is not null).Select(l => (l.BoqItemId!.Value, l.CurrentQuantity));
 }
@@ -326,7 +338,7 @@ internal static class AcceptanceGuards
 /// Internal acceptances (no contract) record quantities against the approved BOQ only and carry no money.
 /// </summary>
 public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit,
-    INumberingService numbering, WorkflowService workflow, LedgerPoster ledger, IClock clock, ContractSiteGuard contractSite)
+    INumberingService numbering, WorkflowService workflow, LedgerPoster ledger, IClock clock, ContractSiteGuard contractSite, Quality.HoldPointGate holdPoints)
 {
     public static readonly string[] Types = ["WORK", "STAGE", "SUBCONTRACTOR", "INVESTOR"];
 
@@ -365,6 +377,9 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
         {
             var (contract, date, lines) = await ValidateAsync(input, null);
             await AcceptanceGuards.EnsureQualityAsync(repo, input.ProjectId, input.WbsItemId, lines.Select(l => l.BoqItemId));
+            // D6-05: ITP hold points not passed – refused only when the company setting quality.itpEnforcement is BLOCK
+            await holdPoints.EnsureAcceptanceAsync(me.TenantId, me.CompanyId, input.ProjectId,
+                await AcceptanceGuards.HoldPointWbsAsync(repo, input.WbsItemId, lines.Select(l => l.BoqItemId)), null);
             var (reason, overSite) = await OverSiteAtSaveAsync(input, contract, lines, null);
             // D6-04: the company rule acceptance.quantityCap is captured on a new subcontract acceptance and checked against the contract's site quantity
             var capRule = await contractSite.RuleForNewAsync(contract);
@@ -392,6 +407,8 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
         {
             var (contract, date, lines) = await ValidateAsync(input, id);
             await AcceptanceGuards.EnsureQualityAsync(repo, input.ProjectId, input.WbsItemId, lines.Select(l => l.BoqItemId));
+            await holdPoints.EnsureAcceptanceAsync(me.TenantId, me.CompanyId, input.ProjectId,
+                await AcceptanceGuards.HoldPointWbsAsync(repo, input.WbsItemId, lines.Select(l => l.BoqItemId)), await holdPoints.AcceptanceCreatedAtAsync(id));
             var (reason, overSite) = await OverSiteAtSaveAsync(input, contract, lines, id);
             await contractSite.EnsureAsync(await contractSite.RuleAsync(id), contract?.Id, BoqQuantities(lines), id, includePending: false);
             await contractSite.EnsureNoCrewLaborOverlapAsync(contract?.Id, BoqQuantities(lines));
@@ -417,6 +434,8 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
             await AcceptanceGuards.EnsureProjectOpenAsync(repo, me.TenantId, me.CompanyId, row.ProjectId, isNew: false);
             // V112 (D2-1): open NCRs / failed inspections on the acceptance's WBS – refused only when the project rule is BLOCK
             await AcceptanceGuards.EnsureQualityAsync(repo, row.ProjectId, row.WbsItemId, lines.Select(l => l.BoqItemId));
+            await holdPoints.EnsureAcceptanceAsync(me.TenantId, me.CompanyId, row.ProjectId,
+                await AcceptanceGuards.HoldPointWbsAsync(repo, row.WbsItemId, lines.Select(l => l.BoqItemId)), await holdPoints.AcceptanceCreatedAtAsync(id));
             string? direction = null;
             if (row.ContractId is { } cid)
             {
@@ -602,7 +621,10 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
         d = await WithContractSiteAsync(d);
         if (d.Status is not (AcceptanceStatus.Draft or AcceptanceStatus.PendingApproval)) return d;
         var (rule, issues) = await AcceptanceGuards.QualityAsync(repo, d.ProjectId, d.WbsItemId, d.Lines.Select(l => l.BoqItemId));
-        return d with { QualityRule = rule, QualityWarnings = issues };
+        var itp = await holdPoints.CheckWbsAsync(me.TenantId, me.CompanyId, d.ProjectId,
+            await AcceptanceGuards.HoldPointWbsAsync(repo, d.WbsItemId, d.Lines.Select(l => l.BoqItemId)), d.CreatedAt);
+        var (enforcement, _) = await holdPoints.EnforcementAsync(me.TenantId, me.CompanyId);
+        return d with { QualityRule = rule, QualityWarnings = issues, ItpEnforcement = enforcement, HoldPointWarnings = itp.Open };
     }
 
     /// <summary>D6-04: a subcontract acceptance shows the site quantity verified for its contract (excess flagged while it is not yet approved).</summary>
@@ -770,7 +792,7 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
 
 /// <summary>ACCEPTANCE approval: contract accepted quantities move and the value is posted INCURRED (cost or revenue) in the project ledger.</summary>
 public sealed class AcceptanceHandler(IAcceptanceRepository repo, LedgerPoster ledger, IAuditService audit, ICurrentUser me, IAuthorizationService authz,
-    INotificationService notifications, ContractSiteGuard contractSite) : IWorkflowDocumentHandler
+    INotificationService notifications, ContractSiteGuard contractSite, Quality.HoldPointGate holdPoints) : IWorkflowDocumentHandler
 {
     public string DocumentType => DocumentTypes.Acceptance;
 
@@ -844,6 +866,9 @@ public sealed class AcceptanceHandler(IAcceptanceRepository repo, LedgerPoster l
         await AcceptanceGuards.EnsureProjectOpenAsync(repo, a.TenantId, a.CompanyId, a.ProjectId, isNew: false);
         // V112 (D2-1): with the project rule BLOCK, an NCR opened (or an inspection failed) after submission stops the approval as well
         await AcceptanceGuards.EnsureQualityAsync(repo, a.ProjectId, a.WbsItemId, lines.Select(l => l.BoqItemId));
+        // D6-05: with quality.itpEnforcement BLOCK, a hold point still not passed stops the approval as well
+        await holdPoints.EnsureAcceptanceAsync(a.TenantId, a.CompanyId, a.ProjectId,
+            await AcceptanceGuards.HoldPointWbsAsync(repo, a.WbsItemId, lines.Select(l => l.BoqItemId)), await holdPoints.AcceptanceCreatedAtAsync(a.Id));
         string? direction = null;
         if (a.ContractId is { } cid) direction = (await repo.ContractAsync(a.TenantId, cid, forUpdate: true))?.Direction;
         await repo.LockBoqItemsAsync(lines.Where(l => l.BoqItemId is not null).Select(l => l.BoqItemId!.Value).ToList());

@@ -213,6 +213,12 @@ public sealed class ReportRepository(IDbSession db) : RepositoryBase(db), IRepor
                 new { tenantId, dashboardId, roleId, userId });
     }
 
+    public async Task<bool> RoleHasAnyPermissionAsync(long tenantId, long roleId, IReadOnlyList<string> permissionCodes) =>
+        await ScalarAsync<int>("""
+            SELECT COUNT(*) FROM core.RolePermission rp JOIN core.Permission p ON p.Id = rp.PermissionId
+            WHERE rp.TenantId = @tenantId AND rp.RoleId = @roleId AND p.PermissionCode IN @permissionCodes
+            """, new { tenantId, roleId, permissionCodes }) > 0;
+
     // ------------------------------------------------------------ dashboards
     public async Task<PagedResult<DashboardListItem>> ListBoardsAsync(long tenantId, long userId, ListQuery q)
     {

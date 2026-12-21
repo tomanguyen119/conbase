@@ -87,10 +87,11 @@ public class GanttTests(ConbaseFactory f)
             new { projectId = pid, predecessorTaskId = b.Task.Id, successorTaskId = m.Task.Id, dependencyType = "FS", lagDays = 2 }));
         Assert.Equal(2, milestoneLink.Dependencies.Count);
 
-        // critical path: the milestone is fixed on the 20th; A → B have 5 days of float before B + 2 days must end
+        // critical path: the milestone is fixed on Tue 20th; A → B have float before B + 2 days must end. D6-05: counted in WORKING days of the
+        // company calendar (Mon–Fri when none is configured): B (Sat 10 – Mon 12) is one working day, B must end by Thu 15 so that the 2-day lag (Fri 16, Mon 19) meets the milestone → 3 days (5 calendar days before)
         Assert.True(T(milestoneLink, m.Task.Id).IsCritical);
-        Assert.Equal(5, T(milestoneLink, b.Task.Id).TotalFloat);
-        Assert.Equal(5, T(milestoneLink, a.Task.Id).TotalFloat);
+        Assert.Equal(3, T(milestoneLink, b.Task.Id).TotalFloat);
+        Assert.Equal(3, T(milestoneLink, a.Task.Id).TotalFloat);
         Assert.False(T(milestoneLink, a.Task.Id).IsCritical);
 
         // dragging A two days later: preview pushes B (A's successor) but not the milestone (still has room)

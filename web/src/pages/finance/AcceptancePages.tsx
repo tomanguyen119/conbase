@@ -27,6 +27,7 @@ import type { AcceptanceView } from '../../modules/finance/views';
 import { LumpSumStages, type Stage, stageLines, toStages } from './LumpSumStages';
 import { RecordTasksPanel } from '../../modules/work/RecordTasksPanel';
 import { QualityWarnings, applySiteSuggestions } from '../../modules/finance/AcceptanceLinkCards';
+import { HoldPointWarnings } from '../../modules/construction/ItpCard';
 import { ProcessMapButton, DocumentTraceButton } from '../../modules/processCenter/ProcessButtons';
 
 const NEEDS_CONTRACT = ['SUBCONTRACTOR', 'INVESTOR'];
@@ -234,6 +235,7 @@ export function AcceptanceDetailPage() {
       {act.err && <Alert tone="danger" className="mb-4">{act.err}</Alert>}
       <QualityWarnings rule={a.qualityRule} issues={a.qualityWarnings} className="mb-4" />
       {(a.contractSite?.length ?? 0) > 0 && <div className="mb-4"><AcceptanceContractSite a={a} /></div>}
+      <HoldPointWarnings enforcement={a.itpEnforcement} open={a.holdPointWarnings} className="mb-4" />
       {a.overSiteQuantity && <Alert tone="warning" className="mb-4">
         <p className="font-medium">Nghiệm thu vượt khối lượng hiện trường đã xác nhận – cần người duyệt thứ hai (ít nhất hai người duyệt khác người lập).</p>
         {a.overSiteReason && <p>Lý do: {a.overSiteReason}</p>}</Alert>}

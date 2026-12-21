@@ -18,6 +18,8 @@ export interface AcceptanceDetail {
   /** D6-04: company rule captured when the subcontract acceptance was made (null: made before the rule – never checked) and, per BOQ item,
    *  the site quantity verified for this contract against its acceptances. */
   quantityCapRule?: QuantityCapRule | null; contractSite?: ContractSiteLine[];
+  /** D6-05 (V127): company setting quality.itpEnforcement and the ITP steps not passed on the acceptance's WBS (draft / waiting for approval only). */
+  itpEnforcement?: import('./quality').ItpEnforcement | null; holdPointWarnings?: import('./quality').HoldPointStatus[];
 }
 export type QuantityCapRule = 'NONE' | 'WARN' | 'BLOCK';
 export interface ContractSiteLine { boqItemId: number; itemNo: string; description: string | null; verified: number; accepted: number; pending: number; current: number; exceeds: boolean }
