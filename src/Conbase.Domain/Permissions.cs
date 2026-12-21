@@ -267,6 +267,10 @@ public static class Permissions
         public const string IssueManage = "ops.issue.manage";
         /// <summary>Verify a resolved field issue (never one's own resolution – also enforced by the database).</summary>
         public const string IssueVerify = "ops.issue.verify";
+        /// <summary>D6-04 (V125): crews, their members (minimal personal data) and shifts of the company.</summary>
+        public const string CrewManage = "ops.crew.manage";
+        /// <summary>D6-04 (V125): record / submit site attendance of crews (approval goes through the CREW_ATTENDANCE workflow).</summary>
+        public const string AttendanceManage = "ops.attendance.manage";
         /// <summary>Work breakdown structure of a project (weights drive project progress).</summary>
         public const string WbsManage = "prj.wbs.manage";
     }

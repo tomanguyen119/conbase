@@ -5,7 +5,7 @@ import type {
   BudgetEstimateOption, BudgetImportResult, CostControl, CostControlEntry, ForecastInput, CostSettlementDetail, CostSettlementInput, CostSettlementOverview, DelayScenario,
   BankConnectionDto, BankConnectionInput, BankConnectionRunDto, BankProviderDto, BankWebhookEventDto, WebhookAuth, WebhookKeyIssued,
   CashCountDetail, CashCountInput, CashCountListItem, CashVoucherAllocationInput, AllocationProposal, AllocationProposalInput, CashCountScheduleDto, CashCountScheduleInput, CashVoucherDetail, CashVoucherInput, CashVoucherListItem, CashVoucherSummary,
-  AcceptanceDetail, AcceptanceInput, AcceptanceSitePolicy, AcceptanceSitePolicyInput, AcceptanceSiteSuggestion, ProgressReconciliation, ArInvoiceDetail, ArInvoiceInput, ArInvoiceListItem, ArInvoiceSummary, ArVatRegister, UninvoicedClaim, AcceptanceListItem, ApInvoiceDetail, ApInvoiceInput, ApInvoiceListItem, ApInvoiceMatchesInput, PoLineForInvoice,
+  AcceptanceDetail, AcceptanceInput, ContractSiteOverview, AcceptanceSitePolicy, AcceptanceSitePolicyInput, AcceptanceSiteSuggestion, ProgressReconciliation, ArInvoiceDetail, ArInvoiceInput, ArInvoiceListItem, ArInvoiceSummary, ArVatRegister, UninvoicedClaim, AcceptanceListItem, ApInvoiceDetail, ApInvoiceInput, ApInvoiceListItem, ApInvoiceMatchesInput, PoLineForInvoice,
   BankAccountDto, BankAccountInput, BankBook, BankTxnDto, BankTxnInput,
   BudgetDetail, BudgetLineInput, ExpenseRequestDetail, ExpenseRequestInput, ExpenseRequestListItem, BudgetListItem, ClaimDetail, ClaimInput, ContractReconciliation, LiquidationDto, LiquidationInput, ClaimListItem, ClaimPreview, CostReport, ForecastDto, LaborImportDto, LaborImportLineInput, LaborReconciliationRow, PayableDetail,
   PayableListItem, PaymentOrderDto, PlanDetail, PlanLineInput, PlanListItem, ReceivableDetail, ReceivableListItem, SettlementDetail,
@@ -28,6 +28,8 @@ export const acceptanceApi = {
   siteSuggestion: (projectId: number, contractId: number | null) =>
     http.get<AcceptanceSiteSuggestion[]>('/api/acceptances/site-suggestion', contractId ? { projectId, contractId } : { projectId }),
   progressReconciliation: (projectId: number) => http.get<ProgressReconciliation>(`/api/acceptances/progress-reconciliation/${projectId}`),
+  /** D6-04: per subcontract line – contract quantity, site quantity verified for this contract, accepted / waiting, company cap rule. */
+  contractSite: (contractId: number) => http.get<ContractSiteOverview>(`/api/acceptances/contract-site/${contractId}`),
 };
 
 export const claimApi = {

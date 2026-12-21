@@ -186,6 +186,9 @@ public static class DependencyInjection
         services.AddScoped<Conbase.Application.Subcontracts.IWorkPackageRepository, WorkPackageRepository>();
         services.AddScoped<Conbase.Application.Inventory.IInventoryRepository, InventoryRepository>();
         services.AddScoped<Conbase.Application.Construction.IConstructionRepository, ConstructionRepository>();
+        services.AddScoped<Conbase.Application.Construction.ISiteResourceRepository, SiteResourceRepository>();
+        services.AddScoped<Conbase.Application.Finance.IContractSiteRepository, ContractSiteRepository>();
+        services.AddScoped<Conbase.Application.Work.IWorkOrderRepository, WorkOrderRepository>();
         services.AddScoped<Conbase.Application.Construction.IWbsBuilderRepository, WbsBuilderRepository>();
         services.AddScoped<Conbase.Application.Finance.ICostAllocationRepository, CostAllocationRepository>();
         services.AddScoped<Conbase.Application.Finance.ICostControlRepository, CostControlRepository>();

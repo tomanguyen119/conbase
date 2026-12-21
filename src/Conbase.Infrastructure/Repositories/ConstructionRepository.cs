@@ -133,9 +133,9 @@ public sealed class ConstructionRepository(IDbSession db) : RepositoryBase(db), 
     private const string ProgressSelect = """
         SELECT e.Id, e.EntryDate, e.WbsItemId, w.WbsCode, w.WbsName, e.BoqItemId, bi.ItemNo AS BoqItemNo, u.UomCode, e.Quantity,
                ISNULL(e.ProgressPercent, 0) AS ProgressPercent, e.SiteDiaryId, e.ReportedBy, ru.FullName AS ReportedByName, e.VerifiedBy,
-               vu.FullName AS VerifiedByName, e.Note, e.Status, e.CreatedAt
+               vu.FullName AS VerifiedByName, e.Note, e.Status, e.CreatedAt, e.ContractId, ct.ContractNo
         FROM ops.ProgressEntry e JOIN prj.WbsItem w ON w.Id = e.WbsItemId LEFT JOIN est.BoqItem bi ON bi.Id = e.BoqItemId LEFT JOIN mat.Uom u ON u.Id = bi.UomId
-        JOIN core.AppUser ru ON ru.Id = e.ReportedBy LEFT JOIN core.AppUser vu ON vu.Id = e.VerifiedBy
+        JOIN core.AppUser ru ON ru.Id = e.ReportedBy LEFT JOIN core.AppUser vu ON vu.Id = e.VerifiedBy LEFT JOIN ctr.Contract ct ON ct.Id = e.ContractId
         """;
 
     public async Task<PagedResult<ProgressEntryDto>> ListProgressAsync(long projectId, ProgressQuery q)
@@ -182,18 +182,48 @@ public sealed class ConstructionRepository(IDbSession db) : RepositoryBase(db), 
 
     public Task<long> InsertProgressAsync(long tenantId, long companyId, long projectId, ProgressInput i, DateOnly date, decimal qty, long userId) =>
         ScalarAsync<long>("""
-            INSERT ops.ProgressEntry(TenantId, CompanyId, ProjectId, WbsItemId, BoqItemId, EntryDate, Quantity, ProgressPercent, SiteDiaryId, ReportedBy, Note,
+            INSERT ops.ProgressEntry(TenantId, CompanyId, ProjectId, WbsItemId, BoqItemId, ContractId, EntryDate, Quantity, ProgressPercent, SiteDiaryId, ReportedBy, Note,
                 Status, CreatedBy)
             OUTPUT inserted.Id
-            VALUES (@tenantId, @companyId, @projectId, @WbsItemId, @BoqItemId, @date, @qty, @ProgressPercent, @SiteDiaryId, @userId, @Note, N'DRAFT', @userId)
-            """, new { tenantId, companyId, projectId, i.WbsItemId, i.BoqItemId, date, qty, i.ProgressPercent, i.SiteDiaryId, i.Note, userId });
+            VALUES (@tenantId, @companyId, @projectId, @WbsItemId, @BoqItemId, @ContractId, @date, @qty, @ProgressPercent, @SiteDiaryId, @userId, @Note, N'DRAFT', @userId)
+            """, new { tenantId, companyId, projectId, i.WbsItemId, i.BoqItemId, i.ContractId, date, qty, i.ProgressPercent, i.SiteDiaryId, i.Note, userId });
 
     public async Task<bool> UpdateProgressAsync(long id, ProgressInput i, DateOnly date, decimal qty, long userId) =>
         await ExecAsync("""
-            UPDATE ops.ProgressEntry SET BoqItemId = @BoqItemId, EntryDate = @date, Quantity = @qty, ProgressPercent = @ProgressPercent, SiteDiaryId = @SiteDiaryId,
-                   Note = @Note, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+            UPDATE ops.ProgressEntry SET BoqItemId = @BoqItemId, ContractId = @ContractId, EntryDate = @date, Quantity = @qty, ProgressPercent = @ProgressPercent,
+                   SiteDiaryId = @SiteDiaryId, Note = @Note, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
             WHERE Id = @id AND Status = N'DRAFT'
-            """, new { id, i.BoqItemId, date, qty, i.ProgressPercent, i.SiteDiaryId, i.Note, userId }) == 1;
+            """, new { id, i.BoqItemId, i.ContractId, date, qty, i.ProgressPercent, i.SiteDiaryId, i.Note, userId }) == 1;
+
+    public async Task<IReadOnlyList<ManpowerInput>> AttendanceManpowerAsync(long projectId, DateOnly date) =>
+        (await QueryAsync<ManpowerInput>("""
+            SELECT c.PartnerId, LEFT(c.CrewName, 100) AS TradeName, COUNT(DISTINCT l.MemberId) AS HeadCount
+            FROM res.CrewAttendance a JOIN res.Crew c ON c.Id = a.CrewId JOIN res.CrewAttendanceLine l ON l.AttendanceId = a.Id
+            WHERE a.ProjectId = @projectId AND a.WorkDate = @date AND a.IsDeleted = 0 AND a.Status IN (N'APPROVED', N'PENDING_APPROVAL')
+            GROUP BY c.Id, c.PartnerId, c.CrewName
+            ORDER BY c.CrewName
+            """, new { projectId, date })).ToList();
+
+    public async Task<IReadOnlyList<ProgressContractOption>> ProgressContractsAsync(long tenantId, long companyId, long projectId, long boqItemId) =>
+        (await QueryAsync<ProgressContractOption>("""
+            SELECT c.Id, c.ContractNo, c.ContractName, p.PartnerName,
+                   (SELECT SUM(l.ContractQuantity + l.VariationQuantity) FROM ctr.ContractLine l WHERE l.ContractId = c.Id AND l.BoqItemId = @boqItemId) AS ContractQuantity,
+                   ISNULL((SELECT SUM(e.Quantity) FROM ops.ProgressEntry e WHERE e.ContractId = c.Id AND e.BoqItemId = @boqItemId AND e.IsDeleted = 0
+                           AND e.Status = N'VERIFIED'), 0) AS Verified
+            FROM ctr.Contract c LEFT JOIN core.Partner p ON p.Id = c.PartnerId
+            WHERE c.TenantId = @tenantId AND c.CompanyId = @companyId AND c.ProjectId = @projectId AND c.IsDeleted = 0
+              AND c.ContractType = N'SUBCONTRACT' AND c.Direction = N'COST' AND c.Status IN (N'ACTIVE', N'COMPLETED')
+              AND EXISTS (SELECT 1 FROM ctr.ContractLine l WHERE l.ContractId = c.Id AND l.BoqItemId = @boqItemId)
+            ORDER BY c.ContractNo
+            """, new { tenantId, companyId, projectId, boqItemId })).ToList();
+
+    public Task<ProgressContractRef?> ProgressContractAsync(long tenantId, long companyId, long projectId, long contractId, long boqItemId) =>
+        FirstAsync<ProgressContractRef?>("""
+            SELECT c.Id, c.ContractNo, c.ContractType, c.Direction, c.Status,
+                   CAST(CASE WHEN EXISTS (SELECT 1 FROM ctr.ContractLine l WHERE l.ContractId = c.Id AND l.BoqItemId = @boqItemId) THEN 1 ELSE 0 END AS bit) AS HasLine
+            FROM ctr.Contract c
+            WHERE c.TenantId = @tenantId AND c.CompanyId = @companyId AND c.Id = @contractId AND c.ProjectId = @projectId AND c.IsDeleted = 0
+            """, new { tenantId, companyId, projectId, contractId, boqItemId });
 
     public async Task<bool> SetProgressStatusAsync(long id, string from, string to, long userId, long? verifiedBy = null, string? note = null) =>
         await ExecAsync("""

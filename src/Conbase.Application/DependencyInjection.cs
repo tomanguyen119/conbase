@@ -132,6 +132,14 @@ public static class DependencyInjection
         services.AddScoped<Construction.ConstructionService>();
         services.AddScoped<Construction.WbsBuilderService>();
         services.AddScoped<Construction.FieldIssueService>();
+        // D6-04 (BAD-030 §3.1–3.3): company site policy, subcontract site quantity, crews / attendance, work orders
+        services.AddScoped<Construction.SitePolicyService>();
+        services.AddScoped<Finance.ContractSiteGuard>();
+        services.AddScoped<Finance.ContractSiteService>();
+        services.AddScoped<Construction.CrewService>();
+        services.AddScoped<Construction.CrewAttendanceService>();
+        services.AddScoped<IWorkflowDocumentHandler, Construction.CrewAttendanceHandler>();
+        services.AddScoped<Work.WorkOrderService>();
         services.AddScoped<Equipment.EquipmentService>();
         services.AddScoped<Equipment.AssetCountService>();
         services.AddScoped<Equipment.DepreciationService>();

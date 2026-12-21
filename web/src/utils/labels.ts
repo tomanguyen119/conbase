@@ -30,6 +30,7 @@ export const documentType: Record<string, string> = {
   ESTIMATE_VERSION: 'Phiên bản dự toán / BOQ', COST_ESTIMATE: 'Dự toán chi phí', BID_FLOOR: 'Giá sàn / ngoại lệ giá sàn gói thầu', BID_DECISION: 'Quyết định dự thầu',
   TIMESHEET: 'Bảng giờ công tuần',
   EXPORT_REQUEST: 'Yêu cầu xuất tài liệu', STOCK_COUNT: 'Kiểm kê kho có chênh lệch',
+  CREW_ATTENDANCE: 'Bảng chấm công hiện trường',
 };
 export const appendixStatus: Record<string, { label: string; tone: Tone }> = {
   DRAFT: { label: 'Nháp', tone: 'neutral' }, PENDING_APPROVAL: { label: 'Chờ duyệt', tone: 'info' }, APPROVED: { label: 'Đã duyệt', tone: 'success' },

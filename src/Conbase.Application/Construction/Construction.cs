@@ -30,10 +30,17 @@ public sealed class ProgressQuery : ListQuery
     public long? WbsItemId { get; set; }
 }
 
+/// <summary>D6-04: <c>ContractId</c> / <c>ContractNo</c> – the subcontract the quantity was executed under (ops.ProgressEntry.ContractId, null = none).</summary>
 public sealed record ProgressEntryDto(long Id, DateOnly EntryDate, long WbsItemId, string WbsCode, string WbsName, long? BoqItemId, string? BoqItemNo,
     string? UomCode, decimal Quantity, decimal ProgressPercent, long? SiteDiaryId, long ReportedBy, string ReportedByName, long? VerifiedBy, string? VerifiedByName,
-    string? Note, string Status, DateTime CreatedAt);
-public sealed record ProgressInput(long WbsItemId, long? BoqItemId, DateOnly? EntryDate, decimal? Quantity, decimal ProgressPercent, long? SiteDiaryId, string? Note);
+    string? Note, string Status, DateTime CreatedAt, long? ContractId = null, string? ContractNo = null);
+/// <summary>D6-04 (BAD-P28): <c>ContractId</c> – optional subcontract of the same project with a line on the BOQ item (requires the BOQ item).</summary>
+public sealed record ProgressInput(long WbsItemId, long? BoqItemId, DateOnly? EntryDate, decimal? Quantity, decimal ProgressPercent, long? SiteDiaryId, string? Note,
+    long? ContractId = null);
+/// <summary>D6-04: a contract a progress report may name – <c>HasLine</c>: the contract has a line on the BOQ item reported.</summary>
+public sealed record ProgressContractRef(long Id, string ContractNo, string ContractType, string Direction, string Status, bool HasLine);
+/// <summary>D6-04: a subcontract the site may name on a progress report of the BOQ item (active / completed, with a line on the item).</summary>
+public sealed record ProgressContractOption(long Id, string ContractNo, string? ContractName, string? PartnerName, decimal ContractQuantity, decimal Verified);
 public sealed record ProgressRow(long Id, long ProjectId, long WbsItemId, long? BoqItemId, DateOnly EntryDate, decimal Quantity, decimal ProgressPercent,
     long ReportedBy, string Status);
 /// <summary><c>WbsItemId</c>: the WBS item the BOQ line is mapped to (null = not mapped, usable on any WBS item).</summary>
@@ -160,6 +167,11 @@ public interface IConstructionRepository
     Task<int> PendingProgressCountAsync(long wbsItemId, long? excludeId);
     Task<DateOnly?> LastVerifiedDateAsync(long wbsItemId);
     Task<BoqQuantity?> BoqQuantityAsync(long tenantId, long projectId, long boqItemId, long? excludeEntryId);
+    /// <summary>D6-04: the contract of the project (same tenant / company) and whether it has a line on the BOQ item.</summary>
+    Task<ProgressContractRef?> ProgressContractAsync(long tenantId, long companyId, long projectId, long contractId, long boqItemId);
+    Task<IReadOnlyList<ProgressContractOption>> ProgressContractsAsync(long tenantId, long companyId, long projectId, long boqItemId);
+    /// <summary>D6-04: manpower of a day from crew attendance (APPROVED / PENDING_APPROVAL): one line per crew, distinct members.</summary>
+    Task<IReadOnlyList<ManpowerInput>> AttendanceManpowerAsync(long projectId, DateOnly date);
     Task<long> InsertProgressAsync(long tenantId, long companyId, long projectId, ProgressInput i, DateOnly date, decimal qty, long userId);
     Task<bool> UpdateProgressAsync(long id, ProgressInput i, DateOnly date, decimal qty, long userId);
     Task<bool> SetProgressStatusAsync(long id, string from, string to, long userId, long? verifiedBy = null, string? note = null);
@@ -400,6 +412,13 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
         return await repo.ListProgressAsync(projectId, q);
     }
 
+    /// <summary>D6-04 (BAD-P28): subcontracts the quantity of a BOQ item may be reported for (choice on the progress report).</summary>
+    public async Task<IReadOnlyList<ProgressContractOption>> ProgressContractsAsync(long projectId, long boqItemId)
+    {
+        await ProjectAccessAsync(projectId, Permissions.Project.View);
+        return await repo.ProgressContractsAsync(me.TenantId, me.CompanyId, projectId, boqItemId);
+    }
+
     public async Task<ProgressEntryDto> CreateProgressAsync(long projectId, ProgressInput input)
     {
         await ProjectAccessAsync(projectId, Permissions.Construction.DiaryManage, requireOpen: true);
@@ -538,6 +557,19 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
                 throw ValidationException.For("quantity", $"Khối lượng lũy kế {boq.Reported + qty:0.###} vượt khối lượng BOQ {boq.Quantity:0.###} của hạng mục {boq.ItemNo}.");
         }
         else if (qty != 0) throw ValidationException.For("boqItemId", "Chọn hạng mục BOQ khi nhập khối lượng.");
+        // D6-04 (BAD-P28): the quantity executed by a subcontractor – only a subcontract of this project that has a line on the BOQ item
+        if (i.ContractId is { } cid)
+        {
+            if (i.BoqItemId is not { } boqItem) throw ValidationException.For("contractId", "Chọn công tác BOQ khi ghi khối lượng theo hợp đồng thầu phụ.");
+            var c = await repo.ProgressContractAsync(me.TenantId, me.CompanyId, projectId, cid, boqItem)
+                ?? throw ValidationException.For("contractId", "Hợp đồng không thuộc dự án.");
+            if (c.ContractType != "SUBCONTRACT" || c.Direction != "COST")
+                throw ValidationException.For("contractId", $"Hợp đồng {c.ContractNo} không phải hợp đồng thầu phụ – chỉ ghi khối lượng theo hợp đồng thầu phụ của dự án.");
+            if (c.Status is not (ContractStatus.Active or ContractStatus.Completed))
+                throw ValidationException.For("contractId", $"Hợp đồng {c.ContractNo} chưa có hiệu lực hoặc đã kết thúc.");
+            if (!c.HasLine)
+                throw ValidationException.For("contractId", $"Hợp đồng {c.ContractNo} không có dòng cho công tác BOQ đã chọn.");
+        }
         AdminService.Optional(i.Note, "note", 2000);
         return (date, qty);
     }
@@ -574,6 +606,8 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
     {
         await ProjectAccessAsync(projectId, Permissions.Construction.DiaryManage, requireOpen: true);
         var (clean, lines) = await ValidateDiaryAsync(input);
+        // D6-04 (§3.3): no manpower sent → the day's crew attendance (approved or waiting for approval) gives the manpower lines; manual entry stays possible
+        if (input.Manpower is null) lines = await repo.AttendanceManpowerAsync(projectId, clean.DiaryDate);
         var equipment = await ValidateDiaryEquipmentAsync(projectId, clean.DiaryDate, clean.Equipment);
         var id = await db.InTransactionAsync(async () =>
         {

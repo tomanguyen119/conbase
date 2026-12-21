@@ -227,4 +227,7 @@ public static class Ledger
     /// <summary>V118 (BAD-021): goods of a purchase order delivered straight to site, INCURRED when the site confirms them (source = the delivery
     /// pur.Delivery, source line = the order line), at the order price. The settlement of the order no longer costs them again.</summary>
     public const string SourcePoDelivery = "PO_DELIVERY";
+    /// <summary>D6-04 (V125): piece-rate labour of an approved crew attendance (source = res.CrewAttendance, line 0), INCURRED cost – only when the
+    /// company enables it and a piece rate exists; members with an employment contract (HrEmployee) are never costed here (payroll comes from HrOnline).</summary>
+    public const string SourceCrewLabor = "CREW_LABOR";
 }

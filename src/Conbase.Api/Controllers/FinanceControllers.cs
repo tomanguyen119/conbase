@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace Conbase.Api.Controllers;
 
 [Route("api/acceptances")]
-public sealed class AcceptancesController(AcceptanceService svc) : ApiControllerBase
+public sealed class AcceptancesController(AcceptanceService svc, ContractSiteService contractSite) : ApiControllerBase
 {
     [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<AcceptanceListItem>>>> List([FromQuery] AcceptanceQuery q) => Ok(await svc.ListAsync(q));
     [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<AcceptanceDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
@@ -25,6 +25,8 @@ public sealed class AcceptancesController(AcceptanceService svc) : ApiController
     // W2-05: lines proposed from the verified site quantity (read only – nothing is created) and progress / site / acceptance reconciliation per WBS (D4)
     [HttpGet("site-suggestion")] public async Task<ActionResult<ApiResponse<IReadOnlyList<AcceptanceSiteSuggestion>>>> SiteSuggestion([FromQuery] AcceptanceSiteSuggestionQuery q) => Ok(await svc.SiteSuggestionAsync(q));
     [HttpGet("progress-reconciliation/{projectId:long}")] public async Task<ActionResult<ApiResponse<ProgressReconciliation>>> ProgressReconciliation(long projectId) => Ok(await svc.ProgressReconciliationAsync(projectId));
+    // D6-04 (BAD-P28): per subcontract line – contract quantity, site quantity verified for this contract, accepted / waiting, and the company cap rule
+    [HttpGet("contract-site/{contractId:long}")] public async Task<ActionResult<ApiResponse<ContractSiteService.Overview>>> ContractSite(long contractId) => Ok(await contractSite.GetAsync(contractId));
 }
 
 [Route("api/contracts/{id:long}/reconciliation")]

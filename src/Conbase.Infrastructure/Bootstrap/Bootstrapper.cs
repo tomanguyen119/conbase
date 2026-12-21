@@ -240,6 +240,8 @@ public sealed class Bootstrapper(DatabaseOptions db, SeedOptions seed, IPassword
         ("EXPORT_REQUEST", "Phê duyệt xuất tài liệu", DocumentTypes.ExportRequest, "Ban lãnh đạo phê duyệt xuất tài liệu"),
         // V098: a stock count with differences is approved before the adjustment is posted (the storekeeper never adjusts the books alone)
         ("STOCK_COUNT", "Phê duyệt kết quả kiểm kê có chênh lệch", DocumentTypes.StockCount, "Ban lãnh đạo phê duyệt điều chỉnh kiểm kê"),
+        // D6-04 (V125): site attendance of a crew; tenants usually re-design it (chỉ huy trưởng → ban lãnh đạo) in Quy trình phê duyệt
+        ("CREW_ATTENDANCE", "Phê duyệt bảng chấm công hiện trường", DocumentTypes.CrewAttendance, "Ban lãnh đạo phê duyệt bảng chấm công"),
     ];
 
     private static async Task<long> CreateRoleAsync(SqlConnection conn, SqlTransaction tx, long tenantId, long adminId, string code, string name, string desc,
