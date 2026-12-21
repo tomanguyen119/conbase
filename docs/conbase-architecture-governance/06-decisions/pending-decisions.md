@@ -129,3 +129,18 @@ hiện hành của Bộ Xây dựng – hệ thống chỉ cung cấp công th�
 | BAD-P49 | "Chứng từ đang mở" khi tắt phân hệ = yêu cầu duyệt đang chờ | Low | Giữ |
 | BAD-P50 | Trạng thái bật/tắt lưu đệm 30 giây (chạy nhiều máy chủ có thể trễ tối đa 30 giây) | Low | Giữ |
 | BAD-P51 | Webhook SePay, đăng ký NCC công khai, tác vụ nền và công cụ trợ lý AI chưa bị chặn khi tắt phân hệ | Medium | Đợt sau: chặn tác vụ nền và công cụ AI theo cùng cài đặt |
+
+## Đợt câu hỏi 6 – mặc định Đợt 7 (D7-01) cần chủ sản phẩm xác nhận
+
+| Mã | Mặc định đã áp dụng | Mức | Đề xuất |
+|---|---|---|---|
+| BAD-P52 | Vai trò DIRECTOR mặc định có `grp.consolidation.view`; VIEWER không; `grp.intercompany.manage`, `core.customfield.manage` chỉ admin | Medium | Giữ |
+| BAD-P53 | Quyền xem hợp nhất chỉ tính ở phạm vi tenant / công ty (không theo dự án) | Low | Giữ |
+| BAD-P54 | Tiền: chỉ cộng tài khoản cùng tiền hạch toán; khác tiền hạch toán giữa công ty → từ chối, không quy đổi | Medium | Giữ (tránh số liệu quy đổi không có căn cứ tỷ giá) |
+| BAD-P55 | Loại trừ nội bộ chỉ theo đối tác gắn "công ty liên kết"; chưa đối chiếu bút toán hai bên | Medium | Đợt sau: đối chiếu hai bên |
+| BAD-P56 | Chưa đưa EAC và giá trị hợp đồng vào báo cáo hợp nhất | Low | Đợt sau |
+| BAD-P57 | Trường tùy chỉnh bắt buộc chỉ kiểm khi lưu giá trị trường tùy chỉnh, chưa kiểm khi tạo / sửa chứng từ; chưa hiện trên form chứng từ | Medium | Đợt sau: hiện trên form và kiểm khi lưu chứng từ |
+| BAD-P58 | Danh sách 5 loại đối tượng có trường tùy chỉnh và 5 loại chứng từ có nhãn trạng thái | Low | Giữ, mở rộng theo yêu cầu |
+| BAD-P59 | Mẫu in theo tenant chưa làm | Medium | Đợt sau |
+
+Báo cáo hợp nhất là số liệu quản trị, **không phải** báo cáo tài chính hợp nhất theo chuẩn mực kế toán – mọi mục đích pháp lý / kiểm toán **cần xác minh căn cứ**.
