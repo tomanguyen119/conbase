@@ -22,6 +22,9 @@ public sealed class AcceptancesController(AcceptanceService svc) : ApiController
     // V102: per-project rule for acceptances past the verified site quantity (BLOCK | SECOND_APPROVER)
     [HttpGet("site-policy/{projectId:long}")] public async Task<ActionResult<ApiResponse<AcceptanceSitePolicyDto>>> SitePolicy(long projectId) => Ok(await svc.SitePolicyAsync(projectId));
     [HttpPut("site-policy/{projectId:long}")] public async Task<ActionResult<ApiResponse<AcceptanceSitePolicyDto>>> SaveSitePolicy(long projectId, AcceptanceSitePolicyInput input) => Ok(await svc.SaveSitePolicyAsync(projectId, input));
+    // W2-05: lines proposed from the verified site quantity (read only – nothing is created) and progress / site / acceptance reconciliation per WBS (D4)
+    [HttpGet("site-suggestion")] public async Task<ActionResult<ApiResponse<IReadOnlyList<AcceptanceSiteSuggestion>>>> SiteSuggestion([FromQuery] AcceptanceSiteSuggestionQuery q) => Ok(await svc.SiteSuggestionAsync(q));
+    [HttpGet("progress-reconciliation/{projectId:long}")] public async Task<ActionResult<ApiResponse<ProgressReconciliation>>> ProgressReconciliation(long projectId) => Ok(await svc.ProgressReconciliationAsync(projectId));
 }
 
 [Route("api/contracts/{id:long}/reconciliation")]

@@ -11,7 +11,28 @@ export interface AcceptanceDetail {
   id: number; acceptanceNo: string; acceptanceType: string; projectId: number; projectCode: string; projectName: string; contractId: number | null; contractNo: string | null; contractName: string | null; direction: string | null; partnerId: number | null; partnerName: string | null; wbsItemId: number | null; wbsName: string | null; periodFrom: string | null; periodTo: string | null; acceptanceDate: string; isInternal: boolean; totalAmount: number; workflowInstanceId: number | null; approvedAt: string | null; status: string; rowVersion: string; createdAt: string; createdBy: number | null; createdByName: string | null; claimId: number | null; claimNo: string | null; ledgerIncurred: number; lines: AcceptanceLineDto[];
   /** V098: share of the contract's quotation adjustments (discount/shipping/other) carried by this acceptance; included in totalAmount. */
   adjustmentAmount?: number;
+  /** V102: reason for accepting past the verified site quantity; overSiteQuantity: the acceptance goes past it (needs two approvers other than the author). */
+  overSiteReason?: string | null; overSiteQuantity?: boolean;
+  /** V113 (W2-05): project quality rule and open quality problems on the acceptance's WBS (draft / waiting for approval only). */
+  qualityRule?: AcceptanceQualityRule | null; qualityWarnings?: AcceptanceQualityIssue[];
 }
+export type AcceptanceOverSiteRule = 'BLOCK' | 'SECOND_APPROVER';
+export type AcceptanceQualityRule = 'OFF' | 'WARN' | 'BLOCK';
+/** NCR_OPEN: NCR not closed; INSPECTION_FAIL: failed inspection without NCR nor later passed inspection of the same WBS. */
+export interface AcceptanceQualityIssue { kind: 'NCR_OPEN' | 'INSPECTION_FAIL'; id: number; refNo: string; wbsCode: string | null; detail: string | null }
+export interface AcceptanceSitePolicy { projectId: number; acceptanceOverSiteRule: AcceptanceOverSiteRule; acceptanceQualityRule: AcceptanceQualityRule }
+export interface AcceptanceSitePolicyInput { acceptanceOverSiteRule?: AcceptanceOverSiteRule; acceptanceQualityRule?: AcceptanceQualityRule }
+/** Line proposed from the verified site quantity (verified − accepted − waiting, capped by what is left on the contract line / BOQ). */
+export interface AcceptanceSiteSuggestion {
+  boqItemId: number; itemNo: string; description: string; uomCode: string | null; contractLineId: number | null; unitPrice: number; limit: number;
+  verified: number; accepted: number; pending: number; suggested: number;
+}
+export interface ProgressReconciliationRow {
+  wbsItemId: number | null; parentId: number | null; wbsCode: string | null; wbsName: string | null; level: number; progressPercent: number; boqValue: number;
+  siteValue: number; sitePercent: number; internalAcceptedValue: number; internalAcceptedPercent: number; revenueAcceptedValue: number; revenueAcceptedPercent: number;
+  costAcceptedValue: number; costAcceptedPercent: number;
+}
+export interface ProgressReconciliation { projectId: number; rows: ProgressReconciliationRow[] }
 export interface ClaimListItem {
   id: number; claimNo: string; contractId: number; contractNo: string; projectId: number; projectCode: string; partnerName: string; direction: string; periodNo: number; claimDate: string; grossAmount: number; advanceRecovery: number; retentionAmount: number; deductions: number; vatAmount: number; netAmount: number; certifiedAmount: number | null; certifiedDate: string | null; status: string;
 }
@@ -197,7 +218,7 @@ export interface LaborImportDto {
 export interface AcceptanceLineInput { boqItemId: number | null; quantity: number; note: string | null; description?: string | null }
 export interface AcceptanceInput {
   acceptanceType: string; projectId: number; contractId: number | null; wbsItemId: number | null; periodFrom: string | null; periodTo: string | null;
-  acceptanceDate: string | null; lines: AcceptanceLineInput[]; rowVersion?: string | null;
+  acceptanceDate: string | null; lines: AcceptanceLineInput[]; rowVersion?: string | null; overSiteReason?: string | null;
 }
 export interface ClaimInput { contractId: number; claimDate: string | null; acceptanceIds: number[]; advanceRecovery: number | null; deductions: number | null; rowVersion?: string | null }
 export interface ApInvoiceInput {

@@ -33,6 +33,10 @@ public sealed record AcceptanceDetail(long Id, string AcceptanceNo, string Accep
     public string? OverSiteReason { get; init; }
     /// <summary>V102: at least one BOQ item goes past the verified site quantity (allowed only with a reason, project rule SECOND_APPROVER).</summary>
     public bool OverSiteQuantity { get; init; }
+    /// <summary>V113 (W2-05): the project's quality rule (OFF / WARN / BLOCK) – set while the acceptance is a draft or waiting for approval.</summary>
+    public string? QualityRule { get; init; }
+    /// <summary>V113: open NCRs / failed inspections not handled on the acceptance's WBS (draft or waiting for approval; empty when the rule is OFF).</summary>
+    public IReadOnlyList<AcceptanceQualityIssue> QualityWarnings { get; init; } = [];
 }
 /// <summary>
 /// V098: figures to spread a contract's adjustment lines over its measured acceptances. LinesBase: contract line value (quantity × price, without
@@ -81,8 +85,56 @@ public sealed record BoqItemQty(long Id, string ItemNo, decimal Quantity);
 /// <summary>V102: site quantity of a BOQ item – Tracked when the item has any progress report (not deleted / rejected); Verified: sum of VERIFIED ones.</summary>
 public sealed record SiteQuantity(long BoqItemId, string ItemNo, bool Tracked, decimal Verified);
 /// <summary>V102: per project – BLOCK (default): no acceptance past the verified site quantity; SECOND_APPROVER: allowed with a reason and two approvers.</summary>
-public sealed record AcceptanceSitePolicyDto(long ProjectId, string AcceptanceOverSiteRule);
-public sealed record AcceptanceSitePolicyInput(string AcceptanceOverSiteRule);
+public sealed record AcceptanceSitePolicyDto(long ProjectId, string AcceptanceOverSiteRule, string AcceptanceQualityRule = AcceptanceQualityRules.Warn);
+/// <summary>Either rule may be left out (null): it is kept as it is. V113 adds <paramref name="AcceptanceQualityRule"/>.</summary>
+public sealed record AcceptanceSitePolicyInput(string? AcceptanceOverSiteRule, string? AcceptanceQualityRule = null);
+
+/// <summary>
+/// V113 (W2-05, D2-1): a quality problem on the WBS of an acceptance. Kind NCR_OPEN: an NCR (OPEN / IN_PROGRESS) raised on an inspection of the WBS;
+/// INSPECTION_FAIL: a completed work / hold-point / final inspection FAIL with no NCR raised and no later PASS / CONDITIONAL inspection of the same WBS.
+/// </summary>
+public sealed record AcceptanceQualityIssue(string Kind, long Id, string RefNo, string? WbsCode, string? Detail);
+
+/// <summary>V113: per project – OFF: no check; WARN (default): the acceptance lists the problems; BLOCK: saving / submitting / approving is refused.</summary>
+public static class AcceptanceQualityRules
+{
+    public const string Off = "OFF";
+    public const string Warn = "WARN";
+    public const string Block = "BLOCK";
+    public static readonly string[] All = [Off, Warn, Block];
+}
+
+/// <summary>
+/// W2-05: proposed acceptance line from the site – verified site quantity (ops.ProgressEntry VERIFIED) less what the stream (internal / contracts of the
+/// direction) has accepted (<paramref name="Accepted"/>) and has waiting for approval (<paramref name="Pending"/>), capped by what is left on the contract
+/// line / BOQ (<paramref name="Limit"/> less accepted and waiting there). Nothing is created – the user copies the quantities into the form and may change them.
+/// </summary>
+public sealed record AcceptanceSiteSuggestion(long BoqItemId, string ItemNo, string Description, string? UomCode, long? ContractLineId, decimal UnitPrice,
+    decimal Limit, decimal Verified, decimal Accepted, decimal Pending, decimal Suggested);
+public sealed class AcceptanceSiteSuggestionQuery
+{
+    public long ProjectId { get; set; }
+    public long? ContractId { get; set; }
+    /// <summary>Only BOQ items of this WBS item (and its children).</summary>
+    public long? WbsItemId { get; set; }
+}
+/// <summary>A candidate line for the suggestion: a contract line or an approved BOQ item (internal).</summary>
+public sealed record SuggestionItem(long BoqItemId, string ItemNo, string Description, string? UomCode, long? ContractLineId, decimal UnitPrice, decimal Limit,
+    long? WbsItemId);
+
+/// <summary>
+/// W2-05 / D4: per WBS item, schedule progress (prj.WbsItem.ProgressPercent, from verified progress reports) against the value of the verified site
+/// quantity and of the approved acceptances – all valued at the BOQ unit price so that the three can be compared; children roll up into their parents.
+/// Percentages are of <paramref name="BoqValue"/> (the WBS item's approved BOQ items). The row without WBS holds the BOQ items not linked to a WBS item.
+/// </summary>
+public sealed record ProgressReconciliationRow(long? WbsItemId, long? ParentId, string? WbsCode, string? WbsName, int Level, decimal ProgressPercent,
+    decimal BoqValue, decimal SiteValue, decimal SitePercent, decimal InternalAcceptedValue, decimal InternalAcceptedPercent, decimal RevenueAcceptedValue,
+    decimal RevenueAcceptedPercent, decimal CostAcceptedValue, decimal CostAcceptedPercent);
+public sealed record ProgressReconciliation(long ProjectId, IReadOnlyList<ProgressReconciliationRow> Rows);
+public sealed record ReconWbs(long Id, long? ParentId, string WbsCode, string WbsName, int Level, decimal ProgressPercent);
+/// <summary>An approved BOQ item of the project with its verified site quantity and approved accepted quantity per stream.</summary>
+public sealed record ReconItem(long BoqItemId, long? WbsItemId, decimal Quantity, decimal UnitPrice, decimal Verified, decimal InternalAccepted,
+    decimal RevenueAccepted, decimal CostAccepted);
 
 public static class AcceptanceOverSiteRules
 {
@@ -133,6 +185,20 @@ public interface IAcceptanceRepository
     Task SetOverSiteAsync(long acceptanceId, string? reason, bool overSite, long userId);
     /// <summary>Distinct people who approved a step of the workflow instance, not counting <paramref name="excludeUserId"/>.</summary>
     Task<int> DistinctApproversAsync(long instanceId, long? excludeUserId);
+
+    // ---- V113 (W2-05): quality → acceptance, site suggestion, progress reconciliation
+    Task<string> QualityRuleAsync(long projectId);
+    Task SaveQualityRuleAsync(long tenantId, long projectId, string rule, long userId);
+    /// <summary>WBS items the BOQ items are linked to (est.BoqItem.WbsItemId).</summary>
+    Task<IReadOnlyList<long>> BoqItemWbsAsync(IReadOnlyCollection<long> boqItemIds);
+    /// <summary>Open NCRs and unresolved failed inspections on the WBS items and their children (see <see cref="AcceptanceQualityIssue"/>).</summary>
+    Task<IReadOnlyList<AcceptanceQualityIssue>> QualityIssuesAsync(long projectId, IReadOnlyCollection<long> wbsItemIds);
+    /// <summary>The WBS item and all its children (same project).</summary>
+    Task<IReadOnlyList<long>> WbsSubtreeAsync(long projectId, long wbsItemId);
+    /// <summary>Contract lines (contractId given) or the project's approved BOQ items (internal).</summary>
+    Task<IReadOnlyList<SuggestionItem>> SuggestionItemsAsync(long tenantId, long projectId, long? contractId);
+    Task<IReadOnlyList<ReconWbs>> ReconWbsAsync(long projectId);
+    Task<IReadOnlyList<ReconItem>> ReconItemsAsync(long tenantId, long projectId);
 }
 
 /// <summary>
@@ -210,6 +276,33 @@ internal static class AcceptanceGuards
         return true;
     }
 
+    /// <summary>
+    /// V113 (D2-1): the project's quality rule and – unless OFF – the open NCRs / unresolved failed inspections on the WBS of the acceptance (its own WBS
+    /// and the WBS of its BOQ items, children included).
+    /// </summary>
+    public static async Task<(string Rule, IReadOnlyList<AcceptanceQualityIssue> Issues)> QualityAsync(IAcceptanceRepository repo, long projectId, long? wbsItemId,
+        IEnumerable<long?> boqItemIds)
+    {
+        var rule = await repo.QualityRuleAsync(projectId);
+        if (rule == AcceptanceQualityRules.Off) return (rule, []);
+        var wbs = (await repo.BoqItemWbsAsync(boqItemIds.Where(x => x is not null).Select(x => x!.Value).Distinct().ToList())).ToList();
+        if (wbsItemId is { } w) wbs.Add(w);
+        if (wbs.Count == 0) return (rule, []);
+        return (rule, await repo.QualityIssuesAsync(projectId, wbs.Distinct().ToList()));
+    }
+
+    /// <summary>V113: BLOCK refuses while the acceptance's WBS has open quality problems; WARN / OFF never refuse (WARN lists them on the acceptance).</summary>
+    public static async Task EnsureQualityAsync(IAcceptanceRepository repo, long projectId, long? wbsItemId, IEnumerable<long?> boqItemIds)
+    {
+        var (rule, issues) = await QualityAsync(repo, projectId, wbsItemId, boqItemIds);
+        if (rule != AcceptanceQualityRules.Block || issues.Count == 0) return;
+        var list = string.Join("; ", issues.Take(10).Select(i =>
+            $"{i.RefNo} ({(i.Kind == "NCR_OPEN" ? "NCR chưa đóng" : "kiểm tra không đạt chưa xử lý")}{(i.WbsCode is null ? "" : ", WBS " + i.WbsCode)})"));
+        throw new BusinessRuleException("ACCEPTANCE_QUALITY_OPEN_ISSUES",
+            $"Hạng mục WBS của biên bản còn vấn đề chất lượng chưa xử lý: {list}{(issues.Count > 10 ? $" và {issues.Count - 10} mục khác" : "")}. " +
+            "Dự án đặt chính sách chặn nghiệm thu – đóng NCR hoặc kiểm tra lại đạt trước khi nghiệm thu.");
+    }
+
     public static IEnumerable<(long, decimal)> BoqLines(IEnumerable<AcceptanceLineRow> lines) =>
         lines.Where(l => l.BoqItemId is not null).Select(l => (l.BoqItemId!.Value, l.CurrentQuantity));
 }
@@ -249,7 +342,7 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
     public async Task<AcceptanceDetail> GetAsync(long id)
     {
         await RowAsync(id, Permissions.Acceptance.View);
-        return (await repo.GetAsync(me.TenantId, id))!;
+        return await DetailAsync(id);
     }
 
     public async Task<AcceptanceDetail> CreateAsync(AcceptanceInput input)
@@ -259,6 +352,7 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
         var id = await db.InTransactionAsync(async () =>
         {
             var (contract, date, lines) = await ValidateAsync(input, null);
+            await AcceptanceGuards.EnsureQualityAsync(repo, input.ProjectId, input.WbsItemId, lines.Select(l => l.BoqItemId));
             var (reason, overSite) = await OverSiteAtSaveAsync(input, contract, lines, null);
             var no = await numbering.NextAsync("ACCEPTANCE", "NT");
             var newId = await repo.InsertAsync(me.TenantId, me.CompanyId, no, input, date, contract is null, contract?.PartnerId, me.UserId);
@@ -268,7 +362,7 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
             await audit.WriteAsync("CREATE", "acp.Acceptance", newId, null, new { input.AcceptanceType, input.ContractId, date, lines, adjustment, reason, overSite });
             return newId;
         });
-        return (await repo.GetAsync(me.TenantId, id))!;
+        return await DetailAsync(id);
     }
 
     public async Task<AcceptanceDetail> UpdateAsync(long id, AcceptanceInput input)
@@ -280,6 +374,7 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
         await db.InTransactionAsync(async () =>
         {
             var (contract, date, lines) = await ValidateAsync(input, id);
+            await AcceptanceGuards.EnsureQualityAsync(repo, input.ProjectId, input.WbsItemId, lines.Select(l => l.BoqItemId));
             var (reason, overSite) = await OverSiteAtSaveAsync(input, contract, lines, id);
             if (!await repo.UpdateAsync(id, input, date, rv, me.UserId))
                 throw new ConflictException("Biên bản đã được người khác cập nhật. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
@@ -289,7 +384,7 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
             var adjustment = await ApplyAdjustmentShareAsync(repo, id, row.ContractId, me.UserId);
             await audit.WriteAsync("UPDATE", "acp.Acceptance", id, null, new { input.AcceptanceType, date, lines, adjustment, reason, overSite });
         });
-        return (await repo.GetAsync(me.TenantId, id))!;
+        return await DetailAsync(id);
     }
 
     public async Task<AcceptanceDetail> SubmitAsync(long id)
@@ -301,6 +396,8 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
         {
             // H-08 / Q1: an acceptance made before the project went on hold can be submitted; closed / cancelled / completed projects cannot
             await AcceptanceGuards.EnsureProjectOpenAsync(repo, me.TenantId, me.CompanyId, row.ProjectId, isNew: false);
+            // V113 (D2-1): open NCRs / failed inspections on the acceptance's WBS – refused only when the project rule is BLOCK
+            await AcceptanceGuards.EnsureQualityAsync(repo, row.ProjectId, row.WbsItemId, lines.Select(l => l.BoqItemId));
             string? direction = null;
             if (row.ContractId is { } cid)
             {
@@ -322,7 +419,7 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
             await repo.SetWorkflowAsync(id, instanceId, me.UserId);
             await audit.WriteAsync("SUBMIT", "acp.Acceptance", id, new { row.Status }, new { Status = AcceptanceStatus.PendingApproval, instanceId });
         });
-        return (await repo.GetAsync(me.TenantId, id))!;
+        return await DetailAsync(id);
     }
 
     public async Task<AcceptanceDetail> CancelAsync(long id)
@@ -333,7 +430,7 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
             await repo.SetStatusAsync(id, AcceptanceStatus.Cancelled, me.UserId);
             await audit.WriteAsync("CANCEL", "acp.Acceptance", id, new { row.Status }, new { Status = AcceptanceStatus.Cancelled });
         });
-        return (await repo.GetAsync(me.TenantId, id))!;
+        return await DetailAsync(id);
     }
 
     /// <summary>
@@ -368,37 +465,123 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
             await repo.SetStatusAsync(id, AcceptanceStatus.Cancelled, me.UserId);
             await audit.WriteAsync("REVOKE", "acp.Acceptance", id, new { locked.Status }, new { Status = AcceptanceStatus.Cancelled, reason = why, reversed });
         });
-        return (await repo.GetAsync(me.TenantId, id))!;
+        return await DetailAsync(id);
     }
 
-    /// <summary>V102: the project's rule for acceptances past the verified site quantity (BLOCK unless set).</summary>
+    /// <summary>V102: the project's rule for acceptances past the verified site quantity (BLOCK unless set); V113: its quality rule (WARN unless set).</summary>
     public async Task<AcceptanceSitePolicyDto> SitePolicyAsync(long projectId)
     {
         await authz.EnsurePermissionAsync(Permissions.Acceptance.View);
         await authz.EnsureProjectAccessAsync(projectId, Permissions.Acceptance.View);
         _ = await repo.ProjectStatusAsync(me.TenantId, me.CompanyId, projectId) ?? throw new NotFoundException("Dự án", projectId);
-        return new AcceptanceSitePolicyDto(projectId, await repo.OverSiteRuleAsync(projectId));
+        return await PolicyAsync(projectId);
     }
 
-    /// <summary>V102: set by whoever manages the project's cost policy (fin.budget.manage) – the rule lives in fin.ProjectCostPolicy.</summary>
+    /// <summary>
+    /// V102 / V113: set by whoever manages the project's cost policy (fin.budget.manage) – both rules live in fin.ProjectCostPolicy. A rule left out
+    /// of the input is kept.
+    /// </summary>
     public async Task<AcceptanceSitePolicyDto> SaveSitePolicyAsync(long projectId, AcceptanceSitePolicyInput input)
     {
         await authz.EnsurePermissionAsync(Permissions.Finance.BudgetManage);
         await authz.EnsureProjectAccessAsync(projectId, Permissions.Finance.BudgetManage);
         _ = await repo.ProjectStatusAsync(me.TenantId, me.CompanyId, projectId) ?? throw new NotFoundException("Dự án", projectId);
-        if (input is null || !AcceptanceOverSiteRules.All.Contains(input.AcceptanceOverSiteRule))
+        if (input is null || (input.AcceptanceOverSiteRule is null && input.AcceptanceQualityRule is null))
+            throw ValidationException.For("acceptanceOverSiteRule", "Chọn chính sách cần cập nhật.");
+        if (input.AcceptanceOverSiteRule is not null && !AcceptanceOverSiteRules.All.Contains(input.AcceptanceOverSiteRule))
             throw ValidationException.For("acceptanceOverSiteRule", "Chỉ BLOCK hoặc SECOND_APPROVER.");
+        if (input.AcceptanceQualityRule is not null && !AcceptanceQualityRules.All.Contains(input.AcceptanceQualityRule))
+            throw ValidationException.For("acceptanceQualityRule", "Chỉ OFF, WARN hoặc BLOCK.");
         await db.InTransactionAsync(async () =>
         {
-            var before = await repo.OverSiteRuleAsync(projectId);
-            await repo.SaveOverSiteRuleAsync(me.TenantId, projectId, input.AcceptanceOverSiteRule, me.UserId);
-            await audit.WriteAsync("UPDATE", "fin.ProjectCostPolicy", projectId, new { AcceptanceOverSiteRule = before },
-                new { input.AcceptanceOverSiteRule });
+            var before = await PolicyAsync(projectId);
+            if (input.AcceptanceOverSiteRule is { } site)
+                await repo.SaveOverSiteRuleAsync(me.TenantId, projectId, site, me.UserId);
+            if (input.AcceptanceQualityRule is { } quality)
+                await repo.SaveQualityRuleAsync(me.TenantId, projectId, quality, me.UserId);
+            await audit.WriteAsync("UPDATE", "fin.ProjectCostPolicy", projectId, new { before.AcceptanceOverSiteRule, before.AcceptanceQualityRule },
+                new { input.AcceptanceOverSiteRule, input.AcceptanceQualityRule });
         });
-        return new AcceptanceSitePolicyDto(projectId, await repo.OverSiteRuleAsync(projectId));
+        return await PolicyAsync(projectId);
+    }
+
+    private async Task<AcceptanceSitePolicyDto> PolicyAsync(long projectId) =>
+        new(projectId, await repo.OverSiteRuleAsync(projectId), await repo.QualityRuleAsync(projectId));
+
+    /// <summary>
+    /// W2-05: proposed lines from the verified site quantities for a new acceptance of the project – internal (no contract) or of the contract. Read only:
+    /// nothing is created; the user takes the quantities into the form and may change them (the usual checks run at save / submit / approval).
+    /// </summary>
+    public async Task<IReadOnlyList<AcceptanceSiteSuggestion>> SiteSuggestionAsync(AcceptanceSiteSuggestionQuery q)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Acceptance.Manage);
+        if (q is null || q.ProjectId <= 0) throw ValidationException.For("projectId", "Chọn dự án.");
+        await authz.EnsureProjectAccessAsync(q.ProjectId, Permissions.Acceptance.Manage);
+        _ = await repo.ProjectStatusAsync(me.TenantId, me.CompanyId, q.ProjectId) ?? throw new NotFoundException("Dự án", q.ProjectId);
+        string? direction = null;
+        if (q.ContractId is { } cid)
+        {
+            var contract = await repo.ContractAsync(me.TenantId, cid);
+            if (contract is null || contract.CompanyId != me.CompanyId || contract.ProjectId != q.ProjectId)
+                throw ValidationException.For("contractId", "Hợp đồng không thuộc dự án.");
+            direction = contract.Direction;
+        }
+        var items = await repo.SuggestionItemsAsync(me.TenantId, q.ProjectId, q.ContractId);
+        if (q.WbsItemId is { } wbs)
+        {
+            var subtree = (await repo.WbsSubtreeAsync(q.ProjectId, wbs)).ToHashSet();
+            if (subtree.Count == 0) throw ValidationException.For("wbsItemId", "Hạng mục WBS không thuộc dự án.");
+            items = items.Where(i => i.WbsItemId is { } w && subtree.Contains(w)).ToList();
+        }
+        if (items.Count == 0) return [];
+        var ids = items.Select(i => i.BoqItemId).Distinct().ToList();
+        var site = await repo.SiteQuantitiesAsync(q.ProjectId, ids);
+        var approved = await repo.AcceptedByStreamAsync(q.ProjectId, ids, direction, null, includePending: false);
+        var withPending = await repo.AcceptedByStreamAsync(q.ProjectId, ids, direction, null, includePending: true);
+        // what is left on the contract line (this contract only) / on the BOQ item (internal stream = the stream figures)
+        var linePending = q.ContractId is { } c ? await repo.PendingByContractLineAsync(c, null) : new Dictionary<long, decimal>();
+        var lineAccepted = q.ContractId is { } c2 ? (await repo.ContractLinesAsync(c2)).ToDictionary(l => l.Id, l => l.AcceptedQuantity) : new Dictionary<long, decimal>();
+        var result = new List<AcceptanceSiteSuggestion>();
+        foreach (var i in items)
+        {
+            if (!site.TryGetValue(i.BoqItemId, out var s) || s.Verified <= 0) continue;
+            var accepted = approved.GetValueOrDefault(i.BoqItemId);
+            var pending = withPending.GetValueOrDefault(i.BoqItemId) - accepted;
+            var left = i.ContractLineId is { } cl
+                ? i.Limit - lineAccepted.GetValueOrDefault(cl) - linePending.GetValueOrDefault(cl)
+                : i.Limit - accepted - pending;
+            var suggested = Math.Min(s.Verified - accepted - pending, left);
+            if (suggested <= 0) continue;
+            result.Add(new AcceptanceSiteSuggestion(i.BoqItemId, i.ItemNo, i.Description, i.UomCode, i.ContractLineId, i.UnitPrice, i.Limit, s.Verified, accepted,
+                pending, suggested));
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// W2-05 / D4: schedule progress of each WBS item against the value of the verified site quantity and of the approved acceptances (internal,
+    /// revenue contracts, cost contracts), all at the BOQ unit price. Read only; acp.acceptance.view within the user's project scope.
+    /// </summary>
+    public async Task<ProgressReconciliation> ProgressReconciliationAsync(long projectId)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Acceptance.View);
+        await authz.EnsureProjectAccessAsync(projectId, Permissions.Acceptance.View);
+        _ = await repo.ProjectStatusAsync(me.TenantId, me.CompanyId, projectId) ?? throw new NotFoundException("Dự án", projectId);
+        var wbs = await repo.ReconWbsAsync(projectId);
+        var items = await repo.ReconItemsAsync(me.TenantId, projectId);
+        return new ProgressReconciliation(projectId, AcceptanceReconciliation.Build(wbs, items));
     }
 
     // ------------------------------------------------------------ helpers
+    /// <summary>The acceptance with – while a draft or waiting for approval – the project's quality rule and the open quality problems of its WBS.</summary>
+    private async Task<AcceptanceDetail> DetailAsync(long id)
+    {
+        var d = (await repo.GetAsync(me.TenantId, id))!;
+        if (d.Status is not (AcceptanceStatus.Draft or AcceptanceStatus.PendingApproval)) return d;
+        var (rule, issues) = await AcceptanceGuards.QualityAsync(repo, d.ProjectId, d.WbsItemId, d.Lines.Select(l => l.BoqItemId));
+        return d with { QualityRule = rule, QualityWarnings = issues };
+    }
+
     private async Task<AcceptanceRow> RowAsync(long id, string permission)
     {
         await authz.EnsurePermissionAsync(permission);
@@ -620,6 +803,8 @@ public sealed class AcceptanceHandler(IAcceptanceRepository repo, LedgerPoster l
     private async Task GuardAtApprovalAsync(AcceptanceRow a, IReadOnlyList<AcceptanceLineRow> lines, InstanceRow instance)
     {
         await AcceptanceGuards.EnsureProjectOpenAsync(repo, a.TenantId, a.CompanyId, a.ProjectId, isNew: false);
+        // V113 (D2-1): with the project rule BLOCK, an NCR opened (or an inspection failed) after submission stops the approval as well
+        await AcceptanceGuards.EnsureQualityAsync(repo, a.ProjectId, a.WbsItemId, lines.Select(l => l.BoqItemId));
         string? direction = null;
         if (a.ContractId is { } cid) direction = (await repo.ContractAsync(a.TenantId, cid, forUpdate: true))?.Direction;
         await repo.LockBoqItemsAsync(lines.Where(l => l.BoqItemId is not null).Select(l => l.BoqItemId!.Value).ToList());
@@ -657,4 +842,50 @@ public sealed class AcceptanceHandler(IAcceptanceRepository repo, LedgerPoster l
         if (status == AcceptanceStatus.Rejected && a.CreatedBy is { } creator)
             await notifications.NotifyAsync(me.TenantId, [creator], "ACCEPTANCE", $"Biên bản nghiệm thu {a.AcceptanceNo} bị từ chối", null, "acp.Acceptance", a.Id);
     }
+}
+
+/// <summary>W2-05 / D4: builds the WBS reconciliation rows – direct BOQ items per WBS item, rolled up into the parents, plus the BOQ items without WBS.</summary>
+public static class AcceptanceReconciliation
+{
+    private sealed class Sum
+    {
+        public decimal Boq, Site, Internal, Revenue, Cost;
+        public void Add(Sum o) { Boq += o.Boq; Site += o.Site; Internal += o.Internal; Revenue += o.Revenue; Cost += o.Cost; }
+    }
+
+    public static decimal Percent(decimal part, decimal whole) => whole <= 0 ? 0 : Math.Round(part * 100m / whole, 2, MidpointRounding.AwayFromZero);
+
+    public static IReadOnlyList<ProgressReconciliationRow> Build(IReadOnlyList<ReconWbs> wbs, IReadOnlyList<ReconItem> items)
+    {
+        var known = wbs.ToDictionary(w => w.Id);
+        var own = wbs.ToDictionary(w => w.Id, _ => new Sum());
+        var none = new Sum();
+        foreach (var i in items)
+        {
+            var target = i.WbsItemId is { } w && own.TryGetValue(w, out var t) ? t : none;
+            target.Add(new Sum
+            {
+                Boq = i.Quantity * i.UnitPrice, Site = i.Verified * i.UnitPrice, Internal = i.InternalAccepted * i.UnitPrice,
+                Revenue = i.RevenueAccepted * i.UnitPrice, Cost = i.CostAccepted * i.UnitPrice,
+            });
+        }
+        // roll up: every item's own figures are added to each of its ancestors (guarded against a broken tree)
+        var total = wbs.ToDictionary(w => w.Id, _ => new Sum());
+        foreach (var w in wbs)
+        {
+            var seen = new HashSet<long>();
+            for (long? at = w.Id; at is { } id && known.ContainsKey(id) && seen.Add(id); at = known[id].ParentId)
+                total[id].Add(own[w.Id]);
+        }
+        var rows = wbs.Select(w => Row(w.Id, w.ParentId, w.WbsCode, w.WbsName, w.Level, w.ProgressPercent, total[w.Id])).ToList();
+        if (none.Boq != 0 || none.Site != 0 || none.Internal != 0 || none.Revenue != 0 || none.Cost != 0)
+            rows.Add(Row(null, null, null, "Chưa gắn WBS", 1, 0, none));
+        return rows;
+    }
+
+    private static ProgressReconciliationRow Row(long? id, long? parentId, string? code, string? name, int level, decimal progress, Sum s) =>
+        new(id, parentId, code, name, level, progress, R(s.Boq), R(s.Site), Percent(s.Site, s.Boq), R(s.Internal), Percent(s.Internal, s.Boq),
+            R(s.Revenue), Percent(s.Revenue, s.Boq), R(s.Cost), Percent(s.Cost, s.Boq));
+
+    private static decimal R(decimal v) => Math.Round(v, 4, MidpointRounding.AwayFromZero);
 }

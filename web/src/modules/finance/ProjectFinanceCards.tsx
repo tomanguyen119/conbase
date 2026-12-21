@@ -9,6 +9,7 @@ import { ApprovalCard, today } from '../purchasing/shared';
 import { Money } from './shared';
 import { needsLaborChoice, useFinAction } from './hooks';
 import { ProjectCostAllocationCard, ProjectWbsCostCard } from './CostAllocationCards';
+import { AcceptancePolicyCard, ProgressReconciliationCard } from './AcceptanceLinkCards';
 import { BudgetEditor, BudgetFromEstimateDialog, BudgetImportDialog, ForecastDialog, ProjectCostControlCard } from './CostControlCards';
 import { CostSettlementCard, DelayScenarioCard } from './CostSettlementCards';
 import { budgetApi, financeLookupApi } from '../../services/financeApi';
@@ -175,6 +176,7 @@ export function ProjectFinanceTab({ projectId }: { projectId: number }) {
   const canBudget = useCan(P.fin.budgetView);
   const canReport = useCan(P.fin.reportView);
   const canLedger = useCan(P.fin.ledgerView);
+  const canAcceptance = useCan(P.acp.view);
   return (
     <div className="space-y-4">
       {canReport && <ProjectCostReportCard projectId={projectId} />}
@@ -185,6 +187,9 @@ export function ProjectFinanceTab({ projectId }: { projectId: number }) {
       {canLedger && <ProjectCostAllocationCard projectId={projectId} />}
       {canBudget && <ProjectBudgetCard projectId={projectId} />}
       {canReport && <ProjectLaborCard projectId={projectId} />}
+      {/* W2-05: site / quality → acceptance rules of the project, and progress – site – acceptance reconciliation per WBS (D4) */}
+      {canAcceptance && <ProgressReconciliationCard projectId={projectId} />}
+      {canAcceptance && <AcceptancePolicyCard projectId={projectId} />}
     </div>
   );
 }

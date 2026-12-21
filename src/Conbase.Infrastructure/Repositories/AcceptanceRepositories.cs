@@ -288,6 +288,94 @@ public sealed class AcceptanceRepository(IDbSession db) : RepositoryBase(db), IA
         FirstAsync<string?>("""
             SELECT TOP 1 pc.ClaimNo FROM acp.PaymentClaimAcceptance x JOIN acp.PaymentClaim pc ON pc.Id = x.ClaimId WHERE x.AcceptanceId = @acceptanceId
             """, new { acceptanceId });
+
+    // ---- V113 (W2-05): quality → acceptance, site suggestion, progress reconciliation
+    public async Task<string> QualityRuleAsync(long projectId) =>
+        await ScalarAsync<string?>("SELECT AcceptanceQualityRule FROM fin.ProjectCostPolicy WHERE ProjectId = @projectId", new { projectId })
+        ?? AcceptanceQualityRules.Warn;
+
+    public Task SaveQualityRuleAsync(long tenantId, long projectId, string rule, long userId) =>
+        ExecAsync("""
+            IF EXISTS (SELECT 1 FROM fin.ProjectCostPolicy WITH (UPDLOCK, HOLDLOCK) WHERE ProjectId = @projectId)
+                UPDATE fin.ProjectCostPolicy SET AcceptanceQualityRule = @rule, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId WHERE ProjectId = @projectId;
+            ELSE
+                INSERT fin.ProjectCostPolicy(TenantId, ProjectId, AcceptanceQualityRule, UpdatedBy) VALUES (@tenantId, @projectId, @rule, @userId);
+            """, new { tenantId, projectId, rule, userId });
+
+    public async Task<IReadOnlyList<long>> BoqItemWbsAsync(IReadOnlyCollection<long> boqItemIds) =>
+        boqItemIds.Count == 0 ? [] :
+        (await QueryAsync<long>("SELECT DISTINCT WbsItemId FROM est.BoqItem WHERE Id IN @boqItemIds AND WbsItemId IS NOT NULL", new { boqItemIds })).ToList();
+
+    /// <summary>The WBS items given and their children, as a recursive CTE (SQL Server 2014).</summary>
+    private const string WbsScope = """
+        WITH scope AS (
+            SELECT w.Id FROM prj.WbsItem w WHERE w.ProjectId = @projectId AND w.Id IN @wbsItemIds
+            UNION ALL
+            SELECT c.Id FROM prj.WbsItem c JOIN scope s ON c.ParentId = s.Id WHERE c.ProjectId = @projectId
+        )
+        """;
+
+    public async Task<IReadOnlyList<AcceptanceQualityIssue>> QualityIssuesAsync(long projectId, IReadOnlyCollection<long> wbsItemIds) =>
+        wbsItemIds.Count == 0 ? [] :
+        (await QueryAsync<AcceptanceQualityIssue>($"""
+            {WbsScope}
+            SELECT N'NCR_OPEN' AS Kind, n.Id, n.NcrNo AS RefNo, w.WbsCode, CAST(LEFT(n.Description, 500) AS nvarchar(500)) AS Detail
+            FROM ops.NonConformance n JOIN ops.QualityInspection i ON i.Id = n.InspectionId JOIN prj.WbsItem w ON w.Id = i.WbsItemId
+            WHERE n.ProjectId = @projectId AND n.IsDeleted = 0 AND n.Status IN (N'OPEN', N'IN_PROGRESS') AND i.WbsItemId IN (SELECT Id FROM scope)
+            UNION ALL
+            SELECT N'INSPECTION_FAIL', i.Id, i.InspectionNo, w.WbsCode, CAST(LEFT(i.Findings, 500) AS nvarchar(500))
+            FROM ops.QualityInspection i JOIN prj.WbsItem w ON w.Id = i.WbsItemId
+            WHERE i.ProjectId = @projectId AND i.IsDeleted = 0 AND i.Status = N'DONE' AND i.Result = N'FAIL' AND i.InspectionType <> N'MATERIAL_INCOMING'
+              AND i.WbsItemId IN (SELECT Id FROM scope)
+              AND NOT EXISTS (SELECT 1 FROM ops.NonConformance n WHERE n.InspectionId = i.Id AND n.IsDeleted = 0)
+              AND NOT EXISTS (SELECT 1 FROM ops.QualityInspection r
+                              WHERE r.ProjectId = i.ProjectId AND r.WbsItemId = i.WbsItemId AND r.IsDeleted = 0 AND r.Status = N'DONE'
+                                AND r.Result IN (N'PASS', N'CONDITIONAL') AND r.InspectionType <> N'MATERIAL_INCOMING'
+                                AND (r.InspectionDate > i.InspectionDate OR (r.InspectionDate = i.InspectionDate AND r.Id > i.Id)))
+            ORDER BY Kind DESC, RefNo
+            OPTION (MAXRECURSION 100)
+            """, new { projectId, wbsItemIds })).ToList();
+
+    public async Task<IReadOnlyList<long>> WbsSubtreeAsync(long projectId, long wbsItemId) =>
+        (await QueryAsync<long>($"{WbsScope} SELECT DISTINCT Id FROM scope OPTION (MAXRECURSION 100)", new { projectId, wbsItemIds = new[] { wbsItemId } })).ToList();
+
+    public async Task<IReadOnlyList<SuggestionItem>> SuggestionItemsAsync(long tenantId, long projectId, long? contractId) =>
+        (await QueryAsync<SuggestionItem>(contractId is null
+            ? """
+              SELECT bi.Id AS BoqItemId, bi.ItemNo, bi.Description, u.UomCode, CAST(NULL AS bigint) AS ContractLineId, CAST(0 AS decimal(19,4)) AS UnitPrice,
+                     bi.Quantity AS Limit, bi.WbsItemId
+              FROM est.BoqItem bi JOIN est.Boq b ON b.Id = bi.BoqId LEFT JOIN mat.Uom u ON u.Id = bi.UomId
+              WHERE bi.TenantId = @tenantId AND b.ProjectId = @projectId AND b.IsDeleted = 0 AND b.Status IN (N'APPROVED', N'LOCKED') AND bi.ItemType <> N'SECTION'
+              ORDER BY b.Id, bi.SortOrder, bi.ItemNo
+              """
+            : """
+              SELECT bi.Id AS BoqItemId, bi.ItemNo, bi.Description, u.UomCode, cl.Id AS ContractLineId, cl.UnitPrice,
+                     cl.ContractQuantity + cl.VariationQuantity AS Limit, bi.WbsItemId
+              FROM ctr.ContractLine cl JOIN ctr.Contract c ON c.Id = cl.ContractId JOIN est.BoqItem bi ON bi.Id = cl.BoqItemId LEFT JOIN mat.Uom u ON u.Id = bi.UomId
+              WHERE c.TenantId = @tenantId AND c.ProjectId = @projectId AND cl.ContractId = @contractId
+              ORDER BY bi.SortOrder, bi.ItemNo
+              """, new { tenantId, projectId, contractId })).ToList();
+
+    public async Task<IReadOnlyList<ReconWbs>> ReconWbsAsync(long projectId) =>
+        (await QueryAsync<ReconWbs>("""
+            SELECT w.Id, w.ParentId, w.WbsCode, w.WbsName, CAST(w.Level AS int) AS Level, w.ProgressPercent
+            FROM prj.WbsItem w WHERE w.ProjectId = @projectId AND w.Status = N'ACTIVE' ORDER BY w.Level, w.SortOrder, w.WbsCode
+            """, new { projectId })).ToList();
+
+    public async Task<IReadOnlyList<ReconItem>> ReconItemsAsync(long tenantId, long projectId) =>
+        (await QueryAsync<ReconItem>("""
+            SELECT bi.Id AS BoqItemId, bi.WbsItemId, bi.Quantity, bi.UnitPrice,
+                   ISNULL((SELECT SUM(e.Quantity) FROM ops.ProgressEntry e WHERE e.BoqItemId = bi.Id AND e.ProjectId = @projectId AND e.IsDeleted = 0
+                           AND e.Status = N'VERIFIED'), 0) AS Verified,
+                   ISNULL(acc.InternalQty, 0) AS InternalAccepted, ISNULL(acc.RevenueQty, 0) AS RevenueAccepted, ISNULL(acc.CostQty, 0) AS CostAccepted
+            FROM est.BoqItem bi JOIN est.Boq b ON b.Id = bi.BoqId
+            OUTER APPLY (SELECT SUM(CASE WHEN a.ContractId IS NULL THEN l.CurrentQuantity END) AS InternalQty,
+                                SUM(CASE WHEN c.Direction = N'REVENUE' THEN l.CurrentQuantity END) AS RevenueQty,
+                                SUM(CASE WHEN c.Direction = N'COST' THEN l.CurrentQuantity END) AS CostQty
+                         FROM acp.AcceptanceLine l JOIN acp.Acceptance a ON a.Id = l.AcceptanceId LEFT JOIN ctr.Contract c ON c.Id = a.ContractId
+                         WHERE l.BoqItemId = bi.Id AND a.ProjectId = @projectId AND a.IsDeleted = 0 AND a.Status = N'APPROVED') acc
+            WHERE bi.TenantId = @tenantId AND b.ProjectId = @projectId AND b.IsDeleted = 0 AND b.Status IN (N'APPROVED', N'LOCKED') AND bi.ItemType <> N'SECTION'
+            """, new { tenantId, projectId })).ToList();
 }
 
 public sealed class ClaimRepository(IDbSession db) : RepositoryBase(db), IClaimRepository
