@@ -5,6 +5,8 @@ import { useNav } from '../stores/navStore';
 import { applyLayout } from './navLayout';
 import { isPathDisabled } from '../modules/businessConfig/model';
 import { groupOfPath, navGroups, type NavGroup } from './navigation';
+import { statusLabelsApi } from '../services/customFieldsApi';
+import { applyStatusLabels } from '../modules/customFields/model';
 
 /** The menu as this user arranged it (or the default), before permissions. */
 export function useArrangedNav(): NavGroup[] {
@@ -33,6 +35,11 @@ export function useNavSync() {
   const openGroup = useNav(s => s.openGroup);
   const arranged = useArrangedNav();
   const { pathname } = useLocation();
-  useEffect(() => { if (userId != null) { loadFavorites(userId); void loadLayout(userId); void loadModuleState(); } }, [userId, loadFavorites, loadLayout, loadModuleState]);
+  useEffect(() => { if (userId != null) { loadFavorites(userId); void loadLayout(userId); void loadModuleState(); void loadStatusLabels(); } }, [userId, loadFavorites, loadLayout, loadModuleState]);
   useEffect(() => { const g = groupOfPath(pathname, arranged); if (g) openGroup(g); }, [pathname, openGroup, arranged]);
+}
+
+/** Đợt 7 (BAD-014): the tenant's status display labels; on any failure the product texts stay (codes never change). */
+async function loadStatusLabels() {
+  try { applyStatusLabels(await statusLabelsApi.labels()); } catch { /* keep the default texts */ }
 }

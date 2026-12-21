@@ -5,7 +5,10 @@ export const P = {
     roleView: 'core.role.view', roleManage: 'core.role.manage', partnerView: 'core.partner.view', partnerManage: 'core.partner.manage',
     lookupManage: 'core.lookup.manage', auditView: 'core.audit.view', periodManage: 'core.period.manage',
     periodReopen: 'core.period.reopen', integrationManage: 'core.integration.manage', configManage: 'core.config.manage',
+    customFieldManage: 'core.customfield.manage', // Đợt 7
   },
+  // Đợt 7 – tập đoàn: báo cáo hợp nhất (chỉ đọc), đánh dấu đối tác là công ty trong tập đoàn
+  grp: { consolidationView: 'grp.consolidation.view', intercompanyManage: 'grp.intercompany.manage' },
   wf: { definitionManage: 'wf.definition.manage', instanceView: 'wf.instance.view', delegationManage: 'wf.delegation.manage' },
   doc: { view: 'doc.document.view', upload: 'doc.document.upload', manage: 'doc.document.manage' },
   prj: { view: 'prj.project.view', create: 'prj.project.create', update: 'prj.project.update', approve: 'prj.project.approve', memberManage: 'prj.member.manage' },

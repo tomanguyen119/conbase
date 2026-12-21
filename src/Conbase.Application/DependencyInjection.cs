@@ -22,6 +22,9 @@ public static class DependencyInjection
     {
         services.AddScoped<AuthService>();
         services.AddScoped<BusinessConfig.BusinessConfigService>(); // Đợt 5 – cấu hình doanh nghiệp
+        services.AddScoped<Group.GroupService>(); // Đợt 7 – hợp nhất số liệu tập đoàn (chỉ đọc)
+        services.AddScoped<CustomFields.CustomFieldService>(); // Đợt 7 – trường tùy biến
+        services.AddScoped<BusinessConfig.StatusLabelService>(); // Đợt 7 – nhãn trạng thái theo tenant (chỉ chữ hiển thị)
         services.AddScoped<TenantSiteResolver>();
         // Export Security Pipeline + Watermark (spec N): pass-through defaults, replaced by the real implementations
         // Watermark Service (V090) replaces the pass-through NoWatermarkService

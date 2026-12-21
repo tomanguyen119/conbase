@@ -133,7 +133,9 @@ public static class RoleTemplates
             p => p.EndsWith(".view") && (!p.StartsWith("core.") || p == Permissions.Core.PartnerView) && p != Permissions.Workflow.InstanceView && !p.StartsWith("ai.")
                 && p != Permissions.Tender.PricingView
                 // sensitive report fields (unit / bid prices) follow the same rule as tnd.pricing.view; the security monitor is administration
-                && p != Permissions.Report.SensitiveView && !p.StartsWith("sec.")),
+                && p != Permissions.Report.SensitiveView && !p.StartsWith("sec.")
+                // Đợt 7: group consolidation shows the figures of several companies – given on purpose (DIRECTOR template / administrators)
+                && !p.StartsWith("grp.")),
     ];
 }
 
