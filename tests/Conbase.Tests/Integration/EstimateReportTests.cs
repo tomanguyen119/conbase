@@ -78,6 +78,8 @@ public class EstimateReportTests(ConbaseFactory f)
                 new { resourceId = mixer, componentType = "EQUIPMENT", consumption = 0.1m },
             },
         }));
+        var setRv = (await qs.OkAsync(qs.GetAsync<NormSetDto>($"{Lib}/norm-sets/{normSet.Id}"))).RowVersion;   // only a published book is used (D1-08)
+        await qs.OkAsync(qs.PostAsync<NormSetDto>($"{Lib}/norm-sets/{normSet.Id}/publish", new { rowVersion = setRv }));
         var file = await qs.OkAsync(qs.PostAsync<EstimateFileDetail>("/api/estimate-files",
             new { fileName = "Dự toán tổng hợp tài nguyên", fileType = "INTERNAL", projectId = project.Id, currencyCode = "VND" }));
         var boqId = file.Versions.Single().BoqId;

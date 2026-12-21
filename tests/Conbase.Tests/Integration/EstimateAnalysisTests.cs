@@ -77,6 +77,9 @@ public class EstimateAnalysisTests(ConbaseFactory f)
                 new { resourceId = mixer, componentType = "EQUIPMENT", consumption = 0.1m },
             },
         }));
+        // only a norm of a published book is used in an analysis (D1-08, B8); an enterprise book stays editable once published
+        var setRv = (await qs.OkAsync(qs.GetAsync<NormSetDto>($"{Lib}/norm-sets/{normSet.Id}"))).RowVersion;
+        await qs.OkAsync(qs.PostAsync<NormSetDto>($"{Lib}/norm-sets/{normSet.Id}/publish", new { rowVersion = setRv }));
         var file = await qs.OkAsync(qs.PostAsync<EstimateFileDetail>("/api/estimate-files",
             new { fileName = "Dự toán phân tích đơn giá", fileType = "INTERNAL", projectId = project.Id, currencyCode = "VND" }));
         return new Ctx(admin, director, qs, project, m3, file.Versions.Single().BoqId, file.Id, cement, labor, mixer, bookA, bookB, bookDraft, norm, normSet.Id);
@@ -302,8 +305,11 @@ public class EstimateAnalysisTests(ConbaseFactory f)
         Assert.Equal(Math.Round(direct, 0, MidpointRounding.AwayFromZero), preview2.Lines.Single(l => l.LineCode == "TT").Amount);
         Assert.NotNull(preview2.Lines.Single(l => l.LineCode == "G").Before);
         var e2 = await qs.OkAsync(qs.PostAsync<EstimateDto>("/api/estimates", new { boqId, estimateType = "BUDGET", calcTemplateId = t.Id, rates }));
-        Assert.Equal((t.Id, false, 0m, 0m), (e2.CalcTemplateId!.Value, e2.CalcTemplateIsCompat, e2.OverheadPct, e2.VatAmount));
+        Assert.Equal((t.Id, false), (e2.CalcTemplateId!.Value, e2.CalcTemplateIsCompat));
         var lines2 = await qs.OkAsync(qs.GetAsync<EstimateCostSummary>($"/api/estimates/{e2.Id}/cost-lines"));
+        // D1-08 (B11): overhead / VAT of a template estimate come from its cost lines, not 0
+        Assert.Equal((6.5m, lines2.Lines.Single(l => l.LineCode == "C").Amount, lines2.Lines.Single(l => l.LineCode == "GTGT").Amount),
+            (e2.OverheadPct, e2.OverheadAmount, e2.VatAmount));
         Assert.Equal(e2.TotalAmount, lines2.Lines[^1].Amount);
         Assert.Equal(Math.Round(lines2.Lines.Single(l => l.LineCode == "G").Amount * 0.08m, 0, MidpointRounding.AwayFromZero),
             lines2.Lines.Single(l => l.LineCode == "GTGT").Amount);

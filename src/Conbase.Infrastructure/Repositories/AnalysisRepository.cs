@@ -51,18 +51,26 @@ public sealed class AnalysisRepository(IDbSession db) : RepositoryBase(db), IAna
             """, new { tenantId, boqId, userId, ids = SqlCompat.ToJson(priceSetIds) });
     }
 
-    public async Task<IReadOnlyList<ResolvedPrice>> ResolvePricesAsync(IReadOnlyCollection<long> resourceIds, IReadOnlyList<long> priceSetIds)
+    public async Task<IReadOnlyList<ResolvedPrice>> ResolvePricesAsync(IReadOnlyCollection<long> resourceIds, IReadOnlyList<long> priceSetIds, DateOnly priceDate)
     {
         if (resourceIds.Count == 0 || priceSetIds.Count == 0) return [];
+        // only published books in effect on the price date (an archived or draft book, or one out of its period, is skipped – discovery C, B8)
         return (await QueryAsync<ResolvedPrice>($"""
             WITH sets AS (SELECT CAST(j.value AS bigint) AS PriceSetId, CAST(j.[key] AS int) AS Priority FROM {SqlCompat.OpenJson("@sets")} j),
             hits AS (
                 SELECT rp.ResourceId, rp.PriceSetId, s.SetCode, rp.UnitPrice, ROW_NUMBER() OVER (PARTITION BY rp.ResourceId ORDER BY st.Priority) AS rn
                 FROM est.ResourcePrice rp JOIN sets st ON st.PriceSetId = rp.PriceSetId JOIN est.PriceSet s ON s.Id = rp.PriceSetId
-                WHERE rp.ResourceId IN (SELECT CAST(r.value AS bigint) FROM {SqlCompat.OpenJson("@resources")} r))
+                WHERE rp.ResourceId IN (SELECT CAST(r.value AS bigint) FROM {SqlCompat.OpenJson("@resources")} r)
+                  AND s.Status = N'PUBLISHED' AND s.IsDeleted = 0
+                  AND (s.PeriodFrom IS NULL OR s.PeriodFrom <= @priceDate) AND (s.PeriodTo IS NULL OR s.PeriodTo >= @priceDate))
             SELECT ResourceId, PriceSetId, SetCode, UnitPrice FROM hits WHERE rn = 1
-            """, new { sets = SqlCompat.ToJson(priceSetIds), resources = SqlCompat.ToJson(resourceIds.Distinct()) })).ToList();
+            """, new { sets = SqlCompat.ToJson(priceSetIds), resources = SqlCompat.ToJson(resourceIds.Distinct()), priceDate })).ToList();
     }
+
+    public async Task<DateOnly?> PriceDateAsync(long boqId) =>
+        await FirstAsync<DateTime?>("""
+            SELECT CAST(f.PreparedDate AS datetime2(0)) FROM est.Boq b JOIN est.EstimateFile f ON f.Id = b.EstimateFileId WHERE b.Id = @boqId
+            """, new { boqId }) is { } d ? DateOnly.FromDateTime(d) : null;
 
     private const string ComponentPayloadColumns =
         "ResourceId bigint '$.ResourceId', ComponentType nvarchar(20) '$.ComponentType', ResourceCode nvarchar(50) '$.ResourceCode', ResourceName nvarchar(500) '$.ResourceName', UomText nvarchar(50) '$.UomText', NormConsumption decimal(19,6) '$.NormConsumption', Consumption decimal(19,6) '$.Consumption', UnitPrice decimal(19,4) '$.UnitPrice', PriceMode nvarchar(10) '$.PriceMode', PriceSetId bigint '$.PriceSetId', PriceSetCode nvarchar(50) '$.PriceSetCode', ManualReason nvarchar(500) '$.ManualReason', AdjustReason nvarchar(500) '$.AdjustReason', SortOrder int '$.SortOrder'";
