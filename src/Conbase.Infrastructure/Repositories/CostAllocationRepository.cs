@@ -374,19 +374,26 @@ public sealed class CostAllocationRepository(IDbSession db) : RepositoryBase(db)
             OPTION (MAXRECURSION 100);
             """, new { projectId })).ToList();
 
-    public async Task<IReadOnlyList<(string Kind, long? WbsItemId)>> AllocationTargetsAsync(long projectId, string sourceType, long sourceId) =>
-        (await QueryAsync<(string Kind, long? WbsItemId)>("""
+    public async Task<IReadOnlyList<AllocationTarget>> AllocationTargetsAsync(long projectId, string sourceType, long sourceId) =>
+        (await QueryAsync<AllocationTarget>("""
             DECLARE @contractId bigint = CASE @sourceType
                 WHEN N'ACCEPTANCE' THEN (SELECT ContractId FROM acp.Acceptance WHERE Id = @sourceId)
                 WHEN N'VARIATION' THEN (SELECT ContractId FROM ctr.Variation WHERE Id = @sourceId)
                 WHEN N'SETTLEMENT' THEN (SELECT ContractId FROM acp.FinalSettlement WHERE Id = @sourceId) END;
-            SELECT CASE WHEN a.SourceLineId IS NULL THEN N'OWN' ELSE N'LINE' END AS Kind, l.WbsItemId
+            -- BAD-028: a purchase-order settlement / drop-ship confirmation follows its order's split (as fin.fn_ProjectCostAllocated, V110 / V118)
+            DECLARE @poId bigint = CASE @sourceType
+                WHEN N'PO_SETTLEMENT' THEN @sourceId
+                WHEN N'PO_DELIVERY' THEN (SELECT PoId FROM pur.Delivery WHERE Id = @sourceId) END;
+            SELECT CASE WHEN a.SourceLineId IS NULL THEN N'OWN' ELSE N'LINE' END AS Kind, l.WbsItemId, a.SourceLineId
             FROM fin.CostAllocation a JOIN fin.CostAllocationLine l ON l.AllocationId = a.Id
             WHERE a.ProjectId = @projectId AND a.SourceType = @sourceType AND a.SourceId = @sourceId AND a.Status = N'ACTIVE'
             UNION ALL
-            SELECT N'CONTRACT', l.WbsItemId FROM fin.CostAllocation a JOIN fin.CostAllocationLine l ON l.AllocationId = a.Id
+            SELECT N'CONTRACT', l.WbsItemId, NULL FROM fin.CostAllocation a JOIN fin.CostAllocationLine l ON l.AllocationId = a.Id
             WHERE @contractId IS NOT NULL AND a.ProjectId = @projectId AND a.SourceType = N'CONTRACT' AND a.SourceId = @contractId AND a.Status = N'ACTIVE'
-              AND a.SourceLineId IS NULL;
+              AND a.SourceLineId IS NULL
+            UNION ALL
+            SELECT N'PO', l.WbsItemId, a.SourceLineId FROM fin.CostAllocation a JOIN fin.CostAllocationLine l ON l.AllocationId = a.Id
+            WHERE @poId IS NOT NULL AND a.ProjectId = @projectId AND a.SourceType = N'PO' AND a.SourceId = @poId AND a.Status = N'ACTIVE';
             """, new { projectId, sourceType, sourceId })).ToList();
 
     public async Task<IReadOnlyList<CommitmentSplitRow>> CommitmentSplitsAsync(long projectId, string sourceType, long sourceId) =>
@@ -403,4 +410,12 @@ public sealed class CostAllocationRepository(IDbSession db) : RepositoryBase(db)
             WHERE @contractId IS NOT NULL AND a.ProjectId = @projectId AND a.SourceType = N'CONTRACT' AND a.SourceId = @contractId AND a.Status = N'ACTIVE'
               AND a.SourceLineId IS NULL;
             """, new { projectId, sourceType, sourceId })).ToList();
+
+    public async Task<IReadOnlyList<ContractLineCostCode>> ContractLineCostCodesAsync(long contractId) =>
+        (await QueryAsync<ContractLineCostCode>("""
+            SELECT cl.Id AS ContractLineId, b.CostCodeId
+            FROM ctr.ContractLine cl JOIN est.BoqItem b ON b.Id = cl.BoqItemId
+            WHERE cl.ContractId = @contractId
+            ORDER BY cl.Id
+            """, new { contractId })).ToList();
 }

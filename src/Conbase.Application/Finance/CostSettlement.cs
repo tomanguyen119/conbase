@@ -35,7 +35,8 @@ public sealed record CostSettlementLineDto(long? WbsItemId, string? WbsCode, str
 public sealed record CostSettlementWarning(string Code, string Severity, string Message);
 /// <summary>
 /// <c>Live</c>: the lines are worked out now from cost control (a draft); otherwise they are the snapshot frozen when the settlement was submitted.
-/// <c>PostedAfterApproval</c>: cost recorded on the scope after approval by sources the gate does not stop (equipment, labour, depreciation…) or reversals.
+/// <c>PostedAfterApproval</c>: cost recorded on the scope after approval – reversals (the gate stops every new cost since BAD-028), or entries posted
+/// before that fix.
 /// </summary>
 public sealed record CostSettlementDetail(CostSettlementHead Head, string CurrencyCode, bool Live, IReadOnlyList<CostSettlementLineDto> Lines,
     decimal PostedAfterApproval, IReadOnlyList<CostSettlementWarning> Warnings);
@@ -116,7 +117,7 @@ public static class CostSettlementCalc
         var over = lines.Count(l => l.Variance < 0);
         if (over > 0) w.Add(new("OVER_BUDGET", "INFO", $"{over} dòng có chi phí hoàn thành (EAC) vượt ngân sách."));
         if (postedAfter != 0)
-            w.Add(new("POSTED_AFTER", "WARN", $"Có {postedAfter:N0} chi phí ghi nhận vào phạm vi sau khi duyệt quyết toán (máy, nhân công, khấu hao hoặc điều chỉnh giảm) – xem lại hoặc mở lại quyết toán."));
+            w.Add(new("POSTED_AFTER", "WARN", $"Có {postedAfter:N0} chi phí ghi nhận vào phạm vi sau khi duyệt quyết toán (điều chỉnh giảm, hoặc chứng từ ghi trước khi khóa quyết toán áp dụng cho mọi nguồn) – xem lại hoặc mở lại quyết toán."));
         return w;
     }
 }

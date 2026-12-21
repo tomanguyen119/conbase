@@ -113,6 +113,7 @@ public static class DependencyInjection
         services.AddScoped<Finance.CostSettlementService>();
         services.AddScoped<IWorkflowDocumentHandler, Finance.CostSettlementHandler>();
         services.AddScoped<Finance.CostPolicyGate>();
+        services.AddScoped<Finance.ContractCostCodes>();
         services.AddScoped<PurchaseRequestService>();
         services.AddScoped<PurchaseOrderService>();
         services.AddScoped<PurchasePlanService>();

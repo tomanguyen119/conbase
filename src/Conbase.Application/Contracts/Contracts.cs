@@ -628,7 +628,7 @@ public sealed class ContractService(
 
 /// <summary>CONTRACT approval: activates the contract and posts its value (COST or REVENUE, COMMITTED). Subcontract packages become CONTRACTED.</summary>
 public sealed class ContractHandler(IContractRepository repo, LedgerPoster ledger, IAuditService audit, ICurrentUser me, IAuthorizationService authz,
-    INotificationService notifications) : IWorkflowDocumentHandler
+    INotificationService notifications, Finance.ContractCostCodes costCodes) : IWorkflowDocumentHandler
 {
     public string DocumentType => DocumentTypes.Contract;
 
@@ -647,7 +647,9 @@ public sealed class ContractHandler(IContractRepository repo, LedgerPoster ledge
         // a framework contract commits nothing by itself: each purchase order placed against it posts its own commitment
         if (!c.IsFramework)
             await ledger.PostAsync(c.TenantId, c.CompanyId,
-                [new LedgerPosting(c.ProjectId, category, Ledger.Committed, null, c.PartnerId, c.OriginalValue, Ledger.SourceContract, c.Id, 0, $"Hợp đồng {c.ContractNo}")]);
+                // BAD-027: the cost code shared by the contract's BOQ lines (none when they differ – the contract's split decides)
+                [new LedgerPosting(c.ProjectId, category, Ledger.Committed, (await costCodes.ForContractAsync(c.Id)).Shared, c.PartnerId, c.OriginalValue,
+                    Ledger.SourceContract, c.Id, 0, $"Hợp đồng {c.ContractNo}")]);
         await repo.SetStatusAsync(c.Id, ContractStatus.Active, me.UserId);
         if (c.WorkPackageId is { } wp) await repo.SetWorkPackageContractAsync(wp, c.Id, me.UserId);
         await audit.WriteAsync("APPROVE", "ctr.Contract", c.Id, new { c.Status }, new { Status = ContractStatus.Active, c.OriginalValue, WorkflowInstanceId = instance.Id });
@@ -670,8 +672,8 @@ public sealed class ContractHandler(IContractRepository repo, LedgerPoster ledge
 }
 
 /// <summary>VARIATION approval: contract value, quantities and expiry change, an appendix is recorded and the delta is posted to the ledger.</summary>
-public sealed class VariationHandler(IContractRepository repo, LedgerPoster ledger, IAuditService audit, ICurrentUser me, IAuthorizationService authz)
-    : IWorkflowDocumentHandler
+public sealed class VariationHandler(IContractRepository repo, LedgerPoster ledger, IAuditService audit, ICurrentUser me, IAuthorizationService authz,
+    Finance.ContractCostCodes costCodes) : IWorkflowDocumentHandler
 {
     public string DocumentType => DocumentTypes.Variation;
 
@@ -696,8 +698,9 @@ public sealed class VariationHandler(IContractRepository repo, LedgerPoster ledg
         var appendixId = await repo.ApplyVariationAsync(me.TenantId, v, lines, me.UserId);
         await repo.SyncProjectContractValueAsync(c.Id, me.UserId);
         await ledger.PostAsync(c.TenantId, c.CompanyId,
-            [new LedgerPosting(c.ProjectId, c.Direction == "REVENUE" ? Ledger.Revenue : Ledger.Cost, Ledger.Committed, null, c.PartnerId, v.ProposedAmount,
-                Ledger.SourceVariation, v.Id, 0, $"Phát sinh {v.VariationNo} – HĐ {c.ContractNo}")]);
+            // BAD-027: the code shared by the contract's BOQ lines once the variation is applied
+            [new LedgerPosting(c.ProjectId, c.Direction == "REVENUE" ? Ledger.Revenue : Ledger.Cost, Ledger.Committed, (await costCodes.ForContractAsync(c.Id)).Shared,
+                c.PartnerId, v.ProposedAmount, Ledger.SourceVariation, v.Id, 0, $"Phát sinh {v.VariationNo} – HĐ {c.ContractNo}")]);
         await audit.WriteAsync("APPROVE", "ctr.Variation", v.Id, new { v.Status },
             new { Status = "APPROVED", v.ProposedAmount, appendixId, newValue = c.OriginalValue + c.ApprovedVariationValue + v.ProposedAmount, WorkflowInstanceId = instance.Id });
     }

@@ -792,7 +792,8 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
 
 /// <summary>ACCEPTANCE approval: contract accepted quantities move and the value is posted INCURRED (cost or revenue) in the project ledger.</summary>
 public sealed class AcceptanceHandler(IAcceptanceRepository repo, LedgerPoster ledger, IAuditService audit, ICurrentUser me, IAuthorizationService authz,
-    INotificationService notifications, ContractSiteGuard contractSite, Quality.HoldPointGate holdPoints) : IWorkflowDocumentHandler
+    INotificationService notifications, ContractSiteGuard contractSite, Quality.HoldPointGate holdPoints,
+    ContractCostCodes costCodes) : IWorkflowDocumentHandler
 {
     public string DocumentType => DocumentTypes.Acceptance;
 
@@ -817,6 +818,8 @@ public sealed class AcceptanceHandler(IAcceptanceRepository repo, LedgerPoster l
                 throw new BusinessRuleException("CONTRACT_NOT_ACTIVE", "Hợp đồng không còn hiệu lực – không thể duyệt nghiệm thu.");
             var contractLines = (await repo.ContractLinesAsync(cid, forUpdate: true)).ToDictionary(l => l.Id);
             var postings = new List<LedgerPosting>();
+            // BAD-027: each line carries the cost code of its contract line's BOQ item
+            var codes = await costCodes.ForContractAsync(cid);
             // V072: lump-sum lines (no contract line) are capped by the contract value; their "previous" is frozen at approval
             var (lumpApproved, _) = await repo.LumpSumAcceptedAsync(cid, a.Id);
             var lumpNow = lines.Where(l => l.ContractLineId is null).Sum(l => l.CurrentQuantity);
@@ -830,8 +833,8 @@ public sealed class AcceptanceHandler(IAcceptanceRepository repo, LedgerPoster l
                     await repo.SetPreviousQuantityAsync(l.Id, lumpApproved, me.UserId);
                     lumpApproved += l.CurrentQuantity;
                     if (l.Amount != 0)
-                        postings.Add(new LedgerPosting(a.ProjectId, c.Direction == "REVENUE" ? Ledger.Revenue : Ledger.Cost, Ledger.Incurred, null, c.PartnerId, l.Amount,
-                            Ledger.SourceAcceptance, a.Id, l.Id, $"Nghiệm thu {a.AcceptanceNo} – HĐ {c.ContractNo}", WbsItemId: a.WbsItemId));
+                        postings.Add(new LedgerPosting(a.ProjectId, c.Direction == "REVENUE" ? Ledger.Revenue : Ledger.Cost, Ledger.Incurred, codes.Shared, c.PartnerId,
+                            l.Amount, Ledger.SourceAcceptance, a.Id, l.Id, $"Nghiệm thu {a.AcceptanceNo} – HĐ {c.ContractNo}", WbsItemId: a.WbsItemId));
                     continue;
                 }
                 var cl = contractLines.GetValueOrDefault(l.ContractLineId ?? 0) ?? throw new BusinessRuleException("LINE_NOT_IN_CONTRACT", "Hạng mục không còn thuộc hợp đồng.");
@@ -840,13 +843,13 @@ public sealed class AcceptanceHandler(IAcceptanceRepository repo, LedgerPoster l
                         $"Khối lượng lũy kế vượt hợp đồng ({cl.AcceptedQuantity + l.CurrentQuantity:0.###} > {cl.TotalQuantity:0.###}) – biên bản khác đã được duyệt trước.");
                 await repo.ApplyContractLineAsync(cl.Id, l.Id, cl.AcceptedQuantity, l.CurrentQuantity, me.UserId);
                 if (l.Amount != 0)
-                    postings.Add(new LedgerPosting(a.ProjectId, c.Direction == "REVENUE" ? Ledger.Revenue : Ledger.Cost, Ledger.Incurred, null, c.PartnerId, l.Amount,
-                        Ledger.SourceAcceptance, a.Id, l.Id, $"Nghiệm thu {a.AcceptanceNo} – HĐ {c.ContractNo}", WbsItemId: a.WbsItemId));
+                    postings.Add(new LedgerPosting(a.ProjectId, c.Direction == "REVENUE" ? Ledger.Revenue : Ledger.Cost, Ledger.Incurred, codes.ForLine(cl.Id),
+                        c.PartnerId, l.Amount, Ledger.SourceAcceptance, a.Id, l.Id, $"Nghiệm thu {a.AcceptanceNo} – HĐ {c.ContractNo}", WbsItemId: a.WbsItemId));
             }
             // V098: share of the contract's adjustment lines, against the acceptances approved so far (source line 0 – apart from the lines)
             var adjustment = await AcceptanceService.ApplyAdjustmentShareAsync(repo, a.Id, cid, me.UserId);
             if (adjustment != 0)
-                postings.Add(new LedgerPosting(a.ProjectId, c.Direction == "REVENUE" ? Ledger.Revenue : Ledger.Cost, Ledger.Incurred, null, c.PartnerId, adjustment,
+                postings.Add(new LedgerPosting(a.ProjectId, c.Direction == "REVENUE" ? Ledger.Revenue : Ledger.Cost, Ledger.Incurred, codes.Shared, c.PartnerId, adjustment,
                     Ledger.SourceAcceptance, a.Id, 0, $"Nghiệm thu {a.AcceptanceNo} – HĐ {c.ContractNo}: điều chỉnh theo báo giá", WbsItemId: a.WbsItemId));
             await ledger.PostAsync(a.TenantId, a.CompanyId, postings);
         }

@@ -27,10 +27,14 @@ public sealed record DefinitionDto(long Id, string WorkflowCode, string Workflow
 public sealed record DefinitionCandidate(long Id, long? CompanyId, long? BranchId, long? ProjectId, int Priority);
 
 public sealed record InstanceRow(long Id, long CompanyId, long DefinitionId, string DocumentType, long DocumentId, string? DocumentNo, string? Title,
-    decimal? Amount, long? ProjectId, int CurrentStepNo, long SubmittedBy, DateTime SubmittedAt, DateTime? CompletedAt, string Status);
+    decimal? Amount, long? ProjectId, int CurrentStepNo, long SubmittedBy, DateTime SubmittedAt, DateTime? CompletedAt, string Status, long? BranchId = null);
 public sealed record TaskRow(long Id, long InstanceId, long StepId, int StepNo, long AssigneeUserId, long? DelegatedFromUserId, DateTime? DueAt,
     DateTime? ActedAt, string? Comment, string Status, byte[] RowVersion, bool IsSuperseded = false);
 
+/// <summary>
+/// <c>BranchId</c>: leave null – BAD-029 (V122): <see cref="WorkflowService.SubmitAsync"/> takes the document's own branch (the warehouse of a stock count)
+/// or else the project's. A value given here wins (project activation passes the project's branch itself).
+/// </summary>
 public sealed record SubmitRequest(string DocumentType, long DocumentId, string? DocumentNo, string Title, decimal? Amount, long? ProjectId, long? BranchId);
 
 public sealed record ActRequest(string Action, string? Comment, long? DelegateToUserId);
@@ -98,6 +102,8 @@ public interface IWorkflowRepository
     Task<bool> RoleExistsAsync(long tenantId, long roleId);
     Task<IReadOnlyList<UserPick>> DelegateCandidatesAsync(long tenantId, long companyId, long exceptUserId, string? search);
     Task<bool> ScopeExistsAsync(long tenantId, long? companyId, long? branchId, long? projectId);
+    /// <summary>BAD-029: the branch a submission belongs to – the document's own branch where it has one (STOCK_COUNT: its warehouse), else the project's.</summary>
+    Task<long?> SubmissionBranchAsync(long tenantId, string documentType, long documentId, long? projectId);
     Task<PagedResult<DelegationDto>> ListDelegationsAsync(long tenantId, long? userId, bool activeOnly, ListQuery q, DateOnly today);
     Task<DelegationDto?> GetDelegationAsync(long tenantId, long id);
     Task<bool> DelegationOverlapsAsync(long tenantId, long fromUserId, string? documentType, DateOnly start, DateOnly end);

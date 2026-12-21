@@ -284,6 +284,9 @@ public sealed class WorkflowService(
         if (await repo.HasPendingAsync(me.TenantId, req.DocumentType, req.DocumentId))
             throw new ConflictException("Chứng từ đang trong quá trình phê duyệt.", "WORKFLOW_PENDING");
 
+        // BAD-029: every submission carries its branch (the document's own, else the project's) – branch-scoped definitions and BRANCH role holders
+        // apply to all document types, not only to project activation; the instance keeps it for its later steps (V122)
+        req = req with { BranchId = req.BranchId ?? await repo.SubmissionBranchAsync(me.TenantId, req.DocumentType, req.DocumentId, req.ProjectId) };
         var def = SelectDefinition(await repo.FindCandidatesAsync(me.TenantId, req.DocumentType, req.Amount), me.CompanyId, req.BranchId, req.ProjectId)
             ?? throw new BusinessRuleException("NO_WORKFLOW", $"Chưa cấu hình quy trình phê duyệt cho loại chứng từ {req.DocumentType}.");
 
@@ -313,8 +316,8 @@ public sealed class WorkflowService(
         await repo.InsertHistoryAsync(me.TenantId, instanceId, null, WorkflowActions.Submit, me.UserId, null);
         var instance = (await repo.GetInstanceAsync(me.TenantId, instanceId))!;
         var started = await LoadRouteAsync(instance, steps) is { } state
-            ? !await AdvanceGraphAsync(instance, steps, state, req.BranchId) // reaching the approved end at once means no approval step applies
-            : await ActivateNextStepAsync(instance, steps, 0, req.BranchId);
+            ? !await AdvanceGraphAsync(instance, steps, state, instance.BranchId) // reaching the approved end at once means no approval step applies
+            : await ActivateNextStepAsync(instance, steps, 0, instance.BranchId);
         if (!started) throw new BusinessRuleException("NO_APPLICABLE_STEP", "Không có bước phê duyệt áp dụng cho giá trị chứng từ này.");
         await audit.WriteAsync("SUBMIT", "wf.WorkflowInstance", instanceId, null, req);
         return instanceId;
@@ -397,9 +400,10 @@ public sealed class WorkflowService(
                     {
                         // a diagram: this node is passed; the nodes that now have every taken input passed go on (a join waits for all branches)
                         state.Done.Add(step.NodeId!);
-                        finished = await AdvanceGraphAsync(instance, steps, state, null);
+                        finished = await AdvanceGraphAsync(instance, steps, state, instance.BranchId);
                     }
-                    else finished = !await ActivateNextStepAsync(instance, steps, task.StepNo, null);
+                    // BAD-029: later steps resolve BRANCH role holders with the branch kept at submission (null for requests submitted before V122)
+                    else finished = !await ActivateNextStepAsync(instance, steps, task.StepNo, instance.BranchId);
                     if (finished)
                     {
                         await repo.UpdateInstanceAsync(instance.Id, task.StepNo, WorkflowStatus.Approved, now, me.UserId);
@@ -788,7 +792,7 @@ public sealed class WorkflowService(
             state.Done.Remove(step.NodeId!);
             await repo.SetRouteAsync(instance.Id, GraphRules.SerializeRoute(state with { Legacy = false }));
         }
-        await TryActivateStepAsync(instance, target, null, new SubjectCache(), false, $"Trả về để duyệt lại: {instance.Title}",
+        await TryActivateStepAsync(instance, target, instance.BranchId, new SubjectCache(), false, $"Trả về để duyệt lại: {instance.Title}",
             $"Chứng từ được trả về bước “{target.StepName}” để bạn xem xét lại.", comment);
     }
 
@@ -850,7 +854,7 @@ public sealed class WorkflowService(
                 || (Handler(type) is { } vh && await vh.CanViewDocumentAsync(docId));
             if (!canView) throw new NotFoundException("Chứng từ đã trình duyệt", docId);
             var inst = (await repo.GetInstanceAsync(me.TenantId, lastId))!;
-            (requester, amount, projectId, companyId) = (inst.SubmittedBy, inst.Amount, inst.ProjectId, inst.CompanyId);
+            (requester, amount, projectId, companyId, branchId) = (inst.SubmittedBy, inst.Amount, inst.ProjectId, inst.CompanyId, inst.BranchId);
         }
         else
         {
@@ -860,6 +864,8 @@ public sealed class WorkflowService(
             (amount, projectId, branchId) = (req.Amount, req.ProjectId, req.BranchId);
             if (!await repo.ScopeExistsAsync(me.TenantId, companyId, branchId, projectId))
                 throw ValidationException.For("projectId", "Dự án / chi nhánh không hợp lệ.");
+            // as a submission would (BAD-029): no branch given → the project's
+            if (branchId is null && projectId is not null) branchId = await repo.SubmissionBranchAsync(me.TenantId, type, 0, projectId);
         }
         var subject = await SubjectValuesAsync(type, req.DocumentId, amount, projectId, requester, req.DocumentId is null ? req.Values : null);
         var warnings = new List<string>();
