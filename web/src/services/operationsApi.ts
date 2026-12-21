@@ -103,7 +103,7 @@ export const constructionApi = {
     http.post<InspectionDto>(`/api/projects/${projectId}/inspections`, i),
   completeInspection: (id: number, i: { result: string; findings: string | null }) => http.post<InspectionDto>(`/api/inspections/${id}/complete`, i),
   ncrs: (projectId: number, p: ListParams) => http.get<PagedResult<NcrDto>>(`/api/projects/${projectId}/ncrs`, p),
-  createNcr: (projectId: number, i: { inspectionId: number | null; description: string; severity: string; responsiblePartnerId: number | null; dueDate: string | null }) =>
+  createNcr: (projectId: number, i: { inspectionId: number | null; description: string; severity: string; responsiblePartnerId: number | null; dueDate: string | null; wbsItemId?: number | null }) =>
     http.post<NcrDto>(`/api/projects/${projectId}/ncrs`, i),
   ncrStatus: (id: number, status: string) => http.post<NcrDto>(`/api/ncrs/${id}/status`, { status, note: null }),
   safety: (projectId: number, p: ListParams) => http.get<PagedResult<SafetyDto>>(`/api/projects/${projectId}/safety`, p),
@@ -125,7 +125,7 @@ export const equipmentApi = {
   dispose: (id: number, i: DisposeInput) => http.post<EquipmentDetail>(`/api/equipment/${id}/dispose`, i),
   disposal: (id: number) => http.get<DisposalPrintDto>(`/api/equipment/${id}/disposal`),
   transfer: (id: number, i: { warehouseId: number; transferDate: string | null; note: string | null }) => http.post<EquipmentDetail>(`/api/equipment/${id}/transfer`, i),
-  assign: (id: number, i: { projectId: number; fromDate: string | null; dailyRate: number | null; responsibleUserId: number | null }) => http.post<EquipmentDetail>(`/api/equipment/${id}/assign`, i),
+  assign: (id: number, i: { projectId: number; fromDate: string | null; dailyRate: number | null; responsibleUserId: number | null; wbsItemId?: number | null }) => http.post<EquipmentDetail>(`/api/equipment/${id}/assign`, i),
   return: (id: number, i: { toDate: string | null; condition: string | null; warehouseId?: number | null }) => http.post<EquipmentDetail>(`/api/equipment/${id}/return`, i),
   startAssignment: (id: number) => http.post<EquipmentDetail>(`/api/equipment/${id}/start-assignment`),
   cancelPlanned: (id: number) => http.post<EquipmentDetail>(`/api/equipment/${id}/cancel-planned`),

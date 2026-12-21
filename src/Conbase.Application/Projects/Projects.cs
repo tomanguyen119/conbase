@@ -75,16 +75,18 @@ public interface IProjectRepository
 
 /// <summary>
 /// Unfinished documents of a project: acceptances (DRAFT / PENDING_APPROVAL), payment claims (DRAFT / PENDING_APPROVAL / SUBMITTED),
-/// NCRs (OPEN / IN_PROGRESS) and final settlements of its contracts (DRAFT / PENDING_APPROVAL).
+/// NCRs (OPEN / IN_PROGRESS), final settlements of its contracts (DRAFT / PENDING_APPROVAL) and – BAD-018 – equipment still assigned to it (an
+/// ACTIVE assignment: the machine is IN_USE on the site; its daily rate would otherwise be charged after the project is completed / closed).
 /// </summary>
-public sealed record ProjectOpenItems(int Acceptances, int PaymentClaims, int Ncrs, int FinalSettlements)
+public sealed record ProjectOpenItems(int Acceptances, int PaymentClaims, int Ncrs, int FinalSettlements, int Equipment)
 {
-    public bool Any => Acceptances + PaymentClaims + Ncrs + FinalSettlements > 0;
+    public bool Any => Acceptances + PaymentClaims + Ncrs + FinalSettlements + Equipment > 0;
 
     /// <summary>W2: the open documents themselves (first ones of each kind) for the error details; empty when not read.</summary>
     public IReadOnlyList<ProjectOpenItem> Items { get; init; } = [];
 
-    /// <summary>W2: error details – kind (acceptances / paymentClaims / ncrs / finalSettlements) → "id|số|trạng thái" (final settlement: id and số of its contract).</summary>
+    /// <summary>W2: error details – kind (acceptances / paymentClaims / ncrs / finalSettlements / equipment) → "id|số|trạng thái" (final settlement: id and số
+    /// of its contract; equipment: id and code of the machine, status IN_USE).</summary>
     public IReadOnlyDictionary<string, string[]> Details() =>
         Items.GroupBy(i => i.Kind).ToDictionary(g => g.Key, g => g.Select(i => $"{i.Id}|{i.DocNo}|{i.Status}").ToArray());
 
@@ -95,6 +97,7 @@ public sealed record ProjectOpenItems(int Acceptances, int PaymentClaims, int Nc
         if (PaymentClaims > 0) parts.Add($"{PaymentClaims} hồ sơ thanh toán chưa hoàn tất");
         if (Ncrs > 0) parts.Add($"{Ncrs} NCR chưa đóng");
         if (FinalSettlements > 0) parts.Add($"{FinalSettlements} quyết toán chưa duyệt");
+        if (Equipment > 0) parts.Add($"{Equipment} thiết bị đang điều động (thu hồi trước)");
         return string.Join(", ", parts);
     }
 }

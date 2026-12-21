@@ -82,6 +82,8 @@ export function AcceptancePolicyCard({ projectId }: { projectId: number }) {
 }
 
 /** Schedule progress minus the share of value accepted with the investor (positive: work done but not yet accepted). */
+/** BAD-025: a WBS item mapped only to a construction (non-contract) BOQ is not valued. */
+export const NO_CONTRACT_BOQ = 'chưa có BOQ hợp đồng';
 export const reconGap = (r: ProgressReconciliationRow) => Math.round((r.progressPercent - r.revenueAcceptedPercent) * 100) / 100;
 
 /** D4: % progress (WBS) vs % value of the verified site quantity vs % value accepted, per WBS item (read only). */
@@ -93,7 +95,7 @@ export function ProgressReconciliationCard({ projectId }: { projectId: number })
   return (
     <Card>
       <CardHeader title="Đối chiếu tiến độ – hiện trường – nghiệm thu theo WBS" />
-      <CardBody className="text-sm text-ink-muted">Giá trị tính theo đơn giá BOQ đã duyệt để so sánh được; tỷ lệ % trên giá trị BOQ của hạng mục. Hạng mục cha cộng dồn từ hạng mục con.</CardBody>
+      <CardBody className="text-sm text-ink-muted">Giá trị tính theo đơn giá BOQ của hợp đồng doanh thu (chủ đầu tư) để so sánh được – BOQ thi công không cộng thêm; tỷ lệ % trên giá trị BOQ hợp đồng của hạng mục. Hạng mục cha cộng dồn từ hạng mục con.</CardBody>
       {rows.length === 0 ? <CardBody>Chưa có WBS hoặc BOQ đã duyệt.</CardBody> : (
         <div className="overflow-x-auto"><table className="w-full text-sm">
           <caption className="sr-only">Đối chiếu tiến độ, khối lượng hiện trường và nghiệm thu theo WBS</caption>
@@ -107,7 +109,7 @@ export function ProgressReconciliationCard({ projectId }: { projectId: number })
               <tr key={r.wbsItemId ?? 'none'} className="border-t border-line">
                 <td className="px-3 py-2" style={{ paddingLeft: `${0.75 + (r.level - 1) * 1}rem` }}><span className="font-medium">{r.wbsCode ?? '—'}</span> {r.wbsName}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{r.wbsItemId == null ? '—' : fmtPercent(r.progressPercent)}</td>
-                <td className="px-3 py-2 text-right"><Money v={r.boqValue} /></td>
+                <td className="px-3 py-2 text-right">{r.noContractBoq ? <span className="text-xs text-amber-800">{NO_CONTRACT_BOQ}</span> : <Money v={r.boqValue} />}</td>
                 <td className="px-3 py-2 text-right"><Money v={r.siteValue} /> <span className="text-xs text-ink-muted">{fmtNumber(r.sitePercent)}%</span></td>
                 <td className="px-3 py-2 text-right"><Money v={r.internalAcceptedValue} /> <span className="text-xs text-ink-muted">{fmtNumber(r.internalAcceptedPercent)}%</span></td>
                 <td className="px-3 py-2 text-right"><Money v={r.revenueAcceptedValue} /> <span className="text-xs text-ink-muted">{fmtNumber(r.revenueAcceptedPercent)}%</span></td>

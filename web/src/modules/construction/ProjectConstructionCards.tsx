@@ -12,6 +12,7 @@ import { useAuth } from '../../stores/authStore';
 import { boqApi } from '../../services/commercialApi';
 import { constructionApi, warehouseApi, wbsApi } from '../../services/operationsApi';
 import { WbsBuilderToolbar, WbsMoveDialog, dropBatch, reorderBatch } from './WbsBuilder';
+import { ncrDefaultWbs, ncrWbsLabel, ncrWbsOptions } from './ncrWbs';
 import { HttpError } from '../../services/http';
 import { StockDocTable, WarehouseFormDialog } from '../../pages/inventory/InventoryPages';
 import { today } from '../purchasing/shared';
@@ -466,17 +467,17 @@ function CompleteInspectionDialog({ insp, onClose }: { insp?: InspectionDto; onC
   );
 }
 
-function NcrDialog({ projectId, open, onClose, inspection }: { projectId: number; open: boolean; onClose: () => void; inspection?: InspectionDto }) {
+function NcrDialog({ projectId, open, onClose, inspection, wbs }: { projectId: number; open: boolean; onClose: () => void; inspection?: InspectionDto; wbs: WbsItemDto[] }) {
   const qc = useQueryClient();
-  const [f, setF] = useState({ desc: '', severity: 'MINOR', partnerId: null as number | null, partner: null as string | null, due: '' });
+  const [f, setF] = useState({ desc: '', severity: 'MINOR', partnerId: null as number | null, partner: null as string | null, due: '', wbsId: '' });
   const [err, setErr] = useState<string>();
   const [busy, setBusy] = useState(false);
-  useLayoutEffect(() => { if (open) { setF({ desc: inspection?.findings ?? '', severity: 'MINOR', partnerId: null, partner: null, due: '' }); setErr(undefined); } }, [open, inspection]);
+  useLayoutEffect(() => { if (open) { setF({ desc: inspection?.findings ?? '', severity: 'MINOR', partnerId: null, partner: null, due: '', wbsId: ncrDefaultWbs(inspection) }); setErr(undefined); } }, [open, inspection]);
   const save = async () => {
     if (!f.desc.trim()) { setErr('Mô tả sự không phù hợp.'); return; }
     setBusy(true); setErr(undefined);
     try {
-      await constructionApi.createNcr(projectId, { inspectionId: inspection?.id ?? null, description: f.desc.trim(), severity: f.severity, responsiblePartnerId: f.partnerId, dueDate: f.due || null });
+      await constructionApi.createNcr(projectId, { inspectionId: inspection?.id ?? null, description: f.desc.trim(), severity: f.severity, responsiblePartnerId: f.partnerId, dueDate: f.due || null, wbsItemId: f.wbsId ? Number(f.wbsId) : null });
       qc.invalidateQueries({ queryKey: ['ncrs', projectId] }); qc.invalidateQueries({ queryKey: ['inspections', projectId] }); toast.success('Đã lập NCR.'); onClose();
     } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
@@ -488,6 +489,9 @@ function NcrDialog({ projectId, open, onClose, inspection }: { projectId: number
         <Field label="Mô tả" required className="sm:col-span-2"><Textarea rows={4} value={f.desc} onChange={e => setF({ ...f, desc: e.target.value })} /></Field>
         <Field label="Mức độ" required><Select value={f.severity} onChange={e => setF({ ...f, severity: e.target.value })}>{Object.entries(ncrSeverity).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</Select></Field>
         <Field label="Hạn khắc phục"><Input type="date" value={f.due} onChange={e => setF({ ...f, due: e.target.value })} /></Field>
+        <Field label="Hạng mục WBS" className="sm:col-span-2" hint="NCR mở trên hạng mục này được xét khi nghiệm thu hạng mục (theo chính sách chất lượng của dự án). Lập từ phiếu kiểm tra: mặc định WBS của phiếu.">
+          <Select aria-label="Hạng mục WBS của NCR" value={f.wbsId} onChange={e => setF({ ...f, wbsId: e.target.value })}>
+            <option value="">— Không chọn —</option>{ncrWbsOptions(wbs).map(w => <option key={w.id} value={w.id}>{w.wbsCode} – {w.wbsName}</option>)}</Select></Field>
         <Field label="Đơn vị chịu trách nhiệm" className="sm:col-span-2"><PartnerPicker value={f.partnerId} valueLabel={f.partner} onChange={(id, l) => setF({ ...f, partnerId: id, partner: l })} /></Field>
       </div>
     </Modal>
@@ -529,7 +533,7 @@ export function ProjectQualityCard({ projectId, editable }: { projectId: number;
           <ul className="divide-y divide-line">{ncrs.q.data.items.map(n => (
             <li key={n.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium">{n.ncrNo}{n.inspectionNo ? ` · từ ${n.inspectionNo}` : ''} <LabelBadge map={ncrSeverity} status={n.severity} /></p>
+                <p className="text-sm font-medium">{n.ncrNo}{n.inspectionNo ? ` · từ ${n.inspectionNo}` : ''}{ncrWbsLabel(n) ? ` · ${ncrWbsLabel(n)}` : ''} <LabelBadge map={ncrSeverity} status={n.severity} /></p>
                 <p className="text-sm">{n.description}</p>
                 <p className="text-xs text-ink-muted">{n.responsiblePartnerName ?? 'Chưa giao'}{n.dueDate ? ` · hạn ${fmtDate(n.dueDate)}` : ''}{n.closedAt ? ` · đóng ${fmtDateTime(n.closedAt)}` : ''}</p>
               </div>
@@ -543,7 +547,7 @@ export function ProjectQualityCard({ projectId, editable }: { projectId: number;
       </Card>
       <InspectionDialog projectId={projectId} open={newInsp} onClose={() => setNewInsp(false)} leaves={leaves} />
       <CompleteInspectionDialog insp={complete} onClose={() => setComplete(undefined)} />
-      <NcrDialog projectId={projectId} open={!!ncrFor} onClose={() => setNcrFor(null)} inspection={ncrFor?.inspection} />
+      <NcrDialog projectId={projectId} open={!!ncrFor} onClose={() => setNcrFor(null)} inspection={ncrFor?.inspection} wbs={progress.data?.items ?? []} />
     </div>
   );
 }

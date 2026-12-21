@@ -142,6 +142,8 @@ export interface InspectionDto {
 export interface NcrDto {
   id: number; ncrNo: string; inspectionId: number | null; inspectionNo: string | null; description: string; severity: string; responsiblePartnerId: number | null;
   responsiblePartnerName: string | null; dueDate: string | null; closedAt: string | null; status: string; createdAt: string; overdue: boolean;
+  /** BAD-019: the NCR's WBS item (or, for an NCR from before, its inspection's). */
+  wbsItemId?: number | null; wbsCode?: string | null;
 }
 export interface SafetyDto {
   id: number; recordType: string; recordDate: string; description: string; severity: string | null; responsiblePartnerId: number | null; responsiblePartnerName: string | null;
@@ -158,7 +160,9 @@ export interface EquipmentListItem {
   currentProjectId: number | null; currentProjectCode: string | null; currentProjectName: string | null; condition: string; status: string;
   currentWarehouseId: number | null; currentWarehouseName: string | null; contractNo: string | null;
 }
-export interface AssignmentDto { id: number; projectId: number; projectCode: string; projectName: string; fromDate: string; toDate: string | null; dailyRate: number; responsibleUserId: number | null; responsibleName: string | null; status: string }
+export interface AssignmentDto { id: number; projectId: number; projectCode: string; projectName: string; fromDate: string; toDate: string | null; dailyRate: number; responsibleUserId: number | null; responsibleName: string | null; status: string;
+  /** BAD-020: WBS item the assignment's daily rate, maintenance and manual costs (without their own WBS) are posted on. */
+  wbsItemId?: number | null; wbsCode?: string | null }
 export interface MaintenanceDto { id: number; maintenanceType: string; plannedDate: string | null; performedDate: string | null; vendorPartnerId: number | null; vendorName: string | null; projectId: number | null; projectCode: string | null; cost: number; meterReading: number | null; description: string | null; status: string }
 export interface UsageDto { id: number; projectId: number; projectCode: string; usageDate: string; hours: number; fuelLiters: number; operatorName: string | null; note: string | null }
 export interface OperatingCostDto {

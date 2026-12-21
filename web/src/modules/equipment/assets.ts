@@ -128,3 +128,13 @@ export function operatingCostOrigin(c: { maintenanceId?: number | null; wbsCode?
   if (c.costCode) parts.push(`Mã CP ${c.costCode}`);
   return parts.join(' · ');
 }
+
+/** BAD-020: WBS items an assignment can be put on – in use and taking cost (the server refuses a summary item). */
+export function assignmentWbsOptions<T extends { status: string; isCostBearing?: boolean }>(items: T[]): T[] {
+  return items.filter(i => i.status === 'ACTIVE' && i.isCostBearing !== false);
+}
+
+/** Body of POST /api/equipment/{id}/assign; the WBS is optional (none = costs "not allocated", as before). */
+export function assignBody(f: { projectId: number; from: string; rate: number | null; wbsItemId: string }) {
+  return { projectId: f.projectId, fromDate: f.from || null, dailyRate: f.rate, responsibleUserId: null, wbsItemId: f.wbsItemId ? Number(f.wbsItemId) : null };
+}
