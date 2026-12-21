@@ -19,7 +19,7 @@ import { WorkPackageFormDialog } from '../../pages/subcontracts/WorkPackageForm'
 const ledgerRoutes: Record<string, string> = {
   PO: '/purchase-orders', CONTRACT: '/contracts', VARIATION: '/variations', STOCK: '/stock-documents', ACCEPTANCE: '/acceptances', AP_INVOICE: '/ap-invoices',
   EXPENSE: '/expense-requests', AR_INVOICE: '/ar-invoices', RECEIPT_VOUCHER: '/receipt-vouchers', CASH_VOUCHER: '/cash-vouchers',
-  EQUIPMENT_DEPRECIATION: '/equipment-depreciation',
+  EQUIPMENT_DEPRECIATION: '/equipment-depreciation', PO_SETTLEMENT: '/purchase-orders',
 };
 
 const fx = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });

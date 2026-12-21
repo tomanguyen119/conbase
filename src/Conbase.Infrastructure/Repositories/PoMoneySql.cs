@@ -19,6 +19,24 @@ internal static class PoMoneySql
     public const string InvoicedSubtotal =
         "ISNULL((SELECT SUM(i.SubtotalAmount) FROM fin.ApInvoice i WHERE i.PoId = po.Id AND i.IsDeleted = 0 AND i.Status = N'POSTED'), 0)";
 
+    /// <summary>
+    /// V110 (M-03): goods accepted, before VAT – per order line the larger of the quantity received net of returns and the quantity that posted invoices
+    /// matched to it (delivered straight to site), at the order price; scaled by the order's adjustment lines (SubtotalAmount / Σ line amounts);
+    /// less resolved discounts.
+    /// </summary>
+    public const string AcceptedSubtotal = """
+        (ISNULL((SELECT SUM(CASE WHEN l.ReceivedQuantity - l.ReturnedQuantity >= ISNULL(mq.Qty, 0) THEN l.ReceivedQuantity - l.ReturnedQuantity ELSE mq.Qty END
+                            * l.UnitPrice)
+                 FROM pur.PurchaseOrderLine l
+                 OUTER APPLY (SELECT SUM(m.Quantity) AS Qty FROM fin.ApInvoiceLineMatch m JOIN fin.ApInvoiceLine il ON il.Id = m.InvoiceLineId
+                              JOIN fin.ApInvoice i ON i.Id = il.ApInvoiceId
+                              WHERE m.PoLineId = l.Id AND i.IsDeleted = 0 AND i.Status = N'POSTED') mq
+                 WHERE l.PoId = po.Id)
+                * po.SubtotalAmount / NULLIF((SELECT SUM(l2.Amount) FROM pur.PurchaseOrderLine l2 WHERE l2.PoId = po.Id), 0), 0)
+         - ISNULL((SELECT SUM(dl.DiscountAmount) FROM inv.ReceiptDiscrepancyLine dl JOIN inv.ReceiptDiscrepancy d ON d.Id = dl.DiscrepancyId
+                   WHERE d.PoId = po.Id AND d.IsDeleted = 0 AND d.Status = N'RESOLVED'), 0))
+        """;
+
     /// <summary>Receipt discrepancies not resolved yet (draft or confirmed).</summary>
     public const string OpenDiscrepancies =
         "(SELECT COUNT(*) FROM inv.ReceiptDiscrepancy d WHERE d.PoId = po.Id AND d.IsDeleted = 0 AND d.Status IN (N'DRAFT', N'CONFIRMED'))";

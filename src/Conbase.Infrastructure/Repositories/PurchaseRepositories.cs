@@ -574,6 +574,7 @@ public sealed class LedgerRepository(IDbSession db) : RepositoryBase(db), ILedge
     /// <summary>Document number of a ledger row aliased <c>e</c> (SourceType, SourceId, SourceLineId) – also used by the cost allocation (V063).</summary>
     internal const string SourceNo = """
         CASE e.SourceType WHEN N'PO' THEN (SELECT PoNo FROM pur.PurchaseOrder WHERE Id = e.SourceId)
+                          WHEN N'PO_SETTLEMENT' THEN (SELECT PoNo FROM pur.PurchaseOrder WHERE Id = e.SourceId)
                           WHEN N'CONTRACT' THEN (SELECT ContractNo FROM ctr.Contract WHERE Id = e.SourceId)
                           WHEN N'VARIATION' THEN (SELECT c.ContractNo + N' / ' + v.VariationNo FROM ctr.Variation v JOIN ctr.Contract c ON c.Id = v.ContractId WHERE v.Id = e.SourceId)
                           WHEN N'STOCK' THEN (SELECT DocNo FROM inv.StockDocument WHERE Id = e.SourceId)
@@ -619,6 +620,7 @@ public sealed class LedgerRepository(IDbSession db) : RepositoryBase(db), ILedge
             FROM prj.Project p JOIN core.Company co ON co.Id = p.CompanyId
             CROSS APPLY (SELECT CASE @sourceType
                 WHEN N'PO' THEN (SELECT CurrencyId FROM pur.PurchaseOrder WHERE Id = @sourceId)
+                WHEN N'PO_SETTLEMENT' THEN (SELECT CurrencyId FROM pur.PurchaseOrder WHERE Id = @sourceId)
                 WHEN N'CONTRACT' THEN (SELECT CurrencyId FROM ctr.Contract WHERE Id = @sourceId)
                 WHEN N'VARIATION' THEN (SELECT c.CurrencyId FROM ctr.Variation v JOIN ctr.Contract c ON c.Id = v.ContractId WHERE v.Id = @sourceId)
                 WHEN N'SETTLEMENT' THEN (SELECT c.CurrencyId FROM acp.FinalSettlement f JOIN ctr.Contract c ON c.Id = f.ContractId WHERE f.Id = @sourceId)
@@ -642,7 +644,7 @@ public sealed class LedgerRepository(IDbSession db) : RepositoryBase(db), ILedge
     {
         using var g = await MultiAsync("""
             SELECT cu.CurrencyCode, p.BudgetAmount, p.ContractValue,
-                   ISNULL((SELECT SUM(po.SubtotalAmount) FROM pur.PurchaseOrder po WHERE po.ProjectId = p.Id AND po.IsDeleted = 0
+                   ISNULL((SELECT SUM(ISNULL(po.SettledSubtotal, po.SubtotalAmount)) FROM pur.PurchaseOrder po WHERE po.ProjectId = p.Id AND po.IsDeleted = 0
                            AND po.Status IN (N'APPROVED', N'SENT', N'PARTIALLY_RECEIVED', N'RECEIVED', N'CLOSED')), 0) AS PoDocuments,
                    ISNULL((SELECT SUM(ISNULL(fs.FinalValue, c.CurrentValue))
                            FROM ctr.Contract c
@@ -673,7 +675,7 @@ public sealed class LedgerRepository(IDbSession db) : RepositoryBase(db), ILedge
         decimal Doc(string cat, string stage, params string[] sources) =>
             by.Where(x => x.Category == cat && x.Stage == stage && sources.Contains(x.SourceType)).Sum(x => x.DocAmount);
         var committed = Sum("COST", "COMMITTED");
-        var poLedger = Doc("COST", "COMMITTED", "PO");
+        var poLedger = Doc("COST", "COMMITTED", "PO", "PO_SETTLEMENT"); // V110: settlement brings the order's commitment to its settled value
         var contractLedger = Doc("COST", "COMMITTED", "CONTRACT", "VARIATION", "SETTLEMENT");
         var acceptanceLedger = Doc("COST", "INCURRED", "ACCEPTANCE") + Doc("REVENUE", "INCURRED", "ACCEPTANCE");
         var paymentLedger = Doc("COST", "SETTLED", "PAYMENT");
