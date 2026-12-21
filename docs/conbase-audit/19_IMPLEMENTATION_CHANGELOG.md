@@ -95,7 +95,7 @@ Migration: V109–V113 (mỗi bản có rollback trong `database/rollback/`). Qu
 | Backend, chế độ thường (trước 2 sửa khi gộp) | 1316/1318 PASS – 2 lỗi do gộp: `SchemaGuardTests` (số bảng, chỉ mục FK), `BudgetSourceEstimateTests` (thiếu mẫu tổng hợp) |
 | Backend, chế độ SQL 2014 legacy (trước 2 sửa) | 1316/1318 PASS – cùng 2 lỗi |
 | Hai lớp test lỗi sau khi sửa | PASS ở cả hai chế độ (8/8 thường; 10/10 legacy kèm `SiteScheduleSyncTests`) |
-| Web tsc / vitest | sạch / 708/708 PASS |
+| Web tsc / vitest | 708/708 PASS. **Đính chính:** kiểm tsc lúc đó dùng `tsc -p .` (không kiểm tệp nào). Kiểm lại bằng `tsconfig.app.json` thấy 1 lỗi kiểu trong test `w2InventoryProject.test.tsx`, đã sửa ở commit sau (410d658). |
 | Mô phỏng 10 dự án | chưa chạy lại (xem `docs/conbase-architecture-governance/08-validation/cross-module-validation.md` V-11) |
 
 ### Triển khai

@@ -14,6 +14,10 @@ Nguyên tắc (giữ nguyên ràng buộc chung):
 
 ## 1. Sửa lỗi (không cần quyết định nghiệp vụ mới)
 
+> **Cập nhật 21/12/2026 (D6-01):** kiểm lại trên mã hiện tại – B-BUG-01, 03, 05, 07 **đã được sửa ở Đợt 1** (D1-01, D1-03; W2-08).
+> Không đổi mã. Hai điểm khác bảng dưới, giữ như Đợt 1: BUG-05 trả 400 lỗi trường `boqItemId` (không phải 422);
+> báo cáo bị từ chối vẫn chặn xóa hạng mục WBS (giữ lịch sử – dùng ngừng sử dụng thay cho xóa). Chi tiết: `changelog/D6-01.md`.
+
 | Mã | Lỗi | Hướng sửa |
 |---|---|---|
 | B-BUG-01 | Dự án đã HỦY có thể được kích hoạt lại khi workflow `PROJECT_ACTIVATION` còn chờ | Hủy dự án hủy luôn yêu cầu duyệt đang chờ; handler duyệt kiểm lại trạng thái PLANNING dưới khóa |
