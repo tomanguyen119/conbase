@@ -38,6 +38,9 @@ public static class DependencyInjection
 
         var dbOptions = Bind<DatabaseOptions>("Database");
         if (string.IsNullOrWhiteSpace(dbOptions.ConnectionString)) throw new InvalidOperationException("Database:ConnectionString is required.");
+        // D4-02: Database:CommandTimeoutSeconds was bound but never applied (every Dapper command used the 30 s default). Apply it to all
+        // commands that do not set their own timeout; the default value stays 30 s, so nothing changes unless it is configured.
+        if (dbOptions.CommandTimeoutSeconds > 0) Dapper.SqlMapper.Settings.CommandTimeout = dbOptions.CommandTimeoutSeconds;
         Bind<JwtOptions>("Jwt");
         Bind<AuthOptions>("Auth");
         Bind<TenancyOptions>("Tenancy");

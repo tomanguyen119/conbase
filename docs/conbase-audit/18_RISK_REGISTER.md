@@ -126,3 +126,15 @@ Chi tiết theo nhóm ở `changelog/W2-01…W2-08.md` (mục "Rủi ro còn l�
 - Đã duyệt 21/12/2026, chờ triển khai (Đợt 2b): đóng dự án khi máy còn điều động (BAD-018), NCR gắn WBS (BAD-019), điều động có WBS (BAD-020), hàng giao thẳng ghi chi phí khi xác nhận nhận hàng (BAD-021), chênh lệch giá của hàng còn tồn (BAD-022), thông báo giữ chỗ thiếu (BAD-023), cơ sở định giá đối chiếu nghiệm thu (BAD-025).
 - Lỗi không cần quyết định, đưa vào Đợt 2b: đối chiếu 3 chiều bỏ sót hàng giao thẳng (AQ-04-01).
 - Đang chờ chủ sản phẩm chốt: BAD-P10…P35 (rà soát nguồn dữ liệu và quy trình), trong đó mức High: kiểm ngân sách chỉ xét cam kết (P10), trùng chi phí HĐ cung cấp / thuê máy (P11), bút toán nghiệm thu / HĐ thiếu mã chi phí và WBS (P12), PO trực tiếp không cần đề nghị (P23), phiếu kho không người thứ hai (P24), khóa quyết toán WBS không chặn phiếu chi / khấu hao (P26), tạm ứng HĐ không duyệt (P27), NCR đóng không khắc phục (P29), phạm vi chi nhánh khi trình duyệt (P33).
+
+## D4-02 – dự toán 100.000 dòng: rủi ro còn lại (21/12/2026)
+
+| Mã | Rủi ro | Mức | Xử lý đề xuất | Trạng thái |
+|---|---|---|---|---|
+| R-D402-1 | Một số API dự toán trả JSON rất lớn ở 100k dòng (chi tiết BOQ / phiên bản mới / khóa ~46 MB, so sánh ~50 MB, xem trước định giá ~27 MB, báo cáo ~29 MB) | High | Bật nén gzip/brotli (IIS Dynamic Compression) – **thay đổi cấu hình máy chủ, cần duyệt**; sau đó phân trang các API này | Mở |
+| R-D402-2 | Yêu cầu dài nhất ~18 s (tạo dự toán), ~12 s (phiên bản mới, xuất FULL) trên máy thử 4 CPU | Medium | Kiểm tra thời gian chờ của proxy / IIS ≥ 120 s | Mở |
+| R-D402-3 | `Database:CommandTimeoutSeconds` trước đây không được áp dụng | Medium | Đã nối vào Dapper (mặc định giữ 30 s); máy chủ chậm có thể tăng giá trị trong cấu hình | Đã sửa (mặc định không đổi) |
+| R-D402-4 | Tạo dự toán giữ khóa bảng (leo thang khóa) trên EstimateLine / EstimateResource ~15 s | Medium | Cân nhắc bật `READ_COMMITTED_SNAPSHOT` – **thay đổi cấu hình CSDL, cần đánh giá và duyệt, không tự bật** | Mở |
+| R-D402-5 | Đọc màn hình duyệt tính lại dấu vân tay mỗi lần (~2–3 s ở 100k) | Low | Lưu đệm theo ContentRevision | Mở |
+| R-D402-6 | Nhập Excel vẫn giới hạn 5.000 dòng mỗi lần | Low | Giữ (nhập nhiều lần) hoặc nâng giới hạn có kiểm thử | Mở |
+| R-D402-7 | Cấu hình máy chủ khuyến nghị cho dự toán 100k: SQL Server ≥ 4 vCPU, 16 GB RAM, tempdb trên SSD; máy API còn trống 2–4 GB RAM | – | Ghi vào hướng dẫn cài đặt | Mở |
