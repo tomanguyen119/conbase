@@ -223,6 +223,8 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
           AND {NotPosted("BANK_TXN", "t.Id", "N'POST'")}
         UNION ALL
         -- Posted stock documents at their actual (moving average) value; transfers stay inside the stock account and post nothing.
+        -- V118 (BAD-022): a REVALUATION (settlement price variance of goods still in stock) moves the variance the supplier invoice left on
+        -- "received not invoiced" into the stock account, against the supplier.
         -- On a foreign-currency order (V057) the stock is already in VND (order price × rate of the receipt date) and the "received not invoiced"
         -- line keeps the order-currency amount, so the supplier invoice clears it in that currency and the closing settles the rate difference.
         -- Receipts posted before that (stock valued at the raw order price) stay "not convertible".
@@ -239,11 +241,11 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
                           JOIN pur.PurchaseOrderLine pl ON pl.Id = rl.PoLineId WHERE rd.PoId = d.PoId AND rd.DocType = N'RECEIPT' AND rd.Status = N'POSTED'
                           AND pl.UnitPrice <> 0 AND rl.UnitCost = pl.UnitPrice) THEN 1 ELSE 0 END AS Legacy) fx
         CROSS APPLY (VALUES (N'MATERIAL', val.Value, CAST(NULL AS bigint), CAST(NULL AS bigint), CAST(NULL AS decimal(19,4))),
-              (CASE WHEN d.DocType IN (N'RECEIPT', N'RETURN_TO_SUPPLIER') THEN N'GRNI'
+              (CASE WHEN d.DocType IN (N'RECEIPT', N'RETURN_TO_SUPPLIER', N'REVALUATION') THEN N'GRNI'
                     WHEN d.DocType IN (N'ISSUE', N'RETURN_FROM_SITE') OR d.ProjectId IS NOT NULL THEN N'WIP_MATERIAL'
                     WHEN val.Value > 0 THEN N'SURPLUS' ELSE N'SHORTAGE' END,
-               -val.Value, CASE WHEN d.DocType IN (N'RECEIPT', N'RETURN_TO_SUPPLIER') THEN ISNULL(po.SupplierPartnerId, d.PartnerId) END,
-               CASE WHEN d.DocType NOT IN (N'RECEIPT', N'RETURN_TO_SUPPLIER') THEN d.ProjectId END,
+               -val.Value, CASE WHEN d.DocType IN (N'RECEIPT', N'RETURN_TO_SUPPLIER', N'REVALUATION') THEN ISNULL(po.SupplierPartnerId, d.PartnerId) END,
+               CASE WHEN d.DocType NOT IN (N'RECEIPT', N'RETURN_TO_SUPPLIER', N'REVALUATION') THEN d.ProjectId END,
                CASE WHEN d.DocType = N'RECEIPT' THEN -fx.Amount ELSE fx.Amount END)) x(Role, Amount, PartnerId, ProjectId, Fx)
         WHERE d.TenantId = @tenantId AND d.CompanyId = @companyId AND d.IsDeleted = 0 AND d.Status = N'POSTED' AND d.DocDate >= @start
           AND d.DocType NOT IN (N'TRANSFER_OUT', N'TRANSFER_IN') AND {NotPosted("STOCK_DOC", "d.Id", "N'POST'")}

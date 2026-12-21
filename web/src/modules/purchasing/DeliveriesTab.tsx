@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, CalendarClock, Edit3, PackageCheck, Plus, Truck } from 'lucide-react';
+import { Ban, CalendarClock, Edit3, HardHat, PackageCheck, Plus, Truck } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, ErrorState, Field, Input, Modal, PageLoader, Textarea, toast } from '../../design-system';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { LabelBadge } from '../../components/StatusBadge';
@@ -33,7 +33,9 @@ export function DeliveriesTab({ po, canManage, canReceive, onReceive }: { po: Po
   const [move, setMove] = useState<DeliveryDto | null>(null);
   const [dispatch, setDispatch] = useState<DeliveryDto | null>(null);
   const [cancel, setCancel] = useState<DeliveryDto | null>(null);
+  const [direct, setDirect] = useState<DeliveryDto | null>(null);
   const reload = () => { qc.invalidateQueries({ queryKey: ['po-deliveries', po.id] }); qc.invalidateQueries({ queryKey: ['pending-receipts'] }); };
+  const reloadPo = () => { reload(); qc.invalidateQueries({ queryKey: ['po', po.id] }); };
   if (q.isLoading) return <PageLoader />;
   if (q.error) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const list = q.data ?? [];
@@ -54,6 +56,7 @@ export function DeliveriesTab({ po, canManage, canReceive, onReceive }: { po: Po
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{d.deliveryNo}</span><LabelBadge map={deliveryStatus} status={d.status} />
                   {d.isOverdue && <Badge tone="danger">Quá hẹn</Badge>}
+                  {d.directToSite && <Badge tone="info">Giao thẳng công trường</Badge>}
                   <span className="text-sm">{d.status === 'DELIVERED' ? <>Nhận ngày {fmtDate(d.actualDate)}</> : <>Giao {fmtDate(d.expectedDate)}</>}
                     {d.originalDate && d.originalDate !== d.expectedDate && <span className="text-ink-muted"> (hẹn ban đầu {fmtDate(d.originalDate)})</span>}</span>
                   {(d.carrier || d.vehicleNo) && <span className="text-sm text-ink-muted">· {[d.carrier, d.vehicleNo && `xe ${d.vehicleNo}`].filter(Boolean).join(', ')}</span>}
@@ -61,6 +64,7 @@ export function DeliveriesTab({ po, canManage, canReceive, onReceive }: { po: Po
                     {d.stockDocumentId && <Link to={`/stock-documents/${d.stockDocumentId}`} className="text-sm text-primary hover:underline">Phiếu {d.stockDocNo}</Link>}
                     {d.draftReceiptId && <Link to={`/stock-documents/${d.draftReceiptId}`} className="text-sm text-primary hover:underline">Phiếu nháp {d.draftReceiptNo}</Link>}
                     {open && canReceive && !d.draftReceiptId && <Button size="sm" icon={<PackageCheck className="h-4 w-4" />} onClick={() => onReceive(d.id)}>Nhập kho đợt này</Button>}
+                    {open && canReceive && !d.draftReceiptId && <Button size="sm" variant="secondary" icon={<HardHat className="h-4 w-4" />} onClick={() => setDirect(d)}>Xác nhận giao thẳng</Button>}
                     {open && canManage && <>
                       {d.status !== 'IN_TRANSIT' && <Button size="sm" variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setEdit(d)}>Sửa</Button>}
                       {d.status !== 'IN_TRANSIT' && <Button size="sm" variant="secondary" icon={<Truck className="h-4 w-4" />} onClick={() => setDispatch(d)}>Đã xuất hàng</Button>}
@@ -74,7 +78,8 @@ export function DeliveriesTab({ po, canManage, canReceive, onReceive }: { po: Po
                 {d.dispatchedAt && <p className="mt-1 text-xs text-ink-muted">Xuất hàng lúc {fmtDateTime(d.dispatchedAt)}{d.dispatchedByName ? ` – ${d.dispatchedByName}` : ''}</p>}
                 <ul className="mt-2 grid gap-1 text-sm sm:grid-cols-2">{d.lines.map(l => (
                   <li key={l.id} className="flex gap-2"><span className="font-mono text-xs text-ink-muted">#{l.poLineNo}</span><span className="min-w-0 flex-1 truncate">{l.materialCode} – {l.materialName}</span>
-                    <span className="whitespace-nowrap tabular-nums">{fmtNumber(l.plannedQuantity)} {l.uomCode}</span></li>))}</ul>
+                    <span className="whitespace-nowrap tabular-nums">{fmtNumber(l.directQuantity ?? l.plannedQuantity)} {l.uomCode}</span></li>))}</ul>
+                {d.directToSite && d.confirmedAt && <p className="mt-1 text-xs text-ink-muted">Công trường xác nhận lúc {fmtDateTime(d.confirmedAt)}{d.confirmedByName ? ` – ${d.confirmedByName}` : ''}</p>}
                 {d.note && <p className="mt-1 text-xs text-ink-muted">{d.note}</p>}
               </li>);
           })}</ul>)}
@@ -85,6 +90,9 @@ export function DeliveriesTab({ po, canManage, canReceive, onReceive }: { po: Po
       <ConfirmDialog open={!!cancel} onClose={() => setCancel(null)} title={`Hủy đợt giao ${cancel?.deliveryNo ?? ''}`} confirmLabel="Hủy đợt giao" tone="danger" requireReason
         message="Số lượng của đợt được trả về phần chưa xếp lịch. Thủ kho nhận được thông báo."
         onConfirm={async r => { await deliveryApi.cancel(cancel!.id, r ?? ''); toast.success('Đã hủy đợt giao.'); reload(); }} />
+      <ConfirmDialog open={!!direct} onClose={() => setDirect(null)} title={`Xác nhận giao thẳng công trường – ${direct?.deliveryNo ?? ''}`} confirmLabel="Xác nhận đã nhận tại công trường"
+        message="Hàng của đợt được dùng ngay tại công trường, không nhập kho: chi phí thực hiện được ghi theo đơn giá đơn hàng ngay khi xác nhận, và kho không nhận phiếu nhập cho số lượng này nữa."
+        onConfirm={async () => { await deliveryApi.confirmDirect(po.id, { deliveryId: direct!.id }); toast.success('Đã xác nhận hàng giao thẳng công trường.'); reloadPo(); }} />
     </div>
   );
 }

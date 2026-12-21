@@ -33,7 +33,7 @@ export function PoPositionCard({ pos, title = 'Tình hình thanh toán đơn hà
       <CardBody>
         <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Info label="Giá trị đơn (gồm VAT)"><span className="tabular-nums">{fmtMoney(pos.orderedTotal)}</span></Info>
-          <Info label="Đã nhận (chưa VAT)"><span className="tabular-nums">{fmtMoney(pos.receivedSubtotal)}</span>{!!pos.directSubtotal && <span className="block text-xs text-ink-muted">giao thẳng công trình {fmtMoney(pos.directSubtotal)}</span>}</Info>
+          <Info label="Đã nhận (chưa VAT)"><span className="tabular-nums">{fmtMoney(pos.receivedSubtotal)}</span>{!!pos.directSubtotal && <span className="block text-xs text-ink-muted">giao thẳng công trình {fmtMoney(pos.directSubtotal)}</span>}{!!pos.directConfirmedSubtotal && <span className="block text-xs text-ink-muted">giao thẳng đã xác nhận (đã ghi chi phí) {fmtMoney(pos.directConfirmedSubtotal)}</span>}</Info>
           <Info label="Giảm giá theo biên bản"><span className="tabular-nums">{fmtMoney(pos.discountValue)}</span></Info>
           <Info label="Đã xuất hóa đơn (chưa VAT)"><span className="tabular-nums">{fmtMoney(pos.invoicedSubtotal)}</span></Info>
           <Info label="Tạm ứng đã đề nghị"><span className="tabular-nums">{fmtMoney(pos.advanceRequested)}</span></Info>

@@ -67,7 +67,7 @@ public sealed record PoPaymentPosition(long PoId, string PoNo, string PoStatus, 
     string? ContractNo, decimal OrderedSubtotal, decimal OrderedTotal, decimal ReceivedSubtotal, decimal DiscountValue, decimal InvoicedSubtotal, decimal InvoicedTotal,
     decimal AdvanceRequested, decimal AdvancePaid, decimal AdvanceUnpaid, decimal AdvanceRecovered, decimal AdvanceRecoveryPending, decimal InvoicePaid,
     decimal InvoiceOpen, bool Settled, int OpenDiscrepancies, int LiveRequests, decimal AcceptedSubtotal = 0, decimal InvoiceScheduled = 0,
-    decimal DirectSubtotal = 0)
+    decimal DirectSubtotal = 0, decimal DirectConfirmedSubtotal = 0)
 {
     public decimal AdvanceOutstanding => AdvancePaid - AdvanceRecovered - AdvanceRecoveryPending;
     /// <summary>
@@ -82,10 +82,13 @@ public sealed record PoPaymentPosition(long PoId, string PoNo, string PoStatus, 
     /// <summary>Cash already paid (or offset) and planned on the order's invoice payables.</summary>
     public decimal InvoiceCashUsed => InvoicePaid + InvoiceScheduled;
     /// <summary>
-    /// Received goods, plus goods delivered straight to site (W2-03: quantities posted invoices matched beyond the receipts, <c>DirectSubtotal</c>),
+    /// Received goods, plus goods delivered straight to site – confirmed by the site (V118, BAD-021: <c>DirectConfirmedSubtotal</c>, already costed) and,
+    /// for orders without a confirmation, quantities posted invoices matched beyond the receipts (W2-03: <c>DirectSubtotal</c>, costed at settlement) –
     /// less resolved discounts: what the supplier may invoice in the end.
     /// </summary>
-    public decimal SettledSubtotal => ReceivedSubtotal + DirectSubtotal - DiscountValue;
+    public decimal SettledSubtotal => GoodsSubtotal - DiscountValue;
+    /// <summary>Goods delivered at the order price: received net of returns + drop-ship (confirmed or matched by invoices).</summary>
+    public decimal GoodsSubtotal => ReceivedSubtotal + DirectSubtotal + DirectConfirmedSubtotal;
     public IReadOnlyList<OpenInvoicePayable> OpenPayables { get; init; } = [];
     /// <summary>Why the order cannot be settled now (empty = settlement allowed).</summary>
     public IReadOnlyList<string> SettlementBlockers { get; init; } = [];
@@ -103,11 +106,24 @@ public sealed record SupplierRequestItemRow(long Id, long PayableId, decimal Amo
 public sealed record CleanRequestItem(long PayableId, decimal Amount, decimal Recovery);
 /// <summary>
 /// V104: a line of the order at settlement – order line (SourceLineId = line id) or adjustment line (−adjustment id): what it committed and the goods
-/// received net of returns at the order price (0 for an adjustment). W2-03 <c>DirectValue</c>: goods delivered straight to site (quantity matched by
-/// posted invoices beyond the receipts) at the order price.
+/// received net of returns at the order price (0 for an adjustment). W2-03 <c>DirectValue</c>: goods delivered straight to site WITHOUT a site
+/// confirmation (quantity matched by posted invoices beyond the receipts and the confirmed drop-ship) at the order price – costed at settlement.
+/// V118 <c>DirectConfirmedValue</c>: drop-ship confirmed by the site (already INCURRED, source PO_DELIVERY). <c>NetQuantity</c>: received net of returns;
+/// <c>StockQuantity</c>: the part of it estimated still in stock (on hand of the material in the warehouses that received the line, capped), both in
+/// the order's unit (BAD-022).
 /// </summary>
 public sealed record PoSettlementLine(long SourceLineId, int LineNo, long? CostCodeId, string? Description, decimal Committed, decimal ReceivedValue,
-    decimal DirectValue = 0);
+    decimal DirectValue = 0, decimal DirectConfirmedValue = 0, decimal NetQuantity = 0, decimal StockQuantity = 0, long? MaterialId = null)
+{
+    /// <summary>Goods of the line at the order price (variance is spread by it).</summary>
+    public decimal GoodsValue => ReceivedValue + DirectValue + DirectConfirmedValue;
+    /// <summary>
+    /// BAD-022: share of the line's goods still in stock = stock quantity / (net received + drop-ship quantity); drop-ship never is in stock.
+    /// All quantities are valued at the same order price, so the ratio of values is the ratio of quantities.
+    /// </summary>
+    public decimal StockRatio => GoodsValue <= 0 || NetQuantity <= 0 || ReceivedValue <= 0 ? 0
+        : Math.Min(1m, StockQuantity / NetQuantity * ReceivedValue / GoodsValue);
+}
 public sealed record SettlementSnapshot(decimal OrderedValue, decimal ReceivedValue, decimal DiscountValue, decimal InvoicedValue, decimal AdvancePaid, decimal PaidValue);
 public sealed record CleanSupplierRequest(string RequestType, long PoId, long ProjectId, long PartnerId, long? ContractId, DateOnly RequestDate, DateOnly? DueDate,
     string? Description, decimal Gross, decimal Recovery, SettlementSnapshot? Snapshot, IReadOnlyList<CleanRequestItem> Items);
@@ -313,21 +329,21 @@ public sealed class SupplierRequestRules(ISupplierPaymentRepository repo, ICurre
     }
 
     /// <summary>
-    /// W2-03 (rủi ro D1-05): the price variance of a settlement (invoices − goods received or delivered straight to site, at the order price) is posted
-    /// INCURRED as a whole, also for goods of the order still in stock. Their stock value stays at the order price: the stock is a weighted average per
-    /// warehouse / material / lot (D1-06), mixed with other receipts and transfers, and it feeds the general ledger – it cannot be revalued safely from
-    /// here. The user is warned instead, with an estimate of the goods still on hand.
+    /// BAD-022 (V118, replaces the W2-03 "posted whole" warning): the price variance of a settlement (invoices − goods delivered at the order price) is
+    /// split per order line: the share of its goods still in stock adjusts the stock value (REVALUATION document), the rest is project cost (INCURRED).
+    /// The user is told the split before approving (estimate as of now; the approval recomputes it).
     /// </summary>
     public async Task<IReadOnlyList<string>> SettlementWarningsAsync(PoPaymentPosition p)
     {
         if (p.Settled) return [];
-        var variance = p.InvoicedSubtotal - p.ReceivedSubtotal - p.DirectSubtotal;
+        var variance = p.InvoicedSubtotal - p.GoodsSubtotal;
         if (variance == 0) return [];
-        var onHand = await repo.StockOnHandValueAsync(p.PoId);
-        if (onHand <= 0) return [];
-        return [$"Chênh lệch giá {variance:N0} (hóa đơn so với giá đơn hàng của hàng đã nhận) sẽ ghi toàn bộ vào chi phí dự án khi quyết toán, trong khi hàng "
-                + $"của đơn ước còn tồn kho {onHand:N0} (theo giá đơn hàng). Giá trị tồn kho không được điều chỉnh: khi xuất phần hàng này, chi phí tính theo "
-                + "giá nhập kho – kiểm tra lại nếu hàng tồn được chuyển sang dự án khác hoặc trả lại nhà cung cấp."];
+        var split = SupplierSettlementMath.Split(await repo.SettlementLinesAsync(p.PoId), variance);
+        var stock = split.Values.Sum(x => x.Stock);
+        if (stock == 0) return [];
+        return [$"Chênh lệch giá {variance:N0} (hóa đơn so với giá đơn hàng): phần của hàng còn tồn kho {stock:N0} sẽ điều chỉnh giá trị tồn kho "
+                + $"(phiếu điều chỉnh giá trị tồn), phần của hàng đã xuất / giao thẳng {variance - stock:N0} ghi vào chi phí dự án khi quyết toán. "
+                + "Số liệu ước tính theo tồn hiện tại của vật tư ở các kho đã nhận hàng của đơn."];
     }
 
     private async Task<IReadOnlyList<string>> SettlementBlockersAsync(PoPaymentPosition p, IReadOnlyList<OpenInvoicePayable> open)
@@ -336,7 +352,7 @@ public sealed class SupplierRequestRules(ISupplierPaymentRepository repo, ICurre
         if (p.Settled) { b.Add("Đơn hàng đã quyết toán."); return b; }
         // W2-03: an order delivered entirely straight to site (invoices matched, never received into a warehouse) is settled from its approved state
         if (p.PoStatus is not (PoStatus.Received or PoStatus.PartiallyReceived)
-            && !(p.PoStatus is (PoStatus.Approved or PoStatus.Sent) && p.DirectSubtotal > 0)) b.Add("Đơn hàng chưa nhận hàng.");
+            && !(p.PoStatus is (PoStatus.Approved or PoStatus.Sent) && p.DirectSubtotal + p.DirectConfirmedSubtotal > 0)) b.Add("Đơn hàng chưa nhận hàng.");
         if (p.OpenDiscrepancies > 0) b.Add($"Còn {p.OpenDiscrepancies} biên bản sai lệch giao nhận chưa xử lý xong.");
         if (p.LiveRequests > 0) b.Add($"Còn {p.LiveRequests} đề nghị tạm ứng/thanh toán đang nháp hoặc chờ duyệt.");
         var shortfalls = await repo.UncoveredShortfallsAsync(p.PoId);
@@ -412,7 +428,7 @@ public sealed class SupplierRequestRules(ISupplierPaymentRepository repo, ICurre
                 var free = full.OpenPayables.Where(o => o.InRequestNo is null && o.Unscheduled > 0).ToList();
                 var recovery = Math.Max(full.AdvanceOutstanding, 0);
                 // W2-03: "received" of the settlement includes the goods delivered straight to site
-                var snap = new SettlementSnapshot(pos.OrderedSubtotal, pos.ReceivedSubtotal + pos.DirectSubtotal, pos.DiscountValue, pos.InvoicedSubtotal,
+                var snap = new SettlementSnapshot(pos.OrderedSubtotal, pos.GoodsSubtotal, pos.DiscountValue, pos.InvoicedSubtotal,
                     pos.AdvancePaid, pos.InvoicePaid);
                 return Clean(free.Sum(o => o.Unscheduled), recovery, Spread(free, recovery), snap);
             }
@@ -445,7 +461,7 @@ public sealed class SupplierRequestRules(ISupplierPaymentRepository repo, ICurre
 /// </summary>
 public sealed class SupplierPaymentHandler(ISupplierPaymentRepository repo, IFinanceRepository finance, SupplierRequestRules rules, IAuditService audit,
     ICurrentUser me, INumberingService numbering, IAuthorizationService authz, INotificationService notifications, IClock clock,
-    Purchasing.LedgerPoster ledger) : IWorkflowDocumentHandler
+    Purchasing.LedgerPoster ledger, Inventory.StockRevaluation revaluation) : IWorkflowDocumentHandler
 {
     public string DocumentType => DocumentTypes.SupplierPayment;
 
@@ -499,13 +515,15 @@ public sealed class SupplierPaymentHandler(ISupplierPaymentRepository repo, IFin
     /// <summary>
     /// M-02 / M-06 (V104): a settled order costs exactly its posted invoices (before VAT). Per order line, in the order's currency:
     /// <list type="bullet">
-    /// <item>W2-03 goods delivered straight to site = quantity matched by posted invoices beyond the receipts, at the order price: never went through a
-    /// warehouse, so no stock issue ever costs them – posted INCURRED here, once (the order is closed: no receipt can follow).</item>
-    /// <item>price variance = (invoiced − goods received − goods delivered straight to site, at order prices) spread over the lines by their goods value:
-    /// what the issues of these goods (valued at the order price) do not carry – discounts, invoice price differences, the order's adjustment lines.
-    /// Posted INCURRED on the line's CBS, as a whole (goods still in stock included – see <see cref="SupplierRequestRules.SettlementWarningsAsync"/>).</item>
-    /// <item>commitment adjustment = goods value + variance − committed: brings COMMITTED down (short delivery, returns, discounts) to the invoiced
-    /// value; adjustment lines are folded into the variance, so their own commitment is released.</item>
+    /// <item>V118 (BAD-021) drop-ship confirmed by the site: already INCURRED when confirmed (source PO_DELIVERY) – never posted again here.</item>
+    /// <item>W2-03 drop-ship WITHOUT a confirmation (orders from before V118: quantity matched by posted invoices beyond the receipts and the confirmed
+    /// drop-ship), at the order price: posted INCURRED here, once (the order is closed: no receipt can follow).</item>
+    /// <item>price variance V = (invoiced − goods at order prices) spread over the lines by their goods value (discounts, invoice price differences, the
+    /// order's adjustment lines). BAD-022: the line's share is split by quantity – stock share = V_line × stock qty / (net received + drop-ship qty),
+    /// where stock qty = min(net received, on hand of the material in the warehouses that received the line); it adjusts the stock value
+    /// (<see cref="Inventory.StockRevaluation"/>); the rest (goods issued or delivered straight to site) is INCURRED on the line's CBS.</item>
+    /// <item>commitment adjustment = goods value + V − committed: brings COMMITTED down (short delivery, returns, discounts) to the invoiced value;
+    /// adjustment lines are folded into the variance, so their own commitment is released.</item>
     /// </list>
     /// Source PO_SETTLEMENT / order / line: posted once (unique index of the ledger; a closed order cannot be settled again). The rows follow the order's
     /// WBS split when read (V110, fin.fn_ProjectCostAllocated).
@@ -513,38 +531,32 @@ public sealed class SupplierPaymentHandler(ISupplierPaymentRepository repo, IFin
     private async Task SettleLedgerAsync(SupplierRequestHeadRow head, decimal invoiced)
     {
         var lines = await repo.SettlementLinesAsync(head.PoId);
-        var goodsValue = lines.Sum(l => l.ReceivedValue + l.DirectValue);
-        var variance = invoiced - goodsValue;
-        var shares = new Dictionary<long, decimal>();
-        var goods = lines.Where(l => l.ReceivedValue + l.DirectValue > 0).ToList();
-        if (variance != 0 && goods.Count > 0)
-        {
-            var left = variance;
-            for (var n = 0; n < goods.Count; n++)
-            {
-                var share = n == goods.Count - 1 ? left
-                    : Math.Round(variance * (goods[n].ReceivedValue + goods[n].DirectValue) / goodsValue, 2, MidpointRounding.AwayFromZero);
-                shares[goods[n].SourceLineId] = share;
-                left -= share;
-            }
-        }
+        var variance = invoiced - lines.Sum(l => l.GoodsValue);
+        var split = SupplierSettlementMath.Split(lines, variance);
+        // BAD-022: the stock share goes to the stock value; what the stock cannot absorb stays project cost
+        var applied = await revaluation.ApplyAsync(head.CompanyId, head.PoId, lines.Where(l => split.TryGetValue(l.SourceLineId, out var x) && x.Stock != 0)
+            .Select(l => new Inventory.StockRevaluation.Item(l.SourceLineId, split[l.SourceLineId].Stock,
+                $"{head.PoNo} dòng {l.LineNo}: chênh lệch giá của hàng còn tồn ({head.RequestNo})")).ToList());
         var postings = new List<Purchasing.LedgerPosting>();
         foreach (var l in lines)
         {
-            var share = shares.GetValueOrDefault(l.SourceLineId);
-            var relief = l.ReceivedValue + l.DirectValue + share - l.Committed;
+            var (share, _) = split.GetValueOrDefault(l.SourceLineId);
+            var toStock = applied.GetValueOrDefault(l.SourceLineId);
+            var relief = l.GoodsValue + share - l.Committed;
             if (relief != 0)
                 postings.Add(new Purchasing.LedgerPosting(head.ProjectId, Ledger.Cost, Ledger.Committed, l.CostCodeId, head.PartnerId, relief, Ledger.SourcePoSettlement,
                     head.PoId, l.SourceLineId, $"{head.PoNo}: quyết toán – điều chỉnh cam kết dòng {l.LineNo} theo giá trị hóa đơn ({head.RequestNo})"));
-            var incurred = l.DirectValue + share;
+            var cost = share - toStock;
+            var incurred = l.DirectValue + cost;
             if (incurred != 0)
                 postings.Add(new Purchasing.LedgerPosting(head.ProjectId, Ledger.Cost, Ledger.Incurred, l.CostCodeId, head.PartnerId, incurred, Ledger.SourcePoSettlement,
-                    head.PoId, l.SourceLineId, l.DirectValue == 0
-                        ? $"{head.PoNo}: quyết toán – chênh lệch giá hóa đơn so với giá nhập kho dòng {l.LineNo} ({head.RequestNo})"
-                        : $"{head.PoNo}: quyết toán – hàng giao thẳng công trình dòng {l.LineNo} {l.DirectValue:N0}"
-                          + (share != 0 ? $", chênh lệch giá {share:N0}" : "") + $" ({head.RequestNo})"));
+                    head.PoId, l.SourceLineId, (l.DirectValue == 0
+                        ? $"{head.PoNo}: quyết toán – chênh lệch giá hóa đơn dòng {l.LineNo} của hàng đã xuất / giao thẳng {cost:N0}"
+                        : $"{head.PoNo}: quyết toán – hàng giao thẳng công trình chưa xác nhận dòng {l.LineNo} {l.DirectValue:N0}"
+                          + (cost != 0 ? $", chênh lệch giá {cost:N0}" : ""))
+                        + (toStock != 0 ? $" (phần của hàng còn tồn {toStock:N0} điều chỉnh giá trị tồn kho)" : "") + $" ({head.RequestNo})"));
         }
-        if (variance != 0 && goods.Count == 0)
+        if (variance != 0 && lines.All(l => l.GoodsValue <= 0))
         {
             // nothing left in stock from the order (everything returned) but invoices remain: the whole amount is the order's cost
             postings.Add(new Purchasing.LedgerPosting(head.ProjectId, Ledger.Cost, Ledger.Committed, null, head.PartnerId, variance, Ledger.SourcePoSettlement,
@@ -630,5 +642,29 @@ public sealed class SupplierAdvanceGuard(ISupplierPaymentRepository repo, ICurre
         throw new BusinessRuleException(ErrorCode,
             $"Đơn mua {pos.PoNo} còn tạm ứng đã chi chưa thu hồi {unrecovered:N0} nhưng phần còn phải trả chưa lên kế hoạch chỉ còn {unplanned:N0}: " +
             $"lệnh chi cho {p.PayableNo} sẽ làm tổng tiền chi vượt giá trị hàng nhận. Đóng kế hoạch để giải phóng khoản chi, sau đó {how}");
+    }
+}
+
+/// <summary>
+/// Settlement arithmetic shared by the approval (postings) and the warning shown before it. The variance is spread over the lines with goods by their goods
+/// value (2 decimals, the last line takes the remainder – as since V104); BAD-022: each line's share is split, by quantity, into the part of its goods
+/// still in stock (<see cref="PoSettlementLine.StockRatio"/>) and the rest.
+/// </summary>
+public static class SupplierSettlementMath
+{
+    public static Dictionary<long, (decimal Share, decimal Stock)> Split(IReadOnlyList<PoSettlementLine> lines, decimal variance)
+    {
+        var result = new Dictionary<long, (decimal, decimal)>();
+        var goods = lines.Where(l => l.GoodsValue > 0).ToList();
+        if (variance == 0 || goods.Count == 0) return result;
+        var goodsValue = goods.Sum(l => l.GoodsValue);
+        var left = variance;
+        for (var n = 0; n < goods.Count; n++)
+        {
+            var share = n == goods.Count - 1 ? left : Math.Round(variance * goods[n].GoodsValue / goodsValue, 2, MidpointRounding.AwayFromZero);
+            left -= share;
+            result[goods[n].SourceLineId] = (share, Math.Round(share * goods[n].StockRatio, 2, MidpointRounding.AwayFromZero));
+        }
+        return result;
     }
 }

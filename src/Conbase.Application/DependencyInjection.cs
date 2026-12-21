@@ -122,6 +122,7 @@ public static class DependencyInjection
         services.AddScoped<IWorkflowDocumentHandler, Contracts.ContractClaimHandler>();
         services.AddScoped<Subcontracts.WorkPackageService>();
         services.AddScoped<Inventory.InventoryService>();
+        services.AddScoped<Inventory.StockRevaluation>();
         services.AddScoped<Inventory.StockCountApprovalService>();
         services.AddScoped<IWorkflowDocumentHandler, Inventory.StockCountHandler>();
         services.AddScoped<Construction.ConstructionService>();

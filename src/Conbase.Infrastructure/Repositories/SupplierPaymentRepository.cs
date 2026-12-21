@@ -107,7 +107,8 @@ public sealed class SupplierPaymentRepository(IDbSession db) : RepositoryBase(db
                    CAST({PoMoneySql.AcceptedSubtotal} AS decimal(19,4)) AS AcceptedSubtotal,
                    ISNULL((SELECT SUM(x.ScheduledAmount) FROM fin.Payable x JOIN fin.ApInvoice i ON i.Id = x.ApInvoiceId
                            WHERE i.PoId = po.Id AND x.IsDeleted = 0 AND x.Status <> N'CANCELLED'), 0) AS InvoiceScheduled,
-                   CAST({PoMoneySql.DirectSubtotal} AS decimal(19,4)) AS DirectSubtotal
+                   CAST({PoMoneySql.DirectSubtotal} AS decimal(19,4)) AS DirectSubtotal,
+                   CAST({PoMoneySql.DirectConfirmedSubtotal} AS decimal(19,4)) AS DirectConfirmedSubtotal
             FROM pur.PurchaseOrder po {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} JOIN core.Partner pt ON pt.Id = po.SupplierPartnerId
             LEFT JOIN ctr.Contract ct ON ct.Id = po.ContractId
             WHERE po.TenantId = @tenantId AND po.Id = @poId AND po.IsDeleted = 0
@@ -140,9 +141,10 @@ public sealed class SupplierPaymentRepository(IDbSession db) : RepositoryBase(db
         (await QueryAsync<string>($"""
             SELECT m.MaterialName FROM pur.PurchaseOrderLine l JOIN mat.Material m ON m.Id = l.MaterialId
             CROSS APPLY ({MatchedQty}) mq
+            CROSS APPLY (SELECT l.ReceivedQuantity - l.ReturnedQuantity + {PoMoneySql.DirectQty("l")} AS Qty) d
             WHERE l.PoId = @poId
-              -- W2-03: quantities delivered straight to site (matched by posted invoices beyond the receipts) count as delivered
-              AND l.Quantity - CASE WHEN mq.Qty > l.ReceivedQuantity - l.ReturnedQuantity THEN mq.Qty ELSE l.ReceivedQuantity - l.ReturnedQuantity END
+              -- W2-03: quantities delivered straight to site (matched by posted invoices beyond the receipts; V118: confirmed by the site) count as delivered
+              AND l.Quantity - CASE WHEN mq.Qty > d.Qty THEN mq.Qty ELSE d.Qty END
                   > ISNULL((SELECT SUM(dl.IssueQuantity) FROM inv.ReceiptDiscrepancyLine dl JOIN inv.ReceiptDiscrepancy d ON d.Id = dl.DiscrepancyId
                             WHERE dl.PoLineId = l.Id AND d.IsDeleted = 0 AND d.Status = N'RESOLVED' AND dl.Resolution = N'RETURN'), 0)
             ORDER BY l.[LineNo]
@@ -217,28 +219,43 @@ public sealed class SupplierPaymentRepository(IDbSession db) : RepositoryBase(db
     public Task LinkAdvancePayableAsync(long payableId, long requestId) =>
         ExecAsync("UPDATE fin.Payable SET SupplierPaymentRequestId = @requestId WHERE Id = @payableId", new { payableId, requestId });
 
+    /// <summary>
+    /// V118: on hand of the material of an order line (alias <c>l</c>) in the warehouses that received the line, in the order's unit – the estimate of
+    /// the line's goods still in stock (BAD-022, W2-03).
+    /// </summary>
+    private const string OnHandQty = """
+        SELECT ISNULL(SUM(b.Quantity), 0) / ISNULL(NULLIF(l.BaseFactor, 0), 1) AS Qty FROM inv.StockBalance b
+        WHERE b.MaterialId = l.MaterialId AND b.Quantity > 0
+          AND b.WarehouseId IN (SELECT sd.WarehouseId FROM inv.StockDocumentLine sdl JOIN inv.StockDocument sd ON sd.Id = sdl.DocumentId
+                                WHERE sdl.PoLineId = l.Id AND sd.DocType = N'RECEIPT' AND sd.Status = N'POSTED' AND sd.IsDeleted = 0)
+        """;
+
     public async Task<IReadOnlyList<PoSettlementLine>> SettlementLinesAsync(long poId) =>
         (await QueryAsync<PoSettlementLine>($"""
             SELECT l.Id AS SourceLineId, l.[LineNo], l.CostCodeId, l.Description, l.Amount AS Committed,
                    CAST((l.ReceivedQuantity - l.ReturnedQuantity) * l.UnitPrice AS decimal(19,4)) AS ReceivedValue,
-                   CAST(CASE WHEN mq.Qty > l.ReceivedQuantity - l.ReturnedQuantity THEN mq.Qty - (l.ReceivedQuantity - l.ReturnedQuantity) ELSE 0 END
-                        * l.UnitPrice AS decimal(19,4)) AS DirectValue
-            FROM pur.PurchaseOrderLine l CROSS APPLY ({MatchedQty}) mq WHERE l.PoId = @poId
+                   CAST(CASE WHEN mq.Qty > l.ReceivedQuantity - l.ReturnedQuantity + d.Qty THEN mq.Qty - (l.ReceivedQuantity - l.ReturnedQuantity + d.Qty) ELSE 0 END
+                        * l.UnitPrice AS decimal(19,4)) AS DirectValue,
+                   CAST(d.Qty * l.UnitPrice AS decimal(19,4)) AS DirectConfirmedValue,
+                   l.ReceivedQuantity - l.ReturnedQuantity AS NetQuantity,
+                   CAST(CASE WHEN st.Qty < l.ReceivedQuantity - l.ReturnedQuantity THEN st.Qty ELSE l.ReceivedQuantity - l.ReturnedQuantity END AS decimal(19,6))
+                       AS StockQuantity,
+                   l.MaterialId
+            FROM pur.PurchaseOrderLine l CROSS APPLY ({MatchedQty}) mq CROSS APPLY (SELECT {PoMoneySql.DirectQty("l")} AS Qty) d
+            CROSS APPLY ({OnHandQty}) st
+            WHERE l.PoId = @poId
             UNION ALL
-            SELECT -a.Id, 100000 + a.[LineNo], NULL, a.Description, a.Amount, CAST(0 AS decimal(19,4)), CAST(0 AS decimal(19,4))
+            SELECT -a.Id, 100000 + a.[LineNo], NULL, a.Description, a.Amount, CAST(0 AS decimal(19,4)), CAST(0 AS decimal(19,4)), CAST(0 AS decimal(19,4)),
+                   CAST(0 AS decimal(19,6)), CAST(0 AS decimal(19,6)), CAST(NULL AS bigint)
             FROM pur.PurchaseOrderAdjustment a WHERE a.PoId = @poId AND a.Amount <> 0
             ORDER BY 2
             """, new { poId })).ToList();
 
     public Task<decimal> StockOnHandValueAsync(long poId) =>
-        ScalarAsync<decimal>("""
+        ScalarAsync<decimal>($"""
             SELECT ISNULL(SUM(CASE WHEN st.Qty < l.ReceivedQuantity - l.ReturnedQuantity THEN st.Qty ELSE l.ReceivedQuantity - l.ReturnedQuantity END
                               * l.UnitPrice), 0)
-            FROM pur.PurchaseOrderLine l
-            CROSS APPLY (SELECT ISNULL(SUM(b.Quantity), 0) / ISNULL(NULLIF(l.BaseFactor, 0), 1) AS Qty FROM inv.StockBalance b
-                         WHERE b.MaterialId = l.MaterialId AND b.Quantity > 0
-                           AND b.WarehouseId IN (SELECT sd.WarehouseId FROM inv.StockDocumentLine sdl JOIN inv.StockDocument sd ON sd.Id = sdl.DocumentId
-                                                 WHERE sdl.PoLineId = l.Id AND sd.DocType = N'RECEIPT' AND sd.Status = N'POSTED' AND sd.IsDeleted = 0)) st
+            FROM pur.PurchaseOrderLine l CROSS APPLY ({OnHandQty}) st
             WHERE l.PoId = @poId AND l.ReceivedQuantity - l.ReturnedQuantity > 0
             """, new { poId });
 

@@ -6,7 +6,8 @@ namespace Conbase.Application.Purchasing;
 
 /// <summary>
 /// Result of matching an order with its goods receipts and supplier invoices (values before VAT, 1 đồng tolerance – the same rule as supplier settlement).
-/// What the supplier may invoice = goods received net of returns − discounts agreed in resolved receipt discrepancies.
+/// What the supplier may invoice = goods received net of returns + goods delivered straight to site confirmed by the site (V118, AQ-04-01)
+/// − discounts agreed in resolved receipt discrepancies.
 /// </summary>
 public static class PoMatchStatus
 {
@@ -29,22 +30,28 @@ public sealed class PoMatchQuery : ListQuery
 
 public sealed record PoMatchListItem(long PoId, string PoNo, string PoStatus, DateOnly OrderDate, long ProjectId, string ProjectCode, string ProjectName,
     long PartnerId, string PartnerName, string CurrencyCode, decimal OrderedSubtotal, decimal ReceivedSubtotal, decimal DiscountValue, decimal InvoicedSubtotal,
-    decimal SettledSubtotal, decimal Difference, string MatchStatus, DateOnly? LastReceiptDate, DateOnly? LastInvoiceDate, int OpenDiscrepancies);
+    decimal SettledSubtotal, decimal Difference, string MatchStatus, DateOnly? LastReceiptDate, DateOnly? LastInvoiceDate, int OpenDiscrepancies,
+    decimal DirectSubtotal = 0);
 
 /// <summary>Counts and values of the whole filtered set (not just the page). Values are absolute differences before VAT.</summary>
 public sealed record PoMatchSummary(int Total, int OverInvoiced, decimal OverInvoicedValue, int Uninvoiced, decimal UninvoicedValue, int WaitingGoods, int Matched);
 
 public sealed record PoMatchPage(PoMatchSummary Summary, PagedResult<PoMatchListItem> Page);
 
-/// <summary>InvoicedQuantity / InvoicedAmount: what posted invoices matched to this line (invoice lines matched by the user, quantity in the order's unit).</summary>
+/// <summary>
+/// InvoicedQuantity / InvoicedAmount: what posted invoices matched to this line (invoice lines matched by the user, quantity in the order's unit).
+/// DirectQuantity (V118, AQ-04-01): delivered straight to site and confirmed by the site – delivered like a receipt.
+/// </summary>
 public sealed record PoMatchLine(long Id, int LineNo, string MaterialCode, string MaterialName, string UomCode, decimal Quantity, decimal ReceivedQuantity,
-    decimal ReturnedQuantity, decimal UnitPrice, decimal OrderedAmount, decimal InvoicedQuantity, decimal InvoicedAmount)
+    decimal ReturnedQuantity, decimal UnitPrice, decimal OrderedAmount, decimal InvoicedQuantity, decimal InvoicedAmount, decimal DirectQuantity = 0)
 {
     public decimal NetQuantity => ReceivedQuantity - ReturnedQuantity;
-    public decimal ReceivedAmount => Math.Round(NetQuantity * UnitPrice, 4);
-    public decimal RemainingQuantity => Math.Max(0, Quantity - NetQuantity);
-    /// <summary>Billed (by matched invoice lines) beyond what was received net of returns.</summary>
-    public decimal OverInvoicedQuantity => Math.Max(0, InvoicedQuantity - NetQuantity);
+    /// <summary>Delivered: received net of returns + confirmed drop-ship.</summary>
+    public decimal DeliveredQuantity => NetQuantity + DirectQuantity;
+    public decimal ReceivedAmount => Math.Round(DeliveredQuantity * UnitPrice, 4);
+    public decimal RemainingQuantity => Math.Max(0, Quantity - DeliveredQuantity);
+    /// <summary>Billed (by matched invoice lines) beyond what was delivered (received net of returns + confirmed drop-ship).</summary>
+    public decimal OverInvoicedQuantity => Math.Max(0, InvoicedQuantity - DeliveredQuantity);
 }
 
 /// <summary>Goods receipt or return to supplier of the order; Value is signed (returns negative) at order prices.</summary>

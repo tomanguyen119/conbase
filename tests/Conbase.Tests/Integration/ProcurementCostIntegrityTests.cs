@@ -161,13 +161,15 @@ public class ProcurementCostIntegrityTests(ConbaseFactory f)
         Assert.Equal(-800_000m, await LedgerAsync(project.Id, "COMMITTED", "PO_SETTLEMENT", po.Id));
         var summary = await Procurement.SummaryAsync(admin, project.Id);
         Assert.Equal((9_200_000m, 9_200_000m, true), (summary.PoCommittedLedger, summary.PoCommittedDocuments, summary.PoReconciled));
-        // M-06: the bricks sit in stock at 9,500,000 (order price); the 300,000 discount reaches the project cost as a negative variance on the line
-        Assert.Equal(-300_000m, await LedgerAsync(project.Id, "INCURRED", "PO_SETTLEMENT", po.Id));
+        // M-06 + BAD-022 (W2b-B): the 9,500 bricks are all still in stock, so the 300,000 discount lowers their stock value (9,200,000) instead of the
+        // project cost; it reaches the project when they are issued
+        Assert.Equal(0m, await LedgerAsync(project.Id, "INCURRED", "PO_SETTLEMENT", po.Id));
+        Assert.Equal(9_200_000m, (await Ops.BalanceAsync(admin, site.Id, brick.Id))!.TotalValue);
         await using (var cn = new SqlConnection(f.ConnectionString))
         {
             var rows = (await cn.QueryAsync<(string Stage, long SourceLineId, decimal Amount)>(
                 "SELECT Stage, SourceLineId, Amount FROM fin.ProjectLedger WHERE SourceType = N'PO_SETTLEMENT' AND SourceId = @id ORDER BY Stage", new { id = po.Id })).ToList();
-            Assert.Equal(new[] { ("COMMITTED", line.Id, -800_000m), ("INCURRED", line.Id, -300_000m) }, rows.ToArray()); // one row per stage and line
+            Assert.Equal(new[] { ("COMMITTED", line.Id, -800_000m) }, rows.ToArray()); // one row per stage and line
         }
         // D1-04 × D1-05: the settlement rows join the order line's material pool, so the cost forecast is exactly what is finally owed (9,200,000),
         // not lowered a second time by the settlement's commitment relief nor left with the written-off 500 bricks still open
@@ -180,6 +182,7 @@ public class ProcurementCostIntegrityTests(ConbaseFactory f)
         });
         control = await admin.OkAsync(admin.GetAsync<CostControl>($"/api/projects/{project.Id}/cost-control"));
         Assert.Equal(9_200_000m, control.EstimateAtCompletion);
+        Assert.Equal(9_200_000m, await LedgerAsync(project.Id, "INCURRED")); // the issue carries the discounted stock value
         // a settled order cannot be settled again (the adjustment is posted once)
         Assert.Equal("PO_SETTLED", (await admin.PostAsync<SupplierRequestDetail>("/api/supplier-payment-requests", new { requestType = "SETTLEMENT", poId = po.Id })).Error!.Code);
     }

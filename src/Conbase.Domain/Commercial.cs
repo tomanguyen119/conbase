@@ -224,4 +224,7 @@ public static class Ledger
     /// <summary>V104: settlement of a purchase order (source = the order, source line = order line / −adjustment / 0): COMMITTED brought down to the
     /// invoiced value, and INCURRED price variance between the invoices and the goods received at order prices.</summary>
     public const string SourcePoSettlement = "PO_SETTLEMENT";
+    /// <summary>V118 (BAD-021): goods of a purchase order delivered straight to site, INCURRED when the site confirms them (source = the delivery
+    /// pur.Delivery, source line = the order line), at the order price. The settlement of the order no longer costs them again.</summary>
+    public const string SourcePoDelivery = "PO_DELIVERY";
 }
