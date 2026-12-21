@@ -29,8 +29,15 @@ public sealed class BoqSheetRepository(IDbSession db) : RepositoryBase(db), IBoq
     public async Task<(int Total, IReadOnlyList<BoqSheetRow> Rows)> RowsAsync(long boqId, int offset, int limit)
     {
         var total = await ScalarAsync<int>("SELECT COUNT(*) FROM est.BoqItem WHERE BoqId = @boqId", new { boqId });
+        // D4-02: the page's ids are cut on the narrow index (BoqId, SortOrder, ItemNo, Id – V121) into a table variable first, then only those lines are read
+        // with their lookups and counts (one query over the whole BOQ sorted every line again for every page: ~1 s per page at 100 000 lines; a CTE join
+        // let the optimizer re-run the page cut per line and time out)
         var rows = await QueryAsync<BoqSheetRow>($"""
-            {RowSelect} WHERE i.BoqId = @boqId ORDER BY i.SortOrder, i.ItemNo, i.Id OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY
+            DECLARE @page TABLE (Seq int IDENTITY(1,1) PRIMARY KEY, Id bigint NOT NULL);
+            INSERT @page (Id)
+            SELECT p.Id FROM est.BoqItem p WITH (INDEX (IX_est_BoqItem_Sheet)) WHERE p.BoqId = @boqId
+            ORDER BY p.SortOrder, p.ItemNo, p.Id OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY;
+            {RowSelect} JOIN @page pg ON pg.Id = i.Id WHERE i.BoqId = @boqId ORDER BY pg.Seq;
             """, new { boqId, offset, limit });
         return (total, rows.ToList());
     }
@@ -108,6 +115,41 @@ public sealed class BoqSheetRepository(IDbSession db) : RepositoryBase(db), IBoq
             WHERE Id = @itemId AND BoqId = @boqId
             """, new { boqId, itemId, i.ParentItemId, i.ItemNo, i.ItemType, i.Description, i.Specification, i.UomId, i.Quantity, i.UnitPrice, i.MaterialId, i.CostCodeId,
                 i.SortOrder, i.WbsItemId, workCode, note, userId });
+
+    internal const string ItemPayloadColumns =
+        "K int '$.K', Id bigint '$.Id', ParentItemId bigint '$.ParentItemId', ItemNo nvarchar(50) '$.ItemNo', ItemType nvarchar(30) '$.ItemType', "
+        + "Description nvarchar(1000) '$.Description', Specification nvarchar(2000) '$.Specification', UomId bigint '$.UomId', Quantity decimal(19,6) '$.Quantity', "
+        + "UnitPrice decimal(19,4) '$.UnitPrice', MaterialId bigint '$.MaterialId', CostCodeId bigint '$.CostCodeId', SortOrder int '$.SortOrder', "
+        + "WbsItemId bigint '$.WbsItemId', WorkCode nvarchar(50) '$.WorkCode', Note nvarchar(1000) '$.Note'";
+
+    /// <summary>Inserts the lines of the payload (<see cref="BoqItemWrite"/> as JSON) in the order of K and outputs (Id, ItemNo).</summary>
+    internal static string InsertItemsSql => $"""
+        INSERT est.BoqItem(TenantId, BoqId, ParentItemId, ItemNo, ItemType, Description, Specification, UomId, Quantity, UnitPrice, MaterialId, CostCodeId, SortOrder,
+            WbsItemId, WorkCode, Note, CreatedBy)
+        OUTPUT inserted.Id, inserted.ItemNo
+        SELECT @tenantId, @boqId, j.ParentItemId, j.ItemNo, j.ItemType, j.Description, j.Specification, j.UomId, j.Quantity, j.UnitPrice, j.MaterialId, j.CostCodeId,
+            j.SortOrder, j.WbsItemId, j.WorkCode, j.Note, @userId
+        FROM {SqlCompat.OpenJson("@payload", ItemPayloadColumns)} j
+        ORDER BY j.K
+        """;
+
+    /// <summary>D4-02: the new lines of a batch in one statement (a 5 000-line batch was 5 000 round trips); ids are given in the order of K.</summary>
+    public async Task<IReadOnlyDictionary<string, long>> InsertItemsAsync(long tenantId, long boqId, IReadOnlyList<BoqItemWrite> rows, long userId)
+    {
+        if (rows.Count == 0) return new Dictionary<string, long>();
+        var inserted = await QueryAsync<(long Id, string ItemNo)>(InsertItemsSql, new { tenantId, boqId, userId, payload = SqlCompat.ToJson(rows) });
+        return inserted.ToDictionary(x => x.ItemNo, x => x.Id, StringComparer.Ordinal);
+    }
+
+    /// <summary>D4-02: the changed lines of a batch in one statement.</summary>
+    public Task UpdateItemsAsync(long boqId, IReadOnlyList<BoqItemWrite> rows, long userId) =>
+        rows.Count == 0 ? Task.CompletedTask : ExecAsync($"""
+            UPDATE i SET ParentItemId = j.ParentItemId, ItemNo = j.ItemNo, ItemType = j.ItemType, Description = j.Description, Specification = j.Specification,
+                UomId = j.UomId, Quantity = j.Quantity, UnitPrice = j.UnitPrice, MaterialId = j.MaterialId, CostCodeId = j.CostCodeId, SortOrder = j.SortOrder,
+                WbsItemId = j.WbsItemId, WorkCode = j.WorkCode, Note = j.Note, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+            FROM est.BoqItem i JOIN {SqlCompat.OpenJson("@payload", ItemPayloadColumns)} j ON j.Id = i.Id
+            WHERE i.BoqId = @boqId
+            """, new { boqId, userId, payload = SqlCompat.ToJson(rows) });
 
     private const string TakeoffSelect = """
         SELECT Id, SortOrder, Description, Formula, D1, D2, D3, [Count], Result, IsDeduction, Floor, Zone, SubZone, ComponentType, DrawingRef, Note

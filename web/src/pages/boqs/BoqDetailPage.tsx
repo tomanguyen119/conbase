@@ -22,10 +22,12 @@ import { boqItemType, boqStatus, boqType, estimateStatus, estimateType } from '.
 import { estimateErrorMessage, newerApprovedVersion } from '../../modules/estimates/estimateVersions';
 
 interface Row { item: BoqItemDto; depth: number; total: number }
+/** D4-02: this plain table renders at most this many lines (an estimate can have 100 000); the estimate sheet is virtualised and shows them all. */
+const DETAIL_ROWS = 2_000;
 /** Depth-first order by sortOrder; section totals are the sum of their descendants (sections themselves carry no amount). */
 function flatten(items: BoqItemDto[]): Row[] {
   const kids = new Map<number | null, BoqItemDto[]>();
-  for (const i of items) { const k = i.parentItemId ?? null; kids.set(k, [...(kids.get(k) ?? []), i]); }
+  for (const i of items) { const k = i.parentItemId ?? null; const l = kids.get(k); if (l) l.push(i); else kids.set(k, [i]); }
   for (const l of kids.values()) l.sort((a, b) => a.sortOrder - b.sortOrder || a.itemNo.localeCompare(b.itemNo, 'vi', { numeric: true }));
   const out: Row[] = [];
   const walk = (parent: number | null, depth: number): number => {
@@ -177,7 +179,7 @@ export default function BoqDetailPage() {
               <thead className="bg-slate-50 text-xs uppercase text-ink-muted"><tr>
                 <th className="px-3 py-2">Số hiệu</th><th className="px-3 py-2">Diễn giải</th><th className="px-3 py-2">ĐVT</th><th className="px-3 py-2 text-right">Khối lượng</th>
                 <th className="px-3 py-2 text-right">Đơn giá</th><th className="px-3 py-2 text-right">Thành tiền</th><th className="px-3 py-2">Mã CP</th>{showWbs && <th className="px-3 py-2">WBS</th>}{editable && <th className="px-3 py-2"><span className="sr-only">Thao tác</span></th>}</tr></thead>
-              <tbody className="divide-y divide-line">{rows.map(({ item: i, depth, total }) => {
+              <tbody className="divide-y divide-line">{rows.slice(0, DETAIL_ROWS).map(({ item: i, depth, total }) => {
                 const sec = i.itemType === 'SECTION';
                 return (
                   <tr key={i.id} className={cx(sec && 'bg-slate-50 font-semibold')}>
@@ -196,7 +198,9 @@ export default function BoqDetailPage() {
                       <IconButton label={`Xóa ${i.itemNo}`} onClick={() => setRemove(i)}><Trash2 className="h-4 w-4" /></IconButton></td>}
                   </tr>);
               })}</tbody>
-              <tfoot><tr className="border-t-2 border-line font-semibold"><td colSpan={5} className="px-3 py-2 text-right">Tổng chi phí trực tiếp</td><td className="px-3 py-2 text-right tabular-nums">{fmtNumber(b.totalAmount)}</td><td colSpan={(editable ? 2 : 1) + (showWbs ? 1 : 0)} /></tr></tfoot>
+              <tfoot>{rows.length > DETAIL_ROWS && <tr><td colSpan={9} className="px-3 py-2 text-sm text-ink-muted">
+                Đang hiện {fmtNumber(DETAIL_ROWS)}/{fmtNumber(rows.length)} dòng – xem và sửa toàn bộ ở <Link className="text-primary underline" to={`/boqs/${b.id}/sheet`}>Bảng dự toán</Link>.</td></tr>}
+                <tr className="border-t-2 border-line font-semibold"><td colSpan={5} className="px-3 py-2 text-right">Tổng chi phí trực tiếp</td><td className="px-3 py-2 text-right tabular-nums">{fmtNumber(b.totalAmount)}</td><td colSpan={(editable ? 2 : 1) + (showWbs ? 1 : 0)} /></tr></tfoot>
             </table></div>
           )}
         </Card>

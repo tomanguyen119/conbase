@@ -79,6 +79,15 @@ public sealed record BoqCompareItem(long Id, long? SourceItemId, string ItemNo, 
     decimal Quantity, decimal UnitPrice, decimal Amount, int SortOrder, long? ParentItemId = null, string PriceSource = "MANUAL", string? NormCode = null,
     decimal? MaterialCost = null, decimal? LaborCost = null, decimal? EquipmentCost = null, int TakeoffCount = 0, string? TakeoffSig = null);
 
+/// <summary>A validated line written by a batch (D4-02: one statement per batch instead of one per line). <c>K</c>: position in the batch.</summary>
+public sealed record BoqItemWrite(int K, long? Id, long? ParentItemId, string ItemNo, string ItemType, string Description, string? Specification, long? UomId,
+    decimal Quantity, decimal UnitPrice, long? MaterialId, long? CostCodeId, int SortOrder, long? WbsItemId, string? WorkCode, string? Note)
+{
+    public static BoqItemWrite From(int k, long? id, BoqItemInput i, string? workCode, string? note) =>
+        new(k, id, i.ParentItemId, i.ItemNo, i.ItemType, i.Description, i.Specification, i.UomId, i.Quantity, i.UnitPrice, i.MaterialId, i.CostCodeId, i.SortOrder,
+            i.WbsItemId, workCode, note);
+}
+
 public interface IBoqSheetRepository
 {
     Task<BoqSheetHead?> HeadAsync(long boqId);
@@ -92,6 +101,10 @@ public interface IBoqSheetRepository
     Task TemporaryItemNosAsync(long boqId, IReadOnlyCollection<long> ids);
     Task<long> InsertItemAsync(long tenantId, long boqId, BoqItemInput input, string? workCode, string? note, long userId);
     Task UpdateItemAsync(long boqId, long itemId, BoqItemInput input, string? workCode, string? note, long userId);
+    /// <summary>Inserts the lines in one statement, in the order of <see cref="BoqItemWrite.K"/>; returns item number → new id.</summary>
+    Task<IReadOnlyDictionary<string, long>> InsertItemsAsync(long tenantId, long boqId, IReadOnlyList<BoqItemWrite> rows, long userId);
+    /// <summary>Updates the lines (by <see cref="BoqItemWrite.Id"/>) in one statement.</summary>
+    Task UpdateItemsAsync(long boqId, IReadOnlyList<BoqItemWrite> rows, long userId);
     Task<IReadOnlyList<TakeoffLineDto>> TakeoffAsync(long itemId);
     Task<IReadOnlyList<(long BoqItemId, TakeoffLineDto Line)>> AllTakeoffAsync(long boqId);
     Task ReplaceTakeoffAsync(long tenantId, long itemId, IReadOnlyList<(TakeoffLineInput Line, decimal Result)> lines, long userId);
@@ -109,12 +122,14 @@ public sealed class BoqSheetService(EstimateService estimates, IEstimateReposito
     IAuditService audit, IAuthorizationService authz)
 {
     public const int MaxBatch = 5000;
+    /// <summary>Most lines of one read. A larger estimate is read in pages (offset / limit) – <c>Total</c> tells the client how many there are.</summary>
+    public const int MaxPage = 50_000;
 
-    public async Task<BoqSheet> SheetAsync(long boqId, int offset = 0, int limit = 50_000)
+    public async Task<BoqSheet> SheetAsync(long boqId, int offset = 0, int limit = MaxPage)
     {
         var access = await estimates.ViewableAsync(boqId);
         if (offset < 0) throw ValidationException.For("offset", "Vị trí không hợp lệ.");
-        if (limit is < 1 or > 50_000) throw ValidationException.For("limit", "Mỗi lần đọc từ 1 đến 50.000 dòng.");
+        if (limit is < 1 or > MaxPage) throw ValidationException.For("limit", "Mỗi lần đọc từ 1 đến 50.000 dòng.");
         var h = (await repo.HeadAsync(access.Id))!;
         var (total, rows) = await repo.RowsAsync(access.Id, offset, limit);
         var editable = h.Status == BoqStatus.Draft && !h.IsLocked;
@@ -245,29 +260,35 @@ public sealed class BoqSheetService(EstimateService estimates, IEstimateReposito
             if (renamed.Count > 0) await repo.TemporaryItemNosAsync(head.Id, renamed);
             var realIds = new Dictionary<long, long>();
             long? Real(long? id) => id is { } v && v < 0 ? realIds[v] : id;
-            // parents before children: new sections are inserted in the order given, and a child that comes before its new parent is inserted after it
+            // parents before children: new lines whose parent is new wait for the level that inserts the parent (usually two levels: sections, lines).
+            // D4-02: each level is one INSERT and one UPDATE statement (5 000 lines were 5 000 round trips inside the transaction).
             var pending = finalCleaned;
             while (pending.Count > 0)
             {
                 var deferred = new List<(BoqSheetRowInput Raw, BoqItemInput Clean, long Id, string? WorkCode, string? Note)>();
+                var inserts = new List<(BoqItemWrite Write, long TempId, string Key)>();
+                var updates = new List<BoqItemWrite>();
                 foreach (var x in pending)
                 {
                     if (x.Clean.ParentItemId is { } p && p < 0 && !realIds.ContainsKey(p)) { deferred.Add(x); continue; }
                     var clean = x.Clean with { ParentItemId = Real(x.Clean.ParentItemId) };
                     if (x.Raw.Id is { } id)
                     {
-                        await repo.UpdateItemAsync(head.Id, id, clean, x.WorkCode, x.Note, me.UserId);
+                        updates.Add(BoqItemWrite.From(updates.Count, id, clean, x.WorkCode, x.Note));
                         changedIds.Add(id);
                     }
-                    else
-                    {
-                        var newId = await repo.InsertItemAsync(me.TenantId, head.Id, clean, x.WorkCode, x.Note, me.UserId);
-                        realIds[x.Id] = newId;
-                        keys[x.Raw.Key!.Trim()] = newId;
-                        changedIds.Add(newId);
-                    }
+                    else inserts.Add((BoqItemWrite.From(inserts.Count, null, clean, x.WorkCode, x.Note), x.Id, x.Raw.Key!.Trim()));
                 }
                 if (deferred.Count == pending.Count) throw ValidationException.For("upserts", "Quan hệ cha – con của các dòng mới không hợp lệ.");
+                await repo.UpdateItemsAsync(head.Id, updates, me.UserId);
+                var newIds = await repo.InsertItemsAsync(me.TenantId, head.Id, inserts.Select(x => x.Write).ToList(), me.UserId);
+                foreach (var (write, tempId, key) in inserts)
+                {
+                    var newId = newIds[write.ItemNo];
+                    realIds[tempId] = newId;
+                    keys[key] = newId;
+                    changedIds.Add(newId);
+                }
                 pending = deferred;
             }
             await boqs.RecalculateAsync(head.Id);
@@ -503,6 +524,19 @@ public sealed class BoqSheetService(EstimateService estimates, IEstimateReposito
     public async Task<(BoqSheet Sheet, IReadOnlyList<(long BoqItemId, TakeoffLineDto Line)> Takeoff)> ExportDataAsync(long boqId, bool withTakeoff)
     {
         var sheet = await SheetAsync(boqId);
+        // D4-02: an unpaged read stops at MaxPage lines; the export holds every line (a 100 000-line estimate lost half of them)
+        if (sheet.Rows.Count < sheet.Total)
+        {
+            var rows = new List<BoqSheetRow>(sheet.Total);
+            rows.AddRange(sheet.Rows);
+            while (rows.Count < sheet.Total)
+            {
+                var (_, page) = await repo.RowsAsync(sheet.BoqId, rows.Count, MaxPage);
+                if (page.Count == 0) break;
+                rows.AddRange(page);
+            }
+            sheet = sheet with { Rows = rows };
+        }
         await audit.WriteAsync("EXPORT", "est.Boq", sheet.BoqId, null, new { rows = sheet.Rows.Count, withTakeoff, sheet.ContentRevision });
         return (sheet, withTakeoff ? await repo.AllTakeoffAsync(sheet.BoqId) : []);
     }

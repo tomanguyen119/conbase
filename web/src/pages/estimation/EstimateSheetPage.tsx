@@ -46,7 +46,7 @@ export default function EstimateSheetPage() {
   const id = Number(useParams().id);
   const qc = useQueryClient();
   const canManage = useCan(P.est.boqManage);
-  const q = useQuery({ queryKey: ['boq-sheet', id], queryFn: () => boqSheetApi.sheet(id), gcTime: 0, refetchOnWindowFocus: false });
+  const q = useQuery({ queryKey: ['boq-sheet', id], queryFn: () => boqSheetApi.sheetAll(id), gcTime: 0, refetchOnWindowFocus: false });
   const cat = useQuery({ queryKey: ['material-catalog'], queryFn: materialApi.catalog, staleTime: 300_000 });
   const uoms = useMemo(() => cat.data?.uoms ?? [], [cat.data]);
 
