@@ -35,26 +35,29 @@ public sealed class EstimateSnapshotRepository(IDbSession db) : RepositoryBase(d
 
     public async Task InsertAsync(long tenantId, long estimateId, IReadOnlyList<SnapshotLine> lines, IReadOnlyList<SnapshotResource> resources, long userId)
     {
-        // in chunks: a 20 000-line BOQ stays well inside one statement's limits
-        foreach (var chunk in lines.Chunk(2000))
-            await ExecAsync($"""
-                INSERT est.EstimateLine (TenantId, EstimateId, BoqItemId, CostElement, MaterialId, CostCodeId, Description, UomId, NormQuantity, Quantity, UnitCost,
-                    ItemNo, UomText, SortOrder, SectionItemId, SectionNo, SectionName, PriceSource, CreatedBy)
-                SELECT @tenantId, @estimateId, j.BoqItemId, j.CostElement, j.MaterialId, j.CostCodeId, j.Description, j.UomId, j.NormQuantity, j.Quantity, j.UnitCost,
-                    j.ItemNo, j.UomText, j.SortOrder, j.SectionItemId, j.SectionNo, j.SectionName, j.PriceSource, @userId
-                FROM {SqlCompat.OpenJson("@payload", LineColumns)} j
-                """, new { tenantId, estimateId, userId, payload = SqlCompat.ToJson(chunk) });
-        foreach (var chunk in resources.Chunk(2000))
-            await ExecAsync($"""
-                INSERT est.EstimateResource (TenantId, EstimateId, BoqItemId, ItemNo, ItemDescription, SectionItemId, SectionNo, SectionName, ResourceId, ComponentType,
-                    ResourceType, ResourceCode, ResourceName, UomText, UomId, MaterialId, ItemQuantity, Consumption, Quantity, UnitPrice, Amount, Coefficient,
-                    PriceMode, PriceSetCode, FuelResourceId, FuelCode, FuelName, FuelUomText, FuelPerShift, SortOrder, WastagePct, WastageQuantity)
-                SELECT @tenantId, @estimateId, j.BoqItemId, j.ItemNo, j.ItemDescription, j.SectionItemId, j.SectionNo, j.SectionName, j.ResourceId, j.ComponentType,
-                    j.ResourceType, j.ResourceCode, j.ResourceName, j.UomText, j.UomId, j.MaterialId, j.ItemQuantity, j.Consumption, j.Quantity, j.UnitPrice,
-                    j.Amount, j.Coefficient, j.PriceMode, j.PriceSetCode, j.FuelResourceId, j.FuelCode, j.FuelName, j.FuelUomText, j.FuelPerShift, j.SortOrder,
-                    j.WastagePct, j.WastageQuantity
-                FROM {SqlCompat.OpenJson("@payload", ResourceColumns)} j
-                """, new { tenantId, estimateId, payload = SqlCompat.ToJson(chunk) });
+        // D4-02: staged with SqlBulkCopy into temp tables of the same column types, then one INSERT … SELECT each (was 2 000-row JSON / XML chunks:
+        // ~70 s for 100 000 lines × 3 resources on SQL Server 2014); values are converted as SQL Server converted the JSON / XML text (BulkStage)
+        await BulkStage.CopyAsync(Db, "#snapLine", LineColumns, lines);
+        await ExecAsync("""
+            INSERT est.EstimateLine (TenantId, EstimateId, BoqItemId, CostElement, MaterialId, CostCodeId, Description, UomId, NormQuantity, Quantity, UnitCost,
+                ItemNo, UomText, SortOrder, SectionItemId, SectionNo, SectionName, PriceSource, CreatedBy)
+            SELECT @tenantId, @estimateId, j.BoqItemId, j.CostElement, j.MaterialId, j.CostCodeId, j.Description, j.UomId, j.NormQuantity, j.Quantity, j.UnitCost,
+                j.ItemNo, j.UomText, j.SortOrder, j.SectionItemId, j.SectionNo, j.SectionName, j.PriceSource, @userId
+            FROM #snapLine j;
+            DROP TABLE #snapLine;
+            """, new { tenantId, estimateId, userId });
+        await BulkStage.CopyAsync(Db, "#snapRes", ResourceColumns, resources);
+        await ExecAsync("""
+            INSERT est.EstimateResource (TenantId, EstimateId, BoqItemId, ItemNo, ItemDescription, SectionItemId, SectionNo, SectionName, ResourceId, ComponentType,
+                ResourceType, ResourceCode, ResourceName, UomText, UomId, MaterialId, ItemQuantity, Consumption, Quantity, UnitPrice, Amount, Coefficient,
+                PriceMode, PriceSetCode, FuelResourceId, FuelCode, FuelName, FuelUomText, FuelPerShift, SortOrder, WastagePct, WastageQuantity)
+            SELECT @tenantId, @estimateId, j.BoqItemId, j.ItemNo, j.ItemDescription, j.SectionItemId, j.SectionNo, j.SectionName, j.ResourceId, j.ComponentType,
+                j.ResourceType, j.ResourceCode, j.ResourceName, j.UomText, j.UomId, j.MaterialId, j.ItemQuantity, j.Consumption, j.Quantity, j.UnitPrice,
+                j.Amount, j.Coefficient, j.PriceMode, j.PriceSetCode, j.FuelResourceId, j.FuelCode, j.FuelName, j.FuelUomText, j.FuelPerShift, j.SortOrder,
+                j.WastagePct, j.WastageQuantity
+            FROM #snapRes j;
+            DROP TABLE #snapRes;
+            """, new { tenantId, estimateId });
     }
 
     /// <summary>One definition of the snapshot fingerprint, used when the estimate is made and before every export.</summary>

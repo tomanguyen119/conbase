@@ -1,4 +1,4 @@
-import type { BoqSheetRow, BoqSheetRowInput } from '../../types/estimation';
+import type { BoqSheet, BoqSheetRow, BoqSheetRowInput } from '../../types/estimation';
 
 /**
  * The estimate sheet in the browser (docs/19 §5.1) – pure functions, no React, so every editing rule is unit-tested.
@@ -80,10 +80,36 @@ let seq = 0;
 export const newKey = () => `n${Date.now().toString(36)}${(++seq).toString(36)}`;
 const keyOf = (id: number) => `i${id}`;
 
+/** Pushes into the list of a map key (no array copy per item: grouping 100 000 lines stays linear). */
+function push<K, V>(m: Map<K, V[]>, k: K, v: V) { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]); }
+
+/** Lines read per request when the sheet is loaded (the server returns at most 50 000 per read). */
+export const SHEET_PAGE = 20_000;
+
+/**
+ * D4-02: loads every line of the sheet in pages (an estimate can have 100 000 lines; one read returns at most 50 000). The pages must come from the
+ * same content revision – if the sheet changed in between (someone saved), the load starts again so the screen never mixes two states.
+ */
+export async function loadSheetPages(fetchPage: (offset: number, limit: number) => Promise<BoqSheet>, pageSize = SHEET_PAGE, maxRestarts = 3): Promise<BoqSheet> {
+  for (let attempt = 0; ; attempt++) {
+    const first = await fetchPage(0, pageSize);
+    const rows = first.rows.slice();
+    let changed = false;
+    while (rows.length < first.total) {
+      const page = await fetchPage(rows.length, pageSize);
+      if (page.contentRevision !== first.contentRevision || page.total !== first.total) { changed = true; break; }
+      if (page.rows.length === 0) break;
+      for (const r of page.rows) rows.push(r);
+    }
+    if (!changed) return { ...first, offset: 0, rows };
+    if (attempt >= maxRestarts) throw new Error('Bảng dự toán đang được người khác lưu liên tục – thử tải lại sau ít phút.');
+  }
+}
+
 export function fromServer(rows: BoqSheetRow[]): SheetRow[] {
   const kids = new Map<number | null, BoqSheetRow[]>();
   const ids = new Set(rows.map(r => r.id));
-  for (const r of rows) { const p = r.parentItemId != null && ids.has(r.parentItemId) ? r.parentItemId : null; kids.set(p, [...(kids.get(p) ?? []), r]); }
+  for (const r of rows) push(kids, r.parentItemId != null && ids.has(r.parentItemId) ? r.parentItemId : null, r);
   for (const l of kids.values()) l.sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
   const out: SheetRow[] = [];
   const walk = (p: number | null) => {
@@ -126,17 +152,16 @@ export function rowTotals(rows: SheetRow[]): number[] {
 export interface Uom { id: number; uomCode: string }
 export type CellResult = { rows: SheetRow[]; error?: string };
 
-/** Writes text into a cell; numbers are normalized, the unit is matched to the catalogue (case-insensitive). */
-export function setCell(rows: SheetRow[], i: number, col: ColKey, text: string, uoms: Uom[]): CellResult {
-  const r = rows[i];
-  if (!r || !cellEditable(r, col)) return { rows };
+/** The line with text written into a cell (or the error); null when the cell cannot be written. */
+function cellPatch(r: SheetRow | undefined, col: ColKey, text: string, uoms: Uom[]): { row: SheetRow } | { error: string } | null {
+  if (!r || !cellEditable(r, col)) return null;
   let patch: Partial<SheetRow>;
   switch (col) {
     case 'quantity': case 'unitPrice': {
       const v = parseSheetNumber(text);
-      if (v === null) return { rows, error: `“${text}” không phải là số.` };
-      if (v.startsWith('-')) return { rows, error: col === 'quantity' ? 'Khối lượng không được âm.' : 'Đơn giá không được âm.' };
-      if (decimals(v) > (col === 'quantity' ? 6 : 4)) return { rows, error: col === 'quantity' ? 'Khối lượng tối đa 6 chữ số thập phân.' : 'Đơn giá tối đa 4 chữ số thập phân.' };
+      if (v === null) return { error: `“${text}” không phải là số.` };
+      if (v.startsWith('-')) return { error: col === 'quantity' ? 'Khối lượng không được âm.' : 'Đơn giá không được âm.' };
+      if (decimals(v) > (col === 'quantity' ? 6 : 4)) return { error: col === 'quantity' ? 'Khối lượng tối đa 6 chữ số thập phân.' : 'Đơn giá tối đa 4 chữ số thập phân.' };
       patch = { [col]: v === '' ? '0' : v };
       break;
     }
@@ -144,15 +169,23 @@ export function setCell(rows: SheetRow[], i: number, col: ColKey, text: string, 
       const t = text.trim();
       if (t === '') { patch = { uomCode: '', uomId: null }; break; }
       const u = uoms.find(x => x.uomCode.toLowerCase() === t.toLowerCase());
-      if (!u) return { rows, error: `Không có đơn vị tính “${t}” trong danh mục.` };
+      if (!u) return { error: `Không có đơn vị tính “${t}” trong danh mục.` };
       patch = { uomCode: u.uomCode, uomId: u.id };
       break;
     }
     case 'workCode': patch = { workCode: text.trim().toUpperCase() }; break;
     default: patch = { [col]: col === 'description' ? text.replace(/\s+/g, ' ').trim() : text.trim() };
   }
+  return { row: { ...r, ...patch } };
+}
+
+/** Writes text into a cell; numbers are normalized, the unit is matched to the catalogue (case-insensitive). */
+export function setCell(rows: SheetRow[], i: number, col: ColKey, text: string, uoms: Uom[]): CellResult {
+  const p = cellPatch(rows[i], col, text, uoms);
+  if (!p) return { rows };
+  if ('error' in p) return { rows, error: p.error };
   const next = rows.slice();
-  next[i] = { ...r, ...patch };
+  next[i] = p.row;
   return { rows: next };
 }
 
@@ -236,21 +269,22 @@ export function setType(rows: SheetRow[], i: number, itemType: string): CellResu
   return { rows: next };
 }
 
-/** Ctrl+D: copies the first cell of the range down to the other rows (only editable cells change). */
+/** Ctrl+D: copies the first cell of the range down to the other rows (only editable cells change). One copy of the sheet, not one per cell. */
 export function fillDown(rows: SheetRow[], r1: number, r2: number, cols: ColKey[], uoms: Uom[]): CellResult {
-  let next = rows;
+  let next: SheetRow[] | null = null;
   for (const c of cols) {
     const src = rows[r1];
     if (!src || c === 'amount') continue;
     const text = cellText(src, c);
     for (let i = r1 + 1; i <= r2; i++) {
-      if (!cellEditable(next[i], c)) continue;
-      const res = setCell(next, i, c, text, uoms);
-      if (res.error) return { rows, error: res.error };
-      next = res.rows;
+      const p = cellPatch((next ?? rows)[i], c, text, uoms);
+      if (!p) continue;
+      if ('error' in p) return { rows, error: p.error };
+      next ??= rows.slice();
+      next[i] = p.row;
     }
   }
-  return { rows: next };
+  return { rows: next ?? rows };
 }
 
 /** Raw text of a cell (numbers with '.', no grouping) – what is copied and what the editor starts from. */
@@ -295,18 +329,22 @@ export function toTsv(rows: SheetRow[], r1: number, r2: number, c1: number, c2: 
 export function pasteTsv(rows: SheetRow[], r: number, c: number, text: string, uoms: Uom[]): { rows: SheetRow[]; errors: string[]; lastRow: number } {
   const data = parseTsv(text);
   let next = rows;
+  let owned = false;
   const errors: string[] = [];
   for (let k = 0; k < data.length; k++) {
     let i = r + k;
     if (i >= next.length) {
       const res = insertRow(next, next.length - 1, 'WORK');
-      next = res.rows; i = res.index;
+      next = res.rows; i = res.index; owned = true;
     }
     data[k].forEach((v, m) => {
       const col = COLS[c + m];
-      if (!col || col.readOnly || !cellEditable(next[i], col.key)) return;
-      const res = setCell(next, i, col.key, v, uoms);
-      if (res.error) errors.push(`Dòng ${i + 1}, ${col.header}: ${res.error}`); else next = res.rows;
+      if (!col || col.readOnly) return;
+      const p = cellPatch(next[i], col.key, v, uoms);
+      if (!p) return;
+      if ('error' in p) { errors.push(`Dòng ${i + 1}, ${col.header}: ${p.error}`); return; }
+      if (!owned) { next = next.slice(); owned = true; } // one copy for the whole paste, not one per cell
+      next[i] = p.row;
     });
   }
   return { rows: next, errors, lastRow: Math.min(next.length - 1, r + data.length - 1) };
@@ -331,13 +369,14 @@ export function validate(rows: SheetRow[]): Map<string, Partial<Record<ColKey, s
   const errs = new Map<string, Partial<Record<ColKey, string>>>();
   const add = (k: string, c: ColKey, m: string) => errs.set(k, { ...errs.get(k), [c]: m });
   const seen = new Map<string, string>();
+  const sections = new Set(rows.filter(isSection).map(r => r.key)); // a lookup, not a scan per line (quadratic at 100 000 lines)
   for (const r of rows) {
     const no = r.itemNo.trim();
     if (!no) add(r.key, 'itemNo', 'Nhập số thứ tự (STT).');
     else if (seen.has(no.toLowerCase())) add(r.key, 'itemNo', `STT ${no} bị trùng.`);
     else seen.set(no.toLowerCase(), r.key);
     if (!r.description.trim()) add(r.key, 'description', 'Nhập nội dung công việc.');
-    if (r.parentKey && !rows.some(x => x.key === r.parentKey && isSection(x))) add(r.key, 'itemNo', 'Dòng cha phải là hạng mục.');
+    if (r.parentKey && !sections.has(r.parentKey)) add(r.key, 'itemNo', 'Dòng cha phải là hạng mục.');
   }
   return errs;
 }
@@ -350,7 +389,7 @@ export const MAX_SORT_ORDER = 1_000_000;
  */
 export function assignSortOrders(rows: SheetRow[]): SheetRow[] {
   const groups = new Map<string | null, number[]>();
-  rows.forEach((r, i) => groups.set(r.parentKey, [...(groups.get(r.parentKey) ?? []), i]));
+  rows.forEach((r, i) => push(groups, r.parentKey, i));
   const so = rows.map(r => r.sortOrder);
   for (const idxs of groups.values()) {
     let prev = -1;

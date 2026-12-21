@@ -209,6 +209,26 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
             """, new { tenantId, boqId, i.ParentItemId, i.ItemNo, i.ItemType, i.Description, i.Specification, i.UomId, i.Quantity, i.UnitPrice, i.MaterialId, i.CostCodeId,
                 i.SortOrder, i.WbsItemId, userId });
 
+    public async Task<IReadOnlyDictionary<string, long>> InsertItemsAsync(long tenantId, long boqId, IReadOnlyList<BoqItemWrite> rows, long userId)
+    {
+        var result = new Dictionary<string, long>(StringComparer.Ordinal);
+        // chunks keep the identity order (each chunk in the order of K, chunks one after the other)
+        foreach (var chunk in rows.Chunk(5000))
+            foreach (var (id, itemNo) in await QueryAsync<(long Id, string ItemNo)>(BoqSheetRepository.InsertItemsSql,
+                         new { tenantId, boqId, userId, payload = SqlCompat.ToJson(chunk) }))
+                result[itemNo] = id;
+        return result;
+    }
+
+    public async Task SetParentsAsync(long boqId, IReadOnlyList<(long ItemId, long ParentItemId)> links)
+    {
+        foreach (var chunk in links.Chunk(10_000))
+            await ExecAsync($"""
+                UPDATE i SET ParentItemId = j.P FROM est.BoqItem i JOIN {SqlCompat.OpenJson("@payload", "I bigint '$.I', P bigint '$.P'")} j ON j.I = i.Id
+                WHERE i.BoqId = @boqId
+                """, new { boqId, payload = SqlCompat.ToJson(chunk.Select(l => new { I = l.ItemId, P = l.ParentItemId })) });
+    }
+
     public Task UpdateItemAsync(long itemId, BoqItemInput i, long userId) =>
         ExecAsync("""
             UPDATE est.BoqItem SET ParentItemId = @ParentItemId, ItemNo = @ItemNo, ItemType = @ItemType, Description = @Description, Specification = @Specification,

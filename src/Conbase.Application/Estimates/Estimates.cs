@@ -111,6 +111,10 @@ public interface IEstimateRepository
     Task<bool> ItemNoExistsAsync(long boqId, string itemNo, long? excludeId);
     Task<long> InsertItemAsync(long tenantId, long boqId, BoqItemInput input, long userId);
     Task UpdateItemAsync(long itemId, BoqItemInput input, long userId);
+    /// <summary>D4-02: many lines in few statements, ids in the order of <see cref="BoqItemWrite.K"/>; returns item number → id.</summary>
+    Task<IReadOnlyDictionary<string, long>> InsertItemsAsync(long tenantId, long boqId, IReadOnlyList<BoqItemWrite> rows, long userId);
+    /// <summary>Sets the parent of many lines of the BOQ at once.</summary>
+    Task SetParentsAsync(long boqId, IReadOnlyList<(long ItemId, long ParentItemId)> links);
     Task<bool> ItemHasChildrenOrUsageAsync(long itemId);
     Task DeleteItemAsync(long itemId);
     Task<MaterialUom?> MaterialAsync(long tenantId, long materialId);
@@ -228,33 +232,43 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
         var sections = 0;
         // Lookups are read once (R5): item numbers, units, cost codes, the materials and WBS items the rows refer to. New rows are added to them as they go.
         var lookups = await LookupsAsync(head, rows);
+        // D4-02: validated first (no query), then written in one INSERT (file order = id order, as one by one before) and one parent UPDATE –
+        // 5 000 rows were 5 000 round trips inside the transaction
+        var writes = new List<BoqItemWrite>(rows.Count);
+        var parentOf = new List<(int Row, long ParentTemp)>();
+        long? parent = null;
+        long temp = -1;
+        var order = 0;
+        var index = 0;
+        foreach (var r in rows)
+        {
+            index++;
+            var itemNo = (r.ItemNo ?? "").Trim();
+            if (itemNo.Length > 0 && lookups.ItemNos.ContainsKey(itemNo))
+            {
+                var n = 2;
+                while (lookups.ItemNos.ContainsKey($"{itemNo}-{n}")) n++;
+                itemNo = $"{itemNo}-{n}";
+            }
+            BoqItemInput clean;
+            // H-07: values from a file are rounded to the allowed precision (the preview has already shown the rounding as a warning)
+            var qty = RoundImported(r.Quantity, QuantityDecimals).Value;
+            var price = RoundImported(r.UnitPrice, UnitPriceDecimals).Value;
+            try { clean = ValidateItem(head, r with { Quantity = qty, UnitPrice = price, ItemNo = itemNo, ParentItemId = r.ItemType == "SECTION" ? null : parent, SortOrder = ++order }, null, lookups); }
+            catch (ValidationException ex) { throw RowError(index, ex); }
+            var id = temp--;
+            lookups.ItemNos[clean.ItemNo] = id;
+            lookups.ItemTypes[id] = clean.ItemType;
+            lookups.Parents[id] = clean.ParentItemId;
+            if (clean.ParentItemId is { } p) parentOf.Add((writes.Count, p));
+            writes.Add(BoqItemWrite.From(writes.Count, null, clean with { ParentItemId = null }, null, null));
+            if (clean.ItemType == "SECTION") { parent = id; sections++; }
+        }
         await db.InTransactionAsync(async () =>
         {
-            long? parent = null;
-            var order = 0;
-            var index = 0;
-            foreach (var r in rows)
-            {
-                index++;
-                var itemNo = (r.ItemNo ?? "").Trim();
-                if (itemNo.Length > 0 && lookups.ItemNos.ContainsKey(itemNo))
-                {
-                    var n = 2;
-                    while (lookups.ItemNos.ContainsKey($"{itemNo}-{n}")) n++;
-                    itemNo = $"{itemNo}-{n}";
-                }
-                BoqItemInput clean;
-                // H-07: values from a file are rounded to the allowed precision (the preview has already shown the rounding as a warning)
-                var qty = RoundImported(r.Quantity, QuantityDecimals).Value;
-                var price = RoundImported(r.UnitPrice, UnitPriceDecimals).Value;
-                try { clean = ValidateItem(head, r with { Quantity = qty, UnitPrice = price, ItemNo = itemNo, ParentItemId = r.ItemType == "SECTION" ? null : parent, SortOrder = ++order }, null, lookups); }
-                catch (ValidationException ex) { throw RowError(index, ex); }
-                var id = await repo.InsertItemAsync(me.TenantId, boqId, clean, me.UserId);
-                lookups.ItemNos[clean.ItemNo] = id;
-                lookups.ItemTypes[id] = clean.ItemType;
-                lookups.Parents[id] = clean.ParentItemId;
-                if (clean.ItemType == "SECTION") { parent = id; sections++; }
-            }
+            var ids = await repo.InsertItemsAsync(me.TenantId, boqId, writes, me.UserId);
+            long Real(long tempId) => ids[writes[(int)(-tempId - 1)].ItemNo];
+            await repo.SetParentsAsync(boqId, parentOf.Select(x => (ids[writes[x.Row].ItemNo], Real(x.ParentTemp))).ToList());
             await repo.RecalculateAsync(boqId);
             await audit.WriteAsync("IMPORT_ITEMS", "est.Boq", boqId, null, new { rows = rows.Count, sections, source });
         });

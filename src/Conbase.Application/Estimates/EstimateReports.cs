@@ -252,13 +252,18 @@ public sealed class EstimateReportService(IEstimateSnapshotRepository repo, Esti
                 Row: new EstimateDetailRow(g.Key, f.ItemNo ?? "", f.Description, f.UomText, qty, Part(e => e == "MATERIAL"), Part(e => e == "LABOR"),
                     Part(e => e == "EQUIPMENT"), Part(e => e is not ("MATERIAL" or "LABOR" or "EQUIPMENT")), g.Sum(Unit), amount, f.PriceSource ?? "MANUAL"));
         }).OrderBy(r => r.Sort).ToList();
+        // D4-02: rows are collected per run of the same section (copying the row list for every line was quadratic – minutes at 100 000 lines)
         var result = new List<EstimateDetailSection>();
+        List<EstimateDetailRow>? run = null;
         foreach (var r in rows)
         {
-            if (result.Count == 0 || result[^1].SectionItemId != r.SectionItemId)
-                result.Add(new EstimateDetailSection(r.SectionItemId, r.SectionNo, r.SectionName, [], 0));
-            var s = result[^1];
-            result[^1] = s with { Rows = [.. s.Rows, r.Row], Amount = s.Amount + r.Row.Amount };
+            if (run is null || result[^1].SectionItemId != r.SectionItemId)
+            {
+                run = [];
+                result.Add(new EstimateDetailSection(r.SectionItemId, r.SectionNo, r.SectionName, run, 0));
+            }
+            result[^1] = result[^1] with { Amount = result[^1].Amount + r.Row.Amount };
+            run.Add(r.Row);
         }
         return result;
     }

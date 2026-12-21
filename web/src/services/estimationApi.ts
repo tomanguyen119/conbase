@@ -1,4 +1,5 @@
 import { http } from './http';
+import { loadSheetPages } from '../modules/estimation/sheetModel';
 import type { ListParams, PagedResult } from '../types/api';
 import type { NormDto } from '../types/estLibrary';
 import type {
@@ -27,6 +28,8 @@ export const estimateFileApi = {
 /** The estimate sheet of one BOQ version: paged lines, batch save with the content revision, takeoff, comparison, Excel. */
 export const boqSheetApi = {
   sheet: (boqId: number, offset = 0, limit = 50_000) => http.get<BoqSheet>(`/api/boqs/${boqId}/sheet`, { offset, limit }),
+  /** Every line, read in pages of the same content revision (D4-02: up to 100 000 lines – see loadSheetPages). */
+  sheetAll: (boqId: number) => loadSheetPages((offset, limit) => http.get<BoqSheet>(`/api/boqs/${boqId}/sheet`, { offset, limit })),
   saveBatch: (boqId: number, i: BoqBatchInput) => http.post<BoqBatchResult>(`/api/boqs/${boqId}/items/batch`, i),
   takeoff: (boqId: number, itemId: number) => http.get<TakeoffDto>(`/api/boqs/${boqId}/items/${itemId}/takeoff`),
   saveTakeoff: (boqId: number, itemId: number, baseRevision: number, lines: TakeoffLineInput[]) =>

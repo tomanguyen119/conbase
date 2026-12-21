@@ -115,11 +115,31 @@ public sealed class AnalysisRepository(IDbSession db) : RepositoryBase(db), IAna
     private const string PricePayloadColumns =
         "Id bigint '$.Id', UnitPrice decimal(19,4) '$.UnitPrice', PriceSetId bigint '$.PriceSetId', PriceSetCode nvarchar(50) '$.PriceSetCode'";
 
-    public Task UpdateComponentPricesAsync(IReadOnlyList<ComponentPriceWrite> rows, long userId) =>
-        ExecAsync($"""
-            UPDATE r SET UnitPrice = j.UnitPrice, PriceSetId = j.PriceSetId, PriceSetCode = j.PriceSetCode, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
-            FROM est.BoqItemResource r
-            JOIN {SqlCompat.OpenJson("@payload", PricePayloadColumns)} j ON j.Id = r.Id
-            WHERE r.PriceMode = N'PRICESET'
-            """, new { userId, payload = SqlCompat.ToJson(rows) });
+    /// <summary>D4-02: chunks of <see cref="WriteChunk"/> rows – 300 000 components of a 100 000-line estimate stay well inside one statement's time and memory.</summary>
+    public async Task UpdateComponentPricesAsync(IReadOnlyList<ComponentPriceWrite> rows, long userId)
+    {
+        foreach (var chunk in rows.Chunk(WriteChunk))
+            await ExecAsync($"""
+                UPDATE r SET UnitPrice = j.UnitPrice, PriceSetId = j.PriceSetId, PriceSetCode = j.PriceSetCode, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+                FROM est.BoqItemResource r
+                JOIN {SqlCompat.OpenJson("@payload", PricePayloadColumns)} j ON j.Id = r.Id
+                WHERE r.PriceMode = N'PRICESET'
+                """, new { userId, payload = SqlCompat.ToJson(chunk) });
+    }
+
+    private const int WriteChunk = 10_000;
+
+    private const string CostPayloadColumns =
+        "Id bigint '$.Id', MaterialCost decimal(19,4) '$.MaterialCost', LaborCost decimal(19,4) '$.LaborCost', EquipmentCost decimal(19,4) '$.EquipmentCost', "
+        + "UnitPrice decimal(19,4) '$.UnitPrice'";
+
+    public async Task UpdateItemCostsAsync(IReadOnlyList<ItemCostWrite> rows, long userId)
+    {
+        foreach (var chunk in rows.Chunk(WriteChunk))
+            await ExecAsync($"""
+                UPDATE i SET PriceSource = N'ANALYSIS', MaterialCost = j.MaterialCost, LaborCost = j.LaborCost, EquipmentCost = j.EquipmentCost, UnitPrice = j.UnitPrice,
+                    UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
+                FROM est.BoqItem i JOIN {SqlCompat.OpenJson("@payload", CostPayloadColumns)} j ON j.Id = i.Id
+                """, new { userId, payload = SqlCompat.ToJson(chunk) });
+    }
 }

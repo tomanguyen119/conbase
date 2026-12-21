@@ -81,6 +81,8 @@ public sealed record AnalysedComponentRow(long Id, long BoqItemId, long Resource
     string PriceMode, long? PriceSetId, decimal? WastagePct);
 
 public sealed record ComponentPriceWrite(long Id, decimal UnitPrice, long PriceSetId, string PriceSetCode);
+/// <summary>New element costs and unit price of an analysed line (repricing).</summary>
+public sealed record ItemCostWrite(long Id, decimal MaterialCost, decimal LaborCost, decimal EquipmentCost, decimal UnitPrice);
 
 public interface IAnalysisRepository
 {
@@ -102,6 +104,8 @@ public interface IAnalysisRepository
     Task<IReadOnlyList<AnalysisItemRow>> AnalysedItemsAsync(long boqId);
     Task<IReadOnlyList<AnalysedComponentRow>> AnalysedComponentsAsync(long boqId);
     Task UpdateComponentPricesAsync(IReadOnlyList<ComponentPriceWrite> rows, long userId);
+    /// <summary>D4-02: element costs and unit price of many analysed lines (repricing) – a few statements instead of one per line.</summary>
+    Task UpdateItemCostsAsync(IReadOnlyList<ItemCostWrite> rows, long userId);
 }
 
 /// <summary>
@@ -395,10 +399,12 @@ public sealed class UnitPriceAnalysisService(EstimateService estimates, IAnalysi
             if (only is not null && only.Except(plan.Rows.Select(r => r.BoqItemId)).Any())
                 throw ValidationException.For("itemIds", "Có dòng không thuộc BOQ hoặc chưa phân tích đơn giá.");
             if (plan.Prices.Count > 0) await repo.UpdateComponentPricesAsync(plan.Prices, me.UserId);
-            foreach (var (item, cost) in plan.Items)
-                if (cost.UnitPrice != item.UnitPrice || cost.Material != item.MaterialCost || cost.Labor != item.LaborCost || cost.Equipment != item.EquipmentCost)
-                    await repo.SetItemAnalysisAsync(item.Id, "ANALYSIS", item.NormId, cost, item.CoefMaterial, item.CoefLabor, item.CoefEquipment, cost.UnitPrice,
-                        me.UserId);
+            // D4-02: one write for all changed lines (100 000 analysed lines were 100 000 round trips inside the transaction); the line stays ANALYSIS
+            // with its norm and coefficients – only the element costs and the unit price change, as before
+            await repo.UpdateItemCostsAsync(plan.Items
+                .Where(x => x.Cost.UnitPrice != x.Item.UnitPrice || x.Cost.Material != x.Item.MaterialCost || x.Cost.Labor != x.Item.LaborCost
+                            || x.Cost.Equipment != x.Item.EquipmentCost)
+                .Select(x => new ItemCostWrite(x.Item.Id, x.Cost.Material, x.Cost.Labor, x.Cost.Equipment, x.Cost.UnitPrice)).ToList(), me.UserId);
             await boqs.RecalculateAsync(head.Id);
             var missing = plan.Rows.Sum(r => r.Missing);
             await audit.WriteAsync("REPRICE", "est.Boq", head.Id, new { input.BaseRevision },

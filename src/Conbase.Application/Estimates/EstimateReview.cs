@@ -172,7 +172,8 @@ public sealed class EstimateVersionHandler(IEstimateReviewRepository repo, Estim
         var h = await PendingAsync(instance);
         if (h.CreatedBy == me.UserId) throw new ForbiddenException("Người lập phiên bản dự toán không được tự phê duyệt.");
         await repo.ApproveAsync(h.Id, me.UserId);
-        var fp = await repo.FingerprintAsync(h.Id);
+        // D4-02: the fingerprint stored by the approval itself (computing it again read the whole version a second time – seconds at 100 000 lines)
+        var fp = (await repo.HeadAsync(me.TenantId, h.Id))?.ApprovedHash ?? await repo.FingerprintAsync(h.Id);
         await audit.WriteAsync("APPROVE", "est.Boq", h.Id, new { h.Status }, new
         {
             Status = BoqStatus.Approved, IsLocked = true, h.TotalAmount, WorkflowInstanceId = instance.Id, Fingerprint = Convert.ToHexString(fp),
