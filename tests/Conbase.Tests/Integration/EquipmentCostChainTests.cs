@@ -223,4 +223,24 @@ public class EquipmentCostChainTests(ConbaseFactory f)
         // the planned machine started this month: nothing charged before its start
         Assert.Empty(planned.Costs.Where(c => c.CostDate <= prevEnd));
     }
+    [Fact]
+    public async Task Operating_cost_is_refused_on_a_closed_or_cancelled_project_but_allowed_on_a_completed_one()
+    {
+        var (admin, projectId, _) = await ProjectAsync();
+        var eq = await MachineAsync(admin, "Máy đào đóng dự án");
+        await admin.OkAsync(admin.PostAsync<EquipmentDetail>($"/api/equipment/{eq.Id}/assign", new { projectId, fromDate = D(Today.AddDays(-3)) }));
+        async Task Status(string s) { await using var db = f.OpenDb(); await db.ExecuteAsync("UPDATE prj.Project SET Status = @s WHERE Id = @projectId", new { s, projectId }); }
+        object Cost(decimal a) => new { projectId, costDate = D(Today.AddDays(-1)), costType = "OPERATOR", amount = a };
+
+        foreach (var s in new[] { "CLOSED", "CANCELLED" })
+        {
+            await Status(s);
+            var r = await admin.PostAsync<EquipmentDetail>($"/api/equipment/{eq.Id}/costs", Cost(500_000m));
+            Assert.Equal((HttpStatusCode.UnprocessableEntity, "PROJECT_NOT_OPEN"), (r.Status, r.Error?.Code));
+        }
+        Assert.Empty(await LedgerAsync(admin, projectId));
+        await Status("COMPLETED");
+        await admin.OkAsync(admin.PostAsync<EquipmentDetail>($"/api/equipment/{eq.Id}/costs", Cost(700_000m)));
+        Assert.Equal(700_000m, (await LedgerAsync(admin, projectId)).Sum(e => e.Amount));
+    }
 }

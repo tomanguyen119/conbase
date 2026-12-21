@@ -1,21 +1,21 @@
--- Rollback V112 (đề nghị cấp vật tư từ kho, giữ chỗ tồn kho, phiếu xuất theo đề nghị).
+-- Rollback V111 (đề nghị cấp vật tư từ kho, giữ chỗ tồn kho, phiếu xuất theo đề nghị).
 -- Bị từ chối khi đã có đề nghị cấp vật tư (RequestType = STOCK_ISSUE) hoặc phiếu kho tham chiếu đề nghị: gỡ cột khi đó làm mất liên kết
 -- đề nghị ↔ phiếu xuất và để lại giữ chỗ tồn kho (inv.StockBalance.ReservedQuantity) không ai nhả được.
 -- Xử lý trước: đóng / hủy các đề nghị cấp vật tư (nhả giữ chỗ), rồi xóa dữ liệu theo quy trình của doanh nghiệp.
 -- Guards and changes are one batch: a refused guard stops the batch even when the script is run without sqlcmd -b.
--- Run with the migration login: sqlcmd -b -I -i V112__stock_issue_request.down.sql
+-- Run with the migration login: sqlcmd -b -I -i V111__stock_issue_request.down.sql
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 SET XACT_ABORT ON;
 GO
 IF COL_LENGTH(N'pur.PurchaseRequest', N'RequestType') IS NOT NULL
     EXEC (N'IF EXISTS (SELECT 1 FROM pur.PurchaseRequest WHERE RequestType <> N''PURCHASE'')
-        THROW 50112, N''V112 rollback refused: stock issue requests exist (pur.PurchaseRequest.RequestType = STOCK_ISSUE).'', 1;');
+        THROW 50111, N''V111 rollback refused: stock issue requests exist (pur.PurchaseRequest.RequestType = STOCK_ISSUE).'', 1;');
 IF COL_LENGTH(N'inv.StockDocument', N'PurchaseRequestId') IS NOT NULL
     EXEC (N'IF EXISTS (SELECT 1 FROM inv.StockDocument WHERE PurchaseRequestId IS NOT NULL)
-        THROW 50112, N''V112 rollback refused: stock documents reference a request (inv.StockDocument.PurchaseRequestId).'', 1;');
+        THROW 50111, N''V111 rollback refused: stock documents reference a request (inv.StockDocument.PurchaseRequestId).'', 1;');
 IF EXISTS (SELECT 1 FROM inv.StockBalance WHERE ReservedQuantity <> 0)
-    THROW 50112, N'V112 rollback refused: stock is reserved (inv.StockBalance.ReservedQuantity).', 1;
+    THROW 50111, N'V111 rollback refused: stock is reserved (inv.StockBalance.ReservedQuantity).', 1;
 BEGIN TRANSACTION;
 IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_inv_StockDocumentLine_PrLineId' AND object_id = OBJECT_ID(N'inv.StockDocumentLine'))
     DROP INDEX IX_inv_StockDocumentLine_PrLineId ON inv.StockDocumentLine;
@@ -43,6 +43,6 @@ IF COL_LENGTH(N'pur.PurchaseRequest', N'WbsItemId') IS NOT NULL ALTER TABLE pur.
 IF COL_LENGTH(N'pur.PurchaseRequest', N'SupplyWarehouseId') IS NOT NULL ALTER TABLE pur.PurchaseRequest DROP COLUMN SupplyWarehouseId;
 IF OBJECT_ID(N'pur.DF_pur_PurchaseRequest_RequestType', N'D') IS NOT NULL ALTER TABLE pur.PurchaseRequest DROP CONSTRAINT DF_pur_PurchaseRequest_RequestType;
 IF COL_LENGTH(N'pur.PurchaseRequest', N'RequestType') IS NOT NULL ALTER TABLE pur.PurchaseRequest DROP COLUMN RequestType;
-DELETE dbo.SchemaVersion WHERE Version = 112;
+DELETE dbo.SchemaVersion WHERE Version = 111;
 COMMIT;
 GO

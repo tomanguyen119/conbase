@@ -33,9 +33,9 @@ public sealed record AcceptanceDetail(long Id, string AcceptanceNo, string Accep
     public string? OverSiteReason { get; init; }
     /// <summary>V102: at least one BOQ item goes past the verified site quantity (allowed only with a reason, project rule SECOND_APPROVER).</summary>
     public bool OverSiteQuantity { get; init; }
-    /// <summary>V113 (W2-05): the project's quality rule (OFF / WARN / BLOCK) – set while the acceptance is a draft or waiting for approval.</summary>
+    /// <summary>V112 (W2-05): the project's quality rule (OFF / WARN / BLOCK) – set while the acceptance is a draft or waiting for approval.</summary>
     public string? QualityRule { get; init; }
-    /// <summary>V113: open NCRs / failed inspections not handled on the acceptance's WBS (draft or waiting for approval; empty when the rule is OFF).</summary>
+    /// <summary>V112: open NCRs / failed inspections not handled on the acceptance's WBS (draft or waiting for approval; empty when the rule is OFF).</summary>
     public IReadOnlyList<AcceptanceQualityIssue> QualityWarnings { get; init; } = [];
 }
 /// <summary>
@@ -86,16 +86,16 @@ public sealed record BoqItemQty(long Id, string ItemNo, decimal Quantity);
 public sealed record SiteQuantity(long BoqItemId, string ItemNo, bool Tracked, decimal Verified);
 /// <summary>V102: per project – BLOCK (default): no acceptance past the verified site quantity; SECOND_APPROVER: allowed with a reason and two approvers.</summary>
 public sealed record AcceptanceSitePolicyDto(long ProjectId, string AcceptanceOverSiteRule, string AcceptanceQualityRule = AcceptanceQualityRules.Warn);
-/// <summary>Either rule may be left out (null): it is kept as it is. V113 adds <paramref name="AcceptanceQualityRule"/>.</summary>
+/// <summary>Either rule may be left out (null): it is kept as it is. V112 adds <paramref name="AcceptanceQualityRule"/>.</summary>
 public sealed record AcceptanceSitePolicyInput(string? AcceptanceOverSiteRule, string? AcceptanceQualityRule = null);
 
 /// <summary>
-/// V113 (W2-05, D2-1): a quality problem on the WBS of an acceptance. Kind NCR_OPEN: an NCR (OPEN / IN_PROGRESS) raised on an inspection of the WBS;
+/// V112 (W2-05, D2-1): a quality problem on the WBS of an acceptance. Kind NCR_OPEN: an NCR (OPEN / IN_PROGRESS) raised on an inspection of the WBS;
 /// INSPECTION_FAIL: a completed work / hold-point / final inspection FAIL with no NCR raised and no later PASS / CONDITIONAL inspection of the same WBS.
 /// </summary>
 public sealed record AcceptanceQualityIssue(string Kind, long Id, string RefNo, string? WbsCode, string? Detail);
 
-/// <summary>V113: per project – OFF: no check; WARN (default): the acceptance lists the problems; BLOCK: saving / submitting / approving is refused.</summary>
+/// <summary>V112: per project – OFF: no check; WARN (default): the acceptance lists the problems; BLOCK: saving / submitting / approving is refused.</summary>
 public static class AcceptanceQualityRules
 {
     public const string Off = "OFF";
@@ -186,7 +186,7 @@ public interface IAcceptanceRepository
     /// <summary>Distinct people who approved a step of the workflow instance, not counting <paramref name="excludeUserId"/>.</summary>
     Task<int> DistinctApproversAsync(long instanceId, long? excludeUserId);
 
-    // ---- V113 (W2-05): quality → acceptance, site suggestion, progress reconciliation
+    // ---- V112 (W2-05): quality → acceptance, site suggestion, progress reconciliation
     Task<string> QualityRuleAsync(long projectId);
     Task SaveQualityRuleAsync(long tenantId, long projectId, string rule, long userId);
     /// <summary>WBS items the BOQ items are linked to (est.BoqItem.WbsItemId).</summary>
@@ -277,7 +277,7 @@ internal static class AcceptanceGuards
     }
 
     /// <summary>
-    /// V113 (D2-1): the project's quality rule and – unless OFF – the open NCRs / unresolved failed inspections on the WBS of the acceptance (its own WBS
+    /// V112 (D2-1): the project's quality rule and – unless OFF – the open NCRs / unresolved failed inspections on the WBS of the acceptance (its own WBS
     /// and the WBS of its BOQ items, children included).
     /// </summary>
     public static async Task<(string Rule, IReadOnlyList<AcceptanceQualityIssue> Issues)> QualityAsync(IAcceptanceRepository repo, long projectId, long? wbsItemId,
@@ -291,7 +291,7 @@ internal static class AcceptanceGuards
         return (rule, await repo.QualityIssuesAsync(projectId, wbs.Distinct().ToList()));
     }
 
-    /// <summary>V113: BLOCK refuses while the acceptance's WBS has open quality problems; WARN / OFF never refuse (WARN lists them on the acceptance).</summary>
+    /// <summary>V112: BLOCK refuses while the acceptance's WBS has open quality problems; WARN / OFF never refuse (WARN lists them on the acceptance).</summary>
     public static async Task EnsureQualityAsync(IAcceptanceRepository repo, long projectId, long? wbsItemId, IEnumerable<long?> boqItemIds)
     {
         var (rule, issues) = await QualityAsync(repo, projectId, wbsItemId, boqItemIds);
@@ -396,7 +396,7 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
         {
             // H-08 / Q1: an acceptance made before the project went on hold can be submitted; closed / cancelled / completed projects cannot
             await AcceptanceGuards.EnsureProjectOpenAsync(repo, me.TenantId, me.CompanyId, row.ProjectId, isNew: false);
-            // V113 (D2-1): open NCRs / failed inspections on the acceptance's WBS – refused only when the project rule is BLOCK
+            // V112 (D2-1): open NCRs / failed inspections on the acceptance's WBS – refused only when the project rule is BLOCK
             await AcceptanceGuards.EnsureQualityAsync(repo, row.ProjectId, row.WbsItemId, lines.Select(l => l.BoqItemId));
             string? direction = null;
             if (row.ContractId is { } cid)
@@ -468,7 +468,7 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
         return await DetailAsync(id);
     }
 
-    /// <summary>V102: the project's rule for acceptances past the verified site quantity (BLOCK unless set); V113: its quality rule (WARN unless set).</summary>
+    /// <summary>V102: the project's rule for acceptances past the verified site quantity (BLOCK unless set); V112: its quality rule (WARN unless set).</summary>
     public async Task<AcceptanceSitePolicyDto> SitePolicyAsync(long projectId)
     {
         await authz.EnsurePermissionAsync(Permissions.Acceptance.View);
@@ -478,7 +478,7 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
     }
 
     /// <summary>
-    /// V102 / V113: set by whoever manages the project's cost policy (fin.budget.manage) – both rules live in fin.ProjectCostPolicy. A rule left out
+    /// V102 / V112: set by whoever manages the project's cost policy (fin.budget.manage) – both rules live in fin.ProjectCostPolicy. A rule left out
     /// of the input is kept.
     /// </summary>
     public async Task<AcceptanceSitePolicyDto> SaveSitePolicyAsync(long projectId, AcceptanceSitePolicyInput input)
@@ -803,7 +803,7 @@ public sealed class AcceptanceHandler(IAcceptanceRepository repo, LedgerPoster l
     private async Task GuardAtApprovalAsync(AcceptanceRow a, IReadOnlyList<AcceptanceLineRow> lines, InstanceRow instance)
     {
         await AcceptanceGuards.EnsureProjectOpenAsync(repo, a.TenantId, a.CompanyId, a.ProjectId, isNew: false);
-        // V113 (D2-1): with the project rule BLOCK, an NCR opened (or an inspection failed) after submission stops the approval as well
+        // V112 (D2-1): with the project rule BLOCK, an NCR opened (or an inspection failed) after submission stops the approval as well
         await AcceptanceGuards.EnsureQualityAsync(repo, a.ProjectId, a.WbsItemId, lines.Select(l => l.BoqItemId));
         string? direction = null;
         if (a.ContractId is { } cid) direction = (await repo.ContractAsync(a.TenantId, cid, forUpdate: true))?.Direction;

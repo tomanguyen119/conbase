@@ -213,7 +213,7 @@ public sealed class PurchaseRequestRepository(IDbSession db) : RepositoryBase(db
             """, new { prIds, userId });
     }
 
-    // ---- W2-04 (V112): stock-issue requests -------------------------------------------------------------------------------------
+    // ---- W2-04 (V111): stock-issue requests -------------------------------------------------------------------------------------
 
     public async Task<bool> WbsItemOfProjectAsync(long projectId, long wbsItemId) =>
         await ScalarAsync<int>("SELECT COUNT(*) FROM prj.WbsItem WHERE Id = @wbsItemId AND ProjectId = @projectId", new { projectId, wbsItemId }) > 0;

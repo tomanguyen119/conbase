@@ -46,7 +46,7 @@ public sealed record GanttRow(long Id, string? TaskNo, string Title, long? Paren
     DateTime? CompletedAt, int SortOrder, string RowVersion);
 public sealed record GanttDependencyRow(long Id, long PredecessorTaskId, long SuccessorTaskId, string DependencyType, int LagDays);
 public sealed record GanttBaselineDate(long TaskId, DateOnly? StartDate, DateOnly? DueDate);
-/// <summary>W2-08 (D5): WBS link and sync marks of a task (V115).</summary>
+/// <summary>W2-08 (D5): WBS link and sync marks of a task (V113).</summary>
 public sealed record GanttWbsSync(long TaskId, long? WbsItemId, string? WbsCode, DateOnly? ActualEnd, DateTime? WbsSyncedAt, DateTime? ProgressManualAt);
 
 public interface IGanttRepository

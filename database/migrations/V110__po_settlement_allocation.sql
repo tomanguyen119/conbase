@@ -1,9 +1,9 @@
--- V111 (Đợt 2 – W2-03) Sổ chi phí mua hàng: dòng quyết toán đơn hàng (nguồn PO_SETTLEMENT, V104) kế thừa phân bổ WBS / CBS của đơn hàng.
---   Trước V111 các dòng này (điều chỉnh cam kết, chênh lệch giá, hàng giao thẳng) không có phân bổ nên nằm ngoài mọi hạng mục WBS: báo cáo theo WBS lệch
+-- V110 (Đợt 2 – W2-03) Sổ chi phí mua hàng: dòng quyết toán đơn hàng (nguồn PO_SETTLEMENT, V104) kế thừa phân bổ WBS / CBS của đơn hàng.
+--   Trước V110 các dòng này (điều chỉnh cam kết, chênh lệch giá, hàng giao thẳng) không có phân bổ nên nằm ngoài mọi hạng mục WBS: báo cáo theo WBS lệch
 --   tổng dự án đúng bằng phần quyết toán. fin.fn_ProjectCostAllocated giờ áp cho dòng PO_SETTLEMENT (không có phân bổ riêng, không có WBS trên chứng từ)
 --   phân bổ đang hiệu lực của ĐƠN HÀNG: phân bổ theo dòng của cùng dòng đơn trước, rồi phân bổ chứng từ – đúng như các dòng sổ của chính đơn hàng.
 --   Basis mới: PO (theo phân bổ của đơn hàng). Cột, thứ tự cột và cách làm tròn giữ nguyên (V063 / V069).
--- Chỉ thay hàm (ALTER – chạy trên SQL Server 2014), không ghi dữ liệu. Rollback: database/rollback/V111__po_settlement_allocation.down.sql.
+-- Chỉ thay hàm (ALTER – chạy trên SQL Server 2014), không ghi dữ liệu. Rollback: database/rollback/V110__po_settlement_allocation.down.sql.
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 GO
@@ -25,7 +25,7 @@ AS RETURN
                              WHEN N'ACCEPTANCE' THEN (SELECT x.ContractId FROM acp.Acceptance x WHERE x.Id = l.SourceId)
                              WHEN N'VARIATION' THEN (SELECT x.ContractId FROM ctr.Variation x WHERE x.Id = l.SourceId)
                              WHEN N'SETTLEMENT' THEN (SELECT x.ContractId FROM acp.FinalSettlement x WHERE x.Id = l.SourceId) END) inh
-        -- V111: a settlement row of a purchase order (PO_SETTLEMENT, SourceId = order, SourceLineId = order line / −adjustment / 0) follows the order's
+        -- V110: a settlement row of a purchase order (PO_SETTLEMENT, SourceId = order, SourceLineId = order line / −adjustment / 0) follows the order's
         -- split as the order's own entries do: the split of the same order line first, then the order's document split
         OUTER APPLY (SELECT TOP 1 a.Id FROM fin.CostAllocation a
                      WHERE l.SourceType = N'PO_SETTLEMENT' AND a.ProjectId = l.ProjectId AND a.SourceType = N'PO' AND a.SourceId = l.SourceId

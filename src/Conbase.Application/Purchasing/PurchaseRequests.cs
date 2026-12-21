@@ -17,7 +17,7 @@ public sealed class PrQuery : ListQuery
 }
 
 /// <summary>
-/// W2-04 (V112): a material request either asks to BUY (PURCHASE – RFQ / purchase order / purchase plan) or to be SUPPLIED FROM A WAREHOUSE
+/// W2-04 (V111): a material request either asks to BUY (PURCHASE – RFQ / purchase order / purchase plan) or to be SUPPLIED FROM A WAREHOUSE
 /// (STOCK_ISSUE – kho cấp SupplyWarehouseId). A stock-issue request goes through the same PURCHASE_REQUEST approval; once approved it reserves stock at
 /// its warehouse (inv.StockBalance.ReservedQuantity), issues reference its lines, it closes when everything was issued and releases what it still holds
 /// when it is cancelled or closed by hand. It never turns into an order.
@@ -114,7 +114,7 @@ public interface IPurchaseRequestRepository
     Task<long?> PrIdOfLineAsync(long tenantId, long prLineId);
     /// <summary>Adds (or removes with a negative delta) approved quantities and re-derives the PR status from them.</summary>
     Task ApplyOrderedAsync(IReadOnlyList<(long PrLineId, decimal Delta)> deltas, long userId);
-    // W2-04 (V112): stock-issue requests
+    // W2-04 (V111): stock-issue requests
     Task<bool> WbsItemOfProjectAsync(long projectId, long wbsItemId);
     /// <summary>The WBS item a BOQ item belongs to (null = not linked).</summary>
     Task<long?> BoqItemWbsAsync(long boqItemId);

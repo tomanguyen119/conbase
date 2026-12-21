@@ -749,6 +749,9 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
         var row = await ManageAsync(id);
         var projectId = input.ProjectId ?? row.CurrentProjectId ?? throw ValidationException.For("projectId", "Chọn dự án chịu chi phí.");
         await ProjectAsync(projectId, requireOpen: false);
+        // Đợt 2 (D2-3): a closed or cancelled project takes no new cost (as labour costs); completed / on-hold projects still take late costs
+        if (await repo.ProjectStatusAsync(me.TenantId, me.CompanyId, projectId) is ProjectStatus.Closed or ProjectStatus.Cancelled)
+            throw new BusinessRuleException("PROJECT_NOT_OPEN", "Dự án đã đóng hoặc đã hủy – không ghi thêm chi phí thiết bị.");
         if (!EquipmentValues.CostTypes.Contains(input.CostType)) throw ValidationException.For("costType", "Loại chi phí không hợp lệ.");
         if (input.Amount <= 0) throw ValidationException.For("amount", "Số tiền phải > 0.");
         var date = input.CostDate ?? clock.Today;

@@ -21,7 +21,7 @@ export const acceptanceApi = {
   submit: (id: number) => http.post<AcceptanceDetail>(`/api/acceptances/${id}/submit`),
   cancel: (id: number) => http.post<AcceptanceDetail>(`/api/acceptances/${id}/cancel`),
   revoke: (id: number, reason: string) => http.post<AcceptanceDetail>(`/api/acceptances/${id}/revoke`, { reason }),
-  // V102 / V113: per-project rules – past the verified site quantity, and open quality problems on the WBS (OFF / WARN / BLOCK)
+  // V102 / V112: per-project rules – past the verified site quantity, and open quality problems on the WBS (OFF / WARN / BLOCK)
   sitePolicy: (projectId: number) => http.get<AcceptanceSitePolicy>(`/api/acceptances/site-policy/${projectId}`),
   saveSitePolicy: (projectId: number, i: AcceptanceSitePolicyInput) => http.put<AcceptanceSitePolicy>(`/api/acceptances/site-policy/${projectId}`, i),
   /** W2-05: lines proposed from the verified site quantity – creates nothing. */

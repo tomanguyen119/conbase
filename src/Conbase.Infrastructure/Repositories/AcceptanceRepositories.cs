@@ -289,7 +289,7 @@ public sealed class AcceptanceRepository(IDbSession db) : RepositoryBase(db), IA
             SELECT TOP 1 pc.ClaimNo FROM acp.PaymentClaimAcceptance x JOIN acp.PaymentClaim pc ON pc.Id = x.ClaimId WHERE x.AcceptanceId = @acceptanceId
             """, new { acceptanceId });
 
-    // ---- V113 (W2-05): quality → acceptance, site suggestion, progress reconciliation
+    // ---- V112 (W2-05): quality → acceptance, site suggestion, progress reconciliation
     public async Task<string> QualityRuleAsync(long projectId) =>
         await ScalarAsync<string?>("SELECT AcceptanceQualityRule FROM fin.ProjectCostPolicy WHERE ProjectId = @projectId", new { projectId })
         ?? AcceptanceQualityRules.Warn;

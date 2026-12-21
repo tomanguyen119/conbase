@@ -13,7 +13,7 @@ export interface AcceptanceDetail {
   adjustmentAmount?: number;
   /** V102: reason for accepting past the verified site quantity; overSiteQuantity: the acceptance goes past it (needs two approvers other than the author). */
   overSiteReason?: string | null; overSiteQuantity?: boolean;
-  /** V113 (W2-05): project quality rule and open quality problems on the acceptance's WBS (draft / waiting for approval only). */
+  /** V112 (W2-05): project quality rule and open quality problems on the acceptance's WBS (draft / waiting for approval only). */
   qualityRule?: AcceptanceQualityRule | null; qualityWarnings?: AcceptanceQualityIssue[];
 }
 export type AcceptanceOverSiteRule = 'BLOCK' | 'SECOND_APPROVER';

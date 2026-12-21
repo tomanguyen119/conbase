@@ -1,6 +1,6 @@
--- Rollback V111: fin.fn_ProjectCostAllocated trở lại định nghĩa của V069 (nguyên văn) – dòng PO_SETTLEMENT không kế thừa phân bổ của đơn hàng nữa
--- (báo cáo theo WBS lệch tổng dự án đúng bằng phần điều chỉnh quyết toán đơn hàng, như trước V111). Không có dữ liệu nào bị đổi hoặc mất: V111 chỉ thay
--- cách ĐỌC sổ chi phí. Chạy bằng tài khoản migration: sqlcmd -b -I -i V111__po_settlement_allocation.down.sql; triển khai lại bản ứng dụng trước V111.
+-- Rollback V110: fin.fn_ProjectCostAllocated trở lại định nghĩa của V069 (nguyên văn) – dòng PO_SETTLEMENT không kế thừa phân bổ của đơn hàng nữa
+-- (báo cáo theo WBS lệch tổng dự án đúng bằng phần điều chỉnh quyết toán đơn hàng, như trước V110). Không có dữ liệu nào bị đổi hoặc mất: V110 chỉ thay
+-- cách ĐỌC sổ chi phí. Chạy bằng tài khoản migration: sqlcmd -b -I -i V110__po_settlement_allocation.down.sql; triển khai lại bản ứng dụng trước V110.
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 GO
@@ -43,5 +43,5 @@ AS RETURN
     SELECT b.Id, b.Stage, b.SourceType, b.SourceId, b.SourceLineId, b.EntryDate, b.PartnerId, b.WbsItemId, b.CostCodeId, b.Basis, NULL, b.Amount
     FROM b WHERE b.AllocationId IS NULL;
 GO
-DELETE dbo.SchemaVersion WHERE Version = 111;
+DELETE dbo.SchemaVersion WHERE Version = 110;
 GO

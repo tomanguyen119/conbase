@@ -1,4 +1,4 @@
--- V112: Đề nghị cấp vật tư từ kho (công trường → kho) – mở rộng phiếu yêu cầu vật tư (pur.PurchaseRequest) thay vì tạo chứng từ mới.
+-- V111: Đề nghị cấp vật tư từ kho (công trường → kho) – mở rộng phiếu yêu cầu vật tư (pur.PurchaseRequest) thay vì tạo chứng từ mới.
 --  * pur.PurchaseRequest.RequestType: PURCHASE (đề nghị mua – như trước) | STOCK_ISSUE (đề nghị cấp vật tư từ kho SupplyWarehouseId).
 --    Đề nghị cấp vật tư đi qua cùng quy trình duyệt PURCHASE_REQUEST, không đi vào báo giá / đơn mua / kế hoạch mua.
 --  * pur.PurchaseRequest.WbsItemId: hạng mục WBS nhận vật tư (phiếu xuất lập từ đề nghị kế thừa → chi phí dự án vào đúng WBS).
@@ -7,7 +7,7 @@
 --    của dòng tồn không lô của (kho, vật tư)). Giữ chỗ khi đề nghị được duyệt, trừ dần khi xuất, nhả hết khi hủy / đóng.
 --  * inv.StockDocument.PurchaseRequestId / inv.StockDocumentLine.PrLineId: phiếu xuất tham chiếu đề nghị và dòng đề nghị.
 -- Dữ liệu cũ: mọi đề nghị hiện có là PURCHASE, các số lượng mới = 0 (không đổi nghiệp vụ đang chạy).
--- Rollback: database/rollback/V112__stock_issue_request.down.sql.
+-- Rollback: database/rollback/V111__stock_issue_request.down.sql.
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 GO

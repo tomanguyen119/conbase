@@ -508,7 +508,7 @@ public sealed class SupplierPaymentHandler(ISupplierPaymentRepository repo, IFin
     /// value; adjustment lines are folded into the variance, so their own commitment is released.</item>
     /// </list>
     /// Source PO_SETTLEMENT / order / line: posted once (unique index of the ledger; a closed order cannot be settled again). The rows follow the order's
-    /// WBS split when read (V111, fin.fn_ProjectCostAllocated).
+    /// WBS split when read (V110, fin.fn_ProjectCostAllocated).
     /// </summary>
     private async Task SettleLedgerAsync(SupplierRequestHeadRow head, decimal invoiced)
     {
