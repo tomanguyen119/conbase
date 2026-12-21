@@ -21,6 +21,7 @@ public static class DependencyInjection
     public static IServiceCollection AddConbaseApplication(this IServiceCollection services)
     {
         services.AddScoped<AuthService>();
+        services.AddScoped<BusinessConfig.BusinessConfigService>(); // Đợt 5 – cấu hình doanh nghiệp
         services.AddScoped<TenantSiteResolver>();
         // Export Security Pipeline + Watermark (spec N): pass-through defaults, replaced by the real implementations
         // Watermark Service (V090) replaces the pass-through NoWatermarkService

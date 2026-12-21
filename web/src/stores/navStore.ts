@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import { parseLayout, type NavLayout } from '../layouts/navLayout';
 import { preferenceApi } from '../services/api';
+import { businessConfigApi } from '../services/businessConfigApi';
+import { disabledPathsOf } from '../modules/businessConfig/model';
 
 /**
  * Menu preferences (nothing sensitive). On this device: which groups are open and which screens the user pinned (per
@@ -34,6 +36,9 @@ interface NavState {
   loadLayout: (userId: number) => Promise<void>;
   saveLayout: (layout: NavLayout) => Promise<void>;
   resetLayout: () => Promise<void>;
+  /** Đợt 5: menu paths of modules switched off for the current company (hidden from the menu). */
+  disabledPaths: string[];
+  loadModuleState: () => Promise<void>;
 }
 
 export const useNav = create<NavState>((set, get) => ({
@@ -71,6 +76,11 @@ export const useNav = create<NavState>((set, get) => ({
     const u = get().layoutUser;
     if (u != null) write(layoutKey(u), saved);
     set({ layout: saved });
+  },
+  disabledPaths: [],
+  loadModuleState: async () => {
+    try { set({ disabledPaths: disabledPathsOf((await businessConfigApi.menuState()).disabled) }); }
+    catch { /* offline or server error: keep the current menu (the server still refuses switched-off modules) */ }
   },
   resetLayout: async () => {
     await preferenceApi.reset(NAV_LAYOUT_PREF);
