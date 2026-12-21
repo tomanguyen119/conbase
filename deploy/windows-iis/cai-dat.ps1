@@ -20,7 +20,7 @@
       chuyển vào kho bí mật rồi XÓA tệp. Mật khẩu hai login SQL không ghi ra đâu cả (chỉ nằm trong pool / tệp DPAPI); mất thì đặt lại
       bằng -ResetLoginPasswords.
    5. deploy.ps1: kiểm tra SHA-256, migration bằng login migrator, chuyển site, health check (tự quay lại bản trước nếu lỗi).
-      Lần đầu (CSDL trống) không sao lưu; từ lần cập nhật thứ hai sao lưu vào -BackupDir (mặc định D:\SqlBackup nếu có).
+      Lần đầu (CSDL trống) không sao lưu; từ lần cập nhật thứ hai sao lưu vào -BackupDir (mặc định D:\SqlBackup hoặc E:\SqlBackup nếu có).
    6. Sau lần khởi tạo đầu: tắt Seed__Enabled, xóa Seed__AdminPassword khỏi pool.
 
   Không làm (cần người quyết định): cài SQL Server / Service Pack, cài .NET Hosting Bundle, chứng chỉ HTTPS (win-acme),
@@ -29,7 +29,7 @@
 .PARAMETER SqlInstance   Máy chủ SQL: "." hoặc "localhost" (default instance), ".\SQLEXPRESS"…  Phải cùng máy với IIS.
 .PARAMETER Database      Tên CSDL (mặc định Conbase).
 .PARAMETER SettingsFile  Tệp cấu hình (mặc định deploy\conbase-ws2016-sql2014.settings.psd1 – demo.conbase.vn).
-.PARAMETER BackupDir     Thư mục sao lưu (dịch vụ SQL ghi được) cho các lần CẬP NHẬT. Mặc định D:\SqlBackup nếu có.
+.PARAMETER BackupDir     Thư mục sao lưu (dịch vụ SQL ghi được) cho các lần CẬP NHẬT. Mặc định D:\SqlBackup hoặc E:\SqlBackup nếu có.
 .PARAMETER KeysFile      Nơi ghi bản sao khóa + mật khẩu admin lần đầu (mặc định Desktop của người đang chạy).
 .PARAMETER NoCompression Sao lưu không nén (SQL Server Express).
 .PARAMETER SkipIisFeatures  Không cài vai trò IIS (đã cài sẵn). Script cũng tự bỏ qua khi thấy đủ vai trò.
@@ -236,7 +236,7 @@ Write-Step 'Triển khai (deploy.ps1)'
 $deployArgs = @{ Package = $pkg; SettingsFile = $SettingsFile; MigrationSecretFile = $migrationSecret; Yes = $true }
 if ($firstInstall) { $deployArgs['SkipBackup'] = $true; Write-Ok 'CSDL trống: lần cài đầu, không cần sao lưu' }
 else {
-    if (-not $BackupDir -and (Test-Path 'D:\SqlBackup')) { $BackupDir = 'D:\SqlBackup' }
+    if (-not $BackupDir) { $BackupDir = @('D:\SqlBackup', 'E:\SqlBackup') | Where-Object { Test-Path $_ } | Select-Object -First 1 }
     if (-not $BackupDir) { throw 'CSDL đã có dữ liệu: cần -BackupDir <thư mục dịch vụ SQL ghi được> để sao lưu trước khi cập nhật.' }
     $deployArgs['BackupDir'] = $BackupDir
     if ($NoCompression) { $deployArgs['NoCompression'] = $true }
@@ -260,4 +260,4 @@ Write-Host '      1. Đổi mật khẩu admin và bật MFA (Tài khoản › B
 Write-Host '      2. Chuyển tệp conbase-keys*.txt vào kho bí mật rồi XÓA khỏi Desktop.'
 Write-Host "      3. (Tùy chọn) nạp dữ liệu 10 dự án: sao lưu CSDL, rồi .\deploy\nap-du-lieu-10-du-an.ps1 -BaseUrl https://$hostName"
 Write-Host '      4. Lịch sao lưu hằng đêm (SQL Server Agent) + sao lưu kho tệp – Bước 12 hướng dẫn.'
-Write-Host '    Cập nhật bản sau: giải nén gói mới, chạy lại đúng lệnh này (tự sao lưu vào D:\SqlBackup hoặc -BackupDir).'
+Write-Host '    Cập nhật bản sau: giải nén gói mới, chạy lại đúng lệnh này (tự sao lưu vào D:\SqlBackup / E:\SqlBackup hoặc -BackupDir).'

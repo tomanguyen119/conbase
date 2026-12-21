@@ -147,10 +147,41 @@ if ($thumb) {
     $https[0].CertificateStoreName = 'My'
     $https[0].SetAttributeValue('sslFlags', 1)   # SNI
     Write-Ok "HTTPS *:443:$hostName (SNI) · chứng chỉ hết hạn $($cert.NotAfter.ToString('yyyy-MM-dd'))"
+} elseif ($https[0].CertificateHash -and $https[0].CertificateHash.Length -gt 0) {
+    # Đã có chứng chỉ gắn sẵn (vd. win-acme tự gắn/gia hạn): giữ nguyên, chỉ bật SNI.
+    $https[0].SetAttributeValue('sslFlags', 1)
+    Write-Ok "HTTPS *:443:$hostName đã có chứng chỉ (giữ nguyên)"
 } else {
-    Write-Warn2 'Chưa có CertThumbprint: binding HTTPS chưa gắn chứng chỉ. Nhập chứng chỉ vào LocalMachine\My, điền thumbprint rồi chạy lại.'
+    # Không điền CertThumbprint: tìm chứng chỉ còn hạn, có private key, đúng tên miền (hoặc *.miền) trong WebHosting rồi My
+    # (win-acme thường lưu ở WebHosting). Chọn cái hết hạn muộn nhất. Không tạo/đổi chứng chỉ nào.
+    $parent = ($hostName -split '\.', 2)[1]
+    $found = $null; $foundStore = $null
+    foreach ($store in 'WebHosting', 'My') {
+        $c = Get-ChildItem "Cert:\LocalMachine\$store" -ErrorAction SilentlyContinue |
+            Where-Object { $_.HasPrivateKey -and $_.NotAfter -gt (Get-Date) -and $_.NotBefore -le (Get-Date) -and
+                (@($_.DnsNameList | ForEach-Object { [string]$_.Unicode }) | Where-Object { $_ -eq $hostName -or ($parent -and $_ -eq "*.$parent") }) } |
+            Sort-Object NotAfter -Descending | Select-Object -First 1
+        if ($c -and (-not $found -or $c.NotAfter -gt $found.NotAfter)) { $found = $c; $foundStore = $store }
+    }
+    if ($found) {
+        $https[0].CertificateHash = $found.GetCertHash()
+        $https[0].CertificateStoreName = $foundStore
+        $https[0].SetAttributeValue('sslFlags', 1)   # SNI
+        Write-Ok "Tự gắn chứng chỉ có sẵn cho $hostName (kho $foundStore, hết hạn $($found.NotAfter.ToString('yyyy-MM-dd')))"
+    } else {
+        Write-Warn2 "Không thấy chứng chỉ còn hạn cho $hostName trong LocalMachine\WebHosting hoặc \My: site HTTPS chưa chạy được. Cấp chứng chỉ (vd. win-acme) rồi chạy lại, hoặc điền CertThumbprint."
+    }
 }
 $sm.CommitChanges()
+
+# Site đang dừng (thường do lần trước thiếu chứng chỉ) → khởi động lại khi binding đã có chứng chỉ.
+$sm = Get-ServerManager
+$w = $sm.Sites[$site.SiteName]
+$hasCert = @($w.Bindings | Where-Object { $_.Protocol -eq 'https' -and $_.Host -eq $hostName -and $_.CertificateHash -and $_.CertificateHash.Length -gt 0 }).Count -gt 0
+if ($hasCert -and $w.State -ne 'Started') {
+    try { $null = $w.Start(); Write-Ok "Khởi động site $($site.SiteName)" }
+    catch { Write-Warn2 "Không khởi động được site $($site.SiteName): $($_.Exception.Message) (cổng 443 / tên miền có thể đang bị site khác dùng)." }
+}
 
 # ---------------------------------------------------------------- 5. port 80 → https redirect
 if ($site.HttpRedirect) {
