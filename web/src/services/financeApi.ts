@@ -5,7 +5,7 @@ import type {
   BudgetEstimateOption, BudgetImportResult, CostControl, CostControlEntry, ForecastInput, CostSettlementDetail, CostSettlementInput, CostSettlementOverview, DelayScenario,
   BankConnectionDto, BankConnectionInput, BankConnectionRunDto, BankProviderDto, BankWebhookEventDto, WebhookAuth, WebhookKeyIssued,
   CashCountDetail, CashCountInput, CashCountListItem, CashVoucherAllocationInput, AllocationProposal, AllocationProposalInput, CashCountScheduleDto, CashCountScheduleInput, CashVoucherDetail, CashVoucherInput, CashVoucherListItem, CashVoucherSummary,
-  AcceptanceDetail, AcceptanceInput, ArInvoiceDetail, ArInvoiceInput, ArInvoiceListItem, ArInvoiceSummary, ArVatRegister, UninvoicedClaim, AcceptanceListItem, ApInvoiceDetail, ApInvoiceInput, ApInvoiceListItem, ApInvoiceMatchesInput, PoLineForInvoice,
+  AcceptanceDetail, AcceptanceInput, AcceptanceSitePolicy, AcceptanceSitePolicyInput, AcceptanceSiteSuggestion, ProgressReconciliation, ArInvoiceDetail, ArInvoiceInput, ArInvoiceListItem, ArInvoiceSummary, ArVatRegister, UninvoicedClaim, AcceptanceListItem, ApInvoiceDetail, ApInvoiceInput, ApInvoiceListItem, ApInvoiceMatchesInput, PoLineForInvoice,
   BankAccountDto, BankAccountInput, BankBook, BankTxnDto, BankTxnInput,
   BudgetDetail, BudgetLineInput, ExpenseRequestDetail, ExpenseRequestInput, ExpenseRequestListItem, BudgetListItem, ClaimDetail, ClaimInput, ContractReconciliation, LiquidationDto, LiquidationInput, ClaimListItem, ClaimPreview, CostReport, ForecastDto, LaborImportDto, PayableDetail,
   PayableListItem, PaymentOrderDto, PlanDetail, PlanLineInput, PlanListItem, ReceivableDetail, ReceivableListItem, SettlementDetail,
@@ -21,6 +21,13 @@ export const acceptanceApi = {
   submit: (id: number) => http.post<AcceptanceDetail>(`/api/acceptances/${id}/submit`),
   cancel: (id: number) => http.post<AcceptanceDetail>(`/api/acceptances/${id}/cancel`),
   revoke: (id: number, reason: string) => http.post<AcceptanceDetail>(`/api/acceptances/${id}/revoke`, { reason }),
+  // V102 / V113: per-project rules – past the verified site quantity, and open quality problems on the WBS (OFF / WARN / BLOCK)
+  sitePolicy: (projectId: number) => http.get<AcceptanceSitePolicy>(`/api/acceptances/site-policy/${projectId}`),
+  saveSitePolicy: (projectId: number, i: AcceptanceSitePolicyInput) => http.put<AcceptanceSitePolicy>(`/api/acceptances/site-policy/${projectId}`, i),
+  /** W2-05: lines proposed from the verified site quantity – creates nothing. */
+  siteSuggestion: (projectId: number, contractId: number | null) =>
+    http.get<AcceptanceSiteSuggestion[]>('/api/acceptances/site-suggestion', contractId ? { projectId, contractId } : { projectId }),
+  progressReconciliation: (projectId: number) => http.get<ProgressReconciliation>(`/api/acceptances/progress-reconciliation/${projectId}`),
 };
 
 export const claimApi = {

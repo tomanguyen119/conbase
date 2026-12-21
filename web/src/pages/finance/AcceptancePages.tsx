@@ -1,8 +1,8 @@
 import { useLayoutEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Ban, ClipboardCheck, Edit3, Plus, Send, Undo2 } from 'lucide-react';
-import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, Input, Modal, PageLoader, Select } from '../../design-system';
+import { Ban, ClipboardCheck, Edit3, HardHat, Plus, Send, Undo2 } from 'lucide-react';
+import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field, Input, Modal, PageLoader, Select, Textarea, toast } from '../../design-system';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { SearchBox } from '../../components/SearchBox';
@@ -25,6 +25,7 @@ import { acceptanceStatus, acceptanceType } from '../../utils/labels';
 import type { AcceptanceView } from '../../modules/finance/views';
 import { LumpSumStages, type Stage, stageLines, toStages } from './LumpSumStages';
 import { RecordTasksPanel } from '../../modules/work/RecordTasksPanel';
+import { QualityWarnings, applySiteSuggestions } from '../../modules/finance/AcceptanceLinkCards';
 
 const NEEDS_CONTRACT = ['SUBCONTRACTOR', 'INVESTOR'];
 
@@ -35,6 +36,9 @@ export function AcceptanceFormDialog({ open, onClose, initial, onSaved, defaultT
   const [f, setF] = useState({ projectId: null as number | null, projectLabel: null as string | null, type: defaultType, contractId: '' as string, date: today(), from: '', to: '' });
   const [qty, setQty] = useState<Record<number, string>>({});
   const [stages, setStages] = useState<Stage[]>([]);
+  /** V102: reason for going past the verified site quantity (allowed only when the project accepts it with a second approver). */
+  const [overSiteReason, setOverSiteReason] = useState('');
+  const [fetchingSite, setFetchingSite] = useState(false);
   const a = useFinAction(onClose);
   useLayoutEffect(() => {
     if (!open) return;
@@ -44,7 +48,8 @@ export function AcceptanceFormDialog({ open, onClose, initial, onSaved, defaultT
         date: initial.acceptanceDate, from: initial.periodFrom ?? '', to: initial.periodTo ?? '' });
       setQty(Object.fromEntries(initial.lines.filter(l => l.boqItemId != null).map(l => [l.boqItemId!, String(l.currentQuantity)])));
       setStages(toStages(initial.lines.filter(l => l.boqItemId == null)));
-    } else { setF({ projectId: null, projectLabel: null, type: defaultType, contractId: '', date: today(), from: '', to: '' }); setQty({}); setStages(toStages([])); }
+      setOverSiteReason(initial.overSiteReason ?? '');
+    } else { setF({ projectId: null, projectLabel: null, type: defaultType, contractId: '', date: today(), from: '', to: '' }); setQty({}); setStages(toStages([])); setOverSiteReason(''); }
   }, [open, initial]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const needsContract = NEEDS_CONTRACT.includes(f.type);
@@ -68,6 +73,19 @@ export function AcceptanceFormDialog({ open, onClose, initial, onSaved, defaultT
     return (boqItems.data ?? []).map(i => ({ boqItemId: i.id, itemNo: i.itemNo, description: i.description, uomCode: i.uomCode, limit: i.quantity, done: 0, unitPrice: null, qty: qty[i.id] ?? '' }));
   }, [f.contractId, contract.data, boqItems.data, qty]);
   const total = rows.reduce((s, r) => s + (r.unitPrice ?? 0) * (parseNumber(r.qty) ?? 0), 0);
+  /** W2-05: verified site quantity − accepted (and waiting) of the stream goes into the inputs; nothing is saved until "Lưu nháp". */
+  const takeSite = async () => {
+    if (!f.projectId) return a.setErr('Chọn dự án.');
+    setFetchingSite(true);
+    try {
+      const s = await acceptanceApi.siteSuggestion(f.projectId, f.contractId ? Number(f.contractId) : null);
+      const r = applySiteSuggestions(qty, s, rows.map(x => x.boqItemId));
+      setQty(r.qty);
+      if (r.filled) toast.success(`Đã điền khối lượng hiện trường cho ${r.filled} hạng mục – kiểm tra và sửa nếu cần.`);
+      else toast.info('Không có khối lượng hiện trường đã xác nhận nào chưa nghiệm thu.');
+    } catch (e) { a.setErr(e instanceof Error ? e.message : String(e)); } finally { setFetchingSite(false); }
+  };
+  const reason = overSiteReason.trim() || null;
 
   const save = () => {
     if (!f.projectId) return a.setErr('Chọn dự án.');
@@ -87,8 +105,8 @@ export function AcceptanceFormDialog({ open, onClose, initial, onSaved, defaultT
     if (lines.length === 0) return a.setErr('Nhập khối lượng nghiệm thu cho ít nhất một hạng mục.');
     const over = rows.find(r => (parseNumber(r.qty) ?? 0) > r.limit - r.done + editingQty(r.boqItemId) + 1e-9);
     if (over && f.contractId) return a.setErr(`Hạng mục ${over.itemNo}: vượt khối lượng còn lại của hợp đồng.`);
-    const body = { acceptanceType: f.type, projectId: f.projectId, contractId: f.contractId ? Number(f.contractId) : null, wbsItemId: null, periodFrom: f.from || null, periodTo: f.to || null,
-      acceptanceDate: f.date || null, lines, rowVersion: initial?.rowVersion ?? null };
+    const body = { acceptanceType: f.type, projectId: f.projectId, contractId: f.contractId ? Number(f.contractId) : null, wbsItemId: initial?.wbsItemId ?? null, periodFrom: f.from || null, periodTo: f.to || null,
+      acceptanceDate: f.date || null, lines, rowVersion: initial?.rowVersion ?? null, overSiteReason: reason };
     void a.run(() => initial ? acceptanceApi.update(initial.id, body) : acceptanceApi.create(body), initial ? 'Đã cập nhật biên bản.' : 'Đã lập biên bản nghiệm thu.').then(r => r && onSaved?.(r));
   };
   return (
@@ -96,6 +114,7 @@ export function AcceptanceFormDialog({ open, onClose, initial, onSaved, defaultT
       description="Khối lượng lũy kế không được vượt khối lượng hợp đồng + phát sinh đã duyệt (kể cả các biên bản đang chờ duyệt)."
       footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={a.busy} onClick={save}>Lưu nháp</Button></>}>
       {a.err && <Alert tone="danger" className="mb-3">{a.err}</Alert>}
+      {a.errCode === 'ACCEPTANCE_EXCEEDS_SITE_QUANTITY' && <Alert tone="warning" className="mb-3" >Nếu khối lượng thực tế lớn hơn khối lượng hiện trường đã xác nhận, nhập lý do vượt bên dưới. Biên bản chỉ được lưu khi dự án cho phép vượt có người duyệt thứ hai (Chính sách nghiệm thu), và khi duyệt cần ít nhất hai người duyệt khác người lập.</Alert>}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Field label="Dự án" required className="sm:col-span-2"><ProjectPicker openOnly value={f.projectId} valueLabel={f.projectLabel}
           onChange={(id, l) => { setF({ ...f, projectId: id, projectLabel: l, contractId: '' }); setQty({}); }} /></Field>
@@ -109,7 +128,13 @@ export function AcceptanceFormDialog({ open, onClose, initial, onSaved, defaultT
         <Field label="Ngày nghiệm thu"><Input type="date" max={today()} value={f.date} onChange={e => setF({ ...f, date: e.target.value })} /></Field>
         <Field label="Kỳ từ ngày"><Input type="date" value={f.from} onChange={e => setF({ ...f, from: e.target.value })} /></Field>
         <Field label="Đến ngày"><Input type="date" value={f.to} onChange={e => setF({ ...f, to: e.target.value })} /></Field>
+        {!lumpSum && <Field label="Lý do vượt khối lượng hiện trường đã xác nhận" className="sm:col-span-2 lg:col-span-3"
+          hint="Chỉ nhập khi nghiệm thu nhiều hơn khối lượng hiện trường đã xác nhận; cần dự án cho phép và người duyệt thứ hai.">
+          <Textarea aria-label="Lý do vượt khối lượng hiện trường" maxLength={1000} rows={2} value={overSiteReason} invalid={a.errCode === 'ACCEPTANCE_EXCEEDS_SITE_QUANTITY'}
+            onChange={e => setOverSiteReason(e.target.value)} /></Field>}
       </div>
+      {!lumpSum && f.projectId && <div className="mt-3 flex justify-end">
+        <Button size="sm" variant="secondary" icon={<HardHat className="h-4 w-4" />} loading={fetchingSite} disabled={rows.length === 0} onClick={() => void takeSite()}>Lấy KL hiện trường</Button></div>}
       {lumpSum ? <LumpSumStages contract={contract.data!} stages={stages} onChange={setStages} /> : <div className="mt-4 overflow-x-auto rounded-lg border border-line">
         <table className="w-full text-sm">
           <caption className="sr-only">Khối lượng nghiệm thu đợt này</caption>
@@ -203,6 +228,11 @@ export function AcceptanceDetailPage() {
           {canApprove && a.status === 'APPROVED' && !a.claimId && <Button variant="secondary" icon={<Undo2 className="h-4 w-4" />} onClick={() => setDlg('revoke')}>Thu hồi</Button>}
         </>} />
       {act.err && <Alert tone="danger" className="mb-4">{act.err}</Alert>}
+      <QualityWarnings rule={a.qualityRule} issues={a.qualityWarnings} className="mb-4" />
+      {a.overSiteQuantity && <Alert tone="warning" className="mb-4">
+        <p className="font-medium">Nghiệm thu vượt khối lượng hiện trường đã xác nhận – cần người duyệt thứ hai (ít nhất hai người duyệt khác người lập).</p>
+        {a.overSiteReason && <p>Lý do: {a.overSiteReason}</p>}</Alert>}
+      {!a.overSiteQuantity && a.overSiteReason && <p className="mb-4 text-sm text-ink-muted">Lý do vượt khối lượng hiện trường (đã nhập, hiện không vượt): {a.overSiteReason}</p>}
       {a.status === 'APPROVED' && !a.isInternal && (
         <Alert tone={a.ledgerIncurred === a.totalAmount ? 'success' : 'danger'} className="mb-4">
           Sổ thực hiện ({a.direction === 'REVENUE' ? 'doanh thu' : 'chi phí'}): <Money v={a.ledgerIncurred} /> {a.ledgerIncurred === a.totalAmount ? '— khớp giá trị biên bản.' : '— KHÔNG khớp giá trị biên bản.'}
