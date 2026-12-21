@@ -431,7 +431,7 @@ async function carbonPart(code, log) {
     const r = await esg.raw('POST', '/api/esg/emission-factors', { factorCode: fc, ...base, ...body,
       source: '(mô phỏng) Hệ số giả lập cho kiểm thử – KHÔNG phải hệ số công bố', method: body.method ?? 'Dữ liệu hoạt động × hệ số (mô phỏng)', note: '(mô phỏng)' });
     // dự án khác chạy song song vừa tạo cùng mã (vật tư dùng chung) → dùng hệ số đó
-    if (r.status === 409 && r.json?.error?.code === 'ESG_FACTOR_CODE_EXISTS') {
+    if (r.status === 409 && ['ESG_FACTOR_CODE_EXISTS', 'ESG_FACTOR_OVERLAP'].includes(r.json?.error?.code)) {
       const again = (await esg.get('/api/esg/emission-factors')).find(f => f.factorCode === fc && f.status === 'ACTIVE');
       if (again) return again.id;
     }
@@ -538,9 +538,16 @@ async function carbonPart(code, log) {
 
   // dashboard: tổng phát thải = tổng các bản ghi đã tính
   await sim.step(log, 'dashboard phát thải dự án = tổng bản ghi', async () => {
-    const acts = [];
-    for (let page = 1; ; page++) { const r = await esg.get(`/api/projects/${pid}/carbon-activities?pageSize=200&page=${page}`); acts.push(...r.items); if (acts.length >= r.total || !r.items.length) break; }
-    const d = await esg.get(`/api/projects/${pid}/sustainability-dashboard`);
+    // bộ tính định kỳ có thể tính thêm bản ghi giữa hai lần đọc → đọc dashboard trước và sau danh sách, chỉ so khi hai lần như nhau
+    let acts, d;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const before = await esg.get(`/api/projects/${pid}/sustainability-dashboard`);
+      acts = [];
+      for (let page = 1; ; page++) { const r = await esg.get(`/api/projects/${pid}/carbon-activities?pageSize=200&page=${page}`); acts.push(...r.items); if (acts.length >= r.total || !r.items.length) break; }
+      d = await esg.get(`/api/projects/${pid}/sustainability-dashboard`);
+      if (before.totalKg === d.totalKg) break;
+      await new Promise(res => setTimeout(res, 2000));
+    }
     const calc = acts.filter(a => a.status !== 'VOIDED' && a.calcStatus === 'CALCULATED');
     const sum = calc.reduce((a, x) => a + Number(x.emissionKg), 0);
     out.activities = acts.length; out.calculated = calc.length; out.totalKg = d.totalKg;

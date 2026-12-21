@@ -226,18 +226,23 @@ module.exports = {
     await sim.step(log, 'mở lại quyết toán chi phí dự án để phân bổ chi phí chung (kt2 đề nghị → duyệt)', async () => {
       if (out.reopen?.status === 'REOPENED' || out.allocDone) return;
       if (!cs?.id) { out.reopen = { status: 'NONE' }; await save(); return; }
-      let d = await kt2.get(`/api/cost-settlements/${cs.id}`);
+      // quyết toán cả dự án đang hiệu lực – phase khác (11) có thể đã mở lại và quyết toán lại, nên tìm qua API chứ không theo id của phase 08
+      const ov = await kt2.get(`/api/projects/${projectId}/cost-settlements`);
+      const whole = ov.items.filter(x => x.wbsItemId == null);
+      const live = whole.find(x => ['APPROVED', 'REOPEN_PENDING', 'PENDING_REOPEN'].includes(x.status)) ?? whole.find(x => x.status === 'REOPENED') ?? { id: cs.id };
+      let d = await kt2.get(`/api/cost-settlements/${live.id}`);
       let h = d.head ?? d;
+      const csId = h.id;
       if (h.status === 'APPROVED') {
-        d = await kt2.post(`/api/cost-settlements/${cs.id}/reopen`, { reason: 'Còn chi phí chung (phí ngân hàng, chi phí công trường, thiết bị) chưa phân bổ vào hạng mục WBS – mở lại để phân bổ rồi quyết toán lại (mô phỏng)', rowVersion: h.rowVersion });
+        d = await kt2.post(`/api/cost-settlements/${csId}/reopen`, { reason: 'Còn chi phí chung (phí ngân hàng, chi phí công trường, thiết bị) chưa phân bổ vào hạng mục WBS – mở lại để phân bổ rồi quyết toán lại (mô phỏng)', rowVersion: h.rowVersion });
         h = d.head ?? d;
       }
       if (h.status === 'REOPEN_PENDING' || h.status === 'PENDING_REOPEN' || (h.workflowInstanceId && h.status !== 'REOPENED')) {
-        const inst = (await kt2.get(`/api/cost-settlements/${cs.id}`)); const hh = inst.head ?? inst;
+        const inst = (await kt2.get(`/api/cost-settlements/${csId}`)); const hh = inst.head ?? inst;
         await approve(hh.reopenInstanceId ?? hh.workflowInstanceId, `mở lại quyết toán chi phí ${hh.settlementNo}`);
-        h = (await kt2.get(`/api/cost-settlements/${cs.id}`)).head ?? h;
+        h = (await kt2.get(`/api/cost-settlements/${csId}`)).head ?? h;
       }
-      out.reopen = { id: cs.id, no: h.settlementNo, status: h.status };
+      out.reopen = { id: csId, no: h.settlementNo, status: h.status };
       await save();
       log.ok(`quyết toán ${h.settlementNo}: ${h.status}`);
       if (h.status !== 'REOPENED') throw new Error(`quyết toán ${h.settlementNo} chưa được mở lại (${h.status})`);

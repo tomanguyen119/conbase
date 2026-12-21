@@ -614,7 +614,12 @@ module.exports = {
       let id = ex?.id;
       if (!id) {
         const r = await kt2.raw('POST', '/api/gl/tax-returns', { formCode: '01/GTGT', periodKind: 'M', year: 2026, periodNo: 12, supplement: false, taxRate: null });
-        if (r.status >= 300) {
+        // dự án khác chạy song song vừa lập tờ khai cùng kỳ → dùng tờ khai đó
+        const raced = r.status === 422 && r.json?.error?.code === 'TAX_PERIOD_OVERLAP'
+          ? (await kt2.get('/api/gl/tax-returns?year=2026')).find(x => x.formCode === '01/GTGT' && x.status !== 'CANCELLED' && ((x.periodKind === 'M' && x.periodNo === 12) || (x.periodKind === 'Q' && x.periodNo === 4)))
+          : null;
+        if (raced) id = raced.id;
+        else if (r.status >= 300) {
           const q = await kt2.raw('POST', '/api/gl/tax-returns', { formCode: '01/GTGT', periodKind: 'Q', year: 2026, periodNo: 4, supplement: false, taxRate: null });
           if (q.status >= 300) throw new sim.SimError(q.status, q.json?.error?.code, `${r.json?.error?.message} / ${q.json?.error?.message}`, 'POST', '/api/gl/tax-returns');
           id = (q.json.data.return ?? q.json.data).id;
