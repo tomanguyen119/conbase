@@ -167,7 +167,7 @@ Trong `C:\conbase-kit\pkg\deploy`:
 .\deploy.ps1 -Package C:\conbase-kit\conbase-<phiên bản>.zip -SettingsFile $cfg `
              -MigrationSecretFile C:\ProgramData\Conbase\migration.secret -SkipBackup
 ```
-Script: kiểm tra SHA-256 → chép bản phát hành → **chạy migration** (V001 – V101 với gói conbase-20261219, V001 – V108 với gói từ Đợt 1; nhận SQL 2014 và tự chuyển cú pháp) → chuyển site → gọi `/health`.
+Script: kiểm tra SHA-256 → chép bản phát hành → **chạy migration** (V001 – V127 với gói từ Đợt 6 trở đi; nhận SQL 2014 và tự chuyển cú pháp) → chuyển site → gọi `/health`.
 
 Khởi động lần đầu tạo doanh nghiệp **DEMO** gắn với `demo.conbase.vn`, công ty đầu tiên và tài khoản **admin** (mật khẩu ở Bước 7).
 `-SkipBackup` **chỉ** cho lần đầu (CSDL trống); các lần sau dùng `-BackupDir D:\SqlBackup`.
@@ -181,7 +181,7 @@ Invoke-RestMethod https://demo.conbase.vn/api/auth/site   # trả về doanh ngh
 - Trong SSMS, kiểm tra migration và mức tương thích:
   ```sql
   USE Conbase;
-  SELECT MAX(Version) AS MigrationMoiNhat, COUNT(*) AS SoMigration FROM dbo.SchemaVersion;   -- 108 / 108 (gói từ Đợt 1 trở đi; gói conbase-20261219 là 101 / 101)
+  SELECT MAX(Version) AS MigrationMoiNhat, COUNT(*) AS SoMigration FROM dbo.SchemaVersion;   -- 127 / 127 (gói từ Đợt 6 trở đi)
   SELECT compatibility_level FROM sys.databases WHERE name = N'Conbase';                     -- 120 (SQL 2014)
   ```
   Ứng dụng tự chọn chế độ SQL 2014 khi máy chủ là bản 12.x hoặc level < 130 (ghi cảnh báo *"SQL Server 2014 compatibility mode"* vào log ứng dụng).
