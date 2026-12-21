@@ -178,4 +178,39 @@ public sealed class CashVoucherRepository(IDbSession db) : RepositoryBase(db), I
 
     public Task<long?> EquipmentDisposalIdAsync(long voucherId) =>
         FirstAsync<long?>("SELECT EquipmentDisposalId FROM pay.CashVoucher WHERE Id = @voucherId", new { voucherId });
+
+    public async Task<int> CurrencyDecimalsAsync(string currencyCode) =>
+        await FirstAsync<int?>("SELECT CAST(DecimalPlaces AS int) FROM core.Currency WHERE CurrencyCode = @currencyCode", new { currencyCode }) ?? 0;
+
+    public Task LockProjectLaborAsync(long projectId) =>
+        ExecAsync("""
+            DECLARE @r int;
+            EXEC @r = sp_getapplock @Resource = @res, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 30000;
+            IF @r < 0 THROW 50001, N'Đang ghi chi phí nhân công của dự án, vui lòng thử lại.', 1;
+            """, new { res = $"fin:labor:{projectId}" });
+
+    public async Task<IReadOnlyList<LaborOverlapRow>> LaborImportsOverlappingAsync(long tenantId, long projectId, DateOnly from, DateOnly to) =>
+        (await QueryAsync<LaborOverlapRow>("""
+            SELECT p.ProjectCode, l.HrOnlineBatchRef AS Document, fp.PeriodCode AS Period, l.Amount
+            FROM fin.LaborCostImport l JOIN core.FiscalPeriod fp ON fp.Id = l.FiscalPeriodId JOIN prj.Project p ON p.Id = l.ProjectId
+            WHERE l.TenantId = @tenantId AND l.ProjectId = @projectId AND fp.StartDate <= @to AND fp.EndDate >= @from
+            ORDER BY fp.StartDate, l.Id
+            """, new { tenantId, projectId, from, to })).ToList();
+
+    public async Task<IReadOnlyList<LaborOverlapRow>> SalaryAllocationsOverlappingAsync(long tenantId, long projectId, DateOnly periodStart,
+        DateOnly periodEnd, DateOnly voucherFrom, DateOnly voucherTo, long? excludeVoucherId = null) =>
+        (await QueryAsync<LaborOverlapRow>("""
+            SELECT p.ProjectCode, v.VoucherNo AS Document,
+                   CASE WHEN v.AllocationFrom IS NOT NULL AND v.AllocationTo IS NOT NULL
+                        THEN CONVERT(nvarchar(10), v.AllocationFrom, 103) + N' – ' + CONVERT(nvarchar(10), v.AllocationTo, 103)
+                        ELSE CONVERT(nvarchar(10), v.VoucherDate, 103) END AS Period,
+                   CAST(SUM(a.Amount) AS decimal(19,4)) AS Amount
+            FROM pay.CashVoucherAllocation a JOIN pay.CashVoucher v ON v.Id = a.VoucherId JOIN prj.Project p ON p.Id = a.ProjectId
+            WHERE v.TenantId = @tenantId AND a.ProjectId = @projectId AND v.Category = @salary AND v.Status = N'POSTED' AND v.IsDeleted = 0
+              AND (@excludeVoucherId IS NULL OR v.Id <> @excludeVoucherId)
+              AND ((v.AllocationFrom IS NOT NULL AND v.AllocationTo IS NOT NULL AND v.AllocationFrom <= @periodEnd AND v.AllocationTo >= @periodStart)
+                   OR ((v.AllocationFrom IS NULL OR v.AllocationTo IS NULL) AND v.VoucherDate >= @voucherFrom AND v.VoucherDate <= @voucherTo))
+            GROUP BY p.ProjectCode, v.VoucherNo, v.AllocationFrom, v.AllocationTo, v.VoucherDate
+            ORDER BY v.VoucherDate, v.VoucherNo
+            """, new { tenantId, projectId, periodStart, periodEnd, voucherFrom, voucherTo, excludeVoucherId, salary = CashVoucherCategory.Salary })).ToList();
 }

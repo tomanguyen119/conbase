@@ -144,6 +144,8 @@ public static class DependencyInjection
         services.AddScoped<Finance.ArInvoiceService>();
         services.AddScoped<Finance.ReceiptVoucherService>();
         services.AddScoped<Finance.CashVoucherService>();
+        services.AddScoped<Abstractions.IdempotencyGuard>();
+        services.AddScoped<Finance.LaborCostGuard>();
         services.AddScoped<Finance.BankBookService>();
         services.AddScoped<Finance.CashCountService>();
         services.AddScoped<Finance.CashCountScheduleService>();

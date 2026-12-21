@@ -149,6 +149,7 @@ public static class DependencyInjection
         services.AddScoped<Conbase.Application.Finance.IArInvoiceRepository, ArInvoiceRepository>();
         services.AddScoped<Conbase.Application.Finance.IReceiptVoucherRepository, ReceiptVoucherRepository>();
         services.AddScoped<Conbase.Application.Finance.ICashVoucherRepository, CashVoucherRepository>();
+        services.AddScoped<Conbase.Application.Abstractions.IIdempotencyRepository, IdempotencyRepository>();
         services.AddScoped<Conbase.Application.Finance.IBankBookRepository, BankBookRepository>();
         services.AddScoped<Conbase.Application.Finance.ICashCountRepository, CashCountRepository>();
         services.AddScoped<Conbase.Application.Finance.ICashCountScheduleRepository, CashCountScheduleRepository>();

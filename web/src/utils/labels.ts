@@ -354,12 +354,12 @@ export const cashVoucherCategoryIn: Record<string, string> = {
   ASSET_SALE: 'Thu thanh lý tài sản', OTHER_IN: 'Thu khác',
 };
 export const cashVoucherCategoryOut: Record<string, string> = {
-  BANK_FEE: 'Phí ngân hàng', LOAN_REPAY: 'Trả nợ vay, lãi vay', TAX: 'Nộp thuế, phí, lệ phí', SALARY: 'Lương, bảo hiểm', DEPOSIT: 'Ký quỹ, đặt cọc',
-  OTHER_OUT: 'Chi khác', TRANSFER: 'Chuyển tiền nội bộ',
+  BANK_FEE: 'Phí ngân hàng', LOAN_REPAY: 'Trả nợ gốc vay', LOAN_INTEREST: 'Trả lãi vay', TAX: 'Nộp thuế, phí, lệ phí', SALARY: 'Lương, bảo hiểm',
+  DEPOSIT: 'Ký quỹ, đặt cọc', OTHER_OUT: 'Chi khác', TRANSFER: 'Chuyển tiền nội bộ',
 };
 export const cashVoucherCategory: Record<string, string> = { ...cashVoucherCategoryIn, ...cashVoucherCategoryOut };
-/** Other payments whose cost can be charged to projects (V044) – same list as the server. */
-export const allocatableCategories = ['BANK_FEE', 'LOAN_REPAY', 'TAX', 'SALARY', 'OTHER_OUT'];
+/** Other payments whose cost can be charged to projects (V044) – same list as the server. Never loan principal nor taxes (Q4, M-05). */
+export const allocatableCategories = ['BANK_FEE', 'LOAN_INTEREST', 'SALARY', 'OTHER_OUT'];
 export const cashCountStatus: L = { RECORDED: { label: 'Đã lập', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' } };
 export const statementLineStatus: L = { UNMATCHED: { label: 'Chưa ghép', tone: 'warning' }, MATCHED: { label: 'Đã ghép', tone: 'success' }, IGNORED: { label: 'Bỏ qua', tone: 'neutral' } };
 export const statementMatchMethod: Record<string, string> = { REF: 'tự ghép theo số tham chiếu', DATE_AMT: 'tự ghép theo ngày và số tiền', MANUAL: 'ghép tay', CREATED: 'ghi từ dòng sao kê' };

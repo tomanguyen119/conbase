@@ -13,7 +13,7 @@ import { useCan } from '../../hooks/usePermission';
 import { useListState } from '../../hooks/useListState';
 import { ApprovalCard, today } from '../../modules/purchasing/shared';
 import { Money } from '../../modules/finance/shared';
-import { useActiveBanks, useFinAction } from '../../modules/finance/hooks';
+import { useActiveBanks, useFinAction, useIdempotencyKey } from '../../modules/finance/hooks';
 import { orderApi, payableApi, planApi } from '../../services/financeApi';
 import { useAuth } from '../../stores/authStore';
 import { useCrumb } from '../../stores/breadcrumbStore';
@@ -128,15 +128,16 @@ function AmountDialog({ title, description, max, initial, open, onClose, onSave 
 
 function OrderDialog({ plan, line, open, onClose }: { plan: PlanDetail; line: PlanLineDto; open: boolean; onClose: () => void }) {
   const a = useFinAction(onClose);
+  const idem = useIdempotencyKey();
   const banks = useActiveBanks(open);
   const [bank, setBank] = useState('');
-  useLayoutEffect(() => { if (open) { setBank(line.sourceBankAccountId ? String(line.sourceBankAccountId) : ''); a.setErr(undefined); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (open) { setBank(line.sourceBankAccountId ? String(line.sourceBankAccountId) : ''); a.setErr(undefined); idem.renew(); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const amount = line.approvedAmount ?? 0;
   const chosen = (banks.data ?? []).find(b => b.id === Number(bank));
   return (
     <Modal open={open} onClose={onClose} size="md" title={`Lập lệnh chi – ${line.payableNo}`}
       description="Lệnh chi giữ chỗ trên số dư khả dụng của tài khoản. Tiền chỉ được coi là đã chi khi người có quyền xác nhận theo chứng từ ngân hàng."
-      footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={a.busy} onClick={() => bank ? void a.run(() => planApi.order(plan.id, line.id, Number(bank)), 'Đã lập lệnh chi.') : a.setErr('Chọn tài khoản chi.')}>Lập lệnh chi</Button></>}>
+      footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={a.busy} onClick={() => bank ? void a.run(() => planApi.order(plan.id, line.id, Number(bank), idem.key), 'Đã lập lệnh chi.') : a.setErr('Chọn tài khoản chi.')}>Lập lệnh chi</Button></>}>
       {a.err && <Alert tone="danger" className="mb-3">{a.err}</Alert>}
       <p className="mb-3 text-sm">Thụ hưởng <span className="font-medium">{line.partnerName}</span> · số tiền <Money v={amount} strong /></p>
       <Field label="Tài khoản chi" required><Select value={bank} onChange={e => setBank(e.target.value)}>

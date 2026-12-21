@@ -156,6 +156,9 @@ async function parse<T>(res: Response): Promise<T> {
 export const http = {
   get: async <T>(path: string, params?: ListParams) => parse<T>(await raw(path + toQuery(params))),
   post: async <T>(path: string, body?: unknown) => parse<T>(await raw(path, { method: 'POST', body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body) })),
+  /** POST that creates a document, with an Idempotency-Key (M-18): sent again with the same key, the server returns the first document. */
+  postIdempotent: async <T>(path: string, body: unknown, key?: string | null) =>
+    parse<T>(await raw(path, { method: 'POST', body: JSON.stringify(body), headers: key ? { 'Idempotency-Key': key } : undefined })),
   put: async <T>(path: string, body: unknown) => parse<T>(await raw(path, { method: 'PUT', body: JSON.stringify(body) })),
   del: async <T>(path: string) => parse<T>(await raw(path, { method: 'DELETE' })),
   /** Downloads a binary (Excel export / document) using the authenticated session and triggers a browser save. */

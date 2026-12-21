@@ -19,10 +19,19 @@ public static class CashVoucherCategory
 {
     public const string Transfer = "TRANSFER";
     public static readonly string[] In = ["INTEREST", "LOAN_IN", "CAPITAL", "DEPOSIT_RETURN", "TAX_REFUND", "ASSET_SALE", "OTHER_IN"];
-    public static readonly string[] Out = ["BANK_FEE", "LOAN_REPAY", "TAX", "SALARY", "DEPOSIT", "OTHER_OUT", Transfer];
+    /// <summary>
+    /// LOAN_REPAY = loan principal paid back; LOAN_INTEREST (Đợt 1, M-05) = interest on a loan, kept apart because only the interest may become
+    /// project cost.
+    /// </summary>
+    public static readonly string[] Out = ["BANK_FEE", "LOAN_REPAY", "TAX", "SALARY", "DEPOSIT", "OTHER_OUT", Transfer, LoanInterest];
+    public const string LoanInterest = "LOAN_INTEREST";
+    public const string Salary = "SALARY";
     public static bool Valid(string direction, string category) => (direction == "IN" ? In : Out).Contains(category);
-    /// <summary>Payments whose cost may be charged to projects (bank fees, loan interest, taxes and fees, salaries, other).</summary>
-    public static readonly string[] Allocatable = ["BANK_FEE", "LOAN_REPAY", "TAX", "SALARY", "OTHER_OUT"];
+    /// <summary>
+    /// Payments whose cost may be charged to projects (bank fees, loan interest, salaries, other). Never loan principal (LOAN_REPAY) nor taxes (TAX):
+    /// paying back a loan or paying a tax is not a project cost (decision Q4, M-05). Allocations made before that rule can still be removed.
+    /// </summary>
+    public static readonly string[] Allocatable = ["BANK_FEE", LoanInterest, Salary, "OTHER_OUT"];
 }
 
 public sealed class CashVoucherQuery : ListQuery
@@ -85,6 +94,11 @@ public sealed record CashVoucherAllocationInput(IReadOnlyList<CashVoucherAllocat
     public string? Basis { get; init; }
     public DateOnly? From { get; init; }
     public DateOnly? To { get; init; }
+    /// <summary>
+    /// Salary vouchers (M-04): the user confirms that the salary charged to a project is NOT the labour cost HrOnline already brought for the same
+    /// project and period (<see cref="LaborCostGuard"/>); without it such an allocation is refused (LABOR_COST_OVERLAP).
+    /// </summary>
+    public bool ConfirmLaborOverlap { get; init; }
 }
 public sealed record CashVoucherAllocationBasisRow(string? AllocationBasis, DateOnly? AllocationFrom, DateOnly? AllocationTo);
 
@@ -103,8 +117,8 @@ public sealed record CashVoucherInput(string Direction, string Category, long Ba
     /// </summary>
     public long? EquipmentDisposalId { get; init; }
     /// <summary>
-    /// A transfer to an account of another currency (V058, mua / bán ngoại tệ): the amount received on the target account, in its currency (whole
-    /// đồng for VND, at most 2 decimals otherwise). Required then, refused otherwise.
+    /// A transfer to an account of another currency (V058, mua / bán ngoại tệ): the amount received on the target account, in its currency (at most
+    /// the currency's decimals – core.Currency.DecimalPlaces: whole đồng for VND). Required then, refused otherwise.
     /// </summary>
     public decimal? TargetAmount { get; init; }
 }
@@ -139,7 +153,25 @@ public interface ICashVoucherRepository
     /// </summary>
     Task<IReadOnlyList<AllocationWeightRow>> AllocationWeightsAsync(long tenantId, long companyId, string basis, DateOnly? from, DateOnly? to,
         IReadOnlyList<long>? projectIds, ProjectScope scope, long userId);
+    /// <summary>Decimals of a currency (core.Currency.DecimalPlaces); 0 when unknown.</summary>
+    Task<int> CurrencyDecimalsAsync(string currencyCode);
+    /// <summary>Serialises labour-cost postings of a project (salary allocation vs HrOnline import) until the transaction ends.</summary>
+    Task LockProjectLaborAsync(long projectId);
+    /// <summary>HrOnline labour imports of the project whose fiscal period overlaps [from, to].</summary>
+    Task<IReadOnlyList<LaborOverlapRow>> LaborImportsOverlappingAsync(long tenantId, long projectId, DateOnly from, DateOnly to);
+    /// <summary>
+    /// Posted salary vouchers charged to the project (other than <paramref name="excludeVoucherId"/>) whose salary period overlaps the fiscal period
+    /// [periodStart, periodEnd]: the allocation period when one was given, else the voucher date within [voucherFrom, voucherTo].
+    /// </summary>
+    Task<IReadOnlyList<LaborOverlapRow>> SalaryAllocationsOverlappingAsync(long tenantId, long projectId, DateOnly periodStart, DateOnly periodEnd,
+        DateOnly voucherFrom, DateOnly voucherTo, long? excludeVoucherId = null);
 }
+
+/// <summary>
+/// A labour cost already posted for a project: an HrOnline batch (Document = batch ref, Period = fiscal period code) or a salary voucher (Document =
+/// voucher no, Period = voucher date or allocation period).
+/// </summary>
+public sealed record LaborOverlapRow(string ProjectCode, string Document, string Period, decimal Amount);
 
 /// <summary>
 /// Other receipt / payment vouchers (phiếu thu / chi khác): money in or out of a company bank account or cash fund that settles no receivable and no
@@ -151,7 +183,7 @@ public interface ICashVoucherRepository
 public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepository finance, IContractRepository contracts, ICurrentUser me,
     IAuthorizationService authz, IDbSession db, IAuditService audit, INumberingService numbering, IAdminRepository admin, IClock clock,
     StatementLineLink statementLines, ICashCountRepository counts, IBudgetRepository budgets, LedgerPoster ledger,
-    Equipment.IEquipmentRepository equipment)
+    Equipment.IEquipmentRepository equipment, IdempotencyGuard idempotency, LaborCostGuard laborGuard)
 {
     public const int MaxAllocationLines = 50;
     /// <summary>The bookkeeping currency: amounts in it are whole đồng.</summary>
@@ -175,9 +207,13 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
         return await DetailAsync(id);
     }
 
-    public async Task<CashVoucherDetail> CreateAsync(CashVoucherInput input)
+    /// <param name="idempotencyKey">
+    /// Optional <c>Idempotency-Key</c> (M-18): a request sent again with the same key returns the voucher created the first time – never a second one.
+    /// </param>
+    public async Task<CashVoucherDetail> CreateAsync(CashVoucherInput input, string? idempotencyKey = null)
     {
         await authz.EnsurePermissionAsync(Permissions.Payment.BankManage);
+        if (await idempotency.ReplayAsync(IdempotencyScopes.CashVoucher, idempotencyKey, input) is { } replayed) return await DetailAsync(replayed);
         var direction = (input.Direction ?? "").Trim().ToUpperInvariant();
         if (direction is not ("IN" or "OUT")) throw ValidationException.For("direction", "Chiều tiền không hợp lệ.");
         var category = (input.Category ?? "").Trim().ToUpperInvariant();
@@ -186,7 +222,7 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
         if (transfer && input.TargetAccountId is null) throw ValidationException.For("targetAccountId", "Chọn tài khoản / quỹ nhận tiền.");
         if (!transfer && input.TargetAccountId is not null) throw ValidationException.For("targetAccountId", "Chỉ chuyển tiền nội bộ mới có tài khoản nhận.");
         if (transfer && input.TargetAccountId == input.BankAccountId) throw ValidationException.For("targetAccountId", "Tài khoản nhận phải khác tài khoản chuyển.");
-        if (input.Amount <= 0 || input.Amount != decimal.Round(input.Amount, 0)) throw ValidationException.For("amount", "Số tiền phải > 0 và là số nguyên đồng.");
+        if (input.Amount <= 0) throw ValidationException.For("amount", "Số tiền phải > 0.");
         var date = input.VoucherDate ?? clock.Today;
         if (date > clock.Today) throw ValidationException.For("voucherDate", "Ngày chứng từ không được ở tương lai.");
         var description = AdminService.Required(input.Description, "description", 1000);
@@ -200,6 +236,8 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
 
         var id = await db.InTransactionAsync(async () =>
         {
+            // the key first: a second request with it waits here for the first one, then gets its voucher
+            if (await idempotency.ClaimAsync(IdempotencyScopes.CashVoucher, idempotencyKey, input) is { } existing) return existing;
             // accounts locked in Id order: two transfers between the same accounts never deadlock
             var ids = new[] { input.BankAccountId, input.TargetAccountId ?? input.BankAccountId }.Distinct().Order().ToList();
             var accounts = new Dictionary<long, BankAccountRow>();
@@ -217,14 +255,18 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
                 if (a.Status != "ACTIVE") throw new BusinessRuleException("BANK_ACCOUNT_CLOSED", $"Tài khoản {a.AccountCode} đã đóng.");
                 if (date < a.OpeningDate) throw ValidationException.For("voucherDate", $"Ngày trước ngày mở số dư của tài khoản {a.AccountCode}.");
             }
+            // M-17: the amount is in the account's currency – at most its decimals (core.Currency.DecimalPlaces: VND 0, USD 2…)
+            var sourcePlaces = await repo.CurrencyDecimalsAsync(source.CurrencyCode);
+            if (input.Amount != decimal.Round(input.Amount, sourcePlaces))
+                throw ValidationException.For("amount", AmountPlacesMessage("Số tiền", source.CurrencyCode, sourcePlaces));
             var cross = target is not null && target.CurrencyCode != source.CurrencyCode;
             if (cross)
             {
                 if (input.TargetAmount is not { } ta || ta <= 0)
                     throw ValidationException.For("targetAmount", $"Nhập số tiền nhận được trên tài khoản {target!.AccountCode} ({target.CurrencyCode}).");
-                var places = target!.CurrencyCode == BaseCurrencyCode ? 0 : 2;
+                var places = await repo.CurrencyDecimalsAsync(target!.CurrencyCode);
                 if (ta != decimal.Round(ta, places))
-                    throw ValidationException.For("targetAmount", places == 0 ? "Số tiền nhận là số nguyên đồng." : "Số tiền nhận tối đa 2 chữ số thập phân.");
+                    throw ValidationException.For("targetAmount", AmountPlacesMessage("Số tiền nhận", target.CurrencyCode, places));
             }
             else if (input.TargetAmount is not null)
                 throw ValidationException.For("targetAmount", "Chỉ chuyển giữa hai tài khoản khác loại tiền mới nhập số tiền nhận.");
@@ -301,10 +343,15 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
             await audit.WriteAsync("CREATE", "pay.CashVoucher", voucherId, null,
                 new { no, direction, category, account = source.AccountCode, target = target?.AccountCode, date, input.Amount, targetAmount = cross ? targetAmount : (decimal?)null, input.PartnerId, reference,
                       txnId, targetTxnId, statementLineId = line?.Id, cashCountId = count?.Id, equipmentDisposalId = disposal?.Id });
+            await idempotency.CompleteAsync(IdempotencyScopes.CashVoucher, idempotencyKey, voucherId);
             return voucherId;
         });
         return await DetailAsync(id);
     }
+
+    private static string AmountPlacesMessage(string what, string currency, int places) => places == 0
+        ? (currency == BaseCurrencyCode ? $"{what} phải là số nguyên đồng." : $"{what} ({currency}) phải là số nguyên.")
+        : $"{what} ({currency}) tối đa {places} chữ số thập phân.";
 
     /// <summary>
     /// Cancels a voucher recorded by mistake: voids its transactions. Refused in a closed period and when an account would go negative (money that came
@@ -351,8 +398,9 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
         var row = await LoadAsync(id, Permissions.Payment.BankManage);
         var lines = input.Lines ?? [];
         if (row.Status != CashVoucherStatus.Posted) throw new BusinessRuleException("INVALID_STATUS", "Chứng từ đã hủy.");
-        if (row.Direction != "OUT" || !CashVoucherCategory.Allocatable.Contains(row.Category))
-            throw new BusinessRuleException("NOT_ALLOCATABLE", "Chỉ phân bổ phiếu chi phí ngân hàng, lãi vay, thuế / phí, lương hoặc chi khác cho dự án.");
+        // M-05 / Q4: loan principal and taxes are never project cost; an allocation made before that rule may still be removed (empty lines)
+        if (row.Direction != "OUT" || (!CashVoucherCategory.Allocatable.Contains(row.Category) && lines.Count > 0))
+            throw new BusinessRuleException("NOT_ALLOCATABLE", NotAllocatableMessage);
         if (lines.Count > MaxAllocationLines) throw ValidationException.For("lines", $"Tối đa {MaxAllocationLines} dòng phân bổ.");
         var basis = lines.Count == 0 ? null : input.Basis ?? AllocationBasis.Manual;
         if (basis is not null && !AllocationBasis.All.Contains(basis)) throw ValidationException.For("basis", "Cách phân bổ không hợp lệ.");
@@ -394,6 +442,10 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
             var before = await repo.AllocationsAsync(id);
             var beforeBasis = await repo.AllocationBasisAsync(id);
             if (before.Count == 0 && clean.Count == 0) return;
+            // M-04: salary charged to a project must not be the labour cost HrOnline already posted for the same project and period
+            var laborOverlaps = v.Category == CashVoucherCategory.Salary
+                ? await laborGuard.CheckSalaryAllocationAsync(id, v.VoucherDate, from, to, clean.Select(l => l.ProjectId).Distinct().ToList(), input.ConfirmLaborOverlap)
+                : [];
             var reversed = before.Count > 0 ? await ledger.ReverseAsync(v.CompanyId, Ledger.SourceCashVoucher, id, $"Phân bổ lại {v.VoucherNo}") : 0;
             var ids = await repo.ReplaceAllocationsAsync(id, clean, me.UserId);
             await repo.SetAllocationBasisAsync(id, basis, from, to);
@@ -404,7 +456,8 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
             await audit.WriteAsync("ALLOCATE", "pay.CashVoucher", id,
                 new { basis = beforeBasis?.AllocationBasis, from = beforeBasis?.AllocationFrom, to = beforeBasis?.AllocationTo,
                       allocations = before.Select(a => new { a.ProjectId, a.CostCodeId, a.Amount, a.Ratio }) },
-                new { basis, from, to, allocations = clean, ledgerReversed = reversed, ledgerPosted = postings.Count });
+                new { basis, from, to, allocations = clean, ledgerReversed = reversed, ledgerPosted = postings.Count,
+                      laborOverlapConfirmed = laborOverlaps.Count > 0 ? laborOverlaps : null });
         });
         return await DetailAsync(id);
     }
@@ -419,7 +472,7 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
         var row = await LoadAsync(id, Permissions.Payment.BankManage);
         if (row.Status != CashVoucherStatus.Posted) throw new BusinessRuleException("INVALID_STATUS", "Chứng từ đã hủy.");
         if (row.Direction != "OUT" || !CashVoucherCategory.Allocatable.Contains(row.Category))
-            throw new BusinessRuleException("NOT_ALLOCATABLE", "Chỉ phân bổ phiếu chi phí ngân hàng, lãi vay, thuế / phí, lương hoặc chi khác cho dự án.");
+            throw new BusinessRuleException("NOT_ALLOCATABLE", NotAllocatableMessage);
         var basis = input.Basis ?? "";
         if (!AllocationBasis.Proposable.Contains(basis)) throw ValidationException.For("basis", "Chọn cách phân bổ: tỷ lệ %, chi phí, doanh thu hoặc giá trị hợp đồng.");
         var amount = input.Amount ?? row.Amount;
@@ -483,6 +536,9 @@ public sealed class CashVoucherService(ICashVoucherRepository repo, IFinanceRepo
         if (q.Status is not null && !CashVoucherStatus.All.Contains(q.Status)) throw ValidationException.For("status", "Trạng thái không hợp lệ.");
         if (q.From is { } f && q.To is { } t && t < f) throw ValidationException.For("to", "Đến ngày phải sau từ ngày.");
     }
+
+    private const string NotAllocatableMessage =
+        "Chỉ phân bổ cho dự án phiếu chi phí ngân hàng, lãi vay, lương hoặc chi khác. Trả nợ gốc vay và nộp thuế không phải chi phí dự án.";
 
     private async Task<CashVoucherRow> LoadAsync(long id, string permission)
     {

@@ -141,7 +141,9 @@ public sealed class CashVouchersController(CashVoucherService svc) : ApiControll
     [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<CashVoucherListItem>>>> List([FromQuery] CashVoucherQuery q) => Ok(await svc.ListAsync(q));
     [HttpGet("summary")] public async Task<ActionResult<ApiResponse<CashVoucherSummary>>> Summary([FromQuery] CashVoucherQuery q) => Ok(await svc.SummaryAsync(q));
     [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<CashVoucherDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
-    [HttpPost] public async Task<ActionResult<ApiResponse<CashVoucherDetail>>> Create(CashVoucherInput input) => Created(await svc.CreateAsync(input));
+    /// <summary>Optional <c>Idempotency-Key</c> header (M-18): the same key returns the voucher created the first time.</summary>
+    [HttpPost] public async Task<ActionResult<ApiResponse<CashVoucherDetail>>> Create(CashVoucherInput input,
+        [FromHeader(Name = Conbase.Application.Abstractions.IdempotencyGuard.HeaderName)] string? idempotencyKey = null) => Created(await svc.CreateAsync(input, idempotencyKey));
     [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<CashVoucherDetail>>> Cancel(long id, ReasonInput input) => Ok(await svc.CancelAsync(id, input.Reason));
     /// <summary>Replaces the project allocation of an other payment (bank fee, loan interest…); posts / reverses the project ledger.</summary>
     [HttpPut("{id:long}/allocations")] public async Task<ActionResult<ApiResponse<CashVoucherDetail>>> Allocate(long id, CashVoucherAllocationInput input) => Ok(await svc.AllocateAsync(id, input));
@@ -198,7 +200,8 @@ public sealed class PaymentPlansController(PaymentPlanService svc, PaymentOrderS
     [HttpPut("{id:long}/lines/{lineId:long}")] public async Task<ActionResult<ApiResponse<PlanDetail>>> UpdateLine(long id, long lineId, PlanLineUpdate input) => Ok(await svc.UpdateLineAsync(id, lineId, input));
     [HttpDelete("{id:long}/lines/{lineId:long}")] public async Task<ActionResult<ApiResponse<PlanDetail>>> RemoveLine(long id, long lineId) => Ok(await svc.RemoveLineAsync(id, lineId));
     [HttpPost("{id:long}/lines/{lineId:long}/approved-amount")] public async Task<ActionResult<ApiResponse<PlanDetail>>> Approve(long id, long lineId, LineApprovalInput input) => Ok(await svc.SetApprovedAmountAsync(id, lineId, input));
-    [HttpPost("{id:long}/lines/{lineId:long}/order")] public async Task<ActionResult<ApiResponse<PaymentOrderDto>>> Order(long id, long lineId, CreateOrderInput input) => Created(await orders.CreateAsync(id, lineId, input));
+    [HttpPost("{id:long}/lines/{lineId:long}/order")] public async Task<ActionResult<ApiResponse<PaymentOrderDto>>> Order(long id, long lineId, CreateOrderInput input,
+        [FromHeader(Name = Conbase.Application.Abstractions.IdempotencyGuard.HeaderName)] string? idempotencyKey = null) => Created(await orders.CreateAsync(id, lineId, input, idempotencyKey));
     [HttpPost("{id:long}/submit")] public async Task<ActionResult<ApiResponse<PlanDetail>>> Submit(long id) => Ok(await svc.SubmitAsync(id));
     [HttpPost("{id:long}/cancel")] public async Task<ActionResult<ApiResponse<PlanDetail>>> Cancel(long id) => Ok(await svc.CancelAsync(id));
     [HttpPost("{id:long}/close")] public async Task<ActionResult<ApiResponse<PlanDetail>>> Close(long id) => Ok(await svc.CloseAsync(id));
@@ -339,7 +342,8 @@ public sealed class ExpenseRequestsController(ExpenseRequestService svc) : ApiCo
 {
     [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<ExpenseRequestListItem>>>> List([FromQuery] ExpenseRequestQuery q) => Ok(await svc.ListAsync(q));
     [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<ExpenseRequestDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
-    [HttpPost] public async Task<ActionResult<ApiResponse<ExpenseRequestDetail>>> Create(ExpenseRequestInput input) => Created(await svc.CreateAsync(input));
+    [HttpPost] public async Task<ActionResult<ApiResponse<ExpenseRequestDetail>>> Create(ExpenseRequestInput input,
+        [FromHeader(Name = Conbase.Application.Abstractions.IdempotencyGuard.HeaderName)] string? idempotencyKey = null) => Created(await svc.CreateAsync(input, idempotencyKey));
     [HttpPut("{id:long}")] public async Task<ActionResult<ApiResponse<ExpenseRequestDetail>>> Update(long id, ExpenseRequestInput input) => Ok(await svc.UpdateAsync(id, input));
     [HttpPost("{id:long}/submit")] public async Task<ActionResult<ApiResponse<ExpenseRequestDetail>>> Submit(long id) => Ok(await svc.SubmitAsync(id));
     [HttpPost("{id:long}/cancel")]

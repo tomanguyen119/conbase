@@ -393,7 +393,8 @@ public sealed class PaymentPlanHandler(IPaymentRepository repo, IFinanceReposito
 /// A plan line can have one live order at a time and an order is confirmed once (row lock + status check + unique indexes on order, voucher and bank reference).
 /// </summary>
 public sealed class PaymentOrderService(IPaymentRepository repo, IFinanceRepository finance, ICurrentUser me, IAuthorizationService authz, IDbSession db,
-    IAuditService audit, INumberingService numbering, LedgerPoster ledger, IAdminRepository admin, IClock clock, SupplierAdvanceGuard advances)
+    IAuditService audit, INumberingService numbering, LedgerPoster ledger, IAdminRepository admin, IClock clock, SupplierAdvanceGuard advances,
+    IdempotencyGuard idempotency)
 {
     public async Task<PagedResult<PaymentOrderDto>> ListAsync(PaymentOrderQuery q)
     {
@@ -408,15 +409,20 @@ public sealed class PaymentOrderService(IPaymentRepository repo, IFinanceReposit
         return (await repo.GetOrderAsync(me.TenantId, id))!;
     }
 
-    public async Task<PaymentOrderDto> CreateAsync(long planId, long lineId, CreateOrderInput input)
+    /// <param name="idempotencyKey">Optional <c>Idempotency-Key</c> (M-18): a retried request returns the order created the first time.</param>
+    public async Task<PaymentOrderDto> CreateAsync(long planId, long lineId, CreateOrderInput input, string? idempotencyKey = null)
     {
         await authz.EnsurePermissionAsync(Permissions.Payment.PlanManage);
+        var request = new { planId, lineId, input };
+        if (await idempotency.ReplayAsync(IdempotencyScopes.PaymentOrder, idempotencyKey, request) is { } replayed)
+            return (await repo.GetOrderAsync(me.TenantId, replayed))!;
         var plan = await repo.PlanAsync(me.TenantId, planId);
         if (plan is null || plan.CompanyId != me.CompanyId) throw new NotFoundException("Kế hoạch thanh toán", planId);
         if (plan.Status is not (PaymentPlanStatus.Approved or PaymentPlanStatus.Executing))
             throw new BusinessRuleException("PLAN_NOT_APPROVED", "Chỉ lập lệnh chi từ kế hoạch đã được duyệt.");
         var id = await db.InTransactionAsync(async () =>
         {
+            if (await idempotency.ClaimAsync(IdempotencyScopes.PaymentOrder, idempotencyKey, request) is { } existing) return existing;
             await repo.PlanAsync(me.TenantId, planId, forUpdate: true);
             var line = await repo.PlanLineAsync(lineId, forUpdate: true);
             if (line is null || line.PlanId != planId) throw new NotFoundException("Dòng kế hoạch", lineId);
@@ -438,6 +444,7 @@ public sealed class PaymentOrderService(IPaymentRepository repo, IFinanceReposit
             var orderId = await repo.InsertOrderAsync(me.TenantId, me.CompanyId, no, line, await repo.PartnerDefaultBankAccountAsync(line.PartnerId), bankId, amount, me.UserId);
             if (plan.Status == PaymentPlanStatus.Approved) await repo.SetPlanStatusAsync(planId, PaymentPlanStatus.Executing, me.UserId);
             await audit.WriteAsync("CREATE", "pay.PaymentOrder", orderId, null, new { planId, lineId, amount, bank.AccountCode, no });
+            await idempotency.CompleteAsync(IdempotencyScopes.PaymentOrder, idempotencyKey, orderId);
             return orderId;
         });
         return (await repo.GetOrderAsync(me.TenantId, id))!;
