@@ -347,10 +347,24 @@ public sealed class ConstructionRepository(IDbSession db) : RepositoryBase(db), 
             WHERE Id = @id AND Status = N'DRAFT'
             """, new { id, result, findings, userId }) == 1;
 
+    /// <summary>
+    /// The receipt's pending QC lines take the result. Q3 (V112): a FAILED result puts the received quantity on QC hold in the receiving balance – capped
+    /// at what is still on hand there (units already issued or moved before the result are not traced). Balance rows are locked (UPDLOCK) like a posting.
+    /// </summary>
     public Task<int> SetReceiptQcAsync(long stockDocumentId, string qcStatus, long userId) =>
-        ExecAsync("""
+        ScalarAsync<int>("""
+            DECLARE @lines TABLE (MaterialId bigint NOT NULL, LotId bigint NULL, Quantity decimal(19,6) NOT NULL);
             UPDATE inv.StockDocumentLine SET QcStatus = @qcStatus, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
-            WHERE DocumentId = @stockDocumentId AND QcStatus = N'PENDING'
+            OUTPUT inserted.MaterialId, inserted.LotId, inserted.BaseQuantity INTO @lines
+            WHERE DocumentId = @stockDocumentId AND QcStatus = N'PENDING';
+            IF @qcStatus = N'FAILED'
+                UPDATE b SET QcHoldQuantity = CASE WHEN b.QcHoldQuantity + x.Quantity > b.Quantity THEN b.Quantity ELSE b.QcHoldQuantity + x.Quantity END,
+                       UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+                FROM inv.StockBalance b WITH (UPDLOCK)
+                JOIN (SELECT MaterialId, LotId, SUM(Quantity) AS Quantity FROM @lines GROUP BY MaterialId, LotId) x
+                  ON x.MaterialId = b.MaterialId AND (x.LotId = b.LotId OR (x.LotId IS NULL AND b.LotId IS NULL))
+                WHERE b.WarehouseId = (SELECT d.WarehouseId FROM inv.StockDocument d WHERE d.Id = @stockDocumentId);
+            SELECT COUNT(*) FROM @lines;
             """, new { stockDocumentId, qcStatus, userId });
 
     private const string NcrSelect = """

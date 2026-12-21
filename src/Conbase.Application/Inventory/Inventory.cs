@@ -120,7 +120,9 @@ public sealed record CountedInput(IReadOnlyList<CountedLineInput> Lines);
 
 public sealed record BalanceItem(long WarehouseId, string WarehouseCode, string WarehouseName, long MaterialId, string MaterialCode, string MaterialName,
     string UomCode, long? LotId, string? LotNo, DateOnly? LotExpiryDate, decimal Quantity, decimal AvgUnitCost, decimal TotalValue, decimal? MinQuantity,
-    bool BelowMin, DateTime? LastMovementAt);
+    bool BelowMin, DateTime? LastMovementAt,
+    /// <summary>V112: part of the quantity held because its incoming inspection FAILED (Q3) – not issuable, only quarantined / returned / written off.</summary>
+    decimal QcHoldQuantity = 0);
 public sealed record StockCardRow(DateOnly MovementDate, long DocumentId, string DocNo, string DocType, string? LotNo, decimal QtyIn, decimal QtyOut,
     decimal UnitCost, decimal ValueIn, decimal ValueOut, decimal BalanceQty, decimal BalanceValue);
 public sealed record StockCard(long WarehouseId, string WarehouseName, long MaterialId, string MaterialCode, string MaterialName, string UomCode,
@@ -159,7 +161,18 @@ public static class StockSerials
 public sealed record PoRef(long Id, string PoNo, long ProjectId, long SupplierPartnerId, string Status, long? FxCurrencyId = null, string? FxCurrencyCode = null);
 public sealed record PoLineRef(long Id, int LineNo, long MaterialId, long UomId, decimal Quantity, decimal UnitPrice, decimal ReceivedQuantity,
     decimal ReturnedQuantity, long? BoqItemId, long? CostCodeId, string? Description, decimal? BaseFactor = null);
-public sealed record BalanceRow(long Id, decimal Quantity, decimal AvgUnitCost, decimal TotalValue);
+public sealed record BalanceRow(long Id, decimal Quantity, decimal AvgUnitCost, decimal TotalValue, decimal QcHoldQuantity = 0);
+/// <summary>Q6: net quantity and value of a material issued to a project (issues − returns from site, posted).</summary>
+public sealed record IssuedCost(decimal Quantity, decimal Value);
+
+/// <summary>
+/// QC status of a stock document line. Receipts start PENDING; an incoming-material inspection sets PASSED, CONDITIONAL (issuable, the condition is
+/// the inspection's findings) or FAILED. FAILED quantities are held in the receiving balance (<c>inv.StockBalance.QcHoldQuantity</c>, V112).
+/// </summary>
+public static class StockQc
+{
+    public const string NotApplicable = "NA", Pending = "PENDING", Passed = "PASSED", Conditional = "CONDITIONAL", Failed = "FAILED";
+}
 public sealed record StockMovement(long TenantId, long CompanyId, long WarehouseId, long MaterialId, long? LotId, long DocumentLineId, long? ProjectId,
     DateOnly MovementDate, decimal QtyIn, decimal QtyOut, decimal UnitCost, decimal ValueIn, decimal ValueOut, decimal BalanceQty);
 public sealed record CountHead(long Id, string CountNo, long WarehouseId, DateOnly CountDate, string Status, long? CreatedBy = null, long? WorkflowInstanceId = null);
@@ -221,8 +234,12 @@ public interface IInventoryRepository
     // stock
     Task<BalanceRow?> LockBalanceAsync(long warehouseId, long materialId, long? lotId);
     Task<decimal> AvailableAsync(long warehouseId, long materialId, long? lotId);
+    /// <summary>V112: quantity held because its incoming inspection FAILED.</summary>
+    Task<decimal> QcHoldAsync(long warehouseId, long materialId, long? lotId);
     Task SaveBalanceAsync(long tenantId, long? balanceId, long warehouseId, long materialId, long? lotId, decimal quantity, decimal avgUnitCost,
-        decimal totalValue, long userId);
+        decimal totalValue, long userId, decimal qcHold = 0);
+    /// <summary>Q6: what the project was issued of the material (net of returns), optionally for one WBS item.</summary>
+    Task<IssuedCost> ProjectIssuedAsync(long tenantId, long projectId, long materialId, long? wbsItemId);
     Task InsertMovementAsync(StockMovement m);
     // counts
     Task<PagedResult<StockCountListItem>> ListCountsAsync(long tenantId, long companyId, StockCountQuery q, ProjectScope scope, long userId);
@@ -235,6 +252,12 @@ public interface IInventoryRepository
     Task InsertCountLineAsync(long tenantId, long countId, long materialId, long? lotId, decimal systemQuantity, decimal? counted, long userId);
     Task<bool> SetCountStatusAsync(long id, string from, string to, long userId);
     Task SetCountWorkflowAsync(long id, long instanceId, long userId);
+    /// <summary>M-21: a count of the warehouse is being counted (the whole warehouse is frozen).</summary>
+    Task<bool> CountingAsync(long warehouseId);
+    /// <summary>M-21: the material / lot has a difference in a count of the warehouse waiting for approval (frozen until it is decided).</summary>
+    Task<bool> CountFrozenAsync(long warehouseId, long materialId, long? lotId);
+    /// <summary>M-21: a reopened count follows the postings made while it waited: book and counted quantities move by the same delta.</summary>
+    Task RefreshCountLinesAsync(long countId, long warehouseId, long userId);
     // reports
     Task<PagedResult<BalanceItem>> BalancesAsync(long tenantId, long companyId, BalanceQuery q, ProjectScope scope, long userId);
     Task<StockCard> StockCardAsync(long tenantId, long warehouseId, long materialId, DateOnly from, DateOnly to);
@@ -496,6 +519,8 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
             if (locked.DocDate > clock.Today) throw ValidationException.For("docDate", "Không ghi sổ chứng từ có ngày trong tương lai.");
             if (await admin.IsDateInClosedPeriodAsync(me.TenantId, me.CompanyId, locked.DocDate))
                 throw new BusinessRuleException("PERIOD_CLOSED", $"Ngày {locked.DocDate:dd/MM/yyyy} thuộc kỳ kế toán đã khóa sổ.");
+            // CX-02: the warehouse is locked before re-validating, so stock-dependent checks (serial-free units) see what the posting will change
+            await repo.WarehouseAsync(me.TenantId, me.CompanyId, locked.WarehouseId, forUpdate: true);
             // re-validate against the current state (warehouse open, project open, PO quantities)
             var dbLines = await repo.DocLinesAsync(id);
             var valid = await ValidateDocAsync(ToInput(locked, dbLines), locked, posting: true);
@@ -517,9 +542,16 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
     private async Task<IReadOnlyList<decimal>> PostLinesAsync(StockDocHead d, IReadOnlyList<decimal>? valuesIn = null)
     {
         var w = (await repo.WarehouseAsync(me.TenantId, me.CompanyId, d.WarehouseId, forUpdate: true))!;
-        if (w.IsCounting) throw new BusinessRuleException("WAREHOUSE_COUNTING", $"Kho {w.WarehouseCode} đang kiểm kê – tạm dừng nhập xuất.");
+        // M-21: counting freezes the whole warehouse; a count waiting for approval freezes only the materials / lots with differences (checked per line)
+        if (w.IsCounting && await repo.CountingAsync(w.Id))
+            throw new BusinessRuleException("WAREHOUSE_COUNTING", $"Kho {w.WarehouseCode} đang kiểm kê – tạm dừng nhập xuất.");
         if (w.Status != "ACTIVE") throw new BusinessRuleException("WAREHOUSE_CLOSED", $"Kho {w.WarehouseCode} đã đóng.");
         var lines = await repo.DocLinesAsync(d.Id);
+        // Q3: what a line leaving the warehouse does with stock held for a failed inspection
+        var toQuarantine = d.DocType == StockDocType.TransferOut && d.CounterWarehouseId is { } cwId
+                           && (await repo.WarehouseAsync(me.TenantId, me.CompanyId, cwId))?.WarehouseType == WarehouseType.Quarantine;
+        var holdBlocks = d.DocType == StockDocType.Issue || d.DocType == StockDocType.TransferOut && !toQuarantine;
+        var holdLeaves = d.DocType is StockDocType.ReturnToSupplier or StockDocType.Damage || toQuarantine;
         var postings = new List<LedgerPosting>();
         if (d.PoId is { } poId) await repo.PoLinesAsync(poId, forUpdate: true); // serialise concurrent receipts of one order
         var moved = new List<decimal>(lines.Count);
@@ -527,19 +559,37 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
         {
             var inbound = StockDocType.Inbound.Contains(d.DocType) || d.DocType == StockDocType.Adjustment && l.Quantity > 0;
             var qty = Math.Abs(l.Quantity);
+            if (w.IsCounting && await repo.CountFrozenAsync(d.WarehouseId, l.MaterialId, l.LotId))
+            {
+                var fm = (await repo.MaterialAsync(me.TenantId, l.MaterialId))!;
+                throw new BusinessRuleException("WAREHOUSE_COUNTING", $"Dòng {l.LineNo}: {fm.MaterialCode} có chênh lệch kiểm kê đang chờ duyệt ở kho {w.WarehouseCode} – tạm dừng nhập xuất vật tư này.");
+            }
             var bal = await repo.LockBalanceAsync(d.WarehouseId, l.MaterialId, l.LotId);
-            decimal onHand = bal?.Quantity ?? 0, total = bal?.TotalValue ?? 0, avg = bal?.AvgUnitCost ?? 0;
+            decimal onHand = bal?.Quantity ?? 0, total = bal?.TotalValue ?? 0, avg = bal?.AvgUnitCost ?? 0, hold = bal?.QcHoldQuantity ?? 0;
             decimal valueIn = 0, valueOut = 0, unitCost;
             if (inbound)
             {
+                IssuedCost? issued = null;
+                if (d.DocType == StockDocType.ReturnFromSite && d.ProjectId is { } rp)
+                {
+                    // Q6: the project is credited at what it was charged – the weighted net cost of its issues of the material (of the WBS item when the
+                    // return names one and that item was issued the material); the typed price / current average only when nothing was issued
+                    if (d.WbsItemId is { } wbs) issued = await repo.ProjectIssuedAsync(me.TenantId, rp, l.MaterialId, wbs);
+                    if (issued is not { Quantity: > 0, Value: > 0 }) issued = await repo.ProjectIssuedAsync(me.TenantId, rp, l.MaterialId, null);
+                    if (issued is not { Quantity: > 0, Value: > 0 }) issued = null;
+                }
                 unitCost = d.DocType switch
                 {
                     StockDocType.Receipt or StockDocType.TransferIn => l.UnitCost,
+                    StockDocType.ReturnFromSite when issued is not null => Math.Round(issued.Value / issued.Quantity, 4),
                     StockDocType.ReturnFromSite => l.UnitCost > 0 ? l.UnitCost : avg,
                     _ => avg, // positive count adjustment at the current average
                 };
-                // a transfer-in takes exactly the value that left the source: qty × rounded average would leave a residue (transfers post no entry)
-                valueIn = valuesIn is { } vi && moved.Count < vi.Count ? vi[moved.Count] : Math.Round(qty * unitCost, 4);
+                // a transfer-in takes exactly the value that left the source: qty × rounded average would leave a residue (transfers post no entry);
+                // a return of everything still issued takes back exactly the value charged
+                valueIn = valuesIn is { } vi && moved.Count < vi.Count ? vi[moved.Count]
+                    : issued is not null && qty == issued.Quantity ? issued.Value
+                    : Math.Round(qty * unitCost, 4);
                 onHand += qty; total += valueIn;
                 avg = onHand == 0 ? 0 : Math.Round(total / onHand, 4);
             }
@@ -547,12 +597,19 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
             {
                 if (qty > onHand)
                     throw new BusinessRuleException("INSUFFICIENT_STOCK", $"Dòng {l.LineNo}: tồn kho {onHand:0.###} không đủ để xuất {qty:0.###}.");
+                if (holdBlocks && qty > onHand - hold)
+                    throw new BusinessRuleException("QC_HOLD", $"Dòng {l.LineNo}: {hold:0.###} trong tồn {onHand:0.###} không đạt kiểm tra chất lượng – chỉ xuất được "
+                        + $"{onHand - hold:0.###}. Hàng không đạt chỉ chuyển sang kho cách ly, trả nhà cung cấp hoặc lập phiếu hủy.");
                 unitCost = avg;
                 valueOut = qty == onHand ? total : Math.Round(qty * avg, 4); // last unit takes the remaining value – no residue
                 onHand -= qty; total -= valueOut;
                 if (onHand == 0) { total = 0; }
+                // the units leaving to quarantine / the supplier / write-off are the held ones first; any decrease never leaves more held than on hand
+                if (holdLeaves) hold = Math.Max(0, hold - qty);
+                hold = Math.Min(hold, onHand);
             }
-            await repo.SaveBalanceAsync(me.TenantId, bal?.Id, d.WarehouseId, l.MaterialId, l.LotId, onHand, onHand == 0 ? avg : Math.Round(total / onHand, 4), total, me.UserId);
+            await repo.SaveBalanceAsync(me.TenantId, bal?.Id, d.WarehouseId, l.MaterialId, l.LotId, onHand, onHand == 0 ? avg : Math.Round(total / onHand, 4), total, me.UserId,
+                hold);
             await repo.InsertMovementAsync(new StockMovement(me.TenantId, me.CompanyId, d.WarehouseId, l.MaterialId, l.LotId, l.Id, d.ProjectId, d.DocDate,
                 inbound ? qty : 0, inbound ? 0 : qty, unitCost, valueIn, valueOut, onHand));
             moved.Add(inbound ? valueIn : valueOut);
@@ -641,6 +698,8 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
                 var cw = await repo.WarehouseAsync(me.TenantId, me.CompanyId, counter.Value) ?? throw ValidationException.For("counterWarehouseId", "Kho nhận không tồn tại.");
                 if (cw.Status != "ACTIVE") throw new BusinessRuleException("WAREHOUSE_CLOSED", $"Kho {cw.WarehouseCode} đã đóng.");
                 if (cw.ProjectId is { } cp) await authz.EnsureProjectAccessAsync(cp, Permissions.Inventory.StockPost);
+                if (w.WarehouseType == WarehouseType.Quarantine && cw.WarehouseType != WarehouseType.Quarantine)
+                    throw new BusinessRuleException("QC_QUARANTINE", $"Kho {w.WarehouseCode} là kho cách ly: hàng không đạt chỉ trả nhà cung cấp, lập phiếu hủy hoặc chuyển sang kho cách ly khác.");
                 projectId = null;
                 break;
             case StockDocType.TransferIn:
@@ -673,6 +732,8 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
                 break;
             case StockDocType.Issue:
             case StockDocType.ReturnFromSite:
+                if (i.DocType == StockDocType.Issue && w.WarehouseType == WarehouseType.Quarantine)
+                    throw new BusinessRuleException("QC_QUARANTINE", $"Kho {w.WarehouseCode} là kho cách ly: không xuất vật tư cho dự án.");
                 projectId ??= w.ProjectId;
                 if (projectId is null) throw ValidationException.For("projectId", i.DocType == StockDocType.Issue ? "Chọn dự án nhận vật tư." : "Chọn dự án trả vật tư.");
                 break;
@@ -787,6 +848,15 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
                 {
                     var m = (await repo.MaterialAsync(me.TenantId, mat))!;
                     throw new BusinessRuleException("INSUFFICIENT_STOCK", $"{m.MaterialCode}: tồn {have:0.###} không đủ cho {need:0.###}.");
+                }
+                // Q3: held (failed QC) units are not issued nor moved to an ordinary warehouse
+                if (i.DocType is StockDocType.Issue or StockDocType.TransferOut && await repo.QcHoldAsync(i.WarehouseId, mat, lot) is > 0 and var held
+                    && (i.DocType == StockDocType.Issue || (await repo.WarehouseAsync(me.TenantId, me.CompanyId, counter!.Value))?.WarehouseType != WarehouseType.Quarantine)
+                    && need > have - held)
+                {
+                    var m = (await repo.MaterialAsync(me.TenantId, mat))!;
+                    throw new BusinessRuleException("QC_HOLD", $"{m.MaterialCode}: {held:0.###} trong tồn {have:0.###} không đạt kiểm tra chất lượng – chỉ xuất được {have - held:0.###}. "
+                        + "Hàng không đạt chỉ chuyển sang kho cách ly, trả nhà cung cấp hoặc lập phiếu hủy.");
                 }
             }
         return new ValidDoc(counter, projectId, poId, partnerId, date, reason, lines);
@@ -1061,7 +1131,8 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
 
 /// <summary>
 /// V098 – completing a stock count. Without differences the count is closed at once (as before). With differences it is submitted to the approval
-/// workflow (document type STOCK_COUNT); the warehouse stays frozen and nothing is written to the stock books until the count is approved
+/// workflow (document type STOCK_COUNT); the materials / lots with differences stay frozen (M-21: the rest of the warehouse moves again) and nothing
+/// is written to the stock books until the count is approved
 /// (<see cref="StockCountHandler"/>). The submitter cannot approve it (four-eyes of the workflow engine).
 /// </summary>
 public sealed class StockCountApprovalService(InventoryService inventory, IInventoryRepository repo, ICurrentUser me, IDbSession db, IAuditService audit,
@@ -1133,12 +1204,18 @@ public sealed class StockCountHandler(IInventoryRepository repo, InventoryServic
     public Task OnReturnedAsync(InstanceRow instance) => ReopenAsync(instance, "RETURNED", "Kiểm kê {0} được trả lại để kiểm đếm lại");
     public Task OnCancelledAsync(InstanceRow instance) => ReopenAsync(instance, "CANCELLED", null);
 
-    /// <summary>Back to COUNTING: counted quantities can be corrected and the count completed (submitted) again; nothing was posted.</summary>
+    /// <summary>
+    /// Back to COUNTING: counted quantities can be corrected and the count completed (submitted) again; nothing was posted. Lines of materials that
+    /// moved while the count waited (only those without differences could) take the movement into both the book and the counted quantity.
+    /// </summary>
     private async Task ReopenAsync(InstanceRow instance, string outcome, string? message)
     {
         var c = await repo.CountHeadAsync(me.TenantId, me.CompanyId, instance.DocumentId, forUpdate: true)
                 ?? throw new NotFoundException("Phiên kiểm kê", instance.DocumentId);
+        // M-21: postings of the materials without differences went on while the count waited – serialise with them, then carry them into the count
+        await repo.WarehouseAsync(me.TenantId, me.CompanyId, c.WarehouseId, forUpdate: true);
         if (!await repo.SetCountStatusAsync(c.Id, StockCountStatus.PendingApproval, StockCountStatus.Counting, me.UserId)) return;
+        await repo.RefreshCountLinesAsync(c.Id, c.WarehouseId, me.UserId);
         await audit.WriteAsync("WORKFLOW_" + outcome, "inv.StockCount", c.Id, new { c.Status }, new { Status = StockCountStatus.Counting, WorkflowInstanceId = instance.Id });
         if (message is not null && c.CreatedBy is { } creator)
             await notifications.NotifyAsync(me.TenantId, [creator], "INVENTORY", string.Format(message, c.CountNo), null, "inv.StockCount", c.Id);
