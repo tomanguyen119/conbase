@@ -40,7 +40,7 @@ public class CashAllocationCountTests(ConbaseFactory f)
         var bank = await Fin.BankAsync(accountant, 50_000_000m);
         var costCode = await admin.OkAsync(admin.PostAsync<CostCodeDto>("/api/boqs/cost-codes", new { costCode = TestData.Unique("LV"), costName = "Lãi vay", costElement = "OVERHEAD" }));
 
-        var interest = await accountant.OkAsync(accountant.PostAsync<CashVoucherDetail>("/api/cash-vouchers", Voucher("OUT", "LOAN_REPAY", bank.Id, 12_000_000m)));
+        var interest = await accountant.OkAsync(accountant.PostAsync<CashVoucherDetail>("/api/cash-vouchers", Voucher("OUT", "LOAN_INTEREST", bank.Id, 12_000_000m)));
         Assert.True(interest.CanAllocate);
         Assert.Empty(interest.Allocations);
         var url = $"/api/cash-vouchers/{interest.Id}/allocations";

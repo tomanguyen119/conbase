@@ -83,7 +83,8 @@ public interface IExpenseRequestRepository
 /// Anything bought with a purchase order or a contract does not belong here: those are paid through their own documents.
 /// </summary>
 public sealed class ExpenseRequestService(IExpenseRequestRepository repo, ExpenseRules rules, IFinanceRepository finance, ICurrentUser me,
-    IAuthorizationService authz, IDbSession db, IAuditService audit, INumberingService numbering, WorkflowService workflow, LedgerPoster ledger)
+    IAuthorizationService authz, IDbSession db, IAuditService audit, INumberingService numbering, WorkflowService workflow, LedgerPoster ledger,
+    IdempotencyGuard idempotency)
 {
     internal const string Entity = "fin.ExpenseRequest";
 
@@ -102,15 +103,20 @@ public sealed class ExpenseRequestService(IExpenseRequestRepository repo, Expens
         return (await repo.GetAsync(me.TenantId, head.Id))!;
     }
 
-    public async Task<ExpenseRequestDetail> CreateAsync(ExpenseRequestInput input)
+    /// <param name="idempotencyKey">Optional <c>Idempotency-Key</c> (M-18): a retried request returns the request created the first time.</param>
+    public async Task<ExpenseRequestDetail> CreateAsync(ExpenseRequestInput input, string? idempotencyKey = null)
     {
         await rules.EnsureAccessAsync(input.ProjectId, Permissions.Finance.ExpenseCreate);
+        if (await idempotency.ReplayAsync(IdempotencyScopes.ExpenseRequest, idempotencyKey, input) is { } replayed)
+            return (await repo.GetAsync(me.TenantId, replayed))!;
         var id = await db.InTransactionAsync(async () =>
         {
+            if (await idempotency.ClaimAsync(IdempotencyScopes.ExpenseRequest, idempotencyKey, input) is { } existing) return existing;
             var clean = await rules.PrepareAsync(input, null);
             var no = await numbering.NextAsync("EXPENSE_REQUEST", "DNCP");
             var newId = await repo.InsertAsync(me.TenantId, me.CompanyId, no, clean, me.UserId);
             await audit.WriteAsync("CREATE", Entity, newId, null, new { no, clean });
+            await idempotency.CompleteAsync(IdempotencyScopes.ExpenseRequest, idempotencyKey, newId);
             return newId;
         });
         return (await repo.GetAsync(me.TenantId, id))!;

@@ -455,7 +455,11 @@ export interface CashVoucherAllocationDto {
   amount: number; note: string | null; ratio: number | null;
 }
 export interface CashVoucherAllocationLine { projectId: number; costCodeId: number | null; amount: number; note: string | null; ratio?: number | null }
-export interface CashVoucherAllocationInput { lines: CashVoucherAllocationLine[]; basis?: string | null; from?: string | null; to?: string | null }
+export interface CashVoucherAllocationInput {
+  lines: CashVoucherAllocationLine[]; basis?: string | null; from?: string | null; to?: string | null;
+  /** Salary voucher (M-04): the user confirms it is not the labour cost HrOnline already brought for the same project and period. */
+  confirmLaborOverlap?: boolean;
+}
 /** Request for a proposed split by a ratio basis (V050) – the server saves nothing. */
 export interface AllocationProposalInput {
   basis: string; projects: { projectId: number; percent: number | null }[] | null; amount: number | null; from: string | null; to: string | null;

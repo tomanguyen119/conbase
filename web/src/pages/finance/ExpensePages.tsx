@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ban, Edit3, Plus, Send, Zap } from 'lucide-react';
@@ -14,6 +14,7 @@ import { useCan } from '../../hooks/usePermission';
 import { useListState } from '../../hooks/useListState';
 import { ApprovalCard, Info, today } from '../../modules/purchasing/shared';
 import { clearEditedErrors, expenseFormErrors, type ExpenseForm } from '../../modules/finance/expenses';
+import { useIdempotencyKey } from '../../modules/finance/hooks';
 import { boqApi } from '../../services/commercialApi';
 import { expenseApi } from '../../services/financeApi';
 import { HttpError } from '../../services/http';
@@ -90,6 +91,9 @@ export function ExpenseFormPage() {
   const [f, setF] = useState<ExpenseForm>(() => ({ ...emptyForm(), projectId: sp.get('projectId') ? Number(sp.get('projectId')) : null }));
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  // M-18: one Idempotency-Key per form; a second click while saving is ignored
+  const idem = useIdempotencyKey();
+  const saving = useRef(false);
   const r = existing.data;
   useCrumb(editId ? `/expense-requests/${editId}` : '/expense-requests/new', editId ? r?.requestNo : 'Lập phiếu');
   useEffect(() => {
@@ -115,6 +119,8 @@ export function ExpenseFormPage() {
     const fe = expenseFormErrors(f, today());
     setErrs(fe);
     if (Object.keys(fe).length) return;
+    if (saving.current) return;
+    saving.current = true;
     setBusy(true);
     try {
       const input = {
@@ -123,12 +129,12 @@ export function ExpenseFormPage() {
         invoiceSeries: f.invoiceSeries.trim() || null, invoiceNo: f.invoiceNo.trim() || null, invoiceDate: f.invoiceDate || null, description: f.description.trim(),
         subtotalAmount: subtotal, vatAmount: vat, rowVersion: r?.rowVersion ?? null,
       };
-      const saved = editId ? await expenseApi.update(editId, input) : await expenseApi.create(input);
+      const saved = editId ? await expenseApi.update(editId, input) : await expenseApi.create(input, idem.key);
       qc.setQueryData(['expense-request', saved.id], saved);
       qc.invalidateQueries({ queryKey: ['expense-requests'] });
       toast.success(editId ? 'Đã lưu phiếu.' : `Đã lập phiếu ${saved.requestNo}.`);
       nav(`/expense-requests/${saved.id}`);
-    } catch (e) { if (e instanceof HttpError) setErrs({ ...e.fieldErrors, _: e.message }); else toast.error(e); } finally { setBusy(false); }
+    } catch (e) { if (e instanceof HttpError) setErrs({ ...e.fieldErrors, _: e.message }); else toast.error(e); } finally { saving.current = false; setBusy(false); }
   };
 
   return (

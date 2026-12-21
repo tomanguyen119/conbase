@@ -62,7 +62,14 @@ public sealed record CodeRef(long Id, string Code, string Name, bool IsActive);
 public sealed record BudgetImportError(int Row, string Message);
 /// <summary>Excel check / import of a draft budget: <c>Applied</c> false = checked only (or refused for errors) – nothing written.</summary>
 public sealed record BudgetImportResult(bool Applied, int Lines, decimal Total, int PhasedLines, IReadOnlyList<BudgetImportError> Errors, BudgetDetail? Budget);
-public sealed record LaborImportInput(long FiscalPeriodId, string HrOnlineBatchRef, int EmployeeCount, decimal Amount);
+public sealed record LaborImportInput(long FiscalPeriodId, string HrOnlineBatchRef, int EmployeeCount, decimal Amount)
+{
+    /// <summary>
+    /// M-04: the user confirms that this labour cost is not the salary already charged to the project by salary payment vouchers of the same period
+    /// (<see cref="LaborCostGuard"/>); without it an overlapping import is refused (LABOR_COST_OVERLAP). HrOnline pulls never confirm.
+    /// </summary>
+    public bool ConfirmSalaryOverlap { get; init; }
+}
 public sealed record LaborImportDto(long Id, long FiscalPeriodId, string PeriodCode, string HrOnlineBatchRef, int EmployeeCount, decimal Amount,
     DateTime ImportedAt, string? ImportedByName);
 
@@ -114,7 +121,8 @@ public interface IBudgetRepository
 /// </summary>
 public sealed class BudgetService(IBudgetRepository repo, IAcceptanceRepository projects, ICurrentUser me, IAuthorizationService authz, IDbSession db,
     IAuditService audit, INumberingService numbering, WorkflowService workflow, LedgerPoster ledger, IClock clock, Conbase.Application.Admin.IAdminRepository admin,
-    Conbase.Application.Estimates.IEstimateRepository estimates, ICostControlRepository costControl, Documents.ISpreadsheetReader sheets)
+    Conbase.Application.Estimates.IEstimateRepository estimates, ICostControlRepository costControl, Documents.ISpreadsheetReader sheets,
+    LaborCostGuard laborGuard)
 {
     public const int MaxPeriodsPerLine = 120, MaxImportRows = 3000;
 
@@ -557,10 +565,13 @@ public sealed class BudgetService(IBudgetRepository repo, IAcceptanceRepository 
         {
             if (await repo.LaborBatchExistsAsync(projectId, period.Id, batch))
                 throw new ConflictException($"Lô HrOnline '{batch}' của kỳ {period.PeriodCode} đã được nhập – không ghi nhận trùng.", "LABOR_BATCH_EXISTS");
+            // M-04: the same labour may already be in the project cost through salary payment vouchers of this period
+            var salaryOverlaps = await laborGuard.CheckLaborImportAsync(projectId, period.StartDate, period.EndDate, input.ConfirmSalaryOverlap);
             var id = await repo.InsertLaborImportAsync(me.TenantId, projectId, input with { HrOnlineBatchRef = batch }, clock.UtcNow, me.UserId);
             await ledger.PostAtAsync(me.TenantId, me.CompanyId, postDate, [new LedgerPosting(projectId, Ledger.Cost, Ledger.Incurred, null, null, input.Amount,
                 Ledger.SourceLabor, id, 0, $"Chi phí nhân công kỳ {period.PeriodCode} (HrOnline {batch}, {input.EmployeeCount} người)")]);
-            await audit.WriteAsync("IMPORT", "fin.LaborCostImport", id, null, new { projectId, period.PeriodCode, batch, input.EmployeeCount, input.Amount });
+            await audit.WriteAsync("IMPORT", "fin.LaborCostImport", id, null, new { projectId, period.PeriodCode, batch, input.EmployeeCount, input.Amount,
+                salaryOverlapConfirmed = salaryOverlaps.Count > 0 ? salaryOverlaps : null });
         });
         return await repo.LaborImportsAsync(projectId);
     }

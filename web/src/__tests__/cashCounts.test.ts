@@ -51,8 +51,8 @@ describe('cash count (08a-TT)', () => {
 describe('allocation of an other payment to projects', () => {
   const row = (p: Partial<AllocationRow>): AllocationRow => ({ key: 'a', projectId: 1, projectLabel: 'P1', costCodeId: '', amount: '1000', note: '', ...p });
 
-  it('only bank fees, loan interest, tax, salary and other payments can be charged to projects', () => {
-    expect(allocatableCategories).toEqual(['BANK_FEE', 'LOAN_REPAY', 'TAX', 'SALARY', 'OTHER_OUT']);
+  it('only bank fees, loan interest, salary and other payments can be charged to projects – never loan principal nor tax (Q4)', () => {
+    expect(allocatableCategories).toEqual(['BANK_FEE', 'LOAN_INTEREST', 'SALARY', 'OTHER_OUT']);
   });
 
   it('validates like the server: a project, whole positive amounts, no duplicate project + cost code, at most the voucher amount', () => {

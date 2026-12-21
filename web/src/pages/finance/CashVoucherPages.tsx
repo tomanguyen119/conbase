@@ -15,7 +15,7 @@ import { Can } from '../../components/Can';
 import { useListState } from '../../hooks/useListState';
 import { Info, today } from '../../modules/purchasing/shared';
 import { Money } from '../../modules/finance/shared';
-import { useActiveBanks, useFinAction } from '../../modules/finance/hooks';
+import { needsLaborChoice, useActiveBanks, useFinAction, useIdempotencyKey } from '../../modules/finance/hooks';
 import { amountInWords } from '../../modules/finance/receiptVouchers';
 import {
   cashVoucherErrors, categoriesOf, counterpartyOf, isCrossCurrency, isTransfer, payingAccountOf, receivingAccountOf, toInput, type CashVoucherForm,
@@ -57,9 +57,11 @@ export function CashVoucherFormDialog({ open, onClose, onSaved, direction = 'OUT
   const [partner, setPartner] = useState<string | null>(null);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const a = useFinAction(onClose);
+  const idem = useIdempotencyKey();
   const banks = useActiveBanks(open);
   useLayoutEffect(() => {
     if (!open) return;
+    idem.renew();
     setF(prefill ? { ...emptyForm(prefill.direction, prefill.bankAccountId ? String(prefill.bankAccountId) : ''), category: prefill.category ?? '', date: prefill.date, amount: String(prefill.amount),
       reference: prefill.reference ?? '', desc: prefill.description ?? '', person: prefill.counterpartyName ?? '' }
       : emptyForm(direction, accountId ? String(accountId) : ''));
@@ -82,11 +84,11 @@ export function CashVoucherFormDialog({ open, onClose, onSaved, direction = 'OUT
     setErrs(e => Object.fromEntries(Object.entries(e).filter(([k]) => !keys.includes(k))));
   };
   const save = () => {
-    const fe = cashVoucherErrors(f, today(), paying?.balance, currencies);
+    const fe = cashVoucherErrors(f, today(), paying?.balance, currencies, (paying ?? main)?.currencyCode);
     setErrs(fe);
     if (Object.keys(fe).length) return;
     void a.run(() => cashVoucherApi.create({ ...toInput(f, parseNumber(f.amount)!, cross ? parseNumber(f.targetAmount ?? '') : null), statementLineId: prefill?.statementLineId ?? null,
-      cashCountId: prefill?.cashCountId ?? null, equipmentDisposalId: prefill?.equipmentDisposalId ?? null }),
+      cashCountId: prefill?.cashCountId ?? null, equipmentDisposalId: prefill?.equipmentDisposalId ?? null }, idem.key),
       f.direction === 'IN' && !transfer ? 'Đã lập phiếu thu khác.' : transfer ? 'Đã ghi chuyển tiền nội bộ.' : 'Đã lập phiếu chi khác.')
       .then(x => x && onSaved?.(x));
   };
@@ -343,10 +345,13 @@ function AllocationDialog({ open, v, onClose }: { open: boolean; v: CashVoucherD
   /** The basis and period of the split now in the rows (MANUAL once an amount is edited by hand). */
   const [applied, setApplied] = useState<{ basis: string; from: string | null; to: string | null }>({ basis: 'MANUAL', from: null, to: null });
   const [proposing, setProposing] = useState(false);
+  /** M-04: salary that is NOT the labour HrOnline already brought for the project and period – asked only when the server finds an overlap. */
+  const [confirmLabor, setConfirmLabor] = useState(false);
   const a = useFinAction(onClose);
   const costCodes = useQuery({ queryKey: ['cost-codes'], queryFn: boqApi.costCodes, staleTime: 300_000, enabled: open });
   useLayoutEffect(() => {
     if (!open) return;
+    setConfirmLabor(false);
     setRows(v.allocations.length
       ? v.allocations.map(x => newRow({ projectId: x.projectId, projectLabel: `${x.projectCode} – ${x.projectName}`, costCodeId: x.costCodeId ? String(x.costCodeId) : '', amount: String(x.amount), note: x.note ?? '', ratio: x.ratio }))
       : [newRow({ amount: String(v.amount) })]);
@@ -389,7 +394,7 @@ function AllocationDialog({ open, v, onClose }: { open: boolean; v: CashVoucherD
     setErrs(fe);
     if (Object.keys(fe).length) return;
     void a.run(() => cashVoucherApi.allocate(v.id, rows.length
-      ? { lines: toAllocationLines(rows), basis: applied.basis, from: applied.from, to: applied.to }
+      ? { lines: toAllocationLines(rows), basis: applied.basis, from: applied.from, to: applied.to, confirmLaborOverlap: confirmLabor }
       : { lines: [] }), rows.length ? 'Đã phân bổ chi phí cho dự án.' : 'Đã bỏ phân bổ – toàn bộ là chi phí chung.');
   };
   const hint = ALLOCATION_BASES.find(b => b.value === prop.basis)?.hint;
@@ -398,6 +403,9 @@ function AllocationDialog({ open, v, onClose }: { open: boolean; v: CashVoucherD
       description={`Số tiền phiếu chi ${fmtMoney(v.amount)}. Mỗi dòng ghi vào chi phí thực tế (đã phát sinh và đã chi) của dự án. Lưu lại sẽ thay toàn bộ phân bổ cũ – bút toán cũ được đảo. Phần không phân bổ là chi phí chung.`}
       footer={<><Button variant="secondary" onClick={onClose}>Hủy bỏ</Button><Button loading={a.busy} onClick={save}>Lưu phân bổ</Button></>}>
       {a.err && <Alert tone="danger" className="mb-3">{a.err}</Alert>}
+      {needsLaborChoice(a.errCode) && <label className="mb-3 flex items-start gap-2 text-sm" data-testid="confirm-labor-overlap">
+        <input type="checkbox" className="mt-0.5 h-4 w-4" checked={confirmLabor} onChange={e => setConfirmLabor(e.target.checked)} />
+        Tôi xác nhận khoản lương này không nằm trong chi phí nhân công đã nhập từ HrOnline cho dự án và kỳ trên (không tính trùng).</label>}
       {errs.total && <Alert tone="danger" className="mb-3">{errs.total}</Alert>}
       <fieldset className="mb-4 grid gap-3 rounded-lg border border-line bg-surface-muted p-3 md:grid-cols-12" aria-describedby="basis-hint">
         <legend className="px-1 text-sm font-semibold">Phân bổ theo tỷ lệ</legend>

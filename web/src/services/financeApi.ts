@@ -98,7 +98,8 @@ export const planApi = {
   updateLine: (id: number, lineId: number, i: { amount: number; priority: string | null; sourceBankAccountId: number | null }) => http.put<PlanDetail>(`/api/payment-plans/${id}/lines/${lineId}`, i),
   removeLine: (id: number, lineId: number) => http.del<PlanDetail>(`/api/payment-plans/${id}/lines/${lineId}`),
   approvedAmount: (id: number, lineId: number, approvedAmount: number) => http.post<PlanDetail>(`/api/payment-plans/${id}/lines/${lineId}/approved-amount`, { approvedAmount }),
-  order: (id: number, lineId: number, bankAccountId: number | null) => http.post<PaymentOrderDto>(`/api/payment-plans/${id}/lines/${lineId}/order`, { bankAccountId }),
+  order: (id: number, lineId: number, bankAccountId: number | null, idempotencyKey?: string) =>
+    http.postIdempotent<PaymentOrderDto>(`/api/payment-plans/${id}/lines/${lineId}/order`, { bankAccountId }, idempotencyKey),
   submit: (id: number) => http.post<PlanDetail>(`/api/payment-plans/${id}/submit`),
   cancel: (id: number) => http.post<PlanDetail>(`/api/payment-plans/${id}/cancel`),
   close: (id: number) => http.post<PlanDetail>(`/api/payment-plans/${id}/close`),
@@ -143,14 +144,15 @@ export const budgetApi = {
     return http.post<BudgetImportResult>(`/api/budgets/${id}/import`, f);
   },
   labor: (projectId: number) => http.get<LaborImportDto[]>(`/api/projects/${projectId}/labor-costs`),
-  importLabor: (projectId: number, i: { fiscalPeriodId: number; hrOnlineBatchRef: string; employeeCount: number; amount: number }) =>
+  /** confirmSalaryOverlap (M-04): the user states this labour is not the salary already charged to the project by salary vouchers of the period. */
+  importLabor: (projectId: number, i: { fiscalPeriodId: number; hrOnlineBatchRef: string; employeeCount: number; amount: number; confirmSalaryOverlap?: boolean }) =>
     http.post<LaborImportDto[]>(`/api/projects/${projectId}/labor-costs`, i),
 };
 
 export const expenseApi = {
   list: (p: ListParams) => http.get<PagedResult<ExpenseRequestListItem>>('/api/expense-requests', p),
   get: (id: number) => http.get<ExpenseRequestDetail>(`/api/expense-requests/${id}`),
-  create: (i: ExpenseRequestInput) => http.post<ExpenseRequestDetail>('/api/expense-requests', i),
+  create: (i: ExpenseRequestInput, idempotencyKey?: string) => http.postIdempotent<ExpenseRequestDetail>('/api/expense-requests', i, idempotencyKey),
   update: (id: number, i: ExpenseRequestInput) => http.put<ExpenseRequestDetail>(`/api/expense-requests/${id}`, i),
   submit: (id: number) => http.post<ExpenseRequestDetail>(`/api/expense-requests/${id}/submit`),
   cancel: (id: number, reason: string) => http.post<ExpenseRequestDetail>(`/api/expense-requests/${id}/cancel`, { reason }),
@@ -227,7 +229,7 @@ export const cashVoucherApi = {
   list: (p: ListParams) => http.get<PagedResult<CashVoucherListItem>>('/api/cash-vouchers', p),
   summary: (p: ListParams) => http.get<CashVoucherSummary>('/api/cash-vouchers/summary', p),
   get: (id: number) => http.get<CashVoucherDetail>(`/api/cash-vouchers/${id}`),
-  create: (i: CashVoucherInput) => http.post<CashVoucherDetail>('/api/cash-vouchers', i),
+  create: (i: CashVoucherInput, idempotencyKey?: string) => http.postIdempotent<CashVoucherDetail>('/api/cash-vouchers', i, idempotencyKey),
   cancel: (id: number, reason: string) => http.post<CashVoucherDetail>(`/api/cash-vouchers/${id}/cancel`, { reason }),
   allocate: (id: number, input: CashVoucherAllocationInput) => http.put<CashVoucherDetail>(`/api/cash-vouchers/${id}/allocations`, input),
   proposeAllocation: (id: number, input: AllocationProposalInput) => http.post<AllocationProposal>(`/api/cash-vouchers/${id}/allocation-proposal`, input),

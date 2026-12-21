@@ -7,7 +7,7 @@ import { LabelBadge } from '../../components/StatusBadge';
 import { useCan } from '../../hooks/usePermission';
 import { ApprovalCard, today } from '../purchasing/shared';
 import { Money } from './shared';
-import { useFinAction } from './hooks';
+import { needsLaborChoice, useFinAction } from './hooks';
 import { ProjectCostAllocationCard, ProjectWbsCostCard } from './CostAllocationCards';
 import { BudgetEditor, BudgetFromEstimateDialog, BudgetImportDialog, ForecastDialog, ProjectCostControlCard } from './CostControlCards';
 import { CostSettlementCard, DelayScenarioCard } from './CostSettlementCards';
@@ -130,19 +130,20 @@ export function ProjectLaborCard({ projectId }: { projectId: number }) {
   const q = useQuery({ queryKey: ['labor', projectId], queryFn: () => budgetApi.labor(projectId) });
   const periods = useQuery({ queryKey: ['fin-periods'], queryFn: financeLookupApi.periods, enabled: canImport });
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ period: '', batch: '', count: '', amount: '' });
+  const [f, setF] = useState({ period: '', batch: '', count: '', amount: '', confirmSalary: false });
   const a = useFinAction(() => setOpen(false));
   const submit = () => {
     const count = parseNumber(f.count), amount = parseNumber(f.amount);
     if (!f.period || !f.batch.trim()) return a.setErr('Chọn kỳ và nhập mã lô HrOnline.');
     if (!count || count <= 0 || !amount || amount <= 0) return a.setErr('Số lao động và chi phí phải > 0.');
-    void a.run(() => budgetApi.importLabor(projectId, { fiscalPeriodId: Number(f.period), hrOnlineBatchRef: f.batch.trim(), employeeCount: count, amount }), 'Đã nhập chi phí nhân công.');
+    void a.run(() => budgetApi.importLabor(projectId, { fiscalPeriodId: Number(f.period), hrOnlineBatchRef: f.batch.trim(), employeeCount: count, amount,
+      confirmSalaryOverlap: f.confirmSalary }), 'Đã nhập chi phí nhân công.');
   };
   const usable = (periods.data ?? []).filter(p => !p.isClosed && p.startDate <= today());
   return (
     <Card>
       <CardHeader title="Chi phí nhân công (HrOnline)" actions={canImport && <Button size="sm" variant="secondary" icon={<Upload className="h-4 w-4" />}
-        onClick={() => { setF({ period: '', batch: '', count: '', amount: '' }); a.setErr(undefined); setOpen(true); }}>Nhập từ HrOnline</Button>} />
+        onClick={() => { setF({ period: '', batch: '', count: '', amount: '', confirmSalary: false }); a.setErr(undefined); setOpen(true); }}>Nhập từ HrOnline</Button>} />
       {q.isLoading ? <PageLoader /> : q.error ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : (q.data ?? []).length === 0
         ? <EmptyState title="Chưa nhập chi phí nhân công" description="Bảng lương do HrOnline quản lý; tại đây chỉ ghi nhận tổng chi phí nhân công theo kỳ vào chi phí dự án." /> : (
           <ul className="divide-y divide-line">{q.data!.map(x => (
@@ -159,6 +160,9 @@ export function ProjectLaborCard({ projectId }: { projectId: number }) {
           <Field label="Mã lô HrOnline" required><Input value={f.batch} maxLength={100} onChange={e => setF({ ...f, batch: e.target.value })} /></Field>
           <Field label="Số lao động" required><Input inputMode="numeric" value={f.count} onChange={e => setF({ ...f, count: e.target.value })} /></Field>
           <Field label="Tổng chi phí nhân công" required><Input inputMode="decimal" value={f.amount} onChange={e => setF({ ...f, amount: e.target.value })} /></Field>
+          {needsLaborChoice(a.errCode) && <label className="flex items-start gap-2 text-sm" data-testid="confirm-salary-overlap">
+            <input type="checkbox" className="mt-0.5 h-4 w-4" checked={f.confirmSalary} onChange={e => setF({ ...f, confirmSalary: e.target.checked })} />
+            Tôi xác nhận chi phí nhân công này không trùng với lương đã phân bổ cho dự án qua phiếu chi lương của kỳ này.</label>}
         </div>
       </Modal>
     </Card>
