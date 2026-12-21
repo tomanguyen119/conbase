@@ -181,16 +181,27 @@ export function BudgetFromEstimateDialog({ budget, open, onClose }: { budget: Bu
   const estimates = useQuery({ queryKey: ['budget-estimates', budget.projectId], queryFn: () => budgetApi.estimates(budget.projectId), enabled: open });
   const codes = useCostCodes(open);
   const a = useFinAction(onClose);
-  const [f, setF] = useState({ estimate: '', code: '' });
-  useLayoutEffect(() => { if (open) { setF({ estimate: '', code: '' }); a.setErr(undefined); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const blank = { estimate: '', code: '', material: '', labor: '', equipment: '', other: '', ohLine: '', ohCode: '' };
+  const [f, setF] = useState(blank);
+  useLayoutEffect(() => { if (open) { setF(blank); a.setErr(undefined); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const id = (v: string) => (v ? Number(v) : null);
   const submit = () => {
     if (!f.estimate) return a.setErr('Chọn dự toán.');
-    void a.run(() => budgetApi.fromEstimate(budget.id, { estimateId: Number(f.estimate), defaultCostCodeId: f.code ? Number(f.code) : null, rowVersion: budget.rowVersion }),
-      'Đã lấy chi phí trực tiếp của dự toán vào ngân sách.');
+    if (f.ohLine.trim() && !f.ohCode) return a.setErr('Chọn mã chi phí cho dòng chi phí chung.');
+    void a.run(() => budgetApi.fromEstimate(budget.id, {
+      estimateId: Number(f.estimate), defaultCostCodeId: id(f.code), rowVersion: budget.rowVersion,
+      elementCostCodes: { material: id(f.material), labor: id(f.labor), equipment: id(f.equipment), other: id(f.other) },
+      indirectLines: f.ohLine.trim() ? [{ lineCode: f.ohLine.trim(), costCodeId: Number(f.ohCode) }] : [],
+    }), 'Đã lấy chi phí của dự toán vào ngân sách.');
   };
+  // H-03: the cost code of each element of items priced by unit price analysis – only codes of that element (any code for "other")
+  const elementSelect = (key: 'material' | 'labor' | 'equipment' | 'other', label: string, element: string | null) => (
+    <Field label={label}>
+      <Select aria-label={label} value={f[key]} onChange={e => setF({ ...f, [key]: e.target.value })}><option value="">— Không chọn —</option>
+        {(codes.data ?? []).filter(c => c.isActive && (element === null || c.costElement === element)).map(c => <option key={c.id} value={c.id}>{c.costCode} – {c.costName}</option>)}</Select></Field>);
   return (
     <Modal open={open} onClose={onClose} title="Lấy ngân sách từ dự toán"
-      description="Chi phí trực tiếp của dự toán đã duyệt, gộp theo mã chi phí và hạng mục WBS của dòng BOQ. Thay toàn bộ dòng của bản nháp (kể cả phân kỳ). Chi phí chung, lợi nhuận, VAT không đưa vào."
+      description="Chi phí trực tiếp của dự toán đã duyệt, gộp theo mã chi phí và hạng mục WBS của dòng BOQ; dòng có phân tích đơn giá được tách vật liệu / nhân công / máy theo mã chi phí của từng yếu tố. Thay toàn bộ dòng của bản nháp (kể cả phân kỳ). Lợi nhuận, VAT không đưa vào; chi phí chung chỉ đưa vào khi chọn dòng."
       footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={a.busy} onClick={submit}>Lấy vào ngân sách</Button></>}>
       {a.err && <Alert tone="danger" className="mb-3">{a.err}</Alert>}
       {budget.lines.length > 0 && <Alert tone="warning" className="mb-3">Bản nháp đang có {budget.lines.length} dòng – sẽ được thay thế.</Alert>}
@@ -201,6 +212,23 @@ export function BudgetFromEstimateDialog({ budget, open, onClose }: { budget: Bu
         <Field label="Mã chi phí cho dòng chưa gắn mã" hint="Bỏ trống: nếu dự toán có dòng chưa gắn mã chi phí, hệ thống sẽ báo số tiền cần gắn mã.">
           <Select value={f.code} onChange={e => setF({ ...f, code: e.target.value })}><option value="">— Không dùng —</option>
             {(codes.data ?? []).filter(c => c.isActive).map(c => <option key={c.id} value={c.id}>{c.costCode} – {c.costName}</option>)}</Select></Field>
+        <fieldset className="space-y-3 rounded-md border p-3">
+          <legend className="px-1 text-sm font-medium">Mã chi phí theo yếu tố (dòng có phân tích đơn giá)</legend>
+          <p className="text-xs text-muted-foreground">Bắt buộc với yếu tố có trong dự toán, trừ khi mã của dòng BOQ đã thuộc đúng yếu tố đó.</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {elementSelect('material', 'Vật liệu', 'MATERIAL')}
+            {elementSelect('labor', 'Nhân công', 'LABOR')}
+            {elementSelect('equipment', 'Máy thi công', 'EQUIPMENT')}
+            {elementSelect('other', 'Khác', null)}
+          </div>
+        </fieldset>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Dòng chi phí chung của dự toán (tùy chọn)" hint="Mã dòng trong bảng tổng hợp kinh phí, ví dụ C. Đưa vào ngân sách thành một dòng không gắn WBS.">
+            <Input value={f.ohLine} maxLength={20} onChange={e => setF({ ...f, ohLine: e.target.value })} /></Field>
+          <Field label="Mã chi phí cho chi phí chung">
+            <Select aria-label="Mã chi phí cho chi phí chung" value={f.ohCode} onChange={e => setF({ ...f, ohCode: e.target.value })}><option value="">— Không dùng —</option>
+              {(codes.data ?? []).filter(c => c.isActive).map(c => <option key={c.id} value={c.id}>{c.costCode} – {c.costName}</option>)}</Select></Field>
+        </div>
       </div>
     </Modal>
   );

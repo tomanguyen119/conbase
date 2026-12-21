@@ -62,14 +62,42 @@ public sealed class CostControlRepository(IDbSession db) : RepositoryBase(db), I
                 SELECT DATEFROMPARTS(YEAR(f.EntryDate), MONTH(f.EntryDate), 1), 0, f.Amount
                 FROM fin.fn_ProjectCostAllocated(@tenantId, @projectId, @dec) f WHERE f.Stage = N'INCURRED') m
             GROUP BY m.Month HAVING SUM(m.Planned) <> 0 OR SUM(m.Incurred) <> 0 ORDER BY m.Month;
+
+            {CommitmentPools}
             """, new { tenantId, projectId });
         var h = await g.ReadFirstOrDefaultAsync<Head>();
         if (h is null) return null;
         var rows = (await g.ReadAsync<CostControlRawRow>()).ToList();
         var months = (await g.ReadAsync<CostControlMonthRaw>()).ToList();
+        var pools = (await g.ReadAsync<CostControlCommitRaw>()).ToList();
         return new CostControlData(h.CurrencyCode, h.Decimals, h.BudgetId, h.BudgetNo, h.EacMethod, h.BudgetOverrunRule, h.RevenueCommitted, h.RevenueIncurred,
-            h.RevenueSettled, rows, months);
+            h.RevenueSettled, rows, months, pools);
     }
+
+    /// <summary>
+    /// H-02: committed / incurred cost by (cell, commitment pool) – see CostControl.cs. C:{contract} = the contract, its variations, settlement
+    /// adjustments and acceptances; M:{material} = order lines and material issues / returns of the project; P:{order} = an order's adjustment lines;
+    /// S:{type}:{id} = any other commitment (never relieved). Actual cost of other sources is in no pool (it relieves no commitment).
+    /// </summary>
+    private const string CommitmentPools = """
+        SELECT f.WbsItemId, f.CostCodeId, k.PoolKey,
+               SUM(CASE WHEN f.Stage = N'COMMITTED' THEN f.Amount ELSE 0 END) AS Committed,
+               SUM(CASE WHEN f.Stage = N'INCURRED' THEN f.Amount ELSE 0 END) AS Incurred
+        FROM fin.fn_ProjectCostAllocated(@tenantId, @projectId, @dec) f
+        LEFT JOIN pur.PurchaseOrderLine pl ON f.SourceType = N'PO' AND pl.Id = f.SourceLineId AND pl.PoId = f.SourceId
+        LEFT JOIN inv.StockDocumentLine sl ON f.SourceType = N'STOCK' AND sl.Id = f.SourceLineId AND sl.DocumentId = f.SourceId
+        CROSS APPLY (SELECT CASE
+            WHEN f.SourceType = N'CONTRACT' THEN N'C:' + CAST(f.SourceId AS nvarchar(20))
+            WHEN f.SourceType = N'VARIATION' THEN N'C:' + CAST((SELECT x.ContractId FROM ctr.Variation x WHERE x.Id = f.SourceId) AS nvarchar(20))
+            WHEN f.SourceType = N'SETTLEMENT' THEN N'C:' + CAST((SELECT x.ContractId FROM acp.FinalSettlement x WHERE x.Id = f.SourceId) AS nvarchar(20))
+            WHEN f.SourceType = N'ACCEPTANCE' THEN N'C:' + CAST((SELECT x.ContractId FROM acp.Acceptance x WHERE x.Id = f.SourceId) AS nvarchar(20))
+            WHEN pl.Id IS NOT NULL THEN N'M:' + CAST(pl.MaterialId AS nvarchar(20))
+            WHEN f.SourceType = N'PO' THEN N'P:' + CAST(f.SourceId AS nvarchar(20))
+            WHEN sl.Id IS NOT NULL THEN N'M:' + CAST(sl.MaterialId AS nvarchar(20))
+            WHEN f.Stage = N'COMMITTED' THEN N'S:' + f.SourceType + N':' + CAST(f.SourceId AS nvarchar(20)) END AS PoolKey) k
+        WHERE k.PoolKey IS NOT NULL
+        GROUP BY f.WbsItemId, f.CostCodeId, k.PoolKey;
+        """;
 
     private sealed record DelayHead(DateTime? StartDate, DateTime? PlannedEndDate);
 

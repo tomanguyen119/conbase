@@ -103,6 +103,8 @@ public class CostAcceptanceTests(ConbaseFactory f)
         Assert.Equal("POSTED", ret.Status);
         c = await ControlAsync(admin, p.Id);
         Assert.Equal(1_500_000m, At(c, pB, r => r.Incurred));
+        // H-02: the order (01) is consumed by the material issued to 02 – EAC 5 000 000, not 5 000 000 + 1 500 000
+        Assert.Equal((5_000_000m, 3_500_000m, 1_500_000m), (c.EstimateAtCompletion, At(c, pA, r => r.EstimateAtCompletion), At(c, pB, r => r.EstimateAtCompletion)));
 
         // ---- the other project's tree and figures are untouched; WBS of P cannot be used on Q's documents
         var cq = await ControlAsync(admin, q.Id);
