@@ -29,6 +29,7 @@ import { P } from '../../types/permissions';
 import { fmtDate, fmtMoney, fmtNumber, parseNumber } from '../../utils/format';
 import { poStatus, prStatus, rfqStatus } from '../../utils/labels';
 import { RecordTasksPanel } from '../../modules/work/RecordTasksPanel';
+import { ProcessMapButton, DocumentTraceButton } from '../../modules/processCenter/ProcessButtons';
 
 const orderable = (s: string) => s === 'APPROVED' || s === 'PARTIALLY_ORDERED';
 /** Stock check matters while the request can still turn into orders. */
@@ -188,7 +189,7 @@ export default function PrListPage() {
   return (
     <>
       <PageHeader title="Phiếu yêu cầu vật tư" subtitle="Công trường yêu cầu vật tư: đề nghị mua (phòng vật tư lập báo giá / đơn hàng) hoặc đề nghị cấp từ kho (giữ chỗ tồn khi duyệt, kho xuất theo đề nghị)."
-        actions={<Can perm={P.pur.requestCreate}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Tạo đề nghị</Button></Can>} />
+        actions={<><ProcessMapButton module="procurement" />{<Can perm={P.pur.requestCreate}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Tạo đề nghị</Button></Can>}</>} />
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:items-center">
           <SearchBox value={(params.search as string) ?? ''} onChange={v => update({ search: v })} placeholder="Tìm theo số, mục đích, dự án…" label="Tìm đề nghị mua hàng" />
@@ -348,7 +349,7 @@ export function PrDetailPage() {
     <>
       <PageHeader title={`${kind} ${pr.prNo}`} meta={<><LabelBadge map={prStatus} status={pr.status} dot /><span className="text-sm text-ink-muted">{pr.requestedByName} · {fmtDate(pr.requestDate)}</span></>}
         subtitle={<>Dự án <Link to={`/projects/${pr.projectId}`} className="font-medium text-primary hover:underline">{pr.projectCode} – {pr.projectName}</Link></>}
-        actions={<>
+        actions={<><DocumentTraceButton type="PURCHASE_REQUEST" id={id} />{<>
           {editable && <><Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setDlg('edit')}>Sửa</Button>
             <Button icon={<Send className="h-4 w-4" />} onClick={() => setDlg('submit')}>Trình duyệt</Button></>}
           {orderable(pr.status) && hasRemaining && canRfq && <Button variant="secondary" icon={<FileSearch className="h-4 w-4" />} onClick={() => setDlg('rfq')}>Mời báo giá</Button>}
@@ -357,7 +358,7 @@ export function PrDetailPage() {
           {canIssueFrom(pr) && canPostStock && <Button icon={<PackageMinus className="h-4 w-4" />} loading={issuing} onClick={issue}>Xuất kho theo đề nghị</Button>}
           {orderable(pr.status) && canCreate && <Button variant="ghost" icon={<Lock className="h-4 w-4" />} onClick={() => setDlg('close')}>Đóng</Button>}
           {['DRAFT', 'REJECTED', 'APPROVED'].includes(pr.status) && canCreate && <Button variant="ghost" icon={<Ban className="h-4 w-4" />} onClick={() => setDlg('cancel')}>Hủy</Button>}
-        </>} />
+        </>}</>} />
       <Card className="mb-4"><CardBody>
         <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Info label="Giá trị dự kiến"><span className="tabular-nums">{fmtMoney(pr.estimatedAmount)}</span></Info>

@@ -29,6 +29,7 @@ import {
 } from '../../utils/labels';
 import { contractKinds, kindByKey, kindOfContract, type ContractKindKey } from '../../modules/contracts/kinds';
 import { PriceAppendixDialog, PriceAppendixView } from '../../modules/contracts/PriceAppendix';
+import { ProcessMapButton, DocumentTraceButton } from '../../modules/processCenter/ProcessButtons';
 
 const partnerRoleFor = (type: string) =>
   type === 'INVESTOR' || type === 'MAIN_CONTRACTOR' ? 'INVESTOR' as const : type === 'SUBCONTRACT' ? 'SUBCONTRACTOR' as const : type === 'SUPPLY' ? 'SUPPLIER' as const : undefined;
@@ -58,7 +59,7 @@ export default function ContractListPage({ kind: kindKey }: { kind?: ContractKin
       <PageHeader title={kind?.label ?? 'Tất cả hợp đồng'}
         subtitle={kind ? <>{kind.subtitle} <Link to="/contracts" className="whitespace-nowrap font-medium text-primary hover:underline">Xem tất cả hợp đồng</Link></>
           : 'Tổng hợp mọi loại hợp đồng: doanh thu (chủ đầu tư/tổng thầu) và chi phí (thầu phụ, cung cấp, dịch vụ, thuê thiết bị). Giá trị chỉ thay đổi qua phát sinh được duyệt.'}
-        actions={<Can perm={P.ctr.manage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>{kind ? `Tạo ${kind.label.charAt(0).toLowerCase()}${kind.label.slice(1)}` : 'Tạo hợp đồng'}</Button></Can>} />
+        actions={<><ProcessMapButton module="contract" />{<Can perm={P.ctr.manage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>{kind ? `Tạo ${kind.label.charAt(0).toLowerCase()}${kind.label.slice(1)}` : 'Tạo hợp đồng'}</Button></Can>}</>} />
       {kind ? (
         <div className="mb-4 grid gap-3 lg:grid-cols-[1fr_auto]">
           <ul className="list-disc space-y-0.5 rounded-card border border-line bg-surface px-8 py-3 text-sm text-ink-muted" aria-label="Đặc thù loại hợp đồng">
@@ -528,7 +529,7 @@ export function ContractDetailPage() {
       <PageHeader title={c.contractName}
         meta={<><Badge>{c.contractNo}</Badge>{fw && <Badge tone="info">HĐ nguyên tắc</Badge>}<LabelBadge map={contractStatus} status={c.status} dot /><Badge tone={c.direction === 'REVENUE' ? 'success' : 'neutral'}>{contractKind[c.contractType]} · {contractDirection[c.direction]}</Badge></>}
         subtitle={<>{kind && <><Link to={kind.path} className="font-medium text-primary hover:underline">{kind.label}</Link> · </>}{kind?.partnerLabel ?? 'Đối tác'} <span className="font-medium">{c.partnerName}</span>{c.partnerTaxCode && ` (MST ${c.partnerTaxCode})`} · Dự án <Link to={`/projects/${c.projectId}`} className="font-medium text-primary hover:underline">{c.projectCode}</Link></>}
-        actions={canManage && <>
+        actions={<><DocumentTraceButton type="CONTRACT" id={id} />{canManage && <>
           {c.status === 'DRAFT' && <><Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setDlg('edit')}>Sửa</Button><Button icon={<Send className="h-4 w-4" />} onClick={() => setDlg('submit')}>Trình duyệt</Button></>}
           {c.status === 'ACTIVE' && !fw && <Button icon={<FilePlus2 className="h-4 w-4" />} onClick={() => setDlg('variation')}>Lập phát sinh</Button>}
           {c.status === 'ACTIVE' && fw && <Button icon={<FilePlus2 className="h-4 w-4" />} onClick={() => setDlg('priceAppendix')}>Lập phụ lục giá</Button>}
@@ -536,7 +537,7 @@ export function ContractDetailPage() {
             <Select aria-label="Chuyển trạng thái hợp đồng" value="" onChange={e => e.target.value && setStatusTo(e.target.value)} className="w-auto">
               <option value="">Chuyển trạng thái…</option>{transitions.map(s => <option key={s} value={s}>{contractStatus[s]?.label ?? s}</option>)}
             </Select>)}
-        </>} />
+        </>}</>} />
       {fw && (
         <Alert tone="info" className="mb-4">
           Hợp đồng nguyên tắc không ghi sổ cam kết; chi phí được ghi theo từng đơn hàng tham chiếu hợp đồng (mở phiếu yêu cầu vật tư đã duyệt → Lập đơn mua → chọn hợp đồng này). Đã đặt {fmtMoney(c.frameworkOrdered ?? 0, c.currencyCode)}

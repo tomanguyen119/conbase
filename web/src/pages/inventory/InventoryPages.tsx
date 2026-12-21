@@ -25,6 +25,7 @@ import type { BalanceItem, StockCountListItem, StockDocDetail, StockDocInput, St
 import { P } from '../../types/permissions';
 import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, parseNumber } from '../../utils/format';
 import { qcStatus, stockCountStatus, stockDocCreatable, stockDocStatus, stockDocType, warehouseStatus, warehouseType } from '../../utils/labels';
+import { ProcessMapButton, DocumentTraceButton } from '../../modules/processCenter/ProcessButtons';
 
 const errMsg = (e: unknown) => (e instanceof HttpError ? e.message : String(e));
 const INBOUND = ['RECEIPT', 'TRANSFER_IN', 'RETURN_FROM_SITE'];
@@ -570,7 +571,7 @@ export function StockDocListPage() {
   return (
     <>
       <PageHeader title="Chứng từ kho" subtitle="Nhập theo đơn mua hàng, xuất cho công trình, chuyển kho, trả hàng, hao hụt. Chứng từ đã ghi sổ không sửa, không xóa – điều chỉnh bằng chứng từ ngược chiều."
-        actions={<Can perm={P.inv.stockPost}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Lập chứng từ</Button></Can>} />
+        actions={<><ProcessMapButton module="inventory" />{<Can perm={P.inv.stockPost}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Lập chứng từ</Button></Can>}</>} />
       <Card><StockDocTable params={{}} /></Card>
       <StockDocFormDialog open={open} onClose={() => setOpen(false)} onSaved={d => nav(`/stock-documents/${d.id}`)} />
     </>
@@ -599,14 +600,14 @@ export function StockDocDetailPage() {
   return (
     <>
       <PageHeader title={`${stockDocType[d.docType] ?? d.docType} ${d.docNo}`} meta={<><LabelBadge map={stockDocStatus} status={d.status} /><span className="text-sm text-ink-muted">{fmtDate(d.docDate)}</span></>}
-        actions={canPost && failed.length > 0 ? <>
+        actions={<><DocumentTraceButton type="STOCK_DOCUMENT" id={id} />{canPost && failed.length > 0 ? <>
           <Button variant="secondary" icon={<Warehouse className="h-4 w-4" />} onClick={() => setQcAct('quarantine')}>Chuyển kho cách ly</Button>
           {returnable.length > 0 && <Button variant="secondary" icon={<Ban className="h-4 w-4" />} onClick={() => setQcAct('return')}>Trả nhà cung cấp</Button>}
         </> : canPost && draft && <>
           <Button variant="secondary" icon={<Ban className="h-4 w-4" />} onClick={() => setCancel(true)}>Hủy nháp</Button>
           {d.docType !== 'TRANSFER_IN' && d.docType !== 'ADJUSTMENT' && <Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setEdit(true)}>Sửa</Button>}
           <Button icon={<BookOpenCheck className="h-4 w-4" />} onClick={() => setPosting(true)}>Ghi sổ</Button>
-        </>} />
+        </>}</>} />
       <Card className="mb-4"><CardBody>
         <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Info label="Kho"><Link className="text-primary hover:underline" to={`/warehouses/${d.warehouseId}`}>{d.warehouseCode} – {d.warehouseName}</Link></Info>
@@ -689,7 +690,7 @@ export function StockCountListPage() {
   return (
     <>
       <PageHeader title="Kiểm kê kho" subtitle="Chênh lệch giữa số đếm thực tế và sổ kho được ghi sổ bằng phiếu điều chỉnh theo giá bình quân."
-        actions={<Can perm={P.inv.countManage}><Button icon={<ClipboardCheck className="h-4 w-4" />} onClick={() => setOpen(true)}>Mở phiên kiểm kê</Button></Can>} />
+        actions={<><ProcessMapButton module="inventory" />{<Can perm={P.inv.countManage}><Button icon={<ClipboardCheck className="h-4 w-4" />} onClick={() => setOpen(true)}>Mở phiên kiểm kê</Button></Can>}</>} />
       <Card><StockCountTable params={{}} /></Card>
       <StartCountDialog open={open} onClose={() => setOpen(false)} />
     </>

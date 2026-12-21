@@ -19,6 +19,7 @@ import { HttpError } from '../../services/http';
 import type { TaxFormCode, TaxLine, TaxReturnDetail, TaxReturnDto } from '../../types/accounting';
 import { P } from '../../types/permissions';
 import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, parseNumber } from '../../utils/format';
+import { ProcessMapButton } from '../../modules/processCenter/ProcessButtons';
 
 const errText = (e: unknown) => (e instanceof HttpError ? e.message : String(e));
 const paged = <T,>(items: T[]) => ({ items, page: 1, pageSize: Math.max(items.length, 1), total: items.length });
@@ -110,7 +111,7 @@ export default function TaxReturnsPage() {
   ];
   return (
     <>
-      <PageHeader title="Tờ khai thuế" subtitle="Lập 01/GTGT, bảng tính thuế TNDN tạm nộp quý và quyết toán năm từ dữ liệu của hệ thống. Kế toán nhập số liệu vào HTKK / Thuế điện tử để ký và nộp – hệ thống không tự nộp." />
+      <PageHeader title="Tờ khai thuế" subtitle="Lập 01/GTGT, bảng tính thuế TNDN tạm nộp quý và quyết toán năm từ dữ liệu của hệ thống. Kế toán nhập số liệu vào HTKK / Thuế điện tử để ký và nộp – hệ thống không tự nộp."  actions={<ProcessMapButton module="accounting" />}/>
       <div className="space-y-4">
         {canManage && <NewReturn onCreated={d => { qc.invalidateQueries({ queryKey: ['tax-returns'] }); nav(`/gl/tax-returns/${d.return.id}`); }} />}
         <Card>

@@ -26,6 +26,7 @@ import type { ApInvoiceDetail, ApInvoiceListItem, PayableListItem, ReceivableDet
 import { P } from '../../types/permissions';
 import { fmtDate, fmtDateTime, parseNumber } from '../../utils/format';
 import { debtSource, invoiceStatus, orderStatus, payableStatus, receivableStatus } from '../../utils/labels';
+import { ProcessMapButton, DocumentTraceButton } from '../../modules/processCenter/ProcessButtons';
 
 const Overdue = ({ days }: { days: number }) => days > 0 ? <Badge tone="danger">Quá hạn {days} ngày</Badge> : null;
 
@@ -59,7 +60,7 @@ export function PayableListPage() {
   ];
   return (
     <>
-      <PageHeader title="Công nợ phải trả" subtitle="Hình thành từ hồ sơ thanh toán thầu phụ, tạm ứng, hóa đơn mua vào và giữ lại bảo hành. Chỉ được chi qua kế hoạch thanh toán tuần." />
+      <PageHeader title="Công nợ phải trả" subtitle="Hình thành từ hồ sơ thanh toán thầu phụ, tạm ứng, hóa đơn mua vào và giữ lại bảo hành. Chỉ được chi qua kế hoạch thanh toán tuần."  actions={<ProcessMapButton module="cash" />}/>
       <Card>
         <DebtFilters params={params} update={update} statuses={payableStatus} />
         <DataTable caption="Danh sách công nợ phải trả" columns={columns} data={q.data} loading={q.isFetching} error={q.error} onRetry={() => q.refetch()} rowKey={r => r.id}
@@ -145,7 +146,7 @@ export function ReceivableListPage() {
   ];
   return (
     <>
-      <PageHeader title="Công nợ phải thu" subtitle="Hình thành khi chủ đầu tư xác nhận hồ sơ thanh toán; tiền thu được ghi theo chứng từ ngân hàng (mỗi số tham chiếu một lần)." />
+      <PageHeader title="Công nợ phải thu" subtitle="Hình thành khi chủ đầu tư xác nhận hồ sơ thanh toán; tiền thu được ghi theo chứng từ ngân hàng (mỗi số tham chiếu một lần)."  actions={<ProcessMapButton module="cash" />}/>
       <Card>
         <DebtFilters params={params} update={update} statuses={receivableStatus} />
         <DataTable caption="Danh sách công nợ phải thu" columns={columns} data={q.data} loading={q.isFetching} error={q.error} onRetry={() => q.refetch()} rowKey={r => r.id}
@@ -337,7 +338,7 @@ export function ApInvoiceListPage() {
   return (
     <>
       <PageHeader title="Hóa đơn mua vào" subtitle="Ghi sổ hóa đơn tạo công nợ phải trả nhà cung cấp."
-        actions={<Can perm={P.fin.payableManage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Nhập hóa đơn</Button></Can>} />
+        actions={<><ProcessMapButton module="procurement" />{<Can perm={P.fin.payableManage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Nhập hóa đơn</Button></Can>}</>} />
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:items-center">
           <SearchBox value={(params.search as string) ?? ''} onChange={v => update({ search: v })} placeholder="Tìm số hóa đơn, nhà cung cấp…" label="Tìm hóa đơn" />
@@ -376,11 +377,11 @@ export function ApInvoiceDetailPage() {
           {i.outsideContract && <> · Ngoài hợp đồng</>}
           {i.stockDocumentId && <> · Phiếu nhập <Link to={`/stock-documents/${i.stockDocumentId}`} className="text-primary hover:underline">{i.stockDocNo}</Link></>}
           {i.directCost && <> · Chi phí trực tiếp</>}</>}
-        actions={canManage && <>
+        actions={<><DocumentTraceButton type="AP_INVOICE" id={id} />{canManage && <>
           {i.status === 'DRAFT' && <><Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setDlg('edit')}>Sửa</Button>
             <Button icon={<BookCheck className="h-4 w-4" />} onClick={() => setDlg('post')}>Ghi sổ</Button></>}
           {(i.status === 'DRAFT' || (i.status === 'POSTED' && !i.payablePaid)) && <Button variant="secondary" icon={<Ban className="h-4 w-4" />} onClick={() => setDlg('cancel')}>Hủy</Button>}
-        </>} />
+        </>}</>} />
       {act.err && <Alert tone="danger" className="mb-4">{act.err}</Alert>}
       <div className="grid gap-4 lg:grid-cols-3">
         <Card><CardHeader title="Số tiền" /><CardBody>

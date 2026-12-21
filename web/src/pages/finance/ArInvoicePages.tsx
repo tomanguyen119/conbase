@@ -28,6 +28,7 @@ import type { ArInvoiceDetail, ArInvoiceLineDto, ArInvoiceListItem, UninvoicedCl
 import { P } from '../../types/permissions';
 import { fmtCompactMoney, fmtDate, fmtDateTime, fmtMoney } from '../../utils/format';
 import { arInvoiceDocKind, arInvoiceKind, arInvoiceStatus, receivableStatus, vatRateCode } from '../../utils/labels';
+import { ProcessMapButton, DocumentTraceButton } from '../../modules/processCenter/ProcessButtons';
 
 const INVOICEABLE_CONTRACT = ['ACTIVE', 'SUSPENDED', 'COMPLETED', 'LIQUIDATED', 'TERMINATED'];
 const INVOICEABLE_CLAIM = ['SUBMITTED', 'CERTIFIED'];
@@ -333,10 +334,10 @@ export default function ArInvoiceListPage() {
     <>
       <PageHeader title="Hóa đơn bán ra"
         subtitle="Hóa đơn GTGT xuất cho chủ đầu tư và khách hàng. Hóa đơn theo hợp đồng chủ đầu tư chỉ ghi nhận VAT đầu ra và phần đã xuất hóa đơn – công nợ phải thu đã có từ hồ sơ thanh toán. Hóa đơn bán hàng, dịch vụ khác tạo công nợ phải thu khi ghi sổ."
-        actions={<>
+        actions={<><ProcessMapButton module="acceptance" />{<>
           <Button variant="secondary" icon={<FileSpreadsheet className="h-4 w-4" />} onClick={() => nav('/ar-invoices/vat-register')}>Bảng kê thuế GTGT đầu ra</Button>
           <Can perm={P.fin.receivableManage}><Button icon={<FilePlus2 className="h-4 w-4" />} onClick={() => setDlg({ prefill: null })}>Lập hóa đơn</Button></Can>
-        </>} />
+        </>}</>} />
       {s && (
         <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
           <StatCard label="Tiền hàng đã ghi sổ" value={fmtCompactMoney(s.postedSubtotal)} hint={`${s.posted.toLocaleString('vi-VN')} hóa đơn · ${fmtMoney(s.postedSubtotal)}`} icon={<Receipt className="h-5 w-5" />} />
@@ -466,13 +467,13 @@ export function ArInvoiceDetailPage() {
         meta={<><LabelBadge map={arInvoiceStatus} status={i.status} dot /><Badge>{arInvoiceKind[byContract ? 'CONTRACT' : 'OTHER']}</Badge></>}
         subtitle={<>{i.partnerName}{i.partnerTaxCode ? ` · MST ${i.partnerTaxCode}` : ''} · Dự án <Link to={`/projects/${i.projectId}`} className="text-primary hover:underline">{i.projectCode}</Link>
           {i.contractId && <> · HĐ <Link to={`/contracts/${i.contractId}`} className="text-primary hover:underline">{i.contractNo}</Link></>}</>}
-        actions={i.canManage && <>
+        actions={<><DocumentTraceButton type="AR_INVOICE" id={id} />{i.canManage && <>
           {i.status === 'DRAFT' && <><Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setDlg('edit')}>Sửa</Button>
             <Button icon={<BookCheck className="h-4 w-4" />} onClick={() => setDlg('post')}>Ghi sổ</Button></>}
           {derivable && <Button variant="secondary" icon={<SlidersHorizontal className="h-4 w-4" />} onClick={() => setDlg('ADJUSTMENT')}>Lập HĐ điều chỉnh</Button>}
           {replaceable && <Button variant="secondary" icon={<Replace className="h-4 w-4" />} onClick={() => setDlg('REPLACEMENT')}>Lập HĐ thay thế</Button>}
           {cancellable && <Button variant="secondary" icon={<Ban className="h-4 w-4" />} onClick={() => setDlg('cancel')}>Hủy hóa đơn</Button>}
-        </>} />
+        </>}</>} />
       {act.err && <Alert tone="danger" className="mb-4">{act.err}</Alert>}
       {i.status === 'CANCELLED' && <Alert tone="info" className="mb-4">Hóa đơn đã hủy{i.cancelReason ? `: ${i.cancelReason}` : '.'} Số hóa đơn không được dùng lại.</Alert>}
       {i.status === 'REPLACED' && (() => {

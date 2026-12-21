@@ -21,6 +21,7 @@ import type { OpportunityDetail, OpportunityListItem } from '../../types/commerc
 import { P } from '../../types/permissions';
 import { fmtCompactMoney, fmtDate, fmtDateTime, fmtMoney, fmtPercent, parseNumber } from '../../utils/format';
 import { activityStatus, activityType, openStages, opportunityStage, tenderStatus } from '../../utils/labels';
+import { ProcessMapButton } from '../../modules/processCenter/ProcessButtons';
 
 const StageBadge = ({ stage }: { stage: string }) => <Badge tone={opportunityStage[stage]?.tone} dot>{opportunityStage[stage]?.label ?? stage}</Badge>;
 
@@ -118,7 +119,7 @@ export function OpportunityListPage() {
   return (
     <>
       <PageHeader title="Cơ hội kinh doanh" subtitle="Theo dõi khách hàng tiềm năng đến khi chuyển thành gói thầu và dự án."
-        actions={<Can perm={P.crm.manage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Thêm cơ hội</Button></Can>} />
+        actions={<><ProcessMapButton module="sales" />{<Can perm={P.crm.manage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Thêm cơ hội</Button></Can>}</>} />
       <Pipeline />
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:items-center">

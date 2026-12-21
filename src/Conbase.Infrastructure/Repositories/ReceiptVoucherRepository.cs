@@ -32,7 +32,7 @@ public sealed class ReceiptVoucherRepository(IDbSession db) : RepositoryBase(db)
         ["unallocated"] = Unallocated,
     };
 
-    private const string From = """
+    internal const string From = """
         FROM pay.ReceiptVoucher v LEFT JOIN core.Partner pt ON pt.Id = v.PartnerId JOIN pay.BankAccount b ON b.Id = v.BankAccountId
         """;
 
@@ -46,7 +46,7 @@ public sealed class ReceiptVoucherRepository(IDbSession db) : RepositoryBase(db)
     /// Visible = every project the voucher settles is in the user's scope. The scope test is wrapped in CASE so that an UNKNOWN result (NULL columns)
     /// counts as "out of scope" instead of slipping through NOT.
     /// </summary>
-    private static string Where(bool withStatus) => $"""
+    internal static string Where(bool withStatus) => $"""
         v.TenantId = @tenantId AND v.CompanyId = @companyId AND v.IsDeleted = 0
         AND (@partnerId IS NULL OR v.PartnerId = @partnerId) AND (@bankAccountId IS NULL OR v.BankAccountId = @bankAccountId)
         AND (@from IS NULL OR v.ReceiptDate >= @from) AND (@to IS NULL OR v.ReceiptDate <= @to)
@@ -62,7 +62,7 @@ public sealed class ReceiptVoucherRepository(IDbSession db) : RepositoryBase(db)
                         WHERE a.VoucherId = v.Id AND CASE WHEN {ScopeSql.ProjectPredicate} THEN 1 ELSE 0 END = 0)
         """;
 
-    private static object Params(long tenantId, long companyId, ReceiptVoucherQuery q, ProjectScope scope, long userId, object? extra = null)
+    internal static object Params(long tenantId, long companyId, ReceiptVoucherQuery q, ProjectScope scope, long userId, object? extra = null)
     {
         var dp = ScopeSql.Params(scope, userId, new
         {

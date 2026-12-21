@@ -24,6 +24,7 @@ import { P } from '../../types/permissions';
 import { fmtDate, fmtMoney, fmtNumber, parseNumber } from '../../utils/format';
 import { poStatus } from '../../utils/labels';
 import { RecordTasksPanel } from '../../modules/work/RecordTasksPanel';
+import { ProcessMapButton, DocumentTraceButton } from '../../modules/processCenter/ProcessButtons';
 
 /** Statuses whose value is a cost commitment (mirrors PoStatus.Committed). */
 const committed = ['APPROVED', 'SENT', 'PARTIALLY_RECEIVED', 'RECEIVED', 'CLOSED'];
@@ -42,7 +43,7 @@ export default function PoListPage() {
   ];
   return (
     <>
-      <PageHeader title="Đơn hàng nhà cung cấp" subtitle="Lập từ kết quả chọn nhà cung cấp hoặc từ phiếu yêu cầu vật tư đã duyệt. Giá trị (chưa VAT) ghi vào sổ chi phí cam kết khi đơn được duyệt." />
+      <PageHeader title="Đơn hàng nhà cung cấp" subtitle="Lập từ kết quả chọn nhà cung cấp hoặc từ phiếu yêu cầu vật tư đã duyệt. Giá trị (chưa VAT) ghi vào sổ chi phí cam kết khi đơn được duyệt."  actions={<ProcessMapButton module="procurement" />}/>
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:items-center">
           <SearchBox value={(params.search as string) ?? ''} onChange={v => update({ search: v })} placeholder="Tìm theo số, NCC, dự án…" label="Tìm đơn mua hàng" />
@@ -169,7 +170,7 @@ export function PoDetailPage() {
     <>
       <PageHeader title={`Đơn mua hàng ${po.poNo}`} meta={<><LabelBadge map={poStatus} status={po.status} dot /><span className="text-sm text-ink-muted">Ngày đặt {fmtDate(po.orderDate)}</span></>}
         subtitle={<>Nhà cung cấp <Link to={`/vendors/${po.supplierPartnerId}`} className="font-medium text-primary hover:underline">{po.supplierName}</Link> · Dự án <Link to={`/projects/${po.projectId}`} className="font-medium text-primary hover:underline">{po.projectCode}</Link></>}
-        actions={<>
+        actions={<><DocumentTraceButton type="PURCHASE_ORDER" id={po.id} />{<>
           {canStock && ['APPROVED', 'SENT', 'PARTIALLY_RECEIVED'].includes(po.status) && <Button variant="secondary" icon={<PackageCheck className="h-4 w-4" />} onClick={() => setDlg('receive')}>Nhập kho</Button>}
           {canStock && ['APPROVED', 'SENT', 'PARTIALLY_RECEIVED', 'RECEIVED'].includes(po.status) && <Button variant="secondary" icon={<ClipboardX className="h-4 w-4" />} onClick={() => nav(`/receipt-discrepancies/new?poId=${po.id}`)}>Biên bản sai lệch</Button>}
           {canStock && received && <Button variant="secondary" icon={<PackageMinus className="h-4 w-4" />} onClick={() => setDlg('return')}>Trả hàng NCC</Button>}
@@ -178,7 +179,7 @@ export function PoDetailPage() {
           {po.status === 'APPROVED' && <Button icon={<Truck className="h-4 w-4" />} onClick={() => setDlg('send')}>Gửi nhà cung cấp</Button>}
           {cancellable && <Button variant="ghost" icon={<Ban className="h-4 w-4" />} onClick={() => setDlg('cancel')}>Hủy đơn</Button>}
           </>}
-        </>} />
+        </>}</>} />
       {committed.includes(po.status) && (
         <Alert tone={po.ledgerCommitted === po.subtotalAmount ? 'success' : 'danger'} className="mb-4">
           Sổ chi phí cam kết: {fmtMoney(po.ledgerCommitted, po.currencyCode)} {po.ledgerCommitted === po.subtotalAmount ? '— khớp giá trị đơn (chưa VAT).' : `— KHÔNG khớp giá trị đơn ${fmtMoney(po.subtotalAmount, po.currencyCode)}.`}

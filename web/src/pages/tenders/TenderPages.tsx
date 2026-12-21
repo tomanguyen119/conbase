@@ -27,6 +27,7 @@ import { TenderHistoryCard } from './TenderResultsPage';
 import { TenderBidBondsCard } from '../contracts/GuaranteePages';
 import { fmtCompactMoney, fmtDate, fmtDateTime, fmtMoney, fmtNumber, parseNumber } from '../../utils/format';
 import { awardStatus, contractType, taskStatus, tenderStatus } from '../../utils/labels';
+import { ProcessMapButton } from '../../modules/processCenter/ProcessButtons';
 
 const StatusBadge = ({ s }: { s: string }) => <Badge tone={tenderStatus[s]?.tone} dot>{tenderStatus[s]?.label ?? s}</Badge>;
 const toLocalInput = (iso: string | null) => { if (!iso) return ''; const d = new Date(iso); return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); };
@@ -105,9 +106,9 @@ export function TenderListPage() {
   return (
     <>
       <PageHeader title="Gói thầu" subtitle="Chuẩn bị hồ sơ, BOQ dự thầu, trình duyệt giá và ghi nhận kết quả đấu thầu."
-        actions={<><Link to="/tenders/results" className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-sm font-medium text-primary hover:bg-surface-muted">
+        actions={<><ProcessMapButton module="sales" />{<><Link to="/tenders/results" className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-sm font-medium text-primary hover:bg-surface-muted">
           <History className="h-4 w-4" aria-hidden />Lịch sử kết quả</Link>
-          <Can perm={P.tnd.manage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Thêm gói thầu</Button></Can></>} />
+          <Can perm={P.tnd.manage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Thêm gói thầu</Button></Can></>}</>} />
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:items-center">
           <SearchBox value={(params.search as string) ?? ''} onChange={v => update({ search: v })} placeholder="Tìm theo mã, tên, bên mời thầu…" label="Tìm gói thầu" />

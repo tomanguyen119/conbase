@@ -14,13 +14,13 @@ public sealed class ArInvoiceRepository(IDbSession db) : RepositoryBase(db), IAr
         ["status"] = "i.Status", ["dueDate"] = "i.DueDate",
     };
 
-    private const string From = """
+    internal const string From = """
         FROM fin.ArInvoice i JOIN core.Partner pt ON pt.Id = i.PartnerId JOIN prj.Project p ON p.Id = i.ProjectId
         LEFT JOIN ctr.Contract c ON c.Id = i.ContractId LEFT JOIN acp.PaymentClaim pc ON pc.Id = i.PaymentClaimId
         LEFT JOIN fin.Receivable rc ON rc.ArInvoiceId = i.Id AND rc.IsDeleted = 0
         """;
 
-    private static string Where(bool withStatus) => $"""
+    internal static string Where(bool withStatus) => $"""
         i.TenantId = @tenantId AND i.CompanyId = @companyId AND i.IsDeleted = 0
         AND (@projectId IS NULL OR i.ProjectId = @projectId) AND (@partnerId IS NULL OR i.PartnerId = @partnerId)
         AND (@contractId IS NULL OR i.ContractId = @contractId) AND (@claimId IS NULL OR i.PaymentClaimId = @claimId)
@@ -32,7 +32,7 @@ public sealed class ArInvoiceRepository(IDbSession db) : RepositoryBase(db), IAr
         AND {ScopeSql.ProjectPredicate}
         """;
 
-    private static object Params(long tenantId, long companyId, ArInvoiceQuery q, ProjectScope scope, long userId) => ScopeSql.Params(scope, userId, new
+    internal static object Params(long tenantId, long companyId, ArInvoiceQuery q, ProjectScope scope, long userId) => ScopeSql.Params(scope, userId, new
     {
         tenantId, companyId, projectId = q.ProjectId, partnerId = q.PartnerId, contractId = q.ContractId, claimId = q.PaymentClaimId, kind = q.Kind,
         from = q.From, to = q.To, status = q.Status, search = Like(q.Search), q.Offset, q.PageSize,

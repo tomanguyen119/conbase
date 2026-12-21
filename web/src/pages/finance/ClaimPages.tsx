@@ -26,6 +26,7 @@ import { fmtDate, parseNumber } from '../../utils/format';
 import type { ClaimView } from '../../modules/finance/views';
 import { ClaimChecklistCard } from './ClaimDocumentPages';
 import { claimStatus, contractDirection, payableStatus, receivableStatus } from '../../utils/labels';
+import { ProcessMapButton, DocumentTraceButton } from '../../modules/processCenter/ProcessButtons';
 
 /** Create / edit a payment claim from approved, unclaimed acceptances; figures are previewed by the server (single source of the computation). */
 export function ClaimFormDialog({ open, onClose, initial, onSaved, contractTypes }: { open: boolean; onClose: () => void; initial?: ClaimDetail; onSaved?: (c: ClaimDetail) => void; contractTypes?: string[] }) {
@@ -123,8 +124,8 @@ export function ClaimListPage({ view }: { view?: ClaimView }) {
   return (
     <>
       <PageHeader title={view?.title ?? 'Hồ sơ thanh toán'} subtitle={view?.subtitle ?? 'Tập hợp mọi đề nghị thanh toán (thầu phụ, chủ đầu tư…) lập từ biên bản nghiệm thu đã duyệt; khi được xác nhận sẽ tạo công nợ phải trả / phải thu.'}
-        actions={<>{view && <Link to="/payment-claims" className="text-sm font-medium text-primary hover:underline">Hồ sơ thanh toán tập trung</Link>}
-          <Can perm={P.acp.claimManage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>{view ? 'Lập đề nghị' : 'Lập hồ sơ'}</Button></Can></>} />
+        actions={<><ProcessMapButton module="acceptance" />{<>{view && <Link to="/payment-claims" className="text-sm font-medium text-primary hover:underline">Hồ sơ thanh toán tập trung</Link>}
+          <Can perm={P.acp.claimManage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>{view ? 'Lập đề nghị' : 'Lập hồ sơ'}</Button></Can></>}</>} />
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:items-center">
           <SearchBox value={(params.search as string) ?? ''} onChange={v => update({ search: v })} placeholder="Tìm số hồ sơ, hợp đồng, đối tác…" label="Tìm hồ sơ" />
@@ -184,7 +185,7 @@ export function ClaimDetailPage() {
       <PageHeader title={`Hồ sơ thanh toán ${c.claimNo}`}
         meta={<><LabelBadge map={claimStatus} status={c.status} dot /><Badge>Đợt {c.periodNo}</Badge><Badge tone={revenue ? 'success' : 'neutral'}>{revenue ? 'Thu từ chủ đầu tư' : 'Trả thầu phụ / NCC'}</Badge></>}
         subtitle={<>Hợp đồng <Link to={`/contracts/${c.contractId}`} className="font-medium text-primary hover:underline">{c.contractNo}</Link> (<Link to={`/contracts/${c.contractId}/reconciliation`} className="text-primary hover:underline">đối chiếu</Link>) – {c.partnerName} · Dự án <Link to={`/projects/${c.projectId}`} className="text-primary hover:underline">{c.projectCode}</Link></>}
-        actions={<>
+        actions={<><DocumentTraceButton type="PAYMENT_CLAIM" id={id} />{<>
           {canManage && c.status === 'DRAFT' && <>
             <Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setDlg('edit')}>Sửa</Button>
             <Button variant="secondary" icon={<Ban className="h-4 w-4" />} onClick={() => setDlg('cancel')}>Hủy</Button>
@@ -192,7 +193,7 @@ export function ClaimDetailPage() {
           {canCertify && c.status === 'SUBMITTED' && <>
             <Button variant="secondary" icon={<XCircle className="h-4 w-4" />} onClick={() => setDlg('reject')}>CĐT từ chối</Button>
             <Button icon={<BadgeCheck className="h-4 w-4" />} onClick={() => setDlg('certify')}>CĐT xác nhận</Button></>}
-        </>} />
+        </>}</>} />
       {act.err && <Alert tone="danger" className="mb-4">{act.err}</Alert>}
       {c.status === 'SUBMITTED' && <Alert tone="info" className="mb-4">Hồ sơ đã được duyệt nội bộ và gửi chủ đầu tư. Công nợ phải thu chỉ được tạo khi ghi nhận văn bản xác nhận của chủ đầu tư.</Alert>}
       <div className="grid gap-4 lg:grid-cols-3">

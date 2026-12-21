@@ -16,6 +16,7 @@ import type { BoqListItem } from '../../types/commercial';
 import { P } from '../../types/permissions';
 import { fmtMoney } from '../../utils/format';
 import { boqStatus, boqType } from '../../utils/labels';
+import { ProcessMapButton } from '../../modules/processCenter/ProcessButtons';
 
 const owners: Record<string, string> = { PROJECT: 'Dự toán dự án', TENDER: 'BOQ dự thầu', ALL: 'Tất cả' };
 
@@ -46,7 +47,7 @@ export default function BoqListPage() {
   return (
     <>
       <PageHeader title="Dự toán công trình" subtitle="Khối lượng & dự toán (BOQ) theo dự án: lập → duyệt → giao gói thầu phụ, mua hàng, hợp đồng theo hạng mục đã duyệt. Bản đã duyệt bị khóa; điều chỉnh bằng phiên bản mới."
-        actions={<Can perm={P.est.boqManage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Tạo dự toán</Button></Can>} />
+        actions={<><ProcessMapButton module="budget" />{<Can perm={P.est.boqManage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Tạo dự toán</Button></Can>}</>} />
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4 lg:flex-row lg:items-center">
           <SearchBox value={(params.search as string) ?? ''} onChange={v => update({ search: v })} placeholder="Tìm theo số, tên BOQ, dự án…" label="Tìm dự toán" />

@@ -24,6 +24,7 @@ import type { ExpenseRequestDetail, ExpenseRequestListItem } from '../../types/f
 import { P } from '../../types/permissions';
 import { fmtDate, fmtMoney, parseNumber } from '../../utils/format';
 import { expenseCategory, expenseStatus, payableStatus } from '../../utils/labels';
+import { ProcessMapButton } from '../../modules/processCenter/ProcessButtons';
 
 const invoiceLabel = (series: string | null, no: string | null) => (no ? (series ? `${series}/${no}` : no) : null);
 
@@ -45,7 +46,7 @@ export default function ExpenseListPage() {
     <>
       <PageHeader title="Phiếu yêu cầu thanh toán chi phí"
         subtitle="Điện, nước, điện thoại, thuê mặt bằng, nhiên liệu, chi phí nhỏ lẻ không qua đơn hàng hay hợp đồng. Phiếu được duyệt thành công nợ phải trả và (nếu thuộc dự án) chi phí thực tế của dự án; tiền chi qua kế hoạch thanh toán và lệnh chi."
-        actions={canCreate && <Button icon={<Plus className="h-4 w-4" />} onClick={() => nav('/expense-requests/new')}>Lập phiếu</Button>} />
+        actions={<><ProcessMapButton module="cash" />{canCreate && <Button icon={<Plus className="h-4 w-4" />} onClick={() => nav('/expense-requests/new')}>Lập phiếu</Button>}</>} />
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:items-center">
           <SearchBox value={(params.search as string) ?? ''} onChange={v => update({ search: v })} placeholder="Tìm theo số phiếu, nội dung, số hóa đơn, đơn vị nhận…" label="Tìm phiếu chi phí" />

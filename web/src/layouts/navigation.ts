@@ -15,6 +15,7 @@ export const navGroups: NavGroup[] = [
   { key: 'home', label: 'Tổng quan', icon: BI.LayoutDashboard, items: [
     { to: '/', label: 'Bảng điều khiển', icon: BI.LayoutDashboard, end: true, keywords: 'trang chu dashboard' },
     { to: '/approvals', label: 'Phê duyệt', icon: BI.CheckSquare, keywords: 'duyet cho duyet' },
+    { to: '/process-center', label: 'Trung tâm quy trình', icon: BI.GitBranch, keywords: 'so do quy trinh nghiep vu chuoi gia tri chuoi chung tu luong cong viec' },
     { to: '/delegations', label: 'Ủy quyền phê duyệt', icon: BI.UserCheck },
     { to: '/notifications', label: 'Thông báo', icon: BI.Bell, keywords: 'cong viec' },
     { to: '/apps', label: 'Ứng dụng', icon: BI.AppWindow },
@@ -160,7 +161,7 @@ export function groupOfPath(pathname: string, groups: NavGroup[] = navGroups): s
 }
 
 export const routeTitles: Record<string, string> = {
-  '': 'Bảng điều khiển', 'work-management': 'Quản lý công việc', intelligence: 'Điều hành tổng hợp', apps: 'Ứng dụng', benchmark: 'Benchmark', sustainability: 'Phát triển bền vững', projects: 'Dự án', bim: 'BIM', models: 'Mô hình', partners: 'Chủ đầu tư & đối tác', approvals: 'Phê duyệt', documents: 'Tài liệu', notifications: 'Thông báo',
+  '': 'Bảng điều khiển', 'work-management': 'Quản lý công việc', intelligence: 'Điều hành tổng hợp', apps: 'Ứng dụng', benchmark: 'Benchmark', sustainability: 'Phát triển bền vững', projects: 'Dự án', bim: 'BIM', models: 'Mô hình', partners: 'Chủ đầu tư & đối tác', approvals: 'Phê duyệt', 'process-center': 'Trung tâm quy trình', trace: 'Chuỗi chứng từ', documents: 'Tài liệu', notifications: 'Thông báo',
   materials: 'Vật tư', vendors: 'Nhà cung cấp', rfqs: 'Yêu cầu báo giá', crm: 'Cơ hội kinh doanh', tenders: 'Gói thầu', boqs: 'Dự toán công trình', 'estimate-files': 'Hồ sơ dự toán', 'est-library': 'Thư viện dự toán', 'norm-lookup': 'Tra cứu định mức', 'norm-sets': 'Bộ định mức', 'price-sets': 'Bộ giá tài nguyên', resources: 'Tài nguyên dự toán', 'legal-docs': 'Văn bản pháp lý', 'est-calc-templates': 'Mẫu tổng hợp kinh phí', estimates: 'Dự toán', sheet: 'Bảng dự toán', compare: 'So sánh', 'contract-margin': 'Lãi kế hoạch',
   'purchase-requests': 'Phiếu yêu cầu vật tư', 'expense-requests': 'Phiếu chi phí', guarantees: 'Chứng thư bảo lãnh', 'ar-invoices': 'Hóa đơn bán ra', 'vat-register': 'Bảng kê thuế GTGT đầu ra', 'receipt-vouchers': 'Phiếu thu', 'purchase-orders': 'Đơn hàng NCC', 'purchase-plans': 'Kế hoạch mua hàng', 'my-tasks': 'Việc của tôi', 'pending-receipts': 'Đơn hàng chờ nhận', 'receipt-discrepancies': 'Biên bản sai lệch', 'supplier-payments': 'Đề nghị thanh toán NCC', 'po-matching': 'Đối chiếu đơn hàng – hóa đơn', contracts: 'Hợp đồng', revenue: 'HĐ chủ đầu tư', subcontract: 'HĐ thầu phụ', supply: 'HĐ nhà cung cấp', service: 'HĐ dịch vụ', 'equipment-rental': 'HĐ thuê thiết bị', variations: 'Phát sinh hợp đồng', 'work-packages': 'Gói thầu phụ',
   warehouses: 'Danh sách kho', 'stock-documents': 'Chứng từ kho', 'stock-counts': 'Kiểm kê', equipment: 'Tài sản', 'asset-counts': 'Kiểm kê tài sản', 'equipment-depreciation': 'Trích khấu hao',
