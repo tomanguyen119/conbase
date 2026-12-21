@@ -32,6 +32,7 @@
 .PARAMETER BackupDir     Thư mục sao lưu (dịch vụ SQL ghi được) cho các lần CẬP NHẬT. Mặc định D:\SqlBackup nếu có.
 .PARAMETER KeysFile      Nơi ghi bản sao khóa + mật khẩu admin lần đầu (mặc định Desktop của người đang chạy).
 .PARAMETER NoCompression Sao lưu không nén (SQL Server Express).
+.PARAMETER SkipIisFeatures  Không cài vai trò IIS (đã cài sẵn). Script cũng tự bỏ qua khi thấy đủ vai trò.
 .PARAMETER ResetLoginPasswords  Login SQL đã có nhưng máy này mất bí mật (migration.secret / chuỗi kết nối runtime): đặt lại
                          mật khẩu hai login của CONBASE. Không đụng tới login nào khác.
 #>
@@ -43,7 +44,8 @@ param(
     [string] $BackupDir,
     [string] $KeysFile,
     [switch] $NoCompression,
-    [switch] $ResetLoginPasswords
+    [switch] $ResetLoginPasswords,
+    [switch] $SkipIisFeatures       # IIS đã cài sẵn: không gọi Install-WindowsFeature (có máy WS2016 treo lâu ở "Collecting data")
 )
 $ErrorActionPreference = 'Stop'
 $here = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Definition }
@@ -132,7 +134,15 @@ try {
 
 # ------------------------------------------------------------------ 2. IIS (idempotent)
 Write-Step 'IIS, application pool, site (install-iis.ps1)'
-& (Join-Path $kit 'install-iis.ps1') -SettingsFile $SettingsFile
+if (-not $SkipIisFeatures -and (Get-Command Get-WindowsFeature -ErrorAction SilentlyContinue)) {
+    $need = 'Web-Server', 'Web-Static-Content', 'Web-Default-Doc', 'Web-Http-Errors', 'Web-Http-Redirect', 'Web-Http-Logging',
+            'Web-Request-Monitor', 'Web-Filtering', 'Web-Stat-Compression', 'Web-AppInit', 'Web-Mgmt-Console', 'Web-Scripting-Tools'
+    $missing = @(Get-WindowsFeature -Name $need | Where-Object { -not $_.Installed })
+    if ($missing.Count -eq 0) { $SkipIisFeatures = $true; Write-Ok 'Các vai trò IIS cần thiết đã cài – bỏ qua bước cài' }
+    else { Write-Warn2 ('Sẽ cài thêm: ' + (($missing | ForEach-Object Name) -join ', ') + ' (có thể mất vài phút)') }
+}
+if ($SkipIisFeatures) { & (Join-Path $kit 'install-iis.ps1') -SettingsFile $SettingsFile -SkipFeatures }
+else { & (Join-Path $kit 'install-iis.ps1') -SettingsFile $SettingsFile }
 $envNow = Get-PoolEnvironment $pool
 
 # ------------------------------------------------------------------ 3. database + logins
