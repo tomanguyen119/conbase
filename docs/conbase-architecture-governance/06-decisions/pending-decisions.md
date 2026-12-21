@@ -81,6 +81,8 @@ Nguồn: `../04-data-governance/concept-separation-findings.md` (F-01…F-14) v�
 
 # Đợt câu hỏi 3 – từ rà soát quy trình (21/12/2026)
 
+> **21/12/2026:** chủ sản phẩm đồng ý sửa lỗi BAD-P12, P26, P33 (→ BAD-027…029) và duyệt thiết kế Đợt 6 gồm P28, P30, P31 (→ BAD-030, phương án A). Các mục khác của đợt 2–3 (P10, P11, P13…P25, P27, P29, P32, P34, P35) **vẫn chờ quyết định**.
+
 Nguồn: `../02-business-process/*.md`, `../03-business-rules/*.md`. Đã đối chiếu lại với mã: khẳng định "không có quy trình duyệt mặc định" là **sai** (có 25 quy trình 1 bước, `Bootstrapper.cs:195-245`) – đã đính chính; khẳng định quyền `pur.request.approve` / `pur.order.approve` không được mã nào kiểm là **đúng** (duyệt đi qua vai trò ở bước `wf`).
 
 | ID | Khoảng trống | Mức | Đề xuất của Agent 11 | Phân loại |
@@ -100,6 +102,8 @@ Nguồn: `../02-business-process/*.md`, `../03-business-rules/*.md`. Đã đối
 | BAD-P35 | Business Rule Engine: chỉ AND, không nhóm OR, ít trường điều kiện, không khôi phục phiên bản, không chặn thao tác ngoài luồng duyệt | High | Mở rộng engine `wf` hiện có theo `03-business-rules/business-rule-engine.md` (nhóm AND/OR tương thích ngược, trường điều kiện do từng loại chứng từ khai báo, bảng quy tắc "điều kiện trước", khôi phục = lưu phiên bản cũ thành phiên bản mới, diff trong audit) – Đợt 5 | Configurable |
 
 ## Đợt câu hỏi 4 – mặc định do Agent dự toán (Đợt 4, D4-01) tự chọn, cần chủ sản phẩm xác nhận
+
+> **21/12/2026:** chủ sản phẩm giữ nguyên các mặc định P36…P59 (đợt câu hỏi 4–6) theo cột "Đề xuất" → BAD-031.
 
 Đã triển khai theo các mặc định dưới đây (commit gộp Đợt 4). Nếu chủ sản phẩm chọn khác, chỉ đổi mặc định – không cần đổi dữ liệu đã duyệt.
 

@@ -1,6 +1,6 @@
 # Đợt 6 – Dự án, hiện trường và nguồn lực (thiết kế)
 
-Ngày: 21/12/2026. Trạng thái: **thiết kế, chờ chủ sản phẩm duyệt các điểm ở mục 6**.
+Ngày: 21/12/2026. Trạng thái: **đã duyệt 21/12/2026 – phương án A cho cả 4 điểm mục 6 (BAD-030)**.
 Nguồn: `discovery/B_project_wbs_site.md` (A–D, BUG-01…07), `discovery/E_resources_workflow_ux.md` (A3, A4, C),
 quyết định chờ duyệt BAD-P28, BAD-P30, BAD-P31 (`docs/conbase-architecture-governance/06-decisions/pending-decisions.md`).
 
