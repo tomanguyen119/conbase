@@ -106,9 +106,17 @@ export interface ProgressEntryDto {
   id: number; entryDate: string; wbsItemId: number; wbsCode: string; wbsName: string; boqItemId: number | null; boqItemNo: string | null; uomCode: string | null;
   quantity: number; progressPercent: number; siteDiaryId: number | null; reportedBy: number; reportedByName: string; verifiedBy: number | null;
   verifiedByName: string | null; note: string | null; status: string; createdAt: string;
+  /** D6-04 (BAD-P28): the subcontract whose quantity this report records (optional). */
+  contractId?: number | null; contractNo?: string | null;
 }
-export interface ProgressInput { wbsItemId: number; boqItemId: number | null; entryDate: string | null; quantity: number | null; progressPercent: number; siteDiaryId: number | null; note: string | null }
+export interface ProgressInput {
+  wbsItemId: number; boqItemId: number | null; entryDate: string | null; quantity: number | null; progressPercent: number; siteDiaryId: number | null; note: string | null;
+  contractId?: number | null;
+}
+/** D6-04: subcontract a progress report of a BOQ item may name (active / completed, with a line on the item). */
+export interface ProgressContractOption { id: number; contractNo: string; contractName: string | null; partnerName: string | null; contractQuantity: number; verified: number }
 export interface DiaryListItem { id: number; diaryDate: string; weatherMorning: string | null; weatherAfternoon: string | null; manpowerCount: number; workSummary: string | null; status: string; createdByName: string | null; confirmedByName: string | null }
+export interface ManpowerInput { partnerId: number | null; tradeName: string; headCount: number }
 export interface ManpowerDto { id: number; partnerId: number | null; partnerName: string | null; tradeName: string; headCount: number }
 export interface DiaryDetail {
   id: number; projectId: number; projectCode: string; projectName: string; diaryDate: string; weatherMorning: string | null; weatherAfternoon: string | null;

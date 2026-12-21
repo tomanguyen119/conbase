@@ -103,10 +103,13 @@ public sealed partial class GlRepository(IDbSession db) : RepositoryBase(db), IG
               (CASE WHEN l.SourceType = N'EQUIPMENT' THEN 1 END, N'ACCRUED_COST', -l.Amount),
               (CASE WHEN l.SourceType = N'LABOR' THEN 1 END, N'WIP_LABOR', l.Amount),
               (CASE WHEN l.SourceType = N'LABOR' THEN 1 END, N'PAYROLL', -l.Amount),
+              -- D6-04: piece-rate crew labour is owed to the crew / subcontractor (not payroll): accrued until it is paid
+              (CASE WHEN l.SourceType = N'CREW_LABOR' THEN 1 END, N'WIP_LABOR', l.Amount),
+              (CASE WHEN l.SourceType = N'CREW_LABOR' THEN 1 END, N'ACCRUED_COST', -l.Amount),
               (CASE WHEN l.SourceType = N'CASH_VOUCHER' THEN 1 END, N'WIP_OTHER', l.Amount),
               (CASE WHEN l.SourceType = N'CASH_VOUCHER' THEN 1 END, {OutRole}, -l.Amount)) r(Ok, Role, Amount) WHERE r.Ok = 1) x
         WHERE l.TenantId = @tenantId AND l.CompanyId = @companyId AND l.Stage = N'INCURRED' AND l.EntryDate >= @start
-          AND l.SourceType IN (N'ACCEPTANCE', N'EQUIPMENT', N'LABOR', N'CASH_VOUCHER')
+          AND l.SourceType IN (N'ACCEPTANCE', N'EQUIPMENT', N'LABOR', N'CREW_LABOR', N'CASH_VOUCHER')
           AND {NotPosted("PROJECT_LEDGER", "l.Id", "N'POST'")}
         UNION ALL
         -- Supplier invoices: with an order the goods were received into stock against "received not invoiced"; without, the cost goes to the project.

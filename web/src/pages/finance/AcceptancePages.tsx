@@ -19,6 +19,7 @@ import { acceptanceApi } from '../../services/financeApi';
 import { contractApi } from '../../services/procurementApi';
 import { useCrumb } from '../../stores/breadcrumbStore';
 import type { AcceptanceDetail, AcceptanceListItem } from '../../types/finance';
+import { AcceptanceContractSite, ContractSiteOverviewPanel } from '../../modules/construction/SiteResourceCards';
 import { P } from '../../types/permissions';
 import { fmtDate, fmtNumber, parseNumber } from '../../utils/format';
 import { acceptanceStatus, acceptanceType } from '../../utils/labels';
@@ -134,6 +135,8 @@ export function AcceptanceFormDialog({ open, onClose, initial, onSaved, defaultT
           <Textarea aria-label="Lý do vượt khối lượng hiện trường" maxLength={1000} rows={2} value={overSiteReason} invalid={a.errCode === 'ACCEPTANCE_EXCEEDS_SITE_QUANTITY'}
             onChange={e => setOverSiteReason(e.target.value)} /></Field>}
       </div>
+      {/* D6-04: a subcontract shows the site quantity verified for this contract (company rule acceptance.quantityCap) */}
+      {!lumpSum && f.contractId && contract.data?.contractType === 'SUBCONTRACT' && <div className="mt-3"><ContractSiteOverviewPanel contractId={Number(f.contractId)} /></div>}
       {!lumpSum && f.projectId && <div className="mt-3 flex justify-end">
         <Button size="sm" variant="secondary" icon={<HardHat className="h-4 w-4" />} loading={fetchingSite} disabled={rows.length === 0} onClick={() => void takeSite()}>Lấy KL hiện trường</Button></div>}
       {lumpSum ? <LumpSumStages contract={contract.data!} stages={stages} onChange={setStages} /> : <div className="mt-4 overflow-x-auto rounded-lg border border-line">
@@ -230,6 +233,7 @@ export function AcceptanceDetailPage() {
         </>}</>} />
       {act.err && <Alert tone="danger" className="mb-4">{act.err}</Alert>}
       <QualityWarnings rule={a.qualityRule} issues={a.qualityWarnings} className="mb-4" />
+      {(a.contractSite?.length ?? 0) > 0 && <div className="mb-4"><AcceptanceContractSite a={a} /></div>}
       {a.overSiteQuantity && <Alert tone="warning" className="mb-4">
         <p className="font-medium">Nghiệm thu vượt khối lượng hiện trường đã xác nhận – cần người duyệt thứ hai (ít nhất hai người duyệt khác người lập).</p>
         {a.overSiteReason && <p>Lý do: {a.overSiteReason}</p>}</Alert>}

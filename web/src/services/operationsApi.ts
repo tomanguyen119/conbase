@@ -2,7 +2,7 @@ import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
 import type {
   BalanceItem, SerialItem, SerialMove, DiaryDetail, SiteEquipmentDto, DiscrepancyDetail, DiscrepancyInput, DiscrepancyListItem, DiscrepancyPoInfo, DiscrepancyResolveInput, DiaryInput, DiaryListItem, EquipmentDetail, EquipmentInput, EquipmentListItem, IncidentDto, InspectionDto, MovementSummaryRow, NcrDto,
-  PendingReceiptItem, ProgressEntryDto, ProgressInput, ProjectProgress, SafetyDto, StockCard, StockCountDetail, StockCountListItem, StockDocDetail, StockDocInput, StockDocListItem,
+  PendingReceiptItem, ProgressContractOption, ProgressEntryDto, ProgressInput, ProjectProgress, SafetyDto, StockCard, StockCountDetail, StockCountListItem, StockDocDetail, StockDocInput, StockDocListItem,
   StockReconciliation, WarehouseDetail, WarehouseInput, WarehouseListItem, WbsInput, WbsBaselineDto, WbsBuildResult, WbsCompareResult, WbsCopyInput, WbsFromBoqInput,
   WbsImportResult, WbsMoveItem, WbsSettingDto, WbsTemplateDetail, WbsTemplateDto, AssetCountDetail, AssetCountInput, AssetCountLineInput, AssetCountListItem,
   DisposalPrintDto, DisposeInput, ResolveCountLineInput, DepreciationPreview, DepreciationRunDetail, DepreciationRunInput, DepreciationRunListItem,
@@ -90,6 +90,8 @@ export const constructionApi = {
   verifyEntry: (id: number) => http.post<ProgressEntryDto>(`/api/progress-entries/${id}/verify`),
   rejectEntry: (id: number, reason: string) => http.post<ProgressEntryDto>(`/api/progress-entries/${id}/reject`, { reason }),
   deleteEntry: (id: number) => http.del<null>(`/api/progress-entries/${id}`),
+  /** D6-04 (BAD-P28): subcontracts of the project that the quantity of this BOQ item may be reported for. */
+  progressContracts: (projectId: number, boqItemId: number) => http.get<ProgressContractOption[]>(`/api/projects/${projectId}/progress-contracts`, { boqItemId }),
   diaries: (projectId: number, p: ListParams) => http.get<PagedResult<DiaryListItem>>(`/api/projects/${projectId}/diaries`, p),
   diary: (id: number) => http.get<DiaryDetail>(`/api/site-diaries/${id}`),
   createDiary: (projectId: number, i: DiaryInput) => http.post<DiaryDetail>(`/api/projects/${projectId}/diaries`, i),

@@ -112,11 +112,13 @@ public static class DocumentTypes
     public const string ExportRequest = "EXPORT_REQUEST";
     /// <summary>Stock count with differences (inv.StockCount, V098): approved, the ADJUSTMENT document is posted; rejected, the count is reopened.</summary>
     public const string StockCount = "STOCK_COUNT";
+    /// <summary>D6-04 (V125): site attendance of a crew for a day / shift (res.CrewAttendance): approved, piece-rate labour may be costed.</summary>
+    public const string CrewAttendance = "CREW_ATTENDANCE";
 
     public static readonly string[] All =
         [ProjectActivation, PurchaseRequest, PurchaseOrder, PaymentPlan, QuoteAward, Contract, Budget, Acceptance, Variation, EstimateAdjustment, TenderPrice,
          PaymentClaim, FinalSettlement, ContractClaim, SupplierPayment, ContractAppendix, ExpenseRequest, BoqMapping, CostSettlement, EstimateVersion,
-         BidFloor, BidDecision, CostEstimate, Timesheet, ExportRequest, StockCount];
+         BidFloor, BidDecision, CostEstimate, Timesheet, ExportRequest, StockCount, CrewAttendance];
 }
 
 public static class DocumentCategories

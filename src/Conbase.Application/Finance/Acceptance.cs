@@ -37,6 +37,11 @@ public sealed record AcceptanceDetail(long Id, string AcceptanceNo, string Accep
     public string? QualityRule { get; init; }
     /// <summary>V112: open NCRs / failed inspections not handled on the acceptance's WBS (draft or waiting for approval; empty when the rule is OFF).</summary>
     public IReadOnlyList<AcceptanceQualityIssue> QualityWarnings { get; init; } = [];
+    /// <summary>V126 (D6-04): company rule acceptance.quantityCap captured when this subcontract acceptance was created (null = none – older acceptance
+    /// or not a subcontract).</summary>
+    public string? QuantityCapRule { get; init; }
+    /// <summary>V126 (D6-04): per BOQ item of a subcontract acceptance, the site quantity verified for this contract and what it has accepted.</summary>
+    public IReadOnlyList<ContractSiteLine> ContractSite { get; init; } = [];
 }
 /// <summary>
 /// V098: figures to spread a contract's adjustment lines over its measured acceptances. LinesBase: contract line value (quantity × price, without
@@ -321,7 +326,7 @@ internal static class AcceptanceGuards
 /// Internal acceptances (no contract) record quantities against the approved BOQ only and carry no money.
 /// </summary>
 public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit,
-    INumberingService numbering, WorkflowService workflow, LedgerPoster ledger, IClock clock)
+    INumberingService numbering, WorkflowService workflow, LedgerPoster ledger, IClock clock, ContractSiteGuard contractSite)
 {
     public static readonly string[] Types = ["WORK", "STAGE", "SUBCONTRACTOR", "INVESTOR"];
 
@@ -361,10 +366,15 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
             var (contract, date, lines) = await ValidateAsync(input, null);
             await AcceptanceGuards.EnsureQualityAsync(repo, input.ProjectId, input.WbsItemId, lines.Select(l => l.BoqItemId));
             var (reason, overSite) = await OverSiteAtSaveAsync(input, contract, lines, null);
+            // D6-04: the company rule acceptance.quantityCap is captured on a new subcontract acceptance and checked against the contract's site quantity
+            var capRule = await contractSite.RuleForNewAsync(contract);
+            await contractSite.EnsureAsync(capRule, contract?.Id, BoqQuantities(lines), null, includePending: false);
+            await contractSite.EnsureNoCrewLaborOverlapAsync(contract?.Id, BoqQuantities(lines));
             var no = await numbering.NextAsync("ACCEPTANCE", "NT");
             var newId = await repo.InsertAsync(me.TenantId, me.CompanyId, no, input, date, contract is null, contract?.PartnerId, me.UserId);
             await repo.ReplaceLinesAsync(me.TenantId, newId, lines, me.UserId);
             await repo.SetOverSiteAsync(newId, reason, overSite, me.UserId);
+            if (capRule is not null) await contractSite.SetRuleAsync(newId, capRule);
             var adjustment = await ApplyAdjustmentShareAsync(repo, newId, contract?.Id, me.UserId);
             await audit.WriteAsync("CREATE", "acp.Acceptance", newId, null, new { input.AcceptanceType, input.ContractId, date, lines, adjustment, reason, overSite });
             return newId;
@@ -383,6 +393,8 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
             var (contract, date, lines) = await ValidateAsync(input, id);
             await AcceptanceGuards.EnsureQualityAsync(repo, input.ProjectId, input.WbsItemId, lines.Select(l => l.BoqItemId));
             var (reason, overSite) = await OverSiteAtSaveAsync(input, contract, lines, id);
+            await contractSite.EnsureAsync(await contractSite.RuleAsync(id), contract?.Id, BoqQuantities(lines), id, includePending: false);
+            await contractSite.EnsureNoCrewLaborOverlapAsync(contract?.Id, BoqQuantities(lines));
             if (!await repo.UpdateAsync(id, input, date, rv, me.UserId))
                 throw new ConflictException("Biên bản đã được người khác cập nhật. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
             await repo.SetAdjustmentAsync(id, 0, me.UserId); // the lines are rewritten below: the share is recomputed on top of them
@@ -420,6 +432,9 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
                 await AcceptanceGuards.EnsureInternalWithinBoqAsync(repo, me.TenantId, row.ProjectId, lines, id, includePending: true);
             var excess = await AcceptanceGuards.SiteExcessAsync(repo, row.ProjectId, direction, AcceptanceGuards.BoqLines(lines), id, includePending: true);
             var overSite = await AcceptanceGuards.ResolveOverSiteAsync(repo, row.ProjectId, excess, row.OverSiteReason);
+            // D6-04: the contract's own verified site quantity (approved + waiting + this) – refused only under the captured rule BLOCK
+            await contractSite.EnsureAsync(await contractSite.RuleAsync(id), row.ContractId, AcceptanceGuards.BoqLines(lines), id, includePending: true);
+            await contractSite.EnsureNoCrewLaborOverlapAsync(row.ContractId, AcceptanceGuards.BoqLines(lines));
             await repo.SetOverSiteAsync(id, row.OverSiteReason, overSite, me.UserId);
             var title = $"Nghiệm thu {row.AcceptanceNo}" + (row.IsInternal ? " (nội bộ)" : "");
             var instanceId = await workflow.SubmitAsync(new SubmitRequest(DocumentTypes.Acceptance, id, row.AcceptanceNo, title, row.TotalAmount, row.ProjectId, null));
@@ -584,10 +599,27 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
     private async Task<AcceptanceDetail> DetailAsync(long id)
     {
         var d = (await repo.GetAsync(me.TenantId, id))!;
+        d = await WithContractSiteAsync(d);
         if (d.Status is not (AcceptanceStatus.Draft or AcceptanceStatus.PendingApproval)) return d;
         var (rule, issues) = await AcceptanceGuards.QualityAsync(repo, d.ProjectId, d.WbsItemId, d.Lines.Select(l => l.BoqItemId));
         return d with { QualityRule = rule, QualityWarnings = issues };
     }
+
+    /// <summary>D6-04: a subcontract acceptance shows the site quantity verified for its contract (excess flagged while it is not yet approved).</summary>
+    private async Task<AcceptanceDetail> WithContractSiteAsync(AcceptanceDetail d)
+    {
+        if (d.ContractId is not { } cid || d.Direction != "COST") return d;
+        var c = await repo.ContractAsync(me.TenantId, cid);
+        if (!ContractSiteGuard.IsSubcontract(c)) return d;
+        var open = d.Status is AcceptanceStatus.Draft or AcceptanceStatus.PendingApproval;
+        var lines = await contractSite.LinesAsync(cid, d.Lines.Where(l => l.BoqItemId is not null).Select(l => (l.BoqItemId!.Value, l.CurrentQuantity)), d.Id,
+            includePending: d.Status == AcceptanceStatus.Draft);
+        if (!open) lines = lines.Select(l => l with { Exceeds = false }).ToList();
+        return d with { QuantityCapRule = await contractSite.RuleAsync(d.Id), ContractSite = lines };
+    }
+
+    private static IEnumerable<(long, decimal)> BoqQuantities(IEnumerable<CleanAcceptanceLine> lines) =>
+        lines.Where(l => l.BoqItemId is not null).Select(l => (l.BoqItemId!.Value, l.CurrentQuantity));
 
     private async Task<AcceptanceRow> RowAsync(long id, string permission)
     {
@@ -738,7 +770,7 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
 
 /// <summary>ACCEPTANCE approval: contract accepted quantities move and the value is posted INCURRED (cost or revenue) in the project ledger.</summary>
 public sealed class AcceptanceHandler(IAcceptanceRepository repo, LedgerPoster ledger, IAuditService audit, ICurrentUser me, IAuthorizationService authz,
-    INotificationService notifications) : IWorkflowDocumentHandler
+    INotificationService notifications, ContractSiteGuard contractSite) : IWorkflowDocumentHandler
 {
     public string DocumentType => DocumentTypes.Acceptance;
 
@@ -819,6 +851,8 @@ public sealed class AcceptanceHandler(IAcceptanceRepository repo, LedgerPoster l
             await AcceptanceGuards.EnsureInternalWithinBoqAsync(repo, a.TenantId, a.ProjectId, lines, a.Id, includePending: false);
         var excess = await AcceptanceGuards.SiteExcessAsync(repo, a.ProjectId, direction, AcceptanceGuards.BoqLines(lines), a.Id, includePending: false);
         var overSite = await AcceptanceGuards.ResolveOverSiteAsync(repo, a.ProjectId, excess, a.OverSiteReason);
+        // D6-04: the contract's own verified site quantity, approved acceptances + this one (rule captured at creation; BLOCK only)
+        await contractSite.EnsureAsync(await contractSite.RuleAsync(a.Id), a.ContractId, AcceptanceGuards.BoqLines(lines), a.Id, includePending: false);
         if (overSite)
         {
             var approvers = await repo.DistinctApproversAsync(instance.Id, a.CreatedBy);

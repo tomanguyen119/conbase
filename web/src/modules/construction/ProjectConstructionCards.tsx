@@ -26,6 +26,8 @@ import {
 } from '../../utils/labels';
 import { RecordTasksButton } from '../work/RecordTasksPanel';
 import { DiaryEquipmentEditor, DiaryEquipmentList, equipmentBody, linesFromDiary, type DiaryEquipmentLine } from './DiaryEquipment';
+import { manpowerRows } from './siteResources';
+import { attendanceApi } from '../../services/siteResourcesApi';
 
 const errMsg = (e: unknown) => (e instanceof HttpError ? e.message : String(e));
 
@@ -101,12 +103,14 @@ function ProgressDialog({ projectId, open, onClose, entry, leaf, leaves }: { pro
   const qc = useQueryClient();
   const canBoq = useCan(P.est.boqView);
   const [f, setF] = useState(() => entry
-    ? { wbsId: String(entry.wbsItemId), boqId: '', boqItemId: entry.boqItemId ? String(entry.boqItemId) : '', date: entry.entryDate, pct: String(entry.progressPercent), qty: entry.quantity ? String(entry.quantity) : '', note: entry.note ?? '' }
-    : { wbsId: leaf ? String(leaf.id) : '', boqId: '', boqItemId: '', date: today(), pct: leaf ? String(leaf.progressPercent) : '', qty: '', note: '' });
+    ? { wbsId: String(entry.wbsItemId), boqId: '', boqItemId: entry.boqItemId ? String(entry.boqItemId) : '', date: entry.entryDate, pct: String(entry.progressPercent), qty: entry.quantity ? String(entry.quantity) : '', note: entry.note ?? '', contractId: entry.contractId ? String(entry.contractId) : '' }
+    : { wbsId: leaf ? String(leaf.id) : '', boqId: '', boqItemId: '', date: today(), pct: leaf ? String(leaf.progressPercent) : '', qty: '', note: '', contractId: '' });
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const boqs = useQuery({ queryKey: ['boqs', 'project', projectId], queryFn: () => boqApi.list({ projectId, pageSize: 50 }), enabled: open && canBoq });
   const boq = useQuery({ queryKey: ['boq', Number(f.boqId)], queryFn: () => boqApi.get(Number(f.boqId)), enabled: open && !!f.boqId });
+  // D6-04 (BAD-P28): the subcontract that executed this quantity (only subcontracts of the project with a line on the BOQ item)
+  const subcontracts = useQuery({ queryKey: ['progress-contracts', projectId, Number(f.boqItemId)], queryFn: () => constructionApi.progressContracts(projectId, Number(f.boqItemId)), enabled: open && !!f.boqItemId });
   const current = leaves.find(x => x.id === Number(f.wbsId));
   const save = async () => {
     const fe: Record<string, string> = {};
@@ -117,7 +121,8 @@ function ProgressDialog({ projectId, open, onClose, entry, leaf, leaves }: { pro
     setErrs(fe); if (Object.keys(fe).length) return;
     setBusy(true);
     try {
-      const body = { wbsItemId: Number(f.wbsId), boqItemId: f.boqItemId ? Number(f.boqItemId) : null, entryDate: f.date || null, quantity: f.boqItemId ? parseNumber(f.qty) : null, progressPercent: pct!, siteDiaryId: entry?.siteDiaryId ?? null, note: f.note.trim() || null };
+      const body = { wbsItemId: Number(f.wbsId), boqItemId: f.boqItemId ? Number(f.boqItemId) : null, entryDate: f.date || null, quantity: f.boqItemId ? parseNumber(f.qty) : null, progressPercent: pct!, siteDiaryId: entry?.siteDiaryId ?? null, note: f.note.trim() || null,
+        contractId: f.boqItemId && f.contractId ? Number(f.contractId) : null };
       if (entry) await constructionApi.updateEntry(entry.id, body); else await constructionApi.createEntry(projectId, body);
       qc.invalidateQueries({ queryKey: ['progress-entries', projectId] }); qc.invalidateQueries({ queryKey: ['progress', projectId] });
       toast.success('Đã lưu báo cáo tiến độ (nháp) – gửi xác nhận để được tính vào tiến độ.'); onClose();
@@ -136,9 +141,14 @@ function ProgressDialog({ projectId, open, onClose, entry, leaf, leaves }: { pro
           <Input inputMode="decimal" value={f.pct} onChange={e => setF({ ...f, pct: e.target.value })} /></Field>
         {canBoq && <>
           <Field label="BOQ (tùy chọn)"><Select value={f.boqId} onChange={e => setF({ ...f, boqId: e.target.value, boqItemId: '' })}><option value="">— Không gắn khối lượng —</option>{boqs.data?.items.map(b => <option key={b.id} value={b.id}>{b.boqNo} – {b.boqName}</option>)}</Select></Field>
-          <Field label="Công tác BOQ" error={errs.boqItemId}><Select value={f.boqItemId} disabled={!f.boqId && !f.boqItemId} onChange={e => setF({ ...f, boqItemId: e.target.value })}>
+          <Field label="Công tác BOQ" error={errs.boqItemId}><Select value={f.boqItemId} disabled={!f.boqId && !f.boqItemId} onChange={e => setF({ ...f, boqItemId: e.target.value, contractId: '' })}>
             <option value="">{entry?.boqItemNo && !f.boqId ? entry.boqItemNo : '— Chọn —'}</option>{boq.data?.items.filter(i => i.itemType !== 'GROUP').map(i => <option key={i.id} value={i.id}>{i.itemNo} – {i.description} ({fmtNumber(i.quantity)} {i.uomCode ?? ''})</option>)}</Select></Field>
           {f.boqItemId && <Field label="Khối lượng thực hiện kỳ này" required error={errs.quantity} hint="Lũy kế không vượt khối lượng BOQ"><Input inputMode="decimal" value={f.qty} onChange={e => setF({ ...f, qty: e.target.value })} /></Field>}
+          {f.boqItemId && <Field label="Thầu phụ thực hiện (tùy chọn)" error={errs.contractId}
+            hint="Khối lượng ghi theo hợp đồng thầu phụ được dùng để đối chiếu khi nghiệm thu thầu phụ.">
+            <Select value={f.contractId} onChange={e => setF({ ...f, contractId: e.target.value })}>
+              <option value="">{entry?.contractNo && !subcontracts.data ? entry.contractNo : '— Lực lượng của công ty / không ghi —'}</option>
+              {subcontracts.data?.map(c => <option key={c.id} value={c.id}>{c.contractNo} – {c.partnerName ?? ''} (KL HĐ {fmtNumber(c.contractQuantity)}, đã xác nhận {fmtNumber(c.verified)})</option>)}</Select></Field>}
         </>}
         <Field label="Ghi chú" className="sm:col-span-2"><Textarea value={f.note} onChange={e => setF({ ...f, note: e.target.value })} /></Field>
       </div>
@@ -338,7 +348,12 @@ function DiaryDialog({ projectId, open, onClose, diary, onSaved }: { projectId: 
         <Field label="Chỉ đạo / ý kiến giám sát" error={errs.instructions} className="sm:col-span-4"><Textarea value={f.instructions} onChange={e => setF({ ...f, instructions: e.target.value })} /></Field>
       </div>
       <div className="mb-2 mt-5 flex items-center justify-between"><h3 className="text-sm font-semibold">Nhân lực ({crew.reduce((s, c) => s + (Number(c.count) || 0), 0)} người)</h3>
-        <Button size="sm" variant="secondary" icon={<Plus className="h-4 w-4" />} onClick={() => setCrew(c => [...c, { key: ++crewSeq, partnerId: null, partnerName: null, trade: '', count: '' }])}>Thêm tổ đội</Button></div>
+        <div className="flex gap-2"><Button size="sm" variant="secondary" disabled={!f.date} onClick={async () => {
+          // D6-04: the day's crew attendance (approved / waiting) replaces the lines; they stay editable
+          try { const rows = manpowerRows(await attendanceApi.manpower(projectId, f.date), () => ++crewSeq); if (rows.length === 0) toast.info('Chưa có chấm công tổ đội ngày này.'); else setCrew(rows); }
+          catch (e) { toast.error(errMsg(e)); }
+        }}>Lấy từ chấm công</Button>
+        <Button size="sm" variant="secondary" icon={<Plus className="h-4 w-4" />} onClick={() => setCrew(c => [...c, { key: ++crewSeq, partnerId: null, partnerName: null, trade: '', count: '' }])}>Thêm tổ đội</Button></div></div>
       <ul className="space-y-2">{crew.map((c, n) => (
         <li key={c.key} className="grid gap-2 rounded-lg border border-line p-2 sm:grid-cols-12">
           <Field label="Tổ / nghề" className="sm:col-span-4" error={errs[`manpower[${n}].tradeName`]}><Input value={c.trade} onChange={e => setCrew(cs => cs.map(x => x.key === c.key ? { ...x, trade: e.target.value } : x))} maxLength={100} /></Field>

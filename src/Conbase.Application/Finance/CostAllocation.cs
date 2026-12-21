@@ -21,7 +21,7 @@ public static class CostAllocationRules
     /// <summary>Cost sources that can be split (COMMITTED / INCURRED cost postings). Payments (SETTLED) are cash, not cost by work.</summary>
     public static readonly string[] SourceTypes = [Ledger.SourcePo, Ledger.SourceContract, Ledger.SourceVariation, Ledger.SourceStock, Ledger.SourceEquipment,
         Ledger.SourceAcceptance, Ledger.SourceLabor, Ledger.SourceSettlement, Ledger.SourceInvoice, Ledger.SourceExpense, Ledger.SourceCashVoucher,
-        Ledger.SourceDepreciation];
+        Ledger.SourceDepreciation, Ledger.SourceCrewLabor];
 
     /// <summary>
     /// Documents approved by a person before they post: with the BLOCK rule they need a WBS (on the document or by allocation) first. Equipment costs,
@@ -35,8 +35,9 @@ public static class CostAllocationRules
     /// charges). Equipment costs carry no WBS of their own, so they stay outside the missing-WBS and budget gates (<see cref="Blockable"/>).
     /// W2-02 (D2-3): labour batches (manual or HrOnline pull) too – a batch line naming a WBS item is checked against that item's settlement. Labour stays
     /// outside the missing-WBS gate: an HrOnline pull carries no WBS and would otherwise be refused on every BLOCK project.
+    /// D6-04: piece-rate labour from approved crew attendance (CREW_LABOR) goes through the same gate as the other labour.
     /// </summary>
-    public static readonly string[] SettlementGated = [.. Blockable, Ledger.SourceEquipment, Ledger.SourceLabor];
+    public static readonly string[] SettlementGated = [.. Blockable, Ledger.SourceEquipment, Ledger.SourceLabor, Ledger.SourceCrewLabor];
 
     /// <summary>Sources that take their contract's allocation when they have none of their own (and no WBS on the document).</summary>
     public static readonly string[] InheritFromContract = [Ledger.SourceAcceptance, Ledger.SourceVariation, Ledger.SourceSettlement];

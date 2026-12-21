@@ -8,6 +8,7 @@ import { businessConfigApi } from '../../services/businessConfigApi';
 import { useNav } from '../../stores/navStore';
 import { disableWarning, groupChanges } from '../../modules/businessConfig/model';
 import type { ModuleState, PackAction, PackPlan } from '../../types/businessConfig';
+import { SitePolicyCard } from '../../modules/construction/SiteResourceCards';
 
 const actionBadge: Record<PackAction, { tone: 'success' | 'neutral' | 'warning' | 'info'; label: string }> = {
   ADD: { tone: 'success', label: 'Thêm' }, KEEP: { tone: 'neutral', label: 'Giữ nguyên' }, BLOCKED: { tone: 'warning', label: 'Bỏ qua' }, INFO: { tone: 'info', label: 'Thông tin' },
@@ -193,6 +194,7 @@ export default function BusinessConfigPage() {
         <PackCard />
         <ModulesCard />
         <RoleTemplatesCard />
+        <SitePolicyCard />
       </div>
     </>
   );

@@ -35,7 +35,8 @@ public static class ModuleCatalog
              "FiscalPeriodsController", "LookupsController", "AuthController", "SecurityController", "SecurityMonitorController",
              "ExportSecurityController", "SignedDownloadController", "WatermarkController", "HrOnlineController", "DashboardController",
              "NotificationsController", "MyPreferencesController", "PushController", "BusinessConfigController",
-             "CustomFieldsController", "StatusLabelsController"], // Đợt 7: custom fields (values follow the source document's permission), status labels
+             "CustomFieldsController", "StatusLabelsController", // Đợt 7: custom fields (values follow the source document's permission), status labels
+             "SitePolicyController"], // D6-04: company site policy (acceptance quantity cap, piece-rate crew labour)
             [], [DocumentTypes.ExportRequest], []),
         new("projects", "Dự án", "Thi công", true,
             "Hồ sơ dự án, thành viên, WBS, mẫu WBS, tài liệu dự án.",
@@ -90,8 +91,9 @@ public static class ModuleCatalog
             ["/equipment", "/asset-counts", "/equipment-depreciation"], [], []),
         new("site", "Hiện trường – chất lượng – an toàn", "Thi công", false,
             "Nhật ký công trường, khối lượng thực hiện, kiểm tra chất lượng, NCR, an toàn, sự cố, vấn đề hiện trường.",
-            ["ProjectOperationsController", "ProgressEntriesController", "SiteDiariesController", "QualitySafetyController", "FieldIntelligenceController"],
-            [], [], []),
+            ["ProjectOperationsController", "ProgressEntriesController", "SiteDiariesController", "QualitySafetyController", "FieldIntelligenceController",
+             "CrewsController", "CrewAttendanceController"], // D6-04: crews, shifts, site attendance
+            [], [DocumentTypes.CrewAttendance], []),
         new("finance", "Tài chính – công nợ", "Kế toán & tài chính", false,
             "Ngân sách, chi phí dự án, công nợ, hóa đơn, phiếu thu / chi, ngân hàng, kế hoạch chi, lệnh chi, dòng tiền.",
             ["PayablesController", "ReceivablesController", "ApInvoicesController", "ArInvoicesController", "ReceiptVouchersController",
@@ -109,7 +111,8 @@ public static class ModuleCatalog
         new("work", "Quản lý công việc", "Thi công", false,
             "Công việc, Gantt, lịch, khối lượng công việc, bảng giờ công, mẫu và lặp công việc.",
             ["WorkAiController", "WorkLinksController", "WorkManagementController", "GanttController", "WorkTemplatesController",
-             "WorkRecurrencesController", "WorkPlanController", "WorkCalendarController", "TimesheetController"],
+             "WorkRecurrencesController", "WorkPlanController", "WorkCalendarController", "TimesheetController",
+             "WorkOrdersController"], // D6-04: work orders (tasks with an assigned BOQ quantity)
             ["/work-management"], [DocumentTypes.Timesheet], []),
         new("reporting", "Báo cáo – phân tích", "Phân tích & AI", false,
             "Report Studio, báo cáo, bảng điều khiển động, điều hành tổng hợp, benchmark, hợp nhất số liệu tập đoàn.",

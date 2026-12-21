@@ -671,6 +671,7 @@ public sealed class LedgerRepository(IDbSession db) : RepositoryBase(db), ILedge
                                                         JOIN pay.ReceiptAllocation a ON a.VoucherId = v.Id JOIN fin.Receivable r ON r.Id = a.ReceivableId
                                                         WHERE v.Id = e.SourceId AND a.Id = e.SourceLineId)
                           WHEN N'LABOR' THEN (SELECT HrOnlineBatchRef FROM fin.LaborCostImport WHERE Id = e.SourceId)
+                          WHEN N'CREW_LABOR' THEN (SELECT AttendanceNo FROM res.CrewAttendance WHERE Id = e.SourceId)
                           WHEN N'SETTLEMENT' THEN (SELECT c.ContractNo FROM acp.FinalSettlement s JOIN ctr.Contract c ON c.Id = s.ContractId WHERE s.Id = e.SourceId)
                           WHEN N'AP_INVOICE' THEN (SELECT ISNULL(InvoiceSeries + N'/', N'') + InvoiceNo FROM fin.ApInvoice WHERE Id = e.SourceId)
                           WHEN N'EXPENSE' THEN (SELECT RequestNo FROM fin.ExpenseRequest WHERE Id = e.SourceId)

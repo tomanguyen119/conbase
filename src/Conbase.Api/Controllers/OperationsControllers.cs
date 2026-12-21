@@ -19,6 +19,7 @@ public sealed class ProjectOperationsController(ConstructionService svc) : ApiCo
 
     [HttpGet("progress")] public async Task<ActionResult<ApiResponse<PagedResult<ProgressEntryDto>>>> Progress(long projectId, [FromQuery] ProgressQuery q) => Ok(await svc.ListProgressAsync(projectId, q));
     [HttpPost("progress")] public async Task<ActionResult<ApiResponse<ProgressEntryDto>>> CreateProgress(long projectId, ProgressInput input) => Created(await svc.CreateProgressAsync(projectId, input));
+    [HttpGet("progress-contracts")] public async Task<ActionResult<ApiResponse<IReadOnlyList<ProgressContractOption>>>> ProgressContracts(long projectId, [FromQuery] long boqItemId) => Ok(await svc.ProgressContractsAsync(projectId, boqItemId));
 
     [HttpGet("diaries")] public async Task<ActionResult<ApiResponse<PagedResult<DiaryListItem>>>> Diaries(long projectId, [FromQuery] ListQuery q) => Ok(await svc.ListDiariesAsync(projectId, q));
     [HttpPost("diaries")] public async Task<ActionResult<ApiResponse<DiaryDetail>>> CreateDiary(long projectId, DiaryInput input) => Created(await svc.CreateDiaryAsync(projectId, input));

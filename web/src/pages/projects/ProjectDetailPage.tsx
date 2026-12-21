@@ -28,6 +28,7 @@ import { ProjectClientPortalTab } from '../../modules/clientportal/ProjectClient
 import { ProjectIntelTab } from '../../modules/unified/ProjectIntelTab';
 import { InvestorContractCard } from '../../modules/projects/InvestorContractCard';
 import { ProjectDiaryCard, ProjectProgressCard, ProjectQualityCard, ProjectSafetyCard, ProjectWarehouseCard } from '../../modules/construction/ProjectConstructionCards';
+import { ProjectCrewTab } from '../../modules/construction/SiteResourceCards';
 import { adminApi, projectApi, workflowApi } from '../../services/api';
 import { HttpError } from '../../services/http';
 import { ProjectStatusDialog } from '../../modules/projects/ProjectStatusDialog';
@@ -259,6 +260,7 @@ export default function ProjectDetailPage() {
         {tab === 'field' && <ProjectFieldTab projectId={p.id} editable={p.status === 'ACTIVE'} />}
         {tab === 'progress' && <ProjectProgressCard projectId={p.id} editable={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}
         {tab === 'diary' && <ProjectDiaryCard projectId={p.id} editable={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}
+        {tab === 'crews' && <ProjectCrewTab projectId={p.id} editable={p.status === 'ACTIVE'} canTask={canTask} />}
         {tab === 'quality' && <ProjectQualityCard projectId={p.id} editable={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}
         {tab === 'safety' && <ProjectSafetyCard projectId={p.id} editable={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}
         {tab === 'warehouse' && canStock && <ProjectWarehouseCard projectId={p.id} editable={p.status === 'PLANNING' || p.status === 'ACTIVE'} />}

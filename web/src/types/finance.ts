@@ -15,7 +15,17 @@ export interface AcceptanceDetail {
   overSiteReason?: string | null; overSiteQuantity?: boolean;
   /** V112 (W2-05): project quality rule and open quality problems on the acceptance's WBS (draft / waiting for approval only). */
   qualityRule?: AcceptanceQualityRule | null; qualityWarnings?: AcceptanceQualityIssue[];
+  /** D6-04: company rule captured when the subcontract acceptance was made (null: made before the rule – never checked) and, per BOQ item,
+   *  the site quantity verified for this contract against its acceptances. */
+  quantityCapRule?: QuantityCapRule | null; contractSite?: ContractSiteLine[];
 }
+export type QuantityCapRule = 'NONE' | 'WARN' | 'BLOCK';
+export interface ContractSiteLine { boqItemId: number; itemNo: string; description: string | null; verified: number; accepted: number; pending: number; current: number; exceeds: boolean }
+export interface ContractSiteOverviewLine {
+  boqItemId: number; itemNo: string; description: string | null; uomCode: string | null; contractLineId: number; contractQuantity: number;
+  verified: number; submitted: number; accepted: number; pending: number; available: number;
+}
+export interface ContractSiteOverview { contractId: number; contractNo: string; quantityCap: QuantityCapRule; lines: ContractSiteOverviewLine[] }
 export type AcceptanceOverSiteRule = 'BLOCK' | 'SECOND_APPROVER';
 export type AcceptanceQualityRule = 'OFF' | 'WARN' | 'BLOCK';
 /** NCR_OPEN: NCR not closed; INSPECTION_FAIL: failed inspection without NCR nor later passed inspection of the same WBS. */

@@ -53,6 +53,8 @@ export const P = {
     diaryManage: 'ops.diary.manage', diaryConfirm: 'ops.diary.confirm', progressVerify: 'ops.progress.verify', qualityManage: 'ops.quality.manage',
     safetyManage: 'ops.safety.manage', incidentReport: 'ops.incident.report', wbsManage: 'prj.wbs.manage',
     issueReport: 'ops.issue.report', issueManage: 'ops.issue.manage', issueVerify: 'ops.issue.verify',
+    // D6-04 (V125): crews / shifts, site attendance (approval through the CREW_ATTENDANCE workflow)
+    crewManage: 'ops.crew.manage', attendanceManage: 'ops.attendance.manage',
   },
   eqp: { view: 'eqp.equipment.view', manage: 'eqp.equipment.manage' },
   rpt: { view: 'rpt.report.view', manage: 'rpt.report.manage', dashboardManage: 'rpt.dashboard.manage', dataSourceManage: 'rpt.datasource.manage', modelManage: 'rpt.model.manage', sensitiveView: 'rpt.sensitive.view' },
