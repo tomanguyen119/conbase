@@ -122,7 +122,7 @@ Như Đợt 1: `deploy.ps1` có sao lưu trước; migration V109–V113 chạy 
 |---|---|
 | Backend toàn bộ sau Đợt 2b/3/4 – thường | 1345/1345 PASS |
 | Backend toàn bộ sau Đợt 2b/3/4 – SQL 2014 legacy | 1345/1345 PASS |
-| Backend toàn bộ sau gộp Đợt 5 | xem dòng bổ sung bên dưới |
+| Backend toàn bộ sau gộp Đợt 5 – thường / SQL 2014 legacy | 1357/1357 PASS / 1357/1357 PASS |
 | Web `tsc -p tsconfig.app.json` / `tsconfig.node.json` | 0 lỗi / 0 lỗi |
 | Web vitest (sau Đợt 5) | 738/738 PASS |
 
