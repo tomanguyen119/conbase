@@ -234,7 +234,8 @@ public interface IConstructionRepository
 /// by another person holding the corresponding permission.
 /// </summary>
 public sealed class ConstructionService(IConstructionRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit,
-    INumberingService numbering, INotificationService notifications, IClock clock, IBusinessEvents events, Quality.HoldPointGate holdPoints)
+    INumberingService numbering, INotificationService notifications, IClock clock, IBusinessEvents events, Quality.HoldPointGate holdPoints,
+    Projects.ProjectScheduleGuard scheduleGuard)
 {
     private static readonly string[] Open = [ProjectStatus.Planning, ProjectStatus.Active];
 
@@ -332,6 +333,8 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
         await ProjectAccessAsync(projectId, Permissions.Construction.WbsManage, requireOpen: true);
         var current = await repo.WbsItemAsync(projectId, id) ?? throw new NotFoundException("Hạng mục WBS", id);
         var (clean, level) = await ValidateWbsAsync(projectId, input, current);
+        // D6-03: with project.schedule.changeRequired on, dates frozen in the approved baseline change only through a Change Request
+        await scheduleGuard.EnsureDatesMayChangeAsync(projectId, [(id, clean.PlannedStart, clean.PlannedEnd)]);
         await db.InTransactionAsync(async () =>
         {
             if (await repo.WbsCodeExistsAsync(projectId, clean.WbsCode, id)) throw new ConflictException($"Mã WBS {clean.WbsCode} đã tồn tại.", "DUPLICATE_CODE");

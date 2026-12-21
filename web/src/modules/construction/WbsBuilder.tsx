@@ -11,6 +11,7 @@ import { HttpError } from '../../services/http';
 import type { WbsCompareResult, WbsImportResult, WbsItemDto, WbsMoveItem } from '../../types/operations';
 import { P } from '../../types/permissions';
 import { fmtDate, fmtDateTime, fmtNumber, fmtPercent } from '../../utils/format';
+import { baselineStatus } from '../projects/lifecycle';
 
 // WBS Builder (V062): the tools around the project WBS – move, copy, BOQ, Excel, templates, versions. Every action is checked again by the server.
 
@@ -337,7 +338,7 @@ export function WbsBaselinesDialog({ projectId, canManage, onClose }: { projectI
       {list.isLoading ? <Skeleton className="h-24" /> : list.error ? <ErrorState error={list.error} onRetry={() => list.refetch()} /> : list.data!.length === 0 ? <EmptyState title="Chưa có phiên bản" description="Chốt phiên bản khi duyệt kế hoạch để theo dõi thay đổi về sau." /> : (
         <ul className="divide-y divide-line rounded-lg border border-line">{list.data!.map(b => (
           <li key={b.id} className="flex flex-wrap items-center gap-3 px-3 py-2 text-sm">
-            <span className="min-w-0 flex-1"><strong>V{b.baselineNo}</strong> · {b.baselineName} <span className="text-ink-muted">· {b.itemCount} hạng mục · tiến độ {fmtPercent(b.progressPercent)} · {fmtDateTime(b.createdAt)}{b.createdByName ? ` · ${b.createdByName}` : ''}{b.note ? ` · ${b.note}` : ''}</span></span>
+            <span className="min-w-0 flex-1"><strong>V{b.baselineNo}</strong> · {b.baselineName} <Badge tone={b.status === 'APPROVED' ? 'success' : b.status === 'PENDING' ? 'warning' : 'neutral'}>{baselineStatus[b.status]?.label ?? b.status}{b.isCurrent ? ' · hiện hành' : ''}</Badge> <span className="text-ink-muted">· {b.itemCount} hạng mục · tiến độ {fmtPercent(b.progressPercent)} · {fmtDateTime(b.createdAt)}{b.createdByName ? ` · ${b.createdByName}` : ''}{b.note ? ` · ${b.note}` : ''}</span></span>
             <Button size="sm" variant={cmpId === b.id ? 'primary' : 'secondary'} icon={<GitCompare className="h-4 w-4" />} onClick={() => setCmpId(b.id)}>So sánh với hiện tại</Button>
           </li>))}</ul>)}
       {cmpId != null && <div className="mt-4">{cmp.isLoading ? <Skeleton className="h-32" /> : cmp.error ? <ErrorState error={cmp.error} onRetry={() => cmp.refetch()} /> : cmp.data && <CompareView result={cmp.data} />}</div>}

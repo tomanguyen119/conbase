@@ -120,8 +120,10 @@ public sealed class WbsBuilderRepository(IDbSession db) : RepositoryBase(db), IW
         ExecAsync("UPDATE prj.WbsTemplate SET IsDeleted = 1, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId WHERE Id = @id AND IsDeleted = 0", new { id, userId });
 
     // ---- baselines
-    private const string BaselineSelect = """
-        SELECT b.Id, b.BaselineNo, b.BaselineName, b.Note, b.ItemCount, b.ProgressPercent, b.CreatedAt, u.FullName AS CreatedByName
+    /// <summary>D6-03: also read by ProjectLifecycleRepository (current baseline).</summary>
+    internal const string BaselineSelect = """
+        SELECT b.Id, b.BaselineNo, b.BaselineName, b.Note, b.ItemCount, b.ProgressPercent, b.CreatedAt, u.FullName AS CreatedByName,
+               b.Status, b.IsCurrent, b.WorkflowInstanceId, b.SubmittedAt, b.ApprovedAt
         FROM prj.WbsBaseline b LEFT JOIN core.AppUser u ON u.Id = b.CreatedBy
         WHERE b.ProjectId = @projectId
         """;

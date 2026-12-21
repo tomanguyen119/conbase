@@ -28,7 +28,7 @@ export const documentType: Record<string, string> = {
   SUPPLIER_PAYMENT: 'Đề nghị tạm ứng / thanh toán NCC', CONTRACT_APPENDIX: 'Phụ lục điều chỉnh giá', EXPENSE_REQUEST: 'Phiếu yêu cầu thanh toán chi phí',
   BOQ_MAPPING: 'Liên kết BOQ thương mại – thi công', COST_SETTLEMENT: 'Quyết toán chi phí WBS / dự án',
   ESTIMATE_VERSION: 'Phiên bản dự toán / BOQ', COST_ESTIMATE: 'Dự toán chi phí', BID_FLOOR: 'Giá sàn / ngoại lệ giá sàn gói thầu', BID_DECISION: 'Quyết định dự thầu',
-  TIMESHEET: 'Bảng giờ công tuần',
+  TIMESHEET: 'Bảng giờ công tuần', PROJECT_CHANGE_REQUEST: 'Thay đổi phạm vi / tiến độ dự án', WBS_BASELINE: 'Baseline tiến độ dự án',
   EXPORT_REQUEST: 'Yêu cầu xuất tài liệu', STOCK_COUNT: 'Kiểm kê kho có chênh lệch',
   CREW_ATTENDANCE: 'Bảng chấm công hiện trường',
 };

@@ -39,8 +39,10 @@ public sealed record WbsTemplateItemDto(long Id, long? ParentItemId, string WbsC
 public sealed record WbsTemplateDetail(WbsTemplateDto Template, IReadOnlyList<WbsTemplateItemDto> Items);
 public sealed record WbsTemplateInput(string TemplateCode, string TemplateName, string? Description);
 
+/// <summary>D6-03 (V123): <c>Status</c> DRAFT / PENDING / APPROVED (approval through wf WBS_BASELINE); <c>IsCurrent</c> = the project's current approved
+/// baseline (one per project). Baselines saved before V123 are APPROVED.</summary>
 public sealed record WbsBaselineDto(long Id, int BaselineNo, string BaselineName, string? Note, int ItemCount, decimal ProgressPercent, DateTime CreatedAt,
-    string? CreatedByName);
+    string? CreatedByName, string Status, bool IsCurrent, long? WorkflowInstanceId, DateTime? SubmittedAt, DateTime? ApprovedAt);
 public sealed record WbsBaselineInput(string BaselineName, string? Note);
 /// <summary>One line of a baseline ↔ current comparison: ADDED (only now), REMOVED (only in the baseline), CHANGED (fields listed) or SAME.</summary>
 public sealed record WbsCompareLine(long WbsItemId, string WbsCode, string WbsName, string Change, IReadOnlyList<string> Fields, WbsNode? Baseline, WbsNode? Current);
@@ -81,7 +83,7 @@ public interface IWbsBuilderRepository
 }
 
 public sealed class WbsBuilderService(ConstructionService construction, IConstructionRepository repo, IWbsBuilderRepository wbs, ICurrentUser me,
-    IAuthorizationService authz, IDbSession db, IAuditService audit, ISpreadsheetReader sheets)
+    IAuthorizationService authz, IDbSession db, IAuditService audit, ISpreadsheetReader sheets, Projects.ProjectScheduleGuard scheduleGuard)
 {
     public const int MaxLevels = 10;
     public const int MaxImportRows = 3000;
@@ -508,6 +510,8 @@ public sealed class WbsBuilderService(ConstructionService construction, IConstru
         }
         errors = errors.OrderBy(e => e.Row).ToList();
         if (!apply || errors.Count > 0) return new WbsImportResult(false, newRows.Count, updates.Count, unchanged, errors.Take(200).ToList(), null);
+        // D6-03: an import must not move dates frozen in the approved baseline when the company requires a Change Request
+        await scheduleGuard.EnsureDatesMayChangeAsync(projectId, updates.Select(u => (u.Old.Id, u.New.PlannedStart, u.New.PlannedEnd)).ToList());
 
         await db.InTransactionAsync(async () =>
         {

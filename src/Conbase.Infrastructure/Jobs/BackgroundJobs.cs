@@ -359,6 +359,9 @@ public sealed class ContractReminderScheduler(IServiceScopeFactory scopes, JobOp
                 var (o, n) = await db.InTransactionAsync(() => svc.RunRemindersAsync());
                 var guarantees = scope.ServiceProvider.GetRequiredService<Conbase.Application.Contracts.GuaranteeService>();
                 sent += o + n + await db.InTransactionAsync(() => guarantees.RunRemindersAsync());
+                // D6-03: warranty period of a confirmed handover ended → remind to release the WARRANTY guarantees still active
+                var handovers = scope.ServiceProvider.GetRequiredService<Conbase.Application.Projects.HandoverService>();
+                sent += await db.InTransactionAsync(() => handovers.RunWarrantyRemindersAsync());
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

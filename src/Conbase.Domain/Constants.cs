@@ -114,11 +114,15 @@ public static class DocumentTypes
     public const string StockCount = "STOCK_COUNT";
     /// <summary>D6-04 (V125): site attendance of a crew for a day / shift (res.CrewAttendance): approved, piece-rate labour may be costed.</summary>
     public const string CrewAttendance = "CREW_ATTENDANCE";
+    /// <summary>D6-03 (V123): Change Request phạm vi / tiến độ của dự án (prj.ChangeRequest) – duyệt xong, ngày / trọng số mới được áp vào WBS.</summary>
+    public const string ProjectChangeRequest = "PROJECT_CHANGE_REQUEST";
+    /// <summary>D6-03 (V123): baseline tiến độ (prj.WbsBaseline) – duyệt xong thành baseline hiện hành của dự án.</summary>
+    public const string WbsBaseline = "WBS_BASELINE";
 
     public static readonly string[] All =
         [ProjectActivation, PurchaseRequest, PurchaseOrder, PaymentPlan, QuoteAward, Contract, Budget, Acceptance, Variation, EstimateAdjustment, TenderPrice,
          PaymentClaim, FinalSettlement, ContractClaim, SupplierPayment, ContractAppendix, ExpenseRequest, BoqMapping, CostSettlement, EstimateVersion,
-         BidFloor, BidDecision, CostEstimate, Timesheet, ExportRequest, StockCount, CrewAttendance];
+         BidFloor, BidDecision, CostEstimate, Timesheet, ExportRequest, StockCount, CrewAttendance, ProjectChangeRequest, WbsBaseline];
 }
 
 public static class DocumentCategories

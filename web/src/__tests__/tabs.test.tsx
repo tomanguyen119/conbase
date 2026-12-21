@@ -75,7 +75,7 @@ describe('project tab groups', () => {
     canProfit: false, canCashflow: false, canStock: false, canBim: false, canBmk: false, canEsg: false, canCpt: false, canTask: false };
   it('keeps only the sections the user may open', () => {
     const g = projectTabGroups(p, none);
-    expect(g.filter(x => x.items.length).map(x => x.key)).toEqual(['general', 'site']);
+    expect(g.filter(x => x.items.length).map(x => x.key)).toEqual(['general', 'site', 'more']);
     expect(g[0].items.find(t => t.key === 'members')?.count).toBe(1);
     expect(g[0].items.find(t => t.key === 'documents')?.count).toBe(4);
   });
@@ -85,6 +85,7 @@ describe('project tab groups', () => {
     expect(keys).toHaveLength(25);
     expect(new Set(keys).size).toBe(25);
     expect(keys).toContain('crews');
+    expect(keys).toContain('lifecycle');
     expect(keys).toContain('tasks');
     expect(Math.max(...projectTabGroups(p, all).map(x => x.items.length))).toBeLessThanOrEqual(6);
   });
