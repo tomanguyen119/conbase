@@ -405,7 +405,8 @@ public sealed class EstimateReportService(IEstimateSnapshotRepository repo, Esti
     };
     private static readonly IReadOnlyDictionary<string, string> StatusNames = new Dictionary<string, string>
     {
-        ["DRAFT"] = "Chờ duyệt", ["APPROVED"] = "Đã duyệt", ["REJECTED"] = "Từ chối",
+        // B6: the labels of the estimate statuses shown in the application (DRAFT is a draft, not "waiting for approval")
+        ["DRAFT"] = "Nháp", ["PENDING_APPROVAL"] = "Chờ duyệt", ["APPROVED"] = "Đã duyệt", ["REJECTED"] = "Từ chối", ["SUPERSEDED"] = "Đã thay thế",
     };
 
     /// <summary>The export document: an identification block, then the tables of the chosen report – all from the snapshot.</summary>

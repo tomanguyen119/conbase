@@ -79,7 +79,7 @@ export interface BoqAnalysisDto {
   priceHints: PriceHint[]; byElement: Record<string, number>; notes: string[];
 }
 export interface UomRef { id: number; code: string; name: string }
-export interface BoqImportRow { rowNo: number; itemNo: string; itemType: string; description: string; unitText: string | null; uomId: number | null; uomCode: string | null; quantity: number | null; unitPrice: number | null; issues: string[]; suggestedUomCode: string | null }
+export interface BoqImportRow { rowNo: number; itemNo: string; itemType: string; description: string; unitText: string | null; uomId: number | null; uomCode: string | null; quantity: number | null; unitPrice: number | null; issues: string[]; suggestedUomCode: string | null; warnings?: string[] | null }
 export interface BoqImportPreviewDto {
   boqId: number; documentId: number; fileName: string; sheets: string[]; sheetName: string | null; columns: unknown; rows: BoqImportRow[]; importable: number; withIssues: number; units: UomRef[]; notes: string[];
 }

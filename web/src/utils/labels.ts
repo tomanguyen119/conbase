@@ -168,7 +168,7 @@ export const allocationRule: Record<string, string> = {
 export const boqItemType: Record<string, string> = {
   SECTION: 'Hạng mục', WORK: 'Công tác', MATERIAL: 'Vật tư', LABOR: 'Nhân công', EQUIPMENT: 'Máy thi công', PROVISIONAL: 'Tạm tính',
 };
-export const estimateStatus: L = { DRAFT: { label: 'Nháp', tone: 'neutral' }, PENDING_APPROVAL: { label: 'Chờ duyệt', tone: 'warning' }, APPROVED: { label: 'Đã duyệt', tone: 'success' }, REJECTED: { label: 'Từ chối', tone: 'danger' } };
+export const estimateStatus: L = { DRAFT: { label: 'Nháp', tone: 'neutral' }, PENDING_APPROVAL: { label: 'Chờ duyệt', tone: 'warning' }, APPROVED: { label: 'Đã duyệt', tone: 'success' }, REJECTED: { label: 'Từ chối', tone: 'danger' }, SUPERSEDED: { label: 'Đã thay thế', tone: 'neutral' } };
 export const estimateType: Record<string, string> = { TENDER: 'Dự thầu', BUDGET: 'Ngân sách', REVISED: 'Điều chỉnh' };
 /** Estimating library (V076). */
 export const legalDocKind: Record<string, string> = {

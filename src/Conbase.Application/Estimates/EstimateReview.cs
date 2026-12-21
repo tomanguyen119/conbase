@@ -139,6 +139,9 @@ public sealed class CostEstimateHandler(IEstimateRepository repo, EstimateServic
         if (e.CreatedBy == me.UserId) throw new ForbiddenException("Người lập dự toán không được tự phê duyệt.");
         await estimates.EnsureApprovableAsync(e.Id);
         await SetAsync(e, instance, "APPROVED", "APPROVE");
+        // M-14: in the approval transaction, the approved estimate of an older version of the scope becomes SUPERSEDED (one current approved estimate)
+        foreach (var old in await repo.SupersedePreviousAsync(me.TenantId, e.Id, me.UserId))
+            await audit.WriteAsync("SUPERSEDE", "est.Estimate", old, new { Status = "APPROVED" }, new { Status = "SUPERSEDED", SupersededBy = e.Id });
     }
 
     public async Task OnRejectedAsync(InstanceRow instance) => await SetAsync(await PendingAsync(instance), instance, "REJECTED", "REJECT");

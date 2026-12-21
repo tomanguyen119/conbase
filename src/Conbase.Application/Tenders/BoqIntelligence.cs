@@ -131,6 +131,8 @@ public sealed class BoqIntelService(ITenderIntelRepository repo, EstimateService
             rows = BoqReading.ReadRows(sheet.Rows, map, uoms);
             if (sheet.Rows.Count >= ISpreadsheetReader.MaxRows) notes.Add($"Chỉ đọc {ISpreadsheetReader.MaxRows} dòng đầu của trang tính.");
             var noUnit = rows.Count(r => r.ItemType != "SECTION" && r.UomId is null);
+            var rounded = rows.Count(r => r.Warnings is { Count: > 0 });
+            if (rounded > 0) notes.Add($"{rounded} dòng có khối lượng/đơn giá nhiều chữ số thập phân (thường là kết quả công thức) – đã làm tròn, xem cảnh báo ở từng dòng.");
             if (noUnit > 0) notes.Add($"{noUnit} dòng thiếu hoặc không nhận diện được đơn vị tính – sẽ KHÔNG được nhập nếu bạn không chọn đơn vị.");
         }
         return new BoqImportPreviewDto(head.Id, input.DocumentId, fileName, tables.Select(t => t.Name).ToList(), sheet?.Name, map, rows,
