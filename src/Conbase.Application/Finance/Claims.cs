@@ -476,8 +476,8 @@ public sealed class SettlementService(IClaimRepository repo, IAcceptanceReposito
 }
 
 public sealed class SettlementHandler(IClaimRepository repo, IAcceptanceRepository contracts, IContractRepository contractRepo, IFinanceRepository finance,
-    LedgerPoster ledger, IAuditService audit, ICurrentUser me, IAuthorizationService authz, INumberingService numbering, ILiquidationRepository liquidations)
-    : IWorkflowDocumentHandler
+    LedgerPoster ledger, IAuditService audit, ICurrentUser me, IAuthorizationService authz, INumberingService numbering, ILiquidationRepository liquidations,
+    ContractCostCodes costCodes) : IWorkflowDocumentHandler
 {
     public string DocumentType => DocumentTypes.FinalSettlement;
 
@@ -500,8 +500,9 @@ public sealed class SettlementHandler(IClaimRepository repo, IAcceptanceReposito
         var category = c.Direction == "REVENUE" ? Ledger.Revenue : Ledger.Cost;
         var adjustment = f.AcceptedValue - c.CurrentValue;
         if (adjustment != 0)
-            await ledger.PostAsync(s.TenantId, s.CompanyId, [new LedgerPosting(c.ProjectId, category, Ledger.Committed, null, c.PartnerId, adjustment,
-                Ledger.SourceSettlement, s.Id, 0, $"Quyết toán HĐ {c.ContractNo}: giá trị quyết toán {f.AcceptedValue:N0}")]);
+            // BAD-027: the code shared by the contract's BOQ lines
+            await ledger.PostAsync(s.TenantId, s.CompanyId, [new LedgerPosting(c.ProjectId, category, Ledger.Committed, (await costCodes.ForContractAsync(c.Id)).Shared,
+                c.PartnerId, adjustment, Ledger.SourceSettlement, s.Id, 0, $"Quyết toán HĐ {c.ContractNo}: giá trị quyết toán {f.AcceptedValue:N0}")]);
         if (f.RetentionHeld > 0)
         {
             var due = s.SettlementDate.AddMonths(Math.Max(c.WarrantyMonths, 0));

@@ -139,12 +139,22 @@ public sealed class WorkflowRepository(IDbSession db) : RepositoryBase(db), IWor
 
     public Task<long> InsertInstanceAsync(long tenantId, long companyId, long definitionId, SubmitRequest r, int stepNo, long userId, DateTime now) =>
         ScalarAsync<long>("""
-            INSERT wf.WorkflowInstance(TenantId, CompanyId, DefinitionId, DocumentType, DocumentId, DocumentNo, Title, Amount, ProjectId, CurrentStepNo, SubmittedBy, SubmittedAt, CreatedBy)
-            OUTPUT inserted.Id VALUES (@tenantId, @companyId, @definitionId, @DocumentType, @DocumentId, @DocumentNo, LEFT(@Title, 255), @Amount, @ProjectId, @stepNo, @userId, @now, @userId)
-            """, new { tenantId, companyId, definitionId, r.DocumentType, r.DocumentId, r.DocumentNo, r.Title, r.Amount, r.ProjectId, stepNo, userId, now });
+            INSERT wf.WorkflowInstance(TenantId, CompanyId, DefinitionId, DocumentType, DocumentId, DocumentNo, Title, Amount, ProjectId, BranchId, CurrentStepNo, SubmittedBy, SubmittedAt, CreatedBy)
+            OUTPUT inserted.Id VALUES (@tenantId, @companyId, @definitionId, @DocumentType, @DocumentId, @DocumentNo, LEFT(@Title, 255), @Amount, @ProjectId, @BranchId, @stepNo, @userId, @now, @userId)
+            """, new { tenantId, companyId, definitionId, r.DocumentType, r.DocumentId, r.DocumentNo, r.Title, r.Amount, r.ProjectId, r.BranchId, stepNo, userId, now });
+
+    // BAD-029 (V122): the document's own branch first (a stock count: its warehouse's), else the project's; a branch outside the tenant never counts
+    public Task<long?> SubmissionBranchAsync(long tenantId, string documentType, long documentId, long? projectId) =>
+        FirstAsync<long?>("""
+            SELECT COALESCE(
+                CASE WHEN @documentType = N'STOCK_COUNT' THEN (SELECT w.BranchId FROM inv.StockCount c JOIN inv.Warehouse w ON w.Id = c.WarehouseId
+                                                              WHERE c.TenantId = @tenantId AND c.Id = @documentId) END,
+                (SELECT p.BranchId FROM prj.Project p WHERE p.TenantId = @tenantId AND p.Id = @projectId)) AS BranchId
+            """, new { tenantId, documentType, documentId, projectId });
 
     private const string InstanceSelect = """
-        SELECT Id, CompanyId, DefinitionId, DocumentType, DocumentId, DocumentNo, Title, Amount, ProjectId, CurrentStepNo, SubmittedBy, SubmittedAt, CompletedAt, Status
+        SELECT Id, CompanyId, DefinitionId, DocumentType, DocumentId, DocumentNo, Title, Amount, ProjectId, CurrentStepNo, SubmittedBy, SubmittedAt, CompletedAt, Status,
+               BranchId
         FROM wf.WorkflowInstance
         """;
 

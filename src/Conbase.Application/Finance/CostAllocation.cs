@@ -30,13 +30,9 @@ public static class CostAllocationRules
     public static readonly string[] Blockable = [Ledger.SourcePo, Ledger.SourceContract, Ledger.SourceVariation, Ledger.SourceStock, Ledger.SourceAcceptance,
         Ledger.SourceSettlement, Ledger.SourceInvoice, Ledger.SourceExpense];
 
-    /// <summary>
-    /// M-04 (đợt 1): sources stopped by the settlement gate (WBS_SETTLED) – the blockable documents and equipment costs (operating costs and daily-rate
-    /// charges). Equipment costs carry no WBS of their own, so they stay outside the missing-WBS and budget gates (<see cref="Blockable"/>).
-    /// W2-02 (D2-3): labour batches (manual or HrOnline pull) too – a batch line naming a WBS item is checked against that item's settlement. Labour stays
-    /// outside the missing-WBS gate: an HrOnline pull carries no WBS and would otherwise be refused on every BLOCK project.
-    /// </summary>
-    public static readonly string[] SettlementGated = [.. Blockable, Ledger.SourceEquipment, Ledger.SourceLabor];
+    // BAD-028 (D6-02): the settlement gate (WBS_SETTLED, CostPolicyGate.EnsureSettlementAsync) no longer has a list of sources – every new cost
+    // (COST, COMMITTED / INCURRED, amount > 0) posted through LedgerPoster is checked, whatever its SourceType: documents, equipment, labour, cash
+    // vouchers, depreciation, purchase-order settlements and drop-ship confirmations, and any source added later.
 
     /// <summary>Sources that take their contract's allocation when they have none of their own (and no WBS on the document).</summary>
     public static readonly string[] InheritFromContract = [Ledger.SourceAcceptance, Ledger.SourceVariation, Ledger.SourceSettlement];
@@ -44,6 +40,36 @@ public static class CostAllocationRules
     public const int MaxLines = 200;
     public const decimal MaxBasis = 9_999_999_999_999m;
 }
+
+public sealed record ContractLineCostCode(long ContractLineId, long? CostCodeId);
+
+/// <summary>
+/// BAD-027 (P12, D6-02): the cost code (CBS) the ledger entries of a contract carry, taken from its BOQ lines (ctr.ContractLine.BoqItemId →
+/// est.BoqItem.CostCodeId). An acceptance line carries the code of its contract line's BOQ item; the contract itself, its variations, its final
+/// settlement and the adjustment share of an acceptance (source line 0) carry the code shared by all its lines – none when its lines have different
+/// codes or a line has none (an allocation then decides, as before). The WBS stays where the allocation rules put it: the WBS on the acceptance, else the
+/// contract's split (fin.fn_ProjectCostAllocated, basis CONTRACT); a split line naming a code still overrides the posting's. Entries posted before
+/// the fix are not rewritten.
+/// </summary>
+public sealed class ContractCostCodes(ICostAllocationRepository repo)
+{
+    public async Task<ContractCostCodeMap> ForContractAsync(long contractId) => new(await repo.ContractLineCostCodesAsync(contractId));
+}
+
+public sealed class ContractCostCodeMap(IReadOnlyList<ContractLineCostCode> lines)
+{
+    private readonly Dictionary<long, long?> byLine = lines.ToDictionary(l => l.ContractLineId, l => l.CostCodeId);
+
+    /// <summary>The code of one contract line (null: a lump-sum line without a contract line, or a BOQ item without a code).</summary>
+    public long? ForLine(long? contractLineId) => contractLineId is { } id ? byLine.GetValueOrDefault(id) : null;
+
+    /// <summary>The code every line of the contract shares; null when there are no lines, a line has no code or the codes differ.</summary>
+    public long? Shared =>
+        lines.Count > 0 && lines.All(l => l.CostCodeId is not null) && lines.Select(l => l.CostCodeId).Distinct().Count() == 1 ? lines[0].CostCodeId : null;
+}
+
+/// <summary>A WBS item an allocation in force puts a source's cost on (see <see cref="ICostAllocationRepository.AllocationTargetsAsync"/>).</summary>
+public sealed record AllocationTarget(string Kind, long? WbsItemId, long? SourceLineId);
 
 public sealed record CostAllocationLineInput(long? WbsItemId, long? CostCodeId, decimal BasisValue, string? Note);
 /// <summary><c>ExpectedVersionNo</c>: the version in force the user started from (null when there was none) – a concurrent change is refused.</summary>
@@ -164,10 +190,15 @@ public interface ICostAllocationRepository
     Task<long> ProjectCompanyAsync(long tenantId, long projectId);
     /// <summary>Settled scopes of the project (V067: settlements APPROVED or REOPEN_PENDING), one row per WBS item covered (scope item and those under it).</summary>
     Task<IReadOnlyList<SettledScope>> SettledScopesAsync(long projectId);
-    /// <summary>WBS items of the allocation in force of a source: its own (Kind OWN) or, for an acceptance / variation / settlement, its contract's (CONTRACT).</summary>
-    Task<IReadOnlyList<(string Kind, long? WbsItemId)>> AllocationTargetsAsync(long projectId, string sourceType, long sourceId);
+    /// <summary>
+    /// WBS items of the allocations in force of a source: its own (Kind OWN, or LINE with the source line it splits), for an acceptance / variation /
+    /// settlement its contract's (CONTRACT), for a purchase-order settlement / drop-ship confirmation its order's (PO, with the order line for a line split).
+    /// </summary>
+    Task<IReadOnlyList<AllocationTarget>> AllocationTargetsAsync(long projectId, string sourceType, long sourceId);
     /// <summary>M-22: the lines of the allocations in force of a source (LINE / OWN) and, for an acceptance / variation / settlement, of its contract (CONTRACT).</summary>
     Task<IReadOnlyList<CommitmentSplitRow>> CommitmentSplitsAsync(long projectId, string sourceType, long sourceId);
+    /// <summary>BAD-027: the cost code of the BOQ item of every line of a contract (null where the BOQ item has none).</summary>
+    Task<IReadOnlyList<ContractLineCostCode>> ContractLineCostCodesAsync(long contractId);
 }
 
 public sealed class CostAllocationService(ICostAllocationRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit)
@@ -447,14 +478,16 @@ public sealed class CostPolicyGate(ICostAllocationRepository repo)
     }
 
     /// <summary>
-    /// V067: new cost (COMMITTED / INCURRED, amount &gt; 0) of a blockable source is refused when it lands on a settled scope – the whole project, or a WBS
-    /// item covered by an approved settlement. Where the cost lands follows the allocation rules (own split first, then the WBS on the document, then the
-    /// contract's split). Reversals and sources the gate does not stop are shown on the settlement as "posted after approval".
+    /// V067 / BAD-028: new cost (COST, COMMITTED / INCURRED, amount &gt; 0) of <b>any</b> source is refused (WBS_SETTLED) when it lands on a settled scope –
+    /// the whole project, or a WBS item covered by an approved settlement. Where each posting lands follows fin.fn_ProjectCostAllocated: the split of its
+    /// source line, else the split of the source, else the WBS on the posting, else the split it inherits (its contract's for an acceptance / variation /
+    /// settlement, its order's for a purchase-order settlement / drop-ship confirmation). Reversals (amount &lt; 0) pass and show on the settlement as
+    /// "posted after approval". The one gate for every cost source: <see cref="LedgerPoster"/> runs it before each posting (via <see cref="EnsureAsync"/>);
+    /// it may also be called directly to check postings before anything is written.
     /// </summary>
-    private async Task EnsureSettlementAsync(IReadOnlyList<LedgerPosting> postings)
+    public async Task EnsureSettlementAsync(IReadOnlyList<LedgerPosting> postings)
     {
-        var cost = postings.Where(p => p.Category == Ledger.Cost && p.Stage is Ledger.Committed or Ledger.Incurred && p.Amount > 0
-                                       && CostAllocationRules.SettlementGated.Contains(p.SourceType)).ToList();
+        var cost = postings.Where(p => p.Category == Ledger.Cost && p.Stage is Ledger.Committed or Ledger.Incurred && p.Amount > 0).ToList();
         foreach (var project in cost.GroupBy(p => p.ProjectId))
         {
             var scopes = await repo.SettledScopesAsync(project.Key);
@@ -466,17 +499,28 @@ public sealed class CostPolicyGate(ICostAllocationRepository repo)
             foreach (var source in project.GroupBy(p => (p.SourceType, p.SourceId)))
             {
                 var targets = await repo.AllocationTargetsAsync(project.Key, source.Key.SourceType, source.Key.SourceId);
-                var own = targets.Where(t => t.Kind == "OWN").Select(t => t.WbsItemId).ToList();
-                IEnumerable<long?> wbs = own.Count > 0 ? own
-                    : source.Select(p => p.WbsItemId).Where(w => w is not null)
-                        .Concat(source.Any(p => p.WbsItemId is null) ? targets.Where(t => t.Kind == "CONTRACT").Select(t => t.WbsItemId) : []);
-                foreach (var w in wbs)
+                foreach (var w in source.SelectMany(p => LandingWbs(p, targets)))
                     if (w is { } id && covered.TryGetValue(id, out var s))
                         throw new BusinessRuleException("WBS_SETTLED",
                             $"Hạng mục WBS {s.ScopeWbsCode} đã quyết toán chi phí ({s.SettlementNo}) – không ghi thêm chi phí vào hạng mục này. "
                             + "Chọn hạng mục khác hoặc mở lại quyết toán (có duyệt).");
             }
         }
+    }
+
+    /// <summary>The WBS items a posting lands on, in the order of fin.fn_ProjectCostAllocated (LINE → OWN → DOCUMENT → CONTRACT / PO).</summary>
+    public static IEnumerable<long?> LandingWbs(LedgerPosting p, IReadOnlyList<AllocationTarget> targets)
+    {
+        var line = targets.Where(t => t.Kind == "LINE" && t.SourceLineId == p.SourceLineId).ToList();
+        if (line.Count > 0) return line.Select(t => t.WbsItemId);
+        var own = targets.Where(t => t.Kind == "OWN").ToList();
+        if (own.Count > 0) return own.Select(t => t.WbsItemId);
+        if (p.WbsItemId is not null) return [p.WbsItemId];
+        var contract = targets.Where(t => t.Kind == "CONTRACT").ToList();
+        if (contract.Count > 0) return contract.Select(t => t.WbsItemId);
+        var poLine = targets.Where(t => t.Kind == "PO" && t.SourceLineId is not null && t.SourceLineId == p.SourceLineId).ToList();
+        if (poLine.Count > 0) return poLine.Select(t => t.WbsItemId);
+        return targets.Where(t => t.Kind == "PO" && t.SourceLineId is null).Select(t => t.WbsItemId);
     }
 
     private async Task EnsureBudgetAsync(IReadOnlyList<LedgerPosting> postings)
