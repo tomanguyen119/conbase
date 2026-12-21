@@ -4,7 +4,7 @@ import { estimateBody } from '../modules/estimation/EstimateCalcDialogs';
 import { buildUpAllowed, emptyBuildUp, newCrew, toBuildUpInput } from '../modules/estimation/library/priceBuildUpModel';
 import { overheadLine } from '../modules/finance/CostControlCards';
 import { toVariableInput } from '../pages/estimation/CalcTemplatePages';
-import type { AnalysisDraftComponent } from '../types/estimation';
+import type { AnalysisDraftComponent, CalcVariableKind } from '../types/estimation';
 
 const draft = (id: number, type: string, cons: number, price: number, wastagePct: number | null = null): AnalysisDraftComponent => ({
   resourceId: id, componentType: type, resourceCode: `R${id}`, resourceName: `Tài nguyên ${id}`, uomText: 'kg', normConsumption: cons, consumption: cons,
@@ -13,9 +13,9 @@ const draft = (id: number, type: string, cons: number, price: number, wastagePct
 
 describe('D4-01 tổng mức đầu tư – template inputs entered by the enterprise', () => {
   const vars = [
-    { variableCode: 'GTB', variableName: 'Chi phí thiết bị', valueKind: 'AMOUNT', isRequired: true },
-    { variableCode: 'GK', variableName: 'Chi phí khác', valueKind: 'AMOUNT', isRequired: false },
-    { variableCode: 'IXD', variableName: 'Chỉ số giá xây dựng', valueKind: 'INDEX', isRequired: true },
+    { variableCode: 'GTB', variableName: 'Chi phí thiết bị', valueKind: 'AMOUNT' as CalcVariableKind, isRequired: true },
+    { variableCode: 'GK', variableName: 'Chi phí khác', valueKind: 'AMOUNT' as CalcVariableKind, isRequired: false },
+    { variableCode: 'IXD', variableName: 'Chỉ số giá xây dựng', valueKind: 'INDEX' as CalcVariableKind, isRequired: true },
   ];
   it('nothing is prefilled: required inputs and the price index must be entered', () => {
     const r = estimateBody(9, 'BUDGET', 2, [], {}, vars, {});
@@ -37,8 +37,8 @@ describe('D4-01 tổng mức đầu tư – template inputs entered by the enter
     expect(estimateBody(9, 'BUDGET', 2, [], {}).body).toEqual({ boqId: 9, estimateType: 'BUDGET', overheadPct: 0, profitPct: 0, vatPct: 0, calcTemplateId: 2, rates: null });
   });
   it('a price index variable is always required when saved', () => {
-    expect(toVariableInput([{ k: 1, variableCode: ' ixd ', variableName: ' Chỉ số ', valueKind: 'INDEX', isRequired: false, note: '' }]))
-      .toEqual([{ variableCode: 'IXD', variableName: 'Chỉ số', valueKind: 'INDEX', isRequired: true, note: null }]);
+    expect(toVariableInput([{ k: 1, variableCode: ' ixd ', variableName: ' Chỉ số ', valueKind: 'INDEX' as CalcVariableKind, isRequired: false, note: '' }]))
+      .toEqual([{ variableCode: 'IXD', variableName: 'Chỉ số', valueKind: 'INDEX' as CalcVariableKind, isRequired: true, note: null }]);
   });
 });
 

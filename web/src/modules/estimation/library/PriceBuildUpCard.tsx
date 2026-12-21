@@ -76,7 +76,7 @@ export function PriceBuildUpCard({ set, canManage }: { set: PriceSetDto; canMana
               return (
                 <tr key={b.id} className={editable ? 'cursor-pointer hover:bg-slate-50' : undefined} onClick={editable ? () => open(fromBuildUp(b), true) : undefined}>
                   <td className="px-2 py-1"><span className="font-mono text-xs">{b.resourceCode}</span> {b.resourceName}
-                    {b.stale && <Badge tone="warning" className="ml-1" title={b.staleReason ?? undefined}>cần tính lại</Badge>}</td>
+                    {b.stale && <span title={b.staleReason ?? undefined}><Badge tone="warning" className="ml-1">cần tính lại</Badge></span>}</td>
                   <td className="px-2 py-1">{b.kind === 'MACHINE' ? 'Ca máy' : 'Nhân công'}</td>
                   <td className="px-2 py-1 text-right tabular-nums">{part(b.depreciationCost)}</td><td className="px-2 py-1 text-right tabular-nums">{part(b.repairCost)}</td>
                   <td className="px-2 py-1 text-right tabular-nums">{part(b.fuelCost)}</td><td className="px-2 py-1 text-right tabular-nums">{part(b.operatorCost)}</td>
