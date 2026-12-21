@@ -24,8 +24,10 @@ public sealed record AssignmentDto(long Id, long ProjectId, string ProjectCode, 
 public sealed record MaintenanceDto(long Id, string MaintenanceType, DateOnly? PlannedDate, DateOnly? PerformedDate, long? VendorPartnerId, string? VendorName,
     long? ProjectId, string? ProjectCode, decimal Cost, decimal? MeterReading, string? Description, string Status);
 public sealed record UsageDto(long Id, long ProjectId, string ProjectCode, DateOnly UsageDate, decimal Hours, decimal FuelLiters, string? OperatorName, string? Note);
+/// <summary>W2-01: <c>MaintenanceId</c> – the cost posted by a completed maintenance (D2-2); <c>WbsItemId</c> / <c>WbsCode</c> / <c>CostCode</c> – the
+/// WBS item and cost code the cost was posted with (read from its project ledger entry; null = not allocated).</summary>
 public sealed record OperatingCostDto(long Id, long ProjectId, string ProjectCode, DateOnly CostDate, string CostType, decimal Amount, string? Description,
-    bool Reversed, DateTime CreatedAt, string? CreatedByName);
+    bool Reversed, DateTime CreatedAt, string? CreatedByName, long? MaintenanceId, long? WbsItemId, string? WbsCode, string? CostCode);
 public sealed record EquipmentDetail(long Id, string EquipmentCode, string EquipmentName, string EquipmentType, string? Model, string? SerialNo, string? PlateNo,
     string OwnershipType, long? OwnerPartnerId, string? OwnerName, DateOnly? PurchaseDate, decimal PurchaseCost, int? UsefulLifeMonths, decimal ResidualValue,
     long? CurrentProjectId, string? CurrentProjectCode, string? CurrentProjectName, string Condition, string Status, string RowVersion, decimal TotalHours,
@@ -42,6 +44,8 @@ public sealed record EquipmentDetail(long Id, string EquipmentCode, string Equip
     public decimal BookValue { get; init; }
     /// <summary>Depreciation posted by period (V051, posted runs only), newest first.</summary>
     public IReadOnlyList<EquipmentDepreciationDto> Depreciations { get; init; } = [];
+    /// <summary>W2-01 (D2-5): possible duplicates found while recording an operating cost – recorded anyway, shown to the user.</summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
 }
 public sealed record EquipmentDepreciationDto(long RunId, string PeriodCode, DateOnly StartDate, DateOnly EndDate, decimal Amount, decimal AccumulatedAmount,
     decimal ProjectAmount);
@@ -99,7 +103,9 @@ public sealed record ConditionInput(string Condition);
 public sealed record UsageInput(DateOnly? UsageDate, decimal Hours, decimal? FuelLiters, string? OperatorName, string? Note);
 public sealed record MaintenanceInput(string MaintenanceType, DateOnly? PlannedDate, long? VendorPartnerId, decimal? Cost, string? Description);
 public sealed record CompleteMaintenanceInput(DateOnly? PerformedDate, decimal? Cost, decimal? MeterReading, string? Description);
-public sealed record OperatingCostInput(long? ProjectId, DateOnly? CostDate, string CostType, decimal Amount, string? Description);
+/// <summary>W2-01: optional WBS item (active, of the project) and cost code – the cost is then not "not allocated" in the project cost.</summary>
+public sealed record OperatingCostInput(long? ProjectId, DateOnly? CostDate, string CostType, decimal Amount, string? Description, long? WbsItemId = null,
+    long? CostCodeId = null);
 
 public sealed record EquipmentRow(long Id, string EquipmentCode, string Condition, string Status, long? CurrentProjectId, string OwnershipType,
     long? CurrentWarehouseId, DateOnly? PurchaseDate, decimal PurchaseCost, int? UsefulLifeMonths, decimal ResidualValue, long? OwnerPartnerId,
@@ -111,6 +117,13 @@ public sealed record ActiveAssignment(long Id, long ProjectId, DateOnly FromDate
 public sealed record ChargeableAssignment(long Id, long EquipmentId, long ProjectId, DateOnly FromDate, decimal DailyRate, bool ChargeDailyRate,
     DateOnly? ChargedThrough);
 public sealed record CostRow(long Id, long EquipmentId, long ProjectId, decimal Amount, bool Reversed);
+/// <summary>W2-01 (D2-5): an assignment of the project whose daily rate is (or will be) charged on a day, the day not covered by a reversed charge.</summary>
+public sealed record RateCoverage(long AssignmentId, DateOnly FromDate, DateOnly? ToDate, decimal DailyRate);
+/// <summary>W2-01: an assignment the background job works on (planned and due, or active with days to charge).</summary>
+public sealed record ScheduledAssignment(long AssignmentId, long EquipmentId, string EquipmentCode);
+/// <summary>W2-01: what one run of the equipment cost job did for a company; <c>Skipped</c> lists the assignments left for a person, with the reason.</summary>
+public sealed record MaintenanceCost(decimal Cost, string MaintenanceType, string? Description);
+public sealed record EquipmentJobResult(int Started, int Charged, IReadOnlyList<string> Skipped, bool Locked = false);
 
 public static class EquipmentValues
 {
@@ -226,6 +239,27 @@ public interface IEquipmentRepository
     Task<long> InsertDisposalAsync(long tenantId, long companyId, long equipmentId, string no, DateOnly date, string method, long? buyerId, decimal proceeds,
         decimal cost, decimal originalCost, decimal accumulated, decimal bookValue, string reason, string? members, long userId);
     Task<DisposalPrintDto?> DisposalPrintAsync(long tenantId, long companyId, long equipmentId);
+    // W2-01: cost chain (maintenance cost, duplicate checks, WBS / cost code, background job)
+    /// <summary>The project the equipment was assigned to (ACTIVE / RETURNED) on <paramref name="date"/>.</summary>
+    Task<long?> AssignedProjectOnAsync(long equipmentId, DateOnly date);
+    Task<MaintenanceCost?> MaintenanceCostAsync(long id);
+    Task<long> InsertMaintenanceCostAsync(long tenantId, long equipmentId, long projectId, long maintenanceId, DateOnly date, decimal amount,
+        string description, long userId);
+    Task<RateCoverage?> RateCoverageAsync(long equipmentId, long projectId, DateOnly date);
+    /// <summary>Days of manual (not daily-rate, not maintenance) RENTAL costs not reversed, of the equipment on the project, in [from, to].</summary>
+    Task<IReadOnlyList<DateOnly>> ManualRentalDatesAsync(long equipmentId, long projectId, DateOnly from, DateOnly to);
+    /// <summary>Amounts of the manual costs of a type, not reversed, of the equipment on the project on a day.</summary>
+    Task<IReadOnlyList<decimal>> SameDayCostsAsync(long equipmentId, long projectId, DateOnly date, string costType);
+    Task<int> FuelExpenseCountAsync(long tenantId, long projectId, DateOnly date);
+    Task<string?> RentalContractNoAsync(long equipmentId);
+    Task<bool> WbsActiveInProjectAsync(long projectId, long wbsItemId);
+    Task<bool> CostCodeUsableAsync(long tenantId, long costCodeId);
+    Task<IReadOnlyList<(long TenantId, long CompanyId)>> ScheduledCompaniesAsync(DateOnly today, DateOnly chargeTo);
+    Task<IReadOnlyList<ScheduledAssignment>> DuePlannedAsync(long tenantId, long companyId, DateOnly today);
+    Task<IReadOnlyList<ScheduledAssignment>> ChargeDueAsync(long tenantId, long companyId, DateOnly to);
+    /// <summary>Session application lock of the equipment cost job for a company (no wait); false when another run holds it.</summary>
+    Task<bool> TryJobLockAsync(long tenantId, long companyId);
+    Task ReleaseJobLockAsync(long tenantId, long companyId);
     /// <summary>The disposal with the money already collected / paid through other vouchers (V051); <c>forUpdate</c> locks the disposal row.</summary>
     Task<DisposalMoneyRow?> DisposalMoneyAsync(long tenantId, long disposalId, bool forUpdate = false);
     Task<IReadOnlyList<EquipmentDepreciationDto>> DepreciationsAsync(long equipmentId);
@@ -241,7 +275,7 @@ public sealed record DisposalMoneyRow(long Id, long CompanyId, long EquipmentId,
 /// project cost (INCURRED, source EQUIPMENT) and are immutable – a wrong entry is reversed in the ledger, never edited or deleted.
 /// </summary>
 public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit,
-    LedgerPoster ledger, IClock clock, INumberingService numbering)
+    LedgerPoster ledger, IClock clock, INumberingService numbering, SystemActor system)
 {
     /// <summary>Detail with the straight-line depreciation to today (0 for a disposed asset: its book value is frozen on the disposal).</summary>
     private async Task<EquipmentDetail> LoadAsync(long id)
@@ -474,17 +508,19 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
         await ProjectAsync(p.ProjectId, requireOpen: true);
         if (p.FromDate > clock.Today)
             throw new BusinessRuleException("ASSIGNMENT_NOT_DUE", $"Kế hoạch điều động bắt đầu từ {p.FromDate:dd/MM/yyyy} – chưa đến ngày.");
-        await db.InTransactionAsync(async () =>
-        {
-            var locked = (await repo.RowAsync(me.TenantId, me.CompanyId, id, forUpdate: true))!;
-            if (locked.Condition != "AVAILABLE") throw new BusinessRuleException("EQUIPMENT_NOT_AVAILABLE", "Thiết bị không ở tình trạng sẵn sàng.");
-            var from = await repo.LastReturnDateAsync(id) is { } last && last > p.FromDate ? last : p.FromDate;
-            if (!await repo.StartAssignmentAsync(p.Id, from, me.UserId)) throw new ConflictException("Kế hoạch điều động vừa thay đổi.", "CONCURRENCY_CONFLICT");
-            await repo.SetStateAsync(id, "IN_USE", locked.Status, p.ProjectId, me.UserId);
-            await repo.SetWarehouseAsync(id, null, me.UserId);
-            await audit.WriteAsync("ASSIGN", "eqp.Equipment", id, new { locked.Condition }, new { assignmentId = p.Id, p.ProjectId, from, planned = p.FromDate });
-        });
+        await db.InTransactionAsync(() => StartCoreAsync(id, p));
         return await LoadAsync(id);
+    }
+
+    private async Task StartCoreAsync(long id, ActiveAssignment p)
+    {
+        var locked = (await repo.RowAsync(me.TenantId, me.CompanyId, id, forUpdate: true))!;
+        if (locked.Condition != "AVAILABLE") throw new BusinessRuleException("EQUIPMENT_NOT_AVAILABLE", "Thiết bị không ở tình trạng sẵn sàng.");
+        var from = await repo.LastReturnDateAsync(id) is { } last && last > p.FromDate ? last : p.FromDate;
+        if (!await repo.StartAssignmentAsync(p.Id, from, me.UserId)) throw new ConflictException("Kế hoạch điều động vừa thay đổi.", "CONCURRENCY_CONFLICT");
+        await repo.SetStateAsync(id, "IN_USE", locked.Status, p.ProjectId, me.UserId);
+        await repo.SetWarehouseAsync(id, null, me.UserId);
+        await audit.WriteAsync("ASSIGN", "eqp.Equipment", id, new { locked.Condition }, new { assignmentId = p.Id, p.ProjectId, from, planned = p.FromDate });
     }
 
     public async Task<EquipmentDetail> CancelPlannedAsync(long id)
@@ -522,12 +558,18 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
 
     /// <summary>Days from the day after the last charge (or the assignment start) to <paramref name="to"/> × daily rate → one RENTAL operating cost,
     /// posted INCURRED on the project (source EQUIPMENT, through the cost gates) on <paramref name="to"/>. Nothing when already charged.</summary>
-    private async Task ChargeThroughAsync(string equipmentCode, long assignmentId, DateOnly to)
+    /// <remarks>W2-01 (D2-5): refused (EQUIPMENT_RENTAL_DUPLICATE) while a manual RENTAL cost of the equipment on the project, not reversed, falls in
+    /// the days to charge – the same rent would be counted twice; the manual entry is reversed first (or the charge stops the day before).</remarks>
+    private async Task<bool> ChargeThroughAsync(string equipmentCode, long assignmentId, DateOnly to)
     {
         var a = await repo.ChargeableAsync(assignmentId);
-        if (a is null || !a.ChargeDailyRate || a.DailyRate <= 0) return;
+        if (a is null || !a.ChargeDailyRate || a.DailyRate <= 0) return false;
         var start = a.ChargedThrough is { } c ? c.AddDays(1) : a.FromDate;
-        if (to < start) return;
+        if (to < start) return false;
+        if ((await repo.ManualRentalDatesAsync(a.EquipmentId, a.ProjectId, start, to)).FirstOrDefault() is { DayNumber: > 0 } manual)
+            throw new BusinessRuleException("EQUIPMENT_RENTAL_DUPLICATE",
+                $"{equipmentCode}: đã có chi phí thuê (RENTAL) nhập tay ngày {manual:dd/MM/yyyy} trong khoảng {start:dd/MM/yyyy} – {to:dd/MM/yyyy} – tính thêm đơn giá ngày "
+                + "sẽ trùng chi phí thuê. Đảo khoản nhập tay trước, hoặc chốt đơn giá ngày đến trước ngày đó.");
         var days = to.DayNumber - start.DayNumber + 1;
         var amount = a.DailyRate * days;
         var inv = System.Globalization.CultureInfo.InvariantCulture;
@@ -536,6 +578,72 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
         await ledger.PostAtAsync(me.TenantId, me.CompanyId, to, [new LedgerPosting(a.ProjectId, Ledger.Cost, Ledger.Incurred, null, null, amount,
             Ledger.SourceEquipment, cid, cid, $"{equipmentCode}: RENTAL – {description}")]);
         await audit.WriteAsync("CHARGE_RATE", "eqp.OperatingCost", cid, null, new { assignmentId, start, to, days, a.DailyRate, amount });
+        return true;
+    }
+
+    // ------------------------------------------------------------------ W2-01: background job (system actor)
+
+    /// <summary>Last day of the month before <paramref name="today"/> – the period the job closes the daily rate to.</summary>
+    public static DateOnly PreviousMonthEnd(DateOnly today) => new DateOnly(today.Year, today.Month, 1).AddDays(-1);
+
+    private void EnsureSystem(bool company)
+    {
+        if (!system.Active || system.UserId != 0 || (company && system.TenantId == 0))
+            throw new ForbiddenException("Chỉ tác vụ nền của hệ thống được chạy tác vụ chi phí thiết bị định kỳ.");
+    }
+
+    /// <summary>Companies with a planned assignment due, or an active daily-rate assignment not charged to the previous month end.</summary>
+    public Task<IReadOnlyList<(long TenantId, long CompanyId)>> ScheduledCompaniesAsync()
+    {
+        EnsureSystem(company: false);
+        return repo.ScheduledCompaniesAsync(clock.Today, PreviousMonthEnd(clock.Today));
+    }
+
+    /// <summary>
+    /// W2-01: for the system actor's company – starts the planned assignments whose date has come (same rules as "Bắt đầu": equipment available,
+    /// project open), then charges the daily rate of active assignments up to the end of the previous month (same as "Ghi chi phí đến nay" with that
+    /// date: idempotent, through the period / settlement gates). Each assignment is its own transaction: one refused (equipment busy, period closed,
+    /// settled, manual rental on those days…) is listed in <see cref="EquipmentJobResult.Skipped"/> and left for a person. A session application lock
+    /// per company keeps two runs (several app instances) from working at the same time.
+    /// </summary>
+    public async Task<EquipmentJobResult> RunScheduledAsync()
+    {
+        EnsureSystem(company: true);
+        if (!await repo.TryJobLockAsync(me.TenantId, me.CompanyId)) return new EquipmentJobResult(0, 0, [], Locked: true);
+        try
+        {
+            var today = clock.Today;
+            var to = PreviousMonthEnd(today);
+            int started = 0, charged = 0;
+            var skipped = new List<string>();
+            foreach (var s in await repo.DuePlannedAsync(me.TenantId, me.CompanyId, today))
+            {
+                try
+                {
+                    if (await repo.PlannedAssignmentAsync(s.EquipmentId) is not { } p || p.Id != s.AssignmentId || p.FromDate > today) continue;
+                    if (await repo.ProjectStatusAsync(me.TenantId, me.CompanyId, p.ProjectId) is not (ProjectStatus.Planning or ProjectStatus.Active))
+                        throw new BusinessRuleException("PROJECT_NOT_OPEN", "Dự án không ở trạng thái nhận thiết bị.");
+                    await db.InTransactionAsync(() => StartCoreAsync(s.EquipmentId, p));
+                    started++;
+                }
+                catch (AppException ex) { skipped.Add($"{s.EquipmentCode} – bắt đầu điều động: {ex.Message}"); }
+            }
+            foreach (var s in await repo.ChargeDueAsync(me.TenantId, me.CompanyId, to))
+            {
+                try
+                {
+                    var done = await db.InTransactionAsync(async () =>
+                    {
+                        await repo.RowAsync(me.TenantId, me.CompanyId, s.EquipmentId, forUpdate: true);
+                        return await ChargeThroughAsync(s.EquipmentCode, s.AssignmentId, to);
+                    });
+                    if (done) charged++;
+                }
+                catch (AppException ex) { skipped.Add($"{s.EquipmentCode} – chốt đơn giá ngày đến {to:dd/MM/yyyy}: {ex.Message}"); }
+            }
+            return new EquipmentJobResult(started, charged, skipped);
+        }
+        finally { await repo.ReleaseJobLockAsync(me.TenantId, me.CompanyId); }
     }
 
     public async Task<EquipmentDetail> LogUsageAsync(long id, UsageInput input)
@@ -583,13 +691,41 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
         if (performed > clock.Today) throw ValidationException.For("performedDate", "Ngày thực hiện không được ở tương lai.");
         if (input.Cost is < 0) throw ValidationException.For("cost", "Chi phí không được âm.");
         if (input.MeterReading is < 0) throw ValidationException.For("meterReading", "Chỉ số đồng hồ không được âm.");
+        var row = (await repo.RowAsync(me.TenantId, me.CompanyId, m.EquipmentId))!;
+        // D2-2: the cost goes to the project the equipment works on that day; none → general cost kept on the maintenance only
+        var projectId = await repo.AssignedProjectOnAsync(m.EquipmentId, performed);
+        if (projectId is { } pid && (input.Cost ?? (await repo.MaintenanceCostAsync(maintenanceId))?.Cost) > 0)
+            await authz.EnsureProjectAccessAsync(pid, Permissions.Equipment.Manage);
         await db.InTransactionAsync(async () =>
         {
             if (!await repo.SetMaintenanceAsync(maintenanceId, "DONE", performed, input.Cost, input.MeterReading, AdminService.Optional(input.Description, "description", 2000), me.UserId))
                 throw new ConflictException("Lịch bảo dưỡng vừa thay đổi.", "CONCURRENCY_CONFLICT");
             await audit.WriteAsync("COMPLETE", "eqp.Maintenance", maintenanceId, new { m.Status }, input);
+            if (projectId is { } p && await repo.MaintenanceCostAsync(maintenanceId) is { Cost: > 0 } mc)
+                await PostMaintenanceCostAsync(row.EquipmentCode, m.EquipmentId, p, maintenanceId, performed, mc);
         });
         return await LoadAsync(m.EquipmentId);
+    }
+
+    private static readonly Dictionary<string, string> MaintenanceLabels = new()
+    {
+        ["PREVENTIVE"] = "bảo dưỡng định kỳ", ["REPAIR"] = "sửa chữa", ["INSPECTION"] = "kiểm định",
+    };
+
+    /// <summary>
+    /// W2-01 (D9, decision D2-2): the cost of a completed maintenance becomes one REPAIR operating cost of the project (INCURRED, source EQUIPMENT) dated
+    /// the completion day – once per maintenance (unique MaintenanceId, V109), through the closed-period and settlement gates like any equipment cost.
+    /// Corrected by reversing that cost ("Đảo chi phí"); a completed maintenance cannot be cancelled.
+    /// </summary>
+    private async Task PostMaintenanceCostAsync(string equipmentCode, long equipmentId, long projectId, long maintenanceId, DateOnly date, MaintenanceCost mc)
+    {
+        var text = $"Phiếu bảo dưỡng #{maintenanceId} ({MaintenanceLabels.GetValueOrDefault(mc.MaintenanceType, mc.MaintenanceType)})"
+                   + (string.IsNullOrWhiteSpace(mc.Description) ? "" : ": " + mc.Description);
+        if (text.Length > 500) text = text[..500];
+        var cid = await repo.InsertMaintenanceCostAsync(me.TenantId, equipmentId, projectId, maintenanceId, date, mc.Cost, text, me.UserId);
+        await ledger.PostAtAsync(me.TenantId, me.CompanyId, date, [new LedgerPosting(projectId, Ledger.Cost, Ledger.Incurred, null, null, mc.Cost,
+            Ledger.SourceEquipment, cid, cid, $"{equipmentCode}: REPAIR – {text}")]);
+        await audit.WriteAsync("MAINTENANCE_COST", "eqp.OperatingCost", cid, null, new { maintenanceId, projectId, date, mc.Cost });
     }
 
     public async Task<EquipmentDetail> CancelMaintenanceAsync(long maintenanceId)
@@ -619,15 +755,60 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
         if (date > clock.Today) throw ValidationException.For("costDate", "Ngày chi phí không được ở tương lai.");
         if (!await repo.AssignedOnAsync(id, projectId, date))
             throw ValidationException.For("costDate", "Thiết bị không điều động cho dự án này vào ngày chi phí.");
+        // W2-01: optional WBS item / cost code (eqp.Assignment has no WBS of its own – nothing to default from)
+        if (input.WbsItemId is { } wbs && !await repo.WbsActiveInProjectAsync(projectId, wbs))
+            throw ValidationException.For("wbsItemId", "Hạng mục WBS không thuộc dự án hoặc đang ngừng sử dụng.");
+        if (input.CostCodeId is { } code && !await repo.CostCodeUsableAsync(me.TenantId, code))
+            throw ValidationException.For("costCodeId", "Mã chi phí không hợp lệ.");
         var clean = input with { ProjectId = projectId, CostDate = date, Description = AdminService.Optional(input.Description, "description", 500) };
+        var warnings = new List<string>();
         await db.InTransactionAsync(async () =>
         {
+            // the equipment row lock serialises costs and daily-rate charges of the machine (duplicate checks below)
+            await repo.RowAsync(me.TenantId, me.CompanyId, id, forUpdate: true);
+            warnings.AddRange(await DuplicateCheckAsync(id, projectId, date, clean));
             var cid = await repo.InsertCostAsync(me.TenantId, id, projectId, date, clean, me.UserId);
-            await ledger.PostAtAsync(me.TenantId, me.CompanyId, date, [new LedgerPosting(projectId, Ledger.Cost, Ledger.Incurred, null, null, input.Amount,
-                Ledger.SourceEquipment, cid, cid, $"{row.EquipmentCode}: {input.CostType}{(clean.Description is null ? "" : " – " + clean.Description)}")]);
+            await ledger.PostAtAsync(me.TenantId, me.CompanyId, date, [new LedgerPosting(projectId, Ledger.Cost, Ledger.Incurred, clean.CostCodeId, null, input.Amount,
+                Ledger.SourceEquipment, cid, cid, $"{row.EquipmentCode}: {input.CostType}{(clean.Description is null ? "" : " – " + clean.Description)}",
+                WbsItemId: clean.WbsItemId)]);
             await audit.WriteAsync("ADD_COST", "eqp.OperatingCost", cid, null, clean);
         });
-        return await LoadAsync(id);
+        return await LoadAsync(id) with { Warnings = warnings };
+    }
+
+    /// <summary>
+    /// W2-01 (D2 / D3, decision D2-5): duplicates certain on the same equipment, project and day are refused – RENTAL on a day the daily rate of an
+    /// assignment of the project charges (or will charge at the period close / return; a day whose charge was reversed is free again); FUEL of the same
+    /// amount already recorded that day. Possible duplicates are returned as warnings: another FUEL amount that day, a fuel expense request of the
+    /// project for that day (it names no equipment), a RENTAL of equipment linked to a rental contract (its acceptances also post the rent). Litres in the
+    /// usage log are not valued, so they are not compared.
+    /// </summary>
+    private async Task<List<string>> DuplicateCheckAsync(long equipmentId, long projectId, DateOnly date, OperatingCostInput i)
+    {
+        var warnings = new List<string>();
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        if (i.CostType == "RENTAL")
+        {
+            if (await repo.RateCoverageAsync(equipmentId, projectId, date) is { } rc)
+                throw new BusinessRuleException("EQUIPMENT_RENTAL_DUPLICATE",
+                    $"Ngày {date:dd/MM/yyyy} thuộc lệnh điều động từ {rc.FromDate:dd/MM/yyyy} có đơn giá ngày {rc.DailyRate.ToString("#,0.##", inv)} – chi phí thuê "
+                    + "ngày này do hệ thống tính theo đơn giá ngày (chốt kỳ / thu hồi), không nhập tay. Muốn nhập tay thì đảo khoản đơn giá ngày của khoảng đó trước.");
+            if (await repo.RentalContractNoAsync(equipmentId) is { } contractNo)
+                warnings.Add($"Thiết bị gắn hợp đồng thuê {contractNo}: chi phí thuê nghiệm thu theo hợp đồng cũng ghi vào chi phí dự án – kiểm tra để không ghi hai lần.");
+        }
+        else if (i.CostType == "FUEL")
+        {
+            var same = await repo.SameDayCostsAsync(equipmentId, projectId, date, "FUEL");
+            if (same.Contains(i.Amount))
+                throw new BusinessRuleException("DUPLICATE_EQUIPMENT_COST",
+                    $"Đã có khoản nhiên liệu {i.Amount.ToString("#,0.##", inv)} ngày {date:dd/MM/yyyy} của thiết bị này ở dự án – không ghi trùng. "
+                    + "Nếu là lần cấp thứ hai cùng số tiền, đảo khoản cũ rồi ghi một khoản tổng.");
+            if (same.Count > 0)
+                warnings.Add($"Ngày {date:dd/MM/yyyy} đã có {same.Count} khoản nhiên liệu khác của thiết bị này ở dự án (tổng {same.Sum().ToString("#,0.##", inv)}) – kiểm tra trùng.");
+            if (await repo.FuelExpenseCountAsync(me.TenantId, projectId, date) is > 0 and var n)
+                warnings.Add($"Dự án có {n} đề nghị thanh toán chi phí nhiên liệu ngày {date:dd/MM/yyyy} – nếu là cùng một khoản thì chỉ ghi một nơi (đề nghị thanh toán cũng ghi chi phí dự án).");
+        }
+        return warnings;
     }
 
     public async Task<EquipmentDetail> ReverseCostAsync(long costId, ReasonInput input)

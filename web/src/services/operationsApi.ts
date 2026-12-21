@@ -132,7 +132,7 @@ export const equipmentApi = {
   completeMaintenance: (mid: number, i: { performedDate: string | null; cost: number | null; meterReading: number | null; description: string | null }) =>
     http.post<EquipmentDetail>(`/api/equipment/maintenance/${mid}/complete`, i),
   cancelMaintenance: (mid: number) => http.post<EquipmentDetail>(`/api/equipment/maintenance/${mid}/cancel`),
-  addCost: (id: number, i: { projectId: number | null; costDate: string | null; costType: string; amount: number; description: string | null }) => http.post<EquipmentDetail>(`/api/equipment/${id}/costs`, i),
+  addCost: (id: number, i: { projectId: number | null; costDate: string | null; costType: string; amount: number; description: string | null; wbsItemId?: number | null; costCodeId?: number | null }) => http.post<EquipmentDetail>(`/api/equipment/${id}/costs`, i),
   reverseCost: (costId: number, reason: string) => http.post<EquipmentDetail>(`/api/equipment/costs/${costId}/reverse`, { reason }),
 };
 

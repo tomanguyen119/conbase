@@ -237,6 +237,8 @@ public static class DependencyInjection
         services.AddHostedService(sp => sp.GetRequiredService<IntelligenceScheduler>());
         services.AddSingleton<CarbonScheduler>();
         services.AddHostedService(sp => sp.GetRequiredService<CarbonScheduler>());
+        services.AddSingleton<EquipmentCostScheduler>(); // W2-01: planned assignments due, daily rate to the previous month end
+        services.AddHostedService(sp => sp.GetRequiredService<EquipmentCostScheduler>());
         services.AddSingleton<BimProcessingWorker>();
         services.AddHostedService(sp => sp.GetRequiredService<BimProcessingWorker>());
         services.AddSingleton<ReportDistributionWorker>();

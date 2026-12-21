@@ -15,9 +15,10 @@ import { useCan } from '../../hooks/usePermission';
 import { useListState } from '../../hooks/useListState';
 import { Info, today } from '../../modules/purchasing/shared';
 import { AssetContractSelect, WarehouseSelect } from '../../modules/equipment/AssetPickers';
-import { assetLocation, disposalErrors, disposalMethods, depreciationMethod, disposalPreview } from '../../modules/equipment/assets';
+import { assetLocation, disposalErrors, disposalMethods, depreciationMethod, disposalPreview, operatingCostBody, operatingCostOrigin, type OperatingCostForm } from '../../modules/equipment/assets';
 import { CashVoucherFormDialog, type CashVoucherPrefill } from '../finance/CashVoucherPages';
-import { equipmentApi } from '../../services/operationsApi';
+import { constructionApi, equipmentApi } from '../../services/operationsApi';
+import { financeLookupApi } from '../../services/financeApi';
 import { HttpError } from '../../services/http';
 import { useCrumb } from '../../stores/breadcrumbStore';
 import type { EquipmentDetail, EquipmentListItem, MaintenanceDto } from '../../types/operations';
@@ -306,7 +307,7 @@ function MaintenanceDialog({ eq, open, onClose, complete }: { eq: EquipmentDetai
     : a.run(() => equipmentApi.planMaintenance(eq.id, { maintenanceType: f.type, plannedDate: f.date || null, vendorPartnerId: f.vendorId, cost: parseNumber(f.cost), description: f.desc.trim() || null }), 'Đã lập lịch bảo dưỡng.');
   return (
     <Modal open={open} onClose={onClose} title={complete ? `Hoàn thành ${maintenanceType[complete.maintenanceType]}` : 'Lập lịch bảo dưỡng'} size="md"
-      description={complete ? 'Chi phí bảo dưỡng được lưu ở hồ sơ thiết bị; để tính vào chi phí dự án, ghi thêm một khoản chi phí vận hành loại Sửa chữa.' : undefined}
+      description={complete ? 'Chi phí thực tế được ghi một lần vào chi phí dự án (loại Sửa chữa) mà thiết bị đang điều động vào ngày thực hiện – không ghi lại ở Chi phí vận hành. Thiết bị không điều động vào ngày đó: chi phí chỉ lưu ở hồ sơ thiết bị (chi phí chung).' : undefined}
       footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={a.busy} onClick={submit}>{complete ? 'Hoàn thành' : 'Lập lịch'}</Button></>}>
       {a.err && <Alert tone="danger" className="mb-3">{a.err}</Alert>}
       <div className="grid gap-4 sm:grid-cols-2">
@@ -324,24 +325,38 @@ function MaintenanceDialog({ eq, open, onClose, complete }: { eq: EquipmentDetai
 function CostDialog({ eq, open, onClose }: { eq: EquipmentDetail; open: boolean; onClose: () => void }) {
   const a = useAction(eq.id, onClose);
   const projects = Array.from(new Map(eq.assignments.map(x => [x.projectId, `${x.projectCode} – ${x.projectName}`])).entries());
-  const [f, setF] = useState({ projectId: '', date: '', type: 'FUEL', amount: '', desc: '' });
-  useLayoutEffect(() => { if (open) { setF({ projectId: eq.currentProjectId ? String(eq.currentProjectId) : projects[0]?.[0] ? String(projects[0][0]) : '', date: today(), type: 'FUEL', amount: '', desc: '' }); a.setErr(undefined); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const blank: OperatingCostForm = { projectId: '', date: '', type: 'FUEL', amount: '', desc: '', wbsItemId: '', costCodeId: '' };
+  const [f, setF] = useState(blank);
+  useLayoutEffect(() => { if (open) { setF({ ...blank, projectId: eq.currentProjectId ? String(eq.currentProjectId) : projects[0]?.[0] ? String(projects[0][0]) : '', date: today() }); a.setErr(undefined); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  // W2-01: optional WBS item / cost code – lists the user cannot read stay empty (the cost is then "not allocated", split later in project finance)
+  const pid = Number(f.projectId) || 0;
+  const wbs = useQuery({ queryKey: ['wbs-progress', pid], queryFn: () => constructionApi.progress(pid), enabled: open && pid > 0, staleTime: 60_000, retry: false });
+  const codes = useQuery({ queryKey: ['fin-cost-codes'], queryFn: financeLookupApi.costCodes, enabled: open, staleTime: 300_000, retry: false });
+  const wbsItems = (wbs.data?.items ?? []).filter(i => i.status === 'ACTIVE' && i.isCostBearing !== false);
   const submit = () => {
-    const amt = parseNumber(f.amount);
-    if (!f.projectId) { a.setErr('Chọn dự án.'); return; }
-    if (amt == null || amt <= 0) { a.setErr('Số tiền phải lớn hơn 0.'); return; }
-    a.run(() => equipmentApi.addCost(eq.id, { projectId: Number(f.projectId), costDate: f.date || null, costType: f.type, amount: amt, description: f.desc.trim() || null }), 'Đã ghi chi phí vào dự án.');
+    const body = operatingCostBody(f, parseNumber(f.amount));
+    if (typeof body === 'string') { a.setErr(body); return; }
+    a.run(async () => {
+      const r = await equipmentApi.addCost(eq.id, body);
+      (r.warnings ?? []).forEach(w => toast.info(w)); // D2-5: possible duplicates – recorded, told to the user
+    }, 'Đã ghi chi phí vào dự án.');
   };
   return (
     <Modal open={open} onClose={onClose} title={`Chi phí vận hành ${eq.equipmentCode}`} size="md"
-      description="Khoản chi được ghi ngay vào chi phí phát sinh của dự án và không sửa được – nhập sai thì đảo bút toán rồi ghi lại. Ngày chi phải nằm trong thời gian thiết bị được điều động tới dự án và kỳ kế toán chưa khóa."
+      description="Khoản chi được ghi ngay vào chi phí phát sinh của dự án và không sửa được – nhập sai thì đảo bút toán rồi ghi lại. Ngày chi phải nằm trong thời gian thiết bị được điều động tới dự án và kỳ kế toán chưa khóa. Thuê máy của lệnh điều động có đơn giá ngày do hệ thống tính – không nhập tay; nhiên liệu trùng số tiền cùng ngày bị từ chối."
       footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={a.busy} onClick={submit}>Ghi chi phí</Button></>}>
       {a.err && <Alert tone="danger" className="mb-3">{a.err}</Alert>}
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Dự án" required className="sm:col-span-2"><Select value={f.projectId} onChange={e => setF({ ...f, projectId: e.target.value })}><option value="">— Chọn —</option>{projects.map(([id, l]) => <option key={id} value={id}>{l}</option>)}</Select></Field>
+        <Field label="Dự án" required className="sm:col-span-2"><Select value={f.projectId} onChange={e => setF({ ...f, projectId: e.target.value, wbsItemId: '' })}><option value="">— Chọn —</option>{projects.map(([id, l]) => <option key={id} value={id}>{l}</option>)}</Select></Field>
         <Field label="Ngày chi"><Input type="date" value={f.date} max={today()} onChange={e => setF({ ...f, date: e.target.value })} /></Field>
         <Field label="Loại chi phí" required><Select value={f.type} onChange={e => setF({ ...f, type: e.target.value })}>{Object.entries(costType).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
         <Field label="Số tiền (VND)" required className="sm:col-span-2"><Input inputMode="decimal" value={f.amount} onChange={e => setF({ ...f, amount: e.target.value })} /></Field>
+        <Field label="Hạng mục WBS" hint="Không chọn: chi phí “chưa phân bổ”, phân bổ sau ở Tài chính dự án.">
+          <Select aria-label="Hạng mục WBS" value={f.wbsItemId} onChange={e => setF({ ...f, wbsItemId: e.target.value })}>
+            <option value="">— Không chọn —</option>{wbsItems.map(w => <option key={w.id} value={w.id}>{w.wbsCode} – {w.wbsName}</option>)}</Select></Field>
+        <Field label="Mã chi phí (CBS)">
+          <Select aria-label="Mã chi phí" value={f.costCodeId} onChange={e => setF({ ...f, costCodeId: e.target.value })}>
+            <option value="">— Không chọn —</option>{(codes.data ?? []).filter(c => c.isActive).map(c => <option key={c.id} value={c.id}>{c.costCode} – {c.costName}</option>)}</Select></Field>
         <Field label="Diễn giải" className="sm:col-span-2"><Textarea value={f.desc} onChange={e => setF({ ...f, desc: e.target.value })} /></Field>
       </div>
     </Modal>
@@ -496,7 +511,7 @@ export function EquipmentDetailPage() {
             <li key={c.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
               <span className="w-24 text-sm">{fmtDate(c.costDate)}</span>
               <div className="min-w-0 flex-1"><p className={`text-sm font-medium ${c.reversed ? 'line-through text-ink-muted' : ''}`}>{costType[c.costType]} · {c.projectCode}</p>
-                <p className="text-xs text-ink-muted">{c.description ? `${c.description} · ` : ''}{c.createdByName} · {fmtDateTime(c.createdAt)}</p></div>
+                <p className="text-xs text-ink-muted">{c.description ? `${c.description} · ` : ''}{operatingCostOrigin(c) ? `${operatingCostOrigin(c)} · ` : ''}{c.createdByName ?? 'Hệ thống'} · {fmtDateTime(c.createdAt)}</p></div>
               <span className={`whitespace-nowrap text-sm tabular-nums ${c.reversed ? 'line-through text-ink-muted' : 'font-medium'}`}>{fmtMoney(c.amount)}</span>
               {c.reversed ? <Badge>Đã đảo</Badge> : canManage && <Button size="sm" variant="secondary" onClick={() => setReverse(c.id)}>Đảo bút toán</Button>}
             </li>))}</ul>}</Card>}
