@@ -31,6 +31,8 @@ export interface ProgressReconciliationRow {
   wbsItemId: number | null; parentId: number | null; wbsCode: string | null; wbsName: string | null; level: number; progressPercent: number; boqValue: number;
   siteValue: number; sitePercent: number; internalAcceptedValue: number; internalAcceptedPercent: number; revenueAcceptedValue: number; revenueAcceptedPercent: number;
   costAcceptedValue: number; costAcceptedPercent: number;
+  /** BAD-025: only BOQs other than the revenue contract's (e.g. construction BOQ) are mapped to this WBS – not valued. */
+  noContractBoq?: boolean;
 }
 export interface ProgressReconciliation { projectId: number; rows: ProgressReconciliationRow[] }
 export interface ClaimListItem {

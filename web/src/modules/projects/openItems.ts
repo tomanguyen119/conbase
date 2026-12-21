@@ -1,7 +1,7 @@
 // PROJECT_HAS_OPEN_ITEMS (Q1): the server refuses to complete / close a project while documents are open and lists them in the error details –
-// kind → ["id|số|trạng thái"] (a final settlement is given by its contract's id and number).
+// kind → ["id|số|trạng thái"] (a final settlement is given by its contract's id and number; equipment by the machine's id and code, status IN_USE).
 import { HttpError } from '../../services/http';
-import { acceptanceStatus, claimStatus, ncrStatus, settlementStatus } from '../../utils/labels';
+import { acceptanceStatus, claimStatus, equipmentCondition, ncrStatus, settlementStatus } from '../../utils/labels';
 
 export interface OpenItem { id: number; docNo: string; status: string; statusLabel: string; href: string }
 export interface OpenItemGroup { kind: string; title: string; items: OpenItem[] }
@@ -11,6 +11,8 @@ const KINDS: { kind: string; title: string; labels: Record<string, { label: stri
   { kind: 'paymentClaims', title: 'Hồ sơ thanh toán chưa hoàn tất', labels: claimStatus, href: id => `/payment-claims/${id}` },
   { kind: 'ncrs', title: 'NCR chưa đóng', labels: ncrStatus, href: (_, projectId) => `/projects/${projectId}?tab=quality` },
   { kind: 'finalSettlements', title: 'Quyết toán hợp đồng chưa duyệt', labels: settlementStatus, href: id => `/contracts/${id}` },
+  // BAD-018: equipment still assigned to the project (id and code of the machine) – return it before completing / closing
+  { kind: 'equipment', title: 'Thiết bị đang điều động (thu hồi trước)', labels: equipmentCondition, href: id => `/equipment/${id}` },
 ];
 
 /** The open documents of a PROJECT_HAS_OPEN_ITEMS refusal, grouped by kind; null for any other error. */

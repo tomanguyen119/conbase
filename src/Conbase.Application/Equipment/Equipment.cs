@@ -19,8 +19,9 @@ public sealed class EquipmentQuery : ListQuery
 public sealed record EquipmentListItem(long Id, string EquipmentCode, string EquipmentName, string EquipmentType, string? Model, string? PlateNo,
     string OwnershipType, string? OwnerName, long? CurrentProjectId, string? CurrentProjectCode, string? CurrentProjectName, string Condition, string Status,
     long? CurrentWarehouseId, string? CurrentWarehouseName, string? ContractNo);
+/// <summary>BAD-020 (V116): <c>WbsItemId</c> / <c>WbsCode</c> – the WBS item the assignment's own costs are posted on (null = not allocated).</summary>
 public sealed record AssignmentDto(long Id, long ProjectId, string ProjectCode, string ProjectName, DateOnly FromDate, DateOnly? ToDate, decimal DailyRate,
-    long? ResponsibleUserId, string? ResponsibleName, string Status);
+    long? ResponsibleUserId, string? ResponsibleName, string Status, long? WbsItemId, string? WbsCode);
 public sealed record MaintenanceDto(long Id, string MaintenanceType, DateOnly? PlannedDate, DateOnly? PerformedDate, long? VendorPartnerId, string? VendorName,
     long? ProjectId, string? ProjectCode, decimal Cost, decimal? MeterReading, string? Description, string Status);
 public sealed record UsageDto(long Id, long ProjectId, string ProjectCode, DateOnly UsageDate, decimal Hours, decimal FuelLiters, string? OperatorName, string? Note);
@@ -91,7 +92,9 @@ public sealed record DisposalPrintDto(string CompanyName, string? CompanyAddress
 public sealed record EquipmentInput(string? EquipmentCode, string EquipmentName, string EquipmentType, string? Model, string? SerialNo, string? PlateNo,
     string OwnershipType, long? OwnerPartnerId, DateOnly? PurchaseDate, decimal? PurchaseCost, int? UsefulLifeMonths, decimal? ResidualValue,
     string? RowVersion = null, long? ContractId = null, long? WarehouseId = null, string? DepreciationMethod = null, decimal? TotalUnits = null);
-public sealed record AssignInput(long ProjectId, DateOnly? FromDate, decimal? DailyRate, long? ResponsibleUserId);
+/// <summary>BAD-020: optional WBS item of the project (active, taking cost) – the daily rate, maintenance costs and manual costs without a WBS of the
+/// assignment are posted on it.</summary>
+public sealed record AssignInput(long ProjectId, DateOnly? FromDate, decimal? DailyRate, long? ResponsibleUserId, long? WbsItemId = null);
 public sealed record ReturnInput(DateOnly? ToDate, string? Condition, long? WarehouseId = null);
 /// <summary>M-20: charge the daily rate of the active assignment up to <c>ToDate</c> (default today; e.g. month end).</summary>
 public sealed record ChargeRateInput(DateOnly? ToDate);
@@ -123,6 +126,8 @@ public sealed record RateCoverage(long AssignmentId, DateOnly FromDate, DateOnly
 public sealed record ScheduledAssignment(long AssignmentId, long EquipmentId, string EquipmentCode);
 /// <summary>W2-01: what one run of the equipment cost job did for a company; <c>Skipped</c> lists the assignments left for a person, with the reason.</summary>
 public sealed record MaintenanceCost(decimal Cost, string MaintenanceType, string? Description);
+/// <summary>BAD-020: a WBS item of the project as a cost target – status, whether it takes cost (not a summary item) and its code.</summary>
+public sealed record WbsTarget(string Status, bool IsCostBearing, string WbsCode);
 public sealed record EquipmentJobResult(int Started, int Charged, IReadOnlyList<string> Skipped, bool Locked = false);
 
 public static class EquipmentValues
@@ -255,6 +260,13 @@ public interface IEquipmentRepository
     Task<bool> WbsActiveInProjectAsync(long projectId, long wbsItemId);
     Task<bool> CostCodeUsableAsync(long tenantId, long costCodeId);
     Task<IReadOnlyList<(long TenantId, long CompanyId)>> ScheduledCompaniesAsync(DateOnly today, DateOnly chargeTo);
+    // BAD-020 (V116): WBS of an assignment
+    /// <summary>The WBS item of the project (any status), null when it is not one of the project's.</summary>
+    Task<WbsTarget?> WbsTargetAsync(long projectId, long wbsItemId);
+    /// <summary>The assignment's WBS item if it can still take cost: of its project, ACTIVE, cost-bearing, not under an approved WBS settlement; else null.</summary>
+    Task<long?> AssignmentCostWbsAsync(long assignmentId);
+    /// <summary>As <see cref="AssignmentCostWbsAsync"/> for the assignment (ACTIVE / RETURNED) of the equipment on the project covering <paramref name="date"/>.</summary>
+    Task<long?> AssignmentCostWbsOnAsync(long equipmentId, long projectId, DateOnly date);
     Task<IReadOnlyList<ScheduledAssignment>> DuePlannedAsync(long tenantId, long companyId, DateOnly today);
     Task<IReadOnlyList<ScheduledAssignment>> ChargeDueAsync(long tenantId, long companyId, DateOnly to);
     /// <summary>Session application lock of the equipment cost job for a company (no wait); false when another run holds it.</summary>
@@ -440,6 +452,14 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
         var row = await ManageAsync(id);
         await ProjectAsync(input.ProjectId, requireOpen: true);
         if (input.DailyRate is < 0) throw ValidationException.For("dailyRate", "Đơn giá ngày không được âm.");
+        // BAD-020: optional WBS – same rules as the WBS of a cost: of the project, in use, taking cost (a summary item takes none)
+        if (input.WbsItemId is { } wbs)
+        {
+            var t = await repo.WbsTargetAsync(input.ProjectId, wbs);
+            if (t is null || t.Status != "ACTIVE") throw ValidationException.For("wbsItemId", "Hạng mục WBS không thuộc dự án hoặc đang ngừng sử dụng.");
+            if (!t.IsCostBearing)
+                throw ValidationException.For("wbsItemId", $"Hạng mục WBS {t.WbsCode} là hạng mục tổng hợp (không nhận chi phí) – chọn hạng mục con.");
+        }
         if (input.ResponsibleUserId is { } u && !await repo.InternalUserAsync(me.TenantId, u)) throw ValidationException.For("responsibleUserId", "Người phụ trách không hợp lệ.");
         var from = input.FromDate ?? clock.Today;
         if (from > clock.Today.AddDays(366)) throw ValidationException.For("fromDate", "Ngày điều động quá xa.");
@@ -454,7 +474,7 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
                 if (await repo.LastReturnDateAsync(id) is { } last && from < last)
                     throw ValidationException.For("fromDate", $"Ngày điều động phải từ {last:dd/MM/yyyy} (lần thu hồi gần nhất).");
                 var aid = await repo.InsertAssignmentAsync(me.TenantId, id, input, from, me.UserId, "PLANNED");
-                await audit.WriteAsync("PLAN_ASSIGN", "eqp.Equipment", id, new { locked.Condition }, new { assignmentId = aid, input.ProjectId, from });
+                await audit.WriteAsync("PLAN_ASSIGN", "eqp.Equipment", id, new { locked.Condition }, new { assignmentId = aid, input.ProjectId, from, input.WbsItemId });
             });
             return await LoadAsync(id);
         }
@@ -467,7 +487,7 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
             var aid = await repo.InsertAssignmentAsync(me.TenantId, id, input, from, me.UserId);
             await repo.SetStateAsync(id, "IN_USE", locked.Status, input.ProjectId, me.UserId);
             await repo.SetWarehouseAsync(id, null, me.UserId);
-            await audit.WriteAsync("ASSIGN", "eqp.Equipment", id, new { locked.Condition }, new { assignmentId = aid, input.ProjectId, from });
+            await audit.WriteAsync("ASSIGN", "eqp.Equipment", id, new { locked.Condition }, new { assignmentId = aid, input.ProjectId, from, input.WbsItemId });
         });
         return await LoadAsync(id);
     }
@@ -574,10 +594,12 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
         var amount = a.DailyRate * days;
         var inv = System.Globalization.CultureInfo.InvariantCulture;
         var description = $"Đơn giá ngày {a.DailyRate.ToString("#,0.##", inv)} × {days} ngày ({start:dd/MM/yyyy} – {to:dd/MM/yyyy})";
+        // BAD-020: on the assignment's WBS while it can take cost; otherwise "not allocated" as before (a return must never be stuck on its WBS)
+        var wbs = await repo.AssignmentCostWbsAsync(a.Id);
         var cid = await repo.InsertRateChargeAsync(me.TenantId, a.EquipmentId, a.ProjectId, a.Id, start, to, amount, description, me.UserId);
         await ledger.PostAtAsync(me.TenantId, me.CompanyId, to, [new LedgerPosting(a.ProjectId, Ledger.Cost, Ledger.Incurred, null, null, amount,
-            Ledger.SourceEquipment, cid, cid, $"{equipmentCode}: RENTAL – {description}")]);
-        await audit.WriteAsync("CHARGE_RATE", "eqp.OperatingCost", cid, null, new { assignmentId, start, to, days, a.DailyRate, amount });
+            Ledger.SourceEquipment, cid, cid, $"{equipmentCode}: RENTAL – {description}", WbsItemId: wbs)]);
+        await audit.WriteAsync("CHARGE_RATE", "eqp.OperatingCost", cid, null, new { assignmentId, start, to, days, a.DailyRate, amount, wbsItemId = wbs });
         return true;
     }
 
@@ -722,10 +744,11 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
         var text = $"Phiếu bảo dưỡng #{maintenanceId} ({MaintenanceLabels.GetValueOrDefault(mc.MaintenanceType, mc.MaintenanceType)})"
                    + (string.IsNullOrWhiteSpace(mc.Description) ? "" : ": " + mc.Description);
         if (text.Length > 500) text = text[..500];
+        var wbs = await repo.AssignmentCostWbsOnAsync(equipmentId, projectId, date); // BAD-020: the WBS of the assignment covering the day
         var cid = await repo.InsertMaintenanceCostAsync(me.TenantId, equipmentId, projectId, maintenanceId, date, mc.Cost, text, me.UserId);
         await ledger.PostAtAsync(me.TenantId, me.CompanyId, date, [new LedgerPosting(projectId, Ledger.Cost, Ledger.Incurred, null, null, mc.Cost,
-            Ledger.SourceEquipment, cid, cid, $"{equipmentCode}: REPAIR – {text}")]);
-        await audit.WriteAsync("MAINTENANCE_COST", "eqp.OperatingCost", cid, null, new { maintenanceId, projectId, date, mc.Cost });
+            Ledger.SourceEquipment, cid, cid, $"{equipmentCode}: REPAIR – {text}", WbsItemId: wbs)]);
+        await audit.WriteAsync("MAINTENANCE_COST", "eqp.OperatingCost", cid, null, new { maintenanceId, projectId, date, mc.Cost, wbsItemId = wbs });
     }
 
     public async Task<EquipmentDetail> CancelMaintenanceAsync(long maintenanceId)
@@ -758,12 +781,16 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
         if (date > clock.Today) throw ValidationException.For("costDate", "Ngày chi phí không được ở tương lai.");
         if (!await repo.AssignedOnAsync(id, projectId, date))
             throw ValidationException.For("costDate", "Thiết bị không điều động cho dự án này vào ngày chi phí.");
-        // W2-01: optional WBS item / cost code (eqp.Assignment has no WBS of its own – nothing to default from)
+        // W2-01: optional WBS item / cost code; BAD-020: none given → the WBS of the assignment covering the day (if it can still take cost)
         if (input.WbsItemId is { } wbs && !await repo.WbsActiveInProjectAsync(projectId, wbs))
             throw ValidationException.For("wbsItemId", "Hạng mục WBS không thuộc dự án hoặc đang ngừng sử dụng.");
         if (input.CostCodeId is { } code && !await repo.CostCodeUsableAsync(me.TenantId, code))
             throw ValidationException.For("costCodeId", "Mã chi phí không hợp lệ.");
-        var clean = input with { ProjectId = projectId, CostDate = date, Description = AdminService.Optional(input.Description, "description", 500) };
+        var clean = input with
+        {
+            ProjectId = projectId, CostDate = date, Description = AdminService.Optional(input.Description, "description", 500),
+            WbsItemId = input.WbsItemId ?? await repo.AssignmentCostWbsOnAsync(id, projectId, date),
+        };
         var warnings = new List<string>();
         await db.InTransactionAsync(async () =>
         {

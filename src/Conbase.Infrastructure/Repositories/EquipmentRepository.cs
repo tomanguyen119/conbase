@@ -69,8 +69,10 @@ public sealed class EquipmentRepository(IDbSession db) : RepositoryBase(db), IEq
                  LEFT JOIN inv.Warehouse w ON w.Id = e.CurrentWarehouseId LEFT JOIN ctr.Contract ct ON ct.Id = e.ContractId
             WHERE e.TenantId = @tenantId AND e.Id = @id AND e.IsDeleted = 0;
 
-            SELECT a.Id, a.ProjectId, p.ProjectCode, p.ProjectName, a.FromDate, a.ToDate, a.DailyRate, a.ResponsibleUserId, u.FullName AS ResponsibleName, a.Status
+            SELECT a.Id, a.ProjectId, p.ProjectCode, p.ProjectName, a.FromDate, a.ToDate, a.DailyRate, a.ResponsibleUserId, u.FullName AS ResponsibleName, a.Status,
+                   a.WbsItemId, aw.WbsCode
             FROM eqp.Assignment a JOIN prj.Project p ON p.Id = a.ProjectId LEFT JOIN core.AppUser u ON u.Id = a.ResponsibleUserId
+                 LEFT JOIN prj.WbsItem aw ON aw.Id = a.WbsItemId
             WHERE a.EquipmentId = @id ORDER BY a.FromDate DESC, a.Id DESC;
 
             SELECT m.Id, m.MaintenanceType, m.PlannedDate, m.PerformedDate, m.VendorPartnerId, pa.PartnerName AS VendorName, m.ProjectId, p.ProjectCode, m.Cost,
@@ -276,9 +278,9 @@ public sealed class EquipmentRepository(IDbSession db) : RepositoryBase(db), IEq
 
     public Task<long> InsertAssignmentAsync(long tenantId, long equipmentId, AssignInput i, DateOnly from, long userId, string status = "ACTIVE") =>
         ScalarAsync<long>("""
-            INSERT eqp.Assignment(TenantId, EquipmentId, ProjectId, FromDate, DailyRate, ResponsibleUserId, Status, CreatedBy)
-            OUTPUT inserted.Id VALUES (@tenantId, @equipmentId, @ProjectId, @from, ISNULL(@DailyRate, 0), @ResponsibleUserId, @status, @userId)
-            """, new { tenantId, equipmentId, i.ProjectId, from, i.DailyRate, i.ResponsibleUserId, userId, status });
+            INSERT eqp.Assignment(TenantId, EquipmentId, ProjectId, FromDate, DailyRate, ResponsibleUserId, Status, CreatedBy, WbsItemId)
+            OUTPUT inserted.Id VALUES (@tenantId, @equipmentId, @ProjectId, @from, ISNULL(@DailyRate, 0), @ResponsibleUserId, @status, @userId, @WbsItemId)
+            """, new { tenantId, equipmentId, i.ProjectId, from, i.DailyRate, i.ResponsibleUserId, userId, status, i.WbsItemId });
 
     public Task<ActiveAssignment?> PlannedAssignmentAsync(long equipmentId) =>
         FirstAsync<ActiveAssignment?>("SELECT TOP 1 Id, ProjectId, FromDate FROM eqp.Assignment WHERE EquipmentId = @equipmentId AND Status = N'PLANNED' ORDER BY Id",
@@ -408,6 +410,37 @@ public sealed class EquipmentRepository(IDbSession db) : RepositoryBase(db), IEq
 
     public async Task<bool> WbsActiveInProjectAsync(long projectId, long wbsItemId) =>
         await ScalarAsync<int>("SELECT COUNT(*) FROM prj.WbsItem WHERE Id = @wbsItemId AND ProjectId = @projectId AND Status = N'ACTIVE'", new { projectId, wbsItemId }) > 0;
+
+    // ------------------------------------------------------------------ BAD-020 (V116): WBS of an assignment
+    public Task<WbsTarget?> WbsTargetAsync(long projectId, long wbsItemId) =>
+        FirstAsync<WbsTarget?>("SELECT Status, IsCostBearing, WbsCode FROM prj.WbsItem WHERE Id = @wbsItemId AND ProjectId = @projectId", new { projectId, wbsItemId });
+
+    /// <summary>The WBS of the assignment picked by <paramref name="pick"/> (columns WbsItemId, ProjectId) if it can still take cost: of the project, ACTIVE,
+    /// cost-bearing, and neither it nor a parent covered by an approved (or reopen-pending) WBS settlement. Recursive CTE – SQL Server 2014.</summary>
+    private static string CostWbsSql(string pick) => $"""
+        WITH x AS ({pick}),
+        anc AS (
+            SELECT w.Id, w.ParentId FROM prj.WbsItem w JOIN x ON w.Id = x.WbsItemId
+            UNION ALL
+            SELECT p.Id, p.ParentId FROM prj.WbsItem p JOIN anc ON p.Id = anc.ParentId)
+        SELECT w.Id FROM x JOIN prj.WbsItem w ON w.Id = x.WbsItemId AND w.ProjectId = x.ProjectId
+        WHERE w.Status = N'ACTIVE' AND w.IsCostBearing = 1
+          AND NOT EXISTS (SELECT 1 FROM fin.CostSettlement cs WHERE cs.ProjectId = x.ProjectId AND cs.Status IN (N'APPROVED', N'REOPEN_PENDING')
+                            AND cs.WbsItemId IN (SELECT Id FROM anc))
+        OPTION (MAXRECURSION 100);
+        """;
+
+    public Task<long?> AssignmentCostWbsAsync(long assignmentId) =>
+        FirstAsync<long?>(CostWbsSql("SELECT a.WbsItemId, a.ProjectId FROM eqp.Assignment a WHERE a.Id = @assignmentId AND a.WbsItemId IS NOT NULL"),
+            new { assignmentId });
+
+    public Task<long?> AssignmentCostWbsOnAsync(long equipmentId, long projectId, DateOnly date) =>
+        FirstAsync<long?>(CostWbsSql("""
+            SELECT TOP 1 a.WbsItemId, a.ProjectId FROM eqp.Assignment a
+            WHERE a.EquipmentId = @equipmentId AND a.ProjectId = @projectId AND a.Status IN (N'ACTIVE', N'RETURNED') AND a.FromDate <= @date
+              AND (a.ToDate IS NULL OR a.ToDate >= @date)
+            ORDER BY a.FromDate DESC, a.Id DESC
+            """), new { equipmentId, projectId, date });
 
     public async Task<bool> CostCodeUsableAsync(long tenantId, long costCodeId) =>
         await ScalarAsync<int>("SELECT COUNT(*) FROM est.CostCode WHERE TenantId = @tenantId AND Id = @costCodeId AND IsDeleted = 0 AND IsActive = 1",

@@ -320,8 +320,8 @@ public sealed class AcceptanceRepository(IDbSession db) : RepositoryBase(db), IA
         (await QueryAsync<AcceptanceQualityIssue>($"""
             {WbsScope}
             SELECT N'NCR_OPEN' AS Kind, n.Id, n.NcrNo AS RefNo, w.WbsCode, CAST(LEFT(n.Description, 500) AS nvarchar(500)) AS Detail
-            FROM ops.NonConformance n JOIN ops.QualityInspection i ON i.Id = n.InspectionId JOIN prj.WbsItem w ON w.Id = i.WbsItemId
-            WHERE n.ProjectId = @projectId AND n.IsDeleted = 0 AND n.Status IN (N'OPEN', N'IN_PROGRESS') AND i.WbsItemId IN (SELECT Id FROM scope)
+            FROM ops.NonConformance n LEFT JOIN ops.QualityInspection i ON i.Id = n.InspectionId JOIN prj.WbsItem w ON w.Id = ISNULL(n.WbsItemId, i.WbsItemId)
+            WHERE n.ProjectId = @projectId AND n.IsDeleted = 0 AND n.Status IN (N'OPEN', N'IN_PROGRESS') AND w.Id IN (SELECT Id FROM scope)
             UNION ALL
             SELECT N'INSPECTION_FAIL', i.Id, i.InspectionNo, w.WbsCode, CAST(LEFT(i.Findings, 500) AS nvarchar(500))
             FROM ops.QualityInspection i JOIN prj.WbsItem w ON w.Id = i.WbsItemId
@@ -367,7 +367,13 @@ public sealed class AcceptanceRepository(IDbSession db) : RepositoryBase(db), IA
             SELECT bi.Id AS BoqItemId, bi.WbsItemId, bi.Quantity, bi.UnitPrice,
                    ISNULL((SELECT SUM(e.Quantity) FROM ops.ProgressEntry e WHERE e.BoqItemId = bi.Id AND e.ProjectId = @projectId AND e.IsDeleted = 0
                            AND e.Status = N'VERIFIED'), 0) AS Verified,
-                   ISNULL(acc.InternalQty, 0) AS InternalAccepted, ISNULL(acc.RevenueQty, 0) AS RevenueAccepted, ISNULL(acc.CostQty, 0) AS CostAccepted
+                   ISNULL(acc.InternalQty, 0) AS InternalAccepted, ISNULL(acc.RevenueQty, 0) AS RevenueAccepted, ISNULL(acc.CostQty, 0) AS CostAccepted,
+                   -- BAD-025: valued only when part of the revenue contract's BOQ (type CONTRACT, the BOQ of a REVENUE contract, or a line of one)
+                   CAST(CASE WHEN b.BoqType = N'CONTRACT'
+                               OR EXISTS (SELECT 1 FROM ctr.Contract rc WHERE rc.ProjectId = @projectId AND rc.Direction = N'REVENUE' AND rc.IsDeleted = 0
+                                            AND rc.Status <> N'CANCELLED'
+                                            AND (rc.BoqId = b.Id OR EXISTS (SELECT 1 FROM ctr.ContractLine rl WHERE rl.ContractId = rc.Id AND rl.BoqItemId = bi.Id)))
+                             THEN 1 ELSE 0 END AS bit) AS ContractBoq
             FROM est.BoqItem bi JOIN est.Boq b ON b.Id = bi.BoqId
             OUTER APPLY (SELECT SUM(CASE WHEN a.ContractId IS NULL THEN l.CurrentQuantity END) AS InternalQty,
                                 SUM(CASE WHEN c.Direction = N'REVENUE' THEN l.CurrentQuantity END) AS RevenueQty,

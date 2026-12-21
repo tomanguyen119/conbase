@@ -127,14 +127,16 @@ public sealed class ProjectRepository(IDbSession db) : RepositoryBase(db), IProj
 
     public async Task<ProjectOpenItems> OpenItemsAsync(long projectId)
     {
-        // W2: the first 20 open documents of each kind are listed too (error details); the counts stay exact
+        // W2: the first 20 open documents of each kind are listed too (error details); the counts stay exact. BAD-018: equipment on site
         using var g = await MultiAsync("""
             SELECT
                 (SELECT COUNT(*) FROM acp.Acceptance WHERE ProjectId = @projectId AND IsDeleted = 0 AND Status IN (N'DRAFT', N'PENDING_APPROVAL')) AS Acceptances,
                 (SELECT COUNT(*) FROM acp.PaymentClaim WHERE ProjectId = @projectId AND IsDeleted = 0 AND Status IN (N'DRAFT', N'PENDING_APPROVAL', N'SUBMITTED')) AS PaymentClaims,
                 (SELECT COUNT(*) FROM ops.NonConformance WHERE ProjectId = @projectId AND IsDeleted = 0 AND Status IN (N'OPEN', N'IN_PROGRESS')) AS Ncrs,
                 (SELECT COUNT(*) FROM acp.FinalSettlement s JOIN ctr.Contract c ON c.Id = s.ContractId
-                  WHERE c.ProjectId = @projectId AND s.IsDeleted = 0 AND s.Status IN (N'DRAFT', N'PENDING_APPROVAL')) AS FinalSettlements;
+                  WHERE c.ProjectId = @projectId AND s.IsDeleted = 0 AND s.Status IN (N'DRAFT', N'PENDING_APPROVAL')) AS FinalSettlements,
+                (SELECT COUNT(DISTINCT a.EquipmentId) FROM eqp.Assignment a JOIN eqp.Equipment e ON e.Id = a.EquipmentId
+                  WHERE a.ProjectId = @projectId AND a.Status = N'ACTIVE' AND e.IsDeleted = 0) AS Equipment;
 
             SELECT Kind, Id, DocNo, Status FROM (
                 SELECT TOP 20 N'acceptances' AS Kind, Id, AcceptanceNo AS DocNo, Status FROM acp.Acceptance
@@ -151,9 +153,14 @@ public sealed class ProjectRepository(IDbSession db) : RepositoryBase(db), IProj
             UNION ALL SELECT Kind, Id, DocNo, Status FROM (
                 SELECT TOP 20 N'finalSettlements' AS Kind, c.Id, c.ContractNo AS DocNo, s.Status FROM acp.FinalSettlement s JOIN ctr.Contract c ON c.Id = s.ContractId
                 WHERE c.ProjectId = @projectId AND s.IsDeleted = 0 AND s.Status IN (N'DRAFT', N'PENDING_APPROVAL') ORDER BY s.Id
-            ) f;
+            ) f
+            UNION ALL SELECT Kind, Id, DocNo, Status FROM (
+                SELECT TOP 20 N'equipment' AS Kind, e.Id, e.EquipmentCode AS DocNo, N'IN_USE' AS Status FROM eqp.Equipment e
+                WHERE e.IsDeleted = 0 AND EXISTS (SELECT 1 FROM eqp.Assignment a WHERE a.EquipmentId = e.Id AND a.ProjectId = @projectId AND a.Status = N'ACTIVE')
+                ORDER BY e.EquipmentCode
+            ) q;
             """, new { projectId });
-        var counts = await g.ReadFirstOrDefaultAsync<ProjectOpenItems>() ?? new ProjectOpenItems(0, 0, 0, 0);
+        var counts = await g.ReadFirstOrDefaultAsync<ProjectOpenItems>() ?? new ProjectOpenItems(0, 0, 0, 0, 0);
         return counts with { Items = (await g.ReadAsync<ProjectOpenItem>()).ToList() };
     }
 

@@ -15,7 +15,7 @@ import { useCan } from '../../hooks/usePermission';
 import { useListState } from '../../hooks/useListState';
 import { Info, today } from '../../modules/purchasing/shared';
 import { AssetContractSelect, WarehouseSelect } from '../../modules/equipment/AssetPickers';
-import { assetLocation, disposalErrors, disposalMethods, depreciationMethod, disposalPreview, operatingCostBody, operatingCostOrigin, type OperatingCostForm } from '../../modules/equipment/assets';
+import { assetLocation, assignBody, assignmentWbsOptions, disposalErrors, disposalMethods, depreciationMethod, disposalPreview, operatingCostBody, operatingCostOrigin, type OperatingCostForm } from '../../modules/equipment/assets';
 import { CashVoucherFormDialog, type CashVoucherPrefill } from '../finance/CashVoucherPages';
 import { constructionApi, equipmentApi } from '../../services/operationsApi';
 import { financeLookupApi } from '../../services/financeApi';
@@ -160,14 +160,20 @@ export function EquipmentListPage() {
 
 function AssignDialog({ eq, open, onClose }: { eq: EquipmentDetail; open: boolean; onClose: () => void }) {
   const a = useAction(eq.id, onClose);
-  const [f, setF] = useState({ projectId: null as number | null, label: null as string | null, from: '', rate: '' });
-  useLayoutEffect(() => { if (open) { setF({ projectId: null, label: null, from: today(), rate: '' }); a.setErr(undefined); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [f, setF] = useState({ projectId: null as number | null, label: null as string | null, from: '', rate: '', wbsItemId: '' });
+  useLayoutEffect(() => { if (open) { setF({ projectId: null, label: null, from: today(), rate: '', wbsItemId: '' }); a.setErr(undefined); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  // BAD-020: optional WBS of the assignment (a list the user cannot read stays empty – the assignment is then made without WBS)
+  const pid = f.projectId ?? 0;
+  const wbs = useQuery({ queryKey: ['wbs-progress', pid], queryFn: () => constructionApi.progress(pid), enabled: open && pid > 0, staleTime: 60_000, retry: false });
   return (
     <Modal open={open} onClose={onClose} title={`Điều động ${eq.equipmentCode}`} size="sm"
-      footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={a.busy} onClick={() => f.projectId ? a.run(() => equipmentApi.assign(eq.id, { projectId: f.projectId!, fromDate: f.from || null, dailyRate: parseNumber(f.rate), responsibleUserId: null }), 'Đã điều động thiết bị.') : a.setErr('Chọn dự án.')}>Điều động</Button></>}>
+      footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={a.busy} onClick={() => f.projectId ? a.run(() => equipmentApi.assign(eq.id, assignBody({ projectId: f.projectId!, from: f.from, rate: parseNumber(f.rate), wbsItemId: f.wbsItemId })), 'Đã điều động thiết bị.') : a.setErr('Chọn dự án.')}>Điều động</Button></>}>
       {a.err && <Alert tone="danger" className="mb-3">{a.err}</Alert>}
       <div className="space-y-4">
-        <Field label="Dự án" required><ProjectPicker openOnly value={f.projectId} valueLabel={f.label} onChange={(id, l) => setF({ ...f, projectId: id, label: l })} /></Field>
+        <Field label="Dự án" required><ProjectPicker openOnly value={f.projectId} valueLabel={f.label} onChange={(id, l) => setF({ ...f, projectId: id, label: l, wbsItemId: '' })} /></Field>
+        <Field label="Hạng mục WBS" hint="Tùy chọn. Đơn giá ngày, chi phí bảo dưỡng và chi phí nhập tay không chọn WBS của lệnh điều động ghi vào hạng mục này; để trống: chi phí “chưa phân bổ”.">
+          <Select aria-label="Hạng mục WBS điều động" value={f.wbsItemId} disabled={!f.projectId} onChange={e => setF({ ...f, wbsItemId: e.target.value })}>
+            <option value="">— Không chọn —</option>{assignmentWbsOptions(wbs.data?.items ?? []).map(w => <option key={w.id} value={w.id}>{w.wbsCode} – {w.wbsName}</option>)}</Select></Field>
         <Field label="Từ ngày"><Input type="date" value={f.from} onChange={e => setF({ ...f, from: e.target.value })} /></Field>
         <Field label="Đơn giá ngày" hint="Tự ghi vào chi phí dự án (thuê máy) khi chốt kỳ và khi thu hồi. Để trống nếu chi phí thuê nhập tay ở mục Chi phí vận hành. Ngày bắt đầu ở tương lai chỉ lập kế hoạch – thiết bị vẫn sẵn sàng đến khi bắt đầu."><Input inputMode="decimal" value={f.rate} onChange={e => setF({ ...f, rate: e.target.value })} /></Field>
       </div>
@@ -482,7 +488,7 @@ export function EquipmentDetailPage() {
           {e.assignments.length === 0 ? <EmptyState title="Chưa điều động" /> : <ul className="divide-y divide-line">{e.assignments.map(x => (
             <li key={x.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
               <div className="min-w-0 flex-1"><Link to={`/projects/${x.projectId}`} className="text-sm font-medium text-primary hover:underline">{x.projectCode} – {x.projectName}</Link>
-                <p className="text-xs text-ink-muted">{fmtDate(x.fromDate)} → {x.toDate ? fmtDate(x.toDate) : 'nay'}{x.dailyRate ? ` · ${fmtMoney(x.dailyRate)}/ngày` : ''}</p></div>
+                <p className="text-xs text-ink-muted">{fmtDate(x.fromDate)} → {x.toDate ? fmtDate(x.toDate) : 'nay'}{x.dailyRate ? ` · ${fmtMoney(x.dailyRate)}/ngày` : ''}{x.wbsCode ? ` · WBS ${x.wbsCode}` : ''}</p></div>
               <Badge tone={x.status === 'ACTIVE' ? 'info' : x.status === 'PLANNED' ? 'warning' : 'neutral'}>{x.status === 'ACTIVE' ? 'Đang điều động' : x.status === 'PLANNED' ? 'Kế hoạch' : 'Đã thu hồi'}</Badge>
               {canManage && active && x.status === 'PLANNED' && <>
                 <Button size="sm" variant="secondary" disabled={inUse} onClick={() => act(() => equipmentApi.startAssignment(e.id), 'Đã bắt đầu điều động theo kế hoạch.')}>Bắt đầu</Button>

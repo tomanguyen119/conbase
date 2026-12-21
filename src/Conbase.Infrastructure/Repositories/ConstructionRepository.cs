@@ -396,7 +396,7 @@ public sealed class ConstructionRepository(IDbSession db) : RepositoryBase(db), 
 
     public Task<InspectionHead?> InspectionHeadAsync(long tenantId, long companyId, long id) =>
         FirstAsync<InspectionHead?>("""
-            SELECT Id, ProjectId, InspectionNo, InspectionType, StockDocumentId, Status FROM ops.QualityInspection
+            SELECT Id, ProjectId, InspectionNo, InspectionType, StockDocumentId, Status, WbsItemId FROM ops.QualityInspection
             WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @id AND IsDeleted = 0
             """, new { tenantId, companyId, id });
 
@@ -447,8 +447,10 @@ public sealed class ConstructionRepository(IDbSession db) : RepositoryBase(db), 
 
     private const string NcrSelect = """
         SELECT n.Id, n.NcrNo, n.InspectionId, i.InspectionNo, n.Description, n.Severity, n.ResponsiblePartnerId, pa.PartnerName AS ResponsiblePartnerName, n.DueDate,
-               n.ClosedAt, n.Status, n.CreatedAt, CAST(CASE WHEN n.Status <> N'CLOSED' AND n.DueDate < @today THEN 1 ELSE 0 END AS bit) AS Overdue
+               n.ClosedAt, n.Status, n.CreatedAt, CAST(CASE WHEN n.Status <> N'CLOSED' AND n.DueDate < @today THEN 1 ELSE 0 END AS bit) AS Overdue,
+               nw.Id AS WbsItemId, nw.WbsCode
         FROM ops.NonConformance n LEFT JOIN ops.QualityInspection i ON i.Id = n.InspectionId LEFT JOIN core.Partner pa ON pa.Id = n.ResponsiblePartnerId
+             LEFT JOIN prj.WbsItem nw ON nw.Id = ISNULL(n.WbsItemId, i.WbsItemId)
         """;
 
     public async Task<PagedResult<NcrDto>> ListNcrsAsync(long projectId, OpsQuery q, DateOnly today)
@@ -471,10 +473,10 @@ public sealed class ConstructionRepository(IDbSession db) : RepositoryBase(db), 
 
     public Task<long> InsertNcrAsync(long tenantId, long companyId, long projectId, string no, NcrInput i, long userId) =>
         ScalarAsync<long>("""
-            INSERT ops.NonConformance(TenantId, CompanyId, ProjectId, InspectionId, NcrNo, Description, Severity, ResponsiblePartnerId, DueDate, Status, CreatedBy)
+            INSERT ops.NonConformance(TenantId, CompanyId, ProjectId, InspectionId, NcrNo, Description, Severity, ResponsiblePartnerId, DueDate, Status, CreatedBy, WbsItemId)
             OUTPUT inserted.Id
-            VALUES (@tenantId, @companyId, @projectId, @InspectionId, @no, @Description, @Severity, @ResponsiblePartnerId, @DueDate, N'OPEN', @userId)
-            """, new { tenantId, companyId, projectId, no, i.InspectionId, i.Description, i.Severity, i.ResponsiblePartnerId, i.DueDate, userId });
+            VALUES (@tenantId, @companyId, @projectId, @InspectionId, @no, @Description, @Severity, @ResponsiblePartnerId, @DueDate, N'OPEN', @userId, @WbsItemId)
+            """, new { tenantId, companyId, projectId, no, i.InspectionId, i.Description, i.Severity, i.ResponsiblePartnerId, i.DueDate, userId, i.WbsItemId });
 
     public async Task<bool> SetNcrStatusAsync(long id, string from, string to, long userId) =>
         await ExecAsync("""

@@ -126,15 +126,22 @@ public sealed record SuggestionItem(long BoqItemId, string ItemNo, string Descri
 /// W2-05 / D4: per WBS item, schedule progress (prj.WbsItem.ProgressPercent, from verified progress reports) against the value of the verified site
 /// quantity and of the approved acceptances – all valued at the BOQ unit price so that the three can be compared; children roll up into their parents.
 /// Percentages are of <paramref name="BoqValue"/> (the WBS item's approved BOQ items). The row without WBS holds the BOQ items not linked to a WBS item.
+/// BAD-025: only the BOQ of the revenue (investor) contract is valued – a BOQ of type CONTRACT, or an item taken by a REVENUE contract of the project;
+/// construction BOQs (and other BOQs) linked to the same WBS are not added. <see cref="NoContractBoq"/>: the WBS item (with its children) has BOQ items,
+/// but none of the contract BOQ – shown as "chưa có BOQ hợp đồng", not valued.
 /// </summary>
 public sealed record ProgressReconciliationRow(long? WbsItemId, long? ParentId, string? WbsCode, string? WbsName, int Level, decimal ProgressPercent,
     decimal BoqValue, decimal SiteValue, decimal SitePercent, decimal InternalAcceptedValue, decimal InternalAcceptedPercent, decimal RevenueAcceptedValue,
-    decimal RevenueAcceptedPercent, decimal CostAcceptedValue, decimal CostAcceptedPercent);
+    decimal RevenueAcceptedPercent, decimal CostAcceptedValue, decimal CostAcceptedPercent)
+{
+    public bool NoContractBoq { get; init; }
+}
 public sealed record ProgressReconciliation(long ProjectId, IReadOnlyList<ProgressReconciliationRow> Rows);
 public sealed record ReconWbs(long Id, long? ParentId, string WbsCode, string WbsName, int Level, decimal ProgressPercent);
-/// <summary>An approved BOQ item of the project with its verified site quantity and approved accepted quantity per stream.</summary>
+/// <summary>An approved BOQ item of the project with its verified site quantity and approved accepted quantity per stream; <c>ContractBoq</c> (BAD-025):
+/// the item belongs to the revenue contract's BOQ (valued) – otherwise it only marks its WBS item as "no contract BOQ" when nothing else is there.</summary>
 public sealed record ReconItem(long BoqItemId, long? WbsItemId, decimal Quantity, decimal UnitPrice, decimal Verified, decimal InternalAccepted,
-    decimal RevenueAccepted, decimal CostAccepted);
+    decimal RevenueAccepted, decimal CostAccepted, bool ContractBoq = true);
 
 public static class AcceptanceOverSiteRules
 {
@@ -850,7 +857,11 @@ public static class AcceptanceReconciliation
     private sealed class Sum
     {
         public decimal Boq, Site, Internal, Revenue, Cost;
-        public void Add(Sum o) { Boq += o.Boq; Site += o.Site; Internal += o.Internal; Revenue += o.Revenue; Cost += o.Cost; }
+        public int ContractItems, OtherItems;
+        public void Add(Sum o)
+        {
+            Boq += o.Boq; Site += o.Site; Internal += o.Internal; Revenue += o.Revenue; Cost += o.Cost; ContractItems += o.ContractItems; OtherItems += o.OtherItems;
+        }
     }
 
     public static decimal Percent(decimal part, decimal whole) => whole <= 0 ? 0 : Math.Round(part * 100m / whole, 2, MidpointRounding.AwayFromZero);
@@ -863,8 +874,11 @@ public static class AcceptanceReconciliation
         foreach (var i in items)
         {
             var target = i.WbsItemId is { } w && own.TryGetValue(w, out var t) ? t : none;
+            // BAD-025: an item outside the revenue contract's BOQ (construction BOQ…) is never valued – it only flags its WBS
+            if (!i.ContractBoq) { target.OtherItems++; continue; }
             target.Add(new Sum
             {
+                ContractItems = 1,
                 Boq = i.Quantity * i.UnitPrice, Site = i.Verified * i.UnitPrice, Internal = i.InternalAccepted * i.UnitPrice,
                 Revenue = i.RevenueAccepted * i.UnitPrice, Cost = i.CostAccepted * i.UnitPrice,
             });
@@ -878,14 +892,14 @@ public static class AcceptanceReconciliation
                 total[id].Add(own[w.Id]);
         }
         var rows = wbs.Select(w => Row(w.Id, w.ParentId, w.WbsCode, w.WbsName, w.Level, w.ProgressPercent, total[w.Id])).ToList();
-        if (none.Boq != 0 || none.Site != 0 || none.Internal != 0 || none.Revenue != 0 || none.Cost != 0)
+        if (none.ContractItems > 0 && (none.Boq != 0 || none.Site != 0 || none.Internal != 0 || none.Revenue != 0 || none.Cost != 0))
             rows.Add(Row(null, null, null, "Chưa gắn WBS", 1, 0, none));
         return rows;
     }
 
     private static ProgressReconciliationRow Row(long? id, long? parentId, string? code, string? name, int level, decimal progress, Sum s) =>
         new(id, parentId, code, name, level, progress, R(s.Boq), R(s.Site), Percent(s.Site, s.Boq), R(s.Internal), Percent(s.Internal, s.Boq),
-            R(s.Revenue), Percent(s.Revenue, s.Boq), R(s.Cost), Percent(s.Cost, s.Boq));
+            R(s.Revenue), Percent(s.Revenue, s.Boq), R(s.Cost), Percent(s.Cost, s.Boq)) { NoContractBoq = s.ContractItems == 0 && s.OtherItems > 0 };
 
     private static decimal R(decimal v) => Math.Round(v, 4, MidpointRounding.AwayFromZero);
 }

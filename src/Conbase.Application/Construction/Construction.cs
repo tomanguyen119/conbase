@@ -77,11 +77,13 @@ public sealed record InspectionDto(long Id, string InspectionNo, string Inspecti
     DateOnly InspectionDate, long InspectorUserId, string InspectorName, string? Findings, string Result, string Status, int OpenNcrs);
 public sealed record InspectionInput(string InspectionType, long? WbsItemId, long? StockDocumentId, DateOnly? InspectionDate, long? InspectorUserId, string? Findings);
 public sealed record InspectionResultInput(string Result, string? Findings);
-public sealed record InspectionHead(long Id, long ProjectId, string InspectionNo, string InspectionType, long? StockDocumentId, string Status);
+public sealed record InspectionHead(long Id, long ProjectId, string InspectionNo, string InspectionType, long? StockDocumentId, string Status, long? WbsItemId);
 
+/// <summary>BAD-019 (V117): <c>WbsItemId</c> / <c>WbsCode</c> – the NCR's WBS item, or (NCR from before V117) that of its inspection; null = none.</summary>
 public sealed record NcrDto(long Id, string NcrNo, long? InspectionId, string? InspectionNo, string Description, string Severity, long? ResponsiblePartnerId,
-    string? ResponsiblePartnerName, DateOnly? DueDate, DateTime? ClosedAt, string Status, DateTime CreatedAt, bool Overdue);
-public sealed record NcrInput(long? InspectionId, string Description, string Severity, long? ResponsiblePartnerId, DateOnly? DueDate);
+    string? ResponsiblePartnerName, DateOnly? DueDate, DateTime? ClosedAt, string Status, DateTime CreatedAt, bool Overdue, long? WbsItemId, string? WbsCode);
+/// <summary>BAD-019: optional WBS item of the project (in use); an NCR raised from an inspection takes the inspection's WBS when none is given.</summary>
+public sealed record NcrInput(long? InspectionId, string Description, string Severity, long? ResponsiblePartnerId, DateOnly? DueDate, long? WbsItemId = null);
 public sealed record StatusInput(string Status, string? Note);
 public sealed record OpsHead(long Id, long ProjectId, string Status);
 
@@ -825,11 +827,17 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
         await ProjectAccessAsync(projectId, Permissions.Construction.QualityManage, requireOpen: true);
         if (!OpsValues.NcrSeverities.Contains(input.Severity)) throw ValidationException.For("severity", "Mức độ không hợp lệ.");
         var desc = AdminService.Required(input.Description, "description", 20000);
+        long? inspectionWbs = null;
         if (input.InspectionId is { } iid)
         {
             var h = await repo.InspectionHeadAsync(me.TenantId, me.CompanyId, iid);
             if (h is null || h.ProjectId != projectId) throw ValidationException.For("inspectionId", "Phiếu kiểm tra không thuộc dự án.");
+            inspectionWbs = h.WbsItemId;
         }
+        // BAD-019: the NCR's WBS (of the project, in use); none given → the inspection's (kept even if that item was stopped since)
+        if (input.WbsItemId is { } w && await repo.WbsItemAsync(projectId, w) is not { Status: "ACTIVE" })
+            throw ValidationException.For("wbsItemId", "Hạng mục WBS không thuộc dự án hoặc đang ngừng sử dụng.");
+        input = input with { WbsItemId = input.WbsItemId ?? inspectionWbs };
         if (input.ResponsiblePartnerId is { } p && !await repo.PartnerExistsAsync(me.TenantId, p)) throw ValidationException.For("responsiblePartnerId", "Đối tác không tồn tại.");
         if (input.DueDate is { } due && due < clock.Today) throw ValidationException.For("dueDate", "Hạn khắc phục không được ở quá khứ.");
         var id = await db.InTransactionAsync(async () =>
