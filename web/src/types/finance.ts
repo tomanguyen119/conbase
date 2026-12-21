@@ -189,6 +189,19 @@ export interface DelayScenario {
 }
 export interface LaborImportDto {
   id: number; fiscalPeriodId: number; periodCode: string; hrOnlineBatchRef: string; employeeCount: number; amount: number; importedAt: string; importedByName: string | null;
+  /** W2-02: ledger entries of the batch (one per line) with their WBS item / cost code – null = not allocated. */
+  lines?: LaborImportLineDto[];
+}
+export interface LaborImportLineDto {
+  laborImportId: number; sourceLineId: number; wbsItemId: number | null; wbsCode: string | null; wbsName: string | null; costCodeId: number | null;
+  costCode: string | null; costName: string | null; amount: number;
+}
+export interface LaborImportLineInput { wbsItemId: number | null; costCodeId: number | null; amount: number }
+/** W2-02 (D7): site-diary person-days vs labour batches of a fiscal period (read only, no unit rate). */
+export interface LaborReconciliationRow {
+  fiscalPeriodId: number; periodCode: string; startDate: string; endDate: string; confirmedDiaryDays: number; confirmedPersonDays: number;
+  unconfirmedDiaryDays: number; unconfirmedPersonDays: number; laborBatches: number; laborEmployeeCount: number; laborAmount: number;
+  coverage: 'BOTH' | 'DIARY_ONLY' | 'LABOR_ONLY' | 'NONE';
 }
 
 // ---- inputs ----------------------------------------------------------------------------------------------------------------

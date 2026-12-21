@@ -994,12 +994,47 @@ public sealed class BudgetRepository(IDbSession db) : RepositoryBase(db), IBudge
                 VALUES (@tenantId, @projectId, @CostCodeId, @WbsItemId, @date, @EstimateToComplete, @Note, @method, @RemainingQuantity, @UnitCost, @userId)
             """, new { tenantId, projectId, date, i.CostCodeId, i.WbsItemId, i.EstimateToComplete, i.Note, method, i.RemainingQuantity, i.UnitCost, userId });
 
-    public async Task<IReadOnlyList<LaborImportDto>> LaborImportsAsync(long projectId) =>
-        (await QueryAsync<LaborImportDto>("""
+    public async Task<IReadOnlyList<LaborImportDto>> LaborImportsAsync(long projectId)
+    {
+        var imports = (await QueryAsync<LaborImportDto>("""
             SELECT l.Id, l.FiscalPeriodId, fp.PeriodCode, l.HrOnlineBatchRef, l.EmployeeCount, l.Amount, l.ImportedAt, u.FullName AS ImportedByName
             FROM fin.LaborCostImport l JOIN core.FiscalPeriod fp ON fp.Id = l.FiscalPeriodId LEFT JOIN core.AppUser u ON u.Id = l.CreatedBy
             WHERE l.ProjectId = @projectId ORDER BY fp.StartDate DESC, l.Id DESC
             """, new { projectId })).ToList();
+        if (imports.Count == 0) return imports;
+        // W2-02: the batch's own ledger entries (one per line) with their WBS item / cost code
+        var lines = (await QueryAsync<LaborImportLineDto>("""
+            SELECT e.SourceId AS LaborImportId, e.SourceLineId, e.WbsItemId, w.WbsCode, w.WbsName, e.CostCodeId, c.CostCode, c.CostName, e.Amount
+            FROM fin.ProjectLedger e LEFT JOIN prj.WbsItem w ON w.Id = e.WbsItemId LEFT JOIN est.CostCode c ON c.Id = e.CostCodeId
+            WHERE e.ProjectId = @projectId AND e.SourceType = N'LABOR' AND e.Category = N'COST' AND e.Stage = N'INCURRED' AND e.ReversalOfId IS NULL
+            ORDER BY e.SourceId, e.SourceLineId
+            """, new { projectId })).ToLookup(l => l.LaborImportId);
+        return imports.Select(i => i with { Lines = lines[i.Id].ToList() }).ToList();
+    }
+
+    public async Task<IReadOnlyList<LaborReconciliationRow>> LaborReconciliationAsync(long tenantId, long companyId, long projectId, long? fiscalPeriodId) =>
+        (await QueryAsync<LaborReconciliationRow>("""
+            SELECT fp.Id AS FiscalPeriodId, fp.PeriodCode, fp.StartDate, fp.EndDate,
+                   CAST(ISNULL(d.ConfirmedDays, 0) AS int) AS ConfirmedDiaryDays, CAST(ISNULL(d.ConfirmedPersonDays, 0) AS int) AS ConfirmedPersonDays,
+                   CAST(ISNULL(d.OtherDays, 0) AS int) AS UnconfirmedDiaryDays, CAST(ISNULL(d.OtherPersonDays, 0) AS int) AS UnconfirmedPersonDays,
+                   CAST(ISNULL(l.Batches, 0) AS int) AS LaborBatches, CAST(ISNULL(l.Employees, 0) AS int) AS LaborEmployeeCount,
+                   CAST(ISNULL(l.Amount, 0) AS decimal(19,4)) AS LaborAmount
+            FROM core.FiscalPeriod fp
+            OUTER APPLY (
+                SELECT SUM(CASE WHEN sd.Status = N'CONFIRMED' THEN 1 ELSE 0 END) AS ConfirmedDays,
+                       SUM(CASE WHEN sd.Status = N'CONFIRMED' THEN ISNULL(m.HeadCount, 0) ELSE 0 END) AS ConfirmedPersonDays,
+                       SUM(CASE WHEN sd.Status = N'CONFIRMED' THEN 0 ELSE 1 END) AS OtherDays,
+                       SUM(CASE WHEN sd.Status = N'CONFIRMED' THEN 0 ELSE ISNULL(m.HeadCount, 0) END) AS OtherPersonDays
+                FROM ops.SiteDiary sd
+                OUTER APPLY (SELECT SUM(CAST(x.HeadCount AS bigint)) AS HeadCount FROM ops.SiteDiaryManpower x WHERE x.DiaryId = sd.Id) m
+                WHERE sd.ProjectId = @projectId AND sd.IsDeleted = 0 AND sd.DiaryDate >= fp.StartDate AND sd.DiaryDate <= fp.EndDate) d
+            OUTER APPLY (
+                SELECT COUNT(*) AS Batches, SUM(CAST(i.EmployeeCount AS bigint)) AS Employees, SUM(i.Amount) AS Amount
+                FROM fin.LaborCostImport i WHERE i.ProjectId = @projectId AND i.FiscalPeriodId = fp.Id) l
+            WHERE fp.TenantId = @tenantId AND fp.CompanyId = @companyId AND fp.IsDeleted = 0
+              AND (@fiscalPeriodId IS NULL AND (ISNULL(d.ConfirmedDays, 0) + ISNULL(d.OtherDays, 0) > 0 OR l.Batches > 0) OR fp.Id = @fiscalPeriodId)
+            ORDER BY fp.StartDate DESC
+            """, new { tenantId, companyId, projectId, fiscalPeriodId })).ToList();
 
     private sealed record PeriodRow(long Id, string PeriodCode, DateOnly StartDate, DateOnly EndDate, bool IsClosed);
 

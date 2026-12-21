@@ -69,9 +69,36 @@ public sealed record LaborImportInput(long FiscalPeriodId, string HrOnlineBatchR
     /// (<see cref="LaborCostGuard"/>); without it an overlapping import is refused (LABOR_COST_OVERLAP). HrOnline pulls never confirm.
     /// </summary>
     public bool ConfirmSalaryOverlap { get; init; }
+
+    /// <summary>
+    /// W2-02: optional split of the batch by WBS item / cost code of the project (lines add up to <c>Amount</c>). Without lines the batch posts as one
+    /// entry with neither, shown as "not allocated" (as before); HrOnline pulls never send lines.
+    /// </summary>
+    public IReadOnlyList<LaborImportLineInput>? Lines { get; init; }
 }
+public sealed record LaborImportLineInput(long? WbsItemId, long? CostCodeId, decimal Amount);
 public sealed record LaborImportDto(long Id, long FiscalPeriodId, string PeriodCode, string HrOnlineBatchRef, int EmployeeCount, decimal Amount,
-    DateTime ImportedAt, string? ImportedByName);
+    DateTime ImportedAt, string? ImportedByName)
+{
+    /// <summary>W2-02: the ledger entries of the batch (one per line) with their WBS item / cost code (null = not allocated).</summary>
+    public IReadOnlyList<LaborImportLineDto> Lines { get; init; } = [];
+}
+public sealed record LaborImportLineDto(long LaborImportId, long SourceLineId, long? WbsItemId, string? WbsCode, string? WbsName, long? CostCodeId,
+    string? CostCode, string? CostName, decimal Amount);
+
+/// <summary>
+/// W2-02 (D7): labour reconciliation of a fiscal period – person-days of the site diaries (sum of the manpower lines, confirmed diaries apart from the
+/// others) against the labour batches posted for the period. Read only: no unit rate is derived.
+/// </summary>
+public sealed record LaborReconciliationRow(long FiscalPeriodId, string PeriodCode, DateOnly StartDate, DateOnly EndDate, int ConfirmedDiaryDays,
+    int ConfirmedPersonDays, int UnconfirmedDiaryDays, int UnconfirmedPersonDays, int LaborBatches, int LaborEmployeeCount, decimal LaborAmount)
+{
+    /// <summary>BOTH, DIARY_ONLY (person-days without labour cost), LABOR_ONLY (labour cost without any diary person-days) or NONE.</summary>
+    public string Coverage => (ConfirmedPersonDays + UnconfirmedPersonDays > 0, LaborBatches > 0) switch
+    {
+        (true, true) => "BOTH", (true, false) => "DIARY_ONLY", (false, true) => "LABOR_ONLY", _ => "NONE",
+    };
+}
 
 public interface IBudgetRepository
 {
@@ -113,6 +140,8 @@ public interface IBudgetRepository
     Task<(long Id, string PeriodCode, DateOnly StartDate, DateOnly EndDate, bool IsClosed)?> PeriodAsync(long tenantId, long companyId, long periodId);
     Task<bool> LaborBatchExistsAsync(long projectId, long periodId, string batchRef);
     Task<long> InsertLaborImportAsync(long tenantId, long projectId, LaborImportInput i, DateTime importedAt, long userId);
+    /// <summary>W2-02 (D7): site-diary person-days vs labour batches per fiscal period (one, or every period with either).</summary>
+    Task<IReadOnlyList<LaborReconciliationRow>> LaborReconciliationAsync(long tenantId, long companyId, long projectId, long? fiscalPeriodId);
 }
 
 /// <summary>
@@ -122,7 +151,7 @@ public interface IBudgetRepository
 public sealed class BudgetService(IBudgetRepository repo, IAcceptanceRepository projects, ICurrentUser me, IAuthorizationService authz, IDbSession db,
     IAuditService audit, INumberingService numbering, WorkflowService workflow, LedgerPoster ledger, IClock clock, Conbase.Application.Admin.IAdminRepository admin,
     Conbase.Application.Estimates.IEstimateRepository estimates, ICostControlRepository costControl, Documents.ISpreadsheetReader sheets,
-    LaborCostGuard laborGuard)
+    LaborCostGuard laborGuard, ICostAllocationRepository allocations)
 {
     public const int MaxPeriodsPerLine = 120, MaxImportRows = 3000;
 
@@ -554,9 +583,15 @@ public sealed class BudgetService(IBudgetRepository repo, IAcceptanceRepository 
     public async Task<IReadOnlyList<LaborImportDto>> ImportLaborAsync(long projectId, LaborImportInput input)
     {
         await ProjectAsync(projectId, Permissions.Finance.CostImport);
+        // W2-02 (D2-3): a closed / cancelled project receives no new cost – as stock documents, expenses and cash vouchers (late cost of a COMPLETED
+        // project is still recorded; its settlement is guarded by WBS_SETTLED in the cost gate)
+        var status = await projects.ProjectStatusAsync(me.TenantId, me.CompanyId, projectId);
+        if (status is not (ProjectStatus.Active or ProjectStatus.Planning or ProjectStatus.OnHold or ProjectStatus.Completed))
+            throw new BusinessRuleException("PROJECT_NOT_OPEN", "Dự án đã đóng – không ghi nhận chi phí nhân công mới.");
         var batch = AdminService.Required(input.HrOnlineBatchRef, "hrOnlineBatchRef", 100);
         if (input.EmployeeCount <= 0) throw ValidationException.For("employeeCount", "Số lao động phải > 0.");
         if (input.Amount <= 0) throw ValidationException.For("amount", "Chi phí nhân công phải > 0.");
+        var lines = await LaborLinesAsync(projectId, input);
         var period = await repo.PeriodAsync(me.TenantId, me.CompanyId, input.FiscalPeriodId) ?? throw ValidationException.For("fiscalPeriodId", "Kỳ kế toán không tồn tại.");
         if (period.IsClosed) throw new BusinessRuleException("PERIOD_CLOSED", $"Kỳ {period.PeriodCode} đã khóa sổ.");
         if (period.StartDate > clock.Today) throw ValidationException.For("fiscalPeriodId", "Không nhập chi phí nhân công cho kỳ chưa bắt đầu.");
@@ -568,12 +603,63 @@ public sealed class BudgetService(IBudgetRepository repo, IAcceptanceRepository 
             // M-04: the same labour may already be in the project cost through salary payment vouchers of this period
             var salaryOverlaps = await laborGuard.CheckLaborImportAsync(projectId, period.StartDate, period.EndDate, input.ConfirmSalaryOverlap);
             var id = await repo.InsertLaborImportAsync(me.TenantId, projectId, input with { HrOnlineBatchRef = batch }, clock.UtcNow, me.UserId);
-            await ledger.PostAtAsync(me.TenantId, me.CompanyId, postDate, [new LedgerPosting(projectId, Ledger.Cost, Ledger.Incurred, null, null, input.Amount,
-                Ledger.SourceLabor, id, 0, $"Chi phí nhân công kỳ {period.PeriodCode} (HrOnline {batch}, {input.EmployeeCount} người)")]);
+            var description = $"Chi phí nhân công kỳ {period.PeriodCode} (HrOnline {batch}, {input.EmployeeCount} người)";
+            // no lines: one entry (line 0) without WBS / cost code, as before; lines: one entry per line (1..n)
+            IReadOnlyList<LedgerPosting> postings = lines.Count == 0
+                ? [new LedgerPosting(projectId, Ledger.Cost, Ledger.Incurred, null, null, input.Amount, Ledger.SourceLabor, id, 0, description)]
+                : lines.Select((l, n) => new LedgerPosting(projectId, Ledger.Cost, Ledger.Incurred, l.CostCodeId, null, l.Amount, Ledger.SourceLabor, id, n + 1,
+                    description, WbsItemId: l.WbsItemId)).ToList();
+            await ledger.PostAtAsync(me.TenantId, me.CompanyId, postDate, postings);
             await audit.WriteAsync("IMPORT", "fin.LaborCostImport", id, null, new { projectId, period.PeriodCode, batch, input.EmployeeCount, input.Amount,
-                salaryOverlapConfirmed = salaryOverlaps.Count > 0 ? salaryOverlaps : null });
+                lines = lines.Count > 0 ? lines : null, salaryOverlapConfirmed = salaryOverlaps.Count > 0 ? salaryOverlaps : null });
         });
         return await repo.LaborImportsAsync(projectId);
+    }
+
+    public const int MaxLaborLines = 200;
+
+    /// <summary>
+    /// W2-02: the optional WBS / cost code split of a labour batch. Each line needs a WBS item or a cost code; the WBS item must belong to the project, be
+    /// active and receive cost; the cost code must be in use; the same pair once; the lines add up to the batch amount.
+    /// </summary>
+    private async Task<IReadOnlyList<LaborImportLineInput>> LaborLinesAsync(long projectId, LaborImportInput input)
+    {
+        var lines = input.Lines ?? [];
+        if (lines.Count == 0) return [];
+        if (lines.Count > MaxLaborLines) throw ValidationException.For("lines", $"Tối đa {MaxLaborLines} dòng.");
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var l = lines[i] ?? throw ValidationException.For($"lines[{i}]", $"Dòng {i + 1} trống.");
+            if (l.WbsItemId is null && l.CostCodeId is null) throw ValidationException.For($"lines[{i}]", $"Dòng {i + 1}: chọn hạng mục WBS hoặc mã chi phí.");
+            if (l.Amount <= 0) throw ValidationException.For($"lines[{i}].amount", $"Dòng {i + 1}: số tiền phải > 0.");
+            if (Math.Round(l.Amount, 4) != l.Amount) throw ValidationException.For($"lines[{i}].amount", $"Dòng {i + 1}: tối đa 4 chữ số thập phân.");
+        }
+        if (lines.GroupBy(l => (l.WbsItemId, l.CostCodeId)).Any(g => g.Count() > 1))
+            throw ValidationException.For("lines", "Một hạng mục WBS / mã chi phí xuất hiện hai lần – gộp lại thành một dòng.");
+        var wbsIds = lines.Where(l => l.WbsItemId is not null).Select(l => l.WbsItemId!.Value).Distinct().ToList();
+        var okWbs = (await allocations.ActiveWbsOfProjectAsync(projectId, wbsIds)).ToHashSet();
+        if (wbsIds.Where(id => !okWbs.Contains(id)).Select(id => (long?)id).FirstOrDefault() is { } badWbs)
+            throw ValidationException.For("lines", $"Hạng mục WBS {badWbs} không thuộc dự án, đang ngừng sử dụng hoặc được đặt không nhận chi phí.");
+        var codeIds = lines.Where(l => l.CostCodeId is not null).Select(l => l.CostCodeId!.Value).Distinct().ToList();
+        var okCodes = (await allocations.ActiveCostCodesAsync(me.TenantId, codeIds)).ToHashSet();
+        if (codeIds.Where(id => !okCodes.Contains(id)).Select(id => (long?)id).FirstOrDefault() is { } badCode)
+            throw ValidationException.For("lines", $"Mã chi phí {badCode} không tồn tại hoặc đang ngừng dùng.");
+        var total = lines.Sum(l => l.Amount);
+        if (total != input.Amount)
+            throw ValidationException.For("lines", $"Tổng các dòng ({total:N0}) phải bằng chi phí nhân công của lô ({input.Amount:N0}).");
+        return lines;
+    }
+
+    /// <summary>
+    /// W2-02 (D7): person-days of the site diaries against the labour batches, per fiscal period of the company (one period, or every period with either).
+    /// Read only – finance report view on the project, in the user's data scope.
+    /// </summary>
+    public async Task<IReadOnlyList<LaborReconciliationRow>> LaborReconciliationAsync(long projectId, long? fiscalPeriodId)
+    {
+        await ProjectAsync(projectId, Permissions.Finance.ReportView);
+        if (fiscalPeriodId is { } pid && await repo.PeriodAsync(me.TenantId, me.CompanyId, pid) is null)
+            throw ValidationException.For("fiscalPeriodId", "Kỳ kế toán không tồn tại.");
+        return await repo.LaborReconciliationAsync(me.TenantId, me.CompanyId, projectId, fiscalPeriodId);
     }
 
     private async Task ProjectAsync(long projectId, string permission)
