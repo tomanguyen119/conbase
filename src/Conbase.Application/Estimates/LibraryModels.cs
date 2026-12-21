@@ -111,13 +111,14 @@ public sealed record NormListItem(long Id, string NormCode, string WorkName, str
     bool Changed);
 
 public sealed record NormComponentDto(long Id, long ResourceId, string ResourceCode, string ResourceName, string ResourceType, string UomText,
-    string ComponentType, decimal Consumption, int SortOrder, string? Note, decimal? SourceConsumption);
+    string ComponentType, decimal Consumption, int SortOrder, string? Note, decimal? SourceConsumption, decimal? WastagePct = null);
 
 public sealed record NormDto(long Id, long NormSetId, string SetCode, string SourceType, string SetStatus, string NormCode, string WorkName, string UomText,
     long? UomId, string? Chapter, string? WorkContent, string? TechNote, long? SourceNormId, string? SourceSetCode, bool Editable,
     IReadOnlyList<NormComponentDto> Components);
 
-public sealed record NormComponentInput(long ResourceId, string ComponentType, decimal Consumption, string? Note = null);
+/// <summary><c>WastagePct</c> (D4-01): the material wastage rate (%) the company declares for this component – materials only, null = none.</summary>
+public sealed record NormComponentInput(long ResourceId, string ComponentType, decimal Consumption, string? Note = null, decimal? WastagePct = null);
 
 public sealed record NormInput(string NormCode, string WorkName, string UomText, string? Chapter = null, string? WorkContent = null, string? TechNote = null,
     IReadOnlyList<NormComponentInput>? Components = null);

@@ -279,8 +279,8 @@ public sealed class LibraryRepository(IDbSession db) : RepositoryBase(db), ILibr
             SELECT @toSetId, NormCode, WorkName, UomText, UomId, Chapter, WorkContent, TechNote, Id, SearchKey, @userId FROM est.Norm WHERE NormSetId = @fromSetId
             """, new { fromSetId, toSetId, userId });
         await ExecAsync("""
-            INSERT est.NormComponent (NormId, ResourceId, ComponentType, Consumption, SortOrder, Note)
-            SELECT n.Id, c.ResourceId, c.ComponentType, c.Consumption, c.SortOrder, c.Note
+            INSERT est.NormComponent (NormId, ResourceId, ComponentType, Consumption, SortOrder, Note, WastagePct)
+            SELECT n.Id, c.ResourceId, c.ComponentType, c.Consumption, c.SortOrder, c.Note, c.WastagePct
             FROM est.Norm n JOIN est.NormComponent c ON c.NormId = n.SourceNormId
             WHERE n.NormSetId = @toSetId
             """, new { toSetId });
@@ -325,10 +325,10 @@ public sealed class LibraryRepository(IDbSession db) : RepositoryBase(db), ILibr
                    n.SourceNormId,
                    CAST(CASE WHEN n.SourceNormId IS NULL THEN 0
                         WHEN src.WorkName <> n.WorkName OR src.UomText <> n.UomText THEN 1
-                        WHEN EXISTS (SELECT c.ResourceId, c.Consumption FROM est.NormComponent c WHERE c.NormId = n.Id
-                                     EXCEPT SELECT c.ResourceId, c.Consumption FROM est.NormComponent c WHERE c.NormId = n.SourceNormId) THEN 1
-                        WHEN EXISTS (SELECT c.ResourceId, c.Consumption FROM est.NormComponent c WHERE c.NormId = n.SourceNormId
-                                     EXCEPT SELECT c.ResourceId, c.Consumption FROM est.NormComponent c WHERE c.NormId = n.Id) THEN 1
+                        WHEN EXISTS (SELECT c.ResourceId, c.Consumption, c.WastagePct FROM est.NormComponent c WHERE c.NormId = n.Id
+                                     EXCEPT SELECT c.ResourceId, c.Consumption, c.WastagePct FROM est.NormComponent c WHERE c.NormId = n.SourceNormId) THEN 1
+                        WHEN EXISTS (SELECT c.ResourceId, c.Consumption, c.WastagePct FROM est.NormComponent c WHERE c.NormId = n.SourceNormId
+                                     EXCEPT SELECT c.ResourceId, c.Consumption, c.WastagePct FROM est.NormComponent c WHERE c.NormId = n.Id) THEN 1
                         ELSE 0 END AS bit) AS Changed
             FROM est.Norm n LEFT JOIN est.Norm src ON src.Id = n.SourceNormId
             WHERE {where} ORDER BY {order}, n.Id OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
@@ -344,7 +344,7 @@ public sealed class LibraryRepository(IDbSession db) : RepositoryBase(db), ILibr
 
     private const string ComponentSelect = """
         SELECT c.Id, c.ResourceId, r.ResourceCode, r.ResourceName, r.ResourceType, r.UomText, c.ComponentType, c.Consumption, c.SortOrder, c.Note,
-               sc.Consumption AS SourceConsumption
+               sc.Consumption AS SourceConsumption, c.WastagePct
         FROM est.NormComponent c JOIN est.Resource r ON r.Id = c.ResourceId JOIN est.Norm n ON n.Id = c.NormId
         LEFT JOIN est.NormComponent sc ON sc.NormId = n.SourceNormId AND sc.ResourceId = c.ResourceId
         """;
@@ -386,13 +386,13 @@ public sealed class LibraryRepository(IDbSession db) : RepositoryBase(db), ILibr
     public Task ReplaceComponentsAsync(long normId, IReadOnlyList<NormComponentInput> components) =>
         ExecAsync($"""
             DELETE FROM est.NormComponent WHERE NormId = @normId;
-            INSERT est.NormComponent (NormId, ResourceId, ComponentType, Consumption, SortOrder, Note)
-            SELECT @normId, j.r, j.t, j.q, j.o, j.n
-            FROM {SqlCompat.OpenJson("@json", "r bigint, t nvarchar(20), q decimal(19,6), o int, n nvarchar(255)")} j
+            INSERT est.NormComponent (NormId, ResourceId, ComponentType, Consumption, SortOrder, Note, WastagePct)
+            SELECT @normId, j.r, j.t, j.q, j.o, j.n, j.w
+            FROM {SqlCompat.OpenJson("@json", "r bigint, t nvarchar(20), q decimal(19,6), o int, n nvarchar(255), w decimal(9,4)")} j
             """, new
         {
             normId,
-            json = SqlCompat.ToJson(components.Select((c, k) => new { r = c.ResourceId, t = c.ComponentType, q = c.Consumption, o = (k + 1) * 10, n = c.Note })),
+            json = SqlCompat.ToJson(components.Select((c, k) => new { r = c.ResourceId, t = c.ComponentType, q = c.Consumption, o = (k + 1) * 10, n = c.Note, w = c.WastagePct })),
         });
 
     public async Task<bool> NormReferencedAsync(long normId) =>
@@ -502,18 +502,18 @@ public sealed class LibraryRepository(IDbSession db) : RepositoryBase(db), ILibr
         if (heads.Count == 0) return [];
         var comps = (await QueryAsync<SideComponent>($"""
             SELECT c.NormId, c.Id, c.ResourceId, r.ResourceCode, r.ResourceName, r.ResourceType, r.UomText, c.ComponentType, c.Consumption, c.SortOrder, c.Note,
-                   sc.Consumption AS SourceConsumption
+                   sc.Consumption AS SourceConsumption, c.WastagePct
             FROM est.NormComponent c JOIN est.Resource r ON r.Id = c.ResourceId JOIN est.Norm n ON n.Id = c.NormId
             LEFT JOIN est.NormComponent sc ON sc.NormId = n.SourceNormId AND sc.ResourceId = c.ResourceId
             WHERE c.NormId IN (SELECT CAST(j.value AS bigint) FROM {SqlCompat.OpenJson("@ids")} j) ORDER BY c.SortOrder, c.Id
             """, new { ids = SqlCompat.ToJson(heads.Select(h => h.NormId)) })).ToList();
         return heads.Select(h => new NormCompareSide(h.NormId, h.NormSetId, h.SetCode, h.SourceType, h.SetStatus, h.WorkName, h.UomText,
             comps.Where(c => c.NormId == h.NormId).Select(c => new NormComponentDto(c.Id, c.ResourceId, c.ResourceCode, c.ResourceName, c.ResourceType,
-                c.UomText, c.ComponentType, c.Consumption, c.SortOrder, c.Note, c.SourceConsumption)).ToList())).ToList();
+                c.UomText, c.ComponentType, c.Consumption, c.SortOrder, c.Note, c.SourceConsumption, c.WastagePct)).ToList())).ToList();
     }
 
     private sealed record SideComponent(long NormId, long Id, long ResourceId, string ResourceCode, string ResourceName, string ResourceType, string UomText,
-        string ComponentType, decimal Consumption, int SortOrder, string? Note, decimal? SourceConsumption);
+        string ComponentType, decimal Consumption, int SortOrder, string? Note, decimal? SourceConsumption, decimal? WastagePct);
 
     // ============================================================== price books
 
@@ -592,14 +592,34 @@ public sealed class LibraryRepository(IDbSession db) : RepositoryBase(db), ILibr
             WHERE Id = @id AND IsDeleted = 0 AND RowVersion = @rowVersion
             """, new { id, status, rowVersion, overrideReason, userId }) == 1;
 
-    public Task<int> CopyPricesAsync(long fromSetId, long toSetId, long userId) =>
-        ExecAsync("""
+    public async Task<int> CopyPricesAsync(long fromSetId, long toSetId, long userId)
+    {
+        var n = await ExecAsync("""
             INSERT est.ResourcePrice (PriceSetId, ResourceId, UnitPrice, VatPct, Note, UpdatedBy)
             SELECT @toSetId, ResourceId, UnitPrice, VatPct, Note, @userId FROM est.ResourcePrice WHERE PriceSetId = @fromSetId
             """, new { fromSetId, toSetId, userId });
+        // D4-01: the machine / labour price build-ups go with their prices, so the copy can be recomputed with new inputs
+        await ExecAsync("""
+            INSERT est.ResourcePriceBuildUp (TenantId, PriceSetId, ResourceId, Kind, OriginalPrice, SalvageValue, DepreciationPct, RepairPct, OtherPct, ShiftsPerYear,
+                FuelAuxCoef, BaseWage, GradeCoef, AllowancePct, AllowanceAmount, WorkingDays, DepreciationCost, RepairCost, FuelCost, OperatorCost, OtherCost,
+                UnitPrice, LegalDocumentId, Note, ComputedAt, CreatedBy)
+            SELECT TenantId, @toSetId, ResourceId, Kind, OriginalPrice, SalvageValue, DepreciationPct, RepairPct, OtherPct, ShiftsPerYear,
+                FuelAuxCoef, BaseWage, GradeCoef, AllowancePct, AllowanceAmount, WorkingDays, DepreciationCost, RepairCost, FuelCost, OperatorCost, OtherCost,
+                UnitPrice, LegalDocumentId, Note, ComputedAt, @userId
+            FROM est.ResourcePriceBuildUp WHERE PriceSetId = @fromSetId;
+            INSERT est.ResourcePriceBuildUpCrew (BuildUpId, LaborResourceId, Quantity, SortOrder)
+            SELECT nb.Id, c.LaborResourceId, c.Quantity, c.SortOrder
+            FROM est.ResourcePriceBuildUpCrew c JOIN est.ResourcePriceBuildUp ob ON ob.Id = c.BuildUpId
+            JOIN est.ResourcePriceBuildUp nb ON nb.PriceSetId = @toSetId AND nb.ResourceId = ob.ResourceId
+            WHERE ob.PriceSetId = @fromSetId;
+            """, new { fromSetId, toSetId, userId });
+        return n;
+    }
 
     public Task DeletePriceSetAsync(long id, long userId) =>
         ExecAsync("""
+            DELETE c FROM est.ResourcePriceBuildUpCrew c JOIN est.ResourcePriceBuildUp b ON b.Id = c.BuildUpId WHERE b.PriceSetId = @id;
+            DELETE FROM est.ResourcePriceBuildUp WHERE PriceSetId = @id;
             DELETE FROM est.ResourcePrice WHERE PriceSetId = @id;
             UPDATE est.PriceSet SET IsDeleted = 1, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @id;
             """, new { id, userId });

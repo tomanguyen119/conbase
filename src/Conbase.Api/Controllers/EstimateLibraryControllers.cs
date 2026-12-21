@@ -13,8 +13,19 @@ namespace Conbase.Api.Controllers;
 /// Permissions, project scope and read-only rules are checked in <see cref="LibraryService"/>.
 /// </summary>
 [Route("api/est-library")]
-public sealed class EstimateLibraryController(LibraryService svc) : ApiControllerBase
+public sealed class EstimateLibraryController(LibraryService svc, PriceBuildUpService buildUps) : ApiControllerBase
 {
+    // ---- D4-01: machine shift / labour price build-ups of a price book (computed on the server into the book)
+    [HttpGet("price-sets/{id:long}/build-ups")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<PriceBuildUpDto>>>> BuildUps(long id) => Ok(await buildUps.ListAsync(id));
+    [HttpPut("price-sets/{id:long}/build-ups/{resourceId:long}")]
+    public async Task<ActionResult<ApiResponse<PriceBuildUpDto>>> SaveBuildUp(long id, long resourceId, PriceBuildUpInput input) =>
+        Ok(await buildUps.SaveAsync(id, resourceId, input));
+    [HttpDelete("price-sets/{id:long}/build-ups/{resourceId:long}")]
+    public async Task<ActionResult<ApiResponse<bool>>> DeleteBuildUp(long id, long resourceId) { await buildUps.DeleteAsync(id, resourceId); return Ok(true); }
+    [HttpPost("price-sets/{id:long}/build-ups/recompute")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<PriceBuildUpDto>>>> RecomputeBuildUps(long id) => Ok(await buildUps.RecomputeAsync(id));
+
     private const long UploadLimit = LibraryService.MaxImportBytes + 1024 * 1024;
 
     // ---------------------------------------------------------------- legal documents

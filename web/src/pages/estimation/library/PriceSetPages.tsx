@@ -18,6 +18,7 @@ import { HttpError } from '../../../services/http';
 import type { PriceCompareResult, PriceSetDto, PriceSetInput, ResourcePriceDto } from '../../../types/estLibrary';
 import { P } from '../../../types/permissions';
 import { fmtDate, fmtMoney, fmtNumber, fmtPercent } from '../../../utils/format';
+import { PriceBuildUpCard } from '../../../modules/estimation/library/PriceBuildUpCard';
 import { priceSetSource, priceSetStatus, resourceType } from '../../../utils/labels';
 
 const Src = ({ s }: { s: string }) => <Badge tone={priceSetSource[s]?.tone}>{priceSetSource[s]?.label ?? s}</Badge>;
@@ -220,6 +221,7 @@ export function PriceSetDetailPage() {
           mobileCard={r => <div className="flex justify-between gap-2"><div className="min-w-0"><p className="truncate font-medium">{r.resourceCode} · {r.resourceName}</p>
             <p className="text-xs text-ink-muted">{resourceType[r.resourceType]} · {r.uomText}</p></div><span className="whitespace-nowrap tabular-nums">{fmtMoney(r.unitPrice, set.currencyCode)}</span></div>} />
       </Card>
+      <PriceBuildUpCard set={set} canManage={canManage} />
 
       <Modal open={!!row} onClose={() => !busy && setRow(null)} size="md" title={row === 'new' ? 'Thêm đơn giá' : 'Sửa đơn giá'}
         footer={<><Button variant="secondary" onClick={() => setRow(null)} disabled={busy}>Hủy</Button><Button loading={busy} onClick={savePrice}>Lưu</Button></>}>

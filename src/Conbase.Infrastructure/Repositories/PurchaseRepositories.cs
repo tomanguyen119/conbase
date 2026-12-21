@@ -250,7 +250,7 @@ public sealed class PurchaseRequestRepository(IDbSession db) : RepositoryBase(db
                    CAST(ISNULL(oth.Qty, 0) + CASE WHEN @includeSelf = 1 THEN l.Quantity - l.IssuedQuantity ELSE 0 END AS decimal(19,6)) AS RequestedQuantity
             FROM pur.PurchaseRequestLine l JOIN pur.PurchaseRequest r ON r.Id = l.PrId JOIN mat.Material m ON m.Id = l.MaterialId
             JOIN mat.Uom u ON u.Id = m.BaseUomId JOIN est.BoqItem bi ON bi.Id = l.BoqItemId
-            CROSS APPLY (SELECT SUM(br.Consumption) AS Consumption FROM est.BoqItemResource br JOIN est.Resource rs ON rs.Id = br.ResourceId
+            CROSS APPLY (SELECT SUM(br.Consumption * (1 + ISNULL(br.WastagePct, 0) / 100)) AS Consumption FROM est.BoqItemResource br JOIN est.Resource rs ON rs.Id = br.ResourceId
                          WHERE br.BoqItemId = l.BoqItemId AND br.ComponentType = N'MATERIAL' AND rs.MaterialId = l.MaterialId AND rs.UomId = m.BaseUomId) nr
             OUTER APPLY (SELECT SUM(CASE WHEN d.DocType = N'ISSUE' THEN dl.BaseQuantity ELSE -dl.BaseQuantity END) AS Qty
                          FROM inv.StockDocumentLine dl JOIN inv.StockDocument d ON d.Id = dl.DocumentId

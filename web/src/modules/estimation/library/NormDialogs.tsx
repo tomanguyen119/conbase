@@ -63,10 +63,11 @@ export function NormSetDialog({ open, set, onClose, onSaved }: { open: boolean; 
   );
 }
 
-interface CompRow { key: string; resourceId: number | null; label: string | null; componentType: string; consumption: string; note: string; sourceConsumption: number | null }
+interface CompRow { key: string; resourceId: number | null; label: string | null; componentType: string; consumption: string; note: string; sourceConsumption: number | null; wastagePct: string }
 let seq = 0;
 const toRow = (c: NormComponentDto): CompRow => ({ key: `c${++seq}`, resourceId: c.resourceId, label: `${c.resourceCode} – ${c.resourceName} (${c.uomText})`,
-  componentType: c.componentType, consumption: String(c.consumption), note: c.note ?? '', sourceConsumption: c.sourceConsumption });
+  componentType: c.componentType, consumption: String(c.consumption), note: c.note ?? '', sourceConsumption: c.sourceConsumption,
+  wastagePct: c.wastagePct == null ? '' : String(c.wastagePct) });
 const typeFor = (r: ResourceDto) => (r.resourceType === 'LABOR' ? 'LABOR' : r.resourceType === 'EQUIPMENT' ? 'EQUIPMENT' : 'MATERIAL');
 
 /** View / edit one norm with its components (vật liệu, nhân công, máy). Read-only when the book is a published official book. */
@@ -93,7 +94,14 @@ export function NormDialog({ open, setId, normId, editable, onClose, onSaved }: 
       const c = numOrNull(r.consumption);
       if (!r.resourceId) { setErr(`Dòng hao phí ${i + 1}: chọn tài nguyên.`); return; }
       if (c == null || Number.isNaN(c) || c < 0) { setErr(`Dòng hao phí ${i + 1}: hao phí phải là số không âm.`); return; }
-      comps.push({ resourceId: r.resourceId, componentType: r.componentType, consumption: c, note: toNull(r.note) });
+      // D4-01: material wastage rate declared by the enterprise – empty = none, never prefilled
+      let w: number | null = null;
+      if (r.wastagePct.trim()) {
+        if (r.componentType !== 'MATERIAL') { setErr(`Dòng hao phí ${i + 1}: tỷ lệ hao hụt chỉ áp dụng cho vật liệu.`); return; }
+        w = numOrNull(r.wastagePct);
+        if (w == null || Number.isNaN(w) || w < 0 || w > 100) { setErr(`Dòng hao phí ${i + 1}: tỷ lệ hao hụt từ 0 đến 100%.`); return; }
+      }
+      comps.push({ resourceId: r.resourceId, componentType: r.componentType, consumption: c, note: toNull(r.note), ...(w != null ? { wastagePct: w } : {}) });
     }
     const input: NormInput = { normCode: f.normCode.trim(), workName: f.workName.trim(), uomText: f.uomText.trim(), chapter: toNull(f.chapter), workContent: toNull(f.workContent),
       techNote: toNull(f.techNote), components: comps };
@@ -136,6 +144,7 @@ export function NormDialog({ open, setId, normId, editable, onClose, onSaved }: 
               <thead><tr className="border-b border-line text-left text-ink-muted">
                 <th scope="col" className="px-2 py-1 font-medium">Thành phần</th><th scope="col" className="px-2 py-1 font-medium">Tài nguyên</th>
                 <th scope="col" className="px-2 py-1 text-right font-medium">Hao phí</th>{inherited && <th scope="col" className="px-2 py-1 text-right font-medium">Gốc</th>}
+                <th scope="col" className="px-2 py-1 text-right font-medium" title="Tỷ lệ hao hụt vật liệu do doanh nghiệp khai báo">Hao hụt %</th>
                 <th scope="col" className="px-2 py-1 font-medium">Ghi chú</th>{canEdit && <th scope="col" className="px-2 py-1"><span className="sr-only">Xóa</span></th>}</tr></thead>
               <tbody>{rows.map((r, i) => (
                 <tr key={r.key} className="border-b border-line align-top">
@@ -147,6 +156,10 @@ export function NormDialog({ open, setId, normId, editable, onClose, onSaved }: 
                     onChange={e => set(r.key, { consumption: e.target.value })} /> : <span className="tabular-nums">{fmtNumber(Number(r.consumption))}</span>}</td>
                   {inherited && <td className={`px-2 py-1 text-right tabular-nums ${r.sourceConsumption != null && r.sourceConsumption !== Number(r.consumption) ? 'text-warning font-medium' : 'text-ink-muted'}`}>
                     {r.sourceConsumption == null ? 'mới' : fmtNumber(r.sourceConsumption)}</td>}
+                  <td className="px-2 py-1 w-24 text-right">{r.componentType !== 'MATERIAL' ? <span className="text-ink-muted">—</span>
+                    : canEdit ? <Input aria-label={`Hao hụt dòng ${i + 1}`} inputMode="decimal" className="text-right" value={r.wastagePct} placeholder="—"
+                      onChange={e => set(r.key, { wastagePct: e.target.value })} /> : <span className="tabular-nums">{r.wastagePct ? fmtNumber(Number(r.wastagePct)) : '—'}</span>}
+                    {fe[`components[${i}].wastagePct`] && <p className="text-xs text-danger" role="alert">{fe[`components[${i}].wastagePct`]}</p>}</td>
                   <td className="px-2 py-1">{canEdit ? <Input aria-label={`Ghi chú dòng ${i + 1}`} value={r.note} maxLength={300} onChange={e => set(r.key, { note: e.target.value })} /> : r.note}</td>
                   {canEdit && <td className="px-2 py-1"><IconButton label={`Xóa dòng ${i + 1}`} onClick={() => setRows(rs => rs.filter(x => x.key !== r.key))}><Trash2 className="h-4 w-4" /></IconButton></td>}
                 </tr>))}
@@ -154,7 +167,7 @@ export function NormDialog({ open, setId, normId, editable, onClose, onSaved }: 
             </table>
           </div>
           {canEdit && <div><Button size="sm" variant="secondary" icon={<Plus className="h-4 w-4" />} disabled={rows.length >= 200}
-            onClick={() => setRows(rs => [...rs, { key: `c${++seq}`, resourceId: null, label: null, componentType: 'MATERIAL', consumption: '', note: '', sourceConsumption: null }])}>Thêm hao phí</Button></div>}
+            onClick={() => setRows(rs => [...rs, { key: `c${++seq}`, resourceId: null, label: null, componentType: 'MATERIAL', consumption: '', note: '', sourceConsumption: null, wastagePct: '' }])}>Thêm hao phí</Button></div>}
         </div>
       )}
     </Modal>

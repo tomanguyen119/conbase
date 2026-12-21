@@ -12,7 +12,7 @@ import type { NormHit, ResourceDto } from '../../types/estLibrary';
 import { P } from '../../types/permissions';
 import { fmtNumber } from '../../utils/format';
 import { componentType } from '../../utils/labels';
-import { adjusted, fromDraft, fromSaved, preview, toInput, txt, type AnalysisLine, type Coefs } from './analysisModel';
+import { adjusted, fromDraft, fromSaved, gross, preview, toInput, txt, type AnalysisLine, type Coefs } from './analysisModel';
 import { parseSheetNumber } from './sheetModel';
 
 const coefText = (v: number) => txt(v);
@@ -162,13 +162,13 @@ export function AnalysisDialog({ boqId, itemId, open, baseRevision, readOnly, cu
               <caption className="sr-only">Hao phí của phân tích đơn giá</caption>
               <thead className="bg-slate-50 text-xs uppercase text-ink-muted"><tr>
                 <th className="px-1 py-2">Loại</th><th className="px-1 py-2">Tài nguyên</th><th className="px-1 py-2">ĐVT</th>
-                <th className="px-1 py-2 text-right">Định mức</th><th className="px-1 py-2 text-right">Hao phí</th><th className="px-1 py-2">Nguồn giá</th>
+                <th className="px-1 py-2 text-right">Định mức</th><th className="px-1 py-2 text-right">Hao phí</th><th className="px-1 py-2 text-right" title="Tỷ lệ hao hụt vật liệu do doanh nghiệp khai báo">Hao hụt %</th><th className="px-1 py-2">Nguồn giá</th>
                 <th className="px-1 py-2 text-right">Đơn giá</th><th className="px-1 py-2 text-right">Thành tiền</th><th className="px-1 py-2">Lý do</th>
                 {editable && <th className="px-1 py-2"><span className="sr-only">Xóa</span></th>}
               </tr></thead>
               <tbody className="divide-y divide-line">{lines.map((l, i) => {
                 const adj = adjusted(l);
-                const amount = (Number(parseSheetNumber(l.consumption)) || 0) * (Number(parseSheetNumber(l.unitPrice)) || 0);
+                const amount = gross(l) * (Number(parseSheetNumber(l.unitPrice)) || 0);
                 return (
                   <tr key={l.k}>
                     <td className="px-1 py-1 text-xs">{componentType[l.componentType] ?? l.componentType}</td>
@@ -178,6 +178,12 @@ export function AnalysisDialog({ boqId, itemId, open, baseRevision, readOnly, cu
                     <td className="w-28 px-1 py-1"><input aria-label={`Hao phí ${l.resourceName}`} disabled={!editable} value={l.consumption} inputMode="decimal"
                       onChange={e => set(i, { consumption: e.target.value })} aria-invalid={!!err(i, 'consumption') || undefined}
                       className={cx(cell, 'text-right tabular-nums', (err(i, 'consumption')) && 'border-danger', adj && 'bg-amber-50')} /></td>
+                    <td className="w-20 px-1 py-1">{l.componentType === 'MATERIAL'
+                      ? <><input aria-label={`Hao hụt ${l.resourceName}`} disabled={!editable} value={l.wastagePct} inputMode="decimal" placeholder="0"
+                          onChange={e => set(i, { wastagePct: e.target.value })} aria-invalid={!!err(i, 'wastagePct') || undefined}
+                          className={cx(cell, 'text-right tabular-nums', err(i, 'wastagePct') && 'border-danger')} />
+                        {err(i, 'wastagePct') && <p className="text-xs text-danger" role="alert">{err(i, 'wastagePct')}</p>}</>
+                      : <span className="block text-right text-ink-muted">—</span>}</td>
                     <td className="w-32 px-1 py-1"><Select aria-label={`Nguồn giá ${l.resourceName}`} disabled={!editable} className="h-8 text-sm" value={l.priceMode}
                       onChange={e => set(i, { priceMode: e.target.value as AnalysisLine['priceMode'], unitPrice: e.target.value === 'MANUAL' ? l.unitPrice : (l.priceMissing ? '' : l.unitPrice) })}>
                       <option value="PRICESET">Bộ giá</option><option value="MANUAL">Nhập tay</option></Select></td>
@@ -193,7 +199,7 @@ export function AnalysisDialog({ boqId, itemId, open, baseRevision, readOnly, cu
                     <td className="min-w-[180px] px-1 py-1">
                       {l.priceMode === 'MANUAL' && <input aria-label={`Lý do giá nhập tay ${l.resourceName}`} disabled={!editable} value={l.manualReason} placeholder="Lý do giá nhập tay"
                         onChange={e => set(i, { manualReason: e.target.value })} aria-invalid={!!err(i, 'manualReason') || undefined} className={cx(cell, err(i, 'manualReason') && 'border-danger')} />}
-                      {adj && <input aria-label={`Lý do điều chỉnh hao phí ${l.resourceName}`} disabled={!editable} value={l.adjustReason} placeholder="Lý do điều chỉnh hao phí"
+                      {adj && <input aria-label={`Lý do điều chỉnh hao phí ${l.resourceName}`} disabled={!editable} value={l.adjustReason} placeholder="Lý do điều chỉnh hao phí / hao hụt"
                         onChange={e => set(i, { adjustReason: e.target.value })} aria-invalid={!!err(i, 'adjustReason') || undefined} className={cx(cell, 'mt-1', err(i, 'adjustReason') && 'border-danger')} />}
                       {(err(i, 'priceMode') || err(i, 'resourceId') || err(i, 'componentType')) && <p className="text-xs text-danger" role="alert">{err(i, 'priceMode') ?? err(i, 'resourceId') ?? err(i, 'componentType')}</p>}
                     </td>

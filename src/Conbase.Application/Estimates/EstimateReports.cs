@@ -18,7 +18,7 @@ public sealed record SnapshotItem(long Id, long? ParentItemId, string ItemType, 
 /// <summary>A component of an analysed BOQ line with its resource (type, material, fuel) as it is when the estimate is made.</summary>
 public sealed record SnapshotComponent(long BoqItemId, long ResourceId, string ComponentType, string ResourceType, string ResourceCode, string ResourceName,
     string UomText, long? UomId, long? MaterialId, decimal Consumption, decimal UnitPrice, string PriceMode, string? PriceSetCode, long? FuelResourceId,
-    string? FuelCode, string? FuelName, string? FuelUomText, decimal? FuelPerShift, int SortOrder);
+    string? FuelCode, string? FuelName, string? FuelUomText, decimal? FuelPerShift, int SortOrder, decimal? WastagePct = null);
 
 /// <summary>A direct cost line of the estimate (est.EstimateLine).</summary>
 public sealed record SnapshotLine(long BoqItemId, string CostElement, long? MaterialId, long? CostCodeId, string Description, long? UomId, string? UomText,
@@ -29,11 +29,13 @@ public sealed record SnapshotLine(long BoqItemId, string CostElement, long? Mate
     public decimal Amount => EstimateSnapshot.R4(Quantity * UnitCost);
 }
 
-/// <summary>A resource of the estimate (est.EstimateResource).</summary>
+/// <summary>A resource of the estimate (est.EstimateResource). D4-01: <c>Quantity</c> and <c>Amount</c> include the material wastage
+/// (<c>WastagePct</c>); <c>WastageQuantity</c> is the part of the quantity that is wastage (null without wastage).</summary>
 public sealed record SnapshotResource(long BoqItemId, string ItemNo, string ItemDescription, long? SectionItemId, string? SectionNo, string? SectionName,
     long ResourceId, string ComponentType, string ResourceType, string ResourceCode, string ResourceName, string UomText, long? UomId, long? MaterialId,
     decimal ItemQuantity, decimal Consumption, decimal Quantity, decimal UnitPrice, decimal Amount, decimal Coefficient, string PriceMode, string? PriceSetCode,
-    long? FuelResourceId, string? FuelCode, string? FuelName, string? FuelUomText, decimal? FuelPerShift, int SortOrder);
+    long? FuelResourceId, string? FuelCode, string? FuelName, string? FuelUomText, decimal? FuelPerShift, int SortOrder, decimal? WastagePct = null,
+    decimal? WastageQuantity = null);
 
 public interface IEstimateSnapshotRepository
 {
@@ -120,10 +122,15 @@ public static class EstimateSnapshot
                 foreach (var c in comps)
                 {
                     var coef = c.ComponentType switch { "MATERIAL" => item.CoefMaterial, "LABOR" => item.CoefLabor, _ => item.CoefEquipment };
+                    // D4-01: quantity and amount include the material wastage; without wastage the same numbers as before
+                    var wastage = c.WastagePct is { } w && w != 0 ? w : (decimal?)null;
+                    var gross = EstimateCalculator.Gross(c.Consumption, wastage);
+                    var quantity = R6(item.Quantity * gross);
                     resources.Add(new SnapshotResource(item.Id, item.ItemNo, item.Description, section?.Id, section?.ItemNo, section?.Description, c.ResourceId,
                         c.ComponentType, c.ResourceType, c.ResourceCode, c.ResourceName, c.UomText, c.UomId, c.MaterialId, item.Quantity, c.Consumption,
-                        R6(item.Quantity * c.Consumption), c.UnitPrice, R4(item.Quantity * c.Consumption * c.UnitPrice), coef, c.PriceMode, c.PriceSetCode,
-                        c.FuelResourceId, c.FuelCode, c.FuelName, c.FuelUomText, c.FuelPerShift, order));
+                        quantity, c.UnitPrice, R4(item.Quantity * gross * c.UnitPrice), coef, c.PriceMode, c.PriceSetCode,
+                        c.FuelResourceId, c.FuelCode, c.FuelName, c.FuelUomText, c.FuelPerShift, order, wastage,
+                        wastage is null ? null : quantity - R6(item.Quantity * c.Consumption)));
                 }
         }
         return (lines, resources);
@@ -161,7 +168,7 @@ public sealed record SnapshotLineRow(long BoqItemId, string CostElement, string 
 public sealed record SnapshotResourceRow(long BoqItemId, string ItemNo, long? SectionItemId, string? SectionNo, string? SectionName, string ComponentType,
     string ResourceType, string ResourceCode, string ResourceName, string UomText, long? UomId, long? MaterialId, string? MaterialCode, long? BaseUomId,
     string? BaseUomCode, decimal Quantity, decimal UnitPrice, decimal Amount, decimal Coefficient, long? FuelResourceId, string? FuelCode, string? FuelName,
-    string? FuelUomText, decimal? FuelPerShift);
+    string? FuelUomText, decimal? FuelPerShift, decimal? WastageQuantity = null);
 
 /// <summary>One line of the detail table: a BOQ line with its unit cost split and amount.</summary>
 public sealed record EstimateDetailRow(long BoqItemId, string ItemNo, string Description, string? UomText, decimal Quantity, decimal Material, decimal Labor,
@@ -173,9 +180,11 @@ public sealed record EstimateReport(EstimateReportHead Head, bool HasSnapshot, b
     decimal CostTotal, IReadOnlyList<EstimateDetailSection> Sections, IReadOnlyList<EstimateElementTotal> Elements, decimal DirectTotal);
 
 /// <summary>A resource summed over the estimate (or over one section): quantity in its own unit and, for a resource linked to a material, in the
-/// material's base unit when a conversion is known (<c>ConvertNote</c> says why not otherwise).</summary>
+/// material's base unit when a conversion is known (<c>ConvertNote</c> says why not otherwise). D4-01: <c>Quantity</c> includes the material wastage;
+/// <c>WastageQuantity</c> is the part of it that is wastage (null when no line of the resource has wastage).</summary>
 public sealed record ResourceSummaryRow(string ResourceType, string ResourceCode, string ResourceName, string UomText, decimal Quantity, decimal? UnitPrice,
-    decimal Amount, bool MixedPrices, int Lines, string? MaterialCode, decimal? BaseQuantity, string? BaseUomCode, string? ConvertNote, bool Derived);
+    decimal Amount, bool MixedPrices, int Lines, string? MaterialCode, decimal? BaseQuantity, string? BaseUomCode, string? ConvertNote, bool Derived,
+    decimal? WastageQuantity = null);
 public sealed record ResourceSummaryGroup(long? SectionItemId, string? SectionNo, string? SectionName, IReadOnlyList<ResourceSummaryRow> Rows, decimal Amount);
 /// <summary>Resources at component price vs. the element amounts of the analysed lines: the difference is the element coefficients and rounding.</summary>
 public sealed record ResourceReconciliation(string ComponentType, decimal ResourceAmount, decimal AnalysisAmount, decimal Difference);
@@ -316,8 +325,9 @@ public sealed class EstimateReportService(IEstimateSnapshotRepository repo, Esti
             var prices = g.Select(r => r.UnitPrice).Distinct().ToList();
             var qty = g.Sum(r => r.Quantity);
             var (baseQty, baseUom, note) = Convert(f, qty, factors);
+            var wastage = g.Any(r => r.WastageQuantity is not null) ? g.Sum(r => r.WastageQuantity ?? 0) : (decimal?)null;
             return new ResourceSummaryRow(f.ResourceType, f.ResourceCode, f.ResourceName, f.UomText, qty, prices.Count == 1 ? prices[0] : null,
-                g.Sum(r => r.Amount), prices.Count > 1, g.Count(), f.MaterialCode, baseQty, baseUom, note, false);
+                g.Sum(r => r.Amount), prices.Count > 1, g.Count(), f.MaterialCode, baseQty, baseUom, note, false, wastage);
         }).ToList();
         var fuel = rows.Where(r => r.ComponentType == "EQUIPMENT" && r.FuelCode is not null && r.FuelPerShift is not null)
             .GroupBy(r => (r.FuelCode!, r.FuelUomText ?? ""))

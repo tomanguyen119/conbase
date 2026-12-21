@@ -14,14 +14,14 @@ import { useCrumb } from '../../stores/breadcrumbStore';
 import { calcTemplateApi } from '../../services/estimationApi';
 import { estLibraryApi } from '../../services/estLibraryApi';
 import { HttpError } from '../../services/http';
-import type { CalcTemplateDto, CalcTemplateLineInput, CalcTemplateListItem, CalcTestResult } from '../../types/estimation';
+import type { CalcTemplateDto, CalcTemplateLineInput, CalcTemplateListItem, CalcTestResult, CalcVariableInput } from '../../types/estimation';
 import { P } from '../../types/permissions';
 import { fmtDate, fmtNumber, parseNumber } from '../../utils/format';
 import { calcTemplateStatus } from '../../utils/labels';
-import { usesRate } from '../../modules/estimation/EstimateCalcDialogs';
+import { usesRate, variableKindLabel } from '../../modules/estimation/EstimateCalcDialogs';
 
 const St = ({ s }: { s: string }) => <Badge tone={calcTemplateStatus[s]?.tone}>{calcTemplateStatus[s]?.label ?? s}</Badge>;
-const VARS = 'T (chi phí trực tiếp), VL, NC, M (vật liệu, nhân công, máy từ phân tích đơn giá), K = T − VL − NC − M, RATE (tỷ lệ % của khoản), mã các khoản phía trên';
+const VARS = 'T (chi phí trực tiếp), VL, NC, M (vật liệu, nhân công, máy từ phân tích đơn giá), K = T − VL − NC − M, RATE (tỷ lệ % của khoản), mã các biến đầu vào khai báo bên dưới, mã các khoản phía trên';
 
 /** Mẫu tổng hợp kinh phí (docs/19 §5.7): versioned, a draft is edited, an active one is read-only (new version to change), the compatible one is the system's. */
 export function CalcTemplateListPage() {
@@ -103,6 +103,16 @@ const toInput = (lines: LineForm[]): CalcTemplateLineInput[] => lines.map(l => (
   roundDecimals: l.roundDecimals.trim() ? Number(l.roundDecimals) : null, isVisible: l.isVisible, note: l.note.trim() || null,
 }));
 
+/** D4-01: an input the enterprise declares (chi phí thiết bị, QLDA, tư vấn, khác, chỉ số giá…) – its value is entered when the estimate is made. */
+export interface VariableForm { k: number; variableCode: string; variableName: string; valueKind: string; isRequired: boolean; note: string }
+export const toVariableForm = (t: CalcTemplateDto): VariableForm[] => (t.variables ?? []).map(v => ({
+  k: ++lk, variableCode: v.variableCode, variableName: v.variableName, valueKind: v.valueKind, isRequired: v.isRequired, note: v.note ?? '',
+}));
+export const toVariableInput = (vars: VariableForm[]): CalcVariableInput[] => vars.map(v => ({
+  variableCode: v.variableCode.trim().toUpperCase(), variableName: v.variableName.trim(), valueKind: v.valueKind,
+  isRequired: v.valueKind === 'INDEX' ? true : v.isRequired, note: v.note.trim() || null,
+}));
+
 export function CalcTemplateDetailPage() {
   const id = Number(useParams().id);
   const nav = useNavigate();
@@ -113,6 +123,8 @@ export function CalcTemplateDetailPage() {
   const [loadedFor, setLoadedFor] = useState<unknown>(null);
   const [head, setHead] = useState({ code: '', name: '', fileType: '', legal: '', round: '', description: '' });
   const [lines, setLines] = useState<LineForm[]>([]);
+  const [vars, setVars] = useState<VariableForm[]>([]);
+  const [sampleValues, setSampleValues] = useState<Record<string, string>>({});
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<null | 'activate' | 'retire' | 'version' | 'delete'>(null);
@@ -123,13 +135,14 @@ export function CalcTemplateDetailPage() {
     setLoadedFor(t);
     setHead({ code: t.templateCode, name: t.templateName, fileType: t.fileType ?? '', legal: t.legalDocumentId ? String(t.legalDocumentId) : '',
       round: t.defaultRoundDecimals == null ? '' : String(t.defaultRoundDecimals), description: t.description ?? '' });
-    setLines(toForm(t)); setErrs({}); setTest(null);
+    setLines(toForm(t)); setVars(toVariableForm(t)); setErrs({}); setTest(null);
   }
   useCrumb(`/est-calc-templates/${id}`, t ? `${t.templateCode} v${t.versionNo}` : undefined);
   if (q.isLoading) return <PageLoader />;
   if (q.error || !t) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const editable = canManage && t.editable;
   const set = (i: number, patch: Partial<LineForm>) => { setLines(ls => ls.map((l, k) => (k === i ? { ...l, ...patch } : l))); setTest(null); };
+  const setVar = (i: number, patch: Partial<VariableForm>) => { setVars(vs => vs.map((v, k) => (k === i ? { ...v, ...patch } : v))); setTest(null); };
   const move = (i: number, d: -1 | 1) => setLines(ls => { const n = [...ls]; const j = i + d; if (j < 0 || j >= n.length) return n; [n[i], n[j]] = [n[j], n[i]]; return n; });
   const fail = (e: unknown) => { if (e instanceof HttpError) setErrs({ ...e.fieldErrors, _: e.message }); else toast.error(e); };
   const reload = (d: CalcTemplateDto) => { qc.setQueryData(['calc-template', d.id], d); qc.invalidateQueries({ queryKey: ['calc-templates'] }); qc.invalidateQueries({ queryKey: ['calc-templates-active'] }); };
@@ -138,7 +151,8 @@ export function CalcTemplateDetailPage() {
     setBusy(true); setErrs({});
     try {
       const d = await calcTemplateApi.update(id, { templateCode: head.code, templateName: head.name, fileType: head.fileType || null, legalDocumentId: head.legal ? Number(head.legal) : null,
-        defaultRoundDecimals: head.round.trim() ? Number(head.round) : null, description: head.description || null, lines: toInput(lines), fromSkeleton: false, rowVersion: t.rowVersion });
+        defaultRoundDecimals: head.round.trim() ? Number(head.round) : null, description: head.description || null, lines: toInput(lines), fromSkeleton: false, rowVersion: t.rowVersion,
+        variables: toVariableInput(vars) });
       reload(d); toast.success('Đã lưu mẫu.');
     } catch (e) { fail(e); } finally { setBusy(false); }
   };
@@ -146,8 +160,10 @@ export function CalcTemplateDetailPage() {
     setErrs({});
     const v = (s: string) => parseNumber(s) ?? 0;
     try {
+      const values: Record<string, number> = {};
+      for (const x of vars) { const s = (sampleValues[x.variableCode.trim().toUpperCase()] ?? '').trim(); if (s) values[x.variableCode.trim().toUpperCase()] = parseNumber(s) ?? 0; }
       setTest(await calcTemplateApi.test(null, { t: v(sample.t), vl: v(sample.vl), nc: v(sample.nc), m: v(sample.m), rates: null, lines: toInput(lines),
-        defaultRoundDecimals: head.round.trim() ? Number(head.round) : null }));
+        defaultRoundDecimals: head.round.trim() ? Number(head.round) : null, values, variables: toVariableInput(vars) }));
     } catch (e) { fail(e); }
   };
   const actions = {
@@ -160,6 +176,7 @@ export function CalcTemplateDetailPage() {
     delete: { title: 'Xóa mẫu nháp', msg: 'Xóa mẫu nháp chưa được dùng. Không hoàn tác được.', label: 'Xóa',
       run: async () => { await calcTemplateApi.remove(id, t.rowVersion); qc.invalidateQueries({ queryKey: ['calc-templates'] }); toast.success('Đã xóa mẫu.'); nav('/est-calc-templates'); } },
   } as const;
+  const varErr = (i: number) => errs[`variables[${i}]`];
   const lineErr = (i: number) => errs[`rows[${i}].formula`] ?? errs[`rows[${i}].ratePct`] ?? errs[`rows[${i}].lineCode`] ?? errs[`rows[${i}].lineName`];
   const cell = 'h-8 w-full rounded border border-line bg-surface px-1.5 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/30 disabled:bg-slate-50';
   return (
@@ -192,6 +209,33 @@ export function CalcTemplateDetailPage() {
               <Input inputMode="numeric" value={head.round} disabled={!editable} onChange={e => setHead({ ...head, round: e.target.value })} /></Field>
             <Field label="Mô tả" className="sm:col-span-6" error={errs.description}><Textarea rows={2} value={head.description} disabled={!editable} onChange={e => setHead({ ...head, description: e.target.value })} /></Field>
           </div>
+        </Card>
+        <Card>
+          <CardHeader title="Biến đầu vào" subtitle="Các giá trị doanh nghiệp nhập khi lập dự toán / tổng mức đầu tư (chi phí thiết bị, quản lý dự án, tư vấn, chi phí khác, chỉ số giá…). Mã biến dùng được trong công thức. Hệ thống không đặt sẵn giá trị." />
+          {vars.length > 0 && <div className="overflow-x-auto">
+            <table className="w-full min-w-[760px] text-left text-sm">
+              <caption className="sr-only">Biến đầu vào của mẫu</caption>
+              <thead className="bg-slate-50 text-xs uppercase text-ink-muted"><tr>
+                <th className="px-2 py-2">Mã</th><th className="px-2 py-2">Tên</th><th className="px-2 py-2">Loại</th><th className="px-2 py-2 text-center">Bắt buộc</th><th className="px-2 py-2">Ghi chú</th>
+                {editable && <th className="px-2 py-2"><span className="sr-only">Thao tác</span></th>}</tr></thead>
+              <tbody className="divide-y divide-line">{vars.map((v, i) => (
+                <tr key={v.k} className={cx(varErr(i) && 'bg-rose-50')}>
+                  <td className="w-28 px-2 py-1"><input aria-label={`Mã biến ${i + 1}`} disabled={!editable} value={v.variableCode} onChange={e => setVar(i, { variableCode: e.target.value.toUpperCase() })} className={cx(cell, 'font-mono')} />
+                    {varErr(i) && <p className="text-xs text-danger" role="alert">{varErr(i)}</p>}</td>
+                  <td className="px-2 py-1"><input aria-label={`Tên biến ${i + 1}`} disabled={!editable} value={v.variableName} onChange={e => setVar(i, { variableName: e.target.value })} className={cell} /></td>
+                  <td className="w-36 px-2 py-1"><select aria-label={`Loại biến ${i + 1}`} disabled={!editable} value={v.valueKind} onChange={e => setVar(i, { valueKind: e.target.value })} className={cell}>
+                    {Object.entries(variableKindLabel).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></td>
+                  <td className="px-2 py-1 text-center"><input type="checkbox" aria-label={`Biến ${i + 1} bắt buộc`} disabled={!editable || v.valueKind === 'INDEX'}
+                    checked={v.valueKind === 'INDEX' || v.isRequired} onChange={e => setVar(i, { isRequired: e.target.checked })} className="h-4 w-4 accent-primary" /></td>
+                  <td className="px-2 py-1"><input aria-label={`Ghi chú biến ${i + 1}`} disabled={!editable} value={v.note} onChange={e => setVar(i, { note: e.target.value })} className={cell} /></td>
+                  {editable && <td className="px-2 py-1"><IconButton label={`Xóa biến ${i + 1}`} onClick={() => setVars(vs => vs.filter((_, k) => k !== i))}><Trash2 className="h-4 w-4" /></IconButton></td>}
+                </tr>))}</tbody>
+            </table>
+          </div>}
+          {vars.length === 0 && <p className="px-4 py-3 text-sm text-ink-muted">Mẫu không có biến đầu vào – chỉ tính từ T, VL, NC, M.</p>}
+          {errs.variables && <p className="px-4 py-2 text-sm text-danger" role="alert">{errs.variables}</p>}
+          {editable && <div className="p-3"><Button size="sm" variant="secondary" icon={<Plus className="h-4 w-4" />}
+            onClick={() => setVars(vs => [...vs, { k: ++lk, variableCode: '', variableName: '', valueKind: 'AMOUNT', isRequired: true, note: '' }])}>Thêm biến</Button></div>}
         </Card>
         <Card>
           <CardHeader title="Các khoản chi phí" subtitle={`Công thức dùng: ${VARS}. Hàm ROUND, MIN, MAX, ABS, IF. Khoản cuối cùng là tổng dự toán.`} />
@@ -229,6 +273,8 @@ export function CalcTemplateDetailPage() {
           <CardHeader title="Chạy thử" subtitle="Tính mẫu (kể cả thay đổi chưa lưu) trên số liệu mẫu – không ghi dữ liệu. Khoản có RATE chưa có tỷ lệ sẽ báo thiếu." />
           <div className="grid gap-3 p-4 sm:grid-cols-5">
             {(['t', 'vl', 'nc', 'm'] as const).map(k => <Field key={k} label={k.toUpperCase()}><Input inputMode="decimal" value={sample[k]} onChange={e => { setSample({ ...sample, [k]: e.target.value }); setTest(null); }} /></Field>)}
+            {vars.filter(v => v.variableCode.trim()).map(v => { const c = v.variableCode.trim().toUpperCase(); return <Field key={`v-${v.k}`} label={c}>
+              <Input inputMode="decimal" aria-label={`Giá trị thử ${c}`} value={sampleValues[c] ?? ''} onChange={e => { setSampleValues({ ...sampleValues, [c]: e.target.value }); setTest(null); }} /></Field>; })}
             <div className="flex items-end"><Button variant="secondary" icon={<FlaskConical className="h-4 w-4" />} onClick={runTest}>Chạy thử</Button></div>
           </div>
           {test && <div className="px-4 pb-4">

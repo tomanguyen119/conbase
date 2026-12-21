@@ -56,9 +56,11 @@ public sealed record CostCodeDefaultsResult(int Added, int Skipped, IReadOnlyLis
 /// <summary>
 /// An estimate to calculate. <c>CalcTemplateId</c> null: the compatible template (former fixed formula) with the overhead / profit / VAT % given here.
 /// With a template (V077), <c>Rates</c> (line code → %) fills or overrides its rates for this calculation and the three % are not used.
+/// <c>Values</c> (D4-01): the values of the inputs the template declares (variable code → value: equipment, project management, consulting, other
+/// costs, price index…), entered by the company for this estimate.
 /// </summary>
 public sealed record EstimateInput(long BoqId, string EstimateType, decimal OverheadPct, decimal ProfitPct, decimal VatPct, long? CalcTemplateId = null,
-    IReadOnlyDictionary<string, decimal>? Rates = null);
+    IReadOnlyDictionary<string, decimal>? Rates = null, IReadOnlyDictionary<string, decimal>? Values = null);
 
 public sealed record BoqHead(long Id, string BoqNo, string BoqType, long? ProjectId, long? TenderPackageId, int VersionNo, long CurrencyId, bool IsLocked,
     string Status, long? CreatedBy, decimal TotalAmount, int ContentRevision, long? EstimateFileId, string? VariantCode, string? VariantName, int QuantityDecimals);
@@ -637,7 +639,23 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
         else
         {
             rates = input.Rates ?? new Dictionary<string, decimal>();
-            try { lines = EstimateCalculator.Summarize(CalcTemplateService.Defs(await calc.LinesAsync(t.Id)), inputs, rates, t.DefaultRoundDecimals); }
+            // D4-01: the inputs the company declared on the template (equipment, project management, consulting, other, price index…). A template without
+            // any keeps exactly the former inputs – and so the former fingerprint.
+            var variables = CalcTemplateService.VarDefs(await calc.VariablesAsync(t.Id));
+            if (variables.Count > 0)
+            {
+                IReadOnlyDictionary<string, decimal> values;
+                try { values = EstimateCalculator.VariableValues(variables, input.Values); }
+                catch (CalcException ex) { throw ValidationException.For(ex.LineCode is { } code ? $"values.{code}" : "values", ex.Message); }
+                var all = new Dictionary<string, decimal>(inputs, StringComparer.OrdinalIgnoreCase);
+                foreach (var (k, v) in values) all[k] = v;
+                inputs = all;
+            }
+            else if (input.Values is { Count: > 0 } extra)
+                throw ValidationException.For($"values.{extra.Keys.First()}", $"Mẫu không có biến đầu vào “{extra.Keys.First()}”.");
+            try { lines = EstimateCalculator.Summarize(CalcTemplateService.Defs(await calc.LinesAsync(t.Id)), inputs, rates, t.DefaultRoundDecimals,
+                    MidpointRounding.AwayFromZero, variables); }
+            catch (CalcException ex) when (ex.Code == "INPUT_MISSING" && ex.LineCode is { } v) { throw ValidationException.For($"values.{v}", ex.Message); }
             catch (CalcException ex) { throw ValidationException.For(ex.LineCode is { } code ? $"rates.{code}" : "rates", ex.Message); }
         }
         if (lines[^1].Amount is < 0 or > 999_999_999_999_999m) throw ValidationException.For("rates", "Tổng giá trị dự toán không hợp lệ.");

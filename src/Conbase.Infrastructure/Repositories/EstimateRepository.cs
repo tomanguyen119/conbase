@@ -162,9 +162,9 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
         // V077: the unit price analysis of each line and the price books applied to the BOQ
         await ExecAsync("""
             INSERT est.BoqItemResource(TenantId, BoqItemId, ResourceId, ComponentType, ResourceCode, ResourceName, UomText, NormConsumption, Consumption, UnitPrice,
-                PriceMode, PriceSetId, PriceSetCode, ManualReason, AdjustReason, SortOrder, CreatedBy)
+                PriceMode, PriceSetId, PriceSetCode, ManualReason, AdjustReason, SortOrder, WastagePct, CreatedBy)
             SELECT @tenantId, n.Id, r.ResourceId, r.ComponentType, r.ResourceCode, r.ResourceName, r.UomText, r.NormConsumption, r.Consumption, r.UnitPrice,
-                r.PriceMode, r.PriceSetId, r.PriceSetCode, r.ManualReason, r.AdjustReason, r.SortOrder, @userId
+                r.PriceMode, r.PriceSetId, r.PriceSetCode, r.ManualReason, r.AdjustReason, r.SortOrder, r.WastagePct, @userId
             FROM est.BoqItemResource r JOIN est.BoqItem n ON n.SourceItemId = r.BoqItemId AND n.BoqId = @toBoqId
             OPTION (LOOP JOIN);
             INSERT est.BoqPriceSource(TenantId, BoqId, PriceSetId, Priority, CreatedBy)

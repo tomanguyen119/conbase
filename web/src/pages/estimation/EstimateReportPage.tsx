@@ -193,6 +193,7 @@ function ResourcesTab({ id, currency }: { id: number; currency: string }) {
 function ResourceGroup({ g, convert, currency }: { g: ResourceSummaryGroup; convert: boolean; currency: string }) {
   if (g.rows.length === 0) return null;
   const derived = g.rows.some(r => r.derived);
+  const wastage = g.rows.some(r => (r.wastageQuantity ?? 0) !== 0);
   return (
     <Card className="mb-4">
       {g.sectionItemId != null && <CardHeader title={`${g.sectionNo ?? ''} ${g.sectionName ?? ''}`.trim()} />}
@@ -200,19 +201,21 @@ function ResourceGroup({ g, convert, currency }: { g: ResourceSummaryGroup; conv
         <table className="w-full min-w-[860px] text-left text-sm">
           <caption className="sr-only">{g.sectionName ? `Tài nguyên của hạng mục ${g.sectionName}` : 'Tài nguyên toàn công trình'}</caption>
           <thead className="bg-slate-50 text-xs uppercase text-ink-muted"><tr><th className={th}>Mã</th><th className={th}>Tên tài nguyên</th><th className={th}>ĐVT</th>
-            <th className={cx(th, 'text-right')}>Khối lượng</th><th className={cx(th, 'text-right')}>Đơn giá</th><th className={cx(th, 'text-right')}>Thành tiền</th>
+            <th className={cx(th, 'text-right')}>Khối lượng</th>{wastage && <th className={cx(th, 'text-right')} title="Phần khối lượng do tỷ lệ hao hụt vật liệu (đã gồm trong khối lượng)">Trong đó hao hụt</th>}
+            <th className={cx(th, 'text-right')}>Đơn giá</th><th className={cx(th, 'text-right')}>Thành tiền</th>
             {convert && <th className={th}>Quy đổi</th>}</tr></thead>
           <tbody className="divide-y divide-line">{g.rows.map(x => (
             <tr key={`${x.resourceCode}-${x.uomText}-${x.derived}`}>
               <td className={cx(td, 'font-mono text-xs')}>{x.resourceCode}</td>
               <td className={td}>{x.resourceName}{x.derived && <span className="block text-xs text-ink-muted">Từ ca máy × nhiên liệu/ca – chi phí đã nằm trong giá ca máy</span>}</td>
               <td className={td}>{x.uomText}</td><td className={num}>{fmtNumber(x.quantity)}</td>
+              {wastage && <td className={num}>{x.wastageQuantity ? fmtNumber(x.wastageQuantity) : ''}</td>}
               <td className={num}>{x.derived ? '' : x.unitPrice == null ? <span className="text-xs text-ink-muted" title="Nhiều đơn giá khác nhau giữa các công tác">nhiều giá</span> : fmtNumber(x.unitPrice)}</td>
               <td className={num}>{x.derived ? '' : fmtNumber(x.amount)}</td>
               {convert && <td className={cx(td, 'text-xs')}>{x.baseQuantity != null && x.baseUomCode && x.baseUomCode !== x.uomText ? `${fmtNumber(x.baseQuantity)} ${x.baseUomCode}`
                 : x.convertNote ? <span className="text-ink-muted">{x.convertNote}</span> : ''}</td>}
             </tr>))}</tbody>
-          {!derived && <tfoot><tr className="border-t-2 border-line font-semibold"><td colSpan={5} className="px-2 py-2 text-right">Cộng</td>
+          {!derived && <tfoot><tr className="border-t-2 border-line font-semibold"><td colSpan={wastage ? 6 : 5} className="px-2 py-2 text-right">Cộng</td>
             <td className="px-2 py-2 text-right tabular-nums">{fmtMoney(g.amount, currency)}</td>{convert && <td />}</tr></tfoot>}
         </table>
       </div>

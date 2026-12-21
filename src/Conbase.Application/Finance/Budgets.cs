@@ -55,7 +55,12 @@ public sealed record BudgetFromEstimateInput(long EstimateId, long? DefaultCostC
     IReadOnlyList<BudgetIndirectLineInput>? IndirectLines = null);
 /// <summary>Cost code per cost element (vật liệu / nhân công / máy thi công / khác) of analysed estimate items.</summary>
 public sealed record BudgetElementCostCodes(long? Material = null, long? Labor = null, long? Equipment = null, long? Other = null);
-public sealed record BudgetIndirectLineInput(string LineCode, long CostCodeId);
+/// <summary>
+/// D4-01: an overhead line of the estimate summary taken into the budget. <c>WbsItemId</c> – put on that WBS item of the budget's project;
+/// <c>Allocation</c> "DIRECT_COST" – spread over the WBS items of the estimate in proportion to their direct cost. Neither (default) – the project
+/// as a whole, as before. Both together are refused.
+/// </summary>
+public sealed record BudgetIndirectLineInput(string LineCode, long CostCodeId, long? WbsItemId = null, string? Allocation = null);
 /// <summary>A cost summary line of an estimate (est.EstimateCostLine).</summary>
 public sealed record EstimateSummaryLine(string LineCode, string LineName, decimal Amount);
 public sealed record BudgetEstimateOption(long Id, string EstimateNo, string EstimateType, int VersionNo, decimal DirectCost, DateTime? ApprovedAt);
@@ -341,7 +346,19 @@ public sealed class BudgetService(IBudgetRepository repo, IAcceptanceRepository 
                     throw ValidationException.For("indirectLines", $"Dòng \"{line.LineCode} – {line.LineName}\" không phải chi phí gián tiếp (giá trị không nhỏ hơn chi phí trực tiếp).");
                 if (!await repo.CostCodeUsableAsync(me.TenantId, me.CompanyId, l.CostCodeId))
                     throw ValidationException.For("indirectLines", $"Mã chi phí của dòng {line.LineCode} không hợp lệ hoặc đang ngừng dùng.");
-                if (line.Amount > 0) parts.Add((l.CostCodeId, null, line.Amount, $"{line.LineName} – dự toán {est.EstimateNo}"));
+                var allocation = string.IsNullOrWhiteSpace(l.Allocation) ? null : l.Allocation.Trim().ToUpperInvariant();
+                if (allocation is not null && allocation != "DIRECT_COST")
+                    throw ValidationException.For("indirectLines", $"Cách phân bổ \"{l.Allocation}\" của dòng {line.LineCode} không hợp lệ.");
+                if (allocation is not null && l.WbsItemId is not null)
+                    throw ValidationException.For("indirectLines", $"Dòng {line.LineCode}: chọn một hạng mục WBS hoặc phân bổ theo chi phí trực tiếp, không chọn cả hai.");
+                if (l.WbsItemId is { } w && !await repo.WbsItemExistsAsync(row.ProjectId, w))
+                    throw ValidationException.For("indirectLines", $"Hạng mục WBS của dòng {line.LineCode} không thuộc dự án.");
+                if (line.Amount <= 0) continue;
+                var description = $"{line.LineName} – dự toán {est.EstimateNo}";
+                if (allocation is null) { parts.Add((l.CostCodeId, l.WbsItemId, line.Amount, description)); continue; }
+                var byWbs = cost.GroupBy(c => c.WbsItemId).Select(g => (WbsItemId: g.Key, Direct: g.Sum(c => c.Amount))).ToList();
+                foreach (var share in AllocateByDirectCost(line.Amount, byWbs, dec))
+                    if (share.Amount != 0) parts.Add((l.CostCodeId, share.WbsItemId, share.Amount, description));
             }
         }
         var lines = parts.GroupBy(p => (p.CostCodeId, p.WbsItemId))
@@ -367,6 +384,28 @@ public sealed class BudgetService(IBudgetRepository repo, IAcceptanceRepository 
     {
         "MATERIAL" => "vật liệu", "LABOR" => "nhân công", "EQUIPMENT" => "máy thi công", _ => "chi phí khác",
     };
+
+    /// <summary>
+    /// D4-01: spreads <paramref name="amount"/> over the parts in proportion to their direct cost, rounded to <paramref name="decimals"/> by largest
+    /// remainder so the shares add up to the amount exactly. Parts with no positive direct cost get nothing; when no part has one, the whole amount
+    /// stays without WBS item.
+    /// </summary>
+    public static IReadOnlyList<(long? WbsItemId, decimal Amount)> AllocateByDirectCost(decimal amount,
+        IReadOnlyList<(long? WbsItemId, decimal Direct)> parts, int decimals)
+    {
+        var positive = parts.Where(p => p.Direct > 0).ToList();
+        var total = positive.Sum(p => p.Direct);
+        if (total <= 0) return [(null, amount)];
+        var unit = 1m;
+        for (var i = 0; i < decimals; i++) unit /= 10m;
+        var exact = positive.Select(p => amount * p.Direct / total).ToList();
+        var shares = exact.Select(e => Math.Floor(e / unit) * unit).ToList();
+        var left = amount - shares.Sum();
+        var order = Enumerable.Range(0, positive.Count).OrderByDescending(i => exact[i] - shares[i]).ThenBy(i => i).ToList();
+        for (var k = 0; left >= unit && k < order.Count; k++, left -= unit) shares[order[k]] += unit;
+        if (left != 0) shares[order[0]] += left; // only when the amount itself has more decimals than the budget
+        return positive.Select((p, i) => (p.WbsItemId, shares[i])).ToList();
+    }
 
     /// <summary>H-03: the direct cost of an estimate as (cost code, WBS item, amount) parts, and what has no cost code (by element / without default).</summary>
     public sealed record EstimateBudgetPlan(IReadOnlyList<(long CostCodeId, long? WbsItemId, decimal Amount)> Parts,

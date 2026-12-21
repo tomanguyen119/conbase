@@ -140,7 +140,8 @@ export const budgetApi = {
   fromEstimate: (id: number, i: {
     estimateId: number; defaultCostCodeId: number | null; rowVersion: string;
     elementCostCodes?: { material: number | null; labor: number | null; equipment: number | null; other: number | null };
-    indirectLines?: { lineCode: string; costCodeId: number }[];
+    /** D4-01: wbsItemId – put the overhead on that WBS item; allocation 'DIRECT_COST' – spread over the WBS items by direct cost; neither – project as a whole. */
+    indirectLines?: { lineCode: string; costCodeId: number; wbsItemId?: number | null; allocation?: 'DIRECT_COST' | null }[];
   }) => http.post<BudgetDetail>(`/api/budgets/${id}/from-estimate`, i),
   exportExcel: (id: number, budgetNo: string) => http.download(`/api/budgets/${id}/export`, undefined, `Ngan-sach-${budgetNo}.xlsx`),
   importExcel: (id: number, file: File, apply: boolean, rowVersion: string) => {

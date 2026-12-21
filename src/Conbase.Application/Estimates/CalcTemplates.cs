@@ -20,26 +20,34 @@ public sealed class CalcTemplateQuery : ListQuery
 public sealed record CalcTemplateLineDto(long Id, int SortOrder, string LineCode, string LineName, string Formula, decimal? RatePct, int? RoundDecimals,
     bool IsVisible, string? Note);
 
+/// <summary>D4-01: an input variable the company declares on a template (chi phí thiết bị, QLDA, tư vấn, khác, chỉ số giá…), entered per estimate.</summary>
+public sealed record CalcVariableDto(long Id, int SortOrder, string VariableCode, string VariableName, string ValueKind, bool IsRequired, string? Note);
+
+public sealed record CalcVariableInput(string VariableCode, string VariableName, string ValueKind, bool IsRequired = true, string? Note = null);
+
 public sealed record CalcTemplateListItem(long Id, string TemplateCode, string TemplateName, int VersionNo, string? FileType, string? LegalDocNo,
     string Status, bool IsCompat, int Lines, int UsedBy, DateTime CreatedAt);
 
 public sealed record CalcTemplateDto(long Id, string TemplateCode, string TemplateName, int VersionNo, long? PreviousVersionId, string? FileType,
     long? LegalDocumentId, string? LegalDocNo, int? DefaultRoundDecimals, string? Description, string Status, bool IsCompat, int UsedBy, bool Editable,
-    bool HasNewerVersion, string RowVersion, DateTime CreatedAt, IReadOnlyList<CalcTemplateLineDto> Lines);
+    bool HasNewerVersion, string RowVersion, DateTime CreatedAt, IReadOnlyList<CalcTemplateLineDto> Lines,
+    IReadOnlyList<CalcVariableDto>? Variables = null);
 
 public sealed record CalcTemplateLineInput(string LineCode, string LineName, string Formula, decimal? RatePct = null, int? RoundDecimals = null,
     bool IsVisible = true, string? Note = null);
 
-/// <summary><c>FromSkeleton</c> (create only, without lines): starts from the usual structure with every rate empty.</summary>
+/// <summary><c>FromSkeleton</c> (create only, without lines): starts from the usual structure with every rate empty. <c>Variables</c> (D4-01): the
+/// inputs the company declares beyond T, VL, NC, M, K – e.g. for a total investment (tổng mức đầu tư); null on update keeps none.</summary>
 public sealed record CalcTemplateInput(string TemplateCode, string TemplateName, string? FileType = null, long? LegalDocumentId = null,
     int? DefaultRoundDecimals = null, string? Description = null, IReadOnlyList<CalcTemplateLineInput>? Lines = null, bool FromSkeleton = false,
-    string? RowVersion = null);
+    string? RowVersion = null, IReadOnlyList<CalcVariableInput>? Variables = null);
 
 public sealed record CalcTemplateStatusInput(string? RowVersion);
 
 /// <summary>Tries a template (or unsaved lines) on sample inputs. Nothing is written.</summary>
 public sealed record CalcTemplateTestInput(decimal T, decimal VL, decimal NC, decimal M, IReadOnlyDictionary<string, decimal>? Rates = null,
-    IReadOnlyList<CalcTemplateLineInput>? Lines = null, int? DefaultRoundDecimals = null);
+    IReadOnlyList<CalcTemplateLineInput>? Lines = null, int? DefaultRoundDecimals = null, IReadOnlyDictionary<string, decimal>? Values = null,
+    IReadOnlyList<CalcVariableInput>? Variables = null);
 
 public sealed record CalcTestResult(bool Ok, string? Error, string? ErrorLine, IReadOnlyList<CalcLineResult> Lines, decimal? Total,
     IReadOnlyList<string> Problems);
@@ -81,6 +89,8 @@ public interface ICalcTemplateRepository
     Task<long> InsertAsync(long tenantId, CalcTemplateInput head, int versionNo, long? previousId, long userId);
     Task<bool> UpdateAsync(long id, CalcTemplateInput head, byte[] rowVersion, long userId);
     Task ReplaceLinesAsync(long templateId, IReadOnlyList<CalcTemplateLineInput> lines);
+    Task<IReadOnlyList<CalcVariableDto>> VariablesAsync(long templateId);
+    Task ReplaceVariablesAsync(long templateId, IReadOnlyList<CalcVariableInput> variables);
     Task<bool> SetStatusAsync(long id, string status, byte[] rowVersion, long userId);
     Task<bool> SoftDeleteAsync(long id, byte[] rowVersion, long userId);
     Task<bool> LegalExistsAsync(long tenantId, long legalId);
@@ -123,14 +133,16 @@ public sealed class CalcTemplateService(ICalcTemplateRepository repo, ICurrentUs
     public async Task<CalcTemplateDto> CreateAsync(CalcTemplateInput input)
     {
         await authz.EnsurePermissionAsync(Permissions.Estimate.TemplateManage);
-        var (head, lines) = await CleanAsync(input, null);
+        var (head, lines, variables) = await CleanAsync(input, null);
         if (await repo.CodeTakenAsync(me.TenantId, head.TemplateCode, null))
             throw ValidationException.For("templateCode", "Mã mẫu đã tồn tại – tạo phiên bản mới của mẫu đó thay vì mẫu trùng mã.");
         var id = await db.InTransactionAsync(async () =>
         {
             var newId = await repo.InsertAsync(me.TenantId, head, 1, null, me.UserId);
             await repo.ReplaceLinesAsync(newId, lines);
-            await audit.WriteAsync("CREATE", "est.CalcTemplate", newId, null, new { head.TemplateCode, head.TemplateName, lines = lines.Count, input.FromSkeleton });
+            await repo.ReplaceVariablesAsync(newId, variables);
+            await audit.WriteAsync("CREATE", "est.CalcTemplate", newId, null,
+                new { head.TemplateCode, head.TemplateName, lines = lines.Count, input.FromSkeleton, variables = variables.Select(v => v.VariableCode) });
             return newId;
         });
         return await DtoAsync(id);
@@ -142,14 +154,17 @@ public sealed class CalcTemplateService(ICalcTemplateRepository repo, ICurrentUs
         var before = await RowAsync(id);
         EnsureEditable(before);
         var rv = PartnerService.ParseRowVersion(input.RowVersion);
-        var (head, lines) = await CleanAsync(input with { TemplateCode = before.TemplateCode, FromSkeleton = false }, id);
+        var (head, lines, variables) = await CleanAsync(input with { TemplateCode = before.TemplateCode, FromSkeleton = false }, id);
         var oldLines = await repo.LinesAsync(id);
+        var oldVariables = await repo.VariablesAsync(id);
         await db.InTransactionAsync(async () =>
         {
             if (!await repo.UpdateAsync(id, head, rv, me.UserId))
                 throw new ConflictException("Mẫu đã được người khác cập nhật. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
             await repo.ReplaceLinesAsync(id, lines);
-            await audit.WriteAsync("UPDATE", "est.CalcTemplate", id, new { before.TemplateName, lines = oldLines }, new { head.TemplateName, lines });
+            await repo.ReplaceVariablesAsync(id, variables);
+            await audit.WriteAsync("UPDATE", "est.CalcTemplate", id, new { before.TemplateName, lines = oldLines, variables = oldVariables },
+                new { head.TemplateName, lines, variables });
         });
         return await DtoAsync(id);
     }
@@ -161,7 +176,7 @@ public sealed class CalcTemplateService(ICalcTemplateRepository repo, ICurrentUs
         var t = await RowAsync(id);
         EnsureEditable(t);
         var lines = await repo.LinesAsync(id);
-        var problems = EstimateCalculator.Validate(Defs(lines), t.DefaultRoundDecimals);
+        var problems = EstimateCalculator.Validate(Defs(lines), t.DefaultRoundDecimals, VarDefs(await repo.VariablesAsync(id)));
         if (problems.Count > 0) throw new BusinessRuleException(problems[0].Code, problems[0].Message);
         await ChangeStatusAsync(t, "ACTIVE", input);
         return await DtoAsync(id);
@@ -186,6 +201,7 @@ public sealed class CalcTemplateService(ICalcTemplateRepository repo, ICurrentUs
         if (t.Status == "DRAFT") throw new BusinessRuleException("INVALID_STATUS", "Mẫu đang soạn – sửa trực tiếp, không cần phiên bản mới.");
         if (t.HasNewerVersion) throw new BusinessRuleException("TEMPLATE_HAS_NEWER", "Mẫu đã có phiên bản mới hơn – tạo từ phiên bản mới nhất.");
         var lines = await repo.LinesAsync(id);
+        var variables = await repo.VariablesAsync(id);
         var newId = await db.InTransactionAsync(async () =>
         {
             var version = await repo.MaxVersionAsync(me.TenantId, t.TemplateCode) + 1;
@@ -193,6 +209,8 @@ public sealed class CalcTemplateService(ICalcTemplateRepository repo, ICurrentUs
                 t.DefaultRoundDecimals, t.Description), version, t.Id, me.UserId);
             await repo.ReplaceLinesAsync(created, lines.Select(l => new CalcTemplateLineInput(l.LineCode, l.LineName, l.Formula, l.RatePct, l.RoundDecimals,
                 l.IsVisible, l.Note)).ToList());
+            await repo.ReplaceVariablesAsync(created, variables.Select(v => new CalcVariableInput(v.VariableCode, v.VariableName, v.ValueKind, v.IsRequired,
+                v.Note)).ToList());
             await audit.WriteAsync("NEW_VERSION", "est.CalcTemplate", created, new { from = t.Id, t.VersionNo }, new { version });
             return created;
         });
@@ -219,27 +237,33 @@ public sealed class CalcTemplateService(ICalcTemplateRepository repo, ICurrentUs
     {
         await authz.EnsurePermissionAsync(Permissions.Estimate.BoqView);
         IReadOnlyList<CalcLineDef> defs;
+        IReadOnlyList<CalcVariableDef> vars;
         int? round;
         var rounding = MidpointRounding.AwayFromZero;
         if (input.Lines is { } lines)
         {
             defs = lines.Select(l => new CalcLineDef((l.LineCode ?? "").Trim().ToUpperInvariant(), (l.LineName ?? "").Trim(), (l.Formula ?? "").Trim(),
                 l.RatePct, l.RoundDecimals, l.IsVisible)).ToList();
+            vars = (input.Variables ?? []).Select(v => new CalcVariableDef((v.VariableCode ?? "").Trim().ToUpperInvariant(), (v.VariableName ?? "").Trim(),
+                (v.ValueKind ?? "").Trim().ToUpperInvariant(), v.IsRequired)).ToList();
             round = input.DefaultRoundDecimals;
         }
         else if (id is { } templateId)
         {
             var t = await RowAsync(templateId);
             defs = Defs(await repo.LinesAsync(templateId));
+            vars = VarDefs(await repo.VariablesAsync(templateId));
             round = t.DefaultRoundDecimals;
             if (t.IsCompat) rounding = MidpointRounding.ToEven;
         }
         else throw ValidationException.For("lines", "Chọn mẫu hoặc nhập các khoản để thử.");
-        var problems = EstimateCalculator.Validate(defs, round).Select(p => p.Message).ToList();
+        var problems = EstimateCalculator.Validate(defs, round, vars).Select(p => p.Message).ToList();
         if (problems.Count > 0) return new CalcTestResult(false, problems[0], null, [], null, problems);
         try
         {
-            var result = EstimateCalculator.Summarize(defs, EstimateCalculator.Inputs(input.T, input.VL, input.NC, input.M), input.Rates, round, rounding);
+            var inputs = new Dictionary<string, decimal>(EstimateCalculator.Inputs(input.T, input.VL, input.NC, input.M), StringComparer.OrdinalIgnoreCase);
+            foreach (var (k, v) in EstimateCalculator.VariableValues(vars, input.Values)) inputs[k] = v;
+            var result = EstimateCalculator.Summarize(defs, inputs, input.Rates, round, rounding, vars);
             return new CalcTestResult(true, null, null, result, result[^1].Amount, []);
         }
         catch (CalcException ex) { return new CalcTestResult(false, ex.Message, ex.LineCode, [], null, [ex.Message]); }
@@ -250,6 +274,9 @@ public sealed class CalcTemplateService(ICalcTemplateRepository repo, ICurrentUs
     internal static IReadOnlyList<CalcLineDef> Defs(IEnumerable<CalcTemplateLineDto> lines) =>
         lines.OrderBy(l => l.SortOrder).Select(l => new CalcLineDef(l.LineCode, l.LineName, l.Formula, l.RatePct, l.RoundDecimals, l.IsVisible)).ToList();
 
+    internal static IReadOnlyList<CalcVariableDef> VarDefs(IEnumerable<CalcVariableDto> variables) =>
+        variables.OrderBy(v => v.SortOrder).Select(v => new CalcVariableDef(v.VariableCode, v.VariableName, v.ValueKind, v.IsRequired)).ToList();
+
     private async Task<CalcTemplateRow> RowAsync(long id) =>
         await repo.GetAsync(me.TenantId, id) ?? throw new NotFoundException("Mẫu tổng hợp kinh phí", id);
 
@@ -258,7 +285,7 @@ public sealed class CalcTemplateService(ICalcTemplateRepository repo, ICurrentUs
         var t = await RowAsync(id);
         return new CalcTemplateDto(t.Id, t.TemplateCode, t.TemplateName, t.VersionNo, t.PreviousVersionId, t.FileType, t.LegalDocumentId, t.LegalDocNo,
             t.DefaultRoundDecimals, t.Description, t.Status, t.IsCompat, t.UsedBy, t.Status == "DRAFT" && !t.IsCompat, t.HasNewerVersion, t.RowVersion,
-            t.CreatedAt, await repo.LinesAsync(id));
+            t.CreatedAt, await repo.LinesAsync(id), await repo.VariablesAsync(id));
     }
 
     private static void EnsureEditable(CalcTemplateRow t)
@@ -279,7 +306,8 @@ public sealed class CalcTemplateService(ICalcTemplateRepository repo, ICurrentUs
         });
     }
 
-    private async Task<(CalcTemplateInput Head, List<CalcTemplateLineInput> Lines)> CleanAsync(CalcTemplateInput i, long? id)
+    private async Task<(CalcTemplateInput Head, List<CalcTemplateLineInput> Lines, List<CalcVariableInput> Variables)> CleanAsync(CalcTemplateInput i,
+        long? id)
     {
         var code = AdminService.Required(i.TemplateCode, "templateCode", 50).ToUpperInvariant();
         if (code == CompatCode) throw ValidationException.For("templateCode", "Mã này dành cho mẫu tương thích của hệ thống.");
@@ -312,15 +340,33 @@ public sealed class CalcTemplateService(ICalcTemplateRepository repo, ICurrentUs
             catch (ValidationException ex) { throw EstimateService.RowError(n + 1, ex); }
             if (l.RatePct is { } r && r != Math.Round(r, 4)) throw ValidationException.For($"rows[{n}].ratePct", $"Dòng {n + 1}: tỷ lệ tối đa 4 chữ số thập phân.");
         }
+        var rawVars = i.Variables ?? [];
+        var variables = new List<CalcVariableInput>(rawVars.Count);
+        for (var n = 0; n < rawVars.Count; n++)
+        {
+            var v = rawVars[n];
+            try
+            {
+                variables.Add(new CalcVariableInput(AdminService.Required(v.VariableCode, "variableCode", 20).ToUpperInvariant(),
+                    AdminService.Required(v.VariableName, "variableName", 300), AdminService.Required(v.ValueKind, "valueKind", 10).ToUpperInvariant(),
+                    v.IsRequired, AdminService.Optional(v.Note, "note", 500)));
+            }
+            catch (ValidationException ex) { throw ValidationException.For($"variables[{n}]", $"Biến {n + 1}: {ex.Message}"); }
+        }
+        var varDefs = variables.Select(v => new CalcVariableDef(v.VariableCode, v.VariableName, v.ValueKind, v.IsRequired)).ToList();
         var problems = EstimateCalculator.Validate(lines.Select(l => new CalcLineDef(l.LineCode, l.LineName, l.Formula, l.RatePct, l.RoundDecimals, l.IsVisible))
-            .ToList(), head.DefaultRoundDecimals);
+            .ToList(), head.DefaultRoundDecimals, varDefs);
         if (problems.Count > 0)
         {
             var p = problems[0];
+            var vIndex = p.Code.StartsWith("VARIABLE", StringComparison.Ordinal) && p.LineCode is not null
+                ? variables.FindIndex(v => v.VariableCode == p.LineCode) : -1;
+            if (vIndex >= 0 || p.Code.StartsWith("VARIABLE", StringComparison.Ordinal))
+                throw ValidationException.For(vIndex < 0 ? "variables" : $"variables[{vIndex}]", p.Message);
             var index = p.LineCode is null ? -1 : lines.FindIndex(l => l.LineCode == p.LineCode);
             throw ValidationException.For(index < 0 ? "lines" : $"rows[{index}].formula", p.Message);
         }
-        return (head, lines);
+        return (head, lines, variables);
     }
 
     // ------------------------------------------------------------------ shared with estimates

@@ -10,7 +10,7 @@ namespace Conbase.Application.Estimates;
 
 public sealed record AnalysisComponentDto(long Id, long ResourceId, string ComponentType, string ResourceCode, string ResourceName, string UomText,
     decimal? NormConsumption, decimal Consumption, decimal UnitPrice, decimal Amount, string PriceMode, long? PriceSetId, string? PriceSetCode,
-    string? ManualReason, string? AdjustReason, int SortOrder);
+    string? ManualReason, string? AdjustReason, int SortOrder, decimal? WastagePct = null);
 
 /// <summary>The unit price analysis of a BOQ line. <c>NormCode</c> / <c>NormSetCode</c> are null when the norm the analysis came from no longer exists.</summary>
 public sealed record AnalysisDto(long BoqId, long BoqItemId, string ItemNo, string ItemType, string Description, string? UomCode, decimal Quantity,
@@ -21,9 +21,10 @@ public sealed record AnalysisDto(long BoqId, long BoqItemId, string ItemNo, stri
 /// <summary>
 /// A component as saved. <c>PriceMode</c> PRICESET: the price is read on the server from the price books applied to the BOQ (first book in priority order
 /// that has the resource); MANUAL: <c>UnitPrice</c> is typed and needs a reason. A consumption that differs from the norm's needs <c>AdjustReason</c>.
+/// <c>WastagePct</c> (D4-01, materials only): null = the norm's wastage rate (read on the server), a value other than the norm's needs a reason too.
 /// </summary>
 public sealed record AnalysisComponentInput(long ResourceId, string ComponentType, decimal Consumption, string PriceMode, decimal? UnitPrice = null,
-    decimal? NormConsumption = null, string? ManualReason = null, string? AdjustReason = null);
+    decimal? NormConsumption = null, string? ManualReason = null, string? AdjustReason = null, decimal? WastagePct = null);
 
 /// <summary>Replaces the analysis of a line. No component: the line goes back to a hand-typed price (it keeps its current unit price).</summary>
 public sealed record AnalysisSaveInput(int BaseRevision, long? NormId, decimal CoefMaterial, decimal CoefLabor, decimal CoefEquipment,
@@ -33,7 +34,8 @@ public sealed record AnalysisSaveResult(AnalysisDto Analysis, BoqSheetRow Row, i
 
 /// <summary>A component proposed from a norm or a resource, with the price found in the BOQ's price books (<c>PriceMissing</c> when none has it).</summary>
 public sealed record AnalysisDraftComponent(long ResourceId, string ComponentType, string ResourceCode, string ResourceName, string UomText,
-    decimal? NormConsumption, decimal Consumption, string PriceMode, decimal? UnitPrice, long? PriceSetId, string? PriceSetCode, bool PriceMissing);
+    decimal? NormConsumption, decimal Consumption, string PriceMode, decimal? UnitPrice, long? PriceSetId, string? PriceSetCode, bool PriceMissing,
+    decimal? WastagePct = null);
 
 /// <summary>The analysis a norm gives (not saved): the screen shows it, the estimator adjusts it and saves.
 /// <c>UomFactor</c>: consumption per line unit = consumption per norm unit × factor (0,01 for a norm per 100m3 on a line in m3); the components are
@@ -73,10 +75,10 @@ public sealed record ResolvedPrice(long ResourceId, long PriceSetId, string SetC
 
 public sealed record AnalysisComponentWrite(long ResourceId, string ComponentType, string ResourceCode, string ResourceName, string UomText,
     decimal? NormConsumption, decimal Consumption, decimal UnitPrice, string PriceMode, long? PriceSetId, string? PriceSetCode, string? ManualReason,
-    string? AdjustReason, int SortOrder);
+    string? AdjustReason, int SortOrder, decimal? WastagePct = null);
 
 public sealed record AnalysedComponentRow(long Id, long BoqItemId, long ResourceId, string ComponentType, decimal Consumption, decimal UnitPrice,
-    string PriceMode, long? PriceSetId);
+    string PriceMode, long? PriceSetId, decimal? WastagePct);
 
 public sealed record ComponentPriceWrite(long Id, decimal UnitPrice, long PriceSetId, string PriceSetCode);
 
@@ -136,9 +138,10 @@ public sealed class UnitPriceAnalysisService(EstimateService estimates, IAnalysi
             prices.TryGetValue(c.ResourceId, out var p);
             var consumption = NormUnit.Convert(c.Consumption, factor);
             return new AnalysisDraftComponent(c.ResourceId, c.ComponentType, c.ResourceCode, c.ResourceName, c.UomText, consumption, consumption,
-                p is null ? "MANUAL" : "PRICESET", p?.UnitPrice, p?.PriceSetId, p?.SetCode, p is null);
+                p is null ? "MANUAL" : "PRICESET", p?.UnitPrice, p?.PriceSetId, p?.SetCode, p is null, c.WastagePct);
         }).ToList();
-        var cost = EstimateCalculator.UnitCost(comps.Select(c => new ComponentCost(c.ComponentType, c.Consumption, c.UnitPrice ?? 0)));
+        var cost = EstimateCalculator.UnitCost(comps.Select(c =>
+            new ComponentCost(c.ComponentType, EstimateCalculator.Gross(c.Consumption, c.WastagePct), c.UnitPrice ?? 0)));
         var uomDiffers = item.UomCode is not null && !string.Equals(BoqReading.Fold(item.UomCode), BoqReading.Fold(norm.UomText), StringComparison.Ordinal);
         return new AnalysisDraft(norm.Id, norm.NormCode, norm.SetCode, norm.WorkName, norm.UomText, item.UomCode, uomDiffers, comps, cost,
             comps.Count(c => c.PriceMissing), factor);
@@ -176,7 +179,7 @@ public sealed class UnitPriceAnalysisService(EstimateService estimates, IAnalysi
         if (raw.Count > MaxComponents) throw ValidationException.For("components", $"Tối đa {MaxComponents} hao phí cho một công tác.");
         // The norm consumptions are read here, never taken from the client (B3); a new norm must be readable and of a published book (B8); its unit must
         // be convertible to the line's (B5).
-        Dictionary<long, (string Type, decimal Consumption)>? normComps = null;
+        Dictionary<long, (string Type, decimal Consumption, decimal? Wastage)>? normComps = null;
         if (input.NormId is { } normId)
         {
             NormDto? norm;
@@ -191,11 +194,11 @@ public sealed class UnitPriceAnalysisService(EstimateService estimates, IAnalysi
             {
                 var factor = UomFactor(norm, item);
                 normComps = norm.Components.GroupBy(c => c.ResourceId)
-                    .ToDictionary(g => g.Key, g => (g.First().ComponentType, NormUnit.Convert(g.First().Consumption, factor)));
+                    .ToDictionary(g => g.Key, g => (g.First().ComponentType, NormUnit.Convert(g.First().Consumption, factor), g.First().WastagePct));
             }
             else
                 normComps = (await repo.ComponentsAsync(item.Id)).Where(c => c.NormConsumption is not null)
-                    .ToDictionary(c => c.ResourceId, c => (c.ComponentType, c.NormConsumption!.Value));
+                    .ToDictionary(c => c.ResourceId, c => (c.ComponentType, c.NormConsumption!.Value, c.WastagePct));
         }
 
         var writes = new List<AnalysisComponentWrite>(raw.Count);
@@ -214,7 +217,7 @@ public sealed class UnitPriceAnalysisService(EstimateService estimates, IAnalysi
                 if (!LibraryService.ComponentTypes.Contains(c.ComponentType)) throw Err("componentType", "loại hao phí phải là vật liệu, nhân công hoặc máy.");
                 if (!TypeFits(r.ResourceType, c.ComponentType))
                     throw Err("componentType", $"{r.ResourceName} là tài nguyên loại {ResourceTypeLabel(r.ResourceType)} – không khai là {ResourceTypeLabel(c.ComponentType)}.");
-                (string Type, decimal Consumption)? fromNorm = normComps is not null && normComps.TryGetValue(c.ResourceId, out var nc0) ? nc0 : null;
+                (string Type, decimal Consumption, decimal? Wastage)? fromNorm = normComps is not null && normComps.TryGetValue(c.ResourceId, out var nc0) ? nc0 : null;
                 if (fromNorm is { } fn && fn.Type != c.ComponentType)
                     throw Err("componentType", $"{r.ResourceName}: định mức xếp hao phí này là {ResourceTypeLabel(fn.Type)}.");
                 if (!PriceModes.Contains(c.PriceMode)) throw Err("priceMode", "nguồn giá không hợp lệ.");
@@ -227,6 +230,16 @@ public sealed class UnitPriceAnalysisService(EstimateService estimates, IAnalysi
                 decimal? normConsumption = fromNorm?.Consumption;
                 if (normConsumption is { } normC && normC != c.Consumption && adjust is null)
                     throw Err("adjustReason", $"{r.ResourceName}: hao phí khác định mức ({LibraryImportReader.FormatNumber(normC)}) – ghi lý do điều chỉnh.");
+                // D4-01: material wastage – the norm's rate (read here) unless another is given, which then needs a reason like a changed consumption
+                var normWastage = fromNorm?.Wastage is { } nw && nw != 0 ? nw : (decimal?)null;
+                decimal? wastage = c.WastagePct is { } givenW ? (givenW == 0 ? null : givenW) : normWastage;
+                if (wastage is { } wv)
+                {
+                    if (c.ComponentType != "MATERIAL") throw Err("wastagePct", "tỷ lệ hao hụt chỉ áp dụng cho hao phí vật liệu.");
+                    if (wv < 0 || wv > 100 || wv != Math.Round(wv, 4)) throw Err("wastagePct", "tỷ lệ hao hụt từ 0 đến 100%, tối đa 4 chữ số thập phân.");
+                }
+                if (fromNorm is not null && wastage != normWastage && adjust is null)
+                    throw Err("adjustReason", $"{r.ResourceName}: tỷ lệ hao hụt khác định mức ({LibraryImportReader.FormatNumber(normWastage ?? 0)}%) – ghi lý do điều chỉnh.");
                 decimal price;
                 long? setId = null;
                 string? setCode = null, manual = null;
@@ -245,7 +258,7 @@ public sealed class UnitPriceAnalysisService(EstimateService estimates, IAnalysi
                     price = typed;
                 }
                 writes.Add(new AnalysisComponentWrite(r.Id, c.ComponentType, r.ResourceCode, r.ResourceName, r.UomText, normConsumption, c.Consumption,
-                    price, c.PriceMode, setId, setCode, manual, adjust, (i + 1) * 10));
+                    price, c.PriceMode, setId, setCode, manual, adjust, (i + 1) * 10, wastage));
             }
         }
         UnitCost? cost = null;
@@ -254,7 +267,7 @@ public sealed class UnitPriceAnalysisService(EstimateService estimates, IAnalysi
         {
             try
             {
-                cost = EstimateCalculator.UnitCost(writes.Select(w => new ComponentCost(w.ComponentType, w.Consumption, w.UnitPrice)),
+                cost = EstimateCalculator.UnitCost(writes.Select(w => new ComponentCost(w.ComponentType, EstimateCalculator.Gross(w.Consumption, w.WastagePct), w.UnitPrice)),
                     input.CoefMaterial, input.CoefLabor, input.CoefEquipment);
             }
             catch (CalcException ex) { throw ValidationException.For("components", ex.Message); }
@@ -281,6 +294,7 @@ public sealed class UnitPriceAnalysisService(EstimateService estimates, IAnalysi
                 {
                     itemId = item.Id, priceSource = cost is null ? "MANUAL" : "ANALYSIS", unitPrice, input.NormId, components = writes.Count,
                     manual = writes.Count(w => w.PriceMode == "MANUAL"), adjusted = writes.Count(w => w.AdjustReason is not null),
+                    wastage = writes.Where(w => w.WastagePct is not null).Select(w => new { w.ResourceCode, w.WastagePct }),
                     coef = new { input.CoefMaterial, input.CoefLabor, input.CoefEquipment },
                 });
         });
@@ -302,7 +316,7 @@ public sealed class UnitPriceAnalysisService(EstimateService estimates, IAnalysi
         if (item.UomCode is null) throw new BusinessRuleException("UOM_REQUIRED", "Dòng chưa có đơn vị tính – không lưu thành định mức được.");
         var workName = AdminService.Optional(input.WorkName, "workName", 1000) ?? item.Description;
         var norm = await library.CreateNormAsync(input.NormSetId, new NormInput(input.NormCode, workName, item.UomCode, input.Chapter,
-            Components: comps.Select(c => new NormComponentInput(c.ResourceId, c.ComponentType, c.Consumption, c.AdjustReason)).ToList()));
+            Components: comps.Select(c => new NormComponentInput(c.ResourceId, c.ComponentType, c.Consumption, c.AdjustReason, c.WastagePct)).ToList()));
         await audit.WriteAsync("SAVE_AS_NORM", "est.Boq", head.Id, null, new { itemId = item.Id, item.ItemNo, normId = norm.Id, norm.NormCode, input.NormSetId });
         return norm;
     }
@@ -430,7 +444,7 @@ public sealed class UnitPriceAnalysisService(EstimateService estimates, IAnalysi
                     }
                     else missing++;
                 }
-                costs.Add(new ComponentCost(c.ComponentType, c.Consumption, price));
+                costs.Add(new ComponentCost(c.ComponentType, EstimateCalculator.Gross(c.Consumption, c.WastagePct), price));
             }
             var cost = EstimateCalculator.UnitCost(costs, item.CoefMaterial, item.CoefLabor, item.CoefEquipment);
             var newAmount = Math.Round(item.Quantity * cost.UnitPrice, 4, MidpointRounding.AwayFromZero);

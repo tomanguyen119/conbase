@@ -95,6 +95,27 @@ public sealed class CalcTemplateRepository(IDbSession db) : RepositoryBase(db), 
         });
     }
 
+    public async Task<IReadOnlyList<CalcVariableDto>> VariablesAsync(long templateId) =>
+        (await QueryAsync<CalcVariableDto>("""
+            SELECT Id, SortOrder, VariableCode, VariableName, ValueKind, IsRequired, Note
+            FROM est.CalcTemplateVariable WHERE TemplateId = @templateId ORDER BY SortOrder, Id
+            """, new { templateId })).ToList();
+
+    public async Task ReplaceVariablesAsync(long templateId, IReadOnlyList<CalcVariableInput> variables)
+    {
+        await ExecAsync("DELETE FROM est.CalcTemplateVariable WHERE TemplateId = @templateId", new { templateId });
+        if (variables.Count == 0) return;
+        await ExecAsync($"""
+            INSERT est.CalcTemplateVariable (TemplateId, SortOrder, VariableCode, VariableName, ValueKind, IsRequired, Note)
+            SELECT @templateId, v.SortOrder, v.VariableCode, v.VariableName, v.ValueKind, v.IsRequired, v.Note
+            FROM {SqlCompat.OpenJson("@payload", "SortOrder int '$.SortOrder', VariableCode nvarchar(20) '$.VariableCode', VariableName nvarchar(300) '$.VariableName', ValueKind nvarchar(10) '$.ValueKind', IsRequired bit '$.IsRequired', Note nvarchar(500) '$.Note'")} v
+            """, new
+        {
+            templateId,
+            payload = SqlCompat.ToJson(variables.Select((v, i) => new { SortOrder = (i + 1) * 10, v.VariableCode, v.VariableName, v.ValueKind, v.IsRequired, v.Note })),
+        });
+    }
+
     public async Task<bool> SetStatusAsync(long id, string status, byte[] rowVersion, long userId) =>
         await ExecAsync("""
             UPDATE est.CalcTemplate SET Status = @status, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
