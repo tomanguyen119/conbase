@@ -258,9 +258,18 @@ const instOf = x => (typeof x === 'object' && x !== null ? x.reviewInstanceId ??
  * calculation – simulated figures, not legal rates), found by code or created and activated once.
  */
 const SIM_CALC_TEMPLATE = 'SIM-THKP-01';
-async function calcTemplateId(client) {
-  const found = (await client.get(`/api/est-calc-templates?search=${SIM_CALC_TEMPLATE}&pageSize=50`)).items
+// projects run concurrently in one process: share one lookup/creation, so only the first creates the template
+let calcTemplatePromise = null;
+function calcTemplateId(client) {
+  calcTemplatePromise ??= calcTemplateIdOnce(client).catch(e => { calcTemplatePromise = null; throw e; });
+  return calcTemplatePromise;
+}
+async function findCalcTemplate(client) {
+  return (await client.get(`/api/est-calc-templates?search=${SIM_CALC_TEMPLATE}&pageSize=50`)).items
     .filter(x => x.templateCode === SIM_CALC_TEMPLATE && x.status === 'ACTIVE').sort((a, b) => b.versionNo - a.versionNo)[0];
+}
+async function calcTemplateIdOnce(client) {
+  const found = await findCalcTemplate(client);
   if (found) return found.id;
   const t = await client.post('/api/est-calc-templates', { templateCode: SIM_CALC_TEMPLATE, templateName: 'Tổng hợp kinh phí (mô phỏng)', lines: [
     { lineCode: 'TT', lineName: 'Chi phí trực tiếp', formula: 'T' },
