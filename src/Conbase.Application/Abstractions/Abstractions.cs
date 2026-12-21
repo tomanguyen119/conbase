@@ -85,6 +85,12 @@ public interface INumberingService
     Task<string> NextAsync(string sequenceCode, string prefix, CancellationToken ct = default);
 
     /// <summary>
+    /// A B-04: like <see cref="NextAsync(string, string, CancellationToken)"/>, but numbered in the year of the document date (a voucher dated
+    /// 30/12/2026 entered on 02/01/2027 gets "…-2026-…" from the 2026 counter). Must run inside a transaction.
+    /// </summary>
+    Task<string> NextAsync(string sequenceCode, string prefix, DateOnly documentDate, CancellationToken ct = default);
+
+    /// <summary>
     /// Moves this year's counter of the current company up to at least <paramref name="value"/> (never down), so the next number is above it.
     /// For codes unique across the tenant while counters are per company. Must run inside a transaction.
     /// </summary>

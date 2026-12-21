@@ -32,7 +32,9 @@ public static class RoleTemplates
 {
     public static readonly (string Code, string Name, string Description, Func<string, bool> Includes)[] All =
     [
-        ("DIRECTOR", "Ban lãnh đạo", "Xem toàn bộ, phê duyệt cấp cao", p => p.EndsWith(".view") || p.EndsWith(".approve") || p.StartsWith("rpt.") || p == "ai.assistant.use" || p == "wf.instance.view" || p == Permissions.Ai.ActionConfirm
+        // H-05: the audit log (core.audit.view) is NOT granted by the template any more – it is given on purpose to auditors (tenant administrators
+        // assign it); tenants created before keep their DIRECTOR grant, now limited to the data scope of the assignment
+        ("DIRECTOR", "Ban lãnh đạo", "Xem toàn bộ, phê duyệt cấp cao", p => p.EndsWith(".view") && p != Permissions.Core.AuditView || p.EndsWith(".approve") || p.StartsWith("rpt.") || p == "ai.assistant.use" || p == "wf.instance.view" || p == Permissions.Ai.ActionConfirm
             || p is Permissions.Rfq.Open or Permissions.Material.VerifyCode or Permissions.Acceptance.ClaimCertify or Permissions.Tender.CriteriaManage
                 or Permissions.Estimate.LegalVerify),
         // 18/12/2026 (mô phỏng toàn luồng): GĐ dự án tạo dự án (kích hoạt vẫn qua PROJECT_ACTIVATION), lập gói thầu phụ và hợp đồng (duyệt qua CONTRACT / VARIATION)

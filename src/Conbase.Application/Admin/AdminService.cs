@@ -445,7 +445,9 @@ public sealed partial class AdminService(
     public async Task<PagedResult<AuditLogDto>> ListAuditAsync(AuditQuery q)
     {
         await authz.EnsurePermissionAsync(Permissions.Core.AuditView);
-        return await repo.ListAuditAsync(me.TenantId, q);
+        // H-05: the log follows the data scope of the permission (company / branch / project), never the whole tenant by default
+        var scope = await authz.GetProjectScopeAsync(Permissions.Core.AuditView);
+        return await repo.ListAuditAsync(me.TenantId, q, scope, me.UserId);
     }
 
     // ------------------------------------------------------------ fiscal periods (đóng kỳ)

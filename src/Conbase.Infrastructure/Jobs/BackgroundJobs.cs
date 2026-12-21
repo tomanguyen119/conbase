@@ -54,14 +54,30 @@ public sealed class OutboxDispatcher(DatabaseOptions db, SmtpOptions smtp, JobOp
         }
     }
 
+    public sealed record OutboxEmail(long Id, string Recipient, string? Subject, string Body, int Attempts);
+
+    /// <summary>
+    /// A B-06: claims a batch of due e-mails in one statement – rows locked by another dispatcher are skipped (UPDLOCK + READPAST), and each
+    /// claimed row is leased for 5 minutes (NextAttemptAt) so no other instance picks it up while it is being sent. Sending then sets SENT, or
+    /// the retry time. A dispatcher that dies mid-batch leaves its rows PENDING: they are retried once the lease expires.
+    /// <paramref name="tenantId"/> narrows the claim to one tenant (tests); SQL Server 2014 compatible.
+    /// </summary>
+    public static async Task<IReadOnlyList<OutboxEmail>> ClaimEmailBatchAsync(SqlConnection conn, int size, long? tenantId = null, SqlTransaction? tx = null) =>
+        (await conn.QueryAsync<OutboxEmail>("""
+            WITH due AS (
+                SELECT TOP (@size) Id, Recipient, Subject, Body, Attempts, NextAttemptAt FROM core.OutboxMessage WITH (UPDLOCK, READPAST, ROWLOCK)
+                WHERE Status = N'PENDING' AND Channel = N'EMAIL' AND (NextAttemptAt IS NULL OR NextAttemptAt <= sysutcdatetime())
+                  AND (@tenantId IS NULL OR TenantId = @tenantId)
+                ORDER BY Id)
+            UPDATE due SET NextAttemptAt = DATEADD(MINUTE, 5, sysutcdatetime())
+            OUTPUT inserted.Id, inserted.Recipient, inserted.Subject, inserted.Body, inserted.Attempts;
+            """, new { size, tenantId }, tx)).OrderBy(m => m.Id).ToList();
+
     private async Task DispatchBatchAsync(CancellationToken ct)
     {
         await using var conn = new SqlConnection(db.ConnectionString);
         await conn.OpenAsync(ct);
-        var batch = await conn.QueryAsync<(long Id, string Recipient, string? Subject, string Body, int Attempts)>("""
-            SELECT TOP 50 Id, Recipient, Subject, Body, Attempts FROM core.OutboxMessage
-            WHERE Status = N'PENDING' AND Channel = N'EMAIL' AND (NextAttemptAt IS NULL OR NextAttemptAt <= sysutcdatetime()) ORDER BY Id
-            """);
+        var batch = await ClaimEmailBatchAsync(conn, 50); // A B-06: claimed, so a second instance never sends the same message
         using var client = new SmtpClient(smtp.Host, smtp.Port) { EnableSsl = smtp.EnableSsl };
         if (!string.IsNullOrEmpty(smtp.UserName)) client.Credentials = new NetworkCredential(smtp.UserName, smtp.Password);
         foreach (var m in batch)
