@@ -15,6 +15,8 @@ export interface AcceptanceDetail {
   overSiteReason?: string | null; overSiteQuantity?: boolean;
   /** V112 (W2-05): project quality rule and open quality problems on the acceptance's WBS (draft / waiting for approval only). */
   qualityRule?: AcceptanceQualityRule | null; qualityWarnings?: AcceptanceQualityIssue[];
+  /** D6-05 (V127): company setting quality.itpEnforcement and the ITP steps not passed on the acceptance's WBS (draft / waiting for approval only). */
+  itpEnforcement?: import('./quality').ItpEnforcement | null; holdPointWarnings?: import('./quality').HoldPointStatus[];
 }
 export type AcceptanceOverSiteRule = 'BLOCK' | 'SECOND_APPROVER';
 export type AcceptanceQualityRule = 'OFF' | 'WARN' | 'BLOCK';

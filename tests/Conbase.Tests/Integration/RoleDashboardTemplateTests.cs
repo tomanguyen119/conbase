@@ -32,8 +32,9 @@ public class RoleDashboardTemplateTests(ConbaseFactory f)
         var created = await admin.OkAsync(admin.PostAsync<DashboardFromTemplateResult>($"{Url}/from-template",
             new { templateCode = template, dashboardName = name, assignToAudienceRole = true }));
         // every widget kept; a built-in role without the report view right is named (its rights are not changed here)
-        if (roleCanViewReports) Assert.Empty(created.Omitted);
-        else Assert.Contains("rpt.report.view", Assert.Single(created.Omitted));
+        Assert.Empty(created.Omitted);
+        if (roleCanViewReports) Assert.Empty(created.RoleNotes!);
+        else Assert.Contains("rpt.report.view", Assert.Single(created.RoleNotes!));
         Assert.Equal(t.Widgets.Count, created.Dashboard.Definition.Widgets.Count);
         Assert.Equal(role, created.AssignedRoleCode);
         var assigned = Assert.Single(created.Dashboard.Roles);

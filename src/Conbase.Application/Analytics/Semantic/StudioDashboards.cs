@@ -67,8 +67,10 @@ public sealed record StudioDashboardRun(long? DashboardId, string? DashboardName
 public sealed record TemplateWidgetInfo(string Title, string Type, bool Available, string? Reason);
 public sealed record DashboardTemplateDto(string Code, string Name, string Description, string AudienceRoleCode, string Audience,
     IReadOnlyList<TemplateWidgetInfo> Widgets);
-/// <param name="AssignedRoleCode">The audience role the dashboard was assigned to (null when not asked or the tenant has no such role – see Omitted).</param>
-public sealed record DashboardFromTemplateResult(StudioDashboardDetail Dashboard, IReadOnlyList<string> Omitted, string? AssignedRoleCode = null);
+/// <param name="AssignedRoleCode">The audience role the dashboard was assigned to (null when not asked or the tenant has no such role).</param>
+/// <param name="RoleNotes">What the role assignment could not do (no such role; the role cannot open dashboards yet) – widgets left out are in Omitted.</param>
+public sealed record DashboardFromTemplateResult(StudioDashboardDetail Dashboard, IReadOnlyList<string> Omitted, string? AssignedRoleCode = null,
+    IReadOnlyList<string>? RoleNotes = null);
 
 public interface IStudioDashboardRepository
 {
@@ -685,14 +687,14 @@ public sealed partial class StudioDashboardService(IStudioDashboardRepository re
         var found = await roles.RolesByCodeAsync(me.TenantId, [t.AudienceRoleCode]);
         if (!found.TryGetValue(t.AudienceRoleCode, out var roleId))
         {
-            omitted.Add($"Chưa gán vai trò: công ty chưa có vai trò {t.AudienceRoleCode} ({t.Audience}).");
-            return new DashboardFromTemplateResult(detail, omitted);
+            return new DashboardFromTemplateResult(detail, omitted, null, [$"Chưa gán vai trò: chưa có vai trò {t.AudienceRoleCode} ({t.Audience})."]);
         }
         var assigned = await SetRolesAsync(detail.Id, new DashboardRolesInput([roleId]));
         // the role's own rights are not changed here (RBAC is configured by the administrator): say so when the role cannot open dashboards yet
+        var notes = new List<string>();
         if (!await repo.RoleHasAnyPermissionAsync(me.TenantId, roleId, [Permissions.Report.View, Permissions.Report.Manage, Permissions.Report.DashboardManage]))
-            omitted.Add($"Vai trò {t.AudienceRoleCode} chưa có quyền xem báo cáo ({Permissions.Report.View}) – quản trị viên cấp quyền này cho vai trò để người dùng mở được dashboard.");
-        return new DashboardFromTemplateResult(assigned, omitted, t.AudienceRoleCode);
+            notes.Add($"Vai trò {t.AudienceRoleCode} chưa có quyền xem báo cáo ({Permissions.Report.View}) – quản trị viên cấp quyền này cho vai trò để người dùng mở được dashboard.");
+        return new DashboardFromTemplateResult(assigned, omitted, t.AudienceRoleCode, notes);
     }
 }
 

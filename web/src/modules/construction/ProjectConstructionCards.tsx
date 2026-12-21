@@ -13,6 +13,10 @@ import { boqApi } from '../../services/commercialApi';
 import { constructionApi, warehouseApi, wbsApi } from '../../services/operationsApi';
 import { WbsBuilderToolbar, WbsMoveDialog, dropBatch, reorderBatch } from './WbsBuilder';
 import { ncrDefaultWbs, ncrWbsLabel, ncrWbsOptions } from './ncrWbs';
+import { holdPointNotice, inspectionStepOptions, inspectionTypeForStep, ncrPrefill } from './itp';
+import { ProjectItpCard } from './ItpCard';
+import { itpApi } from '../../services/itpApi';
+import type { NcrSuggestion } from '../../types/quality';
 import { HttpError } from '../../services/http';
 import { StockDocTable, WarehouseFormDialog } from '../../pages/inventory/InventoryPages';
 import { today } from '../purchasing/shared';
@@ -108,6 +112,14 @@ function ProgressDialog({ projectId, open, onClose, entry, leaf, leaves }: { pro
   const boqs = useQuery({ queryKey: ['boqs', 'project', projectId], queryFn: () => boqApi.list({ projectId, pageSize: 50 }), enabled: open && canBoq });
   const boq = useQuery({ queryKey: ['boq', Number(f.boqId)], queryFn: () => boqApi.get(Number(f.boqId)), enabled: open && !!f.boqId });
   const current = leaves.find(x => x.id === Number(f.wbsId));
+  // D6-05: ITP hold points of the item at the reported progress (warning, or blocking when the company setting is BLOCK)
+  const checkPct = parseNumber(f.pct);
+  const holdCheck = useQuery({
+    queryKey: ['itp-check', projectId, Number(f.wbsId), checkPct, entry?.id ?? null],
+    queryFn: () => itpApi.checkProgress(projectId, Number(f.wbsId), checkPct!, entry?.id ?? null),
+    enabled: open && !!f.wbsId && checkPct != null && checkPct >= 0 && checkPct <= 100, retry: false,
+  });
+  const notice = holdPointNotice(holdCheck.data);
   const save = async () => {
     const fe: Record<string, string> = {};
     const pct = parseNumber(f.pct);
@@ -128,6 +140,7 @@ function ProgressDialog({ projectId, open, onClose, entry, leaf, leaves }: { pro
       description="Nhập % hoàn thành lũy kế của hạng mục. Báo cáo chỉ được tính vào tiến độ dự án sau khi một người khác xác nhận."
       footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={busy} onClick={save}>Lưu nháp</Button></>}>
       {errs._ && <Alert tone="danger" className="mb-3">{errs._}</Alert>}
+      {notice && <Alert tone={notice.tone} className="mb-3"><p className="font-medium">{notice.title}</p><ul className="mt-1 list-disc pl-5 text-sm">{notice.lines.map(l => <li key={l}>{l}</li>)}</ul></Alert>}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Hạng mục (WBS lá)" required error={errs.wbsItemId} className="sm:col-span-2"><Select value={f.wbsId} disabled={!!entry} onChange={e => setF({ ...f, wbsId: e.target.value, pct: String(leaves.find(x => x.id === Number(e.target.value))?.progressPercent ?? '') })}>
           <option value="">— Chọn —</option>{leaves.map(x => <option key={x.id} value={x.id}>{x.wbsCode} – {x.wbsName} ({fmtPercent(x.progressPercent)})</option>)}</Select></Field>
@@ -416,14 +429,18 @@ export function ProjectDiaryCard({ projectId, editable }: { projectId: number; e
 
 function InspectionDialog({ projectId, open, onClose, leaves }: { projectId: number; open: boolean; onClose: () => void; leaves: WbsItemDto[] }) {
   const qc = useQueryClient();
-  const [f, setF] = useState({ type: 'WORK', wbsId: '', date: '', findings: '' });
+  const [f, setF] = useState({ type: 'WORK', wbsId: '', date: '', findings: '', stepId: '' });
   const [err, setErr] = useState<string>();
   const [busy, setBusy] = useState(false);
-  useLayoutEffect(() => { if (open) { setF({ type: 'WORK', wbsId: '', date: today(), findings: '' }); setErr(undefined); } }, [open]);
+  useLayoutEffect(() => { if (open) { setF({ type: 'WORK', wbsId: '', date: today(), findings: '', stepId: '' }); setErr(undefined); } }, [open]);
+  // D6-05: the ITP steps of the chosen item (active plans) – the inspection records the result of one step
+  const steps = useQuery({ queryKey: ['itp-status', projectId, f.wbsId], queryFn: () => itpApi.status(projectId, Number(f.wbsId)), enabled: open && !!f.wbsId });
+  const stepOptions = inspectionStepOptions(steps.data ?? [], f.wbsId ? Number(f.wbsId) : null);
   const save = async () => {
     setBusy(true); setErr(undefined);
     try {
-      await constructionApi.createInspection(projectId, { inspectionType: f.type, wbsItemId: f.wbsId ? Number(f.wbsId) : null, stockDocumentId: null, inspectionDate: f.date || null, inspectorUserId: null, findings: f.findings.trim() || null });
+      await constructionApi.createInspection(projectId, { inspectionType: f.type, wbsItemId: f.wbsId ? Number(f.wbsId) : null, stockDocumentId: null, inspectionDate: f.date || null, inspectorUserId: null, findings: f.findings.trim() || null, itpItemId: f.stepId ? Number(f.stepId) : null });
+      qc.invalidateQueries({ queryKey: ['itp-status', projectId] });
       qc.invalidateQueries({ queryKey: ['inspections', projectId] }); toast.success('Đã lập phiếu kiểm tra.'); onClose();
     } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
@@ -435,14 +452,17 @@ function InspectionDialog({ projectId, open, onClose, leaves }: { projectId: num
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Loại kiểm tra" required><Select value={f.type} onChange={e => setF({ ...f, type: e.target.value })}>{Object.entries(inspectionType).filter(([k]) => k !== 'MATERIAL_INCOMING').map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
         <Field label="Ngày"><Input type="date" value={f.date} onChange={e => setF({ ...f, date: e.target.value })} /></Field>
-        <Field label="Hạng mục WBS" className="sm:col-span-2"><Select value={f.wbsId} onChange={e => setF({ ...f, wbsId: e.target.value })}><option value="">— Không gắn —</option>{leaves.map(x => <option key={x.id} value={x.id}>{x.wbsCode} – {x.wbsName}</option>)}</Select></Field>
+        <Field label="Hạng mục WBS" className="sm:col-span-2"><Select value={f.wbsId} onChange={e => setF({ ...f, wbsId: e.target.value, stepId: '' })}><option value="">— Không gắn —</option>{leaves.map(x => <option key={x.id} value={x.id}>{x.wbsCode} – {x.wbsName}</option>)}</Select></Field>
+        {stepOptions.length > 0 && <Field label="Bước kiểm ITP" className="sm:col-span-2" hint="Kết quả phiếu này là kết quả của bước kiểm đã chọn (điểm dừng chỉ được coi là đạt khi phiếu có kết quả Đạt / Đạt có điều kiện).">
+          <Select aria-label="Bước kiểm ITP" value={f.stepId} onChange={e => { const o = stepOptions.find(x => String(x.value) === e.target.value); setF({ ...f, stepId: e.target.value, type: inspectionTypeForStep(o?.pointType, f.type) }); }}>
+            <option value="">— Không gắn bước kiểm —</option>{stepOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</Select></Field>}
         <Field label="Nội dung kiểm tra" className="sm:col-span-2"><Textarea value={f.findings} onChange={e => setF({ ...f, findings: e.target.value })} /></Field>
       </div>
     </Modal>
   );
 }
 
-function CompleteInspectionDialog({ insp, onClose }: { insp?: InspectionDto; onClose: () => void }) {
+function CompleteInspectionDialog({ insp, onClose, onNcrSuggested }: { insp?: InspectionDto; onClose: () => void; onNcrSuggested?: (insp: InspectionDto, s: NcrSuggestion) => void }) {
   const qc = useQueryClient();
   const [f, setF] = useState({ result: 'PASS', findings: '' });
   const [err, setErr] = useState<string>();
@@ -451,7 +471,15 @@ function CompleteInspectionDialog({ insp, onClose }: { insp?: InspectionDto; onC
   const save = async () => {
     if (f.result !== 'PASS' && !f.findings.trim()) { setErr('Ghi rõ phát hiện khi kết quả không đạt hoặc đạt có điều kiện.'); return; }
     setBusy(true); setErr(undefined);
-    try { await constructionApi.completeInspection(insp!.id, { result: f.result, findings: f.findings.trim() || null }); qc.invalidateQueries({ queryKey: ['inspections'] }); qc.invalidateQueries({ queryKey: ['stock-doc'] }); toast.success('Đã ghi kết quả.'); onClose(); }
+    try {
+      const done = await constructionApi.completeInspection(insp!.id, { result: f.result, findings: f.findings.trim() || null });
+      qc.invalidateQueries({ queryKey: ['inspections'] }); qc.invalidateQueries({ queryKey: ['stock-doc'] }); qc.invalidateQueries({ queryKey: ['itp-status'] }); toast.success('Đã ghi kết quả.'); onClose();
+      // D6-05: a failed inspection – the server suggests an NCR (never creates it); the user reviews and confirms it in the NCR form
+      if (f.result === 'FAIL' && onNcrSuggested) {
+        const s = await itpApi.ncrSuggestion(done.id).catch(() => null);
+        if (s?.suggested) onNcrSuggested(done, s);
+      }
+    }
     catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   return (
@@ -461,18 +489,23 @@ function CompleteInspectionDialog({ insp, onClose }: { insp?: InspectionDto; onC
       <div className="space-y-4">
         <Field label="Kết quả" required><Select value={f.result} onChange={e => setF({ ...f, result: e.target.value })}>{['PASS', 'CONDITIONAL', 'FAIL'].map(k => <option key={k} value={k}>{inspectionResult[k].label}</option>)}</Select></Field>
         <Field label="Phát hiện"><Textarea rows={4} value={f.findings} onChange={e => setF({ ...f, findings: e.target.value })} /></Field>
-        {f.result === 'FAIL' && <Alert tone="warning">Sau khi ghi kết quả Không đạt, hãy lập phiếu NCR để theo dõi khắc phục.</Alert>}
+        {f.result === 'FAIL' && <Alert tone="warning">Sau khi ghi kết quả Không đạt, hệ thống gợi ý lập phiếu NCR (bạn xem lại và xác nhận) để theo dõi khắc phục.</Alert>}
       </div>
     </Modal>
   );
 }
 
-function NcrDialog({ projectId, open, onClose, inspection, wbs }: { projectId: number; open: boolean; onClose: () => void; inspection?: InspectionDto; wbs: WbsItemDto[] }) {
+function NcrDialog({ projectId, open, onClose, inspection, wbs, suggestion }: { projectId: number; open: boolean; onClose: () => void; inspection?: InspectionDto; wbs: WbsItemDto[]; suggestion?: NcrSuggestion }) {
   const qc = useQueryClient();
   const [f, setF] = useState({ desc: '', severity: 'MINOR', partnerId: null as number | null, partner: null as string | null, due: '', wbsId: '' });
   const [err, setErr] = useState<string>();
   const [busy, setBusy] = useState(false);
-  useLayoutEffect(() => { if (open) { setF({ desc: inspection?.findings ?? '', severity: 'MINOR', partnerId: null, partner: null, due: '', wbsId: ncrDefaultWbs(inspection) }); setErr(undefined); } }, [open, inspection]);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const pre = ncrPrefill(suggestion);
+    setF({ desc: pre?.description ?? inspection?.findings ?? '', severity: pre?.severity ?? 'MINOR', partnerId: null, partner: null, due: '', wbsId: pre?.wbsId || ncrDefaultWbs(inspection) });
+    setErr(undefined);
+  }, [open, inspection, suggestion]);
   const save = async () => {
     if (!f.desc.trim()) { setErr('Mô tả sự không phù hợp.'); return; }
     setBusy(true); setErr(undefined);
@@ -485,6 +518,7 @@ function NcrDialog({ projectId, open, onClose, inspection, wbs }: { projectId: n
     <Modal open={open} onClose={onClose} title={`Lập phiếu không phù hợp (NCR)${inspection ? ` từ ${inspection.inspectionNo}` : ''}`} size="md"
       footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button loading={busy} onClick={save}>Lập NCR</Button></>}>
       {err && <Alert tone="danger" className="mb-3">{err}</Alert>}
+      {suggestion?.suggested && <Alert tone="info" className="mb-3">Gợi ý từ phiếu kiểm tra không đạt{suggestion.stepName ? ` (bước kiểm “${suggestion.stepName}”)` : ''}: kiểm tra lại nội dung rồi bấm Lập NCR – hệ thống không tự lập.</Alert>}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Mô tả" required className="sm:col-span-2"><Textarea rows={4} value={f.desc} onChange={e => setF({ ...f, desc: e.target.value })} /></Field>
         <Field label="Mức độ" required><Select value={f.severity} onChange={e => setF({ ...f, severity: e.target.value })}>{Object.entries(ncrSeverity).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</Select></Field>
@@ -507,10 +541,11 @@ export function ProjectQualityCard({ projectId, editable }: { projectId: number;
   const ncrs = usePaged<NcrDto>(['ncrs', projectId], p => constructionApi.ncrs(projectId, p));
   const [newInsp, setNewInsp] = useState(false);
   const [complete, setComplete] = useState<InspectionDto>();
-  const [ncrFor, setNcrFor] = useState<{ inspection?: InspectionDto } | null>(null);
+  const [ncrFor, setNcrFor] = useState<{ inspection?: InspectionDto; suggestion?: NcrSuggestion } | null>(null);
   const move = async (n: NcrDto, s: string) => { try { await constructionApi.ncrStatus(n.id, s); toast.success('Đã cập nhật NCR.'); qc.invalidateQueries({ queryKey: ['ncrs', projectId] }); qc.invalidateQueries({ queryKey: ['inspections', projectId] }); } catch (e) { toast.error(errMsg(e)); } };
   return (
     <div className="space-y-4">
+      <ProjectItpCard projectId={projectId} editable={editable} wbs={progress.data?.items ?? []} />
       <Card>
         <CardHeader title="Kiểm tra chất lượng" subtitle="Vật liệu đầu vào, công việc, điểm dừng, nghiệm thu hoàn thành."
           actions={canManage && editable && <Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={() => setNewInsp(true)}>Lập phiếu kiểm tra</Button>} />
@@ -546,8 +581,8 @@ export function ProjectQualityCard({ projectId, editable }: { projectId: number;
         <More onClick={ncrs.more} />
       </Card>
       <InspectionDialog projectId={projectId} open={newInsp} onClose={() => setNewInsp(false)} leaves={leaves} />
-      <CompleteInspectionDialog insp={complete} onClose={() => setComplete(undefined)} />
-      <NcrDialog projectId={projectId} open={!!ncrFor} onClose={() => setNcrFor(null)} inspection={ncrFor?.inspection} wbs={progress.data?.items ?? []} />
+      <CompleteInspectionDialog insp={complete} onClose={() => setComplete(undefined)} onNcrSuggested={editable ? (i, s) => setNcrFor({ inspection: i, suggestion: s }) : undefined} />
+      <NcrDialog projectId={projectId} open={!!ncrFor} onClose={() => setNcrFor(null)} inspection={ncrFor?.inspection} suggestion={ncrFor?.suggestion} wbs={progress.data?.items ?? []} />
     </div>
   );
 }
