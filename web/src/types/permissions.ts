@@ -4,7 +4,7 @@ export const P = {
     companyView: 'core.company.view', companyManage: 'core.company.manage', userView: 'core.user.view', userManage: 'core.user.manage',
     roleView: 'core.role.view', roleManage: 'core.role.manage', partnerView: 'core.partner.view', partnerManage: 'core.partner.manage',
     lookupManage: 'core.lookup.manage', auditView: 'core.audit.view', periodManage: 'core.period.manage',
-    periodReopen: 'core.period.reopen', integrationManage: 'core.integration.manage',
+    periodReopen: 'core.period.reopen', integrationManage: 'core.integration.manage', configManage: 'core.config.manage',
   },
   wf: { definitionManage: 'wf.definition.manage', instanceView: 'wf.instance.view', delegationManage: 'wf.delegation.manage' },
   doc: { view: 'doc.document.view', upload: 'doc.document.upload', manage: 'doc.document.manage' },

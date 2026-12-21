@@ -103,6 +103,9 @@ public static class DependencyInjection
         services.AddSingleton<Conbase.Application.Identity.ISessionStateCache, MemorySessionStateCache>();
         services.AddSingleton<Conbase.Application.Identity.ISecurityMailer, SmtpSecurityMailer>();
         services.AddScoped<IAdminRepository, AdminRepository>();
+        // Đợt 5 – business configuration (core.Setting / core.LookupValue / core.NumberSequence / core.Role) + cached module state
+        services.AddScoped<Conbase.Application.BusinessConfig.IBusinessConfigRepository, BusinessConfigRepository>();
+        services.AddScoped<Conbase.Application.BusinessConfig.IModuleStateReader, ModuleStateReader>();
         services.AddScoped<IPartnerRepository, PartnerRepository>();
         services.AddScoped<IWorkflowRepository, WorkflowRepository>();
         services.AddScoped<Conbase.Application.Work.IWorkTaskRepository, WorkTaskRepository>();

@@ -47,6 +47,7 @@ const PeriodsPage = lazy(() => import('./pages/admin/PeriodsPage'));
 const WorkflowConfigPage = lazy(() => import('./pages/admin/WorkflowConfigPage'));
 const WorkflowDesignerPage = lazy(() => import('./pages/admin/WorkflowDesignerPage'));
 const HrOnlinePage = lazy(() => import('./pages/admin/HrOnlinePage'));
+const BusinessConfigPage = lazy(() => import('./pages/admin/BusinessConfigPage'));
 const DelegationsPage = lazy(() => import('./pages/approvals/DelegationsPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 const StudioHomePage = lazy(() => import('./pages/studio/StudioHomePage'));
@@ -502,6 +503,7 @@ const router = createBrowserRouter([
         { path: 'admin/workflows', element: S(<Gate perm={P.wf.definitionManage}><WorkflowConfigPage /></Gate>) },
         { path: 'admin/workflows/:id', element: S(<Gate perm={P.wf.definitionManage}><WorkflowDesignerPage /></Gate>) },
         { path: 'admin/hronline', element: S(<Gate perm={P.core.integrationManage}><HrOnlinePage /></Gate>) },
+        { path: 'admin/business-config', element: S(<Gate perm={P.core.configManage}><BusinessConfigPage /></Gate>) }, // Đợt 5
         { path: 'delegations', element: S(<DelegationsPage />) },
         { path: '*', element: S(<NotFoundPage />) },
       ],

@@ -33,7 +33,8 @@ builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
 builder.Services.AddConbaseInfrastructure(builder.Configuration);
 builder.Services.AddConbaseApplication();
 
-builder.Services.AddControllers()
+builder.Services.AddScoped<ModuleGateFilter>();
+builder.Services.AddControllers(o => o.Filters.AddService<ModuleGateFilter>()) // Đợt 5: switched-off modules answer 403 MODULE_DISABLED
     .AddJsonOptions(o => o.JsonSerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.Never)
     .ConfigureApiBehaviorOptions(o => o.InvalidModelStateResponseFactory = ctx =>
     {

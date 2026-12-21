@@ -119,6 +119,8 @@ export const navGroups: NavGroup[] = [
     { to: '/vendors', label: 'Nhà cung cấp & thầu phụ', icon: ModuleSubcontract, perms: [P.sup.view], keywords: 'ncc thau phu nang luc' },
     { to: '/materials', label: 'Danh mục vật tư', icon: ModuleStock, perms: [P.mat.view], keywords: 'vat lieu' },
     { to: '/cost-codes', label: 'Mã chi phí (CBS)', icon: ModuleCost, perms: [P.est.boqView], keywords: 'cbs ma chi phi khoan muc phan bo truc tiep gian tiep' },
+    // Đợt 5 – the "Hệ thống" group is full (10 items)
+    { to: '/admin/business-config', label: 'Cấu hình doanh nghiệp', icon: BI.Settings2, perms: [P.core.configManage], keywords: 'loai hinh doanh nghiep goi cau hinh bat tat phan he module vai tro mau chu dau tu tong thau tu van' },
   ] },
   // Export Security Pipeline (V091) – the "Hệ thống" group is full (10 items), security screens get their own group
   { key: 'security', label: 'Bảo mật', icon: BI.ShieldCheck, items: [
@@ -169,6 +171,6 @@ export const routeTitles: Record<string, string> = {
   gl: 'Sổ sách kế toán', journal: 'Sổ nhật ký chung', setup: 'Thiết lập kế toán', 'payment-plans': 'Kế hoạch chi', 'payment-orders': 'Lệnh chi', 'bank-accounts': 'Ngân hàng & quỹ tiền mặt', 'cash-vouchers': 'Phiếu thu / chi khác', 'bank-statements': 'Sao kê ngân hàng', 'cash-counts': 'Kiểm kê quỹ', reconciliation: 'Đối chiếu', results: 'Lịch sử kết quả',
   portal: 'Cổng NCC', orders: 'Đơn đặt hàng', files: 'Tài liệu', profile: 'Hồ sơ năng lực', account: 'Tài khoản',
   studio: 'Report Studio', model: 'Mô hình dữ liệu', explore: 'Khám phá số liệu', reports: 'Báo cáo', dashboards: 'Bảng điều khiển động', ai: 'Trợ lý AI', proposals: 'Đề xuất AI', os: 'Điều hành AI', runs: 'Lượt chạy', agents: 'Agent',
-  admin: 'Quản trị', users: 'Người dùng', roles: 'Vai trò & quyền', audit: 'Nhật ký hệ thống', org: 'Cơ cấu tổ chức', periods: 'Kỳ kế toán', workflows: 'Quy trình duyệt', hronline: 'Tích hợp HrOnline',
+  admin: 'Quản trị', users: 'Người dùng', roles: 'Vai trò & quyền', audit: 'Nhật ký hệ thống', org: 'Cơ cấu tổ chức', periods: 'Kỳ kế toán', workflows: 'Quy trình duyệt', hronline: 'Tích hợp HrOnline', 'business-config': 'Cấu hình doanh nghiệp',
   delegations: 'Ủy quyền phê duyệt', me: 'Cá nhân', settings: 'Cài đặt', security: 'Bảo mật', menu: 'Tùy chỉnh menu', 'security-policy': 'Chính sách bảo mật', 'security-monitor': 'Giám sát bảo mật', 'export-log': 'Lịch sử xuất tài liệu', 'export-policies': 'Chính sách xuất tài liệu', watermark: 'Watermark' /* Watermark (V090) */, new: 'Tạo mới', edit: 'Chỉnh sửa', qr: 'Đăng nhập QR', scan: 'Quét mã QR',
 };

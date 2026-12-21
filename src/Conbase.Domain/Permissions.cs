@@ -22,6 +22,8 @@ public static class Permissions
         /// <summary>Reopen a closed fiscal period (separate from closing: reopening unlocks posted financial data).</summary>
         public const string PeriodReopen = "core.period.reopen";
         public const string IntegrationManage = "core.integration.manage";
+        /// <summary>Đợt 5 – Cấu hình doanh nghiệp ("admin.config" trong thiết kế 05): loại hình, gói cấu hình, bật/tắt phân hệ, vai trò mẫu.</summary>
+        public const string ConfigManage = "core.config.manage";
     }
 
     public static class Workflow
