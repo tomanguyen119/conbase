@@ -82,8 +82,8 @@ describe('project tab groups', () => {
   it('has every section once with all rights, no group above 6', () => {
     const all = Object.fromEntries(Object.keys(none).map(k => [k, true])) as ProjectTabRights;
     const keys = projectTabGroups(p, all).flatMap(x => x.items.map(t => t.key));
-    expect(keys).toHaveLength(25);
-    expect(new Set(keys).size).toBe(25);
+    expect(keys).toHaveLength(26);
+    expect(new Set(keys).size).toBe(26);
     expect(keys).toContain('crews');
     expect(keys).toContain('lifecycle');
     expect(keys).toContain('tasks');
