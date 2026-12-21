@@ -38,7 +38,8 @@ public sealed record DashboardRunInput(IReadOnlyDictionary<string, ParamValue>? 
     IReadOnlyDictionary<string, IReadOnlyList<DashboardPick>>? Drill = null);
 public sealed record DashboardPreviewInput(StudioDashboardDefinition Definition, DashboardRunInput? State = null);
 public sealed record DashboardRolesInput(IReadOnlyList<long> RoleIds);
-public sealed record DashboardFromTemplateInput(string TemplateCode, string? DashboardName = null);
+/// <param name="AssignToAudienceRole">D6-05: also assign the new dashboard to the template's audience role (rpt.DashboardRole), when the tenant has it.</param>
+public sealed record DashboardFromTemplateInput(string TemplateCode, string? DashboardName = null, bool AssignToAudienceRole = false);
 
 // ------------------------------------------------------------------ rows / DTOs
 public sealed record StudioDashboardRow(long Id, string DashboardName, string? Description, string DefinitionJson, int CurrentVersion, long OwnerUserId,
@@ -66,7 +67,8 @@ public sealed record StudioDashboardRun(long? DashboardId, string? DashboardName
 public sealed record TemplateWidgetInfo(string Title, string Type, bool Available, string? Reason);
 public sealed record DashboardTemplateDto(string Code, string Name, string Description, string AudienceRoleCode, string Audience,
     IReadOnlyList<TemplateWidgetInfo> Widgets);
-public sealed record DashboardFromTemplateResult(StudioDashboardDetail Dashboard, IReadOnlyList<string> Omitted);
+/// <param name="AssignedRoleCode">The audience role the dashboard was assigned to (null when not asked or the tenant has no such role – see Omitted).</param>
+public sealed record DashboardFromTemplateResult(StudioDashboardDetail Dashboard, IReadOnlyList<string> Omitted, string? AssignedRoleCode = null);
 
 public interface IStudioDashboardRepository
 {
@@ -81,6 +83,8 @@ public interface IStudioDashboardRepository
     Task DeleteStudioDashboardAsync(long id, long userId);
     Task<IReadOnlyList<DashboardRoleDto>> DashboardRolesAsync(long dashboardId);
     Task ReplaceDashboardRolesAsync(long tenantId, long userId, long dashboardId, IReadOnlyList<long> roleIds);
+    /// <summary>D6-05: whether the role holds one of the permissions (to tell that a role dashboard cannot be opened by the role yet).</summary>
+    Task<bool> RoleHasAnyPermissionAsync(long tenantId, long roleId, IReadOnlyList<string> permissionCodes);
 }
 
 // ------------------------------------------------------------------ service
@@ -91,7 +95,7 @@ public interface IStudioDashboardRepository
 /// </summary>
 public sealed partial class StudioDashboardService(IStudioDashboardRepository repo, IReportRepository reports, IStudioReportRepository studioReports,
     SemanticQueryService semantic, SemanticModelService model, IAuthorizationService authz, ICurrentUser me, IAuditService audit, IDbSession db,
-    StudioInsightService insights)
+    StudioInsightService insights, BusinessConfig.IBusinessConfigRepository roles)
 {
     public const int MaxWidgets = 16, MaxFilters = 6, MaxDrillLevels = 3, MaxKeyLength = 200, MaxSelections = 6;
     public static readonly string[] WidgetTypes = ["KPI", "BAR", "LINE", "AREA", "PIE", "DONUT", "TABLE", "INSIGHT"];
@@ -676,7 +680,19 @@ public sealed partial class StudioDashboardService(IStudioDashboardRepository re
         var name = string.IsNullOrWhiteSpace(input.DashboardName) ? t.Name : input.DashboardName.Trim();
         var detail = await CreateAsync(new StudioDashboardInput(name, t.Description, def with { Widgets = keep, Filters = filters }, false,
             $"Tạo từ mẫu “{t.Name}”"));
-        return new DashboardFromTemplateResult(detail, omitted);
+        if (!input.AssignToAudienceRole) return new DashboardFromTemplateResult(detail, omitted);
+        // D6-05: role dashboards – the dashboard is shown to the template's audience role (the same assignment as SetRolesAsync, by its owner)
+        var found = await roles.RolesByCodeAsync(me.TenantId, [t.AudienceRoleCode]);
+        if (!found.TryGetValue(t.AudienceRoleCode, out var roleId))
+        {
+            omitted.Add($"Chưa gán vai trò: công ty chưa có vai trò {t.AudienceRoleCode} ({t.Audience}).");
+            return new DashboardFromTemplateResult(detail, omitted);
+        }
+        var assigned = await SetRolesAsync(detail.Id, new DashboardRolesInput([roleId]));
+        // the role's own rights are not changed here (RBAC is configured by the administrator): say so when the role cannot open dashboards yet
+        if (!await repo.RoleHasAnyPermissionAsync(me.TenantId, roleId, [Permissions.Report.View, Permissions.Report.Manage, Permissions.Report.DashboardManage]))
+            omitted.Add($"Vai trò {t.AudienceRoleCode} chưa có quyền xem báo cáo ({Permissions.Report.View}) – quản trị viên cấp quyền này cho vai trò để người dùng mở được dashboard.");
+        return new DashboardFromTemplateResult(assigned, omitted, t.AudienceRoleCode);
     }
 }
 
@@ -759,6 +775,52 @@ public static class DashboardTemplates
                 new("materials", "TABLE", "Vật tư", ["PO_LINE_QTY", "PO_LINE_AMOUNT"], [D("MATERIAL")], Sort: Desc("PO_LINE_AMOUNT"), Limit: 50, Span: 6),
             ],
             [new ReportParameter("PROJECT", "Dự án", "PROJECT", FilterOps.In), new ReportParameter("PERIOD", "Thời gian", "TIME", FilterOps.Between)])),
+
+        // D6-05 (06_PROJECT_RESOURCES.md §4): role dashboards for QS, materials / warehouse and engineering – only measures of the existing semantic
+        // model (rpt.* / Report Studio), no new table. Purchasing keeps the PROCUREMENT template above. Assigned to the role with AssignToAudienceRole.
+        new("QS", "Dự toán – khối lượng (QS)", "Giá trị hợp đồng, doanh thu ghi nhận, ngân sách – cam kết – thực hiện theo dự án và hạng mục WBS.", "QS",
+            "Dự toán – QS",
+            new StudioDashboardDefinition(
+            [
+                new("kpi", "KPI", "Hợp đồng và ngân sách", ["CONTRACT_REVENUE_VALUE", "REVENUE_RECOGNIZED", "BUDGET_APPROVED", "COST_COMMITTED"], Span: 12),
+                new("projects", "TABLE", "Theo dự án", ["CONTRACT_REVENUE_VALUE", "REVENUE_RECOGNIZED", "BUDGET_APPROVED", "COST_COMMITTED", "COST_ACTUAL"],
+                    [D("PROJECT")], Sort: Desc("CONTRACT_REVENUE_VALUE"), Limit: 50, Span: 12),
+                new("by-wbs", "BAR", "Ngân sách, cam kết, thực hiện theo WBS", ["WBS_BUDGET", "WBS_COMMITTED", "WBS_INCURRED"], [D("WBS")],
+                    Sort: Desc("WBS_BUDGET"), Limit: 30, Span: 8, DrillPath: [D("COST_CODE")]),
+                new("settled", "KPI", "Quyết toán", ["WBS_SETTLED_COST", "WBS_SETTLEMENT_COUNT"], Span: 4),
+                new("uncommitted", "TABLE", "WBS × mã chi phí – còn chưa cam kết / vượt ngân sách",
+                    ["WBS_BUDGET", "WBS_COMMITTED", "WBS_UNCOMMITTED", "WBS_OVER_BUDGET"], [D("WBS"), D("COST_CODE")], Sort: Desc("WBS_OVER_BUDGET"), Limit: 100,
+                    Span: 12),
+            ],
+            [new ReportParameter("PROJECT", "Dự án", "PROJECT", FilterOps.In)])),
+
+        new("MATERIALS", "Vật tư – kho", "Giá trị tồn kho theo nhóm vật tư, dự án và vật tư; số lượng, giá trị và đơn giá mua theo vật tư.", "WAREHOUSE",
+            "Kho – vật tư",
+            new StudioDashboardDefinition(
+            [
+                new("stock", "KPI", "Tồn kho", ["STOCK_VALUE"], Span: 4),
+                new("by-category", "BAR", "Tồn kho theo nhóm vật tư", ["STOCK_VALUE"], [D("MATERIAL_CATEGORY")], Sort: Desc("STOCK_VALUE"), Limit: 20,
+                    Span: 8, DrillPath: [D("MATERIAL")]),
+                new("by-project", "BAR", "Tồn kho theo dự án", ["STOCK_VALUE"], [D("PROJECT")], Sort: Desc("STOCK_VALUE"), Limit: 20, Span: 6),
+                new("purchased", "TABLE", "Mua theo vật tư", ["PO_LINE_QTY", "PO_LINE_AMOUNT", "AVG_PURCHASE_PRICE"], [D("MATERIAL")],
+                    Sort: Desc("PO_LINE_AMOUNT"), Limit: 50, Span: 6),
+                new("materials", "TABLE", "Tồn theo vật tư", ["STOCK_VALUE"], [D("MATERIAL")], Sort: Desc("STOCK_VALUE"), Limit: 100, Span: 12),
+            ],
+            [new ReportParameter("PROJECT", "Dự án", "PROJECT", FilterOps.In)])),
+
+        new("ENGINEERING", "Kỹ thuật – hiện trường", "Tiến độ đã xác nhận, hạng mục quá hạn kế hoạch, vấn đề hiện trường, sự cố và công việc theo dự án.",
+            "SITE_ENGINEER", "Kỹ thuật – kỹ sư công trường",
+            new StudioDashboardDefinition(
+            [
+                new("kpi", "KPI", "Hiện trường", ["PROJECT_AVG_PROGRESS", "WBS_OVERDUE_ITEMS", "FIELD_ISSUE_OPEN", "FIELD_ISSUE_OVERDUE"], Span: 12),
+                new("progress", "BAR", "Tiến độ đã xác nhận theo dự án", ["PROJECT_AVG_PROGRESS"], [D("PROJECT")], Sort: Desc("PROJECT_AVG_PROGRESS"),
+                    Limit: 20, Span: 6),
+                new("issues", "BAR", "Vấn đề hiện trường theo dự án", ["FIELD_ISSUE_OPEN", "FIELD_ISSUE_OVERDUE"], [D("PROJECT")],
+                    Sort: Desc("FIELD_ISSUE_OPEN"), Limit: 20, Span: 6),
+                new("projects", "TABLE", "Theo dự án", ["WBS_OVERDUE_ITEMS", "INCIDENT_COUNT", "TASK_OPEN", "TASK_OVERDUE", "TASK_AVG_PROGRESS"], [D("PROJECT")],
+                    Sort: Desc("WBS_OVERDUE_ITEMS"), Limit: 50, Span: 12),
+            ],
+            [new ReportParameter("PROJECT", "Dự án", "PROJECT", FilterOps.In)])),
 
         // Phase 7 – executive dashboards with analysis widgets (forecasts are labelled as forecasts; recommendations are advice for people)
         new("CEO", "Bảng điều hành CEO", "Kết quả kinh doanh, sức khỏe dự án liên phân hệ kèm khuyến nghị, dự báo chi phí và tháng bất thường.", "DIRECTOR",
