@@ -237,6 +237,8 @@ export interface SupplierRequestDetail {
   invoicedValue: number | null; advancePaid: number | null; paidValue: number | null; status: string; workflowInstanceId: number | null; payableId: number | null;
   payableNo: string | null; approvedAt: string | null; cancelReason: string | null; rowVersion: string; createdAt: string; createdBy: number | null;
   createdByName: string | null; items: SupplierRequestItemDto[];
+  /** W2-03: warnings of a settlement not decided yet. */
+  warnings?: string[];
 }
 export interface OpenInvoicePayable {
   payableId: number; payableNo: string; invoiceNo: string | null; dueDate: string; amount: number; paidAmount: number; scheduledAmount: number; unscheduled: number;
@@ -248,6 +250,8 @@ export interface PoPaymentPosition {
   advanceRequested: number; advancePaid: number; advanceUnpaid: number; advanceRecovered: number; advanceRecoveryPending: number; invoicePaid: number;
   invoiceOpen: number; settled: boolean; openDiscrepancies: number; liveRequests: number; advanceOutstanding: number; settledSubtotal: number;
   openPayables: OpenInvoicePayable[]; settlementBlockers: string[];
+  /** W2-03: goods delivered straight to site (invoices matched beyond the receipts) and what the settlement posts that needs attention. */
+  directSubtotal?: number; settlementWarnings?: string[];
 }
 export interface SupplierRequestInput {
   requestType: string; poId: number; requestDate?: string | null; dueDate?: string | null; description?: string | null; amount?: number | null;

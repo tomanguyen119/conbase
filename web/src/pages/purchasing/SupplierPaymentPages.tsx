@@ -32,7 +32,7 @@ export function PoPositionCard({ pos, title = 'Tình hình thanh toán đơn hà
       <CardBody>
         <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Info label="Giá trị đơn (gồm VAT)"><span className="tabular-nums">{fmtMoney(pos.orderedTotal)}</span></Info>
-          <Info label="Đã nhận (chưa VAT)"><span className="tabular-nums">{fmtMoney(pos.receivedSubtotal)}</span></Info>
+          <Info label="Đã nhận (chưa VAT)"><span className="tabular-nums">{fmtMoney(pos.receivedSubtotal)}</span>{!!pos.directSubtotal && <span className="block text-xs text-ink-muted">giao thẳng công trình {fmtMoney(pos.directSubtotal)}</span>}</Info>
           <Info label="Giảm giá theo biên bản"><span className="tabular-nums">{fmtMoney(pos.discountValue)}</span></Info>
           <Info label="Đã xuất hóa đơn (chưa VAT)"><span className="tabular-nums">{fmtMoney(pos.invoicedSubtotal)}</span></Info>
           <Info label="Tạm ứng đã đề nghị"><span className="tabular-nums">{fmtMoney(pos.advanceRequested)}</span></Info>
@@ -43,6 +43,11 @@ export function PoPositionCard({ pos, title = 'Tình hình thanh toán đơn hà
       </CardBody>
     </Card>
   );
+}
+
+/** W2-03: what approving the settlement posts that needs attention (does not stop it). */
+function SettlementWarnings({ items }: { items: string[] }) {
+  return <Alert tone="warning"><p className="font-medium">Lưu ý khi quyết toán:</p><ul className="mt-1 list-disc pl-5">{items.map(w => <li key={w}>{w}</li>)}</ul></Alert>;
 }
 
 // ------------------------------------------------------------------ list
@@ -208,6 +213,7 @@ export function SupplierPaymentFormPage() {
             ) : (
               <Alert tone="info">Quyết toán chi phần hóa đơn còn lại chưa lên kế hoạch chi, sau khi thu hồi toàn bộ tạm ứng còn lại ({fmtMoney(p.advanceOutstanding)}). Khi được duyệt, đơn hàng chuyển sang Đã đóng – không nhập kho và không xuất hóa đơn thêm.</Alert>
             ))}
+          {type === 'SETTLEMENT' && !!p.settlementWarnings?.length && <SettlementWarnings items={p.settlementWarnings} />}
           <PoPositionCard pos={p} />
         </div>
       )}
@@ -259,12 +265,13 @@ export function SupplierPaymentDetailPage() {
         <Card className="mb-4"><CardHeader title="Số liệu quyết toán" subtitle="Chốt tại thời điểm trình duyệt." /><CardBody>
           <dl className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
             <Info label="Giá trị đơn"><span className="tabular-nums">{fmtMoney(r.orderedValue)}</span></Info>
-            <Info label="Đã nhận"><span className="tabular-nums">{fmtMoney(r.receivedValue)}</span></Info>
+            <Info label="Đã nhận / giao thẳng"><span className="tabular-nums">{fmtMoney(r.receivedValue)}</span></Info>
             <Info label="Giảm giá"><span className="tabular-nums">{fmtMoney(r.discountValue)}</span></Info>
             <Info label="Đã xuất hóa đơn"><span className="tabular-nums">{fmtMoney(r.invoicedValue)}</span></Info>
             <Info label="Tạm ứng đã chi"><span className="tabular-nums">{fmtMoney(r.advancePaid)}</span></Info>
             <Info label="Đã thanh toán"><span className="tabular-nums">{fmtMoney(r.paidValue)}</span></Info>
           </dl>
+          {!!r.warnings?.length && <div className="mt-4"><SettlementWarnings items={r.warnings} /></div>}
         </CardBody></Card>)}
       {r.items.length > 0 && (
         <Card className="mb-4"><div className="relative overflow-x-auto"><table className="w-full text-left text-sm">
@@ -313,6 +320,7 @@ export function PoPaymentsTab({ poId }: { poId: number }) {
         </div>)}
       {!p.settled && p.settlementBlockers.length > 0 && (
         <Alert tone="info"><p className="font-medium">Điều kiện quyết toán chưa đủ:</p><ul className="mt-1 list-disc pl-5">{p.settlementBlockers.map(b => <li key={b}>{b}</li>)}</ul></Alert>)}
+      {!p.settled && !!p.settlementWarnings?.length && <SettlementWarnings items={p.settlementWarnings} />}
       <PoPositionCard pos={p} />
       <p className="text-sm"><Link to={`/po-matching/${poId}`} className="font-medium text-primary hover:underline">Xem đối chiếu từng phiếu nhập và hóa đơn của đơn này</Link></p>
       <Card>
