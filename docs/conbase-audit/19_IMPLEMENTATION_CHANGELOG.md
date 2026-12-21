@@ -65,3 +65,38 @@ Chưa chạy: E2E Playwright toàn bộ, mô phỏng 10 dự án với mã Đợ
    `PO_SETTLEMENT` (đối soát PO sẽ lệch đúng bằng phần điều chỉnh) và mất liên kết hóa đơn ↔ phiếu nhập. Xem comment đầu từng file.
 
 Rủi ro còn lại: `18_RISK_REGISTER.md`.
+
+## Đợt 2 – Liên thông chuỗi giá trị (M-04, M-08, M-09, M-20 + khoảng trống B, E)
+
+Migration: V109–V113 (mỗi bản có rollback trong `database/rollback/`). Quyết định nghiệp vụ: D2-1…D2-5 (BAD-007…BAD-011 trong `docs/conbase-architecture-governance/06-decisions/decision-log.md`), chủ sản phẩm xác nhận 21/12/2026.
+
+### Thay đổi theo nhóm
+| Nhóm | Phạm vi | Nội dung chính | Migration |
+|---|---|---|---|
+| W2-01 | Chi phí thiết bị | Bảo dưỡng hoàn thành ghi chi phí vào dự án được điều động (D2-2); chặn RENTAL trùng đơn giá ngày, FUEL trùng chắc chắn (D2-5); WBS / mã chi phí tùy chọn; job chốt đơn giá ngày đến cuối tháng trước | V109 |
+| W2-02 | Chi phí nhân công | Cổng WBS đã quyết toán, dự án đóng / hủy (D2-3); lô nhân công có dòng WBS / CBS; đối chiếu công – tiền | – |
+| W2-03 | Sổ chi phí mua hàng | Dòng quyết toán đơn hàng kế thừa phân bổ WBS / CBS của đơn; hàng giao thẳng vào chi phí thực hiện khi quyết toán | V110 |
+| W2-04 | Kho | Đề nghị cấp vật tư từ kho (mở rộng phiếu yêu cầu vật tư): giữ chỗ tồn, xuất theo dòng đề nghị, cảnh báo định mức; khóa kho theo thứ tự Id khi điều chuyển (BUG-05) | V111 |
+| W2-05 | Chất lượng → nghiệm thu | Chính sách OFF / WARN / BLOCK theo dự án (D2-1); gợi ý KL từ hiện trường; đối chiếu tiến độ – nghiệm thu | V112 |
+| W2-06 | Q1–Q3 phần còn lại | Danh sách chứng từ mở khi đóng dự án; nút cách ly / trả NCC; cờ phiên bản dự toán trên ngân sách; script rà soát dữ liệu cũ | – |
+| W2-07 | Tài chính / dự toán | Lãi vay → vai trò INTEREST_EXPENSE (D2-4); ngoại tệ theo số lẻ của tiền tệ; bắt buộc mẫu tổng hợp kinh phí; ngân sách từ dự toán đã bị thay thế bị chặn | – |
+| W2-08 | Tiến độ / hiện trường | Đồng bộ một chiều WBS → công việc lá; thiết bị trong nhật ký công trường | V113 |
+
+### Thay đổi khi gộp (người tổng hợp)
+- Đánh lại số migration liền nhau V109–V113 (các nhóm nhận dải số riêng), sửa tham chiếu trong rollback, chú thích và changelog.
+- Chặn chi phí thiết bị nhập tay vào dự án CLOSED / CANCELLED (`PROJECT_NOT_OPEN`) – rủi ro W2-02 mục 1, BAD-017; test mới trong `EquipmentCostChainTests`.
+- V113: thêm chỉ mục cho khóa ngoại `ops.SiteDiaryEquipment.AssignmentId` (phát hiện bởi `SchemaGuardTests`); số bảng 382 → 383.
+- `BudgetSourceEstimateTests` (W2-06) dùng mẫu tổng hợp kinh phí (yêu cầu mới của W2-07).
+- Đính chính D1-06: rollback V105 xóa dòng SchemaVersion 105 (tài liệu ghi nhầm 112).
+
+### Kết quả kiểm thử
+| Kiểm tra | Kết quả |
+|---|---|
+| Backend, chế độ thường (trước 2 sửa khi gộp) | 1316/1318 PASS – 2 lỗi do gộp: `SchemaGuardTests` (số bảng, chỉ mục FK), `BudgetSourceEstimateTests` (thiếu mẫu tổng hợp) |
+| Backend, chế độ SQL 2014 legacy (trước 2 sửa) | 1316/1318 PASS – cùng 2 lỗi |
+| Hai lớp test lỗi sau khi sửa | PASS ở cả hai chế độ (8/8 thường; 10/10 legacy kèm `SiteScheduleSyncTests`) |
+| Web tsc / vitest | sạch / 708/708 PASS |
+| Mô phỏng 10 dự án | chưa chạy lại (xem `docs/conbase-architecture-governance/08-validation/cross-module-validation.md` V-11) |
+
+### Triển khai
+Như Đợt 1: `deploy.ps1` có sao lưu trước; migration V109–V113 chạy tự động. Rollback theo thứ tự ngược V113 → V109 bằng tài khoản migration. Dữ liệu cũ: lãi vay đã ghi 811, lô nhân công / chi phí thiết bị chưa phân bổ WBS giữ nguyên (xử lý thủ công theo changelog W2-01, W2-02, W2-07).

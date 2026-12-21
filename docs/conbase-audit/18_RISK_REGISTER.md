@@ -119,3 +119,10 @@ Nguồn: `changelog/D1-10.md`
 - **PO_SETTLEMENT chưa phân bổ WBS**: dòng điều chỉnh chỉ ở cấp dự án/CBS; hàm `fn_ProjectCostAllocated` chưa tính nó vào ô WBS. Báo cáo theo WBS có thể lệch so với tổng dự án đúng bằng phần điều chỉnh.
 - **V106 sửa dữ liệu dự toán đã có** (đánh lại VersionNo, chuyển APPROVED cũ thành SUPERSEDED). Trước khi chạy trên CSDL thật phải chạy `database/checks/V106__estimate_versions.preview.sql` và cho người phụ trách dự toán xác nhận danh sách.
 - **Số migration đã đánh lại** (V102–V108) khi gộp. Các CSDL đã từng chạy bản nhánh của agent (chỉ CSDL test tạm) không dùng lại được; CSDL thật chưa chạy bản nào trong số này.
+
+## Đợt 2 – rủi ro còn lại
+
+Chi tiết theo nhóm ở `changelog/W2-01…W2-08.md` (mục "Rủi ro còn lại"). Các rủi ro cần quyết định nghiệp vụ đã chuyển thành quyết định ở `docs/conbase-architecture-governance/06-decisions/`:
+- Đã duyệt 21/12/2026, chờ triển khai (Đợt 2b): đóng dự án khi máy còn điều động (BAD-018), NCR gắn WBS (BAD-019), điều động có WBS (BAD-020), hàng giao thẳng ghi chi phí khi xác nhận nhận hàng (BAD-021), chênh lệch giá của hàng còn tồn (BAD-022), thông báo giữ chỗ thiếu (BAD-023), cơ sở định giá đối chiếu nghiệm thu (BAD-025).
+- Lỗi không cần quyết định, đưa vào Đợt 2b: đối chiếu 3 chiều bỏ sót hàng giao thẳng (AQ-04-01).
+- Đang chờ chủ sản phẩm chốt: BAD-P10…P35 (rà soát nguồn dữ liệu và quy trình), trong đó mức High: kiểm ngân sách chỉ xét cam kết (P10), trùng chi phí HĐ cung cấp / thuê máy (P11), bút toán nghiệm thu / HĐ thiếu mã chi phí và WBS (P12), PO trực tiếp không cần đề nghị (P23), phiếu kho không người thứ hai (P24), khóa quyết toán WBS không chặn phiếu chi / khấu hao (P26), tạm ứng HĐ không duyệt (P27), NCR đóng không khắc phục (P29), phạm vi chi nhánh khi trình duyệt (P33).

@@ -41,3 +41,6 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ops_SiteDiaryEquipment_EquipmentId' AND object_id = OBJECT_ID(N'ops.SiteDiaryEquipment'))
     CREATE NONCLUSTERED INDEX IX_ops_SiteDiaryEquipment_EquipmentId ON ops.SiteDiaryEquipment (EquipmentId);
 GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ops_SiteDiaryEquipment_AssignmentId' AND object_id = OBJECT_ID(N'ops.SiteDiaryEquipment'))
+    CREATE NONCLUSTERED INDEX IX_ops_SiteDiaryEquipment_AssignmentId ON ops.SiteDiaryEquipment (AssignmentId) WHERE AssignmentId IS NOT NULL;
+GO
