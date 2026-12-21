@@ -38,7 +38,7 @@ function Item({ item, variant, onNavigate, pinned }: { item: NavItem; variant: V
       <button type="button" onClick={() => toggleFavorite(item.to)} aria-pressed={pinned} aria-describedby={nameId}
         aria-label={pinned ? 'Bỏ ghim khỏi Truy cập nhanh' : 'Ghim vào Truy cập nhanh'} title={pinned ? 'Bỏ ghim' : 'Ghim lên đầu menu'}
         className={cx('absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md transition-opacity focus-visible:opacity-100',
-          pinned ? st.starOn : st.star, variant === 'dark' && !pinned && 'opacity-0 group-hover/item:opacity-100')}>
+          pinned ? st.starOn : st.star, variant === 'dark' && !pinned && '[@media(hover:hover)]:opacity-0 group-hover/item:opacity-100 focus-visible:opacity-100')}>
         <Star className="h-4 w-4" fill={pinned ? 'currentColor' : 'none'} aria-hidden />
       </button>
     </li>

@@ -1,9 +1,10 @@
 import { useEffect } from 'react';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { Modal } from '../design-system';
 import { useAuth } from '../stores/authStore';
 import { useUi } from '../stores/uiStore';
 import { NavMenu } from './NavMenu';
+import { ConbaseLogo } from '../components/brand/ConbaseLogo';
 
 /**
  * Phone menu (opened from the "Menu" button at the top left, as a drawer from the left edge): only the functions – the same
@@ -20,9 +21,10 @@ export function MobileMenu() {
   useEffect(() => { setOpen(false); }, [pathname, setOpen]);
   if (!me) return null;
   return (
-    <Modal open={open} onClose={close} size="sm" placement="left" initialFocus="dialog" title="Menu">
+    <Modal open={open} onClose={close} size="sm" placement="left" initialFocus="dialog" tone="dark"
+      title={<><Link to="/" onClick={close} aria-label="Về trang chủ" className="inline-flex rounded-lg"><span aria-hidden><ConbaseLogo tone="inverse" /></span></Link><span className="sr-only">Menu</span></>}>
       <nav aria-label="Menu chức năng">
-        <NavMenu variant="light" onNavigate={close} />
+        <NavMenu variant="dark" onNavigate={close} />
       </nav>
     </Modal>
   );

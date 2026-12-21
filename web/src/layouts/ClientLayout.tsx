@@ -25,7 +25,7 @@ export function ClientLayout() {
       <header className="sticky top-0 z-20 border-b border-white/10 bg-navy text-white">
         <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <ConbaseLogo tone="inverse" />
+            <NavLink to="/client" end aria-label="Về trang chủ" title="Về trang chủ" className="rounded-lg"><ConbaseLogo tone="inverse" /></NavLink>
             <span className="hidden whitespace-nowrap rounded bg-white/10 px-2 py-0.5 text-xs md:inline">Cổng chủ đầu tư</span>
           </div>
           <nav aria-label="Điều hướng cổng chủ đầu tư" className="ml-2 flex gap-1">

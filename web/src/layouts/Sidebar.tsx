@@ -52,7 +52,9 @@ export function Sidebar() {
   return (
     <aside aria-label="Điều hướng chính"
       className={cx('fixed inset-y-0 left-0 z-30 hidden flex-col bg-navy text-slate-300 transition-[width] duration-200 lg:flex', collapsed ? 'w-sidebar-collapsed' : 'w-sidebar')}>
-      <div className={cx('flex h-16 shrink-0 items-center border-b border-white/10', collapsed ? 'justify-center' : 'px-5')}><Logo compact={collapsed} /></div>
+      <div className={cx('flex h-16 shrink-0 items-center border-b border-white/10', collapsed ? 'justify-center' : 'px-5')}>
+        <NavLink to="/" aria-label="Về trang chủ" title="Về trang chủ" className="rounded-lg"><Logo compact={collapsed} /></NavLink>
+      </div>
       <nav aria-label="Menu chức năng" className="scroll-dark flex-1 overflow-y-auto py-3">
         {collapsed ? <Rail /> : <div className="px-3"><NavMenu variant="dark" /></div>}
       </nav>

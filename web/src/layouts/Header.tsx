@@ -117,7 +117,7 @@ function Notifications() {
         {count > 0 && <span className="absolute right-0 top-0.5 min-w-[18px] rounded-full bg-danger px-1 text-center text-[10px] font-semibold leading-[18px] text-white">{count > 99 ? '99+' : count}</span>}
       </IconButton>
       {open && (
-        <div role="dialog" aria-label="Thông báo" className="absolute right-0 top-12 z-40 w-[min(92vw,380px)] rounded-lg border border-line bg-surface shadow-pop">
+        <div role="dialog" aria-label="Thông báo" className="fixed inset-x-2 top-[3.75rem] z-40 rounded-lg border border-line bg-surface shadow-pop sm:absolute sm:inset-x-auto sm:right-0 sm:top-12 sm:w-[380px]">
           <div className="flex items-center justify-between border-b border-line px-4 py-3">
             <p className="font-semibold">Thông báo</p>
             {count > 0 && <button onClick={markAll} className="text-sm font-medium text-primary hover:underline">Đánh dấu đã đọc</button>}

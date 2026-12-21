@@ -28,7 +28,7 @@ export function PortalLayout() {
       <header className="sticky top-0 z-20 border-b border-white/10 bg-navy text-white">
         <div className="mx-auto flex h-16 max-w-6xl items-center gap-4 px-4 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <ConbaseLogo tone="inverse" /><span className="hidden whitespace-nowrap rounded bg-white/10 px-2 py-0.5 text-xs lg:inline">Cổng nhà cung cấp</span>
+            <NavLink to="/portal" end aria-label="Về trang chủ" title="Về trang chủ" className="rounded-lg"><ConbaseLogo tone="inverse" /></NavLink><span className="hidden whitespace-nowrap rounded bg-white/10 px-2 py-0.5 text-xs lg:inline">Cổng nhà cung cấp</span>
           </div>
           <nav aria-label="Điều hướng cổng NCC" className="ml-4 hidden gap-1 lg:flex">
             {items.map(i => <NavLink key={i.to} to={i.to} end={i.end} className={({ isActive }) => cx('flex h-10 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm font-medium', isActive ? 'bg-white/15 shadow-[inset_0_-3px_0_#FF8A00]' : 'text-slate-300 hover:bg-white/10 hover:text-white')}><i.icon className="h-4 w-4" aria-hidden />{i.label}</NavLink>)}
