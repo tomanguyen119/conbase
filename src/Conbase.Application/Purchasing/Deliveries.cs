@@ -11,7 +11,10 @@ public static class DeliveryStatus
 {
     public const string Scheduled = "SCHEDULED";
     public const string InTransit = "IN_TRANSIT";
-    /// <summary>Received: set when the goods receipt made for the delivery is posted.</summary>
+    /// <summary>
+    /// Received: set when the goods receipt made for the delivery is posted – or, V119 (BAD-021), when the site confirms a delivery straight to site
+    /// (<c>DirectToSite</c>, no goods receipt).
+    /// </summary>
     public const string Delivered = "DELIVERED";
     /// <summary>Rescheduled to a date later than the one first promised.</summary>
     public const string Delayed = "DELAYED";
@@ -33,13 +36,14 @@ public sealed record PortalDeliveryDto(long Id, string DeliveryNo, DateOnly? Exp
     public IReadOnlyList<PortalDeliveryLine> Lines { get; init; } = [];
 }
 
+/// <summary><c>DirectQuantity</c> (V119): quantity the site confirmed as delivered straight to site on this delivery (no goods receipt).</summary>
 public sealed record DeliveryLineDto(long Id, long PoLineId, int PoLineNo, long MaterialId, string MaterialCode, string MaterialName, string UomCode,
-    decimal OrderedQuantity, decimal ReceivedQuantity, decimal PlannedQuantity, string? Note);
+    decimal OrderedQuantity, decimal ReceivedQuantity, decimal PlannedQuantity, string? Note, decimal? DirectQuantity = null);
 
 public sealed record DeliveryDto(long Id, long PoId, string PoNo, string DeliveryNo, DateOnly? ExpectedDate, DateOnly? OriginalDate, DateOnly? ActualDate,
     string? Carrier, string? VehicleNo, string? Note, string Status, string? DelayReason, string? CancelReason, DateTime? DispatchedAt, string? DispatchedByName,
     long? StockDocumentId, string? StockDocNo, long? DraftReceiptId, string? DraftReceiptNo, bool IsOverdue, string RowVersion, DateTime CreatedAt,
-    string? CreatedByName)
+    string? CreatedByName, bool DirectToSite = false, DateTime? ConfirmedAt = null, string? ConfirmedByName = null)
 {
     public IReadOnlyList<DeliveryLineDto> Lines { get; init; } = [];
 }
@@ -49,11 +53,26 @@ public sealed record DeliveryInput(DateOnly? ExpectedDate, string? Carrier, stri
     string? RowVersion = null);
 public sealed record DeliveryRescheduleInput(DateOnly? ExpectedDate, string? Reason, string? RowVersion);
 public sealed record DeliveryDispatchInput(string? Carrier, string? VehicleNo, string? RowVersion);
+/// <summary>
+/// V119 (BAD-021): the site confirms goods delivered straight to site (no goods receipt). <c>DeliveryId</c>: an open delivery of the order being
+/// confirmed (lines default to its planned quantities); without it a delivery is recorded for the confirmation. <c>Date</c>: date received on site
+/// (default today).
+/// </summary>
+public sealed record DirectDeliveryInput(long? DeliveryId, DateOnly? Date, string? Note, IReadOnlyList<DirectDeliveryLineInput>? Lines);
+public sealed record DirectDeliveryLineInput(long PoLineId, decimal Quantity);
 
 public sealed record DeliveryHeadRow(long Id, long PoId, string DeliveryNo, DateOnly? ExpectedDate, DateOnly? OriginalDate, string Status, long? StockDocumentId,
     long? CreatedBy);
-/// <summary>An order line with what is still free to plan: ordered − net received − planned on other open deliveries.</summary>
-public sealed record DeliveryPoLine(long PoLineId, int LineNo, string MaterialCode, decimal Quantity, decimal NetReceived, decimal PlannedElsewhere);
+/// <summary>
+/// An order line with what is still free to plan: ordered − net received − confirmed drop-ship (V119) − planned on other open deliveries.
+/// <c>UnitPrice</c> / <c>CostCodeId</c>: for the cost of a confirmed drop-ship.
+/// </summary>
+public sealed record DeliveryPoLine(long PoLineId, int LineNo, string MaterialCode, decimal Quantity, decimal NetReceived, decimal PlannedElsewhere,
+    decimal DirectQuantity, decimal UnitPrice, long? CostCodeId)
+{
+    /// <summary>Not yet delivered (received net of returns or confirmed straight to site).</summary>
+    public decimal Open => Quantity - NetReceived - DirectQuantity;
+}
 public sealed record CleanDeliveryLine(long PoLineId, decimal PlannedQuantity, string? Note);
 
 public interface IDeliveryRepository
@@ -61,7 +80,11 @@ public interface IDeliveryRepository
     Task<IReadOnlyList<DeliveryDto>> ListByPoAsync(long tenantId, long poId, DateOnly today);
     Task<DeliveryDto?> GetAsync(long tenantId, long id, DateOnly today);
     Task<DeliveryHeadRow?> HeadAsync(long tenantId, long companyId, long id, bool forUpdate = false);
-    Task<IReadOnlyList<DeliveryPoLine>> PoLinesAsync(long poId, long? excludeDeliveryId);
+    Task<IReadOnlyList<DeliveryPoLine>> PoLinesAsync(long poId, long? excludeDeliveryId, bool forUpdate = false);
+    /// <summary>V119: records the site's confirmation of a delivery straight to site (DELIVERED, DirectToSite, confirmed quantities per line).</summary>
+    Task<bool> ConfirmDirectAsync(long tenantId, long deliveryId, DateOnly date, string? note, IReadOnlyList<DirectDeliveryLineInput> lines, long userId);
+    /// <summary>V119: RECEIVED when every line is delivered (received net of returns + confirmed drop-ship), else PARTIALLY_RECEIVED.</summary>
+    Task RefreshPoStatusAsync(long poId, long userId);
     Task<string> NextNoAsync(long poId);
     Task<long> InsertAsync(long tenantId, long poId, string no, DeliveryInput i, long userId);
     Task<bool> UpdateAsync(long id, DeliveryInput i, byte[] rowVersion, long userId);
@@ -87,7 +110,7 @@ public interface IDeliveryRepository
 /// the shipment with the actual date (on-time rate of the supplier = actual ≤ first promised date).
 /// </summary>
 public sealed class DeliveryService(IDeliveryRepository repo, IPurchaseOrderRepository pos, ICurrentUser me, IAuthorizationService authz, IDbSession db,
-    IAuditService audit, INotificationService notifications, IClock clock)
+    IAuditService audit, INotificationService notifications, IClock clock, LedgerPoster ledger)
 {
     private const string Entity = "pur.Delivery";
     private static readonly string[] DeliverablePo = [PoStatus.Approved, PoStatus.Sent, PoStatus.PartiallyReceived];
@@ -211,6 +234,84 @@ public sealed class DeliveryService(IDeliveryRepository repo, IPurchaseOrderRepo
         return (await repo.GetAsync(me.TenantId, id, clock.Today))!;
     }
 
+    /// <summary>
+    /// V119 (BAD-021): goods delivered straight to site (used on arrival, never in a warehouse) are confirmed by the site – the people who post goods
+    /// receipts for the project (<c>inv.stock.post</c>). The confirmation reuses the order's delivery schedule (an open delivery, or one recorded for
+    /// it): DELIVERED, DirectToSite, confirmed quantity per line. Project cost is INCURRED now, at the order price (source PO_DELIVERY, per order line;
+    /// the commitment stays until the settlement, which posts only the invoice difference). The quantity counts as delivered: the warehouse refuses
+    /// a receipt for it and the order's status moves on.
+    /// </summary>
+    public async Task<DeliveryDto> ConfirmDirectAsync(long poId, DirectDeliveryInput input)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Inventory.StockPost);
+        var po = await pos.GetHeadAsync(me.TenantId, me.CompanyId, poId) ?? throw new NotFoundException("Đơn mua hàng", poId);
+        await authz.EnsureProjectAccessAsync(po.ProjectId, Permissions.Inventory.StockPost);
+        var date = input.Date ?? clock.Today;
+        if (date > clock.Today) throw ValidationException.For("date", "Ngày nhận hàng không được sau hôm nay.");
+        var note = AdminService.Optional(input.Note, "note", 1000);
+        var id = await db.InTransactionAsync(async () =>
+        {
+            var locked = await LockPoAsync(po.Id);
+            DeliveryHeadRow? head = null;
+            IReadOnlyList<DirectDeliveryLineInput> wanted = input.Lines ?? [];
+            if (input.DeliveryId is { } did)
+            {
+                head = await repo.HeadAsync(me.TenantId, me.CompanyId, did, forUpdate: true);
+                if (head is null || head.PoId != po.Id) throw new NotFoundException("Đợt giao hàng", did);
+                if (!DeliveryStatus.Open.Contains(head.Status)) throw new BusinessRuleException("INVALID_STATUS", "Đợt giao đã nhận hoặc đã hủy.");
+                if (head.StockDocumentId is not null || await HasDraftReceiptAsync(did))
+                    throw new BusinessRuleException("DELIVERY_HAS_RECEIPT", "Đợt giao đã có phiếu nhập kho – nhận hàng qua kho, không xác nhận giao thẳng.");
+                if (wanted.Count == 0) wanted = (await repo.LinesAsync(did)).Select(l => new DirectDeliveryLineInput(l.PoLineId, l.PlannedQuantity)).ToList();
+            }
+            var lines = await ValidateDirectAsync(locked, wanted);
+            var deliveryId = head?.Id ?? await repo.InsertAsync(me.TenantId, po.Id, await repo.NextNoAsync(po.Id),
+                new DeliveryInput(date, null, null, note, null), me.UserId);
+            if (!await repo.ConfirmDirectAsync(me.TenantId, deliveryId, date, note, lines.Select(x => new DirectDeliveryLineInput(x.Line.PoLineId, x.Quantity)).ToList(), me.UserId))
+                throw new ConflictException("Đợt giao vừa thay đổi trạng thái. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
+            var no = head?.DeliveryNo ?? (await repo.HeadAsync(me.TenantId, me.CompanyId, deliveryId))!.DeliveryNo;
+            await ledger.PostAtAsync(me.TenantId, me.CompanyId, date, lines.Select(x => new LedgerPosting(po.ProjectId, Ledger.Cost, Ledger.Incurred,
+                x.Line.CostCodeId, po.SupplierPartnerId, Math.Round(x.Quantity * x.Line.UnitPrice, 2, MidpointRounding.AwayFromZero), Ledger.SourcePoDelivery,
+                deliveryId, x.Line.PoLineId, $"{po.PoNo} / {no}: hàng giao thẳng công trường dòng {x.Line.LineNo} – {x.Line.MaterialCode} {x.Quantity:0.####}")).ToList());
+            await repo.RefreshPoStatusAsync(po.Id, me.UserId);
+            await repo.CloseFulfilledAsync(po.Id, me.UserId);
+            await audit.WriteAsync("CONFIRM_DIRECT", Entity, deliveryId, head is null ? null : new { head.Status },
+                new { Status = DeliveryStatus.Delivered, DirectToSite = true, po.PoNo, no, date, Lines = lines.Select(x => new { x.Line.PoLineId, x.Quantity }) });
+            var title = $"Công trường xác nhận hàng giao thẳng {no} – đơn {po.PoNo}";
+            var body = $"Ngày nhận {date:dd/MM/yyyy}: " + string.Join("; ", lines.Select(x => $"{x.Line.MaterialCode} {x.Quantity:0.####}"))
+                + ". Chi phí đã ghi nhận vào dự án theo đơn giá đơn hàng.";
+            await PurchaseOrderHandler.NotifyKeeperAsync(pos, notifications, me.TenantId, me.CompanyId, locked, title, body);
+            if (locked.CreatedBy is { } buyer && buyer != me.UserId)
+                await notifications.NotifyAsync(me.TenantId, [buyer], "PURCHASE", title, body, "pur.PurchaseOrder", po.Id);
+            return deliveryId;
+        });
+        return (await repo.GetAsync(me.TenantId, id, clock.Today))!;
+    }
+
+    private async Task<List<(DeliveryPoLine Line, decimal Quantity)>> ValidateDirectAsync(PoHeadRow po, IReadOnlyList<DirectDeliveryLineInput> input)
+    {
+        if (input.Count == 0) throw ValidationException.For("lines", "Chọn ít nhất một dòng vật tư đã giao thẳng.");
+        if (input.Count > 500) throw ValidationException.For("lines", "Tối đa 500 dòng.");
+        // locked: a goods receipt of the same lines waits (its own guard also counts the confirmed drop-ship)
+        var poLines = (await repo.PoLinesAsync(po.Id, null, forUpdate: true)).ToDictionary(l => l.PoLineId);
+        var errors = new Dictionary<string, string[]>();
+        var clean = new List<(DeliveryPoLine, decimal)>();
+        var seen = new HashSet<long>();
+        for (var n = 0; n < input.Count; n++)
+        {
+            var l = input[n];
+            if (!poLines.TryGetValue(l.PoLineId, out var pl)) { errors[$"lines[{n}].poLineId"] = ["Dòng không thuộc đơn mua hàng."]; continue; }
+            if (!seen.Add(l.PoLineId)) { errors[$"lines[{n}].poLineId"] = [$"Vật tư {pl.MaterialCode} bị lặp."]; continue; }
+            if (l.Quantity <= 0) { errors[$"lines[{n}].quantity"] = ["Số lượng phải lớn hơn 0."]; continue; }
+            if (decimal.Round(l.Quantity, 4) != l.Quantity) { errors[$"lines[{n}].quantity"] = ["Tối đa 4 chữ số thập phân."]; continue; }
+            if (l.Quantity > pl.Open)
+                throw new BusinessRuleException("QTY_EXCEEDS_PO",
+                    $"{pl.MaterialCode}: xác nhận {l.Quantity:0.####} vượt số lượng đơn còn chưa giao {Math.Max(pl.Open, 0):0.####}.");
+            clean.Add((pl, l.Quantity));
+        }
+        if (errors.Count > 0) throw new ValidationException("Xác nhận giao thẳng không hợp lệ.", errors);
+        return clean;
+    }
+
     // ------------------------------------------------------------ helpers
     private async Task<bool> HasDraftReceiptAsync(long id) =>
         (await repo.GetAsync(me.TenantId, id, clock.Today))?.DraftReceiptId is not null;
@@ -273,7 +374,7 @@ public sealed class DeliveryService(IDeliveryRepository repo, IPurchaseOrderRepo
             if (!poLines.TryGetValue(l.PoLineId, out var pl)) { errors[$"lines[{n}].poLineId"] = ["Dòng không thuộc đơn mua hàng."]; continue; }
             if (!seen.Add(l.PoLineId)) { errors[$"lines[{n}].poLineId"] = [$"Vật tư {pl.MaterialCode} bị lặp."]; continue; }
             if (l.PlannedQuantity <= 0) { errors[$"lines[{n}].plannedQuantity"] = ["Số lượng giao phải lớn hơn 0."]; continue; }
-            var free = pl.Quantity - pl.NetReceived - pl.PlannedElsewhere;
+            var free = pl.Open - pl.PlannedElsewhere;
             if (l.PlannedQuantity > free)
             {
                 errors[$"lines[{n}].plannedQuantity"] = [$"{pl.MaterialCode}: còn {Math.Max(free, 0):0.####} chưa nhận / chưa xếp đợt giao khác."];

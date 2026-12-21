@@ -76,7 +76,7 @@ public sealed class CostControlRepository(IDbSession db) : RepositoryBase(db), I
 
     /// <summary>
     /// H-02: committed / incurred cost by (cell, commitment pool) – see CostControl.cs. C:{contract} = the contract, its variations, settlement
-    /// adjustments and acceptances; M:{material} = order lines, their settlement rows (V104) and material issues / returns of the project;
+    /// adjustments and acceptances; M:{material} = order lines, their settlement rows (V104), drop-ship confirmations (V119) and issues / returns;
     /// P:{order} = an order's adjustment lines and its settlement rows that belong to no order line;
     /// S:{type}:{id} = any other commitment (never relieved). Actual cost of other sources is in no pool (it relieves no commitment).
     /// </summary>
@@ -85,7 +85,9 @@ public sealed class CostControlRepository(IDbSession db) : RepositoryBase(db), I
                SUM(CASE WHEN f.Stage = N'COMMITTED' THEN f.Amount ELSE 0 END) AS Committed,
                SUM(CASE WHEN f.Stage = N'INCURRED' THEN f.Amount ELSE 0 END) AS Incurred
         FROM fin.fn_ProjectCostAllocated(@tenantId, @projectId, @dec) f
-        LEFT JOIN pur.PurchaseOrderLine pl ON f.SourceType IN (N'PO', N'PO_SETTLEMENT') AND pl.Id = f.SourceLineId AND pl.PoId = f.SourceId
+        LEFT JOIN pur.PurchaseOrderLine pl ON pl.Id = f.SourceLineId
+             AND (f.SourceType IN (N'PO', N'PO_SETTLEMENT') AND pl.PoId = f.SourceId
+                  OR f.SourceType = N'PO_DELIVERY' AND pl.PoId = (SELECT x.PoId FROM pur.Delivery x WHERE x.Id = f.SourceId))
         LEFT JOIN inv.StockDocumentLine sl ON f.SourceType = N'STOCK' AND sl.Id = f.SourceLineId AND sl.DocumentId = f.SourceId
         CROSS APPLY (SELECT CASE
             WHEN f.SourceType = N'CONTRACT' THEN N'C:' + CAST(f.SourceId AS nvarchar(20))

@@ -474,16 +474,18 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
         // Trước đây chỉ khóa dòng (quét PK) → nhập kho đơn A và lập đợt giao đơn A/B cùng lúc deadlock (RangeX-X trên PK_pur_PurchaseOrderLine / X trên pur.Delivery).
         if (forUpdate) await ExecAsync("SELECT Id FROM pur.PurchaseOrder WITH (UPDLOCK, ROWLOCK) WHERE Id = @poId", new { poId });
         return (await QueryAsync<PoLineRef>($"""
-            SELECT Id, [LineNo], MaterialId, UomId, Quantity, UnitPrice, ReceivedQuantity, ReturnedQuantity, BoqItemId, CostCodeId, Description, BaseFactor
-            FROM pur.PurchaseOrderLine {(forUpdate ? "WITH (UPDLOCK, HOLDLOCK, FORCESEEK)" : "WITH (FORCESEEK)")} WHERE PoId = @poId ORDER BY [LineNo]
+            SELECT l.Id, l.[LineNo], l.MaterialId, l.UomId, l.Quantity, l.UnitPrice, l.ReceivedQuantity, l.ReturnedQuantity, l.BoqItemId, l.CostCodeId, l.Description,
+                   l.BaseFactor, CAST({PoMoneySql.DirectQty("l")} AS decimal(19,6)) AS DirectQuantity
+            FROM pur.PurchaseOrderLine l {(forUpdate ? "WITH (UPDLOCK, HOLDLOCK, FORCESEEK)" : "WITH (FORCESEEK)")} WHERE l.PoId = @poId ORDER BY l.[LineNo]
             """, new { poId })).ToList();
     }
 
     /// <summary>Guarded increment: never above the ordered quantity net of returns.</summary>
+    /// <summary>V119 (BAD-021): the quantity the site confirmed as delivered straight to site is no longer receivable into a warehouse.</summary>
     public async Task<bool> AddPoReceivedAsync(long poLineId, decimal quantity, long userId) =>
-        await ExecAsync("""
+        await ExecAsync($"""
             UPDATE pur.PurchaseOrderLine SET ReceivedQuantity = ReceivedQuantity + @quantity, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
-            WHERE Id = @poLineId AND ReceivedQuantity - ReturnedQuantity + @quantity <= Quantity
+            WHERE Id = @poLineId AND ReceivedQuantity - ReturnedQuantity + @quantity + {PoMoneySql.DirectQty("pur.PurchaseOrderLine")} <= Quantity
             """, new { poLineId, quantity, userId }) == 1;
 
     public async Task<bool> AddPoReturnedAsync(long poLineId, decimal quantity, long userId) =>
@@ -556,6 +558,16 @@ public sealed class InventoryRepository(IDbSession db) : RepositoryBase(db), IIn
 
     public Task<decimal> WarehouseReservedAsync(long warehouseId) =>
         ScalarAsync<decimal>("SELECT ISNULL(SUM(ReservedQuantity), 0) FROM inv.StockBalance WHERE WarehouseId = @warehouseId", new { warehouseId });
+
+    public async Task<IReadOnlyList<RevaluationBalance>> RevaluationBalancesAsync(long poLineId) =>
+        (await QueryAsync<RevaluationBalance>("""
+            SELECT b.Id, b.WarehouseId, b.MaterialId, b.LotId, b.Quantity, b.TotalValue, b.QcHoldQuantity, m.BaseUomId
+            FROM pur.PurchaseOrderLine l JOIN inv.StockBalance b ON b.MaterialId = l.MaterialId JOIN mat.Material m ON m.Id = l.MaterialId
+            WHERE l.Id = @poLineId AND b.Quantity > 0
+              AND b.WarehouseId IN (SELECT sd.WarehouseId FROM inv.StockDocumentLine sdl JOIN inv.StockDocument sd ON sd.Id = sdl.DocumentId
+                                    WHERE sdl.PoLineId = l.Id AND sd.DocType = N'RECEIPT' AND sd.Status = N'POSTED' AND sd.IsDeleted = 0)
+            ORDER BY b.WarehouseId, b.Id
+            """, new { poLineId })).ToList();
 
     public Task InsertMovementAsync(StockMovement m) =>
         ExecAsync("""

@@ -242,6 +242,7 @@ export const ledgerSource: Record<string, string> = {
   AP_INVOICE: 'Hóa đơn mua vào', EXPENSE: 'Phiếu chi phí', AR_INVOICE: 'Hóa đơn bán ra', CASH_VOUCHER: 'Phiếu chi khác',
   EQUIPMENT_DEPRECIATION: 'Khấu hao thiết bị',
   PO_SETTLEMENT: 'Quyết toán đơn hàng',
+  PO_DELIVERY: 'Hàng giao thẳng công trường',
 };
 
 // ---- V063: cost allocation to WBS / CBS ----
@@ -270,6 +271,7 @@ export const serialStatus: L = { IN_STOCK: { label: 'Đang tồn kho', tone: 'su
 export const stockDocType: Record<string, string> = {
   RECEIPT: 'Nhập kho', ISSUE: 'Xuất cho công trình', TRANSFER_OUT: 'Chuyển kho (xuất)', TRANSFER_IN: 'Chuyển kho (nhận)', ADJUSTMENT: 'Điều chỉnh kiểm kê',
   RETURN_TO_SUPPLIER: 'Trả nhà cung cấp', RETURN_FROM_SITE: 'Công trình trả lại', DAMAGE: 'Hao hụt / hỏng',
+  REVALUATION: 'Điều chỉnh giá trị tồn (quyết toán)',
 };
 export const stockDocCreatable = ['RECEIPT', 'ISSUE', 'TRANSFER_OUT', 'RETURN_TO_SUPPLIER', 'RETURN_FROM_SITE', 'DAMAGE'] as const;
 export const stockDocStatus: L = { DRAFT: { label: 'Nháp', tone: 'neutral' }, POSTED: { label: 'Đã ghi sổ', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' } };

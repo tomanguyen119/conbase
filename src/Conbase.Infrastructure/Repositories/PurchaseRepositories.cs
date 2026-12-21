@@ -227,6 +227,17 @@ public sealed class PurchaseRequestRepository(IDbSession db) : RepositoryBase(db
             FROM pur.PurchaseRequestLine l {(forUpdate ? "WITH (UPDLOCK, ROWLOCK, FORCESEEK)" : "WITH (FORCESEEK)")} WHERE l.PrId = @prId ORDER BY l.Id
             """, new { prId })).ToList();
 
+    public async Task<IReadOnlyList<StockIssueShortfall>> ShortfallsAsync(long tenantId, long warehouseId, long stockDocumentId) =>
+        (await QueryAsync<StockIssueShortfall>("""
+            SELECT r.Id AS PrId, r.PrNo, r.RequestedBy, m.MaterialCode, m.MaterialName, l.Quantity - l.IssuedQuantity - l.StockReservedQuantity AS Shortfall,
+                   x.Qty AS Received
+            FROM pur.PurchaseRequest r JOIN pur.PurchaseRequestLine l ON l.PrId = r.Id JOIN mat.Material m ON m.Id = l.MaterialId
+            CROSS APPLY (SELECT SUM(ABS(dl.Quantity)) AS Qty FROM inv.StockDocumentLine dl WHERE dl.DocumentId = @stockDocumentId AND dl.MaterialId = l.MaterialId) x
+            WHERE r.TenantId = @tenantId AND r.SupplyWarehouseId = @warehouseId AND r.RequestType = N'STOCK_ISSUE' AND r.Status = N'APPROVED' AND r.IsDeleted = 0
+              AND l.Quantity - l.IssuedQuantity - l.StockReservedQuantity > 0 AND x.Qty > 0
+            ORDER BY r.Id, l.Id
+            """, new { tenantId, warehouseId, stockDocumentId })).ToList();
+
     public Task SetLineReservedAsync(long lineId, decimal reserved, long userId) =>
         ExecAsync("UPDATE pur.PurchaseRequestLine SET StockReservedQuantity = @reserved, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @lineId",
             new { lineId, reserved, userId });
@@ -648,6 +659,7 @@ public sealed class LedgerRepository(IDbSession db) : RepositoryBase(db), ILedge
     internal const string SourceNo = """
         CASE e.SourceType WHEN N'PO' THEN (SELECT PoNo FROM pur.PurchaseOrder WHERE Id = e.SourceId)
                           WHEN N'PO_SETTLEMENT' THEN (SELECT PoNo FROM pur.PurchaseOrder WHERE Id = e.SourceId)
+                          WHEN N'PO_DELIVERY' THEN (SELECT po.PoNo + N' / ' + d.DeliveryNo FROM pur.Delivery d JOIN pur.PurchaseOrder po ON po.Id = d.PoId WHERE d.Id = e.SourceId)
                           WHEN N'CONTRACT' THEN (SELECT ContractNo FROM ctr.Contract WHERE Id = e.SourceId)
                           WHEN N'VARIATION' THEN (SELECT c.ContractNo + N' / ' + v.VariationNo FROM ctr.Variation v JOIN ctr.Contract c ON c.Id = v.ContractId WHERE v.Id = e.SourceId)
                           WHEN N'STOCK' THEN (SELECT DocNo FROM inv.StockDocument WHERE Id = e.SourceId)
@@ -694,6 +706,7 @@ public sealed class LedgerRepository(IDbSession db) : RepositoryBase(db), ILedge
             CROSS APPLY (SELECT CASE @sourceType
                 WHEN N'PO' THEN (SELECT CurrencyId FROM pur.PurchaseOrder WHERE Id = @sourceId)
                 WHEN N'PO_SETTLEMENT' THEN (SELECT CurrencyId FROM pur.PurchaseOrder WHERE Id = @sourceId)
+                WHEN N'PO_DELIVERY' THEN (SELECT po.CurrencyId FROM pur.Delivery d JOIN pur.PurchaseOrder po ON po.Id = d.PoId WHERE d.Id = @sourceId)
                 WHEN N'CONTRACT' THEN (SELECT CurrencyId FROM ctr.Contract WHERE Id = @sourceId)
                 WHEN N'VARIATION' THEN (SELECT c.CurrencyId FROM ctr.Variation v JOIN ctr.Contract c ON c.Id = v.ContractId WHERE v.Id = @sourceId)
                 WHEN N'SETTLEMENT' THEN (SELECT c.CurrencyId FROM acp.FinalSettlement f JOIN ctr.Contract c ON c.Id = f.ContractId WHERE f.Id = @sourceId)

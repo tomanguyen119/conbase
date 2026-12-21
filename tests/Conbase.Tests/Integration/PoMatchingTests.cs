@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Conbase.Application.Finance;
 using Conbase.Application.Inventory;
 using Conbase.Application.Purchasing;
@@ -110,5 +111,31 @@ public class PoMatchingTests(ConbaseFactory f)
         var accountantUser = await TestData.CreateUserAsync(f, admin, "congno", [("AI_AGENT_FINANCE", "TENANT", null)]);
         var accountant = await f.LoginAsync(accountantUser.UserName, TestData.Password);
         Assert.Equal(HttpStatusCode.OK, (await accountant.GetAsync<PoMatchPage>("/api/po-matching")).Status);
+    }
+
+    /// <summary>
+    /// AQ-04-01 (W2b-B): goods the site confirmed as delivered straight to site (BAD-021) count as delivered in the three-way match – an order delivered
+    /// that way and invoiced exactly is matched, not "over-invoiced".
+    /// </summary>
+    [Fact]
+    public async Task AQ0401_confirmed_drop_ship_counts_as_delivered_in_the_three_way_match()
+    {
+        var admin = await f.LoginAsync();
+        var director = await Commercial.DirectorAsync(f, admin);
+        var project = await Fin.ActiveProjectAsync(f, admin, director);
+        var gravel = await Commercial.ActiveMaterialAsync(admin, "Đá giao thẳng đối chiếu", "M3");
+        var (s, _) = await Commercial.SupplierAsync(f, admin, "NCC đá giao thẳng đối chiếu");
+        var po = await Ops.ApprovedPoAsync(admin, director, project.Id, s.PartnerId, gravel.Id, 10m, 500_000m);
+        var confirmed = await admin.PostAsync<JsonElement>($"/api/purchase-orders/{po.Id}/direct-deliveries",
+            new { lines = new[] { new { poLineId = po.Lines.Single().Id, quantity = 10m } } });
+        Assert.True(confirmed.Error is null, $"{confirmed.Status} {confirmed.Body}");
+        await InvoiceAsync(admin, s.PartnerId, project.Id, po.Id, 5_000_000m);
+
+        var detail = await admin.OkAsync(admin.GetAsync<JsonElement>($"/api/po-matching/{po.Id}"));
+        var head = detail.GetProperty("head");
+        Assert.Equal(PoMatchStatus.Matched, head.GetProperty("matchStatus").GetString());
+        Assert.Equal((5_000_000m, 0m), (head.GetProperty("settledSubtotal").GetDecimal(), head.GetProperty("difference").GetDecimal()));
+        Assert.Equal(10m, detail.GetProperty("lines")[0].GetProperty("directQuantity").GetDecimal());
+        Assert.Contains((await ListAsync(admin, project.Id, PoMatchStatus.Matched)).Page.Items, r => r.PoId == po.Id);
     }
 }

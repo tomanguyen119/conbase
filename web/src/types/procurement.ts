@@ -48,6 +48,8 @@ export interface PoLineDto {
 export interface DeliveryLineDto {
   id: number; poLineId: number; poLineNo: number; materialId: number; materialCode: string; materialName: string; uomCode: string; orderedQuantity: number;
   receivedQuantity: number; plannedQuantity: number; note: string | null;
+  /** V119 (BAD-021): quantity the site confirmed as delivered straight to site (no goods receipt). */
+  directQuantity?: number | null;
 }
 /** A scheduled delivery (shipment) of a purchase order. originalDate = the date first promised (on-time rate). */
 export interface DeliveryDto {
@@ -55,6 +57,12 @@ export interface DeliveryDto {
   vehicleNo: string | null; note: string | null; status: string; delayReason: string | null; cancelReason: string | null; dispatchedAt: string | null;
   dispatchedByName: string | null; stockDocumentId: number | null; stockDocNo: string | null; draftReceiptId: number | null; draftReceiptNo: string | null;
   isOverdue: boolean; rowVersion: string; createdAt: string; createdByName: string | null; lines: DeliveryLineDto[];
+  /** V119 (BAD-021): confirmed by the site as delivered straight to site – cost incurred at the order price when confirmed. */
+  directToSite?: boolean; confirmedAt?: string | null; confirmedByName?: string | null;
+}
+/** V119 (BAD-021): the site confirms goods delivered straight to site (an open delivery of the order, or a new one for the confirmation). */
+export interface DirectDeliveryInput {
+  deliveryId?: number | null; date?: string | null; note?: string | null; lines?: { poLineId: number; quantity: number }[];
 }
 export interface DeliveryInput {
   expectedDate?: string | null; carrier: string | null; vehicleNo: string | null; note: string | null; lines: { poLineId: number; plannedQuantity: number; note: string | null }[];
@@ -267,6 +275,8 @@ export interface PoPaymentPosition {
   openPayables: OpenInvoicePayable[]; settlementBlockers: string[];
   /** W2-03: goods delivered straight to site (invoices matched beyond the receipts) and what the settlement posts that needs attention. */
   directSubtotal?: number; settlementWarnings?: string[];
+  /** V119 (BAD-021): drop-ship confirmed by the site (already costed when confirmed). */
+  directConfirmedSubtotal?: number;
 }
 export interface SupplierRequestInput {
   requestType: string; poId: number; requestDate?: string | null; dueDate?: string | null; description?: string | null; amount?: number | null;
@@ -278,6 +288,8 @@ export interface PoMatchListItem {
   poId: number; poNo: string; poStatus: string; orderDate: string; projectId: number; projectCode: string; projectName: string; partnerId: number; partnerName: string;
   currencyCode: string; orderedSubtotal: number; receivedSubtotal: number; discountValue: number; invoicedSubtotal: number; settledSubtotal: number; difference: number;
   matchStatus: string; lastReceiptDate: string | null; lastInvoiceDate: string | null; openDiscrepancies: number;
+  /** V119 (AQ-04-01): drop-ship confirmed by the site, counted as delivered. */
+  directSubtotal?: number;
 }
 export interface PoMatchSummary { total: number; overInvoiced: number; overInvoicedValue: number; uninvoiced: number; uninvoicedValue: number; waitingGoods: number; matched: number }
 export interface PoMatchPage { summary: PoMatchSummary; page: PagedResult<PoMatchListItem> }
@@ -286,6 +298,8 @@ export interface PoMatchLine {
   orderedAmount: number; netQuantity: number; receivedAmount: number; remainingQuantity: number;
   /** Matched by lines of posted invoices (order unit) and over what was received. */
   invoicedQuantity: number; invoicedAmount: number; overInvoicedQuantity: number;
+  /** V119 (AQ-04-01): confirmed drop-ship of the line (delivered like a receipt). */
+  directQuantity?: number; deliveredQuantity?: number;
 }
 export interface PoMatchDetail {
   head: PoMatchListItem; lines: PoMatchLine[];

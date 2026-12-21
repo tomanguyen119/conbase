@@ -86,6 +86,22 @@ describe('deliveries tab', () => {
     fireEvent.click(within(dlg).getByRole('button', { name: 'Đổi ngày' }));
     await waitFor(() => expect(move).toHaveBeenCalledWith(7, { expectedDate: '2099-01-15', reason: 'Mưa lớn', rowVersion: 'AAA=' }));
   });
+
+  it('BAD-021: the site confirms an open delivery as delivered straight to site, and the confirmed delivery shows it', async () => {
+    const list = vi.spyOn(deliveryApi, 'listByPo').mockResolvedValue([delivery()]);
+    const confirm = vi.spyOn(deliveryApi, 'confirmDirect').mockResolvedValue(delivery({ status: 'DELIVERED', directToSite: true }));
+    wrap(<DeliveriesTab po={po} canManage={false} canReceive onReceive={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận giao thẳng' }));
+    const dlg = await screen.findByRole('dialog');
+    expect(within(dlg).getByText(/chi phí thực hiện được ghi theo đơn giá đơn hàng/)).toBeInTheDocument();
+    list.mockResolvedValue([delivery({ status: 'DELIVERED', actualDate: '2099-01-12', directToSite: true, confirmedAt: '2099-01-12T03:00:00Z', confirmedByName: 'Chỉ huy trưởng',
+      lines: [{ ...delivery().lines[0]!, directQuantity: 60 }] })]);
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Xác nhận đã nhận tại công trường' }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(5, { deliveryId: 7 }));
+    expect(await screen.findByText('Giao thẳng công trường')).toBeInTheDocument();
+    expect(screen.getByText(/Chỉ huy trưởng/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Xác nhận giao thẳng' })).not.toBeInTheDocument();
+  });
 });
 
 const contract = {

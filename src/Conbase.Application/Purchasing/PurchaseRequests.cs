@@ -82,6 +82,9 @@ public sealed record PrInput(long ProjectId, DateOnly? RequestDate, DateOnly? Re
     string? RequestType = null, long? SupplyWarehouseId = null, long? WbsItemId = null);
 public sealed record PrRfqInput(string Title, DateTime DeadlineAt, string CurrencyCode, string? DeliveryLocation, string? Terms, IReadOnlyList<long>? LineIds);
 
+/// <summary>BAD-023: a stock-issue request line short of reserved stock, and what the document just brought in of its material (base unit).</summary>
+public sealed record StockIssueShortfall(long PrId, string PrNo, long RequestedBy, string MaterialCode, string MaterialName, decimal Shortfall, decimal Received);
+
 public sealed record PrHeadRow(long Id, long TenantId, long CompanyId, string PrNo, long ProjectId, long RequestedBy, decimal EstimatedAmount, string Status,
     string RequestType = PrRequestType.Purchase, long? SupplyWarehouseId = null, long? WbsItemId = null)
 {
@@ -119,6 +122,11 @@ public interface IPurchaseRequestRepository
     /// <summary>The WBS item a BOQ item belongs to (null = not linked).</summary>
     Task<long?> BoqItemWbsAsync(long boqItemId);
     Task<IReadOnlyList<PrIssueLineRow>> IssueLinesAsync(long prId, bool forUpdate = false);
+    /// <summary>
+    /// BAD-023 (W2b-B): lines of approved stock-issue requests supplied from <paramref name="warehouseId"/> whose material is on the posted stock document
+    /// <paramref name="stockDocumentId"/> and that still have a shortfall not covered by their reservation (quantity − issued − reserved &gt; 0).
+    /// </summary>
+    Task<IReadOnlyList<StockIssueShortfall>> ShortfallsAsync(long tenantId, long warehouseId, long stockDocumentId);
     Task SetLineReservedAsync(long lineId, decimal reserved, long userId);
     /// <summary>Adds an issued quantity and takes <paramref name="released"/> off the line's reservation; false when it would issue more than requested.</summary>
     Task<bool> AddLineIssuedAsync(long lineId, decimal quantity, decimal released, long userId);

@@ -26,6 +26,9 @@ public sealed class PurchaseOrdersController(PurchaseOrderService svc, DeliveryS
 {
     [HttpGet("{id:long}/deliveries")] public async Task<ActionResult<ApiResponse<IReadOnlyList<DeliveryDto>>>> Deliveries(long id) => Ok(await deliveries.ListByPoAsync(id));
     [HttpPost("{id:long}/deliveries")] public async Task<ActionResult<ApiResponse<DeliveryDto>>> CreateDelivery(long id, DeliveryInput input) => Created(await deliveries.CreateAsync(id, input));
+    /// <summary>V119 (BAD-021): the site confirms goods delivered straight to site – cost incurred now, at the order price.</summary>
+    [HttpPost("{id:long}/direct-deliveries")]
+    public async Task<ActionResult<ApiResponse<DeliveryDto>>> ConfirmDirect(long id, DirectDeliveryInput input) => Ok(await deliveries.ConfirmDirectAsync(id, input));
     [HttpGet] public async Task<ActionResult<ApiResponse<PagedResult<PoListItem>>>> List([FromQuery] PoQuery q) => Ok(await svc.ListAsync(q));
     [HttpGet("{id:long}")] public async Task<ActionResult<ApiResponse<PoDetail>>> Get(long id) => Ok(await svc.GetAsync(id));
     [HttpPost] public async Task<ActionResult<ApiResponse<PoDetail>>> Create(PoInput input) => Created(await svc.CreateAsync(input));

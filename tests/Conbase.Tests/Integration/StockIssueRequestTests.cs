@@ -340,4 +340,52 @@ public class StockIssueRequestTests(ConbaseFactory f)
         }
         Assert.True((await admin.OkAsync(admin.GetAsync<StockReconciliation>("/api/inventory/reconciliation"))).Reconciled);
     }
+
+    /// <summary>
+    /// BAD-023 (W2b-B): a partial reservation is not topped up when goods come in; the requester of an approved stock-issue request with an unreserved
+    /// shortfall is told (notification) once per document receiving the material into the supply warehouse – not for other warehouses.
+    /// </summary>
+    [Fact]
+    public async Task BAD023_partial_reservation_is_not_topped_up_and_the_requester_is_told_once_per_receipt()
+    {
+        var admin = await f.LoginAsync();
+        var director = await Commercial.DirectorAsync(f, admin);
+        var project = await Fin.ActiveProjectAsync(f, admin, director);
+        var cement = await Commercial.ActiveMaterialAsync(admin, "Xi măng giữ chỗ thiếu", "BAO");
+        var sand = await Commercial.ActiveMaterialAsync(admin, "Cát không đề nghị", "M3");
+        var central = await Ops.WarehouseAsync(admin, "CENTRAL", null, "Kho tổng giữ chỗ thiếu");
+        var other = await Ops.WarehouseAsync(admin, "CENTRAL", null, "Kho khác giữ chỗ thiếu");
+        await Ops.DocAsync(admin, new { docType = "RECEIPT", warehouseId = central.Id, reason = "Tồn đầu kỳ", lines = new[] { new { materialId = cement.Id, quantity = 40m, unitCost = 90_000m } } });
+        var pr = await ApprovedRequestAsync(admin, director, project.Id, central.Id, null, new { materialId = cement.Id, quantity = 60m });
+        Assert.Equal(40m, pr.Lines.Single().StockReservedQuantity); // 20 short
+
+        await using var db = f.OpenDb();
+        var requester = await db.ExecuteScalarAsync<long>("SELECT RequestedBy FROM pur.PurchaseRequest WHERE Id = @id", new { id = pr.Id });
+        async Task<List<(long UserId, string Title, string Body)>> NoticesAsync() =>
+            (await db.QueryAsync<(long, string, string)>("""
+                SELECT UserId, Title, Body FROM core.Notification WHERE EntityName = N'pur.PurchaseRequest' AND EntityId = @id AND DedupKey LIKE N'PR_SHORTFALL:%'
+                ORDER BY Id
+                """, new { id = pr.Id })).ToList();
+
+        // goods into another warehouse, or another material into the supply warehouse: nobody is told
+        await Ops.DocAsync(admin, new { docType = "RECEIPT", warehouseId = other.Id, reason = "Nhập kho khác", lines = new[] { new { materialId = cement.Id, quantity = 30m, unitCost = 90_000m } } });
+        await Ops.DocAsync(admin, new { docType = "RECEIPT", warehouseId = central.Id, reason = "Nhập cát", lines = new[] { new { materialId = sand.Id, quantity = 5m, unitCost = 200_000m } } });
+        Assert.Empty(await NoticesAsync());
+
+        // cement comes into the supply warehouse: the reservation is not topped up, the requester is told once
+        var receipt = await Ops.DocAsync(admin, new { docType = "RECEIPT", warehouseId = central.Id, reason = "Nhập bổ sung", lines = new[] { new { materialId = cement.Id, quantity = 30m, unitCost = 90_000m } } });
+        pr = await GetAsync(admin, pr.Id);
+        Assert.Equal(40m, pr.Lines.Single().StockReservedQuantity);
+        Assert.Equal(40m, await ReservedAsync(admin, central.Id, cement.Id));
+        var notice = Assert.Single(await NoticesAsync());
+        Assert.Equal(requester, notice.UserId);
+        Assert.Contains(pr.PrNo, notice.Title);
+        Assert.Contains(receipt.DocNo, notice.Body);
+        Assert.Contains("20", notice.Body); // the unreserved shortfall
+
+        // a second receipt is a second notice (one per receipt)
+        await Ops.DocAsync(admin, new { docType = "RECEIPT", warehouseId = central.Id, reason = "Nhập thêm", lines = new[] { new { materialId = cement.Id, quantity = 5m, unitCost = 90_000m } } });
+        Assert.Equal(2, (await NoticesAsync()).Count);
+        Assert.Equal(40m, (await GetAsync(admin, pr.Id)).Lines.Single().StockReservedQuantity);
+    }
 }

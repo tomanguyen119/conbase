@@ -15,9 +15,9 @@ public sealed class PoMatchRepository(IDbSession db) : RepositoryBase(db), IPoMa
         FROM pur.PurchaseOrder po JOIN prj.Project p ON p.Id = po.ProjectId JOIN core.Partner pt ON pt.Id = po.SupplierPartnerId
         JOIN core.Currency cu ON cu.Id = po.CurrencyId
         CROSS APPLY (SELECT {PoMoneySql.ReceivedSubtotal} AS ReceivedSubtotal, {PoMoneySql.DiscountValue} AS DiscountValue,
-                            {PoMoneySql.InvoicedSubtotal} AS InvoicedSubtotal) v
-        CROSS APPLY (SELECT CAST(v.ReceivedSubtotal - v.DiscountValue AS decimal(19,4)) AS SettledSubtotal,
-                            CAST(v.InvoicedSubtotal - (v.ReceivedSubtotal - v.DiscountValue) AS decimal(19,4)) AS Difference) s
+                            {PoMoneySql.InvoicedSubtotal} AS InvoicedSubtotal, {PoMoneySql.DirectConfirmedSubtotal} AS DirectSubtotal) v
+        CROSS APPLY (SELECT CAST(v.ReceivedSubtotal + v.DirectSubtotal - v.DiscountValue AS decimal(19,4)) AS SettledSubtotal,
+                            CAST(v.InvoicedSubtotal - (v.ReceivedSubtotal + v.DirectSubtotal - v.DiscountValue) AS decimal(19,4)) AS Difference) s
         CROSS APPLY (SELECT CASE WHEN s.Difference > 1 THEN N'{PoMatchStatus.OverInvoiced}' WHEN s.Difference < -1 THEN N'{PoMatchStatus.Uninvoiced}'
                                  WHEN po.Status IN (N'APPROVED', N'SENT', N'PARTIALLY_RECEIVED') THEN N'{PoMatchStatus.WaitingGoods}'
                                  ELSE N'{PoMatchStatus.Matched}' END AS MatchStatus) m
@@ -28,7 +28,7 @@ public sealed class PoMatchRepository(IDbSession db) : RepositoryBase(db), IPoMa
         cu.CurrencyCode, po.SubtotalAmount AS OrderedSubtotal, v.ReceivedSubtotal, v.DiscountValue, v.InvoicedSubtotal, s.SettledSubtotal, s.Difference, m.MatchStatus,
         (SELECT MAX(d.DocDate) FROM inv.StockDocument d WHERE d.PoId = po.Id AND d.IsDeleted = 0 AND d.Status = N'POSTED' AND d.DocType = N'RECEIPT') AS LastReceiptDate,
         (SELECT MAX(i.InvoiceDate) FROM fin.ApInvoice i WHERE i.PoId = po.Id AND i.IsDeleted = 0 AND i.Status = N'POSTED') AS LastInvoiceDate,
-        {PoMoneySql.OpenDiscrepancies} AS OpenDiscrepancies
+        {PoMoneySql.OpenDiscrepancies} AS OpenDiscrepancies, CAST(v.DirectSubtotal AS decimal(19,4)) AS DirectSubtotal
         """;
 
     private static readonly Dictionary<string, string> Sorts = new()
@@ -79,7 +79,8 @@ public sealed class PoMatchRepository(IDbSession db) : RepositoryBase(db), IPoMa
             WHERE po.TenantId = @tenantId AND po.CompanyId = @companyId AND po.Id = @poId AND po.IsDeleted = 0 AND po.Status IN ({Matchable});
 
             SELECT l.Id, l.[LineNo], mt.MaterialCode, mt.MaterialName, uo.UomCode, l.Quantity, l.ReceivedQuantity, l.ReturnedQuantity, l.UnitPrice,
-                   l.Amount AS OrderedAmount, CAST(ISNULL(x.Qty, 0) AS decimal(19,6)) AS InvoicedQuantity, CAST(ISNULL(x.Amt, 0) AS decimal(19,4)) AS InvoicedAmount
+                   l.Amount AS OrderedAmount, CAST(ISNULL(x.Qty, 0) AS decimal(19,6)) AS InvoicedQuantity, CAST(ISNULL(x.Amt, 0) AS decimal(19,4)) AS InvoicedAmount,
+                   CAST({PoMoneySql.DirectQty("l")} AS decimal(19,6)) AS DirectQuantity
             FROM pur.PurchaseOrderLine l JOIN mat.Material mt ON mt.Id = l.MaterialId JOIN mat.Uom uo ON uo.Id = l.UomId
             OUTER APPLY (SELECT SUM(m.Quantity) AS Qty, SUM(m.Amount) AS Amt
                          FROM fin.ApInvoiceLineMatch m JOIN fin.ApInvoiceLine il ON il.Id = m.InvoiceLineId JOIN fin.ApInvoice i ON i.Id = il.ApInvoiceId

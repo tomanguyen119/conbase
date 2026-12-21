@@ -88,7 +88,8 @@ export function PoMatchingDetailPage() {
         subtitle={<><Link to={`/purchase-orders/${h.poId}`} className="font-medium text-primary hover:underline">Đơn {h.poNo}</Link> (<LabelBadge map={poStatus} status={h.poStatus} />) · {h.partnerName} · Dự án <Link to={`/projects/${h.projectId}`} className="font-medium text-primary hover:underline">{h.projectCode}</Link></>} />
       <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard icon={<Scale className="h-5 w-5" />} label="Giá trị đặt (chưa VAT)" value={fmtMoney(h.orderedSubtotal)} />
-        <StatCard tone="info" icon={<Truck className="h-5 w-5" />} label="Thực nhận ròng" value={fmtMoney(h.receivedSubtotal)} hint="đã trừ hàng trả lại" />
+        <StatCard tone="info" icon={<Truck className="h-5 w-5" />} label="Thực nhận ròng" value={fmtMoney(h.receivedSubtotal + (h.directSubtotal ?? 0))}
+          hint={h.directSubtotal ? `đã trừ hàng trả lại; gồm giao thẳng công trường ${fmtMoney(h.directSubtotal)}` : 'đã trừ hàng trả lại'} />
         <StatCard tone="warning" icon={<FileWarning className="h-5 w-5" />} label="Giảm giá theo biên bản" value={fmtMoney(h.discountValue)} />
         <StatCard tone="primary" icon={<CheckCircle2 className="h-5 w-5" />} label="Hóa đơn đã ghi sổ" value={fmtMoney(h.invoicedSubtotal)} />
         <StatCard tone={Math.abs(h.difference) <= 1 ? 'success' : h.difference > 0 ? 'danger' : 'warning'} icon={<AlertTriangle className="h-5 w-5" />} label="Chênh lệch hóa đơn – nhận"
@@ -109,7 +110,7 @@ export function PoMatchingDetailPage() {
             <tr key={l.lineNo}>
               <td className={th}>{l.lineNo}</td><td className={th}>{l.materialCode} – {l.materialName}</td>
               <td className={`${th} whitespace-nowrap text-right tabular-nums`}>{fmtNumber(l.quantity)} {l.uomCode}</td>
-              <td className={`${th} text-right tabular-nums`}>{fmtNumber(l.receivedQuantity)}</td>
+              <td className={`${th} text-right tabular-nums`}>{fmtNumber(l.receivedQuantity)}{!!l.directQuantity && <span className="block text-xs text-ink-muted">+ giao thẳng {fmtNumber(l.directQuantity)}</span>}</td>
               <td className={`${th} text-right tabular-nums`}>{fmtNumber(l.returnedQuantity)}</td>
               <td className={`${th} text-right tabular-nums ${l.remainingQuantity > 0 ? 'font-medium text-warning' : ''}`}>{fmtNumber(l.remainingQuantity)}</td>
               <td className={`${th} whitespace-nowrap text-right tabular-nums`}>{fmtMoney(l.unitPrice)}</td>

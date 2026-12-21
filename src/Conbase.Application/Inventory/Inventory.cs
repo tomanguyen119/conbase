@@ -173,8 +173,16 @@ public static class StockSerials
 }
 /// <summary>FxCurrencyId / FxCurrencyCode: the order's currency when it is not the company's base currency (its prices are converted to VND on receipt).</summary>
 public sealed record PoRef(long Id, string PoNo, long ProjectId, long SupplierPartnerId, string Status, long? FxCurrencyId = null, string? FxCurrencyCode = null);
+/// <summary><c>DirectQuantity</c> (V119, BAD-021): quantity the site confirmed as delivered straight to site – never received into a warehouse.</summary>
 public sealed record PoLineRef(long Id, int LineNo, long MaterialId, long UomId, decimal Quantity, decimal UnitPrice, decimal ReceivedQuantity,
-    decimal ReturnedQuantity, long? BoqItemId, long? CostCodeId, string? Description, decimal? BaseFactor = null);
+    decimal ReturnedQuantity, long? BoqItemId, long? CostCodeId, string? Description, decimal? BaseFactor = null, decimal DirectQuantity = 0)
+{
+    /// <summary>Still to deliver: ordered − received net of returns − confirmed drop-ship.</summary>
+    public decimal Open => Quantity - (ReceivedQuantity - ReturnedQuantity) - DirectQuantity;
+}
+/// <summary>V119 (BAD-022): a stock balance holding the material of an order line in a warehouse that received the line.</summary>
+public sealed record RevaluationBalance(long Id, long WarehouseId, long MaterialId, long? LotId, decimal Quantity, decimal TotalValue, decimal QcHoldQuantity,
+    long BaseUomId);
 public sealed record BalanceRow(long Id, decimal Quantity, decimal AvgUnitCost, decimal TotalValue, decimal QcHoldQuantity = 0);
 /// <summary>W2-04: a material at a warehouse, all lots: on hand, held for failed QC, reserved for stock-issue requests. Free = what anyone may take.</summary>
 public sealed record MaterialStock(decimal Quantity, decimal QcHoldQuantity, decimal ReservedQuantity)
@@ -248,6 +256,8 @@ public interface IInventoryRepository
     Task<PoRef?> PoAsync(long tenantId, long companyId, long poId, bool forUpdate = false);
     Task<IReadOnlyList<PoLineRef>> PoLinesAsync(long poId, bool forUpdate = false);
     Task<bool> AddPoReceivedAsync(long poLineId, decimal quantity, long userId);
+    /// <summary>V119 (BAD-022): balances (quantity &gt; 0) of the material of the order line in the warehouses that received it.</summary>
+    Task<IReadOnlyList<RevaluationBalance>> RevaluationBalancesAsync(long poLineId);
     Task<bool> AddPoReturnedAsync(long poLineId, decimal quantity, long userId);
     Task SetPoStatusAsync(long poId, string status, long userId);
     // stock
@@ -296,7 +306,7 @@ public interface IInventoryRepository
 /// </summary>
 public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit,
     INumberingService numbering, LedgerPoster ledger, IAdminRepository admin, IClock clock, Purchasing.IDeliveryRepository deliveries,
-    Accounting.IExchangeRates rates, Materials.UomConverter converter, IPurchaseRequestRepository requests)
+    Accounting.IExchangeRates rates, Materials.UomConverter converter, IPurchaseRequestRepository requests, INotificationService notifications)
 {
     // ---- warehouses ----------------------------------------------------------------------------------------------------
 
@@ -509,7 +519,7 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
             reason = $"Nhập kho theo đơn {po.PoNo} – đợt giao {d.DeliveryNo}";
         }
         // planned quantity of the delivery, never more than what is still open on the order line
-        var lines = poLines.Select(l => (Line: l, Open: l.Quantity - (l.ReceivedQuantity - l.ReturnedQuantity)))
+        var lines = poLines.Select(l => (Line: l, l.Open)) // V119: confirmed drop-ship is not offered again
             .Select(x => (x.Line, Qty: planned is null ? x.Open : Math.Min(x.Open, planned.GetValueOrDefault(x.Line.Id))))
             .Where(x => x.Qty > 0)
             .Select(x => new StockLineInput(x.Line.MaterialId, x.Qty, null, null, null, null, x.Line.Id, x.Line.BoqItemId, x.Line.CostCodeId, null)).ToList();
@@ -726,7 +736,25 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
         if (!await repo.SetDocStatusAsync(d.Id, StockDocStatus.Draft, StockDocStatus.Posted, me.UserId, posted: true))
             throw new ConflictException("Chứng từ vừa thay đổi trạng thái.", "CONCURRENCY_CONFLICT");
         await ledger.PostAtAsync(me.TenantId, me.CompanyId, d.DocDate, postings);
+        if (StockDocType.Inbound.Contains(d.DocType)) await NotifyShortfallsAsync(d, w);
         return moved;
+    }
+
+    /// <summary>
+    /// BAD-023 (W2b-B): a partial reservation of an approved stock-issue request is NOT topped up when goods come in (no contest between requests for
+    /// the new stock); instead the requester is told, once per document bringing the material into the supply warehouse, that the shortfall can now be
+    /// issued while the stock is free.
+    /// </summary>
+    private async Task NotifyShortfallsAsync(StockDocHead d, WarehouseRow w)
+    {
+        foreach (var pr in (await requests.ShortfallsAsync(me.TenantId, d.WarehouseId, d.Id)).GroupBy(x => (x.PrId, x.PrNo, x.RequestedBy)))
+        {
+            var what = string.Join("; ", pr.Select(x => $"{x.MaterialCode} {x.MaterialName}: nhập {x.Received:0.###}, đề nghị còn thiếu chưa giữ chỗ {x.Shortfall:0.###}"));
+            await notifications.NotifyOnceAsync(me.TenantId, [pr.Key.RequestedBy], $"PR_SHORTFALL:{pr.Key.PrId}:{d.Id}", "PURCHASE",
+                $"Đề nghị cấp vật tư {pr.Key.PrNo}: có hàng nhập vào kho cấp {w.WarehouseCode}",
+                $"Phiếu {d.DocNo} đã ghi sổ – {what}. Giữ chỗ không tự bổ sung: lập phiếu xuất theo đề nghị khi cần (xuất được trong phạm vi tồn tự do lúc ghi sổ).",
+                "pur.PurchaseRequest", pr.Key.PrId);
+        }
     }
 
     /// <summary>A posted transfer-out creates and posts its transfer-in at the destination with the same lines at the cost that left the source.</summary>
@@ -750,8 +778,8 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
     {
         var po = (await repo.PoAsync(me.TenantId, me.CompanyId, poId))!;
         var lines = await repo.PoLinesAsync(poId);
-        var full = lines.All(l => l.ReceivedQuantity - l.ReturnedQuantity >= l.Quantity);
-        var any = lines.Any(l => l.ReceivedQuantity > 0);
+        var full = lines.All(l => l.Open <= 0); // V119: confirmed drop-ship counts as delivered
+        var any = lines.Any(l => l.ReceivedQuantity > 0 || l.DirectQuantity > 0);
         var status = full ? PoStatus.Received : any ? PoStatus.PartiallyReceived : po.Status;
         if (status != po.Status) await repo.SetPoStatusAsync(poId, status, me.UserId);
     }
@@ -899,8 +927,12 @@ public sealed class InventoryService(IInventoryRepository repo, ICurrentUser me,
                     entryUom = pol.UomId;
                 }
                 var net = pol.ReceivedQuantity - pol.ReturnedQuantity;
-                if (i.DocType == StockDocType.Receipt && x.Quantity > pol.Quantity - net)
-                    throw new BusinessRuleException("QTY_EXCEEDS_PO", $"Dòng {n + 1}: nhập {x.Quantity:0.###} vượt số lượng còn lại {pol.Quantity - net:0.###} của đơn.");
+                // BAD-021 (V119): what the site confirmed as delivered straight to site is already the project's cost – a receipt of it would count it twice
+                if (i.DocType == StockDocType.Receipt && x.Quantity > pol.Open && x.Quantity <= pol.Quantity - net)
+                    throw new BusinessRuleException("PO_LINE_DIRECT_DELIVERED", $"Dòng {n + 1}: {pol.DirectQuantity:0.###} của dòng đơn {pol.LineNo} đã được công trường "
+                        + $"xác nhận nhận giao thẳng (đã ghi chi phí dự án) – chỉ còn nhập kho được {Math.Max(pol.Open, 0):0.###}.");
+                if (i.DocType == StockDocType.Receipt && x.Quantity > pol.Open)
+                    throw new BusinessRuleException("QTY_EXCEEDS_PO", $"Dòng {n + 1}: nhập {x.Quantity:0.###} vượt số lượng còn lại {Math.Max(pol.Open, 0):0.###} của đơn.");
                 if (i.DocType == StockDocType.ReturnToSupplier && x.Quantity > net)
                     throw new BusinessRuleException("QTY_EXCEEDS_RECEIVED", $"Dòng {n + 1}: trả {x.Quantity:0.###} vượt số lượng đã nhận {net:0.###}.");
                 poLineId = pol.Id; cost = !foreignPo ? pol.UnitPrice : fxRate is { } fr ? Math.Round(pol.UnitPrice * fr, 4, MidpointRounding.AwayFromZero) : 0; boq ??= pol.BoqItemId; costCode ??= pol.CostCodeId;
@@ -1357,5 +1389,79 @@ public sealed class StockCountHandler(IInventoryRepository repo, InventoryServic
         await audit.WriteAsync("WORKFLOW_" + outcome, "inv.StockCount", c.Id, new { c.Status }, new { Status = StockCountStatus.Counting, WorkflowInstanceId = instance.Id });
         if (message is not null && c.CreatedBy is { } creator)
             await notifications.NotifyAsync(me.TenantId, [creator], "INVENTORY", string.Format(message, c.CountNo), null, "inv.StockCount", c.Id);
+    }
+}
+
+/// <summary>
+/// BAD-022 (W2b-B, V119): the price variance of a settled purchase order for its goods still in stock adjusts the stock value instead of the project
+/// cost. Stock is valued at the moving weighted average per (warehouse, material, lot) (D1-06), so the goods of one order cannot be told apart from
+/// other receipts: the variance share is added to the value of every balance of the material in the warehouses that received the order line,
+/// spread by quantity, and the average follows (TotalValue / Quantity); quantities do not change. Each warehouse gets one posted REVALUATION document
+/// (inv.StockLedger rows with QtyIn = QtyOut = 0 and the value in ValueIn / ValueOut) – the stock ledger stays the source of the stock value.
+/// A balance never goes below zero value: what cannot be absorbed is returned as not applied (the caller costs it).
+/// </summary>
+public sealed class StockRevaluation(IInventoryRepository repo, ICurrentUser me, INumberingService numbering, IAuditService audit, IClock clock,
+    Accounting.IExchangeRates rates)
+{
+    public sealed record Item(long PoLineId, decimal Amount, string Note);
+
+    /// <summary>Applies each item (amount in the order's currency); returns, per order line, the amount applied (order currency).</summary>
+    public async Task<IReadOnlyDictionary<long, decimal>> ApplyAsync(long companyId, long poId, IReadOnlyList<Item> items)
+    {
+        var applied = new Dictionary<long, decimal>();
+        var todo = items.Where(i => i.Amount != 0).ToList();
+        if (todo.Count == 0) return applied;
+        var po = (await repo.PoAsync(me.TenantId, companyId, poId))!;
+        decimal rate = 1;
+        if (po.FxCurrencyId is { } fx)
+            rate = (await rates.FindAsync(me.TenantId, companyId, fx, clock.Today))?.Rate
+                ?? throw new BusinessRuleException("FX_RATE_MISSING", $"Chưa có tỷ giá {po.FxCurrencyCode} để quy đổi chênh lệch giá của hàng còn tồn kho đơn {po.PoNo}.");
+        // what each balance receives, by warehouse (one document per warehouse)
+        var plan = new List<(Item Item, RevaluationBalance Bal, decimal Delta)>();
+        foreach (var it in todo)
+        {
+            var bals = await repo.RevaluationBalancesAsync(it.PoLineId);
+            var total = bals.Sum(b => b.Quantity);
+            if (total <= 0) { applied[it.PoLineId] = 0; continue; }
+            var value = po.FxCurrencyId is null ? it.Amount : Math.Round(it.Amount * rate, 0, MidpointRounding.AwayFromZero);
+            var left = value;
+            for (var n = 0; n < bals.Count; n++)
+            {
+                var share = n == bals.Count - 1 ? left : Math.Round(value * bals[n].Quantity / total, 2, MidpointRounding.AwayFromZero);
+                left -= share;
+                plan.Add((it, bals[n], share));
+            }
+        }
+        foreach (var wh in plan.GroupBy(x => x.Bal.WarehouseId).OrderBy(g => g.Key))
+        {
+            var w = (await repo.WarehouseAsync(me.TenantId, companyId, wh.Key, forUpdate: true))!;
+            var no = await numbering.NextAsync("STOCK_" + StockDocType.Revaluation, StockDocType.Prefix(StockDocType.Revaluation));
+            var docId = await repo.InsertDocAsync(me.TenantId, companyId, no, StockDocType.Revaluation, wh.Key, null, null, po.Id, po.SupplierPartnerId, null, null,
+                clock.Today, $"Điều chỉnh giá trị tồn theo quyết toán đơn {po.PoNo} (chênh lệch giá của hàng còn tồn)", me.UserId);
+            var rows = wh.ToList();
+            await repo.ReplaceLinesAsync(me.TenantId, docId, rows.Select(x => new CleanStockLine(x.Bal.MaterialId, x.Bal.BaseUomId, x.Bal.Quantity, 0, x.Bal.LotId,
+                null, null, null, "NA", x.Item.Note)).ToList(), me.UserId);
+            var lines = await repo.DocLinesAsync(docId);
+            for (var n = 0; n < rows.Count; n++)
+            {
+                var (it, b, delta) = rows[n];
+                var bal = await repo.LockBalanceAsync(b.WarehouseId, b.MaterialId, b.LotId);
+                if (bal is null || bal.Quantity <= 0) { applied[it.PoLineId] = applied.GetValueOrDefault(it.PoLineId); continue; }
+                var d = Math.Max(delta, -bal.TotalValue); // never a negative stock value
+                var total = bal.TotalValue + d;
+                var avg = Math.Round(total / bal.Quantity, 4);
+                await repo.SaveBalanceAsync(me.TenantId, bal.Id, b.WarehouseId, b.MaterialId, b.LotId, bal.Quantity, avg, total, me.UserId, bal.QcHoldQuantity);
+                await repo.InsertMovementAsync(new StockMovement(me.TenantId, companyId, b.WarehouseId, b.MaterialId, b.LotId, lines[n].Id, null, clock.Today,
+                    0, 0, avg, d > 0 ? d : 0, d < 0 ? -d : 0, bal.Quantity));
+                applied[it.PoLineId] = applied.GetValueOrDefault(it.PoLineId) + (po.FxCurrencyId is null ? d : d / rate);
+            }
+            if (!await repo.SetDocStatusAsync(docId, StockDocStatus.Draft, StockDocStatus.Posted, me.UserId, posted: true))
+                throw new ConflictException("Chứng từ điều chỉnh giá trị tồn vừa thay đổi trạng thái.", "CONCURRENCY_CONFLICT");
+            await audit.WriteAsync("POST", "inv.StockDocument", docId, null, new { Status = StockDocStatus.Posted, DocType = StockDocType.Revaluation, po.PoNo,
+                w.WarehouseCode, Value = rows.Sum(x => x.Delta) });
+        }
+        foreach (var it in todo) applied.TryAdd(it.PoLineId, 0);
+        // order-currency amounts: an FX order converts back (rounding stays in the cost share)
+        return applied.ToDictionary(x => x.Key, x => po.FxCurrencyId is null ? x.Value : Math.Round(x.Value, 2, MidpointRounding.AwayFromZero));
     }
 }
