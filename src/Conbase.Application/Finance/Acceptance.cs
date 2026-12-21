@@ -29,6 +29,10 @@ public sealed record AcceptanceDetail(long Id, string AcceptanceNo, string Accep
 {
     /// <summary>V098: share of the contract's adjustment lines (award discount / shipping / other) carried by this acceptance – included in TotalAmount.</summary>
     public decimal AdjustmentAmount { get; init; }
+    /// <summary>V104: reason given by the author for accepting more than the verified site quantity (null = none).</summary>
+    public string? OverSiteReason { get; init; }
+    /// <summary>V104: at least one BOQ item goes past the verified site quantity (allowed only with a reason, project rule SECOND_APPROVER).</summary>
+    public bool OverSiteQuantity { get; init; }
 }
 /// <summary>
 /// V098: figures to spread a contract's adjustment lines over its measured acceptances. LinesBase: contract line value (quantity × price, without
@@ -53,11 +57,13 @@ public sealed record ContractAdjustmentBasis(decimal Adjustments, decimal LinesB
 /// </summary>
 public sealed record AcceptanceLineInput(long? BoqItemId, decimal Quantity, string? Note, string? Description = null);
 public sealed record AcceptanceInput(string AcceptanceType, long ProjectId, long? ContractId, long? WbsItemId, DateOnly? PeriodFrom, DateOnly? PeriodTo,
-    DateOnly? AcceptanceDate, IReadOnlyList<AcceptanceLineInput> Lines, string? RowVersion = null);
+    DateOnly? AcceptanceDate, IReadOnlyList<AcceptanceLineInput> Lines, string? RowVersion = null, string? OverSiteReason = null);
 
 public sealed record AcceptanceRow(long Id, long TenantId, long CompanyId, string AcceptanceNo, string AcceptanceType, long ProjectId, long? ContractId,
-    long? PartnerId, DateOnly AcceptanceDate, bool IsInternal, decimal TotalAmount, string Status, long? CreatedBy, long? WbsItemId);
-public sealed record AcceptanceLineRow(long Id, long? BoqItemId, long? ContractLineId, decimal CurrentQuantity, decimal UnitPrice, decimal Amount);
+    long? PartnerId, DateOnly AcceptanceDate, bool IsInternal, decimal TotalAmount, string Status, long? CreatedBy, long? WbsItemId,
+    string? OverSiteReason = null, bool OverSiteQuantity = false);
+public sealed record AcceptanceLineRow(long Id, long? BoqItemId, long? ContractLineId, decimal CurrentQuantity, decimal UnitPrice, decimal Amount,
+    decimal ContractQuantity = 0);
 public sealed record CleanAcceptanceLine(long? BoqItemId, long? ContractLineId, decimal ContractQuantity, decimal PreviousQuantity, decimal CurrentQuantity,
     decimal UnitPrice, string? Note, string? Description = null);
 /// <summary>Commercial terms of a contract needed by acceptance, claims and settlement.</summary>
@@ -72,6 +78,18 @@ public sealed record ContractLineRef(long Id, long BoqItemId, decimal ContractQu
     public decimal TotalQuantity => ContractQuantity + VariationQuantity;
 }
 public sealed record BoqItemQty(long Id, string ItemNo, decimal Quantity);
+/// <summary>V104: site quantity of a BOQ item – Tracked when the item has any progress report (not deleted / rejected); Verified: sum of VERIFIED ones.</summary>
+public sealed record SiteQuantity(long BoqItemId, string ItemNo, bool Tracked, decimal Verified);
+/// <summary>V104: per project – BLOCK (default): no acceptance past the verified site quantity; SECOND_APPROVER: allowed with a reason and two approvers.</summary>
+public sealed record AcceptanceSitePolicyDto(long ProjectId, string AcceptanceOverSiteRule);
+public sealed record AcceptanceSitePolicyInput(string AcceptanceOverSiteRule);
+
+public static class AcceptanceOverSiteRules
+{
+    public const string Block = "BLOCK";
+    public const string SecondApprover = "SECOND_APPROVER";
+    public static readonly string[] All = [Block, SecondApprover];
+}
 
 public interface IAcceptanceRepository
 {
@@ -101,6 +119,99 @@ public interface IAcceptanceRepository
     Task<string?> ClaimNoOfAcceptanceAsync(long acceptanceId);
     Task<ContractAdjustmentBasis> ContractAdjustmentBasisAsync(long contractId, long acceptanceId);
     Task SetAdjustmentAsync(long acceptanceId, decimal amount, long userId);
+
+    // ---- V104 (D1-02): BOQ / site-quantity guards
+    /// <summary>Locks the BOQ items (UPDLOCK, in Id order) so that two submissions / approvals on the same items queue instead of both passing.</summary>
+    Task LockBoqItemsAsync(IReadOnlyCollection<long> boqItemIds);
+    /// <summary>Quantity on the BOQ items of the project's other acceptances of one stream: internal (<paramref name="direction"/> null) or contracts of
+    /// that direction (COST / REVENUE). Approved, plus waiting for approval when <paramref name="includePending"/>.</summary>
+    Task<IReadOnlyDictionary<long, decimal>> AcceptedByStreamAsync(long projectId, IReadOnlyCollection<long> boqItemIds, string? direction, long? excludeAcceptanceId,
+        bool includePending);
+    Task<IReadOnlyDictionary<long, SiteQuantity>> SiteQuantitiesAsync(long projectId, IReadOnlyCollection<long> boqItemIds);
+    Task<string> OverSiteRuleAsync(long projectId);
+    Task SaveOverSiteRuleAsync(long tenantId, long projectId, string rule, long userId);
+    Task SetOverSiteAsync(long acceptanceId, string? reason, bool overSite, long userId);
+    /// <summary>Distinct people who approved a step of the workflow instance, not counting <paramref name="excludeUserId"/>.</summary>
+    Task<int> DistinctApproversAsync(long instanceId, long? excludeUserId);
+}
+
+/// <summary>
+/// Đợt 1 – D1-02 guards shared by <see cref="AcceptanceService"/> (save / submit) and <see cref="AcceptanceHandler"/> (approval).
+/// <list type="bullet">
+/// <item>H-08 / Q1: a new acceptance needs an ACTIVE project; one made before the project went ON_HOLD can still be edited, submitted and approved.</item>
+/// <item>M-07: internal acceptances – cumulative quantity ≤ BOQ, re-checked at submission (approved + waiting) and approval (approved) under a BOQ item lock.</item>
+/// <item>M-08 / Q2: per BOQ item and stream (internal / cost contracts / revenue contracts) the cumulative accepted quantity may not exceed the site
+/// quantity verified in progress reports (ops.ProgressEntry VERIFIED). Only items with site reports are capped. Going over needs a reason AND the
+/// project rule SECOND_APPROVER; such an acceptance is then approved only by at least two people other than its author.</item>
+/// </list>
+/// </summary>
+internal static class AcceptanceGuards
+{
+    public sealed record SiteExcess(long BoqItemId, string ItemNo, decimal Cumulative, decimal Verified);
+
+    public static async Task EnsureProjectOpenAsync(IAcceptanceRepository repo, long tenantId, long companyId, long projectId, bool isNew)
+    {
+        var status = await repo.ProjectStatusAsync(tenantId, companyId, projectId) ?? throw new NotFoundException("Dự án", projectId);
+        if (status == ProjectStatus.Active || (status == ProjectStatus.OnHold && !isNew)) return;
+        throw new BusinessRuleException("PROJECT_NOT_ACTIVE", status == ProjectStatus.OnHold
+            ? "Dự án đang tạm dừng – không lập biên bản nghiệm thu mới (biên bản đã lập trước khi tạm dừng vẫn được sửa, trình và duyệt)."
+            : "Chỉ nghiệm thu khối lượng cho dự án đang thi công.");
+    }
+
+    /// <summary>M-07: internal lines against the BOQ quantity – the current approved BOQ, else the BOQ quantity recorded on the line.</summary>
+    public static async Task EnsureInternalWithinBoqAsync(IAcceptanceRepository repo, long tenantId, long projectId, IReadOnlyList<AcceptanceLineRow> lines,
+        long acceptanceId, bool includePending)
+    {
+        var ids = lines.Where(l => l.BoqItemId is not null).Select(l => l.BoqItemId!.Value).Distinct().ToList();
+        var others = await repo.AcceptedByStreamAsync(projectId, ids, null, acceptanceId, includePending);
+        foreach (var l in lines.Where(l => l.BoqItemId is not null))
+        {
+            var item = await repo.ApprovedBoqItemAsync(tenantId, projectId, l.BoqItemId!.Value);
+            var boqQty = item?.Quantity ?? l.ContractQuantity;
+            var before = others.GetValueOrDefault(l.BoqItemId!.Value);
+            if (before + l.CurrentQuantity > boqQty)
+                throw new BusinessRuleException("ACCEPTANCE_EXCEEDS_BOQ",
+                    $"Hạng mục {item?.ItemNo}: lũy kế {before + l.CurrentQuantity:0.###} (đã nghiệm thu{(includePending ? " và đang chờ duyệt" : "")} {before:0.###}, " +
+                    $"đợt này {l.CurrentQuantity:0.###}) vượt khối lượng BOQ {boqQty:0.###}.");
+        }
+    }
+
+    /// <summary>M-08: the lines whose cumulative quantity in the stream would pass the verified site quantity (items without site reports are not capped).</summary>
+    public static async Task<IReadOnlyList<SiteExcess>> SiteExcessAsync(IAcceptanceRepository repo, long projectId, string? direction,
+        IEnumerable<(long BoqItemId, decimal Quantity)> lines, long? acceptanceId, bool includePending)
+    {
+        var list = lines.ToList();
+        if (list.Count == 0) return [];
+        var site = await repo.SiteQuantitiesAsync(projectId, list.Select(l => l.BoqItemId).Distinct().ToList());
+        var tracked = site.Values.Where(s => s.Tracked).Select(s => s.BoqItemId).ToList();
+        if (tracked.Count == 0) return [];
+        var others = await repo.AcceptedByStreamAsync(projectId, tracked, direction, acceptanceId, includePending);
+        var excess = new List<SiteExcess>();
+        foreach (var l in list)
+        {
+            if (!site.TryGetValue(l.BoqItemId, out var s) || !s.Tracked) continue;
+            var cumulative = others.GetValueOrDefault(l.BoqItemId) + l.Quantity;
+            if (cumulative > s.Verified) excess.Add(new SiteExcess(l.BoqItemId, s.ItemNo, cumulative, s.Verified));
+        }
+        return excess;
+    }
+
+    /// <summary>Q2: no excess → false; an excess with a reason on a SECOND_APPROVER project → true (the acceptance is flagged); otherwise refused.</summary>
+    public static async Task<bool> ResolveOverSiteAsync(IAcceptanceRepository repo, long projectId, IReadOnlyList<SiteExcess> excess, string? reason)
+    {
+        if (excess.Count == 0) return false;
+        var detail = string.Join("; ", excess.Select(e => $"{e.ItemNo}: lũy kế {e.Cumulative:0.###} > đã xác nhận {e.Verified:0.###}"));
+        if (string.IsNullOrWhiteSpace(reason))
+            throw new BusinessRuleException("ACCEPTANCE_EXCEEDS_SITE_QUANTITY",
+                $"Khối lượng nghiệm thu lũy kế vượt khối lượng hiện trường đã xác nhận ({detail}). Nghiệm thu vượt cần lý do và dự án cho phép vượt có người duyệt thứ hai.");
+        if (await repo.OverSiteRuleAsync(projectId) != AcceptanceOverSiteRules.SecondApprover)
+            throw new BusinessRuleException("ACCEPTANCE_EXCEEDS_SITE_QUANTITY",
+                $"Khối lượng nghiệm thu lũy kế vượt khối lượng hiện trường đã xác nhận ({detail}). Dự án không cho phép nghiệm thu vượt khối lượng hiện trường.");
+        return true;
+    }
+
+    public static IEnumerable<(long, decimal)> BoqLines(IEnumerable<AcceptanceLineRow> lines) =>
+        lines.Where(l => l.BoqItemId is not null).Select(l => (l.BoqItemId!.Value, l.CurrentQuantity));
 }
 
 /// <summary>
@@ -148,11 +259,13 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
         var id = await db.InTransactionAsync(async () =>
         {
             var (contract, date, lines) = await ValidateAsync(input, null);
+            var (reason, overSite) = await OverSiteAtSaveAsync(input, contract, lines, null);
             var no = await numbering.NextAsync("ACCEPTANCE", "NT");
             var newId = await repo.InsertAsync(me.TenantId, me.CompanyId, no, input, date, contract is null, contract?.PartnerId, me.UserId);
             await repo.ReplaceLinesAsync(me.TenantId, newId, lines, me.UserId);
+            await repo.SetOverSiteAsync(newId, reason, overSite, me.UserId);
             var adjustment = await ApplyAdjustmentShareAsync(repo, newId, contract?.Id, me.UserId);
-            await audit.WriteAsync("CREATE", "acp.Acceptance", newId, null, new { input.AcceptanceType, input.ContractId, date, lines, adjustment });
+            await audit.WriteAsync("CREATE", "acp.Acceptance", newId, null, new { input.AcceptanceType, input.ContractId, date, lines, adjustment, reason, overSite });
             return newId;
         });
         return (await repo.GetAsync(me.TenantId, id))!;
@@ -166,13 +279,15 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
         var rv = Partners.PartnerService.ParseRowVersion(input.RowVersion);
         await db.InTransactionAsync(async () =>
         {
-            var (_, date, lines) = await ValidateAsync(input, id);
+            var (contract, date, lines) = await ValidateAsync(input, id);
+            var (reason, overSite) = await OverSiteAtSaveAsync(input, contract, lines, id);
             if (!await repo.UpdateAsync(id, input, date, rv, me.UserId))
                 throw new ConflictException("Biên bản đã được người khác cập nhật. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
             await repo.SetAdjustmentAsync(id, 0, me.UserId); // the lines are rewritten below: the share is recomputed on top of them
             await repo.ReplaceLinesAsync(me.TenantId, id, lines, me.UserId);
+            await repo.SetOverSiteAsync(id, reason, overSite, me.UserId);
             var adjustment = await ApplyAdjustmentShareAsync(repo, id, row.ContractId, me.UserId);
-            await audit.WriteAsync("UPDATE", "acp.Acceptance", id, null, new { input.AcceptanceType, date, lines, adjustment });
+            await audit.WriteAsync("UPDATE", "acp.Acceptance", id, null, new { input.AcceptanceType, date, lines, adjustment, reason, overSite });
         });
         return (await repo.GetAsync(me.TenantId, id))!;
     }
@@ -184,13 +299,24 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
         if (lines.Count == 0) throw new BusinessRuleException("ACCEPTANCE_EMPTY", "Biên bản chưa có khối lượng nghiệm thu.");
         await db.InTransactionAsync(async () =>
         {
+            // H-08 / Q1: an acceptance made before the project went on hold can be submitted; closed / cancelled / completed projects cannot
+            await AcceptanceGuards.EnsureProjectOpenAsync(repo, me.TenantId, me.CompanyId, row.ProjectId, isNew: false);
+            string? direction = null;
             if (row.ContractId is { } cid)
             {
                 var contract = (await repo.ContractAsync(me.TenantId, cid, forUpdate: true))!;
                 if (contract.Status is not (ContractStatus.Active or ContractStatus.Completed))
                     throw new BusinessRuleException("CONTRACT_NOT_ACTIVE", "Hợp đồng không còn hiệu lực – không thể trình nghiệm thu.");
                 await EnsureWithinContractAsync(contract, lines, id);
+                direction = contract.Direction;
             }
+            // M-07 / M-08: BOQ items locked, then the quantities waiting for approval count as well
+            await repo.LockBoqItemsAsync(lines.Where(l => l.BoqItemId is not null).Select(l => l.BoqItemId!.Value).ToList());
+            if (row.ContractId is null)
+                await AcceptanceGuards.EnsureInternalWithinBoqAsync(repo, me.TenantId, row.ProjectId, lines, id, includePending: true);
+            var excess = await AcceptanceGuards.SiteExcessAsync(repo, row.ProjectId, direction, AcceptanceGuards.BoqLines(lines), id, includePending: true);
+            var overSite = await AcceptanceGuards.ResolveOverSiteAsync(repo, row.ProjectId, excess, row.OverSiteReason);
+            await repo.SetOverSiteAsync(id, row.OverSiteReason, overSite, me.UserId);
             var title = $"Nghiệm thu {row.AcceptanceNo}" + (row.IsInternal ? " (nội bộ)" : "");
             var instanceId = await workflow.SubmitAsync(new SubmitRequest(DocumentTypes.Acceptance, id, row.AcceptanceNo, title, row.TotalAmount, row.ProjectId, null));
             await repo.SetWorkflowAsync(id, instanceId, me.UserId);
@@ -245,6 +371,33 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
         return (await repo.GetAsync(me.TenantId, id))!;
     }
 
+    /// <summary>V104: the project's rule for acceptances past the verified site quantity (BLOCK unless set).</summary>
+    public async Task<AcceptanceSitePolicyDto> SitePolicyAsync(long projectId)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Acceptance.View);
+        await authz.EnsureProjectAccessAsync(projectId, Permissions.Acceptance.View);
+        _ = await repo.ProjectStatusAsync(me.TenantId, me.CompanyId, projectId) ?? throw new NotFoundException("Dự án", projectId);
+        return new AcceptanceSitePolicyDto(projectId, await repo.OverSiteRuleAsync(projectId));
+    }
+
+    /// <summary>V104: set by whoever manages the project's cost policy (fin.budget.manage) – the rule lives in fin.ProjectCostPolicy.</summary>
+    public async Task<AcceptanceSitePolicyDto> SaveSitePolicyAsync(long projectId, AcceptanceSitePolicyInput input)
+    {
+        await authz.EnsurePermissionAsync(Permissions.Finance.BudgetManage);
+        await authz.EnsureProjectAccessAsync(projectId, Permissions.Finance.BudgetManage);
+        _ = await repo.ProjectStatusAsync(me.TenantId, me.CompanyId, projectId) ?? throw new NotFoundException("Dự án", projectId);
+        if (input is null || !AcceptanceOverSiteRules.All.Contains(input.AcceptanceOverSiteRule))
+            throw ValidationException.For("acceptanceOverSiteRule", "Chỉ BLOCK hoặc SECOND_APPROVER.");
+        await db.InTransactionAsync(async () =>
+        {
+            var before = await repo.OverSiteRuleAsync(projectId);
+            await repo.SaveOverSiteRuleAsync(me.TenantId, projectId, input.AcceptanceOverSiteRule, me.UserId);
+            await audit.WriteAsync("UPDATE", "fin.ProjectCostPolicy", projectId, new { AcceptanceOverSiteRule = before },
+                new { input.AcceptanceOverSiteRule });
+        });
+        return new AcceptanceSitePolicyDto(projectId, await repo.OverSiteRuleAsync(projectId));
+    }
+
     // ------------------------------------------------------------ helpers
     private async Task<AcceptanceRow> RowAsync(long id, string permission)
     {
@@ -293,8 +446,8 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
     {
         if (!Types.Contains(i.AcceptanceType))
             throw ValidationException.For("acceptanceType", "Loại nghiệm thu không hợp lệ (vật tư đầu vào được kiểm tra ở phiếu nhập kho / kiểm tra chất lượng).");
-        var projectStatus = await repo.ProjectStatusAsync(me.TenantId, me.CompanyId, i.ProjectId) ?? throw new NotFoundException("Dự án", i.ProjectId);
-        if (projectStatus != ProjectStatus.Active) throw new BusinessRuleException("PROJECT_NOT_ACTIVE", "Chỉ nghiệm thu khối lượng cho dự án đang thi công.");
+        // H-08 / Q1: new acceptances need an ACTIVE project; editing one made before the project went ON_HOLD is allowed
+        await AcceptanceGuards.EnsureProjectOpenAsync(repo, me.TenantId, me.CompanyId, i.ProjectId, isNew: id is null);
         var date = i.AcceptanceDate ?? clock.Today;
         if (date > clock.Today) throw ValidationException.For("acceptanceDate", "Ngày nghiệm thu không được ở tương lai.");
         if (i.PeriodFrom is { } pf && i.PeriodTo is { } pt && pt < pf) throw ValidationException.For("periodTo", "Kỳ nghiệm thu: đến ngày phải sau từ ngày.");
@@ -357,6 +510,15 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
         return (contract, date, lines);
     }
 
+    /// <summary>M-08: at save, approved quantities of the stream + this acceptance against the verified site quantity (pending ones count at submission).</summary>
+    private async Task<(string? Reason, bool OverSite)> OverSiteAtSaveAsync(AcceptanceInput input, ContractRef? contract, IReadOnlyList<CleanAcceptanceLine> lines, long? id)
+    {
+        var reason = AdminService.Optional(input.OverSiteReason, "overSiteReason", 1000);
+        var excess = await AcceptanceGuards.SiteExcessAsync(repo, input.ProjectId, contract?.Direction,
+            lines.Where(l => l.BoqItemId is not null).Select(l => (l.BoqItemId!.Value, l.CurrentQuantity)), id, includePending: false);
+        return (reason, await AcceptanceGuards.ResolveOverSiteAsync(repo, input.ProjectId, excess, reason));
+    }
+
     /// <summary>
     /// V072: a contract without BOQ lines (lump sum) is accepted by value: each line names the stage and the value accepted this time. Values already
     /// approved plus those waiting for approval plus this acceptance can never exceed the contract's current value (original + approved variations).
@@ -403,6 +565,7 @@ public sealed class AcceptanceHandler(IAcceptanceRepository repo, LedgerPoster l
         var a = await repo.RowAsync(me.TenantId, instance.DocumentId, forUpdate: true) ?? throw new NotFoundException("Biên bản nghiệm thu", instance.DocumentId);
         if (a.Status != AcceptanceStatus.PendingApproval) throw new BusinessRuleException("INVALID_STATUS", "Biên bản không ở trạng thái chờ duyệt.");
         var lines = await repo.LinesAsync(a.Id);
+        await GuardAtApprovalAsync(a, lines, instance);
         if (a.ContractId is { } cid)
         {
             var c = await repo.ContractAsync(a.TenantId, cid, forUpdate: true) ?? throw new NotFoundException("Hợp đồng", cid);
@@ -448,6 +611,39 @@ public sealed class AcceptanceHandler(IAcceptanceRepository repo, LedgerPoster l
         if (a.CreatedBy is { } creator)
             await notifications.NotifyAsync(me.TenantId, [creator], "ACCEPTANCE", $"Biên bản nghiệm thu {a.AcceptanceNo} đã được duyệt", null, "acp.Acceptance", a.Id);
     }
+
+    /// <summary>
+    /// H-08: project ACTIVE or ON_HOLD. M-07 / M-08 under the BOQ item locks (taken after the contract lock, as at submission): approved quantities of the
+    /// stream + this one – the other acceptances waiting are checked at their own approval. An acceptance past the verified site quantity needs its
+    /// reason, the project rule SECOND_APPROVER and at least two approvers other than its author (e.g. a second step on overSiteQuantity = YES).
+    /// </summary>
+    private async Task GuardAtApprovalAsync(AcceptanceRow a, IReadOnlyList<AcceptanceLineRow> lines, InstanceRow instance)
+    {
+        await AcceptanceGuards.EnsureProjectOpenAsync(repo, a.TenantId, a.CompanyId, a.ProjectId, isNew: false);
+        string? direction = null;
+        if (a.ContractId is { } cid) direction = (await repo.ContractAsync(a.TenantId, cid, forUpdate: true))?.Direction;
+        await repo.LockBoqItemsAsync(lines.Where(l => l.BoqItemId is not null).Select(l => l.BoqItemId!.Value).ToList());
+        if (a.ContractId is null)
+            await AcceptanceGuards.EnsureInternalWithinBoqAsync(repo, a.TenantId, a.ProjectId, lines, a.Id, includePending: false);
+        var excess = await AcceptanceGuards.SiteExcessAsync(repo, a.ProjectId, direction, AcceptanceGuards.BoqLines(lines), a.Id, includePending: false);
+        var overSite = await AcceptanceGuards.ResolveOverSiteAsync(repo, a.ProjectId, excess, a.OverSiteReason);
+        if (overSite)
+        {
+            var approvers = await repo.DistinctApproversAsync(instance.Id, a.CreatedBy);
+            if (me.UserId == a.CreatedBy || approvers < 2)
+                throw new BusinessRuleException("ACCEPTANCE_SECOND_APPROVER_REQUIRED",
+                    "Biên bản nghiệm thu vượt khối lượng hiện trường đã xác nhận cần ít nhất hai người duyệt khác người lập " +
+                    "(quy trình ACCEPTANCE cần bước duyệt thứ hai, ví dụ theo điều kiện \"Vượt khối lượng hiện trường\" = Có).");
+        }
+        if (overSite != a.OverSiteQuantity) await repo.SetOverSiteAsync(a.Id, a.OverSiteReason, overSite, me.UserId);
+    }
+
+    /// <summary>V104: step conditions may read whether the acceptance goes past the verified site quantity (set at submission).</summary>
+    public IReadOnlyList<ConditionField> ConditionFields { get; } =
+        [new("overSiteQuantity", "Vượt khối lượng hiện trường đã xác nhận", "enum", [new("YES", "Có"), new("NO", "Không")])];
+
+    public async Task<IReadOnlyDictionary<string, string?>> ConditionValuesAsync(long documentId) =>
+        new Dictionary<string, string?> { ["overSiteQuantity"] = (await repo.RowAsync(me.TenantId, documentId))?.OverSiteQuantity == true ? "YES" : "NO" };
 
     public Task OnRejectedAsync(InstanceRow instance) => SetAsync(instance, AcceptanceStatus.Rejected);
     public Task OnReturnedAsync(InstanceRow instance) => SetAsync(instance, AcceptanceStatus.Draft);

@@ -106,7 +106,7 @@ public sealed class AcceptanceRepository(IDbSession db) : RepositoryBase(db), IA
     public Task<AcceptanceRow?> RowAsync(long tenantId, long id, bool forUpdate = false) =>
         FirstAsync<AcceptanceRow?>($"""
             SELECT a.Id, a.TenantId, a.CompanyId, a.AcceptanceNo, a.AcceptanceType, a.ProjectId, a.ContractId, a.PartnerId, a.AcceptanceDate, a.IsInternal,
-                   a.TotalAmount, a.Status, a.CreatedBy, a.WbsItemId
+                   a.TotalAmount, a.Status, a.CreatedBy, a.WbsItemId, a.OverSiteReason, a.OverSiteQuantity
             FROM acp.Acceptance a {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} WHERE a.TenantId = @tenantId AND a.Id = @id AND a.IsDeleted = 0
             """, new { tenantId, id });
 
@@ -114,7 +114,7 @@ public sealed class AcceptanceRepository(IDbSession db) : RepositoryBase(db), IA
         long? ContractId, string? ContractNo, string? ContractName, string? Direction, long? PartnerId, string? PartnerName, long? WbsItemId, string? WbsName,
         DateOnly? PeriodFrom, DateOnly? PeriodTo, DateOnly AcceptanceDate, bool IsInternal, decimal TotalAmount, long? WorkflowInstanceId, DateTime? ApprovedAt,
         string Status, string RowVersion, DateTime CreatedAt, long? CreatedBy, string? CreatedByName, long? ClaimId, string? ClaimNo, decimal LedgerIncurred,
-        decimal AdjustmentAmount);
+        decimal AdjustmentAmount, string? OverSiteReason, bool OverSiteQuantity);
 
     public async Task<AcceptanceDetail?> GetAsync(long tenantId, long id)
     {
@@ -124,7 +124,7 @@ public sealed class AcceptanceRepository(IDbSession db) : RepositoryBase(db), IA
                    a.WorkflowInstanceId, a.ApprovedAt, a.Status, {RowVersionB64("a.RowVersion")} AS RowVersion, a.CreatedAt, a.CreatedBy, u.FullName AS CreatedByName,
                    cl.ClaimId, cl.ClaimNo,
                    ISNULL((SELECT SUM(ISNULL(e.FxAmount, e.Amount)) FROM fin.ProjectLedger e WHERE e.TenantId = a.TenantId AND e.SourceType = N'ACCEPTANCE' AND e.SourceId = a.Id), 0) AS LedgerIncurred,
-                   a.AdjustmentAmount
+                   a.AdjustmentAmount, a.OverSiteReason, a.OverSiteQuantity
             FROM acp.Acceptance a JOIN prj.Project p ON p.Id = a.ProjectId LEFT JOIN ctr.Contract c ON c.Id = a.ContractId
             LEFT JOIN core.Partner pt ON pt.Id = a.PartnerId LEFT JOIN prj.WbsItem w ON w.Id = a.WbsItemId LEFT JOIN core.AppUser u ON u.Id = a.CreatedBy
             {ClaimLink}
@@ -141,7 +141,7 @@ public sealed class AcceptanceRepository(IDbSession db) : RepositoryBase(db), IA
         return new AcceptanceDetail(r.Id, r.AcceptanceNo, r.AcceptanceType, r.ProjectId, r.ProjectCode, r.ProjectName, r.ContractId, r.ContractNo, r.ContractName,
             r.Direction, r.PartnerId, r.PartnerName, r.WbsItemId, r.WbsName, r.PeriodFrom, r.PeriodTo, r.AcceptanceDate, r.IsInternal, r.TotalAmount,
             r.WorkflowInstanceId, r.ApprovedAt, r.Status, r.RowVersion, r.CreatedAt, r.CreatedBy, r.CreatedByName, r.ClaimId, r.ClaimNo, r.LedgerIncurred, lines)
-            { AdjustmentAmount = r.AdjustmentAmount };
+            { AdjustmentAmount = r.AdjustmentAmount, OverSiteReason = r.OverSiteReason, OverSiteQuantity = r.OverSiteQuantity };
     }
 
     public async Task<ContractAdjustmentBasis> ContractAdjustmentBasisAsync(long contractId, long acceptanceId) =>
@@ -206,7 +206,7 @@ public sealed class AcceptanceRepository(IDbSession db) : RepositoryBase(db), IA
 
     public async Task<IReadOnlyList<AcceptanceLineRow>> LinesAsync(long acceptanceId) =>
         (await QueryAsync<AcceptanceLineRow>("""
-            SELECT Id, BoqItemId, ContractLineId, CurrentQuantity, UnitPrice, Amount FROM acp.AcceptanceLine WHERE AcceptanceId = @acceptanceId ORDER BY Id
+            SELECT Id, BoqItemId, ContractLineId, CurrentQuantity, UnitPrice, Amount, ContractQuantity FROM acp.AcceptanceLine WHERE AcceptanceId = @acceptanceId ORDER BY Id
             """, new { acceptanceId })).ToList();
 
     public Task SetStatusAsync(long id, string status, long userId) =>
@@ -229,6 +229,60 @@ public sealed class AcceptanceRepository(IDbSession db) : RepositoryBase(db), IA
             await ExecAsync("UPDATE acp.AcceptanceLine SET PreviousQuantity = @previousQuantity, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @acceptanceLineId",
                 new { acceptanceLineId, previousQuantity, userId });
     }
+
+    // ---- V104 (D1-02): BOQ / site-quantity guards
+    public async Task LockBoqItemsAsync(IReadOnlyCollection<long> boqItemIds)
+    {
+        foreach (var id in boqItemIds.Distinct().OrderBy(x => x))
+            await ScalarAsync<long?>("SELECT Id FROM est.BoqItem WITH (UPDLOCK, ROWLOCK) WHERE Id = @id", new { id });
+    }
+
+    public async Task<IReadOnlyDictionary<long, decimal>> AcceptedByStreamAsync(long projectId, IReadOnlyCollection<long> boqItemIds, string? direction,
+        long? excludeAcceptanceId, bool includePending) =>
+        boqItemIds.Count == 0 ? new Dictionary<long, decimal>() :
+        (await QueryAsync<(long BoqItemId, decimal Qty)>("""
+            SELECT l.BoqItemId, SUM(l.CurrentQuantity) FROM acp.AcceptanceLine l JOIN acp.Acceptance a ON a.Id = l.AcceptanceId
+            LEFT JOIN ctr.Contract c ON c.Id = a.ContractId
+            WHERE a.ProjectId = @projectId AND a.IsDeleted = 0 AND l.BoqItemId IN @boqItemIds
+              AND (a.Status = N'APPROVED' OR (@includePending = 1 AND a.Status = N'PENDING_APPROVAL'))
+              AND (@excludeAcceptanceId IS NULL OR a.Id <> @excludeAcceptanceId)
+              AND ((@direction IS NULL AND a.ContractId IS NULL) OR (@direction IS NOT NULL AND c.Direction = @direction))
+            GROUP BY l.BoqItemId
+            """, new { projectId, boqItemIds, direction, excludeAcceptanceId, includePending })).ToDictionary(x => x.BoqItemId, x => x.Qty);
+
+    public async Task<IReadOnlyDictionary<long, SiteQuantity>> SiteQuantitiesAsync(long projectId, IReadOnlyCollection<long> boqItemIds) =>
+        boqItemIds.Count == 0 ? new Dictionary<long, SiteQuantity>() :
+        (await QueryAsync<SiteQuantity>("""
+            SELECT bi.Id AS BoqItemId, bi.ItemNo,
+                   CAST(CASE WHEN EXISTS (SELECT 1 FROM ops.ProgressEntry e WHERE e.BoqItemId = bi.Id AND e.ProjectId = @projectId AND e.IsDeleted = 0
+                                          AND e.Status <> N'REJECTED' AND e.Quantity > 0) THEN 1 ELSE 0 END AS bit) AS Tracked,
+                   ISNULL((SELECT SUM(e.Quantity) FROM ops.ProgressEntry e WHERE e.BoqItemId = bi.Id AND e.ProjectId = @projectId AND e.IsDeleted = 0
+                           AND e.Status = N'VERIFIED'), 0) AS Verified
+            FROM est.BoqItem bi WHERE bi.Id IN @boqItemIds
+            """, new { projectId, boqItemIds })).ToDictionary(x => x.BoqItemId);
+
+    public async Task<string> OverSiteRuleAsync(long projectId) =>
+        await ScalarAsync<string?>("SELECT AcceptanceOverSiteRule FROM fin.ProjectCostPolicy WHERE ProjectId = @projectId", new { projectId })
+        ?? AcceptanceOverSiteRules.Block;
+
+    public Task SaveOverSiteRuleAsync(long tenantId, long projectId, string rule, long userId) =>
+        ExecAsync("""
+            IF EXISTS (SELECT 1 FROM fin.ProjectCostPolicy WITH (UPDLOCK, HOLDLOCK) WHERE ProjectId = @projectId)
+                UPDATE fin.ProjectCostPolicy SET AcceptanceOverSiteRule = @rule, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId WHERE ProjectId = @projectId;
+            ELSE
+                INSERT fin.ProjectCostPolicy(TenantId, ProjectId, AcceptanceOverSiteRule, UpdatedBy) VALUES (@tenantId, @projectId, @rule, @userId);
+            """, new { tenantId, projectId, rule, userId });
+
+    public Task SetOverSiteAsync(long acceptanceId, string? reason, bool overSite, long userId) =>
+        ExecAsync("""
+            UPDATE acp.Acceptance SET OverSiteReason = @reason, OverSiteQuantity = @overSite, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @acceptanceId
+            """, new { acceptanceId, reason, overSite, userId });
+
+    public Task<int> DistinctApproversAsync(long instanceId, long? excludeUserId) =>
+        ScalarAsync<int>("""
+            SELECT COUNT(DISTINCT h.ActorUserId) FROM wf.WorkflowHistory h
+            WHERE h.InstanceId = @instanceId AND h.Action = N'APPROVE' AND h.ActorUserId IS NOT NULL AND (@excludeUserId IS NULL OR h.ActorUserId <> @excludeUserId)
+            """, new { instanceId, excludeUserId });
 
     public Task<string?> ClaimNoOfAcceptanceAsync(long acceptanceId) =>
         FirstAsync<string?>("""
