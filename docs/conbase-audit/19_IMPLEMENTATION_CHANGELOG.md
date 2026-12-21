@@ -129,3 +129,22 @@ Như Đợt 1: `deploy.ps1` có sao lưu trước; migration V109–V113 chạy 
 ### Triển khai
 Migration V114–V118 chạy tự động khi deploy (sao lưu trước). Rollback theo thứ tự ngược V118 → V114 bằng tài khoản migration; mỗi rollback
 từ chối chạy nếu sẽ làm mất dữ liệu người dùng đã nhập. D5-01 không có migration; quyền mới `core.config.manage` được đồng bộ khi khởi động.
+
+## Đợt 7 – Hợp nhất tập đoàn, trường tùy chỉnh, nhãn trạng thái (D7-01)
+
+| Nội dung | Migration | Changelog |
+|---|---|---|
+| `/api/group`: hợp nhất chỉ đọc theo công ty được gán + quyền `grp.consolidation.view`; khác tiền hạch toán → 422 `GROUP_CURRENCY_MISMATCH`; loại trừ nội bộ qua `core.Partner.LinkedCompanyId` | V119 | `changelog/D7-01.md` |
+| Trường tùy chỉnh (`core.CustomFieldDefinition` / `core.CustomFieldValue`, cột có kiểu) cho 5 loại đối tượng | V120 | `changelog/D7-01.md` |
+| Nhãn trạng thái theo tenant (chỉ đổi chữ hiển thị, không đổi CHECK) | – | `changelog/D7-01.md` |
+
+Mẫu in theo tenant: chưa làm. Báo cáo hợp nhất là số liệu quản trị, không phải BCTC hợp nhất – cần xác minh căn cứ nếu dùng cho mục đích pháp lý.
+
+### Kết quả kiểm thử (mã sau gộp Đợt 7)
+| Kiểm tra | Kết quả |
+|---|---|
+| Backend toàn bộ – thường / SQL 2014 legacy | 1364/1364 PASS / 1364/1364 PASS |
+| Web `tsc -p tsconfig.app.json` / vitest | 0 lỗi / 745/745 PASS |
+| Mô phỏng 10 dự án (CSDL mới, legacy, mã trước Đợt 7) | 10/10 chạy hết – xem `08-validation/cross-module-validation.md` V-11 |
+
+Rollback: V120 → V119 bằng tài khoản migration; từ chối nếu đã có định nghĩa trường tùy chỉnh / đối tác gắn công ty liên kết.
