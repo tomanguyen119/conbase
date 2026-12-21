@@ -169,6 +169,17 @@ public class ProcurementCostIntegrityTests(ConbaseFactory f)
                 "SELECT Stage, SourceLineId, Amount FROM fin.ProjectLedger WHERE SourceType = N'PO_SETTLEMENT' AND SourceId = @id ORDER BY Stage", new { id = po.Id })).ToList();
             Assert.Equal(new[] { ("COMMITTED", line.Id, -800_000m), ("INCURRED", line.Id, -300_000m) }, rows.ToArray()); // one row per stage and line
         }
+        // D1-04 × D1-05: the settlement rows join the order line's material pool, so the cost forecast is exactly what is finally owed (9,200,000),
+        // not lowered a second time by the settlement's commitment relief nor left with the written-off 500 bricks still open
+        var control = await admin.OkAsync(admin.GetAsync<CostControl>($"/api/projects/{project.Id}/cost-control"));
+        Assert.Equal(9_200_000m, control.EstimateAtCompletion);
+        // once the bricks are issued to the works the forecast does not move (the incurred cost takes the place of the open commitment)
+        await Ops.DocAsync(admin, new
+        {
+            docType = "ISSUE", warehouseId = site.Id, projectId = project.Id, lines = new[] { new { materialId = brick.Id, quantity = 9_500m } },
+        });
+        control = await admin.OkAsync(admin.GetAsync<CostControl>($"/api/projects/{project.Id}/cost-control"));
+        Assert.Equal(9_200_000m, control.EstimateAtCompletion);
         // a settled order cannot be settled again (the adjustment is posted once)
         Assert.Equal("PO_SETTLED", (await admin.PostAsync<SupplierRequestDetail>("/api/supplier-payment-requests", new { requestType = "SETTLEMENT", poId = po.Id })).Error!.Code);
     }

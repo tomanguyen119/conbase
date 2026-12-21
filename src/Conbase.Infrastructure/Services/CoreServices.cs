@@ -59,7 +59,7 @@ public sealed class AuditService(IDbSession db, ICurrentUser me) : RepositoryBas
     }
 
     /// <summary>
-    /// H-05 (V120): the project an audit row belongs to, so the audit log can follow project data scope – the project itself, or a top-level
+    /// H-05 (V108): the project an audit row belongs to, so the audit log can follow project data scope – the project itself, or a top-level
     /// "ProjectId" in the data after (else before) the change. Null when unknown: the row is then company-level (CompanyId).
     /// </summary>
     public static long? ProjectOf(string entityName, long? entityId, string? afterJson, string? beforeJson)

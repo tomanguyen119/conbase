@@ -357,7 +357,7 @@ public sealed class ConstructionRepository(IDbSession db) : RepositoryBase(db), 
             """, new { id, result, findings, userId }) == 1;
 
     /// <summary>
-    /// The receipt's pending QC lines take the result. Q3 (V112): a FAILED result puts the received quantity on QC hold in the receiving balance – capped
+    /// The receipt's pending QC lines take the result. Q3 (V105): a FAILED result puts the received quantity on QC hold in the receiving balance – capped
     /// at what is still on hand there (units already issued or moved before the result are not traced). Balance rows are locked (UPDLOCK) like a posting.
     /// </summary>
     public Task<int> SetReceiptQcAsync(long stockDocumentId, string qcStatus, long userId) =>

@@ -3,7 +3,7 @@ using Conbase.Infrastructure.Data;
 
 namespace Conbase.Infrastructure.Repositories;
 
-/// <summary>core.IdempotencyKey (V118): one row per tenant, scope and key; unique index UX_core_IdempotencyKey.</summary>
+/// <summary>core.IdempotencyKey (V107): one row per tenant, scope and key; unique index UX_core_IdempotencyKey.</summary>
 public sealed class IdempotencyRepository(IDbSession db) : RepositoryBase(db), IIdempotencyRepository
 {
     private const string Cols = "Id, CompanyId, CreatedBy, RequestHash, ResultId";

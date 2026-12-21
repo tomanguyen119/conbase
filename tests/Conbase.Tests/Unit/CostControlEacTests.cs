@@ -50,6 +50,10 @@ public class CostControlEacTests
         Assert.Equal(2m, thirds.Values.Sum());
         // a pool of a discount only stays negative (it lowers the cost still to come)
         Assert.Equal(-50m, CostControlCalc.OpenCommitments([new(1, 7, "P:9", -50, 0)], 0)[(1, 7)]);
+        // an order settlement's variance lowers committed and incurred cost alike (−20 / −20): nothing is left to come
+        Assert.Empty(CostControlCalc.OpenCommitments([new(1, 7, "P:9", -20, -20)], 0));
+        // a discount of −50 of which −20 already reached the incurred cost: −30 still lowers the cost to come
+        Assert.Equal(-30m, CostControlCalc.OpenCommitments([new(1, 7, "P:9", -50, -20)], 0)[(1, 7)]);
     }
 
     [Fact]

@@ -261,7 +261,7 @@ export const missingWbsRule: Record<string, string> = {
 
 // ---- phase 4: warehouse, construction, equipment ----
 export const warehouseType: Record<string, string> = { CENTRAL: 'Kho tổng', SITE: 'Kho công trình', BRANCH: 'Kho chi nhánh' };
-// V112 (Q3): kho cách ly hàng không đạt kiểm tra chất lượng
+// V105 (Q3): kho cách ly hàng không đạt kiểm tra chất lượng
 Object.assign(warehouseType, { QUARANTINE: 'Kho cách ly' });
 export const warehouseStatus: L = { ACTIVE: { label: 'Đang dùng', tone: 'success' }, CLOSED: { label: 'Đã đóng', tone: 'neutral' } };
 /** V071: where a serial-numbered unit is. */
@@ -273,7 +273,7 @@ export const stockDocType: Record<string, string> = {
 export const stockDocCreatable = ['RECEIPT', 'ISSUE', 'TRANSFER_OUT', 'RETURN_TO_SUPPLIER', 'RETURN_FROM_SITE', 'DAMAGE'] as const;
 export const stockDocStatus: L = { DRAFT: { label: 'Nháp', tone: 'neutral' }, POSTED: { label: 'Đã ghi sổ', tone: 'success' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' } };
 export const qcStatus: L = { NA: { label: '—', tone: 'neutral' }, PENDING: { label: 'Chờ kiểm tra', tone: 'warning' }, PASSED: { label: 'Đạt', tone: 'success' }, FAILED: { label: 'Không đạt', tone: 'danger' } };
-// V112 (Q3): đạt có điều kiện – được xuất, điều kiện ghi ở phiếu kiểm tra
+// V105 (Q3): đạt có điều kiện – được xuất, điều kiện ghi ở phiếu kiểm tra
 Object.assign(qcStatus, { CONDITIONAL: { label: 'Đạt có điều kiện', tone: 'info' } });
 export const stockCountStatus: L = {
   COUNTING: { label: 'Đang kiểm kê', tone: 'warning' }, PENDING_APPROVAL: { label: 'Chờ duyệt chênh lệch', tone: 'info' }, COMPLETED: { label: 'Khớp sổ', tone: 'success' }, ADJUSTED: { label: 'Đã điều chỉnh', tone: 'info' },

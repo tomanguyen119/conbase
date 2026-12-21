@@ -121,7 +121,7 @@ public sealed record CountedInput(IReadOnlyList<CountedLineInput> Lines);
 public sealed record BalanceItem(long WarehouseId, string WarehouseCode, string WarehouseName, long MaterialId, string MaterialCode, string MaterialName,
     string UomCode, long? LotId, string? LotNo, DateOnly? LotExpiryDate, decimal Quantity, decimal AvgUnitCost, decimal TotalValue, decimal? MinQuantity,
     bool BelowMin, DateTime? LastMovementAt,
-    /// <summary>V112: part of the quantity held because its incoming inspection FAILED (Q3) – not issuable, only quarantined / returned / written off.</summary>
+    /// <summary>V105: part of the quantity held because its incoming inspection FAILED (Q3) – not issuable, only quarantined / returned / written off.</summary>
     decimal QcHoldQuantity = 0);
 public sealed record StockCardRow(DateOnly MovementDate, long DocumentId, string DocNo, string DocType, string? LotNo, decimal QtyIn, decimal QtyOut,
     decimal UnitCost, decimal ValueIn, decimal ValueOut, decimal BalanceQty, decimal BalanceValue);
@@ -167,7 +167,7 @@ public sealed record IssuedCost(decimal Quantity, decimal Value);
 
 /// <summary>
 /// QC status of a stock document line. Receipts start PENDING; an incoming-material inspection sets PASSED, CONDITIONAL (issuable, the condition is
-/// the inspection's findings) or FAILED. FAILED quantities are held in the receiving balance (<c>inv.StockBalance.QcHoldQuantity</c>, V112).
+/// the inspection's findings) or FAILED. FAILED quantities are held in the receiving balance (<c>inv.StockBalance.QcHoldQuantity</c>, V105).
 /// </summary>
 public static class StockQc
 {
@@ -234,7 +234,7 @@ public interface IInventoryRepository
     // stock
     Task<BalanceRow?> LockBalanceAsync(long warehouseId, long materialId, long? lotId);
     Task<decimal> AvailableAsync(long warehouseId, long materialId, long? lotId);
-    /// <summary>V112: quantity held because its incoming inspection FAILED.</summary>
+    /// <summary>V105: quantity held because its incoming inspection FAILED.</summary>
     Task<decimal> QcHoldAsync(long warehouseId, long materialId, long? lotId);
     Task SaveBalanceAsync(long tenantId, long? balanceId, long warehouseId, long materialId, long? lotId, decimal quantity, decimal avgUnitCost,
         decimal totalValue, long userId, decimal qcHold = 0);

@@ -1,11 +1,11 @@
--- V106 (đợt 1 – D1-03, M-20 / BUG-07 thiết bị): đơn giá ngày của lệnh điều động thiết bị được ghi vào chi phí dự án. Additive only.
+-- V103 (đợt 1 – D1-03, M-20 / BUG-07 thiết bị): đơn giá ngày của lệnh điều động thiết bị được ghi vào chi phí dự án. Additive only.
 --   eqp.Assignment.ChargeDailyRate: 1 = đơn giá ngày (DailyRate) được hệ thống tính thành chi phí dự án (RENTAL, nguồn EQUIPMENT) theo kỳ chốt
 --     và khi thu hồi. Lệnh điều động lập TRƯỚC bản này giữ nguyên ý nghĩa cũ (đơn giá chỉ để tham chiếu, chi phí đã/đang nhập tay ở "Chi phí vận
 --     hành") → đặt 0 để không tính trùng.
 --   eqp.OperatingCost.AssignmentId / PeriodFrom / PeriodTo: dòng chi phí sinh từ đơn giá ngày của một lệnh điều động, cho khoảng ngày
 --     [PeriodFrom, PeriodTo]. Chỉ mục duy nhất (AssignmentId, PeriodFrom) bảo đảm mỗi ngày chỉ tính một lần (idempotent).
 --   Lệnh điều động tương lai dùng trạng thái PLANNED đã có trong CK_eqp_Assignment_Status (V002) – không đổi ràng buộc.
--- Rollback: database/rollback/V106__equipment_daily_rate_charge.down.sql.
+-- Rollback: database/rollback/V103__equipment_daily_rate_charge.down.sql.
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 GO

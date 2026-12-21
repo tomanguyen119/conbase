@@ -43,7 +43,7 @@ public sealed class AuditQuery : ListQuery
     public string? EntityName { get; set; }
     public long? EntityId { get; set; }
     public long? UserId { get; set; }
-    /// <summary>H-05: rows of one project (V120, core.AuditLog.ProjectId).</summary>
+    /// <summary>H-05: rows of one project (V108, core.AuditLog.ProjectId).</summary>
     public long? ProjectId { get; set; }
     public DateTime? From { get; set; }
     public DateTime? To { get; set; }

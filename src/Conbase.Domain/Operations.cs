@@ -5,7 +5,7 @@ public static class WarehouseType
     public const string Central = "CENTRAL";
     public const string Site = "SITE";
     public const string Branch = "BRANCH";
-    /// <summary>V112 (Q3): quarantine warehouse for material that failed its incoming inspection – nothing is issued from it to a project.</summary>
+    /// <summary>V105 (Q3): quarantine warehouse for material that failed its incoming inspection – nothing is issued from it to a project.</summary>
     public const string Quarantine = "QUARANTINE";
     public static readonly string[] All = [Central, Site, Branch, Quarantine];
 }

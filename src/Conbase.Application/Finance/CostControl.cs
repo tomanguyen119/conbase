@@ -184,8 +184,8 @@ public static class CostControlCalc
     }
 
     /// <summary>
-    /// H-02: the open commitment of every cell. Per pool: open = max(committed − incurred, 0) when the pool commits a positive amount, else its
-    /// (negative or zero) commitment; spread over the cells holding the pool's commitment in proportion to it, rounded to the currency and the rounding
+    /// H-02: the open commitment of every cell. Per pool: open = max(committed − incurred, 0) when the pool commits a positive amount, else
+    /// min(committed − incurred, 0) (a reduction not yet matched by the same reduction of the incurred cost, e.g. an order settlement's variance); spread over the cells holding the pool's commitment in proportion to it, rounded to the currency and the rounding
     /// difference put on the largest share so the cells add up to the pool exactly.
     /// </summary>
     public static IReadOnlyDictionary<(long? WbsItemId, long? CostCodeId), decimal> OpenCommitments(IReadOnlyList<CostControlCommitRaw> pools, int decimals)
@@ -197,7 +197,8 @@ public static class CostControlCalc
                 .Where(c => c.Committed != 0).ToList();
             var committed = cells.Sum(c => c.Committed);
             if (committed == 0) continue;
-            var open = committed > 0 ? Math.Max(committed - pool.Sum(p => p.Incurred), 0) : committed;
+            var incurred = pool.Sum(p => p.Incurred);
+            var open = committed > 0 ? Math.Max(committed - incurred, 0) : Math.Min(committed - incurred, 0);
             if (open == 0) continue;
             var shares = cells.Select(c => (c.Key, Share: Math.Round(open * c.Committed / committed, decimals, MidpointRounding.AwayFromZero))).ToList();
             var diff = open - shares.Sum(s => s.Share);

@@ -139,3 +139,9 @@ Nguyên tắc: sửa toàn vẹn số liệu trước, mở rộng tính năng s
 ## 7. Tình trạng 20 tài liệu yêu cầu (Phần IX)
 
 Báo cáo này cùng thư mục `discovery/` là đầu ra của Giai đoạn 1. Các tài liệu 01–20 **sẽ được viết khi giai đoạn tương ứng có kết quả thật** (cột cuối của mục 6). Không tạo trước tài liệu rỗng hay nội dung chưa có bằng chứng. Tài liệu hiện có trong `docs/` (01–27) sẽ được tham chiếu, không chép lại.
+
+## 8. Cập nhật trạng thái
+
+| Ngày | Nội dung |
+|---|---|
+| 21/12/2026 | **Đợt 1 hoàn tất trên mã nguồn**: H-01…H-08, M-01…M-22 (gồm cả M-04 thiết bị/nhân công, M-08, M-09, M-20 vốn dự kiến ở Đợt 2, phần có thể xử lý trong phạm vi toàn vẹn số liệu). Kết quả, kiểm thử, triển khai: `19_IMPLEMENTATION_CHANGELOG.md`; test case: `17_TEST_CASES.md`; rủi ro còn lại: `18_RISK_REGISTER.md`. Chưa triển khai lên máy chủ nào. |

@@ -1,4 +1,4 @@
--- V110 Toàn vẹn chi phí mua hàng (H-06, M-02, M-06). Chỉ thêm cột / ràng buộc, không đổi dữ liệu hiện có.
+-- V104 Toàn vẹn chi phí mua hàng (H-06, M-02, M-06). Chỉ thêm cột / ràng buộc, không đổi dữ liệu hiện có.
 --   fin.ApInvoice.StockDocumentId: hóa đơn NCC không theo đơn hàng của hàng đã nhập kho bằng phiếu nhập thủ công (không theo PO). Hóa đơn có phiếu nhập
 --     KHÔNG ghi chi phí dự án ở bước ghi sổ (chi phí đi vào dự án khi xuất kho); chỉ phần chênh lệch giữa tiền hàng của hóa đơn và giá trị phiếu nhập
 --     được ghi INCURRED. Một phiếu nhập chỉ gắn với một hóa đơn còn hiệu lực (kiểm ở ứng dụng, dưới khóa).
@@ -6,8 +6,8 @@
 --     KHÔNG nhập kho) – bắt buộc khi dự án còn phiếu nhập thủ công chưa gắn hóa đơn.
 --   CK_fin_ApInvoice_StockSource: hóa đơn gắn phiếu nhập không đồng thời theo đơn hàng / hồ sơ thanh toán, và không đồng thời là chi phí trực tiếp.
 --   pur.PurchaseOrder.SettledSubtotal: giá trị cuối cùng (chưa VAT) của đơn khi quyết toán = tổng hóa đơn đã ghi sổ. Cam kết (COMMITTED) của đơn được
---     điều chỉnh về đúng giá trị này bằng các dòng sổ nguồn PO_SETTLEMENT; NULL = đơn chưa quyết toán (giữ nguyên giá trị đặt hàng như trước V110).
--- Rollback: database/rollback/V110__procurement_cost_integrity.down.sql.
+--     điều chỉnh về đúng giá trị này bằng các dòng sổ nguồn PO_SETTLEMENT; NULL = đơn chưa quyết toán (giữ nguyên giá trị đặt hàng như trước V104).
+-- Rollback: database/rollback/V104__procurement_cost_integrity.down.sql.
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 GO

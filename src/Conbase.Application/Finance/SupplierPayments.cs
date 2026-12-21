@@ -68,7 +68,7 @@ public sealed record PoPaymentPosition(long PoId, string PoNo, string PoStatus, 
 {
     public decimal AdvanceOutstanding => AdvancePaid - AdvanceRecovered - AdvanceRecoveryPending;
     /// <summary>
-    /// M-03 (V110): the most cash (VAT included) that may go to the order's invoice payables (paid, offset by advance recovery or planned): the goods
+    /// M-03 (V104): the most cash (VAT included) that may go to the order's invoice payables (paid, offset by advance recovery or planned): the goods
     /// accepted – received net of returns, plus quantities delivered straight to site that posted invoices matched beyond the receipts, with the
     /// order's adjustment lines pro rata, less resolved discounts (<see cref="AcceptedSubtotal"/>) – at the invoices' average VAT rate. Invoices may be
     /// recorded ahead of the goods (flagged by the three-way match); the money waits for the goods.
@@ -94,7 +94,7 @@ public sealed record SupplierRequestHeadRow(long Id, long CompanyId, string Requ
 public sealed record SupplierRequestItemRow(long Id, long PayableId, decimal Amount, decimal Recovery);
 public sealed record CleanRequestItem(long PayableId, decimal Amount, decimal Recovery);
 /// <summary>
-/// V110: a line of the order at settlement – order line (SourceLineId = line id) or adjustment line (−adjustment id): what it committed and the goods
+/// V104: a line of the order at settlement – order line (SourceLineId = line id) or adjustment line (−adjustment id): what it committed and the goods
 /// received net of returns at the order price (0 for an adjustment).
 /// </summary>
 public sealed record PoSettlementLine(long SourceLineId, int LineNo, long? CostCodeId, string? Description, decimal Committed, decimal ReceivedValue);
@@ -125,9 +125,9 @@ public interface ISupplierPaymentRepository
     Task SetApprovedAsync(long id, long? payableId, long userId);
     Task LinkAdvancePayableAsync(long payableId, long requestId);
     Task<bool> ClosePoAsync(long poId, long userId);
-    /// <summary>V110: order and adjustment lines of the order for the settlement adjustment of its commitment and price variance.</summary>
+    /// <summary>V104: order and adjustment lines of the order for the settlement adjustment of its commitment and price variance.</summary>
     Task<IReadOnlyList<PoSettlementLine>> SettlementLinesAsync(long poId);
-    /// <summary>V110: records the settled value (Σ posted invoices before VAT) of a closed order.</summary>
+    /// <summary>V104: records the settled value (Σ posted invoices before VAT) of a closed order.</summary>
     Task SetPoSettledSubtotalAsync(long poId, decimal settledSubtotal, long userId);
 }
 
@@ -451,7 +451,7 @@ public sealed class SupplierPaymentHandler(ISupplierPaymentRepository repo, IFin
     }
 
     /// <summary>
-    /// M-02 / M-06 (V110): a settled order costs exactly its posted invoices (before VAT). Per order line, in the order's currency:
+    /// M-02 / M-06 (V104): a settled order costs exactly its posted invoices (before VAT). Per order line, in the order's currency:
     /// <list type="bullet">
     /// <item>price variance = (invoiced − goods received at order prices) spread over the lines by received value: what the issues of these goods
     /// (valued at the order price) do not carry – discounts, invoice price differences, the order's adjustment lines. Posted INCURRED on the line's CBS.</item>
@@ -534,7 +534,7 @@ public sealed class SupplierPaymentHandler(ISupplierPaymentRepository repo, IFin
 public sealed class SupplierAdvanceGuard(ISupplierPaymentRepository repo, ICurrentUser me)
 {
     public const string ErrorCode = "ADVANCE_NOT_RECOVERED";
-    /// <summary>M-03 (V110): cash for the order's invoices beyond the goods received.</summary>
+    /// <summary>M-03 (V104): cash for the order's invoices beyond the goods received.</summary>
     public const string ReceivedErrorCode = "PAYMENT_EXCEEDS_RECEIVED";
 
     /// <summary>Locks the order (UPDLOCK, before the payable – the lock order of supplier request approval) of an invoice payable; null otherwise.</summary>

@@ -526,7 +526,7 @@ const PRESET: Record<string, { overhead: number; contingency: number; profit: nu
 function ScenarioDialog({ tenderId, data, scenario, open, onClose, onDone }: {
   tenderId: number; data: TenderPricingDto; scenario: PricingScenarioDto | null; open: boolean; onClose: () => void; onDone: () => void;
 }) {
-  const [f, setF] = useState({ name: '', type: 'TARGET', estimateId: '', overhead: '5', contingency: '3', insurance: '0', profit: '6', vat: '8', discount: '0', note: '' });
+  const [f, setF] = useState({ name: '', type: 'TARGET', estimateId: '', overhead: '5', contingency: '3', insurance: '0', profit: '6', vat: '', discount: '0', note: '' });
   const [lines, setLines] = useState<{ component: string; amount: string; note: string }[]>([]);
   useEffect(() => {
     if (!open) return;
@@ -537,7 +537,7 @@ function ScenarioDialog({ tenderId, data, scenario, open, onClose, onDone }: {
       setLines(scenario.lines.filter(l => l.basis === 'MANUAL').map(l => ({ component: l.component, amount: String(l.amount), note: l.note ?? '' })));
     } else {
       const est = data.estimates.find(e => e.status === 'APPROVED') ?? data.estimates[0];
-      setF({ name: '', type: 'TARGET', estimateId: est ? String(est.id) : '', overhead: '5', contingency: '3', insurance: '0', profit: '6', vat: '8', discount: '0', note: '' });
+      setF({ name: '', type: 'TARGET', estimateId: est ? String(est.id) : '', overhead: '5', contingency: '3', insurance: '0', profit: '6', vat: '', discount: '0', note: '' });
       setLines([]);
     }
   }, [open, scenario]); // eslint-disable-line react-hooks/exhaustive-deps -- reset only when the dialog opens, not when the list refetches
@@ -550,6 +550,8 @@ function ScenarioDialog({ tenderId, data, scenario, open, onClose, onDone }: {
     <FormDialog open={open} onClose={onClose} title={scenario ? 'Sửa kịch bản giá' : 'Tạo kịch bản giá'} submitLabel="Lưu kịch bản" size="lg"
       description="Chi phí trực tiếp lấy từ dự toán đã chọn (theo nhóm chi phí); có thể bổ sung khoản nhập tay cho nhóm dự toán chưa có. Tỷ lệ gợi ý theo loại kịch bản chỉ là điểm xuất phát – người lập phải xem lại."
       onSubmit={async () => {
+        // thuế suất VAT do người lập nhập theo quy định áp dụng cho gói thầu – không điền sẵn (không ghi cứng thuế suất)
+        if (!f.vat.trim()) throw new Error('Nhập thuế suất VAT (%) áp dụng cho gói thầu.');
         const input = {
           scenarioName: f.name, scenarioType: f.type, estimateId: f.estimateId ? Number(f.estimateId) : null,
           lines: lines.filter(l => l.amount.trim()).map(l => ({ component: l.component, amount: n(l.amount), note: l.note.trim() || null })),

@@ -263,7 +263,7 @@ function InvoiceFormDialog({ open, onClose, initial, onSaved }: { open: boolean;
     queryKey: ['claims', 'for-invoice', f.projectId, f.partnerId], enabled: open && !!f.projectId && !!f.partnerId,
     queryFn: () => claimApi.list({ projectId: f.projectId!, partnerId: f.partnerId!, direction: 'PAYABLE', status: 'CERTIFIED', pageSize: 100 }),
   });
-  // V110 (H-06): goods of an invoice without order that went into stock by a manual receipt – the cost comes with the issue, not with the invoice
+  // V104 (H-06): goods of an invoice without order that went into stock by a manual receipt – the cost comes with the issue, not with the invoice
   const noSource = !f.poId && !f.claimId;
   const receipts = useQuery({
     queryKey: ['stock-docs', 'manual-receipts', f.projectId], enabled: open && !!f.projectId && noSource, retry: false,

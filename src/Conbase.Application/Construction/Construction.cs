@@ -680,7 +680,7 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
 
     /// <summary>
     /// Records the result; for an incoming-material inspection the receipt's pending QC lines take the outcome (PASSED / CONDITIONAL / FAILED), and a
-    /// FAILED receipt's quantity still in the receiving warehouse is put on QC hold (V112).
+    /// FAILED receipt's quantity still in the receiving warehouse is put on QC hold (V105).
     /// </summary>
     public async Task<InspectionDto> CompleteInspectionAsync(long id, InspectionResultInput input)
     {

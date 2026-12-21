@@ -502,7 +502,7 @@ public sealed class EquipmentService(IEquipmentRepository repo, ICurrentUser me,
 
     /// <summary>
     /// M-20: charges the daily rate of the active assignment for the days not yet charged up to <see cref="ChargeRateInput.ToDate"/> (period close,
-    /// e.g. month end). The return charges the rest. Each day is charged once; an assignment without a rate (or made before V106) charges nothing.
+    /// e.g. month end). The return charges the rest. Each day is charged once; an assignment without a rate (or made before V103) charges nothing.
     /// </summary>
     public async Task<EquipmentDetail> ChargeRateAsync(long id, ChargeRateInput input)
     {

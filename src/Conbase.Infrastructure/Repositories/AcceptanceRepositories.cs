@@ -230,7 +230,7 @@ public sealed class AcceptanceRepository(IDbSession db) : RepositoryBase(db), IA
                 new { acceptanceLineId, previousQuantity, userId });
     }
 
-    // ---- V104 (D1-02): BOQ / site-quantity guards
+    // ---- V102 (D1-02): BOQ / site-quantity guards
     public async Task LockBoqItemsAsync(IReadOnlyCollection<long> boqItemIds)
     {
         foreach (var id in boqItemIds.Distinct().OrderBy(x => x))

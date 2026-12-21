@@ -1,10 +1,10 @@
--- V112: khóa tồn kho vật tư không đạt QC (Q3), kho cách ly, kết quả QC "Đạt có điều kiện".
+-- V105: khóa tồn kho vật tư không đạt QC (Q3), kho cách ly, kết quả QC "Đạt có điều kiện".
 --  * inv.StockBalance.QcHoldQuantity: phần tồn của (kho, vật tư, lô) bị khóa vì phiếu nhập có kết quả kiểm tra vật liệu KHÔNG ĐẠT.
 --    Phần này không được xuất cho dự án hay chuyển sang kho thường; chỉ chuyển sang kho cách ly, trả nhà cung cấp hoặc lập phiếu hủy.
 --    Luôn 0 <= QcHoldQuantity <= Quantity. Không tự điền cho dữ liệu cũ (không biết phần tồn còn lại là hàng đạt hay không đạt).
 --  * inv.Warehouse.WarehouseType thêm QUARANTINE (kho cách ly).
 --  * inv.StockDocumentLine.QcStatus thêm CONDITIONAL (đạt có điều kiện – xuất được, điều kiện ghi ở phiếu kiểm tra).
--- Rollback: database/rollback/V112__qc_hold_quarantine_conditional.down.sql.
+-- Rollback: database/rollback/V105__qc_hold_quarantine_conditional.down.sql.
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 GO

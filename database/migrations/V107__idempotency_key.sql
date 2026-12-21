@@ -1,11 +1,11 @@
--- V118: khóa chống gửi trùng (idempotency key) cho POST tạo chứng từ tài chính (M-18).
+-- V107: khóa chống gửi trùng (idempotency key) cho POST tạo chứng từ tài chính (M-18).
 --   * core.IdempotencyKey: mỗi (TenantId, Scope, IdemKey) một dòng – chỉ mục duy nhất UX_core_IdempotencyKey. Scope = loại chứng từ
 --     (CASH_VOUCHER, PAYMENT_ORDER, EXPENSE_REQUEST… – dùng chung cho chứng từ khác sau này), RequestHash = SHA-256 của nội dung yêu cầu
 --     (cùng khóa mà khác nội dung bị từ chối), ResultId = Id chứng từ đã tạo (ghi trong cùng giao dịch tạo chứng từ).
 --   * Ứng dụng ghi khóa là câu lệnh ĐẦU TIÊN của giao dịch tạo chứng từ; yêu cầu thứ hai cùng khóa chờ giao dịch đầu kết thúc rồi nhận lại
 --     chứng từ đã tạo (không tạo phiếu thứ hai).
 -- Chỉ thêm bảng mới, không sửa dữ liệu cũ. Chạy được trên SQL Server 2014.
--- Rollback: database/rollback/V118__idempotency_key.down.sql
+-- Rollback: database/rollback/V107__idempotency_key.down.sql
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 GO

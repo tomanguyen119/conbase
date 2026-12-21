@@ -675,7 +675,7 @@ public sealed class LedgerRepository(IDbSession db) : RepositoryBase(db), ILedge
         decimal Doc(string cat, string stage, params string[] sources) =>
             by.Where(x => x.Category == cat && x.Stage == stage && sources.Contains(x.SourceType)).Sum(x => x.DocAmount);
         var committed = Sum("COST", "COMMITTED");
-        var poLedger = Doc("COST", "COMMITTED", "PO", "PO_SETTLEMENT"); // V110: settlement brings the order's commitment to its settled value
+        var poLedger = Doc("COST", "COMMITTED", "PO", "PO_SETTLEMENT"); // V104: settlement brings the order's commitment to its settled value
         var contractLedger = Doc("COST", "COMMITTED", "CONTRACT", "VARIATION", "SETTLEMENT");
         var acceptanceLedger = Doc("COST", "INCURRED", "ACCEPTANCE") + Doc("REVENUE", "INCURRED", "ACCEPTANCE");
         var paymentLedger = Doc("COST", "SETTLED", "PAYMENT");

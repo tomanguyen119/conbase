@@ -5,7 +5,7 @@ using Conbase.Shared;
 
 namespace Conbase.Application.Abstractions;
 
-/// <summary>Kinds of document created behind an idempotency key (V118). A key is unique per tenant and scope.</summary>
+/// <summary>Kinds of document created behind an idempotency key (V107). A key is unique per tenant and scope.</summary>
 public static class IdempotencyScopes
 {
     public const string CashVoucher = "CASH_VOUCHER";

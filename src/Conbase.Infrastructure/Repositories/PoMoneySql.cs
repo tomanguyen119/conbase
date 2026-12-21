@@ -20,7 +20,7 @@ internal static class PoMoneySql
         "ISNULL((SELECT SUM(i.SubtotalAmount) FROM fin.ApInvoice i WHERE i.PoId = po.Id AND i.IsDeleted = 0 AND i.Status = N'POSTED'), 0)";
 
     /// <summary>
-    /// V110 (M-03): goods accepted, before VAT – per order line the larger of the quantity received net of returns and the quantity that posted invoices
+    /// V104 (M-03): goods accepted, before VAT – per order line the larger of the quantity received net of returns and the quantity that posted invoices
     /// matched to it (delivered straight to site), at the order price; scaled by the order's adjustment lines (SubtotalAmount / Σ line amounts);
     /// less resolved discounts.
     /// </summary>

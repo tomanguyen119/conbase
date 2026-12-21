@@ -221,7 +221,7 @@ public static class Ledger
     /// <summary>Depreciation of owned equipment charged to the projects it worked on in a fiscal period (V051): COST INCURRED, source = the run,
     /// source line = the asset's project share.</summary>
     public const string SourceDepreciation = "EQUIPMENT_DEPRECIATION";
-    /// <summary>V110: settlement of a purchase order (source = the order, source line = order line / −adjustment / 0): COMMITTED brought down to the
+    /// <summary>V104: settlement of a purchase order (source = the order, source line = order line / −adjustment / 0): COMMITTED brought down to the
     /// invoiced value, and INCURRED price variance between the invoices and the goods received at order prices.</summary>
     public const string SourcePoSettlement = "PO_SETTLEMENT";
 }

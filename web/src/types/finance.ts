@@ -78,7 +78,7 @@ export interface ApInvoiceDetail {
   id: number; invoiceSeries: string | null; invoiceNo: string; invoiceDate: string; partnerId: number; partnerName: string; projectId: number; projectCode: string; projectName: string; poId: number | null; poNo: string | null; poSubtotal: number | null; subtotalAmount: number; vatAmount: number; totalAmount: number; dueDate: string | null; description: string | null; status: string; rowVersion: string; createdAt: string; payableId: number | null; payableNo: string | null; payablePaid: number | null; payableStatus: string | null; lines: ApInvoiceLineDto[];
   /** V060: attached payment claim (no payable / cost of its own), its contract, and the "outside the contract" confirmation. */
   paymentClaimId?: number | null; claimNo?: string | null; contractId?: number | null; contractNo?: string | null; outsideContract?: boolean;
-  /** V110: manual stock receipt billed by an invoice without order (cost when issued), or the "direct cost" confirmation. */
+  /** V104: manual stock receipt billed by an invoice without order (cost when issued), or the "direct cost" confirmation. */
   stockDocumentId?: number | null; stockDocNo?: string | null; directCost?: boolean;
 }
 /** Part of an invoice line attributed to an order line; quantity in the ORDER line's unit. */

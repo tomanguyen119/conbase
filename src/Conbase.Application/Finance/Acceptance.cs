@@ -29,9 +29,9 @@ public sealed record AcceptanceDetail(long Id, string AcceptanceNo, string Accep
 {
     /// <summary>V098: share of the contract's adjustment lines (award discount / shipping / other) carried by this acceptance – included in TotalAmount.</summary>
     public decimal AdjustmentAmount { get; init; }
-    /// <summary>V104: reason given by the author for accepting more than the verified site quantity (null = none).</summary>
+    /// <summary>V102: reason given by the author for accepting more than the verified site quantity (null = none).</summary>
     public string? OverSiteReason { get; init; }
-    /// <summary>V104: at least one BOQ item goes past the verified site quantity (allowed only with a reason, project rule SECOND_APPROVER).</summary>
+    /// <summary>V102: at least one BOQ item goes past the verified site quantity (allowed only with a reason, project rule SECOND_APPROVER).</summary>
     public bool OverSiteQuantity { get; init; }
 }
 /// <summary>
@@ -78,9 +78,9 @@ public sealed record ContractLineRef(long Id, long BoqItemId, decimal ContractQu
     public decimal TotalQuantity => ContractQuantity + VariationQuantity;
 }
 public sealed record BoqItemQty(long Id, string ItemNo, decimal Quantity);
-/// <summary>V104: site quantity of a BOQ item – Tracked when the item has any progress report (not deleted / rejected); Verified: sum of VERIFIED ones.</summary>
+/// <summary>V102: site quantity of a BOQ item – Tracked when the item has any progress report (not deleted / rejected); Verified: sum of VERIFIED ones.</summary>
 public sealed record SiteQuantity(long BoqItemId, string ItemNo, bool Tracked, decimal Verified);
-/// <summary>V104: per project – BLOCK (default): no acceptance past the verified site quantity; SECOND_APPROVER: allowed with a reason and two approvers.</summary>
+/// <summary>V102: per project – BLOCK (default): no acceptance past the verified site quantity; SECOND_APPROVER: allowed with a reason and two approvers.</summary>
 public sealed record AcceptanceSitePolicyDto(long ProjectId, string AcceptanceOverSiteRule);
 public sealed record AcceptanceSitePolicyInput(string AcceptanceOverSiteRule);
 
@@ -120,7 +120,7 @@ public interface IAcceptanceRepository
     Task<ContractAdjustmentBasis> ContractAdjustmentBasisAsync(long contractId, long acceptanceId);
     Task SetAdjustmentAsync(long acceptanceId, decimal amount, long userId);
 
-    // ---- V104 (D1-02): BOQ / site-quantity guards
+    // ---- V102 (D1-02): BOQ / site-quantity guards
     /// <summary>Locks the BOQ items (UPDLOCK, in Id order) so that two submissions / approvals on the same items queue instead of both passing.</summary>
     Task LockBoqItemsAsync(IReadOnlyCollection<long> boqItemIds);
     /// <summary>Quantity on the BOQ items of the project's other acceptances of one stream: internal (<paramref name="direction"/> null) or contracts of
@@ -371,7 +371,7 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
         return (await repo.GetAsync(me.TenantId, id))!;
     }
 
-    /// <summary>V104: the project's rule for acceptances past the verified site quantity (BLOCK unless set).</summary>
+    /// <summary>V102: the project's rule for acceptances past the verified site quantity (BLOCK unless set).</summary>
     public async Task<AcceptanceSitePolicyDto> SitePolicyAsync(long projectId)
     {
         await authz.EnsurePermissionAsync(Permissions.Acceptance.View);
@@ -380,7 +380,7 @@ public sealed class AcceptanceService(IAcceptanceRepository repo, ICurrentUser m
         return new AcceptanceSitePolicyDto(projectId, await repo.OverSiteRuleAsync(projectId));
     }
 
-    /// <summary>V104: set by whoever manages the project's cost policy (fin.budget.manage) – the rule lives in fin.ProjectCostPolicy.</summary>
+    /// <summary>V102: set by whoever manages the project's cost policy (fin.budget.manage) – the rule lives in fin.ProjectCostPolicy.</summary>
     public async Task<AcceptanceSitePolicyDto> SaveSitePolicyAsync(long projectId, AcceptanceSitePolicyInput input)
     {
         await authz.EnsurePermissionAsync(Permissions.Finance.BudgetManage);
@@ -638,7 +638,7 @@ public sealed class AcceptanceHandler(IAcceptanceRepository repo, LedgerPoster l
         if (overSite != a.OverSiteQuantity) await repo.SetOverSiteAsync(a.Id, a.OverSiteReason, overSite, me.UserId);
     }
 
-    /// <summary>V104: step conditions may read whether the acceptance goes past the verified site quantity (set at submission).</summary>
+    /// <summary>V102: step conditions may read whether the acceptance goes past the verified site quantity (set at submission).</summary>
     public IReadOnlyList<ConditionField> ConditionFields { get; } =
         [new("overSiteQuantity", "Vượt khối lượng hiện trường đã xác nhận", "enum", [new("YES", "Có"), new("NO", "Không")])];
 

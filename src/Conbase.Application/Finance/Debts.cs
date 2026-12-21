@@ -86,8 +86,8 @@ public sealed record ApInvoiceDetail(long Id, string? InvoiceSeries, string Invo
 /// PaymentClaimId (V060): the certified subcontractor payment claim this invoice bills – the invoice is then only the claim's tax document (no payable,
 /// no cost of its own). OutsideContract: confirms that an invoice without order or claim, from a partner holding a cost contract on the project, is
 /// for goods / services outside that contract. ContractId is set by the server (from the claim) – any value sent is ignored.
-/// StockDocumentId (V110, H-06): an invoice without order or claim for goods received into stock by a manual (non-order) receipt – the invoice then posts
-/// no cost of its own except the price difference with the receipt (the goods are a project cost when issued). DirectCost (V110): confirms that an
+/// StockDocumentId (V104, H-06): an invoice without order or claim for goods received into stock by a manual (non-order) receipt – the invoice then posts
+/// no cost of its own except the price difference with the receipt (the goods are a project cost when issued). DirectCost (V104): confirms that an
 /// invoice without order, claim or receipt is a direct cost (services, goods used on site without entering stock) – required while the project still
 /// has manual receipts not billed by any invoice.
 /// </summary>
@@ -98,7 +98,7 @@ public sealed record ApInvoiceRow(long Id, long CompanyId, string? InvoiceSeries
     long? PoId, decimal SubtotalAmount, decimal VatAmount, decimal TotalAmount, DateOnly? DueDate, string Status, long? PaymentClaimId, long? ContractId,
     bool OutsideContract, long? StockDocumentId = null, bool DirectCost = false);
 /// <summary>
-/// V110 (H-06): a stock document as seen by a supplier invoice that bills it. Value = Σ line values at the receipt's unit cost. LinkedInvoiceNo: another
+/// V104 (H-06): a stock document as seen by a supplier invoice that bills it. Value = Σ line values at the receipt's unit cost. LinkedInvoiceNo: another
 /// invoice (not cancelled) that already bills the document.
 /// </summary>
 public sealed record StockReceiptForInvoice(long Id, long CompanyId, string DocNo, string DocType, long? PoId, string Status, long? WarehouseProjectId,
@@ -192,9 +192,9 @@ public interface IFinanceRepository
     Task<IReadOnlyList<string>> CostContractsOfPartnerAsync(long tenantId, long companyId, long projectId, long partnerId);
     Task<PoInvoiceRef?> PoForInvoiceAsync(long tenantId, long poId, long? excludeInvoiceId, bool forUpdate = false);
     Task<long?> PayableIdOfInvoiceAsync(long invoiceId);
-    /// <summary>V110: a stock document of the tenant as seen by a supplier invoice (UPDLOCK when forUpdate: serializes linking one receipt).</summary>
+    /// <summary>V104: a stock document of the tenant as seen by a supplier invoice (UPDLOCK when forUpdate: serializes linking one receipt).</summary>
     Task<StockReceiptForInvoice?> StockReceiptForInvoiceAsync(long tenantId, long stockDocumentId, long? excludeInvoiceId, bool forUpdate = false);
-    /// <summary>V110: posted manual receipts (no order) into the project's warehouses that no live supplier invoice bills (document numbers).</summary>
+    /// <summary>V104: posted manual receipts (no order) into the project's warehouses that no live supplier invoice bills (document numbers).</summary>
     Task<IReadOnlyList<string>> UnbilledManualReceiptsAsync(long tenantId, long companyId, long projectId);
 
     Task<IReadOnlyList<BankAccountDto>> ListBankAccountsAsync(long tenantId, long companyId, bool activeOnly);
@@ -408,7 +408,7 @@ public sealed class DebtService(IFinanceRepository repo, IAcceptanceRepository c
     /// <summary>
     /// Posts a supplier invoice: creates its payable (total incl. VAT). An invoice for a purchase order can never exceed what was ordered (sum of posted
     /// invoices ≤ PO value); its cost already reaches the ledger through stock. An invoice without a PO is a direct project expense and is posted INCURRED –
-    /// unless it bills a manual stock receipt (V110, H-06): then only the difference with the receipt's value is INCURRED, the goods being costed when issued.
+    /// unless it bills a manual stock receipt (V104, H-06): then only the difference with the receipt's value is INCURRED, the goods being costed when issued.
     /// An invoice attached to a subcontractor payment claim (V060) creates neither payable nor cost: the acceptance carries the cost and the certified
     /// claim the payable and input VAT – the invoice is the claim's tax document.
     /// </summary>

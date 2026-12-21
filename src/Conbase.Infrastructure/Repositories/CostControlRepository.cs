@@ -76,7 +76,8 @@ public sealed class CostControlRepository(IDbSession db) : RepositoryBase(db), I
 
     /// <summary>
     /// H-02: committed / incurred cost by (cell, commitment pool) – see CostControl.cs. C:{contract} = the contract, its variations, settlement
-    /// adjustments and acceptances; M:{material} = order lines and material issues / returns of the project; P:{order} = an order's adjustment lines;
+    /// adjustments and acceptances; M:{material} = order lines, their settlement rows (V104) and material issues / returns of the project;
+    /// P:{order} = an order's adjustment lines and its settlement rows that belong to no order line;
     /// S:{type}:{id} = any other commitment (never relieved). Actual cost of other sources is in no pool (it relieves no commitment).
     /// </summary>
     private const string CommitmentPools = """
@@ -84,7 +85,7 @@ public sealed class CostControlRepository(IDbSession db) : RepositoryBase(db), I
                SUM(CASE WHEN f.Stage = N'COMMITTED' THEN f.Amount ELSE 0 END) AS Committed,
                SUM(CASE WHEN f.Stage = N'INCURRED' THEN f.Amount ELSE 0 END) AS Incurred
         FROM fin.fn_ProjectCostAllocated(@tenantId, @projectId, @dec) f
-        LEFT JOIN pur.PurchaseOrderLine pl ON f.SourceType = N'PO' AND pl.Id = f.SourceLineId AND pl.PoId = f.SourceId
+        LEFT JOIN pur.PurchaseOrderLine pl ON f.SourceType IN (N'PO', N'PO_SETTLEMENT') AND pl.Id = f.SourceLineId AND pl.PoId = f.SourceId
         LEFT JOIN inv.StockDocumentLine sl ON f.SourceType = N'STOCK' AND sl.Id = f.SourceLineId AND sl.DocumentId = f.SourceId
         CROSS APPLY (SELECT CASE
             WHEN f.SourceType = N'CONTRACT' THEN N'C:' + CAST(f.SourceId AS nvarchar(20))
@@ -92,7 +93,7 @@ public sealed class CostControlRepository(IDbSession db) : RepositoryBase(db), I
             WHEN f.SourceType = N'SETTLEMENT' THEN N'C:' + CAST((SELECT x.ContractId FROM acp.FinalSettlement x WHERE x.Id = f.SourceId) AS nvarchar(20))
             WHEN f.SourceType = N'ACCEPTANCE' THEN N'C:' + CAST((SELECT x.ContractId FROM acp.Acceptance x WHERE x.Id = f.SourceId) AS nvarchar(20))
             WHEN pl.Id IS NOT NULL THEN N'M:' + CAST(pl.MaterialId AS nvarchar(20))
-            WHEN f.SourceType = N'PO' THEN N'P:' + CAST(f.SourceId AS nvarchar(20))
+            WHEN f.SourceType IN (N'PO', N'PO_SETTLEMENT') THEN N'P:' + CAST(f.SourceId AS nvarchar(20))
             WHEN sl.Id IS NOT NULL THEN N'M:' + CAST(sl.MaterialId AS nvarchar(20))
             WHEN f.Stage = N'COMMITTED' THEN N'S:' + f.SourceType + N':' + CAST(f.SourceId AS nvarchar(20)) END AS PoolKey) k
         WHERE k.PoolKey IS NOT NULL

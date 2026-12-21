@@ -1,5 +1,5 @@
--- Rollback V120: bỏ cột core.AuditLog.ProjectId và hai chỉ mục. Mất thông tin dự án của bản ghi kiểm toán (dữ liệu dẫn xuất);
--- bản ứng dụng trước V120 không đọc cột này. Chạy bằng tài khoản migration: sqlcmd -b -I -i V120__audit_log_project_scope.down.sql
+-- Rollback V108: bỏ cột core.AuditLog.ProjectId và hai chỉ mục. Mất thông tin dự án của bản ghi kiểm toán (dữ liệu dẫn xuất);
+-- bản ứng dụng trước V108 không đọc cột này. Chạy bằng tài khoản migration: sqlcmd -b -I -i V108__audit_log_project_scope.down.sql
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 GO
@@ -12,5 +12,5 @@ GO
 IF COL_LENGTH(N'core.AuditLog', N'ProjectId') IS NOT NULL
     ALTER TABLE core.AuditLog DROP COLUMN ProjectId;
 GO
-DELETE dbo.SchemaVersion WHERE Version = 120;
+DELETE dbo.SchemaVersion WHERE Version = 108;
 GO
