@@ -405,6 +405,31 @@ module.exports = {
         }
       }
 
+      // ---- kt2 phân chia chi phí HĐ thầu phụ theo hạng mục WBS × mã chi phí (trọng số = giá trị BOQ, cách chia FACTOR vì HĐ còn phát sinh): nghiệm thu / phát sinh / quyết toán không ghi
+      //      WBS trên phiếu sẽ kế thừa bảng chia này (BAD-027) – không có thì chi phí thầu phụ nằm ngoài mọi ô ngân sách WBS × CBS
+      await sim.step(log, `${tag} kt2 phân chia chi phí HĐ ${c.contractNo} theo hạng mục WBS (theo BOQ của HĐ)`, async () => {
+        const kt2 = sim.as('kt2');
+        const src = await kt2.get(`/api/projects/${prj.projectId}/cost-allocation/sources/CONTRACT/${c.id}`);
+        if (src.source?.activeVersionNo) return;
+        const cd = await qs2.get(`/api/contracts/${c.id}`);
+        if (!cd.lines?.length || !cd.boqId) return; // HĐ trọn gói không dòng BOQ: để phân bổ sau
+        const items = new Map(((await qs2.get(`/api/boqs/${cd.boqId}`)).items ?? []).map(i => [i.id, i]));
+        const cells = new Map();
+        for (const l of cd.lines) {
+          const it = items.get(l.boqItemId);
+          if (!it?.wbsItemId || !(l.amount > 0)) continue;
+          const k = `${it.wbsItemId}|${it.costCodeId ?? ''}`;
+          const cell = cells.get(k) ?? { wbsItemId: it.wbsItemId, costCodeId: it.costCodeId ?? null, basisValue: 0, note: `${it.wbsCode ?? ''} ${it.wbsName ?? ''} (theo BOQ)`.trim() };
+          cell.basisValue += l.amount;
+          cells.set(k, cell);
+        }
+        if (!cells.size) return;
+        const lines = [...cells.values()].map(x => ({ ...x, basisValue: Math.round(x.basisValue) })).filter(x => x.basisValue > 0);
+        const d = await kt2.post(`/api/projects/${prj.projectId}/cost-allocation`, { sourceType: 'CONTRACT', sourceId: c.id, method: 'FACTOR', lines,
+          reason: 'Chia chi phí HĐ thầu phụ theo hạng mục WBS của BOQ (mô phỏng)', expectedVersionNo: null });
+        log.ok(`${tag} bảng chia ${lines.length} ô WBS × CBS → phiên bản ${d.source?.activeVersionNo ?? '?'}`);
+      });
+
       // ---- ghi đầu ra
       c = await qs2.get(`/api/contracts/${c.id}`);
       await saveSub({ packageCode: pk.code, packageName: pk.name, workPackageId: w.workPackageId, workPackageCode: w.workPackageCode, rfqId: w.rfqId, rfqNo: w.rfqNo,

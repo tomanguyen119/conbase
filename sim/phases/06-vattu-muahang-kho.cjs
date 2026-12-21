@@ -658,7 +658,9 @@ module.exports = {
           const totalNeed = demand.filter(x => x.key === d.key).reduce((t, x) => t + x.qty, 0);
           const q = r2(Math.min(avail, avail * 0.8 * (d.qty / totalNeed)));
           if (q <= 0) continue;
-          lines.push({ materialId: M[d.key].id, quantity: q, unitCost: null, lotId: null, lotNo: null, lotExpiryDate: null, poLineId: null, boqItemId: d.boqItemId, costCodeId: null, note: `Thi công: ${d.desc}` });
+          // mã chi phí của dòng BOQ, không có thì mã vật tư (VT) – để chi phí xuất dùng rơi vào ô ngân sách WBS × CBS
+          lines.push({ materialId: M[d.key].id, quantity: q, unitCost: null, lotId: null, lotNo: null, lotExpiryDate: null, poLineId: null, boqItemId: d.boqItemId,
+            costCodeId: d.costCodeId ?? prj.costCodes?.VT ?? null, note: `Thi công: ${d.desc}` });
         }
         if (!lines.length) continue;
         for (const l of lines) onHand.set(l.materialId, r2(onHand.get(l.materialId) - l.quantity));
