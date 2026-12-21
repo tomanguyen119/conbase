@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { adjusted, fromDraft, fromSaved, preview, round4, toInput } from '../modules/estimation/analysisModel';
-import { COMPAT_DEFAULTS, usesRate } from '../modules/estimation/EstimateCalcDialogs';
+import { usesRate } from '../modules/estimation/EstimateCalcDialogs';
 import { parseNumber } from '../utils/format';
 import { cellEditable, fromServer, pasteTsv, setCell, setType } from '../modules/estimation/sheetModel';
 import { navGroups } from '../layouts/navigation';
@@ -101,9 +101,9 @@ describe('cost summary templates', () => {
   });
 });
 
-describe('estimate dialog defaults', () => {
-  it('default rates are typed with the Vietnamese decimal comma (a dot is a thousands separator)', () => {
-    expect([COMPAT_DEFAULTS.oh, COMPAT_DEFAULTS.profit, COMPAT_DEFAULTS.vat].map(v => parseNumber(v))).toEqual([6.5, 5.5, 8]);
-    expect(parseNumber('6.5')).toBe(65); // why the defaults must not use a dot
+describe('estimate dialog rates', () => {
+  it('rates are typed with the Vietnamese decimal comma (a dot is a thousands separator); none is prefilled (estimateCalcDialog.test.tsx)', () => {
+    expect(parseNumber('6,5')).toBe(6.5);
+    expect(parseNumber('6.5')).toBe(65);
   });
 });

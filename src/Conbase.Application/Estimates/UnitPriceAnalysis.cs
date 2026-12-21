@@ -35,9 +35,11 @@ public sealed record AnalysisSaveResult(AnalysisDto Analysis, BoqSheetRow Row, i
 public sealed record AnalysisDraftComponent(long ResourceId, string ComponentType, string ResourceCode, string ResourceName, string UomText,
     decimal? NormConsumption, decimal Consumption, string PriceMode, decimal? UnitPrice, long? PriceSetId, string? PriceSetCode, bool PriceMissing);
 
-/// <summary>The analysis a norm gives (not saved): the screen shows it, the estimator adjusts it and saves.</summary>
+/// <summary>The analysis a norm gives (not saved): the screen shows it, the estimator adjusts it and saves.
+/// <c>UomFactor</c>: consumption per line unit = consumption per norm unit × factor (0,01 for a norm per 100m3 on a line in m3); the components are
+/// already converted.</summary>
 public sealed record AnalysisDraft(long NormId, string NormCode, string NormSetCode, string WorkName, string NormUom, string? ItemUom, bool UomDiffers,
-    IReadOnlyList<AnalysisDraftComponent> Components, UnitCost Cost, int MissingPrices);
+    IReadOnlyList<AnalysisDraftComponent> Components, UnitCost Cost, int MissingPrices, decimal UomFactor = 1);
 
 public sealed record AnalysisFromNormInput(long NormId);
 public sealed record ResourcePricesInput(IReadOnlyList<long>? ResourceIds);
@@ -85,8 +87,13 @@ public interface IAnalysisRepository
     Task<IReadOnlyList<ResourceRef>> ResourcesAsync(long tenantId, IReadOnlyCollection<long> ids);
     Task<IReadOnlyList<BoqPriceSourceDto>> PriceSourcesAsync(long boqId);
     Task ReplacePriceSourcesAsync(long tenantId, long boqId, IReadOnlyList<long> priceSetIds, long userId);
-    /// <summary>For each resource, the price of the first book (in the given order) that has it.</summary>
-    Task<IReadOnlyList<ResolvedPrice>> ResolvePricesAsync(IReadOnlyCollection<long> resourceIds, IReadOnlyList<long> priceSetIds);
+    /// <summary>
+    /// For each resource, the price of the first book (in the given order) that has it, among the books that are published and in effect on
+    /// <paramref name="priceDate"/> (PeriodFrom ≤ date ≤ PeriodTo, an open end counts as in effect).
+    /// </summary>
+    Task<IReadOnlyList<ResolvedPrice>> ResolvePricesAsync(IReadOnlyCollection<long> resourceIds, IReadOnlyList<long> priceSetIds, DateOnly priceDate);
+    /// <summary>The prepared date (ngày lập) of the estimate file of the BOQ, null when none is given.</summary>
+    Task<DateOnly?> PriceDateAsync(long boqId);
     Task ReplaceComponentsAsync(long tenantId, long itemId, IReadOnlyList<AnalysisComponentWrite> components, long userId);
     Task SetItemAnalysisAsync(long itemId, string priceSource, long? normId, UnitCost? cost, decimal coefMaterial, decimal coefLabor, decimal coefEquipment,
         decimal unitPrice, long userId);
@@ -103,7 +110,7 @@ public interface IAnalysisRepository
 /// lock with the content revision the screen was showing. Norms and price books are read through <see cref="LibraryService"/> (est.library.view + scope).
 /// </summary>
 public sealed class UnitPriceAnalysisService(EstimateService estimates, IAnalysisRepository repo, IBoqSheetRepository sheets, IEstimateRepository boqs,
-    LibraryService library, ICurrentUser me, IDbSession db, IAuditService audit)
+    LibraryService library, ICurrentUser me, IDbSession db, IAuditService audit, IClock clock)
 {
     public const int MaxComponents = 200, MaxPriceSources = 10;
     private static readonly string[] PriceModes = ["PRICESET", "MANUAL"];
@@ -120,19 +127,21 @@ public sealed class UnitPriceAnalysisService(EstimateService estimates, IAnalysi
     {
         var head = await estimates.ViewableAsync(boqId);
         var item = await repo.ItemAsync(head.Id, itemId) ?? throw new NotFoundException("Dòng BOQ", itemId);
-        var norm = await library.NormAsync(input.NormId);
+        var norm = await UsableNormAsync(input.NormId);
         if (norm.Components.Count == 0) throw new BusinessRuleException("NORM_EMPTY", "Định mức chưa có hao phí nào.");
+        var factor = UomFactor(norm, item);
         var prices = await PricesAsync(head.Id, norm.Components.Select(c => c.ResourceId).ToList());
         var comps = norm.Components.Select(c =>
         {
             prices.TryGetValue(c.ResourceId, out var p);
-            return new AnalysisDraftComponent(c.ResourceId, c.ComponentType, c.ResourceCode, c.ResourceName, c.UomText, c.Consumption, c.Consumption,
+            var consumption = NormUnit.Convert(c.Consumption, factor);
+            return new AnalysisDraftComponent(c.ResourceId, c.ComponentType, c.ResourceCode, c.ResourceName, c.UomText, consumption, consumption,
                 p is null ? "MANUAL" : "PRICESET", p?.UnitPrice, p?.PriceSetId, p?.SetCode, p is null);
         }).ToList();
         var cost = EstimateCalculator.UnitCost(comps.Select(c => new ComponentCost(c.ComponentType, c.Consumption, c.UnitPrice ?? 0)));
         var uomDiffers = item.UomCode is not null && !string.Equals(BoqReading.Fold(item.UomCode), BoqReading.Fold(norm.UomText), StringComparison.Ordinal);
         return new AnalysisDraft(norm.Id, norm.NormCode, norm.SetCode, norm.WorkName, norm.UomText, item.UomCode, uomDiffers, comps, cost,
-            comps.Count(c => c.PriceMissing));
+            comps.Count(c => c.PriceMissing), factor);
     }
 
     /// <summary>Prices of resources from the BOQ's price books (a component added by hand). Resources without a price come back with PriceMissing.</summary>
@@ -165,7 +174,29 @@ public sealed class UnitPriceAnalysisService(EstimateService estimates, IAnalysi
         }
         var raw = input.Components ?? [];
         if (raw.Count > MaxComponents) throw ValidationException.For("components", $"Tối đa {MaxComponents} hao phí cho một công tác.");
-        if (input.NormId is { } normId && normId != item.NormId) _ = await library.NormAsync(normId);   // a new norm must be readable by the user
+        // The norm consumptions are read here, never taken from the client (B3); a new norm must be readable and of a published book (B8); its unit must
+        // be convertible to the line's (B5).
+        Dictionary<long, (string Type, decimal Consumption)>? normComps = null;
+        if (input.NormId is { } normId)
+        {
+            NormDto? norm;
+            if (normId != item.NormId) norm = await UsableNormAsync(normId);
+            else
+            {
+                // the line's own norm: kept even if its book was retired since; if the norm itself is gone, the consumptions saved with it stand in
+                try { norm = await library.NormAsync(normId); }
+                catch (NotFoundException) { norm = null; }
+            }
+            if (norm is not null)
+            {
+                var factor = UomFactor(norm, item);
+                normComps = norm.Components.GroupBy(c => c.ResourceId)
+                    .ToDictionary(g => g.Key, g => (g.First().ComponentType, NormUnit.Convert(g.First().Consumption, factor)));
+            }
+            else
+                normComps = (await repo.ComponentsAsync(item.Id)).Where(c => c.NormConsumption is not null)
+                    .ToDictionary(c => c.ResourceId, c => (c.ComponentType, c.NormConsumption!.Value));
+        }
 
         var writes = new List<AnalysisComponentWrite>(raw.Count);
         if (raw.Count > 0)
@@ -181,13 +212,20 @@ public sealed class UnitPriceAnalysisService(EstimateService estimates, IAnalysi
                     ValidationException.For($"components[{i}].{field}", $"Hao phí {i + 1}: {message}");
                 if (!resources.TryGetValue(c.ResourceId, out var r)) throw Err("resourceId", "tài nguyên không tồn tại.");
                 if (!LibraryService.ComponentTypes.Contains(c.ComponentType)) throw Err("componentType", "loại hao phí phải là vật liệu, nhân công hoặc máy.");
+                if (!TypeFits(r.ResourceType, c.ComponentType))
+                    throw Err("componentType", $"{r.ResourceName} là tài nguyên loại {ResourceTypeLabel(r.ResourceType)} – không khai là {ResourceTypeLabel(c.ComponentType)}.");
+                (string Type, decimal Consumption)? fromNorm = normComps is not null && normComps.TryGetValue(c.ResourceId, out var nc0) ? nc0 : null;
+                if (fromNorm is { } fn && fn.Type != c.ComponentType)
+                    throw Err("componentType", $"{r.ResourceName}: định mức xếp hao phí này là {ResourceTypeLabel(fn.Type)}.");
                 if (!PriceModes.Contains(c.PriceMode)) throw Err("priceMode", "nguồn giá không hợp lệ.");
                 if (c.Consumption < 0 || c.Consumption > MaxValue) throw Err("consumption", "hao phí không hợp lệ.");
                 if (c.Consumption != Math.Round(c.Consumption, 6)) throw Err("consumption", "hao phí tối đa 6 chữ số thập phân.");
                 if (c.NormConsumption is < 0 || c.NormConsumption > MaxValue || c.NormConsumption is { } nc && nc != Math.Round(nc, 6))
                     throw Err("normConsumption", "hao phí định mức không hợp lệ.");
                 var adjust = Optional(c.AdjustReason, $"components[{i}].adjustReason", 500);
-                if (c.NormConsumption is { } normC && normC != c.Consumption && adjust is null)
+                // the norm's consumption (per line unit) when the resource is in the norm; none for a component added by hand
+                decimal? normConsumption = fromNorm?.Consumption;
+                if (normConsumption is { } normC && normC != c.Consumption && adjust is null)
                     throw Err("adjustReason", $"{r.ResourceName}: hao phí khác định mức ({LibraryImportReader.FormatNumber(normC)}) – ghi lý do điều chỉnh.");
                 decimal price;
                 long? setId = null;
@@ -206,7 +244,7 @@ public sealed class UnitPriceAnalysisService(EstimateService estimates, IAnalysi
                     if (manual is null || manual.Length < 5) throw Err("manualReason", $"{r.ResourceName}: ghi lý do nhập giá tay (ít nhất 5 ký tự).");
                     price = typed;
                 }
-                writes.Add(new AnalysisComponentWrite(r.Id, c.ComponentType, r.ResourceCode, r.ResourceName, r.UomText, c.NormConsumption, c.Consumption,
+                writes.Add(new AnalysisComponentWrite(r.Id, c.ComponentType, r.ResourceCode, r.ResourceName, r.UomText, normConsumption, c.Consumption,
                     price, c.PriceMode, setId, setCode, manual, adjust, (i + 1) * 10));
             }
         }
@@ -288,11 +326,15 @@ public sealed class UnitPriceAnalysisService(EstimateService estimates, IAnalysi
         if (ids.Count > MaxPriceSources) throw ValidationException.For("priceSetIds", $"Tối đa {MaxPriceSources} bộ giá cho một BOQ.");
         if (ids.Distinct().Count() != ids.Count) throw ValidationException.For("priceSetIds", "Một bộ giá chỉ chọn một lần.");
         var sheet = (await sheets.HeadAsync(head.Id))!;
+        var priceDate = await PriceDateAsync(head.Id);
         for (var i = 0; i < ids.Count; i++)
         {
             var s = await library.PriceSetAsync(ids[i]);
             if (s.Status != "PUBLISHED")
                 throw ValidationException.For($"priceSetIds[{i}]", $"Bộ giá {s.SetCode} chưa phát hành hoặc đã lưu trữ – chỉ áp dụng bộ giá đã phát hành.");
+            if (s.PeriodFrom > priceDate || s.PeriodTo < priceDate)
+                throw ValidationException.For($"priceSetIds[{i}]",
+                    $"Bộ giá {s.SetCode} có hiệu lực {s.PeriodFrom?.ToString("dd/MM/yyyy") ?? "…"} – {s.PeriodTo?.ToString("dd/MM/yyyy") ?? "…"}, không bao gồm ngày lập giá {priceDate:dd/MM/yyyy} của hồ sơ dự toán.");
             if (s.CurrencyCode != sheet.CurrencyCode)
                 throw ValidationException.For($"priceSetIds[{i}]", $"Bộ giá {s.SetCode} dùng {s.CurrencyCode}, BOQ dùng {sheet.CurrencyCode}.");
             if (s.ProjectId is { } p && p != head.ProjectId)
@@ -363,7 +405,7 @@ public sealed class UnitPriceAnalysisService(EstimateService estimates, IAnalysi
         var resourceIds = items.SelectMany(i => comps[i.Id]).Where(c => c.PriceMode == "PRICESET").Select(c => c.ResourceId).Distinct().ToList();
         var prices = resourceIds.Count == 0 || sources.Count == 0
             ? new Dictionary<long, ResolvedPrice>()
-            : (await repo.ResolvePricesAsync(resourceIds, sources)).ToDictionary(p => p.ResourceId);
+            : (await repo.ResolvePricesAsync(resourceIds, sources, await PriceDateAsync(boqId))).ToDictionary(p => p.ResourceId);
         var rows = new List<RepriceRow>(items.Count);
         var writes = new List<ComponentPriceWrite>();
         var updated = new List<(AnalysisItemRow, UnitCost)>(items.Count);
@@ -406,8 +448,41 @@ public sealed class UnitPriceAnalysisService(EstimateService estimates, IAnalysi
         if (resourceIds.Count == 0) return [];
         var sources = (await repo.PriceSourcesAsync(boqId)).OrderBy(s => s.Priority).Select(s => s.PriceSetId).ToList();
         if (sources.Count == 0) return [];
-        return (await repo.ResolvePricesAsync(resourceIds, sources)).ToDictionary(p => p.ResourceId);
+        return (await repo.ResolvePricesAsync(resourceIds, sources, await PriceDateAsync(boqId))).ToDictionary(p => p.ResourceId);
     }
+
+    /// <summary>The price date of a BOQ: the prepared date of its estimate file, else today. Prices are read from books in effect on that day.</summary>
+    private async Task<DateOnly> PriceDateAsync(long boqId) => await repo.PriceDateAsync(boqId) ?? clock.Today;
+
+    /// <summary>A norm the user may read, of a published book (a draft book is still being written, a retired one is no longer applied).</summary>
+    private async Task<NormDto> UsableNormAsync(long normId)
+    {
+        var norm = await library.NormAsync(normId);
+        if (norm.SetStatus != "PUBLISHED")
+            throw new BusinessRuleException("NORM_SET_NOT_PUBLISHED", norm.SetStatus == "RETIRED"
+                ? $"Bộ định mức {norm.SetCode} đã ngừng áp dụng – chọn định mức của bộ đang áp dụng."
+                : $"Bộ định mức {norm.SetCode} chưa phát hành – phát hành bộ định mức trước khi dùng để phân tích đơn giá.");
+        return norm;
+    }
+
+    private static decimal UomFactor(NormDto norm, AnalysisItemRow item) =>
+        NormUnit.Factor(norm.UomText, item.UomCode) ?? throw new BusinessRuleException("NORM_UOM_INCOMPATIBLE",
+            $"Đơn vị định mức {norm.NormCode} ({norm.UomText}) không quy đổi được sang đơn vị của dòng ({item.UomCode ?? "chưa có"}) – chọn định mức cùng đơn vị hoặc sửa đơn vị của dòng.");
+
+    /// <summary>
+    /// A labour resource is only labour, a machine only machine, a material only material; fuel, supplies and other resources may be material or machine
+    /// (fuel of a machine shift) but never labour.
+    /// </summary>
+    public static bool TypeFits(string resourceType, string componentType) => resourceType switch
+    {
+        "LABOR" or "EQUIPMENT" or "MATERIAL" => componentType == resourceType,
+        _ => componentType is "MATERIAL" or "EQUIPMENT",
+    };
+
+    private static string ResourceTypeLabel(string type) => type switch
+    {
+        "MATERIAL" => "vật liệu", "LABOR" => "nhân công", "EQUIPMENT" => "máy", "FUEL" => "nhiên liệu", "SUPPLY" => "vật tư phụ", _ => "khác",
+    };
 
     private async Task<AnalysisDto> DtoAsync(long boqId, long itemId)
     {
@@ -420,4 +495,56 @@ public sealed class UnitPriceAnalysisService(EstimateService estimates, IAnalysi
     }
 
     private static string? Optional(string? value, string field, int max) => AdminService.Optional(value, field, max);
+}
+
+/// <summary>
+/// The unit of a norm against the unit of a BOQ line (discovery C – B5). A norm is often given per a multiple of a unit ("100m3", "1000 m2", "1 tấn"):
+/// its consumptions are for that whole quantity. <see cref="Factor"/> turns a consumption per norm unit into a consumption per line unit, or returns null
+/// when the two units cannot be compared (then the analysis is refused – no silent ×100 error). Only exact conversions are used: the same unit, a numeric
+/// multiplier, and the exact metric pairs the system knows (tấn↔kg, m³↔lít, MWh↔kWh).
+/// </summary>
+public static partial class NormUnit
+{
+    [System.Text.RegularExpressions.GeneratedRegex(@"^(\d+(?:,\d+)?)?\s*(.*)$")]
+    private static partial System.Text.RegularExpressions.Regex Pattern();
+
+    private static readonly Dictionary<string, string> Aliases = new(StringComparer.Ordinal)
+    {
+        ["m"] = "M", ["md"] = "M", ["met"] = "M", ["mdai"] = "M", ["m2"] = "M2", ["metvuong"] = "M2", ["m3"] = "M3", ["metkhoi"] = "M3", ["khoi"] = "M3",
+        ["l"] = "L", ["lit"] = "L", ["kg"] = "KG", ["kilogam"] = "KG", ["tan"] = "TAN", ["t"] = "TAN", ["kwh"] = "KWH", ["mwh"] = "MWH",
+    };
+
+    /// <summary>Multiplier and canonical base unit of a unit text ("100 m³" → (100, "M3")); null when the text is empty.</summary>
+    public static (decimal Multiplier, string Unit)? Parse(string? text)
+    {
+        var folded = BoqReading.Fold(text).Replace('³', '3').Replace('²', '2').Replace(" ", "", StringComparison.Ordinal);
+        if (folded.Length == 0) return null;
+        var m = Pattern().Match(folded);
+        var unit = m.Groups[2].Value;
+        decimal multiplier = 1;
+        if (m.Groups[1].Success && unit.Length > 0)
+        {
+            if (!decimal.TryParse(m.Groups[1].Value.Replace(',', '.'), System.Globalization.NumberStyles.AllowDecimalPoint,
+                    System.Globalization.CultureInfo.InvariantCulture, out multiplier) || multiplier <= 0) return null;
+        }
+        else if (unit.Length == 0) unit = folded;   // a bare number is a unit name, not a multiplier
+        return (multiplier, Aliases.TryGetValue(unit, out var code) ? code : unit.ToUpperInvariant());
+    }
+
+    /// <summary>Consumption per line unit = consumption per norm unit × factor; null when the units cannot be compared.</summary>
+    public static decimal? Factor(string? normUom, string? itemUom)
+    {
+        var n = Parse(normUom);
+        var i = Parse(itemUom);
+        if (n is null) return i is null || i.Value.Multiplier == 1 ? 1m : null;
+        if (i is null) return n.Value.Multiplier == 1 ? 1m : null;   // a line without unit: only a plain norm unit is taken as is
+        // how many base norm units make one base line unit
+        var k = Conbase.Application.Carbon.CarbonEngine.Conversion(i.Value.Unit, n.Value.Unit, null, []);
+        if (k is not > 0) return null;
+        return k.Value * i.Value.Multiplier / n.Value.Multiplier;
+    }
+
+    /// <summary>A norm consumption expressed per line unit, rounded like a stored consumption (6 decimals).</summary>
+    public static decimal Convert(decimal consumption, decimal factor) =>
+        factor == 1 ? consumption : Math.Round(consumption * factor, 6, MidpointRounding.AwayFromZero);
 }

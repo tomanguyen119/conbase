@@ -130,12 +130,24 @@ public sealed class CalcTemplateRepository(IDbSession db) : RepositoryBase(db), 
 
     // ------------------------------------------------------------------ estimates
 
+    /// <summary>
+    /// VL, NC, M of the BOQ. An analysed line gives its element costs; a line priced by hand goes to the element of its type (vật liệu / nhân công / máy
+    /// line) or else of its cost code – the same rule as the estimate snapshot and the reports (EstimateSnapshot.Build), so that a template computing
+    /// overhead on NC sees the hand-priced labour too. What is left (work lines, subcontract, other) is K = T − VL − NC − M (discovery C, B4).
+    /// </summary>
     public Task<DirectElements> DirectElementsAsync(long boqId) =>
         FirstAsync<DirectElements>("""
-            SELECT CAST(ISNULL(SUM(ROUND(Quantity * MaterialCost, 4)), 0) AS decimal(19,4)) AS Material,
-                   CAST(ISNULL(SUM(ROUND(Quantity * LaborCost, 4)), 0) AS decimal(19,4)) AS Labor,
-                   CAST(ISNULL(SUM(ROUND(Quantity * EquipmentCost, 4)), 0) AS decimal(19,4)) AS Equipment
-            FROM est.BoqItem WHERE BoqId = @boqId AND ItemType <> N'SECTION' AND PriceSource = N'ANALYSIS'
+            SELECT CAST(ISNULL(SUM(CASE WHEN x.Analysed = 1 THEN ROUND(i.Quantity * ISNULL(i.MaterialCost, 0), 4)
+                                        WHEN x.Element = N'MATERIAL' THEN i.Amount ELSE 0 END), 0) AS decimal(19,4)) AS Material,
+                   CAST(ISNULL(SUM(CASE WHEN x.Analysed = 1 THEN ROUND(i.Quantity * ISNULL(i.LaborCost, 0), 4)
+                                        WHEN x.Element = N'LABOR' THEN i.Amount ELSE 0 END), 0) AS decimal(19,4)) AS Labor,
+                   CAST(ISNULL(SUM(CASE WHEN x.Analysed = 1 THEN ROUND(i.Quantity * ISNULL(i.EquipmentCost, 0), 4)
+                                        WHEN x.Element = N'EQUIPMENT' THEN i.Amount ELSE 0 END), 0) AS decimal(19,4)) AS Equipment
+            FROM est.BoqItem i LEFT JOIN est.CostCode cc ON cc.Id = i.CostCodeId
+            CROSS APPLY (SELECT CASE WHEN i.PriceSource = N'ANALYSIS'
+                                      AND (i.MaterialCost IS NOT NULL OR i.LaborCost IS NOT NULL OR i.EquipmentCost IS NOT NULL) THEN 1 ELSE 0 END AS Analysed,
+                                CASE WHEN i.ItemType IN (N'MATERIAL', N'LABOR', N'EQUIPMENT') THEN i.ItemType ELSE cc.CostElement END AS Element) x
+            WHERE i.BoqId = @boqId AND i.ItemType <> N'SECTION'
             """, new { boqId })!;
 
     public Task SetEstimateCalcAsync(long estimateId, long templateId, string inputs, string hash) =>

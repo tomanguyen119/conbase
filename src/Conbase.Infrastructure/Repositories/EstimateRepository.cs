@@ -56,12 +56,19 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
         string Status, string RowVersion, long? CreatedBy, DateTime CreatedAt, long? EstimateFileId, string? FileNo, string? FileName, string? FileType,
         string? VariantCode, string? VariantName, string? RevisionNote, int QuantityDecimals, int ContentRevision);
 
-    private const string EstimateSelect = """
-        SELECT e.Id, e.EstimateNo, e.EstimateType, e.ProjectId, e.TenderPackageId, e.BoqId, b.BoqNo, e.VersionNo, e.DirectCost, e.OverheadPct, e.ProfitPct, e.VatPct,
-               CAST(e.DirectCost * e.OverheadPct / 100 AS decimal(19,4)) AS OverheadAmount,
-               CAST((e.DirectCost + e.DirectCost * e.OverheadPct / 100) * e.ProfitPct / 100 AS decimal(19,4)) AS ProfitAmount,
-               CAST(CASE WHEN ct.IsCompat = 0 THEN 0 ELSE e.TotalAmount - (e.DirectCost + e.DirectCost * e.OverheadPct / 100) * (1 + e.ProfitPct / 100) END
-                    AS decimal(19,4)) AS VatAmount,
+    // An estimate on a configured template (IsCompat = 0) has no overhead / profit / VAT % of its own (all 0): its amounts and rates are read from the
+    // cost summary lines it was calculated with, by the line codes of the system's skeleton (C, TL, GTGT) – discovery C, B11. A template that names
+    // these lines differently shows 0 here; its cost summary (cost-lines) stays the reference.
+    private const string EstimateSelect = $"""
+        SELECT e.Id, e.EstimateNo, e.EstimateType, e.ProjectId, e.TenderPackageId, e.BoqId, b.BoqNo, e.VersionNo, e.DirectCost,
+               CAST(CASE WHEN ct.IsCompat = 0 THEN ISNULL(cl.OverheadPct, 0) ELSE e.OverheadPct END AS decimal(9,4)) AS OverheadPct,
+               CAST(CASE WHEN ct.IsCompat = 0 THEN ISNULL(cl.ProfitPct, 0) ELSE e.ProfitPct END AS decimal(9,4)) AS ProfitPct,
+               CAST(CASE WHEN ct.IsCompat = 0 THEN ISNULL(cl.VatPct, 0) ELSE e.VatPct END AS decimal(9,4)) AS VatPct,
+               CAST(CASE WHEN ct.IsCompat = 0 THEN ISNULL(cl.OverheadAmount, 0) ELSE e.DirectCost * e.OverheadPct / 100 END AS decimal(19,4)) AS OverheadAmount,
+               CAST(CASE WHEN ct.IsCompat = 0 THEN ISNULL(cl.ProfitAmount, 0)
+                         ELSE (e.DirectCost + e.DirectCost * e.OverheadPct / 100) * e.ProfitPct / 100 END AS decimal(19,4)) AS ProfitAmount,
+               CAST(CASE WHEN ct.IsCompat = 0 THEN ISNULL(cl.VatAmount, 0)
+                         ELSE e.TotalAmount - (e.DirectCost + e.DirectCost * e.OverheadPct / 100) * (1 + e.ProfitPct / 100) END AS decimal(19,4)) AS VatAmount,
                e.TotalAmount, e.ApprovedAt, e.Status, e.CreatedBy, u.FullName AS CreatedByName, e.CreatedAt, b.Status AS BoqStatus, e.BoqContentRevision,
                CAST(CASE WHEN e.BoqContentRevision IS NULL THEN CASE WHEN e.DirectCost <> b.TotalAmount THEN 1 ELSE 0 END
                          WHEN e.BoqContentRevision <> b.ContentRevision THEN 1 ELSE 0 END AS bit) AS IsStale,
@@ -69,6 +76,14 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
                e.WorkflowInstanceId
         FROM est.Estimate e JOIN est.Boq b ON b.Id = e.BoqId LEFT JOIN core.AppUser u ON u.Id = e.CreatedBy
         LEFT JOIN est.CalcTemplate ct ON ct.Id = e.CalcTemplateId
+        OUTER APPLY (
+            SELECT SUM(CASE WHEN l.LineCode = N'{EstimateCalculator.CompatOverhead}' THEN l.Amount END) AS OverheadAmount,
+                   MAX(CASE WHEN l.LineCode = N'{EstimateCalculator.CompatOverhead}' THEN l.RatePct END) AS OverheadPct,
+                   SUM(CASE WHEN l.LineCode = N'{EstimateCalculator.CompatProfit}' THEN l.Amount END) AS ProfitAmount,
+                   MAX(CASE WHEN l.LineCode = N'{EstimateCalculator.CompatProfit}' THEN l.RatePct END) AS ProfitPct,
+                   SUM(CASE WHEN l.LineCode = N'{EstimateCalculator.CompatVat}' THEN l.Amount END) AS VatAmount,
+                   MAX(CASE WHEN l.LineCode = N'{EstimateCalculator.CompatVat}' THEN l.RatePct END) AS VatPct
+            FROM est.EstimateCostLine l WHERE l.EstimateId = e.Id AND ct.IsCompat = 0) cl
         """;
 
     public async Task<BoqDetail?> GetAsync(long tenantId, long companyId, long id)

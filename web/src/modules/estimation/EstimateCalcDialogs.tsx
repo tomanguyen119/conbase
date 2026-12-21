@@ -11,19 +11,36 @@ import type { EstimateCalcInput, EstimateCalcPreview } from '../../types/estimat
 import { fmtMoney, fmtNumber, parseNumber } from '../../utils/format';
 import { estimateType } from '../../utils/labels';
 
-/** Default rates of the compatible formula, typed with the Vietnamese decimal comma: parseNumber reads "6.5" as 65. */
-export const COMPAT_DEFAULTS = { oh: '6,5', profit: '5,5', vat: '8' };
-
 /** Lines whose formula reads RATE take a rate (%) for the calculation. */
 export const usesRate = (formula: string) => /\bRATE\b/i.test(formula);
 
 /**
- * Lập dự toán từ BOQ (docs/19 §5.7): the compatible template (the former fixed formula with overhead, profit, VAT) or an active cost summary template
- * whose rates can be filled or overridden for this estimate. The preview is computed on the server from the saved BOQ, next to the latest estimate.
+ * The body sent to the server, or the field errors. A cost summary template declared by the enterprise must be chosen (Q5): no rate is prefilled or
+ * assumed here – a rate left empty is the template's own, a line without one is refused by the server (RATE_MISSING).
+ */
+export function estimateBody(boqId: number, estimateType: string, templateId: number | null, rateLines: { lineCode: string }[],
+  rates: Record<string, string>): { body: EstimateCalcInput | null; errors: Record<string, string> } {
+  if (templateId == null) return { body: null, errors: { calcTemplateId: 'Chọn mẫu tổng hợp kinh phí do doanh nghiệp khai báo.' } };
+  const r: Record<string, number> = {};
+  const bad: Record<string, string> = {};
+  for (const l of rateLines) {
+    const t = (rates[l.lineCode] ?? '').trim();
+    if (!t) continue;
+    const v = parseNumber(t);
+    if (v == null) bad[`rates.${l.lineCode}`] = 'Tỷ lệ không phải là số.'; else r[l.lineCode] = v;
+  }
+  if (Object.keys(bad).length) return { body: null, errors: bad };
+  return { body: { boqId, estimateType, overheadPct: 0, profitPct: 0, vatPct: 0, calcTemplateId: templateId, rates: Object.keys(r).length ? r : null }, errors: {} };
+}
+
+/**
+ * Lập dự toán từ BOQ (docs/19 §5.7): an active cost summary template declared by the enterprise (required – the former prefilled 6,5 / 5,5 / 8 %
+ * are gone), whose rates can be filled or overridden for this estimate. The preview is computed on the server from the saved BOQ, next to the latest
+ * estimate.
  */
 export function EstimateCalcDialog({ boq, open, onClose }: { boq: BoqDetail; open: boolean; onClose: () => void }) {
   const qc = useQueryClient();
-  const [f, setF] = useState({ estimateType: boq.tenderPackageId ? 'TENDER' : 'BUDGET', templateId: '', ...COMPAT_DEFAULTS });
+  const [f, setF] = useState({ estimateType: boq.tenderPackageId ? 'TENDER' : 'BUDGET', templateId: '' });
   const [rates, setRates] = useState<Record<string, string>>({});
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -33,20 +50,11 @@ export function EstimateCalcDialog({ boq, open, onClose }: { boq: BoqDetail; ope
   const tpl = useQuery({ queryKey: ['calc-template', tid], queryFn: () => calcTemplateApi.get(tid!), enabled: open && tid != null });
   const templates = (list.data?.items ?? []).filter(t => !t.isCompat);
   const rateLines = tid != null ? (tpl.data?.lines ?? []).filter(l => usesRate(l.formula)) : [];
-  const n = (s: string) => parseNumber(s) ?? 0;
 
   const body = (): EstimateCalcInput | null => {
-    if (tid == null) return { boqId: boq.id, estimateType: f.estimateType, overheadPct: n(f.oh), profitPct: n(f.profit), vatPct: n(f.vat), calcTemplateId: null, rates: null };
-    const r: Record<string, number> = {};
-    const bad: Record<string, string> = {};
-    for (const l of rateLines) {
-      const t = (rates[l.lineCode] ?? '').trim();
-      if (!t) continue;
-      const v = parseNumber(t);
-      if (v == null) bad[`rates.${l.lineCode}`] = 'Tỷ lệ không phải là số.'; else r[l.lineCode] = v;
-    }
-    if (Object.keys(bad).length) { setErrs(bad); return null; }
-    return { boqId: boq.id, estimateType: f.estimateType, overheadPct: 0, profitPct: 0, vatPct: 0, calcTemplateId: tid, rates: Object.keys(r).length ? r : null };
+    const { body: b, errors } = estimateBody(boq.id, f.estimateType, tid, rateLines, rates);
+    if (!b) { setErrs(errors); return null; }
+    return b;
   };
   const fail = (e: unknown) => { if (e instanceof HttpError) setErrs({ ...e.fieldErrors, _: e.message }); else toast.error(e); };
   const preview = async () => {
@@ -65,7 +73,7 @@ export function EstimateCalcDialog({ boq, open, onClose }: { boq: BoqDetail; ope
   const change = (patch: Partial<typeof f>) => { setF({ ...f, ...patch }); setPv(null); };
   return (
     <Modal open={open} onClose={onClose} size="lg" title="Lập dự toán từ BOQ"
-      description="Chọn mẫu tổng hợp kinh phí. Mẫu tương thích = công thức cũ: Tổng = (Trực tiếp + Chung + Lợi nhuận) × (1 + VAT). Kết quả do máy chủ tính từ BOQ đã lưu."
+      description="Chọn mẫu tổng hợp kinh phí do doanh nghiệp khai báo; tỷ lệ lấy theo mẫu hoặc nhập cho lần tính này. Kết quả do máy chủ tính từ BOQ đã lưu."
       footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button>
         <Button variant="secondary" icon={<Eye className="h-4 w-4" />} loading={busy && !pv} onClick={preview}>Xem trước</Button>
         <Button loading={busy} onClick={save}>Lập dự toán</Button></>}>
@@ -73,14 +81,11 @@ export function EstimateCalcDialog({ boq, open, onClose }: { boq: BoqDetail; ope
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Loại dự toán" error={errs.estimateType}><Select value={f.estimateType} onChange={e => change({ estimateType: e.target.value })}>
           {Object.entries(estimateType).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
-        <Field label="Mẫu tổng hợp kinh phí" error={errs.calcTemplateId}><Select value={f.templateId} onChange={e => { change({ templateId: e.target.value }); setRates({}); }}>
-          <option value="">Mặc định – tương thích (chung, lợi nhuận, VAT)</option>
+        <Field label="Mẫu tổng hợp kinh phí" required error={errs.calcTemplateId}><Select value={f.templateId} onChange={e => { change({ templateId: e.target.value }); setRates({}); }}>
+          <option value="">— Chọn mẫu —</option>
           {templates.map(t => <option key={t.id} value={t.id}>{t.templateCode} v{t.versionNo} – {t.templateName}</option>)}</Select></Field>
-        {tid == null ? <>
-          <Field label="Chi phí chung (%)" error={errs.overheadPct ?? errs['rates.C']}><Input inputMode="decimal" value={f.oh} onChange={e => change({ oh: e.target.value })} /></Field>
-          <Field label="Lợi nhuận (%)" error={errs.profitPct ?? errs['rates.TL']}><Input inputMode="decimal" value={f.profit} onChange={e => change({ profit: e.target.value })} /></Field>
-          <Field label="VAT (%)" error={errs.vatPct ?? errs['rates.GTGT']}><Input inputMode="decimal" value={f.vat} onChange={e => change({ vat: e.target.value })} /></Field>
-        </> : tpl.isLoading ? <PageLoader /> : rateLines.map(l => (
+        {list.isSuccess && templates.length === 0 && <Alert tone="warning" className="sm:col-span-2">Chưa có mẫu tổng hợp kinh phí đang áp dụng – khai báo mẫu (danh mục Mẫu tổng hợp kinh phí) trước khi lập dự toán.</Alert>}
+        {tid == null ? null : tpl.isLoading ? <PageLoader /> : rateLines.map(l => (
           <Field key={l.lineCode} label={`${l.lineName} (%)`} error={errs[`rates.${l.lineCode}`]}
             hint={l.ratePct == null ? 'Mẫu chưa có tỷ lệ – bắt buộc nhập.' : `Mẫu: ${fmtNumber(l.ratePct)}% – để trống để dùng tỷ lệ của mẫu.`}>
             <Input inputMode="decimal" value={rates[l.lineCode] ?? ''} placeholder={l.ratePct == null ? '' : String(l.ratePct).replace('.', ',')}

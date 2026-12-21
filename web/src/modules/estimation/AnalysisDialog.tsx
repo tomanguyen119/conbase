@@ -63,7 +63,7 @@ export function AnalysisDialog({ boqId, itemId, open, baseRevision, readOnly, cu
       setLines(d.components.map(fromDraft));
       setNorm({ id: d.normId, label: `${d.normCode} (${d.normSetCode})` });
       setNormHits(null); setErrs({});
-      setWarn([d.uomDiffers ? `Đơn vị định mức (${d.normUom}) khác đơn vị của dòng (${d.itemUom ?? '—'}) – kiểm tra lại hao phí.` : null,
+      setWarn([d.uomDiffers ? `Đơn vị định mức (${d.normUom}) khác đơn vị của dòng (${d.itemUom ?? '—'}) – hao phí đã quy đổi theo hệ số ${fmtNumber(d.uomFactor ?? 1)}, kiểm tra lại.` : null,
         d.missingPrices ? `${d.missingPrices} tài nguyên chưa có giá trong các bộ giá áp dụng – nhập giá tay kèm lý do hoặc thêm bộ giá.` : null].filter(Boolean).join(' ') || null);
     } catch (e) { if (e instanceof HttpError) setErrs({ _: e.message }); else toast.error(e); }
   };

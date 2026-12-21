@@ -137,6 +137,8 @@ export interface UnitCostDto { material: number; labor: number; equipment: numbe
 export interface AnalysisDraft {
   normId: number; normCode: string; normSetCode: string; workName: string; normUom: string; itemUom: string | null; uomDiffers: boolean;
   components: AnalysisDraftComponent[]; cost: UnitCostDto; missingPrices: number;
+  /** Consumption per line unit = consumption per norm unit × uomFactor (0.01 for a norm per 100m3 on a line in m3); components are already converted. */
+  uomFactor: number;
 }
 export interface BoqPriceSourceDto {
   priceSetId: number; setCode: string; setName: string; sourceType: string; status: string; priority: number; periodFrom: string | null; periodTo: string | null;
