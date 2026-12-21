@@ -321,7 +321,7 @@ module.exports = {
             const day = addDays(TODAY, -(d * 3 + 1));
             await kho.post(`/api/equipment/${eq.id}/usage`, { usageDate: day, hours: 6 + Math.round(R() * 4), fuelLiters: type === 'MACHINE' ? 80 + Math.round(R() * 60) : 40, operatorName: `Thợ vận hành ${i + 1}`, note: 'Ca máy (mô phỏng)' });
           }
-          for (const [ct, amt] of [['FUEL', 12_000_000 + Math.round(R() * 8e6)], ['OPERATOR', 9_000_000], own === 'RENTED' ? ['RENTAL', rate * 30] : ['REPAIR', 4_500_000]]) {
+          for (const [ct, amt] of [['FUEL', 12_000_000 + Math.round(R() * 8e6)], ['OPERATOR', 9_000_000], own === 'RENTED' ? ['TRANSPORT', 3_000_000] : ['REPAIR', 4_500_000]]) { // máy thuê: tiền thuê đã tính theo đơn giá ngày của lệnh điều động (máy chủ chặn ghi trùng RENTAL)
             await kho.post(`/api/equipment/${eq.id}/costs`, { projectId, costDate: addDays(TODAY, -2), costType: ct, amount: amt, description: `${ct} tháng 12 – ${name} (mô phỏng)` });
             costTotal += amt;
           }

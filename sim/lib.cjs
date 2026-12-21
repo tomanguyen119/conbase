@@ -163,7 +163,13 @@ async function step(log, name, fn, { required = false } = {}) {
 }
 
 const vnd = n => Math.round(n);
-const today = (offsetDays = 0) => { const d = new Date(Date.UTC(2026, 11, 18)); d.setUTCDate(d.getUTCDate() + offsetDays); return d.toISOString().slice(0, 10); };
+// Mốc "hôm nay" của dữ liệu mô phỏng: 18/12/2026, hoặc ngày thật (giờ Việt Nam) nếu muộn hơn – máy chủ chặn một số ngày "trước hôm nay"
+// (vd. ngày giao dự kiến), nên mốc không được sớm hơn ngày của máy chủ. Mọi ngày khác tính tương đối từ mốc này.
+const BASE_DAY = (() => {
+  const vn = new Date(Date.now() + 7 * 3600e3); const real = Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth(), vn.getUTCDate());
+  return Math.max(Date.UTC(2026, 11, 18), real);
+})();
+const today = (offsetDays = 0) => { const d = new Date(BASE_DAY); d.setUTCDate(d.getUTCDate() + offsetDays); return d.toISOString().slice(0, 10); };
 
 /**
  * Mật khẩu của tài khoản mô phỏng: KHÔNG viết cứng trong mã. Lấy từ biến môi trường SIM_SECRET_<TÊN> nếu có, không thì sinh ngẫu nhiên
