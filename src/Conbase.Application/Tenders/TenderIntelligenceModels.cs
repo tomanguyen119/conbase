@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Conbase.Application.Contracts;
+using Conbase.Application.Estimates;
 
 namespace Conbase.Application.Tenders;
 
@@ -283,7 +284,7 @@ public static class Pricing
 // ---- BOQ reading & checks -----------------------------------------------------------------------------------------------------------
 public sealed record UomRef(long Id, string Code, string Name);
 public sealed record BoqImportRow(int RowNo, string ItemNo, string ItemType, string Description, string? UnitText, long? UomId, string? UomCode,
-    decimal? Quantity, decimal? UnitPrice, IReadOnlyList<string> Issues, string? SuggestedUomCode);
+    decimal? Quantity, decimal? UnitPrice, IReadOnlyList<string> Issues, string? SuggestedUomCode, IReadOnlyList<string>? Warnings = null);
 public sealed record BoqColumnMap(int HeaderRow, int? ItemNo, int Description, int? Unit, int? Quantity, int? UnitPrice);
 
 /// <summary>
@@ -412,12 +413,30 @@ public static class BoqReading
             else if (qty < 0) issues.Add("Khối lượng âm.");
             if (priceText.Length > 0 && price is null) issues.Add($"Đơn giá “{priceText}” không phải số.");
             else if (price < 0) issues.Add("Đơn giá âm.");
-            result.Add(new BoqImportRow(r + 1, itemNo, "WORK", desc, unitText.Length == 0 ? null : unitText, uom?.Id, uom?.Code, qty, price, issues, suggestion));
+            // H-07: a formula result (18.849539999999998) is rounded to the allowed precision with a warning; only a truly invalid value blocks the row
+            var warnings = new List<string>();
+            if (qty is { } q0 && EstimateService.RoundImported(q0, EstimateService.QuantityDecimals) is { Rounded: true } rq)
+            {
+                warnings.Add($"Khối lượng {q0.ToString(CultureInfo.InvariantCulture)} đã được làm tròn thành {rq.Value.ToString(CultureInfo.InvariantCulture)} ({EstimateService.QuantityDecimals} chữ số thập phân).");
+                qty = rq.Value;
+            }
+            if (price is { } p0 && EstimateService.RoundImported(p0, EstimateService.UnitPriceDecimals) is { Rounded: true } rp)
+            {
+                warnings.Add($"Đơn giá {p0.ToString(CultureInfo.InvariantCulture)} đã được làm tròn thành {rp.Value.ToString(CultureInfo.InvariantCulture)} ({EstimateService.UnitPriceDecimals} chữ số thập phân).");
+                price = rp.Value;
+            }
+            if (qty > EstimateService.MaxQuantity) issues.Add("Khối lượng quá lớn.");
+            if (price > EstimateService.MaxUnitPrice) issues.Add("Đơn giá quá lớn.");
+            else if (qty is >= 0 && price is >= 0 && qty <= EstimateService.MaxQuantity && qty * price > EstimateService.MaxAmount) issues.Add("Thành tiền quá lớn.");
+            result.Add(new BoqImportRow(r + 1, itemNo, "WORK", desc, unitText.Length == 0 ? null : unitText, uom?.Id, uom?.Code, qty, price, issues, suggestion, warnings));
         }
         return result;
     }
 
-    /// <summary>A row can be imported when it has a description, a unit from the catalogue (or a person chose one) and a valid quantity.</summary>
+    /// <summary>A row can be imported when it has a description, a unit from the catalogue (or a person chose one) and a valid quantity.
+    /// H-07: a value beyond the limits of a BOQ line is refused here, row by row, so the preview and the import agree (never the whole file).</summary>
     public static bool Importable(BoqImportRow r) =>
-        r.ItemType == "SECTION" ? r.Description.Length > 0 : r.Description.Length > 0 && r.UomId is not null && r.Quantity is >= 0 && r.UnitPrice is null or >= 0;
+        r.ItemType == "SECTION" ? r.Description.Length > 0 : r.Description.Length > 0 && r.UomId is not null && r.Quantity is >= 0 && r.UnitPrice is null or >= 0
+            && r.Quantity <= EstimateService.MaxQuantity && (r.UnitPrice ?? 0) <= EstimateService.MaxUnitPrice
+            && r.Quantity * (r.UnitPrice ?? 0) <= EstimateService.MaxAmount;
 }

@@ -329,15 +329,59 @@ public sealed class EstimateRepository(IDbSession db) : RepositoryBase(db), IEst
             WHERE TenantId = @tenantId AND Id = @id AND IsDeleted = 0
             """, new { tenantId, id, userId });
 
-    public Task<long> InsertEstimateAsync(long tenantId, long companyId, string estimateNo, BoqHead boq, EstimateInput i, decimal total, long userId) =>
-        ScalarAsync<long>("""
+    /// <summary>M-14: serializes the estimates of one scope (company, BOQ number – every version of the BOQ –, estimate type) for the transaction.</summary>
+    private Task LockEstimateScopeAsync(long companyId, string boqNo, string estimateType) =>
+        ExecAsync("""
+            DECLARE @r int;
+            EXEC @r = sp_getapplock @Resource = @res, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 30000;
+            IF @r < 0 THROW 50001, N'Đang cập nhật phiên bản dự toán, vui lòng thử lại.', 1;
+            """, new { res = $"est:estimate-scope:{companyId}:{boqNo}:{estimateType}" });
+
+    /// <summary>The scope of an estimate: estimates of the same company, BOQ number (all versions of the BOQ) and estimate type.</summary>
+    private const string SameScope = """
+        FROM est.Estimate o JOIN est.Boq ob ON ob.Id = o.BoqId
+        WHERE o.TenantId = @tenantId AND o.CompanyId = @companyId AND o.EstimateType = @estimateType AND ob.CompanyId = @companyId AND ob.BoqNo = @boqNo
+        """;
+
+    public async Task<long> InsertEstimateAsync(long tenantId, long companyId, string estimateNo, BoqHead boq, EstimateInput i, decimal total, long userId)
+    {
+        // M-14: the version is the next number of the scope (deleted estimates keep their number: a number is never reused)
+        await LockEstimateScopeAsync(companyId, boq.BoqNo, i.EstimateType);
+        return await ScalarAsync<long>($"""
+            DECLARE @version int = 1 + ISNULL((SELECT MAX(o.VersionNo) {SameScope}), 0);
             INSERT est.Estimate(TenantId, CompanyId, EstimateNo, EstimateType, ProjectId, TenderPackageId, BoqId, VersionNo, DirectCost, OverheadPct, ProfitPct, VatPct,
                 TotalAmount, CreatedBy, BoqContentRevision)
             OUTPUT inserted.Id
-            VALUES (@tenantId, @companyId, @estimateNo, @EstimateType, @ProjectId, @TenderPackageId, @BoqId, 1, @direct, @OverheadPct, @ProfitPct, @VatPct, @total, @userId,
+            VALUES (@tenantId, @companyId, @estimateNo, @estimateType, @ProjectId, @TenderPackageId, @BoqId, @version, @direct, @OverheadPct, @ProfitPct, @VatPct, @total, @userId,
                 @revision)
-            """, new { tenantId, companyId, estimateNo, i.EstimateType, boq.ProjectId, boq.TenderPackageId, i.BoqId, direct = boq.TotalAmount, i.OverheadPct, i.ProfitPct,
-                i.VatPct, total, userId, revision = boq.ContentRevision });
+            """, new { tenantId, companyId, estimateNo, estimateType = i.EstimateType, boqNo = boq.BoqNo, boq.ProjectId, boq.TenderPackageId, i.BoqId,
+                direct = boq.TotalAmount, i.OverheadPct, i.ProfitPct, i.VatPct, total, userId, revision = boq.ContentRevision });
+    }
+
+    public async Task<int?> NewestApprovedVersionAsync(long tenantId, long estimateId)
+    {
+        var e = await FirstAsync<(long CompanyId, string BoqNo, string EstimateType)?>("""
+            SELECT e.CompanyId, b.BoqNo, e.EstimateType FROM est.Estimate e JOIN est.Boq b ON b.Id = e.BoqId WHERE e.TenantId = @tenantId AND e.Id = @estimateId
+            """, new { tenantId, estimateId });
+        if (e is not { } s) return null;
+        return await ScalarAsync<int?>($"""
+            SELECT MAX(o.VersionNo) {SameScope} AND o.Id <> @estimateId AND o.Status = N'APPROVED' AND o.IsDeleted = 0
+            """, new { tenantId, companyId = s.CompanyId, boqNo = s.BoqNo, estimateType = s.EstimateType, estimateId });
+    }
+
+    public async Task<IReadOnlyList<long>> SupersedePreviousAsync(long tenantId, long estimateId, long userId)
+    {
+        var e = await FirstAsync<(long CompanyId, string BoqNo, string EstimateType)?>("""
+            SELECT e.CompanyId, b.BoqNo, e.EstimateType FROM est.Estimate e JOIN est.Boq b ON b.Id = e.BoqId WHERE e.TenantId = @tenantId AND e.Id = @estimateId
+            """, new { tenantId, estimateId });
+        if (e is not { } s) return [];
+        await LockEstimateScopeAsync(s.CompanyId, s.BoqNo, s.EstimateType);
+        return (await QueryAsync<long>($"""
+            UPDATE o SET o.Status = N'SUPERSEDED', o.UpdatedAt = sysutcdatetime(), o.UpdatedBy = @userId
+            OUTPUT inserted.Id
+            {SameScope} AND o.Id <> @estimateId AND o.Status = N'APPROVED' AND o.IsDeleted = 0
+            """, new { tenantId, companyId = s.CompanyId, boqNo = s.BoqNo, estimateType = s.EstimateType, estimateId, userId })).ToList();
+    }
 
     public Task<EstimateRow?> GetEstimateAsync(long tenantId, long companyId, long id) =>
         FirstAsync<EstimateRow?>("SELECT Id, BoqId, Status, CreatedBy, EstimateNo, TotalAmount, ProjectId, WorkflowInstanceId FROM est.Estimate WHERE TenantId = @tenantId AND CompanyId = @companyId AND Id = @id AND IsDeleted = 0",

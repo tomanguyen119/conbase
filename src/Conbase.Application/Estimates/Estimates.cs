@@ -137,6 +137,10 @@ public interface IEstimateRepository
     Task<bool> SubmitEstimateAsync(long id, long instanceId, long userId);
     /// <summary>PENDING_APPROVAL of workflow <paramref name="instanceId"/> → APPROVED (approval time set) / REJECTED / DRAFT.</summary>
     Task<bool> DecideEstimateAsync(long id, long instanceId, string status, long userId);
+    /// <summary>M-14: the highest version of the estimate's scope (company, BOQ number, estimate type) that is APPROVED, the estimate itself excluded.</summary>
+    Task<int?> NewestApprovedVersionAsync(long tenantId, long estimateId);
+    /// <summary>M-14: marks the other APPROVED estimates of the estimate's scope SUPERSEDED (under the scope lock); returns their ids.</summary>
+    Task<IReadOnlyList<long>> SupersedePreviousAsync(long tenantId, long estimateId, long userId);
 }
 
 /// <summary>
@@ -238,7 +242,10 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
                     itemNo = $"{itemNo}-{n}";
                 }
                 BoqItemInput clean;
-                try { clean = ValidateItem(head, r with { ItemNo = itemNo, ParentItemId = r.ItemType == "SECTION" ? null : parent, SortOrder = ++order }, null, lookups); }
+                // H-07: values from a file are rounded to the allowed precision (the preview has already shown the rounding as a warning)
+                var qty = RoundImported(r.Quantity, QuantityDecimals).Value;
+                var price = RoundImported(r.UnitPrice, UnitPriceDecimals).Value;
+                try { clean = ValidateItem(head, r with { Quantity = qty, UnitPrice = price, ItemNo = itemNo, ParentItemId = r.ItemType == "SECTION" ? null : parent, SortOrder = ++order }, null, lookups); }
                 catch (ValidationException ex) { throw RowError(index, ex); }
                 var id = await repo.InsertItemAsync(me.TenantId, boqId, clean, me.UserId);
                 lookups.ItemNos[clean.ItemNo] = id;
@@ -524,8 +531,11 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
             await calc.InsertCostLinesAsync(me.TenantId, newId, run.Lines);
             // V078: the direct cost lines and resources are written with the estimate; reports and exports read only this snapshot
             var (lines, resources) = EstimateSnapshot.Build(await snapshots.ItemsAsync(head.Id), await snapshots.ComponentsAsync(head.Id));
-            if (lines.Sum(l => l.Amount) != head.TotalAmount)
-                throw new InvalidOperationException("Estimate snapshot differs from the BOQ total.");
+            // B10: the BOQ was read before the transaction; if it changed since (another person editing it) the estimate is refused with 409 – the
+            // person makes it again on the BOQ as it is now – instead of failing with a server error or recording an older revision
+            var now = await repo.GetHeadAsync(me.TenantId, me.CompanyId, head.Id);
+            if (now is null || now.ContentRevision != head.ContentRevision || now.TotalAmount != head.TotalAmount || lines.Sum(l => l.Amount) != head.TotalAmount)
+                throw new ConflictException("BOQ vừa được người khác sửa trong lúc lập dự toán – số liệu không còn khớp. Tải lại BOQ rồi lập lại dự toán.", "BOQ_CHANGED");
             await snapshots.InsertAsync(me.TenantId, newId, lines, resources, me.UserId);
             await snapshots.SetHashAsync(newId, await snapshots.ComputeHashAsync(newId));
             await audit.WriteAsync("CREATE", "est.Estimate", newId, null,
@@ -688,6 +698,10 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
             throw new BusinessRuleException("ESTIMATE_STALE", "BOQ đã thay đổi sau khi lập dự toán này – số liệu không còn khớp. Hãy lập lại dự toán trên BOQ hiện tại.");
         if (dto.BoqStatus is not (BoqStatus.Approved or BoqStatus.Locked))
             throw new BusinessRuleException("BOQ_NOT_APPROVED", "BOQ chưa được duyệt – duyệt BOQ trước khi duyệt dự toán.");
+        // M-14: an older version is not approved over a newer one already approved (one current approved estimate per scope)
+        if (await repo.NewestApprovedVersionAsync(me.TenantId, id) is { } newest && newest > dto.VersionNo)
+            throw new BusinessRuleException("ESTIMATE_VERSION_OUTDATED",
+                $"Đã có dự toán phiên bản {newest} mới hơn được duyệt – phiên bản {dto.VersionNo} không thể duyệt nữa. Hãy từ chối hoặc trả lại phiên bản này.");
     }
 
     // ------------------------------------------------------------ helpers
@@ -725,6 +739,23 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
         var list = rows as IReadOnlyCollection<BoqItemInput> ?? rows.ToList();
         return repo.LookupsAsync(me.TenantId, head.Id, head.ProjectId, list.Where(r => r.MaterialId is not null).Select(r => r.MaterialId!.Value).Distinct(),
             list.Where(r => r.WbsItemId is not null).Select(r => r.WbsItemId!.Value).Distinct());
+    }
+
+    /// <summary>Precision and limits of a BOQ line (columns decimal(19,6) quantity, decimal(19,4) unit price, decimal(19,4) amount).</summary>
+    public const int QuantityDecimals = 6;
+    public const int UnitPriceDecimals = 4;
+    public const decimal MaxQuantity = 9_999_999_999_999m;
+    public const decimal MaxUnitPrice = 999_999_999_999_999m;
+    public const decimal MaxAmount = 999_999_999_999_999m;
+
+    /// <summary>
+    /// H-07: a number read from a file (often a formula result stored as 18.849539999999998) rounded to <paramref name="decimals"/> places, half away
+    /// from zero (the rounding used for quantities across the estimate: takeoff, formulas). <c>Rounded</c> tells the caller to warn the person.
+    /// </summary>
+    public static (decimal Value, bool Rounded) RoundImported(decimal value, int decimals)
+    {
+        var r = Math.Round(value, decimals, MidpointRounding.AwayFromZero);
+        return (r, r != value);
     }
 
     /// <summary>A validation error of row <paramref name="row"/> (1-based) of a list: the message names the row, the field key is prefixed with it.</summary>
@@ -772,11 +803,11 @@ public sealed class EstimateService(IEstimateRepository repo, ICurrentUser me, I
             return clean with { UomId = null, Quantity = 0, UnitPrice = 0, MaterialId = null };
         if (clean.Quantity < 0) throw ValidationException.For("quantity", "Khối lượng không được âm.");
         if (clean.UnitPrice < 0) throw ValidationException.For("unitPrice", "Đơn giá không được âm.");
-        if (clean.Quantity > 9_999_999_999_999m) throw ValidationException.For("quantity", "Khối lượng quá lớn.");
-        if (clean.UnitPrice > 999_999_999_999_999m) throw ValidationException.For("unitPrice", "Đơn giá quá lớn.");
-        if (clean.Quantity != Math.Round(clean.Quantity, 6)) throw ValidationException.For("quantity", "Khối lượng tối đa 6 chữ số thập phân.");
-        if (clean.UnitPrice != Math.Round(clean.UnitPrice, 4)) throw ValidationException.For("unitPrice", "Đơn giá tối đa 4 chữ số thập phân.");
-        if (clean.Quantity * clean.UnitPrice > 999_999_999_999_999m) throw ValidationException.For("unitPrice", "Thành tiền quá lớn.");
+        if (clean.Quantity > MaxQuantity) throw ValidationException.For("quantity", "Khối lượng quá lớn.");
+        if (clean.UnitPrice > MaxUnitPrice) throw ValidationException.For("unitPrice", "Đơn giá quá lớn.");
+        if (clean.Quantity != Math.Round(clean.Quantity, QuantityDecimals)) throw ValidationException.For("quantity", $"Khối lượng tối đa {QuantityDecimals} chữ số thập phân.");
+        if (clean.UnitPrice != Math.Round(clean.UnitPrice, UnitPriceDecimals)) throw ValidationException.For("unitPrice", $"Đơn giá tối đa {UnitPriceDecimals} chữ số thập phân.");
+        if (clean.Quantity * clean.UnitPrice > MaxAmount) throw ValidationException.For("unitPrice", "Thành tiền quá lớn.");
         if (clean.MaterialId is { } mid)
         {
             if (!lk.Materials.TryGetValue(mid, out var m)) throw ValidationException.For("materialId", "Vật tư không tồn tại.");

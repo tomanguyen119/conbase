@@ -165,7 +165,8 @@ export function BoqImportDialog({ boq, open, onClose, onImported }: { boq: BoqDe
                   <td className="px-2 py-1.5 tabular-nums">{r.rowNo}</td>
                   <td className="px-2 py-1.5 font-mono text-xs">{r.itemNo}</td>
                   <td className="px-2 py-1.5">{r.description}{r.itemType !== 'WORK' && r.itemType !== 'SECTION' && <Badge tone="neutral" className="ml-1">{itemTypes[r.itemType]}</Badge>}
-                    {r.issues.map((x, i) => <p key={i} className="text-xs font-normal text-danger">{x}</p>)}</td>
+                    {r.issues.map((x, i) => <p key={i} className="text-xs font-normal text-danger">{x}</p>)}
+                    {(r.warnings ?? []).map((x, i) => <p key={`w${i}`} className="text-xs font-normal text-warning">{x}</p>)}</td>
                   <td className="px-2 py-1.5">
                     {r.itemType === 'SECTION' ? '' : r.uomId != null ? r.uomCode : (
                       <Select aria-label={`Đơn vị dòng ${r.rowNo}`} value={units[r.rowNo] ?? ''} onChange={e => setUnits(u => ({ ...u, [r.rowNo]: e.target.value }))} className="w-32 min-w-[8rem]">
