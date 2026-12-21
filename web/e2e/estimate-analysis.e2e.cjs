@@ -168,9 +168,16 @@ const cell = (page, row, col) => page.locator(`[role=row][aria-rowindex="${row +
 
   // 5. estimate with the template, preview, cost lines, compare with a compatible estimate
   await page.goto(`${BASE}/boqs/${boq}`);
+  // Q5 (Đợt 2): there is no "compatible" estimate with pre-filled rates any more – an earlier estimate on the same template (its own
+  // rates 6,5 / 5,5 / 8) is made through the API as the comparison base, then the estimate under test is made in the dialog
+  const base = await api(token, 'POST', '/api/estimates', { boqId: boq, estimateType: 'BUDGET', overheadPct: 0, profitPct: 0, vatPct: 0, calcTemplateId: tplId, rates: {} });
+  await page.reload();
+  // the dialog refuses an estimate without a template
   await page.getByRole('button', { name: 'Lập dự toán' }).click();
   dlg = page.getByRole('dialog');
-  await dlg.getByRole('button', { name: 'Lập dự toán' }).click(); // compatible: 6,5 / 5,5 / 8
+  await dlg.getByRole('button', { name: 'Lập dự toán' }).click();
+  await dlg.getByText(/mẫu tổng hợp/i).first().waitFor();
+  await dlg.getByRole('button', { name: 'Hủy' }).click();
   await dlg.waitFor({ state: 'hidden' });
   await page.getByRole('button', { name: 'Lập dự toán' }).click();
   dlg = page.getByRole('dialog');
@@ -182,21 +189,20 @@ const cell = (page, row, col) => page.locator(`[role=row][aria-rowindex="${row +
   await dlg.getByRole('button', { name: 'Lập dự toán' }).click();
   await dlg.waitFor({ state: 'hidden' });
   const detail = await api(token, 'GET', `/api/boqs/${boq}`);
-  const [compat, byTpl] = [...detail.estimates].sort((a, b) => a.id - b.id);
-  assert(byTpl.calcTemplateId === tplId && compat.calcTemplateIsCompat, 'dự toán chưa gắn đúng mẫu');
+  const byTpl = [...detail.estimates].sort((a, b) => b.id - a.id)[0];
+  const compat = detail.estimates.find(e => e.id === base.id);
+  assert(byTpl.id !== base.id && byTpl.calcTemplateId === tplId && compat.calcTemplateId === tplId, 'dự toán chưa gắn đúng mẫu');
   // T = 8.410.000; C 6,5% = 546.650; TL 5,5% × 8.956.650 = 492.615,75; G = 9.449.265,75; GTGT 8% = 755.941,26; GXD = 10.205.207,01 → rounded 0 = 10.205.207
   assert(byTpl.totalAmount === 10205207, `tổng theo mẫu sai: ${byTpl.totalAmount}`);
-  // compatible formula, default rates 6,5 / 5,5 / 8 (regression: "6.5" was once read as 65 %)
-  assert(compat.overheadPct === 6.5 && compat.profitPct === 5.5 && compat.totalAmount === 10205207.01, `dự toán tương thích sai: ${compat.overheadPct}% ${compat.profitPct}% ${compat.totalAmount}`);
+  // same template and rates through the API: same total (regression: "6.5" was once read as 65 %)
+  assert(compat.totalAmount === byTpl.totalAmount, `dự toán gốc sai: ${compat.totalAmount}`);
   await page.getByRole('button', { name: byTpl.estimateNo }).click();
   dlg = page.getByRole('dialog');
   await dlg.getByRole('table', { name: 'Các khoản chi phí của dự toán' }).waitFor();
   await dlg.getByLabel('So sánh với dự toán').selectOption(String(compat.id));
   await dlg.getByRole('table', { name: 'So sánh hai dự toán theo khoản' }).waitFor();
   await page.screenshot({ path: path.join(OUT, 'est4-compare.png') });
-  const all = await api(token, 'GET', '/api/est-calc-templates?pageSize=200');
-  assert(all.items.some(t => t.isCompat && t.templateCode === 'MAC_DINH_TUONG_THICH'), 'mẫu tương thích phải được tạo khi lập dự toán đầu tiên');
-  step(`Lập dự toán tương thích (${compat.totalAmount.toLocaleString('vi-VN')}) và theo mẫu (${byTpl.totalAmount.toLocaleString('vi-VN')}), xem khoản và so sánh`);
+  step(`Không lập được dự toán khi chưa chọn mẫu; dự toán gốc (API) và theo mẫu (${byTpl.totalAmount.toLocaleString('vi-VN')}), xem khoản và so sánh`);
 
   await ctx.close();
   // mobile: the template list renders as cards

@@ -15,6 +15,7 @@
  * reading with AI, confirming, deciding, pricing. Desktop + mobile screenshots; fails on console errors, unexpected 4xx/5xx or mobile overflow.
  */
 const { chromium, devices } = require('playwright');
+const { estimateBody } = require('./_calc-template.cjs');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -308,7 +309,7 @@ const BOQ_CSV = [
   await approve(dir, (await api(token, 'POST', `/api/boqs/${boq.id}/submit-review`, { note: null })).reviewInstanceId);
 
   boqNow = await api(token, 'GET', `/api/boqs/${boq.id}`);
-  let est = await api(token, 'POST', '/api/estimates', { boqId: boq.id, estimateType: 'TENDER', overheadPct: 0, profitPct: 0, vatPct: 8 });
+  let est = await api(token, 'POST', '/api/estimates', await estimateBody(api, token, boq.id, 'TENDER', 0, 0, 8));
   await approve(dir, (await api(token, 'POST', `/api/estimates/${est.id}/submit`, { note: null })).workflowInstanceId);
   est = await api(token, 'GET', `/api/estimates/${est.id}`);
   assert(est.status === 'APPROVED', 'estimate approved by the director');
@@ -322,6 +323,8 @@ const BOQ_CSV = [
   let basis = '';
   for (let i = 0; i < 20 && basis !== String(est.id); i++) { basis = await dlg.getByLabel(/^Dự toán làm cơ sở/).inputValue(); if (basis !== String(est.id)) await sleep(250); }
   assert(basis === String(est.id), `the approved estimate is the default basis (got "${basis}", expected ${est.id})`);
+  // the VAT rate is typed by the estimator for the package (never pre-filled) – 8 % is this test's figure
+  await dlg.getByLabel('VAT (%)').fill('8');
   await dlg.getByRole('button', { name: 'Lưu kịch bản' }).click();
   await toastText(page, 'Đã lưu kịch bản giá');
   let pricing = await api(token, 'GET', `/api/tenders/${tender.id}/pricing`);

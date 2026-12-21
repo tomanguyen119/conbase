@@ -105,6 +105,9 @@ const idFrom = (page, seg) => Number(new URL(page.url()).pathname.split(`/${seg}
   const dirName = `gdmh${run}`;
   const dirUser = await api(token, 'POST', '/api/admin/users', { userName: dirName, fullName: 'Giám đốc mua hàng E2E', email: `${dirName}@example.vn`, phone: null, password: 'Temp#Pass12345', userType: 'INTERNAL', partnerId: null, departmentId: null, hrOnlineEmployeeRef: null, companyIds: companies });
   await api(token, 'POST', `/api/admin/users/${dirUser.id}/roles`, { roleId: roles.find(r => r.roleCode === 'DIRECTOR').id, scopeType: 'TENANT', companyId: null, branchId: null, departmentId: null, projectId: null, validFrom: null, validTo: null });
+  // pur.rfq.open joined the DIRECTOR template after this tenant was created; templates do not change existing roles, so grant it explicitly
+  const openRole = await api(token, 'POST', '/api/admin/roles', { roleCode: `MOTHAU${run}`, roleName: `Mở niêm phong báo giá E2E ${run}`, description: null, permissions: ['pur.rfq.open', 'pur.rfq.view'] });
+  await api(token, 'POST', `/api/admin/users/${dirUser.id}/roles`, { roleId: openRole.id, scopeType: 'TENANT', companyId: null, branchId: null, departmentId: null, projectId: null, validFrom: null, validTo: null });
   const dir = await activate(dirName, 'Temp#Pass12345');
   const catalog = await api(token, 'GET', '/api/materials/catalog');
   const kg = catalog.uoms.find(u => u.uomCode === 'KG'), m3 = catalog.uoms.find(u => u.uomCode === 'M3');

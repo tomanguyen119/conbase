@@ -4,6 +4,7 @@
  *   BASE_URL=http://localhost:5173 TENANT=DEMO ADMIN_USER=admin ADMIN_PASS=... node e2e/estimate-report.e2e.cjs
  */
 const { chromium } = require('playwright');
+const { estimateBody } = require('./_calc-template.cjs');
 const fs = require('fs');
 const path = require('path');
 
@@ -73,7 +74,7 @@ const cell = (page, row, col) => page.locator(`[role=row][aria-rowindex="${row +
   const draft = await api(token, 'POST', `/api/boqs/${boq}/items/${itemId}/analysis/from-norm`, { normId: norm.id });
   await api(token, 'PUT', `/api/boqs/${boq}/items/${itemId}/analysis`, { baseRevision: saved.contentRevision, normId: norm.id, coefMaterial: 1, coefLabor: 1, coefEquipment: 1,
     components: draft.components.map(d => ({ resourceId: d.resourceId, componentType: d.componentType, consumption: d.consumption, normConsumption: d.normConsumption, priceMode: 'PRICESET' })) });
-  const est = await api(token, 'POST', '/api/estimates', { boqId: boq, estimateType: 'BUDGET', overheadPct: 6.5, profitPct: 5.5, vatPct: 8 });
+  const est = await api(token, 'POST', '/api/estimates', await estimateBody(api, token, boq, 'BUDGET', 6.5, 5.5, 8));
   // direct cost: 10 × (230 × 1.650 + 1,42 × 300.000) + 2 × 50.000 = 8.055.000 + 100.000 = 8.155.000
   step(`API: BOQ ${boq} (1 dòng phân tích 10 m3 + 1 dòng giá tay), dự toán ${est.estimateNo}`);
 

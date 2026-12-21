@@ -6,6 +6,7 @@
  * CRM opportunity → tender → BOQ → estimate. Captures desktop + mobile screenshots; fails on console errors / 5xx.
  */
 const { chromium, devices } = require('playwright');
+const { calcTemplateId } = require('./_calc-template.cjs');
 const fs = require('fs');
 const path = require('path');
 
@@ -66,6 +67,9 @@ async function pick(page, label, text, option) {
   const openerName = `gdmnp${run}`;
   const opener = await api(token, 'POST', '/api/admin/users', { userName: openerName, fullName: 'Người mở niêm phong E2E', email: `${openerName}@example.vn`, phone: null, password: 'Temp#Pass12345', userType: 'INTERNAL', partnerId: null, departmentId: null, hrOnlineEmployeeRef: null, companyIds: companies });
   await api(token, 'POST', `/api/admin/users/${opener.id}/roles`, { roleId: roles.find(r => r.roleCode === 'DIRECTOR').id, scopeType: 'TENANT', companyId: null, branchId: null, departmentId: null, projectId: null, validFrom: null, validTo: null });
+  // pur.rfq.open joined the DIRECTOR template after this tenant was created; templates do not change existing roles, so grant it explicitly
+  const openRole = await api(token, 'POST', '/api/admin/roles', { roleCode: `MONP${run}`, roleName: `Mở niêm phong báo giá E2E ${run}`, description: null, permissions: ['pur.rfq.open', 'pur.rfq.view'] });
+  await api(token, 'POST', `/api/admin/users/${opener.id}/roles`, { roleId: openRole.id, scopeType: 'TENANT', companyId: null, branchId: null, departmentId: null, projectId: null, validFrom: null, validTo: null });
   const openerTemp = (await api('', 'POST', '/api/auth/login', { tenantCode: TENANT, userName: openerName, password: 'Temp#Pass12345' })).accessToken;
   await api(openerTemp, 'POST', '/api/auth/change-password', { currentPassword: 'Temp#Pass12345', newPassword: NEW_PASS });
   const openerToken = (await api('', 'POST', '/api/auth/login', { tenantCode: TENANT, userName: openerName, password: NEW_PASS })).accessToken;
@@ -157,6 +161,8 @@ async function pick(page, label, text, option) {
   }
   step(`registrations approved: ${vendors.map(v => v.user).join(', ')}`);
   await page.goto(`${BASE}/vendors`);
+  // a long-lived database has many suppliers: look the new one up instead of expecting it on the first page
+  await page.getByRole('searchbox', { name: 'Tìm nhà cung cấp' }).or(page.getByLabel('Tìm nhà cung cấp')).first().fill(vendors[0].tax);
   await page.locator('tbody tr', { hasText: vendors[0].name }).waitFor();
   await shot(page, 'p2-05-vendors');
 
@@ -242,7 +248,8 @@ async function pick(page, label, text, option) {
   assert(await page.getByRole('button', { name: 'Mở niêm phong' }).count() === 0, 'RFQ author is offered "Mở niêm phong"');
   await api(openerToken, 'POST', `/api/rfqs/${rfqId}/open`);
   await page.reload();
-  await page.getByRole('tab', { name: 'So sánh & chọn' }).waitFor();
+  // the page is still on ?tab=quotes (clicked above) – the opener's unsealing does not move it, so switch to the comparison
+  await page.getByRole('tab', { name: 'So sánh & chọn' }).click();
   await page.getByRole('heading', { name: 'Tổng hợp nhà cung cấp' }).waitFor();
   await shot(page, 'p2-11-rfq-comparison', true);
   step('RFQ closed, unsealed, comparison shown');
@@ -315,8 +322,13 @@ async function pick(page, label, text, option) {
   await d.getByLabel('Khối lượng').fill('850'); await d.getByLabel('Đơn giá').fill('1950000');
   await d.getByRole('button', { name: 'Lưu' }).click(); await toastText(page, 'Đã thêm dòng');
   await page.getByText('1.657.500.000').first().waitFor();
+  // Q5 (Đợt 2): an estimate is made on a cost summary template the company declared – the E2E template, rates typed in the dialog
+  const tplId = await calcTemplateId(api, token);
   await page.getByRole('button', { name: 'Lập dự toán' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Lập dự toán' }).click();
+  d = page.getByRole('dialog');
+  await d.getByLabel(/^Mẫu tổng hợp kinh phí/).selectOption(String(tplId));
+  for (const name of ['Chi phí chung (%)', 'Thu nhập chịu thuế tính trước (%)', 'Thuế GTGT (%)']) await d.getByLabel(name).fill('0');
+  await d.getByRole('button', { name: 'Lập dự toán' }).click();
   await toastText(page, 'Đã lập dự toán');
   await shot(page, 'p2-12-boq-estimate', true);
   const boqUrl = page.url();

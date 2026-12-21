@@ -165,26 +165,19 @@ const server = http.createServer((req, res) => {
   await shot(page, 'p7-02-periods');
   step(`periods: ${nextYear} generated, ${closingCode} closed then reopened with a mandatory reason (audited)`);
 
-  // ---- 3. Workflow designer (UI) -------------------------------------------------------------------------------------------------
+  // ---- 3. Workflow definitions ----------------------------------------------------------------------------------------------------
+  // V094 replaced the step dialog with the diagram designer (covered by workflow-v095.e2e.cjs). Here: the server-side rules of a
+  // linear 2-step definition with an amount threshold and escalation (SLA required to escalate), then switched off in the list (UI).
+  const procRole = roles.find(r => r.roleCode === 'PROCUREMENT').id, dirRole = roles.find(r => r.roleCode === 'DIRECTOR').id;
+  const wfBody = sla => ({ workflowCode: `E2E${run}`, workflowName: `Duyệt đề nghị mua lớn E2E ${run}`, documentType: 'PURCHASE_REQUEST', companyId: null, branchId: null,
+    projectId: null, minAmount: 5000000000, maxAmount: null, priority: 0, isActive: true, steps: [
+      { stepNo: 1, stepName: 'Trưởng phòng mua hàng', approvalMode: 'ANY', approverType: 'ROLE', approverRoleId: procRole, approverUserId: null, minAmount: null, slaHours: null, allowDelegate: true, escalateToRoleId: null },
+      { stepNo: 2, stepName: 'Ban giám đốc', approvalMode: 'ANY', approverType: 'ROLE', approverRoleId: dirRole, approverUserId: null, minAmount: null, slaHours: sla, allowDelegate: true, escalateToRoleId: dirRole },
+    ] });
+  const noSla = await call(token, 'POST', '/api/workflow/definitions', wfBody(null));
+  assert(noSla.status === 400 || noSla.status === 422, `escalation without SLA must be refused (got ${noSla.status})`);
+  await api(token, 'POST', '/api/workflow/definitions', wfBody(48));
   await nav(page, 'Quy trình duyệt');
-  await page.getByRole('button', { name: 'Thêm quy trình' }).click();
-  const wd = page.getByRole('dialog');
-  await wd.getByLabel(label('Mã quy trình')).fill(`E2E${run}`);
-  await wd.getByLabel(label('Tên quy trình')).fill(`Duyệt đề nghị mua lớn E2E ${run}`);
-  await wd.getByLabel(label('Loại chứng từ')).selectOption('PURCHASE_REQUEST');
-  await wd.getByLabel('Giá trị từ (VND)').fill('5000000000');
-  await wd.getByLabel('Tên bước 1').fill('Trưởng phòng mua hàng');
-  await wd.getByLabel('Vai trò', { exact: true }).first().selectOption({ label: roles.find(r => r.roleCode === 'PROCUREMENT').roleName });
-  await wd.getByRole('button', { name: 'Thêm bước' }).click();
-  await wd.getByLabel('Tên bước 2').fill('Ban giám đốc');
-  await wd.getByLabel('Vai trò', { exact: true }).nth(1).selectOption({ label: roles.find(r => r.roleCode === 'DIRECTOR').roleName });
-  await wd.getByLabel('Leo thang tới vai trò').nth(1).selectOption({ label: roles.find(r => r.roleCode === 'DIRECTOR').roleName });
-  await wd.getByLabel('Thời hạn SLA (giờ)').nth(1).fill('');
-  await wd.getByRole('button', { name: 'Tạo quy trình' }).click();
-  await wd.getByText('Bước 2: cần thời hạn SLA để leo thang.').waitFor();
-  await wd.getByLabel('Thời hạn SLA (giờ)').nth(1).fill('48');
-  await wd.getByRole('button', { name: 'Tạo quy trình' }).click();
-  await toastText(page, 'Đã tạo quy trình');
   const wfRow = page.locator('li').filter({ hasText: `E2E${run}` });
   await wfRow.getByText('2. Ban giám đốc').waitFor();
   await shot(page, 'p7-03-workflow');
@@ -194,7 +187,7 @@ const server = http.createServer((req, res) => {
   await page.locator('li').filter({ hasText: `E2E${run}` }).waitFor({ state: 'detached' });
   const defs = await api(token, 'GET', '/api/workflow/definitions');
   assert(defs.some(d => d.workflowCode === `E2E${run}` && !d.isActive), 'the workflow is kept as an inactive version');
-  step('workflow: 2-step definition with amount threshold and escalation designed in the UI (SLA required for escalation), then switched off');
+  step('workflow: 2-step definition with amount threshold and escalation (SLA required to escalate – refused without), listed, then switched off in the UI');
 
   // ---- 4. Delegation (UI) --------------------------------------------------------------------------------------------------------
   await nav(page, 'Ủy quyền phê duyệt');

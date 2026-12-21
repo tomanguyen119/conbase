@@ -111,8 +111,10 @@ const ctxOpts = { locale: 'vi-VN', timezoneId: 'Asia/Ho_Chi_Minh' };
     const cap = await api(token, 'GET', '/api/work/capacity');
     const week = await api(eng.token, 'GET', '/api/work/time/week');
     const [mon, tue] = week.days; const today = week.today;
+    // hours can only be entered up to today: on a Monday the second entry falls on today instead of Tuesday
+    const day2 = tue <= today ? tue : today;
     const A = (await api(token, 'POST', '/api/work/tasks', newTask(project.id, 'Lắp cốp pha dầm', mon, week.days[4], { assigneeUserId: eng.id, estimatedHours: 60 }))).task;
-    const B = (await api(token, 'POST', '/api/work/tasks', newTask(project.id, 'Kiểm tra cốt thép', tue, tue, { assigneeUserId: eng.id, estimatedHours: 6 }))).task;
+    const B = (await api(token, 'POST', '/api/work/tasks', newTask(project.id, 'Kiểm tra cốt thép', day2, day2, { assigneeUserId: eng.id, estimatedHours: 6 }))).task;
     step(`setup: project ${project.projectCode}, week ${mon}, today ${today}, capacity ${cap.hoursPerDay} h × [${cap.workingDays}], tasks ${A.taskNo}, ${B.taskNo}`);
 
     // ---- 1. Calendar: keyboard navigation + reschedule through the Gantt preview → confirm → apply ------------------------------
@@ -181,7 +183,7 @@ const ctxOpts = { locale: 'vi-VN', timezoneId: 'Asia/Ho_Chi_Minh' };
     await m.getByRole('button', { name: 'Thêm giờ công' }).click();
     d = m.getByRole('dialog', { name: 'Thêm giờ công' });
     await d.getByRole('combobox', { name: /^Công việc/ }).selectOption({ label: `${project.projectCode} · ${B.taskNo} Kiểm tra cốt thép` });
-    await d.getByRole('combobox', { name: /^Ngày/ }).selectOption(tue);
+    await d.getByRole('combobox', { name: /^Ngày/ }).selectOption(day2);
     await d.getByRole('textbox', { name: /^Số giờ/ }).fill('2,25');
     await d.getByRole('textbox', { name: /^Ghi chú/ }).fill('Kiểm tra cốt thép dầm tầng 2');
     await d.getByRole('button', { name: 'Lưu' }).click();
@@ -205,7 +207,7 @@ const ctxOpts = { locale: 'vi-VN', timezoneId: 'Asia/Ho_Chi_Minh' };
     await m.reload();
     await m.getByText(/Tuần đã được duyệt và khóa/).waitFor();
     assert(await m.getByRole('textbox', { name: new RegExp(`Giờ ${A.taskNo}`) }).count() === 0, 'approved week has no editable cells');
-    const locked = await call(eng.token, 'POST', '/api/work/time/entries', { taskId: A.id, workDate: tue, hours: 1, note: null });
+    const locked = await call(eng.token, 'POST', '/api/work/time/entries', { taskId: A.id, workDate: day2, hours: 1, note: null });
     assert(locked.status === 422, `locked week rejects new hours (got ${locked.status})`);
     await noOverflow(m, 'timesheet approved');
     await shot(m, 'wt-05-timesheet-approved-mobile', true);

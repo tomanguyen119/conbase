@@ -28,6 +28,10 @@ const ANONYMOUS = new Set([
   'POST /api/auth/mfa/passkey-options', 'POST /api/auth/passkey/options', 'POST /api/auth/passkey/login', 'POST /api/auth/qr/start',
   'POST /api/auth/qr/poll', 'POST /api/auth/qr/cancel', 'POST /api/auth/password/forgot', 'POST /api/auth/password/reset',
   'POST /api/public/vendor-registrations',
+  // V083: name of the enterprise this sign-in link belongs to (name only, no ids), for the sign-in screens
+  'GET /api/auth/site',
+  // V091: signed download link – the short-lived token in the path IS the credential; any invalid/expired/foreign token answers 404
+  'GET /api/files/signed/{token}',
 ]);
 const LEAK = /(at Conbase\.|System\.[A-Z]\w+Exception|Microsoft\.Data\.SqlClient|SELECT\s|INSERT\s|stack ?trace|\bline \d+\b)/i;
 const b64url = o => Buffer.from(JSON.stringify(o)).toString('base64url');

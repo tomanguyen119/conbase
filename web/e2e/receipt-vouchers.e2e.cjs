@@ -91,9 +91,11 @@ async function pick(scope, label, text) {
     const inv = await api(token, 'POST', '/api/ar-invoices', { projectId: project.id, partnerId: partner.id, contractId: null, paymentClaimId: null, invoiceSeries: '1C26TPT', invoiceNo: no, invoiceDate: null, subtotalAmount: subtotal, vatAmount: subtotal / 10, dueDate: due, description: `Bán vật tư ${no}` });
     return api(token, 'POST', `/api/ar-invoices/${inv.id}/post`);
   };
-  const a = await sale(projects[0], `10${run}`, 2_000_000, '2026-12-20');   // 2,200,000 due first
-  const b = await sale(projects[1], `11${run}`, 1_000_000, '2026-12-25');   // 1,100,000 (other project)
-  const c = await sale(projects[0], `12${run}`, 3_000_000, '2027-01-10');   // 3,300,000 due last
+  // due dates relative to today: an invoice is dated today and its due date may not be earlier (VALIDATION_ERROR dueDate)
+  const dueIn = days => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+  const a = await sale(projects[0], `10${run}`, 2_000_000, dueIn(10));   // 2,200,000 due first
+  const b = await sale(projects[1], `11${run}`, 1_000_000, dueIn(15));   // 1,100,000 (other project)
+  const c = await sale(projects[0], `12${run}`, 3_000_000, dueIn(30));   // 3,300,000 due last
   const bank = await api(token, 'POST', '/api/bank-accounts', { accountCode: `PT${run}`, bankName: 'Vietcombank', bankBranch: 'CN Hà Nội', accountNo: `0091${run}`, accountName: 'Công ty phiếu thu', currencyCode: 'VND', openingBalance: 0, openingDate: '2026-01-01', minimumBalance: 0 });
   step(`setup: customer with receivables ${a.receivableNo} (2.2 m), ${b.receivableNo} (1.1 m, other project), ${c.receivableNo} (3.3 m), account ${bank.accountCode}`);
 

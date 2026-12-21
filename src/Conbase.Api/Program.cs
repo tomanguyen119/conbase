@@ -128,6 +128,22 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 });
 builder.Services.AddAuthorization();
 
+// BAD-032 (R-D402-1): compress JSON / SPA assets in the app itself (in-process IIS sends every request here, and IIS 10 has no
+// built-in brotli). Fastest level: large estimate sheets (tens of MB) must not cost seconds of CPU. Off switch: ResponseCompression:Enabled=false.
+var compressionOn = builder.Configuration.GetValue("ResponseCompression:Enabled", true);
+if (compressionOn)
+{
+    builder.Services.AddResponseCompression(o =>
+    {
+        o.EnableForHttps = true; // responses carrying secrets are excluded by path below (BREACH)
+        o.Providers.Add<Microsoft.AspNetCore.ResponseCompression.BrotliCompressionProvider>();
+        o.Providers.Add<Microsoft.AspNetCore.ResponseCompression.GzipCompressionProvider>();
+        o.MimeTypes = Microsoft.AspNetCore.ResponseCompression.ResponseCompressionDefaults.MimeTypes.Concat(["image/svg+xml", "application/wasm"]);
+    });
+    builder.Services.Configure<Microsoft.AspNetCore.ResponseCompression.BrotliCompressionProviderOptions>(o => o.Level = System.IO.Compression.CompressionLevel.Fastest);
+    builder.Services.Configure<Microsoft.AspNetCore.ResponseCompression.GzipCompressionProviderOptions>(o => o.Level = System.IO.Compression.CompressionLevel.Fastest);
+}
+
 // ---------------------------------------------------------------- rate limiting
 builder.Services.AddRateLimiter(o =>
 {
@@ -223,6 +239,9 @@ if (proxies.Length > 0)
 }
 ConfigurationChecks.Warn(app.Configuration, app.Environment, app.Logger);
 
+if (compressionOn)
+    // Never compress endpoints whose bodies carry tokens or one-time secrets next to request-controlled text (BREACH).
+    app.UseWhen(ctx => !ResponseCompressionPolicy.IsExcluded(ctx.Request.Path), b => b.UseResponseCompression());
 app.UseMiddleware<ErrorHandlingMiddleware>();
 app.Use(async (ctx, next) =>
 {
@@ -281,6 +300,12 @@ if (File.Exists(Path.Combine(app.Environment.WebRootPath ?? Path.Combine(app.Env
 await app.RunAsync();
 
 public partial class Program;
+
+internal static class ResponseCompressionPolicy
+{
+    private static readonly string[] Excluded = ["/api/auth", "/api/portal", "/api/client-portal"];
+    public static bool IsExcluded(PathString path) => Excluded.Any(p => path.StartsWithSegments(p, StringComparison.OrdinalIgnoreCase));
+}
 
 internal sealed record SessionState(string Stamp, bool MustChangePassword, string UserType);
 internal sealed record SessionCheck(long UserId, bool Active, bool MfaEnrollRequired);

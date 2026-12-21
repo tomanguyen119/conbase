@@ -11,6 +11,7 @@
  * Desktop + mobile screenshots; fails on console errors, 5xx responses or horizontal overflow on mobile.
  */
 const { chromium, devices } = require('playwright');
+const { estimateBody } = require('./_calc-template.cjs');
 const fs = require('fs');
 const path = require('path');
 
@@ -84,7 +85,7 @@ const card = page => page.getByRole('region', { name: 'Hợp đồng chủ đầ
   let boq = await api(token, 'POST', '/api/boqs', { boqName: `BOQ dự thầu ${run}`, boqType: 'TENDER', tenderPackageId: tender.id, currencyCode: 'VND' });
   boq = await api(token, 'POST', `/api/boqs/${boq.id}/items`, { itemNo: '1', itemType: 'WORK', description: 'Bê tông móng', uomId: m3.id, quantity: 1000, unitPrice: 2_000_000, sortOrder: 1 });
   await approve(dir, (await api(token, 'POST', `/api/boqs/${boq.id}/submit-review`, { note: null })).reviewInstanceId);
-  let est = await api(token, 'POST', '/api/estimates', { boqId: boq.id, estimateType: 'TENDER', overheadPct: 0, profitPct: 0, vatPct: 8 });
+  let est = await api(token, 'POST', '/api/estimates', await estimateBody(api, token, boq.id, 'TENDER', 0, 0, 8));
   await approve(dir, (await api(token, 'POST', `/api/estimates/${est.id}/submit`, { note: null })).workflowInstanceId);
   est = await api(token, 'GET', `/api/estimates/${est.id}`);
   tender = await api(token, 'POST', `/api/tenders/${tender.id}/price-revisions`, { estimateId: est.id, bidPrice: 2_100_000_000, discountPct: 0, reason: 'Giá E2E' });

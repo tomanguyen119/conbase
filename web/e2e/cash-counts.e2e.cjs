@@ -76,7 +76,7 @@ const noOverflow = async (p, what) => {
   const project = await api(token, 'POST', '/api/projects', { projectName: `Lãi vay E2E ${run}`, investorPartnerId: investor.id, contractValue: 5e9, budgetAmount: 4e9, currencyCode: 'VND', startDate: '2026-12-01', plannedEndDate: '2027-12-31' });
   const today = new Date().toISOString().slice(0, 10);
   const interest = await api(token, 'POST', '/api/cash-vouchers', {
-    direction: 'OUT', category: 'LOAN_REPAY', bankAccountId: bank.id, targetAccountId: null, voucherDate: today, amount: 3_000_000, partnerId: null,
+    direction: 'OUT', category: 'LOAN_INTEREST', bankAccountId: bank.id, targetAccountId: null, voucherDate: today, amount: 3_000_000, partnerId: null,
     personName: 'BIDV', reference: null, description: 'Lãi vay vốn lưu động tháng 12', originalDocs: null,
   });
   const balance = async id => (await api(token, 'GET', `/api/bank-accounts/${id}`)).balance;

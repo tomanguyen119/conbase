@@ -82,7 +82,7 @@ powershell -ExecutionPolicy Bypass -File .\install-iis.ps1
 ```
 
 `install-iis.ps1` làm các việc sau:
-* cài các role service cần thiết (có Application Initialization và HTTP Redirection; không có WebDAV, không nén động);
+* cài các role service cần thiết (có Application Initialization và HTTP Redirection; không có WebDAV, không nén động của IIS – nén gzip/brotli do chính ứng dụng làm, xem dưới);
 * kiểm tra Hosting Bundle;
 * tạo pool `conbase`, site HTTPS (SNI) và site chuyển hướng cổng 80;
 * tạo `RootPath\releases`, `RootPath\logs` và kho tệp;
@@ -213,3 +213,11 @@ Dữ liệu vận hành đầy đủ cho 10 dự án được nạp qua API th�
 
 * Script đã được kiểm tra cú pháp bằng parser PowerShell. `build-release.ps1` đã chạy thật trên máy build. Các lệnh IIS (`Microsoft.Web.Administration`, `Install-WindowsFeature`, `icacls`, DPAPI) **chưa** chạy được trong môi trường phát triển (Linux), nên **chạy thử toàn bộ quy trình trên máy chủ staging** trước khi dùng cho production.
 * Một máy chủ, một instance. Nếu muốn mở rộng nhiều node, xem `docs/13-deployment-guide.md` §1 (cache quyền/phiên cục bộ, job nền một node).
+
+## Nén phản hồi (BAD-032)
+
+Ứng dụng tự nén phản hồi JSON và tệp giao diện (brotli nếu trình duyệt hỗ trợ, nếu không thì gzip, mức nén nhanh) – không cần cài
+"Dynamic Content Compression" của IIS; `web.config` tắt nén của IIS để không nén hai lần. Phản hồi đăng nhập / cổng khách hàng
+(`/api/auth`, `/api/portal`, `/api/client-portal`) không bao giờ được nén (phòng tấn công BREACH vì có token).
+Tắt khi cần chẩn đoán: biến môi trường application pool `ResponseCompression__Enabled=false`, rồi tái chế pool.
+Nếu đặt reverse proxy / CDN phía trước, để proxy chuyển nguyên `Content-Encoding` (không nén lại, không giải nén).
