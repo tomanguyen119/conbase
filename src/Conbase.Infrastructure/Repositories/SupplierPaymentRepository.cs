@@ -103,7 +103,10 @@ public sealed class SupplierPaymentRepository(IDbSession db) : RepositoryBase(db
                            AND r.Status = N'APPROVED') THEN 1 ELSE 0 END AS bit) AS Settled,
                    {PoMoneySql.OpenDiscrepancies} AS OpenDiscrepancies,
                    (SELECT COUNT(*) FROM fin.SupplierPaymentRequest r WHERE r.PoId = po.Id AND r.IsDeleted = 0 AND r.Status IN ({Live})
-                           AND (@excludeRequestId IS NULL OR r.Id <> @excludeRequestId)) AS LiveRequests
+                           AND (@excludeRequestId IS NULL OR r.Id <> @excludeRequestId)) AS LiveRequests,
+                   CAST({PoMoneySql.AcceptedSubtotal} AS decimal(19,4)) AS AcceptedSubtotal,
+                   ISNULL((SELECT SUM(x.ScheduledAmount) FROM fin.Payable x JOIN fin.ApInvoice i ON i.Id = x.ApInvoiceId
+                           WHERE i.PoId = po.Id AND x.IsDeleted = 0 AND x.Status <> N'CANCELLED'), 0) AS InvoiceScheduled
             FROM pur.PurchaseOrder po {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} JOIN core.Partner pt ON pt.Id = po.SupplierPartnerId
             LEFT JOIN ctr.Contract ct ON ct.Id = po.ContractId
             WHERE po.TenantId = @tenantId AND po.Id = @poId AND po.IsDeleted = 0
@@ -204,6 +207,21 @@ public sealed class SupplierPaymentRepository(IDbSession db) : RepositoryBase(db
 
     public Task LinkAdvancePayableAsync(long payableId, long requestId) =>
         ExecAsync("UPDATE fin.Payable SET SupplierPaymentRequestId = @requestId WHERE Id = @payableId", new { payableId, requestId });
+
+    public async Task<IReadOnlyList<PoSettlementLine>> SettlementLinesAsync(long poId) =>
+        (await QueryAsync<PoSettlementLine>("""
+            SELECT l.Id AS SourceLineId, l.[LineNo], l.CostCodeId, l.Description, l.Amount AS Committed,
+                   CAST((l.ReceivedQuantity - l.ReturnedQuantity) * l.UnitPrice AS decimal(19,4)) AS ReceivedValue
+            FROM pur.PurchaseOrderLine l WHERE l.PoId = @poId
+            UNION ALL
+            SELECT -a.Id, 100000 + a.[LineNo], NULL, a.Description, a.Amount, CAST(0 AS decimal(19,4))
+            FROM pur.PurchaseOrderAdjustment a WHERE a.PoId = @poId AND a.Amount <> 0
+            ORDER BY 2
+            """, new { poId })).ToList();
+
+    public Task SetPoSettledSubtotalAsync(long poId, decimal settledSubtotal, long userId) =>
+        ExecAsync("UPDATE pur.PurchaseOrder SET SettledSubtotal = @settledSubtotal, UpdatedAt = sysutcdatetime(), UpdatedBy = @userId WHERE Id = @poId",
+            new { poId, settledSubtotal, userId });
 
     public async Task<bool> ClosePoAsync(long poId, long userId) =>
         await ExecAsync("""

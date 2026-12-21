@@ -20,6 +20,7 @@ import { Figures, Money } from '../../modules/finance/shared';
 import { useActiveBanks, useFinAction } from '../../modules/finance/hooks';
 import { apInvoiceApi, claimApi, payableApi, receivableApi } from '../../services/financeApi';
 import { poApi } from '../../services/procurementApi';
+import { stockDocApi } from '../../services/operationsApi';
 import { useCrumb } from '../../stores/breadcrumbStore';
 import type { ApInvoiceDetail, ApInvoiceListItem, PayableListItem, ReceivableDetail, ReceivableListItem } from '../../types/finance';
 import { P } from '../../types/permissions';
@@ -239,7 +240,7 @@ export function ReceivableDetailPage() {
 // ---- AP invoices ----------------------------------------------------------------------------------------------------------
 function InvoiceFormDialog({ open, onClose, initial, onSaved }: { open: boolean; onClose: () => void; initial?: ApInvoiceDetail; onSaved?: (x: ApInvoiceDetail) => void }) {
   const empty = { partnerId: null as number | null, partner: null as string | null, projectId: null as number | null, project: null as string | null, poId: '', claimId: '', outside: false,
-    series: '', no: '', date: today(), subtotal: '', vat: '', due: '', desc: '' };
+    receiptId: '', direct: false, series: '', no: '', date: today(), subtotal: '', vat: '', due: '', desc: '' };
   const [f, setF] = useState(empty);
   const [lines, setLines] = useState<LineDraft[]>([]);
   const a = useFinAction(onClose);
@@ -248,7 +249,8 @@ function InvoiceFormDialog({ open, onClose, initial, onSaved }: { open: boolean;
     a.setErr(undefined);
     setLines(initial ? toDrafts(initial.lines) : []);
     setF(initial ? { partnerId: initial.partnerId, partner: initial.partnerName, projectId: initial.projectId, project: `${initial.projectCode} – ${initial.projectName}`,
-      poId: initial.poId ? String(initial.poId) : '', claimId: initial.paymentClaimId ? String(initial.paymentClaimId) : '', outside: !!initial.outsideContract, series: initial.invoiceSeries ?? '', no: initial.invoiceNo, date: initial.invoiceDate, subtotal: String(initial.subtotalAmount),
+      poId: initial.poId ? String(initial.poId) : '', claimId: initial.paymentClaimId ? String(initial.paymentClaimId) : '', outside: !!initial.outsideContract,
+      receiptId: initial.stockDocumentId ? String(initial.stockDocumentId) : '', direct: !!initial.directCost, series: initial.invoiceSeries ?? '', no: initial.invoiceNo, date: initial.invoiceDate, subtotal: String(initial.subtotalAmount),
       vat: String(initial.vatAmount), due: initial.dueDate ?? '', desc: initial.description ?? '' } : empty);
   }, [open, initial]); // eslint-disable-line react-hooks/exhaustive-deps
   const pos = useQuery({
@@ -261,6 +263,13 @@ function InvoiceFormDialog({ open, onClose, initial, onSaved }: { open: boolean;
     queryKey: ['claims', 'for-invoice', f.projectId, f.partnerId], enabled: open && !!f.projectId && !!f.partnerId,
     queryFn: () => claimApi.list({ projectId: f.projectId!, partnerId: f.partnerId!, direction: 'PAYABLE', status: 'CERTIFIED', pageSize: 100 }),
   });
+  // V110 (H-06): goods of an invoice without order that went into stock by a manual receipt – the cost comes with the issue, not with the invoice
+  const noSource = !f.poId && !f.claimId;
+  const receipts = useQuery({
+    queryKey: ['stock-docs', 'manual-receipts', f.projectId], enabled: open && !!f.projectId && noSource, retry: false,
+    queryFn: () => stockDocApi.list({ projectId: f.projectId!, docType: 'RECEIPT', status: 'POSTED', pageSize: 100 }),
+  });
+  const manualReceipts = (receipts.data?.items ?? []).filter(r => !r.poNo);
   const save = () => {
     const sub = parseNumber(f.subtotal), vat = parseNumber(f.vat) ?? 0;
     if (!f.partnerId || !f.projectId) return a.setErr('Chọn nhà cung cấp và dự án.');
@@ -269,7 +278,8 @@ function InvoiceFormDialog({ open, onClose, initial, onSaved }: { open: boolean;
     const built = buildLines(lines);
     if (typeof built === 'string') return a.setErr(built);
     const body = { partnerId: f.partnerId, projectId: f.projectId, poId: f.poId ? Number(f.poId) : null, paymentClaimId: f.claimId ? Number(f.claimId) : null,
-      outsideContract: !f.poId && !f.claimId && f.outside, invoiceSeries: f.series.trim() || null, invoiceNo: f.no.trim(), invoiceDate: f.date,
+      outsideContract: !f.poId && !f.claimId && f.outside,
+      stockDocumentId: noSource && f.receiptId ? Number(f.receiptId) : null, directCost: noSource && !f.receiptId && f.direct, invoiceSeries: f.series.trim() || null, invoiceNo: f.no.trim(), invoiceDate: f.date,
       subtotalAmount: sub, vatAmount: vat, dueDate: f.due || null, description: f.desc.trim() || null, rowVersion: initial?.rowVersion ?? null,
       lines: built.length > 0 ? built : null };
     void a.run(() => initial ? apInvoiceApi.update(initial.id, body) : apInvoiceApi.create(body), initial ? 'Đã cập nhật hóa đơn.' : 'Đã nhập hóa đơn.').then(x => x && onSaved?.(x));
@@ -290,6 +300,13 @@ function InvoiceFormDialog({ open, onClose, initial, onSaved }: { open: boolean;
             <option value="">— Không theo hồ sơ —</option>{(claims.data?.items ?? []).map(c => <option key={c.id} value={c.id}>{c.claimNo} · HĐ {c.contractNo} – {new Intl.NumberFormat('vi-VN').format(c.grossAmount - c.deductions)} (chưa VAT)</option>)}</Select></Field>
         {!f.poId && !f.claimId && <label className="flex items-start gap-2 text-sm sm:col-span-2"><input type="checkbox" className="mt-0.5 h-4 w-4" checked={f.outside} onChange={e => setF({ ...f, outside: e.target.checked })} />
           <span>Hàng hóa / dịch vụ <strong>ngoài hợp đồng</strong> – bắt buộc khi đối tác có hợp đồng chi phí trên dự án này (nếu hóa đơn thuộc hợp đồng, chọn hồ sơ thanh toán để không tính chi phí hai lần).</span></label>}
+        {noSource && <Field label="Phiếu nhập kho thủ công" className="sm:col-span-2" hint="Hàng của hóa đơn đã nhập kho bằng phiếu nhập không theo đơn: chi phí tính khi xuất kho, hóa đơn chỉ ghi phần chênh lệch giá">
+          <Select value={f.receiptId} disabled={!f.projectId} onChange={e => setF({ ...f, receiptId: e.target.value, direct: e.target.value ? false : f.direct })}>
+            <option value="">— Không gắn phiếu nhập —</option>
+            {f.receiptId && !manualReceipts.some(r => String(r.id) === f.receiptId) && <option value={f.receiptId}>{initial?.stockDocNo ?? `#${f.receiptId}`}</option>}
+            {manualReceipts.map(r => <option key={r.id} value={r.id}>{r.docNo} · {r.warehouseName} – {new Intl.NumberFormat('vi-VN').format(r.totalAmount)}</option>)}</Select></Field>}
+        {noSource && !f.receiptId && <label className="flex items-start gap-2 text-sm sm:col-span-2"><input type="checkbox" className="mt-0.5 h-4 w-4" checked={f.direct} onChange={e => setF({ ...f, direct: e.target.checked })} />
+          <span><strong>Chi phí trực tiếp</strong> (dịch vụ / vật tư dùng thẳng tại công trường, không nhập kho) – bắt buộc khi dự án còn phiếu nhập kho thủ công chưa có hóa đơn, để không tính chi phí vật tư hai lần.</span></label>}
         <Field label="Ký hiệu"><Input value={f.series} maxLength={20} onChange={e => setF({ ...f, series: e.target.value })} /></Field>
         <Field label="Số hóa đơn" required><Input value={f.no} maxLength={50} onChange={e => setF({ ...f, no: e.target.value })} /></Field>
         <Field label="Ngày hóa đơn" required><Input type="date" max={today()} value={f.date} onChange={e => setF({ ...f, date: e.target.value })} /></Field>
@@ -356,7 +373,9 @@ export function ApInvoiceDetailPage() {
           {i.poId && <> · Đơn hàng <Link to={`/purchase-orders/${i.poId}`} className="text-primary hover:underline">{i.poNo}</Link></>}
           {i.paymentClaimId && <> · Hồ sơ thanh toán <Link to={`/payment-claims/${i.paymentClaimId}`} className="text-primary hover:underline">{i.claimNo}</Link>
             {i.contractId && <> (HĐ <Link to={`/contracts/${i.contractId}`} className="text-primary hover:underline">{i.contractNo}</Link>)</>}</>}
-          {i.outsideContract && <> · Ngoài hợp đồng</>}</>}
+          {i.outsideContract && <> · Ngoài hợp đồng</>}
+          {i.stockDocumentId && <> · Phiếu nhập <Link to={`/stock-documents/${i.stockDocumentId}`} className="text-primary hover:underline">{i.stockDocNo}</Link></>}
+          {i.directCost && <> · Chi phí trực tiếp</>}</>}
         actions={canManage && <>
           {i.status === 'DRAFT' && <><Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setDlg('edit')}>Sửa</Button>
             <Button icon={<BookCheck className="h-4 w-4" />} onClick={() => setDlg('post')}>Ghi sổ</Button></>}

@@ -75,7 +75,8 @@ public sealed record ApInvoiceListItem(long Id, string? InvoiceSeries, string In
 public sealed record ApInvoiceDetail(long Id, string? InvoiceSeries, string InvoiceNo, DateOnly InvoiceDate, long PartnerId, string PartnerName, long ProjectId,
     string ProjectCode, string ProjectName, long? PoId, string? PoNo, decimal? PoSubtotal, decimal SubtotalAmount, decimal VatAmount, decimal TotalAmount,
     DateOnly? DueDate, string? Description, string Status, string RowVersion, DateTime CreatedAt, long? PayableId, string? PayableNo, decimal? PayablePaid,
-    string? PayableStatus, long? PaymentClaimId = null, string? ClaimNo = null, long? ContractId = null, string? ContractNo = null, bool OutsideContract = false)
+    string? PayableStatus, long? PaymentClaimId = null, string? ClaimNo = null, long? ContractId = null, string? ContractNo = null, bool OutsideContract = false,
+    long? StockDocumentId = null, string? StockDocNo = null, bool DirectCost = false)
 {
     /// <summary>Lines as printed on the invoice (empty when the invoice was recorded with totals only).</summary>
     public IReadOnlyList<ApInvoiceLineDto> Lines { get; init; } = [];
@@ -85,13 +86,23 @@ public sealed record ApInvoiceDetail(long Id, string? InvoiceSeries, string Invo
 /// PaymentClaimId (V060): the certified subcontractor payment claim this invoice bills – the invoice is then only the claim's tax document (no payable,
 /// no cost of its own). OutsideContract: confirms that an invoice without order or claim, from a partner holding a cost contract on the project, is
 /// for goods / services outside that contract. ContractId is set by the server (from the claim) – any value sent is ignored.
+/// StockDocumentId (V110, H-06): an invoice without order or claim for goods received into stock by a manual (non-order) receipt – the invoice then posts
+/// no cost of its own except the price difference with the receipt (the goods are a project cost when issued). DirectCost (V110): confirms that an
+/// invoice without order, claim or receipt is a direct cost (services, goods used on site without entering stock) – required while the project still
+/// has manual receipts not billed by any invoice.
 /// </summary>
 public sealed record ApInvoiceInput(long PartnerId, long ProjectId, long? PoId, string? InvoiceSeries, string InvoiceNo, DateOnly InvoiceDate,
     decimal SubtotalAmount, decimal VatAmount, DateOnly? DueDate, string? Description, string? RowVersion = null, IReadOnlyList<ApInvoiceLineInput>? Lines = null,
-    long? PaymentClaimId = null, bool OutsideContract = false, long? ContractId = null);
+    long? PaymentClaimId = null, bool OutsideContract = false, long? ContractId = null, long? StockDocumentId = null, bool DirectCost = false);
 public sealed record ApInvoiceRow(long Id, long CompanyId, string? InvoiceSeries, string InvoiceNo, DateOnly InvoiceDate, long PartnerId, long ProjectId,
     long? PoId, decimal SubtotalAmount, decimal VatAmount, decimal TotalAmount, DateOnly? DueDate, string Status, long? PaymentClaimId, long? ContractId,
-    bool OutsideContract);
+    bool OutsideContract, long? StockDocumentId = null, bool DirectCost = false);
+/// <summary>
+/// V110 (H-06): a stock document as seen by a supplier invoice that bills it. Value = Σ line values at the receipt's unit cost. LinkedInvoiceNo: another
+/// invoice (not cancelled) that already bills the document.
+/// </summary>
+public sealed record StockReceiptForInvoice(long Id, long CompanyId, string DocNo, string DocType, long? PoId, string Status, long? WarehouseProjectId,
+    long? ProjectId, decimal Value, string? LinkedInvoiceNo);
 /// <summary>A payment claim as seen by the supplier invoices attached to it. Invoiced*: other invoices of the claim that are not cancelled.</summary>
 public sealed record ClaimInvoiceRef(long Id, long CompanyId, string ClaimNo, long ContractId, string ContractNo, long ProjectId, long PartnerId,
     string Direction, string Status, decimal ValueBeforeVat, decimal VatAmount, decimal InvoicedSubtotal, decimal InvoicedVat);
@@ -181,6 +192,10 @@ public interface IFinanceRepository
     Task<IReadOnlyList<string>> CostContractsOfPartnerAsync(long tenantId, long companyId, long projectId, long partnerId);
     Task<PoInvoiceRef?> PoForInvoiceAsync(long tenantId, long poId, long? excludeInvoiceId, bool forUpdate = false);
     Task<long?> PayableIdOfInvoiceAsync(long invoiceId);
+    /// <summary>V110: a stock document of the tenant as seen by a supplier invoice (UPDLOCK when forUpdate: serializes linking one receipt).</summary>
+    Task<StockReceiptForInvoice?> StockReceiptForInvoiceAsync(long tenantId, long stockDocumentId, long? excludeInvoiceId, bool forUpdate = false);
+    /// <summary>V110: posted manual receipts (no order) into the project's warehouses that no live supplier invoice bills (document numbers).</summary>
+    Task<IReadOnlyList<string>> UnbilledManualReceiptsAsync(long tenantId, long companyId, long projectId);
 
     Task<IReadOnlyList<BankAccountDto>> ListBankAccountsAsync(long tenantId, long companyId, bool activeOnly);
     Task<BankAccountRow?> BankAccountAsync(long tenantId, long id, bool forUpdate = false);
@@ -392,7 +407,8 @@ public sealed class DebtService(IFinanceRepository repo, IAcceptanceRepository c
 
     /// <summary>
     /// Posts a supplier invoice: creates its payable (total incl. VAT). An invoice for a purchase order can never exceed what was ordered (sum of posted
-    /// invoices ≤ PO value); its cost already reaches the ledger through stock. An invoice without a PO is a direct project expense and is posted INCURRED.
+    /// invoices ≤ PO value); its cost already reaches the ledger through stock. An invoice without a PO is a direct project expense and is posted INCURRED –
+    /// unless it bills a manual stock receipt (V110, H-06): then only the difference with the receipt's value is INCURRED, the goods being costed when issued.
     /// An invoice attached to a subcontractor payment claim (V060) creates neither payable nor cost: the acceptance carries the cost and the certified
     /// claim the payable and input VAT – the invoice is the claim's tax document.
     /// </summary>
@@ -424,13 +440,19 @@ public sealed class DebtService(IFinanceRepository repo, IAcceptanceRepository c
                 return;
             }
             await CheckOutsideContractAsync(inv.ProjectId, inv.PartnerId, inv.PoId, inv.OutsideContract);
+            await CheckStockLinkAsync(inv);
+            // H-06: goods received by a manual receipt reach the project when issued (at the receipt's cost); the invoice adds only the price difference
+            var receipt = inv.StockDocumentId is { } docId ? await StockReceiptAsync(docId, inv.ProjectId, inv.Id, forUpdate: true) : null;
             var no = await numbering.NextAsync("PAYABLE", "CNPT");
             var invoiceLabel = string.IsNullOrEmpty(inv.InvoiceSeries) ? inv.InvoiceNo : $"{inv.InvoiceSeries}/{inv.InvoiceNo}";
             var payableId = await repo.InsertPayableAsync(me.TenantId, me.CompanyId, no, new PayableNew(inv.PartnerId, inv.ProjectId, null, "AP_INVOICE", inv.Id, null,
                 null, $"Hóa đơn {invoiceLabel}", inv.TotalAmount, inv.DueDate ?? inv.InvoiceDate.AddDays(30)), me.UserId);
-            if (inv.PoId is null)
+            if (inv.PoId is null && receipt is null)
                 await ledger.PostAtAsync(me.TenantId, me.CompanyId, inv.InvoiceDate, [new LedgerPosting(inv.ProjectId, Ledger.Cost, Ledger.Incurred, null, inv.PartnerId,
                     inv.SubtotalAmount, Ledger.SourceInvoice, inv.Id, 0, $"Chi phí theo hóa đơn {invoiceLabel}")]);
+            else if (receipt is not null && inv.SubtotalAmount - receipt.Value is var variance and not 0)
+                await ledger.PostAtAsync(me.TenantId, me.CompanyId, inv.InvoiceDate, [new LedgerPosting(inv.ProjectId, Ledger.Cost, Ledger.Incurred, null, inv.PartnerId,
+                    variance, Ledger.SourceInvoice, inv.Id, 0, $"Chênh lệch giá hóa đơn {invoiceLabel} so với phiếu nhập {receipt.DocNo}")]);
             await repo.SetApInvoiceStatusAsync(id, "POSTED", me.UserId);
             await audit.WriteAsync("POST", "fin.ApInvoice", id, new { inv.Status }, new { Status = "POSTED", payableId, no });
         });
@@ -543,11 +565,53 @@ public sealed class DebtService(IFinanceRepository repo, IAcceptanceRepository c
         }
         else if (i.PoId is null)
             await CheckOutsideContractAsync(i.ProjectId, i.PartnerId, null, i.OutsideContract);
+        if (i.StockDocumentId is { } docId)
+        {
+            if (i.PoId is not null || i.PaymentClaimId is not null)
+                throw ValidationException.For("stockDocumentId", "Hóa đơn theo đơn hàng hoặc hồ sơ thanh toán không gắn phiếu nhập thủ công – chi phí đã đi theo đơn hàng / nghiệm thu.");
+            if (i.DirectCost)
+                throw ValidationException.For("directCost", "Hóa đơn gắn phiếu nhập kho không phải chi phí trực tiếp – chi phí vào dự án khi xuất kho.");
+            await StockReceiptAsync(docId, i.ProjectId, id);
+        }
         return i with
         {
             InvoiceNo = no, InvoiceSeries = series, Description = AdminService.Optional(i.Description, "description", 1000), ContractId = contractId,
             OutsideContract = i.PoId is null && i.PaymentClaimId is null && i.OutsideContract,
+            DirectCost = i.PoId is null && i.PaymentClaimId is null && i.StockDocumentId is null && i.DirectCost,
         };
+    }
+
+    /// <summary>
+    /// H-06: the manual receipt billed by an invoice without order. Only a posted RECEIPT without order, into a warehouse of the invoice's project (or a
+    /// company warehouse), billed by no other live invoice. Called again under lock when posting.
+    /// </summary>
+    private async Task<StockReceiptForInvoice> StockReceiptAsync(long docId, long projectId, long? invoiceId, bool forUpdate = false)
+    {
+        var doc = await repo.StockReceiptForInvoiceAsync(me.TenantId, docId, invoiceId, forUpdate);
+        if (doc is null || doc.CompanyId != me.CompanyId) throw ValidationException.For("stockDocumentId", "Phiếu nhập kho không tồn tại.");
+        if (doc.DocType != "RECEIPT" || doc.PoId is not null)
+            throw ValidationException.For("stockDocumentId", $"{doc.DocNo} không phải phiếu nhập kho thủ công (không theo đơn mua hàng).");
+        if (doc.Status != "POSTED") throw ValidationException.For("stockDocumentId", $"Phiếu nhập {doc.DocNo} chưa ghi sổ – chỉ gắn hóa đơn với hàng đã nhập kho.");
+        if (doc.WarehouseProjectId is { } wp && wp != projectId)
+            throw ValidationException.For("stockDocumentId", $"Phiếu nhập {doc.DocNo} thuộc kho của dự án khác.");
+        if (doc.LinkedInvoiceNo is { } other)
+            throw new ConflictException($"Phiếu nhập {doc.DocNo} đã gắn với hóa đơn {other} – một phiếu nhập chỉ được tính tiền một lần.", "STOCK_RECEIPT_INVOICED");
+        return doc;
+    }
+
+    /// <summary>
+    /// H-06: an invoice without order, claim or receipt is posted as a direct cost. While the project still has manual receipts that no invoice bills, the
+    /// goods of this invoice may be in one of them (and would be costed again when issued): the user links the receipt or confirms a direct cost.
+    /// </summary>
+    private async Task CheckStockLinkAsync(ApInvoiceRow inv)
+    {
+        if (inv.PoId is not null || inv.PaymentClaimId is not null || inv.StockDocumentId is not null || inv.DirectCost) return;
+        var open = await repo.UnbilledManualReceiptsAsync(me.TenantId, me.CompanyId, inv.ProjectId);
+        if (open.Count > 0)
+            throw new BusinessRuleException("INVOICE_STOCK_LINK_REQUIRED",
+                $"Dự án còn phiếu nhập kho thủ công chưa có hóa đơn ({string.Join(", ", open.Take(5))}{(open.Count > 5 ? "…" : "")}). Nếu hàng của hóa đơn đã nhập kho, " +
+                "gắn hóa đơn với phiếu nhập (chi phí tính khi xuất kho); nếu là dịch vụ / vật tư dùng thẳng không nhập kho, đánh dấu \"Chi phí trực tiếp\" " +
+                "để không tính chi phí hai lần.");
     }
 
     /// <summary>

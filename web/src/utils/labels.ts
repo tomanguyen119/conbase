@@ -241,6 +241,7 @@ export const ledgerSource: Record<string, string> = {
   PAYMENT: 'Lệnh chi', RECEIPT: 'Thu tiền', RECEIPT_VOUCHER: 'Phiếu thu', LABOR: 'Chi phí nhân công', SETTLEMENT: 'Quyết toán',
   AP_INVOICE: 'Hóa đơn mua vào', EXPENSE: 'Phiếu chi phí', AR_INVOICE: 'Hóa đơn bán ra', CASH_VOUCHER: 'Phiếu chi khác',
   EQUIPMENT_DEPRECIATION: 'Khấu hao thiết bị',
+  PO_SETTLEMENT: 'Quyết toán đơn hàng',
 };
 
 // ---- V063: cost allocation to WBS / CBS ----

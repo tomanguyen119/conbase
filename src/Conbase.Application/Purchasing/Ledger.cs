@@ -62,7 +62,7 @@ public sealed class LedgerService(ILedgerRepository repo, ICurrentUser me, IAuth
 {
     public static readonly string[] SourceTypes = [Ledger.SourcePo, Ledger.SourceContract, Ledger.SourceVariation, Ledger.SourceStock, Ledger.SourceEquipment,
         Ledger.SourceAcceptance, Ledger.SourcePayment, Ledger.SourceReceipt, Ledger.SourceLabor, Ledger.SourceSettlement, Ledger.SourceInvoice, Ledger.SourceExpense,
-        Ledger.SourceArInvoice, Ledger.SourceReceiptVoucher, Ledger.SourceCashVoucher, Ledger.SourceDepreciation];
+        Ledger.SourceArInvoice, Ledger.SourceReceiptVoucher, Ledger.SourceCashVoucher, Ledger.SourceDepreciation, Ledger.SourcePoSettlement];
 
     public async Task<ProjectCostSummary> SummaryAsync(long projectId)
     {

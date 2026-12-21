@@ -304,7 +304,7 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
     public Task<ApInvoiceRow?> ApInvoiceAsync(long tenantId, long id, bool forUpdate = false) =>
         FirstAsync<ApInvoiceRow?>($"""
             SELECT i.Id, i.CompanyId, i.InvoiceSeries, i.InvoiceNo, i.InvoiceDate, i.PartnerId, i.ProjectId, i.PoId, i.SubtotalAmount, i.VatAmount, i.TotalAmount,
-                   i.DueDate, i.Status, i.PaymentClaimId, i.ContractId, i.OutsideContract
+                   i.DueDate, i.Status, i.PaymentClaimId, i.ContractId, i.OutsideContract, i.StockDocumentId, i.DirectCost
             FROM fin.ApInvoice i {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} WHERE i.TenantId = @tenantId AND i.Id = @id AND i.IsDeleted = 0
             """, new { tenantId, id });
 
@@ -313,10 +313,11 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
             SELECT i.Id, i.InvoiceSeries, i.InvoiceNo, i.InvoiceDate, i.PartnerId, pt.PartnerName, i.ProjectId, p.ProjectCode, p.ProjectName, i.PoId, po.PoNo,
                    po.SubtotalAmount AS PoSubtotal, i.SubtotalAmount, i.VatAmount, i.TotalAmount, i.DueDate, i.Description, i.Status,
                    {RowVersionB64("i.RowVersion")} AS RowVersion, i.CreatedAt, py.Id AS PayableId, py.PayableNo, py.PaidAmount AS PayablePaid, py.Status AS PayableStatus,
-                   i.PaymentClaimId, pc.ClaimNo, i.ContractId, c.ContractNo, i.OutsideContract
+                   i.PaymentClaimId, pc.ClaimNo, i.ContractId, c.ContractNo, i.OutsideContract, i.StockDocumentId, sd.DocNo AS StockDocNo, i.DirectCost
             FROM fin.ApInvoice i JOIN core.Partner pt ON pt.Id = i.PartnerId JOIN prj.Project p ON p.Id = i.ProjectId LEFT JOIN pur.PurchaseOrder po ON po.Id = i.PoId
             LEFT JOIN fin.Payable py ON py.ApInvoiceId = i.Id AND py.IsDeleted = 0
             LEFT JOIN acp.PaymentClaim pc ON pc.Id = i.PaymentClaimId LEFT JOIN ctr.Contract c ON c.Id = i.ContractId
+            LEFT JOIN inv.StockDocument sd ON sd.Id = i.StockDocumentId
             WHERE i.TenantId = @tenantId AND i.Id = @id AND i.IsDeleted = 0
             """, new { tenantId, id });
 
@@ -334,22 +335,23 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
     public Task<long> InsertApInvoiceAsync(long tenantId, long companyId, ApInvoiceInput i, long userId) =>
         ScalarAsync<long>("""
             INSERT fin.ApInvoice(TenantId, CompanyId, InvoiceNo, InvoiceSeries, InvoiceDate, PartnerId, ProjectId, PoId, SubtotalAmount, VatAmount, DueDate,
-                                 Description, Status, CreatedBy, PaymentClaimId, ContractId, OutsideContract)
+                                 Description, Status, CreatedBy, PaymentClaimId, ContractId, OutsideContract, StockDocumentId, DirectCost)
             OUTPUT inserted.Id
             VALUES (@tenantId, @companyId, @InvoiceNo, @InvoiceSeries, @InvoiceDate, @PartnerId, @ProjectId, @PoId, @SubtotalAmount, @VatAmount, @DueDate,
-                    @Description, N'DRAFT', @userId, @PaymentClaimId, @ContractId, @OutsideContract)
+                    @Description, N'DRAFT', @userId, @PaymentClaimId, @ContractId, @OutsideContract, @StockDocumentId, @DirectCost)
             """, new { tenantId, companyId, i.InvoiceNo, i.InvoiceSeries, i.InvoiceDate, i.PartnerId, i.ProjectId, i.PoId, i.SubtotalAmount, i.VatAmount, i.DueDate,
-                i.Description, userId, i.PaymentClaimId, i.ContractId, i.OutsideContract });
+                i.Description, userId, i.PaymentClaimId, i.ContractId, i.OutsideContract, i.StockDocumentId, i.DirectCost });
 
     public async Task<bool> UpdateApInvoiceAsync(long id, ApInvoiceInput i, byte[] rowVersion, long userId) =>
         await ExecAsync("""
             UPDATE fin.ApInvoice SET InvoiceNo = @InvoiceNo, InvoiceSeries = @InvoiceSeries, InvoiceDate = @InvoiceDate, PartnerId = @PartnerId, PoId = @PoId,
                    SubtotalAmount = @SubtotalAmount, VatAmount = @VatAmount, DueDate = @DueDate, Description = @Description,
                    PaymentClaimId = @PaymentClaimId, ContractId = @ContractId, OutsideContract = @OutsideContract,
+                   StockDocumentId = @StockDocumentId, DirectCost = @DirectCost,
                    UpdatedAt = sysutcdatetime(), UpdatedBy = @userId
             WHERE Id = @id AND RowVersion = @rowVersion AND Status = N'DRAFT'
             """, new { id, i.InvoiceNo, i.InvoiceSeries, i.InvoiceDate, i.PartnerId, i.PoId, i.SubtotalAmount, i.VatAmount, i.DueDate, i.Description, rowVersion,
-                userId, i.PaymentClaimId, i.ContractId, i.OutsideContract }) == 1;
+                userId, i.PaymentClaimId, i.ContractId, i.OutsideContract, i.StockDocumentId, i.DirectCost }) == 1;
 
     public Task<ClaimInvoiceRef?> ClaimForInvoiceAsync(long tenantId, long claimId, long? excludeInvoiceId, bool forUpdate = false) =>
         FirstAsync<ClaimInvoiceRef?>($"""
@@ -386,6 +388,26 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
 
     public Task<long?> PayableIdOfInvoiceAsync(long invoiceId) =>
         FirstAsync<long?>("SELECT Id FROM fin.Payable WHERE ApInvoiceId = @invoiceId AND IsDeleted = 0", new { invoiceId });
+
+    public Task<StockReceiptForInvoice?> StockReceiptForInvoiceAsync(long tenantId, long stockDocumentId, long? excludeInvoiceId, bool forUpdate = false) =>
+        FirstAsync<StockReceiptForInvoice?>($"""
+            SELECT d.Id, d.CompanyId, d.DocNo, d.DocType, d.PoId, d.Status, w.ProjectId AS WarehouseProjectId, d.ProjectId,
+                   ISNULL((SELECT SUM(sl.ValueIn) FROM inv.StockLedger sl JOIN inv.StockDocumentLine l ON l.Id = sl.DocumentLineId WHERE l.DocumentId = d.Id), 0) AS Value,
+                   (SELECT TOP 1 ISNULL(i.InvoiceSeries + N'/', N'') + i.InvoiceNo FROM fin.ApInvoice i
+                    WHERE i.StockDocumentId = d.Id AND i.IsDeleted = 0 AND i.Status <> N'CANCELLED' AND (@excludeInvoiceId IS NULL OR i.Id <> @excludeInvoiceId)
+                    ORDER BY i.Id) AS LinkedInvoiceNo
+            FROM inv.StockDocument d {(forUpdate ? "WITH (UPDLOCK, ROWLOCK)" : "")} JOIN inv.Warehouse w ON w.Id = d.WarehouseId
+            WHERE d.TenantId = @tenantId AND d.Id = @stockDocumentId AND d.IsDeleted = 0
+            """, new { tenantId, stockDocumentId, excludeInvoiceId });
+
+    public async Task<IReadOnlyList<string>> UnbilledManualReceiptsAsync(long tenantId, long companyId, long projectId) =>
+        (await QueryAsync<string>("""
+            SELECT d.DocNo FROM inv.StockDocument d JOIN inv.Warehouse w ON w.Id = d.WarehouseId
+            WHERE d.TenantId = @tenantId AND d.CompanyId = @companyId AND w.ProjectId = @projectId AND d.DocType = N'RECEIPT' AND d.PoId IS NULL
+              AND d.Status = N'POSTED' AND d.IsDeleted = 0
+              AND NOT EXISTS (SELECT 1 FROM fin.ApInvoice i WHERE i.StockDocumentId = d.Id AND i.IsDeleted = 0 AND i.Status <> N'CANCELLED')
+            ORDER BY d.DocDate, d.Id
+            """, new { tenantId, companyId, projectId })).ToList();
 
     // ------------------------------------------------------------ bank
     private const string Balance = """
