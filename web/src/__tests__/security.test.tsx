@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -112,6 +112,25 @@ describe('LoginPage', () => {
     expect(screen.queryByLabelText(/Mã doanh nghiệp/)).not.toBeInTheDocument();
     fillPassword();
     await waitFor(() => expect(login).toHaveBeenCalledWith('admin', 'Secret#12345'));
+  });
+
+  it('offers QR and passkey tabs on a wide screen but only account & password on a phone', async () => {
+    const mm = (phone: boolean) => vi.stubGlobal('matchMedia', (q: string) => ({
+      matches: phone && q.includes('max-width: 767px'), media: q, onchange: null,
+      addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
+    }) as MediaQueryList);
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+    mm(false);
+    const { unmount } = wrap(<LoginPage />, '/login');
+    expect(screen.getByRole('tab', { name: 'Mã QR' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Passkey' })).toBeInTheDocument();
+    unmount();
+    mm(true);
+    wrap(<LoginPage />, '/login');
+    expect(screen.queryByRole('tab', { name: 'Mã QR' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Passkey' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Tên đăng nhập/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Đăng nhập' })).toBeInTheDocument();
   });
 
   it('explains a link that belongs to no enterprise', async () => {

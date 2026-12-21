@@ -11,6 +11,7 @@ import { MfaStep } from './MfaStep';
 import { QrLoginPanel } from './QrLoginPanel';
 import { SiteNotice, useSite } from './site';
 import { ConbaseLogo, ConbaseMark } from '../../components/brand/ConbaseLogo';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 
 type Mode = 'password' | 'qr' | 'passkey';
 
@@ -50,7 +51,10 @@ export default function LoginPage() {
   const nav = useNavigate();
   const loc = useLocation();
   const from = (loc.state as { from?: string })?.from ?? '/';
-  const [mode, setMode] = useState<Mode>('password');
+  const [chosenMode, setMode] = useState<Mode>('password');
+  // Trên điện thoại chỉ đăng nhập bằng tài khoản & mật khẩu: mã QR dùng để quét BẰNG điện thoại cho máy tính, còn passkey cấu hình từ máy tính.
+  const isPhone = useMediaQuery('(max-width: 767px)');
+  const mode: Mode = isPhone ? 'password' : chosenMode;
   const site = useSite();
   const [user, setUser] = useState('');
   const [password, setPassword] = useState('');
@@ -106,12 +110,12 @@ export default function LoginPage() {
   return (
     <AuthShell title="Đăng nhập" subtitle={site?.resolved && site.tenantName ? <>Doanh nghiệp: <strong className="text-ink">{site.tenantName}</strong></> : 'Sử dụng tài khoản được quản trị viên cấp.'}>
       <SiteNotice site={site} />
-      <div className="mt-5">
+      {!isPhone && <div className="mt-5">
         <Tabs idPrefix="login" value={mode} onChange={k => { setMode(k as Mode); setError(undefined); }}
           items={[{ key: 'password', label: 'Tài khoản & mật khẩu' }, { key: 'qr', label: 'Mã QR' }, { key: 'passkey', label: 'Passkey' }]} />
-      </div>
+      </div>}
       {error && <Alert tone="danger" className="mt-5">{error}</Alert>}
-      <div role="tabpanel" id={`login-panel-${mode}`} aria-labelledby={`login-${mode}`}>
+      <div role={isPhone ? undefined : 'tabpanel'} id={`login-panel-${mode}`} aria-labelledby={isPhone ? undefined : `login-${mode}`}>
         {mode === 'password' && (
           <form onSubmit={submit} className="mt-6 space-y-4" noValidate>
             <Field label="Tên đăng nhập" required error={fieldErr.userName}>
