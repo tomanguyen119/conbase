@@ -38,9 +38,10 @@ public static class ModuleCatalog
              "CustomFieldsController", "StatusLabelsController"], // Đợt 7: custom fields (values follow the source document's permission), status labels
             [], [DocumentTypes.ExportRequest], []),
         new("projects", "Dự án", "Thi công", true,
-            "Hồ sơ dự án, thành viên, WBS, mẫu WBS, tài liệu dự án.",
-            ["ProjectsController", "WbsBuilderController", "WbsTemplatesController", "DocumentsController"],
-            [], [DocumentTypes.ProjectActivation], []),
+            "Hồ sơ dự án, thành viên, WBS, mẫu WBS, tài liệu dự án, vòng đời dự án (Change Request, baseline, đóng dự án, hoàn công, bàn giao).",
+            ["ProjectsController", "WbsBuilderController", "WbsTemplatesController", "DocumentsController",
+             "ProjectLifecycleController"], // D6-03
+            [], [DocumentTypes.ProjectActivation, DocumentTypes.ProjectChangeRequest, DocumentTypes.WbsBaseline], []),
         // materials are a shared catalogue (estimating, purchasing and stock all read it): kept with partners so no module loses it
         new("partners", "Đối tác & danh mục dùng chung", "Danh mục", true,
             "Chủ đầu tư, khách hàng, đối tác; danh mục vật tư dùng chung.",

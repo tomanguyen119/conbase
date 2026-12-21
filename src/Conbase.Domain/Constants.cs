@@ -112,11 +112,15 @@ public static class DocumentTypes
     public const string ExportRequest = "EXPORT_REQUEST";
     /// <summary>Stock count with differences (inv.StockCount, V098): approved, the ADJUSTMENT document is posted; rejected, the count is reopened.</summary>
     public const string StockCount = "STOCK_COUNT";
+    /// <summary>D6-03 (V123): Change Request phạm vi / tiến độ của dự án (prj.ChangeRequest) – duyệt xong, ngày / trọng số mới được áp vào WBS.</summary>
+    public const string ProjectChangeRequest = "PROJECT_CHANGE_REQUEST";
+    /// <summary>D6-03 (V123): baseline tiến độ (prj.WbsBaseline) – duyệt xong thành baseline hiện hành của dự án.</summary>
+    public const string WbsBaseline = "WBS_BASELINE";
 
     public static readonly string[] All =
         [ProjectActivation, PurchaseRequest, PurchaseOrder, PaymentPlan, QuoteAward, Contract, Budget, Acceptance, Variation, EstimateAdjustment, TenderPrice,
          PaymentClaim, FinalSettlement, ContractClaim, SupplierPayment, ContractAppendix, ExpenseRequest, BoqMapping, CostSettlement, EstimateVersion,
-         BidFloor, BidDecision, CostEstimate, Timesheet, ExportRequest, StockCount];
+         BidFloor, BidDecision, CostEstimate, Timesheet, ExportRequest, StockCount, ProjectChangeRequest, WbsBaseline];
 }
 
 public static class DocumentCategories

@@ -162,7 +162,7 @@ public class SchemaGuardTests(ConbaseFactory f)
     {
         await using var db = f.OpenDb();
         Assert.True(await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.SchemaVersion") >= 4);
-        Assert.Equal(388, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM sys.tables WHERE schema_id <> SCHEMA_ID('dbo')")); // 358 + V086 2 + V087 5 + V088 1 + V089 1 + V090 5 + V091 5 + V092 1 + V095 1 + V098 2 + V107 1 + V113 1 + V114 1 + V115 2 + V120 2
+        Assert.Equal(393, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM sys.tables WHERE schema_id <> SCHEMA_ID('dbo')")); // 358 + V086 2 + V087 5 + V088 1 + V089 1 + V090 5 + V091 5 + V092 1 + V095 1 + V098 2 + V107 1 + V113 1 + V114 1 + V115 2 + V120 2 + V123 2 + V124 3
         // every FK column is indexed (except audit columns)
         var unindexed = await db.ExecuteScalarAsync<int>("""
             SELECT COUNT(*) FROM sys.foreign_key_columns fkc

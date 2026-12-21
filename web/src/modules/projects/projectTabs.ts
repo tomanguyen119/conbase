@@ -16,6 +16,8 @@ export function projectTabGroups(p: Pick<ProjectDetail, 'members' | 'links'>, r:
     { key: 'site', label: 'Thi công', items: [{ key: 'field', label: 'Hiện trường' }, { key: 'progress', label: 'Tiến độ' }, { key: 'diary', label: 'Nhật ký' },
       { key: 'quality', label: 'Chất lượng' }, { key: 'safety', label: 'An toàn' }, ...when(r.canStock, { key: 'warehouse', label: 'Kho' })] },
     { key: 'more', label: 'Mở rộng', items: [...when(r.canBim, { key: 'bim', label: 'BIM / Digital Twin' }), ...when(r.canBmk, { key: 'benchmark', label: 'Benchmark' }),
-      ...when(r.canEsg, { key: 'carbon', label: 'Carbon' }), ...when(r.canCpt, { key: 'client-portal', label: 'Cổng CĐT' })] },
+      ...when(r.canEsg, { key: 'carbon', label: 'Carbon' }), ...when(r.canCpt, { key: 'client-portal', label: 'Cổng CĐT' }),
+      // D6-03: change requests, baseline approval, close conditions, closeout documents, handover – open to every project viewer
+      { key: 'lifecycle', label: 'Vòng đời & bàn giao' }] },
   ];
 }

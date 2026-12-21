@@ -25,6 +25,7 @@ import { ProjectBimTab } from '../../modules/bim/ProjectBimTab';
 import { ProjectBenchmarkTab } from '../../modules/benchmark/ProjectBenchmarkTab';
 import { ProjectCarbonTab } from '../../modules/carbon/ProjectCarbonTab';
 import { ProjectClientPortalTab } from '../../modules/clientportal/ProjectClientPortalTab';
+import { ProjectLifecycleTab } from '../../modules/projects/ProjectLifecycleTab';
 import { ProjectIntelTab } from '../../modules/unified/ProjectIntelTab';
 import { InvestorContractCard } from '../../modules/projects/InvestorContractCard';
 import { ProjectDiaryCard, ProjectProgressCard, ProjectQualityCard, ProjectSafetyCard, ProjectWarehouseCard } from '../../modules/construction/ProjectConstructionCards';
@@ -266,6 +267,7 @@ export default function ProjectDetailPage() {
         {tab === 'benchmark' && canBmk && <ProjectBenchmarkTab projectId={p.id} />}
         {tab === 'carbon' && canEsg && <ProjectCarbonTab projectId={p.id} />}
         {tab === 'client-portal' && canCpt && <ProjectClientPortalTab projectId={p.id} />}
+        {tab === 'lifecycle' && <ProjectLifecycleTab projectId={p.id} status={p.status} />}
         {tab === 'approval' && <Approval p={p} />}
       </div>
 

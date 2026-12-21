@@ -62,6 +62,10 @@ public static class Permissions
         public const string Update = "prj.project.update";
         public const string Approve = "prj.project.approve";
         public const string MemberManage = "prj.member.manage";
+        /// <summary>D6-03: lập / sửa / trình Change Request phạm vi – tiến độ của dự án (duyệt qua wf PROJECT_CHANGE_REQUEST, không có quyền *.approve riêng).</summary>
+        public const string ChangeManage = "prj.change.manage";
+        /// <summary>D6-03: checklist hồ sơ hoàn công (mẫu công ty và của dự án) và biên bản bàn giao.</summary>
+        public const string CloseoutManage = "prj.closeout.manage";
     }
 
     /// <summary>Work Management (V084): tasks of projects. Being the assignee or a member of a task also lets one see and work on it.</summary>

@@ -113,7 +113,8 @@ public sealed record InvestorContractCandidate(long Id, long ProjectId, string C
 
 public sealed class ProjectService(
     IProjectRepository repo, IPartnerRepository partners, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit,
-    INumberingService numbering, WorkflowService workflow, IClock clock, IBusinessEvents events, WorkflowObsoleteCanceller obsoleteWorkflow)
+    INumberingService numbering, WorkflowService workflow, IClock clock, IBusinessEvents events, WorkflowObsoleteCanceller obsoleteWorkflow,
+    ProjectCloseChecks closeChecks)
 {
     public async Task<PagedResult<ProjectListItem>> ListAsync(ProjectQuery q)
     {
@@ -239,9 +240,9 @@ public sealed class ProjectService(
         if (input.Status is ProjectStatus.Cancelled or ProjectStatus.OnHold && reason is null) throw ValidationException.For("reason", "Vui lòng nhập lý do.");
         await db.InTransactionAsync(async () =>
         {
-            if (input.Status is ProjectStatus.Completed or ProjectStatus.Closed && await repo.OpenItemsAsync(id) is { Any: true } open)
-                throw new ProjectHasOpenItemsException(
-                    $"Không thể chuyển dự án sang {(input.Status == ProjectStatus.Completed ? "Hoàn thành" : "Đóng")}: còn {open.Describe()}.", open.Details());
+            // BAD-001/BAD-018 open documents (always on, PROJECT_HAS_OPEN_ITEMS) + D6-03 checks the company switched on (PROJECT_CLOSE_BLOCKED)
+            if (input.Status is ProjectStatus.Completed or ProjectStatus.Closed)
+                await closeChecks.EnsureCanCloseAsync(id, input.Status, await repo.OpenItemsAsync(id));
             if (!await repo.TransitionStatusAsync(id, p.Status, input.Status, input.Status == ProjectStatus.Completed ? clock.Today : null, me.UserId))
                 throw new ConflictException("Trạng thái dự án vừa được người khác thay đổi. Vui lòng tải lại.", "CONCURRENCY_CONFLICT");
             // A request to activate the project that is still pending must not re-open it once it is cancelled / on hold.

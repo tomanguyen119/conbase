@@ -60,6 +60,18 @@ public static class DependencyInjection
         services.AddScoped<Processes.DocumentTraceService>();
         services.AddScoped<DocumentService>();
         services.AddScoped<ProjectService>();
+        // D6-03: project lifecycle (change requests, baseline approval, weekly plan, close checks, closeout checklists, handovers)
+        services.AddScoped<ProjectLifecycleAccess>();
+        services.AddScoped<ProjectLifecycleSettingsService>();
+        services.AddScoped<ProjectCloseChecks>();
+        services.AddScoped<ProjectScheduleGuard>();
+        services.AddScoped<ChangeRequestService>();
+        services.AddScoped<BaselineApprovalService>();
+        services.AddScoped<WeeklyPlanService>();
+        services.AddScoped<CloseoutService>();
+        services.AddScoped<HandoverService>();
+        services.AddScoped<IWorkflowDocumentHandler, ChangeRequestHandler>();
+        services.AddScoped<IWorkflowDocumentHandler, WbsBaselineHandler>();
         services.AddScoped<DashboardService>();
         services.AddScoped<NotificationQueryService>();
         services.AddScoped<Preferences.UserPreferenceService>();

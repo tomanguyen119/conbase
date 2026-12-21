@@ -11,7 +11,9 @@ export const P = {
   grp: { consolidationView: 'grp.consolidation.view', intercompanyManage: 'grp.intercompany.manage' },
   wf: { definitionManage: 'wf.definition.manage', instanceView: 'wf.instance.view', delegationManage: 'wf.delegation.manage' },
   doc: { view: 'doc.document.view', upload: 'doc.document.upload', manage: 'doc.document.manage' },
-  prj: { view: 'prj.project.view', create: 'prj.project.create', update: 'prj.project.update', approve: 'prj.project.approve', memberManage: 'prj.member.manage' },
+  prj: { view: 'prj.project.view', create: 'prj.project.create', update: 'prj.project.update', approve: 'prj.project.approve', memberManage: 'prj.member.manage',
+    // D6-03: change requests of scope / schedule; closeout checklists and handovers
+    changeManage: 'prj.change.manage', closeoutManage: 'prj.closeout.manage' },
   work: { view: 'prj.task.view', manage: 'prj.task.manage', config: 'prj.task.config' },
   // Work Management phase 3 (V086): timesheet
   workTime: { log: 'prj.time.log', view: 'prj.time.view', manage: 'prj.time.manage' },

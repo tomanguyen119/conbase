@@ -293,6 +293,10 @@ export interface WbsImportResult { applied: boolean; created: number; updated: n
 export interface WbsTemplateDto { id: number; templateCode: string; templateName: string; description: string | null; itemCount: number; createdAt: string; createdByName: string | null }
 export interface WbsTemplateItemDto { id: number; parentItemId: number | null; wbsCode: string; wbsName: string; nodeType: string | null; description: string | null; level: number; sortOrder: number; weight: number; isMilestone: boolean }
 export interface WbsTemplateDetail { template: WbsTemplateDto; items: WbsTemplateItemDto[] }
-export interface WbsBaselineDto { id: number; baselineNo: number; baselineName: string; note: string | null; itemCount: number; progressPercent: number; createdAt: string; createdByName: string | null }
+export interface WbsBaselineDto {
+  id: number; baselineNo: number; baselineName: string; note: string | null; itemCount: number; progressPercent: number; createdAt: string; createdByName: string | null;
+  /** D6-03: DRAFT → PENDING (workflow WBS_BASELINE) → APPROVED; one current approved baseline per project. Baselines older than V123 are APPROVED. */
+  status: string; isCurrent: boolean; workflowInstanceId: number | null; submittedAt: string | null; approvedAt: string | null;
+}
 export interface WbsCompareLine { wbsItemId: number; wbsCode: string; wbsName: string; change: 'ADDED' | 'REMOVED' | 'CHANGED' | 'SAME'; fields: string[]; baseline: WbsNode | null; current: WbsNode | null }
 export interface WbsCompareResult { baseline: WbsBaselineDto; added: number; removed: number; changed: number; lines: WbsCompareLine[] }

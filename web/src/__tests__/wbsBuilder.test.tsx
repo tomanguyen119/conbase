@@ -143,7 +143,7 @@ describe('WBS Builder screens', () => {
 
   it('compares a baseline with the current WBS', async () => {
     const node = { id: 3, parentId: 1, wbsCode: '01.02', wbsName: 'Bê tông móng', nodeType: null, description: null, level: 2, sortOrder: 20, plannedStart: null, plannedEnd: null, weight: 1, progressPercent: 0, status: 'ACTIVE', isMilestone: false };
-    const baseline = { id: 11, baselineNo: 1, baselineName: 'Kế hoạch ký HĐ', note: null, itemCount: 4, progressPercent: 0, createdAt: '2026-12-01T02:00:00Z', createdByName: 'PM' };
+    const baseline = { id: 11, baselineNo: 1, baselineName: 'Kế hoạch ký HĐ', note: null, itemCount: 4, progressPercent: 0, createdAt: '2026-12-01T02:00:00Z', createdByName: 'PM', status: 'APPROVED', isCurrent: true, workflowInstanceId: null, submittedAt: null, approvedAt: null };
     const cmp: WbsCompareResult = { baseline, added: 1, removed: 0, changed: 1, lines: [
       { wbsItemId: 3, wbsCode: '01.02', wbsName: 'Bê tông móng M300', change: 'CHANGED', fields: ['wbsName'], baseline: node, current: { ...node, wbsName: 'Bê tông móng M300' } },
       { wbsItemId: 6, wbsCode: '03', wbsName: 'Hoàn thiện', change: 'ADDED', fields: [], baseline: null, current: { ...node, id: 6, wbsCode: '03', wbsName: 'Hoàn thiện' } },
