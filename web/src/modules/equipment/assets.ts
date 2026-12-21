@@ -105,3 +105,26 @@ export function resolutionErrors(f: { action: string; warehouseId: string; note:
   if ((f.action === 'DISPOSE' || f.action === 'NO_ACTION') && !f.note.trim()) e.note = f.action === 'DISPOSE' ? 'Ghi lý do thanh lý (mất).' : 'Ghi lý do không điều chỉnh sổ.';
   return e;
 }
+
+/** W2-01: an operating cost form as sent to the server – optional WBS item / cost code ('' = none, the cost stays "not allocated"). */
+export interface OperatingCostForm { projectId: string; date: string; type: string; amount: string; desc: string; wbsItemId: string; costCodeId: string }
+
+/** W2-01: the request body of POST /api/equipment/{id}/costs, or an error message (Vietnamese) when the form is incomplete. */
+export function operatingCostBody(f: OperatingCostForm, amount: number | null):
+  { projectId: number; costDate: string | null; costType: string; amount: number; description: string | null; wbsItemId: number | null; costCodeId: number | null } | string {
+  if (!f.projectId) return 'Chọn dự án.';
+  if (amount == null || amount <= 0) return 'Số tiền phải lớn hơn 0.';
+  return {
+    projectId: Number(f.projectId), costDate: f.date || null, costType: f.type, amount, description: f.desc.trim() || null,
+    wbsItemId: f.wbsItemId ? Number(f.wbsItemId) : null, costCodeId: f.costCodeId ? Number(f.costCodeId) : null,
+  };
+}
+
+/** W2-01: label of a cost row – where it came from (daily rate / maintenance) and its WBS / cost code, when any. */
+export function operatingCostOrigin(c: { maintenanceId?: number | null; wbsCode?: string | null; costCode?: string | null }): string {
+  const parts: string[] = [];
+  if (c.maintenanceId) parts.push(`Phiếu bảo dưỡng #${c.maintenanceId}`);
+  if (c.wbsCode) parts.push(`WBS ${c.wbsCode}`);
+  if (c.costCode) parts.push(`Mã CP ${c.costCode}`);
+  return parts.join(' · ');
+}

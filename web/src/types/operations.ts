@@ -161,7 +161,11 @@ export interface EquipmentListItem {
 export interface AssignmentDto { id: number; projectId: number; projectCode: string; projectName: string; fromDate: string; toDate: string | null; dailyRate: number; responsibleUserId: number | null; responsibleName: string | null; status: string }
 export interface MaintenanceDto { id: number; maintenanceType: string; plannedDate: string | null; performedDate: string | null; vendorPartnerId: number | null; vendorName: string | null; projectId: number | null; projectCode: string | null; cost: number; meterReading: number | null; description: string | null; status: string }
 export interface UsageDto { id: number; projectId: number; projectCode: string; usageDate: string; hours: number; fuelLiters: number; operatorName: string | null; note: string | null }
-export interface OperatingCostDto { id: number; projectId: number; projectCode: string; costDate: string; costType: string; amount: number; description: string | null; reversed: boolean; createdAt: string; createdByName: string | null }
+export interface OperatingCostDto {
+  id: number; projectId: number; projectCode: string; costDate: string; costType: string; amount: number; description: string | null; reversed: boolean; createdAt: string; createdByName: string | null;
+  /** W2-01: cost posted by a completed maintenance; WBS item / cost code it was posted with (null = not allocated). */
+  maintenanceId?: number | null; wbsItemId?: number | null; wbsCode?: string | null; costCode?: string | null;
+}
 export interface EquipmentDetail extends EquipmentListItem {
   serialNo: string | null; ownerPartnerId: number | null; purchaseDate: string | null; purchaseCost: number; usefulLifeMonths: number | null; residualValue: number;
   rowVersion: string; totalHours: number; totalOperatingCost: number; assignments: AssignmentDto[]; maintenance: MaintenanceDto[]; usage: UsageDto[]; costs: OperatingCostDto[];
@@ -169,6 +173,8 @@ export interface EquipmentDetail extends EquipmentListItem {
   transfers: TransferDto[]; disposal: DisposalDto | null; accumulatedDepreciation: number; bookValue: number;
   /** Depreciation posted by period (V051), newest first. */
   depreciations: EquipmentDepreciationDto[];
+  /** W2-01 (D2-5): possible duplicates found while recording an operating cost (recorded anyway). */
+  warnings?: string[];
   /** E19: STRAIGHT_LINE, DECLINING (số dư giảm dần có điều chỉnh) or UNITS (theo số giờ máy / sản lượng). */
   depreciationMethod?: string; totalUnits?: number | null;
 }

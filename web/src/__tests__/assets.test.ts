@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assetLocation, contractTypeFor, countLineError, depreciation, disposalErrors, disposalMethods, disposalPreview, resolutionActions, resolutionErrors } from '../modules/equipment/assets';
+import { assetLocation, contractTypeFor, countLineError, depreciation, disposalErrors, disposalMethods, disposalPreview, operatingCostBody, operatingCostOrigin, resolutionActions, resolutionErrors } from '../modules/equipment/assets';
 
 describe('asset depreciation (same rule as the server)', () => {
   it('is straight-line by full months, rounded, capped at cost − residual', () => {
@@ -81,5 +81,21 @@ describe('asset helpers', () => {
     expect(resolutionErrors({ action: 'CONDITION', warehouseId: '', note: '' })).toEqual({});
     expect(resolutionErrors({ action: 'DISPOSE', warehouseId: '', note: ' ' }).note).toBeTruthy();
     expect(resolutionErrors({ action: 'NO_ACTION', warehouseId: '', note: 'Đã báo bên thuê' })).toEqual({});
+  });
+});
+
+describe('W2-01 operating cost form', () => {
+  const form = { projectId: '7', date: '2026-12-01', type: 'OPERATOR', amount: '900000', desc: '  Ca máy  ', wbsItemId: '', costCodeId: '' };
+  it('sends the optional WBS item and cost code, null when not chosen', () => {
+    expect(operatingCostBody(form, 900000)).toEqual({ projectId: 7, costDate: '2026-12-01', costType: 'OPERATOR', amount: 900000, description: 'Ca máy', wbsItemId: null, costCodeId: null });
+    expect(operatingCostBody({ ...form, wbsItemId: '12', costCodeId: '3' }, 900000)).toMatchObject({ wbsItemId: 12, costCodeId: 3 });
+  });
+  it('refuses an incomplete form', () => {
+    expect(operatingCostBody({ ...form, projectId: '' }, 1)).toBe('Chọn dự án.');
+    expect(operatingCostBody(form, 0)).toBe('Số tiền phải lớn hơn 0.');
+  });
+  it('labels where a cost came from', () => {
+    expect(operatingCostOrigin({ maintenanceId: 5, wbsCode: 'M1', costCode: 'CM01' })).toBe('Phiếu bảo dưỡng #5 · WBS M1 · Mã CP CM01');
+    expect(operatingCostOrigin({})).toBe('');
   });
 });
