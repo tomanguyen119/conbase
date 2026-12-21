@@ -89,8 +89,9 @@ public static class ModuleCatalog
             ["EquipmentController", "AssetCountsController", "EquipmentDepreciationController"],
             ["/equipment", "/asset-counts", "/equipment-depreciation"], [], []),
         new("site", "Hiện trường – chất lượng – an toàn", "Thi công", false,
-            "Nhật ký công trường, khối lượng thực hiện, kiểm tra chất lượng, NCR, an toàn, sự cố, vấn đề hiện trường.",
-            ["ProjectOperationsController", "ProgressEntriesController", "SiteDiariesController", "QualitySafetyController", "FieldIntelligenceController"],
+            "Nhật ký công trường, khối lượng thực hiện, kiểm tra chất lượng, ITP / điểm dừng, NCR, an toàn, sự cố, vấn đề hiện trường.",
+            ["ProjectOperationsController", "ProgressEntriesController", "SiteDiariesController", "QualitySafetyController", "FieldIntelligenceController",
+             "ItpController"], // D6-05: ITP / hold points (V127)
             [], [], []),
         new("finance", "Tài chính – công nợ", "Kế toán & tài chính", false,
             "Ngân sách, chi phí dự án, công nợ, hóa đơn, phiếu thu / chi, ngân hàng, kế hoạch chi, lệnh chi, dòng tiền.",

@@ -130,6 +130,8 @@ public static class DependencyInjection
         services.AddScoped<Inventory.StockCountApprovalService>();
         services.AddScoped<IWorkflowDocumentHandler, Inventory.StockCountHandler>();
         services.AddScoped<Construction.ConstructionService>();
+        services.AddScoped<Quality.HoldPointGate>(); // D6-05: ITP / hold points (V127)
+        services.AddScoped<Quality.ItpService>();
         services.AddScoped<Construction.WbsBuilderService>();
         services.AddScoped<Construction.FieldIssueService>();
         services.AddScoped<Equipment.EquipmentService>();
@@ -281,6 +283,7 @@ public static class DependencyInjection
         services.AddScoped<AiOs.UnifiedIntelligencePilotService>();
         services.AddScoped<Work.WorkTaskService>();
         services.AddScoped<Work.GanttService>();
+        services.AddScoped<Scheduling.ScheduleCalendarProvider>(); // D6-05: shared CPM on the working calendar (Gantt + WBS 4D)
         // Work Management phase 5 – AI drafts
         services.AddScoped<Work.WorkAiService>();
         services.AddScoped<Work.WorkLinkService>(); // Work Management phase 6 (V089)

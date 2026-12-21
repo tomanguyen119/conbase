@@ -104,92 +104,40 @@ public static class FourDEngine
     public sealed record CpmResult(IReadOnlyDictionary<long, CpmTask> Tasks, IReadOnlyList<long> CriticalPath, DateOnly? Start, DateOnly? Finish, string? Message);
 
     /// <summary>
-    /// Critical path over the items that have planned dates. Each item starts no earlier than its planned start and respects its predecessors
-    /// (FS, SS, FF, SF with lag in days); total float = late start − early start; critical = float ≤ 0. A cycle is reported, never "solved".
+    /// Critical path over the items that have planned dates (D6-05: the shared <see cref="Scheduling.CpmEngine"/>). Each item starts no earlier than its
+    /// planned start and respects its predecessors (FS, SS, FF, SF with lag); total float = late start − early start; critical = float ≤ 0. A cycle is
+    /// reported, never "solved". With <paramref name="axis"/> (the company working calendar) durations, lags and float are working days and the early /
+    /// late offsets count working days from the first planned start; without it (or with every day working) calendar days as before.
     /// </summary>
-    public static CpmResult CriticalPath(IReadOnlyList<WbsScheduleRow> items, IReadOnlyList<DependencyRow> deps)
+    public static CpmResult CriticalPath(IReadOnlyList<WbsScheduleRow> items, IReadOnlyList<DependencyRow> deps, Scheduling.WorkingDayAxis? axis = null)
     {
+        axis ??= Scheduling.WorkingDayAxis.AllDays;
         var dated = items.Where(i => i.PlannedStart is not null && i.PlannedEnd is not null && i.PlannedEnd >= i.PlannedStart).ToDictionary(i => i.Id);
         if (dated.Count == 0) return new CpmResult(new Dictionary<long, CpmTask>(), [], null, null, "Chưa có hạng mục nào có ngày bắt đầu và kết thúc kế hoạch.");
         var origin = dated.Values.Min(i => i.PlannedStart!.Value);
-        int Off(DateOnly d) => d.DayNumber - origin.DayNumber;
-        var dur = dated.ToDictionary(kv => kv.Key, kv => kv.Value.PlannedEnd!.Value.DayNumber - kv.Value.PlannedStart!.Value.DayNumber + 1);
         var edges = deps.Where(d => dated.ContainsKey(d.PredecessorId) && dated.ContainsKey(d.SuccessorId) && d.PredecessorId != d.SuccessorId).ToList();
         var skipped = deps.Count - edges.Count;
-
-        // topological order (Kahn); a cycle leaves nodes unvisited
-        var indeg = dated.Keys.ToDictionary(k => k, _ => 0);
-        foreach (var e in edges) indeg[e.SuccessorId]++;
-        var queue = new Queue<long>(indeg.Where(kv => kv.Value == 0).Select(kv => kv.Key).OrderBy(k => dated[k].PlannedStart));
-        var order = new List<long>();
-        var outs = edges.GroupBy(e => e.PredecessorId).ToDictionary(g => g.Key, g => g.ToList());
-        var ins = edges.GroupBy(e => e.SuccessorId).ToDictionary(g => g.Key, g => g.ToList());
-        while (queue.Count > 0)
+        var r = Scheduling.CpmEngine.Compute(
+            dated.Values.OrderBy(i => i.PlannedStart).Select(i => Scheduling.CpmEngine.NodeOf(axis, i.Id, i.PlannedStart!.Value, i.PlannedEnd!.Value, false)).ToList(),
+            edges.Select(e => new Scheduling.CpmEngine.Link(e.PredecessorId, e.SuccessorId, e.DependencyType, e.LagDays)).ToList());
+        if (r.Cycle.Count > 0)
         {
-            var n = queue.Dequeue();
-            order.Add(n);
-            if (outs.TryGetValue(n, out var list))
-                foreach (var e in list)
-                    if (--indeg[e.SuccessorId] == 0) queue.Enqueue(e.SuccessorId);
-        }
-        if (order.Count < dated.Count)
-        {
-            var codes = dated.Keys.Except(order).Select(k => dated[k].WbsCode).OrderBy(c => c).Take(5);
+            var codes = r.Cycle.Select(k => dated[k].WbsCode).OrderBy(c => c).Take(5);
             return new CpmResult(new Dictionary<long, CpmTask>(), [], origin, dated.Values.Max(i => i.PlannedEnd),
                 $"Quan hệ phụ thuộc bị vòng lặp ({string.Join(", ", codes)}) – không tính được đường găng. Hãy sửa quan hệ phụ thuộc.");
         }
-
-        var es = new Dictionary<long, int>();
-        foreach (var n in order)
+        var o = axis.Index(origin);
+        var tasks = r.Times.ToDictionary(kv => kv.Key, kv =>
         {
-            var start = Off(dated[n].PlannedStart!.Value);
-            if (ins.TryGetValue(n, out var preds))
-                foreach (var e in preds)
-                {
-                    var p = e.PredecessorId;
-                    var c = e.DependencyType switch
-                    {
-                        "SS" => es[p] + e.LagDays,
-                        "FF" => es[p] + dur[p] + e.LagDays - dur[n],
-                        "SF" => es[p] + e.LagDays - dur[n],
-                        _ => es[p] + dur[p] + e.LagDays, // FS
-                    };
-                    start = Math.Max(start, c);
-                }
-            es[n] = start;
-        }
-        var finish = order.Max(n => es[n] + dur[n]);
-        var lf = new Dictionary<long, int>();
-        for (var k = order.Count - 1; k >= 0; k--)
-        {
-            var n = order[k];
-            var late = finish;
-            if (outs.TryGetValue(n, out var succs))
-                foreach (var e in succs)
-                {
-                    var s = e.SuccessorId;
-                    var ls = lf[s] - dur[s];
-                    var c = e.DependencyType switch
-                    {
-                        "SS" => ls - e.LagDays + dur[n],
-                        "FF" => lf[s] - e.LagDays,
-                        "SF" => lf[s] - e.LagDays + dur[n],
-                        _ => ls - e.LagDays, // FS
-                    };
-                    late = Math.Min(late, c);
-                }
-            lf[n] = late;
-        }
-        var tasks = order.ToDictionary(n => n, n =>
-        {
-            var tf = lf[n] - dur[n] - es[n];
-            return new CpmTask(n, es[n], es[n] + dur[n], lf[n] - dur[n], lf[n], tf, tf <= 0);
+            var t = kv.Value;
+            return new CpmTask(kv.Key, t.Es - o, t.Ef - o, t.Ls - o, t.Lf - o, t.Float, t.Float <= 0);
         });
         var path = tasks.Values.Where(t => t.Critical).OrderBy(t => t.EarlyStart).ThenBy(t => t.EarlyFinish).Select(t => t.Id).ToList();
         string? msg = edges.Count == 0
             ? "Chưa khai báo quan hệ phụ thuộc giữa các hạng mục – đường găng chỉ dựa trên ngày kế hoạch (hạng mục kết thúc muộn nhất)."
             : skipped > 0 ? $"{skipped} quan hệ phụ thuộc bỏ qua vì hạng mục chưa có ngày kế hoạch." : null;
-        return new CpmResult(tasks, path, origin, origin.AddDays(finish - 1), msg);
+        var finish = r.Finish!.Value;
+        return new CpmResult(tasks, path, axis.DateAt(o), axis.DateAt(Math.Max(finish - 1, o)), msg);
     }
 }
 

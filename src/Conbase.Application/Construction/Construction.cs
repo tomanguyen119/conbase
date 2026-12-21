@@ -75,7 +75,9 @@ public sealed record DiaryHead(long Id, long ProjectId, DateOnly DiaryDate, long
 
 public sealed record InspectionDto(long Id, string InspectionNo, string InspectionType, long? WbsItemId, string? WbsCode, long? StockDocumentId, string? StockDocNo,
     DateOnly InspectionDate, long InspectorUserId, string InspectorName, string? Findings, string Result, string Status, int OpenNcrs);
-public sealed record InspectionInput(string InspectionType, long? WbsItemId, long? StockDocumentId, DateOnly? InspectionDate, long? InspectorUserId, string? Findings);
+/// <param name="ItpItemId">D6-05 (V127): the ITP step this inspection records (optional; plan ACTIVE and applying to the WBS item).</param>
+public sealed record InspectionInput(string InspectionType, long? WbsItemId, long? StockDocumentId, DateOnly? InspectionDate, long? InspectorUserId, string? Findings,
+    long? ItpItemId = null);
 public sealed record InspectionResultInput(string Result, string? Findings);
 public sealed record InspectionHead(long Id, long ProjectId, string InspectionNo, string InspectionType, long? StockDocumentId, string Status, long? WbsItemId);
 
@@ -220,7 +222,7 @@ public interface IConstructionRepository
 /// by another person holding the corresponding permission.
 /// </summary>
 public sealed class ConstructionService(IConstructionRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit,
-    INumberingService numbering, INotificationService notifications, IClock clock, IBusinessEvents events)
+    INumberingService numbering, INotificationService notifications, IClock clock, IBusinessEvents events, Quality.HoldPointGate holdPoints)
 {
     private static readonly string[] Open = [ProjectStatus.Planning, ProjectStatus.Active];
 
@@ -406,6 +408,8 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
         var id = await db.InTransactionAsync(async () =>
         {
             var (date, qty) = await ValidateProgressAsync(projectId, input, null);
+            // D6-05: hold points of the item not passed – BLOCK refuses (WARN: the screen shows them from /api/quality/itp/check-progress)
+            await holdPoints.EnsureProgressAsync(me.TenantId, me.CompanyId, projectId, input.WbsItemId, input.ProgressPercent, null);
             var newId = await repo.InsertProgressAsync(me.TenantId, me.CompanyId, projectId, input, date, qty, me.UserId);
             await audit.WriteAsync("CREATE", "ops.ProgressEntry", newId, null, input);
             return newId;
@@ -421,6 +425,8 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
         await db.InTransactionAsync(async () =>
         {
             var (date, qty) = await ValidateProgressAsync(row.ProjectId, input, row);
+            await holdPoints.EnsureProgressAsync(me.TenantId, me.CompanyId, row.ProjectId, input.WbsItemId, input.ProgressPercent,
+                await holdPoints.ProgressCreatedAtAsync(id));
             if (!await repo.UpdateProgressAsync(id, input, date, qty, me.UserId)) throw new ConflictException("Báo cáo vừa thay đổi trạng thái.", "CONCURRENCY_CONFLICT");
             await audit.WriteAsync("UPDATE", "ops.ProgressEntry", id, row, input);
         });
@@ -431,6 +437,7 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
     {
         var row = await ProgressAccessAsync(id, Permissions.Construction.DiaryManage, requireOpen: true);
         if (row.Status != ProgressStatus.Draft) throw new BusinessRuleException("INVALID_STATUS", "Báo cáo không ở trạng thái Nháp.");
+        await holdPoints.EnsureProgressAsync(me.TenantId, me.CompanyId, row.ProjectId, row.WbsItemId, row.ProgressPercent, await holdPoints.ProgressCreatedAtAsync(id));
         await db.InTransactionAsync(async () =>
         {
             if (!await repo.SetProgressStatusAsync(id, ProgressStatus.Draft, ProgressStatus.Submitted, me.UserId))
@@ -453,6 +460,7 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
         {
             var locked = (await repo.ProgressRowAsync(me.TenantId, me.CompanyId, id, forUpdate: true))!;
             if (locked.Status != ProgressStatus.Submitted) throw new ConflictException("Báo cáo vừa thay đổi trạng thái.", "CONCURRENCY_CONFLICT");
+            await holdPoints.EnsureProgressAsync(me.TenantId, me.CompanyId, row.ProjectId, row.WbsItemId, row.ProgressPercent, await holdPoints.ProgressCreatedAtAsync(id));
             await repo.WbsRowsAsync(row.ProjectId, forUpdate: true);
             var wbs = (await repo.WbsItemAsync(row.ProjectId, row.WbsItemId))!;
             var current = (await repo.LatestVerifiedAsync(row.ProjectId)).FirstOrDefault(x => x.WbsItemId == row.WbsItemId)?.ProgressPercent ?? 0;
@@ -780,10 +788,13 @@ public sealed class ConstructionService(IConstructionRepository repo, ICurrentUs
                 throw ValidationException.For("stockDocumentId", "Phiếu nhập kho đã ghi sổ của dự án không tồn tại.");
         }
         var clean = input with { Findings = AdminService.Optional(input.Findings, "findings", 20000) };
+        if (clean.ItpItemId is { } step)
+            await holdPoints.ValidateInspectionStepAsync(me.TenantId, me.CompanyId, projectId, clean.InspectionType, clean.WbsItemId, step);
         var id = await db.InTransactionAsync(async () =>
         {
             var no = await numbering.NextAsync("QA_INSPECTION", "KT");
             var newId = await repo.InsertInspectionAsync(me.TenantId, me.CompanyId, projectId, no, clean, date, inspector, me.UserId);
+            if (clean.ItpItemId is { } itp) await holdPoints.LinkInspectionAsync(newId, itp); // D6-05 (V127)
             await audit.WriteAsync("CREATE", "ops.QualityInspection", newId, null, clean);
             return newId;
         });
