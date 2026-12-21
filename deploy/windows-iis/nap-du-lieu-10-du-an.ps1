@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  CONBASE – nạp dữ liệu vận hành đầy đủ cho 10 dự án (20 – 2.000 tỷ) vào một site đã cài, qua API thật của site.
+  CONBASE – nạp dữ liệu vận hành đầy đủ cho tối đa 10 dự án (20 – 2.000 tỷ) vào một site đã cài, qua API thật của site.
 
 .DESCRIPTION
   Dữ liệu được tạo bằng đúng các thao tác người dùng: mỗi chứng từ do nhân viên có vai trò tương ứng lập, trình và duyệt theo quy trình duyệt
@@ -17,12 +17,13 @@
       SYSTEM đọc được. Đổi mật khẩu/khóa các tài khoản này nếu site dùng thật.
     - E-mail của người dùng/đối tác mô phỏng có đuôi .invalid (miền dành riêng): thư hệ thống gửi tới họ không tới hộp thư có thật.
 
-  Thời gian: khoảng 30 – 60 phút (10 dự án chạy song song, phụ thuộc máy chủ SQL).
+  Thời gian: khoảng 20 – 40 phút với 5 dự án, 30 – 60 phút với 10 dự án (các dự án chạy song song, phụ thuộc máy chủ SQL).
   Sao lưu CSDL ngay trước khi nạp. Nếu một dự án dừng giữa chừng: xem log, xử lý nguyên nhân rồi chạy lại riêng dự án đó bằng
   -Resume -Projects P0x (các bước của dự án không cam kết chạy lại được từng bước); muốn sạch hoàn toàn thì khôi phục bản sao lưu,
   xóa <WorkDir> và chạy lại từ đầu.
 
 .EXAMPLE
+  .\nap-du-lieu-10-du-an.ps1 -BaseUrl https://demo.conbase.vn -SoDuAn 5
   .\nap-du-lieu-10-du-an.ps1 -BaseUrl https://demo.conbase.vn
   .\nap-du-lieu-10-du-an.ps1 -BaseUrl https://demo.conbase.vn -Resume -Projects P07
 #>
@@ -33,6 +34,7 @@ param(
     [string] $AdminUser = 'admin',
     [string] $WorkDir = (Join-Path $env:ProgramData 'Conbase\nap-du-lieu'),
     [string] $Projects = 'all',
+    [ValidateRange(1, 10)] [int] $SoDuAn = 0,
     [switch] $Resume
 )
 $ErrorActionPreference = 'Stop'
@@ -45,6 +47,10 @@ $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Chạy PowerShell bằng "Run as Administrator".' }
 $BaseUrl = $BaseUrl.TrimEnd('/')
 if ($BaseUrl -notmatch '^https?://[^/]+$') { throw "BaseUrl phải có dạng https://demo.conbase.vn (nhận '$BaseUrl')." }
+if ($SoDuAn -gt 0) {
+    if ($Projects -ne 'all') { throw 'Chỉ dùng một trong hai: -SoDuAn hoặc -Projects.' }
+    $Projects = (1..$SoDuAn | ForEach-Object { 'P{0:D2}' -f $_ }) -join ','
+}
 if ($Projects -ne 'all' -and $Projects -notmatch '^P\d\d(,P\d\d)*$') { throw "Projects phải là all hoặc danh sách như P01,P02." }
 
 # gói: <gói>\deploy\nap-du-lieu-10-du-an.ps1 và <gói>\dataloader\{sim\, node-*.zip, node.sha256}
@@ -127,7 +133,7 @@ try {
     $rc = Invoke-Node 'seed.cjs' @() (Join-Path $out "seed-$stamp.log")
     if ($rc -ne 0) { throw "Bước 1 dừng (mã $rc). Xem $out\seed-$stamp.log; sửa nguyên nhân rồi chạy lại với -Resume (bước 1 chạy lại được)." }
 
-    Step "Bước 2/2: toàn bộ nghiệp vụ cho dự án $Projects (10 dự án chạy song song, 30 – 60 phút)"
+    Step "Bước 2/2: toàn bộ nghiệp vụ cho dự án $Projects (các dự án chạy song song)"
     $rc = Invoke-Node 'run.cjs' @('all', $Projects) (Join-Path $out "run-$stamp.log")
 } finally {
     [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)

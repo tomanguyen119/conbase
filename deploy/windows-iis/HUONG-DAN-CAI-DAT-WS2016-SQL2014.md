@@ -223,12 +223,13 @@ Tên công ty/đối tác, khối lượng, đơn giá là **dữ liệu mô ph�
 
 1. **Sao lưu CSDL** ngay trước khi nạp (SSMS, cửa sổ query):
    ```sql
-   BACKUP DATABASE Conbase TO DISK = N'D:\SqlBackup\Conbase_truoc_nap_du_lieu.bak' WITH CHECKSUM, COMPRESSION, INIT;
+   BACKUP DATABASE Conbase TO DISK = N'E:\SqlBackup\Conbase_truoc_nap_du_lieu.bak' WITH CHECKSUM, COMPRESSION, INIT;
    ```
-2. Chạy bộ nạp (khoảng 30 – 60 phút; script hỏi mật khẩu `admin` ở chế độ ẩn):
+2. Chạy bộ nạp (script hỏi mật khẩu `admin` ở chế độ ẩn). Bản demo dùng 5 dự án (khoảng 20 – 40 phút);
+   bỏ `-SoDuAn 5` để nạp đủ 10 dự án (30 – 60 phút):
    ```powershell
    cd C:\conbase-kit\pkg\deploy
-   .\nap-du-lieu-10-du-an.ps1 -BaseUrl https://demo.conbase.vn
+   .\nap-du-lieu-10-du-an.ps1 -BaseUrl https://demo.conbase.vn -SoDuAn 5
    ```
    Script dùng Node.js portable trong gói (kiểm tra SHA-256 trước khi giải nén vào `C:\ProgramData\Conbase\nap-du-lieu`); không cần cài Node.
 3. Kết quả mong đợi ở cuối: *"Mọi dự án chạy hết các pha (cột stoppedAt trống)"*. Log nằm trong `C:\ProgramData\Conbase\nap-du-lieu\out\`.
