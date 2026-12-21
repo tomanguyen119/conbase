@@ -78,6 +78,7 @@ public static class DependencyInjection
         services.AddScoped<BoqSheetService>();
         services.AddScoped<UnitPriceAnalysisService>();
         services.AddScoped<CalcTemplateService>();
+        services.AddScoped<PriceBuildUpService>();
         services.AddScoped<EstimateFileService>();
         services.AddScoped<LibraryService>();
         services.AddScoped<BoqMappingService>();

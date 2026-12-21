@@ -103,7 +103,7 @@ public interface ILibraryRepository
 /// A published / retired GOVERNMENT or LOCAL norm book and a published / archived price book are read-only (also refused by database triggers).
 /// </summary>
 public sealed class LibraryService(ILibraryRepository repo, ICurrentUser me, IAuthorizationService authz, IDbSession db, IAuditService audit, IClock clock,
-    ISpreadsheetReader sheets)
+    ISpreadsheetReader sheets, IPriceBuildUpRepository buildUps)
 {
     public static readonly string[] DocKinds = ["LAW", "DECREE", "CIRCULAR", "DECISION", "LOCAL_PUBLICATION", "OTHER"];
     public static readonly string[] ResourceTypes = ["MATERIAL", "LABOR", "EQUIPMENT", "FUEL", "SUPPLY", "OTHER"];
@@ -585,6 +585,14 @@ public sealed class LibraryService(ILibraryRepository repo, ICurrentUser me, IAu
             if (c.Consumption < 0 || decimal.Round(c.Consumption, 6) != c.Consumption || c.Consumption > 9_999_999_999_999m)
                 throw ValidationException.For($"components[{k}].consumption", "Hao phí ≥ 0, tối đa 6 chữ số thập phân.");
             if (comps.Take(k).Any(x => x.ResourceId == c.ResourceId)) throw ValidationException.For($"components[{k}].resourceId", "Tài nguyên bị lặp trong định mức.");
+            // D4-01: the wastage rate is the company's, for a material only (labour and machine shifts have no material loss)
+            if (c.WastagePct is { } w)
+            {
+                if (c.ComponentType != "MATERIAL")
+                    throw ValidationException.For($"components[{k}].wastagePct", "Tỷ lệ hao hụt chỉ khai báo cho hao phí vật liệu.");
+                if (w < 0 || w > 100 || decimal.Round(w, 4) != w)
+                    throw ValidationException.For($"components[{k}].wastagePct", "Tỷ lệ hao hụt từ 0 đến 100%, tối đa 4 chữ số thập phân.");
+            }
             if (c.Note is { Length: > 255 }) throw ValidationException.For($"components[{k}].note", "Tối đa 255 ký tự.");
         }
         var ids = comps.Select(c => c.ResourceId).Distinct().ToList();
@@ -924,6 +932,11 @@ public sealed class LibraryService(ILibraryRepository repo, ICurrentUser me, IAu
     {
         var s = await DraftPriceSetAsync(id);
         if (s.Prices == 0) throw new BusinessRuleException("PRICE_SET_EMPTY", "Bộ giá chưa có đơn giá nào.");
+        // D4-01: a machine / labour price computed from the company's figures must still match them and the fuel / labour prices it uses
+        var stale = await PriceBuildUpService.StaleAsync(buildUps, id);
+        if (stale.Count > 0)
+            throw new BusinessRuleException("PRICE_BUILDUP_STALE",
+                $"Giá ca máy / nhân công chưa khớp số liệu tính giá – bấm “Tính lại” trước khi phát hành: {string.Join("; ", stale.Take(10))}.");
         var rv = PartnerService.ParseRowVersion(input.RowVersion);
         var reason = await CheckPublishLegalAsync(s.LegalDocumentId, s.PeriodFrom ?? s.PublishedDate, s.SourceType == "GOV_PUBLISHED", input.LegalOverrideReason);
         await db.InTransactionAsync(async () =>

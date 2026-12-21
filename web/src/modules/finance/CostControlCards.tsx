@@ -177,11 +177,19 @@ export function BudgetEditor({ budget, open, onClose }: { budget: BudgetDetail; 
 
 // ---- from estimate / Excel ---------------------------------------------------------------------------------------------------
 
+const DIRECT_COST = 'DIRECT_COST';
+/** D4-01: the overhead line sent to the server – on a WBS item, allocated by direct cost, or (empty) on the project as a whole as before. */
+export function overheadLine(lineCode: string, costCodeId: number, target: string) {
+  return target === DIRECT_COST ? { lineCode: lineCode.trim(), costCodeId, allocation: DIRECT_COST as 'DIRECT_COST' }
+    : target ? { lineCode: lineCode.trim(), costCodeId, wbsItemId: Number(target) } : { lineCode: lineCode.trim(), costCodeId };
+}
+
 export function BudgetFromEstimateDialog({ budget, open, onClose }: { budget: BudgetDetail; open: boolean; onClose: () => void }) {
   const estimates = useQuery({ queryKey: ['budget-estimates', budget.projectId], queryFn: () => budgetApi.estimates(budget.projectId), enabled: open });
   const codes = useCostCodes(open);
+  const wbs = useWbs(budget.projectId, open);
   const a = useFinAction(onClose);
-  const blank = { estimate: '', code: '', material: '', labor: '', equipment: '', other: '', ohLine: '', ohCode: '' };
+  const blank = { estimate: '', code: '', material: '', labor: '', equipment: '', other: '', ohLine: '', ohCode: '', ohWbs: '' };
   const [f, setF] = useState(blank);
   useLayoutEffect(() => { if (open) { setF(blank); a.setErr(undefined); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const id = (v: string) => (v ? Number(v) : null);
@@ -191,7 +199,7 @@ export function BudgetFromEstimateDialog({ budget, open, onClose }: { budget: Bu
     void a.run(() => budgetApi.fromEstimate(budget.id, {
       estimateId: Number(f.estimate), defaultCostCodeId: id(f.code), rowVersion: budget.rowVersion,
       elementCostCodes: { material: id(f.material), labor: id(f.labor), equipment: id(f.equipment), other: id(f.other) },
-      indirectLines: f.ohLine.trim() ? [{ lineCode: f.ohLine.trim(), costCodeId: Number(f.ohCode) }] : [],
+      indirectLines: f.ohLine.trim() ? [overheadLine(f.ohLine, Number(f.ohCode), f.ohWbs)] : [],
     }), 'Đã lấy chi phí của dự toán vào ngân sách.');
   };
   // H-03: the cost code of each element of items priced by unit price analysis – only codes of that element (any code for "other")
@@ -223,11 +231,16 @@ export function BudgetFromEstimateDialog({ budget, open, onClose }: { budget: Bu
           </div>
         </fieldset>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Dòng chi phí chung của dự toán (tùy chọn)" hint="Mã dòng trong bảng tổng hợp kinh phí, ví dụ C. Đưa vào ngân sách thành một dòng không gắn WBS.">
+          <Field label="Dòng chi phí chung của dự toán (tùy chọn)" hint="Mã dòng trong bảng tổng hợp kinh phí, ví dụ C.">
             <Input value={f.ohLine} maxLength={20} onChange={e => setF({ ...f, ohLine: e.target.value })} /></Field>
           <Field label="Mã chi phí cho chi phí chung">
             <Select aria-label="Mã chi phí cho chi phí chung" value={f.ohCode} onChange={e => setF({ ...f, ohCode: e.target.value })}><option value="">— Không dùng —</option>
               {(codes.data ?? []).filter(c => c.isActive).map(c => <option key={c.id} value={c.id}>{c.costCode} – {c.costName}</option>)}</Select></Field>
+          <Field label="Chi phí chung vào hạng mục WBS" className="sm:col-span-2" hint="Mặc định đưa vào toàn dự án như trước; có thể chọn một hạng mục WBS hoặc phân bổ theo tỷ lệ chi phí trực tiếp của từng hạng mục.">
+            <Select aria-label="Chi phí chung vào hạng mục WBS" value={f.ohWbs} onChange={e => setF({ ...f, ohWbs: e.target.value })}>
+              <option value="">— Toàn dự án (không gắn WBS) —</option>
+              <option value={DIRECT_COST}>Phân bổ theo chi phí trực tiếp của các hạng mục WBS</option>
+              {(wbs.data?.items ?? []).filter(w => w.status === 'ACTIVE').map(w => <option key={w.id} value={w.id}>{w.wbsCode} – {w.wbsName}</option>)}</Select></Field>
         </div>
       </div>
     </Modal>

@@ -119,6 +119,21 @@ describe('norm books', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
     await waitFor(() => expect(upd).toHaveBeenCalledWith(9, expect.objectContaining({ normCode: 'AF.11111', components: [{ resourceId: 3, componentType: 'MATERIAL', consumption: 235.5, note: null }] })));
   });
+
+  it('D4-01: the enterprise declares a wastage rate for a material component (empty by default, 0–100 %)', async () => {
+    vi.spyOn(estLibraryApi, 'norm').mockResolvedValue(norm({ editable: true, setStatus: 'DRAFT', sourceType: 'ENTERPRISE' }));
+    const upd = vi.spyOn(estLibraryApi, 'updateNorm').mockResolvedValue(norm());
+    const qc = new QueryClient();
+    render(<QueryClientProvider client={qc}><NormDialog open setId={5} normId={9} editable onClose={() => undefined} onSaved={() => undefined} /></QueryClientProvider>);
+    const w = await screen.findByLabelText('Hao hụt dòng 1');
+    expect((w as HTMLInputElement).value).toBe('');
+    fireEvent.change(w, { target: { value: '150' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+    expect(await screen.findByText(/tỷ lệ hao hụt từ 0 đến 100%/)).toBeTruthy();
+    fireEvent.change(w, { target: { value: '2,5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(upd).toHaveBeenCalledWith(9, expect.objectContaining({ components: [expect.objectContaining({ resourceId: 3, wastagePct: 2.5 })] })));
+  });
 });
 
 describe('publish and import', () => {

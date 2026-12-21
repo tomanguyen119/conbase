@@ -21,7 +21,9 @@ public sealed class AnalysisRepository(IDbSession db) : RepositoryBase(db), IAna
     public async Task<IReadOnlyList<AnalysisComponentDto>> ComponentsAsync(long itemId) =>
         (await QueryAsync<AnalysisComponentDto>("""
             SELECT Id, ResourceId, ComponentType, ResourceCode, ResourceName, UomText, NormConsumption, Consumption, UnitPrice,
-                   CAST(ROUND(Consumption * UnitPrice, 4) AS decimal(19,4)) AS Amount, PriceMode, PriceSetId, PriceSetCode, ManualReason, AdjustReason, SortOrder
+                   CAST(ROUND(CASE WHEN WastagePct IS NULL THEN Consumption * UnitPrice
+                                   ELSE Consumption * (1 + WastagePct / 100) * UnitPrice END, 4) AS decimal(19,4)) AS Amount,
+                   PriceMode, PriceSetId, PriceSetCode, ManualReason, AdjustReason, SortOrder, WastagePct
             FROM est.BoqItemResource WHERE BoqItemId = @itemId
             ORDER BY CASE ComponentType WHEN N'MATERIAL' THEN 1 WHEN N'LABOR' THEN 2 ELSE 3 END, SortOrder, Id
             """, new { itemId })).ToList();
@@ -73,7 +75,7 @@ public sealed class AnalysisRepository(IDbSession db) : RepositoryBase(db), IAna
             """, new { boqId }) is { } d ? DateOnly.FromDateTime(d) : null;
 
     private const string ComponentPayloadColumns =
-        "ResourceId bigint '$.ResourceId', ComponentType nvarchar(20) '$.ComponentType', ResourceCode nvarchar(50) '$.ResourceCode', ResourceName nvarchar(500) '$.ResourceName', UomText nvarchar(50) '$.UomText', NormConsumption decimal(19,6) '$.NormConsumption', Consumption decimal(19,6) '$.Consumption', UnitPrice decimal(19,4) '$.UnitPrice', PriceMode nvarchar(10) '$.PriceMode', PriceSetId bigint '$.PriceSetId', PriceSetCode nvarchar(50) '$.PriceSetCode', ManualReason nvarchar(500) '$.ManualReason', AdjustReason nvarchar(500) '$.AdjustReason', SortOrder int '$.SortOrder'";
+        "ResourceId bigint '$.ResourceId', ComponentType nvarchar(20) '$.ComponentType', ResourceCode nvarchar(50) '$.ResourceCode', ResourceName nvarchar(500) '$.ResourceName', UomText nvarchar(50) '$.UomText', NormConsumption decimal(19,6) '$.NormConsumption', Consumption decimal(19,6) '$.Consumption', UnitPrice decimal(19,4) '$.UnitPrice', PriceMode nvarchar(10) '$.PriceMode', PriceSetId bigint '$.PriceSetId', PriceSetCode nvarchar(50) '$.PriceSetCode', ManualReason nvarchar(500) '$.ManualReason', AdjustReason nvarchar(500) '$.AdjustReason', SortOrder int '$.SortOrder', WastagePct decimal(9,4) '$.WastagePct'";
 
     public async Task ReplaceComponentsAsync(long tenantId, long itemId, IReadOnlyList<AnalysisComponentWrite> components, long userId)
     {
@@ -81,9 +83,9 @@ public sealed class AnalysisRepository(IDbSession db) : RepositoryBase(db), IAna
         if (components.Count == 0) return;
         await ExecAsync($"""
             INSERT est.BoqItemResource (TenantId, BoqItemId, ResourceId, ComponentType, ResourceCode, ResourceName, UomText, NormConsumption, Consumption, UnitPrice,
-                PriceMode, PriceSetId, PriceSetCode, ManualReason, AdjustReason, SortOrder, CreatedBy)
+                PriceMode, PriceSetId, PriceSetCode, ManualReason, AdjustReason, SortOrder, WastagePct, CreatedBy)
             SELECT @tenantId, @itemId, j.ResourceId, j.ComponentType, j.ResourceCode, j.ResourceName, j.UomText, j.NormConsumption, j.Consumption, j.UnitPrice,
-                j.PriceMode, j.PriceSetId, j.PriceSetCode, j.ManualReason, j.AdjustReason, j.SortOrder, @userId
+                j.PriceMode, j.PriceSetId, j.PriceSetCode, j.ManualReason, j.AdjustReason, j.SortOrder, j.WastagePct, @userId
             FROM {SqlCompat.OpenJson("@payload", ComponentPayloadColumns)} j
             """, new { tenantId, itemId, userId, payload = SqlCompat.ToJson(components) });
     }
@@ -105,7 +107,7 @@ public sealed class AnalysisRepository(IDbSession db) : RepositoryBase(db), IAna
 
     public async Task<IReadOnlyList<AnalysedComponentRow>> AnalysedComponentsAsync(long boqId) =>
         (await QueryAsync<AnalysedComponentRow>("""
-            SELECT r.Id, r.BoqItemId, r.ResourceId, r.ComponentType, r.Consumption, r.UnitPrice, r.PriceMode, r.PriceSetId
+            SELECT r.Id, r.BoqItemId, r.ResourceId, r.ComponentType, r.Consumption, r.UnitPrice, r.PriceMode, r.PriceSetId, r.WastagePct
             FROM est.BoqItemResource r JOIN est.BoqItem i ON i.Id = r.BoqItemId
             WHERE i.BoqId = @boqId AND i.PriceSource = N'ANALYSIS' ORDER BY r.BoqItemId, r.SortOrder, r.Id
             """, new { boqId })).ToList();

@@ -22,7 +22,10 @@ public sealed class EstimateReviewRepository(IDbSession db) : RepositoryBase(db)
              FROM est.BoqItemResource r JOIN est.BoqItem i WITH (FORCESEEK) ON i.Id = r.BoqItemId WHERE i.BoqId = @boqId ORDER BY r.Id FOR JSON PATH, INCLUDE_NULL_VALUES),
             N'|',
             (SELECT t.BoqItemId, t.Formula, t.D1, t.D2, t.D3, t.[Count], t.Result, t.IsDeduction
-             FROM est.TakeoffLine t JOIN est.BoqItem i WITH (FORCESEEK) ON i.Id = t.BoqItemId WHERE i.BoqId = @boqId ORDER BY t.Id FOR JSON PATH, INCLUDE_NULL_VALUES)))
+             FROM est.TakeoffLine t JOIN est.BoqItem i WITH (FORCESEEK) ON i.Id = t.BoqItemId WHERE i.BoqId = @boqId ORDER BY t.Id FOR JSON PATH, INCLUDE_NULL_VALUES),
+            (SELECT N'|' + (SELECT r.Id, r.WastagePct
+             FROM est.BoqItemResource r JOIN est.BoqItem i WITH (FORCESEEK) ON i.Id = r.BoqItemId WHERE i.BoqId = @boqId AND r.WastagePct IS NOT NULL ORDER BY r.Id
+             FOR JSON PATH))))
         """;
 
     public Task<ReviewHead?> HeadAsync(long tenantId, long boqId) =>
@@ -89,8 +92,17 @@ public sealed class EstimateReviewRepository(IDbSession db) : RepositoryBase(db)
             WHERE Id = @boqId AND Status = N'PENDING_APPROVAL'
             """, new { boqId, userId }));
 
+    /// <summary>D4-01: the material wastage of the analysis is part of the fingerprint only when there is some – a BOQ approved before keeps its hash.</summary>
+    private const string LegacyWastageQuery = """
+        SELECT r.Id, r.WastagePct
+        FROM est.BoqItemResource r JOIN est.BoqItem i WITH (FORCESEEK) ON i.Id = r.BoqItemId WHERE i.BoqId = @boqId AND r.WastagePct IS NOT NULL ORDER BY r.Id
+        """;
+
     public async Task<byte[]> FingerprintAsync(long boqId) =>
-        SqlCompat.Legacy ? await RowsSha256Async(new { boqId }, LegacyFingerprintQueries)
+        SqlCompat.Legacy ? await RowsSha256Async(new { boqId }, await ScalarAsync<int>("""
+                SELECT CASE WHEN EXISTS (SELECT 1 FROM est.BoqItemResource r JOIN est.BoqItem i ON i.Id = r.BoqItemId
+                                         WHERE i.BoqId = @boqId AND r.WastagePct IS NOT NULL) THEN 1 ELSE 0 END
+                """, new { boqId }) == 1 ? [.. LegacyFingerprintQueries, LegacyWastageQuery] : LegacyFingerprintQueries)
                          : (await ScalarAsync<byte[]>($"SELECT {Fingerprint}", new { boqId }))!;
 
     private static void Ensure(int rows)

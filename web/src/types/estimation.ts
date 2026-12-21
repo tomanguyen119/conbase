@@ -114,6 +114,8 @@ export interface AnalysisComponentDto {
   id: number; resourceId: number; componentType: string; resourceCode: string; resourceName: string; uomText: string; normConsumption: number | null;
   consumption: number; unitPrice: number; amount: number; priceMode: 'PRICESET' | 'MANUAL' | string; priceSetId: number | null; priceSetCode: string | null;
   manualReason: string | null; adjustReason: string | null; sortOrder: number;
+  /** D4-01: material wastage rate (%) applied on top of the consumption; null = none. */
+  wastagePct?: number | null;
 }
 export interface AnalysisDto {
   boqId: number; boqItemId: number; itemNo: string; itemType: string; description: string; uomCode: string | null; quantity: number; priceSource: string;
@@ -124,6 +126,8 @@ export interface AnalysisDto {
 export interface AnalysisComponentInput {
   resourceId: number; componentType: string; consumption: number; priceMode: string; unitPrice: number | null; normConsumption: number | null;
   manualReason: string | null; adjustReason: string | null;
+  /** D4-01 (materials): null = the norm's rate, 0 = none; another rate than the norm's needs an adjust reason. */
+  wastagePct?: number | null;
 }
 export interface AnalysisSaveInput {
   baseRevision: number; normId: number | null; coefMaterial: number; coefLabor: number; coefEquipment: number; components: AnalysisComponentInput[];
@@ -132,6 +136,7 @@ export interface AnalysisSaveResult { analysis: AnalysisDto; row: BoqSheetRow; c
 export interface AnalysisDraftComponent {
   resourceId: number; componentType: string; resourceCode: string; resourceName: string; uomText: string; normConsumption: number | null; consumption: number;
   priceMode: string; unitPrice: number | null; priceSetId: number | null; priceSetCode: string | null; priceMissing: boolean;
+  wastagePct?: number | null;
 }
 export interface UnitCostDto { material: number; labor: number; equipment: number; unitPrice: number }
 export interface AnalysisDraft {
@@ -163,17 +168,24 @@ export interface CalcTemplateDto {
   id: number; templateCode: string; templateName: string; versionNo: number; previousVersionId: number | null; fileType: string | null; legalDocumentId: number | null;
   legalDocNo: string | null; defaultRoundDecimals: number | null; description: string | null; status: string; isCompat: boolean; usedBy: number; editable: boolean;
   hasNewerVersion: boolean; rowVersion: string; createdAt: string; lines: CalcTemplateLineDto[];
+  /** D4-01: inputs the enterprise declares beyond T, VL, NC, M, K (thiết bị, QLDA, tư vấn, khác, chỉ số giá…). */
+  variables?: CalcVariableDto[] | null;
 }
+/** AMOUNT số tiền · INDEX chỉ số giá (luôn bắt buộc) · PERCENT tỷ lệ % · NUMBER số. */
+export type CalcVariableKind = 'AMOUNT' | 'INDEX' | 'PERCENT' | 'NUMBER';
+export interface CalcVariableDto { id: number; sortOrder: number; variableCode: string; variableName: string; valueKind: CalcVariableKind; isRequired: boolean; note: string | null }
+export interface CalcVariableInput { variableCode: string; variableName: string; valueKind: string; isRequired: boolean; note: string | null }
 export interface CalcTemplateLineInput {
   lineCode: string; lineName: string; formula: string; ratePct: number | null; roundDecimals: number | null; isVisible: boolean; note: string | null;
 }
 export interface CalcTemplateInput {
   templateCode: string; templateName: string; fileType: string | null; legalDocumentId: number | null; defaultRoundDecimals: number | null; description: string | null;
-  lines: CalcTemplateLineInput[] | null; fromSkeleton: boolean; rowVersion: string | null;
+  lines: CalcTemplateLineInput[] | null; fromSkeleton: boolean; rowVersion: string | null; variables?: CalcVariableInput[] | null;
 }
 export interface CalcLineResult { sortOrder: number; lineCode: string; lineName: string; formula: string; ratePct: number | null; amount: number; isVisible: boolean }
 export interface CalcTemplateTestInput {
   t: number; vl: number; nc: number; m: number; rates: Record<string, number> | null; lines: CalcTemplateLineInput[] | null; defaultRoundDecimals: number | null;
+  values?: Record<string, number> | null; variables?: CalcVariableInput[] | null;
 }
 export interface CalcTestResult { ok: boolean; error: string | null; errorLine: string | null; lines: CalcLineResult[]; total: number | null; problems: string[] }
 export interface CalcLineView {
@@ -181,6 +193,8 @@ export interface CalcLineView {
 }
 export interface EstimateCalcInput {
   boqId: number; estimateType: string; overheadPct: number; profitPct: number; vatPct: number; calcTemplateId: number | null; rates: Record<string, number> | null;
+  /** D4-01: values of the template's declared inputs (variable code → value). */
+  values?: Record<string, number> | null;
 }
 export interface EstimateCalcPreview {
   boqId: number; calcTemplateId: number | null; templateName: string; isCompat: boolean; inputs: Record<string, number>; lines: CalcLineView[]; total: number;
@@ -213,6 +227,8 @@ export type ResourceType = 'MATERIAL' | 'LABOR' | 'EQUIPMENT' | 'FUEL' | 'SUPPLY
 export interface ResourceSummaryRow {
   resourceType: ResourceType; resourceCode: string; resourceName: string; uomText: string; quantity: number; unitPrice: number | null; amount: number;
   mixedPrices: boolean; lines: number; materialCode: string | null; baseQuantity: number | null; baseUomCode: string | null; convertNote: string | null; derived: boolean;
+  /** D4-01: of the quantity, the part from the material wastage rate (null = none). */
+  wastageQuantity?: number | null;
 }
 export interface ResourceSummaryGroup { sectionItemId: number | null; sectionNo: string | null; sectionName: string | null; rows: ResourceSummaryRow[]; amount: number }
 export interface ResourceReconciliation { componentType: string; resourceAmount: number; analysisAmount: number; difference: number }

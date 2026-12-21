@@ -35,13 +35,15 @@ export interface NormListItem { id: number; normCode: string; workName: string; 
 export interface NormComponentDto {
   id: number; resourceId: number; resourceCode: string; resourceName: string; resourceType: string; uomText: string; componentType: string; consumption: number;
   sortOrder: number; note: string | null; sourceConsumption: number | null;
+  /** D4-01: material wastage rate (%) declared by the enterprise; null = none. */
+  wastagePct?: number | null;
 }
 export interface NormDto {
   id: number; normSetId: number; setCode: string; sourceType: string; setStatus: string; normCode: string; workName: string; uomText: string; uomId: number | null;
   chapter: string | null; workContent: string | null; techNote: string | null; sourceNormId: number | null; sourceSetCode: string | null; editable: boolean;
   components: NormComponentDto[];
 }
-export interface NormComponentInput { resourceId: number; componentType: string; consumption: number; note: string | null }
+export interface NormComponentInput { resourceId: number; componentType: string; consumption: number; note: string | null; wastagePct?: number | null }
 export interface NormInput {
   normCode: string; workName: string; uomText: string; chapter: string | null; workContent: string | null; techNote: string | null; components: NormComponentInput[];
 }
@@ -82,3 +84,22 @@ export interface ImportPreview {
   newResources: ImportResource[]; errors: ImportIssue[]; notes: string[];
 }
 export interface ImportResult { norms: number; components: number; prices: number; createdResources: number; newNorms: number; replacedNorms: number }
+
+// ------------------------------------------------------------------ D4-01 (V115): machine shift / labour price build-ups of a company price book
+export type BuildUpKind = 'MACHINE' | 'LABOR';
+export interface BuildUpCrewDto { buildUpId: number; laborResourceId: number; resourceCode: string; resourceName: string; quantity: number; unitPrice: number | null }
+export interface PriceBuildUpDto {
+  id: number; priceSetId: number; resourceId: number; resourceCode: string; resourceName: string; resourceType: string; uomText: string; kind: BuildUpKind;
+  originalPrice: number | null; salvageValue: number | null; depreciationPct: number | null; repairPct: number | null; otherPct: number | null;
+  shiftsPerYear: number | null; fuelAuxCoef: number | null; fuelResourceId: number | null; fuelCode: string | null; fuelPerShift: number | null;
+  baseWage: number | null; gradeCoef: number | null; allowancePct: number | null; allowanceAmount: number | null; workingDays: number | null;
+  depreciationCost: number | null; repairCost: number | null; fuelCost: number | null; operatorCost: number | null; otherCost: number | null;
+  unitPrice: number; currentPrice: number | null; legalDocumentId: number | null; note: string | null; computedAt: string;
+  stale: boolean; staleReason: string | null; crew: BuildUpCrewDto[];
+}
+export interface PriceBuildUpInput {
+  kind: BuildUpKind; originalPrice: number | null; salvageValue: number | null; depreciationPct: number | null; repairPct: number | null; otherPct: number | null;
+  shiftsPerYear: number | null; fuelAuxCoef: number | null; crew: { laborResourceId: number; quantity: number }[] | null;
+  baseWage: number | null; gradeCoef: number | null; allowancePct: number | null; allowanceAmount: number | null; workingDays: number | null;
+  legalDocumentId: number | null; note: string | null;
+}

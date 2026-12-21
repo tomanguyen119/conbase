@@ -13,7 +13,8 @@ namespace Conbase.Tests.Integration;
 [Collection("api")]
 public class BudgetSourceEstimateTests(ConbaseFactory f)
 {
-    private static object Body(long boqId) => new { boqId, estimateType = "BUDGET", overheadPct = 5m, profitPct = 5m, vatPct = 8m };
+    // W2-07: an estimate needs a cost summary template declared by the company (the kit declares one with these rates)
+    private static Task<object> Body(ApiClient api, long boqId) => EstimateCalcKit.BodyAsync(api, boqId, "BUDGET", 5m, 5m, 8m);
 
     [Fact]
     public async Task Budget_from_an_estimate_later_superseded_reports_the_newer_version()
@@ -24,7 +25,7 @@ public class BudgetSourceEstimateTests(ConbaseFactory f)
         var boq = await Procurement.ApprovedBoqAsync(admin, director, project.Id);
         var other = await admin.OkAsync(admin.PostAsync<CostCodeDto>("/api/boqs/cost-codes", new { costCode = TestData.Unique("NS"), costName = "Chi phí khác", costElement = "OTHER" }));
 
-        var e1 = await admin.OkAsync(admin.PostAsync<EstimateDto>("/api/estimates", Body(boq.Id)));
+        var e1 = await admin.OkAsync(admin.PostAsync<EstimateDto>("/api/estimates", await Body(admin, boq.Id)));
         await EstimateReview.ApproveEstimateAsync(admin, director, e1.Id);
         var budget = await admin.OkAsync(admin.PostAsync<BudgetDetail>($"/api/projects/{project.Id}/budgets", null));
         budget = await admin.OkAsync(admin.PostAsync<BudgetDetail>($"/api/budgets/{budget.Id}/from-estimate",
@@ -32,7 +33,7 @@ public class BudgetSourceEstimateTests(ConbaseFactory f)
         Assert.Equal(e1.Id, budget.EstimateId);
         Assert.Equal((1, "APPROVED", false, (int?)null), (budget.EstimateVersionNo, budget.EstimateStatus, budget.EstimateSuperseded, budget.EstimateNewestVersionNo));
 
-        var e2 = await admin.OkAsync(admin.PostAsync<EstimateDto>("/api/estimates", Body(boq.Id)));
+        var e2 = await admin.OkAsync(admin.PostAsync<EstimateDto>("/api/estimates", await Body(admin, boq.Id)));
         // a newer draft is not a newer approved version yet
         Assert.False((await admin.OkAsync(admin.GetAsync<BudgetDetail>($"/api/budgets/{budget.Id}"))).EstimateSuperseded);
         await EstimateReview.ApproveEstimateAsync(admin, director, e2.Id);

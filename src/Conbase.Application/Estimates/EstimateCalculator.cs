@@ -14,6 +14,13 @@ public sealed record UnitCost(decimal Material, decimal Labor, decimal Equipment
 /// <summary>A line of a cost summary template (khoản chi phí): formula over the inputs and earlier lines, optional rate and rounding.</summary>
 public sealed record CalcLineDef(string LineCode, string LineName, string Formula, decimal? RatePct, int? RoundDecimals, bool IsVisible = true);
 
+/// <summary>
+/// An input variable declared by the company on a template (D4-01), beyond T, VL, NC, M, K: an amount (chi phí thiết bị, quản lý dự án, tư vấn, khác…),
+/// a price index (chỉ số giá, for the price-escalation contingency), a percentage or a plain number. Its value is entered when the estimate is
+/// calculated; the system holds none. An optional input left empty is 0; a price index is always required (an empty index has no neutral value).
+/// </summary>
+public sealed record CalcVariableDef(string Code, string Name, string Kind, bool IsRequired);
+
 /// <summary>A calculated cost summary line. <c>RatePct</c> is the rate actually used (template rate or the rate given for this calculation).</summary>
 public sealed record CalcLineResult(int SortOrder, string LineCode, string LineName, string Formula, decimal? RatePct, decimal Amount, bool IsVisible);
 
@@ -38,6 +45,10 @@ public static partial class EstimateCalculator
 {
     public const int MaxLines = 60;
     public static readonly string[] InputVariables = ["T", "VL", "NC", "M", "K"];
+    /// <summary>Kinds of a declared input: AMOUNT (money, ≥ 0, 4 decimals), INDEX (price index, &gt; 0, 6 decimals), PERCENT (0–1000, 4 decimals),
+    /// NUMBER (coefficient, ≥ 0, 6 decimals).</summary>
+    public static readonly string[] VariableKinds = ["AMOUNT", "INDEX", "PERCENT", "NUMBER"];
+    public const int MaxVariables = 30;
     private static readonly string[] Reserved = ["RATE", "PI", "ROUND", "MIN", "MAX", "ABS", "SQRT", "IF", "D1", "D2", "D3", "N"];
     private const decimal MaxAmount = 999_999_999_999_999m;
 
@@ -68,6 +79,13 @@ public static partial class EstimateCalculator
         return cost;
     }
 
+    /// <summary>
+    /// D4-01: the consumption including the material wastage declared by the company (consumption × (1 + wastage % / 100)). No wastage (null or 0) gives
+    /// back the consumption unchanged – analyses without wastage compute exactly as before.
+    /// </summary>
+    public static decimal Gross(decimal consumption, decimal? wastagePct) =>
+        wastagePct is { } w && w != 0 ? consumption * (1 + w / 100m) : consumption;
+
     /// <summary>Amount of an element on a line: round4(quantity × unit cost of the element).</summary>
     public static decimal LineElement(decimal quantity, decimal? unitCost) => unitCost is { } u ? R4(quantity * u) : 0m;
 
@@ -84,13 +102,32 @@ public static partial class EstimateCalculator
     /// Checks a template: 1–60 lines, codes valid and unique, not an input name or a reserved word, formulas readable and referring only to inputs,
     /// earlier lines and RATE. Returns the problems found (empty = valid); the first one is thrown by <see cref="Summarize"/>.
     /// </summary>
-    public static IReadOnlyList<CalcException> Validate(IReadOnlyList<CalcLineDef> lines, int? defaultRound = null)
+    public static IReadOnlyList<CalcException> Validate(IReadOnlyList<CalcLineDef> lines, int? defaultRound = null,
+        IReadOnlyList<CalcVariableDef>? variables = null)
     {
         var errors = new List<CalcException>();
         if (lines.Count == 0) errors.Add(new CalcException("TEMPLATE_EMPTY", null, "Mẫu chưa có khoản chi phí nào."));
         if (lines.Count > MaxLines) errors.Add(new CalcException("TEMPLATE_TOO_LONG", null, $"Tối đa {MaxLines} khoản chi phí."));
         if (defaultRound is < 0 or > 6) errors.Add(new CalcException("ROUND_INVALID", null, "Số chữ số làm tròn từ 0 đến 6."));
         var known = new HashSet<string>(InputVariables, StringComparer.OrdinalIgnoreCase);
+        var vars = variables ?? [];
+        if (vars.Count > MaxVariables) errors.Add(new CalcException("VARIABLES_TOO_MANY", null, $"Tối đa {MaxVariables} biến đầu vào."));
+        foreach (var v in vars)
+        {
+            var code = v.Code ?? "";
+            if (!LineCodePattern().IsMatch(code) || code.StartsWith('X'))
+                errors.Add(new CalcException("VARIABLE_CODE_INVALID", code,
+                    $"Mã biến “{code}”: chữ in hoa, số hoặc “_”, bắt đầu bằng chữ cái (không bắt đầu bằng X), tối đa 20 ký tự."));
+            else if (InputVariables.Contains(code, StringComparer.OrdinalIgnoreCase) || Reserved.Contains(code, StringComparer.OrdinalIgnoreCase))
+                errors.Add(new CalcException("VARIABLE_CODE_RESERVED", code, $"Mã biến “{code}” trùng tên biến đầu vào chuẩn (T, VL, NC, M, K) hoặc từ dành riêng."));
+            else if (known.Contains(code)) errors.Add(new CalcException("VARIABLE_CODE_DUPLICATE", code, $"Mã biến “{code}” bị trùng."));
+            if (string.IsNullOrWhiteSpace(v.Name)) errors.Add(new CalcException("VARIABLE_NAME_REQUIRED", code, $"Biến “{code}”: thiếu tên."));
+            if (!VariableKinds.Contains(v.Kind ?? ""))
+                errors.Add(new CalcException("VARIABLE_KIND_INVALID", code, $"Biến “{code}”: loại giá trị là số tiền, chỉ số giá, tỷ lệ % hoặc hệ số."));
+            else if (v.Kind == "INDEX" && !v.IsRequired)
+                errors.Add(new CalcException("VARIABLE_INDEX_REQUIRED", code, $"Biến “{code}”: chỉ số giá phải là đầu vào bắt buộc (không có giá trị mặc định)."));
+            known.Add(code);
+        }
         foreach (var l in lines)
         {
             var code = l.LineCode ?? "";
@@ -109,7 +146,7 @@ public static partial class EstimateCalculator
                 foreach (var v in FormulaEvaluator.Variables(l.Formula ?? ""))
                     if (v != "RATE" && !known.Contains(v))
                         errors.Add(new CalcException("FORMULA_UNKNOWN_NAME", code,
-                            $"Khoản “{code}”: “{v}” chưa được tính trước khoản này (dùng T, VL, NC, M, K, RATE hoặc mã các khoản phía trên)."));
+                            $"Khoản “{code}”: “{v}” chưa được tính trước khoản này (dùng T, VL, NC, M, K, RATE, biến đầu vào của mẫu hoặc mã các khoản phía trên)."));
                 if (string.IsNullOrWhiteSpace(l.Formula)) errors.Add(new CalcException("FORMULA_REQUIRED", code, $"Khoản “{code}”: thiếu công thức."));
                 else if (l.Formula.Length > FormulaEvaluator.MaxLength)
                     errors.Add(new CalcException("FORMULA_INVALID", code, $"Khoản “{code}”: công thức tối đa {FormulaEvaluator.MaxLength} ký tự."));
@@ -127,9 +164,10 @@ public static partial class EstimateCalculator
     /// A formula that uses RATE on a line without a rate is an error (RATE_MISSING) – the engine never assumes a rate.
     /// </summary>
     public static IReadOnlyList<CalcLineResult> Summarize(IReadOnlyList<CalcLineDef> lines, IReadOnlyDictionary<string, decimal> inputs,
-        IReadOnlyDictionary<string, decimal>? rates = null, int? defaultRound = null, MidpointRounding rounding = MidpointRounding.AwayFromZero)
+        IReadOnlyDictionary<string, decimal>? rates = null, int? defaultRound = null, MidpointRounding rounding = MidpointRounding.AwayFromZero,
+        IReadOnlyList<CalcVariableDef>? variables = null)
     {
-        var problems = Validate(lines, defaultRound);
+        var problems = Validate(lines, defaultRound, variables);
         if (problems.Count > 0) throw problems[0];
         var rateOf = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
         if (rates is not null)
@@ -143,6 +181,9 @@ public static partial class EstimateCalculator
         var vars = new Dictionary<string, decimal?>(StringComparer.OrdinalIgnoreCase);
         foreach (var name in InputVariables)
             vars[name] = inputs.TryGetValue(name, out var v) ? v : throw new CalcException("INPUT_MISSING", null, $"Thiếu giá trị đầu vào {name}.");
+        foreach (var d in variables ?? [])
+            vars[d.Code] = inputs.TryGetValue(d.Code, out var v) ? v
+                : d.IsRequired ? throw new CalcException("INPUT_MISSING", d.Code, $"Nhập “{d.Name}” ({d.Code}) – đầu vào bắt buộc của mẫu.") : 0m;
         var result = new List<CalcLineResult>(lines.Count);
         for (var i = 0; i < lines.Count; i++)
         {
@@ -162,6 +203,39 @@ public static partial class EstimateCalculator
             result.Add(new CalcLineResult((i + 1) * 10, l.LineCode, l.LineName, l.Formula, usesRate ? rate : l.RatePct, amount, l.IsVisible));
         }
         vars.Remove("RATE");
+        return result;
+    }
+
+    /// <summary>
+    /// Checks the values entered for the declared inputs (D4-01) and returns them by code. Problems are thrown as <see cref="CalcException"/> with the
+    /// input's code: unknown code, a required input missing, a value outside its kind's range or with too many decimals. Nothing is assumed.
+    /// </summary>
+    public static IReadOnlyDictionary<string, decimal> VariableValues(IReadOnlyList<CalcVariableDef> variables, IReadOnlyDictionary<string, decimal>? values)
+    {
+        var given = values ?? new Dictionary<string, decimal>();
+        var byCode = variables.ToDictionary(v => v.Code, StringComparer.OrdinalIgnoreCase);
+        foreach (var k in given.Keys)
+            if (!byCode.ContainsKey(k)) throw new CalcException("VARIABLE_UNKNOWN", k, $"Mẫu không có biến đầu vào “{k}”.");
+        var result = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+        foreach (var d in variables)
+        {
+            var hit = given.FirstOrDefault(p => string.Equals(p.Key, d.Code, StringComparison.OrdinalIgnoreCase));
+            if (hit.Key is null)
+            {
+                if (d.IsRequired) throw new CalcException("INPUT_MISSING", d.Code, $"Nhập “{d.Name}” ({d.Code}) – đầu vào bắt buộc của mẫu.");
+                continue;
+            }
+            var v = hit.Value;
+            var (ok, message) = d.Kind switch
+            {
+                "AMOUNT" => (v >= 0 && v <= MaxAmount && v == Math.Round(v, 4), "số tiền ≥ 0, tối đa 4 chữ số thập phân"),
+                "INDEX" => (v > 0 && v <= 1000 && v == Math.Round(v, 6), "chỉ số giá > 0, tối đa 6 chữ số thập phân"),
+                "PERCENT" => (v >= 0 && v <= 1000 && v == Math.Round(v, 4), "tỷ lệ từ 0 đến 1000%, tối đa 4 chữ số thập phân"),
+                _ => (v >= 0 && v <= 1_000_000 && v == Math.Round(v, 6), "hệ số ≥ 0, tối đa 6 chữ số thập phân"),
+            };
+            if (!ok) throw new CalcException("VARIABLE_VALUE_INVALID", d.Code, $"“{d.Name}” ({d.Code}): {message}.");
+            result[d.Code] = v;
+        }
         return result;
     }
 

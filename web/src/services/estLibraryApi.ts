@@ -2,7 +2,7 @@ import { http } from './http';
 import type { ListParams, PagedResult } from '../types/api';
 import type {
   ImportPreview, ImportResult, LegalDocDto, LegalDocInput, NormCompareResult, NormDto, NormHit, NormInput, NormListItem, NormSetDto, NormSetInput,
-  PriceBatchResult, PriceCompareResult, PriceSetDto, PriceSetInput, PriceUpsert, ResourceDto, ResourceInput, ResourcePriceDto,
+  PriceBatchResult, PriceBuildUpDto, PriceBuildUpInput, PriceCompareResult, PriceSetDto, PriceSetInput, PriceUpsert, ResourceDto, ResourceInput, ResourcePriceDto,
 } from '../types/estLibrary';
 
 const U = '/api/est-library';
@@ -62,6 +62,11 @@ export const estLibraryApi = {
   savePrices: (setId: number, upserts: PriceUpsert[], deletes: number[]) => http.post<PriceBatchResult>(`${U}/price-sets/${setId}/prices/batch`, { upserts, deletes }),
   fromHistory: (setId: number, i: { from: string | null; to: string | null; partnerId: number | null; onlyQuotations: boolean }) =>
     http.post<PriceBatchResult>(`${U}/price-sets/${setId}/from-history`, i),
+  // D4-01: machine shift / labour price build-ups – computed on the server into the book's prices
+  buildUps: (setId: number) => http.get<PriceBuildUpDto[]>(`${U}/price-sets/${setId}/build-ups`),
+  saveBuildUp: (setId: number, resourceId: number, i: PriceBuildUpInput) => http.put<PriceBuildUpDto>(`${U}/price-sets/${setId}/build-ups/${resourceId}`, i),
+  deleteBuildUp: (setId: number, resourceId: number) => http.del<boolean>(`${U}/price-sets/${setId}/build-ups/${resourceId}`),
+  recomputeBuildUps: (setId: number) => http.post<PriceBuildUpDto[]>(`${U}/price-sets/${setId}/build-ups/recompute`, {}),
   comparePrices: (setId: number, otherId: number) => http.get<PriceCompareResult>(`${U}/price-sets/${setId}/compare/${otherId}`),
   previewPrices: (setId: number, file: File, createMissing: boolean, sheetName?: string) =>
     http.post<ImportPreview>(`${U}/price-sets/${setId}/import/preview`, form(file, createMissing, sheetName)),

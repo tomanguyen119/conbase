@@ -21,7 +21,7 @@ public sealed class EstimateSnapshotRepository(IDbSession db) : RepositoryBase(d
         (await QueryAsync<SnapshotComponent>("""
             SELECT c.BoqItemId, c.ResourceId, c.ComponentType, r.ResourceType, c.ResourceCode, c.ResourceName, c.UomText, r.UomId, r.MaterialId, c.Consumption,
                    c.UnitPrice, c.PriceMode, c.PriceSetCode, r.FuelResourceId, f.ResourceCode AS FuelCode, f.ResourceName AS FuelName, f.UomText AS FuelUomText,
-                   r.FuelPerShift, c.SortOrder
+                   r.FuelPerShift, c.SortOrder, c.WastagePct
             FROM est.BoqItemResource c
             JOIN est.BoqItem bi ON bi.Id = c.BoqItemId
             JOIN est.Resource r ON r.Id = c.ResourceId
@@ -31,7 +31,7 @@ public sealed class EstimateSnapshotRepository(IDbSession db) : RepositoryBase(d
 
     private const string LineColumns = "BoqItemId bigint, CostElement nvarchar(30), MaterialId bigint, CostCodeId bigint, Description nvarchar(1000), UomId bigint, NormQuantity decimal(19,6), Quantity decimal(19,6), UnitCost decimal(19,4), ItemNo nvarchar(50), UomText nvarchar(50), SortOrder int, SectionItemId bigint, SectionNo nvarchar(50), SectionName nvarchar(1000), PriceSource nvarchar(10)";
 
-    private const string ResourceColumns = "BoqItemId bigint, ItemNo nvarchar(50), ItemDescription nvarchar(1000), SectionItemId bigint, SectionNo nvarchar(50), SectionName nvarchar(1000), ResourceId bigint, ComponentType nvarchar(20), ResourceType nvarchar(20), ResourceCode nvarchar(50), ResourceName nvarchar(500), UomText nvarchar(50), UomId bigint, MaterialId bigint, ItemQuantity decimal(19,6), Consumption decimal(19,6), Quantity decimal(28,6), UnitPrice decimal(19,4), Amount decimal(19,4), Coefficient decimal(9,4), PriceMode nvarchar(10), PriceSetCode nvarchar(50), FuelResourceId bigint, FuelCode nvarchar(50), FuelName nvarchar(500), FuelUomText nvarchar(50), FuelPerShift decimal(19,6), SortOrder int";
+    private const string ResourceColumns = "BoqItemId bigint, ItemNo nvarchar(50), ItemDescription nvarchar(1000), SectionItemId bigint, SectionNo nvarchar(50), SectionName nvarchar(1000), ResourceId bigint, ComponentType nvarchar(20), ResourceType nvarchar(20), ResourceCode nvarchar(50), ResourceName nvarchar(500), UomText nvarchar(50), UomId bigint, MaterialId bigint, ItemQuantity decimal(19,6), Consumption decimal(19,6), Quantity decimal(28,6), UnitPrice decimal(19,4), Amount decimal(19,4), Coefficient decimal(9,4), PriceMode nvarchar(10), PriceSetCode nvarchar(50), FuelResourceId bigint, FuelCode nvarchar(50), FuelName nvarchar(500), FuelUomText nvarchar(50), FuelPerShift decimal(19,6), SortOrder int, WastagePct decimal(9,4), WastageQuantity decimal(28,6)";
 
     public async Task InsertAsync(long tenantId, long estimateId, IReadOnlyList<SnapshotLine> lines, IReadOnlyList<SnapshotResource> resources, long userId)
     {
@@ -48,17 +48,19 @@ public sealed class EstimateSnapshotRepository(IDbSession db) : RepositoryBase(d
             await ExecAsync($"""
                 INSERT est.EstimateResource (TenantId, EstimateId, BoqItemId, ItemNo, ItemDescription, SectionItemId, SectionNo, SectionName, ResourceId, ComponentType,
                     ResourceType, ResourceCode, ResourceName, UomText, UomId, MaterialId, ItemQuantity, Consumption, Quantity, UnitPrice, Amount, Coefficient,
-                    PriceMode, PriceSetCode, FuelResourceId, FuelCode, FuelName, FuelUomText, FuelPerShift, SortOrder)
+                    PriceMode, PriceSetCode, FuelResourceId, FuelCode, FuelName, FuelUomText, FuelPerShift, SortOrder, WastagePct, WastageQuantity)
                 SELECT @tenantId, @estimateId, j.BoqItemId, j.ItemNo, j.ItemDescription, j.SectionItemId, j.SectionNo, j.SectionName, j.ResourceId, j.ComponentType,
                     j.ResourceType, j.ResourceCode, j.ResourceName, j.UomText, j.UomId, j.MaterialId, j.ItemQuantity, j.Consumption, j.Quantity, j.UnitPrice,
-                    j.Amount, j.Coefficient, j.PriceMode, j.PriceSetCode, j.FuelResourceId, j.FuelCode, j.FuelName, j.FuelUomText, j.FuelPerShift, j.SortOrder
+                    j.Amount, j.Coefficient, j.PriceMode, j.PriceSetCode, j.FuelResourceId, j.FuelCode, j.FuelName, j.FuelUomText, j.FuelPerShift, j.SortOrder,
+                    j.WastagePct, j.WastageQuantity
                 FROM {SqlCompat.OpenJson("@payload", ResourceColumns)} j
                 """, new { tenantId, estimateId, payload = SqlCompat.ToJson(chunk) });
     }
 
     /// <summary>One definition of the snapshot fingerprint, used when the estimate is made and before every export.</summary>
     public async Task<string> ComputeHashAsync(long estimateId) =>
-        SqlCompat.Legacy ? Convert.ToHexString(await RowsSha256Async(new { estimateId }, LegacyHashQueries)).ToLowerInvariant() :
+        SqlCompat.Legacy ? Convert.ToHexString(await RowsSha256Async(new { estimateId }, await HasWastageAsync(estimateId)
+            ? [.. LegacyHashQueries, LegacyWastageQuery] : LegacyHashQueries)).ToLowerInvariant() :
         (await ScalarAsync<string>("""
             SELECT LOWER(CONVERT(char(64), HASHBYTES('SHA2_256', CONCAT(
                 (SELECT e.EstimateNo, e.VersionNo, e.BoqId, e.DirectCost, e.TotalAmount, e.CalcTemplateId, e.InputHash FROM est.Estimate e WHERE e.Id = @estimateId
@@ -70,7 +72,9 @@ public sealed class EstimateSnapshotRepository(IDbSession db) : RepositoryBase(d
                         r.UnitPrice, r.Amount, r.Coefficient, r.FuelCode, r.FuelPerShift
                  FROM est.EstimateResource r WHERE r.EstimateId = @estimateId ORDER BY r.Id FOR JSON PATH),
                 (SELECT c.SortOrder, c.LineCode, c.LineName, c.Formula, c.RatePct, c.Amount, c.IsVisible
-                 FROM est.EstimateCostLine c WHERE c.EstimateId = @estimateId ORDER BY c.SortOrder, c.Id FOR JSON PATH))), 2))
+                 FROM est.EstimateCostLine c WHERE c.EstimateId = @estimateId ORDER BY c.SortOrder, c.Id FOR JSON PATH),
+                (SELECT r.Id, r.WastagePct, r.WastageQuantity FROM est.EstimateResource r
+                 WHERE r.EstimateId = @estimateId AND r.WastagePct IS NOT NULL ORDER BY r.Id FOR JSON PATH))), 2))
             """, new { estimateId }))!;
 
     /// <summary>SQL Server 2014 (no FOR JSON, HASHBYTES capped at 8000 bytes): the same four row sets, hashed in C#.</summary>
@@ -89,6 +93,14 @@ public sealed class EstimateSnapshotRepository(IDbSession db) : RepositoryBase(d
         """,
         "SELECT c.SortOrder, c.LineCode, c.LineName, c.Formula, c.RatePct, c.Amount, c.IsVisible FROM est.EstimateCostLine c WHERE c.EstimateId = @estimateId ORDER BY c.SortOrder, c.Id",
     ];
+
+    /// <summary>D4-01: the wastage of the resources is hashed only when there is some – the hash of an estimate without wastage does not change.</summary>
+    private const string LegacyWastageQuery =
+        "SELECT r.Id, r.WastagePct, r.WastageQuantity FROM est.EstimateResource r WHERE r.EstimateId = @estimateId AND r.WastagePct IS NOT NULL ORDER BY r.Id";
+
+    private async Task<bool> HasWastageAsync(long estimateId) =>
+        await ScalarAsync<int>("SELECT CASE WHEN EXISTS (SELECT 1 FROM est.EstimateResource WHERE EstimateId = @estimateId AND WastagePct IS NOT NULL) THEN 1 ELSE 0 END",
+            new { estimateId }) == 1;
 
     public Task SetHashAsync(long estimateId, string hash) =>
         ExecAsync("UPDATE est.Estimate SET SnapshotHash = @hash WHERE Id = @estimateId", new { estimateId, hash });
@@ -121,7 +133,7 @@ public sealed class EstimateSnapshotRepository(IDbSession db) : RepositoryBase(d
         (await QueryAsync<SnapshotResourceRow>("""
             SELECT r.BoqItemId, r.ItemNo, r.SectionItemId, r.SectionNo, r.SectionName, r.ComponentType, r.ResourceType, r.ResourceCode, r.ResourceName, r.UomText,
                    r.UomId, r.MaterialId, m.MaterialCode, m.BaseUomId, bu.UomCode AS BaseUomCode, r.Quantity, r.UnitPrice, r.Amount, r.Coefficient,
-                   r.FuelResourceId, r.FuelCode, r.FuelName, r.FuelUomText, r.FuelPerShift
+                   r.FuelResourceId, r.FuelCode, r.FuelName, r.FuelUomText, r.FuelPerShift, r.WastageQuantity
             FROM est.EstimateResource r
             LEFT JOIN mat.Material m ON m.Id = r.MaterialId
             LEFT JOIN mat.Uom bu ON bu.Id = m.BaseUomId
