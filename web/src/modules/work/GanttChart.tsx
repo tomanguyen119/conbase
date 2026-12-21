@@ -1,6 +1,6 @@
 import { useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarRange, Flag, Link2, Save, Trash2 } from 'lucide-react';
+import { CalendarRange, Flag, Link2, RefreshCw, Save, Trash2 } from 'lucide-react';
 import { Alert, Badge, Button, Card, EmptyState, ErrorState, Field, Input, Modal, PageLoader, Select, Textarea, toast } from '../../design-system';
 import { useCan } from '../../hooks/usePermission';
 import { HttpError } from '../../services/http';
@@ -29,6 +29,11 @@ function ordered(tasks: GanttTask[]): { t: GanttTask; depth: number }[] {
 }
 
 const label = (t: { taskNo: string | null; title: string }) => `${t.taskNo ?? ''} ${t.title}`.trim();
+/** W2-08: where the task's progress comes from (shown in text, not only by colour). */
+export const progressSourceText = (t: GanttTask): string | null =>
+  t.progressSource === 'WBS' ? `Tiến độ theo WBS ${t.wbsCode ?? ''}`.trim() + (t.wbsSyncedAt ? ` (đồng bộ ${fmtDate(t.wbsSyncedAt)})` : '')
+  : t.progressSource === 'MANUAL' ? `Tiến độ nhập tay – không bị ghi đè bởi WBS ${t.wbsCode ?? ''}`.trim()
+  : t.progressSource === 'LINKED' ? `Gắn WBS ${t.wbsCode ?? ''} – chưa có tiến độ xác nhận`.trim() : null;
 const err = (e: unknown) => (e instanceof HttpError ? e.message : String(e));
 
 /** Shows what a change does to the plan (nothing is saved yet) and saves it only when the user confirms. */
@@ -215,6 +220,10 @@ export function GanttChart({ projectId, onOpen }: { projectId: number; onOpen: (
       if (e instanceof HttpError && e.status === 409) q.refetch();
     } finally { setBusy(false); }
   };
+  const resync = async (t: GanttTask) => {
+    try { await workApi.syncWbs(t.id); toast.success(`Đã đồng bộ lại ${label(t)} từ WBS.`); qc.invalidateQueries({ queryKey: ['work'] }); await q.refetch(); }
+    catch (e) { toast.error(err(e)); }
+  };
   const removeLink = async (id: number) => {
     try { saved(await workApi.removeDependency(projectId, id)); toast.success('Đã xóa phụ thuộc.'); } catch (e) { toast.error(err(e)); }
   };
@@ -278,6 +287,7 @@ export function GanttChart({ projectId, onOpen }: { projectId: number; onOpen: (
         <Swatch className="h-1 w-5 bg-slate-400" text="Phiên bản đã lưu" />
         <Swatch className="h-1 w-5 bg-warning" text="Dự báo trễ" />
         <Swatch className="h-1 w-5 bg-success" text="Thực tế" />
+        {v.tasks.some(t => t.progressSource) && <span>WBS = tiến độ lấy một chiều từ báo cáo tiến độ WBS đã xác nhận; Tay = nhập tay, không bị ghi đè</span>}
         <Swatch className="h-2.5 w-2.5 rotate-45 bg-navy" text="Mốc" />
         {daysOff.length > 0 && <Swatch className="h-2.5 w-5 bg-red-100 ring-1 ring-red-200" text="Ngày nghỉ (Lịch làm việc)" />}
       </div>
@@ -303,6 +313,17 @@ export function GanttChart({ projectId, onOpen }: { projectId: number; onOpen: (
                 </button>
                 {t.isCritical && <Badge tone="danger" className="shrink-0">Găng</Badge>}
                 {t.forecastLate && <Badge tone="warning" className="hidden shrink-0 sm:inline-flex">Trễ</Badge>}
+                {(t.progressSource === 'WBS' || t.progressSource === 'MANUAL') && (
+                  <span className="shrink-0" title={progressSourceText(t) ?? undefined}>
+                    <Badge tone={t.progressSource === 'WBS' ? 'info' : 'neutral'}>{t.progressSource === 'WBS' ? 'WBS' : 'Tay'}</Badge>
+                    <span className="sr-only">{progressSourceText(t)}</span>
+                  </span>)}
+                {t.progressSource === 'MANUAL' && v.canManage && !t.locked && (
+                  <button type="button" onClick={() => void resync(t)} aria-label={`Đồng bộ lại từ WBS ${label(t)}`} title="Đồng bộ lại tiến độ từ WBS"
+                    className="shrink-0 rounded p-1 text-ink-muted hover:bg-slate-100 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                    <RefreshCw className="h-4 w-4" aria-hidden />
+                  </button>
+                )}
                 {v.canManage && !t.locked && (
                   <button type="button" onClick={() => setEditing(t)} aria-label={`Sửa ngày ${label(t)}`} title="Sửa ngày"
                     className="shrink-0 rounded p-1 text-ink-muted hover:bg-slate-100 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
@@ -362,16 +383,17 @@ export function GanttChart({ projectId, onOpen }: { projectId: number; onOpen: (
             const y = HEAD + i * ROW;
             const sp = shown(t); const base = span(t.baselineStart, t.baselineDue, t.isMilestone);
             const fc = span(t.forecastStart, t.forecastDue, t.isMilestone);
-            const actual = t.actualStart ? { s: dayOf(t.actualStart), e: t.completedDate ? dayOf(t.completedDate) + 1 : dayOf(v.today) + 1 } : null;
+            const actualEnd = t.actualEnd ?? t.completedDate;
+            const actual = t.actualStart ? { s: dayOf(t.actualStart), e: actualEnd ? dayOf(actualEnd) + 1 : dayOf(v.today) + 1 } : null;
             const editable = v.canManage && !t.locked;
             const tone = t.locked ? 'fill-slate-400' : t.isCritical ? 'fill-danger' : 'fill-primary';
             // outline in the full colour: the light (not yet done) part of a bar keeps a 3:1 edge against the background (WCAG 1.4.11)
             const edge = t.locked ? 'stroke-slate-500' : t.isCritical ? 'stroke-danger' : 'stroke-primary';
-            const tip = `${label(t)}: ${fmtDate(t.startDate)} – ${fmtDate(t.dueDate)} · ${t.statusName} · ${t.progressPercent}%${t.isCritical ? ' · Găng' : ''}${t.totalFloat != null ? ` · Dự trữ ${t.totalFloat} ngày` : ''}`;
+            const tip = `${label(t)}: ${fmtDate(t.startDate)} – ${fmtDate(t.dueDate)} · ${t.statusName} · ${t.progressPercent}%${t.isCritical ? ' · Găng' : ''}${t.totalFloat != null ? ` · Dự trữ ${t.totalFloat} ngày` : ''}${t.progressSource ? ` · ${progressSourceText(t)}` : ''}`;
             const dragging = drag?.id === t.id;
             return (
               <g key={t.id}>
-                {actual && <rect x={x(actual.s)} y={y + 2} width={Math.max(2, (actual.e - actual.s) * px)} height={2.5} className="fill-success"><title>{`Thực tế: ${fmtDate(t.actualStart)} – ${t.completedDate ? fmtDate(t.completedDate) : 'đang làm'}`}</title></rect>}
+                {actual && <rect x={x(actual.s)} y={y + 2} width={Math.max(2, (actual.e - actual.s) * px)} height={2.5} className="fill-success"><title>{`Thực tế: ${fmtDate(t.actualStart)} – ${actualEnd ? fmtDate(actualEnd) : 'đang làm'}`}</title></rect>}
                 {base && (t.isMilestone
                   ? <path d={`M${x(base.s)},${y + 24} l4,5 l-4,5 l-4,-5 z`} className="fill-slate-400"><title>{`Phiên bản đã lưu: ${fmtDate(t.baselineDue)}`}</title></path>
                   : <rect x={x(base.s)} y={y + 29} width={Math.max(2, (base.e - base.s) * px)} height={3} className="fill-slate-400"><title>{`Phiên bản đã lưu: ${fmtDate(t.baselineStart)} – ${fmtDate(t.baselineDue)}`}</title></rect>)}

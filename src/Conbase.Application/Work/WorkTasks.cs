@@ -134,6 +134,8 @@ public interface IWorkTaskRepository
     Task<bool> AttachmentOfTaskAsync(long tenantId, long taskId, long documentId);
 
     Task<bool> WbsInProjectAsync(long projectId, long wbsItemId);
+    /// <summary>W2-08 (D5): copies the WBS item's progress / actual dates onto the task and clears its hand-update mark.</summary>
+    Task<bool> ResyncWbsAsync(long id, long userId);
     Task<int> DepthAsync(long taskId);
     Task<bool> IsDescendantAsync(long ancestorId, long candidateId);
     Task<int> OpenSubtasksAsync(long taskId);
@@ -536,6 +538,27 @@ public sealed class WorkTaskService(IWorkTaskRepository repo, IConstructionRepos
             if (!await repo.SetProgressAsync(id, Math.Round(input.ProgressPercent, 2), Rv(input.RowVersion), me.UserId))
                 throw new ConflictException(Conflict, "CONCURRENCY_CONFLICT");
             await audit.WriteAsync("PROGRESS", TaskValues.EntityName, id, null, new { input.ProgressPercent });
+        });
+        return await GetAsync(id);
+    }
+
+    /// <summary>
+    /// W2-08 (D5): verified WBS progress flows one way into the open leaf tasks linked to the WBS item; a hand update made after the last sync is kept.
+    /// This puts a hand-updated task back under its WBS item (progress, actual start / end taken from the WBS item now). Gantt → WBS never.
+    /// </summary>
+    public async Task<TaskDetail> SyncFromWbsAsync(long id)
+    {
+        var h = await HeadAsync(id);
+        await EnsureWorkAsync(h);
+        if (!TaskValues.Open.Contains(h.Category)) throw new BusinessRuleException("TASK_CLOSED", "Công việc đã đóng – không cập nhật tiến độ.");
+        var core = await repo.CoreAsync(me.TenantId, id, clock.Today) ?? throw new NotFoundException("Công việc", id);
+        if (core.WbsItemId is null) throw new BusinessRuleException("TASK_NOT_LINKED_WBS", "Công việc chưa gắn hạng mục WBS.");
+        if (await repo.SubtaskCountAsync(id) > 0)
+            throw new BusinessRuleException("TASK_NOT_LEAF", "Chỉ công việc không có công việc con mới đồng bộ tiến độ từ WBS.");
+        await db.InTransactionAsync(async () =>
+        {
+            if (!await repo.ResyncWbsAsync(id, me.UserId)) throw new ConflictException(Conflict, "CONCURRENCY_CONFLICT");
+            await audit.WriteAsync("WBS_SYNC", TaskValues.EntityName, id, new { core.ProgressPercent }, new { core.WbsItemId, manual = false });
         });
         return await GetAsync(id);
     }

@@ -29,6 +29,12 @@ public sealed class GanttRepository(IDbSession db) : RepositoryBase(db), IGanttR
         WHERE d.ProjectId = @projectId ORDER BY d.Id
         """, new { projectId });
 
+    public Task<IReadOnlyList<GanttWbsSync>> WbsSyncAsync(long tenantId, long projectId) => Q<GanttWbsSync>("""
+        SELECT t.Id AS TaskId, t.WbsItemId, w.WbsCode, t.ActualEnd, t.WbsSyncedAt, t.ProgressManualAt
+        FROM prj.ProjectTask t LEFT JOIN prj.WbsItem w ON w.Id = t.WbsItemId
+        WHERE t.ProjectId = @projectId AND t.TenantId = @tenantId AND t.IsDeleted = 0 AND t.WbsItemId IS NOT NULL
+        """, new { tenantId, projectId });
+
     public Task<IReadOnlyList<GanttBaseline>> BaselinesAsync(long projectId) => Q<GanttBaseline>("""
         SELECT b.Id, b.BaselineNo, b.BaselineName, b.CreatedAt, (SELECT COUNT(*) FROM prj.TaskBaselineItem i WHERE i.BaselineId = b.Id) AS TaskCount
         FROM prj.WbsBaseline b WHERE b.ProjectId = @projectId ORDER BY b.BaselineNo DESC

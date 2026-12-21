@@ -37,6 +37,8 @@ public sealed class WorkManagementController(WorkTaskService svc) : ApiControlle
     public async Task<ActionResult<ApiResponse<TaskDetail>>> Status(long id, TaskStatusChangeInput input) => Ok(await svc.ChangeStatusAsync(id, input));
     [HttpPost("tasks/{id:long}/progress")]
     public async Task<ActionResult<ApiResponse<TaskDetail>>> Progress(long id, TaskProgressInput input) => Ok(await svc.SetProgressAsync(id, input));
+    [HttpPost("tasks/{id:long}/sync-wbs")]
+    public async Task<ActionResult<ApiResponse<TaskDetail>>> SyncWbs(long id) => Ok(await svc.SyncFromWbsAsync(id));
 
     [HttpPost("tasks/{id:long}/members")]
     public async Task<ActionResult<ApiResponse<TaskDetail>>> AddMember(long id, TaskMemberInput input) => Ok(await svc.AddMemberAsync(id, input));

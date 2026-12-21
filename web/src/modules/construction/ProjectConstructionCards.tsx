@@ -24,6 +24,7 @@ import {
   progressStatus, safetySeverity, safetyType, warehouseStatus, warehouseType,
 } from '../../utils/labels';
 import { RecordTasksButton } from '../work/RecordTasksPanel';
+import { DiaryEquipmentEditor, DiaryEquipmentList, equipmentBody, linesFromDiary, type DiaryEquipmentLine } from './DiaryEquipment';
 
 const errMsg = (e: unknown) => (e instanceof HttpError ? e.message : String(e));
 
@@ -294,6 +295,7 @@ function DiaryDialog({ projectId, open, onClose, diary, onSaved }: { projectId: 
   const qc = useQueryClient();
   const [f, setF] = useState({ date: '', wm: '', wa: '', temp: '', equipment: '', work: '', issues: '', instructions: '' });
   const [crew, setCrew] = useState<Crew[]>([]);
+  const [eqLines, setEqLines] = useState<DiaryEquipmentLine[]>([]);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   useLayoutEffect(() => {
@@ -302,6 +304,7 @@ function DiaryDialog({ projectId, open, onClose, diary, onSaved }: { projectId: 
     setF(diary ? { date: diary.diaryDate, wm: diary.weatherMorning ?? '', wa: diary.weatherAfternoon ?? '', temp: diary.temperatureC == null ? '' : String(diary.temperatureC), equipment: diary.equipmentSummary ?? '', work: diary.workSummary ?? '', issues: diary.issues ?? '', instructions: diary.instructions ?? '' }
       : { date: today(), wm: '', wa: '', temp: '', equipment: '', work: '', issues: '', instructions: '' });
     setCrew(diary ? diary.manpower.map(m => ({ key: ++crewSeq, partnerId: m.partnerId, partnerName: m.partnerName, trade: m.tradeName, count: String(m.headCount) })) : []);
+    setEqLines(linesFromDiary(diary?.equipment));
   }, [open, diary]);
   const save = async () => {
     const fe: Record<string, string> = {};
@@ -311,10 +314,12 @@ function DiaryDialog({ projectId, open, onClose, diary, onSaved }: { projectId: 
     setBusy(true);
     try {
       const body = { diaryDate: f.date, weatherMorning: f.wm.trim() || null, weatherAfternoon: f.wa.trim() || null, temperatureC: parseNumber(f.temp), equipmentSummary: f.equipment.trim() || null, workSummary: f.work.trim() || null,
-        issues: f.issues.trim() || null, instructions: f.instructions.trim() || null, manpower: crew.map(c => ({ partnerId: c.partnerId, tradeName: c.trade.trim(), headCount: Number(c.count) || 0 })), rowVersion: diary?.rowVersion ?? null };
+        issues: f.issues.trim() || null, instructions: f.instructions.trim() || null, manpower: crew.map(c => ({ partnerId: c.partnerId, tradeName: c.trade.trim(), headCount: Number(c.count) || 0 })), rowVersion: diary?.rowVersion ?? null,
+        equipment: equipmentBody(eqLines) };
       const saved = diary ? await constructionApi.updateDiary(diary.id, body) : await constructionApi.createDiary(projectId, body);
       qc.invalidateQueries({ queryKey: ['diaries', projectId] }); qc.invalidateQueries({ queryKey: ['diary', saved.id] });
-      toast.success('Đã lưu nhật ký.'); onSaved(saved); onClose();
+      qc.invalidateQueries({ queryKey: ['diary-equipment', projectId] });
+      toast.success('Đã lưu nhật ký.'); saved.warnings?.forEach(w => toast.info(w)); onSaved(saved); onClose();
     } catch (e) { if (e instanceof HttpError) setErrs({ ...e.fieldErrors, _: e.message }); else toast.error(e); } finally { setBusy(false); }
   };
   return (
@@ -327,7 +332,7 @@ function DiaryDialog({ projectId, open, onClose, diary, onSaved }: { projectId: 
         <Field label="Thời tiết chiều" error={errs.weatherAfternoon}><Input value={f.wa} onChange={e => setF({ ...f, wa: e.target.value })} maxLength={50} /></Field>
         <Field label="Nhiệt độ (°C)" error={errs.temperatureC}><Input inputMode="decimal" value={f.temp} onChange={e => setF({ ...f, temp: e.target.value })} /></Field>
         <Field label="Công việc thực hiện" error={errs.workSummary} className="sm:col-span-4"><Textarea rows={3} value={f.work} onChange={e => setF({ ...f, work: e.target.value })} /></Field>
-        <Field label="Máy móc thiết bị" error={errs.equipmentSummary} className="sm:col-span-2"><Textarea value={f.equipment} onChange={e => setF({ ...f, equipment: e.target.value })} /></Field>
+        <Field label="Máy móc thiết bị (ghi chú tự do)" error={errs.equipmentSummary} className="sm:col-span-2"><Textarea value={f.equipment} onChange={e => setF({ ...f, equipment: e.target.value })} /></Field>
         <Field label="Vướng mắc / sự việc" error={errs.issues} className="sm:col-span-2"><Textarea value={f.issues} onChange={e => setF({ ...f, issues: e.target.value })} /></Field>
         <Field label="Chỉ đạo / ý kiến giám sát" error={errs.instructions} className="sm:col-span-4"><Textarea value={f.instructions} onChange={e => setF({ ...f, instructions: e.target.value })} /></Field>
       </div>
@@ -340,6 +345,7 @@ function DiaryDialog({ projectId, open, onClose, diary, onSaved }: { projectId: 
           <Field label="Số người" className="sm:col-span-2" error={errs[`manpower[${n}].headCount`]}><Input inputMode="numeric" value={c.count} onChange={e => setCrew(cs => cs.map(x => x.key === c.key ? { ...x, count: e.target.value } : x))} /></Field>
           <div className="flex items-end sm:col-span-1"><IconButton label={`Xóa tổ đội ${n + 1}`} onClick={() => setCrew(cs => cs.filter(x => x.key !== c.key))}><Trash2 className="h-4 w-4" /></IconButton></div>
         </li>))}</ul>
+      <DiaryEquipmentEditor projectId={projectId} date={f.date} lines={eqLines} onChange={setEqLines} errors={errs} />
     </Modal>
   );
 }
@@ -372,6 +378,7 @@ function DiaryView({ id, editable, onClose }: { id: number | null; editable: boo
           </dl>
           {[['Công việc thực hiện', d.workSummary], ['Máy móc thiết bị', d.equipmentSummary], ['Vướng mắc', d.issues], ['Chỉ đạo', d.instructions]].map(([l, v]) => v ? <div key={l}><p className="text-ink-muted">{l}</p><p className="whitespace-pre-line">{v}</p></div> : null)}
           {d.manpower.length > 0 && <div><p className="mb-1 text-ink-muted">Tổ đội</p><ul className="divide-y divide-line rounded-lg border border-line">{d.manpower.map(m => <li key={m.id} className="flex justify-between px-3 py-2"><span>{m.tradeName}{m.partnerName ? ` · ${m.partnerName}` : ''}</span><span className="tabular-nums">{m.headCount}</span></li>)}</ul></div>}
+          <DiaryEquipmentList equipment={d.equipment} warnings={d.warnings} />
           {d.progress.length > 0 && <div><p className="mb-1 text-ink-muted">Báo cáo tiến độ gắn nhật ký</p><ul className="divide-y divide-line rounded-lg border border-line">{d.progress.map(p => <li key={p.id} className="flex justify-between px-3 py-2"><span>{p.wbsCode} · {p.wbsName}</span><span>{fmtPercent(p.progressPercent)} <LabelBadge map={progressStatus} status={p.status} /></span></li>)}</ul></div>}
         </div>)}
       {d && <DiaryDialog projectId={d.projectId} open={edit} onClose={() => setEdit(false)} diary={d} onSaved={() => refresh()} />}

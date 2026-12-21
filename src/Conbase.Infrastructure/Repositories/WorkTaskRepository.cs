@@ -305,9 +305,18 @@ public sealed class WorkTaskRepository(IDbSession db) : RepositoryBase(db), IWor
         """, new { id, statusCode, category, sortOrder, rowVersion, userId }) == 1;
 
     public async Task<bool> SetProgressAsync(long id, decimal progress, byte[]? rowVersion, long userId) => await ExecAsync("""
-        UPDATE prj.ProjectTask SET ProgressPercent = @progress, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+        UPDATE prj.ProjectTask SET ProgressPercent = @progress, ProgressManualAt = SYSUTCDATETIME(), UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
         WHERE Id = @id AND IsDeleted = 0 AND (@rowVersion IS NULL OR RowVersion = @rowVersion)
         """, new { id, progress, rowVersion, userId }) == 1;
+
+    // W2-08 (D5): "Đồng bộ lại từ WBS" – the hand figure is dropped and the task follows its WBS item again (open leaf task only)
+    public async Task<bool> ResyncWbsAsync(long id, long userId) => await ExecAsync("""
+        UPDATE t SET ProgressPercent = w.ProgressPercent, ActualStart = ISNULL(w.ActualStart, t.ActualStart), ActualEnd = w.ActualEnd,
+               ProgressManualAt = NULL, WbsSyncedAt = SYSUTCDATETIME(), UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+        FROM prj.ProjectTask t JOIN prj.WbsItem w ON w.Id = t.WbsItemId
+        WHERE t.Id = @id AND t.IsDeleted = 0 AND t.Status IN (N'TODO', N'IN_PROGRESS')
+          AND NOT EXISTS (SELECT 1 FROM prj.ProjectTask c WHERE c.ParentTaskId = t.Id AND c.IsDeleted = 0)
+        """, new { id, userId }) == 1;
 
     public async Task<bool> SoftDeleteAsync(long id, byte[]? rowVersion, long userId) => await ExecAsync("""
         UPDATE prj.ProjectTask SET IsDeleted = 1, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId

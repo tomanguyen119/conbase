@@ -109,6 +109,36 @@ describe('gantt chart', () => {
     ]));
   });
 
+  it('W2-08: shows where the progress comes from (WBS one way / hand update) and re-syncs a hand-updated task from its WBS item', async () => {
+    useAuth.setState({ me: me([P.work.view, P.work.manage]) });
+    const v = view({ tasks: [
+      task(1, '2026-01-05', '2026-01-09', { progressPercent: 40, actualStart: '2026-01-05', wbsItemId: 11, wbsCode: 'A.1', progressSource: 'WBS', wbsSyncedAt: '2026-01-06T03:00:00Z' }),
+      task(2, '2026-01-10', '2026-01-12', { progressPercent: 55, wbsItemId: 11, wbsCode: 'A.1', progressSource: 'MANUAL', wbsSyncedAt: '2026-01-06T03:00:00Z' }),
+      task(4, '2026-01-10', '2026-01-12'),
+    ], dependencies: [] });
+    vi.spyOn(workApi, 'gantt').mockResolvedValue(v);
+    const sync = vi.spyOn(workApi, 'syncWbs').mockResolvedValue({} as TaskDetail);
+    mount(<GanttChart projectId={3} onOpen={() => {}} />);
+    expect(await screen.findByText('Tiến độ theo WBS A.1 (đồng bộ 06/01/2026)')).toBeInTheDocument();
+    expect(screen.getByText('WBS')).toBeInTheDocument();
+    expect(screen.getByText('Tay')).toBeInTheDocument();
+    expect(screen.getByText('Tiến độ nhập tay – không bị ghi đè bởi WBS A.1')).toBeInTheDocument();
+    // only the hand-updated task offers the re-sync; Gantt never writes back to the WBS
+    expect(screen.queryByRole('button', { name: 'Đồng bộ lại từ WBS CV-1 Việc 1' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Đồng bộ lại từ WBS CV-4 Việc 4' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Đồng bộ lại từ WBS CV-2 Việc 2' }));
+    await waitFor(() => expect(sync).toHaveBeenCalledWith(2));
+  });
+
+  it('W2-08: a reader sees the source but cannot re-sync', async () => {
+    useAuth.setState({ me: me([P.work.view]) });
+    vi.spyOn(workApi, 'gantt').mockResolvedValue(view({ canManage: false, dependencies: [],
+      tasks: [task(2, '2026-01-10', '2026-01-12', { progressPercent: 55, wbsItemId: 11, wbsCode: 'A.1', progressSource: 'MANUAL' })] }));
+    mount(<GanttChart projectId={3} onOpen={() => {}} />);
+    expect(await screen.findByText('Tay')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Đồng bộ lại từ WBS/ })).toBeNull();
+  });
+
   it('cannot confirm a change that breaks a link', async () => {
     useAuth.setState({ me: me([P.work.view, P.work.manage]) });
     vi.spyOn(workApi, 'gantt').mockResolvedValue(view());
