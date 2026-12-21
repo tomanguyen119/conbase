@@ -11,6 +11,23 @@
 @layer utilities {
   .no-scrollbar { scrollbar-width: none; }
   .no-scrollbar::-webkit-scrollbar { display: none; }
+
+  /* Thanh cuộn mảnh cho nền tối (menu bên trái): rãnh trong suốt, con trượt bo tròn hai đầu, không có nút mũi tên.
+     Chromium/Safari dùng ::-webkit-scrollbar (bo tròn được); Firefox chỉ nhận scrollbar-width/color nên đặt riêng trong @supports,
+     vì Chrome 121+ sẽ bỏ qua ::-webkit-scrollbar nếu thấy scrollbar-color. */
+  .scroll-dark::-webkit-scrollbar { width: 8px; height: 8px; }
+  .scroll-dark::-webkit-scrollbar-track { background: transparent; }
+  .scroll-dark::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+  .scroll-dark::-webkit-scrollbar-corner { background: transparent; }
+  .scroll-dark::-webkit-scrollbar-thumb {
+    background-color: rgb(255 255 255 / 0.14); border-radius: 9999px;
+    border: 2px solid transparent; background-clip: padding-box;
+  }
+  .scroll-dark:hover::-webkit-scrollbar-thumb { background-color: rgb(255 255 255 / 0.28); }
+  .scroll-dark::-webkit-scrollbar-thumb:active { background-color: rgb(255 255 255 / 0.4); }
+  @supports (-moz-appearance: none) {
+    .scroll-dark { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.2) transparent; }
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }

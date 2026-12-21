@@ -53,7 +53,7 @@ export function Sidebar() {
     <aside aria-label="Điều hướng chính"
       className={cx('fixed inset-y-0 left-0 z-30 hidden flex-col bg-navy text-slate-300 transition-[width] duration-200 lg:flex', collapsed ? 'w-sidebar-collapsed' : 'w-sidebar')}>
       <div className={cx('flex h-16 shrink-0 items-center border-b border-white/10', collapsed ? 'justify-center' : 'px-5')}><Logo compact={collapsed} /></div>
-      <nav aria-label="Menu chức năng" className="flex-1 overflow-y-auto py-3">
+      <nav aria-label="Menu chức năng" className="scroll-dark flex-1 overflow-y-auto py-3">
         {collapsed ? <Rail /> : <div className="px-3"><NavMenu variant="dark" /></div>}
       </nav>
       <button type="button" onClick={toggle} aria-label={collapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'} aria-expanded={!collapsed}
