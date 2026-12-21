@@ -410,7 +410,8 @@ public sealed class FinanceRepository(IDbSession db) : RepositoryBase(db), IFina
             """, new { tenantId, companyId, projectId })).ToList();
 
     // ------------------------------------------------------------ bank
-    private const string Balance = """
+    /// <summary>Balance of bank / cash account <c>b</c> (opening + posted transactions). Đợt 7: the group summary reads cash with the same expression.</summary>
+    internal const string Balance = """
         (b.OpeningBalance + ISNULL((SELECT SUM(CASE t.Direction WHEN N'IN' THEN t.Amount ELSE -t.Amount END) FROM pay.BankTransaction t
                                     WHERE t.BankAccountId = b.Id AND t.Status = N'POSTED' AND t.IsDeleted = 0), 0))
         """;

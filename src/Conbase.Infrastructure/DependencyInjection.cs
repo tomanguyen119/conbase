@@ -106,6 +106,10 @@ public static class DependencyInjection
         // Đợt 5 – business configuration (core.Setting / core.LookupValue / core.NumberSequence / core.Role) + cached module state
         services.AddScoped<Conbase.Application.BusinessConfig.IBusinessConfigRepository, BusinessConfigRepository>();
         services.AddScoped<Conbase.Application.BusinessConfig.IModuleStateReader, ModuleStateReader>();
+        // Đợt 7 – group consolidation (read only) and custom fields
+        services.AddScoped<Conbase.Application.Group.IGroupRepository, GroupRepository>();
+        services.AddScoped<Conbase.Application.CustomFields.ICustomFieldRepository, CustomFieldRepository>();
+        services.AddScoped<Conbase.Application.BusinessConfig.IStatusLabelRepository, StatusLabelRepository>();
         services.AddScoped<IPartnerRepository, PartnerRepository>();
         services.AddScoped<IWorkflowRepository, WorkflowRepository>();
         services.AddScoped<Conbase.Application.Work.IWorkTaskRepository, WorkTaskRepository>();

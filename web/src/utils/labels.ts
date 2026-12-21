@@ -327,7 +327,8 @@ const draftFlow: L = {
   REJECTED: { label: 'Từ chối', tone: 'danger' }, CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
 };
 export const acceptanceType: Record<string, string> = { WORK: 'Nghiệm thu công việc (nội bộ)', STAGE: 'Nghiệm thu giai đoạn', SUBCONTRACTOR: 'Nghiệm thu thầu phụ', INVESTOR: 'Nghiệm thu với chủ đầu tư' };
-export const acceptanceStatus: L = draftFlow;
+// Đợt 7: own copy – tenant status labels (BAD-014) relabel acceptances without touching the other draft flows
+export const acceptanceStatus: L = { ...draftFlow };
 export const claimStatus: L = {
   ...draftFlow, SUBMITTED: { label: 'Đã gửi CĐT', tone: 'info' }, CERTIFIED: { label: 'Đã xác nhận', tone: 'success' },
 };

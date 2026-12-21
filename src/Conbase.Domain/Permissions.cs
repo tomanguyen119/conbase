@@ -24,6 +24,20 @@ public static class Permissions
         public const string IntegrationManage = "core.integration.manage";
         /// <summary>Đợt 5 – Cấu hình doanh nghiệp ("admin.config" trong thiết kế 05): loại hình, gói cấu hình, bật/tắt phân hệ, vai trò mẫu.</summary>
         public const string ConfigManage = "core.config.manage";
+        /// <summary>Đợt 7 – định nghĩa trường tùy biến (core.CustomFieldDefinition) của tenant. Giá trị của trường đi theo quyền của chứng từ gốc.</summary>
+        public const string CustomFieldManage = "core.customfield.manage";
+    }
+
+    /// <summary>Đợt 7 – tập đoàn (BAD-015).</summary>
+    public static class Group
+    {
+        /// <summary>
+        /// Báo cáo hợp nhất (chỉ đọc). Xét TỪNG công ty: người dùng phải được gán công ty (core.UserCompany) và có quyền này ở phạm vi toàn tenant hoặc
+        /// phạm vi công ty đó. Được gán công ty mẹ không tự thấy công ty con.
+        /// </summary>
+        public const string ConsolidationView = "grp.consolidation.view";
+        /// <summary>Đánh dấu một đối tác là công ty trong tập đoàn (core.Partner.LinkedCompanyId) – thay đổi số loại trừ nội bộ của báo cáo hợp nhất.</summary>
+        public const string IntercompanyManage = "grp.intercompany.manage";
     }
 
     public static class Workflow

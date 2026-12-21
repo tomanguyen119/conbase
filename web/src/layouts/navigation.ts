@@ -110,6 +110,8 @@ export const navGroups: NavGroup[] = [
     { to: '/dashboards', label: 'Bảng điều khiển động', icon: BI.LayoutGrid, perms: [P.rpt.view, P.rpt.dashboardManage] },
     { to: '/reports', label: 'Báo cáo', icon: ModuleReport, perms: [P.rpt.view, P.rpt.manage] },
     { to: '/benchmark', label: 'Benchmark dự án', icon: BI.Scale, perms: [P.bmk.view], keywords: 'so sanh' },
+    // Đợt 7 – the group is now full (10 items)
+    { to: '/group', label: 'Hợp nhất tập đoàn', icon: BI.Building2, perms: [P.grp.consolidationView, P.grp.intercompanyManage], keywords: 'tap doan cong ty me con hop nhat loai tru noi bo cong no doanh thu chi phi' },
     { to: '/sustainability', label: 'Phát triển bền vững', icon: BI.Leaf, perms: [P.esg.view], keywords: 'esg carbon phat thai' },
     { to: '/ai', label: 'Trợ lý AI', icon: BI.Sparkles, perms: [P.ai.use], end: true, keywords: 'chat hoi dap' },
     { to: '/ai/proposals', label: 'Đề xuất AI', icon: BI.BotMessageSquare, perms: [P.ai.use, P.ai.actionConfirm] },
@@ -121,6 +123,8 @@ export const navGroups: NavGroup[] = [
     { to: '/cost-codes', label: 'Mã chi phí (CBS)', icon: ModuleCost, perms: [P.est.boqView], keywords: 'cbs ma chi phi khoan muc phan bo truc tiep gian tiep' },
     // Đợt 5 – the "Hệ thống" group is full (10 items)
     { to: '/admin/business-config', label: 'Cấu hình doanh nghiệp', icon: BI.Settings2, perms: [P.core.configManage], keywords: 'loai hinh doanh nghiep goi cau hinh bat tat phan he module vai tro mau chu dau tu tong thau tu van' },
+    // Đợt 7
+    { to: '/admin/custom-fields', label: 'Trường tùy biến & nhãn trạng thái', icon: BI.SlidersHorizontal, perms: [P.core.customFieldManage, P.core.configManage], keywords: 'truong tuy bien them truong thong tin nhan trang thai doi ten hien thi' },
   ] },
   // Export Security Pipeline (V091) – the "Hệ thống" group is full (10 items), security screens get their own group
   { key: 'security', label: 'Bảo mật', icon: BI.ShieldCheck, items: [
@@ -171,6 +175,6 @@ export const routeTitles: Record<string, string> = {
   gl: 'Sổ sách kế toán', journal: 'Sổ nhật ký chung', setup: 'Thiết lập kế toán', 'payment-plans': 'Kế hoạch chi', 'payment-orders': 'Lệnh chi', 'bank-accounts': 'Ngân hàng & quỹ tiền mặt', 'cash-vouchers': 'Phiếu thu / chi khác', 'bank-statements': 'Sao kê ngân hàng', 'cash-counts': 'Kiểm kê quỹ', reconciliation: 'Đối chiếu', results: 'Lịch sử kết quả',
   portal: 'Cổng NCC', orders: 'Đơn đặt hàng', files: 'Tài liệu', profile: 'Hồ sơ năng lực', account: 'Tài khoản',
   studio: 'Report Studio', model: 'Mô hình dữ liệu', explore: 'Khám phá số liệu', reports: 'Báo cáo', dashboards: 'Bảng điều khiển động', ai: 'Trợ lý AI', proposals: 'Đề xuất AI', os: 'Điều hành AI', runs: 'Lượt chạy', agents: 'Agent',
-  admin: 'Quản trị', users: 'Người dùng', roles: 'Vai trò & quyền', audit: 'Nhật ký hệ thống', org: 'Cơ cấu tổ chức', periods: 'Kỳ kế toán', workflows: 'Quy trình duyệt', hronline: 'Tích hợp HrOnline', 'business-config': 'Cấu hình doanh nghiệp',
+  admin: 'Quản trị', users: 'Người dùng', roles: 'Vai trò & quyền', audit: 'Nhật ký hệ thống', org: 'Cơ cấu tổ chức', periods: 'Kỳ kế toán', workflows: 'Quy trình duyệt', hronline: 'Tích hợp HrOnline', 'business-config': 'Cấu hình doanh nghiệp', 'custom-fields': 'Trường tùy biến & nhãn trạng thái', group: 'Hợp nhất tập đoàn',
   delegations: 'Ủy quyền phê duyệt', me: 'Cá nhân', settings: 'Cài đặt', security: 'Bảo mật', menu: 'Tùy chỉnh menu', 'security-policy': 'Chính sách bảo mật', 'security-monitor': 'Giám sát bảo mật', 'export-log': 'Lịch sử xuất tài liệu', 'export-policies': 'Chính sách xuất tài liệu', watermark: 'Watermark' /* Watermark (V090) */, new: 'Tạo mới', edit: 'Chỉnh sửa', qr: 'Đăng nhập QR', scan: 'Quét mã QR',
 };
