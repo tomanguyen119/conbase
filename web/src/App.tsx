@@ -33,6 +33,8 @@ const PartnerListPage = lazy(() => import('./pages/partners/PartnerListPage'));
 const PartnerDetailPage = lazy(() => import('./pages/partners/PartnerDetailPage'));
 const PartnerFormPage = lazy(() => import('./pages/partners/PartnerFormPage'));
 const ApprovalsPage = lazy(() => import('./pages/approvals/ApprovalsPage'));
+const ProcessCenterPage = lazy(() => import('./pages/process/ProcessCenterPage'));
+const DocumentTracePage = lazy(() => import('./pages/process/DocumentTracePage'));
 const DocumentsPage = lazy(() => import('./pages/documents/DocumentsPage'));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
 const MePage = lazy(() => import('./pages/account/MePage'));
@@ -477,6 +479,10 @@ const router = createBrowserRouter([
         { path: 'ai/:id', element: S(<Gate perm={P.ai.use}><AssistantPage /></Gate>) },
         { path: 'admin/ai', element: S(<Gate perm={P.ai.providerManage}><AiAdminPage /></Gate>) },
         { path: 'approvals', element: S(<ApprovalsPage />) },
+        // Đợt 3 – Business Process Center: open to every internal user; the API shows only the modules / steps / documents of their permissions
+        { path: 'process-center', element: S(<ProcessCenterPage />) },
+        { path: 'process-center/trace/:docType/:id', element: S(<DocumentTracePage />) },
+        { path: 'process-center/:module', element: S(<ProcessCenterPage />) },
         { path: 'documents', element: S(<Gate perm={P.doc.view}><DocumentsPage /></Gate>) },
         { path: 'notifications', element: S(<NotificationsPage />) },
         { path: 'me', element: S(<MePage />) },

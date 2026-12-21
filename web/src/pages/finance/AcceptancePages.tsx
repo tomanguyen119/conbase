@@ -26,6 +26,7 @@ import type { AcceptanceView } from '../../modules/finance/views';
 import { LumpSumStages, type Stage, stageLines, toStages } from './LumpSumStages';
 import { RecordTasksPanel } from '../../modules/work/RecordTasksPanel';
 import { QualityWarnings, applySiteSuggestions } from '../../modules/finance/AcceptanceLinkCards';
+import { ProcessMapButton, DocumentTraceButton } from '../../modules/processCenter/ProcessButtons';
 
 const NEEDS_CONTRACT = ['SUBCONTRACTOR', 'INVESTOR'];
 
@@ -181,8 +182,8 @@ export function AcceptanceListPage({ view }: { view?: AcceptanceView }) {
   return (
     <>
       <PageHeader title={view?.title ?? 'Nghiệm thu khối lượng'} subtitle={view?.subtitle ?? 'Cơ sở duy nhất cho hồ sơ thanh toán: giá trị lấy theo đơn giá hợp đồng, ghi nhận chi phí/doanh thu thực hiện khi được duyệt.'}
-        actions={<>{view && <Link to="/acceptances" className="text-sm font-medium text-primary hover:underline">Tất cả biên bản (gồm nội bộ)</Link>}
-          <Can perm={P.acp.manage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Lập biên bản</Button></Can></>} />
+        actions={<><ProcessMapButton module="acceptance" />{<>{view && <Link to="/acceptances" className="text-sm font-medium text-primary hover:underline">Tất cả biên bản (gồm nội bộ)</Link>}
+          <Can perm={P.acp.manage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Lập biên bản</Button></Can></>}</>} />
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:items-center">
           <SearchBox value={(params.search as string) ?? ''} onChange={v => update({ search: v })} placeholder="Tìm số biên bản, hợp đồng, đối tác…" label="Tìm biên bản" />
@@ -220,13 +221,13 @@ export function AcceptanceDetailPage() {
         meta={<><LabelBadge map={acceptanceStatus} status={a.status} dot /><Badge>{acceptanceType[a.acceptanceType]}</Badge>{a.isInternal && <Badge tone="neutral">Nội bộ – không phát sinh giá trị</Badge>}</>}
         subtitle={<>Dự án <Link to={`/projects/${a.projectId}`} className="font-medium text-primary hover:underline">{a.projectCode}</Link>
           {a.contractId && <> · Hợp đồng <Link to={`/contracts/${a.contractId}`} className="font-medium text-primary hover:underline">{a.contractNo}</Link> – {a.partnerName}</>}</>}
-        actions={<>
+        actions={<><DocumentTraceButton type="ACCEPTANCE" id={id} />{<>
           {canManage && a.status === 'DRAFT' && <>
             <Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setDlg('edit')}>Sửa</Button>
             <Button variant="secondary" icon={<Ban className="h-4 w-4" />} onClick={() => setDlg('cancel')}>Hủy</Button>
             <Button icon={<Send className="h-4 w-4" />} onClick={() => setDlg('submit')}>Trình duyệt</Button></>}
           {canApprove && a.status === 'APPROVED' && !a.claimId && <Button variant="secondary" icon={<Undo2 className="h-4 w-4" />} onClick={() => setDlg('revoke')}>Thu hồi</Button>}
-        </>} />
+        </>}</>} />
       {act.err && <Alert tone="danger" className="mb-4">{act.err}</Alert>}
       <QualityWarnings rule={a.qualityRule} issues={a.qualityWarnings} className="mb-4" />
       {a.overSiteQuantity && <Alert tone="warning" className="mb-4">

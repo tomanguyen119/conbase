@@ -21,6 +21,7 @@ import { RfqFormDialog } from './RfqFormDialog';
 import { RfqStatusBadge } from './RfqListPage';
 import { PoFromAwardDialog } from '../purchasing/PurchaseOrderPages';
 import { ContractFromAwardDialog } from '../contracts/ContractPages';
+import { DocumentTraceButton } from '../../modules/processCenter/ProcessButtons';
 
 function InviteDialog({ rfq, open, onClose, onSaved }: { rfq: RfqDetail; open: boolean; onClose: () => void; onSaved: (r: RfqDetail) => void }) {
   const [picked, setPicked] = useState<{ id: number; name: string }[]>([]);
@@ -184,13 +185,13 @@ export default function RfqDetailPage() {
         subtitle={<>Dự án <Link to={`/projects/${r.projectId}`} className="font-medium text-primary hover:underline">{r.projectCode} – {r.projectName}</Link> · Hạn nộp {fmtDateTime(r.deadlineAt)}
           {r.purchaseRequestId && <> · Từ đề nghị <Link to={`/purchase-requests/${r.purchaseRequestId}`} className="font-medium text-primary hover:underline">{r.prNo}</Link></>}
           {r.workPackageId && <> · Gói thầu phụ <Link to={`/work-packages/${r.workPackageId}`} className="font-medium text-primary hover:underline">{r.workPackageCode}</Link></>}</>}
-        actions={<>
+        actions={<><DocumentTraceButton type="RFQ" id={id} />{<>
           {canManage && r.status === 'DRAFT' && <><Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => setEdit(true)}>Sửa</Button>
             <Button icon={<Send className="h-4 w-4" />} disabled={!r.invitations.length} onClick={() => setConfirm('issue')}>Gửi mời</Button></>}
           {canManage && r.status === 'OPEN' && <Button variant="secondary" icon={<Square className="h-4 w-4" />} disabled={!pastDeadline && !allAnswered} title={!pastDeadline && !allAnswered ? 'Chỉ đóng khi đã qua hạn hoặc mọi NCC đã phản hồi' : undefined} onClick={() => setConfirm('close')}>Đóng nhận báo giá</Button>}
           {canOpen && r.createdBy !== meId && (r.status === 'CLOSED' || (r.status === 'OPEN' && pastDeadline)) && <Button icon={<LockOpen className="h-4 w-4" />} onClick={() => setConfirm('open')}>Mở niêm phong</Button>}
           {canManage && ['DRAFT', 'OPEN', 'CLOSED', 'OPENED'].includes(r.status) && <Button variant="ghost" icon={<Ban className="h-4 w-4" />} onClick={() => setConfirm('cancel')}>Hủy phiên</Button>}
-        </>} />
+        </>}</>} />
       {!r.pricesVisible && r.status !== 'DRAFT' && r.status !== 'CANCELLED' && (
         <Alert tone="info" className="mb-4"><span className="inline-flex items-center gap-1.5"><Lock className="h-4 w-4" aria-hidden />Giá đang được niêm phong. Bạn chỉ thấy ai đã nộp, lúc nào – không thấy số tiền cho đến khi mở niêm phong.</span></Alert>
       )}

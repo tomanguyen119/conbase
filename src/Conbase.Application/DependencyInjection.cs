@@ -52,6 +52,8 @@ public static class DependencyInjection
         services.AddScoped<PartnerService>();
         services.AddScoped<WorkflowService>();
         services.AddScoped<WorkflowObsoleteCanceller>();
+        services.AddScoped<Processes.ProcessCenterService>();
+        services.AddScoped<Processes.DocumentTraceService>();
         services.AddScoped<DocumentService>();
         services.AddScoped<ProjectService>();
         services.AddScoped<DashboardService>();

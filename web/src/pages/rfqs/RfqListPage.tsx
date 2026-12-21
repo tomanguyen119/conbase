@@ -14,6 +14,7 @@ import { P } from '../../types/permissions';
 import { fmtDateTime } from '../../utils/format';
 import { rfqStatus, rfqType } from '../../utils/labels';
 import { RfqFormDialog } from './RfqFormDialog';
+import { ProcessMapButton } from '../../modules/processCenter/ProcessButtons';
 
 export const RfqStatusBadge = ({ status }: { status: string }) => {
   const s = rfqStatus[status];
@@ -36,7 +37,7 @@ export default function RfqListPage() {
   return (
     <>
       <PageHeader title="Yêu cầu báo giá" subtitle="Mời nhà cung cấp đã duyệt báo giá qua cổng NCC. Giá được niêm phong đến khi mở thầu."
-        actions={<Can perm={P.rfq.manage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Tạo yêu cầu</Button></Can>} />
+        actions={<><ProcessMapButton module="procurement" />{<Can perm={P.rfq.manage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Tạo yêu cầu</Button></Can>}</>} />
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:items-center">
           <SearchBox value={(params.search as string) ?? ''} onChange={v => update({ search: v })} placeholder="Tìm theo số, tiêu đề, dự án…" label="Tìm yêu cầu báo giá" />

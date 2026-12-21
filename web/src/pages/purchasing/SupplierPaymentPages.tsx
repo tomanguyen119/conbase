@@ -19,6 +19,7 @@ import type { PoPaymentPosition, SupplierRequestDetail, SupplierRequestListItem 
 import { P } from '../../types/permissions';
 import { fmtDate, fmtMoney, parseNumber } from '../../utils/format';
 import { poStatus, supplierRequestStatus, supplierRequestType } from '../../utils/labels';
+import { ProcessMapButton, DocumentTraceButton } from '../../modules/processCenter/ProcessButtons';
 
 /** PO statuses on which an advance may be requested (approved, not settled). */
 const ADVANCEABLE = ['APPROVED', 'SENT', 'PARTIALLY_RECEIVED', 'RECEIVED'];
@@ -65,7 +66,7 @@ export default function SupplierPaymentListPage() {
   ];
   return (
     <>
-      <PageHeader title="Đề nghị thanh toán nhà cung cấp" subtitle="Tạm ứng, thanh toán theo hóa đơn và quyết toán từng đơn mua hàng. Đề nghị được duyệt sẽ ghi công nợ phải trả; tiền chi qua kế hoạch thanh toán và lệnh chi như các khoản phải trả khác. Lập đề nghị từ tab ‘Thanh toán NCC’ của đơn hàng." />
+      <PageHeader title="Đề nghị thanh toán nhà cung cấp" subtitle="Tạm ứng, thanh toán theo hóa đơn và quyết toán từng đơn mua hàng. Đề nghị được duyệt sẽ ghi công nợ phải trả; tiền chi qua kế hoạch thanh toán và lệnh chi như các khoản phải trả khác. Lập đề nghị từ tab ‘Thanh toán NCC’ của đơn hàng."  actions={<ProcessMapButton module="procurement" />}/>
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:items-center">
           <SearchBox value={(params.search as string) ?? ''} onChange={v => update({ search: v })} placeholder="Tìm theo số, đơn hàng, nhà cung cấp…" label="Tìm đề nghị thanh toán" />
@@ -242,11 +243,11 @@ export function SupplierPaymentDetailPage() {
       <PageHeader title={`Đề nghị ${supplierRequestType[r.requestType]?.toLowerCase()} ${r.requestNo}`}
         meta={<><LabelBadge map={supplierRequestStatus} status={r.status} dot /><span className="text-sm text-ink-muted">Ngày {fmtDate(r.requestDate)}</span></>}
         subtitle={<>Đơn <Link to={`/purchase-orders/${r.poId}?tab=payments`} className="font-medium text-primary hover:underline">{r.poNo}</Link> · {r.partnerName} · Dự án <Link to={`/projects/${r.projectId}`} className="font-medium text-primary hover:underline">{r.projectCode}</Link></>}
-        actions={canManage && r.status === 'DRAFT' && <>
+        actions={<><DocumentTraceButton type="SUPPLIER_PAYMENT" id={id} />{canManage && r.status === 'DRAFT' && <>
           <Button variant="secondary" icon={<Edit3 className="h-4 w-4" />} onClick={() => nav(`/supplier-payments/${r.id}/edit`)}>Sửa</Button>
           <Button icon={<Send className="h-4 w-4" />} onClick={() => setDlg('submit')}>Trình duyệt</Button>
           <Button variant="ghost" icon={<Ban className="h-4 w-4" />} onClick={() => setDlg('cancel')}>Hủy</Button>
-        </>} />
+        </>}</>} />
       {r.status === 'CANCELLED' && r.cancelReason && <Alert tone="warning" className="mb-4">Lý do hủy: {r.cancelReason}</Alert>}
       {r.status === 'APPROVED' && <Alert tone="success" className="mb-4">Đã duyệt{r.approvedAt ? ` ngày ${fmtDate(r.approvedAt)}` : ''}. {r.requestType === 'ADVANCE' ? <>Khoản phải trả tạm ứng {r.payableId ? <Link to={`/payables/${r.payableId}`} className="font-medium underline">{r.payableNo}</Link> : null} chờ đưa vào kế hoạch thanh toán.</> : 'Các hóa đơn còn lại chờ đưa vào kế hoạch thanh toán; phần thu hồi tạm ứng đã được bù trừ.'}</Alert>}
       <Card className="mb-4"><CardBody>

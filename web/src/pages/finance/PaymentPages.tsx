@@ -21,6 +21,7 @@ import type { PaymentOrderDto, PlanDetail, PlanLineDto, PlanListItem } from '../
 import { P } from '../../types/permissions';
 import { fmtDate, fmtDateTime, fmtMoney, parseNumber } from '../../utils/format';
 import { orderStatus, planLineStatus, planStatus, priority } from '../../utils/labels';
+import { ProcessMapButton } from '../../modules/processCenter/ProcessButtons';
 
 const nextMonday = () => { const d = new Date(); d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7)); return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10); };
 
@@ -59,7 +60,7 @@ export function PaymentPlanListPage() {
   return (
     <>
       <PageHeader title="Kế hoạch chi" subtitle="Chi tiền chỉ từ kế hoạch đã duyệt, trong giới hạn tiền khả dụng; mỗi khoản chi được xác nhận theo chứng từ ngân hàng."
-        actions={<Can perm={P.pay.planManage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Lập kế hoạch</Button></Can>} />
+        actions={<><ProcessMapButton module="cash" />{<Can perm={P.pay.planManage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Lập kế hoạch</Button></Can>}</>} />
       <div className="mb-4 grid gap-3 sm:grid-cols-3">
         <StatCard label="Số dư ngân hàng (VND)" value={fmtMoney(vnd.reduce((s, b) => s + b.balance, 0))} icon={<Landmark className="h-5 w-5" />} to="/bank-accounts" />
         <StatCard label="Lệnh chi đang xử lý" value={fmtMoney(vnd.reduce((s, b) => s + b.pendingOut, 0))} icon={<Lock className="h-5 w-5" />} tone="warning" to="/payment-orders" />
@@ -299,7 +300,7 @@ export function PaymentOrderListPage() {
   ];
   return (
     <>
-      <PageHeader title="Lệnh chi" subtitle="“Đã gửi ngân hàng” chưa phải là đã chi: tiền chỉ được ghi nhận khi người có quyền (khác người lập lệnh) nhập số tham chiếu giao dịch của ngân hàng." />
+      <PageHeader title="Lệnh chi" subtitle="“Đã gửi ngân hàng” chưa phải là đã chi: tiền chỉ được ghi nhận khi người có quyền (khác người lập lệnh) nhập số tham chiếu giao dịch của ngân hàng."  actions={<ProcessMapButton module="cash" />}/>
       {act.err && <Alert tone="danger" className="mb-4">{act.err}</Alert>}
       {planId && <Alert tone="info" className="mb-4">Đang lọc theo kế hoạch #{planId}. <Link to="/payment-orders" className="font-medium text-primary hover:underline">Xem tất cả</Link></Alert>}
       <Card>

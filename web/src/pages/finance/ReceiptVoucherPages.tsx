@@ -24,6 +24,7 @@ import type { BankAccountDto, ReceiptVoucherDetail, ReceiptVoucherListItem } fro
 import { P } from '../../types/permissions';
 import { fmtCompactMoney, fmtDate, fmtDateTime, fmtMoney, parseNumber } from '../../utils/format';
 import { debtSource, receiptVoucherStatus, receivableStatus } from '../../utils/labels';
+import { ProcessMapButton, DocumentTraceButton } from '../../modules/processCenter/ProcessButtons';
 
 const accountLabel = (b: BankAccountDto) => (b.accountType === 'CASH' ? `${b.accountCode} – Quỹ tiền mặt` : `${b.accountCode} – ${b.bankName} ${b.accountNo}`);
 const NO_PARTNER = 'Chưa xác định khách hàng';
@@ -277,7 +278,7 @@ export default function ReceiptVoucherListPage() {
   return (
     <>
       <PageHeader title="Phiếu thu" subtitle="Tiền khách hàng, chủ đầu tư chuyển về tài khoản hoặc nộp quỹ tiền mặt, phân bổ cho từng công nợ phải thu."
-        actions={<Can perm={P.fin.receivableManage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setCreating(true)}>Lập phiếu thu</Button></Can>} />
+        actions={<><ProcessMapButton module="cash" />{<Can perm={P.fin.receivableManage}><Button icon={<Plus className="h-4 w-4" />} onClick={() => setCreating(true)}>Lập phiếu thu</Button></Can>}</>} />
       {s && (
         <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
           <StatCard label="Đã thu" value={fmtCompactMoney(s.postedAmount)} hint={`${s.posted.toLocaleString('vi-VN')} phiếu · ${s.cancelled.toLocaleString('vi-VN')} đã hủy`} icon={<Banknote className="h-5 w-5" />} tone="success" />
@@ -341,12 +342,12 @@ export function ReceiptVoucherDetailPage() {
     <>
       <PageHeader title={`Phiếu thu ${v.voucherNo}`} meta={<LabelBadge map={receiptVoucherStatus} status={v.status} dot />}
         subtitle={v.partnerName ? <>{v.partnerName}{v.partnerTaxCode ? ` · MST ${v.partnerTaxCode}` : ''}</> : <span className="italic">{NO_PARTNER}</span>}
-        actions={<>
+        actions={<><DocumentTraceButton type="RECEIPT_VOUCHER" id={id} />{<>
           <Button variant="secondary" icon={<Printer className="h-4 w-4" />} onClick={() => window.open(`/print/receipt-vouchers/${v.id}`, '_blank', 'noopener')}>In phiếu thu</Button>
           {open && v.unallocated > 0 && <Button icon={<Split className="h-4 w-4" />} onClick={() => setAllocating(true)}>Phân bổ</Button>}
           {open && v.unallocated > 0 && <Button variant="secondary" icon={<Undo2 className="h-4 w-4" />} onClick={() => setRefunding(true)}>Hoàn trả</Button>}
           {open && <Button variant="secondary" icon={<Ban className="h-4 w-4" />} onClick={() => setCancelling(true)}>Hủy phiếu thu</Button>}
-        </>} />
+        </>}</>} />
       {act.err && <Alert tone="danger" className="mb-4">{act.err}</Alert>}
       {v.status === 'CANCELLED' && (
         <Alert tone="info" className="mb-4">Phiếu thu đã hủy{v.cancelReason ? `: ${v.cancelReason}` : '.'} Giao dịch thu (và hoàn trả) đã hủy, số tiền đã trả lại các công nợ và bút toán doanh thu đã được đảo.

@@ -24,6 +24,7 @@ import type { GlEntryListItem, GlLineDto, GlLineInput } from '../../types/accoun
 import { P } from '../../types/permissions';
 import { fmtDate, fmtDateTime, fmtMoney, parseNumber } from '../../utils/format';
 import { fmtFx } from '../../modules/accounting/fx';
+import { ProcessMapButton } from '../../modules/processCenter/ProcessButtons';
 
 const errText = (e: unknown) => (e instanceof HttpError ? e.message : String(e));
 const paged = <T,>(items: T[]) => ({ items, page: 1, pageSize: Math.max(items.length, 1), total: items.length });
@@ -165,10 +166,10 @@ export default function GlJournalPage() {
   return (
     <>
       <PageHeader title="Sổ nhật ký chung" subtitle="Mọi bút toán theo thứ tự thời gian: định khoản tự động từ chứng từ, bút toán số dư đầu kỳ và bút toán thủ công (chế độ kế toán TT99/2025)."
-        actions={<Can perm={P.fin.glManage}>
+        actions={<><ProcessMapButton module="accounting" />{<Can perm={P.fin.glManage}>
           <Button variant="secondary" icon={<BookOpen className="h-4 w-4" />} disabled={!s?.startDate} onClick={() => setCreating('OPENING')}>Số dư đầu kỳ</Button>
           <Button icon={<Plus className="h-4 w-4" />} onClick={() => setCreating('MANUAL')}>Lập bút toán</Button>
-        </Can>} />
+        </Can>}</>} />
       {s && !s.enabled && <Alert tone="info" className="mb-4">Định khoản tự động chưa bật. {s.canSetup ? <Link to="/gl/setup" className="text-primary underline">Mở Thiết lập kế toán</Link> : 'Liên hệ kế toán trưởng để thiết lập.'}</Alert>}
       {s && s.issueCount > 0 && <Alert tone="warning" className="mb-4">{s.issueCount} chứng từ chưa định khoản được. <Link to="/gl/setup?tab=issues" className="text-primary underline">Xem lý do</Link></Alert>}
       <Card>
