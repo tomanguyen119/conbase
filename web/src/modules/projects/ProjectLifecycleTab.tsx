@@ -339,7 +339,8 @@ function WeeklyPlanCard({ projectId }: { projectId: number }) {
 function CloseoutPanel({ projectId, editable }: { projectId: number; editable: boolean }) {
   const q = useQuery({ queryKey: ['plc-closeout', projectId], queryFn: () => api.checklists(projectId) });
   const templates = useQuery({ queryKey: ['plc-templates'], queryFn: api.templates });
-  const canManage = useCan(P.prj.closeoutManage) && editable;
+  const hasCloseoutRight = useCan(P.prj.closeoutManage);
+  const canManage = hasCloseoutRight && editable;
   const [create, setCreate] = useState(false);
   const [templateDlg, setTemplateDlg] = useState(false);
   if (q.isLoading) return <PageLoader />;
@@ -349,7 +350,7 @@ function CloseoutPanel({ projectId, editable }: { projectId: number; editable: b
       <Alert tone="info">Danh mục hồ sơ hoàn công do công ty tự lập theo mẫu của mình – hệ thống không đặt sẵn danh mục theo quy định (cần xác minh căn cứ pháp lý hiện hành khi lập mẫu).</Alert>
       <div className="flex flex-wrap gap-2">
         {canManage && <Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={() => setCreate(true)}>Lập checklist cho dự án</Button>}
-        {useCan(P.prj.closeoutManage) && <Button size="sm" variant="secondary" icon={<ClipboardCheck className="h-4 w-4" />} onClick={() => setTemplateDlg(true)}>Mẫu checklist của công ty ({templates.data?.length ?? 0})</Button>}
+        {hasCloseoutRight && <Button size="sm" variant="secondary" icon={<ClipboardCheck className="h-4 w-4" />} onClick={() => setTemplateDlg(true)}>Mẫu checklist của công ty ({templates.data?.length ?? 0})</Button>}
       </div>
       {q.data.length === 0 ? <EmptyState title="Dự án chưa có checklist hồ sơ hoàn công" /> :
         q.data.map(c => <ChecklistCard key={c.id} projectId={projectId} c={c} canManage={canManage} onChanged={() => q.refetch()} />)}
