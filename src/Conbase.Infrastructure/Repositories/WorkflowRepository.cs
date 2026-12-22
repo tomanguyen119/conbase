@@ -232,6 +232,27 @@ public sealed class WorkflowRepository(IDbSession db) : RepositoryBase(db), IWor
                         SELECT 1 FROM prj.ProjectMember m WHERE m.ProjectId = @projectId AND m.UserId = u.Id AND m.IsActive = 1)))
             """, new { tenantId, roleId, companyId, branchId, projectId, today })).ToList();
 
+    public async Task<bool> UserHasPermissionForContextAsync(long tenantId, long userId, string permission, long companyId, long? branchId, long? projectId, DateOnly today) =>
+        await FirstAsync<int?>("""
+            SELECT TOP 1 1
+            FROM core.RoleAssignment a
+            JOIN core.Role r ON r.Id = a.RoleId AND r.TenantId = @tenantId AND r.IsDeleted = 0
+            JOIN core.RolePermission rp ON rp.RoleId = a.RoleId
+            JOIN core.Permission p ON p.Id = rp.PermissionId AND p.PermissionCode = @permission
+            JOIN core.AppUser u ON u.Id = @userId AND u.TenantId = @tenantId
+            WHERE a.TenantId = @tenantId AND a.IsDeleted = 0
+              AND u.IsDeleted = 0 AND u.Status = N'ACTIVE' AND u.IsLocked = 0 AND u.UserType = N'INTERNAL'
+              AND (a.UserId = u.Id OR a.GroupId IN (SELECT gm.GroupId FROM core.UserGroupMember gm WHERE gm.UserId = u.Id))
+              AND (a.ValidFrom IS NULL OR a.ValidFrom <= @today) AND (a.ValidTo IS NULL OR a.ValidTo >= @today)
+              AND EXISTS (SELECT 1 FROM core.UserCompany uc WHERE uc.UserId = u.Id AND uc.CompanyId = @companyId)
+              AND (a.ScopeType = N'TENANT'
+                   OR (a.ScopeType = N'COMPANY' AND a.CompanyId = @companyId)
+                   OR (a.ScopeType = N'BRANCH' AND a.BranchId = @branchId)
+                   OR (a.ScopeType = N'PROJECT' AND a.ProjectId = @projectId)
+                   OR (a.ScopeType = N'ASSIGNED_PROJECTS' AND @projectId IS NOT NULL AND EXISTS (
+                        SELECT 1 FROM prj.ProjectMember m WHERE m.ProjectId = @projectId AND m.UserId = u.Id AND m.IsActive = 1)))
+            """, new { tenantId, userId, permission, companyId, branchId, projectId, today }) == 1;
+
     public Task<long?> ProjectManagerAsync(long tenantId, long projectId) =>
         FirstAsync<long?>("SELECT ProjectManagerUserId FROM prj.Project WHERE TenantId = @tenantId AND Id = @projectId", new { tenantId, projectId });
 

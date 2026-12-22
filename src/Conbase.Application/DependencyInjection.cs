@@ -55,6 +55,7 @@ public static class DependencyInjection
         services.AddScoped<AdminService>();
         services.AddScoped<PartnerService>();
         services.AddScoped<WorkflowService>();
+        services.AddScoped<SelfApprovalPolicy>();
         services.AddScoped<WorkflowObsoleteCanceller>();
         services.AddScoped<Processes.ProcessCenterService>();
         services.AddScoped<Processes.DocumentTraceService>();

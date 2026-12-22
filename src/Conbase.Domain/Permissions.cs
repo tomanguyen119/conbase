@@ -46,6 +46,9 @@ public static class Permissions
         public const string InstanceView = "wf.instance.view";
         /// <summary>View and cancel approval delegations of other users (everyone manages their own without this).</summary>
         public const string DelegationManage = "wf.delegation.manage";
+        /// <summary>22/12/2026 (chủ sản phẩm): người trình được tự duyệt chứng từ của mình khi được gán quyền này (gán qua vai trò, theo phạm vi
+        /// công ty/chi nhánh/dự án của chứng từ). Không vai trò mẫu nào có sẵn; quản trị viên tenant cũng phải được gán qua vai trò.</summary>
+        public const string SelfApprove = "wf.approval.self";
     }
 
     public static class Document

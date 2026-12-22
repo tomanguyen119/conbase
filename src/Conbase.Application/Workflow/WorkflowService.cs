@@ -352,8 +352,8 @@ public sealed class WorkflowService(
             if (task.AssigneeUserId != me.UserId) throw new NotFoundException("Nhiệm vụ phê duyệt", taskId);
             if (task.Status != WorkflowStatus.Pending || instance.Status != WorkflowStatus.Pending)
                 throw new ConflictException("Nhiệm vụ đã được xử lý.", "TASK_CLOSED");
-            if (instance.SubmittedBy == me.UserId)
-                throw new ForbiddenException("Người trình không được tự phê duyệt chứng từ của mình.");
+            if (instance.SubmittedBy == me.UserId && !await SelfApproveAllowedAsync(me.UserId, instance.CompanyId, instance.BranchId, instance.ProjectId))
+                throw new ForbiddenException("Người trình không được tự phê duyệt chứng từ của mình (cần quyền \"Tự duyệt chứng từ của mình\" – wf.approval.self).");
 
             var now = clock.UtcNow;
             var steps = await repo.GetStepsAsync(instance.DefinitionId);
@@ -540,7 +540,11 @@ public sealed class WorkflowService(
         return values;
     }
 
-    /// <summary>Approvers of a step for a request (the submitter is never one of them – segregation of duties).</summary>
+    /// <summary>22/12/2026: the submitter may approve their own document only when granted wf.approval.self for the document's scope.</summary>
+    private Task<bool> SelfApproveAllowedAsync(long userId, long companyId, long? branchId, long? projectId) =>
+        new SelfApprovalPolicy(repo, me, clock).AllowedAsync(userId, companyId, branchId, projectId);
+
+    /// <summary>Approvers of a step for a request. The submitter is removed (segregation of duties) unless granted wf.approval.self for the document's scope.</summary>
     private async Task<HashSet<long>> ResolveApproversAsync(StepDto step, long companyId, long? branchId, long? projectId, long requester)
     {
         var approvers = new HashSet<long>();
@@ -569,7 +573,8 @@ public sealed class WorkflowService(
                 if (await repo.DepartmentHeadOfUserAsync(me.TenantId, requester) is { } head) approvers.Add(head);
                 break;
         }
-        approvers.Remove(requester);
+        if (approvers.Contains(requester) && !await SelfApproveAllowedAsync(requester, companyId, branchId, projectId))
+            approvers.Remove(requester);
         return approvers;
     }
 

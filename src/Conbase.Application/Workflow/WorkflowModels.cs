@@ -137,6 +137,9 @@ public interface IWorkflowRepository
     Task InsertHistoryAsync(long tenantId, long instanceId, long? taskId, string action, long? actorId, string? comment);
     // approver resolution
     Task<IReadOnlyList<long>> UsersInRoleForContextAsync(long tenantId, long roleId, long companyId, long? branchId, long? projectId, DateOnly today);
+    /// <summary>Whether a user holds a permission through a role assignment valid today whose scope covers the document's company / branch / project
+    /// (same scope rules as <see cref="UsersInRoleForContextAsync"/>; the tenant-admin flag does not count).</summary>
+    Task<bool> UserHasPermissionForContextAsync(long tenantId, long userId, string permission, long companyId, long? branchId, long? projectId, DateOnly today);
     Task<long?> ProjectManagerAsync(long tenantId, long projectId);
     Task<long?> DepartmentHeadOfUserAsync(long tenantId, long userId);
     /// <summary>Line manager: the head of the user's department, or – when the user heads it (or it has no head) – the head of the nearest parent
@@ -182,4 +185,15 @@ public interface IWorkflowDocumentHandler
     /// <summary>Current values of <see cref="ConditionFields"/> for a document (captured at submission, read by the simulation).</summary>
     Task<IReadOnlyDictionary<string, string?>> ConditionValuesAsync(long documentId) =>
         Task.FromResult<IReadOnlyDictionary<string, string?>>(new Dictionary<string, string?>());
+}
+
+/// <summary>22/12/2026 (chủ sản phẩm): người lập / người trình được tự duyệt chứng từ của mình khi được gán wf.approval.self qua vai trò,
+/// với phạm vi (công ty / chi nhánh / dự án) bao trùm chứng từ. Quản trị viên tenant cũng phải được gán qua vai trò.</summary>
+public sealed class SelfApprovalPolicy(IWorkflowRepository repo, Conbase.Application.Abstractions.ICurrentUser me, Conbase.Application.Abstractions.IClock clock)
+{
+    public Task<bool> AllowedAsync(long userId, long companyId, long? branchId, long? projectId) =>
+        repo.UserHasPermissionForContextAsync(me.TenantId, userId, Conbase.Domain.Permissions.Workflow.SelfApprove, companyId, branchId, projectId, clock.Today);
+
+    /// <summary>The current user approving a document they made themselves, within the workflow instance's scope.</summary>
+    public Task<bool> AllowedAsync(InstanceRow instance) => AllowedAsync(me.UserId, instance.CompanyId, instance.BranchId, instance.ProjectId);
 }

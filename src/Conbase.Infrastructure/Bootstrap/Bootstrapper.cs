@@ -75,6 +75,7 @@ public static class RoleTemplates
         ("ACCOUNTANT", "Tài chính kế toán", "Công nợ, thanh toán, ngân sách", p => p.StartsWith("fin.") && !p.EndsWith(".approve") || p.StartsWith("pay.") && !p.EndsWith(".approve")
             || p is Permissions.Core.PartnerView or Permissions.Project.View or Permissions.WorkTask.View or Permissions.Document.View or Permissions.Document.Upload or "ctr.contract.view" or "acp.claim.manage"
                 or Permissions.Purchase.OrderView or Permissions.Inventory.StockView or Permissions.Equipment.View
+                or Permissions.Equipment.Manage // 22/12/2026 (V128): khấu hao, thanh lý, kiểm kê tài sản – cấp thêm cho tenant đang chạy bằng V128
                 or Permissions.Acceptance.View or Permissions.Acceptance.ClaimView or Permissions.Acceptance.ClaimCertify
                 or Permissions.Report.View or Permissions.Report.Manage or Permissions.Report.DashboardManage or Permissions.Ai.Use
                 or Permissions.Benchmark.View or Permissions.Sustainability.View or Permissions.Intelligence.View

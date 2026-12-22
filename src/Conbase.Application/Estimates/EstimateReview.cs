@@ -108,7 +108,7 @@ public sealed class EstimateReviewService(IEstimateReviewRepository repo, Estima
 
 /// <summary>Workflow callbacks of COST_ESTIMATE: approved → APPROVED (R1 checked again; the author cannot approve); rejected → REJECTED;
 /// returned / cancelled → DRAFT (the author may correct the rates or make a new estimate and submit again).</summary>
-public sealed class CostEstimateHandler(IEstimateRepository repo, EstimateService estimates, IAuditService audit, ICurrentUser me) : IWorkflowDocumentHandler
+public sealed class CostEstimateHandler(IEstimateRepository repo, EstimateService estimates, IAuditService audit, ICurrentUser me, SelfApprovalPolicy selfApproval) : IWorkflowDocumentHandler
 {
     public string DocumentType => DocumentTypes.CostEstimate;
 
@@ -136,7 +136,7 @@ public sealed class CostEstimateHandler(IEstimateRepository repo, EstimateServic
     public async Task OnApprovedAsync(InstanceRow instance)
     {
         var e = await PendingAsync(instance);
-        if (e.CreatedBy == me.UserId) throw new ForbiddenException("Người lập dự toán không được tự phê duyệt.");
+        if (e.CreatedBy == me.UserId && !await selfApproval.AllowedAsync(instance)) throw new ForbiddenException("Người lập dự toán không được tự phê duyệt (cần quyền wf.approval.self).");
         await estimates.EnsureApprovableAsync(e.Id);
         await SetAsync(e, instance, "APPROVED", "APPROVE");
         // M-14: in the approval transaction, the approved estimate of an older version of the scope becomes SUPERSEDED (one current approved estimate)
@@ -157,7 +157,7 @@ public sealed class CostEstimateHandler(IEstimateRepository repo, EstimateServic
 }
 
 /// <summary>Workflow callbacks of ESTIMATE_VERSION: approve → APPROVED + locked + fingerprint; reject / return / cancel → DRAFT.</summary>
-public sealed class EstimateVersionHandler(IEstimateReviewRepository repo, EstimateService estimates, IAuditService audit, ICurrentUser me) : IWorkflowDocumentHandler
+public sealed class EstimateVersionHandler(IEstimateReviewRepository repo, EstimateService estimates, IAuditService audit, ICurrentUser me, SelfApprovalPolicy selfApproval) : IWorkflowDocumentHandler
 {
     public string DocumentType => DocumentTypes.EstimateVersion;
 
@@ -170,7 +170,7 @@ public sealed class EstimateVersionHandler(IEstimateReviewRepository repo, Estim
     public async Task OnApprovedAsync(InstanceRow instance)
     {
         var h = await PendingAsync(instance);
-        if (h.CreatedBy == me.UserId) throw new ForbiddenException("Người lập phiên bản dự toán không được tự phê duyệt.");
+        if (h.CreatedBy == me.UserId && !await selfApproval.AllowedAsync(instance)) throw new ForbiddenException("Người lập phiên bản dự toán không được tự phê duyệt (cần quyền wf.approval.self).");
         await repo.ApproveAsync(h.Id, me.UserId);
         // D4-02: the fingerprint stored by the approval itself (computing it again read the whole version a second time – seconds at 100 000 lines)
         var fp = (await repo.HeadAsync(me.TenantId, h.Id))?.ApprovedHash ?? await repo.FingerprintAsync(h.Id);

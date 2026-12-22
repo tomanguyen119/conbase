@@ -53,6 +53,13 @@ không cấp lại quyền quản trị đã gỡ. Vì vậy thay đổi dưới
 | PROCUREMENT, SALES | (đã có `ctr.contract.manage`; PROCUREMENT đã có `est.boq.view`) | – | – |
 | VIEWER – Chỉ xem | **bỏ** `rpt.sensitive.view` và `sec.*` (`sec.monitor.view`) | Trường nhạy cảm của báo cáo (đơn giá, giá dự thầu) theo cùng nguyên tắc với `tnd.pricing.view` vốn đã loại; giám sát bảo mật là quản trị hệ thống | Mọi quyền không kết thúc `.view` |
 
+**22/12/2026 (BAD-034, BAD-036):**
+- `ACCOUNTANT` thêm `eqp.equipment.manage` (khấu hao, thanh lý, kiểm kê, điều chuyển tài sản). Khác các thay đổi trên, quyền này **được cấp cho doanh nghiệp đang chạy**
+  bằng migration `V128__accountant_equipment_manage.sql` (chỉ vai trò ACCOUNTANT hệ thống; rollback `database/rollback/V128__accountant_equipment_manage.down.sql`).
+- Quyền mới `wf.approval.self` – *Tự duyệt chứng từ của mình*: người trình / người lập được duyệt chứng từ của chính mình khi được gán quyền này qua vai trò, với
+  phạm vi bao trùm chứng từ. Không vai trò mẫu nào có sẵn; quản trị viên tenant cũng phải gán qua vai trò (cờ quản trị không tính). Không có quyền → giữ nguyên tách
+  người trình khỏi người duyệt.
+
 Lưu ý: `est.boq.view` cho xem cả đơn giá / giá trị BOQ và dự toán (không có chế độ che giá) – kỹ sư/kho thấy giá trị BOQ trong 5D, không thấy ngân sách,
 cam kết, chi phí thực tế.
 

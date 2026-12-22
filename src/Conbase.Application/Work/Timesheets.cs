@@ -369,7 +369,7 @@ public sealed class TimesheetService(ITimesheetRepository repo, WorkPlanService 
 /// Workflow callbacks of TIMESHEET: approved → APPROVED and locked (never by the sheet's owner); rejected → REJECTED; returned / withdrawn → DRAFT.
 /// Both rejected and draft sheets can be corrected and submitted again. The engine notifies approvers and the submitter; nothing is notified here.
 /// </summary>
-public sealed class TimesheetHandler(ITimesheetRepository repo, IAuditService audit, ICurrentUser me, IAuthorizationService authz, IClock clock)
+public sealed class TimesheetHandler(ITimesheetRepository repo, IAuditService audit, ICurrentUser me, IAuthorizationService authz, IClock clock, SelfApprovalPolicy selfApproval)
     : IWorkflowDocumentHandler
 {
     public string DocumentType => DocumentTypes.Timesheet;
@@ -392,7 +392,7 @@ public sealed class TimesheetHandler(ITimesheetRepository repo, IAuditService au
     public async Task OnApprovedAsync(InstanceRow instance)
     {
         var s = await PendingAsync(instance);
-        if (s.UserId == me.UserId) throw new ForbiddenException("Không tự duyệt bảng giờ công của chính mình.");
+        if (s.UserId == me.UserId && !await selfApproval.AllowedAsync(instance)) throw new ForbiddenException("Không tự duyệt bảng giờ công của chính mình (cần quyền wf.approval.self).");
         await DecideAsync(s, instance, TimesheetValues.Approved, "APPROVE");
     }
 

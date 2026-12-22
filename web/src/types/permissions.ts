@@ -9,7 +9,7 @@ export const P = {
   },
   // Đợt 7 – tập đoàn: báo cáo hợp nhất (chỉ đọc), đánh dấu đối tác là công ty trong tập đoàn
   grp: { consolidationView: 'grp.consolidation.view', intercompanyManage: 'grp.intercompany.manage' },
-  wf: { definitionManage: 'wf.definition.manage', instanceView: 'wf.instance.view', delegationManage: 'wf.delegation.manage' },
+  wf: { definitionManage: 'wf.definition.manage', instanceView: 'wf.instance.view', delegationManage: 'wf.delegation.manage', selfApprove: 'wf.approval.self' },
   doc: { view: 'doc.document.view', upload: 'doc.document.upload', manage: 'doc.document.manage' },
   prj: { view: 'prj.project.view', create: 'prj.project.create', update: 'prj.project.update', approve: 'prj.project.approve', memberManage: 'prj.member.manage',
     // D6-03: change requests of scope / schedule; closeout checklists and handovers

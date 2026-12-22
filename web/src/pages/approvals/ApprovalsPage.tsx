@@ -121,7 +121,7 @@ export default function ApprovalsPage() {
   const selectedTasks = [...selected.values()];
   return (
     <>
-      <PageHeader title="Phê duyệt" subtitle="Hộp duyệt tập trung cho mọi loại chứng từ. Người trình không thể tự phê duyệt chứng từ của mình." />
+      <PageHeader title="Phê duyệt" subtitle="Hộp duyệt tập trung cho mọi loại chứng từ. Người trình chỉ tự duyệt được chứng từ của mình khi được cấp quyền “Tự duyệt chứng từ của mình”." />
       <Card>
         <div className="px-4 pt-2"><Tabs idPrefix="box" value={box} onChange={k => update({ box: k === 'inbox' ? undefined : k, overdue: undefined })} items={[{ key: 'inbox', label: 'Chờ tôi duyệt', count: inbox ? q.data?.total : undefined }, { key: 'done', label: 'Đã xử lý' }]} /></div>
         <div className="grid gap-3 border-b border-line p-4 sm:grid-cols-[minmax(0,1fr)_16rem] lg:grid-cols-[minmax(0,1fr)_16rem_auto] lg:items-end">
