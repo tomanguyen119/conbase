@@ -41,6 +41,8 @@ không db_owner) với mật khẩu ngẫu nhiên; đặt khóa JWT/mã hóa/ben
 
 - Chạy lại an toàn: bước nào đã có thì giữ nguyên. Cập nhật bản sau: giải nén gói mới, chạy lại đúng lệnh (tự sao lưu vào `D:\SqlBackup`,
   hoặc thêm `-BackupDir <thư mục>`; SQL Express thêm `-NoCompression`).
+  **Gói mới mang tệp cấu hình mặc định (ổ `C:`/`D:`)**: trước khi chạy, chép tệp `deploy\conbase-ws2016-sql2014.settings.psd1` **đã sửa** của lần cài
+  trước đè vào thư mục `deploy\` của gói mới (hoặc chỉ định `-SettingsFile <tệp cũ>`), nếu không script dừng ở bước kiểm tra ổ đĩa.
 - Luôn chạy bằng **cùng một tài khoản Windows** (tệp `migration.secret` chỉ tài khoản tạo ra nó giải mã được).
 - Login đã có từ lần cài tay trước mà máy này không còn mật khẩu: thêm `-ResetLoginPasswords` (chỉ đặt lại hai login của CONBASE).
 - Việc vẫn do người làm: đổi mật khẩu `admin` + bật MFA, nạp dữ liệu 10 dự án (Bước 10, tùy chọn), lịch sao lưu (Bước 12).
